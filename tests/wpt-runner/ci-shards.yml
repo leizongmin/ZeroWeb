@@ -731,3 +731,10 @@ shards:
     fetch: "fetch-wpt-webvtt"
     fetch_scripts: ""
     time_limit: 900
+  # 2026-12-24：W3C MediaStream Recording（mediacapture-record/ 24 文件 + variant 矩阵，
+  # 760 子测分母；MediaRecorder/BlobEvent 虚拟录制状态机）。
+  - name: media-recorder
+    suites: "media-recorder"
+    fetch: "fetch-wpt-media-recorder"
+    fetch_scripts: ""
+    time_limit: 1800

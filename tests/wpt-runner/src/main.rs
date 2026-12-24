@@ -33,6 +33,7 @@ mod testharness_html_rendering;
 mod testharness_html_semantics;
 mod testharness_mathml;
 mod testharness_media_capabilities;
+mod testharness_media_recorder;
 mod testharness_mediasession;
 mod testharness_notifications;
 mod testharness_page_state;
@@ -137,6 +138,7 @@ Commands:
   testharness-mediacapture-streams Run imported mediacapture-streams/ testharness cases
   testharness-webusb Run imported webusb/ testharness cases (WICG WebUSB API)
   testharness-webvtt Run imported webvtt/ testharness cases (W3C WebVTT)
+  testharness-media-recorder Run imported mediacapture-record/ testharness cases (W3C MediaStream Recording)
   testharness-wasm  Run pinned WebAssembly (wasm/jsapi) window testharness cases (page-wasm goal M1 / DC-1)
   testharness-wasm-core  Run imported wasm/core + wasm/webapi testharness corpus
                        (wasm-compat goal M1 / DC-2)
@@ -736,6 +738,9 @@ fn run_main() {
         }),
         "testharness-webvtt" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_webvtt::run_webvtt_cases(wpt_root, filter)
+        }),
+        "testharness-media-recorder" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_media_recorder::run_media_recorder_cases(wpt_root, filter)
         }),
         "testharness-mediacapture-streams" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_webrtc::run_mediacapture_streams_cases(wpt_root, filter)

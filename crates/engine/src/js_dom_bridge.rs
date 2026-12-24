@@ -9249,6 +9249,9 @@ pub fn generate_js_dom_shim() -> &'static str {
         // part43（2026-12-24）：W3C WebVTT VTTRegion IDL（Window 暴露）。
         // https://w3c.github.io/webvtt/#the-vttregion-interface
         s.push_str(include_str!("js_dom_shim/part43-webvtt.js"));
+        // part44（2026-12-24）：W3C MediaStream Recording（MediaRecorder / BlobEvent）。
+        // https://w3c.github.io/mediacapture-record/
+        s.push_str(include_str!("js_dom_shim/part44-media-recorder.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }
