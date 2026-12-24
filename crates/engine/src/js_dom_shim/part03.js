@@ -5871,7 +5871,7 @@
     if (v === 'use-credentials') return 'use-credentials';
     return 'anonymous';
   };
-  globalThis.__zwImgRunUpdate5277 = function (sel, handle, _imSrc, _imDensity, _imViaDefer) {
+  globalThis.__zwImgRunUpdate5277 = function (sel, handle, _imSrc, _imDensity, _imViaDefer, _imRawCsp) {
     var key = _elKey(sel, handle);
     var _imKey = key;
     var _imPrev = _resourceStates[_imKey];
@@ -5951,7 +5951,15 @@
     // 调用点）。selector 形参占位空串（宿主按空过滤回 document 站，原形不变）。
     // 捕获门控在 CSP 检查将发时（栈捕获有成本，CSP 关零开销）。
     var _imCspPos = (_imSrc && typeof __zwCspImgCheck === 'function' && typeof globalThis.__zwSpvPosPack === 'function') ? globalThis.__zwSpvPosPack() : '';
-    if (_imSrc && typeof __zwCspImgCheck === 'function' && __zwCspImgCheck(_imSrc, '', _imCspPos) === '1') {
+    // 刀xo-rawspv（wptfyi-network block-cross-origin-image 簇）：检查点收 setter
+    // raw 串（第 6 参 override）——选中核候选就地绝对化（__zwAbsolutizeSourceUrl5277
+    // ＝new URL().href）剥显式默认端口（{{location[port]}}→"443" 字面形），宿主
+    // raw 保留臂（webview.rs blocked_for_event）拿到的是已归一形＝语料模板逐字
+    // 比对失配（expected :443 / got 无端口）。判定面同值（宿主 resolve 后同 URL
+    // 同 verdict），仅 blockedURI 序列化形取 raw。raw 缺省回落 _imSrc（其余调用
+    // 臂零变化）。
+    var _imCspRaw = (typeof _imRawCsp === 'string' && _imRawCsp) ? _imRawCsp : _imSrc;
+    if (_imSrc && typeof __zwCspImgCheck === 'function' && __zwCspImgCheck(_imCspRaw, '', _imCspPos) === '1') {
       _defer(function () {
         _dispatchWithBubble(key, sel, handle, globalThis.__zwImgMakeEvent5277('error'));
       });

@@ -1273,7 +1273,9 @@
                 var _imPk = globalThis.__zwSelectImageSource5277 ? globalThis.__zwSelectImageSource5277(sel, handle) : null;
                 _imDen5277 = _imPk ? _imPk.density : 1;
               } catch (_e5277sp) {}
-              globalThis.__zwImgRunUpdate5277(sel, handle, _imSrc, _imDen5277 == null ? 1 : _imDen5277);
+              // 刀xo-rawspv：第 6 参携 setter raw 串（选中核绝对化剥默认端口面——
+              // part03 检查点注）；仅 IDL setter 臂传，其余调用臂回落 _imSrc。
+              globalThis.__zwImgRunUpdate5277(sel, handle, _imSrc, _imDen5277 == null ? 1 : _imDen5277, undefined, _imRaw5277);
             }
           } catch (_e5277ru) {
             // 共享核缺失/异常兜底：空 src 保持既有 error 面
