@@ -101,6 +101,13 @@ page: el.someUnmigratedProp
 
 **同轮其他落地**：js_worker flag 注入顺序修正（原 shim 装载后置位 → 引导臂装载时读不到 → `__zwNativeDoc` 永不外布的生产 bug，bench ON 臂空转暴露；改 shim 装载前置位 ✓ 实测外布生效）；reset 臂 `__zwNativeRouteReset` 缓存清钩子（为后续路由增量预留）；`ccprobe` 逐读 wire 计数法（探针定缓存命中/穿透的有效工具，沉淀 target/classcache-probe.mjs 形态）。
 
+### §5.3 路由 ON 装载窗写风暴劣化实测（+31% JS ticks，S-B accessor memo 设计缺陷证据）
+
+**同批双跑签名采样**（bilibili 6s 探针，ZW_PROF_HIGH_RES_TIMER=1，probe_pre 插桩两腿一致）：route OFF 2645 ticks vs route **ON 3466 ticks（+31%）**——route ON 在装载窗**更慢**。机理：S-B.0 accessor memo（键=源对+count+drain/view 代际）在**写风暴**下全量失效——装载期 mutation count 逐写 bump → memo 每读 miss → 每读重做 selector 派生（树走+串构造）+ attr-fresh 视图查询；而 wire 通道的 `resolved_attr_lw`/ATTR_LW_MEMO 有**增量推进**（同视图键下只扫新增区 `[prev..count)`，轻推高效）。
+
+**S-B 修正方向**：accessor memo 改增量失效——count 推进时只扫 `mutations[prev..count)` 并作废匹配 (node,attr) 键（每写一次视图定位，读多写少场景均摊优）；或 accessor 改经 `resolved_attr_lw`（复用其增量 memo，但需 shim sel ↔ unique sel 键统一——身份桥延伸项）。**在 S-B 修正落地前，route ON 生产启用被本次数据否决**（默认关维持）。
+
+
 
 
 ## 6. 风险
