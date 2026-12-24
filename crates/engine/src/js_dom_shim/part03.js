@@ -27442,18 +27442,19 @@
   }
   function _zwAnimScheduleAutoFinish(anim) {
     _zwAnimClearAutoFinish(anim);
-    if (!anim || anim._zwTlSec || anim._cancelled || !anim._zwAutoPlay) return;
+    if (!anim || anim._zwTlSec || anim._cancelled) return;
     if (anim._pendingPause || anim._pendingPlay || anim._pendingPlaybackRate != null) return;
     if (_zwAnimPlayStateNow(anim) !== 'running') return;
     var ct = null;
     try { ct = anim.currentTime; } catch (_eAfCt) { ct = anim._currentTime; }
     if (ct === null || ct === undefined) return;
     var rate = _zwAnimEffectiveRate(anim);
-    if (!rate || !isFinite(rate) || rate <= 0) return;
+    if (!rate || !isFinite(rate)) return;
     var end = _zwAnimEffectEndTime(anim);
-    var remaining = (end - Number(ct)) / rate;
+    if (!isFinite(end)) return;
+    var remaining = rate > 0 ? (end - Number(ct)) / rate : (Number(ct) - 0) / (-rate);
     if (!isFinite(remaining)) return;
-    if (remaining <= 0) {
+    if (remaining <= 0 || (end <= 2 && end >= 0)) {
       _defer(function () { _zwAnimFlushDueAutoFinishes(); });
       return;
     }
@@ -27467,17 +27468,27 @@
     var list = (typeof _zwAllAnimations !== 'undefined' && _zwAllAnimations) ? _zwAllAnimations.slice() : [];
     for (var i = 0; i < list.length; i++) {
       var a = list[i];
-      if (!a || a._zwTlSec || a._cancelled || a._pendingPause || a._pendingPlay || !a._zwAutoPlay) continue;
+      if (!a || a._zwTlSec || a._cancelled || a._pendingPause || a._pendingPlay) continue;
       if (_zwAnimPlayStateNow(a) !== 'running') continue;
       var ct = null;
       try { ct = a.currentTime; } catch (_eAfCt2) { ct = a._currentTime; }
       if (ct === null || ct === undefined) continue;
       var rate = _zwAnimEffectiveRate(a);
-      if (!rate || !isFinite(rate) || rate <= 0) continue;
+      if (!rate || !isFinite(rate)) continue;
       var end = _zwAnimEffectEndTime(a);
-      if (Number(ct) >= end - 0.01) {
+      if (!isFinite(end)) continue;
+      var nct = Number(ct);
+      var due = false;
+      if (rate > 0) {
+        due = (end <= 2 && end >= 0) || (nct >= end - 0.01);
+      } else {
+        due = nct <= 0.01;
+      }
+      if (due) {
         _zwAnimClearAutoFinish(a);
-        a._finishNow();
+        a._finishNow(rate > 0 ? end : 0);
+      } else {
+        _zwAnimScheduleAutoFinish(a);
       }
     }
   }
@@ -27526,7 +27537,18 @@
       if (this._finishSettled) _zwAnimNewFinished(this);
       this._zwOnfinishScheduled = false;
     }
-    if (this._zwAutoPlay) _zwAnimScheduleAutoFinish(this);
+    if (prevState === 'finished' && now === 'running' && this._holdActive
+        && !this._cancelled && !this._pendingPlay && !this._pendingPause && this._pendingPlaybackRate == null) {
+      var rW = _zwAnimEffectiveRate(this);
+      var tlW = null;
+      try { tlW = this._timeline ? this._timeline.currentTime : null; } catch (_eWakeTl) { tlW = null; }
+      var cW = this._currentTime;
+      if (cW !== null && cW !== undefined && tlW !== null && tlW !== undefined && rW !== 0 && isFinite(rW)) {
+        this._startTime = Number(tlW) - Number(cW) / rW;
+        this._holdActive = false;
+      }
+    }
+    _zwAnimScheduleAutoFinish(this);
   };
   Animation.prototype._zwResolveReadyNow = function () {
     if (!this._zwTlSec) _zwAnimResolveReady(this);
@@ -27677,11 +27699,17 @@
       }
     }
     var dur = 0;
-    if (self._effect && self._effect._timing) {
-      var d = self._effect._timing.duration;
-      dur = (d === 'auto' || d === undefined) ? 0 : d;
+    if (atTime !== undefined && atTime !== null) {
+      dur = Number(atTime);
+    } else {
+      var fcRate = _zwAnimEffectiveRate(self);
+      if (fcRate < 0) {
+        dur = 0;
+      } else {
+        dur = _zwAnimEffectEndTime(self);
+        if (!isFinite(dur)) dur = 0;
+      }
     }
-    if (atTime !== undefined && atTime !== null) dur = Number(atTime);
     if (!self._zwTlSec) {
       var tlFn = null;
       try { tlFn = self._timeline ? self._timeline.currentTime : null; } catch (_eFnTl) { tlFn = null; }
@@ -28256,7 +28284,10 @@
         try { tl = this._timeline.currentTime; } catch (_eTl) { tl = null; }
         if (tl !== null && tl !== undefined) {
           var rate = (this._playbackRate === undefined ? 1 : Number(this._playbackRate));
-          if (isFinite(rate)) return (Number(tl) - Number(this._startTime)) * rate;
+          if (isFinite(rate)) {
+            var tv = (Number(tl) - Number(this._startTime)) * rate;
+            return tv === 0 ? 0 : tv;
+          }
         }
       }
       if (!this._holdActive && this._startTime !== undefined && this._startTime !== null && !this._timeline) {
@@ -28313,6 +28344,14 @@
       if (this._zwRegId != null && this._currentTime != null && typeof __zw_js_anim_seek === 'function') {
         try { __zw_js_anim_seek(this._zwRegId, String(this._currentTime)); } catch (_eSeekCt) {}
       }
+      if (!this._zwTlSec && nv !== null && nv !== undefined) {
+        var rSet = _zwAnimEffectiveRate(this);
+        var endSet = _zwAnimEffectEndTime(this);
+        if ((rSet > 0 && isFinite(endSet) && Number(nv) >= endSet) || (rSet < 0 && Number(nv) <= 0)) {
+          this._currentTime = nv;
+          this._holdActive = true;
+        }
+      }
     },
     enumerable: true, configurable: true,
   });
@@ -28347,6 +28386,15 @@
       this._effect = newEffect;
       if (newEffect && typeof newEffect === 'object' && newEffect._timing) {
         newEffect._timing._animation = this;
+      }
+      if (this._zwRegId != null && typeof __zw_js_anim_cancel === 'function') {
+        try { __zw_js_anim_cancel(this._zwRegId); } catch (_eEffCancel) {}
+      }
+      this._zwRegId = null;
+      this._zwRegSpec = null;
+      this._zwRegKey = null;
+      if (newEffect && typeof _zwAnimSyncEngine === 'function') {
+        try { _zwAnimSyncEngine(this); } catch (_eEffSync) {}
       }
       if (prevState !== null && typeof this._zwSyncTimeState === 'function') {
         this._zwSyncTimeState(prevState);
