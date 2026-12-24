@@ -2678,10 +2678,10 @@ fn collect_handle_view_changes(
                     return None;
                 }
                 _hv_push_changed(doc, &mut plan.changed, nid);
-                if let Some(&child) = doc.child_nodes(nid).get(*child_index) {
-                    if !_hv_collect_removed_subtree(doc, child, &mut plan.removed) {
-                        return None;
-                    }
+                if let Some(&child) = doc.child_nodes(nid).get(*child_index)
+                    && !_hv_collect_removed_subtree(doc, child, &mut plan.removed)
+                {
+                    return None;
                 }
             }
             DomMutation::SetAttrOnHandle { handle, .. }
@@ -2736,8 +2736,8 @@ fn collect_handle_view_changes(
                     return None;
                 }
                 let sens = _hv_sensitivity(&mut sens_cache, sheets);
-                let non_el = _hv_handle_is_non_element(doc, &nodes, child_handle, &created_non_elements);
-                if !_hv_plan_append(doc, Some(p), child_handle, non_el, &nodes, sens, &mut plan)? {
+                let non_el = _hv_handle_is_non_element(doc, nodes, child_handle, &created_non_elements);
+                if !_hv_plan_append(doc, Some(p), child_handle, non_el, nodes, sens, &mut plan)? {
                     _hv_push_changed(doc, &mut plan.changed, p);
                     if let Some(&c) = nodes.get(child_handle)
                         && let Some(op) = doc.parent_node(c)
@@ -2762,8 +2762,8 @@ fn collect_handle_view_changes(
                     .is_some_and(|idx| _hv_tail_are_non_elements(doc, p, idx));
                 if trailing {
                     let sens = _hv_sensitivity(&mut sens_cache, sheets);
-                    let non_el = _hv_handle_is_non_element(doc, &nodes, child_handle, &created_non_elements);
-                    if _hv_plan_append(doc, Some(p), child_handle, non_el, &nodes, sens, &mut plan)? {
+                    let non_el = _hv_handle_is_non_element(doc, nodes, child_handle, &created_non_elements);
+                    if _hv_plan_append(doc, Some(p), child_handle, non_el, nodes, sens, &mut plan)? {
                         continue;
                     }
                 }
@@ -2786,8 +2786,8 @@ fn collect_handle_view_changes(
                 }
                 if _hv_tail_are_non_elements(doc, p, *child_index) {
                     let sens = _hv_sensitivity(&mut sens_cache, sheets);
-                    let non_el = _hv_handle_is_non_element(doc, &nodes, child_handle, &created_non_elements);
-                    if _hv_plan_append(doc, Some(p), child_handle, non_el, &nodes, sens, &mut plan)? {
+                    let non_el = _hv_handle_is_non_element(doc, nodes, child_handle, &created_non_elements);
+                    if _hv_plan_append(doc, Some(p), child_handle, non_el, nodes, sens, &mut plan)? {
                         continue;
                     }
                 }
@@ -2805,8 +2805,8 @@ fn collect_handle_view_changes(
             } => {
                 let parent_opt = nodes.get(parent_handle).copied();
                 let sens = _hv_sensitivity(&mut sens_cache, sheets);
-                let non_el = _hv_handle_is_non_element(doc, &nodes, child_handle, &created_non_elements);
-                if !_hv_plan_append(doc, parent_opt, child_handle, non_el, &nodes, sens, &mut plan)? {
+                let non_el = _hv_handle_is_non_element(doc, nodes, child_handle, &created_non_elements);
+                if !_hv_plan_append(doc, parent_opt, child_handle, non_el, nodes, sens, &mut plan)? {
                     plan.deferred_targets.push(parent_handle.clone());
                     if let Some(&c) = nodes.get(child_handle)
                         && let Some(op) = doc.parent_node(c)
@@ -2832,8 +2832,8 @@ fn collect_handle_view_changes(
                         .is_some_and(|idx| _hv_tail_are_non_elements(doc, p, idx));
                     if trailing {
                         let sens = _hv_sensitivity(&mut sens_cache, sheets);
-                        let non_el = _hv_handle_is_non_element(doc, &nodes, child_handle, &created_non_elements);
-                        if _hv_plan_append(doc, Some(p), child_handle, non_el, &nodes, sens, &mut plan)? {
+                        let non_el = _hv_handle_is_non_element(doc, nodes, child_handle, &created_non_elements);
+                        if _hv_plan_append(doc, Some(p), child_handle, non_el, nodes, sens, &mut plan)? {
                             optimized = true;
                         }
                     }
@@ -2868,8 +2868,8 @@ fn collect_handle_view_changes(
                     });
                     if trailing {
                         let sens = _hv_sensitivity(&mut sens_cache, sheets);
-                        let non_el = _hv_handle_is_non_element(doc, &nodes, child_handle, &created_non_elements);
-                        if _hv_plan_append(doc, Some(p), child_handle, non_el, &nodes, sens, &mut plan)? {
+                        let non_el = _hv_handle_is_non_element(doc, nodes, child_handle, &created_non_elements);
+                        if _hv_plan_append(doc, Some(p), child_handle, non_el, nodes, sens, &mut plan)? {
                             optimized = true;
                         }
                     }

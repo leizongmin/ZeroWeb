@@ -1955,7 +1955,7 @@ fn apply_dom_mutations_impl(
     doc: &mut Document,
     mutations: &[DomMutation],
     persistent: Option<&HashMap<String, String>>,
-    mut persistent_nodes: Option<&mut HashMap<String, NodeId>>,
+    persistent_nodes: Option<&mut HashMap<String, NodeId>>,
     mut detached: Option<&mut DetachedNodeStash>,
     mut sel_renames: Option<&mut HashMap<String, String>>,
     collect_handle_selectors: bool,
@@ -7799,13 +7799,14 @@ pub fn style_from_mutations_lw(mutations: &[DomMutation], handle: &str) -> Strin
     style
 }
 
-/// WHATWG URL 解析为 JSON 串（供 JS shim `new URL(url, base)` 经 `__zw_parse_url` 回调消费）。
-///
-/// 委托 `url` crate（spec-correct：base 解析 / percent-encoding / IDNA / 默认端口归一）。成功返
-/// JSON 串（protocol/username/password/hostname/port/host/origin/pathname/search/hash/href）；
-/// 失败（含 base 无效）返空串（shim 抛 TypeError，spec 一致）。提取为纯函数便于单测复用。
-/// 主解析失败后走 [`url_idna::pc_lenient_parse`] IgnoreInvalidPunycode 回退（见
-/// `url_idna.rs` 模块文档；仅绝对特殊 scheme 输入参与，期望失败面维持 TypeError）。
+// WHATWG URL 解析为 JSON 串（供 JS shim `new URL(url, base)` 经 `__zw_parse_url` 回调消费）。
+//
+// 委托 `url` crate（spec-correct：base 解析 / percent-encoding / IDNA / 默认端口归一）。成功返
+// JSON 串（protocol/username/password/hostname/port/host/origin/pathname/search/hash/href）；
+// 失败（含 base 无效）返空串（shim 抛 TypeError，spec 一致）。提取为纯函数便于单测复用。
+// 主解析失败后走 `url_idna::pc_lenient_parse` IgnoreInvalidPunycode 回退（见
+// `url_idna.rs` 模块文档；仅绝对特殊 scheme 输入参与，期望失败面维持 TypeError）。
+// 注：thread_local! 宏调用不接受 rustdoc 注释（-D unused_doc_comments），故用普通注释。
 #[cfg(feature = "script-runtime")]
 thread_local! {
     /// `__zw_parse_url` 纯函数结果备忘：`(input, base)` → 组件 JSON 串。bilibili 装载期
