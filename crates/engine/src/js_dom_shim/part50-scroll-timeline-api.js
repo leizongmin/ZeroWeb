@@ -5,6 +5,15 @@
   var ST = globalThis.ScrollTimeline;
   var VT = globalThis.ViewTimeline;
   var PrevSize = globalThis.__zwScrollAnimScrollSize;
+  var _stCache = new WeakMap(), _microEpoch = 0, _epochScheduled = false;
+  function _timelineFrameKey() {
+    if (!_epochScheduled) {
+      _epochScheduled = true;
+      if (typeof Promise === 'function') Promise.resolve().then(function () { _epochScheduled = false; _microEpoch++; });
+      else _microEpoch++;
+    }
+    return _microEpoch;
+  }
 
   function _isEl(v) { return !!(v && typeof v === 'object' && (v.nodeType === 1 || v.nodeType === 9)); }
   function _cs(el, prop) {
@@ -160,13 +169,21 @@
       };
     }
   } catch (_eUtWrap) {}
+  function _scrollPctCached(tl) {
+    var key = _timelineFrameKey();
+    var hit = _stCache.get(tl);
+    if (hit && hit.k === key) return hit.v;
+    var val = _scrollPct(tl);
+    _stCache.set(tl, { k: key, v: val });
+    return val;
+  }
   if (ST && ST.prototype) {
     try {
       Object.defineProperty(ST.prototype, 'currentTime', {
         get: function () {
           if (!(this instanceof ST)) throw new TypeError("Failed to execute 'currentTime': Illegal invocation");
           if (VT && this instanceof VT) return null;
-          var pct = _scrollPct(this);
+          var pct = _scrollPctCached(this);
           return pct == null ? null : _pct(pct);
         },
         enumerable: true, configurable: true

@@ -493,6 +493,16 @@
     if (!lay) return _px(0);
     return _px(lay.endOffset);
   });
+  function _viewScrollOffset(lay) {
+    var sc = lay.scroller, isX = lay.axis === 'x';
+    var off = 0;
+    try { off = isX ? (Number(sc.scrollLeft) || 0) : (Number(sc.scrollTop) || 0); } catch (_eVso) {}
+    if (isX && _axisInverted(sc, 'x')) off = -off;
+    var szFn = (typeof globalThis.__zwScrollAnimScrollSize === 'function') ? globalThis.__zwScrollAnimScrollSize : _scrollSize;
+    var mx = szFn(sc, isX ? 'width' : 'height') - (isX ? (Number(sc.clientWidth) || 0) : (Number(sc.clientHeight) || 0));
+    if (mx >= 0) off = Math.max(0, Math.min(off, mx));
+    return off;
+  }
   _defGetter(ViewTimeline.prototype, 'currentTime', function () {
     _brand(this, ViewTimeline, 'currentTime');
     var lay = _viewTimelineLayout(this);
@@ -500,12 +510,7 @@
     if (!(lay.viewport > 0)) return _pct(0);
     var range = lay.endOffset - lay.startOffset;
     if (!(range > 0)) return null;
-    var off = lay.axis === 'x';
-    var scroller = lay.scroller;
-    var scrollOff = 0;
-    try { scrollOff = off ? (Number(scroller.scrollLeft) || 0) : (Number(scroller.scrollTop) || 0); } catch (_eVs) {}
-    if (off && _axisInverted(scroller, 'x')) scrollOff = -scrollOff;
-    // Timeline currentTime for ViewTimeline: Progress over cover range [startOffset, endOffset].
+    var scrollOff = _viewScrollOffset(lay);
     var pct = ((scrollOff - lay.startOffset) / range) * 100;
     return _pct(pct);
   });
@@ -523,11 +528,7 @@
         if (!lay) return null;
         var range = lay.endOffset - lay.startOffset;
         if (!(range > 0)) return null;
-        var off = lay.axis === 'x';
-        var sc = lay.scroller;
-        var scrollOff = 0;
-        try { scrollOff = off ? (Number(sc.scrollLeft) || 0) : (Number(sc.scrollTop) || 0); } catch (_eTl0) {}
-        if (off && _axisInverted(sc, 'x')) scrollOff = -scrollOff;
+        var scrollOff = _viewScrollOffset(lay);
         return ((scrollOff - lay.startOffset) / range) * 100;
       }
       return _scrollTimelineTimePct(tl);
