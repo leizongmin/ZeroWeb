@@ -592,6 +592,12 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **真正的结构肥肉（下一阶段排序）**：①**双布局**——worker 桥 pending 视图（gBCR/gCS 触发）与渲染管线 mutationrender 对同一文档各算一遍布局（156 次 mutationrender × 全管线 vs 桥内 RECT_LAYOUT_CACHE），共享/合并是架构刀；②**原生路由切片**（mod.rs:11 挂账的下一切片）——让页面可见 DOM 走原生对象，绕开 953k 陷阱入口与字符串 wire，预期削减 shim 层大部分诱增 CPU；③两者都是多会话工程，单轮 A/B 验证的微刀已收敛殆尽（各 ~50-150ms 理论面）。
 - 结论诚实化：Session 已实施的可单轮完成 knives（陷阱快路/IO 批量/谓词放宽/DOM 惰性化）理论面均在 50-150ms 级且多被散布带吞没；3.3s 差距的主体（bundle 执行 1.6s vs Chrome 0.2s）需要 ②原生路由 或 ③双布局合并 这类多会话结构刀才能撼动。
 
+## 追加：逐操作 DOM 读税实测（25-30x）与测量盲区定谳（RFC Stage 0 依据）
+
+- **机制实验**（dom-bench.mjs，200k 次 4 属性读 className/id/tagName/nodeType，双引擎同脚本各 2 轮）：ZeroWeb **186-200ms** vs Chrome **5-9ms**——**每属性读 ~310ns vs ~15-35ns，25-30x 税**。wire 计数铁证：200k 读触发 **600,000 次 `__zw_get_attr_handle`**（每读 className/id/tagName 各付一次完整 wire 往返；nodeType 本地）。誠實边界：装载窗口台账显示 bilibili 装载期 attr wire 仅 7,650 次/6.4ms——**attr memo 刀对 loadMs 无效**（价值在装载后：953k 陷阱入口的持续税）；但本实验把「原生路由切片」的机制论据从推测升级为实测铁证。
+- **测量盲区定谳（RFC Stage 0）**：我们侧 `--prof` 采样器不可靠——270 ticks、间隔中位 15.7ms（p90 62ms）、µs 时间轴、**load 窗口中段（1-3.75s）全空**且零 EXTERNAL 态样本，总时长推算自相矛盾；Chrome CDP Profiler domain 同期 9,065 样本（500µs 间隔）干净可用。我们的 headless CDP **未实现 Profiler domain**（Profiler.stop 返回空）。「bundle 执行 1.6s 中纯页面 JS 占比」因此**当前不可分解**——1.1s「页面 JS」估值混入了 wire/调度/等待。RFC Stage 0 = 实现 renderer CDP Profiler domain（V8 CpuProfiler 桥，~1-2 天）或修复 --prof 采样可靠性，之后才可能把结构刀的 A/B 验证做到签名级。
+- **RFC 主案收紧**（原生路由切片的论据重构）：其 loadMs 论据不靠装载窗口 wire（已 memo 化），而靠 ①逐操作 25-30x 税在页面框架代码（Vue 响应式/模板编译产物的属性密集循环）里的放大——需 Stage 0 的可靠采样器定位页面函数级差距；②装载后 953k 陷阱入口的持续 CPU（4-8 倍总 CPU 差的主体）。
+
 
 
 
