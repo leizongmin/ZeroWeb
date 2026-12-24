@@ -7394,18 +7394,20 @@ mod kc5_r105_floor_tests {
     use zero_css_parser::values::{BoxSizingValue, LengthValue};
     use zero_style_system::ComputedStyle;
 
-    /// used-value 串化双通道双形钉测（kc5r105 gen2）：gCS 串通道 half-down
-    /// 形（randomFixed 150000.5→"150000px"＋cm 换算键 99.9999→"100px" 双钉）
-    /// ＋CSM 通道 floor 截断形（width base-not-1 键 used≈99.9991→"99px"
-    /// ≠max）＋x.5 边界族＋负值钳零＋height 同站。
+    /// used-value 串化双通道双形钉测（kc5r105 gen2；3bb155512 后 gCS 串通道
+    /// 升 1/64 px LayoutUnit 量化形——亚像素保留对齐 Chromium serialization，
+    /// 整数紧凑形不变；旧 half-down 取整形退休）：亚像素 150000.5→"150000.5px"
+    /// ＋cm 换算键 99.9991→"100px"（量化归整）双钉＋CSM 通道 floor 截断形
+    /// （width base-not-1 键 used≈99.9991→"99px" ≠max）＋x.5 边界族＋负值
+    /// 钳零＋height 同站。
     #[test]
     fn used_size_floor_truncation_kc5r105() {
         let mut st = ComputedStyle::default();
         st.box_sizing = BoxSizingValue::ContentBox;
-        // gCS 串通道（half-down）：双 corpus 钉形硬锚。
+        // gCS 串通道（LayoutUnit 1/64 量化）：亚像素保留＋量化归整双钉。
         assert_eq!(
             used_size_from_border_box((0.0, 0.0, 150000.5, 10.0), "width", &st, false).as_deref(),
-            Some("150000px")
+            Some("150000.5px")
         );
         assert_eq!(
             used_size_from_border_box((0.0, 0.0, 99.9991, 10.0), "width", &st, false).as_deref(),
@@ -7420,19 +7422,19 @@ mod kc5_r105_floor_tests {
             used_size_from_border_box((0.0, 0.0, 150000.5, 10.0), "width", &st, true).as_deref(),
             Some("150000px")
         );
-        // x.5 精确边界族（half-down 与 floor 同形锚）。
+        // x.5 精确边界族（gCS 保留亚像素；floor 同形锚）。
         assert_eq!(
             used_size_from_border_box((0.0, 0.0, 50.5, 10.0), "width", &st, false).as_deref(),
-            Some("50px")
+            Some("50.5px")
         );
         assert_eq!(
             used_size_from_border_box((0.0, 0.0, 50.5, 10.0), "width", &st, true).as_deref(),
             Some("50px")
         );
-        // frac<0.5 与整值零漂移锚。
+        // 非整量化格与整值零漂移锚（99.4 f32→1/64 格 99.40625）。
         assert_eq!(
             used_size_from_border_box((0.0, 0.0, 99.4, 10.0), "width", &st, false).as_deref(),
-            Some("99px")
+            Some("99.40625px")
         );
         assert_eq!(
             used_size_from_border_box((0.0, 0.0, 100.0, 10.0), "width", &st, false).as_deref(),
@@ -7452,12 +7454,12 @@ mod kc5_r105_floor_tests {
             used_size_from_border_box((0.0, 0.0, 10.0, 99.9991), "height", &st, true).as_deref(),
             Some("99px")
         );
-        // border-box 臂：v 取 rect 原值（无扣减）同 half-down 形。
+        // border-box 臂：v 取 rect 原值（无扣减）同量化形。
         let mut bb = ComputedStyle::default();
         bb.box_sizing = BoxSizingValue::BorderBox;
         assert_eq!(
             used_size_from_border_box((0.0, 0.0, 150000.5, 10.0), "width", &bb, false).as_deref(),
-            Some("150000px")
+            Some("150000.5px")
         );
     }
 }

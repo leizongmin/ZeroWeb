@@ -203,8 +203,8 @@ fn test_k186_calc_calc_matrix() {
     assert_eq!(
         fold("calc-size(37px, 200px)", "calc-size(37px, size * 2 + 3% + 17px)", 0.75, None)
             .as_deref(),
-        Some("123px"),
-        "复合表达式端点 lerp half-down（lerp(200,97,.75)=122.75 上取整）"
+        Some("122.75px"),
+        "复合表达式端点 lerp（lerp(200,97,.75)=122.75——3bb155512 后亚像素保留）"
     );
 }
 
@@ -252,13 +252,13 @@ fn test_k186_half_down_and_discrete_u_stacking() {
     let fold = |from: &str, to: &str, eased: f64, u: Option<&str>| {
         fold_sizing_pair_px(&doc, nid, &styles, "height", from, to, eased, u)
     };
-    // half-down 整数化（f32 布局噪声免疫取形）：5px→25% 中程 = calc(2.5px +
-    // 12.5%) = 2.5 + 25 = 27.5 → 27px（静态 gCS 串通道同形，x.5 族根因钉；
-    // 0.125/2.5 二进制精确形防布局 f32 噪声翻面）。
+    // 亚像素保留（f32 布局噪声免疫量化）：5px→25% 中程 = calc(2.5px +
+    // 12.5%) = 2.5 + 25 = 27.5 → "27.5px"（3bb155512 后 LayoutUnit 量化形，
+    // x.5 精确格保留；0.125/2.5 二进制精确形防布局 f32 噪声翻面）。
     assert_eq!(
         fold("5px", "25%", 0.5, None).as_deref(),
-        Some("27px"),
-        "% 通道 half-down"
+        Some("27.5px"),
+        "% 通道亚像素保留"
     );
     // 离散 u_px 叠加：U=100px ⊕ min-content→80px definite 基离散 at(0.25)
     // → 100px + from-px 100px = 200px（k183 组合离散 U⊕端点值语义）。

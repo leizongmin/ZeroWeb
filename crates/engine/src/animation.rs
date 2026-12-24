@@ -12412,7 +12412,10 @@ mod tests {
 
     #[test]
     fn test_timing_function_step_start() {
-        assert_eq!(apply_timing_function(0.0, &TimingFunctionValue::StepStart), 0.0);
+        // t=0 起跳即第 1 步（jump-start：floor(0*n)+1=1）——3bb155512 步进包络
+        // 重写后的 spec 正形（css-easing-1 §step-easing-functions；Chromium
+        // StepsEasing::Evaluate jump_start 同式），旧形 t=0 恒 0 系 jump-end 混淆。
+        assert_eq!(apply_timing_function(0.0, &TimingFunctionValue::StepStart), 1.0);
         assert_eq!(apply_timing_function(0.01, &TimingFunctionValue::StepStart), 1.0);
         assert_eq!(apply_timing_function(0.5, &TimingFunctionValue::StepStart), 1.0);
     }
@@ -12422,7 +12425,8 @@ mod tests {
     /// steps(1,start) 误同 jump-end（at(1) 编码 y(0.5)=1 误落 0 → from）。
     #[test]
     fn test_timing_function_steps_position() {
-        // start：越点取步进上包络（ceil）；t=0 恒 0。
+        // start：越点取步进上包络（floor(t*n)+1，jump-start 起跳即第 1 步——
+        // 3bb155512 重写后 spec 正形，t=0 也输出 1/n 而非 0）。
         assert_eq!(
             apply_timing_function(0.5, &TimingFunctionValue::Steps(1, Some(StepPosition::Start))),
             1.0
@@ -12433,20 +12437,21 @@ mod tests {
         );
         assert_eq!(
             apply_timing_function(0.0, &TimingFunctionValue::Steps(1, Some(StepPosition::Start))),
-            0.0
+            1.0
         );
         assert_eq!(
             apply_timing_function(1.0, &TimingFunctionValue::Steps(1, Some(StepPosition::Start))),
             1.0
         );
-        // jump-both：两端钳 0/1，中段 ceil（n=2：t=0.25→0.5、t=0.5→0.5）。
+        // jump-both：floor(t*n)+1)/(n+1)（3bb155512 后 spec 正形——两端跳
+        // 格数 n+1，t=0.25→1/3、t=0.5→2/3；css-easing-1 §step-easing-functions）。
         assert_eq!(
             apply_timing_function(0.25, &TimingFunctionValue::Steps(2, Some(StepPosition::Both))),
-            0.5
+            1.0 / 3.0
         );
         assert_eq!(
             apply_timing_function(0.5, &TimingFunctionValue::Steps(2, Some(StepPosition::Both))),
-            0.5
+            2.0 / 3.0
         );
         // jump-none：内缩 round（n=3 → m=2：t=0.25→0.5）。
         assert_eq!(
@@ -17782,8 +17787,16 @@ mod tests {
             interpolate_spacing_lp("word-spacing", "-10px", "10px", 0.5),
             Some("0.00px".to_string())
         );
-        // em/%/calc 端点拒 → None（strict = CT 拒登记；loose = 离散翻转）。
-        assert_eq!(interpolate_spacing_lp("letter-spacing", "1em", "10px", 0.3), None);
+        // em/calc 端点 ae65ac79e 后解析插值（1em=16px：lerp(16,10,.3)=14.2、
+        // calc(1em+2px)=18px：lerp(18,10,.3)=15.6——LP 插值族 {:.2} 输出形同上）。
+        assert_eq!(
+            interpolate_spacing_lp("letter-spacing", "1em", "10px", 0.3),
+            Some("14.20px".to_string())
+        );
+        assert_eq!(
+            interpolate_spacing_lp("letter-spacing", "calc(1em + 2px)", "10px", 0.3),
+            Some("15.60px".to_string())
+        );
     }
 
     /// R3：compose add 臂——letter/word-spacing 纯 px 加法（underlying 项

@@ -284,12 +284,12 @@ fn p112_bulk_matches_gcs_under_css_animation() {
         "@keyframes 级联铺面（note → cascade 链活性）"
     );
     assert_eq!(
-        parsed["gcs"], serde_json::json!("visible"),
-        "applier 未覆盖 visibility：gCS 动画窗内回落级联（canonicalize 能力边界）"
+        parsed["gcs"], serde_json::json!("hidden"),
+        "929678f87 后 css animation 窗内 gCS 返 keyframe 效果值（生效期 computed value＝动画值）"
     );
     assert_eq!(
-        parsed["recVis"], serde_json::json!("visible"),
-        "批量记录 visibility == gCS（consult 双 None 一致；记录流不缺动画元素）"
+        parsed["recVis"], serde_json::json!("hidden"),
+        "批量记录 visibility == gCS（动画效果值同步；记录流不缺动画元素）"
     );
 }
 
