@@ -666,8 +666,11 @@ thread_local! {
 /// 取（或建立）css 文本对应的已解析外部表：命中克隆 AST，未命中解析并存档再克隆
 /// （每 css 版本多付一次克隆，换同版本后续代免 parse）。空串返 `None`（无外部表，
 /// collect 侧同语义）；键为精确文本，css 换版即重解析，无 stale 面。
+/// 外链结构化条目在场时 collector 走条目交错装配并忽略 blob 预解析表
+/// （[`collect_stylesheets_with_parsed_external`] entries 分支），此处直接返 `None`
+/// 免每代无谓深度克隆整棵外部 AST。
 pub(super) fn memoized_external_sheet(css: &str) -> Option<zero_css_parser::Stylesheet> {
-    if css.is_empty() {
+    if css.is_empty() || !active_external_css_entries().is_empty() {
         return None;
     }
     EXTERNAL_CSS_SHEET_MEMO.with(|cell| {
@@ -1173,7 +1176,7 @@ fn finish_generation_update(
         // g49：`<style media>` 门与 gCS length/% 解析同源——pending 视图布局 viewport
         // 真值（未接线宿主回落 1280×800）。
         let viewport = gcs_viewport_dims();
-        slot.5 = collect_stylesheets_with_parsed_external(&slot.3, &css, parsed.as_ref(), viewport);
+        slot.5 = collect_stylesheets_with_parsed_external(&slot.3, &css, parsed, viewport);
         // k131：scopes 全集 = 外链条目 + 文档 shadow 树内联 `<style>`（判读面
         // declarative 内联表缺位修复，见 pipeline collect_all_shadow_scopes）；
         // 先于 slot.6 move 取 css（Arc 克隆廉价）。

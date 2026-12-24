@@ -159,7 +159,7 @@ pub(super) fn compute_styles_for_doc_full(
     // 外部表经记忆化（R5107）：全量兜底路径每代重建，同 css 文本免重复 parse。
     let parsed = super::computed_style_cache::memoized_external_sheet(css);
     let t_memo = t_all.elapsed();
-    let sheets = crate::pipeline::collect_stylesheets_with_parsed_external(doc, css, parsed.as_ref(), (vw, vh));
+    let sheets = crate::pipeline::collect_stylesheets_with_parsed_external(doc, css, parsed, (vw, vh));
     let t_collect = t_all.elapsed() - t_memo;
     // impl-005：持久实例（暖 CascadeCache 跨代命中）替代每代冷启动。
     let mut sys = take_persisted_style_system();

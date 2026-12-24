@@ -4569,7 +4569,7 @@ pub(crate) fn collect_stylesheets(doc: &Document, css: &str, viewport: (f64, f64
 pub(crate) fn collect_stylesheets_with_parsed_external(
     doc: &Document,
     css: &str,
-    parsed_css: Option<&Stylesheet>,
+    parsed_css: Option<Stylesheet>,
     viewport: (f64, f64),
 ) -> Vec<Stylesheet> {
     // meta color-scheme 不在此合成根级声明（旧实现 R2285/R2286 注入最低优先级
@@ -4778,7 +4778,7 @@ fn parse_shadow_scoped_sheets(texts: Vec<(u32, String)>, doc_defs: &zero_css_par
 /// 旧形）；`pre_parsed` = blob 路径 memo 形的首表（外部 css）已解析结果——沿用
 /// 门＝聚合空或该表文本无 `@apply`（注册表不参与其展开，memo 键单表文本仍
 /// 充分）；否则弃用重 parse 携聚合（跨表定义参与展开裁决）。
-fn parse_sheets_with_doc_mixins(texts: Vec<(u32, String)>, pre_parsed: Option<&Stylesheet>) -> Vec<Stylesheet> {
+fn parse_sheets_with_doc_mixins(texts: Vec<(u32, String)>, mut pre_parsed: Option<Stylesheet>) -> Vec<Stylesheet> {
     let mut defs = zero_css_parser::MixinDefs::new();
     for (order, text) in &texts {
         defs.collect(*order, text);
@@ -4787,9 +4787,9 @@ fn parse_sheets_with_doc_mixins(texts: Vec<(u32, String)>, pre_parsed: Option<&S
     for (i, (order, text)) in texts.into_iter().enumerate() {
         if i == 0
             && (defs.is_empty() || !text.contains("@apply"))
-            && let Some(sheet) = pre_parsed
+            && let Some(sheet) = pre_parsed.take()
         {
-            out.push(sheet.clone());
+            out.push(sheet);
             continue;
         }
         let sheet = if defs.is_empty() {

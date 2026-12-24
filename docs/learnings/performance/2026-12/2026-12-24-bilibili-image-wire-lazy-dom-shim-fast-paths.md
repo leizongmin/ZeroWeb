@@ -233,3 +233,8 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 临时诊断（`ZW_HV_DIAG` 写 `target/hvdiag.log`，已移除）显示 handle 视图槽链式增量在追加 393 个新样式节点时 `style dt=82.2ms`：`changed` 含祖先-后代嵌套时原逻辑保守禁用 `chain_cache`，且对每个 changed 节点各自调用 `compute_styles_recursive` 重算整棵子树，批量新增嵌套子树退化为重复子树递归。
 - `compute_styles_incremental_impl` 先构造 `process_changed`：去重并过滤祖先也在 `changed` 中的后代（祖先子树递归已按最终 DOM 重算全部后代）；剩余顶层节点互无祖先关系，统一启用 `chain_cache`。新增 `test_incremental_nested_changed_subtree_matches_full` 覆盖嵌套 changed + 新增子树与全量级联逐值一致。
 - 验证：`zero-style-system --lib incremental` 16 项、新增测试通过；小型页 fresh profile 3 次 `loadMs` 6177 / 6147 / 6183 ms（中位数 6177ms，`els` 973/926/926、`req` 171/150/151），较上一轮中位数 6499ms 降低约 322ms。
+
+## 追加：样式表收集去重复 AST 克隆
+
+- `compute_styles_for_doc_full` 每次全量重建调用 `memoized_external_sheet` 取解析表后，`collect_stylesheets_with_parsed_external` 经 `pre_parsed: Option<&Stylesheet>` 在 `parse_sheets_with_doc_mixins` 再 `sheet.clone()` 一次（2451 规则 AST 双份深拷贝）；外链结构化条目在场时 collector 走条目交错装配并忽略 blob 预解析表，该克隆完全无用。
+- 改 `collect_stylesheets_with_parsed_external` / `parse_sheets_with_doc_mixins` 接收 `Option<Stylesheet>` 所有权，预解析表直接 move 入输出；`memoized_external_sheet` 在 `active_external_css_entries()` 非空时直接返 `None`，跳过无用 AST 克隆。`zero-engine --lib mixin` 10 项通过；5.2 秒探针（els 928）宿主总回调 906.8ms（gCS 173.5ms、gBCR 188.8ms，较上一同量级探针 921.6ms / 175.9ms / 195.5ms）。
