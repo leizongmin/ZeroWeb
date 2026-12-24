@@ -71,13 +71,13 @@ pub(crate) fn io_rect_batch_enabled() -> bool {
     !matches!(std::env::var("ZW_IO_RECT_BATCH").as_deref(), Ok("0"))
 }
 
-/// S-A.0 原生路由实验面开关（native-dom-routing-rfc §5 S-A）：`ZW_NATIVE_ROUTE=1`
-/// 时 shim 装载后置 `globalThis.__ZW_NATIVE_ROUTE = 1`——shim 引导臂据此外布原生
-/// document 单例引用（`__zwNativeDoc`，escape-hatch `__zw_native_get_document`），
-/// 供双臂 pin 测试与路由量测量。**不改变任何生产读/写面**（`document` 全局仍为
-/// shim proxy）；默认关零变化（opt-in 门控，非 kill-switch 语义）。
+/// S-A.0 原生路由 kill-switch（native-dom-routing-rfc §5.1 S-A + §6.5 A/B 实测
+/// ~1.1s loadMs 收敛后默认 on）：`ZW_NATIVE_ROUTE=0` 关闭 shim 引导臂原生路由
+///（`__zwNativeDoc`/`__zwNativeElFor` 不外布，className flip 臂条件假直落原臂）。
+/// 默认 on：className 密集读经原生 accessor attr-fresh consult + memo 替代
+/// trap→wire→Rust（每读省 ~220ns，bilibili 百万级读量 A/B 实测 -1.1s）。
 pub(crate) fn native_route_enabled() -> bool {
-    std::env::var("ZW_NATIVE_ROUTE").as_deref() == Ok("1")
+    !matches!(std::env::var("ZW_NATIVE_ROUTE").as_deref(), Ok("0"))
 }
 
 /// P1a 事件循环 slice 1（R2713b）：帧驱动 rAF 开关。默认 on（P9b 产品默认翻转：rAF 停摆
