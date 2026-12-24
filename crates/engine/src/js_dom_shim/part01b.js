@@ -1662,7 +1662,16 @@
           && Object.prototype.hasOwnProperty.call(globalThis.__zwAuxOpenByName, _zwTargetName)
           && typeof _zwLoadIframeEntry === 'function') {
         var _zwReg = globalThis.__zwAuxOpenByName[_zwTargetName];
-        if (_zwOpenHref !== 'about:blank') {
+        // 刀xo-auxblank（wptfyi-network inheritance popup 簇）：命名复用导航回
+        // about:blank 不再被 href 排除吞掉——spec window-open-steps：命名 target
+        // 命中即 navigate chosen（无 about:blank 例外；wptfyi-network
+        // window-open-local-after-network-scheme 同源臂：popup=http 页 →
+        // open('about:blank', name) → popup.location.href=='about:blank' step_wait
+        // 面，v3 探针实锤 open2-same=true 但 href 恒停初始页＝旧排除形不导航）。
+        // 保留跳过面：reg.key 为 null＝blank 首开 stub（初始 about:blank 语义，
+        // 无装载面可导航）——已装载窗（key 在场）一律导航。
+        // https://html.spec.whatwg.org/multipage/window-object.html#window-open-steps
+        if (_zwOpenHref !== 'about:blank' || _zwReg.key != null) {
           try {
             globalThis.__zwAuxOpenSeq = (globalThis.__zwAuxOpenSeq | 0) + 1;
             var _zwRegKey = _zwReg.key || ('__zwAuxOpen:' + globalThis.__zwAuxOpenSeq);
