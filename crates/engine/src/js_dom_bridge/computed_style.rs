@@ -2405,7 +2405,7 @@ fn animation_range_offset_computed(off: &str, font_size_px: f64) -> String {
 /// ——alpha 用最短十进制 roundtrip 形（Chrome 计算值序列化口径；u8 无法精确保存
 /// 0.5*255=127.5，3 位四舍五入曾读 'rgba(0, 0, 255, 0.502)'，editing/run 值命令
 /// 语料 forecolor qV 面实证；复用 canvas serialize_alpha 同一算法）。
-fn color_to_css(c: &zero_render_foundation::color::Color) -> String {
+pub(crate) fn color_to_css(c: &zero_render_foundation::color::Color) -> String {
     if c.a == 255 {
         format!("rgb({}, {}, {})", c.r, c.g, c.b)
     } else {

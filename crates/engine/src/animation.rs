@@ -896,6 +896,17 @@ pub(crate) fn compose_animation_value(
     }
     match name {
         "text-shadow" | "box-shadow" => format!("{u}, {animated}"),
+        "fill-opacity" | "flood-opacity" | "stop-opacity" | "stroke-opacity" => {
+            match (parse_svg_opacity(u), parse_svg_opacity(animated)) {
+                (Some(up), Some(av)) => crate::js_dom_bridge::computed_style::format_num((up + av).clamp(0.0, 1.0), ""),
+                _ => animated.to_string(),
+            }
+        }
+        "stroke-miterlimit" => match (parse_f64(u), parse_f64(animated)) {
+            (Some(up), Some(av)) => crate::js_dom_bridge::computed_style::format_num((up + av).max(1.0), ""),
+            _ => animated.to_string(),
+        },
+        "stroke-dasharray" => animated.to_string(),
         // 刀 FAM-F：aspect-ratio 不可加（css-values-4 §combine-ratio not-additive）
         // → add/accumulate 合成无定义，有效关键帧值＝underlying（web-animations-1
         // §5.4.2/§5.5 composite-against-underlying 先于插值；WPT ANIMCOMP 期望
@@ -2047,17 +2058,9 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
             None if t >= 0.5 => to.to_string(),
             None => from.to_string(),
         },
-        "opacity" => {
-            let parse_opacity_ep = |s: &str| -> Option<f64> {
-                let t = s.trim();
-                if let Some(p) = t.strip_suffix('%') {
-                    p.trim().parse::<f64>().ok().map(|v| v / 100.0)
-                } else {
-                    t.parse::<f64>().ok()
-                }
-            };
-            let from_f = parse_opacity_ep(from).unwrap_or(1.0);
-            let to_f = parse_opacity_ep(to).unwrap_or(1.0);
+        "opacity" | "fill-opacity" | "flood-opacity" | "stop-opacity" | "stroke-opacity" => {
+            let from_f = parse_svg_opacity(from).unwrap_or(1.0);
+            let to_f = parse_svg_opacity(to).unwrap_or(1.0);
             format!("{:.4}", lerp(from_f, to_f, t))
         }
         // R3882：`background` 简写常见于 @keyframes（如 `from { background: green }`），
@@ -2248,6 +2251,16 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         // `<length>` 值域，`normal` ≡ 0px 等价参与插值）——CA/WA 车道与
         // strict 臂（CT consult）同函数零漂移；em/%/calc 端点 None 回落
         // 既有离散翻转（css-values-4 §8.5.6 ≥0.5 → to）。
+        "stroke-dasharray" => match interpolate_dasharray(from, to, t) {
+            Some(v) => v,
+            None if t >= 0.5 => to.to_string(),
+            None => from.to_string(),
+        },
+        "stroke-miterlimit" => match (parse_f64(from), parse_f64(to)) {
+            (Some(f), Some(s)) => format!("{:.4}", lerp(f, s, t).max(1.0)),
+            _ if t >= 0.5 => to.to_string(),
+            _ => from.to_string(),
+        },
         "letter-spacing" | "word-spacing" => match interpolate_spacing_lp(property, from, to, t) {
             Some(v) => v,
             None if t >= 0.5 => to.to_string(),
@@ -3848,10 +3861,16 @@ fn add_track_token(u: &str, a: &str) -> String {
 
 pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: &str, t: f64) -> Option<String> {
     match property {
-        "opacity" => {
+        "opacity" | "fill-opacity" | "flood-opacity" | "stop-opacity" | "stroke-opacity" => {
+            let fa = parse_svg_opacity(from)?;
+            let ta = parse_svg_opacity(to)?;
+            Some(format!("{:.4}", lerp(fa, ta, t)))
+        }
+        "stroke-dasharray" => interpolate_dasharray(from, to, t),
+        "stroke-miterlimit" => {
             let fa = parse_f64(from)?;
             let ta = parse_f64(to)?;
-            Some(format!("{:.4}", lerp(fa, ta, t)))
+            Some(format!("{:.4}", lerp(fa, ta, t).max(1.0)))
         }
         // r80 刀 R2：text-decoration-color 进色对臂（css-text-decor-3
         // §text-decoration-color-property <color> 值域可插值；generator 端点
@@ -5562,6 +5581,128 @@ fn interpolate_transform_origin_axes(from: &str, to: &str, t: f64) -> Option<Str
         }
     }
     Some(out)
+}
+
+/// SVG presentation properties whose computed declaration is stored in
+/// `svg_presentation_decl` (style-system k277 table) instead of a typed field.
+fn is_svg_presentation_prop(name: &str) -> bool {
+    matches!(
+        name,
+        "alignment-baseline"
+            | "baseline-shift"
+            | "color-interpolation-filters"
+            | "dominant-baseline"
+            | "fill-opacity"
+            | "fill-rule"
+            | "flood-color"
+            | "flood-opacity"
+            | "glyph-orientation-vertical"
+            | "kerning"
+            | "lighting-color"
+            | "stop-color"
+            | "stop-opacity"
+            | "stroke-dasharray"
+            | "stroke-dashoffset"
+            | "stroke-linecap"
+            | "stroke-linejoin"
+            | "stroke-miterlimit"
+            | "stroke-opacity"
+            | "text-anchor"
+    )
+}
+
+fn parse_svg_opacity(s: &str) -> Option<f64> {
+    let t = s.trim();
+    if let Some(p) = t.strip_suffix('%') {
+        p.trim().parse::<f64>().ok().map(|v| v / 100.0)
+    } else {
+        t.parse::<f64>().ok()
+    }
+}
+
+fn parse_dasharray_list(s: &str) -> Option<Vec<(f64, char)>> {
+    let t = s.trim();
+    if t.is_empty() || t.eq_ignore_ascii_case("none") {
+        return None;
+    }
+    let mut out = Vec::new();
+    for part in t.split(',') {
+        let p = part.trim();
+        if p.is_empty() {
+            return None;
+        }
+        if let Some(v) = p.strip_suffix('%') {
+            out.push((v.trim().parse::<f64>().ok()?, '%'));
+        } else if let Some(v) = p.strip_suffix("px") {
+            out.push((v.trim().parse::<f64>().ok()?, 'p'));
+        } else {
+            out.push((p.parse::<f64>().ok()?, 'p'));
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+fn render_dasharray_value(v: f64, unit: char) -> String {
+    format!("{}{}", format_interp_num(v), if unit == '%' { "%" } else { "px" })
+}
+
+fn interpolate_dasharray(from: &str, to: &str, t: f64) -> Option<String> {
+    let fa = parse_dasharray_list(from)?;
+    let ta = parse_dasharray_list(to)?;
+    fn gcd(a: usize, b: usize) -> usize {
+        if b == 0 { a } else { gcd(b, a % b) }
+    }
+    let n = fa.len() * ta.len() / gcd(fa.len(), ta.len());
+    if n > 64 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let (fv, fu) = fa[i % fa.len()];
+        let (tv, tu) = ta[i % ta.len()];
+        if fu != tu {
+            return None;
+        }
+        out.push(render_dasharray_value(lerp(fv, tv, t), fu));
+    }
+    Some(out.join(", "))
+}
+
+fn svg_presentation_anim_css(name: &str, value: &str) -> Option<String> {
+    use crate::js_dom_bridge::computed_style::{color_to_css, format_num};
+    match name {
+        "stop-color" | "flood-color" | "lighting-color" => {
+            let (r, g, b, a) = parse_color(value);
+            let c = zero_render_foundation::color::Color {
+                r: r.clamp(0.0, 255.0).round() as u8,
+                g: g.clamp(0.0, 255.0).round() as u8,
+                b: b.clamp(0.0, 255.0).round() as u8,
+                a: (a.clamp(0.0, 1.0) * 255.0).round() as u8,
+            };
+            Some(color_to_css(&c))
+        }
+        "fill-opacity" | "flood-opacity" | "stop-opacity" | "stroke-opacity" => {
+            parse_svg_opacity(value).map(|v| format_num(v.clamp(0.0, 1.0), ""))
+        }
+        "stroke-miterlimit" => parse_f64(value).map(|v| format_num(v.max(1.0), "")),
+        "stroke-dasharray" => {
+            if value.trim().eq_ignore_ascii_case("none") {
+                Some("none".to_string())
+            } else {
+                let list = parse_dasharray_list(value)?;
+                Some(
+                    list.iter()
+                        .map(|(v, u)| render_dasharray_value(*v, *u))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                )
+            }
+        }
+        _ => {
+            let v = value.trim();
+            (!v.is_empty()).then_some(v.to_ascii_lowercase())
+        }
+    }
 }
 
 /// r80 刀 R2：LP 逐 token 严格插值共享体——1-2 token、token 数恒等 ∧ 全 token
@@ -9035,6 +9176,13 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
     use zero_css_parser::values::ColorValue;
     use zero_css_parser::values::LengthValue;
     use zero_style_system::property::types::FlexBasisValue;
+
+    if is_svg_presentation_prop(name) {
+        if let Some(v) = svg_presentation_anim_css(name, value) {
+            std::sync::Arc::make_mut(&mut style.svg_presentation_decl).insert(name.to_string(), v);
+        }
+        return;
+    }
 
     match name {
         // k157（css-mixins shadow-animations × css-properties-values-api-1
