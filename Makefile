@@ -3025,3 +3025,10 @@ fetch-wpt-scroll-animations:
 
 testharness-scroll-animations: target-disk-guard fetch-wpt-scroll-animations target/test-guard zero-wpt-runner-release
 	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),1500) -- ./target/release/zero-wpt-runner testharness-scroll-animations $(if $(FILTER),$(FILTER),)
+
+# W3C WebXR Device API + WebXR Testing API（webxr/ 语料）。
+fetch-wpt-webxr:
+	bash tests/wpt-runner/scripts/fetch-webxr-subset.sh
+
+testharness-webxr: target-disk-guard fetch-wpt-webxr target/test-guard zero-wpt-runner-release
+	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),1800) -- ./target/release/zero-wpt-runner testharness-webxr $(if $(FILTER),$(FILTER),)

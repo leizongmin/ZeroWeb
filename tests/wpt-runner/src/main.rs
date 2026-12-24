@@ -57,6 +57,7 @@ mod testharness_webnn;
 mod testharness_webrtc;
 mod testharness_webusb;
 mod testharness_webvtt;
+mod testharness_webxr;
 mod testharness_workers;
 mod testharness_xhtml_syntax;
 mod wpt_file_loader;
@@ -142,6 +143,7 @@ Commands:
   testharness-mediacapture-streams Run imported mediacapture-streams/ testharness cases
   testharness-webusb Run imported webusb/ testharness cases (WICG WebUSB API)
   testharness-webvtt Run imported webvtt/ testharness cases (W3C WebVTT)
+  testharness-webxr Run imported webxr/ testharness cases (W3C WebXR Device API)
   testharness-media-recorder Run imported mediacapture-record/ testharness cases (W3C MediaStream Recording)
   testharness-ai Run imported ai/ testharness cases (Built-in AI Web APIs)
   testharness-encrypted-media Run imported encrypted-media/ testharness cases (W3C EME Clear Key)
@@ -746,6 +748,9 @@ fn run_main() {
         }),
         "testharness-webvtt" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_webvtt::run_webvtt_cases(wpt_root, filter)
+        }),
+        "testharness-webxr" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_webxr::run_webxr_cases(wpt_root, filter)
         }),
         "testharness-media-recorder" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_media_recorder::run_media_recorder_cases(wpt_root, filter)

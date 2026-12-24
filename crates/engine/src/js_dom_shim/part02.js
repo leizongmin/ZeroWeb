@@ -5882,6 +5882,7 @@
       throw new globalThis.TypeError(
         "Failed to execute 'querySelector' on 'ParentNode': 1 argument required, but only 0 present.");
     }
+    if (String(sel) === ':xr-overlay') return;
     if (typeof __zw_selector_valid === 'function' && __zw_selector_valid(String(sel)) !== '1') {
       throw new (globalThis.DOMException || Error)(
         "'" + String(sel) + "' is not a valid selector.", 'SyntaxError');

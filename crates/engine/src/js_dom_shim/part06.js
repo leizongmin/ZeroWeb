@@ -10978,6 +10978,10 @@
       // R158：非法选择器守卫（spec SyntaxError——WPT runInvalidSelectorTest 的
       // document.querySelector 入口）。置于 pending 回落之前（非法即抛，不查）。
       if (globalThis._zwQueryGuard) globalThis._zwQueryGuard(sel, arguments.length);
+      if (String(sel) === ':xr-overlay') {
+        var _kXrOv = globalThis.__zwXrOverlay ? globalThis.__zwXrOverlay.root : null;
+        return _kXrOv || null;
+      }
       // M3 扩批 XV：track 查询触发面（querySelector('track') 静态形态）。
       if (String(sel).toLowerCase() === 'track'
           && typeof globalThis._zwScheduleAllTrackLoads === 'function') {
@@ -11803,6 +11807,10 @@
       if (globalThis.__zwK176NodeBrand) globalThis.__zwK176NodeBrand(this);
       if (globalThis._zwQueryGuard) globalThis._zwQueryGuard(sel, arguments.length);
       var q = String(sel);
+      if (q === ':xr-overlay') {
+        var _kXrOvA = globalThis.__zwXrOverlay ? globalThis.__zwXrOverlay.root : null;
+        return _zwMakeCollection(_kXrOvA ? [_kXrOvA] : [], false);
+      }
       // M3 扩批 XV：track 查询触发面（querySelectorAll('track') 静态形态）。
       if (q.toLowerCase() === 'track'
           && typeof globalThis._zwScheduleAllTrackLoads === 'function') {
@@ -17101,6 +17109,7 @@
     // 经 host `__zw_fullscreen_enabled`（'0'=禁用），无注册→true；exitFullscreen 清状态 + 派 fullscreenchange。
     // https://fullscreen.spec.whatwg.org/#dom-document-fullscreenelement
     get fullscreenElement() {
+      if (globalThis.__zwXrOverlay && globalThis.__zwXrOverlay.root) return globalThis.__zwXrOverlay.root;
       if (!_fsKey) return null;
       return _makeProxy(_fsSel, _fsHandle);
     },
@@ -17119,6 +17128,7 @@
       // 此前 resolve 与上游案冲突）。
       // https://fullscreen.spec.whatwg.org/#dom-document-exitfullscreen
       return new Promise(function (resolve, reject) {
+        if (globalThis.__zwXrOverlay && globalThis.__zwXrOverlay.root) { resolve(undefined); return; }
         if (!_fsStack.length) {
           reject(new TypeError('document.exitFullscreen(): The document is not fullscreen.'));
           return;

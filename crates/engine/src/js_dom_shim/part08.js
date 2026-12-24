@@ -392,7 +392,7 @@
             });
           },
           restoreContext: function () {
-            if (!state._lost || state._restoreSuppressed) return;
+            if (!state._lost) return;
             state._lost = false;
             state._restoreSuppressed = false;
             state._lostErrPending = false;
@@ -1333,10 +1333,11 @@
   // canvas toDataURL/painter 桥共用同一 bitmap——canvas 单上下文类型语义下
   // 无 2d/webgl 并存面）。'webgl2' 实例面远期（M4 挂账评估）——现仅接口对象
   // 存在（idlharness 资产面），getContext('webgl2') 返 null。
-  globalThis._zwMakeCtxWebGL = function (hostHandle, width, height, canvasEl) {
-    var ctx = Object.create(globalThis.WebGLRenderingContext.prototype);
+  globalThis._zwMakeCtxWebGL = function (hostHandle, width, height, canvasEl, ifaceName) {
+    var _want2 = (ifaceName === _ZW_IFACE2 && globalThis.WebGL2RenderingContext);
+    var ctx = Object.create((_want2 ? globalThis.WebGL2RenderingContext : globalThis.WebGLRenderingContext).prototype);
     ctx._zwGlCtx = true;
-    ctx._zwGlIface = _ZW_IFACE;
+    ctx._zwGlIface = _want2 ? _ZW_IFACE2 : _ZW_IFACE;
     ctx._handle = String(hostHandle);
     ctx._zwGlState = {
       _err: 0,
@@ -1366,7 +1367,7 @@
         alpha: true, depth: true, stencil: false, antialias: true,
         premultipliedAlpha: true, preserveDrawingBuffer: false,
         powerPreference: 'default', failIfMajorPerformanceCaveat: false,
-        desynchronized: false
+        desynchronized: false, xrCompatible: false
       },
       _frontFace: 0x0901,       // CCW（Table 6.10）
       _cullFaceMode: 0x0405,    // BACK

@@ -9301,6 +9301,23 @@ pub fn generate_js_dom_shim() -> &'static str {
         s.push_str(include_str!("js_dom_shim/part49-scroll-keyframes.js"));
         // part50（2026-12-24）：ScrollTimeline writing-mode currentTime / ViewTimeline.getCurrentTime。
         s.push_str(include_str!("js_dom_shim/part50-scroll-timeline-api.js"));
+        // part51 + part52（2026-12-24）：W3C WebXR Device API 与 WebXR Testing API。
+        s.push_str(include_str!("js_dom_shim/part51-webxr-math.js"));
+        s.push_str(include_str!("js_dom_shim/part52-webxr.js"));
+        // part53（2026-12-24）：WebXR Hit Test Module（regular / transient input 虚拟世界射线命中）。
+        s.push_str(include_str!("js_dom_shim/part53-webxr-hit-test.js"));
+        // part54（2026-12-24）：WebXR Anchors + Light Estimation。
+        s.push_str(include_str!("js_dom_shim/part54-webxr-anchors-light.js"));
+        // part55（2026-12-24）：WebXR Layers（WebGL/Media binding + composition layers）。
+        s.push_str(include_str!("js_dom_shim/part55-webxr-layers.js"));
+        // part56（2026-12-24）：WebXR Depth Sensing（CPU + WebGL depth information）。
+        s.push_str(include_str!("js_dom_shim/part56-webxr-depth.js"));
+        // part57（2026-12-24）：WebXR Plane Detection（XRPlane / detectedPlanes / initiateRoomCapture）。
+        s.push_str(include_str!("js_dom_shim/part57-webxr-plane.js"));
+        // part59（2026-12-24）：WebXR Hand Input 模块 + DOM Overlay onbeforexrselect 属性。
+        s.push_str(include_str!("js_dom_shim/part59-webxr-hand-input.js"));
+        // part58（2026-12-24）：WebXR IDL 接口链后修（对齐 part18 微任务包装后的全局构造器）。
+        s.push_str(include_str!("js_dom_shim/part58-webxr-idl-relink.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

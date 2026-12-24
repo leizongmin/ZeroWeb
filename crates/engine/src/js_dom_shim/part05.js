@@ -18885,17 +18885,19 @@
       // globalThis._zwMakeCtxWebGL 建 WebGL 上下文（同一 host 2d 位图作 drawing
       // buffer）；'webgl2' 实例面 M4 挂账 → null（接口对象已注册）。
       var t = String(type);
-      if (t === 'webgl' || t === 'experimental-webgl') {
+      if (t === 'webgl' || t === 'experimental-webgl' || t === 'webgl2') {
         // HTML spec canvas.getContext：上下文类型冲突（已持 2d）→ null；同类型复用。
-        if (el._ctx) return el._ctx._zwCtxType === 'webgl' ? el._ctx : null;
+        var wantG5 = (t === 'webgl2') ? 'webgl2' : 'webgl';
+        if (el._ctx) return el._ctx._zwCtxType === wantG5 ? el._ctx : null;
         if (typeof globalThis._zwMakeCtxWebGL !== 'function' ||
             typeof __zw_canvas_op !== 'function') return null;
         var idG = __zw_canvas_op('0', 'getContext2d', String(el.width), String(el.height),
           'srgb', 'unorm8');
         if (!idG || String(idG).charAt(0) === '!') return null;
         var wctx = globalThis._zwMakeCtxWebGL(String(idG),
-          Math.min(el.width | 0, 16384), Math.min(el.height | 0, 16384), el); // MAX_CANVAS_DIM（canvas.rs）对齐
-        wctx._zwCtxType = 'webgl';
+          Math.min(el.width | 0, 16384), Math.min(el.height | 0, 16384), el,
+          wantG5 === 'webgl2' ? 'WebGL2RenderingContext' : 'WebGLRenderingContext'); // MAX_CANVAS_DIM（canvas.rs）对齐
+        wctx._zwCtxType = wantG5;
         el._ctx = wctx;
         // R57 painter 桥（part04 DOM canvas 同语义）：clear() 光栅化落同一 host
         // 位图，经 data-zw-canvas-ctx 出页面图元。
@@ -18904,7 +18906,7 @@
         }
         return wctx;
       }
-      if (t !== '2d') return null; // 仅 2d/webgl；其余类型（webgl2/bitmaprenderer 等）defer
+      if (t !== '2d') return null; // 仅 2d/webgl/webgl2；其余类型（bitmaprenderer 等）defer
       // s334：CanvasRenderingContext2DSettings 字典转换——spec getContext 步每次调用
       // 都执行（创建相与缓存相均跑成员 Get；成员按字母序：alpha → colorSpace（枚举
       // ToString 可观察）→ desynchronized → willReadFrequently；undefined/null →
@@ -20290,7 +20292,20 @@
     // R34xx（worker canvas-context）：OffscreenCanvas.getContext 的 contextId 为
     // WebIDL 枚举（OffscreenCanvasContextId）——缺参/未知值（'2D'/''）→ **TypeError**
     //（worker 变体断言；与 HTMLCanvasElement 的 null 语义不同）。
-    if (arguments.length === 0 || String(type) !== '2d') {
+    var _ocT = arguments.length === 0 ? '' : String(type);
+    if (_ocT === 'webgl' || _ocT === 'experimental-webgl' || _ocT === 'webgl2') {
+      var _ocWant = _ocT === 'webgl2' ? 'webgl2' : 'webgl';
+      if (this._ctx) return this._ctx._zwCtxType === _ocWant ? this._ctx : null;
+      if (typeof globalThis._zwMakeCtxWebGL !== 'function' || typeof __zw_canvas_op !== 'function') return null;
+      var _ocId = __zw_canvas_op('0', 'getContext2d', String(this.width), String(this.height), 'srgb', 'unorm8');
+      if (!_ocId || String(_ocId).charAt(0) === '!') return null;
+      var _ocCtx = globalThis._zwMakeCtxWebGL(String(_ocId), Math.min(this.width | 0, 16384), Math.min(this.height | 0, 16384), this,
+        _ocWant === 'webgl2' ? 'WebGL2RenderingContext' : 'WebGLRenderingContext');
+      _ocCtx._zwCtxType = _ocWant;
+      this._ctx = _ocCtx;
+      return _ocCtx;
+    }
+    if (arguments.length === 0 || _ocT !== '2d') {
       throw new TypeError('OffscreenCanvas.getContext: unsupported context type');
     }
     if (this._ctx) return this._ctx;

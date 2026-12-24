@@ -1358,11 +1358,12 @@
               // 位图作 drawing buffer，clear() 光栅化/painter 桥/toDataURL 共链路）；
               // 'webgl2' 实例面 M4 挂账 → null（接口对象已注册）。
               var t = String(type);
-              if (t === 'webgl' || t === 'experimental-webgl') {
+              if (t === 'webgl' || t === 'experimental-webgl' || t === 'webgl2') {
                 // HTML spec canvas.getContext：上下文类型冲突（已持 2d）→ null；
                 // 同类型复用（per-element 缓存语义同 2d）。
+                var wantG = (t === 'webgl2') ? 'webgl2' : 'webgl';
                 var cur = _zwCanvasCtx[key];
-                if (cur) return cur._zwCtxType === 'webgl' ? cur : null;
+                if (cur) return cur._zwCtxType === wantG ? cur : null;
                 if (typeof globalThis._zwMakeCtxWebGL !== 'function' ||
                     typeof __zw_canvas_op !== 'function') return null;
                 var cwG = _zwCanvasDim(sel, handle, 'width', 300);
@@ -1371,14 +1372,15 @@
                 if (!idG || String(idG).charAt(0) === '!') return null;
                 var wctx = globalThis._zwMakeCtxWebGL(String(idG),
                   Math.min(cwG | 0, 16384), Math.min(chG | 0, 16384), // MAX_CANVAS_DIM（canvas.rs）对齐
-                  sel ? _makeProxy(sel, null) : _makeProxy(null, handle));
-                wctx._zwCtxType = 'webgl';
+                  sel ? _makeProxy(sel, null) : _makeProxy(null, handle),
+                  wantG === 'webgl2' ? 'WebGL2RenderingContext' : 'WebGLRenderingContext');
+                wctx._zwCtxType = wantG;
                 _zwCanvasCtx[key] = wctx;
                 if (handle) __zw_set_attr_handle(handle, 'data-zw-canvas-ctx', String(idG));
                 else __zw_set_attr(sel, 'data-zw-canvas-ctx', String(idG));
                 return wctx;
               }
-              if (t !== '2d') return null; // 仅 2d/webgl；其余类型（webgl2/bitmaprenderer 等）defer
+              if (t !== '2d') return null; // 仅 2d/webgl/webgl2；其余类型（bitmaprenderer 等）defer
               var cur2d = _zwCanvasCtx[key];
               if (cur2d) return cur2d._zwCtxType === 'webgl' ? null : cur2d;
               if (typeof __zw_canvas_op !== 'function') return null;
@@ -8381,6 +8383,9 @@
         //    调用后 fullscreenElement 同步保持 null（document-fullscreen-element 案时序断言）。
         if (prop === 'requestFullscreen') {
           return function(options) {
+            if (globalThis.__zwXrOverlay && globalThis.__zwXrOverlay.root) {
+              return Promise.reject(new TypeError('Fullscreen cannot be changed while a DOM overlay XR session is active.'));
+            }
             // ① options 成员校验/读取（WebIDL 字典转换先于算法体，promise-returning → 异常走
             // rejected promise）：非字典参数（string/number，options 案「non-dictionary」）→ TypeError；
             // navigationUI 枚举 {hide,show,auto}（options 案「invalid navigationUI values」）→ 非法值
