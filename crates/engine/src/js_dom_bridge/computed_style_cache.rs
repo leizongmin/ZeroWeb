@@ -1743,29 +1743,37 @@ pub(super) fn computed_style_by_handle(
                     // k186：抑制位 take（consult 构建位消费，js_anim 先答短路
                     // 亦不漏）——真置位跳过本 lane 单值臂（% 基不定恒终值）。
                     let transition_declined = super::transition_registry::take_pair_fold_declined();
-                    let c = super::js_anim_registry::query_override_for_handle(handle, prop, s, sibling)
-                        .or_else(|| {
-                            if transition_declined {
-                                None
-                            } else {
-                                super::transition_registry::query_override_for_handle(handle, prop, s, sibling)
-                            }
-                        })
-                        // CSS Animations 声明式咨询（wptfyi-css 刀 E，2026-11-17）——
-                        // handle 通道同镜像；无动画 O(1) None。刀 K1：doc+styles 在场
-                        // 传父 computed（'inherit' 端点解析源；根元素父为 Document 无
-                        // 样式 → None 回落 initial 同式）。
-                        .or_else(|| {
-                            super::cssa_registry::query_override_for_handle(
-                                handle,
-                                prop,
-                                s,
-                                doc.parent_node(nid).and_then(|pid| styles.get(&pid)),
-                                // k240：sibling ctx（:1028 咨询点既有值——cssa
-                                // 通道此前缺位，动画值 tree-counting 预折失声根因）。
-                                sibling,
-                            )
-                        });
+                    let c = super::js_anim_registry::query_override_for_handle(
+                        handle,
+                        prop,
+                        s,
+                        // 刀 k38434：父 computed（关键帧 inherit/unset 端点解析源，
+                        // 下方 cssa 刀 K1 同款）。
+                        doc.parent_node(nid).and_then(|pid| styles.get(&pid)),
+                        sibling,
+                    )
+                    .or_else(|| {
+                        if transition_declined {
+                            None
+                        } else {
+                            super::transition_registry::query_override_for_handle(handle, prop, s, sibling)
+                        }
+                    })
+                    // CSS Animations 声明式咨询（wptfyi-css 刀 E，2026-11-17）——
+                    // handle 通道同镜像；无动画 O(1) None。刀 K1：doc+styles 在场
+                    // 传父 computed（'inherit' 端点解析源；根元素父为 Document 无
+                    // 样式 → None 回落 initial 同式）。
+                    .or_else(|| {
+                        super::cssa_registry::query_override_for_handle(
+                            handle,
+                            prop,
+                            s,
+                            doc.parent_node(nid).and_then(|pid| styles.get(&pid)),
+                            // k240：sibling ctx（:1028 咨询点既有值——cssa
+                            // 通道此前缺位，动画值 tree-counting 预折失声根因）。
+                            sibling,
+                        )
+                    });
                     // k239：transform 咨询串 gCS 读面 matrix 升形（分通道补面）。
                     // k38406：csm 口径跳过升形——computedStyleMap computed 面保
                     // 函数列表形（css-transforms-2 computed value = as specified）。

@@ -24045,10 +24045,27 @@
                 }
               } catch (_eIR1b) {}
               if (_irGV && globalThis.__zwCssColorNeedsPlain(_irGV)) {
+                // 刀k38434：动画 consult 活跃期不抢答——inline 现代色形声明 +
+                // 运行中 transition/animation 时宿主答案 = 插值产物（css-color-4
+                // §12.4 canonical 串化），plain 静态重算 = 级联终值遮蔽动画值
+                //（color-interpolation CT color() 对 got=raw to 勘形实证：
+                // __zwPlainComputed 解 color(srgb…) 抢答、rgb 空格形解不出
+                // 回落宿主——同页两形一红一绿即此臂证）。transition/jsanim/
+                // cssa 三注册表任一活跃即让位宿主读数；宿主未注册（polyfill）
+                // 保持既有抢答零漂移。
+                var _k38434Act = false;
                 try {
-                  var _pcGV2 = globalThis.__zwPlainComputed(elt, kp);
-                  if (_pcGV2 !== '') return _pcGV2;
-                } catch (_ePC3) {}
+                  var _k38434Id = hdl || sel;
+                  if (_k38434Id && typeof __zw_anim_consult_active === 'function') {
+                    _k38434Act = !!__zw_anim_consult_active(String(_k38434Id), kp);
+                  }
+                } catch (_eK38434Act) {}
+                if (!_k38434Act) {
+                  try {
+                    var _pcGV2 = globalThis.__zwPlainComputed(elt, kp);
+                    if (_pcGV2 !== '') return _pcGV2;
+                  } catch (_ePC3) {}
+                }
               }
             }
             // wptfyi-css 组E（css-color-3 §opacity computed）：宿主对 opacity
@@ -24182,10 +24199,21 @@
             }
           } catch (_eIR2b) {}
           if (_irV && globalThis.__zwCssColorNeedsPlain(_irV)) {
+            // 刀k38434：动画 consult 活跃期不抢答（同 getPropertyValue 臂刀注——
+            // test_computed_value 走 `gCS[prop]` 直取形同病同治）。
+            var _k38434Act2 = false;
             try {
-              var _pcV2 = globalThis.__zwPlainComputed(elt, _kpC);
-              if (_pcV2 !== '') return _pcV2;
-            } catch (_ePC4) {}
+              var _k38434Id2 = hdl || sel;
+              if (_k38434Id2 && typeof __zw_anim_consult_active === 'function') {
+                _k38434Act2 = !!__zw_anim_consult_active(String(_k38434Id2), _kpC);
+              }
+            } catch (_eK38434Act2) {}
+            if (!_k38434Act2) {
+              try {
+                var _pcV2 = globalThis.__zwPlainComputed(elt, _kpC);
+                if (_pcV2 !== '') return _pcV2;
+              } catch (_ePC4) {}
+            }
           }
         }
         // wptfyi-css 组E：opacity 数学形宿主抢答覆盖（同 getPropertyValue 臂——

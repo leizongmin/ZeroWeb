@@ -326,6 +326,11 @@ pub fn convert_predefined_to_srgb(space: &str, c0: f64, c1: f64, c2: f64) -> Opt
             let (x, y, z) = mat3_mul(XYZ_D50_TO_D65, c0, c1, c2);
             mat3_mul(XYZ_TO_SRGB, x, y, z)
         }
+        // 刀 k38434：动画 canonical 插值产物 ColorFunction(oklab)（engine
+        // animation.rs 写槽，静态 color() 语法白名单无此空间）paint 回退通道
+        // ——此前落 None（下游回退黑），动画中程值绘制失真。
+        // <https://drafts.csswg.org/css-color-4/#ok-lab>
+        "oklab" => oklab_to_linear_srgb(c0, c1, c2),
         _ => return None,
     };
     Some((linear_srgb_to_u8(lr), linear_srgb_to_u8(lg), linear_srgb_to_u8(lb)))

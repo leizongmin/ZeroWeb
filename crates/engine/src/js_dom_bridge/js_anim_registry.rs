@@ -99,6 +99,17 @@ pub fn clear_all() {
     CLOCK.with(|cell| *cell.borrow_mut() = AnimationClock::new());
 }
 
+/// 刀 k38434：元素动画条目在场探测（shim DC-2 plain 抢答让位门，见
+/// part01.js gCS proxy getPropertyValue 同名刀注）。身份级匹配（条目持
+/// sel/hnd 双身份；属性粒度在 clock tick 层，门语义「有动画即让位」足够）。
+pub fn has_entry_for(identity: &str) -> bool {
+    ENTRIES.with(|cell| {
+        cell.borrow()
+            .iter()
+            .any(|e| e.sel.as_deref() == Some(identity) || e.hnd.as_deref() == Some(identity))
+    })
+}
+
 /// shimming 侧 `__zw_js_anim_register`：登记动画（keyframes 文本经合成
 /// `@keyframes` 解析进独立时钟）。返回注册表 id（0 = 失败）。
 pub fn register(sel: Option<&str>, hnd: Option<&str>, spec_json: &str) -> u64 {
@@ -382,19 +393,23 @@ pub fn query_override_for_sel(
     sel: &str,
     prop: &str,
     base: &ComputedStyle,
+    parent: Option<&ComputedStyle>,
     sibling: Option<(u64, u64)>,
 ) -> Option<String> {
-    query_core(Some(sel), None, prop, base, sibling)
+    query_core(Some(sel), None, prop, base, parent, sibling)
 }
 
 /// gCS handle 通道咨询（`__zw_get_computed_style_by_handle` 视图序列化点前）。
+/// 刀 k38434：`parent` 为父元素 computed（关键帧 `inherit`/继承属性 `unset`
+/// 端点咨询期解析源，与 cssa 刀 K1 同形沿 gCS 读点传入；无父 lane 传 None）。
 pub fn query_override_for_handle(
     hnd: &str,
     prop: &str,
     base: &ComputedStyle,
+    parent: Option<&ComputedStyle>,
     sibling: Option<(u64, u64)>,
 ) -> Option<String> {
-    query_core(None, Some(hnd), prop, base, sibling)
+    query_core(None, Some(hnd), prop, base, parent, sibling)
 }
 
 /// KC-5-r72 pair 端点对咨询（handle 通道，2026-11-24）：命中 width/height 动画
@@ -537,6 +552,7 @@ fn query_core(
     hnd: Option<&str>,
     prop: &str,
     base: &ComputedStyle,
+    parent: Option<&ComputedStyle>,
     sibling: Option<(u64, u64)>,
 ) -> Option<String> {
     if !ENTRIES.with(|cell| !cell.borrow().is_empty()) {
@@ -621,6 +637,12 @@ fn query_core(
                 if base.ua_revert_values.is_some() {
                     clock.resolve_revert_keyframes(e.clock_id, base);
                 }
+                // 刀 k38434：`inherit`/继承属性 `unset` 端点 start 期 parent=None
+                // 保持原文（k320 同合同）——咨询持父 computed 补解析（css-cascade-4
+                // §inheritance：inherit＝父 computed，元素自有声明不涉入；
+                // handle/sel lane 沿 gCS 读点传父，无父 lane 回落 base 同式近似）。
+                // 幂等，解析先于 tick。
+                clock.resolve_keyword_endpoints(e.clock_id, base, parent);
                 let t = entry_eval_time(&mut clock, e, now);
                 // fallback 检测（A/B 定谳 2026-11-15，REGRESSED=245 归因）：开区间
                 // 进度内 raw 恒等端点原文 = 引擎未真插值（关键字/calc-size/url 等

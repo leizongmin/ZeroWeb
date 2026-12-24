@@ -42,8 +42,8 @@ use zero_style_system::ComputedStyle;
 use super::computed_style::serialize_computed_property_with_sibling;
 use super::js_anim_registry::canonicalize;
 use crate::animation::{
-    AnimationClock, InterpolatedProperty, apply_timing_function, interpolate_property_value,
-    interpolate_property_value_strict,
+    AnimationClock, InterpolatedProperty, apply_timing_function, interpolate_color_canonical,
+    interpolate_property_value, interpolate_property_value_strict,
 };
 
 /// kc5r84 face 指纹（wptfyi-css，2026-11-24）：`columns` 简写扇出 reset-only
@@ -997,6 +997,14 @@ fn register_property_if_changed(
     } else {
         interpolate_property_value_strict(property, &from, &to, 0.5).is_some()
     };
+    // 求值面诊断（ZW_CT_REG_DEBUG 门，刀k38434）：登记端点/strict 探针/放行域
+    // 直读——color() 跨空间对 CT 车道不启动勘形用（census got=raw to 逐面归因）。
+    if std::env::var("ZW_CT_REG_DEBUG").is_ok() {
+        eprintln!(
+            "[zw-ct-reg] prop={property} from={from:?} to={to:?} strict_ok={strict_ok} \
+             allow_discrete={allow_discrete} fold={fold_continuous} symbolic={symbolic_domain} dur={duration} delay={delay}"
+        );
+    }
     if !allow_discrete && !strict_ok && !fold_continuous && !symbolic_domain {
         return false;
     }
@@ -1036,6 +1044,18 @@ fn register_property_if_changed(
 /// §getAnimations：元素上运行中的 CSSTransition 与 Animation 一并返回）。
 /// 内部哨兵名，真实页面不读该属性。
 pub const SURFACE_SENTINEL: &str = "__zw_transitions";
+
+/// 刀 k38434：活跃过渡条目探测（shim DC-2 plain 抢答让位门，见 part01.js
+/// gCS proxy getPropertyValue 同名刀注）。两 world 同 identity 任一未完结
+/// 条目匹配 property 即真；完结条目不算（gCS 终态 echo 语义，抢答无扰）。
+pub fn has_active_entry(identity: &str, prop: &str) -> bool {
+    let now = MONOTONIC_START.elapsed().as_secs_f64();
+    ENTRIES.with(|cell| {
+        cell.borrow()
+            .iter()
+            .any(|e| e.identity == identity && e.property == prop && now - e.start_s < e.delay_s + e.duration_s)
+    })
+}
 
 /// 活跃过渡条目快照（getAnimations 浮出面，刀 TB）。仅含未完结条目
 ///（css-transitions-1 §animations：local time ≥ delay+duration 即 finish——
@@ -1500,6 +1520,13 @@ fn query_core(
                     //（:981）已滤离散对，异常臂只对可插值对生效。
                     | "transform"
             )
+            // 刀 k38434（css-color-4 §12.4）：color 跨空间对 at(1) 期望插值臂
+            // canonical 终形——任一端点非 legacy 形的过渡完结值 = OKLab 插值产物
+            // 串化（`color(srgb 0 0 0)`→`rgb(255 255 255)` at(1) 期望
+            // `oklab(1 0 0)`，echo 级联形 `rgb(255, 255, 255)` 欠 canonical 位，
+            // color-interpolation.html CT 勘形实证）；双 legacy 对 canonical None
+            // → 门原样回落 echo 零扰动（legacy 完结值恒等 to，echo 形正确）。
+            && !(prop == "color" && interpolate_color_canonical(&e.from, &e.to, 1.0).is_some())
         {
             return None;
         }

@@ -315,7 +315,7 @@ pub(super) fn innertext_bulk_styles_doc(
                     if let Some(v) = super::computed_style_cache::query_style_override(sel, prop) {
                         return Some(v);
                     }
-                    if let Some(v) = super::js_anim_registry::query_override_for_sel(sel, prop, style, None) {
+                    if let Some(v) = super::js_anim_registry::query_override_for_sel(sel, prop, style, parent, None) {
                         return Some(v);
                     }
                     if let Some(v) = super::transition_registry::query_override_for_sel(sel, prop, style, None) {
@@ -2431,6 +2431,24 @@ fn color_to_css(c: &zero_render_foundation::color::Color) -> String {
 /// <https://drafts.csswg.org/css-color-4/#computed-colors>
 fn color_computed_to_css(c: &ColorValue, element_color: &ColorValue) -> String {
     match c {
+        // 刀 k38434：动画 canonical 插值产物 ColorFunction(oklab) 保自形回读
+        //（css-color-4 §serializing-oklab-oklch：L/a/b number 形 6 位有效数字
+        // 去尾零、alpha<1 附 ` / A`）。该空间仅产自动画插值写槽（静态 color()
+        // 语法白名单无 oklab，css-color-4 §9.1 预定义站集），故 echo 自形零
+        // 既有面扰动。
+        // <https://drafts.csswg.org/css-color-4/#serializing-oklab-oklch>
+        ColorValue::ColorFunction(f) if f.space.as_ref() == "oklab" => {
+            let mut s = format!(
+                "oklab({} {} {})",
+                format_num(f.comps[0], ""),
+                format_num(f.comps[1], ""),
+                format_num(f.comps[2], "")
+            );
+            if f.alpha < 1.0 {
+                s.push_str(&format!(" / {}", format_num(f.alpha, "")));
+            }
+            s
+        }
         ColorValue::ColorFunction(f) if f.space.as_ref() == "srgb" => color_function_to_css(f),
         ColorValue::Mix(spec) if spec.space == ColorMixSpace::Srgb => {
             let colors: Vec<zero_render_foundation::color::Color> = spec

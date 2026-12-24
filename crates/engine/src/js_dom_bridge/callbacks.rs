@@ -3559,7 +3559,9 @@ pub fn register_dom_callbacks(
                 // js_anim 先答短路亦不漏）——真置位跳过本 lane 单值臂（% 基
                 // 不定未启动过渡恒终值，gCS 回落静态终值）。
                 let transition_declined = super::transition_registry::take_pair_fold_declined();
-                let consult = super::js_anim_registry::query_override_for_sel(sel, prop, style, *sibling)
+                // 刀 k38434：parent=None（下方 cssa 命中臂同口径——本 lane 不持
+                // 父 computed，端点解析走 base 同式近似）。
+                let consult = super::js_anim_registry::query_override_for_sel(sel, prop, style, None, *sibling)
                     .or_else(|| {
                         // CSS Transition 咨询（wptfyi-css Transition 通道刀，2026-11-16）——同
                         // jsanim consult 位镜像：活跃过渡条目按墙钟插值覆盖，表空 O(1) None。
@@ -3878,7 +3880,9 @@ pub fn register_dom_callbacks(
             }
             // WAAPI JS 动画注册表咨询（同 cache-hit 臂）——以新算基样式查覆盖值，
             // 条目照常入缓存（基样式缓存零污染）。
-            let anim_override = super::js_anim_registry::query_override_for_sel(sel, prop, &entry.0, entry.1);
+            // 刀 k38434：父 computed（下方 cssa 刀 K1 同款——'inherit' 端点解析源）。
+            let anim_override =
+                super::js_anim_registry::query_override_for_sel(sel, prop, &entry.0, parent_style.as_ref(), entry.1);
             // CSS Transition 咨询（同 cache-hit 臂镜像）——以新算基样式查覆盖值。
             let trans_override = super::transition_registry::query_override_for_sel(sel, prop, &entry.0, entry.1);
             // CSS Animations 声明式咨询（同 cache-hit 臂镜像，刀 E）；刀 K1 传父
@@ -4383,6 +4387,28 @@ pub fn register_dom_callbacks(
 
     // s161（html-semantics M2）：动态元素 handle gCS 通道——`getComputedStyle(el)` 对
     // `createElement` 产物（`__zwHandle` 身份，无 `__zwSelector`）的路由面。shim 侧
+    // 刀 k38434：动画 consult 活跃探测（shim DC-2 plain 抢答让位门）——inline
+    // 现代色形声明 + 运行中 transition/animation 时宿主 gCS 答案 = 插值产物
+    //（css-color-4 §12.4 canonical 串化），shim plain 静态重算 = 级联终值会
+    // 遮蔽动画值（color-interpolation CT color() 对 got=raw to 勘形实证）。
+    // js_anim/cssa 条目在场（身份级）或 transition 未完结条目匹配属性即真。
+    // 宿主未注册（polyfill/WebView）→ 空串让 shim 保持既有抢答（零漂移）。
+    sandbox.register_callback(
+        "__zw_anim_consult_active",
+        Box::new(|args| {
+            let Some(id) = args.first().map(String::as_str) else {
+                return String::new();
+            };
+            let Some(prop) = args.get(1).map(String::as_str) else {
+                return String::new();
+            };
+            let active = super::js_anim_registry::has_entry_for(id)
+                || super::cssa_registry::has_entry_for(id)
+                || super::transition_registry::has_active_entry(id, prop);
+            if active { "1".to_string() } else { String::new() }
+        }),
+    );
+
     // 无 sel 有 handle 时走本回调：host 在 handle 视图槽（[`HANDLE_VIEW_CACHE`]，键
     // 同查询视图代际 + applied 游标 + css/adopted）内 parse 基座 + 权威全量 applier
     // 重放 pending 区间 `[applied..count)`（s143 同窗）后级联查值。s166/R51c：跨批

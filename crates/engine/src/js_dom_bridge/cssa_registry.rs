@@ -92,6 +92,17 @@ pub fn clear_all() {
     FEED_HASHES.with(|cell| cell.borrow_mut().clear());
 }
 
+/// 刀 k38434：元素动画条目在场探测（shim DC-2 plain 抢答让位门，见
+/// part01.js gCS proxy getPropertyValue 同名刀注）。两 world 同 identity 键
+/// 任一在场即真。
+pub fn has_entry_for(identity: &str) -> bool {
+    ENTRIES.with(|cell| {
+        let entries = cell.borrow();
+        entries.contains_key(&(World::Gen, identity.to_string()))
+            || entries.contains_key(&(World::View, identity.to_string()))
+    })
+}
+
 /// k333：喂入驱动的真实 start 失效——逐名内容指纹比对，内容换代的名字移除其
 /// 记录（sync harness 每 at 同名重注入锚回 now；pump 级重建重喂同内容零动作，
 /// 异步页 load 时刻记录幸存）。首见名不失效（喂入序晚于管线 start 的页不丢）。

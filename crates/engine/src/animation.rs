@@ -504,12 +504,19 @@ fn resolve_keyframe_keywords(
                     }
                 }
             } else if v.eq_ignore_ascii_case("inherit") || (v.eq_ignore_ascii_case("unset") && inherited) {
-                let fallback = ComputedStyle::default();
-                let src = parent.unwrap_or(&fallback);
-                let inh =
-                    crate::js_dom_bridge::computed_style::serialize_computed_property_with_sibling(src, name, None);
-                if !inh.is_empty() {
-                    *value = inh;
+                // 刀 k38434：parent 缺席（WAAPI 装载窗，FIXME(kf-inherit-waapi)
+                // 同域）保持关键词原文——k320 revert 同款首咨询补解析合同
+                //（js_anim `resolve_keyword_endpoints` 以本元素 computed base
+                // 定继承基值）。此前盲落 default 样式串化＝继承属性取初值黑，
+                // unset=inherit 语义错基值（color-interpolation 页 WAAPI
+                // unset→green 组根因：期蓝→绿、got 黑→绿）。parent 在场（CSSA
+                // /管线 start）既有解析零漂移。
+                if let Some(src) = parent {
+                    let inh =
+                        crate::js_dom_bridge::computed_style::serialize_computed_property_with_sibling(src, name, None);
+                    if !inh.is_empty() {
+                        *value = inh;
+                    }
                 }
             } else if let Some(style) = underlying {
                 // 刀 A3r：值内嵌 currentcolor 的列表端点 start 时以元素
@@ -1764,14 +1771,19 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
             }
             let from_c = parse_color(from);
             let to_c = parse_color(to);
-            // 刀 k38388 slice-1b：`color()` 函数形端点对走 OKLab 插值空间
-            //（css-color-4 §12.3 默认插值空间；rgb 形端点对保持 sRGB gamma
-            // lerp——语料 rgb↔rgb 中间 t 无键检验，零扰动）。
-            let (r, g, b, a) = if from.contains("color(") || to.contains("color(") {
-                lerp_color_oklab(from_c, to_c, t)
-            } else {
-                lerp_color(from_c, to_c, t)
-            };
+            // 刀 k38434（css-color-4 §12.4）：`color` 属性跨空间端点对（任一端
+            // color()/oklab() 非 legacy 形）走 canonical OKLab 预乘插值＋oklab()
+            // 自形串化——此前 contains("color(") 判别连 parse_color 对 color()
+            // 串垃圾解析落黑一并退役（插值读数恒错）。非 color 属性（背景/边框
+            // 等色族）不进门：applier 对应槽无 oklab 保形臂，保持既有径零漂移。
+            // rgb 形端点对保持 sRGB gamma lerp（语料 rgb↔rgb 中间 t 无键检验，
+            // 零扰动）。
+            if property == "color"
+                && let Some(v) = interpolate_color_canonical(from, to, t)
+            {
+                return v;
+            }
+            let (r, g, b, a) = lerp_color(from_c, to_c, t);
             format!(
                 "rgba({}, {}, {}, {:.2})",
                 r.clamp(0.0, 255.0).round() as u8,
@@ -3546,6 +3558,17 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
             // shorthand 复制四边逐边 lerp；任一段拒收 → None 拒登记（静态跳终值）。
             if property == "border-color"
                 && let Some(v) = interpolate_border_color_list_strict(from, to, t)
+            {
+                return Some(v);
+            }
+            // 刀 k38434（css-color-4 §12.4）：`color` 属性跨空间端点对 strict
+            // 通道（CT 端点捕获为 gCS 串化形 `color(srgb …)`）——此前
+            // parse_color_strict 只收 legacy comma rgb 串、对 color() 恒 None
+            //＝过渡不启动静态跳终值（color-interpolation 页 CT 双臂 36F 根因，
+            // 6 采样点恒读 to 值）。canonical 臂两端点全解析且任一非 legacy 形
+            // 才接管；解析失败回落 parse_color_strict 既有语义（拒登记）。
+            if property == "color"
+                && let Some(v) = interpolate_color_canonical(from, to, t)
             {
                 return Some(v);
             }
@@ -6873,6 +6896,132 @@ fn lerp_color_oklab(from: Rgba, to: Rgba, t: f64) -> Rgba {
     (enc(lr), enc(lg), enc(lb), a)
 }
 
+// 刀 k38434（css-color-4 §12.4 Interpolating non-legacy Colors）：`color` 属性
+// 跨空间端点对的 canonical 插值——任一端点为**非 legacy 形**（color() 函数 /
+// oklab() 函数）时，两端点先归一到 OKLab 坐标做预乘 alpha 插值，产物以
+// `oklab(L a b [/ α])` 自形串化（§serializing-oklab-oklch；Chromium computed
+// 口径——color-interpolation.html `rgb(0 0 0)`↔`color(srgb 1 1 1)` 组期望
+// `oklab(0.3 0 0)` 实证，含同空间 `color(srgb)`↔`color(srgb)` 对）。双 legacy
+// 形（rgb/hex/named/hsl）返回 None＝调用方走既有 sRGB gamma lerp 零漂移。
+// 端点落 `oklab(0 0 0)`/`oklab(1 0 0)` 外插采样点钳 L∈[0,1]（corpus at
+// ±0.3/1.5 组锚）；a/b 出域保真不钳（§12.4 色域外插值保真）。局限挂账：
+// lab()/lch()/oklch() 端点未接（lab D50 白点、极坐标 hue 插值另刀——corpus
+// animation 页无此形端点，见 color-interpolation 全量组清单）。
+// <https://drafts.csswg.org/css-color-4/#interpolation-space>
+
+/// `oklab(L a b [/ α])` 文本端点解析（刀 k38434）：L % 基 1、a/b % 基 0.4、
+/// alpha % 基 1（css-color-4 §8.3）；L 计算值期钳 [0,1]、a/b 不钳。
+/// <https://drafts.csswg.org/css-color-4/#specifying-oklab-oklch>
+fn parse_oklab_endpoint(s: &str) -> Option<(f64, f64, f64, f64)> {
+    let body = s.trim().strip_prefix("oklab(")?.strip_suffix(')')?;
+    let body = body.trim();
+    let (comp_part, alpha) = match body.split_once('/') {
+        Some((c, a)) => (c.trim(), a.trim()),
+        None => (body, "1"),
+    };
+    let mut it = comp_part.split_whitespace();
+    let l_tok = it.next()?;
+    let a_tok = it.next()?;
+    let b_tok = it.next()?;
+    if it.next().is_some() {
+        return None;
+    }
+    let pct_of = |tok: &str, base: f64| -> Option<f64> {
+        let t = tok.trim();
+        if let Some(p) = t.strip_suffix('%') {
+            Some(p.trim().parse::<f64>().ok()? / 100.0 * base)
+        } else {
+            Some(t.parse::<f64>().ok()?)
+        }
+    };
+    let l = pct_of(l_tok, 1.0)?.clamp(0.0, 1.0);
+    let a = pct_of(a_tok, 0.4)?;
+    let b = pct_of(b_tok, 0.4)?;
+    let alpha = pct_of(alpha, 1.0)?.clamp(0.0, 1.0);
+    Some((l, a, b, alpha))
+}
+
+/// 刀 k38434 端点归一：任一色形 → (OKLab 坐标, 是否非 legacy 形)。`color()`
+/// 函数形坐标走 srgb 站分量传递函数链（其余预定义站经 to_srgb_rgba u8 折返
+/// 近似——动画语料端点全 srgb，宽 gamut 精度另刀）；`oklab()` 形走
+/// [`parse_oklab_endpoint`]；legacy 形（rgb/hex/named/hsl/currentcolor 等）
+/// 经 resolve → u8 折返（预乘插值端点既有解析臂同语义）。解析失败返 None。
+fn color_endpoint_oklab(s: &str) -> Option<((f64, f64, f64, f64), bool)> {
+    use zero_render_foundation::color_space::{linear_srgb_to_oklab, srgb_decode};
+    let to_oklab_u8 = |r: u8, g: u8, b: u8, a: u8| -> ((f64, f64, f64, f64), bool) {
+        let (l, ca, cb) = linear_srgb_to_oklab(
+            srgb_decode(r as f64 / 255.0),
+            srgb_decode(g as f64 / 255.0),
+            srgb_decode(b as f64 / 255.0),
+        );
+        ((l, ca, cb, a as f64 / 255.0), false)
+    };
+    if s.trim().to_ascii_lowercase().starts_with("oklab(") {
+        return parse_oklab_endpoint(s).map(|c| (c, true));
+    }
+    match zero_css_parser::values::parse_color(s)? {
+        zero_css_parser::values::ColorValue::ColorFunction(f) => {
+            if f.space.as_ref() == "srgb" {
+                let (l, a, b) = linear_srgb_to_oklab(
+                    srgb_decode(f.comps[0]),
+                    srgb_decode(f.comps[1]),
+                    srgb_decode(f.comps[2]),
+                );
+                Some(((l, a, b, f.alpha), true))
+            } else {
+                let (r, g, b8, alpha) = f.to_srgb_rgba()?;
+                Some((to_oklab_u8(r, g, b8, alpha).0, true))
+            }
+        }
+        c => {
+            let resolved = crate::resolve_color_current(&c, &zero_css_parser::values::ColorValue::CurrentColor);
+            Some(to_oklab_u8(resolved.r, resolved.g, resolved.b, resolved.a))
+        }
+    }
+}
+
+/// 刀 k38434 canonical 插值入口（`color` 属性臂专用）：任一端点非 legacy 形
+/// 才接管（双 legacy 形返 None＝调用方既有 sRGB 臂），两端点归一 OKLab 坐标
+/// 做预乘 lerp（[`lerp_color_oklab`] 同语义）＋ oklab() 自形串化
+///（[`crate::js_dom_bridge::computed_style::format_num`] 6 位有效数字去尾零，
+/// −0 归 "0"——normalizeValue 对裸 "-0" 不归一）。
+pub(crate) fn interpolate_color_canonical(from: &str, to: &str, t: f64) -> Option<String> {
+    // OPTIMIZATION: 双 legacy 形廉价早退（无分配前缀/子串判定）——legacy 对插值
+    // 热路径（rgb↔rgb 逐 tick）零新增解析成本；任一端含 color(/oklab( 才付两端
+    // 点解析。判定为超集近似（大小写不敏感、畸形 color( 串也进门）——门内
+    // [`color_endpoint_oklab`] 解析失败仍返 None 回落既有臂，语义不变。
+    let non_legacy = |s: &str| -> bool {
+        let b = s.trim().as_bytes();
+        (b.len() >= 6 && b[..6].eq_ignore_ascii_case(b"oklab("))
+            || b.windows(6).any(|w| w.eq_ignore_ascii_case(b"color("))
+    };
+    if !non_legacy(from) && !non_legacy(to) {
+        return None;
+    }
+    let ((fl, fa, fb, falpha), f_non_legacy) = color_endpoint_oklab(from)?;
+    let ((tl, ta, tb, talpha), t_non_legacy) = color_endpoint_oklab(to)?;
+    if !f_non_legacy && !t_non_legacy {
+        return None;
+    }
+    let a = lerp(falpha, talpha, t).clamp(0.0, 1.0);
+    let chan =
+        |fc: f64, tc: f64, ff: f64, tf: f64| -> f64 { if a <= 1e-6 { 0.0 } else { lerp(fc * ff, tc * tf, t) / a } };
+    let num = |v: f64| format!("{} ", crate::js_dom_bridge::computed_style::format_num(v, ""));
+    let mut s = String::from("oklab(");
+    s.push_str(&num(chan(fl, tl, falpha, talpha).clamp(0.0, 1.0)));
+    s.push_str(&num(chan(fa, ta, falpha, talpha)));
+    s.push_str(&num(chan(fb, tb, falpha, talpha)));
+    s.pop();
+    if a < 1.0 {
+        s.push_str(&format!(
+            " / {}",
+            crate::js_dom_bridge::computed_style::format_num(a, "")
+        ));
+    }
+    s.push(')');
+    Some(s)
+}
+
 // 刀 A3r（wptfyi-css，2026-11-18）：shadow 列表端点内嵌 currentcolor 的 start
 // 时预解析——interpolate_property_value 为纯字符串函数无元素上下文，
 // currentcolor 端点必须在 keyframe 装载时以元素 computed color 定死
@@ -7102,6 +7251,46 @@ impl AnimationClock {
                         // 首咨询补解析——revert 同合同先例，幂等：解析后端点全 Px
                         // 显色，重读恒等）。
                         *p_value = resolved;
+                    }
+                }
+            }
+        }
+    }
+
+    /// 刀 k38434（css-cascade-4 §default）：WAAPI 通道 start 期 parent=None
+    ///（[`resolve_keyframe_keywords`] 保持 `inherit` / 继承属性 `unset` 端点
+    /// 原文）——首 gCS 咨询补解析。继承基值取 `parent` 该属性 computed 串化
+    ///（css-cascade-4 §inheritance：inherit＝父元素 computed value——元素
+    /// 自有声明不涉入；k38434 修订：handle/sel lane 沿 gCS 读点传父 computed，
+    /// `.target` 自有色 ≠ 父色勘形实证，`None` lane 维持 base 近似，
+    /// FIXME(kf-inherit-waapi) 随本刀收窄至无父通道）。就地解析活跃实例
+    /// keyframes 克隆（k320 同款，注册表零污染）；解析后端点非关键词，重复
+    /// 调用幂等。tick 仅在 query_core 内驱动，本解析恒先于插值。
+    /// <https://drafts.csswg.org/css-cascade-4/#default>
+    /// <https://drafts.csswg.org/css-cascade-4/#inheritance>
+    pub fn resolve_keyword_endpoints(&mut self, clock_id: u64, base: &ComputedStyle, parent: Option<&ComputedStyle>) {
+        let Some(states) = self.active_animations.get_mut(&clock_id) else {
+            return;
+        };
+        for state in states.iter_mut() {
+            for point in state.keyframes.iter_mut() {
+                for (p_name, p_value) in point.properties.iter_mut() {
+                    let v = p_value.trim();
+                    // start 通道已解析 initial/非继承 unset（无元素依赖），
+                    // 本解析只收 `inherit` / 继承属性 `unset` 两形残留。
+                    let inherited = zero_style_system::PropertyRegistry::is_inherited(p_name);
+                    let is_inherit =
+                        v.eq_ignore_ascii_case("inherit") || (v.eq_ignore_ascii_case("unset") && inherited);
+                    if is_inherit {
+                        let Some(src) = parent.or(Some(base)) else {
+                            continue;
+                        };
+                        let inh = crate::js_dom_bridge::computed_style::serialize_computed_property_with_sibling(
+                            src, p_name, None,
+                        );
+                        if !inh.is_empty() {
+                            *p_value = inh;
+                        }
                     }
                 }
             }
@@ -8635,13 +8824,27 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
             );
         }
         "color" => {
-            let (r, g, b, a) = parse_color(value);
-            style.color = ColorValue::Rgba(
-                r.clamp(0.0, 255.0).round() as u8,
-                g.clamp(0.0, 255.0).round() as u8,
-                b.clamp(0.0, 255.0).round() as u8,
-                (a.clamp(0.0, 1.0) * 255.0).round() as u8,
-            );
+            // 刀 k38434：canonical 插值产物 oklab() 串保自形落槽（ColorFunction
+            // oklab 空间——gCS 串化臂 echo `oklab(L a b)`，css-color-4
+            // §serializing-oklab-oklch）；parse_color 对 oklab() 宽松塌黑会毁
+            // 插值读数回读。非 oklab 形既有 parse_color 臂零漂移。
+            if let Some((l, a2, b2, alpha)) = parse_oklab_endpoint(value) {
+                style.color = ColorValue::ColorFunction(Box::new(
+                    zero_css_parser::values::ColorFunctionSpec {
+                        space: "oklab".into(),
+                        comps: [l, a2, b2],
+                        alpha,
+                    },
+                ));
+            } else {
+                let (r, g, b, a) = parse_color(value);
+                style.color = ColorValue::Rgba(
+                    r.clamp(0.0, 255.0).round() as u8,
+                    g.clamp(0.0, 255.0).round() as u8,
+                    b.clamp(0.0, 255.0).round() as u8,
+                    (a.clamp(0.0, 1.0) * 255.0).round() as u8,
+                );
+            }
         }
         // 刀 I D 臂（css-animations applier 补缺）：border-color 写达四边 color 槽
         // ——与静态声明 apply 同语义。此前无臂 → 动画 border-color 输出静默丢弃
@@ -9967,6 +10170,202 @@ mod tests {
     }
 
     #[test]
+    /// 刀 k38434（css-color-4 §12.4）：`color` 属性跨空间端点对 canonical OKLab
+    /// 插值＋oklab() 自形串化（lenient CSSA/WAAPI 通道）——含同空间 color(srgb)
+    /// 对（Chromium 口径）与端点钳制采样点（corpus at ±0.3/1.5 组）；legacy 对
+    /// 与非 color 属性色族零漂移。
+    fn test_k38434_cross_space_canonical_interp() {
+        // color-interpolation.html 组6：rgb(0 0 0) → color(srgb 1 1 1)（harness 口径比较）
+        assert_eq!(
+            harness_normalize(&interpolate_property_value(
+                "color",
+                "rgb(0 0 0)",
+                "color(srgb 1 1 1)",
+                0.3
+            )),
+            harness_normalize("oklab(0.3 0 0)")
+        );
+        assert_eq!(
+            harness_normalize(&interpolate_property_value(
+                "color",
+                "rgb(0 0 0)",
+                "color(srgb 1 1 1)",
+                0.0
+            )),
+            harness_normalize("oklab(0 0 0)")
+        );
+        assert_eq!(
+            harness_normalize(&interpolate_property_value(
+                "color",
+                "rgb(0 0 0)",
+                "color(srgb 1 1 1)",
+                1.0
+            )),
+            harness_normalize("oklab(1 0 0)")
+        );
+        assert_eq!(
+            harness_normalize(&interpolate_property_value(
+                "color",
+                "rgb(0 0 0)",
+                "color(srgb 1 1 1)",
+                -0.3
+            )),
+            harness_normalize("oklab(0 0 0)")
+        );
+        assert_eq!(
+            harness_normalize(&interpolate_property_value(
+                "color",
+                "rgb(0 0 0)",
+                "color(srgb 1 1 1)",
+                1.5
+            )),
+            harness_normalize("oklab(1 0 0)")
+        );
+        // 组8：同空间 color(srgb) ↔ color(srgb) 亦走 OKLab（Chromium 口径）。
+        assert_eq!(
+            harness_normalize(&interpolate_property_value(
+                "color",
+                "color(srgb 0 0 0)",
+                "color(srgb 1 1 1)",
+                0.6
+            )),
+            harness_normalize("oklab(0.6 0 0)")
+        );
+        // oklab() 文本端点同非 legacy 形。
+        assert_eq!(
+            harness_normalize(&interpolate_property_value(
+                "color",
+                "oklab(0 0 0)",
+                "oklab(1 0 0)",
+                0.5
+            )),
+            harness_normalize("oklab(0.5 0 0)")
+        );
+        // legacy 对零漂移（sRGB gamma lerp 既有形）。
+        assert_eq!(
+            interpolate_property_value("color", "rgb(0, 0, 255)", "rgb(0, 128, 0)", 0.3),
+            "rgba(0, 38, 179, 1.00)"
+        );
+        // 非 color 属性色族不进门（applier 对应槽无 oklab 保形臂）。
+        assert_eq!(
+            interpolate_property_value("background-color", "rgb(0 0 0)", "color(srgb 1 1 1)", 0.3),
+            "rgba(0, 0, 0, 1.00)"
+        );
+    }
+
+    #[test]
+    /// 刀 k38434 strict 通道（CT）：color() 端点对受理并产 canonical 串（此前
+    /// parse_color_strict 拒收＝过渡不启动）；legacy 对既有语义不变。
+    fn test_k38434_strict_cross_space() {
+        assert_eq!(
+            harness_normalize(
+                &interpolate_property_value_strict("color", "rgb(0, 0, 0)", "color(srgb 1 1 1)", 0.3)
+                    .expect("跨空间对受理")
+            ),
+            harness_normalize("oklab(0.3 0 0)")
+        );
+        assert!(
+            interpolate_property_value_strict("color", "rgb(0, 0, 0)", "color(srgb 1 1 1", 0.3).is_none(),
+            "畸形 color( 端点拒登记"
+        );
+        assert!(
+            interpolate_property_value_strict("outline-color", "rgb(0, 0, 0)", "color(srgb 1 1 1)", 0.5).is_none(),
+            "非 color 属性不进门（保持既有拒登记语义）"
+        );
+    }
+
+    #[test]
+    /// 刀 k38434 oklab() 文本端点解析钉（% 基 L=1/a·b=0.4/alpha=1，L 钳 [0,1]）。
+    fn test_k38434_parse_oklab_endpoint() {
+        assert_eq!(parse_oklab_endpoint("oklab(0.3 0 0)"), Some((0.3, 0.0, 0.0, 1.0)));
+        // 10%/100.0*0.4 的 f64 精度：期望值用同一算式写全精度，不做 epsilon 比较
+        assert_eq!(
+            parse_oklab_endpoint("oklab(50% 10% -10% / 50%)"),
+            Some((0.5, 0.1 * 0.4, -(0.1 * 0.4), 0.5))
+        );
+        assert_eq!(parse_oklab_endpoint("oklab(120% 0 0)"), Some((1.0, 0.0, 0.0, 1.0)));
+        assert_eq!(parse_oklab_endpoint("rgb(0, 0, 0)"), None);
+        assert_eq!(parse_oklab_endpoint("oklab(0.1 0)"), None, "通道数不足拒收");
+    }
+
+    #[test]
+    /// 刀 k38434 applier＋gCS 回读保形闭环：oklab() 串落槽 ColorFunction(oklab)、
+    /// 串化 echo `oklab(L a b)`（css-color-4 §serializing-oklab-oklch）。
+    fn test_k38434_apply_serialize_oklab_roundtrip() {
+        let mut st = ComputedStyle::default();
+        AnimationClock::apply_to_computed_style(
+            &[InterpolatedProperty {
+                name: "color".to_string(),
+                value: "oklab(0.3 0 0)".to_string(),
+            }],
+            &mut st,
+        );
+        assert_eq!(
+            crate::js_dom_bridge::computed_style::serialize_computed_property_with_sibling(&st, "color", None),
+            "oklab(0.3 0 0)"
+        );
+        // legacy 串既有臂零漂移。
+        let mut st2 = ComputedStyle::default();
+        AnimationClock::apply_to_computed_style(
+            &[InterpolatedProperty {
+                name: "color".to_string(),
+                value: "rgb(0, 128, 0)".to_string(),
+            }],
+            &mut st2,
+        );
+        assert_eq!(
+            crate::js_dom_bridge::computed_style::serialize_computed_property_with_sibling(&st2, "color", None),
+            "rgb(0, 128, 0)"
+        );
+    }
+
+    #[test]
+    /// 刀 k38434（css-cascade-4 §default）：WAAPI 装载窗 parent=None——继承属性
+    /// `unset` 端点保持原文，首咨询 [`AnimationClock::resolve_keyword_endpoints`]
+    /// 以父元素 computed 补解析后 tick 产真插值。此前 start 盲落 default 黑基值
+    /// ＝黑→绿。
+    fn test_k38434_waapi_unset_resolves_inherited_base() {
+        let mut clock = AnimationClock::new();
+        let rule = make_keyframes(
+            "unsetkf",
+            vec![
+                (0.0, vec![("color", "unset")]),
+                (100.0, vec![("color", "rgb(0, 128, 0)")]),
+            ],
+        );
+        clock.register_keyframes(&rule);
+        assert!(clock.start_animation_with_underlying(
+            1,
+            &AnimationConfig {
+                iteration_composite: false,
+                name: "unsetkf".to_string(),
+                duration: 2.0,
+                delay: 0.0,
+                timing_function: TimingFunctionValue::Linear,
+                iteration_count: Some(1.0),
+                direction: AnimationDirectionValue::Normal,
+                fill_mode: AnimationFillModeValue::None,
+                current_time: 0.0,
+                composition: AnimationCompositionValue::Replace,
+                underlying_values: HashMap::new(),
+            },
+            None,
+            None,
+        ));
+        // parent：父元素 computed color = 蓝（css-cascade-4 §inheritance 解析源）。
+        let mut base = ComputedStyle::default();
+        base.color = zero_css_parser::values::ColorValue::Rgba(0, 0, 255, 255);
+        clock.resolve_keyword_endpoints(1, &ComputedStyle::default(), Some(&base));
+        // p=0.25（t=0.5s / dur 2s）：blue→green sRGB lerp = (0, 32, 191.25)。
+        let props = clock.tick(1, 0.5);
+        let color = props
+            .iter()
+            .find(|p| p.name == "color")
+            .expect("unset 端点解析后应产出 color 插值");
+        assert_eq!(color.value, "rgba(0, 32, 191, 1.00)");
+    }
+
+    #[test]
     /// 严格通道探针：outline 宽度/偏移可插值对 Some、accent 色对 Some、
     /// 非色对 None（不启动过渡——css-transitions §starting-of-transitions）。
     fn test_oa1_strict_probes() {
@@ -11152,6 +11551,52 @@ mod tests {
         let ser =
             crate::js_dom_bridge::computed_style::serialize_computed_property_with_sibling(&style, "columns", None);
         assert_eq!(ser, "100px / 200px");
+    }
+
+    /// 辅助：模拟 WPT harness roundNumbers（css/support/interpolation-testcommon.js）：
+    /// 串内十进制数字四舍五入到 2 位小数、去尾零、`-0` 归 `0`。k38434 oklab 断言
+    /// 按 harness 口径比较（引擎 6 位有效数字串化的 ~1e-8 白端点矩阵残差被
+    /// harness 2 位小数吸收，与 Chromium 同判）。
+    fn harness_normalize(s: &str) -> String {
+        let mut out = String::with_capacity(s.len());
+        let mut rest = s;
+        while !rest.is_empty() {
+            let bytes = rest.as_bytes();
+            let mut j = 0;
+            if bytes[j] == b'-' {
+                j += 1;
+            }
+            while j < bytes.len() && bytes[j].is_ascii_digit() {
+                j += 1;
+            }
+            let is_number = j < bytes.len() && bytes[j] == b'.' && j + 1 < bytes.len() && bytes[j + 1].is_ascii_digit();
+            if is_number {
+                let mut k = j + 1;
+                while k < bytes.len() && bytes[k].is_ascii_digit() {
+                    k += 1;
+                }
+                let v: f64 = rest[..k].parse().expect("已验证数字形");
+                let mut n = format!("{v:.2}");
+                if n.contains('.') {
+                    while n.ends_with('0') {
+                        n.pop();
+                    }
+                    if n.ends_with('.') {
+                        n.pop();
+                    }
+                }
+                if n == "-0" {
+                    n = "0".to_string();
+                }
+                out.push_str(&n);
+                rest = &rest[k..];
+            } else {
+                let ch = rest.chars().next().expect("非空串已检查");
+                out.push(ch);
+                rest = &rest[ch.len_utf8()..];
+            }
+        }
+        out
     }
 
     /// 辅助：创建简单的关键帧规则。
