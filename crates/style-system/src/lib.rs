@@ -5032,7 +5032,51 @@ impl StyleSystem {
         // 结果与父表逐键相同——直接共享父 Arc。旧实现逐元素全量深拷贝（注释宣称共享
         // 实则零共享），内存随「元素数 × 继承变量数」线性膨胀（3000 元素 × 300 变量
         // 实测 293MB 保留；github.com 形态根声明主题变量、全树继承，估算上百 MB）。
-        let no_own_custom = cascaded.keys().all(|k| !k.starts_with("--"));
+        // OPTIMIZATION: 三项门控（无自身 `--` / k153 zwmt 标记 / k248 typed 注册属性）
+        // 合并为对 cascaded 的单趟扫描：旧实现分别 keys().all + iter().any + 再来
+        // iter().any，无 `--` 键页（bilibili 多数元素）仍对每个声明值做整串
+        // contains("/* zwmt */") 扫描并重复遍历 map。
+        let mut no_own_custom = true;
+        let mut own_zwmt_active = false;
+        // k248：registered `<length>` typed 求值 own 级联门——gather 缓存读写
+        // 双向旁路（同 own_zwmt_active 先例：typed 产物 font 依赖，缓存键无
+        // font 维度）。站级扫描在 gather 建成后（4.5 前，见下方 k248 块）。
+        // k263：扩数值 syntax（<number>/<integer>/<angle>/<percentage>——
+        // calc 形 font 相对单位 typed 站同域，font 基依赖同缓存旁路缘由）。
+        // k292：扩 <color>（分型门站同域——IACVT inherit 臂产物依赖父表，
+        // gather 缓存键无本元素 IACVT 维度，同旁路缘由）。
+        let mut own_typed_registered_active = false;
+        let has_registered_properties = !self.registered_properties.is_empty();
+        for (k, v) in cascaded {
+            if !k.starts_with("--") {
+                continue;
+            }
+            no_own_custom = false;
+            // k153：typed `<length>` mixin 参数绑定标记（css-parser 展开站
+            // `/* zwmt */` 尾注）在 own `--*` 级联值——gather 缓存**读写双向
+            // 旁路**（typed 计算值产物 font 依赖，缓存键无 font 维度；仿
+            // own_attr_active 旁路先例）。表级计算在 gather 建成后（下方
+            // 4.5 前）。父表值随父元素 compute 期已变换（标记已消失）。
+            if v.contains("/* zwmt */") {
+                own_zwmt_active = true;
+            }
+            if has_registered_properties
+                && !own_typed_registered_active
+                && self.registered_properties.get(k.as_str()).is_some_and(|reg| {
+                    matches!(
+                        reg.syntax.as_deref(),
+                        Some("<length>")
+                            | Some("<number>")
+                            | Some("<integer>")
+                            | Some("<angle>")
+                            | Some("<percentage>")
+                            | Some("<color>")
+                    )
+                })
+            {
+                own_typed_registered_active = true;
+            }
+        }
         let parent_shareable = no_own_custom
             && self.registered_properties.iter().all(|(name, reg)| {
                 let present = parent_custom.contains_key(name);
@@ -5044,36 +5088,6 @@ impl StyleSystem {
                     // （步骤 3）——任一成立都改变父表，不可共享。
                     !present && reg.initial_value.is_none()
                 }
-            });
-        // k153：typed `<length>` mixin 参数绑定标记（css-parser 展开站
-        // `/* zwmt */` 尾注）在 own `--*` 级联值——gather 缓存**读写双向
-        // 旁路**（typed 计算值产物 font 依赖，缓存键无 font 维度；仿
-        // own_attr_active 旁路先例）。表级计算在 gather 建成后（下方
-        // 4.5 前）。父表值随父元素 compute 期已变换（标记已消失）。
-        let own_zwmt_active = cascaded
-            .iter()
-            .any(|(k, v)| k.starts_with("--") && v.contains("/* zwmt */"));
-        // k248：registered `<length>` typed 求值 own 级联门——gather 缓存读写
-        // 双向旁路（同 own_zwmt_active 先例：typed 产物 font 依赖，缓存键无
-        // font 维度）。站级扫描在 gather 建成后（4.5 前，见下方 k248 块）。
-        // k263：扩数值 syntax（<number>/<integer>/<angle>/<percentage>——
-        // calc 形 font 相对单位 typed 站同域，font 基依赖同缓存旁路缘由）。
-        // k292：扩 <color>（分型门站同域——IACVT inherit 臂产物依赖父表，
-        // gather 缓存键无本元素 IACVT 维度，同旁路缘由）。
-        let own_typed_registered_active = !self.registered_properties.is_empty()
-            && cascaded.iter().any(|(k, _)| {
-                k.starts_with("--")
-                    && self.registered_properties.get(k).is_some_and(|reg| {
-                        matches!(
-                            reg.syntax.as_deref(),
-                            Some("<length>")
-                                | Some("<number>")
-                                | Some("<integer>")
-                                | Some("<angle>")
-                                | Some("<percentage>")
-                                | Some("<color>")
-                        )
-                    })
             });
         self.custom_properties = if parent_shareable {
             parent_custom.clone()

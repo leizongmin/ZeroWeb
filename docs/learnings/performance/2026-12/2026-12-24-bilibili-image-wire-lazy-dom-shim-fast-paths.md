@@ -352,3 +352,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - `compute_inherited_style_with_quirks` 每元素遍历全部 `known_properties()`，逐项调用 `canonical_property_name` 做字符串判定并再查 `is_inherited`，然后才对每个继承属性查 `cascaded.contains_key`；bilibili 约 1200 元素 × 数百属性，属于纯重复分类。
 - 改为 `OnceLock` 预计算 `inherited_canonical_properties()`（canonical 且继承性的已知属性切片），元素循环只保留 `cascaded.contains_key` 查询与 white-space/text-wrap/text-spacing 家族哨。
 - 验证：`zero-style-system --lib inherit` 241 项通过；`cargo fmt --all -- --check` 通过；同页探针 K3 `wall 51.3→46.9ms`、`computed 27.5→21.4ms`，大帧 `style_ms ~65.7→63–66ms`；fresh profile bilibili 3 次 `loadMs` 5978 / 5890 / 6209 ms（中位 5978ms，前轮 5931ms，页面变体带内）。
+
+## 追加：自定义属性门控合并单趟扫描
+
+- 第 4 步 gather 前有三项逐元素全表扫描：`no_own_custom`（keys `--` 判定）、`own_zwmt_active`（逐值 `contains("/* zwmt */")`）、`own_typed_registered_active`（注册属性扫描）。bilibili 多数元素无自身 `--` 声明，仍在每次样式计算对全部声明值做 `/* zwmt */` 整串查找并重复遍历 map。
+- 合并为对 `cascaded` 单趟循环：仅在键以 `--` 开头时检查 zwmt 标记与注册属性 syntax，普通声明不再付出值扫描；`parent_shareable` 判断不变。
+- 验证：`zero-style-system --lib inherit` 241 项、`var` 191 项通过；`cargo fmt --all -- --check` 通过；同页探针 K3 `wall 46.9→46.8ms`、`computed 21.4→21.2ms`（页面变体带内）；fresh profile bilibili 3 次 `loadMs` 5753 / 5797 / 5769 ms（中位 5769ms，前轮 5978ms）。
