@@ -759,3 +759,16 @@ shards:
     fetch: "fetch-wpt-media-source"
     fetch_scripts: ""
     time_limit: 1800
+  # 2026-12-24：W3C Scroll-driven Animations（scroll-animations/ 语料，
+  # 2,213 子测分母；ScrollTimeline/ViewTimeline/滚动动画状态机 + ScrollTimeline JS API）。
+  # 先覆盖 scroll-timelines / view-timelines 通道；css 属性解析面另轮扩展。
+  - name: scroll-animations
+    suites: "scroll-animations"
+    fetch: "fetch-wpt-scroll-animations"
+    fetch_scripts: ""
+    filter: "scroll-timelines/|view-timelines/"
+    result_tag: timelines
+    time_limit: 1800
+    job_timeout: 300
+    script_timeout: 600000
+    case_timeout: 30

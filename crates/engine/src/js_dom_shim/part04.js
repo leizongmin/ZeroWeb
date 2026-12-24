@@ -10931,7 +10931,15 @@
         //（playState 'running'→'finished' + finished Promise + onfinish）；R2965 起 finish 时按 fill 把末关键帧
         // 写入 inline style（终态经样式管线可见）。`sel/handle` 为闭包捕获的本元素身份，透传给 _makeAnimation。
         if (prop === 'animate') {
-          return function (keyframes, options) { return _makeAnimation(keyframes, options, sel, handle, this); };
+          return function (keyframes, options) {
+            if (options && typeof options === 'object' && options.timeline &&
+                typeof globalThis.__zwScrollAnimIsTimeline === 'function' &&
+                globalThis.__zwScrollAnimIsTimeline(options.timeline) &&
+                typeof globalThis.__zwScrollAnimAnimate === 'function') {
+              return globalThis.__zwScrollAnimAnimate(this, keyframes, options, sel, handle);
+            }
+            return _makeAnimation(keyframes, options, sel, handle, this);
+          };
         }
         // R3067：`el.getAnimations()`（Web Animations API）——返本元素动画（cancelled/idle 排除；finished 含）。
         // 读注册表在调用时（非 get-trap 时）以反映 reset 后空态 + 后续新增动画。返副本数组（防调用方 mutate 注册表）。
@@ -21048,6 +21056,12 @@
         // border-box 与旧 clientWidth 双错相消，face 修正 clientWidth 后 scrollWidth==
         // clientWidth 断言揭穿（got 44 vs expected 40）。floor 0 同 clientWidth 口径。
         if (prop === 'scrollWidth') {
+          if (globalThis.__zwScrollAnimChannel && typeof globalThis.__zwScrollAnimScrollSize === 'function') {
+            try {
+              var _saSw = globalThis.__zwScrollAnimScrollSize(_makeProxy(sel, handle), 'width');
+              if (isFinite(_saSw) && _saSw > 0) return _saSw;
+            } catch (_eSaSw) {}
+          }
           // k217：先探 scrollable overflow 真值（css-overflow-3 §scrollable；CSSOM View
           // §scrollWidth scrolling area 尺寸）——scroll container 聚合表由宿主 render 后
           // 填充（padding box ∪ 溢出子树边界）。未命中（非 scroll container / 回调缺席 /
@@ -21075,6 +21089,12 @@
           return 0;
         }
         if (prop === 'scrollHeight') {
+          if (globalThis.__zwScrollAnimChannel && typeof globalThis.__zwScrollAnimScrollSize === 'function') {
+            try {
+              var _saSh = globalThis.__zwScrollAnimScrollSize(_makeProxy(sel, handle), 'height');
+              if (isFinite(_saSh) && _saSh > 0) return _saSh;
+            } catch (_eSaSh) {}
+          }
           // k217：scrollHeight 同 scrollWidth 真值面（第二分量；css-overflow-3 §scrollable）。
           var _shId = _zwRectIdent(sel, handle);
           var _soH = (_shId && typeof __zw_getScrollOverflowArea === 'function')

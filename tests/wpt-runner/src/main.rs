@@ -44,6 +44,7 @@ mod testharness_permissions;
 mod testharness_pointerlock;
 mod testharness_py_routes;
 mod testharness_scheduler;
+mod testharness_scroll_animations;
 mod testharness_speech_api;
 mod testharness_svg;
 mod testharness_test262;
@@ -145,6 +146,7 @@ Commands:
   testharness-ai Run imported ai/ testharness cases (Built-in AI Web APIs)
   testharness-encrypted-media Run imported encrypted-media/ testharness cases (W3C EME Clear Key)
   testharness-media-source Run imported media-source/ testharness cases (W3C MSE)
+  testharness-scroll-animations Run imported scroll-animations/ testharness cases (W3C Scroll-driven Animations)
   testharness-wasm  Run pinned WebAssembly (wasm/jsapi) window testharness cases (page-wasm goal M1 / DC-1)
   testharness-wasm-core  Run imported wasm/core + wasm/webapi testharness corpus
                        (wasm-compat goal M1 / DC-2)
@@ -756,6 +758,9 @@ fn run_main() {
         }),
         "testharness-media-source" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_media_source::run_media_source_cases(wpt_root, filter)
+        }),
+        "testharness-scroll-animations" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_scroll_animations::run_scroll_animations_cases(wpt_root, filter)
         }),
         "testharness-mediacapture-streams" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_webrtc::run_mediacapture_streams_cases(wpt_root, filter)
