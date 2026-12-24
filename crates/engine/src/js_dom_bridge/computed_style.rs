@@ -16,9 +16,9 @@ use zero_css_parser::values::{
     ColorHueMethod, ColorInterpolation, ColorInterpolationSpace, ColorMixSpace, ColorValue, ConicGradient,
     ContentListItem, FlexDirectionValue, FlexWrapParsed, FloatValue, FontStyleValue, FontWeightValue,
     GradientColorStop, GradientDirection, LengthValue, ListStylePositionValue, ListStyleTypeValue, OverflowValue,
-    PolygonFillRule, PositionValue, RadialGradient, RadialShape, RadialSize, RelativeColorFunc, StepPosition,
-    TimingFunctionValue, TransformFunction, TransformValue, UnaryMathOp, VisibilityValue, eval_calc_with_context,
-    parse_animation_range_side, parse_calc, parse_length, range_offset_elides,
+    PolygonFillRule, PositionValue, RadialGradient, RadialShape, RadialSize, RcsAlpha, RcsChannel, RelativeColorFunc,
+    StepPosition, TimingFunctionValue, TransformFunction, TransformValue, UnaryMathOp, VisibilityValue,
+    eval_calc_with_context, parse_animation_range_side, parse_calc, parse_length, range_offset_elides,
 };
 use zero_dom::{Document, NodeId, NodeKind, parse_html};
 use zero_style_system::{
@@ -2470,16 +2470,50 @@ fn color_computed_to_css(c: &ColorValue, element_color: &ColorValue) -> String {
             let origin = crate::resolve_color_current(&spec.origin, element_color);
             color_srgb_form_to_css(crate::resolve_relative_color_rgb_f64(spec, origin))
         }
+        // css-color-5 §relative-colors：`color(from <origin> srgb …)` 输出形 computed 保
+        // color(srgb f64) canonical（srgb 为 0-1 恒等空间：Ref 通道 = origin 通道/255，
+        // Num 通道 0-1 直取，无往返量化——legacy rgb 输出走既有 Rgb 臂）。alpha f64
+        // 直取（Num 0-1 不经 u8 量化；paint 臂 resolve_rcs_alpha ×255 量化供渲染）。
+        // driving: color-mix-variadic-computed-integration relative-color-origin 行。
+        // <https://drafts.csswg.org/css-color-5/#relative-colors>
+        ColorValue::RelativeColor(spec)
+            if spec.func == RelativeColorFunc::Color && spec.space.as_deref() == Some("srgb") =>
+        {
+            let origin = crate::resolve_color_current(&spec.origin, element_color);
+            let chans = [
+                f64::from(origin.r) / 255.0,
+                f64::from(origin.g) / 255.0,
+                f64::from(origin.b) / 255.0,
+            ];
+            let pick = |i: usize| match spec.channels[i] {
+                RcsChannel::Ref(r) => chans[r as usize],
+                RcsChannel::Num(v) => v,
+                RcsChannel::None => 0.0,
+            };
+            let alpha = match spec.alpha {
+                RcsAlpha::Origin => f64::from(origin.a) / 255.0,
+                RcsAlpha::Num(v) => v.clamp(0.0, 1.0),
+                RcsAlpha::None => 0.0,
+            };
+            color_srgb_form_to_css([
+                pick(0).clamp(0.0, 1.0) * 255.0,
+                pick(1).clamp(0.0, 1.0) * 255.0,
+                pick(2).clamp(0.0, 1.0) * 255.0,
+                alpha,
+            ])
+        }
         _ => color_to_css(&crate::resolve_color_current(c, element_color)),
     }
 }
 
 /// [r,g,b (0-255), a (0-1)] → `color(srgb R G B[ / A])`（format_num 最短十
-/// 进制，Chromium computed 口径同 [`color_function_to_css`]；alpha∈[0,1) 附
-/// ` / a`）。
+/// 进制，Chromium computed 口径同 [`color_function_to_css`]；alpha∈[0,1) 在
+/// 括号内附 ` / A`——css-color-4 §serializing-color。刀k38438 前落在括号外，
+/// 既有语料无 alpha<1 经此路故未暴露）。
+/// <https://drafts.csswg.org/css-color-4/#serializing-color>
 fn color_srgb_form_to_css(m: [f64; 4]) -> String {
     let mut s = format!(
-        "color(srgb {} {} {})",
+        "color(srgb {} {} {}",
         format_num(m[0] / 255.0, ""),
         format_num(m[1] / 255.0, ""),
         format_num(m[2] / 255.0, "")
@@ -2487,6 +2521,7 @@ fn color_srgb_form_to_css(m: [f64; 4]) -> String {
     if m[3] < 1.0 {
         s.push_str(&format!(" / {}", format_num(m[3], "")));
     }
+    s.push(')');
     s
 }
 

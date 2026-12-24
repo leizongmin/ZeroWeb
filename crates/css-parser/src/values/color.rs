@@ -40,13 +40,13 @@ pub fn parse_color_with_scheme(value: &str, dark: bool) -> Option<ColorValue> {
     //（paint 时按元素色解析，支持 inherit 透传）。driving: css-color relative-currentcolor-*
     //（14/16 案为 identity；hsl-02 h 覆盖 / rgb-02 swap 非 identity，defer）。
     if value.to_ascii_lowercase().contains("from ") {
-        if let Some(c) = try_parse_relative_identity(value) {
+        if let Some(c) = try_parse_relative_identity(value, dark) {
             return Some(c);
         }
         // 非 identity RCS（channel 覆盖/置换）：仅 rgb/rgba/hsl/hsla + 关键字引用/数字字面量。
         // currentColor origin 保留未解析（paint 时按元素色解析，支持 inherit 透传，同 Mix）。
         // driving: css-color relative-currentcolor-rgb-02（g r b 置换）/ hsl-02（120 s l 覆盖）。
-        if let Some(c) = parse_relative_color(value) {
+        if let Some(c) = parse_relative_color(value, dark) {
             return Some(c);
         }
     }
@@ -129,7 +129,7 @@ pub fn parse_color_with_scheme(value: &str, dark: bool) -> Option<ColorValue> {
     // 值前缀含多字节字符时非 char boundary panic（driving: css-variables
     // variable-declaration-42 的 `var(--a-长-…)` 未定义变量整串落到这里）。
     if lower.starts_with("color-mix(") {
-        return parse_color_mix(value);
+        return parse_color_mix(value, dark);
     }
 
     // contrast-color() 函数（CSS Color 5 §contrast-color）：contrast-color(<color>)。
@@ -804,8 +804,10 @@ fn split_top_level_ws(s: &str) -> Vec<&str> {
 /// 色相插值法（shorter/longer/increasing/decreasing hue，默认 shorter）。分量
 /// `<color> [<百分比>]`，顶层逗号分隔 N 段（N ≥ 1），百分比省略按 spec 归一
 ///（css-color-5 §color-mix normalization；权重展开在求值侧）。currentColor 保留未解析
-///（paint 时按元素色解析）。driving: color-computed-color-mix-function N 参行。
-fn parse_color_mix(value: &str) -> Option<ColorValue> {
+///（paint 时按元素色解析）。分量内 `light-dark(L, D)` 按 `dark` 取支（apply 期按元素
+/// used color-scheme 重解析）。driving: color-computed-color-mix-function N 参行 /
+/// color-mix-variadic-{computed-integration,invalidation} light-dark 行。
+fn parse_color_mix(value: &str, dark: bool) -> Option<ColorValue> {
     let start = value.find('(')?;
     let end = value.rfind(')')?;
     let inner = strip_css_comments(value.get(start + 1..end)?);
@@ -820,11 +822,11 @@ fn parse_color_mix(value: &str) -> Option<ColorValue> {
     loop {
         match top_level_byte_index(seg, b',') {
             Some(idx) => {
-                sides.push(parse_color_mix_component(seg[..idx].trim())?);
+                sides.push(parse_color_mix_component(seg[..idx].trim(), dark)?);
                 seg = seg[idx + 1..].trim();
             }
             None => {
-                sides.push(parse_color_mix_component(seg)?);
+                sides.push(parse_color_mix_component(seg, dark)?);
                 break;
             }
         }
@@ -889,20 +891,21 @@ fn parse_color_mix_space(s: &str) -> Option<(ColorMixSpace, crate::values::parse
 }
 
 /// 解析 color-mix 单分量：`<color>` 或 `<color> <百分比>`（CSS Color 4 空白语法）。
-fn parse_color_mix_component(s: &str) -> Option<ColorMixComponent> {
+/// 分量色经 `parse_color_with_scheme`（`dark` 传播——分量可含 `light-dark()`）。
+fn parse_color_mix_component(s: &str, dark: bool) -> Option<ColorMixComponent> {
     let s = s.trim();
     // 末尾百分比：最后一个**顶层**空白之后是 `<num>%`。
     if let Some(ws) = trailing_percentage_pos(s) {
         let color_str = s[..ws].trim();
         let pct_str = s[ws..].trim();
         let pct = parse_color_mix_percentage(pct_str)?;
-        let color = parse_color(color_str)?;
+        let color = parse_color_with_scheme(color_str, dark)?;
         return Some(ColorMixComponent {
             color,
             percentage: Some(pct),
         });
     }
-    let color = parse_color(s)?;
+    let color = parse_color_with_scheme(s, dark)?;
     Some(ColorMixComponent {
         color,
         percentage: None,
@@ -940,8 +943,9 @@ fn trailing_percentage_pos(s: &str) -> Option<usize> {
 
 /// RCS（CSS Color 5 相对色）identity 快捷：`<func>(from <origin> <channels>)`，当 channels
 /// 恰为该函数自然关键字时返回 origin（currentColor origin → CurrentColor，paint 时解析）。
+/// origin 经 `parse_color_with_scheme`（`dark` 传播——origin 可含 `light-dark()`/`color-mix()`）。
 /// 非 identity（channel 覆盖/swap/calc）或非 `from` 形式 → None（落回常规解析或丢弃）。
-fn try_parse_relative_identity(value: &str) -> Option<ColorValue> {
+fn try_parse_relative_identity(value: &str, dark: bool) -> Option<ColorValue> {
     let open = value.find('(')?;
     let close = value.rfind(')')?;
     if close <= open {
@@ -965,7 +969,7 @@ fn try_parse_relative_identity(value: &str) -> Option<ColorValue> {
         return None; // 非 identity（覆盖/swap/calc）
     }
     // identity：origin 经 origin↔输出空间往返保色 → 结果 = origin（按原样解析，保留 currentColor）
-    parse_color(origin_str)
+    parse_color_with_scheme(origin_str, dark)
 }
 
 /// 拆分 RCS rest（`<origin> <channels...>`）为 (origin 原始串, channels 串)。
@@ -1052,11 +1056,12 @@ fn natural_channel_keywords<'a>(func: &str, channels: &'a str) -> Option<Vec<&'a
 
 /// 解析非 identity RCS（CSS Color 5 相对色）：`<func>(from <origin> <ch1> <ch2> <ch3> [/ <alpha>])`。
 ///
-/// 仅 rgb/rgba/hsl/hsla 输出空间。origin 经 `split_origin_channels` 拆出后递归 `parse_color`（保留
-/// currentColor 未解析）。通道为关键字引用（r/g/b、h/s/l，记录引用的 origin 通道序以支持置换）或
-/// 数字字面量（rgb: 0-255；hsl h: 度；s/l: 0-100，`%` 去除）。alpha 省略 = origin alpha。
-/// 非法（非 rgb/hsl 函数、通道数≠3、未知通道 token、非 `from` 形式）→ None。
-fn parse_relative_color(value: &str) -> Option<ColorValue> {
+/// 仅 rgb/rgba/hsl/hsla 输出空间。origin 经 `split_origin_channels` 拆出后递归
+/// `parse_color_with_scheme`（保留 currentColor 未解析；`dark` 传播——origin 可含
+/// `light-dark()`/`color-mix()`）。通道为关键字引用（r/g/b、h/s/l，记录引用的 origin 通道序
+/// 以支持置换）或数字字面量（rgb: 0-255；hsl h: 度；s/l: 0-100，`%` 去除）。alpha 省略 =
+/// origin alpha。非法（非 rgb/hsl 函数、通道数≠3、未知通道 token、非 `from` 形式）→ None。
+fn parse_relative_color(value: &str, dark: bool) -> Option<ColorValue> {
     let open = value.find('(')?;
     let close = value.rfind(')')?;
     if close <= open {
@@ -1083,7 +1088,7 @@ fn parse_relative_color(value: &str) -> Option<ColorValue> {
         .to_ascii_lowercase();
     let rest = inner.strip_prefix("from ")?.trim();
     let (origin_str, channels_str) = split_origin_channels(rest)?;
-    let origin = parse_color(origin_str)?;
+    let origin = parse_color_with_scheme(origin_str, dark)?;
     // alpha：仅无逗号时认斜杠 alpha（与 parse_hsl_function 一致）。
     let (main, alpha) = if main_uses_comma_syntax(channels_str) {
         (channels_str, RcsAlpha::Origin)
