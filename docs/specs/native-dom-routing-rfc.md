@@ -107,6 +107,16 @@ page: el.someUnmigratedProp
 
 **S-B 修正方向**：accessor memo 改增量失效——count 推进时只扫 `mutations[prev..count)` 并作废匹配 (node,attr) 键（每写一次视图定位，读多写少场景均摊优）；或 accessor 改经 `resolved_attr_lw`（复用其增量 memo，但需 shim sel ↔ unique sel 键统一——身份桥延伸项）。**在 S-B 修正落地前，route ON 生产启用被本次数据否决**（默认关维持）。
 
+### §5.3.1 修正落地（2026-12-25，同批双跑复测验证）
+
+**实施**（element.rs 重写）：memo 改 per-node 增量失效版——`PENDING_ATTR_READ_STATE`（源对 + drain/view 代际 + scanned 推进位 + per-node `PendingNodeAttrs { attrs }`）：
+- 增量扫描 `[scanned..count)`：attr 写（SetAttr/RemoveAttr/SetStyle/RemoveStyle）→ selector 在原生源解析到的 node 条目**移除**（该 node 后续读 miss → consult 重取 pending 值）；解析失败跳过（节点不在原生源，不可能命中原生锚定条目）；结构性写（SetInnerHtml/SetOuterHtml/Remove）→ per_node 全清（选择器位次重映射，保守方向）；SetFormValue/SetText 等不触属性面跳过。
+- 读：per-node 条目命中即答 tri；miss → selector 派生 + attr-fresh consult + 回填。
+- id 名读不走 memo（快照读，身份属性补偿链权威限制不变）。
+
+**复测**（同批双跑 bilibili 6s）：route OFF 3136 ticks vs ON **3040 ticks——+31% 劣化消除**（loadAt 双腿 2762/2770 几乎一致，els 2246/1641 为页面加载完成度轮次差异）。全量失败集核验：112 基线 + 2 animation（远端基线漂移，HEAD~1 已证）零新回归；native_route 3/3 全绿。
+
+
 
 
 
