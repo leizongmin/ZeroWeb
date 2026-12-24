@@ -27255,6 +27255,7 @@
       kfs.push(dst);
     }
     if (!kfs.length) return false;
+    _zwAnimResolveTransformFrames(kfs, target);
     var oldId = anim._zwRegId;
     if (oldId != null && typeof __zw_js_anim_cancel === 'function') {
       try { __zw_js_anim_cancel(oldId); } catch (_eCompCancel) {}
@@ -28416,7 +28417,66 @@
 
   // el.animate 入口（R2965/R3067 消费签名不变）：真 Animation + KeyframeEffect，
   var _zwJsaSeq = 0;
-  // 创建即 play（瞬间完成），注册表供 Element/Document.getAnimations()。
+  // Resolve percentage translate() components against the target's computed
+  // border-box size for engine interpolation (which has no layout context).
+  function _zwAnimResolveTransformPctVal(raw, target) {
+    if (!raw || String(raw).indexOf('%') < 0) return raw;
+    var w = NaN, h = NaN;
+    try {
+      if (target && typeof globalThis.getComputedStyle === 'function') {
+        var cs = globalThis.getComputedStyle(target);
+        if (cs && typeof cs.getPropertyValue === 'function') {
+          var ws = String(cs.getPropertyValue('width') || '').trim();
+          var hs = String(cs.getPropertyValue('height') || '').trim();
+          if (/^-?(?:\d+(?:\.\d+)?|\.\d+)px$/.test(ws)) w = parseFloat(ws);
+          if (/^-?(?:\d+(?:\.\d+)?|\.\d+)px$/.test(hs)) h = parseFloat(hs);
+        }
+      }
+    } catch (_eTpCtx) {}
+    function fmtPct(pct, ref) {
+      if (pct === 0) return '0px';
+      if (!isFinite(ref) || ref < 0) return null;
+      var px = pct * ref / 100;
+      var s = (typeof _zwAnimFmtAddNum === 'function') ? _zwAnimFmtAddNum(px) : String(px);
+      return s === null ? null : (s + 'px');
+    }
+    return String(raw).replace(/\b(translate3d|translateX|translateY|translate)\(([^()]*)\)/gi, function (_full, fn, inner) {
+      var low = fn.toLowerCase();
+      var parts = inner.indexOf(',') >= 0 ? inner.split(',') : inner.trim().split(/\s+/);
+      for (var i = 0; i < parts.length; i++) {
+        var rawTok = String(parts[i]);
+        var m = /^([+-]?(?:\d+(?:\.\d+)?|\.\d+))%$/.exec(rawTok.trim());
+        if (!m) continue;
+        var pct = parseFloat(m[1]);
+        var ref = NaN;
+        if (low === 'translatex') ref = w;
+        else if (low === 'translatey') ref = h;
+        else if (low === 'translate3d') ref = (i === 0 ? w : (i === 1 ? h : NaN));
+        else ref = (i === 0 ? w : (i === 1 ? h : NaN));
+        var conv = fmtPct(pct, ref);
+        if (conv !== null) {
+          var lead = rawTok.match(/^\s*/)[0];
+          var trail = rawTok.match(/\s*$/)[0];
+          parts[i] = lead + conv + trail;
+        }
+      }
+      return fn + '(' + parts.join(', ') + ')';
+    });
+  }
+  function _zwAnimResolveTransformFrames(kfs, target) {
+    if (!Array.isArray(kfs) || !target) return kfs;
+    for (var i = 0; i < kfs.length; i++) {
+      var f = kfs[i];
+      if (!f || typeof f !== 'object') continue;
+      for (var k in f) {
+        if (!Object.prototype.hasOwnProperty.call(f, k)) continue;
+        if (typeof f[k] === 'string' && _zwWaapiPropKebab(k) === 'transform') {
+          f[k] = _zwAnimResolveTransformPctVal(f[k], target);
+        }
+      }
+    }
+    return kfs;
+  }
   function _makeAnimation(keyframes, options, sel, handle, targetEl) {
     var effectOptions = (options != null && typeof options === 'object') ? options
       : (typeof options === 'number' ? { duration: options } : undefined);
@@ -29072,8 +29132,9 @@
     // https://drafts.csswg.org/web-animations-1/
     if ((sel || handle) && !_zwUnsafe && typeof __zw_js_anim_register === 'function') {
       try {
+        var _zwKfReg = _zwAnimResolveTransformFrames(_zwKf, _targetObj);
         var _zwSpec = {
-          kf: _zwWaapiSpecKeyframes(_zwKf, _zwEngComp !== '' || _zwMbMixed === true),
+          kf: _zwWaapiSpecKeyframes(_zwKfReg, _zwEngComp !== '' || _zwMbMixed === true),
           dur: (effectOptions && typeof effectOptions.duration === 'number') ? effectOptions.duration : 0,
           delay: (effectOptions && effectOptions.delay != null) ? Number(effectOptions.delay) || 0 : 0,
           easing: (effectOptions && effectOptions.easing) || 'linear',

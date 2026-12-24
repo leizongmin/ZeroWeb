@@ -478,6 +478,72 @@
     });
   });
 
+  // ===== EventTrigger (event-based animation trigger) =====
+  function EventTrigger(options) {
+    if (!(this instanceof EventTrigger)) {
+      throw new TypeError("Failed to construct 'EventTrigger': Please use the 'new' operator.");
+    }
+    var opt = (options && typeof options === 'object') ? options : {};
+    this._zwEventType = String(opt.eventType || '');
+    this._zwEventTarget = opt.eventTarget || null;
+    this._zwEventEntries = [];
+    var self = this;
+    this._zwEventListener = function (evt) {
+      var tgt = self._zwEventTarget;
+      if (tgt && evt && evt.target !== tgt && !(tgt.contains && tgt.contains(evt.target))) return;
+      var list = self._zwEventEntries.slice();
+      for (var i = 0; i < list.length; i++) {
+        var ent = list[i];
+        var anim = ent && ent.animation;
+        if (!anim || typeof anim.play !== 'function') continue;
+        var beh = String(ent.behavior || 'play');
+        if (beh === 'play-once' || beh === 'once') {
+          if (ent.used) continue;
+          ent.used = true;
+          try { anim.play(); } catch (_eEtOnce) {}
+        } else if (beh === 'replay' || beh === 'repeat') {
+          try {
+            var fp = anim.finished;
+            if (fp && typeof fp.catch === 'function') fp.catch(function () {});
+          } catch (_eEtFp) {}
+          try { anim.cancel(); } catch (_eEtCancel) {}
+          try { anim.play(); } catch (_eEtReplay) {}
+        } else {
+          try { anim.play(); } catch (_eEtPlay) {}
+        }
+      }
+    };
+    if (this._zwEventType && this._zwEventTarget) {
+      var cap = null;
+      try { cap = this._zwEventTarget.ownerDocument
+        || (this._zwEventTarget.nodeType === 9 ? this._zwEventTarget : null)
+        || globalThis.document || globalThis; } catch (_eEtDoc) { cap = globalThis; }
+      if (cap && typeof cap.addEventListener === 'function') {
+        try { cap.addEventListener(this._zwEventType, this._zwEventListener, true); } catch (_eEtAdd) {}
+      }
+    }
+  }
+  var ETProto = Object.create(Object.prototype);
+  _defCtor(EventTrigger, 'EventTrigger', 0, ETProto, Object.prototype, Function.prototype);
+  _defGetter(ETProto, 'eventType', function () {
+    if (!_hasOwn(this, '_zwEventType')) throw _typeErr();
+    return this._zwEventType;
+  });
+  _defGetter(ETProto, 'eventTarget', function () {
+    if (!_hasOwn(this, '_zwEventTarget')) throw _typeErr();
+    return this._zwEventTarget;
+  });
+  _defMethod(ETProto, 'addAnimation', 2, function (animation, behavior) {
+    if (!_hasOwn(this, '_zwEventEntries')) throw _typeErr();
+    this._zwEventEntries.push({
+      animation: animation,
+      behavior: behavior === undefined ? 'play' : String(behavior),
+      used: false
+    });
+    return undefined;
+  });
+  globalThis.EventTrigger = EventTrigger;
+
   // ===== TimelineTrigger =====
   function TimelineTrigger(ranges) {
     if (!(this instanceof TimelineTrigger)) {
