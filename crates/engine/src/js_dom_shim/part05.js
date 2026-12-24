@@ -947,6 +947,7 @@
                 var _curX = (typeof globalThis.scrollX === 'number') ? globalThis.scrollX : (_winScroll ? _winScroll.left : 0);
                 var _curY = (typeof globalThis.scrollY === 'number') ? globalThis.scrollY : (_winScroll ? _winScroll.top : 0);
                 globalThis.scrollTo(p === 'scrollLeft' ? _svv : _curX, p === 'scrollTop' ? _svv : _curY);
+                try { if (typeof globalThis.__zwScrollAnimTick === 'function') globalThis.__zwScrollAnimTick(); } catch (_eScTk) {}
                 return;
               }
             } catch (_eVSs) {}
@@ -960,6 +961,7 @@
           var _sss = _scrollOffsets[key] || (_scrollOffsets[key] = { top: 0, left: 0 });
           if (p === 'scrollTop') _sss.top = _sv; else _sss.left = _sv;
           _zwFireScroll(key, sel, handle);
+          try { if (typeof globalThis.__zwScrollAnimTick === 'function') globalThis.__zwScrollAnimTick(); } catch (_eScTk2) {}
         } else if ((_zwTagFast(sel, handle) === 'A' || _zwTagFast(sel, handle) === 'AREA') &&
                    (p === 'protocol' || p === 'hostname' || p === 'host' || p === 'port' ||
                     p === 'pathname' || p === 'search' || p === 'hash' ||
