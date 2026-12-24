@@ -4617,6 +4617,8 @@ fn build_rule_list_index(rules: &[zero_css_parser::ast::Rule]) -> RuleListIndex 
                 || p.eq_ignore_ascii_case("background-color")
                 || p.eq_ignore_ascii_case("all")
                 || p.starts_with("--")
+                || p.starts_with("margin")
+                || p.starts_with("padding")
         });
         for (si, selector) in style_rule.selectors.iter().enumerate() {
             let tail = selector_pseudo_element(selector);
