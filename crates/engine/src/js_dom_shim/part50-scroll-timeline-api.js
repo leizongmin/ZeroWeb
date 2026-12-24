@@ -99,6 +99,18 @@
     var sh = Math.max(ch, maxBottom - (r.top + bt), (r.top + bt + ch) - minTop);
     return Math.max(0, Math.round(kind === 'width' ? sw : sh));
   }
+  globalThis.__zwScrollSourceAtEnd = function (tl) {
+    try {
+      var src = tl && tl.source;
+      if (!_isScroller(src)) return false;
+      var physical = _resolveAxis(src, tl.axis || 'block');
+      var size = _fullSize(src, physical === 'x' ? 'width' : 'height');
+      var client = physical === 'x' ? (Number(src.clientWidth) || 0) : (Number(src.clientHeight) || 0);
+      var max = size - client, off = physical === 'x' ? (Number(src.scrollLeft) || 0) : (Number(src.scrollTop) || 0);
+      if (_axisInverted(src, physical)) off = -off;
+      return max > 0 && off >= max - 1;
+    } catch (_eAtEnd) { return false; }
+  };
   globalThis.__zwScrollAnimScrollSize = _fullSize;
 
   function _pct(v) {
@@ -120,6 +132,27 @@
     if (_axisInverted(source, physical)) off = -off;
     return (off / range) * 100;
   }
+  try {
+    var Kf = globalThis.KeyframeEffect;
+    var prevUT = Kf && Kf.prototype && Kf.prototype.updateTiming;
+    if (typeof prevUT === 'function') {
+      Kf.prototype.updateTiming = function (opts) {
+        if (opts && typeof opts === 'object' && opts.iterations === Infinity) {
+          var a = this && this._timing && this._timing._animation;
+          var isScrollNow = !!(a && ST && a._timeline instanceof ST);
+          if (!isScrollNow) {
+            var cp = {};
+            for (var k in opts) { if (Object.prototype.hasOwnProperty.call(opts, k) && k !== 'iterations') cp[k] = opts[k]; }
+            prevUT.call(this, cp);
+            this._timing.iterations = Infinity;
+            try { if (this._timing._zwOvr) this._timing._zwOvr.iterations = 1; } catch (_eOvr) {}
+            return this.getTiming();
+          }
+        }
+        return prevUT.apply(this, arguments);
+      };
+    }
+  } catch (_eUtWrap) {}
   if (ST && ST.prototype) {
     try {
       Object.defineProperty(ST.prototype, 'currentTime', {

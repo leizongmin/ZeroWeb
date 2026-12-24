@@ -884,17 +884,27 @@
               _setupReadyPromise(this);
               _resolveReadySoon(this);
             } else if (prevState === 'paused') {
+              var prevPct = null;
+              try {
+                var pv = curDesc.get.call(this);
+                var pt = this._effect && this._effect._timing;
+                var pd = pt && pt.duration;
+                var pms = (pd !== 'auto' && pd != null && isFinite(Number(pd))) ? Number(pd) : 1000;
+                if (pv != null && isFinite(Number(pv)) && pms > 0) prevPct = (Number(pv) / pms) * 100;
+              } catch (_ePctTr) {}
               if (pauseWasPending) {
-                this._zwPauseHoldCur = 0;
-                this._zwPausedCur = 0;
-                this._zwCurExplicit = 0;
+                var pp0 = prevPct != null ? prevPct : 0;
+                this._zwPauseHoldCur = pp0;
+                this._zwPausedCur = pp0;
+                this._zwCurExplicit = pp0;
                 this._zwPausePending = true;
                 this._pending = true;
                 this._playState = 'paused';
                 _setupReadyPromise(this);
                 _resolveReadySoon(this);
               } else {
-                var pcur = prevRate < 0 ? 100 : 0;
+                if (prevRate < 0 && !pauseWasPending && !(prevPct > 0)) prevPct = 100;
+                var pcur = prevPct != null ? prevPct : (prevRate < 0 ? 100 : 0);
                 this._zwPausedCur = pcur;
                 this._zwCurExplicit = pcur;
                 this._zwPausePending = false;
@@ -1142,14 +1152,15 @@
     } catch (_eEvProps) {}
     _animDispatchEvent(anim, ev);
   }
-  function _scheduleFinishEvent(anim, curSnap, tlSnap) {
+  function _scheduleFinishEvent(anim, curSnap, tlSnap, micro) {
     if (anim._zwFinishEventScheduled) return;
     anim._zwFinishEventScheduled = true;
     var fire = function () {
       anim._zwFinishEventScheduled = false;
       _dispatchAnimEvent(anim, 'finish', curSnap, tlSnap);
     };
-    if (typeof setTimeout === 'function') setTimeout(fire, 0);
+    if (micro && typeof Promise === 'function') Promise.resolve().then(fire);
+    else if (typeof setTimeout === 'function') setTimeout(fire, 0);
     else if (typeof Promise === 'function') Promise.resolve().then(fire);
   }
   OrigAnimation.prototype.finish = function () {
@@ -1411,6 +1422,7 @@
       var d0scale = (isFinite(rawDurVal) && rawDurVal > 0 && rawDurVal + d0tot > 0) ? (rangeSpan / (rawDurVal + d0tot)) : 1;
       delay = rawDelay * d0scale;
       endDelay = rawEndDelay * d0scale;
+    } else if (iterations === Infinity) { duration = 0; activeDuration = 0; delay = rawDelay; endDelay = rawEndDelay;
     } else if (isNaN(rawDurVal) || rawDurVal === Infinity) {
       activeDuration = rangeSpan;
       duration = rangeSpan / iterations;
@@ -1613,19 +1625,7 @@
     }
     throw _typeErr('Invalid range offset');
   }
-  function _scrollSourceAtEnd(tl) {
-    try {
-      var src = tl && tl.source;
-      if (!src || !_isElement(src) || !_isConnected(src)) return false;
-      var physical = (tl instanceof ViewTimeline) ? ((_viewTimelineLayout(tl) || {}).axis) : _resolveAxisName(src, tl._zwAxis || 'block');
-      if (!physical) return false;
-      var size = physical === 'x' ? _scrollSize(src, 'width') : _scrollSize(src, 'height');
-      var client = physical === 'x' ? (Number(src.clientWidth) || 0) : (Number(src.clientHeight) || 0);
-      var max = size - client, off = physical === 'x' ? (Number(src.scrollLeft) || 0) : (Number(src.scrollTop) || 0);
-      if (physical === 'x' && _axisInverted(src, 'x')) off = -off;
-      return max > 0 && off >= max - 1;
-    } catch (_eAtEnd) { return false; }
-  }
+  function _scrollSourceAtEnd(tl) { return !!(globalThis.__zwScrollSourceAtEnd && globalThis.__zwScrollSourceAtEnd(tl)); }
   function _animRangeCoords(anim) {
     var tl = anim && anim._timeline;
     var rs = anim && anim._zwRangeStart;
@@ -1739,7 +1739,7 @@
     var curSnap = null;
     try { curSnap = _curNum(anim); } catch (_eCs) {}
     var tlSnap = _timelineTimeNum(anim._timeline);
-    _scheduleFinishEvent(anim, curSnap, tlSnap);
+    _scheduleFinishEvent(anim, curSnap, tlSnap, true);
   }
   function _updateOneScrollAnim(anim) {
     if (!_isScrollAnim(anim)) return;
