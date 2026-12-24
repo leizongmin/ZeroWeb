@@ -1748,6 +1748,19 @@ static EXEC_TIMING_FILE: std::sync::LazyLock<std::sync::Mutex<Option<std::fs::Fi
         _ => std::sync::Mutex::new(None),
     });
 
+/// `ZW_MODULE_TIMING` 侧信道 sink（P105 `ZW_EXEC_TIMING` 同形制）：`ExecuteModule` 臂
+/// `execute_module_in_sandbox` 的三段耗时（prelude 构建 / import-map transform / V8
+/// 顶层执行）逐模块落一行。页面 JS 运行时归因（perf-mem bilibili 轮）：单模块
+/// ExecuteModule 臂 594ms，需要拆分定位 prelude/transform/V8 三段占比。env 未设/
+/// 值 `1` → `None`（关闭，热路径零开销——仅一次 `Mutex<Option<File>>` 读）。
+static MODULE_TIMING_FILE: std::sync::LazyLock<std::sync::Mutex<Option<std::fs::File>>> =
+    std::sync::LazyLock::new(|| match std::env::var("ZW_MODULE_TIMING") {
+        Ok(path) if path != "1" => {
+            std::sync::Mutex::new(std::fs::OpenOptions::new().create(true).append(true).open(path).ok())
+        }
+        _ => std::sync::Mutex::new(None),
+    });
+
 /// `ZW_JS_WORKER_CENSUS` 值 → sink 路径。三态语义：truthy（`1`/`true`）→ `None`
 /// （tracing 模式）；falsy（`0`/`false`/`off`，任意大小写）与空值 → `None`（关闭）；
 /// 其余非空值 → `Some(路径)`（追加写文件）。truthy 值与 falsy 值都不当作 sink 路径——
@@ -3515,14 +3528,40 @@ fn execute_module_in_sandbox(
     }
     // R5182：入口（当前 script 元素的模块）不在 prelude 急切求值——由 transformed 体承担，
     // 模块体恰好执行一次；__moduleCache 挂 globalThis 跨元素共享、随 reset_context 按文档复位。
+    let t_all = std::time::Instant::now();
     let prelude = build_module_runtime_prelude(&registry, Some(url)).map_err(|e| e.to_string())?;
+    let t_prelude = t_all.elapsed();
     // s94 附带修复（DF2-1 返修）：`cache_key` 由发送方按模块记录语义计算——本函数每枚
     // module script 元素各执行一次，键不得复用 `url`（页面 URL）：同文档第二枚内联
     // module 会被首枚的记忆化命中短路、模块体零次求值（webview 路径 s94 定谳）。
     // https://html.spec.whatwg.org/multipage/webappapis.html#module-map
     let transformed = compile_module_script(source, url, cache_key, &registry).map_err(|e| e.to_string())?;
+    let t_transform = t_all.elapsed();
     let full = format!("{prelude}\n{transformed}");
-    sandbox.execute(&full).map(|r| r.value).map_err(|e| e.to_string())
+    let t_exec0 = std::time::Instant::now();
+    let result = sandbox.execute(&full).map(|r| r.value).map_err(|e| e.to_string());
+    let t_exec = t_exec0.elapsed();
+    if let Ok(mut guard) = MODULE_TIMING_FILE.lock()
+        && guard.is_some()
+    {
+        use std::io::Write as _;
+        if let Some(f) = guard.as_mut() {
+            let _ = writeln!(
+                f,
+                "[module-timing] url={url} len={} prelude_ms={:.1} transform_ms={:.1} exec_ms={:.1} total_ms={:.1} t={}",
+                source.len(),
+                t_prelude.as_secs_f64() * 1000.0,
+                (t_transform - t_prelude).as_secs_f64() * 1000.0,
+                t_exec.as_secs_f64() * 1000.0,
+                t_all.elapsed().as_secs_f64() * 1000.0,
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis())
+                    .unwrap_or(0),
+            );
+        }
+    }
+    result
 }
 
 /// 模块体仅对 2xx 有效：404 等错误响应的 HTML 错误页若被当 JS 编译，会以难定位的

@@ -484,5 +484,12 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 验证：`zero-engine --lib get_elements_by_tag_name` 7 项、`live_collection` 4 项、`intersection` 5 项通过；shim 装配 + `node --check` 通过；`cargo fmt --all -- --check` 通过；release 重建通过。`probe_pre` 单轮（els 2240）gBCR 224.8ms/145 与基线同带——bilibili IO 用默认 viewport root，③ 的 rootSel 收益在其页面不显现，JS 内循环收益不进宿主回调统计。
 - 基准 A/B（文件交换法，不用 stash）：新代码两批 6 样本 3832–4126（中位 ~4061），旧代码同窗口批 4032/4039/4117（中位 4039）——高段为环境漂移（DCL 501–549 稳定、req 179–203 同涨），改动无回归亦无可测 loadMs 收益；两项为逻辑严格减负，WPT 导入面（gETB 家族/IO rootMargin 等 16 项）全绿兜底。元素代理陷阱税（~78 tick）留待 env 门控计数器量化后再动。
 
+## 追加：ExecuteModule 三段侧信道与代理载体体量化（浏览器侧可优化空间定谳）
+
+- `js_worker.rs` 新增 `ZW_MODULE_TIMING` 侧信道（P105 `ZW_EXEC_TIMING` 同形制，env 未设零开销）：`execute_module_in_sandbox` 三段（prelude / transform / V8 顶层执行）逐模块落一行。实测（bilibili 6s）：3 模块合计 prelude 15.6ms + transform 20.1ms + **exec 640ms**——1.7MB laputa 模块 560.6ms exec 中浏览器侧可优化仅 prelude/transform 35ms，其余为页面代码本体执行；131B vite 探针模块 `import.meta.url;import("_").catch(()=>1)` exec **95ms**＝动态导入裸说明符未命中路径（`__zwImportMapResolve` miss 链），为确认的浏览器侧优化点（快速失败缓存，预计 −90ms）。
+- 代理载体体（临时 1/64 采样直方图，已还原）：get 陷阱入口 **953k 读**，`_zwTrapGetBodyRef` 载体体 **35k 次调用**、采样均 ~15µs ⇒ 总量 **~0.5s**，且时间**均匀分布**在数十个属性上（per-prop 直方图 top 仅 firstChild/nextSibling 2ms、其余 ≤1ms）——非单点属性可快路化，是逐属性顺序分支链（数千 StrictEqual）的一次性合成税；既有 memo 只缓存 `typeof==='function'` 产物，值面逐读现算。结构性解法（branch-chain 跳转表化 / 值面 memo 语义安全域 / 页面直通 native 绑定）均为大刀，挂账账本。
+- 归因定谳：~1.5s「页面 JS 运行时」中浏览器侧可直接优化 ≈ 0.1s 量级（vite import 未命中 95ms + module prelude/transform 35ms + resolve glue 尾差）；其余为页面代码本体执行与一次性合成税——逼近 Chrome 的剩余路径在①动态导入未命中快速失败，②合成税的架构级方案（账本项），③渲染管线帧与网络相位。
+
+
 
 
