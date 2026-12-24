@@ -390,7 +390,13 @@
       var doc = globalThis.document;
       if (!doc) return null;
       var se = doc.scrollingElement;
-      return (_isElement(se) && _isConnected(se)) ? se : null;
+      if (_isElement(se) && _isConnected(se)) {
+        if (doc.compatMode === 'BackCompat' && se.id) {
+          try { var _nm = globalThis[se.id]; if (_isElement(_nm) && _nm.tagName === se.tagName) return _nm; } catch (_eNmS) {}
+        }
+        return se;
+      }
+      return null;
     } catch (_eDss) { return null; }
   }
   function _parseAxisEnum(v) {
