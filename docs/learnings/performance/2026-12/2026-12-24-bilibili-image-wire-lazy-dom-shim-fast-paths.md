@@ -401,3 +401,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 临时 `probe_s95`（`target/probe_s95.mjs`，未提交）计数显示装载期 `document.getElementsByTagName('meta')` 被页面脚本（log-reporter / biliMirror 等）反复调用，5 秒窗 139 次累计约 334ms；分段诊断（`__getetbDiag`，已还原）把 114 次调用拆为过滤扫描 43.6ms、集合构建 101.8ms（`_zwMakeCollection` 每次扫描 pending added/removed 并注册 live 集合）。
 - `part05.js` 新增 `_zwDocTagCollectionCached(input, htmlCtx)`：键含 `__zw_dom_view_stamp()`、apply 代际、`_zwPAGen`、pending added/removed 长度，键不变时复用过滤后的 live HTMLCollection 对象，变化时整体换代重建（旧集合仍随 `_zwLiveCollections` 保持 live 维护）；`part06.js` 的 document 级 `getElementsByTagName` 优先走该缓存。
 - 验证：`zero-engine --lib get_elements_by_tag_name` 7 项、`live_collection` 4 项通过；`cargo fmt --all -- --check` 通过；rebuild release 通过；`probe_s95` 装载期 `getETB` 76.13ms/50 次降至 58.15ms/49 次（5 秒窗 180.02ms/146 次降至 132.63ms/149 次，不同页面变体）；fresh profile bilibili 3 次有效 `loadMs` 3937 / 3906 / 3904 ms（中位数 3906ms，前轮 3929ms；els 1668–2279 页面变体）。
+
+## 追加：移除标记表为空时跳过 `_zwIsRemovedNode` 祖先链走查
+
+- 临时分段计时（`__s95Seg`，已还原）显示 `__zw_set_current_script` 20 次共 46–49ms，其中 `_zwIsRemovedNode` 占 25ms、元素解析占 20ms；装载期多数时刻 `_zwRemovedSels`/`_zwRemovedHandles` 均为空，但每次仍沿 `parentNode` 链走查 4 层代理。
+- `part03.js` 新增 `_zwRemovedSelsCount`/`_zwRemovedHandlesCount` 维护（mark/unmark 用 `hasOwnProperty` 防原型键污染、`__zwPa2ClearRemovedTables` 归零）；`_zwIsRemovedNode` 在计数均为 0 时直接返回 false，`_zwIsRemoved` 同步加门。
+- 验证：`zero-engine --lib remove` 69 项通过；`cargo fmt --all -- --check` 通过；rebuild release 通过；`probe_s95` 同页 `__zw_set_current_script` 52.65ms/20 次降至 26.03ms/20 次；fresh profile bilibili 3 次有效 `loadMs` 3892 / 3930 / 3879 ms（中位数 3892ms，前轮 3906ms；els 1668–2204 页面变体）。

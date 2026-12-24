@@ -34373,6 +34373,7 @@
   // 须立即返 null（host mutation 异步应用，快照仍含该元素；2d.shadow.attributes.
   // shadowColor.current.removed：remove 后 currentColor 解析为黑）。
   var _zwRemovedSels = {};
+  var _zwRemovedSelsCount = 0;
   // 刀k403：mark 键登记（handle 锚定）——移除 proxy 的绑定 sel 键域随查询路径而异
   //（id 形/结构形，同节点跨测试多 proxy 并存），重插 unmark 侧仅知 child.__zwSelector
   //（注入形）——跨 proxy 键域错位使墓碑残留（popover-focus.html 实测：mark
@@ -34402,6 +34403,7 @@
     if (sel) {
       // 刀k412：签名缺省退 true（不可证易主 → 原语义）；真值消费点（_zwIsRemoved/
       // _zwIsRemovedNode）按 truthiness 读，字符串载荷兼容。
+      if (!Object.prototype.hasOwnProperty.call(_zwRemovedSels, sel)) _zwRemovedSelsCount++;
       _zwRemovedSels[sel] = (sig && typeof sig === 'string' && sig) ? sig : true;
       try { if (h) { var _mkH = String(h); (_zwRemovedKeysByHandle[_mkH] = _zwRemovedKeysByHandle[_mkH] || []).push(sel); } } catch (_eMkReg) {}
       // uievents-compat M3 尾簇 5：hover 元素被移除（后续可能原位重插入）→ 记重入
@@ -34424,7 +34426,7 @@
       } catch (_eRe45) {}
     }
   }
-  function _zwUnmarkRemoved(sel) { if (sel) delete _zwRemovedSels[sel]; }
+  function _zwUnmarkRemoved(sel) { if (sel && Object.prototype.hasOwnProperty.call(_zwRemovedSels, sel)) { delete _zwRemovedSels[sel]; _zwRemovedSelsCount--; } }
   // R5250（html-semantics M2 切片 47）：sel 键控收养章清除——元素重插主文档树即脱离
   // 收养文档（spec concept-node-adopt 对称面；showModal fully-active 门消费，见
   // part01 `_zwDialogShowModal` R5250 注记）。与 `_zwUnmarkRemoved` 同款 append 族
@@ -34454,20 +34456,24 @@
       return true;
     } catch (_eK199rmt) { return false; }
   }
-  function _zwIsRemoved(sel) { return !!(sel && _zwRemovedSels[sel]); }
+  function _zwIsRemoved(sel) { return _zwRemovedSelsCount > 0 && !!(sel && _zwRemovedSels[sel]); }
   // js-dom M4 R86：handle 移除标记（sel 版同款语义）——removeChild/remove 的 handle 节点
   // 标记已移除，NodeIterator/TreeWalker 的 order 快照扫描跳过（spec：迭代集合是 live 的，
   // 移除节点退出集合；WPT NodeIterator-removal：remove 后迭代器不再命中该节点/子树）。
   var _zwRemovedHandles = {};
+  var _zwRemovedHandlesCount = 0;
   function _zwMarkRemovedHandle(h) {
-    if (h) _zwRemovedHandles[h] = true;
+    if (h) {
+      if (!Object.prototype.hasOwnProperty.call(_zwRemovedHandles, h)) _zwRemovedHandlesCount++;
+      _zwRemovedHandles[h] = true;
+    }
     // 刀k409：concept-node-remove 隐 popover 收口——被移除 showing popover 元素
     // 退出 top-layer 栈（静默变体，spec remove 步）。stale 条目滞留是 showModal 隐
     // popover walk 级联根（K409 探针 r5247-noel 定谳）。
     if (typeof _zwPvEjectRemovedShowing === 'function') _zwPvEjectRemovedShowing(null, h);
   }
   function _zwUnmarkRemovedHandle(h) {
-    if (h) delete _zwRemovedHandles[h];
+    if (h && Object.prototype.hasOwnProperty.call(_zwRemovedHandles, h)) { delete _zwRemovedHandles[h]; _zwRemovedHandlesCount--; }
   }
   // 刀k403：重插墓碑清除（节点锚定全键域）——mark 侧键＝移除 proxy 的绑定 sel（id 形
   // 或结构形，proxy 依查询路径而异）＋handle 表双写（part04 remove 臂）；unmark 侧
@@ -34505,11 +34511,17 @@
     globalThis.__zwPa2ClearRemovedTables = function () {
       for (var k1 in _zwRemovedSels) { if (Object.prototype.hasOwnProperty.call(_zwRemovedSels, k1)) delete _zwRemovedSels[k1]; }
       for (var k2 in _zwRemovedHandles) { if (Object.prototype.hasOwnProperty.call(_zwRemovedHandles, k2)) delete _zwRemovedHandles[k2]; }
+      _zwRemovedSelsCount = 0;
+      _zwRemovedHandlesCount = 0;
       for (var k3 in _zwRemovedKeysByHandle) { if (Object.prototype.hasOwnProperty.call(_zwRemovedKeysByHandle, k3)) delete _zwRemovedKeysByHandle[k3]; }
     };
   } catch (_ePa2clr) {}
   function _zwIsRemovedNode(node) {
     if (!node) return false;
+    // OPTIMIZATION：移除标记表为空（无元素处于同步移除补偿窗）时直接返回 false——
+    // bilibili 装载期每 script 边界的 `_zwIsRemovedNode` 沿 parentNode 链走查代理
+    // 约 25ms/20 次；空表期零走查。
+    if ((_zwRemovedSelsCount | _zwRemovedHandlesCount) === 0) return false;
     if (node.__zwSelector && _zwRemovedSels[node.__zwSelector]) return true;
     if (node.__zwHandle && _zwRemovedHandles[node.__zwHandle]) return true;
     // 子树判定：任一祖先被移除（沿 parentNode 上行——handle 反链在移除后由
