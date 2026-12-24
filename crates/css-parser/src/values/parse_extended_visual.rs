@@ -717,6 +717,22 @@ pub enum BackgroundImageValue {
     /// 解析期别名归并（同 AST，css-images-4 #deprecated 前缀 parse 期剥除——canonical
     /// 串化恒落标准形）。g45 语料驱动（image-set-parsing/computed）。
     ImageSet(ImageSetValue),
+    /// cross-fade(A, B, P) — CSS Images 4 图像混合函数
+    ///（https://drafts.csswg.org/css-images-4/#cross-fade-function）。最小面＝恰三参
+    /// 顶层逗号（页面生态 `-webkit-cross-fade(A, B, <percentage>)` 旧形——
+    /// light-dark-image 语料钉面）；A/B 递归走 background-image 语法（支内
+    /// light-dark/image-set 嵌套皆可），P 为 `<percentage>` 字面（原文保形——
+    /// 无像素混合计算面）。`-webkit-` 别名 parse 期剥除（image-set 同款——
+    /// canonical 恒落标准形）。§cross-fade-function 新式可省百分比/多图像/颜色支
+    /// FIXME 不展开（语料未驱动）。
+    CrossFade {
+        /// 第一图像实参（递归 \<image\>）。
+        first: Box<BackgroundImageValue>,
+        /// 第二图像实参（递归 \<image\>）。
+        second: Box<BackgroundImageValue>,
+        /// 混合百分比字面（含 '%'，原文保形）。
+        pct: String,
+    },
 }
 
 /// image-set() 值：逗号分隔选项表（≥1）。
@@ -859,7 +875,59 @@ pub fn parse_background_image(value: &str) -> Option<BackgroundImageValue> {
         return Some(BackgroundImageValue::ImageSet(is));
     }
 
+    // cross-fade(A, B, P) / -webkit-cross-fade(A, B, P)（css-images-4
+    // §cross-fade-function）：最小面恰三参顶层逗号，A/B 递归走 background-image
+    // 语法（\<image\> 不含 none——同 filter() 臂口径），P 为 <percentage> 字面。
+    // `-webkit-` 别名 parse 期剥除（image-set 同款——canonical 恒落标准形）。
+    if let Some(v) = parse_cross_fade_value(value) {
+        return Some(v);
+    }
+
     None
+}
+
+/// 解析 cross-fade() / -webkit-cross-fade() 调用（css-images-4
+/// §cross-fade-function 最小面）：恰三参顶层逗号，前两参递归
+/// [`parse_background_image`]（None 拒——\<image\> 不含 none），第三参为
+/// `<percentage>` 字面（原文保形）。返回 [`BackgroundImageValue::CrossFade`]。
+pub(crate) fn parse_cross_fade_value(value: &str) -> Option<BackgroundImageValue> {
+    let value = value.trim();
+    let lower = value.to_ascii_lowercase();
+    let head = if lower.starts_with("-webkit-cross-fade(") {
+        "-webkit-cross-fade(".len()
+    } else if lower.starts_with("cross-fade(") {
+        "cross-fade(".len()
+    } else {
+        return None;
+    };
+    if !value.ends_with(')') {
+        return None;
+    }
+    let args = &value[head..value.len() - 1];
+    let (first_part, rest) = split_top_level_comma(args)?;
+    let (second_part, pct_part) = split_top_level_comma(rest)?;
+    // 三参以上：末参右侧仍有顶层逗号 → 非法（arity 判定，light-dark 臂同款）。
+    if split_top_level_comma(pct_part).is_some() {
+        return None;
+    }
+    let first = parse_background_image(first_part.trim())?;
+    if matches!(first, BackgroundImageValue::None) {
+        return None;
+    }
+    let second = parse_background_image(second_part.trim())?;
+    if matches!(second, BackgroundImageValue::None) {
+        return None;
+    }
+    let pct = pct_part.trim();
+    let num = pct.strip_suffix('%')?;
+    if num.is_empty() || num.trim() != num || num.parse::<f64>().is_err() {
+        return None;
+    }
+    Some(BackgroundImageValue::CrossFade {
+        first: Box::new(first),
+        second: Box::new(second),
+        pct: pct.to_string(),
+    })
 }
 
 /// 解析单 image-set() 调用为选项表（css-images-4 §image-set-nota）：标准形与
@@ -1011,6 +1079,17 @@ fn consume_image_set_image(s: &str) -> Option<(BackgroundImageValue, &str)> {
             _ => return None,
         };
         return Some((BackgroundImageValue::Gradient(g), rest));
+    }
+    // light-dark() / cross-fade() 图像函数（css-color-5 §funcdef-light-dark 图像
+    // 上下文遍及 image-set 选项 / css-images-4 §cross-fade-function）：前缀识别 +
+    // 括号配平，递归走 [`parse_background_image`]（同一文法位；嵌套 image-set
+    // 经其实参面合法，选项直排仍拒——语料钉面不变）。
+    let lower = s.to_ascii_lowercase();
+    if lower.starts_with("light-dark(") || lower.starts_with("cross-fade(") || lower.starts_with("-webkit-cross-fade(")
+    {
+        let (span, rest) = consume_balanced_fn(s)?;
+        let v = parse_background_image(span.trim())?;
+        return Some((v, rest));
     }
     None
 }

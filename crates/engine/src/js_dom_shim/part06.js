@@ -4044,6 +4044,21 @@
     // wptfyi-css k98 P05 定谳）；其余属性通道零漂移。
     // 回调未注册（兜底链）不校验零漂移。
     // https://drafts.csswg.org/css-images-4/#serializing-gradients
+    // DC-2 light-dark image 批：image 四属性 light-dark() 顶层前缀浅校验
+    //（part11-color.js __zwImageNormalizeDecl——undefined=不介入 passthrough、
+    // null=拒、串=放行原串）。light-dark-image 语料 invalid 组锚（arity≠2/
+    // 空参段/色值支）；未装配（兜底链）不校验零漂移。
+    // 臂序刀 k38436：置 gradient 臂**前**——gradient 臂对 background-image 全值
+    // 域透传短接（非渐变面原文 passthrough，g43 通道），排其后的 light-dark
+    // 校验对 background-image 恒不可达（invalid light-dark 全数漏拒）。本钩只
+    // 介入顶层 light-dark( 前缀值（其余值 undefined 落下方各臂零漂移）。
+    if (typeof globalThis.__zwImageNormalizeDecl === 'function') {
+      try {
+        var _ind = globalThis.__zwImageNormalizeDecl(propName, raw);
+        if (_ind === null) return null;
+        if (_ind !== undefined) return _ind;
+      } catch (_eIND) {}
+    }
     if ((propName === 'background-image'
          || propName === 'object-position'
          || ((propName === 'content' || propName === 'border-image-source'
@@ -4054,17 +4069,6 @@
       var _grd = globalThis.__zw_gradient_normalize_decl(propName, raw);
       if (_grd === 'null') return null;
       if (typeof _grd === 'string') return _grd;
-    }
-    // DC-2 light-dark image 批：image 四属性 light-dark() 顶层前缀浅校验
-    //（part11-color.js __zwImageNormalizeDecl——undefined=不介入 passthrough、
-    // null=拒、串=放行原串）。light-dark-image 语料 invalid 组锚（arity≠2/
-    // 空参段/色值支）；未装配（兜底链）不校验零漂移。
-    if (typeof globalThis.__zwImageNormalizeDecl === 'function') {
-      try {
-        var _ind = globalThis.__zwImageNormalizeDecl(propName, raw);
-        if (_ind === null) return null;
-        if (_ind !== undefined) return _ind;
-      } catch (_eIND) {}
     }
     // zw-random-decl-arm（wptfyi-css kc5r88 Arm A）：random()/random-item() 声明值
     // 宿主裁决委托。色/opacity 值被下方 DC-2 色管线整值承接，函数形 random 词

@@ -5961,6 +5961,16 @@ fn image_layer_list_to_css(
             // computed oracle：`1x`→`1dppx`、`48dpi`→`0.5dppx`、`2400dpcm`→
             // `63.5dppx`）、url 引号化、type() 重引号置后。
             BackgroundImageComputedValue::ImageSet(is) => image_set_to_css(is, element_color, font_size_px),
+            // cross-fade()（css-images-4 §cross-fade-function）：双实参逐层串化
+            //（computed 域——branch 展开后 Url/TransparentImage/Gradient/ImageSet
+            // 皆可达），百分比原文保形（无像素混合计算面；`-webkit-` 别名 parse
+            // 期已剥除，computed 恒落标准形）。
+            BackgroundImageComputedValue::CrossFade { first, second, pct } => format!(
+                "cross-fade({}, {}, {})",
+                image_layer_list_to_css(std::slice::from_ref(first), element_color, font_size_px),
+                image_layer_list_to_css(std::slice::from_ref(second), element_color, font_size_px),
+                pct
+            ),
         })
         .collect::<Vec<_>>()
         .join(", ")
@@ -6009,6 +6019,14 @@ fn image_set_option_to_css(
         BackgroundImageValue::Gradient(GradientValue::Conic(g)) => {
             conic_gradient_to_css(g, element_color, font_size_px)
         }
+        // cross-fade() 选项图像（css-images-4 §cross-fade-function；branch 展开后
+        // 声明域 Url/Gradient/ImageSet/CrossFade 可达）——实参递归声明域串化。
+        BackgroundImageValue::CrossFade { first, second, pct } => format!(
+            "cross-fade({}, {}, {})",
+            background_image_decl_image_to_css(first, element_color, font_size_px),
+            background_image_decl_image_to_css(second, element_color, font_size_px),
+            pct
+        ),
         // 选项图像文法 parse 期已限 url/字符串/渐变，防御臂保穷尽。
         _ => "none".to_string(),
     };
@@ -6043,6 +6061,42 @@ fn image_set_option_to_css(
         out.push_str("\")");
     }
     out
+}
+
+/// background-image 声明 AST 域图像函数串化（image-set 选项图像 / cross-fade
+/// 实参内层消费——这两处 computed 形直通声明 AST）：url 引号化/渐变 computed
+/// 形/嵌套 image-set 与 cross-fade 递归。
+fn background_image_decl_image_to_css(
+    v: &zero_css_parser::values::BackgroundImageValue,
+    element_color: &ColorValue,
+    font_size_px: f64,
+) -> String {
+    use zero_css_parser::values::{BackgroundImageValue, GradientValue};
+    match v {
+        BackgroundImageValue::Url(u) => format!("url(\"{u}\")"),
+        BackgroundImageValue::UrlWithModifiers(u, mods) => {
+            format!("url(\"{u}\"{})", zero_css_parser::canonical_url_modifier_list(mods))
+        }
+        BackgroundImageValue::Gradient(GradientValue::Linear(g)) => {
+            linear_gradient_to_css(g, element_color, font_size_px)
+        }
+        BackgroundImageValue::Gradient(GradientValue::Radial(g)) => {
+            radial_gradient_to_css(g, element_color, font_size_px)
+        }
+        BackgroundImageValue::Gradient(GradientValue::Conic(g)) => {
+            conic_gradient_to_css(g, element_color, font_size_px)
+        }
+        BackgroundImageValue::ImageSet(is) => image_set_to_css(is, element_color, font_size_px),
+        BackgroundImageValue::CrossFade { first, second, pct } => format!(
+            "cross-fade({}, {}, {})",
+            background_image_decl_image_to_css(first, element_color, font_size_px),
+            background_image_decl_image_to_css(second, element_color, font_size_px),
+            pct
+        ),
+        // light-dark 支选支展开后不可达；支内 None 保留声明域 None
+        //（expand_image_branches_decl FIXME——语料未驱动）。
+        _ => "none".to_string(),
+    }
 }
 
 /// linear-gradient / repeating-linear-gradient：CSS Images 线性渐变 computed 序列化
@@ -6683,7 +6737,11 @@ fn content_to_css(c: &ContentComputedValue, element_color: &ColorValue, font_siz
         C::Attr(name) => format!("attr({name})"),
         C::Counter { name, style } => counter_fn_to_css(name, style.as_deref()),
         C::Counters { name, separator, style } => counters_fn_to_css(name, separator, style.as_deref()),
-        C::Url(u) => format!("url({u})"),
+        // cssom-1 §serializing url：computed url 引号形（`url("…")`——对齐
+        // Chromium；light-dark-image 语料 content 支 computed 锚）。
+        C::Url(u) => format!("url(\"{u}\")"),
+        // light-dark() 支内 none 的 computed 展开（css-color-5 #valdef-light-dark-none）。
+        C::TransparentImage => "image(rgba(0, 0, 0, 0))".to_string(),
         // R4045：渐变 content 序列化——复用 background-image 既有 linear/radial/conic 序列化
         //（CSS Images 口径，对齐 Chromium）。
         C::Gradient(GradientValue::Linear(g)) => linear_gradient_to_css(g, element_color, font_size_px),

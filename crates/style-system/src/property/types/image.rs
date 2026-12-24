@@ -40,6 +40,18 @@ pub enum BackgroundImageComputedValue {
     /// §6.4 仓库既定约定）、url 引号化、type() 重引号置后；`-webkit-` 别名
     /// parse 期已剥除。
     ImageSet(zero_css_parser::values::ImageSetValue),
+    /// cross-fade(A, B, P) — CSS Images 4 图像混合函数
+    ///（https://drafts.csswg.org/css-images-4/#cross-fade-function）。双实参
+    /// computed 展开（实参内 light-dark 已按 used scheme 选支），百分比原文保形
+    ///（无像素混合计算面——`-webkit-` 别名 parse 期已剥除）。
+    CrossFade {
+        /// 第一图像（computed 域）。
+        first: Box<BackgroundImageComputedValue>,
+        /// 第二图像（computed 域）。
+        second: Box<BackgroundImageComputedValue>,
+        /// 混合百分比字面（含 '%'，原文保形）。
+        pct: String,
+    },
 }
 
 impl BackgroundImageComputedValue {

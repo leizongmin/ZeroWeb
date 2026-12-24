@@ -1722,8 +1722,10 @@ fn test_get_computed_style_content() {
         computed_style_property(html, "#counters", "content"),
         "counters(n, \".\")"
     );
-    // url(...)。
-    assert_eq!(computed_style_property(html, "#url", "content"), "url(x.png)");
+    // url(...)：computed 引号形（cssom-1 §serializing url，对齐 Chromium——
+    // R2722 钉面原为无引号 `url(x.png)`，light-dark-image 语料 content 支
+    // computed 锚改引号形）。
+    assert_eq!(computed_style_property(html, "#url", "content"), "url(\"x.png\")");
     // 多 component value 列表：空格连接。
     assert_eq!(
         computed_style_property(html, "#list", "content"),
