@@ -2521,6 +2521,30 @@ pub fn decode_data_uri(src: &str) -> Result<ImageData, String> {
     decode_image_bytes(&decode_data_uri_bytes(src)?)
 }
 
+/// 解析 `data:` URI 并读取图像尺寸（跳过像素解码）。
+///
+/// WebP 走容器头快速路径（[`image_webp::WebPDecoder::new`] 只建 chunk 索引并校验
+/// 必要 chunk，`dimensions()` 取自 VP8/VP8L/VP8X 头）；其余格式与 WebP 头解析失败
+/// 回落完整 [`decode_data_uri`]（错误语义不变）。img 装载只需 naturalWidth/Height，
+/// 避免为尺寸解码整帧 RGBA（bilibili 首屏 24 张 WebP img 装载路径 120ms）。
+/// https://developers.google.com/speed/webp/docs/riff_container
+pub fn decode_data_uri_dimensions(src: &str) -> Result<(u32, u32), String> {
+    decode_image_dimensions(&decode_data_uri_bytes(src)?)
+}
+
+/// 读取已解码字节的图像尺寸（WebP 容器头快速路径，其余回落完整 [`decode_image_bytes`]）。
+pub fn decode_image_dimensions(bytes: &[u8]) -> Result<(u32, u32), String> {
+    if is_webp_magic(bytes)
+        && let Ok(decoder) = image_webp::WebPDecoder::new(std::io::Cursor::new(bytes))
+    {
+        let (w, h) = decoder.dimensions();
+        if w > 0 && h > 0 && decoder.output_buffer_size().is_some() {
+            return Ok((w, h));
+        }
+    }
+    decode_image_bytes(bytes).map(|img| (img.width, img.height))
+}
+
 /// 字节级 percent-decode（%XX → byte）；非 % 字节原样保留（data URI 非 base64 payload）。
 fn percent_decode_bytes(input: &str) -> Vec<u8> {
     let bytes = input.as_bytes();
@@ -3263,6 +3287,33 @@ mod decode_tests {
         assert_eq!(img.width, 2);
         assert_eq!(img.height, 2);
         assert_eq!(&img.pixels[..4], &[255, 0, 0, 255]); // 红
+    }
+
+    /// 仅尺寸解析：WebP 走容器头（静态 VP8L + 动画 VP8X 与完整解码尺寸一致），
+    /// 非 WebP 回落完整解码；损坏字节仍 Err。
+    #[test]
+    fn decode_data_uri_dimensions_matches_full_decode() {
+        use base64::Engine;
+        let png = red_2x2_png();
+        let cases: [(&[u8], (u32, u32)); 3] = [
+            (include_bytes!("testdata/green_4x3.webp"), (4, 3)),
+            (include_bytes!("testdata/animated.webp"), (100, 100)),
+            (&png, (2, 2)),
+        ];
+        for (bytes, expected) in cases {
+            let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+            let src = format!("data:application/octet-stream;base64,{b64}");
+            let dims = decode_data_uri_dimensions(&src).expect("dimensions");
+            assert_eq!(dims, expected);
+            let img = decode_data_uri(&src).expect("full decode");
+            assert_eq!(dims, (img.width, img.height), "must match full decode dims");
+        }
+        assert!(decode_data_uri_dimensions("data:image/png;base64").is_err());
+        let bad = format!(
+            "data:image/webp;base64,{}",
+            base64::engine::general_purpose::STANDARD.encode(b"RIFF\x00\x00\x00\x00WEBPrest is garbage")
+        );
+        assert!(decode_data_uri_dimensions(&bad).is_err(), "损坏 WebP 仍 Err");
     }
 
     #[test]

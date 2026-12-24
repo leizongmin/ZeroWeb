@@ -621,14 +621,16 @@ pub fn canvas_context_op(reg: &mut CanvasRegistry, handle: &str, op: &str, args:
         // 无 ctx 依赖（纯解码），handle 忽略。
         // 仅尺寸变体：img 装载只需 width/height；跳过 encode_image_wire 的逐像素十进制
         // 大串（976×550 → 2.1M 槽 → >10MB 字符串经 V8 边界/JS 持有，是图片加载回调主耗时）。
-        // 画布真正消费位图像素时由 JS 延迟调 decodeImageBitmap 物化，语义不变。
+        // WebP 走容器头快速路径（decode_data_uri_dimensions），不解码像素——bilibili
+        // 首屏 24 张 WebP 完整解码约 120ms。画布真正消费位图像素时由 JS 延迟调
+        // decodeImageBitmap 物化，语义不变。
         "decodeImageBitmapMeta" => {
             let src = arg(0);
             if let Some(cached) = reg.decode_meta_cache.get(src) {
                 return cached.to_owned();
             }
-            let out = match zero_render_foundation::image_cache::decode_data_uri(src) {
-                Ok(img) => format!("{}:{}", img.width, img.height),
+            let out = match zero_render_foundation::image_cache::decode_data_uri_dimensions(src) {
+                Ok((width, height)) => format!("{width}:{height}"),
                 Err(_) => "!zwdecfail".into(),
             };
             if !out.starts_with("!zwdecfail") {
@@ -2062,6 +2064,24 @@ mod tests {
         );
         assert_eq!(bad, "!zwdecfail");
         assert_eq!(reg.decode_wire_cache.entries.len(), 1, "失败标记不入缓存");
+
+        // decodeImageBitmapMeta：WebP 容器头快速路径返回 "w:h" 并入尺寸缓存；
+        // 重复同源命中缓存；损坏 data URI 返失败标记且不入缓存。
+        let webp_uri = "data:image/webp;base64,UklGRhwAAABXRUJQVlA4TA8AAAAvA4AAAAfQ/4j+ByKi/wEA";
+        let meta = canvas_context_op(&mut reg, "0", "decodeImageBitmapMeta", &[webp_uri.into()]);
+        assert_eq!(meta, "4:3");
+        assert_eq!(reg.decode_meta_cache.entries.len(), 1);
+        let meta2 = canvas_context_op(&mut reg, "0", "decodeImageBitmapMeta", &[webp_uri.into()]);
+        assert_eq!(meta2, "4:3");
+        assert_eq!(reg.decode_meta_cache.entries.len(), 1, "尺寸缓存命中不重插");
+        let bad_meta = canvas_context_op(
+            &mut reg,
+            "0",
+            "decodeImageBitmapMeta",
+            &["data:image/png;base64,AAAA".into()],
+        );
+        assert_eq!(bad_meta, "!zwdecfail");
+        assert_eq!(reg.decode_meta_cache.entries.len(), 1, "尺寸失败标记不入缓存");
 
         let mut cache = DecodeWireCache::default();
         for i in 0..DecodeWireCache::MAX_ENTRIES + 4 {

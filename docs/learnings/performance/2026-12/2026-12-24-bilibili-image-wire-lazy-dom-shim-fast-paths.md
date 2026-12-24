@@ -194,3 +194,10 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - `_zwHCLiveInvalidate` 移除表中 `_rv45`/`_rv`/`_rn`/`nd0` 的 `.__zwHandle`/`.__zwSelector` 读改走 `_zwProxyHandleFast`/`_zwProxySelFast`，避免 remove 批逐节点触发 get trap。
 - 定向测试通过：`parent_node`（10）、`child_nodes`（6）、`next_sibling`、`htmlcollection`（4）、`get_elements_by_tag_name`（7）、`insert_adjacent`（22）、`adjacent`（25）、`populate`、`r4000`、`pending`（23）、`s421_pending_handle_rect`（2）、`s423_pending_selector_rect`（2）、`effective_rect_handler`（3）、`generation_cache`（13）；shim 语法检查通过。
 - 小型页面 3 次有效 fresh profile `loadMs` 6195 / 6270 / 6133 ms（中位数 6195ms，`els` 969/969/969）。
+
+## 追加：decodeImageBitmapMeta 的 WebP 容器头尺寸快路
+
+- 探针（els 963，5.2 秒窗）显示 `__zw_canvas_op` 135 次 132.6ms 中 `decodeImageBitmapMeta` 占 79 次 120.2ms；采样源 URI 头部确认全部是 24 张 WebP data URI（`UklGR` 开头、base64 长度 6.8KB–115KB），每张首次完整解码 3–10ms、同源重复读命中尺寸缓存。
+- `image_cache` 新增 `decode_data_uri_dimensions` / `decode_image_dimensions`：WebP 魔数走 `image_webp::WebPDecoder::new` 容器头路径（只建 chunk 索引与校验必要 chunk，`dimensions()` 取自 VP8/VP8L/VP8X 头），其余格式与头解析失败回落完整 `decode_image_bytes`，错误语义不变。`canvas.rs` 的 `decodeImageBitmapMeta` 改调该入口。
+- 验证：新增 `decode_data_uri_dimensions_matches_full_decode`（green_4x3.webp 4×3、animated.webp 100×100、PNG 回落、损坏 WebP 仍 Err）与 canvas meta 缓存测试均通过；5.2 秒探针（els 1010）`__zw_canvas_op` 171 次 27.8ms，其中 `decodeImageBitmapMeta` 单源首解降至 0.3–2.5ms（原 3–10ms）。
+- 小型页面 fresh profile `loadMs` 6253 / 6543 / 6974 ms（`els` 970/970/970、`req` 169/170/170，本轮页面变体请求数高于上轮）；探针侧宿主 canvas 回调净减少约 105ms/5.2 秒窗。
