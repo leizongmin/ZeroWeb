@@ -434,10 +434,10 @@ fn is_valid_source_expression(v: &str) -> bool {
         Some(pos) => (&authority[..pos], Some(&authority[pos + 1..])),
         None => (authority, None),
     };
-    if let Some(p) = port {
-        if p.is_empty() || !(p == "*" || p.bytes().all(|b| b.is_ascii_digit())) {
-            return false;
-        }
+    if let Some(p) = port
+        && (p.is_empty() || !(p == "*" || p.bytes().all(|b| b.is_ascii_digit())))
+    {
+        return false;
     }
     if !is_valid_host_part(host) {
         return false;

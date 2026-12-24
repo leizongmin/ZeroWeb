@@ -1500,8 +1500,8 @@ pub fn register_dom_callbacks(
         }),
     );
 
-    let html = Arc::clone(&dom_html);
-    let m = Arc::clone(&mutations);
+    let html = Arc::clone(dom_html);
+    let m = Arc::clone(mutations);
     sandbox.register_callback(
         "__zw_script_selector_at",
         Box::new(move |args| {
@@ -1534,7 +1534,7 @@ pub fn register_dom_callbacks(
     // 原生 DOM 源上查 `<template>` 存在性——避免每 script 边界 `__zw_query_all('template')`
     // 在视图代际换代后重 parse 整页 HTML。返回 "1"/"0"；pending 非空/原生绑定缺席返回空串
     // 由调用方回落既有视图查询（语义逐位一致）。
-    let m = Arc::clone(&mutations);
+    let m = Arc::clone(mutations);
     sandbox.register_callback(
         "__zw_has_template_fast",
         Box::new(move |_args| {
