@@ -26395,6 +26395,17 @@
       }
     }
   }
+  function _zwKfSerializeValue(prop, val) {
+    var s = String(val);
+    var t = s.replace(/^\s+|\s+$/g, '');
+    var m = /^(rgba?|hsla?)\(([^()]*)\)$/i.exec(t);
+    if (m && t.indexOf(',') >= 0) {
+      var parts = m[2].split(',');
+      for (var i = 0; i < parts.length; i++) parts[i] = parts[i].replace(/^\s+|\s+$/g, '');
+      s = m[1].toLowerCase() + '(' + parts.join(', ') + ')';
+    }
+    return s;
+  }
   function _zwKfValueValid(prop, val) {
     if (val === null || val === undefined) return false;
     var str = String(val);
@@ -26437,7 +26448,7 @@
           if (!_zwIsAnimatableProp(prop)) continue;
           var val = src[prop];
           if (val === null || val === undefined) continue;
-          kf[prop] = String(val);
+          kf[prop] = _zwKfSerializeValue(prop, val);
         }
         var off = _zwParseOffsetValue(src.offset);
         if (off !== null && (isNaN(off) || off < 0 || off > 1)) {
@@ -26504,7 +26515,7 @@
       function _applyPropFrame(frame, propName, chosen) {
         if (chosen === null || chosen === undefined) return;
         if (!_zwKfValueValid(propName, chosen)) return;
-        frame[propName] = String(chosen);
+        frame[propName] = _zwKfSerializeValue(propName, chosen);
       }
       for (var prop2 in keyframes) {
         if (!Object.prototype.hasOwnProperty.call(keyframes, prop2)) continue;
@@ -26562,6 +26573,37 @@
   function KeyframeEffect(target, keyframes, options) {
     if (!(this instanceof KeyframeEffect)) {
       throw new TypeError("Constructor KeyframeEffect requires 'new'");
+    }
+    if (target instanceof KeyframeEffect) {
+      var src = target;
+      var st = src._timing || {};
+      var nt = _zwEffBaseTiming();
+      var fields = ['delay', 'endDelay', 'fill', 'iterationStart', 'iterations',
+        'duration', 'direction', 'easing', 'composite', 'iterationComposite',
+        'target', 'pseudoElement'];
+      for (var fi = 0; fi < fields.length; fi++) {
+        if (st[fields[fi]] !== undefined) nt[fields[fi]] = st[fields[fi]];
+      }
+      this._timing = nt;
+      var kfs = [];
+      var srcKfs = src._keyframes || [];
+      for (var ki = 0; ki < srcKfs.length; ki++) {
+        var kfCopy = {};
+        for (var kp in srcKfs[ki]) {
+          if (Object.prototype.hasOwnProperty.call(srcKfs[ki], kp)) kfCopy[kp] = srcKfs[ki][kp];
+        }
+        kfs.push(kfCopy);
+      }
+      this._keyframes = kfs;
+      var endCopy = null;
+      if (src._endState && typeof src._endState === 'object') {
+        endCopy = {};
+        for (var ep in src._endState) {
+          if (Object.prototype.hasOwnProperty.call(src._endState, ep)) endCopy[ep] = src._endState[ep];
+        }
+      }
+      this._endState = endCopy;
+      return;
     }
     this._timing = _zwEffParseOptions(options, (target === undefined) ? null : target);
     this._keyframes = _zwKfNormalize((keyframes === undefined) ? null : keyframes);
