@@ -569,6 +569,14 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **基线 A/B 定谳（HEAD~1 文件交换法）**：engine 全量 4845P/111F 与 renderer 全量 388P/15F 在两代 HEAD **逐一相同**（含 `renderer_js_worker_observer_tick_refires_on_size_change`、gBCR ambiguous_tag 等 suspect 项）——全部既有基线，非本刀引入；旧记录「engine 部分 / js_worker 8 项」的基线计数过时，以本轮 111/15 为准。
 - **下一刀候选更新**：gCS 逐属性 wire 查询缓存（`query :23774` 8.1%，元素级 computed style 串按代缓存——动画钟/有效性是正确性面，需设计稿）；settle 判定提前已被 census 否证（load 前末帧 +2817 → load +2839 仅 22ms，尾巴是正当回调+重渲染带工作）。
 
+## 追加：Chrome 本机参照基线实测 + gCS 刀否证（差距结构性重构）
+
+- **Chrome 参照（本机首测，headless=new --disable-gpu 冷 profile，bench_cdp 同协议）**：load = 548/592/648/537/647ms 五样本，中位 **~615ms**，DCL ~410ms，els 1487。objective 假设的「Chrome 0.6-2.2s」实测落在 0.54-0.65s——**真实差距 ~3.3s**，比此前全部归因的假设上界更大。测量脚本沉淀（`target/bench-chrome-one.ps1` 单样本模式；同脚本多实例迭代会因 `$profile` 自动变量遮蔽 + 端口复用打到旧实例——单实例单调用才可靠）。
+- **结构性事实**：Chrome DCL 410 → load 647 仅 **240ms** 完成 deferred scripts 执行 + 初始资源收口；我们同段 3.4s（DCL 506 → load 2839-3941）。同是 V8（同版本代际），主 bundle 执行差 **~8 倍**（我们 580-2190ms ≈1.6s vs Chrome ~200ms 级）。此前「bundle 本体执行 Chrome 同付」的定性**被推翻**——Chrome 付的 bundle 执行成本 ~0.2s 不是 1.6s。
+- **8 倍差的主嫌疑（下一轮归因方向）**：页面代码在 shim 层做更多/更慢的工作——①宿主 wire 总开销：插桩 run 59,843 次宿主调用 ~590ms（含 wrapper ~20% 虚高，真实 ~470ms），几乎全部落在 load 窗口（stats 只计 load 前）；②事件派发/rAF/IO/resize 等 shim 合成通道的频率与语义差异导致页面框架（Vue scheduler 等）做更多工作（页面函数 B:222 等 340/438 ticks 是「页面代码」但工作量可能是我们环境诱增的）；③457 个 Execute 臂排队过沙箱边界的编排开销。可用 Chrome CDP Profiler domain 测同页 JS 总时间做对照（下一轮大归因）。
+- **gCS 逐属性缓存刀否证（不实施）**：插桩 run 宿主调用台账显示装载窗口内 gCS 通道几乎不用——`__zw_get_computed_style_by_handle` 仅 6 次/66.4ms，selector 通道未进 top20；8.1% ticks 为**装载后**轮询流量。按精准原则不实施（复杂度：动画采样通道先于值缓存 M2-S2a、pending 窗口内 `_zwApplyGeneration` 不 bump、CSSOM/adopted/shadow 多失效源）。
+- **单次强制布局实测**：`__zw_getBoundingClientRect` 145 次/259.6ms，**单次 max 107ms**（首触全文档强制布局）+ gCS by_handle 单次 max 66ms——布局引擎首刷与强制 style flush 是 load 窗口内最大的单点宿主成本（Chrome 同场景为增量布局，无此单点）。
+
 
 
 
