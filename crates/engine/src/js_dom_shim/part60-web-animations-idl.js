@@ -340,12 +340,18 @@
   _defMethod(AEProto, 'after', 0, function () { _effectBrand(this); return undefined; });
   _defMethod(AEProto, 'replace', 0, function () { _effectBrand(this); return undefined; });
   _defMethod(AEProto, 'remove', 0, function () { _effectBrand(this); return undefined; });
-
   // ===== KeyframeEffect : AnimationEffect =====
   try { Object.setPrototypeOf(KfProto, AEProto); } catch (_e) {}
   try { Object.setPrototypeOf(Kf, AnimationEffect); } catch (_e) {}
   _defMeta(Kf, 'KeyframeEffect', undefined);
   try { Object.defineProperty(KfProto, 'constructor', { value: Kf, writable: true, enumerable: false, configurable: true }); } catch (_e) {}
+  try {
+    var kfGetTargetDesc = Object.getOwnPropertyDescriptor(KfProto, 'getTarget');
+    if (kfGetTargetDesc && kfGetTargetDesc.enumerable) {
+      kfGetTargetDesc.enumerable = false;
+      Object.defineProperty(KfProto, 'getTarget', kfGetTargetDesc);
+    }
+  } catch (_eKfGT) {}
   ['target', 'pseudoElement', 'composite', 'iterationComposite'].forEach(function (prop) {
     var d = Object.getOwnPropertyDescriptor(KfProto, prop);
     if (d) {

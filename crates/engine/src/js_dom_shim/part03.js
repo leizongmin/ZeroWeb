@@ -27439,12 +27439,26 @@
   };
   Animation.prototype.play = function () {
     var self = this;
-    self._zwExplicitSeek = false;
     var prevState = _zwAnimPlayStateNow(self);
     var rate = _zwAnimEffectiveRate(self);
     var effEnd = _zwAnimEffectEndTime(self);
     var ct = null;
     try { ct = self.currentTime; } catch (_ePlCt) { ct = self._currentTime; }
+    // Web Animations §4.5.8 playing an animation（auto-rewind 分支）：
+    // effective playback rate >= 0 时 unresolved/<0/>=end 回到 0；< 0 时
+    // unresolved/<=0/>end 回到 effect end，正无穷 end 抛 InvalidStateError。
+    // https://drafts.csswg.org/web-animations-1/#playing-an-animation-section
+    if (rate >= 0) {
+      if (ct === null || ct === undefined || ct < 0 || ct >= effEnd) ct = 0;
+    } else if (ct === null || ct === undefined || ct <= 0 || ct > effEnd) {
+      if (!isFinite(effEnd)) {
+        throw new (globalThis.DOMException || DOMException || Error)(
+          'Cannot play an animation with a negative playbackRate and an infinite effect end',
+          'InvalidStateError');
+      }
+      ct = effEnd;
+    }
+    self._zwExplicitSeek = false;
     if (!self._zwTlSec) {
       var hadPending = !!(self._pendingPlay || self._pendingPause || self._pending);
       var redundantPlay = (prevState === 'running' && !hadPending);
@@ -27457,12 +27471,8 @@
     self._pendingPause = false;
     self._pendingPlay = true;
     self._pending = true;
-    if (ct === null || ct === undefined
-        || (rate > 0 && ct >= effEnd) || (rate < 0 && ct <= 0)) {
-      ct = (rate < 0) ? effEnd : 0;
-    }
     self._startTime = null;
-    self._holdActive = false;
+    self._holdActive = (rate === 0);
     self._currentTime = ct;
     if (self._zwAutoPlay) {
       if (!rate) self._playState = 'running';
@@ -27595,8 +27605,88 @@
     if (arguments.length < 1) throw new TypeError("Failed to execute 'updatePlaybackRate' on 'Animation': 1 argument required, but only 0 present.");
     var n = Number(rate);
     if (n !== n || !isFinite(n)) n = 0;
+    var prevState = _zwAnimPlayStateNow(this);
     this._pendingPlaybackRate = n;
-    if (!this._zwTlSec) this._pending = true;
+    if (this._zwTlSec) { this._pending = true; return; }
+    if (this._pendingPlay || this._pendingPause) {
+      this._pending = true;
+      return;
+    }
+    var ct = null;
+    try { ct = this.currentTime; } catch (_eUprCt) { ct = null; }
+    if (prevState === 'idle' || prevState === 'paused' || ct === null || ct === undefined) {
+      this._playbackRate = n;
+      this._pendingPlaybackRate = null;
+      return;
+    }
+    if (prevState === 'finished') {
+      var tl = null;
+      try { tl = this._timeline ? this._timeline.currentTime : null; } catch (_eUprTl) { tl = null; }
+      var oldRate = (this._playbackRate === undefined ? 1 : Number(this._playbackRate));
+      if (tl !== null && tl !== undefined
+          && this._startTime !== null && this._startTime !== undefined) {
+        if (oldRate !== 0 && isFinite(oldRate)) {
+          var unconstrained = (Number(tl) - Number(this._startTime)) * oldRate;
+          this._startTime = (n !== 0 && isFinite(n))
+            ? Number(tl) - unconstrained / n : Number(tl);
+        } else {
+          this._startTime = (n !== 0 && isFinite(n))
+            ? Number(tl) - Number(ct) / n : Number(tl);
+        }
+      }
+      this._playbackRate = n;
+      this._pendingPlaybackRate = null;
+      if (!this._holdActive) { this._currentTime = ct; this._holdActive = true; }
+      return;
+    }
+    // Running with resolved current time: play(auto-rewind=false) semantics,
+    // schedule a pending play task that applies the new rate preserving current time.
+    var self = this;
+    _zwAnimNewReady(self);
+    self._playState = 'running';
+    self._pendingPause = false;
+    self._pendingPlay = true;
+    self._pending = true;
+    self._zwExplicitSeek = false;
+    _defer(function () {
+      if (self._zwTlSec || !self._pendingPlay) return;
+      self._pendingPlay = false;
+      self._pending = false;
+      var tl2 = null;
+      try { tl2 = self._timeline ? self._timeline.currentTime : null; } catch (_eUprTl2) { tl2 = null; }
+      var pending = self._pendingPlaybackRate;
+      if (tl2 !== null && tl2 !== undefined) {
+        var readyTime = Number(tl2);
+        if (pending !== null && pending !== undefined) {
+          var oldR = (self._playbackRate === undefined ? 1 : Number(self._playbackRate));
+          if (self._holdActive) {
+            self._playbackRate = Number(pending);
+            self._pendingPlaybackRate = null;
+            var nrH = Number(self._playbackRate);
+            var holdCt = (self._currentTime === null || self._currentTime === undefined) ? 0 : Number(self._currentTime);
+            self._startTime = (nrH !== 0 && isFinite(nrH)) ? readyTime - holdCt / nrH : readyTime;
+          } else if (self._startTime !== null && self._startTime !== undefined) {
+            var matchCt = (oldR !== 0 && isFinite(oldR))
+              ? (readyTime - Number(self._startTime)) * oldR
+              : Number(self._currentTime) || 0;
+            self._playbackRate = Number(pending);
+            self._pendingPlaybackRate = null;
+            var nr = Number(self._playbackRate);
+            if (nr !== 0 && isFinite(nr)) {
+              self._startTime = readyTime - matchCt / nr;
+            } else {
+              self._startTime = readyTime;
+              self._currentTime = matchCt;
+              self._holdActive = true;
+            }
+          } else {
+            self._playbackRate = Number(pending);
+            self._pendingPlaybackRate = null;
+          }
+        }
+        _zwAnimResolveReady(self);
+      }
+    });
   };
   Animation.prototype.finish = function () {
     var effRate = _zwAnimEffectiveRate(this);
@@ -27621,8 +27711,28 @@
     this._finishNow(targetTime);
   };
   Animation.prototype.reverse = function () {
-    this.playbackRate = -this.playbackRate;
-    this.play();
+    // Web Animations §4.5.16 reversing an animation。
+    // https://drafts.csswg.org/web-animations-1/#reversing-an-animation-section
+    if (!this._timeline) {
+      throw new (globalThis.DOMException || DOMException || Error)(
+        'Cannot reverse an animation with no associated timeline', 'InvalidStateError');
+    }
+    var tlNow = null;
+    try { tlNow = this._timeline.currentTime; } catch (_eRevTl) { tlNow = null; }
+    if (tlNow === null || tlNow === undefined) {
+      throw new (globalThis.DOMException || DOMException || Error)(
+        'Cannot reverse an animation with an inactive timeline', 'InvalidStateError');
+    }
+    var originalPending = this._pendingPlaybackRate;
+    var inverse = -_zwAnimEffectiveRate(this);
+    if (inverse === 0) inverse = 0;
+    this._pendingPlaybackRate = inverse;
+    try {
+      this.play();
+    } catch (_eRevPlay) {
+      this._pendingPlaybackRate = originalPending;
+      throw _eRevPlay;
+    }
     return this;
   };
   Animation.prototype.commitStyles = function () {
