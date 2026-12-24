@@ -26842,7 +26842,13 @@
   };
   Object.defineProperty(KeyframeEffect.prototype, 'target', {
     get: function () { return this._timing.target || null; },
-    set: function (v) { this._timing.target = (v === undefined) ? null : v; },
+    set: function (v) {
+      this._timing.target = (v === undefined) ? null : v;
+      var anim = this._timing._animation;
+      if (anim && anim._effect === this && typeof _zwAnimSyncEngine === 'function') {
+        _zwAnimSyncEngine(anim);
+      }
+    },
     configurable: true,
   });
   Object.defineProperty(KeyframeEffect.prototype, 'composite', {
@@ -26857,7 +26863,13 @@
   });
   Object.defineProperty(KeyframeEffect.prototype, 'pseudoElement', {
     get: function () { return this._timing.pseudoElement || null; },
-    set: function (v) { this._timing.pseudoElement = _zwNormalizePseudoElement(v); },
+    set: function (v) {
+      this._timing.pseudoElement = _zwNormalizePseudoElement(v);
+      var anim = this._timing._animation;
+      if (anim && anim._effect === this && typeof _zwAnimSyncEngine === 'function') {
+        _zwAnimSyncEngine(anim);
+      }
+    },
     configurable: true,
   });
   try { KeyframeEffect.prototype[Symbol.toStringTag] = 'KeyframeEffect'; } catch (_e) {}
@@ -26893,6 +26905,7 @@
   // Animation（§5）——可构造接口。headless 瞬间完成状态机（R2965 语义迁移）：
   // play()/animate 创建 → running → defer finished + 末态持久化（fill forwards/both）。
   var _zwDefaultTimeline = null;
+  var _zwAllAnimations = [];
   function _zwGetDocumentTimeline() {
     if (_zwDefaultTimeline === null) _zwDefaultTimeline = new DocumentTimeline({ originTime: 0 });
     return _zwDefaultTimeline;
@@ -27065,6 +27078,143 @@
       _zwAnimScheduleOnremove(other);
     }
   }
+  function _zwAnimTargetIds(target) {
+    if (!target || typeof target !== 'object' || target.nodeType !== 1) {
+      return { sel: null, hnd: null };
+    }
+    var sel = null, hnd = null;
+    try { sel = target.__zwSelector || null; hnd = target.__zwHandle || null; } catch (_eTgT) {}
+    if (!sel && hnd && typeof __zw_selector_for_handle === 'function') {
+      try { sel = String(__zw_selector_for_handle(hnd) || '') || null; } catch (_eTgS) {}
+    }
+    return { sel: sel, hnd: hnd };
+  }
+  function _zwAnimBuildEngineSpec(anim) {
+    var eff = anim && anim._effect;
+    if (!eff || !eff._timing || typeof _zwWaapiSpecKeyframes !== 'function') return null;
+    var t = eff._timing;
+    var srcKfs = eff._keyframes || [];
+    var kfs = [];
+    for (var i = 0; i < srcKfs.length; i++) {
+      var src = srcKfs[i] || {}, dst = {};
+      for (var k in src) {
+        if (!Object.prototype.hasOwnProperty.call(src, k)) continue;
+        if (k === 'computedOffset' || k === 'offsets') continue;
+        dst[k] = src[k];
+      }
+      kfs.push(dst);
+    }
+    if (!kfs.length) return null;
+    var spec = {
+      kf: _zwWaapiSpecKeyframes(kfs, false),
+      dur: (typeof t.duration === 'number') ? t.duration : 0,
+      delay: Number(t.delay) || 0,
+      easing: t.easing || 'linear',
+      fill: (t.fill && t.fill !== 'auto') ? String(t.fill) : 'none',
+      iter: (t.iterations != null) ? t.iterations : 1,
+      dir: t.direction || 'normal',
+    };
+    if (t.composite === 'add' || t.composite === 'accumulate') spec.comp = String(t.composite);
+    if (t.iterationComposite === 'accumulate') spec.ic = 'accumulate';
+    try { return JSON.stringify(spec); } catch (_eSpec) { return null; }
+  }
+  function _zwAnimSyncEngine(anim, ct) {
+    if (!anim || anim._zwTlSec) return false;
+    var eff = anim._effect, timing = eff && eff._timing;
+    if (!timing) return false;
+    var target = timing.target || null;
+    var pseudo = timing.pseudoElement ? String(timing.pseudoElement) : '';
+    if (!target) {
+      var hadReg = anim._zwRegId != null;
+      if (hadReg && typeof __zw_js_anim_cancel === 'function') {
+        try { __zw_js_anim_cancel(anim._zwRegId); } catch (_eCxT) {}
+      }
+      anim._zwRegId = null;
+      anim._zwRegKey = null;
+      anim._sel = null;
+      anim._handle = null;
+      return hadReg;
+    }
+    var ids = _zwAnimTargetIds(target);
+    if (!ids.sel && !ids.hnd) return false;
+    var key = (ids.sel || '') + '|' + (ids.hnd || '') + '|' + pseudo;
+    if (anim._zwRegId != null && anim._zwRegKey === key) {
+      anim._sel = ids.sel;
+      anim._handle = ids.hnd;
+      return false;
+    }
+    var json = anim._zwRegSpec;
+    if (!json) {
+      json = _zwAnimBuildEngineSpec(anim);
+      if (!json) return false;
+      anim._zwRegSpec = json;
+    }
+    if (anim._zwRegId != null && typeof __zw_js_anim_cancel === 'function') {
+      try { __zw_js_anim_cancel(anim._zwRegId); } catch (_eCxO) {}
+    }
+    anim._zwRegId = null;
+    if (typeof __zw_js_anim_register !== 'function') return false;
+    var nid = Number(__zw_js_anim_register(String(ids.sel || ''), String(ids.hnd || ''), json) || 0) || null;
+    if (!nid) { anim._zwRegKey = null; anim._sel = ids.sel; anim._handle = ids.hnd; return false; }
+    anim._zwRegId = nid;
+    anim._zwRegKey = key;
+    anim._zwRegSel = String(ids.sel || '');
+    anim._zwRegHnd = String(ids.hnd || '');
+    anim._sel = ids.sel;
+    anim._handle = ids.hnd;
+    var useCt = (ct !== undefined) ? ct : anim._currentTime;
+    if (useCt !== undefined && useCt !== null && typeof __zw_js_anim_seek === 'function') {
+      try { __zw_js_anim_seek(String(nid), String(useCt)); } catch (_eSkT) {}
+    }
+    return true;
+  }
+  function _zwPseudoAnimCamel(prop) {
+    var s = String(prop);
+    if (s.indexOf('-') < 0) return s;
+    return s.replace(/-([a-z])/g, function (_m, ch) { return ch.toUpperCase(); });
+  }
+  globalThis.__zwPseudoAnimQuery = function (elt, sel, hdl, pseudo, prop) {
+    if (!pseudo) return null;
+    var wantPseudo = '::' + String(pseudo).toLowerCase();
+    var ids = _zwAnimTargetIds(elt);
+    if (!ids.sel && !ids.hnd) ids = { sel: sel || null, hnd: hdl || null };
+    if (!ids.sel && !ids.hnd) return null;
+    var wantCamel = _zwPseudoAnimCamel(prop);
+    for (var i = _zwAllAnimations.length - 1; i >= 0; i--) {
+      var a = _zwAllAnimations[i];
+      if (!a || !a._effect || !a._effect._timing) continue;
+      var t = a._effect._timing;
+      if (String(t.pseudoElement || '').toLowerCase() !== wantPseudo) continue;
+      if (a._zwRegId == null) continue;
+      var tids = _zwAnimTargetIds(t.target);
+      if (!tids.sel && !tids.hnd) continue;
+      var match = (tids.hnd && ids.hnd && tids.hnd === ids.hnd)
+        || (tids.sel && ids.sel && tids.sel === ids.sel);
+      if (!match) continue;
+      try { if (a.playState === 'idle') continue; } catch (_ePqPs) { continue; }
+      var kfs = a._effect._keyframes || [];
+      var covers = false;
+      for (var fi = 0; fi < kfs.length && !covers; fi++) {
+        var fr = kfs[fi] || {};
+        for (var k in fr) {
+          if (!Object.prototype.hasOwnProperty.call(fr, k)) continue;
+          if (k === 'offset' || k === 'computedOffset' || k === 'easing' || k === 'composite') continue;
+          if (k === wantCamel || k === String(prop)) { covers = true; break; }
+        }
+      }
+      if (!covers) continue;
+      var val = '';
+      try {
+        if (sel && typeof __zw_get_computed_style === 'function') {
+          val = String(__zw_get_computed_style(String(sel), prop) || '');
+        } else if (hdl && typeof __zw_get_computed_style_by_handle === 'function') {
+          val = String(__zw_get_computed_style_by_handle(String(hdl), prop) || '');
+        }
+      } catch (_ePqVal) { val = ''; }
+      if (val) return val;
+    }
+    return null;
+  };
   function _zwAnimReattachEngine(anim, ct) {
     if (!anim || !anim._zwRegSpec || typeof __zw_js_anim_register !== 'function') return false;
     try {
@@ -27152,6 +27302,7 @@
     this.oncancel = null;
     this.onremove = null;
     this._appliedProps = null;
+    try { _zwAllAnimations.push(this); } catch (_eAllA) {}
     _zwAnimNewReady(this);
     _zwAnimResolveReady(this);
     _zwAnimNewFinished(this);
@@ -27320,8 +27471,8 @@
     }
     self._zwSyncTimeState(prevState);
     var reattachedNow = false;
-    if (self._zwRegId == null && self._zwRegSpec) {
-      reattachedNow = _zwAnimReattachEngine(self, ct);
+    if (!self._zwAutoPlay || self._zwRegSpec) {
+      reattachedNow = _zwAnimSyncEngine(self, ct);
     }
     if (self._zwRegId != null && typeof __zw_js_anim_seek === 'function') {
       try { __zw_js_anim_seek(self._zwRegId, String(ct)); } catch (_ePlSk) {}
@@ -27745,6 +27896,8 @@
       }
       if (this._zwRegId == null && this._cancelled && this._zwRegSpec && nv != null) {
         _zwAnimReattachEngine(this, nv);
+      } else if (!this._zwTlSec && this._zwRegId == null && nv != null && !this._zwAutoPlay) {
+        _zwAnimSyncEngine(this, nv);
       }
       if (this._zwRegId != null && this._currentTime != null && typeof __zw_js_anim_seek === 'function') {
         try { __zw_js_anim_seek(this._zwRegId, String(this._currentTime)); } catch (_eSeekCt) {}

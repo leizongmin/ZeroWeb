@@ -23772,6 +23772,11 @@
     var hdl = !sel && elt && elt.__zwHandle;
     var hasHost = sel && typeof __zw_get_computed_style === 'function';
     var query = function(prop) {
+      if (pseudoElt && typeof globalThis.__zwPseudoAnimQuery === 'function') {
+        var _zwPav = null;
+        try { _zwPav = globalThis.__zwPseudoAnimQuery(elt, sel, hdl, pseudoElt, prop); } catch (_ePav) { _zwPav = null; }
+        if (_zwPav !== null && _zwPav !== undefined && _zwPav !== '') return _zwPav;
+      }
       // s377：::backdrop 伪元素的 overlay 恒 'none'（UA 不授予 backdrop top layer
       // 资格，dialog-overlay 两子测 ::backdrop 断言钉面）。
       if (isBackdropPseudo && prop === 'overlay') return 'none';

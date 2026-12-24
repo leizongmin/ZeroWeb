@@ -2328,6 +2328,10 @@ impl StyleSystem {
                 // 作者规则设非透明背景才存（R5065 selection 门先例同型）。
                 else if before.color != elem_style.color
                     || !matches!(before.background_color, ColorValue::Transparent)
+                    || before.margin_left != elem_style.margin_left
+                    || before.margin_right != elem_style.margin_right
+                    || before.margin_top != elem_style.margin_top
+                    || before.margin_bottom != elem_style.margin_bottom
                 {
                     computed.before_pseudo = Some(Box::new(before));
                 }
@@ -2353,7 +2357,12 @@ impl StyleSystem {
                 }
                 // k133：after diff 门同 before（见上注；is_q 引号臂优先）。k135：background
                 // 判据同 before——Transparent 值探针（见 before 位注，不比 elem_style）。
-                else if after.color != elem_style.color || !matches!(after.background_color, ColorValue::Transparent)
+                else if after.color != elem_style.color
+                    || !matches!(after.background_color, ColorValue::Transparent)
+                    || after.margin_left != elem_style.margin_left
+                    || after.margin_right != elem_style.margin_right
+                    || after.margin_top != elem_style.margin_top
+                    || after.margin_bottom != elem_style.margin_bottom
                 {
                     computed.after_pseudo = Some(Box::new(after));
                 }
