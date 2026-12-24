@@ -297,6 +297,49 @@ fn test_directive_name_case_insensitive_r3389() {
     assert_eq!(csp.directives[0].name, "script-src");
 }
 
+// 刀hdrcsp2（wptfyi-network generic header 双生 16 臂）：CSP3 §parse-serialized-policy
+// ASCII whitespace 分隔 + 名/值非 ASCII 丢整指令语义回归锁定（WPT
+// only-valid-whitespaces-are-allowed / invalid-characters-in-policy 判据面）。
+
+#[test]
+fn test_ascii_whitespace_and_non_ascii_directive_drop_hdrcsp2() {
+    let img = "https://wpt.test/content-security-policy/support/pass.png";
+    // NBSP (U+00A0) / VT (U+000B) 非 ASCII whitespace——`img-src\u{a0}'none'`
+    // 名字段含非 ASCII → 丢指令 → 放行（旧 split_whitespace Unicode 语义误拆阻断）。
+    assert!(
+        ContentSecurityPolicy::parse("img-src\u{a0}'none'").is_resource_allowed("img", img, None),
+        "NBSP 名字段须丢指令放行"
+    );
+    assert!(
+        ContentSecurityPolicy::parse("img-src\u{b}'none'").is_resource_allowed("img", img, None),
+        "VT 名字段须丢指令放行"
+    );
+    // TAB (U+0009) / FF (U+000C) 有效分隔——img-src 生效，'none' 阻断。
+    assert!(!ContentSecurityPolicy::parse("img-src\u{9}'none'").is_resource_allowed("img", img, None));
+    assert!(!ContentSecurityPolicy::parse("img-src\u{c}'none'").is_resource_allowed("img", img, None));
+    // TAB 在值内为源分隔符——源列表不含 wpt.test → 阻断。
+    assert!(
+        !ContentSecurityPolicy::parse("img-src http://example.com\u{9}http://example2.com")
+            .is_resource_allowed("img", img, None)
+    );
+    // 值含非 ASCII（坏 token 混入）→ 丢整指令 → 放行（旧实现保留 'none' 误阻断）。
+    assert!(
+        ContentSecurityPolicy::parse("img-src 'none' \u{a1}invalid-source; style-src 'none'")
+            .is_resource_allowed("img", img, None)
+    );
+    // 非 ASCII 引号源形（‘none’）同理丢整指令。
+    assert!(ContentSecurityPolicy::parse("img-src \u{2018}none\u{2019}").is_resource_allowed("img", img, None));
+    // 名含非 ASCII → 丢该指令；同政策其他指令不受影响（img-src 照常阻断）。
+    assert!(
+        !ContentSecurityPolicy::parse("img-src 'none'; style\u{a1}-src 'none'").is_resource_allowed("img", img, None)
+    );
+    // 其他指令坏值不连坐 img-src（「should not affect other directives」）。
+    assert!(
+        !ContentSecurityPolicy::parse("img-src 'none'; style-src \u{a1}invalid-source 'none'")
+            .is_resource_allowed("img", img, None)
+    );
+}
+
 #[test]
 fn test_empty_source_list_blocks_all_r3389() {
     // 空源列表等价只含 'none'，须阻断全部（CSP §6.7.2.7）。

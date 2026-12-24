@@ -2248,6 +2248,17 @@
                 }
               }
             } catch (_eInhMs) {}
+            // 刀hdrcsp（wptfyi-network generic header 双生 16 臂）：帧响应 CSP 头
+            // 并入帧政策槽——网络交付帧自有政策容器（刀evframe `doc._zwCSPHttpRaw`
+            // 落槽同源，eval/frame-ancestors 门既有消费；doc 槽缺席零触碰，srcdoc/
+            // about:/blob 等本地 scheme 帧不落网络交付通道恒空）。头交付与 meta
+            // 交付并集判（CSP3 多政策语义：任一阻止即阻止），packed 形同 meta 扫描
+            //（\u001e join → `__zwCspImgCheckMeta` 逐条 parse）。
+            // https://www.w3.org/TR/CSP3/#policy-application
+            try {
+              var _inhHdrPol = doc ? String(doc._zwCSPHttpRaw || '') : '';
+              if (_inhHdrPol) _inhMetaPacked += (_inhMetaPacked ? '\u001e' : '') + _inhHdrPol;
+            } catch (_eInhHdr) {}
             var _inhType = null;
             var _mspChk = '';
             if (_inhMetaPacked && typeof globalThis.__zwCspImgCheckMeta === 'function') {

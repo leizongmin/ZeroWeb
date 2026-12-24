@@ -381,7 +381,22 @@ impl ContentSecurityPolicy {
                 if part.is_empty() {
                     return None;
                 }
-                let mut tokens = part.split_whitespace();
+                // 刀hdrcsp2（wptfyi-network generic header 双生 16 臂）：CSP3
+                // 「解析序列化 CSP」的 ASCII whitespace 与非 ASCII 丢弃语义——
+                // ① 分隔符只认 ASCII whitespace（U+0009/U+000A/U+000C/U+000D/
+                // U+0020；`split_ascii_whitespace` 精确同集）。旧实现
+                // `split_whitespace()` 是 Unicode 语义（含 NBSP U+00A0/VT
+                // U+000B）→ `img-src\u{a0}'none'` 误拆成 img-src 生效阻断
+                //（WPT only-valid-whitespaces「NBSP/VT should not be parsed」
+                // meta 臂 4F 直因——该二字符按 spec 属名字段，含非 ASCII 即丢）。
+                // ② directive name 含非 ASCII 字符 → 丢该指令（WPT
+                // invalid-characters「Non-ASCII character in directive name」臂）。
+                // ③ directive value 含非 ASCII 字符 → 丢整指令（WPT
+                // 「Non-ASCII character/quote in directive value should drop
+                // the whole directive」双臂——旧实现忽略坏 token 保留 'none'
+                // ＝误阻断）。
+                // 规范引用：https://www.w3.org/TR/CSP3/#parse-serialized-policy
+                let mut tokens = part.split_ascii_whitespace();
                 // R3389：CSP 规范「解析序列化 CSP」§2.2.1 第 4 步要求对 directive name 做
                 // ASCII 小写化。旧实现保留原大小写，致 `Script-Src 'none'` 这类 mixed-case
                 // 指令名在 find_directive 精确比较时被当未知指令丢弃 → 回退 default-src 或
@@ -390,7 +405,13 @@ impl ContentSecurityPolicy {
                 // 已做 eq_ignore_ascii_case）。
                 // 规范引用：https://www.w3.org/TR/CSP3/#parse-serialized-csp
                 let name = tokens.next()?.to_ascii_lowercase();
+                if !name.is_ascii() {
+                    return None;
+                }
                 let values: Vec<String> = tokens.map(|t| t.to_string()).collect();
+                if values.iter().any(|v| !v.is_ascii()) {
+                    return None;
+                }
                 Some(CspDirective { name, values })
             })
             .collect();
