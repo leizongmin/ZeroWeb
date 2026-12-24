@@ -26,6 +26,7 @@
 pub mod cascade;
 pub mod computed;
 mod custom_function;
+mod env_cache;
 mod font_feature_values;
 mod if_function;
 pub mod inheritance;
@@ -117,7 +118,7 @@ pub fn ua_default_display(tag: &str) -> Option<DisplayValue> {
     // 由 paint_select_value（controls.rs）绘 selected option 文本。select 失去内容测宽后由
     // select 固有宽（见 collect UA 宽）兜底，避免 R1659 width 回归。
     // kill-switch `ZW_SELECT_SUPPRESS_OPTIONS=0` 关闭（default-on）。
-    if std::env::var("ZW_SELECT_SUPPRESS_OPTIONS").as_deref() != Ok("0")
+    if crate::env_cache::default_on("ZW_SELECT_SUPPRESS_OPTIONS")
         && (tag.eq_ignore_ascii_case("option") || tag.eq_ignore_ascii_case("optgroup"))
     {
         return Some(DisplayValue::None);
@@ -175,7 +176,7 @@ pub fn ua_default_display(tag: &str) -> Option<DisplayValue> {
         // R1688（ruby Slice 1 探针）：rt/rtc → display:none（kill rt 垂直堆叠盒 + rt 文本出父 IFC）。
         // ruby base 文本经 collect_text_excluding 收集进父 IFC（owner=ruby），R1022 overlay 据此绘
         // segment annotation。env `ZW_RUBY_RT_NONE=0` 关闭（A/B 探针，default-on 试）。
-        "rt" | "rtc" if std::env::var("ZW_RUBY_RT_NONE").as_deref() != Ok("0") => DisplayValue::None,
+        "rt" | "rtc" if crate::env_cache::default_on("ZW_RUBY_RT_NONE") => DisplayValue::None,
 
         // 内联元素 — 无需覆盖（CSS 初始值即为 inline）
         _ => return None,
@@ -960,7 +961,7 @@ impl StyleSystem {
         // P-g2b：祖先链键摘要装填（descendant/child 组合器 O(1) 预过滤，g18 诊断
         // 真站全量 cascade 匹配成本主项）。守卫析构恢复先前槽值，嵌套 pass 安全。
         let _pass_summaries = matcher::install_pass_ancestor_summaries(doc);
-        let mut styles = if std::env::var("ZW_STYLE_MAP_EXACT_CAPACITY").as_deref() == Ok("0") {
+        let mut styles = if !crate::env_cache::default_on("ZW_STYLE_MAP_EXACT_CAPACITY") {
             HashMap::new()
         } else {
             HashMap::with_capacity(doc.element_count())
@@ -1073,7 +1074,7 @@ impl StyleSystem {
             // k131 Face C：页带 shadow @function 时禁用 style_cache——StyleKey
             // 不含声明定义树，跨树同键兄弟会复用首树的替换产物（错树查表）。
             && self.scope_fn_tables.is_empty();
-        let delay_parent_insert = std::env::var("ZW_STYLE_DELAY_PARENT_INSERT").as_deref() != Ok("0");
+        let delay_parent_insert = crate::env_cache::default_on("ZW_STYLE_DELAY_PARENT_INSERT");
         let mut style_cache: std::collections::HashMap<std::rc::Rc<StyleKey>, ComputedStyle> =
             std::collections::HashMap::new();
 
@@ -1311,7 +1312,7 @@ impl StyleSystem {
         let has_first_line_rules = prepared.has_first_line_rules;
         let has_marker_rules = prepared.has_marker_rules;
         let cache_safe = prepared.cache_safe;
-        let delay_parent_insert = std::env::var("ZW_STYLE_DELAY_PARENT_INSERT").as_deref() != Ok("0");
+        let delay_parent_insert = crate::env_cache::default_on("ZW_STYLE_DELAY_PARENT_INSERT");
         let mut style_cache: std::collections::HashMap<std::rc::Rc<StyleKey>, ComputedStyle> =
             std::collections::HashMap::new();
         // P-g2b：增量路径同款摘要装填（changed 子树重算同样走祖先链组合器匹配）。
@@ -2008,7 +2009,7 @@ impl StyleSystem {
                 // 族）→ 不种子；规则无有效声明（invalid/empty——051/053/054 族，
                 // 旧模型锁定绿）→ 不种子。kill-switch
                 // `ZW_SELECTION_HIGHLIGHT_DEFAULT=0` 回退。
-                let highlight_default = std::env::var("ZW_SELECTION_HIGHLIGHT_DEFAULT").as_deref() != Ok("0")
+                let highlight_default = crate::env_cache::default_on("ZW_SELECTION_HIGHLIGHT_DEFAULT")
                     && matches!(sel.background_color, ColorValue::Transparent)
                     && sel.color == elem_style.color
                     && (sel.text_decoration_line != elem_style.text_decoration_line
@@ -4249,7 +4250,7 @@ impl StyleSystem {
                                 ua_decl_inputs.push(("height".to_string(), "24px".to_string(), false, (0, 0, 0), None));
                             }
                         }
-                    } else if tag == "select" && std::env::var("ZW_SELECT_SUPPRESS_OPTIONS").as_deref() != Ok("0") {
+                    } else if tag == "select" && crate::env_cache::default_on("ZW_SELECT_SUPPRESS_OPTIONS") {
                         // R1679：select 固有宽 = 最宽 option 标签宽 + 下拉 chrome（form-control
                         // intrinsic sizing，≡ R1659 input）。option/optgroup 经 ua_default_display
                         // 抑制为 display:none 后，select 失去 inline 内容测宽（R1659 width 回归——
@@ -4257,7 +4258,7 @@ impl StyleSystem {
                         // specificity(0,0,0)，可被作者/内联样式覆盖）。
                         let w = select_intrinsic_width(doc, element);
                         ua_decl_inputs.push(("width".to_string(), format!("{w:.0}px"), false, (0, 0, 0), None));
-                    } else if tag == "textarea" && std::env::var("ZW_TEXTAREA_INTRINSIC_SIZE").as_deref() != Ok("0") {
+                    } else if tag == "textarea" && crate::env_cache::default_on("ZW_TEXTAREA_INTRINSIC_SIZE") {
                         // R1681：textarea 固有尺寸 = cols×char宽 + rows×行高（form-control intrinsic
                         // sizing，≡ R1659 input / R1679 select 谱系）。textarea 现 width:auto 按 text
                         // content 测宽（短内容塌缩/长内容拉满），chromium 按 cols（默认 20）/rows
@@ -6743,7 +6744,7 @@ impl StyleSystem {
         //    盒面抑制见 tree.rs build_subtree 汇聚点臂；与本步同 gate（R5346 纪律：
         //    LazyLock 进程级单读）。
         static SELECT_SUPPRESS_OPTIONS: std::sync::LazyLock<bool> =
-            std::sync::LazyLock::new(|| std::env::var("ZW_SELECT_SUPPRESS_OPTIONS").as_deref() != Ok("0"));
+            std::sync::LazyLock::new(|| crate::env_cache::default_on("ZW_SELECT_SUPPRESS_OPTIONS"));
         let in_select_ancestor = tag_name.as_deref() == Some("option")
             && resolved_cascaded
                 .get("display")
@@ -6796,8 +6797,8 @@ impl StyleSystem {
             .iter()
             .any(|(p, v, ..)| p == "box-sizing" && v.trim().eq_ignore_ascii_case("border-box"));
         if tag_name.as_deref() == Some("select")
-            && std::env::var("ZW_SELECT_SUPPRESS_OPTIONS").as_deref() != Ok("0")
-            && std::env::var("ZW_SELECT_AR_TRANSFER").as_deref() != Ok("0")
+            && crate::env_cache::default_on("ZW_SELECT_SUPPRESS_OPTIONS")
+            && crate::env_cache::default_on("ZW_SELECT_AR_TRANSFER")
             && !author_definite_width
             && !author_border_box
         {
@@ -6838,7 +6839,7 @@ impl StyleSystem {
         // Px/%/% 轴胜出形态不动。kill-switch `ZW_FORM_INTRINSIC_FONT=0`。
         if pseudo.is_none()
             && matches!(tag_name.as_deref(), Some("input") | Some("textarea"))
-            && std::env::var("ZW_FORM_INTRINSIC_FONT").as_deref() != Ok("0")
+            && crate::env_cache::default_on("ZW_FORM_INTRINSIC_FONT")
             // k527 同 R5049 门：作者级 border-box 才关固有合成（UA 层规范 border-box
             // 只落七控件型 input，text-like 的 search 仍须合成——见上方 author_border_box）。
             && !author_border_box

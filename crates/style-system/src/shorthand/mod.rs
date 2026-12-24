@@ -299,7 +299,7 @@ pub(crate) const ZWSP_SENTINEL_PREFIX: &str = "\x01zwsp\x01";
 pub fn expand_pending_shorthands(
     mut resolved: std::collections::HashMap<String, String>,
 ) -> std::collections::HashMap<String, String> {
-    if std::env::var("ZW_SHORTHAND_VAR").as_deref() == Ok("0") {
+    if !crate::env_cache::default_on("ZW_SHORTHAND_VAR") {
         return resolved;
     }
     let mut updates: Vec<(String, Option<String>)> = Vec::new();
@@ -423,7 +423,7 @@ fn expand_one(property: &str, value: &str, important: bool, specificity: (u32, u
     // `crate::decl_value_has_random`（假阳值本就非法 → 哨兵落 apply 拒 → 初始值，
     // 与丢弃路径 outcome 恒等）。kill-switch 与 var 臂同域。
     // <https://drafts.csswg.org/css-values-5/#random-evaluating>
-    if std::env::var("ZW_SHORTHAND_VAR").as_deref() != Ok("0")
+    if crate::env_cache::default_on("ZW_SHORTHAND_VAR")
         && (contains_var_function(value)
             || crate::decl_value_has_random(value)
             // css-mixins-1 §3：`<dashed-function>` 替换函数形（k125）同构并入
@@ -1728,9 +1728,7 @@ fn parse_border_shorthand(value: &str) -> Option<BorderShorthand> {
             // red 覆盖前序 border-color: green（border-width-010 driving，chromium
             // 绿边）。
             // OPTIMIZATION: 负号先行短路——env 读取仅在罕见负 token 路径。
-            if part.trim_start().starts_with('-')
-                && std::env::var("ZW_SHORTHAND_NEG_WIDTH_INVALID").as_deref() != Ok("0")
-            {
+            if part.trim_start().starts_with('-') && crate::env_cache::default_on("ZW_SHORTHAND_NEG_WIDTH_INVALID") {
                 return None;
             }
             if seen_width {
@@ -2629,9 +2627,7 @@ fn expand_outline(value: &str, important: bool, specificity: (u32, u32, u32)) ->
         } else if looks_like_length(part) {
             // R5090：同 border——<line-width> 非负（css-ui-3 §outline-width）。
             // OPTIMIZATION: 负号先行短路——env 读取仅在罕见负 token 路径。
-            if part.trim_start().starts_with('-')
-                && std::env::var("ZW_SHORTHAND_NEG_WIDTH_INVALID").as_deref() != Ok("0")
-            {
+            if part.trim_start().starts_with('-') && crate::env_cache::default_on("ZW_SHORTHAND_NEG_WIDTH_INVALID") {
                 return vec![];
             }
             if seen_width {

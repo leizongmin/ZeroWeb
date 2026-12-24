@@ -3359,7 +3359,7 @@ pub fn apply_advanced_property_value(
             // R4528：逐层 clip——逗号列表全解析（单值页等价 vec![v]）；任一段非法整条
             // 丢弃（与单值行为一致）。kill-switch `ZW_PER_LAYER_CLIP=0` 回退单值解析
             //（多值声明丢弃旧行为）。
-            let per_layer_clip = std::env::var("ZW_PER_LAYER_CLIP").as_deref() != Ok("0");
+            let per_layer_clip = crate::env_cache::default_on("ZW_PER_LAYER_CLIP");
             let mapped = |v: zero_css_parser::values::BackgroundClipValue| match v {
                 zero_css_parser::values::BackgroundClipValue::BorderBox => BackgroundClipComputedValue::BorderBox,
                 zero_css_parser::values::BackgroundClipValue::PaddingBox => BackgroundClipComputedValue::PaddingBox,

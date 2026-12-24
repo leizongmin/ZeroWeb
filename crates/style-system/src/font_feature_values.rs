@@ -17,7 +17,7 @@ pub(crate) type FontFeatureValuesRegistry = HashMap<String, HashMap<FontFeatureA
 pub(crate) fn collect_font_feature_values<'a>(
     stylesheets: impl IntoIterator<Item = &'a Stylesheet>,
 ) -> FontFeatureValuesRegistry {
-    if std::env::var("ZW_FONT_FEATURE_VALUES").as_deref() == Ok("0") {
+    if !crate::env_cache::default_on("ZW_FONT_FEATURE_VALUES") {
         return HashMap::new();
     }
     // s168：IntoIterator 形态（调用方传文档表 ∧ shadow 表 chain 迭代）——两轮

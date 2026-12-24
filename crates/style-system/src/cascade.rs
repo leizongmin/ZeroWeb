@@ -586,7 +586,7 @@ fn cascade_impl<'a>(
         // kill-switch `ZW_ALL_SHORTHAND=0`（default-on）关闭则退化为「`all` 不展开 = 旧无效果」。
         if decl.property.eq_ignore_ascii_case("all")
             && is_css_wide_keyword(decl.value)
-            && std::env::var("ZW_ALL_SHORTHAND").as_deref() != Ok("0")
+            && crate::env_cache::default_on("ZW_ALL_SHORTHAND")
         {
             let order = decl.order.clone();
             for prop in PropertyRegistry::known_properties() {
@@ -791,7 +791,7 @@ fn cascade_impl<'a>(
     let mut kw_subst_decls: HashMap<String, Vec<KwSubstDecl>> = HashMap::new();
 
     // kill-switch `ZW_REVERT_LAYER=0`（default-on）：进程运行中 env 不变，读一次。
-    let revert_layer_active = std::env::var("ZW_REVERT_LAYER").as_deref() != Ok("0");
+    let revert_layer_active = crate::env_cache::default_on("ZW_REVERT_LAYER");
 
     for (property, decls) in by_property {
         // CSS 规范：非法声明（盒模型尺寸属性的负长度，或有限关键字值属性的非法值）

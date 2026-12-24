@@ -98,7 +98,7 @@ pub(crate) fn adjusted_font_relative_metrics(
             }
             crate::property::types::FontSizeAdjustValue::Adjust { .. } => 1.0,
             crate::property::types::FontSizeAdjustValue::None
-                if std::env::var("ZW_FONT_FACE_SIZE_ADJUST_RELATIVE_UNITS").as_deref() != Ok("0") =>
+                if crate::env_cache::default_on("ZW_FONT_FACE_SIZE_ADJUST_RELATIVE_UNITS") =>
             {
                 metrics.size_adjust
             }
@@ -1155,9 +1155,9 @@ pub(crate) fn resolve_computed_style_with_container_owned(
     // 与 width/height 等的百分比（容器尺寸）不同——故不沿用 resolve_length 的
     // Percentage 分支（那里返回原始数值交由布局引擎按容器解析），在此就地解析。
     let font_size_context = parent_font_size.unwrap_or(ROOT_FONT_SIZE);
-    let root_font_units_enabled = std::env::var("ZW_ROOT_FONT_UNITS").as_deref() != Ok("0");
-    let root_cap_units_enabled = std::env::var("ZW_ROOT_CAP_UNITS").as_deref() != Ok("0");
-    let root_ic_units_enabled = std::env::var("ZW_ROOT_IC_UNITS").as_deref() != Ok("0");
+    let root_font_units_enabled = crate::env_cache::default_on("ZW_ROOT_FONT_UNITS");
+    let root_cap_units_enabled = crate::env_cache::default_on("ZW_ROOT_CAP_UNITS");
+    let root_ic_units_enabled = crate::env_cache::default_on("ZW_ROOT_IC_UNITS");
     let font_size_px = match &resolved.font_size {
         LengthValue::Percentage(v) => v / 100.0 * font_size_context,
         LengthValue::Ex(v) if root_font_units_enabled => {

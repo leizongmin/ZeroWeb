@@ -322,3 +322,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 
 - `gate_pseudo_candidate_present` 原先仅以 `element_candidates` 非空即触发完整收集；右端桶对提示/通用候选存在大量假阳，继续为未命中元素分配并走收集器。改为按候选 `(ri, si)` 取实际选择器并调用 `matches_selector_for_pseudo` 精确确认主体匹配（媒体条件仍保守不评估，命中后交完整收集器裁定）；嵌套规则表经 `nested_block_inner_rules` 取对应内层规则递归。
 - 验证：`zero-style-system --lib pseudo` 75 项通过；`cargo fmt --all -- --check` 通过；fresh profile bilibili 3 次 `loadMs` 6151 / 6678 / 6252 ms（中位 6252ms，页面/网络波动带内）。
+
+## 追加：样式热路径 env 开关线程局部快照
+
+- 样式计算每元素在 `computed.rs` 的 `resolve_computed_style_with_container_owned` 读取 3 个根/相对单位开关，另 `ua_default_display`、级联/简写/属性解析热路径反复读取 `ZW_SELECT_SUPPRESS_OPTIONS`、`ZW_ALL_SHORTHAND`、`ZW_REVERT_LAYER`、`ZW_SHORTHAND_VAR` 等开关；Windows `std::env::var` 每次取全局环境锁并分配字符串。
+- 新增 `style-system/src/env_cache.rs`（线程局部 `HashMap` 缓存 `default_on`/`is_one`），替换 `computed.rs`、`lib.rs`、`cascade.rs`、`apply_advanced.rs`、`shorthand/mod.rs`、`font_feature_values.rs` 共 26 处热路径 env 读取。
+- 验证：`zero-style-system --lib pseudo` 75 项、`shorthand` 470 项通过；`cargo fmt --all -- --check` 通过；同页探针大帧 `style_ms` 约 `78.8→70.9–72.2ms`、`layout_ms` 约 `38.3→32.5–33.2ms`（页面/网络相位差异同在带内）；fresh profile bilibili 3 次 `loadMs` 6095 / 6000 / 5908 ms（中位 6000ms，前轮 6252ms）。
