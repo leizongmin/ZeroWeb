@@ -1546,15 +1546,22 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         // Chromium oracle：`column wrap balance`→"column balance"、`balance`→"row
         // balance"、direction/wrap 初值段均恒发）。Chromium oracle 锚定（flex:1→"1 1 0%"）。
         "flex" => flex_shorthand_to_css(&style.flex_basis, font_size_px, style.flex_grow, style.flex_shrink),
-        "flex-flow" => format!(
-            "{} {}",
-            flex_direction_str(&style.flex_direction),
-            FlexWrapParsed {
+        "flex-flow" => {
+            // CSSOM shortest serialization (css-flexbox-1 §flex-flow): wrap initial
+            // `nowrap` is omitted when direction is non-initial; default row+nowrap
+            // serializes as `row` (WAAPI discrete tests expect `row`, not `row nowrap`).
+            let dir = flex_direction_str(&style.flex_direction);
+            let wrap = FlexWrapParsed {
                 wrap: style.flex_wrap.clone(),
-                balance: style.flex_wrap_balanced
+                balance: style.flex_wrap_balanced,
             }
-            .to_css_shortest()
-        ),
+            .to_css_shortest();
+            if wrap.is_empty() || wrap == "nowrap" {
+                dir
+            } else {
+                format!("{dir} {wrap}")
+            }
+        }
         "aspect-ratio" => aspect_ratio_str(style.aspect_ratio, style.aspect_ratio_wh, style.aspect_ratio_auto),
         // ── transform（R2715）── CSS Transforms L1/L2 计算值 = 函数列表（Chromium 返 resolved matrix，diverge）。
         // k239：共享串化器维持函数列表 canonical——transition 端点捕获
@@ -5278,8 +5285,11 @@ fn filter_function_to_css(f: &FilterComputedValue, element_color: &ColorValue) -
             format_num(*y as f64, "px"),
             format_num(*blur as f64, "px"),
         ),
-        // R4273：url() 引用原样回序列化（含前导 #）。
-        F::Url(r) => format!("url({r})"),
+        // R4273：url() 引用计算值串化为带引号形（cssom-1 serialization）。
+        F::Url(r) => {
+            let escaped = r.replace('\\', "\\\\").replace('"', "\\\"");
+            format!("url(\"{escaped}\")")
+        }
     }
 }
 
@@ -7508,6 +7518,10 @@ pub(crate) fn individual_transform_to_css(f: &TransformFunction) -> String {
             };
             if (1.0 - z.abs()).abs() < 1e-9 {
                 format!("{}deg", format_num(n(angle), ""))
+            } else if (x.abs() - 1.0).abs() < 1e-9 && y.abs() < 1e-9 && z.abs() < 1e-9 {
+                format!("x {}deg", format_num(n(angle), ""))
+            } else if (y.abs() - 1.0).abs() < 1e-9 && x.abs() < 1e-9 && z.abs() < 1e-9 {
+                format!("y {}deg", format_num(n(angle), ""))
             } else {
                 format!(
                     "{} {} {} {}deg",

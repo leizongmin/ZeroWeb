@@ -1050,11 +1050,10 @@ fn compose_perspective_property(accumulate: bool, u: &str, v: &str) -> Option<St
     let b = parse(v)?;
     let combined = match (a, b) {
         (Some(x), Some(y)) => {
-            if accumulate {
-                Some(1.0 / (1.0 / x + 1.0 / y))
-            } else {
-                Some(x + y)
-            }
+            // CSS Transforms 2 perspective property: add and accumulate are both
+            // length addition (acc-per-property expects 10px ⊕ 10px = 20px).
+            let _ = accumulate;
+            Some(x + y)
         }
         // add：none = 无穷远（perspective none 语义 = 距离 +∞，非零元）→ 任一侧
         // none 和为 none（WPT perspective-composition `underlying 100px addFrom
@@ -1288,12 +1287,13 @@ mod tests {
         assert_eq!(compose(false, "translate", "50px", "50px").unwrap(), "100px");
     }
 
-    /// perspective 属性：add px 和、accumulate 倒数和、none = +∞（add 任一侧
-    /// none 保持 none，accumulate 取对侧原值）。
+    /// perspective 属性：add/accumulate 均按长度和（WPT accumulation-per-property
+    /// 期望 10px⊕10px=20px）；none = +∞（add 任一侧 none 保持 none，accumulate 取
+    /// 对侧原值）。
     #[test]
     fn perspective_property_semantics() {
         assert_eq!(compose(false, "perspective", "10px", "50px").unwrap(), "60px");
-        assert_eq!(compose(true, "perspective", "10px", "10px").unwrap(), "5px");
+        assert_eq!(compose(true, "perspective", "10px", "10px").unwrap(), "20px");
         // add：none = +∞（WPT perspective-composition addFrom/addTo none 块——
         // 组合端点保持 raw none → none↔length 离散插值）。
         assert_eq!(compose(false, "perspective", "none", "100px").unwrap(), "none");

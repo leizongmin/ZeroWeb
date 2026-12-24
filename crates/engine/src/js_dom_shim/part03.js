@@ -28758,6 +28758,10 @@
           // css-sizing-4 §8 简写轴数归一为 spec 行为非噪声回落。
           var _zwMixable = _zwIsRuleInsetLonghand(_zup) || _zup.indexOf('contain-intrinsic-') === 0 ||
             _zwIsSizingLp(_zup) ||
+            // filter list functions canonicalize angle units (rad/grad/turn→deg) and
+            // clip rect components may omit units (auto); unit-multiset mismatch is
+            // interpolable by the engine parsers.
+            _zup === 'filter' || _zup === 'backdrop-filter' || _zup === 'clip' ||
             // k264（wptfyi-css，2026-12-04）：custom property 单位 multiset 门豁免
             //——注册 custom property 端点按 syntax 分型插值（css-properties-
             // values-api-1 §animation），帧间单位串不约束插值性（'100deg' ↔
@@ -30318,7 +30322,7 @@
   // calc / 关键字 / 函数列表（transform 等 MULTI 形）拒 → null。
   function _zwAnimParseAddVal(s) {
     var t = String(s).replace(/^\s+|\s+$/g, '');
-    var m = t.match(/^(-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)(px|deg|grad|rad|turn)?$/);
+    var m = t.match(/^(-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)(px|%|deg|grad|rad|turn)?$/);
     if (m) return { n: parseFloat(m[1]), u: m[2] || '', mt: null };
     m = t.match(/^(ex-height|cap-height|ch-width|ic-width|ic-height) (-?(?:\d+(?:\.\d+)?|\.\d+))$/);
     if (m) return { n: parseFloat(m[2]), u: '', mt: m[1] };

@@ -5174,31 +5174,28 @@ fn interpolate_border_color_list_lenient(from: &str, to: &str, t: f64) -> Option
 fn interpolate_filter_list(from: &str, to: &str, t: f64) -> Option<String> {
     let from_list = zero_css_parser::values::parse_filter_list(from)?;
     let to_list = zero_css_parser::values::parse_filter_list(to)?;
-    // none 展开：与另一侧同构的初始值列表。
-    let expand = |list: &[zero_css_parser::values::FilterValue],
-                  model: &[zero_css_parser::values::FilterValue]|
-     -> Vec<zero_css_parser::values::FilterValue> {
-        if list.is_empty() {
-            model.iter().map(filter_function_initial).collect()
-        } else {
-            list.to_vec()
-        }
-    };
     if from_list.is_empty() && to_list.is_empty() {
         return Some("none".to_string());
     }
-    let a = expand(&from_list, &to_list);
-    let b = expand(&to_list, &from_list);
-    if a.len() != b.len() {
-        return None;
-    }
-    let mut parts = Vec::with_capacity(a.len());
-    for (fa, fb) in a.iter().zip(b.iter()) {
-        if filter_function_name(fa) != filter_function_name(fb) {
-            // 同长但函数不同构（filter-effects-1 #animation：仅同名函数可插值）。
+    // CSS Filter Effects 1 §interpolation of filters: pad the shorter list at the
+    // end with the lacuna (initial) value of the missing filter function; `none`
+    // is the empty list, so the same rule expands it to the other side's initials.
+    let n = from_list.len().max(to_list.len());
+    let mut parts = Vec::with_capacity(n);
+    for i in 0..n {
+        let a = match from_list.get(i) {
+            Some(v) => v.clone(),
+            None => filter_function_initial(to_list.get(i)?),
+        };
+        let b = match to_list.get(i) {
+            Some(v) => v.clone(),
+            None => filter_function_initial(from_list.get(i)?),
+        };
+        if filter_function_name(&a) != filter_function_name(&b) {
+            // 同 index 函数不同构（filter-effects-1 #animation：仅同名函数可插值）。
             return None;
         }
-        parts.push(interpolate_filter_pair(fa, fb, t)?);
+        parts.push(interpolate_filter_pair(&a, &b, t)?);
     }
     Some(parts.join(" "))
 }
@@ -10648,6 +10645,16 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         // （ligatures/numeric/…）走不上动画覆盖面，无需臂。
         "font-family" | "font-style" | "font-stretch" | "line-height" => {
             zero_style_system::apply_property_value(style, name, value);
+        }
+        // flex-flow discrete animation output (css-flexbox-1 §flex-flow): expand
+        // shorthand into direction/wrap slots (static declarations go through
+        // cascade shorthand expansion; the animation write path does not).
+        "flex-flow" => {
+            if let Some(parsed) = zero_css_parser::values::parse_flex_flow(value) {
+                style.flex_direction = parsed.direction;
+                style.flex_wrap = parsed.wrap.wrap;
+                style.flex_wrap_balanced = parsed.wrap.balance;
+            }
         }
         // 刀 ANCHOR-INTERP（wptfyi-css，2026-12-13）：css-anchor-position-1
         // anchor 族五长手动画写达臂——委托 style-system 单声明 apply（原文

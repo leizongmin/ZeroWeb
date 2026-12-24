@@ -1490,6 +1490,16 @@ pub(crate) fn resolve_computed_style_with_container_owned(
     // length_to_f32（helpers.rs:635，Px-only）把 em 丢为 0.0 → outline 消失。
     // outline-offset 0 corpus 用量故不入列（code-guidelines 不做零价值）。
     resolve_field(&mut resolved.outline_width);
+    // outline-offset / offset-distance / perspective / perspective-origin：em/rem/
+    // calc 相对长度在计算值期按元素/根字号解析为 Px（css-values-4 §rem；否则 gCS
+    // length_to_css 回落默认 16px 根字号，WAAPI 合成 underlying 错位）。
+    resolve_field(&mut resolved.outline_offset);
+    if let Some(lv) = resolved.offset_distance.as_mut() {
+        resolve_field(lv);
+    }
+    resolve_field(&mut resolved.perspective);
+    resolve_field(&mut resolved.perspective_origin_x);
+    resolve_field(&mut resolved.perspective_origin_y);
 
     // R4125（css-conditional-5 §container-lengths）：gradient color-stop 位置与
     // conic/radial 几何参数中的 cq 单位就地解析为 Px——gradient 是嵌套结构，
