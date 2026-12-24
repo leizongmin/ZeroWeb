@@ -346,3 +346,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - `if_function::has_if_call`、`has_substitution_fn_call`、`decl_value_has_tree_counting`、`is_css_wide_keyword_value` 在样式值门禁/生产 IACVT 扫描热路径上每值调用：旧实现分别 `to_ascii_lowercase()` 分配整串后 `contains`/线性扫描。
 - 改为字节窗口 `eq_ignore_ascii_case` 无分配扫描（保持 ident 前邻边界语义）；`is_css_wide_keyword_value` 改链式 `eq_ignore_ascii_case` 匹配 trim 后关键字。
 - 验证：`zero-style-system --lib if_function` 18 项、`tree_counting` 10 项通过；`cargo fmt --all -- --check` 通过；同页探针 K3 `wall 57.4→51.3ms`、`computed 30.8→27.5ms`，大帧 `style_ms ~76.1→65.7ms`；fresh profile bilibili 3 次 `loadMs` 5931 / 6277 / 5909 ms（中位 5931ms，前轮 6103ms）。
+
+## 追加：继承属性填充预计算 canonical 已知表
+
+- `compute_inherited_style_with_quirks` 每元素遍历全部 `known_properties()`，逐项调用 `canonical_property_name` 做字符串判定并再查 `is_inherited`，然后才对每个继承属性查 `cascaded.contains_key`；bilibili 约 1200 元素 × 数百属性，属于纯重复分类。
+- 改为 `OnceLock` 预计算 `inherited_canonical_properties()`（canonical 且继承性的已知属性切片），元素循环只保留 `cascaded.contains_key` 查询与 white-space/text-wrap/text-spacing 家族哨。
+- 验证：`zero-style-system --lib inherit` 241 项通过；`cargo fmt --all -- --check` 通过；同页探针 K3 `wall 51.3→46.9ms`、`computed 27.5→21.4ms`，大帧 `style_ms ~65.7→63–66ms`；fresh profile bilibili 3 次 `loadMs` 5978 / 5890 / 6209 ms（中位 5978ms，前轮 5931ms，页面变体带内）。

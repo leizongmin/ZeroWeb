@@ -78,6 +78,23 @@ pub fn compute_inherited_style(
 /// `document_scheme_dark` 为文档级 meta color-scheme 扫描结果（根元素自身
 /// color-scheme 为 normal 时的 used-scheme fallback——css-color-adjust-1 §used
 /// color scheme：根的 parent scheme = 文档 scheme；非根路径不受影响，继承父链）。
+/// 可继承且非 canonical 别名的已知属性表（进程级静态，免每元素重复遍历
+/// `known_properties()` 并逐项做 string-match 分类）。
+fn inherited_canonical_properties() -> &'static [&'static str] {
+    static LIST: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    LIST.get_or_init(|| {
+        PropertyRegistry::known_properties()
+            .iter()
+            .copied()
+            .filter(|property| {
+                super::cascade::canonical_property_name(property) == *property
+                    && PropertyRegistry::is_inherited(property)
+            })
+            .collect()
+    })
+    .as_slice()
+}
+
 #[allow(clippy::too_many_arguments)]
 pub fn compute_inherited_style_with_quirks(
     parent_style: Option<&ComputedStyle>,
@@ -492,15 +509,8 @@ pub fn compute_inherited_style_with_quirks(
 
     // 对没有级联值的继承属性，从父元素继承
     if let Some(parent) = parent_style {
-        for property in PropertyRegistry::known_properties() {
-            // canonical 别名（css-fonts-4 §font-width-prop font-width 等——注册保持
-            // CSS.supports 通道，级联槽位为 canonical 名）不参与填充：别名本身永不入
-            // 级联表，按「未声明」继承会用父值覆盖 canonical 槽位已应用的元素自身值
-            //（font-width-computed 全腿回初始值实证）。
-            if super::cascade::canonical_property_name(property) != *property {
-                continue;
-            }
-            if !cascaded.contains_key(*property) && PropertyRegistry::is_inherited(property) {
+        for property in inherited_canonical_properties() {
+            if !cascaded.contains_key(*property) {
                 // 刀 k38365：white-space 家族继承哨（css-text-4 §white-space-
                 // property）。简写经 CSSOM face 展开落三长手（级联表只含长手名、
                 // 简写名永不入表）或简写/长手单边声明：简写与长手互为对方填充
