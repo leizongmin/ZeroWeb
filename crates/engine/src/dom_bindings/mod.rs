@@ -203,6 +203,12 @@ pub fn install_dom_bindings(scope: &mut v8::PinScope, ctx: v8::Local<v8::Context
     if let Some(k) = v8::String::new(scope, "tagName") {
         tmpl.set_accessor(k.into(), element::native_tag_name_getter);
     }
+    // S-A.1 身份桥（native-dom-routing-rfc §3 混合分派）：`__zwShimSel` getter——
+    // 本元素 shim 身份域唯一选择器（unique_selector_for_node），未迁移 API 面的
+    // shim wire 回落分派键。
+    if let Some(k) = v8::String::new(scope, "__zwShimSel") {
+        tmpl.set_accessor(k.into(), element::native_shim_sel_getter);
+    }
     // R3165 `namespaceURI` getter（spec `dom-node-namespaceuri`）：元素命名空间 URI 字符串
     //（空 namespace → null）。闭合 R3163 限制②，使 namespace 检查经原生可达。
     if let Some(k) = v8::String::new(scope, "namespaceURI") {

@@ -3115,4 +3115,12 @@
 // 的 part01c 尾——保证 `document` 全局已定型。
 if (globalThis.__ZW_NATIVE_ROUTE === 1 && typeof __zw_native_get_document === 'function') {
   globalThis.__zwNativeDoc = __zw_native_get_document();
+  // S-A.1 混合分派骨架（RFC §3）：原生对象未迁移 API 的 wire 回落——经 `__zwShimSel`
+  // 身份桥（native accessor，unique_selector_for_node 派生）取 shim 身份，走既有
+  // `__zw_get_attr` selector 域字符串 wire。attr 读为首个迁移验证臂。
+  globalThis.__zwNativeWireGetAttr = function (nativeEl, attrName) {
+    var sel = nativeEl && nativeEl.__zwShimSel;
+    if (!sel) return '';
+    return (typeof __zw_get_attr === 'function') ? __zw_get_attr(sel, attrName) : '';
+  };
 }

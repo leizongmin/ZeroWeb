@@ -52,9 +52,30 @@ pub(super) fn native_tag_name_getter(
     // 非 Element / stale → undefined（留 ReturnValue 默认）。
 }
 
+/// `__zwShimSel` getter（native-dom-routing-rfc §3 S-A.1 身份桥）：本元素在 shim
+/// 身份域的唯一选择器（`crate::js_dom_bridge::unique_selector_for_node`——文档锚定
+/// 元素可重解析）。shim 混合分派消费：未迁移 API 面经此身份回落 `__zw_*` 字符串
+/// wire（RFC §3 分派设计）。非 Element / 派生失败（未锚定 createElement 产物）→
+/// 空串（shim 侧空判守卫）。
+pub(super) fn native_shim_sel_getter(
+    scope: &mut v8::PinScope,
+    _name: v8::Local<v8::Name>,
+    args: v8::PropertyCallbackArguments,
+    mut rv: v8::ReturnValue<v8::Value>,
+) {
+    let holder = args.holder();
+    let Some(id) = read_node_id(scope, &holder) else {
+        return;
+    };
+    let sel: Option<String> = with_dom(|d| crate::js_dom_bridge::unique_selector_for_node(d, id)).flatten();
+    let sel = sel.unwrap_or_default();
+    if let Some(s) = v8::String::new(scope, &sel) {
+        rv.set(s.into());
+    }
+}
+
 /// `namespaceURI` getter（spec `dom-node-namespaceuri`）：元素命名空间 URI 字符串，
 /// 空 namespace → null；非 Element / stale → undefined（与 tagName getter 一致）。
-///
 /// 闭合 R3163 限制②（namespace 经 native 可读）。`createElement` 元素为 XHTML 命名空间
 ///（`http://www.w3.org/1999/xhtml`），`createElementNS` 元素为指定命名空间（SVG/MathML 等），
 /// 使 namespace 检查（如 `el.namespaceURI === 'http://www.w3.org/2000/svg'`）经原生可达。

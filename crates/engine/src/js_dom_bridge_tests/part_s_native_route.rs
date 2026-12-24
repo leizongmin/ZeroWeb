@@ -7,6 +7,7 @@
 // S-C 切片盘点项）。
 
 /// 双环境测试基座：原生绑定 install → shim 装载 → 可选 flag 置位。
+/// body 携 `id='bb'`——身份桥/混合分派臂的可重解析锚点。
 fn s_native_route_setup(with_route_flag: bool) -> V8Sandbox {
     use zero_script_sandbox::{Sandbox, V8Sandbox};
     let config = zero_script_sandbox::SandboxConfig {
@@ -15,7 +16,7 @@ fn s_native_route_setup(with_route_flag: bool) -> V8Sandbox {
     };
     let mut sandbox = V8Sandbox::with_config(config).unwrap();
     // 原生绑定先装（镜像 js_worker bootstrap 顺序：install → shim → flag）。
-    let html = "<html><body><p>hi</p></body></html>".to_string();
+    let html = "<html><body id='bb'><p>hi</p></body></html>".to_string();
     let installed = sandbox.install_native_bindings(Box::new(move |scope, ctx| {
         crate::dom_bindings::install_dom_bindings_from_html(scope, ctx, &html);
     }));
@@ -23,8 +24,9 @@ fn s_native_route_setup(with_route_flag: bool) -> V8Sandbox {
     // 标准 DOM 回调注册（shim trap 的 `__zw_get_attr` 等 wire 依赖，part01:1118 同款）。
     let mutations: std::sync::Arc<std::sync::Mutex<Vec<crate::js_dom_bridge::DomMutation>>> =
         std::sync::Arc::new(std::sync::Mutex::new(vec![]));
-    let dom_html: std::sync::Arc<std::sync::Mutex<String>> =
-        std::sync::Arc::new(std::sync::Mutex::new("<html><body><p>hi</p></body></html>".to_string()));
+    let dom_html: std::sync::Arc<std::sync::Mutex<String>> = std::sync::Arc::new(std::sync::Mutex::new(
+        "<html><body id='bb'><p>hi</p></body></html>".to_string(),
+    ));
     let page_url: std::sync::Arc<std::sync::Mutex<String>> =
         std::sync::Arc::new(std::sync::Mutex::new("about:blank".to_string()));
     let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
@@ -37,19 +39,13 @@ fn s_native_route_setup(with_route_flag: bool) -> V8Sandbox {
         &canvas_registry,
         None,
     );
-    sandbox.execute(generate_js_dom_shim()).unwrap();
+    // flag 先于 shim 装载置位（镜像生产：worker bootstrap 置位 → shim Execute 臂自读），
+    // part01c 尾引导臂（`__zwNativeDoc` 外布 + `__zwNativeWireGetAttr` 混合分派骨架）
+    // 随 shim 装载自然生效。
     if with_route_flag {
         sandbox.execute("globalThis.__ZW_NATIVE_ROUTE = 1;").unwrap();
-        // flag 在 shim 装载后置位——worker 生产路径 shim 引导臂自读；测试面手动重触
-        // 同一引导臂语义（part01c 尾外布臂为幂等表达式，重执行即生效）。
-        sandbox
-            .execute(
-                "if (globalThis.__ZW_NATIVE_ROUTE === 1 && typeof __zw_native_get_document === 'function') {\
-                   globalThis.__zwNativeDoc = __zw_native_get_document();\
-                 }",
-            )
-            .unwrap();
     }
+    sandbox.execute(generate_js_dom_shim()).unwrap();
     sandbox
 }
 
@@ -111,7 +107,27 @@ fn test_native_route_doc_dual_arm_faces() {
             .execute("__zwNativeDoc.body.id + '|' + document.body.id")
             .unwrap()
             .value,
-        "|"
+        "bb|bb"
+    );
+    // S-A.1 身份桥：原生 body 的 `__zwShimSel` 唯一选择器可被 shim query 重解析到
+    // 同一节点（tag/id 双臂对照），混合分派 wire attr 读与原生 accessor 等值。
+    assert_eq!(
+        sandbox
+            .execute(
+                "var sel = __zwNativeDoc.body.__zwShimSel;\
+                 var q = document.querySelector(sel);\
+                 (sel.length > 0) + '|' + (q && q.tagName) + '|' + (q && q.id)"
+            )
+            .unwrap()
+            .value,
+        "true|BODY|bb"
+    );
+    assert_eq!(
+        sandbox
+            .execute("__zwNativeWireGetAttr(__zwNativeDoc.body, 'id') + '|' + __zwNativeWireGetAttr(__zwNativeDoc.body, 'class')")
+            .unwrap()
+            .value,
+        "bb|"
     );
     // readyState 元数据面（compatMode 不入双臂——shim 侧无 DOCTYPE 恒 CSS1Compat
     // 简化 vs 原生 quirks 判定，非本切片对齐面）。
