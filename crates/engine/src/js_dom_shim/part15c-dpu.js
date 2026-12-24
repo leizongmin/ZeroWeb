@@ -210,6 +210,20 @@
   function _dpuEnsureCollected() {
     var doc = globalThis.document;
     if (!doc) return null;
+    // OPTIMIZATION：无模板页（bilibili 等）跳过全文档 gETB('template')
+    //（_zwDocAllElements 全量枚举 ~2.9ms/次 × 每 script 边界 ≈47ms）。仅当 pending
+    // 增删为空且 host 选区查询无 template 时快速返回空队列；有模板/有 pending 回落
+    // 原 gETB + 全树收集，DPU 语义不变。
+    if (typeof __zw_query_all === 'function'
+        && (typeof _zwPendingAdded === 'undefined' || !_zwPendingAdded || _zwPendingAdded.length === 0)
+        && (typeof _zwPendingRemoved === 'undefined' || !_zwPendingRemoved || _zwPendingRemoved.length === 0)) {
+      try {
+        if (!String(__zw_query_all('template') || '')) {
+          _state = { collected: true, list: [] };
+          return _state;
+        }
+      } catch (_eDpuFastTpl) {}
+    }
     // 快速路径：无任何 <template> 元素时不存在可应用的 declarative partial
     // updates 模板，跳过全树 DFS/stamp（现代大页每 script 边界 O(n) walk 的
     // DOM 代理访问是脚本执行前的固定成本；有模板才走完整收集）。

@@ -201,3 +201,10 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - `image_cache` 新增 `decode_data_uri_dimensions` / `decode_image_dimensions`：WebP 魔数走 `image_webp::WebPDecoder::new` 容器头路径（只建 chunk 索引与校验必要 chunk，`dimensions()` 取自 VP8/VP8L/VP8X 头），其余格式与头解析失败回落完整 `decode_image_bytes`，错误语义不变。`canvas.rs` 的 `decodeImageBitmapMeta` 改调该入口。
 - 验证：新增 `decode_data_uri_dimensions_matches_full_decode`（green_4x3.webp 4×3、animated.webp 100×100、PNG 回落、损坏 WebP 仍 Err）与 canvas meta 缓存测试均通过；5.2 秒探针（els 1010）`__zw_canvas_op` 171 次 27.8ms，其中 `decodeImageBitmapMeta` 单源首解降至 0.3–2.5ms（原 3–10ms）。
 - 小型页面 fresh profile `loadMs` 6253 / 6543 / 6974 ms（`els` 970/970/970、`req` 169/170/170，本轮页面变体请求数高于上轮）；探针侧宿主 canvas 回调净减少约 105ms/5.2 秒窗。
+
+## 追加：currentScript 索引解析快路与无模板 DPU 快判
+
+- 临时诊断（`__zwSCDiag`，已移除）显示 `__zw_set_current_script` 16 次 80.6ms 中 77.0ms 在 `resMs`：renderer/browser 页面脚本路径未 stamp `__zwParseScriptSelMap`，回落到 `document.getElementsByTagName('script')`（`_zwDocAllElements` 全文档枚举 + 逐元素 proxy 包装 + tag 过滤 ~4.8ms/次）。同时 `__zwDpuApplyBefore` 每脚本边界调用 `_dpuEnsureCollected` 的 `getElementsByTagName('template')` 也走同一全量枚举（~2.9ms/次）。
+- 优化：`__zw_set_current_script` 无序表分支改调 host `__zw_query_all('script')` 取 script 选中项再用 `_wrapSelector` 包装（保持 gETB 同款 sel proxy；`_zwQueryWrapIdentity` 会触发 k233 收养/身份切换，实测把 `_zwIsRemovedNode` 等后续成本放大，未采用），回调缺席/越界回落 gETB；`_dpuEnsureCollected` 在 pending 增删为空时先以 `__zw_query_all('template')` 判无模板直接返回空队列；currentScript getter 优先返回 `_zwCurrentScriptEl` 快照，`__zw_clear_current_script` 同步清快照；新增 `__zw_set_current_script_by_src(url)`（`document.scripts` 逆序匹配 + gETB 回落）供 `runtime.rs` 动态脚本 setup 使用（原 JS setup 也逐脚本枚举 gETB）。
+- 定向测试通过：`parent_node`（10）、`test_classic_strict_lane_uncaught_report_and_load_s335`、`test_window_onerror_legacy_five_arg_adapter_and_report_position_s336`、`test_s10k29_eval_gate_classic_wrapper_checkpoint_pin`；`template` 过滤 23 过 1 失败为既有基线 `test_template_clone_checkbox_activation_r155`；`inert_script_transfer_faces_k382` 在 clean HEAD 复现同样失败（基线，非本轮）。shim 语法检查通过。
+- 5.2 秒探针（els 963）`__zw_set_current_script` 80.6→50.5ms（max 3.9ms，16 次），宿主总回调 ~1192.9ms；小型页面 fresh profile 3 次 `loadMs` 6105 / 6037 / 6104 ms（`els` 969/969/970、`req` 150/149/170，中位数 6104ms）。

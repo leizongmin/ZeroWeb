@@ -1466,10 +1466,12 @@ impl RendererRuntime {
                     // 最后一个匹配 src 的脚本元素索引（动态 appendChild 后必为最后一个）。
                     let url_js = url.replace('\\', "\\\\").replace('\'', "\\'");
                     let setup = format!(
-                        "(function(){{var __s=document.getElementsByTagName('script');\
+                        "(function(){{if(typeof __zw_set_current_script_by_src==='function'){{\
+                         __zw_set_current_script_by_src('{}');return;}}\
+                         var __s=document.getElementsByTagName('script');\
                          for(var i=__s.length-1;i>=0;i--){{if(__s[i].src==='{}'){{\
                          if(typeof __zw_set_current_script==='function')__zw_set_current_script(i);break;}}}}}})();",
-                        url_js
+                        url_js, url_js
                     );
                     let cleanup = "\n;if(typeof __zw_clear_current_script==='function')__zw_clear_current_script();";
                     let named = format!("{}{}{}", setup, named, cleanup);

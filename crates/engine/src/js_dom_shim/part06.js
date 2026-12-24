@@ -17247,6 +17247,10 @@
       var _zwCsSt341 = _zwCsDoc341 && _zwCsDoc341.__zwScriptElStack;
       if (_zwCsSt341 && _zwCsSt341.length) return _zwCsSt341[_zwCsSt341.length - 1];
       if (_zwCurrentScriptIdx < 0) return null;
+      // OPTIMIZATION：__zw_set_current_script 已解析并快照当前脚本元素身份，直接返回
+      //（免每次读 currentScript 再 getElementsByTagName('script') 全文档枚举；动态插入
+      // 位移下身份也对齐元素本体）。快照缺失保留 idx + 活列表回落。
+      if (_zwCurrentScriptEl) return _zwCurrentScriptEl;
       var scripts = _zwCsDoc341.getElementsByTagName('script');
       var el = scripts[_zwCurrentScriptIdx];
       return el || null;
@@ -18603,7 +18607,7 @@
   // 与 document.getElementsByTagName('script') 对齐（见 document.currentScript getter 注释）。
   // 调用方（renderer/browser/webview page-script 执行路径）仅在 classic 脚本（非 module）执行前后调用——
   // module 脚本 currentScript 恒 null（spec），故不设。
-  globalThis.__zw_set_current_script = function (idx) {
+  globalThis.__zw_set_current_script = function (idx, _preEl) {
     _zwCurrentScriptIdx = (typeof idx === 'number' && idx >= 0) ? (idx | 0) : -1;
     // s95（html-semantics M2 切片 95）：classic 脚本投递即 already-started 记账——
     // 宿主对每个非空源 classic 脚本（内联/外链）调本函数后执行；空源 bail 脚本
@@ -18630,40 +18634,66 @@
         // `getElementsByTagName('script')` 枚举全部元素 + 重建 live 表 + 遍历 sel 表
         //（probe 20 次约 105ms）。stamp 建表时同批保存 idx→sel 与 sel→element，
         // 解析期脚本直达对应 wrapper；miss/动态产物才回落 live 列表路径。
-        var _s95El = null;
-        var _k107Map = globalThis.__zwParseScriptSelMap;
-        var _k107Resolved = false;
-        if (_k107Map && typeof _k107Map === 'object') {
-          var _k107SelByIdx = globalThis.__zwParseScriptSelByIdx;
-          var _k107ElBySel = globalThis.__zwParseScriptElBySel;
-          var _k107FastSel = _k107SelByIdx && _zwCurrentScriptIdx < _k107SelByIdx.length
-            ? _k107SelByIdx[_zwCurrentScriptIdx] : null;
-          if (_k107FastSel && _k107ElBySel && _k107ElBySel[_k107FastSel]) {
-            _s95El = _k107ElBySel[_k107FastSel];
-            _k107Resolved = true;
-          }
-          if (!_k107Resolved) {
-            var _s95Scripts = globalThis.document.getElementsByTagName('script');
-            var _k107Live = {};
-            for (var _k107li = 0; _k107li < _s95Scripts.length; _k107li++) {
-              var _k107le = _s95Scripts[_k107li];
-              if (_k107le && _k107le.__zwSelector != null) {
-                _k107Live[String(_k107le.__zwSelector)] = _k107li;
+        // _preEl：调用方（__zw_set_current_script_by_src 动态脚本快路）已解析的元素，
+        // 跳过 idx→列表重建。
+        var _s95El = (typeof _preEl !== 'undefined') ? _preEl : null;
+        if (typeof _preEl === 'undefined') {
+          var _k107Map = globalThis.__zwParseScriptSelMap;
+          var _k107Resolved = false;
+          if (_k107Map && typeof _k107Map === 'object') {
+            var _k107SelByIdx = globalThis.__zwParseScriptSelByIdx;
+            var _k107ElBySel = globalThis.__zwParseScriptElBySel;
+            var _k107FastSel = _k107SelByIdx && _zwCurrentScriptIdx < _k107SelByIdx.length
+              ? _k107SelByIdx[_zwCurrentScriptIdx] : null;
+            if (_k107FastSel && _k107ElBySel && _k107ElBySel[_k107FastSel]) {
+              _s95El = _k107ElBySel[_k107FastSel];
+              _k107Resolved = true;
+            }
+            if (!_k107Resolved) {
+              var _s95Scripts = globalThis.document.getElementsByTagName('script');
+              var _k107Live = {};
+              for (var _k107li = 0; _k107li < _s95Scripts.length; _k107li++) {
+                var _k107le = _s95Scripts[_k107li];
+                if (_k107le && _k107le.__zwSelector != null) {
+                  _k107Live[String(_k107le.__zwSelector)] = _k107li;
+                }
+              }
+              for (var _k107ms in _k107Map) {
+                if (Object.prototype.hasOwnProperty.call(_k107Map, _k107ms)
+                    && _k107Map[_k107ms] === _zwCurrentScriptIdx
+                    && _k107Live[_k107ms] != null) {
+                  _s95El = _s95Scripts[_k107Live[_k107ms]];
+                  break;
+                }
+              }
+              if (!_s95El) _s95El = _s95Scripts[_zwCurrentScriptIdx];
+            }
+          } else {
+            // OPTIMIZATION：无解析期序表时（renderer/browser 页面脚本执行路径未 stamp），
+            // 旧路径每次 `getElementsByTagName('script')` 走 _zwDocAllElements 全文档
+            // 元素枚举 + 逐元素 proxy 包装 + tag 过滤（1000+ 元素页 4.8ms/次，bilibili
+            // 16 个 classic 脚本约 77ms）。改调 host `__zw_query_all('script')`（选择器
+            // 引擎只返回 script 命中 ~27 个）再经 `_wrapSelector` 按序包装（与 gETB
+            // 同款 sel proxy，不走 _zwQueryWrapIdentity 免收养/身份切换副作用）；
+            // 回调缺席/越界（foreign script 等边界）回落 gETB 保持原语义。
+            var _s95ScriptsFallback = null;
+            var _s95SelsFallback = '';
+            try {
+              if (typeof __zw_query_all === 'function') {
+                _s95SelsFallback = String(__zw_query_all('script') || '');
+              }
+            } catch (_eS95Qa) { _s95SelsFallback = ''; }
+            if (_s95SelsFallback) {
+              var _s95ListFallback = _s95SelsFallback.split('|').filter(Boolean);
+              if (_zwCurrentScriptIdx < _s95ListFallback.length) {
+                try { _s95El = _wrapSelector(String(_s95ListFallback[_zwCurrentScriptIdx])); } catch (_eS95Wrap) { _s95El = null; }
               }
             }
-            for (var _k107ms in _k107Map) {
-              if (Object.prototype.hasOwnProperty.call(_k107Map, _k107ms)
-                  && _k107Map[_k107ms] === _zwCurrentScriptIdx
-                  && _k107Live[_k107ms] != null) {
-                _s95El = _s95Scripts[_k107Live[_k107ms]];
-                break;
-              }
+            if (!_s95El) {
+              _s95ScriptsFallback = globalThis.document.getElementsByTagName('script');
+              _s95El = _s95ScriptsFallback[_zwCurrentScriptIdx];
             }
-            if (!_s95El) _s95El = _s95Scripts[_zwCurrentScriptIdx];
           }
-        } else {
-          var _s95ScriptsFallback = globalThis.document.getElementsByTagName('script');
-          _s95El = _s95ScriptsFallback[_zwCurrentScriptIdx];
         }
         if (_s95El && typeof _zwIsRemovedNode === 'function' && _zwIsRemovedNode(_s95El)) _s95El = null;
         // 刀107'：前沿身份快照（消费方：part01 钳制 `_moClampRecordToParseFrontier` +
@@ -18706,7 +18736,44 @@
       }
     }
   };
-  globalThis.__zw_clear_current_script = function () { _zwCurrentScriptIdx = -1; };
+  // OPTIMIZATION：按 src 解析动态脚本元素并设 currentScript（apps/renderer runtime.rs
+  // 动态外链脚本执行入口）。原宿主 setup 每次 document.getElementsByTagName('script')
+  // 枚举全文档元素 + 本函数再枚举一次，bilibili 装载期 16 个动态脚本约 150ms。
+  // 动态脚本为 HTML ns：优先 document.scripts 集合（仅 script 成员，免全文档枚举）；
+  // 未命中（foreign script 等）回落 gETB('script') 逆序匹配，保持原匹配语义。
+  globalThis.__zw_set_current_script_by_src = function (_srcUrl) {
+    var _bsEl = null;
+    var _bsIdx = -1;
+    try {
+      var _bsWant = String(_srcUrl == null ? '' : _srcUrl);
+      var _bsDoc = globalThis.document;
+      var _bsList = null;
+      try { _bsList = _bsDoc && _bsDoc.scripts; } catch (_eBsScr) { _bsList = null; }
+      if (_bsList && typeof _bsList.length === 'number') {
+        for (var _bsi = _bsList.length - 1; _bsi >= 0; _bsi--) {
+          var _bsc = _bsList[_bsi];
+          var _bssrc = '';
+          try { _bssrc = String((_bsc && _bsc.src) || ''); } catch (_eBsSrc) { _bssrc = ''; }
+          if (_bssrc === _bsWant) { _bsEl = _bsc; _bsIdx = _bsi; break; }
+        }
+      }
+      if (!_bsEl) {
+        var _bsAll = _bsDoc.getElementsByTagName('script');
+        for (var _bsj = _bsAll.length - 1; _bsj >= 0; _bsj--) {
+          var _bsElJ = _bsAll[_bsj];
+          var _bsSrcJ = '';
+          try { _bsSrcJ = String((_bsElJ && _bsElJ.src) || ''); } catch (_eBsSrcJ) { _bsSrcJ = ''; }
+          if (_bsSrcJ === _bsWant) { _bsEl = _bsElJ; _bsIdx = _bsj; break; }
+        }
+      }
+    } catch (_eBsAny) { _bsEl = null; }
+    if (_bsEl && _bsIdx >= 0) {
+      globalThis.__zw_set_current_script(_bsIdx, _bsEl);
+    } else if (_bsEl) {
+      globalThis.__zw_set_current_script(0, _bsEl);
+    }
+  };
+  globalThis.__zw_clear_current_script = function () { _zwCurrentScriptIdx = -1; _zwCurrentScriptEl = null; };
   // s349（html-semantics M2 切片 349）：解析交付集预盖章——宿主在页面脚本阶段起点
   // 投递交付索引表（extract 门通过的 classic/module 集，文档序索引与 currentScript
   // 同号空间），按索引取元素置 `_zwParserDelivered[sel]`。spec 的 already-started
