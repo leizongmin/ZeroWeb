@@ -1116,6 +1116,31 @@ pub fn resolve_computed_style_with_font_metrics(
 #[allow(clippy::too_many_arguments)]
 pub fn resolve_computed_style_with_container(
     style: &ComputedStyle,
+    custom_properties: &HashMap<String, String>,
+    viewport_width: Option<f64>,
+    viewport_height: Option<f64>,
+    parent_font_size: Option<f64>,
+    font_context: FontRelativeContext,
+    container: Option<(Option<f64>, Option<f64>)>,
+    sibling: Option<(u64, u64)>,
+) -> ComputedStyle {
+    resolve_computed_style_with_container_owned(
+        style.clone(),
+        custom_properties,
+        viewport_width,
+        viewport_height,
+        parent_font_size,
+        font_context,
+        container,
+        sibling,
+    )
+}
+
+/// 同 [`resolve_computed_style_with_container`]，但直接消费级联基样式，避免每元素
+/// 克隆整份 `ComputedStyle`（热计算路径用）。
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn resolve_computed_style_with_container_owned(
+    mut resolved: ComputedStyle,
     _custom_properties: &HashMap<String, String>,
     viewport_width: Option<f64>,
     viewport_height: Option<f64>,
@@ -1133,7 +1158,7 @@ pub fn resolve_computed_style_with_container(
     let root_font_units_enabled = std::env::var("ZW_ROOT_FONT_UNITS").as_deref() != Ok("0");
     let root_cap_units_enabled = std::env::var("ZW_ROOT_CAP_UNITS").as_deref() != Ok("0");
     let root_ic_units_enabled = std::env::var("ZW_ROOT_IC_UNITS").as_deref() != Ok("0");
-    let font_size_px = match &style.font_size {
+    let font_size_px = match &resolved.font_size {
         LengthValue::Percentage(v) => v / 100.0 * font_size_context,
         LengthValue::Ex(v) if root_font_units_enabled => {
             v * font_size_context * font_context.parent.map_or(0.8, |metrics| metrics.ex_height)
@@ -1186,7 +1211,7 @@ pub fn resolve_computed_style_with_container(
     // https://drafts.csswg.org/css-fonts-4/#font-size-adjust-prop
     // `em` stays tied to computed font-size, while font-relative units use adjusted used-font metrics.
     // The property preempts the descriptor, so exactly one adjustment is applied.
-    let font_metrics = adjusted_font_relative_metrics(style, font_context.current);
+    let font_metrics = adjusted_font_relative_metrics(&resolved, font_context.current);
     let root_metrics = RootRelativeMetrics {
         x_height: font_context.root_x_height,
         cap_height: font_context.root_cap_height,
@@ -1197,14 +1222,12 @@ pub fn resolve_computed_style_with_container(
         // font-size 属性自身臂走上方 default metrics（rem＝initial 值例外，
         // css-values-4 §rem）。
         // <https://drafts.csswg.org/css-values-4/#rem>
-        font_size: style.root_font_size.map(f64::from),
+        font_size: resolved.root_font_size.map(f64::from),
         // k257：rlh 基真值注入（k257 环境位——根元素写自身 used line-height，
         // 子孙经 inheritance 预应用段继承父链位；None＝无树上下文回落
         // [`INITIAL_ROOT_LINE_HEIGHT_PX`]）。
-        line_height: style.root_line_height.map(f64::from),
+        line_height: resolved.root_line_height.map(f64::from),
     };
-
-    let mut resolved = style.clone();
 
     // 将 font-size 解析为绝对值
     resolved.font_size = LengthValue::Px(font_size_px);

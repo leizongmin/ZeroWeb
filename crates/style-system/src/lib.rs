@@ -6650,8 +6650,8 @@ impl StyleSystem {
         let parent_font_metrics = parent_style.and_then(|parent| {
             computed::adjusted_font_relative_metrics(parent, self.font_relative_metrics_for(&parent.font_family))
         });
-        let mut resolved = computed::resolve_computed_style_with_container(
-            &style,
+        let mut resolved = computed::resolve_computed_style_with_container_owned(
+            style,
             &self.custom_properties,
             self.viewport_width,
             self.viewport_height,
