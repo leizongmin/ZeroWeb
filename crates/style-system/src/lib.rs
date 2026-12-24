@@ -8387,7 +8387,13 @@ fn walk_relative_unit_cycle(
 /// 值文本是否含 ident 边界的 `inherit(` 调用（写门/替换站快门——大小写不
 /// 敏感contains，精度裁决在 [`inherit_call_spans`]）。
 pub(crate) fn contains_inherit_call(value: &str) -> bool {
-    value.to_ascii_lowercase().contains("inherit(")
+    // OPTIMIZATION: 无分配 ASCII 大小写不敏感字节扫描（旧实现每值 to_ascii_lowercase 分配）。
+    const NEEDLE: &[u8] = b"inherit(";
+    value.len() >= NEEDLE.len()
+        && value
+            .as_bytes()
+            .windows(NEEDLE.len())
+            .any(|w| w.eq_ignore_ascii_case(NEEDLE))
 }
 
 /// `inherit(` 调用实参跨度（css-values-5 §inherit-notation 扫描核）。产出

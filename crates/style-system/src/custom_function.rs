@@ -142,23 +142,33 @@ impl<'a> FnChain<'a> {
 /// 站前 any() 预滤门（4.75 attr 站 has_attr_word 同型）；假阳（url 载荷、
 /// 字符串字面量内形似体）由站内逐点查注册表天然兜住。
 pub(crate) fn has_dashed_function_call(value: &str) -> bool {
-    let chars: Vec<(usize, char)> = value.char_indices().collect();
-    for k in 0..chars.len() {
-        let (i, c) = chars[k];
-        if c != '-' || !value[i..].starts_with("--") {
-            continue;
+    // OPTIMIZATION: 逐字符无分配扫描（旧实现每值收集 Vec<(usize, char)> 后二次遍历）。
+    if !value.contains("--") {
+        return false;
+    }
+    let mut prev: Option<char> = None;
+    let mut chars = value.char_indices();
+    while let Some((i, c)) = chars.next() {
+        if c == '-' && value.as_bytes().get(i + 1) == Some(&b'-') {
+            // ident 边界：`a--f(` 是单 ident `a--f` 的函数形，非双杠名调用。
+            if !prev.is_some_and(is_ident_char) {
+                let rest = &value[i + 2..];
+                let mut after = rest.chars();
+                let mut has_name = false;
+                while let Some(nc) = after.clone().next() {
+                    if is_ident_char(nc) {
+                        has_name = true;
+                        after.next();
+                    } else {
+                        break;
+                    }
+                }
+                if has_name && after.next() == Some('(') {
+                    return true;
+                }
+            }
         }
-        // ident 边界：`a--f(` 是单 ident `a--f` 的函数形，非双杠名调用。
-        if i > 0 && is_ident_char(chars[k - 1].1) {
-            continue;
-        }
-        let mut j = k + 2;
-        while j < chars.len() && is_ident_char(chars[j].1) {
-            j += 1;
-        }
-        if j > k + 2 && j < chars.len() && chars[j].1 == '(' {
-            return true;
-        }
+        prev = Some(c);
     }
     false
 }

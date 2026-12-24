@@ -328,3 +328,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 样式计算每元素在 `computed.rs` 的 `resolve_computed_style_with_container_owned` 读取 3 个根/相对单位开关，另 `ua_default_display`、级联/简写/属性解析热路径反复读取 `ZW_SELECT_SUPPRESS_OPTIONS`、`ZW_ALL_SHORTHAND`、`ZW_REVERT_LAYER`、`ZW_SHORTHAND_VAR` 等开关；Windows `std::env::var` 每次取全局环境锁并分配字符串。
 - 新增 `style-system/src/env_cache.rs`（线程局部 `HashMap` 缓存 `default_on`/`is_one`），替换 `computed.rs`、`lib.rs`、`cascade.rs`、`apply_advanced.rs`、`shorthand/mod.rs`、`font_feature_values.rs` 共 26 处热路径 env 读取。
 - 验证：`zero-style-system --lib pseudo` 75 项、`shorthand` 470 项通过；`cargo fmt --all -- --check` 通过；同页探针大帧 `style_ms` 约 `78.8→70.9–72.2ms`、`layout_ms` 约 `38.3→32.5–33.2ms`（页面/网络相位差异同在带内）；fresh profile bilibili 3 次 `loadMs` 6095 / 6000 / 5908 ms（中位 6000ms，前轮 6252ms）。
+
+## 追加：样式值扫描去逐值分配
+
+- `compute_element_style_internal` 每元素对 `resolved_cascaded` 全值运行 `contains_inherit_call` 与 `has_dashed_function_call`：旧实现分别每值 `to_ascii_lowercase().contains(...)` 分配整串、每值收集 `Vec<(usize, char)>` 后二次遍历；bilibili 1160 元素 × 多声明每帧产生十余万临时串/Vec。
+- `contains_inherit_call` 改为无分配 ASCII 大小写不敏感字节窗口扫描；`has_dashed_function_call` 改为 `--` 快筛 + `char_indices` 单趟状态扫描（保持 ident 边界、至少一字符名、`(` 尾判语义）。定向验证：`zero-style-system --lib custom_function` 49 项、`inherit` 241 项通过；`cargo fmt --all -- --check` 通过。
+- 探针（1160 元素及相邻变体）`style_ms` 仍受页面变体主导；fresh profile bilibili 3 次 `loadMs` 5955 / 6990 / 5873 ms（中位 5955ms，前轮 6000ms，最低 5873ms）。
