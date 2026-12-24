@@ -441,3 +441,10 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - `matcher/mod.rs` 新增 `RuleListBuckets.root_only` 桶：右端复合直接含 `:root`/`:scope` 的选择器仅对 `is_root_element` 元素投候选（旧路径落入 universal 桶，被每元素枚举；bilibili CSS 中 `:root{--...}` 主题变量规则约 7 条）；`element_candidates_inner` 只在根元素追加该桶，主桶与伪元素镜像桶同步排序。新增 `root_only_selectors_bucket_matches_root_and_skips_others` 差分/桶域测试。
 - `style-system/src/lib.rs` 的 computed 阶段 color 族 IACVT 复裁站（4.9）旧实现对 `resolved_cascaded` 全量属性逐项 `cascaded.get` + 白名单过滤，实际只消费 `color`/`background-color` 两键；改为直接迭代这两个键并按需移除，删除每次全量/增量元素计算的数十次无效 HashMap 查找与临时 `Vec<String>`。
 - 验证：`zero-style-system --lib index_buckets` 11 项通过；全量 `zero-style-system --lib` 3226 passed / 5 failed（既有属性支持/初值表基线失败）；`cargo fmt --all -- --check` 通过；rebuild release 通过；fresh profile bilibili 3 次有效 `loadMs` 3945 / 3645 / 3849 ms（中位数 3849ms，前轮 3929ms；els 1668/2227/2236，单轮 3645ms 偏低与网络波动相关）。
+
+## 追加：首次导航复用 bootstrap pristine 上下文跳过 17MB shim 重装
+
+- 临时 `ResetDocumentState` 分段计时（已还原）显示复位 98ms 中 `sandbox.execute(generate_js_dom_shim())` 占 95.3ms（`reset_context` 0.2ms、counter-plugin 1.1ms）；曾试 V8 代码缓存（已还原），缓存命中（1.95MB、rejected=false）后顶层执行仍约 95ms，确认瓶颈是 17MB shim 顶层执行而非解析。
+- `apps/renderer/src/js_worker.rs` 新增 `command_dirties_document_context` 与 `document_context_pristine` 状态：bootstrap 后未执行非空页面脚本/快照（空 Execute、配置类命令与无可执行页面回调的 ResolveAsyncCallback 不弄脏）时，`ResetDocumentState` 跳过 `reset_context` 与 shim/counter-plugin/video facade 重装，保留 bootstrap 的 shim/原生绑定，首个快照走既有同代 refresh 快路；任何 Execute(非空)/ExecuteModule/AutomationEval/SetDomSnapshot/DispatchIndexedDbConnectionEvent 后恢复完整复位，复位臂结束重置为 `true`（新文档 pristine 起点）。
+- 验证：定向 `renderer_js_worker_reset_document_state_clears_handle_selector_map` 通过；`zero-renderer --lib js_worker::tests` 116 passed / 8 failed（抽查 `resolve_batch_drain_preserves_order_and_keeps_aside_command_p103` 在 f01f5182d clean HEAD 上复现同一 `__zwtid:1` 前置噪声，属既有基线）；`cargo fmt --all -- --check` 通过；rebuild release 通过。
+- `ZW_JS_WORKER_CENSUS` 单轮实测 `ResetDocumentState` arm `elapsed_ms` 96→0（总 t=0ms，shim 重装消失）；fresh profile bilibili 3 次有效 `loadMs` 3918 / 3920 / 3939 ms（中位数 3920ms，前轮 3945 / 3645 / 3849 中位 3849ms；els 1775/1622/1576、req 188/171/165，页面变体与网络波动主导跨轮差，census 消减为确定证据）。

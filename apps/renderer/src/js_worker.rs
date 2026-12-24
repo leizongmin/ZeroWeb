@@ -1628,6 +1628,21 @@ fn survives_document_reset(cmd: &JsWorkerCommand, reset_seq: u64) -> bool {
     }
 }
 
+/// 首次导航复用 bootstrap 上下文优化：判定命令是否真正脏化了文档/JS 上下文
+/// （执行过页面脚本或落地过文档快照）。仅空 Execute、无页面回调可解析的
+/// ResolveAsyncCallback 与宿主配置/生命周期命令不弄脏——bootstrap 装入的
+/// shim/原生绑定仍等价于 ResetDocumentState 重建后的 pristine 状态。
+fn command_dirties_document_context(cmd: &JsWorkerCommand) -> bool {
+    match cmd {
+        JsWorkerCommand::Execute { script, .. } => !script.trim().is_empty(),
+        JsWorkerCommand::ExecuteModule { .. }
+        | JsWorkerCommand::AutomationEval { .. }
+        | JsWorkerCommand::SetDomSnapshot { .. }
+        | JsWorkerCommand::DispatchIndexedDbConnectionEvent { .. } => true,
+        _ => false,
+    }
+}
+
 /// r2946 快照屏障的适用命令——优先通道中需要「先提交的普通快照先应用」不变式的命令。
 /// `ResetDocumentState` 不适用：其复位臂自带按提交代际的清队判定（t2-pb1 F1），早于
 /// 复位的快照会被 `survives_document_reset` 正确丢弃，屏障反而会把旧文档快照提前应用。
@@ -2684,6 +2699,12 @@ fn js_worker_main(
     // 写、[`JsWorkerCommand::ProbeHeapSpaces`] 仪拍臂读，同线程命令边界顺序执行，
     // plain struct 足够。gate 关闭恒零值＝仪拍行不追加字段（与基线字节恒等）。
     let mut v8_release_account = V8ReleaseAccount::default();
+    // OPTIMIZATION：首次导航复用 bootstrap 已装入 shim 的 pristine 上下文——
+    // bootstrap 已完成原生绑定 install + shim/counter-plugin 装载 + 宿主旗标注入；
+    // 在无页面脚本/快照落地前 ResetDocumentState 重建 context 再重放 17MB shim 与
+    // 现有状态等价（实测 shim 重装 ~95ms/bilibili fresh profile 首载）。
+    // 任何脏化命令置 false；Reset 臂处理后恢复 true（新文档 pristine 起点）。
+    let mut document_context_pristine = true;
     loop {
         let next_cmd = 'dispatch: loop {
             // F1：复位臂存活的滞留命令按原序先于一切新到命令续派。
@@ -2772,6 +2793,9 @@ fn js_worker_main(
             }
         };
         let Some(cmd) = next_cmd else { break };
+        if document_context_pristine && command_dirties_document_context(&cmd) {
+            document_context_pristine = false;
+        }
         // t7 诊断基座：命令处理全程计时，Drop 入账（关闭时零开销跳过）。
         // P102 诊断：Execute 臂起始即落脚本标识（len+head），完成时落耗时——
         // 30s 看门狗臂归因到提交方；start 无配对 done = 卡在原生宿主回调。
@@ -3139,14 +3163,20 @@ fn js_worker_main(
                 if let Ok(mut inbox) = history_inbox.lock() {
                     inbox.clear();
                 }
-                sandbox.reset_context();
-                // WHATWG HTML navigate：cross-document navigation creates a new global
-                // object——新文档在页面 JS 设置前无 adopted 表，槽须清空；shim 闭包列表
-                // 随 context 销毁重建自然失效（下方重新 eval shim 后 `_zwDocAdoptedSheets`
-                // 全新为空），无须 `__zw_adopted_reset`。防回归：清空不得挂 SetDomSnapshot
-                // ——生产 tick_observers_with 每帧发快照（page_scripts.rs），挂那里
-                // adopted 最多存活一帧（首轮返修缺陷根因，qq.com 详情页级联回落）。
-                // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
+                // 首次导航（上下文 pristine）跳过 context 销毁/重建与 17MB shim 重装：
+                // bootstrap 已装入等价 shim/原生绑定/counter-plugin/宿主旗标，后续首次
+                // SetDomSnapshot 走同代 refresh 快路。任何页面脚本/快照已执行则照旧复位。
+                let reuse_bootstrap_context = document_context_pristine;
+                if !reuse_bootstrap_context {
+                    sandbox.reset_context();
+                    // WHATWG HTML navigate：cross-document navigation creates a new global
+                    // object——新文档在页面 JS 设置前无 adopted 表，槽须清空；shim 闭包列表
+                    // 随 context 销毁重建自然失效（下方重新 eval shim 后 `_zwDocAdoptedSheets`
+                    // 全新为空），无须 `__zw_adopted_reset`。防回归：清空不得挂 SetDomSnapshot
+                    // ——生产 tick_observers_with 每帧发快照（page_scripts.rs），挂那里
+                    // adopted 最多存活一帧（首轮返修缺陷根因，qq.com 详情页级联回落）。
+                    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
+                }
                 zero_engine::js_dom_bridge::set_active_adopted_css("");
                 // t8k 返修（defect-r1 D1）：WS 宿主状态以 worker 生命周期存活，而 shim 连接
                 // 计数器随上下文重建归零——不推进代际，新文档首个连接（同名 ws1）事件被旧代
@@ -3162,36 +3192,39 @@ fn js_worker_main(
                 // DC-2/M3：跨导航清 rAF 兴趣——旧文档挂起回调随 global object 销毁
                 // （同上方 mutations 清队语义）；不清则计数残留使泵对新文档空转 tick。
                 raf_interest.store(0, Ordering::Relaxed);
-                // js-dom R386：QuickJS context 丢弃即释放其对象——绑定线程局部
-                // （NODE_OBJECTS 等 Persistent）持已释放对象引用（webview Drop R3334/R74
-                // 同族悬垂），须随 context 重建清空；下一快照换代全量重 install。
-                #[cfg(all(feature = "quickjs", not(feature = "v8")))]
-                zero_engine::quickjs_dom_bindings::reset_quickjs_state();
-                // js-dom R386：context 重建后全局工厂丢失，标记失效——下一快照换代
-                // 全量重 install（V8 线程局部缓存仍属本 Isolate，复用安全）。
-                native_installed = false;
-                if raf_frame_driven_enabled() {
-                    let _ = sandbox.execute("globalThis.__ZW_RAF_FRAME_DRIVEN = true;");
+                if !reuse_bootstrap_context {
+                    // js-dom R386：QuickJS context 丢弃即释放其对象——绑定线程局部
+                    // （NODE_OBJECTS 等 Persistent）持已释放对象引用（webview Drop R3334/R74
+                    // 同族悬垂），须随 context 重建清空；下一快照换代全量重 install。
+                    #[cfg(all(feature = "quickjs", not(feature = "v8")))]
+                    zero_engine::quickjs_dom_bindings::reset_quickjs_state();
+                    // js-dom R386：context 重建后全局工厂丢失，标记失效——下一快照换代
+                    // 全量重 install（V8 线程局部缓存仍属本 Isolate，复用安全）。
+                    native_installed = false;
+                    if raf_frame_driven_enabled() {
+                        let _ = sandbox.execute("globalThis.__ZW_RAF_FRAME_DRIVEN = true;");
+                    }
+                    if let Err(e) = sandbox.execute(generate_js_dom_shim()) {
+                        tracing::error!("JS DOM shim reinit failed after document reset: {e}");
+                    }
+                    // ②C'：context 重建重新定义钩子全局，counter-plugin 须随每次 shim 装载
+                    // 再执行（同 bootstrap）。
+                    if !shim_test_mode_enabled()
+                        && let Err(e) = sandbox.execute(counter_plugin_script())
+                    {
+                        tracing::error!("JS DOM privilege counter-plugin reinit failed: {e}");
+                    }
+                    // t8n：门面补挂——context 重建丢弃一次性 execute 的 `__zwVideoBridge` 全局
+                    //（native 回调随回调表自动重挂，门面不会）；不补挂则新文档页面侧
+                    // feature-detect（play 真值路径 / MSE isTypeSupported）恒回落 headless
+                    // 近似。重复注册 native 回调会令回调表无界增长，故仅重执行门面脚本。
+                    if video_bridge_armed {
+                        let _ = sandbox.execute(&zero_webview::video_registry::video_bridge_facade_script());
+                    }
+                    // t2-pb1 fix#19：context 重建即重置宿主动态脚本旗标（见 bootstrap 处注释）。
+                    let _ = sandbox.execute("globalThis.__zwHostDynamicScripts = true;");
                 }
-                if let Err(e) = sandbox.execute(generate_js_dom_shim()) {
-                    tracing::error!("JS DOM shim reinit failed after document reset: {e}");
-                }
-                // ②C'：context 重建重新定义钩子全局，counter-plugin 须随每次 shim 装载
-                // 再执行（同 bootstrap）。
-                if !shim_test_mode_enabled()
-                    && let Err(e) = sandbox.execute(counter_plugin_script())
-                {
-                    tracing::error!("JS DOM privilege counter-plugin reinit failed: {e}");
-                }
-                // t8n：门面补挂——context 重建丢弃一次性 execute 的 `__zwVideoBridge` 全局
-                //（native 回调随回调表自动重挂，门面不会）；不补挂则新文档页面侧
-                // feature-detect（play 真值路径 / MSE isTypeSupported）恒回落 headless
-                // 近似。重复注册 native 回调会令回调表无界增长，故仅重执行门面脚本。
-                if video_bridge_armed {
-                    let _ = sandbox.execute(&zero_webview::video_registry::video_bridge_facade_script());
-                }
-                // t2-pb1 fix#19：context 重建即重置宿主动态脚本旗标（见 bootstrap 处注释）。
-                let _ = sandbox.execute("globalThis.__zwHostDynamicScripts = true;");
+                document_context_pristine = true;
                 async_callbacks_ready.store(false, Ordering::Release);
                 // T13 S4：worker 线程 thread_local 槽清空——rect gBCR Document 缓存与
                 // 查询视图文档缓存都活在执行 JS 的本线程，条目持上一文档整棵 DOM
