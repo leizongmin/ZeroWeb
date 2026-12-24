@@ -7160,6 +7160,20 @@
       }
       entry.state = 'done';
       entry.url = typeof effectiveUrl === 'string' && effectiveUrl ? effectiveUrl : url;
+      // 刀xo-histsync：脚本前 push/pop 收账（reload_iframe 同形三臂——flags.history
+      // 截断前进面 / __zwChildNav 前载入原地替换 / 常规 push；childNav 的
+      // previous.loadedOnce 语义由 _zwLoadIframeEntry 预播种印承继）。ready 即
+      // back 形页脚本在此读到的帧局部 history 已含本次导航条目。
+      if (entry.flags && entry.flags.history && entry.history.length > 1) {
+        entry.history.pop();
+      } else if (entry.url && (!entry.history.length || entry.history[entry.history.length - 1] !== entry.url)) {
+        if (entry.flags && entry.flags.__zwChildNav &&
+            entry.history.length && !entry.loadedOnce) {
+          entry.history[entry.history.length - 1] = entry.url; // 前载入被取代文档：原地替换
+        } else {
+          entry.history.push(entry.url);
+        }
+      }
       _zwSyncIframeWindowHistory(entry);
       _zwObserveIframeWindowClient(entry, frameKey, url);
       try { entry.win.__r206State = entry.state; } catch (_eR206m) {}
@@ -8696,6 +8710,17 @@
     flags = _zwIframeSandboxFlags(frameKey, flags);
     var _r115Entry = { doc: null, win: null, state: 'loading', history: [], flags: flags };
     _iframeDocCache[frameKey] = _r115Entry;
+    // 刀xo-histsync（wptfyi-network inheritance 跨源 about:blank 簇）：装载脚本前
+    // 预播种帧会话历史——finish 管线的 history sync 在**页脚本执行前**跑，而
+    // reload_iframe 的记账＋sync 在脚本后（探针 wid/hid 实锤：sync(w4,h3,ehlen=3)
+    // 晚于页脚本 back()，帧局部 history 恒 INIT fallback 单条 → go() 越界
+    // no-op，跨源案 back 永不回航）。此处预继承 previous 链与 loadedOnce；
+    // push/pop 留 finish sync 前（entry.url 须待 effectiveUrl 定格）；
+    // reload_iframe 后置记账幂等重放（previous.history.slice() 重继承＋dedupe
+    // push）收敛同终态。
+    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#session-history
+    _r115Entry.history = (_fsPrev && _fsPrev.history) ? _fsPrev.history.slice() : [];
+    _r115Entry.loadedOnce = !!(_fsPrev && _fsPrev.loadedOnce);
     var _r115Src = String(rawSrc || '');
     // navigation-compat M3：srcdoc 属性在场 → 导航到 srcdoc 文档（spec
     // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#process-the-iframe-attributes
