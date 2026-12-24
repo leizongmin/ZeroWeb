@@ -6,6 +6,7 @@
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows_sys::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
@@ -15,8 +16,11 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 const SUBCLASS_ID: usize = 0x5A57_5442;
-const WINDOW_CONTROL_BUTTON_WIDTH: f32 = 46.0;
-const TAB_STRIP_HEIGHT: f32 = 40.0;
+// 与 layout::WINDOW_CONTROL_BTN_WIDTH 保持同步（34px 紧凑按钮）。
+const WINDOW_CONTROL_BUTTON_WIDTH: f32 = 34.0;
+// 顶栏高（单行工具栏；与 crate::layout::TOP_BAR_HEIGHT 同值——本模块在
+// winit 子类回调内无法引用 crate 路径，保持字面同步）。
+const TOP_BAR_HEIGHT: f32 = 44.0;
 static MAXIMIZE_HOVERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// 当前鼠标是否位于由系统命中的自绘最大化/还原按钮上。
@@ -37,6 +41,15 @@ pub fn install(window: &winit::window::Window) -> Result<(), String> {
         if SetWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID, 0) == 0 {
             return Err("SetWindowSubclass 失败".to_string());
         }
+        // Win11 无装饰窗口默认直角：显式请求 DWM 圆角（与系统装饰窗口一致）。
+        // Win10 无此属性（返回错误码），忽略即可——直角本就是 Win10 常态。
+        let mut preference = DWMWCP_ROUND;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+            (&mut preference) as *mut _ as *const core::ffi::c_void,
+            core::mem::size_of::<u32>() as u32,
+        );
     }
     Ok(())
 }
@@ -86,7 +99,7 @@ unsafe fn is_maximize_button(hwnd: HWND, point: POINT) -> bool {
     let maximize_left = client_width - button_width * 2.0;
     let maximize_right = client_width - button_width;
     point.y >= 0
-        && (point.y as f32) < TAB_STRIP_HEIGHT * dpi_scale
+        && (point.y as f32) < TOP_BAR_HEIGHT * dpi_scale
         && (point.x as f32) >= maximize_left
         && (point.x as f32) < maximize_right
 }

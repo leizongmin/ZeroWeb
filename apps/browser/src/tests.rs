@@ -465,7 +465,7 @@ fn append_webview_primitives_translates_fills_and_glyphs() {
         &mut fills,
         &mut glyphs,
         10.0,
-        layout::TOOLBAR_HEIGHT,
+        layout::TOP_BAR_HEIGHT,
         7,
         1.0,
         None,
@@ -474,14 +474,14 @@ fn append_webview_primitives_translates_fills_and_glyphs() {
 
     assert_eq!(fills.len(), 1);
     assert_eq!(fills[0].rect.origin.x, 11.0);
-    assert_eq!(fills[0].rect.origin.y, layout::TOOLBAR_HEIGHT + 2.0);
+    assert_eq!(fills[0].rect.origin.y, layout::TOP_BAR_HEIGHT + 2.0);
     assert_eq!(fills[0].rect.size.width, 10.0);
     assert_eq!(fills[0].rect.size.height, 20.0);
     assert_eq!(glyphs.len(), 1);
     assert_eq!(glyphs[0].ch, 'A');
     assert_eq!(glyphs[0].font_glyph_index, Some(42));
     assert_eq!(glyphs[0].x, 13.0);
-    assert_eq!(glyphs[0].baseline_y, layout::TOOLBAR_HEIGHT + 4.0);
+    assert_eq!(glyphs[0].baseline_y, layout::TOP_BAR_HEIGHT + 4.0);
     assert_eq!(glyphs[0].font_id, 7);
     assert_eq!(glyphs[0].font_size, 16.0);
 }
@@ -518,7 +518,8 @@ fn content_logical_size_uses_device_pixel_ratio() {
     app.physical_size = (3840, 2160);
     app.scale_factor = 2.0;
     let (w, h) = app.content_logical_size();
-    let frame_w = 2.0 * (layout::PAGE_FRAME_INSET_H * app.scale_factor + app.effective_page_frame_border());
+    let sidebar_w = app.sidebar_width_for(app.scale_factor);
+    let frame_w = sidebar_w + 2.0 * (layout::PAGE_FRAME_INSET_H * app.scale_factor + app.effective_page_frame_border());
     let expected_w = ((3840.0 - frame_w) / app.scale_factor).floor() as u32;
     assert_eq!(w, expected_w);
     assert!(h > 0);
@@ -630,7 +631,7 @@ fn bookmarks_bar_hidden_without_bookmarks_or_when_disabled() {
     clear_root_bookmarks(&mut app.shell);
     assert!(!app.bookmarks_bar_visible());
     assert_eq!(app.bookmarks_bar_height_for(1.0), 0.0);
-    assert_eq!(app.chrome_top_y_for(1.0), layout::TOOLBAR_HEIGHT);
+    assert_eq!(app.chrome_top_y_for(1.0), layout::TOP_BAR_HEIGHT);
 
     let mut with_bookmark = BrowserApp::new(RenderMode::Cpu);
     clear_root_bookmarks(&mut with_bookmark.shell);
@@ -646,7 +647,7 @@ fn bookmarks_bar_hidden_without_bookmarks_or_when_disabled() {
     );
     assert_eq!(
         with_bookmark.chrome_top_y_for(1.0),
-        layout::TOOLBAR_HEIGHT + layout::BOOKMARKS_BAR_HEIGHT
+        layout::TOP_BAR_HEIGHT + layout::BOOKMARKS_BAR_HEIGHT
     );
 
     let mut disabled = BrowserApp::new(RenderMode::Cpu);
@@ -657,7 +658,7 @@ fn bookmarks_bar_hidden_without_bookmarks_or_when_disabled() {
         .add("Example", "https://example.com", None);
     disabled.shell.settings_mut().show_bookmarks_bar = false;
     assert!(!disabled.bookmarks_bar_visible());
-    assert_eq!(disabled.chrome_top_y_for(1.0), layout::TOOLBAR_HEIGHT);
+    assert_eq!(disabled.chrome_top_y_for(1.0), layout::TOP_BAR_HEIGHT);
 }
 
 #[test]
@@ -733,7 +734,7 @@ fn custom_window_frame_border_on_wayland_when_not_maximized() {
     );
 }
 
-/// 全屏状态切换应触发重绘，且 macOS 全屏时标签栏左侧 traffic light 留白应消失。
+/// 全屏状态切换应触发重绘，且 macOS 全屏时侧栏顶部 traffic light 留白应消失。
 #[test]
 fn fullscreen_toggle_updates_state_and_leading_inset() {
     let mut app = BrowserApp::new(RenderMode::Cpu);
@@ -741,40 +742,12 @@ fn fullscreen_toggle_updates_state_and_leading_inset() {
 
     app.set_window_fullscreen(true);
     assert!(app.window_is_fullscreen_for_test());
-    // macOS 全屏时不应为 traffic lights 预留留白
-    assert_eq!(app.tab_bar_leading_inset(), 0.0);
+    // macOS 全屏时不应为 traffic lights 预留侧栏顶部留白（本测试平台非 macOS，
+    // 恒为 0；macOS 上全屏 false 时为 SIDEBAR_TOP_INSET_MACOS）。
+    assert_eq!(app.sidebar_top_inset_for(1.0), 0.0);
 
     app.set_window_fullscreen(false);
     assert!(!app.window_is_fullscreen_for_test());
-}
-
-/// 两个相邻的非当前标签之间应绘制竖线分隔。
-#[test]
-fn adjacent_inactive_tabs_render_vertical_separator() {
-    let mut app = BrowserApp::new(RenderMode::Cpu);
-    app.physical_size = (1280, 900);
-    app.scale_factor = 1.0;
-    app.new_tab(None);
-    app.new_tab(None);
-
-    let sep = app.chrome_palette().tab_separator;
-    let line_h = layout::TAB_BAR_HEIGHT - 2.0 * layout::TAB_SEPARATOR_INSET;
-    let (fills, _, _, _, _, _) = app.build_scene_for_test(1280, 900);
-    assert!(
-        fills
-            .iter()
-            .any(|f| { f.color == sep && (f.rect.size.height - line_h).abs() < 0.5 && f.rect.size.width <= 2.0 }),
-        "adjacent inactive tabs should have a vertical separator"
-    );
-
-    let mut two_tabs = BrowserApp::new(RenderMode::Cpu);
-    two_tabs.physical_size = (1280, 900);
-    two_tabs.scale_factor = 1.0;
-    let (fills_two, _, _, _, _, _) = two_tabs.build_scene_for_test(1280, 900);
-    assert!(
-        !fills_two.iter().any(|f| f.color == sep),
-        "single tab should not draw tab separators"
-    );
 }
 
 #[test]
@@ -1255,24 +1228,6 @@ fn download_toolbar_shows_active_badge() {
     );
 }
 
-/// 多标签拥挤时标签宽度应压缩到最小值以下 ideal 宽度。
-#[test]
-fn crowded_tabs_compress_tab_width() {
-    let mut app = BrowserApp::new(RenderMode::Cpu);
-    app.physical_size = (640, 900);
-    app.scale_factor = 1.0;
-    for _ in 0..8 {
-        app.new_tab(None);
-    }
-    let _ = app.build_scene_for_test(640, 900);
-    let tab_id = app.shell.active_tab_id().unwrap();
-    let (_, tab_w) = app.tab_layout_rect_for_test(tab_id).expect("tab layout");
-    assert!(
-        tab_w <= layout::TAB_MIN_WIDTH + 1.0,
-        "crowded tabs should compress width, got {tab_w}"
-    );
-}
-
 #[test]
 fn repeated_new_tabs_keep_live_renderers_and_page_frames() {
     let _mp_guard = MULTIPROCESS_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -1631,7 +1586,7 @@ fn browser_menu_item_click_new_tab() {
     );
 }
 
-/// 标签栏右键应打开标签上下文菜单。
+/// 侧栏标签行右键应打开标签上下文菜单。
 #[test]
 fn tab_context_menu_opens_on_right_click() {
     let mut app = BrowserApp::new(RenderMode::Cpu);
@@ -1639,17 +1594,15 @@ fn tab_context_menu_opens_on_right_click() {
     app.scale_factor = 1.0;
     let tab_id = app.shell.active_tab_id().unwrap();
     let _ = app.build_scene_for_test(1280, 900);
-    let (tab_x, tab_w) = app.tab_layout_rect_for_test(tab_id).expect("tab layout");
+    let (row_y, row_h) = app.tab_layout_rect_for_test(tab_id).expect("sidebar row layout");
     let s = app.scale_factor;
-    let tab_y = layout::TAB_BAR_TOP_INSET * s;
-    let tab_h = layout::TAB_BAR_HEIGHT * s;
-    let x = (tab_x + tab_w * 0.5) as f64;
-    let y = (tab_y + tab_h * 0.5) as f64;
+    let x = (app.sidebar_width_for(s) * 0.5) as f64;
+    let y = (row_y + row_h * 0.5) as f64;
 
     app.handle_mouse_click(x, y, true, "Right");
     assert!(
         app.is_context_menu_visible_for_test(),
-        "right-click tab should open tab menu"
+        "right-click sidebar row should open tab menu"
     );
 }
 
@@ -1662,12 +1615,10 @@ fn tab_context_menu_pin_tab() {
     let tab_id = app.shell.active_tab_id().unwrap();
     assert!(!app.shell.tab(tab_id).unwrap().is_pinned());
     let _ = app.build_scene_for_test(1280, 900);
-    let (tab_x, tab_w) = app.tab_layout_rect_for_test(tab_id).unwrap();
+    let (row_y, row_h) = app.tab_layout_rect_for_test(tab_id).unwrap();
     let s = app.scale_factor;
-    let tab_y = layout::TAB_BAR_TOP_INSET * s;
-    let tab_h = layout::TAB_BAR_HEIGHT * s;
-    let x = (tab_x + tab_w * 0.5) as f64;
-    let y = (tab_y + tab_h * 0.5) as f64;
+    let x = (app.sidebar_width_for(s) * 0.5) as f64;
+    let y = (row_y + row_h * 0.5) as f64;
 
     app.handle_mouse_click(x, y, true, "Right");
     let menu_x = x as f32 + 4.0;
@@ -1700,7 +1651,7 @@ fn bookmark_context_menu_open_in_new_tab_loads_url() {
     // （真实档案可能有其它书签排在前面，不能假定它是第一项）。
     let s = app.scale_factor;
     let mut target_x = None;
-    let mut bx = 8.0 * s;
+    let mut bx = app.sidebar_width_for(s) + layout::BOOKMARKS_BAR_PAD_H * s;
     for bm in app.shell.bookmarks().list_root() {
         let w = bm.title().len() as f32 * 12.0 * s * 0.6 + 24.0 * s;
         if bm.url() == "https://zw-menu-tab.test/" {
@@ -1710,7 +1661,7 @@ fn bookmark_context_menu_open_in_new_tab_loads_url() {
         bx += w + 8.0 * s;
     }
     let x = target_x.expect("added bookmark must be listed in root") as f64;
-    let y = ((layout::TOOLBAR_HEIGHT + app.chrome_top_y_for(s)) * 0.5) as f64;
+    let y = ((layout::TOP_BAR_HEIGHT * s + app.chrome_top_y_for(s)) * 0.5) as f64;
 
     let tabs_before = app.shell.tab_count();
     app.handle_mouse_click(x, y, true, "Right");
@@ -3219,7 +3170,7 @@ fn open_settings_page_loads_in_webview() {
 #[test]
 fn welcome_page_has_bilingual_content_and_links() {
     assert!(pages::WELCOME_HTML.contains("Welcome · 欢迎"));
-    assert!(pages::WELCOME_HTML.contains("Built different"));
+    assert!(pages::WELCOME_HTML.contains("欢迎回来"));
     assert!(pages::WELCOME_HTML.contains("href=\"https://example.com\""));
     assert!(pages::WELCOME_HTML.contains("prefers-color-scheme: dark"));
 }
@@ -3601,11 +3552,11 @@ fn handle_touch_tap_on_new_tab_button_creates_tab() {
     app.scale_factor = 1.0;
     let initial_count = app.shell.tab_count();
 
-    // build_scene 填充 tab_layout
+    // build_scene 填充侧栏「新建标签页」行矩形
     let _ = app.build_scene_for_test(1280, 900);
-    let new_tab_x = app.new_tab_button_x_for_test();
-    let tap_x = new_tab_x as f64 + 8.0;
-    let tap_y = 12.0;
+    let (nx, ny, nw, nh) = app.new_tab_row_rect_for_test().expect("new tab row rect");
+    let tap_x = (nx + nw * 0.5) as f64;
+    let tap_y = (ny + nh * 0.5) as f64;
 
     app.handle_touch(&TouchEvent {
         id: 1,
@@ -3623,7 +3574,7 @@ fn handle_touch_tap_on_new_tab_button_creates_tab() {
     assert_eq!(
         app.shell.tab_count(),
         initial_count + 1,
-        "touch tap on '+' should create a new tab"
+        "touch tap on '新建标签页' row should create a new tab"
     );
 }
 
@@ -3638,9 +3589,9 @@ fn handle_touch_swipe_does_not_trigger_tap() {
     let initial_count = app.shell.tab_count();
 
     let _ = app.build_scene_for_test(1280, 900);
-    let new_tab_x = app.new_tab_button_x_for_test();
-    let tap_x = new_tab_x as f64 + 8.0;
-    let tap_y = 12.0;
+    let (nx, ny, nw, nh) = app.new_tab_row_rect_for_test().expect("new tab row rect");
+    let tap_x = (nx + nw * 0.5) as f64;
+    let tap_y = (ny + nh * 0.5) as f64;
 
     app.handle_touch(&TouchEvent {
         id: 1,
@@ -3877,7 +3828,7 @@ fn append_webview_primitives_clip_pins_scroll_overflow_to_content_top() {
 
     let mut fills = Vec::new();
     let mut glyphs = Vec::new();
-    let chrome_top = layout::TOOLBAR_HEIGHT;
+    let chrome_top = layout::TOP_BAR_HEIGHT;
     let scroll = 40.0;
     assert!(append_webview_primitives(
         &primitives,
@@ -3974,7 +3925,7 @@ fn transform_webview_primitives_clips_rounded_rect_above_viewport() {
         4.0,
     ));
 
-    let chrome_top = layout::TOOLBAR_HEIGHT;
+    let chrome_top = layout::TOP_BAR_HEIGHT;
     let scroll = 50.0;
     let clip = ViewportClip::new(0.0, chrome_top, 1280.0, 800.0);
     let out = transform_webview_primitives(&primitives, 0.0, chrome_top - scroll, 1.0, Some(clip));
@@ -4584,12 +4535,12 @@ fn refresh_button_click_stops_loading_when_loading() {
     app.shell.refresh();
     assert!(app.shell.active_tab().unwrap().is_loading());
 
-    // 计算刷新按钮中心坐标（导航区第 3 个按钮，index 2）
+    // 计算刷新按钮中心坐标（导航区第 4 个按钮，index 3；第 0 位为侧栏切换）
     let s = app.scale_factor;
     let nav_btn_w = layout::NAV_BUTTON_WIDTH * s;
-    let refresh_btn_cx = (layout::NAV_SECTION_LEADING_PAD + nav_btn_w * 2.0 + nav_btn_w / 2.0) * s;
-    let toolbar_y = layout::TAB_STRIP_HEIGHT * s;
-    let btn_cy = toolbar_y + (layout::ADDRESS_BAR_HEIGHT * s) / 2.0;
+    let refresh_btn_cx =
+        app.sidebar_width_for(s) + (layout::NAV_SECTION_LEADING_PAD + nav_btn_w * 3.0 + nav_btn_w / 2.0);
+    let btn_cy = (layout::TOP_BAR_HEIGHT * s) / 2.0;
 
     app.handle_mouse_click(refresh_btn_cx as f64, btn_cy as f64, true, "Left");
     app.handle_mouse_click(refresh_btn_cx as f64, btn_cy as f64, false, "Left");
@@ -5569,7 +5520,7 @@ fn context_menu_origin_flips_at_window_edges() {
             (300.0, 556.0),
             "贴下缘：y+244 超窗，向上展开",
         ),
-        ((602.0, 920.0), (150.0, 400.0), (150.0, 400.0), "自由区：不翻转"),
+        ((602.0, 920.0), (280.0, 400.0), (280.0, 400.0), "自由区：不翻转"),
     ];
     for ((win_w, win_h), (x, y), (expected_mx, expected_my), label) in cases {
         let mut app = BrowserApp::new(RenderMode::Cpu);
@@ -5678,129 +5629,6 @@ fn find_enter_navigates_next_and_shift_enter_previous() {
     assert_eq!(app.smoke_find_state(), (false, String::new(), 0, 0));
 }
 
-/// T18 标签溢出：极限压缩仍放不下时，多余标签隐藏进溢出列表（▾），
-/// 不再画出标签条；活动标签必须保持可见（Chrome 语义）。
-#[test]
-fn tab_overflow_hides_excess_tabs_and_keeps_active_visible() {
-    let mut app = BrowserApp::new(RenderMode::Cpu);
-    app.physical_size = (640, 900);
-    app.scale_factor = 1.0;
-    for _ in 0..20 {
-        app.new_tab(None);
-    }
-    let all_ids = app.smoke_tab_ids();
-    let total = all_ids.len();
-    assert_eq!(total, 21, "startup tab + 20 new tabs");
-    let _ = app.build_scene_for_test(640, 900);
-
-    let (open, hidden) = app.smoke_tab_overflow();
-    assert!(!open, "dropdown starts closed");
-    assert!(hidden > 0, "21 tabs at 640px must overflow past ▾ button");
-    let visible_ids: Vec<_> = all_ids
-        .iter()
-        .copied()
-        .filter(|id| app.smoke_tab_rect(*id).is_some())
-        .collect();
-    assert_eq!(
-        visible_ids.len() + hidden,
-        total,
-        "visible + hidden must cover all tabs"
-    );
-    // 无溢出的常规场景不渲染 ▾。
-    assert!(
-        app.tab_overflow_button_rect().is_some(),
-        "▾ button rendered on overflow"
-    );
-
-    // 活动标签（最后一个）不可见时被换入可见区。
-    let active = app.shell.active_tab_id().unwrap();
-    assert!(
-        app.smoke_tab_rect(active).is_some(),
-        "active tab must remain visible when overflowing"
-    );
-
-    // 切到必然被隐藏的首个标签后，活动标签仍可见。
-    let first = all_ids[0];
-    app.shell.switch_tab(first);
-    let _ = app.build_scene_for_test(640, 900);
-    assert!(
-        app.smoke_tab_rect(first).is_some(),
-        "newly activated hidden tab must be swapped into the visible strip"
-    );
-}
-
-/// T18 标签溢出下拉：真实点击路径 ▾ 展开 → 行点击切换并收起 →
-/// Escape 收起 → 面板外点击收起。
-#[test]
-fn tab_overflow_dropdown_click_switches_and_closes() {
-    let mut app = BrowserApp::new(RenderMode::Cpu);
-    app.physical_size = (640, 900);
-    app.scale_factor = 1.0;
-    for _ in 0..20 {
-        app.new_tab(None);
-    }
-    let all_ids = app.smoke_tab_ids();
-    let hidden_count = |app: &BrowserApp, visible_len: usize| all_ids.len() - visible_len;
-    let _ = app.build_scene_for_test(640, 900);
-    let visible_before: std::collections::HashSet<_> = all_ids
-        .iter()
-        .copied()
-        .filter(|id| app.smoke_tab_rect(*id).is_some())
-        .collect();
-    let hidden_target = *all_ids
-        .iter()
-        .find(|id| !visible_before.contains(id))
-        .expect("overflow must hide at least one tab");
-
-    let Some((bx, by, bw, bh)) = app.tab_overflow_button_rect() else {
-        panic!("▾ button must be rendered on overflow");
-    };
-    let btn_cx = ((bx + bw / 2.0) as f64, (by + bh / 2.0) as f64);
-    // 点击 ▾ 展开。
-    app.handle_mouse_click(btn_cx.0, btn_cx.1, true, "Left");
-    app.handle_mouse_click(btn_cx.0, btn_cx.1, false, "Left");
-    assert_eq!(
-        app.smoke_tab_overflow(),
-        (true, hidden_count(&app, visible_before.len())),
-        "▾ click must open the overflow dropdown"
-    );
-
-    // 点击第一行 → 切换到首个隐藏标签并收起下拉。
-    let Some((px, py, _, _)) = app.tab_overflow_panel_rect_for_test() else {
-        panic!("panel rect must exist while open");
-    };
-    let row_cy = (py + layout::TAB_OVERFLOW_ROW_HEIGHT * 0.5) as f64;
-    app.handle_mouse_click((px + 10.0) as f64, row_cy, true, "Left");
-    app.handle_mouse_click((px + 10.0) as f64, row_cy, false, "Left");
-    assert_eq!(
-        app.smoke_tab_overflow(),
-        (false, hidden_count(&app, visible_before.len())),
-        "row click must close the dropdown"
-    );
-    assert_eq!(
-        app.shell.active_tab_id(),
-        Some(hidden_target),
-        "first dropdown row must activate the first hidden tab"
-    );
-
-    // Escape 收起；面板外点击收起。
-    app.handle_mouse_click(btn_cx.0, btn_cx.1, true, "Left");
-    app.handle_mouse_click(btn_cx.0, btn_cx.1, false, "Left");
-    assert!(app.smoke_tab_overflow().0, "▾ click reopens");
-    app.handle_key("Escape", true, None);
-    assert!(!app.smoke_tab_overflow().0, "Escape must close the dropdown");
-
-    app.handle_mouse_click(btn_cx.0, btn_cx.1, true, "Left");
-    app.handle_mouse_click(btn_cx.0, btn_cx.1, false, "Left");
-    assert!(app.smoke_tab_overflow().0, "▾ click reopens again");
-    app.handle_mouse_click(320.0, 600.0, true, "Left");
-    app.handle_mouse_click(320.0, 600.0, false, "Left");
-    assert!(
-        !app.smoke_tab_overflow().0,
-        "click outside the panel must close the dropdown"
-    );
-}
-
 /// T15-d：查找高亮必须真实绘制——全部匹配淡黄底、当前匹配橙底描边，
 /// 且绘制在 overlay 层（chrome fills 层会被页面背景 fill / compositor 位图
 /// 整面覆盖，高亮将不可见——overlay 是唯一两侧路径都可见的位置）。
@@ -5852,8 +5680,8 @@ fn find_highlight_paints_current_and_other_matches() {
         .filter(|f| f.color == current_bg || f.color == other_bg)
     {
         assert!(
-            f.rect.origin.y >= crate::layout::TOOLBAR_HEIGHT,
-            "highlight must start below the toolbar, got y={:?}",
+            f.rect.origin.y >= crate::layout::TOP_BAR_HEIGHT,
+            "highlight must start below the top bar, got y={:?}",
             f.rect.origin.y
         );
     }
@@ -6879,10 +6707,10 @@ fn close_tab_by_id_middle_click_blurs_address_bar() {
     }
     assert!(app.address_bar_focused, "前置：Ctrl+L 后地址栏应聚焦");
 
-    // 中键点击活跃标签 → close_tab_by_id（与 close 按钮同一函数）→ 失焦。
-    let (tx, tw) = app.tab_layout_rect_for_test(active).expect("活跃标签应有布局");
-    let mx = (tx + tw * 0.5) as f64;
-    let my = ((layout::TAB_BAR_TOP_INSET + layout::TAB_BAR_HEIGHT * 0.5) * app.scale_factor) as f64;
+    // 中键点击活跃标签行 → close_tab_by_id（与 close 按钮同一函数）→ 失焦。
+    let (row_y, row_h) = app.tab_layout_rect_for_test(active).expect("活跃标签应有侧栏行布局");
+    let mx = (app.sidebar_width_for(app.scale_factor) * 0.5) as f64;
+    let my = (row_y + row_h * 0.5) as f64;
     app.handle_mouse_click(mx, my, true, "Middle");
     app.handle_mouse_click(mx, my, false, "Middle");
 
@@ -7147,7 +6975,7 @@ fn autocomplete_dropdown_click_blurs_and_clears_preedit() {
 
     // 点击补全下拉第一行（行中心几何与 autocomplete_hit_test 同源）。
     let (bar_x, _, bar_w, _) = app.address_bar_layout_for_test();
-    let row_y = (layout::TOOLBAR_HEIGHT + layout::AUTOCOMPLETE_ROW_HEIGHT * 0.5) as f64;
+    let row_y = (layout::TOP_BAR_HEIGHT + layout::AUTOCOMPLETE_ROW_HEIGHT * 0.5) as f64;
     let cx = (bar_x + bar_w * 0.5) as f64;
     app.handle_mouse_click(cx, row_y, true, "Left");
     app.handle_mouse_click(cx, row_y, false, "Left");
@@ -7218,309 +7046,6 @@ fn paste_and_go_blurs_and_clears_preedit() {
         app.address_bar_ime_preedit_for_test(),
         "",
         "粘贴并前往失焦路径 preedit 不应残留"
-    );
-}
-
-/// T54 回归：溢出态（▾ 按钮出现）拖拽标签——拖拽越界/让位时可视槽位布局与
-/// ▾ 按钮位置必须稳定（指示绘制与命中测试同一坐标源：稳定槽位），
-/// 释放落点与拖拽中指示一致。
-#[test]
-fn overflow_drag_keeps_layout_stable_and_drops_as_indicated() {
-    let mut app = BrowserApp::new(RenderMode::Cpu);
-    app.physical_size = (1280, 900);
-    app.scale_factor = 1.0;
-
-    // 逐个开标签直至出现溢出（▾ 按钮），记录稳定可视布局。
-    let mut overflow = false;
-    for _ in 0..40 {
-        app.new_tab(None);
-        let _ = app.build_scene_for_test(1280, 900);
-        if app.smoke_tab_overflow().1 > 0 {
-            overflow = true;
-            break;
-        }
-    }
-    assert!(overflow, "前置：1280px 宽下开标签应能触发溢出");
-
-    // 固定活动标签为首个可视标签（免按下切换/溢出让位换位搅动布局，
-    // 单测只针对 T54 的拖拽越界塌缩缺陷）。
-    let pinned_active = app.tab_layout_ids_for_test()[0];
-    app.shell.switch_tab(pinned_active);
-    let _ = app.build_scene_for_test(1280, 900);
-    assert_eq!(app.smoke_active_tab_id(), Some(pinned_active));
-
-    let layout_before = app.tab_layout_ids_for_test();
-    let hidden_before = app.smoke_tab_overflow().1;
-    let btn_before = app.tab_overflow_btn_x_for_test();
-    assert!(btn_before.is_some(), "前置：溢出 ▾ 按钮已渲染");
-
-    // 按住第一个可视标签，一路拖到标签条右缘之外（越过 ▾/+ 按钮区域）。
-    let first_id = layout_before[0];
-    let (tx, tw) = app.tab_layout_rect_for_test(first_id).expect("首标签应有槽位");
-    let drag_y = (layout::TAB_BAR_TOP_INSET + layout::TAB_BAR_HEIGHT * 0.5) as f64;
-    app.handle_mouse_click((tx + tw * 0.5) as f64, drag_y, true, "Left");
-    app.handle_mouse_move(2000.0, drag_y);
-    assert!(app.tab_drag_active_for_test(), "前置：拖拽已激活");
-
-    // 拖拽中渲染：可视槽位集、▾ 按钮位置、隐藏集合都不得塌缩/跳动。
-    let _ = app.build_scene_for_test(1280, 900);
-    assert_eq!(
-        app.tab_layout_ids_for_test(),
-        layout_before,
-        "拖拽越界时可视槽位布局不得塌缩重排"
-    );
-    assert_eq!(
-        app.smoke_tab_overflow().1,
-        hidden_before,
-        "拖拽越界时隐藏标签集合不得变化"
-    );
-    assert_eq!(
-        app.tab_overflow_btn_x_for_test(),
-        btn_before,
-        "拖拽越界时 ▾ 按钮位置不得跳动"
-    );
-
-    // 释放：落点应为最后一个可视槽位（与拖拽中让位指示一致）。
-    app.handle_mouse_click(2000.0, drag_y, false, "Left");
-    let _ = app.build_scene_for_test(1280, 900);
-    let layout_after = app.tab_layout_ids_for_test();
-    assert_eq!(layout_after.len(), layout_before.len(), "释放后可视槽位数不变");
-    let mut expected = layout_before.clone();
-    expected.remove(0);
-    expected.push(first_id);
-    assert_eq!(
-        layout_after[..layout_after.len() - 1],
-        expected[..expected.len() - 1],
-        "释放后其余标签相对次序保持让位指示的排列"
-    );
-    assert_eq!(
-        *layout_after.last().expect("非空"),
-        first_id,
-        "拖到尾部的标签应落在最后一个可视槽位"
-    );
-    assert_eq!(app.smoke_tab_overflow().1, hidden_before, "释放不改变溢出集合");
-}
-
-/// T54-1 回归：活动标签在溢出隐藏集时的借槽换位——swap 须同步还原稳定槽位
-/// （slot_x），使 ▾/「+」按钮 x、tab_layout（命中/释放重排）与绘制同处借出槽位。
-/// 借出槽位 = 可视区最后一个普通槽位，与活动标签可见（无换位）时 ▾ 的位置一致。
-#[test]
-fn overflow_active_tab_eviction_keeps_button_at_borrowed_slot() {
-    let mut app = BrowserApp::new(RenderMode::Cpu);
-    app.physical_size = (1280, 900);
-    app.scale_factor = 1.0;
-
-    // 逐个开标签直至溢出，且不切换活动标签——最后开的标签即活动标签，
-    // 必然落在隐藏集（swap 生效前提；现有拖拽测试用 pinned_active 绕开了该态）。
-    let mut overflow = false;
-    for _ in 0..40 {
-        app.new_tab(None);
-        let _ = app.build_scene_for_test(1280, 900);
-        if app.smoke_tab_overflow().1 > 0 {
-            overflow = true;
-            break;
-        }
-    }
-    assert!(overflow, "前置：开标签应触发溢出");
-    let active = app.smoke_active_tab_id().expect("应有活动标签");
-    let swap_layout = app.tab_layout_ids_for_test();
-    // 逐个开标签时新建标签即活动标签，溢出后必然源出隐藏区——swap 把它借槽
-    // 拉回可视区末位（rposition 取最后一个普通槽位）。
-    assert_eq!(
-        swap_layout.last(),
-        Some(&active),
-        "前置：swap 应把隐藏区活动标签借槽拉到可视区末位"
-    );
-    let shell_ids = app.smoke_tab_ids();
-    let active_shell_idx = shell_ids
-        .iter()
-        .position(|&id| id == active)
-        .expect("活动标签应在 shell 序中");
-    assert!(
-        active_shell_idx >= swap_layout.len(),
-        "前置：活动标签应源出溢出隐藏区（swap 生效）"
-    );
-    let btn_x_swap = app.tab_overflow_btn_x_for_test().expect("前置：▾ 按钮已渲染");
-    let active_rect_swap = app
-        .tab_layout_rect_for_test(active)
-        .expect("换位态活动标签应有布局槽位");
-
-    // 对照态：活动标签切到首个可视标签（换位解除），布局为纯稳定槽位序。
-    let first_visible = swap_layout[0];
-    app.shell.switch_tab(first_visible);
-    let _ = app.build_scene_for_test(1280, 900);
-    let btn_x_plain = app.tab_overflow_btn_x_for_test().expect("▾ 应持续渲染");
-    let plain_layout = app.tab_layout_ids_for_test();
-    assert_eq!(
-        plain_layout.len(),
-        swap_layout.len(),
-        "两种状态可视槽位数应一致（几何同源）"
-    );
-
-    // 借槽换位不得移动 ▾：按钮 x 两种状态一致（右偏一个槽宽即回归——修复前
-    // 换位态取活动标签自身隐藏区槽位右缘，比对照态右偏一个槽宽）。
-    assert_eq!(
-        btn_x_swap, btn_x_plain,
-        "▾ 按钮在换位态应落在借出槽位右缘（与无换位态同位）"
-    );
-    let last_plain = plain_layout
-        .last()
-        .copied()
-        .and_then(|id| app.tab_layout_rect_for_test(id))
-        .expect("对照态末槽位应存在");
-    assert_eq!(active_rect_swap, last_plain, "活动标签借用的应正是最后一个可视槽位");
-}
-
-/// RV-1 回归（T56）：让位借槽优先普通槽位——可视区末位是 pinned 窄槽时不得借
-/// pinned 槽（pinned 窄槽与普通宽槽 slot_w 语义不同），应借最后一个普通槽位，
-/// pinned 标签保持原槽位可见，▾/「+」按钮位置与无换位态一致。
-///
-/// 注意：tab_layout 现不含 pinned 标签（app_render 可视循环对 pinned 提前
-/// continue，先存缺陷另案记录），故 pinned 槽位几何经 ▾ 按钮 x 断言——其 x
-/// 取最后一个可视槽位（含 pinned）的稳定右缘，pinned 被挤出时右缘即左偏。
-#[test]
-fn overflow_active_tab_eviction_prefers_normal_slot_over_pinned() {
-    let mut app = BrowserApp::new(RenderMode::Cpu);
-    app.physical_size = (1280, 900);
-    app.scale_factor = 1.0;
-
-    // 槽位几何按 render_tabs 同源常量构造（宽度不依赖运行环境的窗口控件宽度）：
-    // 首标签 + 8 新建 = 9 枚（1 pinned + 8 普通），普通槽压缩到极限最小宽。
-    // strip_limit = 5*36 + 52 + 18 = 250：pinned 槽 [180,232) 为可视末位，
-    // 其后普通槽 [232,268) 起溢出（活动标签所在）。
-    let min_w = layout::TAB_ABSOLUTE_MIN_WIDTH;
-    let strip_limit = 5.0 * min_w + layout::TAB_PINNED_WIDTH + min_w / 2.0;
-    let width = (strip_limit
-        + 2.0 * layout::NEW_TAB_BTN_WIDTH
-        + if app.uses_custom_window_controls() {
-            layout::WINDOW_CONTROLS_WIDTH
-        } else {
-            0.0
-        }
-        + app.tab_bar_leading_inset()) as u32;
-
-    for _ in 0..8 {
-        app.new_tab(None);
-    }
-    let ids = app.smoke_tab_ids();
-    assert!(ids.len() >= 8, "前置：1 枚初始标签 + 8 枚新建标签");
-    app.shell.set_tab_pinned(ids[5], true);
-    app.shell.switch_tab(ids[6]);
-    assert_eq!(app.smoke_active_tab_id(), Some(ids[6]), "前置：活动标签为 ids[6]");
-
-    macro_rules! rect {
-        ($id:expr) => {
-            app.tab_layout_rect_for_test($id).expect("槽位应存在")
-        };
-    }
-
-    // 对照态：活动标签切到首个可视标签（换位解除），得到纯稳定槽位几何。
-    app.shell.switch_tab(ids[0]);
-    let _ = app.build_scene_for_test(width, 400);
-    assert_eq!(
-        app.smoke_tab_overflow().1,
-        3,
-        "前置：3 枚标签溢出隐藏（含活动标签换位源）"
-    );
-    let last_normal_plain = rect!(ids[4]);
-    let btn_x_plain = app.tab_overflow_btn_x_for_test().expect("▾ 应持续渲染");
-
-    // 换位态（活动标签切回隐藏集）。
-    app.shell.switch_tab(ids[6]);
-    let _ = app.build_scene_for_test(width, 400);
-    let swap_layout = app.tab_layout_ids_for_test();
-    // tab_layout 只含普通标签：pinned 尾槽被排除，被挤出的 ids[4] 也不在。
-    assert_eq!(
-        swap_layout,
-        vec![ids[0], ids[1], ids[2], ids[3], ids[6]],
-        "活动标签应借最后一个普通槽位（pinned 槽之前），被让出标签进隐藏集"
-    );
-    assert_eq!(
-        rect!(ids[6]),
-        last_normal_plain,
-        "活动标签借用的应正是最后一个普通槽位，而非 pinned 窄槽"
-    );
-    assert_eq!(
-        app.tab_overflow_btn_x_for_test(),
-        Some(btn_x_plain),
-        "▾ 按钮右缘应仍贴 pinned 尾槽右缘（pinned 未被挤出、换位不移动 ▾）"
-    );
-}
-
-/// RV-1 回归（T56）fallback：无可借普通槽（可视区全为 pinned）时，活动标签借
-/// pinned 槽须全宽接管——slot_x/slot_w/绘制宽度一体同步为借出槽位几何，不残留
-/// 「窄槽位 + 自身窄绘制」未占满借槽的混合语义（▾ 右缘仍贴借槽右缘）。
-///
-/// 注意：tab_layout 现不含 pinned 标签（同上），借出 pinned 槽几何以布局常量
-/// 构造，▾ 按钮 x 兜底校验借槽右缘。
-#[test]
-fn overflow_active_tab_eviction_pinned_fallback_takes_full_slot() {
-    let mut app = BrowserApp::new(RenderMode::Cpu);
-    app.physical_size = (1280, 900);
-    app.scale_factor = 1.0;
-
-    // 槽位几何按 render_tabs 同源常量构造（宽度不依赖运行环境的窗口控件宽度）：
-    // 首标签 + 4 新建 = 5 枚（前 2 枚 pinned + 3 普通，首枚普通为活动标签），
-    // 普通槽压缩到极限最小宽。strip_limit = 120：p1 [0,52) p2 [52,104) 可见，
-    // t3 [104,140) 起溢出（活动标签所在）。
-    let strip_limit = 120.0f32;
-    let width = (strip_limit
-        + 2.0 * layout::NEW_TAB_BTN_WIDTH
-        + if app.uses_custom_window_controls() {
-            layout::WINDOW_CONTROLS_WIDTH
-        } else {
-            0.0
-        }
-        + app.tab_bar_leading_inset()) as u32;
-
-    for _ in 0..4 {
-        app.new_tab(None);
-    }
-    let ids = app.smoke_tab_ids();
-    assert!(ids.len() >= 4, "前置：1 枚初始标签 + 4 枚新建标签");
-    app.shell.set_tab_pinned(ids[0], true);
-    app.shell.set_tab_pinned(ids[1], true);
-
-    // 对照态：活动标签切到 p1（换位解除），可视区恰为两枚 pinned 标签，
-    // ▾ 右缘 = p2 槽位右缘 = 2 * TAB_PINNED_WIDTH。
-    app.shell.switch_tab(ids[0]);
-    let _ = app.build_scene_for_test(width, 400);
-    assert_eq!(
-        app.smoke_tab_overflow().1,
-        3,
-        "前置：3 枚普通标签溢出隐藏（含活动标签换位源）"
-    );
-    let btn_x_plain = app.tab_overflow_btn_x_for_test().expect("▾ 应持续渲染");
-    assert_eq!(
-        btn_x_plain,
-        2.0 * layout::TAB_PINNED_WIDTH,
-        "前置：▾ 右缘 = p2 pinned 槽右缘"
-    );
-
-    // 换位态（活动标签切回隐藏集）：无可借普通槽，回退借 p2 pinned 槽全宽接管。
-    app.shell.switch_tab(ids[2]);
-    let _ = app.build_scene_for_test(width, 400);
-    let swap_layout = app.tab_layout_ids_for_test();
-    assert_eq!(
-        app.smoke_active_tab_id(),
-        Some(ids[2]),
-        "前置：活动标签为溢出隐藏的普通标签"
-    );
-    // tab_layout 只含普通标签：p1 被排除，p2 被让出进隐藏集，仅剩活动标签。
-    assert_eq!(
-        swap_layout,
-        vec![ids[2]],
-        "无可借普通槽时活动标签应借最后一个 pinned 槽位可见（p2 进隐藏集）"
-    );
-    assert_eq!(
-        app.tab_layout_rect_for_test(ids[2]),
-        Some((layout::TAB_PINNED_WIDTH, layout::TAB_PINNED_WIDTH)),
-        "活动标签应全宽接管借出 pinned 槽（slot_x/slot_w/绘制宽度一体同步）"
-    );
-    assert_eq!(
-        app.tab_overflow_btn_x_for_test(),
-        Some(btn_x_plain),
-        "▾ 右缘应贴借槽右缘（换位不移动 ▾）"
     );
 }
 
@@ -7926,4 +7451,261 @@ fn feedback_page_lists_reports_deletes_and_exports_zip_via_download() {
     }
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::remove_dir_all(&download_dir);
+}
+
+/// D 方向垂直标签侧栏：行几何契约——行高/行宽按 layout 常量，普通区在前、
+/// 「固定」分区在后，「新建标签页」行紧跟普通区尾部。
+#[test]
+fn sidebar_rows_follow_layout_contract() {
+    let mut app = BrowserApp::new(RenderMode::Cpu);
+    app.physical_size = (1280, 900);
+    app.scale_factor = 1.0;
+    app.new_tab(None);
+    app.new_tab(None);
+    let ids = app.smoke_tab_ids();
+    app.shell.set_tab_pinned(ids[1], true);
+    let _ = app.build_scene_for_test(1280, 900);
+
+    let s = app.scale_factor;
+    let sidebar_w = app.sidebar_width_for(s);
+    let pad_h = layout::SIDEBAR_PAD_H * s;
+    let row_h = layout::TAB_ROW_HEIGHT * s;
+    let gap = layout::TAB_ROW_GAP * s;
+
+    // 三个标签都有行布局；普通行在前，pinned 行在最后。
+    let layout_ids = app.tab_layout_ids_for_test();
+    assert_eq!(layout_ids, ids, "侧栏行序应与标签序一致（普通区在前、固定分区在后）");
+
+    // 普通行：y 递增、行高 = TAB_ROW_HEIGHT。
+    let (y0, h0) = app.tab_layout_rect_for_test(ids[0]).expect("row 0 layout");
+    let (y1, h1) = app.tab_layout_rect_for_test(ids[2]).expect("row 1 layout");
+    assert_eq!(h0, row_h, "行高 = TAB_ROW_HEIGHT×s");
+    assert_eq!(h1, row_h);
+    assert!((y1 - y0 - (row_h + gap)).abs() < 0.5, "普通行按行高+行距排布");
+
+    // pinned 行在底部：y 大于全部普通行 + 「新建标签页」行。
+    let (py, ph) = app.tab_layout_rect_for_test(ids[1]).expect("pinned row layout");
+    assert_eq!(ph, row_h);
+    let (_nx, ny, _nw, _nh) = app.new_tab_row_rect_for_test().expect("new tab row rect");
+    assert!(py > ny, "pinned 行应在「新建标签页」行之后（底部「固定」分区）");
+
+    // 「新建标签页」行紧跟普通区尾部，宽度铺满侧栏内边距之间。
+    let (nx, ny2, nw, nh) = app.new_tab_row_rect_for_test().unwrap();
+    assert!((ny2 - y1 - (row_h + gap)).abs() < 0.5, "新建行紧跟普通区尾部");
+    assert!((nx - pad_h).abs() < 0.5 && (nw - (sidebar_w - 2.0 * pad_h)).abs() < 0.5);
+    assert_eq!(nh, row_h);
+}
+
+/// 侧栏行 hit-test：行中心点击切换活动标签；行间空白点击不切换、不新建。
+#[test]
+fn sidebar_row_click_switches_active_tab() {
+    let mut app = BrowserApp::new(RenderMode::Cpu);
+    app.physical_size = (1280, 900);
+    app.scale_factor = 1.0;
+    app.new_tab(None);
+    let first = app.shell.active_tab_id().unwrap();
+    app.new_tab(None);
+    let _ = app.shell.active_tab_id().unwrap();
+    let _ = app.build_scene_for_test(1280, 900);
+
+    let s = app.scale_factor;
+    let (row_y, row_h) = app.tab_layout_rect_for_test(first).expect("row layout");
+    let cx = (app.sidebar_width_for(s) * 0.5) as f64;
+    let cy = (row_y + row_h * 0.5) as f64;
+    app.handle_mouse_click(cx, cy, true, "Left");
+    app.handle_mouse_click(cx, cy, false, "Left");
+    assert_eq!(app.shell.active_tab_id(), Some(first), "点击首行应切回第一个标签");
+
+    // 侧栏空白（行列表下方的 flex spacer 区域）：不切换、不新建、可拖窗口。
+    let blank_y = 750.0f64.min((app.physical_size.1 as f64) - 60.0);
+    let active_before = app.shell.active_tab_id();
+    let count_before = app.shell.tab_count();
+    app.handle_mouse_click(cx, blank_y, true, "Left");
+    app.handle_mouse_click(cx, blank_y, false, "Left");
+    assert_eq!(app.shell.active_tab_id(), active_before, "侧栏空白不应切换标签");
+    assert_eq!(app.shell.tab_count(), count_before, "侧栏空白不应新建标签");
+}
+
+/// 侧栏 close 渐进披露：active 行 close 命中生效；非活动行不渲染 close
+/// （同位置点击只切换标签，不关闭）。
+#[test]
+fn sidebar_close_button_progressive_disclosure() {
+    let mut app = BrowserApp::new(RenderMode::Cpu);
+    app.physical_size = (1280, 900);
+    app.scale_factor = 1.0;
+    app.new_tab(None);
+    app.new_tab(None);
+    let ids = app.smoke_tab_ids();
+    let _ = app.build_scene_for_test(1280, 900);
+    let s = app.scale_factor;
+
+    // active 行（最后一个标签）：close 命中 → 关闭。
+    let active = app.shell.active_tab_id().unwrap();
+    let (row_y, row_h) = app.tab_layout_rect_for_test(active).expect("row layout");
+    let close_x = app.sidebar_width_for(s) - layout::SIDEBAR_PAD_H * s - 16.0 * s;
+    let cy = (row_y + row_h * 0.5) as f64;
+    let count_before = app.shell.tab_count();
+    app.handle_mouse_click(close_x as f64, cy, true, "Left");
+    app.handle_mouse_click(close_x as f64, cy, false, "Left");
+    assert_eq!(
+        app.shell.tab_count(),
+        count_before - 1,
+        "active 行 close 点击应关闭标签"
+    );
+    assert!(!app.shell.tabs().any(|t| t.id() == active));
+    let _ = row_h;
+
+    // 非 hover 非活动行：无 close 命中，同位置点击 = 行点击切换。
+    let _ = app.build_scene_for_test(1280, 900);
+    let survivor = ids[0];
+    let (row_y2, row_h2) = app.tab_layout_rect_for_test(survivor).expect("row layout");
+    let cy2 = (row_y2 + row_h2 * 0.5) as f64;
+    app.handle_mouse_click(close_x as f64, cy2, true, "Left");
+    app.handle_mouse_click(close_x as f64, cy2, false, "Left");
+    assert_eq!(
+        app.shell.active_tab_id(),
+        Some(survivor),
+        "非活动行右缘点击应只切换标签"
+    );
+    assert_eq!(app.shell.tab_count(), count_before - 1, "非活动行右缘点击不应关闭标签");
+    let _ = row_h2;
+}
+
+/// 侧栏滚动：标签行数超过行区高度时滚动启用且 active 行滚入视口。
+#[test]
+fn sidebar_scroll_clamps_and_keeps_active_row_visible() {
+    let mut app = BrowserApp::new(RenderMode::Cpu);
+    app.physical_size = (800, 600);
+    app.scale_factor = 1.0;
+    for _ in 0..20 {
+        app.new_tab(None);
+    }
+    let _ = app.build_scene_for_test(800, 600);
+    let s = app.scale_factor;
+    let row_h = layout::TAB_ROW_HEIGHT * s;
+
+    // 21 行 × (34+2)px > 视口：active 行（末位）应滚入视口内。
+    let active = app.shell.active_tab_id().unwrap();
+    let (row_y, h) = app.tab_layout_rect_for_test(active).expect("active row layout");
+    assert_eq!(h, row_h);
+    assert!(
+        row_y + row_h <= 600.0 && row_y >= 0.0,
+        "active 行应滚入视口（y={row_y}）"
+    );
+    // 首行被滚出视口顶部。
+    let (first_y, _) = app.tab_layout_rect_for_test(app.smoke_tab_ids()[0]).expect("first row");
+    assert!(first_y < 0.0, "20+ 行场景首行应滚出视口顶部（y={first_y}）");
+}
+
+/// 地址药丸几何契约（D 方案 44px 单行顶栏）：
+/// - 标准宽度（1024）下药丸可见（≥120px 隐藏阈值）且不与窗口控制段重叠；
+/// - 窄窗口（工作区小于 chrome 预算）下宽度被钳制为非负、且低于隐藏阈值
+///   （渲染层整体跳过，不再出现负宽度退化导致的残缺圆角与悬浮图标；
+///   地址仍可经 Ctrl+L 键盘编辑）。
+#[test]
+fn address_pill_layout_degrades_gracefully_on_narrow_windows() {
+    let mut app = BrowserApp::new(RenderMode::Cpu);
+    app.physical_size = (1024, 768);
+    app.scale_factor = 1.0;
+    let (x, y, w, h) = app.address_bar_layout_for_test();
+    assert!(w >= 120.0, "标准宽度下药丸必须可见（≥120 阈值）: w={w}");
+    assert!(h > 0.0, "药丸高度必须为正: h={h}");
+    assert!(
+        y >= 0.0 && y + h <= layout::TOP_BAR_HEIGHT + 0.5,
+        "药丸必须垂直落在顶栏内: y={y} h={h}"
+    );
+    let controls_right = 1024.0 - layout::WINDOW_CONTROLS_WIDTH;
+    assert!(
+        x + w <= controls_right,
+        "药丸右缘不得侵入窗口控制段: x+w={} > {controls_right}",
+        x + w
+    );
+
+    // 窄窗口（工作区小于 chrome 预算）回归防护：历史上 bar_w 未钳制时算出负值。
+    app.physical_size = (656, 768);
+    let (_, _, w_narrow, _) = app.address_bar_layout_for_test();
+    assert!(
+        w_narrow >= 0.0 && w_narrow < 120.0,
+        "窄窗口下药丸宽度应钳制为非负且低于显示阈值: w={w_narrow}"
+    );
+}
+
+/// 标准宽度下药丸真实绘制：CPU 全帧采样药丸中心为白底（区别于纸色工具栏），
+/// 同高度药丸外侧为纸色对照。窄窗口隐藏行为由上一测试的阈值契约锁定。
+#[test]
+fn address_pill_paints_on_standard_width() {
+    let mut app = BrowserApp::new(RenderMode::Cpu);
+    app.physical_size = (1024, 768);
+    app.scale_factor = 1.0;
+    // 像素断言绑定亮色 token（#FFFFFF 药丸 / #F5F4F1 工具栏）：
+    // 测试进程会继承系统暗色主题，不强制则断言随环境漂移。
+    app.parity_set_color_scheme(zero_engine::PrefersColorSchemeValue::Light);
+    let (bx, by, bw, bh) = app.address_bar_layout_for_test();
+    let fb = app.render_cpu_frame_for_test(1024, 768);
+    let px = |x: f32, y: f32| -> (u8, u8, u8) {
+        let xi = (x.round() as usize).min(1023);
+        let yi = (y.round() as usize).min(767);
+        let base = (yi * 1024 + xi) * 4;
+        (fb.data[base], fb.data[base + 1], fb.data[base + 2])
+    };
+    let cy = by + bh * 0.5;
+    let (r, g, b) = px(bx + bw * 0.5, cy);
+    assert!(
+        r > 250 && g > 250 && b > 250,
+        "药丸中心应为白底（address_bar_bg）: ({r},{g},{b})"
+    );
+    let (r, g, b) = px(bx - 20.0, cy);
+    assert_eq!(
+        (r, g, b),
+        (245, 244, 241),
+        "药丸外侧同高度应为纸色工具栏（background）: ({r},{g},{b})"
+    );
+}
+
+/// 侧栏收缩图标轨契约：
+/// - toggle 后 `sidebar_width_for` 返回 48px 轨宽，行布局仍写入 `tab_layout`
+///   （图标行可切换/中键关闭/右键菜单），active 行滚入视口约束保持；
+/// - 收缩态 tooltip 候选恒为真（无标题，hover 即提示页面）；
+/// - 再 toggle 恢复展开宽度（220px）。
+#[test]
+fn sidebar_collapse_switches_to_icon_rail_and_back() {
+    let mut app = BrowserApp::new(RenderMode::Cpu);
+    app.physical_size = (1024, 768);
+    app.scale_factor = 1.0;
+    app.new_tab(None);
+    assert_eq!(app.sidebar_width_for(1.0), layout::SIDEBAR_WIDTH);
+
+    app.toggle_sidebar();
+    assert_eq!(app.sidebar_width_for(1.0), layout::SIDEBAR_RAIL_WIDTH);
+    let _ = app.build_scene_for_test(1024, 768);
+    let active = app.shell.active_tab_id().unwrap();
+    let (row_y, row_h) = app.tab_layout_rect_for_test(active).expect("collapsed row layout");
+    assert!(
+        row_h > 0.0 && row_y >= 0.0,
+        "收缩态行仍应落在视口内（y={row_y} h={row_h}）"
+    );
+    assert!(app.sidebar_row_title_truncated(active), "收缩态行 tooltip 候选应恒为真");
+
+    app.toggle_sidebar();
+    assert_eq!(app.sidebar_width_for(1.0), layout::SIDEBAR_WIDTH);
+}
+
+/// 顶栏第 0 位导航按钮 = 侧栏切换：点击后翻转收缩态（命中区与渲染同源）。
+#[test]
+fn nav_first_button_toggles_sidebar() {
+    let mut app = BrowserApp::new(RenderMode::Cpu);
+    app.physical_size = (1024, 768);
+    app.scale_factor = 1.0;
+    app.new_tab(None);
+    assert!(!app.sidebar_collapsed);
+
+    let cx = |app: &BrowserApp| f64::from(app.nav_buttons_origin_x() + 18.0);
+    app.handle_mouse_click(cx(&app), 22.0, true, "Left");
+    app.handle_mouse_click(cx(&app), 22.0, false, "Left");
+    assert!(app.sidebar_collapsed, "点击第 0 位导航按钮应收缩侧栏");
+
+    // 收缩后导航原点随 48px 轨宽左移，坐标需按新几何重取。
+    app.handle_mouse_click(cx(&app), 22.0, true, "Left");
+    app.handle_mouse_click(cx(&app), 22.0, false, "Left");
+    assert!(!app.sidebar_collapsed, "再次点击应展开侧栏");
 }

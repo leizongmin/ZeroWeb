@@ -171,17 +171,23 @@ pub struct BrowserApp {
     find_input: String,
     /// 上次查找栏使用的查询（关闭后保留，供 F3 重复查找）。
     last_find_query: String,
-    /// 标签页布局缓存：每个标签页的 (x, width) 位置信息
+    /// 标签页布局缓存：侧栏每个标签行的 `(y, height)`（物理像素，含滚动偏移后的
+    /// 屏幕坐标；pinned 行在底部「固定」分区，同序追加）。
     tab_layout: Vec<(TabId, f32, f32)>,
-    /// 标签溢出 ▾ 按钮的 x（物理像素）；None=无溢出，按钮未渲染。渲染帧刷新。
-    tab_overflow_btn_x: Option<f32>,
-    /// 标签溢出下拉是否展开（▾ 点击切换）。
-    tab_overflow_open: bool,
-    /// 压缩标签悬停 tooltip：`(标签 id, 悬停起始时刻)`。悬停进入压缩标签时记录，
+    /// 侧栏收缩态：true = 48px 图标轨（行只显示图标，不显示标题）。
+    /// 顶栏最左按钮切换；会话内状态，不持久化（FIXME: 设置项持久化）。
+    pub(crate) sidebar_collapsed: bool,
+    /// 侧栏滚动偏移（物理像素）：行区高度不足时启用，wheel 路由；active 行
+    /// 切换时自动滚入视口（clamp）。
+    sidebar_scroll_y: f32,
+    /// 侧栏 close 按钮命中区 `(标签 id, x, y, w, h)`（物理像素）。
+    /// 仅 active/hover 行绘制（渐进披露），render_sidebar 帧刷新，输入层消费。
+    sidebar_close_rects: Vec<(TabId, f32, f32, f32, f32)>,
+    /// 侧栏「新建标签页」行矩形 `(x, y, w, h)`（物理像素）；render_sidebar 帧刷新。
+    sidebar_new_tab_rect: Option<(f32, f32, f32, f32)>,
+    /// 侧栏行悬停 tooltip：`(标签 id, 悬停起始时刻)`。悬停进入标题截断的行时记录，
     /// 移开/点击/标签消失时清除；延迟到期后由渲染层显示。
     tab_tooltip: Option<(TabId, Instant)>,
-    /// 溢出隐藏的标签 id（渲染帧刷新，与 tab_layout 同生命周期）。
-    tab_overflow_ids: Vec<TabId>,
     /// 右键上下文菜单状态
     context_menu: ContextMenuState,
     /// 打开菜单的同一次左键按下后，忽略紧随其后的左键释放（避免按下 `...` 打开菜单时被立即关闭）。
@@ -270,13 +276,6 @@ pub struct BrowserApp {
     /// 后台标签的最近 title 快照，用于检测 title 变化触发 attention。
     /// 仅缓存非活跃标签的 title；活跃标签的 title 变化不需要提醒。
     background_tab_titles: HashMap<TabId, String>,
-    /// 当前标签拖拽状态。None 表示未拖拽。
-    tab_drag: Option<TabDragState>,
-    /// 标签拖拽让位动画：各标签当前视觉位移（物理像素，0 = 原槽位）。
-    /// 渲染帧朝目标位移指数平滑，拖拽结束/取消后首次渲染清零。
-    tab_drag_paint_offsets: HashMap<TabId, f32>,
-    /// 让位动画上一帧时间戳（帧率无关平滑）。
-    tab_drag_anim_last: Option<Instant>,
     /// 触摸 tap 候选：Started 时记录，Ended 时若移动 <阈值则合成为左键 click。
     /// 仅 chrome UI 区（非页面内容）走此路径；页面内容区用 touch_scroll。
     touch_tap_candidate: Option<(u64, f64, f64)>,
@@ -432,10 +431,11 @@ impl BrowserApp {
             find_input: String::new(),
             last_find_query: String::new(),
             tab_layout: Vec::new(),
-            tab_overflow_btn_x: None,
-            tab_overflow_open: false,
+            sidebar_collapsed: false,
+            sidebar_scroll_y: 0.0,
+            sidebar_close_rects: Vec::new(),
+            sidebar_new_tab_rect: None,
             tab_tooltip: None,
-            tab_overflow_ids: Vec::new(),
             context_menu: ContextMenuState::new(),
             context_menu_suppress_left_up: false,
             scroll: HashMap::new(),
@@ -473,9 +473,6 @@ impl BrowserApp {
             last_tab_click_time: None,
             last_tab_click_id: None,
             background_tab_titles: HashMap::new(),
-            tab_drag: None,
-            tab_drag_paint_offsets: HashMap::new(),
-            tab_drag_anim_last: None,
             touch_tap_candidate: None,
             touch_long_press: None,
             color_scheme,
@@ -837,11 +834,11 @@ impl BrowserApp {
         is_wayland() || cfg!(target_os = "windows")
     }
 
-    /// macOS 一体化标题栏（系统 traffic lights 与标签栏同排）。
-    /// 全屏时 traffic lights 移走，无需为它们预留左侧留白。
-    pub fn tab_bar_leading_inset(&self) -> f32 {
+    /// macOS 一体化标题栏：侧栏顶部为 traffic lights 预留垂直留白（纵向侧栏下
+    /// 交通灯位于窗口左上、覆盖侧栏首行区域）。全屏时 traffic lights 移走，不预留。
+    pub fn sidebar_top_inset_for(&self, scale: f32) -> f32 {
         if uses_unified_titlebar() && !self.window_is_fullscreen {
-            layout::MACOS_TRAFFIC_LIGHT_INSET
+            layout::SIDEBAR_TOP_INSET_MACOS * scale
         } else {
             0.0
         }
@@ -913,9 +910,36 @@ impl BrowserApp {
         }
     }
 
-    /// 页面内容区上沿 Y（工具栏 + 可选书签栏），物理像素。
+    /// 页面内容区上沿 Y（顶栏 + 可选书签栏），物理像素。
     pub fn chrome_top_y_for(&self, scale: f32) -> f32 {
-        layout::TOOLBAR_HEIGHT * scale + self.bookmarks_bar_height_for(scale)
+        layout::TOP_BAR_HEIGHT * scale + self.bookmarks_bar_height_for(scale)
+    }
+
+    /// 垂直标签侧栏宽度（物理像素）：收缩态为 48px 图标轨。
+    pub fn sidebar_width_for(&self, scale: f32) -> f32 {
+        let logical = if self.sidebar_collapsed {
+            layout::SIDEBAR_RAIL_WIDTH
+        } else {
+            layout::SIDEBAR_WIDTH
+        };
+        logical * scale
+    }
+
+    /// 切换侧栏展开/收缩（顶栏最左按钮）。收缩态行只显示图标，
+    /// 滚动偏移保留（clamp 由 render_sidebar 按新视口收敛）。
+    pub fn toggle_sidebar(&mut self) {
+        self.sidebar_collapsed = !self.sidebar_collapsed;
+        self.needs_redraw = true;
+    }
+
+    /// 侧栏矩形 `(x, y, w, h)`（物理像素）：全窗高、贴窗口左缘。
+    pub fn sidebar_rect_for(&self, _width: u32, height: u32, scale: f32) -> (f32, f32, f32, f32) {
+        (0.0, 0.0, self.sidebar_width_for(scale), height as f32)
+    }
+
+    /// 顶栏高度（物理像素）：单行工具栏（导航 + 地址药丸 + 尾随按钮 + 窗口控制）。
+    pub fn top_bar_height_for(&self, scale: f32) -> f32 {
+        layout::TOP_BAR_HEIGHT * scale
     }
 
     /// 窗口 surface 尺寸可能变化（全屏/最大化切换后需重新配置）
@@ -925,61 +949,23 @@ impl BrowserApp {
         self.needs_redraw = true;
     }
 
-    fn new_tab_button_x(&self) -> f32 {
-        // 溢出时「+」按钮位于 ▾ 溢出按钮右侧（render_tabs 同一布局）。
-        if let Some(btn_x) = self.tab_overflow_btn_x {
-            return btn_x + layout::NEW_TAB_BTN_WIDTH * self.scale_factor;
-        }
-        self.tab_layout.last().map(|&(_, x, w)| x + w).unwrap_or(0.0)
+    /// 侧栏「新建标签页」行矩形 `(x, y, w, h)`（物理像素）；渲染帧刷新，
+    /// 未渲染（首帧前）时为 None。命中测试与绘制同源。
+    pub(crate) fn new_tab_row_rect(&self) -> Option<(f32, f32, f32, f32)> {
+        self.sidebar_new_tab_rect
     }
 
-    /// 标签溢出 ▾ 按钮矩形 `(x, y, w, h)`（物理像素）；无溢出时 None。
-    pub(crate) fn tab_overflow_button_rect(&self) -> Option<(f32, f32, f32, f32)> {
-        let s = self.scale_factor;
-        self.tab_overflow_btn_x.map(|x| {
-            (
-                x,
-                layout::TAB_BAR_TOP_INSET * s,
-                layout::NEW_TAB_BTN_WIDTH * s,
-                layout::TAB_BAR_HEIGHT * s,
-            )
-        })
-    }
-
-    /// 溢出下拉最多可见行数（隐藏标签数与上限取小）。
-    fn tab_overflow_visible_rows(&self) -> usize {
-        self.tab_overflow_ids.len().min(layout::TAB_OVERFLOW_MAX_ROWS)
-    }
-
-    /// 溢出下拉面板矩形 `(x, y, w, h)`（物理像素），渲染与命中测试同源；
-    /// 面板按 ▾ 按钮右对齐并夹到窗口内。无溢出/未渲染按钮时 None。
-    fn tab_overflow_panel_rect(&self) -> Option<(f32, f32, f32, f32)> {
-        let btn_x = self.tab_overflow_btn_x?;
-        let s = self.scale_factor;
-        let width = self.physical_size.0 as f32;
-        let panel_w = layout::TAB_OVERFLOW_PANEL_WIDTH * s;
-        let panel_h = self.tab_overflow_visible_rows() as f32 * layout::TAB_OVERFLOW_ROW_HEIGHT * s;
-        let x = (btn_x + layout::NEW_TAB_BTN_WIDTH * s - panel_w).clamp(0.0, (width - panel_w).max(0.0));
-        Some((x, layout::TAB_STRIP_HEIGHT * s, panel_w, panel_h))
-    }
-
-    /// 溢出下拉行命中测试：返回命中的隐藏标签下标（仅展开时生效）。
-    pub(crate) fn tab_overflow_row_at(&self, x: f64, y: f64) -> Option<usize> {
-        if !self.tab_overflow_open {
-            return None;
-        }
-        let (px, py, pw, _) = self.tab_overflow_panel_rect()?;
-        let row_h = layout::TAB_OVERFLOW_ROW_HEIGHT * self.scale_factor;
-        let (x_f, y_f) = (x as f32, y as f32);
-        if x_f < px || x_f >= px + pw || y_f < py {
-            return None;
-        }
-        let row = ((y_f - py) / row_h) as usize;
-        (row < self.tab_overflow_visible_rows()).then_some(row)
+    /// 侧栏 close 按钮命中矩形表：`(标签 id, x, y, w, h)`（物理像素）。
+    /// 仅 active/hover 行绘制（渐进披露），命中区与绘制同一来源（render_sidebar 写入）。
+    pub(crate) fn sidebar_close_hit(&self, x_f: f32, y_f: f32) -> Option<TabId> {
+        self.sidebar_close_rects
+            .iter()
+            .find(|&(_, rx, ry, rw, rh)| x_f >= *rx && x_f < *rx + *rw && y_f >= *ry && y_f < *ry + *rh)
+            .map(|&(id, ..)| id)
     }
 
     /// 压缩标签悬停 tooltip 内容 `(标题, URL)`。悬停延迟未到期或来源标签已关闭时
-    /// 返回 None（隐藏）；无痕标签标题加前缀。渲染与 smoke 断言面同源。
+    /// 返回 None（隐藏）；无痕标签标题加前缀。
     fn tab_tooltip_content(&self) -> Option<(String, String)> {
         let (tab_id, since) = self.tab_tooltip.as_ref()?;
         if since.elapsed().as_millis() < u128::from(layout::TAB_TOOLTIP_DELAY_MS) {
@@ -993,12 +979,12 @@ impl BrowserApp {
         Some((title, tab.url().unwrap_or_default().to_string()))
     }
 
-    /// 压缩标签 tooltip 外框 `(x, y, w, h)`（物理像素）：悬停标签槽位下方、
-    /// 水平对齐标签并夹到窗口内。渲染与 smoke 断言面同源；隐藏 = None。
+    /// 侧栏行悬停 tooltip 外框 `(x, y, w, h)`（物理像素）：悬停行下方、水平对齐
+    /// 侧栏行并夹到窗口内。渲染与 smoke 断言面同源；隐藏 = None。
     fn tab_tooltip_rect_for(&self, width: u32, height: u32) -> Option<(f32, f32, f32, f32)> {
         let (title, url) = self.tab_tooltip_content()?;
         let (tab_id, _) = self.tab_tooltip.as_ref()?;
-        let (_, tx, tw) = self.tab_layout.iter().find(|(id, _, _)| id == tab_id)?;
+        let (_, ry, rh) = self.tab_layout.iter().find(|(id, _, _)| id == tab_id)?;
         self.font_id?;
         let s = self.scale_factor;
         let font_size = layout::CHROME_FONT_SIZE * s;
@@ -1011,21 +997,16 @@ impl BrowserApp {
         let box_w = text_w + pad_h * 2.0;
         let line_gap = 4.0 * s;
         let box_h = font_size * 2.0 + line_gap + 12.0 * s;
-        let x = (tx + tw * 0.5 - box_w * 0.5).clamp(0.0, (width as f32 - box_w).max(0.0));
-        let y = (layout::TAB_STRIP_HEIGHT * s + 2.0 * s).min((height as f32 - box_h).max(0.0));
+        let sidebar_w = self.sidebar_width_for(s);
+        let x = (sidebar_w * 0.5 - box_w * 0.5).clamp(0.0, (width as f32 - box_w).max(0.0));
+        let y = (ry + rh + 2.0 * s).min((height as f32 - box_h).max(0.0));
         Some((x, y, box_w, box_h))
     }
 
-    /// 测试 helper：暴露「+」按钮 x 坐标。
+    /// 测试 helper：侧栏「新建标签页」行矩形。
     #[cfg(test)]
-    pub fn new_tab_button_x_for_test(&self) -> f32 {
-        self.new_tab_button_x()
-    }
-
-    /// 测试 helper：溢出下拉面板矩形（T18 溢出下拉命中测试用）。
-    #[cfg(test)]
-    pub fn tab_overflow_panel_rect_for_test(&self) -> Option<(f32, f32, f32, f32)> {
-        self.tab_overflow_panel_rect()
+    pub fn new_tab_row_rect_for_test(&self) -> Option<(f32, f32, f32, f32)> {
+        self.new_tab_row_rect()
     }
 
     /// 测试 helper：显式回退单进程 worker 路径（R3254——测试默认单进程，
@@ -1093,7 +1074,8 @@ impl BrowserApp {
     }
 
     fn window_control_hit_test(&self, x: f32, y: f32, width: f32, s: f32) -> Option<WindowChromeAction> {
-        if !self.uses_custom_window_controls() || y >= layout::TAB_STRIP_HEIGHT * s {
+        // 窗口控制位于顶栏右段（侧栏之外）；顶栏以下不命中。
+        if !self.uses_custom_window_controls() || y >= layout::TOP_BAR_HEIGHT * s || x < self.sidebar_width_for(s) {
             return None;
         }
         let x0 = self.window_controls_origin_x(width, s);
@@ -1110,27 +1092,44 @@ impl BrowserApp {
         }
     }
 
-    /// 是否点击在标签栏空白区域（可拖动 / 双击最大化）
+    /// 是否点击在可拖动窗口的 chrome 空白区：侧栏非行区域 + 顶栏非控件区域。
     fn is_tab_bar_blank_hit(&self, x: f32, y: f32, width: f32, s: f32) -> bool {
-        let tab_strip_h = layout::TAB_STRIP_HEIGHT * s;
-        if y >= tab_strip_h {
-            return false;
-        }
-        let leading = self.tab_bar_leading_inset() * s;
-        if x < leading {
-            return false;
-        }
+        let sidebar_w = self.sidebar_width_for(s);
+        let top_bar_h = layout::TOP_BAR_HEIGHT * s;
         if self.window_control_hit_test(x, y, width, s).is_some() {
             return false;
         }
-        let new_tab_x = self.new_tab_button_x();
-        if x >= new_tab_x && x < new_tab_x + layout::NEW_TAB_BTN_WIDTH * s {
+        if x < sidebar_w {
+            // 侧栏（全高）：标签行 / 「新建标签页」行之外都是可拖空白。
+            if self.tab_hit_test(x, y).is_some() {
+                return false;
+            }
+            if let Some((nx, ny, nw, nh)) = self.new_tab_row_rect()
+                && x >= nx
+                && x < nx + nw
+                && y >= ny
+                && y < ny + nh
+            {
+                return false;
+            }
+            return true;
+        }
+        if y >= top_bar_h {
+            // 侧栏之外：顶栏以下（书签栏/页面区）不拖窗口。
             return false;
         }
-        !self
-            .tab_layout
-            .iter()
-            .any(|&(_, tab_x, tab_w)| x >= tab_x && x < tab_x + tab_w)
+        // 顶栏（侧栏右侧）：导航按钮 / 地址药丸 / 尾随按钮之外可拖。
+        if x < sidebar_w + self.nav_section_span(s) {
+            return false;
+        }
+        if self.toolbar_download_hit_test(x, y)
+            || self.toolbar_theme_hit_test(x, y)
+            || self.toolbar_menu_hit_test(x, y)
+            || self.address_bar_hit_test(x, y)
+        {
+            return false;
+        }
+        true
     }
 
     fn handle_tab_bar_blank_press(&mut self, x: f64, y: f64) {
@@ -1360,32 +1359,20 @@ impl BrowserApp {
         self.context_menu.y
     }
 
-    /// 测试用：标签在标签栏中的 `(x, width)` 布局（需先 `build_scene_for_test`）。
+    /// 测试用：标签在侧栏中的 `(y, height)` 行布局（需先 `build_scene_for_test`）。
     #[cfg(test)]
     pub fn tab_layout_rect_for_test(&self, tab_id: TabId) -> Option<(f32, f32)> {
         self.tab_layout
             .iter()
             .find(|(id, _, _)| *id == tab_id)
-            .map(|&(_, x, w)| (x, w))
+            .map(|&(_, y, h)| (y, h))
     }
 
-    /// 测试用：标签条可视槽位 id 序（tab_layout 原序；溢出时不含隐藏标签，
+    /// 测试用：侧栏行 id 序（tab_layout 原序；普通区在前、「固定」分区在后，
     /// 需先 `build_scene_for_test` 刷新）。
     #[cfg(test)]
     pub fn tab_layout_ids_for_test(&self) -> Vec<TabId> {
         self.tab_layout.iter().map(|&(id, _, _)| id).collect()
-    }
-
-    /// 测试用：溢出 ▾ 按钮 x（物理像素；与渲染同源，None = 无溢出）。
-    #[cfg(test)]
-    pub fn tab_overflow_btn_x_for_test(&self) -> Option<f32> {
-        self.tab_overflow_btn_x
-    }
-
-    /// 测试用：标签拖拽是否已激活（越过拖拽阈值）。
-    #[cfg(test)]
-    pub fn tab_drag_active_for_test(&self) -> bool {
-        self.tab_drag.is_some_and(|drag| drag.active)
     }
 
     /// 测试用：注入标签页渲染快照（不经过 worker，避免异步覆盖）。
@@ -1992,6 +1979,7 @@ impl BrowserApp {
     }
 
     /// 按指定窗口物理尺寸计算视口外框（渲染与布局应使用同一组 `(width, height)`）。
+    /// 左缘从侧栏右缘起（垂直标签侧栏占据 x 0..SIDEBAR_WIDTH）。
     pub fn page_frame_rect_for(&self, width: u32, height: u32) -> (f32, f32, f32, f32) {
         let s = self.scale_factor;
         let chrome_top = self.chrome_top_y_for(s);
@@ -1999,9 +1987,9 @@ impl BrowserApp {
         let inset_top = layout::PAGE_FRAME_INSET_TOP * s;
         let inset_bottom = layout::PAGE_FRAME_INSET_BOTTOM * s;
         let (clip_guard, ui_guard) = self.page_frame_bottom_reserves(s);
-        let x = inset_h;
+        let x = self.sidebar_width_for(s) + inset_h;
         let y = chrome_top + inset_top;
-        let w = width as f32 - 2.0 * inset_h;
+        let w = (width as f32 - x - inset_h).max(0.0);
         let h = (height as f32 - y - inset_bottom - clip_guard - ui_guard).max(0.0);
         (x, y, w, h)
     }
@@ -4489,6 +4477,10 @@ include!("app_input_context_menus.rs");
 // 拆分到独立文件以控制 app.rs 体积
 include!("app_render.rs");
 include!("app_render_ui.rs");
+
+// 垂直标签侧栏渲染（render_sidebar）
+// 从 app_render.rs 拆分以控制单文件体积
+include!("app_render_sidebar.rs");
 
 // 渲染工具函数（圆角矩形/圆形/几何裁剪等图元构造）
 // 从 app_render.rs 进一步拆分以控制单文件体积

@@ -1,7 +1,7 @@
 //! M2 标签族/导航控制真实窗口 smoke 的分步状态机。
 //!
 //! 与 gui_smoke 同模式：由主循环在真实窗口每帧呈现时驱动，全部交互走真实输入路径
-//! （handle_key 快捷键 / handle_mouse_click+move 标签条点击与拖拽 / navigate_to 与
+//! （handle_key 快捷键 / handle_mouse_click 侧栏标签行点击 / navigate_to 与
 //! 地址栏提交同路径），状态断言经 app_smoke_state 只读面，步骤截图落盘供 evidence。
 
 use std::path::{Path, PathBuf};
@@ -62,10 +62,10 @@ enum Stage {
     WaitingBack,
     /// 前进恢复断言，记录 epoch 后 F5 刷新。
     WaitingForward,
-    /// 重载 epoch 前进断言 + 记录标签条基线，随后拖拽重排。
+    /// 重载 epoch 前进断言 + 记录侧栏基线，随后点击第二标签行切换。
     WaitingReload,
-    /// 拖拽后顺序断言 + 标签条可视变化断言，随后 Ctrl+W 关闭。
-    WaitingDragApplied,
+    /// 侧栏行点击切换断言 + 侧栏可视变化断言，随后 Ctrl+W 关闭。
+    WaitingSwitchApplied,
     /// 关闭后剩余标签断言，最后截图。
     WaitingClose,
     Complete,
@@ -240,60 +240,46 @@ impl TabSmoke {
                     epoch
                 );
 
-                // 标签拖拽重排：按住第一个标签中心，拖过第二个标签中点后释放。
+                // 侧栏行点击切换：点击第二个标签行中心（垂直标签侧栏替换旧横向
+                // 拖拽重排——蓝图 v1 删除拖拽机制，切换走行点击真实路径）。
                 let second = self.second_tab_id.expect("second tab recorded");
-                let (x1, w1) = app
-                    .smoke_tab_rect(first)
-                    .ok_or_else(|| "first tab rect unavailable for drag".to_string())?;
-                let (x2, w2) = app
-                    .smoke_tab_rect(second)
-                    .ok_or_else(|| "second tab rect unavailable for drag".to_string())?;
-                let y = tab_center_y(app);
-                let start_x = f64::from(x1 + w1 * 0.5);
-                let end_x = f64::from(x2 + w2 * 0.75);
-                app.handle_mouse_click(start_x, y, true, "Left");
-                let steps = 8;
-                for step in 1..=steps {
-                    let x = start_x + (end_x - start_x) * (step as f64) / (steps as f64);
-                    app.handle_mouse_move(x, y);
-                }
-                app.handle_mouse_click(end_x, y, false, "Left");
-                tracing::info!("TAB_SMOKE_ACTION action=tab-drag status=executed");
-                self.advance(Stage::WaitingDragApplied);
+                let y = sidebar_row_center_y(app, second).ok_or("second tab row center unavailable")?;
+                let s = app.scale_factor;
+                let x = f64::from(app.sidebar_width_for(s) * 0.5);
+                app.handle_mouse_click(x, y, true, "Left");
+                app.handle_mouse_click(x, y, false, "Left");
+                tracing::info!("TAB_SMOKE_ACTION action=sidebar-row-click status=executed");
+                self.advance(Stage::WaitingSwitchApplied);
             }
-            Stage::WaitingDragApplied => {
-                let ids = app.smoke_tab_ids();
+            Stage::WaitingSwitchApplied => {
                 let second = self.second_tab_id.expect("second tab recorded");
-                let first_id = self.first_tab_id.expect("first tab recorded");
-                if ids != vec![second, first_id] {
-                    return Err(format!(
-                        "tab drag did not move the first tab to the end: {:?}",
-                        ids.iter().map(|id| id.0).collect::<Vec<_>>()
-                    ));
+                if app.smoke_active_tab_id() != Some(second) {
+                    return Err("sidebar row click did not switch to the second tab".to_string());
                 }
-                let strip = self.capture_step(app, framebuffer, source, "07-reordered.png", "tab-drag")?;
-                crate::gui_smoke::require_visual_change(self.tab_strip_baseline.as_ref(), &strip, "tab_drag")?;
-                tracing::info!("TAB_SMOKE_STEP step=tab-drag status=passed");
+                let strip = self.capture_step(app, framebuffer, source, "07-switched.png", "sidebar-switch")?;
+                crate::gui_smoke::require_visual_change(self.tab_strip_baseline.as_ref(), &strip, "sidebar_switch")?;
+                tracing::info!("TAB_SMOKE_STEP step=sidebar-switch status=passed");
 
-                // Ctrl+W 关闭活动标签（拖拽后的第一个标签）。
+                // Ctrl+W 关闭活动标签（点击切换后的第二个标签）。
                 self.press_with_ctrl(app, "w", false);
                 let ids = app.smoke_tab_ids();
-                if ids != vec![second] {
+                let first_id = self.first_tab_id.expect("first tab recorded");
+                if ids != vec![first_id] {
                     return Err(format!(
-                        "Ctrl+W did not leave only the second tab: {:?}",
+                        "Ctrl+W did not leave only the first tab: {:?}",
                         ids.iter().map(|id| id.0).collect::<Vec<_>>()
                     ));
                 }
                 self.advance(Stage::WaitingClose);
             }
             Stage::WaitingClose => {
-                let second = self.second_tab_id.expect("second tab recorded");
-                if app.smoke_active_tab_id() != Some(second) {
+                let first_id = self.first_tab_id.expect("first tab recorded");
+                if app.smoke_active_tab_id() != Some(first_id) {
                     return Err("surviving tab is not active after Ctrl+W".to_string());
                 }
                 self.capture_step(app, framebuffer, source, "08-closed.png", "close-tab")?;
                 tracing::info!(
-                    "TAB_SMOKE_COMPLETE url_one={} url_two={} steps=new-tab,switch,in-tab-nav,back,forward,reload,drag,close",
+                    "TAB_SMOKE_COMPLETE url_one={} url_two={} steps=new-tab,switch,in-tab-nav,back,forward,reload,sidebar-switch,close",
                     self.config.url_one,
                     self.config.url_two
                 );
@@ -382,7 +368,7 @@ impl TabSmoke {
             framebuffer.width,
             framebuffer.height,
             &framebuffer.data,
-            tab_strip_region(app, framebuffer),
+            sidebar_region(app, framebuffer),
         )?;
         tracing::info!(
             "TAB_SMOKE_STEP step={step} screenshot={} status=captured",
@@ -392,23 +378,21 @@ impl TabSmoke {
     }
 }
 
-/// 标签条中心线的物理 y 坐标（与 tests.rs 的点击配方一致）。
-fn tab_center_y(app: &BrowserApp) -> f64 {
-    let s = app.scale_factor;
-    f64::from((crate::layout::TAB_BAR_TOP_INSET + crate::layout::TAB_BAR_HEIGHT * 0.5) * s)
+/// 侧栏第 `index` 行中心的物理 y 坐标（行点击定位；None = 越界/未渲染）。
+fn sidebar_row_center_y(app: &BrowserApp, tab: TabId) -> Option<f64> {
+    let (row_y, row_h) = app.smoke_tab_rect(tab)?;
+    Some(f64::from(row_y + row_h * 0.5))
 }
 
-/// 标签条像素区（可视变化断言的作用域）。
-fn tab_strip_region(app: &BrowserApp, framebuffer: &FrameBuffer) -> PixelRegion {
+/// 侧栏像素区（可视变化断言的作用域：垂直标签侧栏全高条带）。
+fn sidebar_region(app: &BrowserApp, framebuffer: &FrameBuffer) -> PixelRegion {
     let s = app.scale_factor;
-    let height = ((crate::layout::TAB_BAR_TOP_INSET + crate::layout::TAB_BAR_HEIGHT) * s)
-        .ceil()
-        .max(1.0) as u32;
+    let width = app.sidebar_width_for(s).ceil().max(1.0) as u32;
     PixelRegion {
         x: 0,
         y: 0,
-        width: framebuffer.width,
-        height: height.min(framebuffer.height),
+        width: width.min(framebuffer.width),
+        height: framebuffer.height,
     }
 }
 

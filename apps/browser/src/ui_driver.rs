@@ -142,11 +142,6 @@ enum Step {
         current: Option<usize>,
         total: Option<usize>,
     },
-    /// 标签溢出断言（T18）：`open=下拉展开`；`hidden_min` 为隐藏标签数下限。
-    AssertTabOverflow {
-        open: bool,
-        hidden_min: usize,
-    },
     /// 标签数断言（T20 会话恢复）：`count` 为期望的标签页数量。
     AssertTabs {
         count: usize,
@@ -201,12 +196,6 @@ enum Step {
         cookies: Option<bool>,
         block_3p: Option<bool>,
         dnt: Option<bool>,
-    },
-    /// 点击标签溢出 ▾ 按钮（T18；几何取自渲染缓存，未渲染时报错）。
-    ClickOverflowButton,
-    /// 点击溢出下拉第 `index` 行（T18；要求下拉已展开）。
-    ClickOverflowRow {
-        index: usize,
     },
     /// 点击地址栏前导 shield/lock 图标（T27-T30 站点信息面板；几何取自渲染同源 helper）。
     ClickSiteInfoIcon,
@@ -269,8 +258,8 @@ enum Step {
     HoverTab {
         index: usize,
     },
-    /// 点击第 `index` 个标签槽位的 close 按钮（t47；几何取自渲染缓存 tab_layout，
-    /// 与 app_input 关闭按钮命中同源：`tab_x + tab_w - 24s` 起 TAB_CLOSE_SIZE 方块）。
+    /// 点击第 `index` 个侧栏行的 close 按钮（t47；几何取自渲染缓存 sidebar_close_rects，
+    /// 与 render_sidebar 渐进披露命中同源；仅 active/hover 行渲染）。
     ClickTabClose {
         index: usize,
     },
@@ -283,8 +272,8 @@ enum Step {
     ClickMenuItem {
         id: String,
     },
-    /// 点击标签栏「+」新标签按钮（T52 右键菜单验证；`button` 为 "Right"/"Left"，
-    /// 几何与 app_input 命中同源：new_tab_button_x 起 NEW_TAB_BTN_WIDTH 方块）。
+    /// 点击侧栏「新建标签页」行（T52 右键菜单验证；`button` 为 "Right"/"Left"，
+    /// 几何与 render_sidebar/sidebar_new_tab_rect 命中同源）。
     ClickNewTabButton {
         button: String,
     },
@@ -435,10 +424,6 @@ impl Step {
                 current: value.get("current").and_then(Value::as_u64).map(|v| v as usize),
                 total: value.get("total").and_then(Value::as_u64).map(|v| v as usize),
             }),
-            "assert_tab_overflow" => Ok(Self::AssertTabOverflow {
-                open: value.get("open").and_then(Value::as_bool).unwrap_or(false),
-                hidden_min: value.get("hidden_min").and_then(Value::as_u64).unwrap_or(0) as usize,
-            }),
             "assert_print_preview" => Ok(Self::AssertPrintPreview {
                 on: value.get("on").and_then(Value::as_bool).unwrap_or(true),
             }),
@@ -455,10 +440,6 @@ impl Step {
                 cookies: value.get("cookies").and_then(Value::as_bool),
                 block_3p: value.get("block_3p").and_then(Value::as_bool),
                 dnt: value.get("dnt").and_then(Value::as_bool),
-            }),
-            "click_tab_overflow_button" => Ok(Self::ClickOverflowButton),
-            "click_tab_overflow_row" => Ok(Self::ClickOverflowRow {
-                index: num("index")? as usize,
             }),
             "click_site_info_icon" => Ok(Self::ClickSiteInfoIcon),
             "click_zoom_indicator" => Ok(Self::ClickZoomIndicator),
@@ -923,20 +904,6 @@ impl UiDriver {
                 );
                 Ok(())
             }
-            Step::AssertTabOverflow { open, hidden_min } => {
-                let (o, hidden) = app.smoke_tab_overflow();
-                if o != *open || hidden < *hidden_min {
-                    return Err(format!(
-                        "assert_tab_overflow failed: open={o} hidden={hidden}, expected open={} hidden>={hidden_min}",
-                        open
-                    ));
-                }
-                tracing::info!(
-                    "UI_DRIVER_STEP step={} assert_tab_overflow open={o} hidden={hidden} status=passed",
-                    self.next + 1
-                );
-                Ok(())
-            }
             Step::AssertTabs { count } => {
                 let actual = app.smoke_tab_ids().len();
                 if actual != *count {
@@ -1163,36 +1130,6 @@ impl UiDriver {
                 }
                 tracing::info!(
                     "UI_DRIVER_STEP step={} assert_settings_toggles js={a_js} cookies={a_cookies} block_3p={a_3p} dnt={a_dnt} status=passed",
-                    self.next + 1
-                );
-                Ok(())
-            }
-            Step::ClickOverflowButton => {
-                let Some((bx, by, bw, bh)) = app.smoke_tab_overflow_button_rect() else {
-                    return Err("click_tab_overflow_button: no overflow button rendered".to_string());
-                };
-                let (cx, cy) = ((bx + bw / 2.0) as f64, (by + bh / 2.0) as f64);
-                app.handle_mouse_click(cx, cy, true, "Left");
-                app.handle_mouse_click(cx, cy, false, "Left");
-                tracing::info!(
-                    "UI_DRIVER_STEP step={} click_tab_overflow_button cx={cx} cy={cy}",
-                    self.next + 1
-                );
-                Ok(())
-            }
-            Step::ClickOverflowRow { index } => {
-                if !app.smoke_tab_overflow().0 {
-                    return Err("click_tab_overflow_row: overflow dropdown is not open".to_string());
-                }
-                let Some((px, py, _, _)) = app.smoke_tab_overflow_panel_rect() else {
-                    return Err("click_tab_overflow_row: no panel rect".to_string());
-                };
-                let row_h = crate::layout::TAB_OVERFLOW_ROW_HEIGHT * app.scale_factor;
-                let (cx, cy) = ((px + 10.0) as f64, (py + row_h * (*index as f32 + 0.5)) as f64);
-                app.handle_mouse_click(cx, cy, true, "Left");
-                app.handle_mouse_click(cx, cy, false, "Left");
-                tracing::info!(
-                    "UI_DRIVER_STEP step={} click_tab_overflow_row index={index} cx={cx} cy={cy}",
                     self.next + 1
                 );
                 Ok(())
@@ -1478,22 +1415,21 @@ impl UiDriver {
                 Ok(())
             }
             Step::ClickTabClose { index } => {
-                let id = app
+                let _ = app
                     .smoke_tab_ids()
                     .get(*index)
                     .copied()
                     .ok_or_else(|| format!("click_tab_close: no tab at index {index}"))?;
-                let Some((tx, tw)) = app.smoke_tab_rect(id) else {
-                    return Err(format!("click_tab_close: no rendered rect for tab at index {index}"));
+                // 命中区与 render_sidebar close 渐进披露同源：sidebar_close_rects
+                // 记录的命中矩形中心（仅 active/hover 行渲染）。
+                let Some((cx, cy)) = app.smoke_tab_close_center(*index) else {
+                    return Err(format!(
+                        "click_tab_close: close button not rendered for row {index} (仅 active/hover 行显示)"
+                    ));
                 };
-                let s = app.scale_factor;
-                // 命中区与 app_input 标签 close 按钮同源：close_x = tx + tw - 24s，
-                // y 以标签条中线为准（±TAB_CLOSE_SIZE/2 内）。
-                let cx = tx + tw - 24.0 * s + crate::layout::TAB_CLOSE_SIZE * s * 0.5;
-                let cy = (crate::layout::TAB_BAR_TOP_INSET + crate::layout::TAB_BAR_HEIGHT * 0.5) * s;
-                app.handle_mouse_move(cx as f64, cy as f64);
-                app.handle_mouse_click(cx as f64, cy as f64, true, "Left");
-                app.handle_mouse_click(cx as f64, cy as f64, false, "Left");
+                app.handle_mouse_move(cx, cy);
+                app.handle_mouse_click(cx, cy, true, "Left");
+                app.handle_mouse_click(cx, cy, false, "Left");
                 tracing::info!(
                     "UI_DRIVER_STEP step={} click_tab_close index={index} cx={cx} cy={cy}",
                     self.next + 1

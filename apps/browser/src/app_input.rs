@@ -3,11 +3,7 @@
 
 /// 平台主修饰键前缀（macOS: ⌘，其他: Ctrl+），用于菜单快捷键提示。
 fn mod_prefix() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "⌘"
-    } else {
-        "Ctrl+"
-    }
+    if cfg!(target_os = "macos") { "⌘" } else { "Ctrl+" }
 }
 
 impl BrowserApp {
@@ -19,6 +15,20 @@ impl BrowserApp {
         }
 
         self.mouse_pos = (at_x, at_y);
+
+        // 侧栏区滚轮：路由到侧栏行列表滚动（行区高度不足时生效，见 render_sidebar clamp）。
+        let s = self.scale_factor;
+        let at_x_f = at_x as f32;
+        if at_x_f < self.sidebar_width_for(s) {
+            let (delta_x, delta_y) = match delta {
+                zero_host_runtime::event::MouseScrollDelta::PixelDelta(x, y) => (-(x as f32), -(y as f32)),
+                zero_host_runtime::event::MouseScrollDelta::LineDelta(x, y) => (-(x * 40.0), -(y * 40.0)),
+            };
+            let _ = delta_x;
+            self.sidebar_scroll_y += delta_y;
+            self.needs_redraw = true;
+            return;
+        }
 
         let tab_id = match self.shell.active_tab_id() {
             Some(id) => id,
@@ -174,11 +184,7 @@ impl BrowserApp {
         self.dispatch_user_scroll_for(tab_id, delta_x, delta_y);
 
         if crate::compositor_client::async_scroll_enabled() {
-            if let Some(submission) = self
-                .tabs
-                .snapshot(tab_id)
-                .and_then(|snap| snap.compositor_submission)
-            {
+            if let Some(submission) = self.tabs.snapshot(tab_id).and_then(|snap| snap.compositor_submission) {
                 let scroll = self.tab_scroll_state(tab_id);
                 crate::compositor_client::set_scroll(
                     submission.surface_id,
@@ -208,7 +214,11 @@ impl BrowserApp {
         let layout = self.page_scroll_layout(tab_id);
         let current = self.tab_scroll_state(tab_id);
         // 连续滚轮在既有动画目标上累积位移，以当前视觉位置为新起点重启动画。
-        let target = self.scroll_anim.get(&tab_id).map(page_scroll::ScrollAnimation::target).unwrap_or(current);
+        let target = self
+            .scroll_anim
+            .get(&tab_id)
+            .map(page_scroll::ScrollAnimation::target)
+            .unwrap_or(current);
         let to = page_scroll::clamp_scroll(
             TabScrollState {
                 x: target.x + delta_x,
@@ -393,7 +403,6 @@ impl BrowserApp {
         }
     }
 
-
     /// 按像素量滚动当前活动标签页（正值向下）。
     fn scroll_active_page_by_px(&mut self, dy: f32) {
         if dy == 0.0 {
@@ -474,7 +483,8 @@ impl BrowserApp {
     }
 
     /// 循环切换活跃标签（`reverse=true` 向前，否则向后）。
-    fn cycle_active_tab(&mut self, reverse: bool) {        let active_id = match self.shell.active_tab_id() {
+    fn cycle_active_tab(&mut self, reverse: bool) {
+        let active_id = match self.shell.active_tab_id() {
             Some(id) => id,
             None => return,
         };
@@ -594,34 +604,23 @@ impl BrowserApp {
                     // hover 到 sub_menu 项时自动展开，hover 离开则收起
                     let new_open = hovered.and_then(|i| {
                         let item = self.context_menu.items.get(i)?;
-                        if item.is_sub_menu() && item.enabled() { Some(i) } else { None }
+                        if item.is_sub_menu() && item.enabled() {
+                            Some(i)
+                        } else {
+                            None
+                        }
                     });
                     if new_open != self.context_menu.open_sub_menu {
                         self.context_menu.open_sub_menu = new_open;
                         self.context_menu.sub_menu_hovered = None;
                     }
                     self.needs_redraw = true;
-                } else if !in_bridge
-                    && hovered.is_none()
-                    && self.context_menu.open_sub_menu.is_some()
-                {
+                } else if !in_bridge && hovered.is_none() && self.context_menu.open_sub_menu.is_some() {
                     // 鼠标移出主菜单且不在桥接区：收起子菜单
                     self.context_menu.open_sub_menu = None;
                     self.context_menu.sub_menu_hovered = None;
                     self.needs_redraw = true;
                 }
-            }
-        }
-
-        // 标签拖拽：左键按住时移动超过阈值即激活拖拽，实时更新 current_x。
-        if let Some(drag) = self.tab_drag.as_mut() {
-            drag.current_x = x as f32;
-            // 阈值 4 物理像素，避免普通点击被误判为拖拽。
-            if !drag.active && (drag.current_x - drag.press_x).abs() > 4.0 {
-                drag.active = true;
-            }
-            if drag.active {
-                self.needs_redraw = true;
             }
         }
 
@@ -640,7 +639,7 @@ impl BrowserApp {
         let s = self.scale_factor;
         let y_f = y as f32;
         let chrome_bottom = self.chrome_top_y_for(s);
-        if y_f < chrome_bottom {
+        if y_f < chrome_bottom || (x as f32) < self.sidebar_width_for(s) {
             self.needs_redraw = true;
         }
 
@@ -669,7 +668,7 @@ impl BrowserApp {
             if (y as f32) < toolbar_h {
                 self.needs_redraw = true;
             }
-            if (y as f32) < layout::TAB_STRIP_HEIGHT * self.scale_factor {
+            if (y as f32) < layout::TOP_BAR_HEIGHT * self.scale_factor {
                 self.update_window_control_hover(x, y);
             }
             self.update_tab_bar_drag(x, y);
@@ -729,27 +728,16 @@ impl BrowserApp {
         }
         let width = self.physical_size.0;
         let height = self.physical_size.1;
-        let hover = self
-            .shell
-            .active_tab_id()
-            .and_then(|tab_id| {
-                let (cx, cy, cw, ch) = self.page_content_rect_for(width, height);
-                let layout = self.page_scroll_layout_for(tab_id, width, height);
-                if !layout.show_vertical && !layout.show_horizontal {
-                    return None;
-                }
-                let scroll = self.tab_scroll_state(tab_id);
-                let geometry = crate::page_scroll::scrollbar_geometry(
-                    &layout,
-                    scroll,
-                    cx,
-                    cy,
-                    cw,
-                    ch,
-                    self.scale_factor,
-                );
-                crate::page_scroll::hit_test_scrollbar(x as f32, y as f32, &geometry)
-            });
+        let hover = self.shell.active_tab_id().and_then(|tab_id| {
+            let (cx, cy, cw, ch) = self.page_content_rect_for(width, height);
+            let layout = self.page_scroll_layout_for(tab_id, width, height);
+            if !layout.show_vertical && !layout.show_horizontal {
+                return None;
+            }
+            let scroll = self.tab_scroll_state(tab_id);
+            let geometry = crate::page_scroll::scrollbar_geometry(&layout, scroll, cx, cy, cw, ch, self.scale_factor);
+            crate::page_scroll::hit_test_scrollbar(x as f32, y as f32, &geometry)
+        });
         if hover != self.scrollbar_hover {
             self.scrollbar_hover = hover;
             self.needs_redraw = true;
@@ -760,47 +748,27 @@ impl BrowserApp {
         if !self.shell.find_state().is_active() {
             return false;
         }
-        let (bar_x, bar_y, bar_w, bar_h) =
-            self.find_bar_rect_for(self.physical_size.0, self.physical_size.1);
+        let (bar_x, bar_y, bar_w, bar_h) = self.find_bar_rect_for(self.physical_size.0, self.physical_size.1);
         x_f >= bar_x && x_f <= bar_x + bar_w && y_f >= bar_y && y_f <= bar_y + bar_h
     }
 
-    /// 标签拖拽释放：按鼠标 x 计算目标 index 并调用 move_tab 重排序。
-    fn finish_tab_drag(&mut self, drag: &crate::app::TabDragState) {
-        // 用当前 tab_layout 计算目标 index。
-        // 鼠标 x 落在哪个 tab 中点之前，就插入到那个 tab 的位置。
-        let mut target_index: Option<usize> = None;
-        for (i, &(_id, tx, tw)) in self.tab_layout.iter().enumerate() {
-            let mid = tx + tw * 0.5;
-            if drag.current_x < mid {
-                target_index = Some(i);
-                break;
-            }
-        }
-        let target_index = target_index.unwrap_or(self.tab_layout.len().saturating_sub(1));
-        self.shell.move_tab(drag.tab_id, target_index);
-        self.needs_redraw = true;
-    }
-
-    /// 压缩标签悬停 tooltip 候选更新：仅标签条区域、非拖拽、无菜单/下拉时计入；
-    /// 悬停目标变化即重置延迟计时，移出压缩标签即隐藏（Chrome tooltip 同语义）。
+    /// 侧栏行悬停 tooltip 候选更新：仅侧栏区、无菜单时计入；悬停目标变化即重置
+    /// 延迟计时，移出即隐藏（Chrome tooltip 同语义）。候选条件与旧压缩标签一致：
+    /// 标题在行内被截断时才显示完整标题 + URL。
     fn update_tab_tooltip_hover(&mut self, x: f64, y: f64) {
-        let candidate = if self.tab_drag.is_none()
-            && !self.context_menu.visible
-            && !self.tab_overflow_open
-            && (y as f32) < layout::TAB_STRIP_HEIGHT * self.scale_factor
-        {
-            let mx = x as f32;
+        let s = self.scale_factor;
+        let x_f = x as f32;
+        let y_f = y as f32;
+        let candidate = if !self.context_menu.visible && x_f < self.sidebar_width_for(s) {
             self.tab_layout
                 .iter()
-                .find_map(|&(id, tx, tw)| (mx >= tx && mx < tx + tw).then_some((id, tw)))
+                .find_map(|&(id, ry, rh)| (y_f >= ry && y_f < ry + rh).then_some(id))
+                .filter(|&id| self.sidebar_row_title_truncated(id))
         } else {
             None
         };
-        // 压缩判定与标签条压缩逻辑同界：低于正常最小宽度（100 逻辑像素）即压缩态。
-        let hovered = candidate.filter(|&(_, tw)| tw < layout::TAB_MIN_WIDTH * self.scale_factor);
-        match hovered {
-            Some((id, _)) => {
+        match candidate {
+            Some(id) => {
                 if self.tab_tooltip.as_ref().map(|(cur, _)| *cur) != Some(id) {
                     self.tab_tooltip = Some((id, Instant::now()));
                     self.needs_redraw = true;
@@ -874,14 +842,6 @@ impl BrowserApp {
                 });
                 self.tab_bar_drag_press = None;
                 self.address_bar_drag = false;
-                // 标签拖拽释放：若已激活，按鼠标 x 计算目标 index 重排序。
-                if let Some(drag) = self.tab_drag.take() {
-                    if drag.active {
-                        self.finish_tab_drag(&drag);
-                        self.page_selection_drag = false;
-                        return;
-                    }
-                }
                 if was_scrollbar_drag || was_scroll_drag {
                     self.page_selection_drag = false;
                     return;
@@ -921,10 +881,7 @@ impl BrowserApp {
                     if self.address_bar_hit_test(x as f32, y as f32) {
                         if let Some(text) = self.page_selection_text() {
                             self.address_bar.set_text(text.clone());
-                            self.address_bar.set_cursor(
-                                self.address_bar.text().len(),
-                                false,
-                            );
+                            self.address_bar.set_cursor(self.address_bar.text().len(), false);
                             self.address_bar_focused = true;
                             // T37：聚焦重置光标闪烁相位，光标立即可见。
                             self.address_bar_cursor_phase = Instant::now();
@@ -959,33 +916,35 @@ impl BrowserApp {
         }
 
         // 中键点击：
-        // - 点「+」→ 无痕标签页
-        // - 点标签 → 关闭该标签（Chrome/Firefox 标配交互）
+        // - 点侧栏「新建标签页」行 → 无痕标签页
+        // - 点侧栏标签行 → 关闭该标签（Chrome/Firefox 标配交互）
         // - 点书签栏 → 后台新标签打开该书签
         if button == "Middle" {
             let s = self.scale_factor;
-            let tab_strip_h = layout::TAB_STRIP_HEIGHT * s;
-            let tab_y = layout::TAB_BAR_TOP_INSET * s;
-            let toolbar_h = layout::TOOLBAR_HEIGHT * s;
+            let toolbar_h = self.top_bar_height_for(s);
             let y_f = y as f32;
             let x_f = x as f32;
-            if y_f >= tab_y && y_f < tab_strip_h {
-                // 先检测是否点中「+」按钮
-                let new_tab_x = self.new_tab_button_x();
-                if x_f >= new_tab_x && x_f < new_tab_x + layout::NEW_TAB_BTN_WIDTH * s {
+            if x_f < self.sidebar_width_for(s) {
+                // 先检测是否点中「新建标签页」行
+                if let Some((nx, ny, nw, nh)) = self.new_tab_row_rect()
+                    && x_f >= nx
+                    && x_f < nx + nw
+                    && y_f >= ny
+                    && y_f < ny + nh
+                {
                     self.new_blank_tab_focused(true);
                     return;
                 }
-                // 再检测是否点中某个标签
-                for &(id, tab_x, tab_w) in &self.tab_layout {
-                    if x_f >= tab_x && x_f < tab_x + tab_w {
+                // 再检测是否点中某个标签行
+                for &(id, row_y, row_h) in &self.tab_layout {
+                    if y_f >= row_y && y_f < row_y + row_h {
                         self.close_tab_by_id(id);
                         return;
                     }
                 }
             }
             // 书签栏中键 → 后台新标签打开
-            if y_f >= toolbar_h && y_f < self.chrome_top_y_for(s) {
+            if x_f >= self.sidebar_width_for(s) && y_f >= toolbar_h && y_f < self.chrome_top_y_for(s) {
                 if let Some((url, _)) = self.bookmark_bar_item_at(x_f, s) {
                     self.new_tab_background(&url);
                     return;
@@ -1048,48 +1007,62 @@ impl BrowserApp {
         let y_f = y as f32;
         let x_f = x as f32;
         let width = self.physical_size.0 as f32;
+        let sidebar_w = self.sidebar_width_for(s);
 
-        let tab_y = layout::TAB_BAR_TOP_INSET * s;
-        let tab_bar_h = layout::TAB_BAR_HEIGHT * s;
-        let tab_strip_h = layout::TAB_STRIP_HEIGHT * s;
-        let toolbar_h = layout::TOOLBAR_HEIGHT * s;
+        let toolbar_h = self.top_bar_height_for(s);
         let chrome_top = self.chrome_top_y_for(s);
         let nav_btn_w = layout::NAV_BUTTON_WIDTH * s;
         let addr_padding = layout::ADDRESS_BAR_PADDING * s;
-        let tab_close_size = layout::TAB_CLOSE_SIZE * s;
         let autocomplete_row_h = layout::AUTOCOMPLETE_ROW_HEIGHT * s;
 
-        // 0. 标签溢出 ▾ 按钮与下拉面板命中（T18）。先于标签条/工具栏/内容区：
-        //    面板悬浮在其上；点面板外仅收起下拉，本次点击继续走后续区域。
-        if let Some((bx, by, bw, bh)) = self.tab_overflow_button_rect()
-            && y_f >= by
-            && y_f < by + bh
-            && x_f >= bx
-            && x_f < bx + bw
-        {
-            self.tab_overflow_open = !self.tab_overflow_open;
-            self.needs_redraw = true;
-            return;
-        }
-        if self.tab_overflow_open {
-            if let Some(idx) = self.tab_overflow_row_at(x, y) {
-                if let Some(tab_id) = self.tab_overflow_ids.get(idx).copied()
-                    && self.shell.tabs().any(|t| t.id() == tab_id)
-                {
-                    // 与标签条点击同一切换路径（attention 清零 / 地址栏 / 视口同步）。
-                    self.shell.switch_tab(tab_id);
-                    self.shell.set_tab_needs_attention(tab_id, false);
+        // 0. 侧栏区（全高、贴左缘）：标签行切换 / close 命中关闭 /「新建标签页」行新建。
+        //    先于顶栏/书签栏/内容区：侧栏占据 x 0..sidebar_w 的全部高度。
+        if x_f < sidebar_w {
+            if let Some(id) = self.sidebar_close_hit(x_f, y_f) {
+                self.close_tab_by_id(id);
+                return;
+            }
+            if let Some((nx, ny, nw, nh)) = self.new_tab_row_rect()
+                && x_f >= nx
+                && x_f < nx + nw
+                && y_f >= ny
+                && y_f < ny + nh
+            {
+                self.new_blank_tab_focused(false);
+                return;
+            }
+            if let Some(id) = self.tab_hit_test(x_f, y_f) {
+                // 双击同一行则关闭（参考 Chrome/Firefox）。
+                let now = Instant::now();
+                let is_double_click = self.last_tab_click_id == Some(id)
+                    && self
+                        .last_tab_click_time
+                        .is_some_and(|t| now.duration_since(t).as_millis() < 400);
+                if is_double_click {
+                    self.last_tab_click_time = None;
+                    self.last_tab_click_id = None;
+                    self.close_tab_by_id(id);
+                    return;
+                }
+                self.last_tab_click_time = Some(now);
+                self.last_tab_click_id = Some(id);
+                if Some(id) != self.shell.active_tab_id() {
+                    self.shell.switch_tab(id);
+                    self.shell.set_tab_needs_attention(id, false);
                     self.tabs.on_active_tab_changed(self.shell.active_tab_id());
                     self.set_hovered_link_url(None);
                     self.update_address_bar_from_active_tab();
+                    // zoom 按标签存储——切换后按新活动标签重推 CSS 视口。
                     self.sync_webview_viewport();
+                    self.needs_redraw = true;
                 }
-                self.tab_overflow_open = false;
-                self.needs_redraw = true;
                 return;
             }
-            self.tab_overflow_open = false;
-            self.needs_redraw = true;
+            // 侧栏空白（行间/分区间隙）：可拖动窗口。
+            if self.supports_tab_bar_window_drag() && self.is_tab_bar_blank_hit(x_f, y_f, width, s) {
+                self.handle_tab_bar_blank_press(x, y);
+            }
+            return;
         }
 
         // 1. 自动补全下拉区域点击
@@ -1119,107 +1092,42 @@ impl BrowserApp {
             self.autocomplete.clear();
         }
 
-        // 2. 标签栏区域点击
-        if y_f < tab_strip_h {
-            if y_f >= tab_y
-                && let Some(action) = self.window_control_hit_test(x_f, y_f, width, s)
-            {
+        // 2. 顶栏区点击（侧栏右侧）：窗口控制 / 导航 / 地址 / 尾随按钮。
+        if y_f < toolbar_h {
+            if let Some(action) = self.window_control_hit_test(x_f, y_f, width, s) {
                 self.pending_window_chrome_action = Some(action);
                 self.needs_redraw = true;
                 return;
             }
 
-            if y_f >= tab_y {
-                let new_tab_x = self.new_tab_button_x();
-                if x_f >= new_tab_x && x_f < new_tab_x + layout::NEW_TAB_BTN_WIDTH * s {
-                    self.new_blank_tab_focused(false);
-                    return;
-                }
-
-                for &(id, tab_x, tab_w) in &self.tab_layout {
-                    if x_f >= tab_x && x_f < tab_x + tab_w {
-                        // 仅当标签宽度 >= COMPRESSED 时才判定 close 按钮命中，
-                        // 极限压缩模式下不绘制 close 按钮，也不应触发关闭。
-                        if tab_w >= layout::TAB_MIN_WIDTH_COMPRESSED * s {
-                            let close_x = tab_x + tab_w - 24.0 * s;
-                            let close_y_center = tab_y + tab_bar_h / 2.0;
-                            if x_f >= close_x
-                                && x_f <= close_x + tab_close_size
-                                && (y_f - close_y_center).abs() <= tab_close_size / 2.0
-                            {
-                                self.close_tab_by_id(id);
-                                return;
+            let nav_origin = self.nav_buttons_origin_x();
+            if x_f < sidebar_w + self.nav_section_span(s) {
+                if x_f >= nav_origin {
+                    let button_index = ((x_f - nav_origin) / nav_btn_w) as i32;
+                    match button_index {
+                        // 第 0 位：侧栏展开/收缩切换（D 方案图标轨）。
+                        0 => self.toggle_sidebar(),
+                        1 => self.go_back(),
+                        2 => self.go_forward(),
+                        3 => {
+                            // 加载中点击刷新按钮 → 停止加载（Chrome/Firefox 标配）。
+                            if self.shell.active_tab().is_some_and(|t| t.is_loading()) {
+                                self.stop_loading_page();
+                            } else {
+                                self.refresh_page();
                             }
                         }
-                        // 双击同一标签则关闭（参考 Chrome/Firefox）。
-                        let now = Instant::now();
-                        let is_double_click = self.last_tab_click_id == Some(id)
-                            && self
-                                .last_tab_click_time
-                                .is_some_and(|t| now.duration_since(t).as_millis() < 400);
-                        if is_double_click {
-                            self.last_tab_click_time = None;
-                            self.last_tab_click_id = None;
-                            self.tab_drag = None;
-                            self.close_tab_by_id(id);
-                            return;
+                        4 => {
+                            let home = self.shell.settings().home_url.clone();
+                            self.navigate_from_ui(&home);
                         }
-                        self.last_tab_click_time = Some(now);
-                        self.last_tab_click_id = Some(id);
-                        // 记录标签拖拽候选：active=false，待鼠标移动超过阈值才激活。
-                        // 释放前若未激活则按普通点击处理。
-                        self.tab_drag = Some(crate::app::TabDragState {
-                            tab_id: id,
-                            press_x: x_f,
-                            tab_origin_x: tab_x,
-                            tab_w,
-                            current_x: x_f,
-                            active: false,
-                        });
-                        if Some(id) != self.shell.active_tab_id() {
-                            self.shell.switch_tab(id);
-                            self.shell.set_tab_needs_attention(id, false);
-                            self.tabs.on_active_tab_changed(self.shell.active_tab_id());
-                            self.set_hovered_link_url(None);
-                            self.update_address_bar_from_active_tab();
-                            // zoom 按标签存储——切换后按新活动标签重推 CSS 视口。
-                            self.sync_webview_viewport();
-                            self.needs_redraw = true;
-                        }
-                        return;
+                        _ => {}
                     }
+                    return;
                 }
-            }
-
-            if self.supports_tab_bar_window_drag() && self.is_tab_bar_blank_hit(x_f, y_f, width, s) {
-                self.handle_tab_bar_blank_press(x, y);
-            }
-            return;
-        }
-
-        // 3. 地址栏区域点击
-        if y_f < toolbar_h {
-            let nav_w = self.nav_section_width();
-            let addr_bar_x = nav_w + addr_padding;
-
-            if x_f < nav_w {
-                let button_index = ((x_f - layout::NAV_SECTION_LEADING_PAD * s) / nav_btn_w) as i32;
-                match button_index {
-                    0 => self.go_back(),
-                    1 => self.go_forward(),
-                    2 => {
-                        // 加载中点击刷新按钮 → 停止加载（Chrome/Firefox 标配）。
-                        if self.shell.active_tab().is_some_and(|t| t.is_loading()) {
-                            self.stop_loading_page();
-                        } else {
-                            self.refresh_page();
-                        }
-                    }
-                    3 => {
-                        let home = self.shell.settings().home_url.clone();
-                        self.navigate_from_ui(&home);
-                    }
-                    _ => {}
+                // 行首留白 / macOS traffic light inset 区：可拖空白。
+                if self.supports_tab_bar_window_drag() && self.is_tab_bar_blank_hit(x_f, y_f, width, s) {
+                    self.handle_tab_bar_blank_press(x, y);
                 }
                 return;
             }
@@ -1240,6 +1148,8 @@ impl BrowserApp {
                 return;
             }
 
+            let addr_bar_x =
+                nav_origin + layout::NAV_BUTTON_WIDTH * 4.0 * s + layout::NAV_SECTION_TRAILING_GAP * s + addr_padding;
             if x_f >= addr_bar_x && x_f <= addr_bar_x + self.address_bar_layout().2 {
                 if self.address_bar_trailing_slot_hit_test(x_f, y_f, 0) {
                     self.shell.toggle_current_bookmark();
@@ -1259,9 +1169,15 @@ impl BrowserApp {
                 self.handle_address_bar_press(x, y);
                 return;
             }
+
+            // 顶栏空白（按钮/地址药丸之外）：可拖动窗口。
+            if self.supports_tab_bar_window_drag() && self.is_tab_bar_blank_hit(x_f, y_f, width, s) {
+                self.handle_tab_bar_blank_press(x, y);
+            }
+            return;
         }
 
-        // 4. 书签栏区域点击
+        // 3. 书签栏区域点击（侧栏右侧）
         if y_f >= toolbar_h && y_f < chrome_top {
             self.handle_bookmark_bar_click(x_f, y_f, toolbar_h, width, s);
             return;
@@ -1269,8 +1185,7 @@ impl BrowserApp {
 
         // 5. 浮动查找栏点击
         if self.find_bar_hit_test(x_f, y_f) {
-            let (bar_x, _bar_y, bar_w, _bar_h) =
-                self.find_bar_rect_for(self.physical_size.0, self.physical_size.1);
+            let (bar_x, _bar_y, bar_w, _bar_h) = self.find_bar_rect_for(self.physical_size.0, self.physical_size.1);
             let close_x = bar_x + bar_w - 40.0 * s;
             if x_f >= close_x {
                 self.shell.find_close();
@@ -1370,7 +1285,8 @@ impl BrowserApp {
         // 下载面板「Show in folder」按钮命中（面板悬浮于页面区右下，先于页面派发）。
         if button == "Left"
             && pressed
-            && let Some((bx, by, bw, bh)) = self.download_panel_action_rect_for(self.physical_size.0, self.physical_size.1)
+            && let Some((bx, by, bw, bh)) =
+                self.download_panel_action_rect_for(self.physical_size.0, self.physical_size.1)
             && x_f >= bx
             && x_f < bx + bw
             && y_f >= by
@@ -1390,9 +1306,17 @@ impl BrowserApp {
                 if button == "Left" && pressed {
                     let s = self.scale_factor;
                     let (restore, dismiss) = Self::session_restore_button_rects(bubble, s);
-                    if x_f >= restore.0 && x_f < restore.0 + restore.2 && y_f >= restore.1 && y_f < restore.1 + restore.3 {
+                    if x_f >= restore.0
+                        && x_f < restore.0 + restore.2
+                        && y_f >= restore.1
+                        && y_f < restore.1 + restore.3
+                    {
                         self.restore_pending_session();
-                    } else if x_f >= dismiss.0 && x_f < dismiss.0 + dismiss.2 && y_f >= dismiss.1 && y_f < dismiss.1 + dismiss.3 {
+                    } else if x_f >= dismiss.0
+                        && x_f < dismiss.0 + dismiss.2
+                        && y_f >= dismiss.1
+                        && y_f < dismiss.1 + dismiss.3
+                    {
                         self.dismiss_session_restore();
                     }
                 }
@@ -1412,7 +1336,8 @@ impl BrowserApp {
             && y_f < by + bh
         {
             if button == "Left" && pressed {
-                if let Some((ux, uy, uw, uh)) = self.closed_tab_toast_undo_rect_for(self.physical_size.0, self.physical_size.1)
+                if let Some((ux, uy, uw, uh)) =
+                    self.closed_tab_toast_undo_rect_for(self.physical_size.0, self.physical_size.1)
                     && x_f >= ux
                     && x_f < ux + uw
                     && y_f >= uy
@@ -1480,9 +1405,10 @@ impl BrowserApp {
     }
 
     /// 书签栏命中检测：返回点中的书签 (url, title)。复用于左键导航与右键菜单。
+    /// x 从侧栏右缘起（书签栏位于侧栏右侧，与 render_bookmarks_bar 同偏移）。
     fn bookmark_bar_item_at(&self, x: f32, s: f32) -> Option<(String, String)> {
         let font_size = 12.0 * s;
-        let mut bx = 8.0 * s;
+        let mut bx = self.sidebar_width_for(s) + layout::BOOKMARKS_BAR_PAD_H * s;
         for bm in self.shell.bookmarks().list_root() {
             let label = bm.title();
             let item_w = label.len() as f32 * font_size * 0.6 + 24.0 * s;
@@ -1567,9 +1493,7 @@ impl BrowserApp {
                 if in_address_bar {
                     self.address_bar_ime_preedit = text;
                     self.needs_redraw = true;
-                } else if !in_find_bar
-                    && let Some(tab_id) = self.shell.active_tab_id()
-                {
+                } else if !in_find_bar && let Some(tab_id) = self.shell.active_tab_id() {
                     self.tabs.dispatch_ime_event(
                         tab_id,
                         zero_protocol::message::ImeEventParams {
@@ -1666,11 +1590,7 @@ impl BrowserApp {
                 .unwrap_or(glyph.font_id.0);
             self.font_loader.measure_advance(font_id, ch, glyph.font_size)
         });
-        if text.is_empty() {
-            None
-        } else {
-            Some(text)
-        }
+        if text.is_empty() { None } else { Some(text) }
     }
 
     fn page_doc_point(&self, x_f: f32, y_f: f32) -> Option<(TabId, f32, f32)> {
@@ -1699,29 +1619,48 @@ impl BrowserApp {
         Some(self.tabs.last_render(tab_id)?.primitives.glyphs.clone())
     }
 
-    fn nav_section_width(&self) -> f32 {
+    /// 导航按钮区起点 x（物理像素）：侧栏右缘 + macOS traffic light inset + 行首留白。
+    pub(crate) fn nav_buttons_origin_x(&self) -> f32 {
         let s = self.scale_factor;
-        (layout::NAV_SECTION_LEADING_PAD + layout::NAV_BUTTON_WIDTH * 4.0 + layout::NAV_SECTION_TRAILING_GAP) * s
+        self.sidebar_width_for(s) + layout::NAV_SECTION_LEADING_PAD * s
+    }
+
+    /// 导航区总跨度（物理像素）：行首留白 + 5 按钮（第 0 位为侧栏切换）+ 与地址栏的间隔。
+    fn nav_section_span(&self, s: f32) -> f32 {
+        (layout::NAV_SECTION_LEADING_PAD + layout::NAV_BUTTON_WIDTH * 5.0 + layout::NAV_SECTION_TRAILING_GAP) * s
     }
 
     fn address_bar_layout(&self) -> (f32, f32, f32, f32) {
         let s = self.scale_factor;
-        let bar_x = self.nav_section_width() + layout::ADDRESS_BAR_PADDING * s;
+        let bar_x = self.sidebar_width_for(s)
+            + layout::NAV_SECTION_LEADING_PAD * s
+            + self.nav_section_span(s)
+            + layout::ADDRESS_BAR_PADDING * s;
+        // 自绘窗口控制占据顶栏最右段（无自绘的平台贴右缘），地址药丸与尾随按钮
+        // 必须让出该段——44px 单行内不再有独立的标签条行可重叠。
+        let controls_w = if self.uses_custom_window_controls() {
+            layout::WINDOW_CONTROLS_WIDTH * s
+        } else {
+            0.0
+        };
         let download_w = layout::TOOLBAR_DOWNLOAD_BUTTON_WIDTH * s;
         let theme_w = layout::TOOLBAR_THEME_BUTTON_WIDTH * s;
         let menu_w = layout::TOOLBAR_MENU_BUTTON_WIDTH * s;
-        let trailing_reserved = layout::ADDRESS_BAR_PADDING * s
+        let trailing_reserved = controls_w
+            + layout::ADDRESS_BAR_PADDING * s
             + layout::TOOLBAR_TRAILING_GAP * s
             + download_w
             + layout::TOOLBAR_TRAILING_GAP * s
             + theme_w
             + layout::TOOLBAR_TRAILING_GAP * s
             + menu_w;
-        let bar_w = self.physical_size.0 as f32 - bar_x - trailing_reserved;
-        let inset = layout::ADDRESS_BAR_INPUT_V_INSET * s;
-        let bar_y = layout::TAB_STRIP_HEIGHT * s + inset;
-        let bar_h = layout::ADDRESS_BAR_HEIGHT * s - 2.0 * inset;
-        (bar_x.round(), bar_y.round(), bar_w.round(), bar_h.round())
+        let bar_w = (self.physical_size.0 as f32 - bar_x - trailing_reserved).max(0.0);
+        // 顶栏单行：药丸在 TOP_BAR_HEIGHT 内垂直居中（设计稿 34px 全圆角胶囊）。
+        let pill_h = layout::ADDRESS_BAR_PILL_HEIGHT * s;
+        let bar_y = ((layout::TOP_BAR_HEIGHT * s) - pill_h) * 0.5;
+        // 窄窗口（工作区小于侧栏+导航+尾随预算）时 bar_w 会被挤成 0，
+        // 渲染层按最小可用宽度阈值整体跳过药丸，避免残留孤立图标。
+        (bar_x.round(), bar_y.round(), bar_w.round(), pill_h.round())
     }
 
     fn address_bar_text_origin_x(&self) -> f32 {
@@ -1765,8 +1704,13 @@ impl BrowserApp {
     fn toolbar_menu_button_rect(&self) -> (f32, f32, f32, f32) {
         let s = self.scale_factor;
         let btn_w = layout::TOOLBAR_MENU_BUTTON_WIDTH * s;
-        // 最右侧按钮：紧贴窗口右内边距
-        let btn_x = self.physical_size.0 as f32 - layout::ADDRESS_BAR_PADDING * s - btn_w;
+        // 最右按钮：自绘窗口控制段左侧（无自绘平台贴窗口右内边距）。
+        let controls_w = if self.uses_custom_window_controls() {
+            layout::WINDOW_CONTROLS_WIDTH * s
+        } else {
+            0.0
+        };
+        let btn_x = self.physical_size.0 as f32 - controls_w - layout::ADDRESS_BAR_PADDING * s - btn_w;
         let (_, bar_y, _, bar_h) = self.address_bar_layout();
         (btn_x, bar_y, btn_w, bar_h)
     }
@@ -1867,14 +1811,16 @@ impl BrowserApp {
                     .collect()
             };
             items.push(MenuItem::separator());
-            items.push(MenuItem::action(
-                "history_view_all",
-                match language {
-                    UiLanguage::ZhCn => "查看全部历史",
-                    UiLanguage::EnUs => "View all history",
-                },
-            )
-            .with_shortcut(format!("{}H", mod_prefix())));
+            items.push(
+                MenuItem::action(
+                    "history_view_all",
+                    match language {
+                        UiLanguage::ZhCn => "查看全部历史",
+                        UiLanguage::EnUs => "View all history",
+                    },
+                )
+                .with_shortcut(format!("{}H", mod_prefix())),
+            );
             items.push(MenuItem::action(
                 "history_clear_all",
                 match language {
@@ -1931,14 +1877,16 @@ impl BrowserApp {
                     UiLanguage::EnUs => "Manage bookmarks",
                 },
             ));
-            items.push(MenuItem::action(
-                "browser_menu_add_bookmark",
-                match language {
-                    UiLanguage::ZhCn => "为此标签页添加书签",
-                    UiLanguage::EnUs => "Bookmark this tab",
-                },
-            )
-            .with_shortcut(format!("{}D", mod_prefix())));
+            items.push(
+                MenuItem::action(
+                    "browser_menu_add_bookmark",
+                    match language {
+                        UiLanguage::ZhCn => "为此标签页添加书签",
+                        UiLanguage::EnUs => "Bookmark this tab",
+                    },
+                )
+                .with_shortcut(format!("{}D", mod_prefix())),
+            );
             items
         };
 
@@ -1958,14 +1906,16 @@ impl BrowserApp {
                     .collect()
             };
             items.push(MenuItem::separator());
-            items.push(MenuItem::action(
-                "downloads_view_all",
-                match language {
-                    UiLanguage::ZhCn => "查看全部下载",
-                    UiLanguage::EnUs => "View all downloads",
-                },
-            )
-            .with_shortcut(format!("{}J", mod_prefix())));
+            items.push(
+                MenuItem::action(
+                    "downloads_view_all",
+                    match language {
+                        UiLanguage::ZhCn => "查看全部下载",
+                        UiLanguage::EnUs => "View all downloads",
+                    },
+                )
+                .with_shortcut(format!("{}J", mod_prefix())),
+            );
             items.push(MenuItem::action("downloads_clear_completed", clear_label));
             items
         };
@@ -1979,10 +1929,16 @@ impl BrowserApp {
         ];
 
         let items = vec![
-            MenuItem::action("browser_menu_new_tab", browser_menu_label(BrowserMenuLabel::NewTab, language))
-                .with_shortcut(format!("{}T", mod_prefix())),
-            MenuItem::action("browser_menu_new_private_tab", browser_menu_label(BrowserMenuLabel::NewPrivateTab, language))
-                .with_shortcut(format!("{}Shift+N", mod_prefix())),
+            MenuItem::action(
+                "browser_menu_new_tab",
+                browser_menu_label(BrowserMenuLabel::NewTab, language),
+            )
+            .with_shortcut(format!("{}T", mod_prefix())),
+            MenuItem::action(
+                "browser_menu_new_private_tab",
+                browser_menu_label(BrowserMenuLabel::NewPrivateTab, language),
+            )
+            .with_shortcut(format!("{}Shift+N", mod_prefix())),
             MenuItem::separator(),
             MenuItem::action(
                 "browser_menu_reload_all",
@@ -2012,10 +1968,16 @@ impl BrowserApp {
             MenuItem::separator(),
             MenuItem::segmented("browser_menu_zoom", zoom_items),
             MenuItem::separator(),
-            MenuItem::action("browser_menu_about", browser_menu_label(BrowserMenuLabel::AboutBrowser, language)),
+            MenuItem::action(
+                "browser_menu_about",
+                browser_menu_label(BrowserMenuLabel::AboutBrowser, language),
+            ),
             MenuItem::separator(),
-            MenuItem::action("browser_menu_settings", browser_menu_label(BrowserMenuLabel::Settings, language))
-                .with_shortcut(format!("{},", mod_prefix())),
+            MenuItem::action(
+                "browser_menu_settings",
+                browser_menu_label(BrowserMenuLabel::Settings, language),
+            )
+            .with_shortcut(format!("{},", mod_prefix())),
         ];
         // 贴右/下缘翻转（T6-I2），几何与渲染/命中测试同源；菜单打开即清除
         // 链接悬停状态栏（T6-I7）。
@@ -2057,20 +2019,18 @@ impl BrowserApp {
         let language = UiLanguage::detect_from_env();
 
         // 取当前标签页 URL → Origin，查询真实权限状态。
-        let current_url: Option<String> = self
-            .shell
-            .active_tab()
-            .and_then(|t| t.url())
-            .map(|u| u.to_string());
-        let permissions: Vec<(zero_security::permission::PermissionName, zero_security::permission::PermissionState)> =
-            if let Some(url_str) = current_url.as_deref() {
-                match zero_security::origin::Origin::parse(url_str) {
-                    Ok(origin) => self.permissions.get_all_for_origin(&origin),
-                    Err(_) => Vec::new(),
-                }
-            } else {
-                Vec::new()
-            };
+        let current_url: Option<String> = self.shell.active_tab().and_then(|t| t.url()).map(|u| u.to_string());
+        let permissions: Vec<(
+            zero_security::permission::PermissionName,
+            zero_security::permission::PermissionState,
+        )> = if let Some(url_str) = current_url.as_deref() {
+            match zero_security::origin::Origin::parse(url_str) {
+                Ok(origin) => self.permissions.get_all_for_origin(&origin),
+                Err(_) => Vec::new(),
+            }
+        } else {
+            Vec::new()
+        };
 
         let items: Vec<MenuItem> = if permissions.is_empty() {
             vec![MenuItem::action_disabled(
@@ -2141,11 +2101,7 @@ impl BrowserApp {
         let s = self.scale_factor;
         let (slot_x, slot_y, _slot_w, slot_h) = self.address_bar_leading_slot_rect();
         let language = UiLanguage::detect_from_env();
-        let page_kind = Self::address_bar_page_kind(
-            self.shell
-                .active_tab()
-                .and_then(|tab| tab.url()),
-        );
+        let page_kind = Self::address_bar_page_kind(self.shell.active_tab().and_then(|tab| tab.url()));
         let (protocol_label, bookmark_label, cookie_label) = match language {
             UiLanguage::ZhCn => (
                 match page_kind {
@@ -2191,11 +2147,7 @@ impl BrowserApp {
         ];
 
         // 贴左/下缘翻转（与 show_site_permissions_menu 同一几何策略）。
-        let (menu_x, menu_y) = self.flipped_menu_origin(
-            slot_x as f64,
-            (slot_y + slot_h + 4.0 * s) as f64,
-            &items,
-        );
+        let (menu_x, menu_y) = self.flipped_menu_origin(slot_x as f64, (slot_y + slot_h + 4.0 * s) as f64, &items);
         self.context_menu = ContextMenuState {
             visible: true,
             context_type: ContextType::Page,
@@ -2223,13 +2175,12 @@ impl BrowserApp {
 
     fn tab_hit_test(&self, x_f: f32, y_f: f32) -> Option<TabId> {
         let s = self.scale_factor;
-        let tab_y = layout::TAB_BAR_TOP_INSET * s;
-        let tab_strip_h = layout::TAB_STRIP_HEIGHT * s;
-        if y_f < tab_y || y_f >= tab_strip_h {
+        if x_f >= self.sidebar_width_for(s) {
             return None;
         }
-        for &(id, tab_x, tab_w) in &self.tab_layout {
-            if x_f >= tab_x && x_f < tab_x + tab_w {
+        // 侧栏行命中：y 区间匹配（tab_layout 存滚动后的屏幕 y/h，绘制与命中同源）。
+        for &(id, row_y, row_h) in &self.tab_layout {
+            if y_f >= row_y && y_f < row_y + row_h {
                 return Some(id);
             }
         }
@@ -2279,10 +2230,8 @@ impl BrowserApp {
             MenuItem::action("tab_close", tab_menu_label(TabMenuLabel::Close, language))
                 .with_shortcut(format!("{}W", mod_prefix())),
             {
-                let mut item = MenuItem::action(
-                    "tab_close_others",
-                    tab_menu_label(TabMenuLabel::CloseOthers, language),
-                );
+                let mut item =
+                    MenuItem::action("tab_close_others", tab_menu_label(TabMenuLabel::CloseOthers, language));
                 item.set_enabled(can_close_others);
                 item
             },
@@ -2323,7 +2272,7 @@ impl BrowserApp {
 
     fn address_bar_hit_test(&self, x_f: f32, y_f: f32) -> bool {
         let s = self.scale_factor;
-        if y_f >= layout::TOOLBAR_HEIGHT * s {
+        if y_f >= self.top_bar_height_for(s) {
             return false;
         }
         let (bar_x, _, bar_w, _) = self.address_bar_layout();
@@ -2365,14 +2314,10 @@ impl BrowserApp {
         self.autocomplete.clear();
         self.needs_redraw = true;
     }
-
 }
 
 /// 权限名称的本地化标签（用于站点权限菜单展示）。
-fn permission_label(
-    name: &zero_security::permission::PermissionName,
-    language: UiLanguage,
-) -> &'static str {
+fn permission_label(name: &zero_security::permission::PermissionName, language: UiLanguage) -> &'static str {
     use zero_security::permission::PermissionName::*;
     match (name, language) {
         (Camera, UiLanguage::ZhCn) => "摄像头",

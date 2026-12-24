@@ -4,18 +4,28 @@
 pub const CHROME_FONT_SIZE: f32 = 13.0;
 /// Shared icon size for top chrome controls in logical pixels.
 pub const CHROME_ICON_SIZE: f32 = 16.0;
-/// Height of the tab body area.
-pub const TAB_BAR_HEIGHT: f32 = 34.0;
-/// Space between the top window edge and the tab strip.
-pub const TAB_BAR_TOP_INSET: f32 = 6.0;
-/// Total height of the tab strip including the top inset.
-pub const TAB_STRIP_HEIGHT: f32 = TAB_BAR_TOP_INSET + TAB_BAR_HEIGHT;
-/// Height of the address row.
-pub const ADDRESS_BAR_HEIGHT: f32 = 50.0;
+/// 垂直标签侧栏总宽（视觉 212px + 两侧 8px 内边距；D 方向 Quiet Focus）。
+pub const SIDEBAR_WIDTH: f32 = 220.0;
+/// 侧栏收缩态图标轨宽度（逻辑像素）：行只显示图标。
+pub const SIDEBAR_RAIL_WIDTH: f32 = 48.0;
+/// 侧栏水平内边距（标签行与侧栏左右缘的距离）。
+pub const SIDEBAR_PAD_H: f32 = 8.0;
+/// 侧栏上下内边距（首行/末行与窗口上下缘的距离）。
+pub const SIDEBAR_PAD_V: f32 = 10.0;
+/// 侧栏单个标签行高。
+pub const TAB_ROW_HEIGHT: f32 = 34.0;
+/// 侧栏标签行圆角（active raised 卡片 / hover 底）。
+pub const TAB_ROW_RADIUS: f32 = 9.0;
+/// 侧栏相邻标签行的垂直间距。
+pub const TAB_ROW_GAP: f32 = 2.0;
+/// 侧栏分区标题（「固定」）行高。
+pub const SIDEBAR_CAP_HEIGHT: f32 = 18.0;
+/// 顶栏高（单行：导航 + 地址药丸 + 下载/主题/菜单 + 窗口控制）。
+pub const TOP_BAR_HEIGHT: f32 = 44.0;
+/// 地址药丸高度（顶栏内垂直居中；44px 行内的 34px 全圆角胶囊）。
+pub const ADDRESS_BAR_PILL_HEIGHT: f32 = 34.0;
 /// Horizontal padding around the address row.
 pub const ADDRESS_BAR_PADDING: f32 = 10.0;
-/// Vertical inset used to turn the address row into a pill control.
-pub const ADDRESS_BAR_INPUT_V_INSET: f32 = 6.0;
 /// Extra text top/bottom padding inside the address bar pill.
 pub const ADDRESS_BAR_TEXT_V_PAD: f32 = 3.0;
 /// Horizontal inner padding inside the address bar.
@@ -38,12 +48,9 @@ pub const TOOLBAR_DOWNLOAD_BUTTON_WIDTH: f32 = 32.0;
 pub const TOOLBAR_THEME_BUTTON_WIDTH: f32 = 32.0;
 /// Width of the trailing browser menu button slot.
 pub const TOOLBAR_MENU_BUTTON_WIDTH: f32 = 32.0;
-/// Total height of the toolbar: tab strip plus address row.
-pub const TOOLBAR_HEIGHT: f32 = TAB_STRIP_HEIGHT + ADDRESS_BAR_HEIGHT;
-/// Width of the new tab button slot.
-pub const NEW_TAB_BTN_WIDTH: f32 = 34.0;
-/// Width of one custom window control button.
-pub const WINDOW_CONTROL_BTN_WIDTH: f32 = 46.0;
+/// Width of one custom window control button (顶栏单行内的紧凑宽度，与
+/// windows_titlebar.rs 的 Snap Layout 命中区常量保持同步)。
+pub const WINDOW_CONTROL_BTN_WIDTH: f32 = 34.0;
 /// Total width reserved for custom window controls.
 pub const WINDOW_CONTROLS_WIDTH: f32 = WINDOW_CONTROL_BTN_WIDTH * 3.0;
 /// Size of the compact hover background behind a window control icon.
@@ -58,36 +65,8 @@ pub const NAV_SECTION_LEADING_PAD: f32 = 10.0;
 pub const NAV_SECTION_TRAILING_GAP: f32 = 10.0;
 /// Hover circle diameter used by navigation and new-tab controls.
 pub const NAV_BUTTON_HOVER_DIAMETER: f32 = 28.0;
-/// Minimum width of a pinned tab.
-pub const TAB_PINNED_WIDTH: f32 = 52.0;
-/// Minimum width of a tab.
-pub const TAB_MIN_WIDTH: f32 = 100.0;
-/// Minimum width when the tab strip is crowded.
-pub const TAB_MIN_WIDTH_COMPRESSED: f32 = 52.0;
-/// 极限最小宽度：标签多到正常压缩仍溢出时，进一步压缩到此宽度，
-/// 只保留 favicon（无 close 按钮、无文本），确保所有标签都可见。
-pub const TAB_ABSOLUTE_MIN_WIDTH: f32 = 36.0;
-/// Hide tab title text below this tab width (physical layout units before scale).
-pub const TAB_TITLE_HIDE_WIDTH: f32 = 84.0;
-/// Maximum width of a tab.
-pub const TAB_MAX_WIDTH: f32 = 240.0;
-/// Close button icon box size inside a tab.
-pub const TAB_CLOSE_SIZE: f32 = 16.0;
-/// Top radius of a tab.
-pub const TAB_TOP_RADIUS: f32 = 12.0;
-/// Bottom foot radius of the active tab shape.
-pub const TAB_FOOT_RADIUS: f32 = 7.0;
-/// Favicon size inside a tab.
+/// Favicon size inside a sidebar tab row.
 pub const TAB_ICON_SIZE: f32 = 14.0;
-/// Vertical inset of separators between adjacent inactive tabs.
-pub const TAB_SEPARATOR_INSET: f32 = 8.0;
-/// Width of the tab overflow dropdown panel (▾ 展开后列出被隐藏的标签)。
-pub const TAB_OVERFLOW_PANEL_WIDTH: f32 = 260.0;
-/// Height of one row in the tab overflow dropdown.
-pub const TAB_OVERFLOW_ROW_HEIGHT: f32 = 32.0;
-/// Maximum visible rows in the tab overflow dropdown.
-// FIXME: 超出行数的溢出标签需要滚动列表（Chrome 同款）；当前切片暂不可达。
-pub const TAB_OVERFLOW_MAX_ROWS: usize = 16;
 /// Maximum visible rows in the autocomplete dropdown.
 pub const AUTOCOMPLETE_MAX_VISIBLE: usize = 6;
 /// Height of one autocomplete row.
@@ -115,7 +94,9 @@ pub const BOOKMARKS_BAR_ICON_SIZE: f32 = 14.0;
 /// Text size in the bookmarks bar.
 pub const BOOKMARKS_BAR_FONT_SIZE: f32 = 12.0;
 /// macOS inset reserved for traffic lights in unified titlebar mode.
-pub const MACOS_TRAFFIC_LIGHT_INSET: f32 = 78.0;
+/// macOS 一体化标题栏下侧栏顶部为 traffic lights 预留的高度（纵向侧栏时
+/// 交通灯覆盖侧栏左上角，行内容从其下方起绘；该区域为窗口拖拽空白区）。
+pub const SIDEBAR_TOP_INSET_MACOS: f32 = 38.0;
 /// Height of the find bar.
 pub const FIND_BAR_HEIGHT: f32 = 36.0;
 /// Width of the floating find bar panel.

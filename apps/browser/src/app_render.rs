@@ -22,9 +22,6 @@ fn url_display_host(url: &str) -> Option<String> {
 /// 菜单打开渐入时长（秒）：150ms 内 alpha 从 0 渐到 1，Chrome 同款。
 const MENU_FADE_IN_SECONDS: f32 = 0.15;
 
-/// 标签拖拽提起时的投影色（半透明黑，亮/暗主题共用）。
-const TAB_DRAG_SHADOW: Color = Color { r: 0, g: 0, b: 0, a: 70 };
-
 /// 按 `opacity`（0.0~1.0）收缩颜色 alpha 通道（菜单渐入动画用）；
 /// `opacity >= 1.0` 时原样返回，避免无谓的浮点换算。
 fn fade_color(color: Color, opacity: f32) -> Color {
@@ -118,62 +115,67 @@ impl BrowserApp {
             self.chrome_palette.background,
         ));
 
-        // 2. 标签栏背景（macOS 左侧为 traffic lights 留白，标签从 inset 起绘）
-        let tab_strip_h = layout::TAB_STRIP_HEIGHT * s;
-        let tab_strip_bg = self.chrome_tab_strip_bg();
-        fills.push(rect_fill(0.0, 0.0, width as f32, tab_strip_h, tab_strip_bg));
-
-        // 3. 标签内容（带布局缓存）
-        self.render_tabs(&mut fills, &mut glyphs, width, font_size, s);
-
-        // 4. 地址栏背景（与激活标签同色，形成一体工具栏；窗口失焦时统一变灰）
-        let addr_y = tab_strip_h;
-        let toolbar_bg = if self.window_focused {
-            self.chrome_palette.toolbar_bg
-        } else {
-            self.chrome_palette.chrome_inactive_bg
-        };
+        // 2. 侧栏与顶栏背景：同一张 chrome 表面（复用失焦变灰逻辑），Quiet 单表面语义。
+        let sidebar_w = self.sidebar_width_for(s);
+        let top_bar_h = self.top_bar_height_for(s);
+        let chrome_surface = self.chrome_tab_strip_bg();
+        fills.push(rect_fill(0.0, 0.0, sidebar_w, height as f32, chrome_surface));
         fills.push(rect_fill(
+            sidebar_w,
             0.0,
-            addr_y - s,
-            width as f32,
-            layout::ADDRESS_BAR_HEIGHT * s + s,
-            toolbar_bg,
+            (width as f32 - sidebar_w).max(0.0),
+            top_bar_h,
+            chrome_surface,
         ));
 
-        // 5. 导航按钮
-        self.render_nav_buttons(&mut fills, &mut glyphs, addr_y, font_size, s);
+        // 3. 侧栏内容（垂直标签行 + 底部「固定」分区 + 「新建标签页」行；带布局缓存）
+        self.render_sidebar(&mut fills, &mut glyphs, width, height, font_size, s);
 
-        // 6. 地址栏
-        self.render_address_bar(&mut fills, &mut glyphs, width, addr_y, font_size, s);
+        // 4. 导航按钮（顶栏内、侧栏右侧起绘）
+        self.render_nav_buttons(&mut fills, &mut glyphs, font_size, s);
 
-        // 7. 分隔线
-        let toolbar_h = layout::TOOLBAR_HEIGHT * s;
+        // 5. 地址栏（布局含侧栏偏移与顶栏行高，见 address_bar_layout）
+        self.render_address_bar(&mut fills, &mut glyphs, width, 0.0, font_size, s);
+
+        // 5b. 窗口控制按钮（顶栏右段；Wayland / Windows 自绘标题栏）
+        if self.uses_custom_window_controls() {
+            self.render_window_controls(&mut fills, &mut glyphs, width, s);
+        }
+
+        // 6. 分隔线：顶栏下发丝线 + 侧栏右缘竖向发丝线
         fills.push(rect_fill(
-            0.0,
-            toolbar_h - s,
-            width as f32,
+            sidebar_w,
+            top_bar_h - s,
+            (width as f32 - sidebar_w).max(0.0),
             s,
             self.chrome_palette.separator,
         ));
+        fills.push(rect_fill(
+            sidebar_w - s,
+            0.0,
+            s,
+            height as f32,
+            self.chrome_palette.separator,
+        ));
 
-        // 8. 书签栏（有书签且设置开启时显示；否则不占高度）
+        // 7. 书签栏（有书签且设置开启时显示；位于顶栏之下、侧栏右侧，x 起点为侧栏宽）
         if self.bookmarks_bar_visible() {
             self.refresh_bookmark_favicons();
-            self.render_bookmarks_bar(&mut fills, &mut glyphs, width, toolbar_h, s);
+            self.render_bookmarks_bar(&mut fills, &mut glyphs, width, sidebar_w, top_bar_h, s);
         }
 
         let chrome_fill_end = fills.len();
         let chrome_glyph_end = glyphs.len();
 
-        // 9. 页面内容区域（与工具栏无缝衔接：page_bg 直接填充到 chrome 边界）
+        // 9. 页面内容区域（与顶栏/书签栏无缝衔接：page_bg 直接填充到 chrome 边界；
+        //    侧栏全高覆盖左缘，gutter 从侧栏右缘起绘）
         let chrome_top = self.chrome_top_y_for(s);
         let frame_bottom_y = self.page_frame_bottom_y_for(width, height);
         let page_gutter_h = frame_bottom_y - chrome_top;
         fills.push(rect_fill(
-            0.0,
+            sidebar_w,
             chrome_top,
-            width as f32,
+            (width as f32 - sidebar_w).max(0.0),
             page_gutter_h,
             self.chrome_palette.page_bg,
         ));
@@ -247,7 +249,7 @@ impl BrowserApp {
 
         // 12. 查找栏与下载面板在 overlay 层绘制（浮动，不占布局高度）
 
-        // 13. 自动补全下拉（overlay 层：与查找栏/标签溢出下拉同类的页面浮层。
+        // 13. 自动补全下拉（overlay 层：与查找栏同类的页面浮层。
         // 此前画进 fills 层会被追加在其后的页面图元盖住——面板边框与键盘选中
         // 行高亮在真实窗口与截图中均不可见，只剩文字浮在页面背景上）。
         if self.address_bar_focused && !self.autocomplete.suggestions.is_empty() {
@@ -264,10 +266,6 @@ impl BrowserApp {
         if self.shell.find_state().is_active() {
             self.render_find_highlight_overlay(&mut overlay_fills, width, height);
             self.render_find_bar(&mut overlay_fills, &mut overlay_glyphs, width, height, font_size, s);
-        }
-        // 18. 标签溢出下拉（T18：▾ 展开时覆盖页面内容，与自动补全同层）
-        if self.tab_overflow_open && !self.tab_overflow_ids.is_empty() {
-            self.render_tab_overflow_dropdown(&mut overlay_fills, &mut overlay_glyphs, width, font_size, s);
         }
         // 18b. 崩溃恢复气泡（T20：Chrome "Restore pages?" 同款，覆盖页面内容）
         if self.session_restore_prompt_visible {
@@ -601,474 +599,7 @@ impl BrowserApp {
         );
     }
 
-    /// 渲染标签页
-    fn render_tabs(
-        &mut self,
-        fills: &mut Vec<FillPrimitive>,
-        glyphs: &mut Vec<GlyphDraw>,
-        width: u32,
-        font_size: f32,
-        s: f32,
-    ) {
-        let active_id = self.shell.active_tab_id();
-        let tab_count = self.shell.tab_count();
-        if tab_count == 0 {
-            return;
-        }
-        // 让位动画推进：未收敛时保持重绘（拖拽中松开鼠标后兄弟标签继续平滑落位）。
-        let tab_drag_settled = self.advance_tab_drag_yield();
-
-        let new_tab_btn_w = layout::NEW_TAB_BTN_WIDTH * s;
-        let window_controls_w = if self.uses_custom_window_controls() {
-            layout::WINDOW_CONTROLS_WIDTH * s
-        } else {
-            0.0
-        };
-        let leading = self.tab_bar_leading_inset() * s;
-        let tabs_max_width = width as f32 - window_controls_w - new_tab_btn_w - leading;
-        let pinned_count = self.shell.tabs().filter(|t| t.is_pinned()).count();
-        let normal_count = tab_count.saturating_sub(pinned_count);
-        let pinned_total = pinned_count as f32 * layout::TAB_PINNED_WIDTH * s;
-        let normal_available = (tabs_max_width - pinned_total).max(0.0);
-        let normal_tab_w = if normal_count > 0 {
-            let ideal = normal_available / normal_count as f32;
-            if ideal < layout::TAB_MIN_WIDTH * s {
-                // 拥挤区：理想宽度低于正常最小宽度。优先压缩到 COMPRESSED（保留 favicon+close）；
-                // 若仍不够（ideal < COMPRESSED），进一步压缩到 ABSOLUTE_MIN（只保留 favicon）。
-                let lower = if ideal < layout::TAB_MIN_WIDTH_COMPRESSED * s {
-                    layout::TAB_ABSOLUTE_MIN_WIDTH * s
-                } else {
-                    layout::TAB_MIN_WIDTH_COMPRESSED * s
-                };
-                ideal.clamp(lower, layout::TAB_MIN_WIDTH * s)
-            } else {
-                ideal.clamp(layout::TAB_MIN_WIDTH * s, layout::TAB_MAX_WIDTH * s)
-            }
-        } else {
-            0.0
-        };
-
-        self.tab_layout.clear();
-        let mut x = leading;
-        let tab_y = layout::TAB_BAR_TOP_INSET * s;
-        let tab_bar_h = layout::TAB_BAR_HEIGHT * s;
-        let tab_strip_h = layout::TAB_STRIP_HEIGHT * s;
-        let icon_size = layout::TAB_ICON_SIZE * s;
-        let spinner_angle = self.chrome_anim_start.elapsed().as_secs_f32() * 3.5;
-        let text_left_inset = 12.0 * s + icon_size + 8.0 * s;
-        let (text_top, text_baseline) = self.ui_text_centered_in_height(tab_bar_h, font_size);
-        let text_y = tab_y + text_top;
-        let icon_cy = tab_y + text_baseline - font_size * 0.48;
-
-        struct TabPaint {
-            id: TabId,
-            x: f32,
-            /// 未含拖拽跟随/让位位移的稳定槽位（tab_layout 记录用，点击命中、
-            /// 释放重排与让位目标共用同一布局，保证松手落位与拖拽中排列一致）。
-            slot_x: f32,
-            slot_w: f32,
-            tab_w: f32,
-            tab_body_w: f32,
-            bg: Color,
-            is_active: bool,
-            is_loading: bool,
-            is_pinned: bool,
-            is_muted: bool,
-            is_crashed: bool,
-            needs_attention: bool,
-            is_dragging: bool,
-            /// 拖拽视觉提起量（物理像素）；非拖拽标签为 0。
-            lift: f32,
-            label: String,
-            page_url: Option<String>,
-            html_hint: Option<&'static str>,
-        }
-
-        let mut tabs: Vec<TabPaint> = Vec::new();
-        for tab in self.shell.tabs() {
-            let tab_w = if tab.is_pinned() {
-                layout::TAB_PINNED_WIDTH * s
-            } else {
-                normal_tab_w
-            };
-            let is_active = Some(tab.id()) == active_id;
-            let is_hovered = !is_active && {
-                let mx = self.mouse_pos.0 as f32;
-                let my = self.mouse_pos.1 as f32;
-                mx >= x && mx < x + tab_w && my >= tab_y && my < tab_strip_h
-            };
-            let bg = if is_active {
-                self.chrome_palette.tab_active_bg
-            } else if is_hovered {
-                self.chrome_palette.tab_hover_bg
-            } else {
-                self.chrome_palette.tab_bar_bg
-            };
-            let mut label = tab.title().or(tab.url()).unwrap_or("New Tab").to_string();
-            if tab.is_private() {
-                label = format!("无痕 · {label}");
-            }
-            // 被拖拽的标签：x 跟随鼠标并轻微提起（加宽 + 上移 + 阴影），绘制时置于顶层；
-            // 兄弟标签按让位动画位移平滑让出空槽。
-            let (drag_follow, is_dragging) = match &self.tab_drag {
-                Some(d) if d.active && d.tab_id == tab.id() => {
-                    let offset = d.current_x - d.press_x;
-                    (Some(offset), true)
-                }
-                _ => (None, false),
-            };
-            let lift = if is_dragging { 2.0 * s } else { 0.0 };
-            // 拖拽提起时标签体围绕中心轻微放大（加宽 3s），内容随 tab.x/tab_w 自动跟随。
-            let (paint_x, paint_w) = match drag_follow {
-                Some(offset) => (x + offset - 1.5 * s, tab_w + 3.0 * s),
-                None => (x, tab_w),
-            };
-            let paint_x = paint_x + self.tab_drag_paint_offsets.get(&tab.id()).copied().unwrap_or(0.0);
-            tabs.push(TabPaint {
-                id: tab.id(),
-                x: paint_x,
-                slot_x: x,
-                slot_w: tab_w,
-                tab_w: paint_w,
-                tab_body_w: paint_w - s,
-                bg: if is_dragging { self.chrome_palette.tab_active_bg } else { bg },
-                is_active,
-                is_loading: tab.is_loading(),
-                is_pinned: tab.is_pinned(),
-                is_muted: tab.is_muted(),
-                is_crashed: tab.is_crashed(),
-                needs_attention: tab.needs_attention(),
-                is_dragging,
-                lift,
-                label,
-                page_url: tab.url().map(str::to_string),
-                html_hint: Self::tab_html_hint(tab.url()),
-            });
-            x += tab_w;
-        }
-
-        // 标签溢出（T18）：压缩到极限最小宽度仍放不下时，放不下的标签（含其后全部）
-        // 溢出到 ▾ 下拉列表，不再画出标签条。strip_limit 为 ▾ 按钮的右缘——
-        // 可见标签 + ▾ + 「+」按钮恰好填满标签条可用宽度。
-        // T54：溢出边界按稳定槽位（slot_x/slot_w，与 tab_layout/命中测试/释放重排
-        // 同一坐标源）判定，不用含拖拽跟随/让位位移的绘制 x——否则拖拽中标签或
-        // 让位兄弟越过 strip_limit 会让可视集合塌缩重排，位置指示与落点错位。
-        let overflow_btn_w = layout::NEW_TAB_BTN_WIDTH * s;
-        let strip_limit = tabs_max_width - overflow_btn_w;
-        let mut visible_end = tabs.len();
-        for (i, tab) in tabs.iter().enumerate() {
-            if tab.slot_x + tab.slot_w > strip_limit {
-                visible_end = i;
-                break;
-            }
-        }
-        let has_overflow = visible_end < tabs.len();
-        // 溢出隐藏集合（标签序）：放不下的全部标签。活动标签在集合中时与可视区
-        // 槽位互换保持可见（Chrome 语义）：优先借最后一个普通槽位（T56/RV-1，
-        // rposition 过滤 pinned——pinned 窄槽与普通宽槽 slot_w 语义不同）；无可借
-        // 普通槽时回退借最后一个可视槽位。被让出的标签按标签序排在隐藏列表最前。
-        let mut hidden_ids: Vec<TabId> = tabs[visible_end..].iter().map(|t| t.id).collect();
-        if has_overflow
-            && let Some(pos) = hidden_ids.iter().position(|&id| Some(id) == active_id)
-            && let Some(evict_idx) = tabs[..visible_end]
-                .iter()
-                .rposition(|t| !t.is_active && !t.is_dragging && !t.is_pinned)
-                .or_else(|| {
-                    tabs[..visible_end]
-                        .iter()
-                        .rposition(|t| !t.is_active && !t.is_dragging)
-                })
-        {
-            // T54-1：换位后活动标签整体接管借出槽位——绘制 x 与稳定槽位 slot_x
-            // 同步还原。只还原 x 时 slot_x 仍是活动标签自己的隐藏区槽位，▾/「+」
-            // 按钮 x（visible_end_x = slot_x + slot_w，与 tab_layout/命中测试同一
-            // 坐标源）会右偏到隐藏槽位右缘，命中区随之错位。
-            // T56/RV-1：回退借 pinned 槽时全宽接管——slot_x/slot_w/绘制宽度三者
-            // 一体同步为借出槽位几何；只还原 x 会残留「窄槽位 + 自身窄绘制」的
-            // 混合语义，▾ 右缘与命中区随之错位（借普通槽时宽度本就相同，不受影响）。
-            let evicted_id = tabs[evict_idx].id;
-            let evict_x = tabs[evict_idx].x;
-            let evict_slot_x = tabs[evict_idx].slot_x;
-            let evict_slot = if tabs[evict_idx].is_pinned {
-                let e = &tabs[evict_idx];
-                Some((e.slot_w, e.tab_w, e.tab_body_w))
-            } else {
-                None
-            };
-            tabs.swap(evict_idx, visible_end + pos);
-            tabs[evict_idx].x = evict_x;
-            tabs[evict_idx].slot_x = evict_slot_x;
-            if let Some((slot_w, tab_w, tab_body_w)) = evict_slot {
-                let borrowed = &mut tabs[evict_idx];
-                borrowed.slot_w = slot_w;
-                borrowed.tab_w = tab_w;
-                borrowed.tab_body_w = tab_body_w;
-            }
-            hidden_ids.remove(pos);
-            hidden_ids.insert(0, evicted_id);
-        }
-        let visible = &tabs[..visible_end];
-        // T54：▾/「+」按钮 x 取最后一个可视槽位的稳定右缘（与溢出边界同源），
-        // 不随被拖拽标签/让位兄弟的绘制位移跳动，命中测试与绘制保持一致。
-        let visible_end_x = visible.last().map(|t| t.slot_x + t.slot_w).unwrap_or(leading);
-
-        for tab in visible.iter().filter(|t| !t.is_active && !t.is_dragging) {
-            crate::tab_chrome::push_inactive_tab_fill(fills, tab.x, tab_y, tab.tab_body_w, tab_bar_h, s, tab.bg);
-        }
-
-        if let Some(active) = visible.iter().find(|t| t.is_active) {
-            crate::tab_chrome::push_active_tab_fill(fills, active.x, tab_y, active.tab_body_w, tab_bar_h, s, active.bg);
-        }
-
-        // 被拖拽的标签最后绘制（顶层），提起 + 半透明投影（视觉拿起）。
-        for tab in visible.iter().filter(|t| t.is_dragging) {
-            // 投影画在原槽位位置（贴标签条底缘），提起的标签体叠于其上。
-            crate::tab_chrome::push_inactive_tab_fill(
-                fills,
-                tab.x + 2.0 * s,
-                tab_y + 2.0 * s,
-                tab.tab_body_w,
-                tab_bar_h,
-                s,
-                TAB_DRAG_SHADOW,
-            );
-            crate::tab_chrome::push_active_tab_fill(fills, tab.x, tab_y - tab.lift, tab.tab_body_w, tab_bar_h, s, tab.bg);
-        }
-
-        // 相邻非激活标签之间的竖线（在标签底色之上、文本图标之下）
-        for i in 0..visible.len().saturating_sub(1) {
-            if !visible[i].is_active && !visible[i + 1].is_active {
-                let gap_center = tabs[i].x + tabs[i].tab_w - s * 0.5;
-                let inset = layout::TAB_SEPARATOR_INSET * s;
-                let sep_w = s.max(1.0);
-                fills.push(rect_fill(
-                    gap_center - sep_w * 0.5,
-                    tab_y + inset,
-                    sep_w,
-                    tab_bar_h - 2.0 * inset,
-                    self.chrome_palette.tab_separator,
-                ));
-            }
-        }
-
-        for tab in visible {
-            // 拖拽提起的标签：内容（图标/标题/按钮）随标签体一起上移。
-            let tab_y = tab_y - tab.lift;
-            let tab_text_color = if tab.is_crashed {
-                self.chrome_palette.tab_crashed
-            } else if tab.is_active {
-                self.chrome_palette.tab_text
-            } else {
-                self.chrome_palette.page_hint
-            };
-            let icon_cx = tab.x + 12.0 * s + icon_size * 0.5;
-            if tab.needs_attention && !tab.is_loading {
-                push_circle_fill(
-                    fills,
-                    tab.x + 8.0 * s,
-                    tab_y + 8.0 * s,
-                    4.0 * s,
-                    self.chrome_palette.tab_attention,
-                );
-            }
-            if tab.is_loading {
-                crate::tab_chrome::push_loading_spinner(
-                    fills,
-                    icon_cx,
-                    icon_cy,
-                    icon_size,
-                    spinner_angle,
-                    self.chrome_palette.loading_indicator,
-                );
-            } else if self.font_id.is_some() {
-                let favicon_url = tab.page_url.as_deref().or(Some("zero://newtab"));
-                crate::tab_favicon::render_tab_favicon(
-                    &mut self.font_loader,
-                    glyphs,
-                    tab.id,
-                    favicon_url,
-                    tab.html_hint,
-                    icon_cx,
-                    icon_cy,
-                    icon_size,
-                    tab_text_color,
-                );
-            }
-
-            if self.font_id.is_some() && !tab.is_pinned && tab.tab_w >= layout::TAB_TITLE_HIDE_WIDTH * s {
-                let text_area_w = tab.tab_w - text_left_inset - 32.0 * s;
-                let truncated = self.truncate_ui_text(&tab.label, text_area_w.max(0.0), font_size);
-                self.draw_ui_text(
-                    &truncated,
-                    tab.x + text_left_inset,
-                    text_y,
-                    font_size,
-                    tab_text_color,
-                    glyphs,
-                );
-            }
-
-            if tab.is_pinned {
-                continue;
-            }
-
-            // muted / crashed 状态图标（位于 close 按钮左侧）。loading/attention 已单独绘制。
-            if tab.is_crashed {
-                let st_x = tab.x + tab.tab_w - 52.0 * s;
-                let st_hit = 24.0 * s;
-                let st_cx = st_x + st_hit / 2.0;
-                let st_cy = tab_y + tab_bar_h / 2.0;
-                let st_hovered = self.pointer_in_rect(st_x, tab_y, st_hit, tab_bar_h);
-                if st_hovered {
-                    push_circle_fill(fills, st_cx, st_cy, st_hit, self.chrome_palette.tab_hover_bg);
-                }
-                crate::ui_icons::render_icon(
-                    &mut self.font_loader,
-                    glyphs,
-                    crate::ui_icons::Icon::AlertTriangle,
-                    st_cx,
-                    st_cy,
-                    14.0 * s,
-                    self.chrome_palette.tab_crashed,
-                );
-            } else if tab.is_muted {
-                let st_x = tab.x + tab.tab_w - 52.0 * s;
-                let st_hit = 24.0 * s;
-                let st_cx = st_x + st_hit / 2.0;
-                let st_cy = tab_y + tab_bar_h / 2.0;
-                let st_hovered = self.pointer_in_rect(st_x, tab_y, st_hit, tab_bar_h);
-                if st_hovered {
-                    push_circle_fill(fills, st_cx, st_cy, st_hit, self.chrome_palette.tab_hover_bg);
-                }
-                let st_color = if tab.is_active {
-                    self.chrome_palette.tab_text
-                } else {
-                    self.chrome_palette.page_hint
-                };
-                crate::ui_icons::render_icon(
-                    &mut self.font_loader,
-                    glyphs,
-                    crate::ui_icons::Icon::VolumeOff,
-                    st_cx,
-                    st_cy,
-                    14.0 * s,
-                    st_color,
-                );
-            }
-
-            // close 按钮：仅当标签宽度 >= COMPRESSED 时绘制。
-            // 极限压缩模式下（仅 favicon）省略 close 按钮，点击行为通过中键关闭或右键菜单兜底。
-            if tab.tab_w >= layout::TAB_MIN_WIDTH_COMPRESSED * s {
-                let close_x = tab.x + tab.tab_w - 28.0 * s;
-                let close_hit = 24.0 * s;
-                let close_cx = close_x + close_hit / 2.0;
-                let close_cy = tab_y + tab_bar_h / 2.0;
-                let close_hovered = self.pointer_in_rect(close_x, tab_y, close_hit, tab_bar_h);
-                if close_hovered {
-                    push_circle_fill(fills, close_cx, close_cy, close_hit, self.chrome_palette.tab_hover_bg);
-                }
-                let close_color = if close_hovered {
-                    self.chrome_palette.address_bar_text
-                } else if tab.is_active {
-                    self.chrome_palette.tab_close
-                } else {
-                    self.chrome_palette.page_hint
-                };
-                crate::ui_icons::render_icon(
-                    &mut self.font_loader,
-                    glyphs,
-                    crate::ui_icons::Icon::Close,
-                    close_cx,
-                    close_cy,
-                    12.0 * s,
-                    close_color,
-                );
-            }
-
-            // tab_layout 记录未含拖拽跟随/让位位移的稳定槽位（点击命中、释放重排、
-            // 让位目标共用同一布局，保证松手落位与拖拽中显示的排列一致）。
-            self.tab_layout.push((tab.id, tab.slot_x, tab.slot_w));
-        }
-
-        // 溢出 ▾ 按钮（T18）：存在被隐藏标签时出现在最后一个可见标签之后；
-        // 下拉面板本体在 overlay 层绘制（覆盖页面内容）。
-        self.tab_overflow_ids = hidden_ids;
-        if has_overflow {
-            let ob_x = visible_end_x;
-            self.tab_overflow_btn_x = Some(ob_x);
-            let is_hovered = self.pointer_in_rect(ob_x, tab_y, overflow_btn_w, tab_bar_h);
-            if is_hovered {
-                push_circle_fill(
-                    fills,
-                    ob_x + overflow_btn_w / 2.0,
-                    tab_y + tab_bar_h / 2.0,
-                    layout::NAV_BUTTON_HOVER_DIAMETER * s,
-                    self.chrome_palette.tab_hover_bg,
-                );
-            }
-            let chevron_color = if is_hovered {
-                self.chrome_palette.address_bar_text
-            } else {
-                self.chrome_palette.new_tab_button
-            };
-            crate::ui_icons::render_icon(
-                &mut self.font_loader,
-                glyphs,
-                crate::ui_icons::Icon::ChevronDown,
-                ob_x + overflow_btn_w / 2.0,
-                tab_y + tab_bar_h / 2.0,
-                layout::CHROME_ICON_SIZE * s,
-                chevron_color,
-            );
-        } else {
-            self.tab_overflow_btn_x = None;
-            self.tab_overflow_open = false;
-        }
-
-        // 新建标签按钮 (+)，溢出时位于 ▾ 按钮右侧，否则紧跟最后一个标签
-        {
-            let btn_x = if has_overflow { visible_end_x + overflow_btn_w } else { visible_end_x };
-            let is_hovered = {
-                let mx = self.mouse_pos.0 as f32;
-                let my = self.mouse_pos.1 as f32;
-                mx >= btn_x && mx < btn_x + new_tab_btn_w && my >= tab_y && my < tab_strip_h
-            };
-            if is_hovered {
-                push_circle_fill(
-                    fills,
-                    btn_x + new_tab_btn_w / 2.0,
-                    tab_y + tab_bar_h / 2.0,
-                    layout::NAV_BUTTON_HOVER_DIAMETER * s,
-                    self.chrome_palette.tab_hover_bg,
-                );
-            }
-            let plus_color = if is_hovered {
-                self.chrome_palette.address_bar_text
-            } else {
-                self.chrome_palette.new_tab_button
-            };
-            crate::ui_icons::render_icon(
-                &mut self.font_loader,
-                glyphs,
-                crate::ui_icons::Icon::Plus,
-                btn_x + new_tab_btn_w / 2.0,
-                tab_y + tab_bar_h / 2.0,
-                layout::CHROME_ICON_SIZE * s,
-                plus_color,
-            );
-        }
-
-        if self.uses_custom_window_controls() {
-            self.render_window_controls(fills, glyphs, width, tab_y, s);
-        }
-
-        if !tab_drag_settled {
-            // 让位动画未收敛：保持请求重绘，兄弟标签继续平滑落位。
-            self.needs_redraw = true;
-        }
-    }
-
-    /// 渲染页面内查找高亮（overlay 层；T15-d）。
+/// 渲染页面内查找高亮（overlay 层；T15-d）。
     ///
     /// 全部匹配淡黄底、当前匹配橙底 + 描边（Chrome 习惯：半透明标记叠于文字上）。
     /// 用 `find_match_ranges` 缓存的文档坐标包围盒（与 `refresh_find_matches`
@@ -1255,99 +786,16 @@ impl BrowserApp {
         );
     }
 
-    /// 渲染标签溢出下拉面板（▾ 展开；overlay 层，覆盖页面内容）。
-    ///
-    /// 列出被隐藏标签的 favicon + 标题，悬停行高亮；点击切换到该标签
-    /// （命中测试走 `tab_overflow_row_at`，与面板矩形同源）。行数超过
-    /// `TAB_OVERFLOW_MAX_ROWS` 时截断（FIXME：滚动列表后续切片）。
-    fn render_tab_overflow_dropdown(
-        &mut self,
-        fills: &mut Vec<FillPrimitive>,
-        glyphs: &mut Vec<GlyphDraw>,
-        _width: u32,
-        font_size: f32,
-        s: f32,
-    ) {
-        if self.font_id.is_none() {
-            return;
-        }
-        let Some((px, py, pw, ph)) = self.tab_overflow_panel_rect() else {
-            return;
-        };
-        let border = s.max(1.0);
-        let radius = layout::AUTOCOMPLETE_DROPDOWN_RADIUS * s;
-        push_rounded_rect_fill(fills, px, py, pw, ph, radius, self.chrome_palette.separator);
-        push_rounded_rect_fill(
-            fills,
-            px + border,
-            py + border,
-            pw - 2.0 * border,
-            ph - 2.0 * border,
-            (radius - border).max(0.0),
-            self.chrome_palette.autocomplete_bg,
-        );
-
-        let row_h = layout::TAB_OVERFLOW_ROW_HEIGHT * s;
-        let icon_size = layout::TAB_ICON_SIZE * s;
-        let rows = self.tab_overflow_visible_rows();
-        for (i, tab_id) in self.tab_overflow_ids.iter().take(rows).enumerate() {
-            let row_y = py + i as f32 * row_h;
-            if self.pointer_in_rect(px, row_y, pw, row_h) {
-                fills.push(rect_fill(
-                    px + border,
-                    row_y,
-                    pw - 2.0 * border,
-                    row_h,
-                    self.chrome_palette.tab_hover_bg,
-                ));
-            }
-            let Some(tab) = self.shell.tabs().find(|t| t.id() == *tab_id) else {
-                continue;
-            };
-            let favicon_url = tab.url().or(Some("zero://newtab"));
-            let html_hint = Self::tab_html_hint(tab.url());
-            let icon_cx = px + 12.0 * s + icon_size * 0.5;
-            let cy = row_y + row_h * 0.5;
-            crate::tab_favicon::render_tab_favicon(
-                &mut self.font_loader,
-                glyphs,
-                *tab_id,
-                favicon_url,
-                html_hint,
-                icon_cx,
-                cy,
-                icon_size,
-                self.chrome_palette.page_hint,
-            );
-            let mut label = tab.title().or(tab.url()).unwrap_or("New Tab").to_string();
-            if tab.is_private() {
-                label = format!("无痕 · {label}");
-            }
-            let text_x = px + 12.0 * s + icon_size + 8.0 * s;
-            let text_area_w = pw - (text_x - px) - 12.0 * s;
-            let truncated = self.truncate_ui_text(&label, text_area_w.max(0.0), font_size);
-            self.draw_ui_text(
-                &truncated,
-                text_x,
-                row_y + (row_h - font_size) * 0.5,
-                font_size,
-                self.chrome_palette.address_bar_text,
-                glyphs,
-            );
-        }
-    }
-
     /// 渲染窗口控制按钮（最小化 / 最大化 / 关闭）
     fn render_window_controls(
         &mut self,
         fills: &mut Vec<FillPrimitive>,
         glyphs: &mut Vec<GlyphDraw>,
         width: u32,
-        tab_y: f32,
         s: f32,
     ) {
         let btn_w = layout::WINDOW_CONTROL_BTN_WIDTH * s;
-        let tab_bar_h = layout::TAB_BAR_HEIGHT * s;
+        let bar_h = self.top_bar_height_for(s);
         let x0 = self.window_controls_origin_x(width as f32, s);
         let icon = self.chrome_palette.window_control_icon;
         // 窗口图标描边 1px，与 CPU/GPU backend 一致（CPU 的 floor/ceil 取整对 1px 矩形无放大效应）。
@@ -1363,7 +811,7 @@ impl BrowserApp {
             };
 
             let cx = bx + btn_w / 2.0;
-            let cy = tab_y + tab_bar_h / 2.0;
+            let cy = bar_h / 2.0;
             let hover_size = layout::WINDOW_CONTROL_HOVER_SIZE * s;
             let hover_x = cx - hover_size * 0.5;
             let hover_y = cy - hover_size * 0.5;
@@ -1446,21 +894,28 @@ impl BrowserApp {
         }
     }
 
-    /// 渲染导航按钮（矢量图标，不依赖字体符号覆盖）
+    /// 渲染导航按钮（矢量图标，不依赖字体符号覆盖）。
+    /// 顶栏单行：y 从 0、行高为 TOP_BAR_HEIGHT，x 从侧栏右缘起（macOS 一体化
+    /// 标题栏时为 traffic lights 预留 inset）。
     fn render_nav_buttons(
         &mut self,
         fills: &mut Vec<FillPrimitive>,
         glyphs: &mut Vec<GlyphDraw>,
-        y: f32,
         _font_size: f32,
         s: f32,
     ) {
-        let x = layout::NAV_SECTION_LEADING_PAD * s;
+        let x = self.nav_buttons_origin_x();
         let btn_w = layout::NAV_BUTTON_WIDTH * s;
-        let btn_h = layout::ADDRESS_BAR_HEIGHT * s;
-        let cy = y + btn_h / 2.0;
+        let btn_h = self.top_bar_height_for(s);
+        let cy = btn_h / 2.0;
 
         let nav_icons = [
+            // 第 0 位：侧栏展开/收缩（方向随状态翻转）。
+            if self.sidebar_collapsed {
+                crate::ui_icons::Icon::ChevronRight
+            } else {
+                crate::ui_icons::Icon::ChevronLeft
+            },
             crate::ui_icons::Icon::ChevronLeft,
             crate::ui_icons::Icon::ChevronRight,
             // 加载中显示停止（X）图标，点击停止加载。
@@ -1475,14 +930,14 @@ impl BrowserApp {
         // smoke 断言面（app_smoke_state）从这里取同一结果（T4-I6）。
         let can_back = self.shell.active_tab().is_some_and(|tab| tab.can_go_back());
         let can_forward = self.shell.active_tab().is_some_and(|tab| tab.can_go_forward());
-        let nav_enabled = [can_back, can_forward, true, true];
+        let nav_enabled = [true, can_back, can_forward, true, true];
         let hover_diameter = layout::NAV_BUTTON_HOVER_DIAMETER * s;
 
         for (i, &icon) in nav_icons.iter().enumerate() {
             let bx = x + btn_w * i as f32;
             let cx = bx + btn_w / 2.0;
             let enabled = nav_enabled[i];
-            let hovered = enabled && self.pointer_in_rect(bx, y, btn_w, btn_h);
+            let hovered = enabled && self.pointer_in_rect(bx, 0.0, btn_w, btn_h);
             let pressed = hovered && self.left_button_down && enabled;
             if pressed {
                 push_circle_fill(fills, cx, cy, hover_diameter, self.chrome_palette.nav_button_pressed);
@@ -1522,12 +977,14 @@ impl BrowserApp {
         &text[b0..b1]
     }
 
-    /// 渲染书签栏
+    /// 渲染书签栏。维持横向布局，x 起点为侧栏宽（垂直标签侧栏占左缘全高）。
+    #[allow(clippy::too_many_arguments)]
     fn render_bookmarks_bar(
         &mut self,
         fills: &mut Vec<FillPrimitive>,
         glyphs: &mut Vec<GlyphDraw>,
         width: u32,
+        x_offset: f32,
         y: f32,
         s: f32,
     ) {
@@ -1536,24 +993,25 @@ impl BrowserApp {
         }
 
         let bar_h = layout::BOOKMARKS_BAR_HEIGHT * s;
+        let bar_w = (width as f32 - x_offset).max(0.0);
         fills.push(rect_fill(
-            0.0,
+            x_offset,
             y,
-            width as f32,
+            bar_w,
             bar_h,
             self.chrome_palette.bookmarks_bar_bg,
         ));
         fills.push(rect_fill(
-            0.0,
+            x_offset,
             y + bar_h - s.max(1.0),
-            width as f32,
+            bar_w,
             s.max(1.0),
             self.chrome_palette.separator,
         ));
 
         let font_size = layout::BOOKMARKS_BAR_FONT_SIZE * s;
         let icon_size = layout::BOOKMARKS_BAR_ICON_SIZE * s;
-        let mut bx = layout::BOOKMARKS_BAR_PAD_H * s;
+        let mut bx = x_offset + layout::BOOKMARKS_BAR_PAD_H * s;
         let item_h = (bar_h - 4.0 * s).max(0.0);
         let item_y = y + (bar_h - item_h) * 0.5;
         let icon_cy = y + bar_h * 0.5;
@@ -2142,7 +1600,8 @@ impl BrowserApp {
         }
 
         let (bar_x, _, bar_w, _) = self.address_bar_layout();
-        let dropdown_y = layout::TOOLBAR_HEIGHT * s;
+        // 下拉顶 = 顶栏底（与旧 toolbar_h 顶同语义：地址行下方展开）。
+        let dropdown_y = self.top_bar_height_for(s);
 
         let visible_count = self
             .autocomplete

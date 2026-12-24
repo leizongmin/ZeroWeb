@@ -84,20 +84,6 @@ impl BrowserApp {
             return;
         }
 
-        // Escape 收起标签溢出下拉（T18）。
-        if key == "Escape" && pressed && self.tab_overflow_open {
-            self.tab_overflow_open = false;
-            self.needs_redraw = true;
-            return;
-        }
-
-        // Escape 取消正在进行的标签拖拽。
-        if key == "Escape" && pressed && self.tab_drag.is_some() {
-            self.tab_drag = None;
-            self.needs_redraw = true;
-            return;
-        }
-
         // dnd-compat M3：Escape 取消页面拖放会话（HTML 规范取消步合成 dragleave +
         // dragend）。守卫与下方“停止加载”一致——菜单/查找栏/地址栏的更高优先级
         // Escape 语义先行；拖放会话存在时活动标签必不处于地址栏焦点（按下即失焦）。

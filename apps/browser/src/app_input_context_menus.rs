@@ -11,14 +11,17 @@ impl BrowserApp {
         let y_f = y as f32;
         let x_f = x as f32;
         let chrome_top = self.chrome_top_y_for(s);
-        let tab_y = layout::TAB_BAR_TOP_INSET * s;
-        let tab_strip_h = layout::TAB_STRIP_HEIGHT * s;
+        let sidebar_w = self.sidebar_width_for(s);
 
-        if y_f >= tab_y && y_f < tab_strip_h {
-            // T52：右键「+」按钮 → 新标签菜单（Chrome 行为）；先于标签命中——
-            // 按钮在标签条尾部，二者命中区不相交。
-            let new_tab_x = self.new_tab_button_x();
-            if x_f >= new_tab_x && x_f < new_tab_x + layout::NEW_TAB_BTN_WIDTH * s {
+        if x_f < sidebar_w {
+            // 侧栏（全高）：右键「新建标签页」行 → 新标签菜单（Chrome 行为）；
+            // 右键标签行 → 标签上下文菜单。行外空白不弹菜单。
+            if let Some((nx, ny, nw, nh)) = self.new_tab_row_rect()
+                && x_f >= nx
+                && x_f < nx + nw
+                && y_f >= ny
+                && y_f < ny + nh
+            {
                 self.show_new_tab_button_menu(x, y);
                 return;
             }
@@ -28,9 +31,9 @@ impl BrowserApp {
             return;
         }
 
-        let toolbar_h = layout::TOOLBAR_HEIGHT * s;
+        let toolbar_h = self.top_bar_height_for(s);
         // 书签栏区域右键：弹出书签上下文菜单（打开 / 复制链接 / 删除）。
-        if y_f >= toolbar_h && y_f < chrome_top {
+        if x_f >= sidebar_w && y_f >= toolbar_h && y_f < chrome_top {
             if let Some((url, title)) = self.bookmark_bar_item_at(x_f, s) {
                 self.show_bookmark_context_menu(url, title, x, y);
             }
@@ -776,7 +779,7 @@ impl BrowserApp {
         let s = self.scale_factor;
         let (bar_x, _, bar_w, _) = self.address_bar_layout();
 
-        let autocomplete_top = layout::TOOLBAR_HEIGHT * s;
+        let autocomplete_top = self.top_bar_height_for(s);
         let y_f = y as f32;
         let x_f = x as f32;
 
