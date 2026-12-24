@@ -551,6 +551,15 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 定谳：bilibili 首模块 exec 75-95ms ＝ 该模块是页面首个 module script，`sandbox.execute` 返回前的 **V8 微任务检查点**把此前 classic 脚本积压的页面 promise 续体一并排空（宿主回调计时归属到模块臂）。「动态导入未命中快速失败」优化前提不成立（resolve 本身 ~10ms 且为微任务归属），无优化可实施；module-timing 读数在多 module 页面应理解为「执行 + 检查点排空」复合值。
 - 浏览器侧可优化面收敛：module prelude/transform 35ms + 首动态导入 ~10ms + resolve glue 尾差 ≈ 50ms 量级；其余 ~1.4s 差距在①页面 bundle 本体执行（Chrome 同付，引擎差异面）②代理合成税 ~0.5s（架构级，账本）③渲染帧/网络。下一优先级转向 ③（帧相位：style 40-56ms/帧 × 装载期多帧）与网络相位测量（HTML 抓取 ~250ms 窗口）。
 
+## 追加：loadMs 墙钟分解定谳 + 跨批噪声模型校准（对全Session A/B 结论的元修正）
+
+- **load 语义统一**（timing-probe 墙钟对齐，同宿主 `Date.now()`）：CDP `Page.loadEventFired`（bench loadMs 计时点）与页内 `addEventListener('load')` 是**同一事件**——墙钟差 12ms（cdpLoad t0+3941 / 页内 t0+3953）。bench 指标诚实，无需修正；此前「页内 loadAt 2335ms 更早」是 initSource 时钟起点差异（t0=上下文创建 ~+500ms，非导航零点），非两个 load。
+- **权威墙钟时间线**（census + bench 交叉，nav begin 为零点）：0-520ms 文档/CSS/首屏 JS 抓取（**7 个首屏 JS 全部 508-524ms 完成**，h2 并发正常——网络非瓶颈，「网络相位 250ms」结论维持）；580-2190ms 页面 bundle 执行（6 个 >40KB 大臂连续排队：+580/632/953/1088/1122/2186，合计 ~1.6s）；2190-2840ms settle 尾巴（脚本 fetch 回调落定→突变→最后两个重渲染带 +2817/+2876 各 75ms，渲染会话静默后 `ready_for_load_event` 判真）；load 里程碑 +2839。装载后：非关键资源闸（`defer_noncritical_fetches`）到脚本阶段结束才开——67 张图 6.7s 才开始抓、8.6s 完成，不影响 loadMs。
+- **loadMs ≈ 抓取 0.5s + bundle 执行 1.6s + settle 尾 0.65s ≈ 2.8s（最快运行）**，bench 中位 3996ms 的额外 ~1.1s 是**跨批运行漂移**（同二进制同协议：census 轮 +2839 vs timing-probe 轮 +3941）；批内 3 样本散布仅 180ms（3857/4037/3996）。
+- **元修正（解释全 Session「A/B 无收益」模式）**：跨批对比在 ±1.1s 漂移带内对 <1s 的改动**不可判**——WithAttrs/WithVars/DOM 源惰性化/shim 税②③等轮次各自攻击 30-100ms 切片，跨批 bench_batch 中位数比较必然淹没在漂移里。后续验证纪律：**同批交错 A/B**（同时间窗内 A/B/A/B 交替 ≥4 样本对，只比批内差值），或只接受理论面 >1s 的改动做跨批验证。
+- **代理合成税量化修正**：此前「35k×15µs≈0.5s」来自临时 wrap 直测，与 tick census 归属（14/438 样本 ≈ 48ms）矛盾一个量级——wrap 直测改变了内联/优化形态，采样归属更可信：载体税实际 ≈ 50ms 量级。真实 distributed 税 = 953k 陷阱入口 × 每入口 prologue（内部键短路/收养检查/expando 快路/memo 查）≈ 0.1-0.3s，且前几轮快路刀已收走大头；进一步压榨（值面 memo/跳转表化）预期 <0.2s，风险/收益比劣化。
+- **剩余差距的正确分解**（loadMs ~2.8s 最快值 vs Chrome 0.6-2.2s，差 ~0.6-2s）：①bundle 执行 1.6s 中页面代码本体 ~1.2s（Chrome 同付，引擎差异 ≈ V8 代码缓存/编译策略，架构级）+ 浏览器侧 slice ~0.2-0.4s（IO shim `_compute` 逐 target gBCR、rectFromSel、陷阱 prologue 残余）；②settle 尾 0.65s（突变→重渲染带→静默判定的架构节奏，可压 ~0.3s 理论面）；③抓取 0.5s 已接近 h2 极限。**无单刀 >0.5s 的安全可实施项**——下一刀需在 IO shim 逐 target gBCR 批量化（IO._compute 16 ticks + rectFromSel 17 ticks ≈ 8% 执行时间）或 settle 判定提前（脚本阶段收尾立即静默检查）中选。
+
 
 
 
