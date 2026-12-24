@@ -26796,7 +26796,7 @@
       throw new TypeError("Constructor Animation requires 'new'");
     }
     this._effect = (effect === undefined) ? null : effect;
-    this._timeline = (timeline === undefined) ? null : timeline;
+    this._timeline = (timeline === undefined) ? _zwGetDocumentTimeline() : timeline;
     // M3-S2：effect 的 timing 反向持有 animation——getComputedTiming 的 localTime 依赖
     //（_zwEffComputedTiming(t) 读 t._animation）。
     if (this._effect && typeof this._effect === 'object' && this._effect._timing) {
@@ -27143,9 +27143,31 @@
   // 构造器/_finishNow/cancel 的 `this.currentTime = ...` 赋值经此路由，读面零漂移
   //（enumerable:true 同原 own enumerable 属性 for...in 可见性）。
   Object.defineProperty(Animation.prototype, 'currentTime', {
-    get: function () { return this._currentTime; },
+    get: function () {
+      // Web Animations §4.5.1：无 hold time 且 start time/timeline 已解析时按
+      // (timeline current time − start time) × playbackRate 计算。
+      if (this._startTime !== undefined && this._startTime !== null && this._timeline) {
+        var tl = null;
+        try { tl = this._timeline.currentTime; } catch (_eTl) { tl = null; }
+        if (tl !== null && tl !== undefined) {
+          var rate = (this._playbackRate === undefined ? 1 : Number(this._playbackRate));
+          if (isFinite(rate)) return (Number(tl) - Number(this._startTime)) * rate;
+        }
+      }
+      return this._currentTime;
+    },
     set: function (v) {
-      this._currentTime = v == null ? null : Number(v);
+      var nv = v == null ? null : Number(v);
+      if (nv !== null && this._startTime !== undefined && this._startTime !== null && this._timeline
+          && !this._zwTlSec) {
+        var tl2 = null;
+        try { tl2 = this._timeline.currentTime; } catch (_eTl2) { tl2 = null; }
+        var rate2 = (this._playbackRate === undefined ? 1 : Number(this._playbackRate));
+        if (tl2 !== null && tl2 !== undefined && isFinite(Number(tl2)) && rate2 !== 0 && isFinite(rate2)) {
+          this._startTime = Number(tl2) - nv / rate2;
+        }
+      }
+      this._currentTime = nv;
       if (this._zwRegId != null && this._currentTime != null && typeof __zw_js_anim_seek === 'function') {
         try { __zw_js_anim_seek(this._zwRegId, String(this._currentTime)); } catch (_eSeekCt) {}
       }

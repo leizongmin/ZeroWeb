@@ -129,9 +129,34 @@
   // Relink prototype chain (also repeated in microtask after part18 wrapper swapping).
   try { Object.setPrototypeOf(AnimProto, ET.prototype); } catch (_e) {}
   try { Object.setPrototypeOf(Anim, ET); } catch (_e) {}
+  function _zwAnimTimeNumber(v) {
+    if (v === undefined || v === null) return null;
+    if (typeof v === 'object' && typeof v._zwOmKind === 'function') {
+      if (v._zwOmKind() !== 'unit') throw new TypeError('Invalid CSSNumericValue for animation time');
+      var unit = String(v.unit || '');
+      if (unit === 's') return Number(v.value) * 1000;
+      if (unit === 'ms' || unit === 'number') return Number(v.value);
+      throw new TypeError('Invalid unit for animation time: ' + unit);
+    }
+    var n = Number(v);
+    if (n !== n) throw new TypeError('Invalid animation time');
+    return n;
+  }
   Object.defineProperty(AnimProto, 'startTime', {
     get: _defMeta(function () { _animBrand(this); return this._startTime === undefined ? null : this._startTime; }, 'get startTime', 0),
-    set: _defMeta(function (v) { _animBrand(this); this._startTime = (v === undefined || v === null) ? null : v; }, 'set startTime', 1),
+    set: _defMeta(function (v) {
+      _animBrand(this);
+      var nt = _zwAnimTimeNumber(v);
+      var prevCt = null;
+      try { prevCt = this.currentTime; } catch (_ePrev) { prevCt = this._currentTime; }
+      var hadStart = this._startTime !== undefined && this._startTime !== null;
+      this._startTime = nt;
+      // CSSAnimation 槽实例自有 currentTime 访问器，时间状态由槽状态机管理。
+      if (!Object.prototype.hasOwnProperty.call(this, 'currentTime')) {
+        if (nt !== null) this._currentTime = null;
+        else if (hadStart) this._currentTime = prevCt;
+      }
+    }, 'set startTime', 1),
     enumerable: true, configurable: true
   });
   Object.defineProperty(AnimProto, 'playbackRate', {
@@ -145,7 +170,27 @@
     set: _defMeta(function (v) { _animBrand(this); this._trigger = v === undefined ? null : v; }, 'set trigger', 1),
     enumerable: true, configurable: true
   });
-  _defGetter(AnimProto, 'overallProgress', function () { _animBrand(this); return null; });
+  _defGetter(AnimProto, 'overallProgress', function () {
+    _animBrand(this);
+    var eff = this._effect;
+    if (!eff || typeof eff !== 'object' || !eff._timing) return null;
+    var ct = this.currentTime;
+    if (ct === null || ct === undefined) return null;
+    if (typeof eff._timing._animation === 'object' && eff._timing._animation && typeof eff._timing._animation._zwTimingRefresh === 'function') {
+      try { eff._timing._animation._zwTimingRefresh(); } catch (_eOprR) {}
+    }
+    var timing = eff._timing;
+    var duration = (timing.duration === 'auto' || timing.duration === undefined || timing.duration === null) ? 0 : Number(timing.duration);
+    var iterations = timing.iterations;
+    var activeDuration = (duration === 0 || iterations === 0) ? 0 : duration * iterations;
+    var delay = Number(timing.delay) || 0;
+    var endDelay = Number(timing.endDelay) || 0;
+    var endTime = Math.max(delay + activeDuration + endDelay, 0);
+    if (endTime === 0) return Number(ct) < 0 ? 0 : 1;
+    if (!isFinite(endTime)) return 0;
+    var p = Number(ct) / endTime;
+    return Math.min(1, Math.max(0, p));
+  });
   ['finish', 'cancel', 'remove'].forEach(function (t) {
     var prop = 'on' + t;
     var slot = '_zwOn_' + t;
