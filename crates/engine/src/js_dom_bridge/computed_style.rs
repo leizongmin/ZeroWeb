@@ -1618,6 +1618,7 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         // ── will-change（R2720）── CSS Will Change 列表（空 Vec / Auto → auto）。
         "will-change" => will_change_to_css(&style.will_change),
         // ── clip-path（R2721）── CSS Masking basic-shape 函数（none / inset / circle / ellipse / polygon）。
+        "clip" => clip_rect_to_css(&style.clip, font_size_px),
         "clip-path" => clip_path_to_css(&style.clip_path, font_size_px),
         // clip-rule：css-masking-1 §the-clip-rule 关键字计算值（`nonzero |
         // evenodd`，初值 nonzero；driving: clip-rule-computed 2 子测 +
@@ -5424,6 +5425,21 @@ fn shape_outside_basic_shape_to_css(c: &ClipPathValue, font_size_px: f64) -> Str
             geometry_box_keyword(geometry)
         ),
         other => clip_path_to_css(other, font_size_px),
+    }
+}
+
+/// CSS clip: `auto` | `rect(top, right, bottom, left)` with `<length>|auto` parts.
+fn clip_rect_to_css(v: &zero_css_parser::values::ClipRectValue, font_size_px: f64) -> String {
+    use zero_css_parser::values::{ClipRectValue, LengthValue};
+    match v {
+        ClipRectValue::Auto => "auto".to_string(),
+        ClipRectValue::Rect(t, r, b, l) => {
+            let one = |lv: &LengthValue| match lv {
+                LengthValue::Auto => "auto".to_string(),
+                other => length_to_css(other, font_size_px),
+            };
+            format!("rect({}, {}, {}, {})", one(t), one(r), one(b), one(l))
+        }
     }
 }
 

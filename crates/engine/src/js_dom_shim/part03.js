@@ -28476,6 +28476,7 @@
         // 保形透传（k283 同形），引擎 ② 混合臂端点预合成消费。
         // https://drafts.csswg.org/css-text-3/#text-indent-property
         var _zwIsSp = _zp === 'text-indent' || _zp === 'letter-spacing' || _zp === 'word-spacing';
+        var _zwIsClip = _zp === 'clip';
         // 刀k38411（wptfyi-css，2026-12-23）：css-backgrounds composition 九长手
         // 入引擎合成分类——border-image 三长手与 mask-border 三长手同文法同解析器
         //（逐槽同型求和，animation.rs 域门＋compose 三臂＋换道名单已备）、
@@ -28491,10 +28492,10 @@
           _zp === 'border-top-right-radius' || _zp === 'border-bottom-left-radius' ||
           _zp === 'border-bottom-right-radius' || _zp === 'background-position' ||
           _zp === 'background-size';
-        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && !_zwIsTo && !_zwIsFsa && !_zwIsFvs && !_zwIsPal && !_zwIsOp && !_zwIsOpa && !_zwIsTx && !_zwIsSp && !_zwIsBg && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
+        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && !_zwIsTo && !_zwIsFsa && !_zwIsFvs && !_zwIsPal && !_zwIsOp && !_zwIsOpa && !_zwIsTx && !_zwIsSp && !_zwIsClip && !_zwIsBg && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
         var _u = _ops[0];
         for (var _oi = 1; _oi < _ops.length; _oi++) { if (_ops[_oi] !== _u) { _u = ''; break; } }
-        if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl || _zwIsTo || _zwIsFsa || _zwIsFvs || _zwIsPal || _zwIsOp || _zwIsTx || _zwIsSp || _zwIsBg) && _u === '') { _zwMbMixed = true; continue; }
+        if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl || _zwIsTo || _zwIsFsa || _zwIsFvs || _zwIsPal || _zwIsOp || _zwIsTx || _zwIsSp || _zwIsClip || _zwIsBg) && _u === '') { _zwMbMixed = true; continue; }
         if (_u !== 'add' && _u !== 'accumulate') { _zwEngOk = false; break; }
         if (_zwUniOp === '') { _zwUniOp = _u; }
         else if (_zwUniOp !== _u) { _zwEngOk = false; break; }
@@ -30613,8 +30614,9 @@
           }
           if (/rem$/i.test(v) && !_zwFsCtxDone) { _zwFsCtxDone = true; _zwFsCtx = _zwFsPxContext(sel, handle); }
           var c = _zwAnimAddValues(_zwUc[pk], v, (_zwFsCtx && _zwFsCtx.r) || 0);
-          if (c === null) return null;
-          dst[k] = c;
+          // Web Animations §5.4.4: if addition is undefined for the value type,
+          // the composite operation falls back to replace for that property.
+          dst[k] = (c === null) ? v : c;
         } else {
           // 刀 k330：font-size replace 帧端点 px 化——同动画含 font-size add/accumulate
           // 帧（_zwOps 域）才触发（混合 op 连续插值需要同域端点形）；纯 replace

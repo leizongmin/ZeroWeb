@@ -958,6 +958,39 @@ pub(crate) fn compose_animation_value(
         // text-indent-composition 块 1（underlying 100% add 50px→150px）got
         // 恒缺 100% 项。均匀 add 域（全帧同 op）数学等价性：帧间 lerp 与
         // U⊕ 合成顺序无关（% /px 通道独立线性）。
+        "clip" => {
+            use zero_css_parser::values::{ClipRectValue, LengthValue, parse_clip};
+            let (Some(uc), Some(vc)) = (parse_clip(u), parse_clip(animated)) else {
+                return animated.to_string();
+            };
+            let add_len = |a: &LengthValue, b: &LengthValue| -> Option<LengthValue> {
+                match (a, b) {
+                    (LengthValue::Px(x), LengthValue::Px(y)) => Some(LengthValue::Px(x + y)),
+                    (LengthValue::Auto, LengthValue::Auto) => Some(LengthValue::Auto),
+                    _ => None,
+                }
+            };
+            let show = |lv: &LengthValue| match lv {
+                LengthValue::Px(v) => format!("{}px", format_interp_num(*v)),
+                LengthValue::Auto => "auto".to_string(),
+                _ => String::new(),
+            };
+            match (uc, vc) {
+                (ClipRectValue::Auto, ClipRectValue::Auto) => "auto".to_string(),
+                (ClipRectValue::Rect(ut, ur, ub, ul), ClipRectValue::Rect(vt, vr, vb, vl)) => match (
+                    add_len(&ut, &vt),
+                    add_len(&ur, &vr),
+                    add_len(&ub, &vb),
+                    add_len(&ul, &vl),
+                ) {
+                    (Some(t), Some(r), Some(b), Some(l)) => {
+                        format!("rect({}, {}, {}, {})", show(&t), show(&r), show(&b), show(&l))
+                    }
+                    _ => animated.to_string(),
+                },
+                _ => animated.to_string(),
+            }
+        }
         "text-indent" => {
             let Some((ucore, uh, uel)) = zero_style_system::property::apply::split_text_indent_keywords(u) else {
                 return animated.to_string();
@@ -2280,6 +2313,11 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
             (Some(f), Some(s)) => format!("{:.4}", lerp(f, s, t).max(1.0)),
             _ if t >= 0.5 => to.to_string(),
             _ => from.to_string(),
+        },
+        "clip" => match interpolate_clip_rect(from, to, t) {
+            Some(v) => v,
+            None if t >= 0.5 => to.to_string(),
+            None => from.to_string(),
         },
         "letter-spacing" | "word-spacing" => match interpolate_spacing_lp(property, from, to, t) {
             Some(v) => v,
@@ -3892,6 +3930,7 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
             let ta = parse_f64(to)?;
             Some(format!("{:.4}", lerp(fa, ta, t).max(1.0)))
         }
+        "clip" => interpolate_clip_rect(from, to, t),
         // r80 刀 R2：text-decoration-color 进色对臂（css-text-decor-3
         // §text-decoration-color-property <color> 值域可插值；generator 端点
         // rgba 对同 parse_color_strict 域）。
@@ -5740,6 +5779,37 @@ fn svg_presentation_anim_css(name: &str, value: &str) -> Option<String> {
 /// '0px'）——两属性零点串形异构，per-property 分形不得互串（P2F 防护）。
 /// em/%/calc 端点任一侧拒 → None 调用方回落（strict = CT 拒登记静态跳终值
 /// css-transitions-1 §starting-of-transitions；loose = 离散翻转）。
+/// clip: `auto | rect(top, right, bottom, left)` (css-masking-1 §clip-property).
+/// Rect components interpolate independently when both sides are the same kind
+/// (px↔px linear, auto↔auto stays auto); mixed rect/auto or component kinds
+/// fall back to discrete flip.
+fn interpolate_clip_rect(from: &str, to: &str, t: f64) -> Option<String> {
+    use zero_css_parser::values::{ClipRectValue, LengthValue, parse_clip};
+    let pair = (parse_clip(from)?, parse_clip(to)?);
+    match pair {
+        (ClipRectValue::Auto, ClipRectValue::Auto) => Some("auto".to_string()),
+        (ClipRectValue::Rect(ft, fr, fb, fl), ClipRectValue::Rect(tt, tr, tb, tl)) => {
+            let one = |a: &LengthValue, b: &LengthValue| -> Option<String> {
+                match (a, b) {
+                    (LengthValue::Px(x), LengthValue::Px(y)) => {
+                        Some(format!("{}px", format_interp_num(lerp(*x, *y, t))))
+                    }
+                    (LengthValue::Auto, LengthValue::Auto) => Some("auto".to_string()),
+                    _ => None,
+                }
+            };
+            Some(format!(
+                "rect({}, {}, {}, {})",
+                one(&ft, &tt)?,
+                one(&fr, &tr)?,
+                one(&fb, &tb)?,
+                one(&fl, &tl)?
+            ))
+        }
+        _ => None,
+    }
+}
+
 fn interpolate_spacing_lp(property: &str, from: &str, to: &str, t: f64) -> Option<String> {
     let parse = |s: &str| -> Option<(f64, f64)> {
         if s.trim().eq_ignore_ascii_case("normal") {
@@ -7980,6 +8050,7 @@ impl AnimationClock {
                             | "letter-spacing"
                             | "word-spacing"
                             | "text-indent"
+                            | "clip"
                             | "mask-border-slice"
                             | "mask-border-width"
                             | "mask-border-outset"
@@ -9379,6 +9450,9 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
                     LengthValue::Px(px.max(0.0))
                 });
             }
+        }
+        "clip" => {
+            zero_style_system::property::apply::apply_property_value(style, name, value);
         }
         "opacity" => {
             if let Some(v) = parse_f64(value) {
