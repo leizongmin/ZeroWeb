@@ -26823,10 +26823,16 @@
       updates.playbackRate = _finite('playbackRate', options.playbackRate);
     }
     var ovr = t._zwOvr || (t._zwOvr = {});
+    var animT = t._animation || null;
+    var prevStateT = null;
+    if (animT && typeof animT.playState === 'string') prevStateT = animT.playState;
     for (var k in updates) {
       if (!Object.prototype.hasOwnProperty.call(updates, k)) continue;
       t[k] = updates[k];
       ovr[k] = 1;
+    }
+    if (animT && prevStateT !== null && typeof animT._zwSyncTimeState === 'function') {
+      animT._zwSyncTimeState(prevStateT);
     }
     return this.getTiming();
   };
@@ -26861,9 +26867,17 @@
     }
     this._originTime = (options && typeof options === 'object' && options.originTime != null)
       ? Number(options.originTime) : 0;
+    this._zwCacheValid = false;
+    this._zwCacheVal = 0;
   }
   DocumentTimeline.prototype.getCurrentTime = function () {
-    return (typeof _perfNow === 'function' ? _perfNow() : 0) - this._originTime;
+    if (!this._zwCacheValid) {
+      this._zwCacheVal = (typeof _perfNow === 'function' ? _perfNow() : 0) - this._originTime;
+      this._zwCacheValid = true;
+      var self = this;
+      _defer(function () { self._zwCacheValid = false; });
+    }
+    return this._zwCacheVal;
   };
   Object.defineProperty(DocumentTimeline.prototype, 'currentTime', {
     get: function () { return this.getCurrentTime(); },
@@ -26879,7 +26893,145 @@
     if (_zwDefaultTimeline === null) _zwDefaultTimeline = new DocumentTimeline({ originTime: 0 });
     return _zwDefaultTimeline;
   }
+  try { globalThis.__zwGetDocumentTimeline = _zwGetDocumentTimeline; } catch (_eGdt) {}
 
+  function _zwAnimNewReady(anim) {
+    var resolveReady = null, rejectReady = null;
+    var p = new Promise(function (res, rej) { resolveReady = res; rejectReady = rej; });
+    try { p.catch(function () {}); } catch (_eCatchR) {}
+    anim._readyP = p;
+    anim._resolveReady = resolveReady;
+    anim._rejectReady = rejectReady;
+    anim._readySettled = false;
+    anim._readyResolved = false;
+    return p;
+  }
+  function _zwAnimResolveReady(anim) {
+    if (anim._readySettled) return;
+    anim._readySettled = true;
+    anim._readyResolved = true;
+    try { if (typeof anim._resolveReady === 'function') anim._resolveReady(anim); } catch (_eResR) {}
+  }
+  function _zwAnimRejectReady(anim, err) {
+    if (anim._readySettled) return;
+    anim._readySettled = true;
+    anim._readyResolved = true;
+    try { if (typeof anim._rejectReady === 'function') anim._rejectReady(err); } catch (_eRejR) {}
+  }
+  function _zwAnimNewFinished(anim) {
+    var resolveFn = null, rejectFn = null;
+    var p = new Promise(function (res, rej) { resolveFn = res; rejectFn = rej; });
+    try { p.catch(function () {}); } catch (_eCatchF) {}
+    anim._finishedP = p;
+    anim._resolveFinish = resolveFn;
+    anim._rejectFinish = rejectFn;
+    anim._finishSettled = false;
+    return p;
+  }
+  function _zwAnimResolveFinished(anim) {
+    if (anim._finishSettled) return;
+    anim._finishSettled = true;
+    try { if (typeof anim._resolveFinish === 'function') anim._resolveFinish(anim); } catch (_eResF) {}
+  }
+  function _zwAnimRejectFinished(anim, err) {
+    if (anim._finishSettled) return;
+    anim._finishSettled = true;
+    try { if (typeof anim._rejectFinish === 'function') anim._rejectFinish(err); } catch (_eRejF) {}
+  }
+  function _zwAnimPlayStateNow(anim) {
+    if (anim._zwTlSec || anim._zwAutoPlay) return anim._playState;
+    return _zwAnimComputePlayState(anim);
+  }
+  function _zwAnimScheduleOnfinish(anim, ctOverride) {
+    if (anim._zwTlSec || anim._zwOnfinishScheduled) return;
+    anim._zwOnfinishScheduled = true;
+    var evCt = ctOverride;
+    if (evCt === undefined) {
+      evCt = anim._zwOnfinishCt;
+      if (evCt === undefined) evCt = anim._currentTime;
+    }
+    _defer(function () {
+      anim._zwOnfinishScheduled = false;
+      if (_zwAnimPlayStateNow(anim) !== 'finished') return;
+      if (typeof anim.onfinish === 'function') {
+        var tl = null;
+        try { tl = anim._timeline ? anim._timeline.currentTime : null; } catch (_eOfTl) { tl = null; }
+        try { anim.onfinish({ type: 'finish', target: anim, currentTime: evCt, timelineTime: tl }); } catch (_eOf) {}
+      }
+    });
+  }
+  function _zwAnimScheduleOncancel(anim) {
+    if (anim._zwTlSec || anim._zwOncancelScheduled) return;
+    anim._zwOncancelScheduled = true;
+    _defer(function () {
+      _defer(function () {
+        anim._zwOncancelScheduled = false;
+        if (typeof anim.oncancel === 'function') {
+          var tl = null;
+          try { tl = anim._timeline ? anim._timeline.currentTime : null; } catch (_eOcTl) { tl = null; }
+          try {
+            anim.oncancel({ type: 'cancel', target: anim, currentTime: null, timelineTime: tl });
+          } catch (_eOc) {}
+        }
+      });
+    });
+  }
+  function _zwAnimReattachEngine(anim, ct) {
+    if (!anim || !anim._zwRegSpec || typeof __zw_js_anim_register !== 'function') return false;
+    try {
+      var nid = Number(__zw_js_anim_register(String(anim._zwRegSel || ''), String(anim._zwRegHnd || ''), anim._zwRegSpec) || 0) || null;
+      if (!nid) return false;
+      anim._zwRegId = nid;
+      if (ct !== undefined && ct !== null && typeof __zw_js_anim_seek === 'function') {
+        try { __zw_js_anim_seek(String(nid), String(ct)); } catch (_eRSk) {}
+      }
+      return true;
+    } catch (_eRAtt) { return false; }
+  }
+  function _zwAnimScheduleFinishUpdate(anim) {
+    if (anim._zwTlSec || anim._zwFinishUpdScheduled) return;
+    anim._zwFinishUpdScheduled = true;
+    _defer(function () {
+      anim._zwFinishUpdScheduled = false;
+      if (anim._zwTlSec) return;
+      var st = _zwAnimPlayStateNow(anim);
+      if (st === 'finished') {
+        if (!anim._finishSettled) _zwAnimResolveFinished(anim);
+        _zwAnimScheduleOnfinish(anim);
+      }
+    });
+  }
+  Animation.prototype._zwSyncTimeState = function (prevState) {
+    if (this._zwTlSec) return;
+    if (this._zwAutoPlay) {
+      var ct = null;
+      try { ct = this.currentTime; } catch (_eStCt) { ct = this._currentTime; }
+      if (ct === null || ct === undefined) {
+        this._playState = 'idle';
+      } else if (this._pendingPause || this._playState === 'paused') {
+        this._playState = 'paused';
+      } else {
+        var rate = _zwAnimEffectiveRate(this);
+        var end = _zwAnimEffectEndTime(this);
+        if (!rate) this._playState = 'running';
+        else if (rate > 0) this._playState = (ct >= end) ? 'finished' : 'running';
+        else this._playState = (ct <= 0) ? 'finished' : 'running';
+      }
+    }
+    var now = _zwAnimPlayStateNow(this);
+    if (now === 'finished') {
+      if (prevState !== 'finished' && !this._pendingPause) {
+        this._zwOnfinishCt = this._currentTime;
+        _zwAnimScheduleFinishUpdate(this);
+      }
+    } else if (prevState === 'finished') {
+      if (this._finishSettled) _zwAnimNewFinished(this);
+      this._zwOnfinishScheduled = false;
+    }
+  };
+  Animation.prototype._zwResolveReadyNow = function () {
+    if (!this._zwTlSec) _zwAnimResolveReady(this);
+  };
   function Animation(effect, timeline) {
     if (!(this instanceof Animation)) {
       throw new TypeError("Constructor Animation requires 'new'");
@@ -26900,6 +27052,10 @@
     this._pendingPlay = false;
     this._pendingPause = false;
     this._pendingPlaybackRate = null;
+    this._holdActive = false;
+    this._zwExplicitSeek = false;
+    this._zwOnfinishScheduled = false;
+    this._zwOncancelScheduled = false;
     this._zwAutoPlay = false;
     this._cancelled = false;
     this._committed = false;
@@ -26907,13 +27063,8 @@
     this.oncancel = null;
     this.onremove = null;
     this._appliedProps = null;
-    var self = this;
-    var resolveReady;
-    this._readyP = new Promise(function (r) { resolveReady = r; });
-    this._resolveReady = resolveReady;
-    var resolveFinish;
-    this._finishedP = new Promise(function (r) { resolveFinish = r; });
-    this._resolveFinish = resolveFinish;
+    _zwAnimNewReady(this);
+    _zwAnimNewFinished(this);
   }
   // k173（wptfyi-dom，2026-12-04）：Animation.prototype id 真 accessor——WPT webidl
   // setter-argument「String attribute setter」4F 根因：gOPD(Animation.prototype,'id')
@@ -27014,6 +27165,7 @@
       self._pendingPlay = false;
       self._pendingPause = false;
       self._pending = false;
+      _zwAnimResolveReady(self);
       if (self._pendingPlaybackRate != null) {
         self._playbackRate = Number(self._pendingPlaybackRate);
         self._pendingPlaybackRate = null;
@@ -27027,98 +27179,137 @@
     if (atTime !== undefined && atTime !== null) dur = Number(atTime);
     self.currentTime = dur;
     self._applyEndState(false);
-    self._resolveFinish(self);
-    if (typeof self.onfinish === 'function') {
-      try { self.onfinish({ type: 'finish', target: self, currentTime: self.currentTime }); } catch (_e) {}
-    }
+    _zwAnimResolveFinished(self);
+    self._zwOnfinishCt = dur;
+    _zwAnimScheduleOnfinish(self, dur);
   };
   Animation.prototype.play = function () {
     var self = this;
+    self._zwExplicitSeek = false;
+    var prevState = _zwAnimPlayStateNow(self);
     var rate = _zwAnimEffectiveRate(self);
     var effEnd = _zwAnimEffectEndTime(self);
     var ct = null;
     try { ct = self.currentTime; } catch (_ePlCt) { ct = self._currentTime; }
-    var wasFinished = self._zwTlSec ? (self._playState === 'finished')
-      : (_zwAnimComputePlayState(self) === 'finished');
-    if (wasFinished) {
-      self._finishedP = new Promise(function (r) { self._resolveFinish = r; });
-      self._committed = false;
+    if (!self._zwTlSec) {
+      var hadPending = !!(self._pendingPlay || self._pendingPause || self._pending);
+      var redundantPlay = (prevState === 'running' && !hadPending);
+      var needNewReady = ((self._readyResolved || self._readySettled) || self._cancelled)
+        && !redundantPlay && !hadPending && !self._pendingPause;
+      if (needNewReady) _zwAnimNewReady(self);
     }
     self._cancelled = false;
     self._playState = 'running';
-    self._pendingPlay = true;
     self._pendingPause = false;
+    self._pendingPlay = true;
     self._pending = true;
-    var rewound = false;
     if (ct === null || ct === undefined
         || (rate > 0 && ct >= effEnd) || (rate < 0 && ct <= 0)) {
       ct = (rate < 0) ? effEnd : 0;
-      rewound = true;
     }
-    if (!self._zwTlSec) {
-      self._startTime = null;
-      self._currentTime = ct;
-    } else if (rewound) {
-      self._currentTime = ct;
-    }
+    self._startTime = null;
+    self._currentTime = ct;
     if (self._zwAutoPlay) {
       if (!rate) self._playState = 'running';
       else if (rate > 0) self._playState = (ct >= effEnd) ? 'finished' : 'running';
       else self._playState = (ct <= 0) ? 'finished' : 'running';
     }
-    self._resolveReady(self);
-    if (self._zwRegId != null && typeof __zw_js_anim_playpause === 'function') {
+    self._zwSyncTimeState(prevState);
+    var reattachedNow = false;
+    if (self._zwRegId == null && self._zwRegSpec) {
+      reattachedNow = _zwAnimReattachEngine(self, ct);
+    }
+    if (self._zwRegId != null && typeof __zw_js_anim_seek === 'function') {
+      try { __zw_js_anim_seek(self._zwRegId, String(ct)); } catch (_ePlSk) {}
+    }
+    if (self._zwRegId != null && !reattachedNow && typeof __zw_js_anim_playpause === 'function') {
       try { __zw_js_anim_playpause(self._zwRegId, '0', String(Date.now())); } catch (_eJsPlay) {}
     }
     _defer(function () {
       if (self._zwTlSec) return;
       if (self._pendingPlay) {
+        var tl = null;
+        if (self._timeline) { try { tl = self._timeline.currentTime; } catch (_eTlp) { tl = null; } }
+        if (tl === null || tl === undefined) return;
         self._pendingPlay = false;
         self._pending = false;
         if (self._pendingPlaybackRate != null) {
           self._playbackRate = Number(self._pendingPlaybackRate);
           self._pendingPlaybackRate = null;
         }
-        if ((self._startTime === undefined || self._startTime === null) && self._timeline) {
-          var tl = null;
-          try { tl = self._timeline.currentTime; } catch (_eTlp) { tl = null; }
+        if (self._startTime === undefined || self._startTime === null) {
           var r2 = (self._playbackRate === undefined ? 1 : Number(self._playbackRate));
-          if (tl !== null && tl !== undefined && r2 !== 0 && isFinite(r2)) {
-            var c2 = (self._currentTime === undefined || self._currentTime === null) ? 0 : Number(self._currentTime);
-            self._startTime = Number(tl) - c2 / r2;
-          }
+          var c2 = (self._currentTime === undefined || self._currentTime === null) ? 0 : Number(self._currentTime);
+          if (r2 !== 0 && isFinite(r2)) self._startTime = Number(tl) - c2 / r2;
+          else self._startTime = Number(tl);
         }
-      }
-      if (self._zwAutoPlay && !self._cancelled && self._playState === 'running'
-          && !self._pendingPause) {
-        self._finishNow();
+        _zwAnimResolveReady(self);
+        if (self._zwAutoPlay && !self._cancelled && self._playState === 'running' && !self._pendingPause) {
+          _defer(function () {
+            if (self._zwAutoPlay && !self._cancelled && !self._pendingPlay
+                && !self._pendingPause && self._pendingPlaybackRate == null
+                && !self._zwExplicitSeek
+                && self._playState === 'running' && Number(self._playbackRate) > 0) {
+              self._finishNow();
+            }
+          });
+        }
       }
     });
   };
   Animation.prototype.pause = function () {
     var self = this;
     if (!self._zwTlSec) {
+      var prevState = _zwAnimPlayStateNow(self);
       var ct = null;
       try { ct = self.currentTime; } catch (_ePzCt) { ct = self._currentTime; }
-      if (ct !== null && ct !== undefined) self._currentTime = ct;
+      var rate0 = _zwAnimEffectiveRate(self);
+      var end0 = _zwAnimEffectEndTime(self);
+      if (ct === null || ct === undefined) {
+        if (rate0 < 0 && !isFinite(end0)) {
+          throw new (globalThis.DOMException || DOMException || Error)('Cannot pause an infinite animation with negative playbackRate', 'InvalidStateError');
+        }
+        ct = rate0 < 0 ? end0 : 0;
+      }
+      self._currentTime = ct;
       self._startTime = null;
+      var hadPending = !!(self._pendingPlay || self._pendingPause || self._pending);
+      if (!hadPending && !self._pendingPlay && !self._pendingPause
+          && (self._readyResolved || self._readySettled)) {
+        _zwAnimNewReady(self);
+      }
       self._pendingPause = true;
       self._pendingPlay = false;
       self._pending = true;
+      self._playState = 'paused';
+      self._zwSyncTimeState(prevState);
       _defer(function () {
         if (self._pendingPause) {
+          var tl = null;
+          if (self._timeline) { try { tl = self._timeline.currentTime; } catch (_ePzTl) { tl = null; } }
+          if (tl === null || tl === undefined) return;
           self._pendingPause = false;
           self._pending = false;
-          self._resolveReady(self);
+          _zwAnimResolveReady(self);
         }
       });
+    } else {
+      self._playState = 'paused';
     }
-    self._playState = 'paused';
     if (self._zwRegId != null && typeof __zw_js_anim_playpause === 'function') {
       try { __zw_js_anim_playpause(self._zwRegId, '1', String(Date.now())); } catch (_eJsPz) {}
     }
   };
   Animation.prototype.cancel = function () {
+    var err = null;
+    try { err = new (globalThis.DOMException || DOMException || Error)('The animation was canceled', 'AbortError'); }
+    catch (_eCnlErr) { err = new Error('The animation was canceled'); }
+    if (!this._zwTlSec) {
+      if (!this._readySettled) _zwAnimRejectReady(this, err);
+      _zwAnimNewReady(this);
+      _zwAnimRejectFinished(this, err);
+      _zwAnimNewFinished(this);
+    }
     this._cancelled = true;
     this._playState = 'idle';
     this._pending = false;
@@ -27135,8 +27326,9 @@
       try { __zw_js_anim_cancel(this._zwRegId); } catch (_eJsCxl) {}
     }
     this._zwRegId = null;
-    if (typeof this.oncancel === 'function') {
-      try { this.oncancel({ type: 'cancel', target: this }); } catch (_e) {}
+    if (!this._zwTlSec) {
+      this._zwExplicitSeek = false;
+      _zwAnimScheduleOncancel(this);
     }
   };
   Animation.prototype.updatePlaybackRate = function (rate) {
@@ -27386,7 +27578,7 @@
     get: function () {
       // Web Animations §4.5.1：无 hold time 且 start time/timeline 已解析时按
       // (timeline current time − start time) × playbackRate 计算。
-      if (this._startTime !== undefined && this._startTime !== null && this._timeline) {
+      if (!this._holdActive && this._startTime !== undefined && this._startTime !== null && this._timeline) {
         var tl = null;
         try { tl = this._timeline.currentTime; } catch (_eTl) { tl = null; }
         if (tl !== null && tl !== undefined) {
@@ -27398,40 +27590,47 @@
     },
     set: function (v) {
       var nv = _zwAnimCoerceTime(v);
+      var prevState = (this._readyP && !this._zwTlSec) ? _zwAnimPlayStateNow(this) : null;
       if (nv === null) {
         var hasHold = this._currentTime !== null && this._currentTime !== undefined;
         var hasStart = this._startTime !== undefined && this._startTime !== null && this._timeline;
         if (!this._zwTlSec && (hasHold || hasStart)) {
           throw new TypeError('Cannot set currentTime to unresolved while current time is resolved');
         }
-      } else if (this._startTime !== undefined && this._startTime !== null && this._timeline
-          && !this._zwTlSec) {
-        var tl2 = null;
-        try { tl2 = this._timeline.currentTime; } catch (_eTl2) { tl2 = null; }
+      }
+      if (!this._zwTlSec && this._pendingPlaybackRate != null) {
+        this._playbackRate = Number(this._pendingPlaybackRate);
+        this._pendingPlaybackRate = null;
+      }
+      if (nv !== null) {
         var rate2 = (this._playbackRate === undefined ? 1 : Number(this._playbackRate));
-        if (tl2 !== null && tl2 !== undefined && isFinite(Number(tl2)) && rate2 !== 0 && isFinite(rate2)) {
-          this._startTime = Number(tl2) - nv / rate2;
+        if (this._startTime !== undefined && this._startTime !== null && this._timeline
+            && !this._zwTlSec && rate2 !== 0 && isFinite(rate2)) {
+          var tl2 = null;
+          try { tl2 = this._timeline.currentTime; } catch (_eTl2) { tl2 = null; }
+          if (tl2 !== null && tl2 !== undefined && isFinite(Number(tl2))) {
+            this._startTime = Number(tl2) - nv / rate2;
+            this._holdActive = false;
+          }
+        } else if (!this._zwTlSec && (rate2 === 0 || this._startTime === null || this._startTime === undefined)) {
+          this._holdActive = true;
         }
       }
       if (!this._zwTlSec) {
-        if (this._pendingPlaybackRate != null) {
-          this._playbackRate = Number(this._pendingPlaybackRate);
-          this._pendingPlaybackRate = null;
-        }
-        if (this._pendingPlay || this._pendingPause) {
-          this._pendingPlay = false;
+        if (this._pendingPause) {
           this._pendingPause = false;
           this._pending = false;
-        }
-        if (nv !== null && this._zwAutoPlay && !this._pending) {
-          var rate3 = (this._playbackRate === undefined ? 1 : Number(this._playbackRate));
-          var end3 = _zwAnimEffectEndTime(this);
-          if (!rate3) this._playState = 'running';
-          else if (rate3 > 0) this._playState = nv >= end3 ? 'finished' : 'running';
-          else this._playState = nv <= 0 ? 'finished' : 'running';
+          if (typeof this._zwResolveReadyNow === 'function') this._zwResolveReadyNow();
         }
       }
       this._currentTime = nv;
+      if (this._readyP && !this._zwTlSec) this._zwExplicitSeek = true;
+      if (this._readyP && !this._zwTlSec && typeof this._zwSyncTimeState === 'function') {
+        this._zwSyncTimeState(prevState);
+      }
+      if (this._zwRegId == null && this._cancelled && this._zwRegSpec && nv != null) {
+        _zwAnimReattachEngine(this, nv);
+      }
       if (this._zwRegId != null && this._currentTime != null && typeof __zw_js_anim_seek === 'function') {
         try { __zw_js_anim_seek(this._zwRegId, String(this._currentTime)); } catch (_eSeekCt) {}
       }
@@ -27459,8 +27658,7 @@
   });
   Object.defineProperty(Animation.prototype, 'playState', {
     get: function () {
-      if (this._zwTlSec || this._zwAutoPlay) return this._playState;
-      return _zwAnimComputePlayState(this);
+      return _zwAnimPlayStateNow(this);
     },
     configurable: true,
   });
@@ -28320,7 +28518,10 @@
             }
           }
         } catch (_zwSynE) { /* 合成失败按缺端点原样登记（v2 行为） */ }
-        anim._zwRegId = Number(__zw_js_anim_register(String(sel || ''), String(handle || ''), JSON.stringify(_zwSpec)) || 0) || null;
+        anim._zwRegSpec = JSON.stringify(_zwSpec);
+        anim._zwRegSel = String(sel || '');
+        anim._zwRegHnd = String(handle || '');
+        anim._zwRegId = Number(__zw_js_anim_register(String(sel || ''), String(handle || ''), anim._zwRegSpec) || 0) || null;
         // 刀k321 守卫面：引擎合成模式暂存（add/accumulate 端点预合成/合成分类
         // 是 start 期快照——setKeyframes 换帧不随帧重算，该形跳过重登记
         // FIXME(setkf-composite)；undefined 由 JS 序列化面恒 falsy 直通）。
