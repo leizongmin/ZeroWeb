@@ -25895,6 +25895,14 @@
   function _applyKeyframeProps(props, sel, handle) {
     // 把单关键帧 dict 的 CSS 属性写入元素 inline style。跳过 meta 键；camelCase→kebab（复用 _styleDeclName）。
     if (!props || typeof props !== 'object') return;
+    var moId = null, moOld = null;
+    try {
+      if (typeof _mo_id === 'function') moId = _mo_id(handle, sel);
+      if (moId != null && typeof _mo_any_wants_attr_old === 'function'
+          && _mo_any_wants_attr_old(moId, 'style') && typeof _mo_read_attr === 'function') {
+        moOld = _mo_read_attr(sel, handle, 'style');
+      }
+    } catch (_eMoPre) {}
     for (var propName in props) {
       if (!Object.prototype.hasOwnProperty.call(props, propName)) continue;
       if (propName === 'offset' || propName === 'computedOffset' || propName === 'easing' || propName === 'composite') continue;
@@ -25911,7 +25919,7 @@
         try { __zw_set_style(sel, cssProp, val); } catch (_e) {}
       }
     }
-    _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style' });
+    _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style', oldValue: moOld });
   }
 
   function _zwEndStateFromNormalized(kfs) {
@@ -27133,25 +27141,48 @@
         }
       }
       try { cs = globalThis.getComputedStyle(target); } catch (_eCs) { cs = null; }
+      var _resolveCssVars = function (rawText) {
+        var sV = String(rawText), guardV = 0;
+        if (sV.indexOf('var(') < 0) return sV;
+        while (guardV++ < 5 && sV.indexOf('var(') >= 0) {
+          var nextV = sV.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*((?:[^()]|\([^()]*\))*?))?\)/g,
+            function (_mV, nmV, fbV) {
+              var rvV = '';
+              try { if (cs) rvV = String(cs.getPropertyValue(nmV) || ''); } catch (_eVar1) {}
+              if (!rvV && target && target.style) {
+                try { rvV = String(target.style.getPropertyValue(nmV) || ''); } catch (_eVar2) {}
+              }
+              if (rvV !== '') return rvV;
+              return fbV != null ? fbV.trim() : '';
+            });
+          if (nextV === sV) break;
+          sV = nextV;
+        }
+        return sV;
+      };
       for (var pi = 0; pi < props.length; pi++) {
         var prop = props[pi];
         var mapped = logicalMap[prop] || prop;
         var cssName = _cssPropName(mapped);
         var raw = rawProps[prop];
+        var rawStr = (raw !== undefined && raw !== null) ? String(raw) : '';
+        var rawResolved = rawStr ? _resolveCssVars(rawStr) : '';
         var val = '';
         if (prop === 'transform' && isFinished) {
-          val = (raw !== undefined && raw !== null) ? String(raw) : '';
+          val = rawResolved;
         } else if (prop === 'lineHeight' || prop === 'line-height') {
-          if (raw !== undefined && raw !== null && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e)?$/i.test(String(raw).trim())) val = String(raw).trim();
+          if (rawStr && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e)?$/i.test(rawStr.trim())) val = rawStr.trim();
         }
         if (!val && prop.indexOf('--') === 0) {
           if (cs) { try { val = String(cs.getPropertyValue(String(prop)) || ''); } catch (_eCv) { val = ''; } }
-          if (!val && raw !== undefined && raw !== null) val = String(raw);
+          if (!val && rawResolved) val = rawResolved;
         }
+        if (!val && mapped !== prop && rawResolved) val = rawResolved;
+        if (!val && rawStr.indexOf('var(') >= 0 && rawResolved) val = rawResolved;
         if (!val && cs) {
           try { val = String(cs.getPropertyValue(cssName) || ''); } catch (_eCv2) { val = ''; }
         }
-        if (!val && raw !== undefined && raw !== null) val = String(raw);
+        if (!val && rawResolved) val = rawResolved;
         if (!val) continue;
         if ((prop === 'margin' || prop === 'padding') && cs) {
           var sides = ['Top', 'Right', 'Bottom', 'Left'];
