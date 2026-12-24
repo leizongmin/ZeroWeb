@@ -91,6 +91,17 @@ page: el.someUnmigratedProp
 
 **身份桥边界记录**（S-A.1 钉测实证）：`unique_selector_for_node` 派生选择器经 shim querySelector 重解析到同一节点 ✓（无结构 pending 窗口内）；`__zw_get_attr_handle`（handle 域回调）对该选择器恒空——selector/handle 双域回调不可混用（首轮实现误用经钉测定位）。
 
+### §5.2 S-A.2 载体路由 flip 否证（2026-12-25 A/B 实测，已回退）
+
+**实施尝试**：载体值属性块（namespaceURI 臂后）插路由 flip 臂——`__ZW_NATIVE_ROUTE=1` 时 className/id 读经 `__zwNativeElFor(sel)`（`__zw_native_query_selector` 派生原生对象 + per-sel 缓存）走原生 accessor。
+
+**A/B 实测否证**：route ON 下 shim-proxy 读 **102/65ms vs OFF 60ms（劣化）**。根因：shim 既有 `_classCache`/`_zwRawIds` 写穿缓存使 className 读 ≈30-50ns（缓存命中），而 flip 路径（SVG 门 + 对象缓存查找 + 原生 accessor memo 查（String key 分配））≈150-250ns——**shim 级缓存已快于原生路由读**。原生 accessor 的 2-3x 优势仅在**无 shim 缓存的读面**成立（S-B.0 直读形态已实证 18-19ms vs shim 57ms）。
+
+**策略修正（RFC §5.1 增补）**：路由 flip 的目标面修正为「无 shim 级缓存的通用 API」——`getAttribute(name)` 泛化 wire（无 per-key JS 缓存）、低频复杂 API——而非 className/id 等已有写穿缓存的反射属性。反射属性的原生化收益要等 S-C 原生写面落地后（写路径同步原生缓存，读路径直读）——排序依赖再次指向 S-C。
+
+**同轮其他落地**：js_worker flag 注入顺序修正（原 shim 装载后置位 → 引导臂装载时读不到 → `__zwNativeDoc` 永不外布的生产 bug，bench ON 臂空转暴露；改 shim 装载前置位 ✓ 实测外布生效）；reset 臂 `__zwNativeRouteReset` 缓存清钩子（为后续路由增量预留）；`ccprobe` 逐读 wire 计数法（探针定缓存命中/穿透的有效工具，沉淀 target/classcache-probe.mjs 形态）。
+
+
 
 ## 6. 风险
 

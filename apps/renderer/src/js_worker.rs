@@ -3293,10 +3293,12 @@ fn js_worker_main(
                     if raf_frame_driven_enabled() {
                         let _ = sandbox.execute("globalThis.__ZW_RAF_FRAME_DRIVEN = true;");
                     }
-                    // S-A.0：原生路由实验面 flag **shim 重装载前置位**（引导臂装载时读）。
+                    // S-A.0：原生路由实验面 flag **shim 重装载前置位**（引导臂装载时读）；
+                    // S-A.2 路由对象缓存随换代清（sel→原生对象映射随快照换代失效）。
                     if native_route_enabled() {
                         let _ = sandbox.execute("globalThis.__ZW_NATIVE_ROUTE = 1;");
                     }
+                    let _ = sandbox.execute("globalThis.__zwNativeRouteReset && globalThis.__zwNativeRouteReset();");
                     if let Err(e) = sandbox.execute(generate_js_dom_shim()) {
                         tracing::error!("JS DOM shim reinit failed after document reset: {e}");
                     }
