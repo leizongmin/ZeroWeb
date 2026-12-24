@@ -738,3 +738,10 @@ shards:
     fetch: "fetch-wpt-media-recorder"
     fetch_scripts: ""
     time_limit: 1800
+  # 2026-12-24：Built-in AI Web APIs（ai/ 200+ 文件、560 子测分母；Prompt/Summarizer/
+  # Writer/Rewriter/Proofreader/Detector/Translator/Embedder/DecisionModel）。
+  - name: ai
+    suites: "ai"
+    fetch: "fetch-wpt-ai"
+    fetch_scripts: ""
+    time_limit: 1800

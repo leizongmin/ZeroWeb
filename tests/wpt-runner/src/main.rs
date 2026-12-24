@@ -19,6 +19,7 @@ mod test262_worker_host;
 mod testharness;
 mod testharness_aam;
 mod testharness_accname;
+mod testharness_ai;
 mod testharness_console;
 mod testharness_cookies;
 mod testharness_cookiestore;
@@ -139,6 +140,7 @@ Commands:
   testharness-webusb Run imported webusb/ testharness cases (WICG WebUSB API)
   testharness-webvtt Run imported webvtt/ testharness cases (W3C WebVTT)
   testharness-media-recorder Run imported mediacapture-record/ testharness cases (W3C MediaStream Recording)
+  testharness-ai Run imported ai/ testharness cases (Built-in AI Web APIs)
   testharness-wasm  Run pinned WebAssembly (wasm/jsapi) window testharness cases (page-wasm goal M1 / DC-1)
   testharness-wasm-core  Run imported wasm/core + wasm/webapi testharness corpus
                        (wasm-compat goal M1 / DC-2)
@@ -741,6 +743,9 @@ fn run_main() {
         }),
         "testharness-media-recorder" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_media_recorder::run_media_recorder_cases(wpt_root, filter)
+        }),
+        "testharness-ai" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_ai::run_ai_cases(wpt_root, filter)
         }),
         "testharness-mediacapture-streams" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_webrtc::run_mediacapture_streams_cases(wpt_root, filter)

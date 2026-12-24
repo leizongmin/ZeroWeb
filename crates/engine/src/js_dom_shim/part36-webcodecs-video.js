@@ -442,6 +442,17 @@
     return { width: w, height: h, data: buf };
   }
 
+  // ===== Bitmap wire materialization (shared contract with part05) =====
+  function _zwBitmapWireOf(src) {
+    if (!src || src._closed === true) return '';
+    var raw = String(src._zwBitmapWire || '');
+    if (raw.indexOf('__zwlazy:') === 0 && typeof __zw_canvas_op === 'function') {
+      try { raw = String(__zw_canvas_op('0', 'decodeImageBitmap', raw.slice(9))); } catch (_eBw) { raw = ''; }
+    }
+    if (raw && raw.indexOf('!zwdecfail') !== 0) src._zwBitmapWire = raw;
+    return raw;
+  }
+
   // Extract RGBA pixels from a CanvasImageSource (ImageBitmap, OffscreenCanvas, HTMLCanvasElement, HTMLImageElement, SVGImageElement, HTMLVideoElement)
   function _extractCanvasImageSource(src) {
     if (!src || typeof src !== 'object') {

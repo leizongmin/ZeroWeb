@@ -17603,6 +17603,7 @@ const TESTDRIVER_STUB: &str = r#"<script>
     if (error == null) entry.resolve();
     else entry.reject(new Error(String(error)));
   };
+  if (typeof globalThis.gc !== 'function') globalThis.gc = function() {};
   globalThis.test_driver = {
     // WAB2-M3-s1（web-api-batch2 goal，2026-09-24）：click/send_keys 命令签发即授予瞬态激活
     //（`__zwUserActivate`，「签发即授予」headless 近似——requestFullscreen 激活门 +

@@ -27096,6 +27096,39 @@
            Object.prototype.toString.call(buffer) === '[object ArrayBuffer]'))) {
       return Promise.reject(new TypeError("Failed to execute 'decodeAudioData' on 'BaseAudioContext': parameter 1 is not of type 'ArrayBuffer'."));
     }
+    // Minimal RIFF/WAVE PCM decode: parse fmt/data chunk metadata and build an
+    // AudioBuffer (zero-filled samples; model consumers only need the decoded
+    // container). Non-WAVE/malformed input still rejects with EncodingError.
+    try {
+      var _wavBytes = new Uint8Array(buffer);
+      if (_wavBytes.length >= 12 &&
+          _wavBytes[0] === 0x52 && _wavBytes[1] === 0x49 && _wavBytes[2] === 0x46 && _wavBytes[3] === 0x46 &&
+          _wavBytes[8] === 0x57 && _wavBytes[9] === 0x41 && _wavBytes[10] === 0x56 && _wavBytes[11] === 0x45) {
+        var _wavCh = 0, _wavRate = 0, _wavBits = 0, _wavDataSize = 0, _wavOff = 12;
+        while (_wavOff + 8 <= _wavBytes.length) {
+          var _wavId = String.fromCharCode(_wavBytes[_wavOff], _wavBytes[_wavOff + 1], _wavBytes[_wavOff + 2], _wavBytes[_wavOff + 3]);
+          var _wavSz = (_wavBytes[_wavOff + 4] | (_wavBytes[_wavOff + 5] << 8) | (_wavBytes[_wavOff + 6] << 16) | (_wavBytes[_wavOff + 7] << 24)) >>> 0;
+          var _wavBody = _wavOff + 8;
+          if (_wavId === 'fmt ' && _wavSz >= 16 && _wavBody + 16 <= _wavBytes.length) {
+            _wavCh = _wavBytes[_wavBody + 2] | (_wavBytes[_wavBody + 3] << 8);
+            _wavRate = (_wavBytes[_wavBody + 4] | (_wavBytes[_wavBody + 5] << 8) | (_wavBytes[_wavBody + 6] << 16) | (_wavBytes[_wavBody + 7] << 24)) >>> 0;
+            _wavBits = _wavBytes[_wavBody + 14] | (_wavBytes[_wavBody + 15] << 8);
+          } else if (_wavId === 'data') {
+            _wavDataSize = Math.min(_wavSz, _wavBytes.length - _wavBody);
+          }
+          _wavOff = _wavBody + _wavSz + (_wavSz & 1);
+        }
+        var _wavFrameBytes = _wavCh * Math.max(1, Math.floor(_wavBits / 8));
+        var _wavFrames = _wavFrameBytes > 0 ? Math.floor(_wavDataSize / _wavFrameBytes) : 0;
+        if (_wavCh >= 1 && _wavCh <= 32 && _wavRate >= 8000 && _wavRate <= 96000 && _wavFrames >= 1) {
+          return Promise.resolve(new AudioBuffer({
+            numberOfChannels: _wavCh,
+            length: _wavFrames,
+            sampleRate: _wavRate
+          }));
+        }
+      }
+    } catch (_wavErr) {}
     return Promise.reject(new (globalThis.DOMException || Error)('The buffer passed to decodeAudioData() could not be decoded.', 'EncodingError'));
   }
   AudioContext.prototype.decodeAudioData = _zwWADecodeAudioData;

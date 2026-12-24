@@ -9448,7 +9448,7 @@
   // externalResourcesRequired 属性忽略（SVG2 已废弃；断言面 onload 到达即
   // 通过）。spec href 优先、xlink:href 回落（R34xx errSrc 同序）。
   function _zwStartConnectedSvgImage(el, connected, tagHint) {
-    if (!connected || !el) return;
+    if (!el) return;
     var tag = '';
     if (typeof tagHint === 'string') {
       tag = tagHint;
@@ -9462,6 +9462,8 @@
       }
     }
     if (String(tag || el.tagName || '').toUpperCase() !== 'IMAGE') return;
+    // SVG <image> loads its referenced resource even while its SVG subtree is
+    // detached (e.g. built via createElementNS before being connected).
     var _siNs = '';
     try {
       _siNs = (el.__zwHandle && _nsHandles[el.__zwHandle] && _nsHandles[el.__zwHandle].namespace) ? String(_nsHandles[el.__zwHandle].namespace) : '';

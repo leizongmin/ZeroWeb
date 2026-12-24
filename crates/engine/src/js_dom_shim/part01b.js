@@ -2016,6 +2016,9 @@
           };
         }
       } catch (_eReuseReg) {}
+      // window.open 消费瞬态用户激活（测试工具 consumeTransientUserActivation
+      // 依赖该副作用；与 requestFullscreen/剪贴板同源状态）。
+      try { _zwTransientActive = false; } catch (_eOpenConsume) {}
       return _zwOpenWin;
     } catch (_eOpen) {
       // 刀k292（wptfyi-html）：URL parse failure 的 SyntaxError 须穿透本函数级
