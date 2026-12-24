@@ -28381,6 +28381,8 @@
         // 混合 op 帧族（composition 页 chain replace↔add）走 _zwMbMixed 帧级
         // composite 保形透传（k283 同形），引擎 ② 混合臂端点预合成消费。
         var _zwIsOp = _zp === 'offset-path';
+        // opacity 加法/composite 在引擎查询层按动画栈动态合成（raw 不先钳制）。
+        var _zwIsOpa = _zp === 'opacity';
         // 刀 k38362（wptfyi-css，2026-12-21）：transform 六属性入引擎合成分类——
         // css-transforms-2 §15 逐属性加法（transform 列表拼接/accumulate 逐位、
         // rotate 轴角、scale 逐轴乘、translate 逐槽、perspective m34 和+none=∞、
@@ -28419,7 +28421,7 @@
           _zp === 'border-top-right-radius' || _zp === 'border-bottom-left-radius' ||
           _zp === 'border-bottom-right-radius' || _zp === 'background-position' ||
           _zp === 'background-size';
-        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && !_zwIsTo && !_zwIsFsa && !_zwIsFvs && !_zwIsPal && !_zwIsOp && !_zwIsTx && !_zwIsSp && !_zwIsBg && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
+        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && !_zwIsTo && !_zwIsFsa && !_zwIsFvs && !_zwIsPal && !_zwIsOp && !_zwIsOpa && !_zwIsTx && !_zwIsSp && !_zwIsBg && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
         var _u = _ops[0];
         for (var _oi = 1; _oi < _ops.length; _oi++) { if (_ops[_oi] !== _u) { _u = ''; break; } }
         if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl || _zwIsTo || _zwIsFsa || _zwIsFvs || _zwIsPal || _zwIsOp || _zwIsTx || _zwIsSp || _zwIsBg) && _u === '') { _zwMbMixed = true; continue; }
@@ -28431,6 +28433,7 @@
         _zwEngComp = _zwMbMixed ? '' : _zwUniOp;
         _zwEngUnd = {};
         for (var _zp2 in _zwPropOps) {
+          if (_zp2 === 'opacity') { _zwEngUnd[_zp2] = ''; continue; }
           try {
             // k377：sizing 六属性 und 预读走 'cascade' 口径（gCS 第三参）——
             // used echo 折叠把 `height:10%` 折成布局 px、auto/min-content 折成
@@ -28833,6 +28836,7 @@
           // JSON 序列化丢弃 undefined（rs 侧缺省 replace，刀前行为恒等）。
           comp: _zwEngComp || undefined,
           und: _zwEngUnd || undefined,
+          ord: (typeof anim._zwSeq === 'number' && isFinite(anim._zwSeq)) ? anim._zwSeq : undefined,
           // 刀 k265b：iterationComposite accumulate 透传（web-animations-2 §3.4
           // iteration composite——第 i 迭代端点 V ⊕ (i×T) 累加，Rust AnimationConfig
           // iteration_composite 门承载 tick 期变体插值）。undefined 由 JSON 序列化

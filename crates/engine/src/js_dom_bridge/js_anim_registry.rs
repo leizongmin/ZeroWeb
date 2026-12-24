@@ -83,6 +83,10 @@ struct JsAnimEntry {
     /// 全局方向（k321：setKeyframes 换帧端点表重算复算 flip 门需要；setKeyframes
     /// 不改 timing——spec §dom-keyframeeffect-setkeyframes 只换 keyframes）。
     direction: AnimationDirectionValue,
+    /// 动画创建序（shim `_zwSeq`；persist 重挂后仍按原创建序参与效果栈合成）。
+    order: f64,
+    /// 动画级 composite 操作（用于 opacity 跨动画动态栈合成）。
+    composition: AnimationCompositionValue,
 }
 
 thread_local! {
@@ -158,6 +162,7 @@ pub fn register(sel: Option<&str>, hnd: Option<&str>, spec_json: &str) -> u64 {
     // 刀 k265b：iterationComposite accumulate 透传（web-animations-2 §3.4——shim
     // spec `ic` 字段；缺省/其他值 false = replace，刀前行为恒等）。
     let iteration_composite = spec.get("ic").and_then(Json::as_str) == Some("accumulate");
+    let order = spec.get("ord").and_then(json_f64).unwrap_or(0.0);
     let mut underlying_values = std::collections::HashMap::new();
     if let Some(und) = spec.get("und").and_then(Json::as_object) {
         for (k, v) in und {
@@ -210,7 +215,7 @@ pub fn register(sel: Option<&str>, hnd: Option<&str>, spec_json: &str) -> u64 {
                 direction: direction.clone(),
                 fill_mode,
                 current_time: 0.0,
-                composition,
+                composition: composition.clone(),
                 underlying_values,
                 iteration_composite,
             },
@@ -236,6 +241,8 @@ pub fn register(sel: Option<&str>, hnd: Option<&str>, spec_json: &str) -> u64 {
             flip_pairs,
             segments,
             direction,
+            order,
+            composition,
         })
     });
     id
@@ -643,6 +650,7 @@ fn query_core(
     }
     let now = MONOTONIC_START.elapsed().as_secs_f64();
     let mut latest: Option<String> = None;
+    let mut opacity_stack: Option<f64> = None;
     // 刀 k38349（wptfyi-css，2026-12-19）：死简写查询名逐长手批量合成（ANIM 姊妹臂
     // 见 cssa_registry `query_core` 同刀注）。WAI keyframes 经注册端 ingest 展开
     // 为长手 points，tick 产长手名流——简写查询名按名匹配恒 miss → 动画值不进
@@ -703,15 +711,22 @@ fn query_core(
             if shorthand_ser.is_some() {
                 return;
             }
-            for e in entries.borrow().iter() {
-                let matches = if let Some(s) = sel {
-                    e.sel.as_deref() == Some(s)
-                } else {
-                    e.hnd.as_deref() == hnd
-                };
-                if !matches {
-                    continue;
-                }
+            let entries_borrow = entries.borrow();
+            let mut matched: Vec<&JsAnimEntry> = entries_borrow
+                .iter()
+                .filter(|e| {
+                    if let Some(s) = sel {
+                        e.sel.as_deref() == Some(s)
+                    } else {
+                        e.hnd.as_deref() == hnd
+                    }
+                })
+                .collect();
+            if prop == "opacity" {
+                // 按动画创建序合成效果栈（persist 重挂不得改变 composite order）。
+                matched.sort_by(|a, b| a.order.partial_cmp(&b.order).unwrap_or(std::cmp::Ordering::Equal));
+            }
+            for e in matched {
                 // 求值时间：hold（含 delay 的 local time）冻结；running 墙钟推进。
                 // k320/R6910：关键帧 `revert` 端点 WAAPI 通道补解析——start 时无
                 // 元素样式（underlying=None），首咨询持 base 时对活跃动画实例的
@@ -769,7 +784,25 @@ fn query_core(
                     }
                     let fallback = point_fallback(e, &p.name, &p.value, prog, open_interval);
                     if !fallback {
-                        latest = Some(p.value);
+                        if prop == "opacity" {
+                            if let Ok(raw) = p.value.trim().parse::<f64>() {
+                                let base_val = opacity_stack.unwrap_or(base.opacity);
+                                let composed = if matches!(
+                                    e.composition,
+                                    AnimationCompositionValue::Add | AnimationCompositionValue::Accumulate
+                                ) {
+                                    base_val + raw
+                                } else {
+                                    raw
+                                };
+                                opacity_stack = Some(composed);
+                                latest = Some(format!("{:.4}", composed));
+                            } else {
+                                latest = Some(p.value);
+                            }
+                        } else {
+                            latest = Some(p.value);
+                        }
                     }
                 }
             }

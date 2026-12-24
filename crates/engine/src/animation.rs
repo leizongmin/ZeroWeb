@@ -310,9 +310,17 @@ pub fn apply_timing_function(t: f64, tf: &TimingFunctionValue) -> f64 {
             let n = (*n).max(1) as f64;
             match pos {
                 Some(StepPosition::Start) => (((t * n).floor() + 1.0) / n).min(1.0),
-                Some(StepPosition::Both) if t <= 0.0 => 0.0,
-                Some(StepPosition::Both) if t >= 1.0 => 1.0,
-                Some(StepPosition::Both) => ((t * n).ceil() / n).min(1.0),
+                Some(StepPosition::Both) => {
+                    let jumps = n + 1.0;
+                    let mut step = (t * n).floor() + 1.0;
+                    if t >= 0.0 && step < 0.0 {
+                        step = 0.0;
+                    }
+                    if t <= 1.0 && step > jumps {
+                        step = jumps;
+                    }
+                    step / jumps
+                }
                 Some(StepPosition::None) => {
                     let m = (n - 1.0).max(1.0);
                     ((t * m).round() / m).clamp(0.0, 1.0)
@@ -1764,8 +1772,16 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
             None => from.to_string(),
         },
         "opacity" => {
-            let from_f = parse_f64(from).unwrap_or(1.0);
-            let to_f = parse_f64(to).unwrap_or(1.0);
+            let parse_opacity_ep = |s: &str| -> Option<f64> {
+                let t = s.trim();
+                if let Some(p) = t.strip_suffix('%') {
+                    p.trim().parse::<f64>().ok().map(|v| v / 100.0)
+                } else {
+                    t.parse::<f64>().ok()
+                }
+            };
+            let from_f = parse_opacity_ep(from).unwrap_or(1.0);
+            let to_f = parse_opacity_ep(to).unwrap_or(1.0);
             format!("{:.4}", lerp(from_f, to_f, t))
         }
         // R3882：`background` 简写常见于 @keyframes（如 `from { background: green }`），
