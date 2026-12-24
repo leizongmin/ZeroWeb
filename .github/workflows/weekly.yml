@@ -34,7 +34,8 @@ permissions:
 
 concurrency:
   group: weekly-build
-  cancel-in-progress: true
+  # 新触发的对账排队等待前一轮完成，不取消正在运行的对账。
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always

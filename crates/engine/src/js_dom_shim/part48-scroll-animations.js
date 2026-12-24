@@ -220,12 +220,12 @@
     var source = tl.source;
     if (!source || !_isElement(source) || !_isConnected(source)) return null;
     if (!_isScrollContainer(source)) return null;
-    var physical = _resolveAxisName(source, tl._zwAxis || 'block');
+    var physical = (tl._zwResolvedAxis === 'x' || tl._zwResolvedAxis === 'y') ? tl._zwResolvedAxis : _resolveAxisName(source, tl._zwAxis || 'block');
+    if (typeof globalThis.__zwScrollAxisScrollable === 'function' && !globalThis.__zwScrollAxisScrollable(source, physical)) return null;
     var size = physical === 'x' ? _scrollSize(source, 'width') : _scrollSize(source, 'height');
-    var client = 0;
-    try { client = physical === 'x' ? (source.clientWidth || 0) : (source.clientHeight || 0); } catch (_eCl2) {}
+    var client = 0; try { client = physical === 'x' ? (source.clientWidth || 0) : (source.clientHeight || 0); } catch (_eCl2) {}
     var range = size - client;
-    if (!(range > 0)) return 0;
+    if (!(range > 0)) return null;
     var off = 0;
     try { off = physical === 'x' ? (Number(source.scrollLeft) || 0) : (Number(source.scrollTop) || 0); } catch (_eOff) {}
     if (_axisInverted(source, physical)) off = -off;
@@ -314,9 +314,10 @@
     var subject = tl._zwSubject;
     if (!subject || !_isElement(subject) || !_isConnected(subject)) return null;
     if (_computed(subject, 'display').toLowerCase() === 'none') return null;
-    var scroller = _findScrollAncestor(subject);
+    var _resolved = (typeof globalThis.__zwScrollResolveAncestorSource === 'function') ? globalThis.__zwScrollResolveAncestorSource(subject, tl._zwAxis || 'block') : null;
+    var scroller = _resolved ? _resolved.source : _findScrollAncestor(subject);
     if (!scroller) return null;
-    var physical = _resolveAxisName(scroller, tl._zwAxis || 'block');
+    var physical = _resolved ? _resolved.physical : _resolveAxisName(scroller, tl._zwAxis || 'block');
     var sRect, tRect;
     try { sRect = scroller.getBoundingClientRect(); tRect = subject.getBoundingClientRect(); } catch (_eVr) { return null; }
     if (!sRect || !tRect) return null;
@@ -1622,8 +1623,7 @@
   function _rangeStartFor(anim, rate) { var rg = _animRangeCoords(anim) || {}, v = rate < 0 ? rg.end : rg.start; return isFinite(v) ? v : (rate < 0 ? 100 : 0); }
   function _syncRangeStartTime(anim) {
     if (!anim || !anim._zwScrollEnabled || anim._playState !== 'running') return;
-    anim._zwStartVal = _rangeStartFor(anim, (typeof anim._zwPlaybackRate === 'number' && isFinite(anim._zwPlaybackRate)) ? anim._zwPlaybackRate : 1);
-    anim._zwStartSet = true;
+    anim._zwStartVal = _rangeStartFor(anim, (typeof anim._zwPlaybackRate === 'number' && isFinite(anim._zwPlaybackRate)) ? anim._zwPlaybackRate : 1); anim._zwStartSet = true;
   }
   function _animRangeCoords(anim) {
     var tl = anim && anim._timeline;
@@ -1646,7 +1646,7 @@
     try {
       var source = tl && tl.source;
       if (source && _isElement(source) && _isConnected(source)) {
-        var ph = _resolveAxisName(source, tl._zwAxis || 'block');
+        var ph = (tl._zwResolvedAxis === 'x' || tl._zwResolvedAxis === 'y') ? tl._zwResolvedAxis : _resolveAxisName(source, tl._zwAxis || 'block');
         var sz = ph === 'x' ? _scrollSize(source, 'width') : _scrollSize(source, 'height');
         var cl = ph === 'x' ? (Number(source.clientWidth) || 0) : (Number(source.clientHeight) || 0);
         fullPx = sz - cl;

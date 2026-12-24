@@ -31,13 +31,7 @@
   }
   function _direction(el) { return (_cs(el, 'direction') || 'ltr').toLowerCase(); }
   function _resolveAxis(el, axis) {
-    var wm = _writingMode(el);
-    var vertical = wm.indexOf('vertical') === 0 || wm.indexOf('sideways') === 0;
-    if (axis === 'x') return 'x';
-    if (axis === 'y') return 'y';
-    if (axis === 'block') return vertical ? 'x' : 'y';
-    if (axis === 'inline') return vertical ? 'y' : 'x';
-    return 'y';
+    return _resolveAxisWithWM(axis, _writingModeFull(el));
   }
   function _axisInverted(el, physical) {
     var wm = _writingMode(el);
@@ -53,16 +47,183 @@
     }
     return false;
   }
-  function _isScroller(el) {
-    if (!_isEl(el) || !el.isConnected) return false;
-    try { if (globalThis.document && el === globalThis.document.scrollingElement) return true; } catch (_eRootSc) {}
-    var disp = _cs(el, 'display').toLowerCase();
-    if (disp === 'none' || disp === 'inline' || disp === 'contents') return false;
-    var ox = _cs(el, 'overflow-x').toLowerCase() || _cs(el, 'overflow').toLowerCase();
-    var oy = _cs(el, 'overflow-y').toLowerCase() || _cs(el, 'overflow').toLowerCase();
-    function ok(v) { return v === 'auto' || v === 'scroll' || v === 'hidden' || v === 'overlay'; }
-    return ok(ox) || ok(oy);
+  // Logical overflow / single-axis scroll container helpers. CSSOM may not expose
+  // overflow-block/overflow-inline via computed style, so fall back to inline and
+  // matched CSSStyleRule declarations (same strategy as scroll-padding lookup).
+  function _inlineDecl(el, prop) {
+    try {
+      var st = el && el.style;
+      if (!st) return '';
+      var v = st.getPropertyValue ? st.getPropertyValue(prop) : '';
+      if (!v) {
+        var camel = prop.replace(/-([a-z])/g, function (_m, c) { return c.toUpperCase(); });
+        if (st[camel] != null) v = st[camel];
+      }
+      return String(v == null ? '' : v).trim();
+    } catch (_eInl) { return ''; }
   }
+  var _ruleDeclCache = new WeakMap(), _effOverflowCache = new WeakMap();
+  function _elDeclKey(el) {
+    try { return String(el.className || '') + '|' + String(el.id || '') + '|' + String(el.style && el.style.cssText || ''); } catch (_eDk) { return ''; }
+  }
+  function _ruleDecl(el, prop) {
+    if (!el || typeof el !== 'object') return '';
+    var key0 = _elDeclKey(el);
+    var ent = _ruleDeclCache.get(el);
+    if (!ent) { ent = Object.create(null); _ruleDeclCache.set(el, ent); }
+    var hit = ent[prop];
+    if (hit && hit.k === key0) return hit.v;
+    var val = '';
+    try {
+      var sheets = globalThis.document && globalThis.document.styleSheets || [];
+      for (var si = 0; si < sheets.length; si++) {
+        var rules = null;
+        try { rules = sheets[si].cssRules || []; } catch (_eRl) { rules = []; }
+        for (var ri = 0; ri < rules.length; ri++) {
+          var ru = rules[ri], rs = ru && ru.style;
+          if (!ru || !rs || !ru.selectorText || !_ruleMatchesEl(el, ru.selectorText)) continue;
+          var rv = rs.getPropertyValue ? rs.getPropertyValue(prop) : '';
+          if (!rv) {
+            var camel = prop.replace(/-([a-z])/g, function (_m, c) { return c.toUpperCase(); });
+            if (rs[camel] != null) rv = rs[camel];
+          }
+          if (rv != null && String(rv).trim() !== '') val = String(rv).trim();
+        }
+      }
+    } catch (_eRuleScan) {}
+    ent[prop] = { k: key0, v: val };
+    return val;
+  }
+  function _writingModeFull(el) {
+    var inline = _inlineDecl(el, 'writing-mode').toLowerCase();
+    if (inline) return inline;
+    var comp = _cs(el, 'writing-mode').toLowerCase();
+    if (comp) return comp;
+    var rv = _ruleDecl(el, 'writing-mode').toLowerCase();
+    return rv || 'horizontal-tb';
+  }
+  function _isRootScrollEl(el) {
+    try {
+      var doc = globalThis.document;
+      return !!(doc && el && (el === doc.scrollingElement || el === doc.documentElement));
+    } catch (_eRootChk) { return false; }
+  }
+  function _effectiveOverflow(el, physical) {
+    var key0 = _elDeclKey(el);
+    var ent = _effOverflowCache.get(el);
+    if (!ent) { ent = Object.create(null); _effOverflowCache.set(el, ent); }
+    var hit0 = ent[physical];
+    if (hit0 && hit0.k === key0) return hit0.v;
+    var res = _effectiveOverflowUncached(el, physical);
+    ent[physical] = { k: key0, v: res };
+    return res;
+  }
+  function _effectiveOverflowUncached(el, physical) {
+    var wm = _writingModeFull(el);
+    var vertical = wm.indexOf('vertical') === 0 || wm.indexOf('sideways') === 0;
+    var lprop = physical === 'x'
+      ? (vertical ? 'overflow-block' : 'overflow-inline')
+      : (vertical ? 'overflow-inline' : 'overflow-block');
+    var lv = _inlineDecl(el, lprop) || _ruleDecl(el, lprop) || _cs(el, lprop);
+    if (lv) return String(lv).trim().toLowerCase();
+    var pp = 'overflow-' + physical;
+    var pv = _inlineDecl(el, pp) || _ruleDecl(el, pp) || _cs(el, pp);
+    if (!pv) {
+      var sh = _inlineDecl(el, 'overflow') || _ruleDecl(el, 'overflow') || _cs(el, 'overflow');
+      if (sh) {
+        var toks = String(sh).trim().toLowerCase().split(/\s+/);
+        pv = toks.length > 1 ? (physical === 'x' ? toks[0] : toks[1]) : toks[0];
+      }
+    }
+    return String(pv || '').trim().toLowerCase();
+  }
+  function _scrollValueOk(v, isRoot) {
+    return v === 'auto' || v === 'scroll' || v === 'hidden' || v === 'overlay' || (isRoot && (v === 'visible' || v === ''));
+  }
+  function _boxScrollEligible(el) {
+    if (!_isEl(el) || !el.isConnected) return false;
+    if (_isRootScrollEl(el)) return true;
+    var disp = _cs(el, 'display').toLowerCase();
+    return !(disp === 'none' || disp === 'inline' || disp === 'contents');
+  }
+  function _axisScrollable(el, physical) {
+    if (!_boxScrollEligible(el)) return false;
+    return _scrollValueOk(_effectiveOverflow(el, physical), _isRootScrollEl(el));
+  }
+  function _isScroller(el) {
+    if (!_boxScrollEligible(el)) return false;
+    var isRoot = _isRootScrollEl(el);
+    return _scrollValueOk(_effectiveOverflow(el, 'x'), isRoot) ||
+      _scrollValueOk(_effectiveOverflow(el, 'y'), isRoot);
+  }
+  function _resolveAxisWithWM(axis, wm) {
+    var vertical = wm.indexOf('vertical') === 0 || wm.indexOf('sideways') === 0;
+    if (axis === 'x') return 'x';
+    if (axis === 'y') return 'y';
+    if (axis === 'block') return vertical ? 'x' : 'y';
+    if (axis === 'inline') return vertical ? 'y' : 'x';
+    return 'y';
+  }
+  function _containBlocksPropagation(body) {
+    var c = _inlineDecl(body, 'contain') || _ruleDecl(body, 'contain') || _cs(body, 'contain');
+    var toks = String(c || '').toLowerCase().split(/\s+/);
+    for (var i = 0; i < toks.length; i++) {
+      if (toks[i] === 'style' || toks[i] === 'layout' || toks[i] === 'paint' || toks[i] === 'content' || toks[i] === 'strict') return true;
+    }
+    return false;
+  }
+  function _viewportWritingMode() {
+    var doc = globalThis.document, html = doc && doc.documentElement, body = doc && doc.body;
+    var hwm = html ? _writingModeFull(html) : 'horizontal-tb';
+    if (hwm === 'horizontal-tb' && body && !_containBlocksPropagation(body)) {
+      var bwm = _writingModeFull(body);
+      if (bwm && bwm !== 'horizontal-tb') return bwm;
+    }
+    return hwm;
+  }
+  function _ancestorChainStart(el) {
+    var p = null;
+    try { p = el.parentElement; } catch (_ePa) {}
+    if (!p) return null;
+    var pos = _cs(el, 'position').toLowerCase();
+    if (pos === 'absolute' || pos === 'fixed') {
+      while (p) {
+        var pp = _cs(p, 'position').toLowerCase();
+        if (pp && pp !== 'static') break;
+        try { p = p.parentElement; } catch (_ePa2) { p = null; }
+      }
+    }
+    return p;
+  }
+  function _resolveAncestorSource(subject, axis) {
+    if (!_isEl(subject)) return null;
+    var start = _ancestorChainStart(subject);
+    var anchor = null, p = start, guard = 0;
+    while (p && guard++ < 128) {
+      if (_isScroller(p)) { anchor = p; break; }
+      try { p = p.parentElement; } catch (_eA1) { p = null; }
+    }
+    var physical;
+    if (axis === 'x' || axis === 'y') physical = axis;
+    else if (anchor) {
+      var wm = _isRootScrollEl(anchor) ? _viewportWritingMode() : _writingModeFull(anchor);
+      physical = _resolveAxisWithWM(axis || 'block', wm);
+    } else {
+      physical = _resolveAxisWithWM(axis || 'block', _viewportWritingMode());
+    }
+    var source = null;
+    p = start; guard = 0;
+    while (p && guard++ < 128) {
+      if (_isScroller(p) && _axisScrollable(p, physical)) { source = p; break; }
+      try { p = p.parentElement; } catch (_eA2) { p = null; }
+    }
+    if (!source) {
+      try { source = globalThis.document && (globalThis.document.scrollingElement || globalThis.document.documentElement); } catch (_eA3) { source = null; }
+    }
+    return { source: source || null, physical: physical, anchor: anchor };
+  }
+  globalThis.__zwScrollAxisScrollable = _axisScrollable;
+  globalThis.__zwScrollResolveAncestorSource = _resolveAncestorSource;
   function _fullSize(el, kind) {
     if (!_isEl(el)) return 0;
     if (el.nodeType !== 1) return PrevSize ? PrevSize(el, kind) : 0;
@@ -216,17 +377,13 @@
     if (!ST || !(tl instanceof ST) || (VT && tl instanceof VT)) return null;
     var source = tl.source;
     if (!_isScroller(source)) return null;
-    var physical = _resolveAxis(source, tl.axis || 'block');
-    var csS = null;
-    try { csS = globalThis.getComputedStyle(source); } catch (_eCsS) {}
-    var ovS = csS ? String((physical === 'x' ? (csS.overflowX || csS.overflow) : (csS.overflowY || csS.overflow)) || '').toLowerCase() : '';
-    var _isRootSrc = false;
-    try { _isRootSrc = !!(globalThis.document && source === globalThis.document.scrollingElement); } catch (_eRootSrc) {}
-    if (!_isRootSrc && ovS !== 'auto' && ovS !== 'scroll' && ovS !== 'hidden' && ovS !== 'overlay') return null;
+    var physical = (tl._zwResolvedAxis === 'x' || tl._zwResolvedAxis === 'y')
+      ? tl._zwResolvedAxis : _resolveAxis(source, tl.axis || 'block');
+    if (!_axisScrollable(source, physical)) return null;
     var size = _fullSize(source, physical === 'x' ? 'width' : 'height');
     var client = physical === 'x' ? (Number(source.clientWidth) || 0) : (Number(source.clientHeight) || 0);
     var range = size - client;
-    if (!(range > 0)) return 0;
+    if (!(range > 0)) return null;
     var off = physical === 'x' ? (Number(source.scrollLeft) || 0) : (Number(source.scrollTop) || 0);
     if (_axisInverted(source, physical)) off = -off;
     return (off / range) * 100;
@@ -327,4 +484,5 @@
       });
     } catch (_eGct) {}
   }
+
 })();
