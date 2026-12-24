@@ -406,9 +406,8 @@
     try {
       var doc = globalThis.document;
       if (!doc) return null;
-      if (doc.compatMode === 'BackCompat' && _isElement(doc.body)) return doc.body;
       var se = doc.scrollingElement;
-      return _isElement(se) ? se : null;
+      return (_isElement(se) && _isConnected(se)) ? se : null;
     } catch (_eDss) { return null; }
   }
   function _parseAxisEnum(v) {

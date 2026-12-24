@@ -15435,9 +15435,26 @@
     // https://html.spec.whatwg.org/multipage/dom.html#dom-document-scrollingelement
     get scrollingElement() {
       try {
-        if (globalThis.document.compatMode === 'BackCompat') return globalThis.document.body || null;
+        if (globalThis.document.compatMode === 'BackCompat') {
+          if (typeof __zw_query_match === 'function' && !__zw_query_match('body')) return null;
+          var b = globalThis.document.body || null;
+          if (!b) return null;
+          try {
+            var csB = globalThis.getComputedStyle(b);
+            var oxB = String(csB.overflowX || csB.overflow || '').toLowerCase();
+            var oyB = String(csB.overflowY || csB.overflow || '').toLowerCase();
+            var pot = function (v) { return v && v !== 'visible' && v !== 'clip'; };
+            if (pot(oxB) || pot(oyB)) return null;
+          } catch (_ePotB) {}
+          return b;
+        }
+        if (typeof __zw_query_match === 'function' && !__zw_query_match('html')) return null;
+        var de = globalThis.document.documentElement;
+        if (!de) return null;
+        if (de.isConnected === false || de.parentNode === null) return null;
+        return de;
       } catch (_eSE) {}
-      return globalThis.document.documentElement || null;
+      return null;
     },
     // s104（html-semantics-compat）：spec dom.html#dom-document-body——body element =
     // html 元素的**第一个 body 或 frameset 子元素**（frameset 文档的 body element 是

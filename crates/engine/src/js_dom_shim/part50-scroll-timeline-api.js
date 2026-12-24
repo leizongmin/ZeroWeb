@@ -46,6 +46,7 @@
   }
   function _isScroller(el) {
     if (!_isEl(el) || !el.isConnected) return false;
+    try { if (globalThis.document && el === globalThis.document.scrollingElement) return true; } catch (_eRootSc) {}
     var disp = _cs(el, 'display').toLowerCase();
     if (disp === 'none' || disp === 'inline' || disp === 'contents') return false;
     var ox = _cs(el, 'overflow-x').toLowerCase() || _cs(el, 'overflow').toLowerCase();
@@ -95,8 +96,14 @@
       }
     }
     walk(el, 0);
-    var sw = Math.max(cw, maxRight - (r.left + bl), (r.left + bl + cw) - minLeft);
-    var sh = Math.max(ch, maxBottom - (r.top + bt), (r.top + bt + ch) - minTop);
+    var sw = Math.max(cw, maxRight - (r.left + bl), (r.left + bl + cw) - minLeft, r.width);
+    var sh = Math.max(ch, maxBottom - (r.top + bt), (r.top + bt + ch) - minTop, r.height);
+    try {
+      if (globalThis.document && (el === globalThis.document.scrollingElement || el === globalThis.document.documentElement)) {
+        sw = Math.max(sw, cw + _pxProp(el, 'padding-left') + _pxProp(el, 'padding-right'));
+        sh = Math.max(sh, ch + _pxProp(el, 'padding-top') + _pxProp(el, 'padding-bottom'));
+      }
+    } catch (_eRootSz) {}
     return Math.max(0, Math.round(kind === 'width' ? sw : sh));
   }
   globalThis.__zwScrollSourceAtEnd = function (tl) {
