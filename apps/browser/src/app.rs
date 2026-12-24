@@ -174,6 +174,9 @@ pub struct BrowserApp {
     /// 标签页布局缓存：侧栏每个标签行的 `(y, height)`（物理像素，含滚动偏移后的
     /// 屏幕坐标；pinned 行在底部「固定」分区，同序追加）。
     tab_layout: Vec<(TabId, f32, f32)>,
+    /// 侧栏收缩态：true = 48px 图标轨（行只显示图标，不显示标题）。
+    /// 顶栏最左按钮切换；会话内状态，不持久化（FIXME: 设置项持久化）。
+    pub(crate) sidebar_collapsed: bool,
     /// 侧栏滚动偏移（物理像素）：行区高度不足时启用，wheel 路由；active 行
     /// 切换时自动滚入视口（clamp）。
     sidebar_scroll_y: f32,
@@ -428,6 +431,7 @@ impl BrowserApp {
             find_input: String::new(),
             last_find_query: String::new(),
             tab_layout: Vec::new(),
+            sidebar_collapsed: false,
             sidebar_scroll_y: 0.0,
             sidebar_close_rects: Vec::new(),
             sidebar_new_tab_rect: None,
@@ -911,9 +915,21 @@ impl BrowserApp {
         layout::TOP_BAR_HEIGHT * scale + self.bookmarks_bar_height_for(scale)
     }
 
-    /// 垂直标签侧栏宽度（物理像素）。
+    /// 垂直标签侧栏宽度（物理像素）：收缩态为 48px 图标轨。
     pub fn sidebar_width_for(&self, scale: f32) -> f32 {
-        layout::SIDEBAR_WIDTH * scale
+        let logical = if self.sidebar_collapsed {
+            layout::SIDEBAR_RAIL_WIDTH
+        } else {
+            layout::SIDEBAR_WIDTH
+        };
+        logical * scale
+    }
+
+    /// 切换侧栏展开/收缩（顶栏最左按钮）。收缩态行只显示图标，
+    /// 滚动偏移保留（clamp 由 render_sidebar 按新视口收敛）。
+    pub fn toggle_sidebar(&mut self) {
+        self.sidebar_collapsed = !self.sidebar_collapsed;
+        self.needs_redraw = true;
     }
 
     /// 侧栏矩形 `(x, y, w, h)`（物理像素）：全窗高、贴窗口左缘。

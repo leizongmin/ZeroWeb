@@ -6,6 +6,8 @@ pub const CHROME_FONT_SIZE: f32 = 13.0;
 pub const CHROME_ICON_SIZE: f32 = 16.0;
 /// 垂直标签侧栏总宽（视觉 212px + 两侧 8px 内边距；D 方向 Quiet Focus）。
 pub const SIDEBAR_WIDTH: f32 = 220.0;
+/// 侧栏收缩态图标轨宽度（逻辑像素）：行只显示图标。
+pub const SIDEBAR_RAIL_WIDTH: f32 = 48.0;
 /// 侧栏水平内边距（标签行与侧栏左右缘的距离）。
 pub const SIDEBAR_PAD_H: f32 = 8.0;
 /// 侧栏上下内边距（首行/末行与窗口上下缘的距离）。

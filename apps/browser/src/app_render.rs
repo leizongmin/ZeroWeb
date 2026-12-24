@@ -910,6 +910,12 @@ impl BrowserApp {
         let cy = btn_h / 2.0;
 
         let nav_icons = [
+            // 第 0 位：侧栏展开/收缩（方向随状态翻转）。
+            if self.sidebar_collapsed {
+                crate::ui_icons::Icon::ChevronRight
+            } else {
+                crate::ui_icons::Icon::ChevronLeft
+            },
             crate::ui_icons::Icon::ChevronLeft,
             crate::ui_icons::Icon::ChevronRight,
             // 加载中显示停止（X）图标，点击停止加载。
@@ -924,7 +930,7 @@ impl BrowserApp {
         // smoke 断言面（app_smoke_state）从这里取同一结果（T4-I6）。
         let can_back = self.shell.active_tab().is_some_and(|tab| tab.can_go_back());
         let can_forward = self.shell.active_tab().is_some_and(|tab| tab.can_go_forward());
-        let nav_enabled = [can_back, can_forward, true, true];
+        let nav_enabled = [true, can_back, can_forward, true, true];
         let hover_diameter = layout::NAV_BUTTON_HOVER_DIAMETER * s;
 
         for (i, &icon) in nav_icons.iter().enumerate() {

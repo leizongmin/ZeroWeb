@@ -6,6 +6,7 @@
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows_sys::Win32::Graphics::Dwm::{DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute};
 use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, SetWindowSubclass};
@@ -40,6 +41,15 @@ pub fn install(window: &winit::window::Window) -> Result<(), String> {
         if SetWindowSubclass(hwnd, Some(subclass_proc), SUBCLASS_ID, 0) == 0 {
             return Err("SetWindowSubclass 失败".to_string());
         }
+        // Win11 无装饰窗口默认直角：显式请求 DWM 圆角（与系统装饰窗口一致）。
+        // Win10 无此属性（返回错误码），忽略即可——直角本就是 Win10 常态。
+        let mut preference = DWMWCP_ROUND;
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+            (&mut preference) as *mut _ as *const core::ffi::c_void,
+            core::mem::size_of::<u32>() as u32,
+        );
     }
     Ok(())
 }

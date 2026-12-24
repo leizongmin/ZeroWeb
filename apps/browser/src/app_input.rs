@@ -1123,9 +1123,11 @@ impl BrowserApp {
                 if x_f >= nav_origin {
                     let button_index = ((x_f - nav_origin) / nav_btn_w) as i32;
                     match button_index {
-                        0 => self.go_back(),
-                        1 => self.go_forward(),
-                        2 => {
+                        // 第 0 位：侧栏展开/收缩切换（D 方案图标轨）。
+                        0 => self.toggle_sidebar(),
+                        1 => self.go_back(),
+                        2 => self.go_forward(),
+                        3 => {
                             // 加载中点击刷新按钮 → 停止加载（Chrome/Firefox 标配）。
                             if self.shell.active_tab().is_some_and(|t| t.is_loading()) {
                                 self.stop_loading_page();
@@ -1133,7 +1135,7 @@ impl BrowserApp {
                                 self.refresh_page();
                             }
                         }
-                        3 => {
+                        4 => {
                             let home = self.shell.settings().home_url.clone();
                             self.navigate_from_ui(&home);
                         }
@@ -1633,14 +1635,14 @@ impl BrowserApp {
     }
 
     /// 导航按钮区起点 x（物理像素）：侧栏右缘 + macOS traffic light inset + 行首留白。
-    fn nav_buttons_origin_x(&self) -> f32 {
+    pub(crate) fn nav_buttons_origin_x(&self) -> f32 {
         let s = self.scale_factor;
         self.sidebar_width_for(s) + self.tab_bar_leading_inset() * s + layout::NAV_SECTION_LEADING_PAD * s
     }
 
-    /// 导航区总跨度（物理像素）：行首留白 + 4 按钮 + 与地址栏的间隔。
+    /// 导航区总跨度（物理像素）：行首留白 + 5 按钮（第 0 位为侧栏切换）+ 与地址栏的间隔。
     fn nav_section_span(&self, s: f32) -> f32 {
-        (layout::NAV_SECTION_LEADING_PAD + layout::NAV_BUTTON_WIDTH * 4.0 + layout::NAV_SECTION_TRAILING_GAP) * s
+        (layout::NAV_SECTION_LEADING_PAD + layout::NAV_BUTTON_WIDTH * 5.0 + layout::NAV_SECTION_TRAILING_GAP) * s
     }
 
     fn address_bar_layout(&self) -> (f32, f32, f32, f32) {

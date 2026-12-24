@@ -7661,3 +7661,51 @@ fn address_pill_paints_on_standard_width() {
         "药丸外侧同高度应为纸色工具栏（background）: ({r},{g},{b})"
     );
 }
+
+/// 侧栏收缩图标轨契约：
+/// - toggle 后 `sidebar_width_for` 返回 48px 轨宽，行布局仍写入 `tab_layout`
+///   （图标行可切换/中键关闭/右键菜单），active 行滚入视口约束保持；
+/// - 收缩态 tooltip 候选恒为真（无标题，hover 即提示页面）；
+/// - 再 toggle 恢复展开宽度（220px）。
+#[test]
+fn sidebar_collapse_switches_to_icon_rail_and_back() {
+    let mut app = BrowserApp::new(RenderMode::Cpu);
+    app.physical_size = (1024, 768);
+    app.scale_factor = 1.0;
+    app.new_tab(None);
+    assert_eq!(app.sidebar_width_for(1.0), layout::SIDEBAR_WIDTH);
+
+    app.toggle_sidebar();
+    assert_eq!(app.sidebar_width_for(1.0), layout::SIDEBAR_RAIL_WIDTH);
+    let _ = app.build_scene_for_test(1024, 768);
+    let active = app.shell.active_tab_id().unwrap();
+    let (row_y, row_h) = app.tab_layout_rect_for_test(active).expect("collapsed row layout");
+    assert!(row_h > 0.0 && row_y >= 0.0, "收缩态行仍应落在视口内（y={row_y} h={row_h}）");
+    assert!(
+        app.sidebar_row_title_truncated(active),
+        "收缩态行 tooltip 候选应恒为真"
+    );
+
+    app.toggle_sidebar();
+    assert_eq!(app.sidebar_width_for(1.0), layout::SIDEBAR_WIDTH);
+}
+
+/// 顶栏第 0 位导航按钮 = 侧栏切换：点击后翻转收缩态（命中区与渲染同源）。
+#[test]
+fn nav_first_button_toggles_sidebar() {
+    let mut app = BrowserApp::new(RenderMode::Cpu);
+    app.physical_size = (1024, 768);
+    app.scale_factor = 1.0;
+    app.new_tab(None);
+    assert!(!app.sidebar_collapsed);
+
+    let cx = |app: &BrowserApp| f64::from(app.nav_buttons_origin_x() + 18.0);
+    app.handle_mouse_click(cx(&app), 22.0, true, "Left");
+    app.handle_mouse_click(cx(&app), 22.0, false, "Left");
+    assert!(app.sidebar_collapsed, "点击第 0 位导航按钮应收缩侧栏");
+
+    // 收缩后导航原点随 48px 轨宽左移，坐标需按新几何重取。
+    app.handle_mouse_click(cx(&app), 22.0, true, "Left");
+    app.handle_mouse_click(cx(&app), 22.0, false, "Left");
+    assert!(!app.sidebar_collapsed, "再次点击应展开侧栏");
+}

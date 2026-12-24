@@ -38,6 +38,8 @@ impl BrowserApp {
         let icon_size = layout::TAB_ICON_SIZE * s;
         let spinner_angle = self.chrome_anim_start.elapsed().as_secs_f32() * 3.5;
         let active_id = self.shell.active_tab_id();
+        // 收缩态（图标轨）：行只显示图标，标题/close/状态槽省略。
+        let collapsed = self.sidebar_collapsed;
 
         // 行模型：普通区在前、「固定」分区在后；分区标题占 cap_h。
         struct SidebarRow {
@@ -166,7 +168,12 @@ impl BrowserApp {
             }
 
             let row_cy = row_y + row_h * 0.5;
-            let icon_cx = pad_h + 12.0 * s + icon_size * 0.5;
+            // 收缩态图标居中（48px 轨：行宽 32px），展开态图标靠左。
+            let icon_cx = if collapsed {
+                pad_h + row_w * 0.5
+            } else {
+                pad_h + 12.0 * s + icon_size * 0.5
+            };
             let text_color = if row.is_crashed {
                 self.chrome_palette.tab_crashed
             } else if row.is_active {
@@ -188,22 +195,35 @@ impl BrowserApp {
                     self.chrome_palette.loading_indicator,
                 );
             } else if self.font_id.is_some() {
-                let favicon_url = row.page_url.as_deref().or(Some("zero://newtab"));
-                crate::tab_favicon::render_tab_favicon(
-                    &mut self.font_loader,
-                    glyphs,
-                    row.id,
-                    favicon_url,
-                    row.html_hint,
-                    icon_cx,
-                    row_cy,
-                    icon_size,
-                    text_color,
-                );
+                if collapsed && row.is_crashed {
+                    // 图标轨无文字可染色：crashed 直接以警示图标替代 favicon。
+                    crate::ui_icons::render_icon(
+                        &mut self.font_loader,
+                        glyphs,
+                        crate::ui_icons::Icon::AlertTriangle,
+                        icon_cx,
+                        row_cy,
+                        icon_size,
+                        self.chrome_palette.tab_crashed,
+                    );
+                } else {
+                    let favicon_url = row.page_url.as_deref().or(Some("zero://newtab"));
+                    crate::tab_favicon::render_tab_favicon(
+                        &mut self.font_loader,
+                        glyphs,
+                        row.id,
+                        favicon_url,
+                        row.html_hint,
+                        icon_cx,
+                        row_cy,
+                        icon_size,
+                        text_color,
+                    );
+                }
             }
 
-            // 标题单行截断。
-            if self.font_id.is_some() {
+            // 标题单行截断（收缩态不绘制标题，hover tooltip 兜底）。
+            if !collapsed && self.font_id.is_some() {
                 let text_area_w = row_w - text_left_inset - 60.0 * s;
                 let truncated = self.truncate_ui_text(&row.label, text_area_w.max(0.0), font_size);
                 self.draw_ui_text(
@@ -216,49 +236,52 @@ impl BrowserApp {
                 );
             }
 
-            // muted / crashed 状态图标：close 按钮左侧的右侧固定槽。
-            if row.is_crashed {
-                let st_x = pad_h + row_w - 52.0 * s;
-                let st_cx = st_x + 12.0 * s;
-                let st_hovered = self.pointer_in_rect(st_x, row_y, 24.0 * s, row_h);
-                if st_hovered {
-                    push_circle_fill(fills, st_cx, row_cy, 24.0 * s, self.chrome_palette.tab_hover_bg);
+            // muted / crashed 状态图标：close 按钮左侧的右侧固定槽（收缩态省略，
+            // crashed 已用警示图标替代 favicon，muted 状态走右键菜单查看）。
+            if !collapsed {
+                if row.is_crashed {
+                    let st_x = pad_h + row_w - 52.0 * s;
+                    let st_cx = st_x + 12.0 * s;
+                    let st_hovered = self.pointer_in_rect(st_x, row_y, 24.0 * s, row_h);
+                    if st_hovered {
+                        push_circle_fill(fills, st_cx, row_cy, 24.0 * s, self.chrome_palette.tab_hover_bg);
+                    }
+                    crate::ui_icons::render_icon(
+                        &mut self.font_loader,
+                        glyphs,
+                        crate::ui_icons::Icon::AlertTriangle,
+                        st_cx,
+                        row_cy,
+                        14.0 * s,
+                        self.chrome_palette.tab_crashed,
+                    );
+                } else if row.is_muted {
+                    let st_x = pad_h + row_w - 52.0 * s;
+                    let st_cx = st_x + 12.0 * s;
+                    let st_hovered = self.pointer_in_rect(st_x, row_y, 24.0 * s, row_h);
+                    if st_hovered {
+                        push_circle_fill(fills, st_cx, row_cy, 24.0 * s, self.chrome_palette.tab_hover_bg);
+                    }
+                    let st_color = if row.is_active {
+                        self.chrome_palette.tab_text
+                    } else {
+                        self.chrome_palette.page_hint
+                    };
+                    crate::ui_icons::render_icon(
+                        &mut self.font_loader,
+                        glyphs,
+                        crate::ui_icons::Icon::VolumeOff,
+                        st_cx,
+                        row_cy,
+                        14.0 * s,
+                        st_color,
+                    );
                 }
-                crate::ui_icons::render_icon(
-                    &mut self.font_loader,
-                    glyphs,
-                    crate::ui_icons::Icon::AlertTriangle,
-                    st_cx,
-                    row_cy,
-                    14.0 * s,
-                    self.chrome_palette.tab_crashed,
-                );
-            } else if row.is_muted {
-                let st_x = pad_h + row_w - 52.0 * s;
-                let st_cx = st_x + 12.0 * s;
-                let st_hovered = self.pointer_in_rect(st_x, row_y, 24.0 * s, row_h);
-                if st_hovered {
-                    push_circle_fill(fills, st_cx, row_cy, 24.0 * s, self.chrome_palette.tab_hover_bg);
-                }
-                let st_color = if row.is_active {
-                    self.chrome_palette.tab_text
-                } else {
-                    self.chrome_palette.page_hint
-                };
-                crate::ui_icons::render_icon(
-                    &mut self.font_loader,
-                    glyphs,
-                    crate::ui_icons::Icon::VolumeOff,
-                    st_cx,
-                    row_cy,
-                    14.0 * s,
-                    st_color,
-                );
             }
 
             // close 按钮：仅 active/hover 行绘制（渐进披露）；命中区与绘制同源写入
-            // sidebar_close_rects。
-            if row.is_active || is_hovered {
+            // sidebar_close_rects。收缩态行仅图标，不绘制 close（关闭走中键/右键菜单）。
+            if !collapsed && (row.is_active || is_hovered) {
                 let close_cx = pad_h + row_w - 16.0 * s;
                 let close_hovered = self.pointer_in_rect(pad_h + row_w - 28.0 * s, row_y, 24.0 * s, row_h);
                 if close_hovered && !row.is_active {
@@ -308,12 +331,16 @@ impl BrowserApp {
                 &mut self.font_loader,
                 glyphs,
                 crate::ui_icons::Icon::Plus,
-                pad_h + 12.0 * s + icon_size * 0.5,
+                if collapsed {
+                    pad_h + row_w * 0.5
+                } else {
+                    pad_h + 12.0 * s + icon_size * 0.5
+                },
                 new_tab_y + row_h * 0.5,
                 layout::CHROME_ICON_SIZE * s,
                 plus_color,
             );
-            if self.font_id.is_some() {
+            if !collapsed && self.font_id.is_some() {
                 self.draw_ui_text(
                     "新建标签页",
                     pad_h + text_left_inset,
@@ -326,11 +353,19 @@ impl BrowserApp {
             self.sidebar_new_tab_rect = Some((pad_h, new_tab_y, row_w, row_h));
         }
 
-        // 「固定」分区 cap + pinned 行（底部）。
+        // 「固定」分区 cap + pinned 行（底部）。收缩态：标题换成发丝分隔线。
         if pinned_count > 0 {
             let cap_y = pad_v + pinned_content_y - self.sidebar_scroll_y;
             if cap_y + cap_h > pad_v && cap_y < height as f32 {
-                if self.font_id.is_some() {
+                if collapsed {
+                    fills.push(rect_fill(
+                        pad_h,
+                        cap_y + cap_h * 0.5,
+                        row_w,
+                        s.max(1.0),
+                        self.chrome_palette.separator,
+                    ));
+                } else if self.font_id.is_some() {
                     // 分区标题：小号 muted 字（设计稿 cap 10.5px 字距加宽在 UI 字体
                     // 层近似为原字号）。
                     let cap_font = 10.5 * s;
@@ -350,7 +385,11 @@ impl BrowserApp {
     }
 
     /// 侧栏行标题是否被截断（tooltip 候选判定，与 render_sidebar 文本区宽度同源）。
+    /// 收缩态恒为 true：图标轨不显示标题，hover 一律弹 tooltip 提示页面。
     pub(crate) fn sidebar_row_title_truncated(&self, tab_id: TabId) -> bool {
+        if self.sidebar_collapsed {
+            return self.font_id.is_some();
+        }
         let Some(tab) = self.shell.tab(tab_id) else {
             return false;
         };
