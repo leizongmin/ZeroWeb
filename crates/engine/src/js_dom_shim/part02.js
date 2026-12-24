@@ -1658,6 +1658,34 @@
     return s;
   }
   function _zw_utf8_state_new() { return { need: 0, cp: 0, lo: 0x80, hi: 0xBF }; }
+  // OPTIMIZATION（bilibili 装载轮，签名级归因 `decode` 4.0%≈109 ticks——fetch 响应体
+  // 2.9MB+ 逐字节状态机）：非 stream 一次性解码快路。①全 ASCII（JS/JSON 响应主体
+  // 形态）：批量 `String.fromCharCode.apply` 直组串；②含多字节：同法组 binary 串后
+  // `escape`+`decodeURIComponent`（V8 C++ 原生 UTF-8 解码，shim form-urlencoded 面
+  // 既有同款）——strict UTF-8 才成功，overlong/代理区/截断/非法序列抛 URIError →
+  // 返 null 调用方回落逐字节状态机（其 U+FFFD/fatal 语义逐位保留）。stream 面不走
+  // 本函数（跨 chunk 状态驻留语义不变）。
+  function _zwUtf8FastDecode(bytes) {
+    var n = bytes.length;
+    var ascii = true;
+    for (var i = 0; i < n; i++) {
+      if ((bytes[i] & 0xFF) > 0x7F) { ascii = false; break; }
+    }
+    var bin = '';
+    var pos = 0;
+    while (pos < n) {
+      var len = (n - pos > 8192) ? 8192 : (n - pos);
+      var chunk = bytes.subarray ? bytes.subarray(pos, pos + len) : bytes.slice(pos, pos + len);
+      bin += String.fromCharCode.apply(null, chunk);
+      pos += len;
+    }
+    if (ascii) return bin;
+    try {
+      return decodeURIComponent(escape(bin));
+    } catch (_e) {
+      return null; // 非 strict UTF-8 → 回落逐字节状态机（U+FFFD/fatal 语义不变）
+    }
+  }
   // BOM 前缀嗅探机（utf-8 JS 路径，ignoreBOM=false）：EF BB BF 可跨 chunk 拆分——
   // 缓冲 ≤3 字节，匹配 → 剥除（缓冲丢弃）；失配 → 缓冲退回为内容 + 嗅探关闭（spec：
   // BOM 嗅探仅限流首）。ignoreBOM=true 时不启用（BOM 按内容解出 U+FEFF）。
@@ -1857,7 +1885,17 @@
         bytes = arr8;
       }
       try {
-        var s8 = _zw_utf8_decode_state(bytes, this._zwU8State, this.fatal);
+        // OPTIMIZATION（bilibili 装载轮）：非 stream 一次性解码走快路（全 ASCII 批量
+        // 直组 / 多字节原生 escape+decodeURIComponent 解码）；非 strict UTF-8 返 null
+        // 回落状态机——U+FFFD/fatal/long-form 排除语义逐位保留（见 `_zwUtf8FastDecode`）。
+        var s8;
+        if (!streamFlag8) {
+          s8 = _zwUtf8FastDecode(bytes);
+          if (s8 === null) s8 = undefined;
+        }
+        if (s8 === undefined) {
+          s8 = _zw_utf8_decode_state(bytes, this._zwU8State, this.fatal);
+        }
         if (streamFlag8) return s8;
         if (this._zwU8State.need > 0) {
           // flush：残余不完整序列 → fatal throw / 1 U+FFFD。

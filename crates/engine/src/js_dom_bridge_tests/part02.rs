@@ -1102,6 +1102,106 @@ fn test_text_encoder_decoder_utf8_r2771() {
 }
 
 #[test]
+fn test_text_decoder_utf8_fast_path_parity() {
+    // utf-8 快路（perf-mem bilibili 装载轮，签名级归因 `decode` 4.0%≈109 ticks——
+    // fetch 响应体逐字节状态机）：非 stream decode 走 ASCII 批量直组 / 多字节原生
+    // escape+decodeURIComponent 解码；非 strict UTF-8 返 null 回落逐字节状态机。
+    // 本钉测对齐快路与状态机语义：①ASCII；②多字节 BMP+astral（代理对拆分）；
+    // ③非法序列 non-fatal（U+FFFD + 重处理续字节——快路 URIError 回落臂）；
+    // ④截断尾序列 non-fatal（flush 补 U+FFFD）；⑤fatal throw；⑥stream 模式不走
+    // 快路（跨 chunk 多字节驻留不受影响）。
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+
+    // ①ASCII 直组（快路主臂）。
+    assert_eq!(
+        sandbox
+            .execute("new TextDecoder().decode(new Uint8Array([0x5a,0x65,0x72,0x6f,0x57,0x65,0x62]))")
+            .unwrap()
+            .value,
+        "ZeroWeb"
+    );
+    // ②多字节 BMP（中文 E4 B8 AD）+ astral（U+1F600 = F0 9F 98 80，代理对拆分）。
+    assert_eq!(
+        sandbox
+            .execute(
+                "var d = new TextDecoder();\
+                 var r1 = d.decode(new Uint8Array([0xe4,0xb8,0xad,0xe6,0x96,0x87]));\
+                 var r2 = d.decode(new Uint8Array([0xf0,0x9f,0x98,0x80]));\
+                 r1 + '|' + r2 + '|' + r2.length"
+            )
+            .unwrap()
+            .value,
+        "中文|😀|2"
+    );
+    // ③非法序列 non-fatal：0xFF 非法前导 → U+FFFD；0xC0 overlong 前导（0xC0 0xAF
+    // = overlong '/'）→ 状态机逐位产 2 U+FFFD——快路 URIError 回落臂保语义。
+    assert_eq!(
+        sandbox
+            .execute("new TextDecoder().decode(new Uint8Array([0x41,0xff,0x42]))")
+            .unwrap()
+            .value,
+        "A\u{FFFD}B"
+    );
+    assert_eq!(
+        sandbox
+            .execute("new TextDecoder().decode(new Uint8Array([0xc0,0xaf]))")
+            .unwrap()
+            .value,
+        "\u{FFFD}\u{FFFD}"
+    );
+    // ④截断尾序列 non-fatal：E4 B8（缺续字节）→ flush 补 1 U+FFFD。
+    assert_eq!(
+        sandbox
+            .execute("new TextDecoder().decode(new Uint8Array([0xe4,0xb8]))")
+            .unwrap()
+            .value,
+        "\u{FFFD}"
+    );
+    // ⑤fatal throw。
+    assert_eq!(
+        sandbox
+            .execute(
+                "try { new TextDecoder('utf-8', { fatal: true })\
+                       .decode(new Uint8Array([0xff])); 'no-throw' } catch (e) { 'threw' }"
+            )
+            .unwrap()
+            .value,
+        "threw"
+    );
+    // ⑥stream 模式（快路旁路——跨 chunk 多字节驻留语义不变）。
+    assert_eq!(
+        sandbox
+            .execute(
+                "var d = new TextDecoder();\
+                 var p1 = d.decode(new Uint8Array([0xe4, 0xb8]), { stream: true });\
+                 var p2 = d.decode(new Uint8Array([0xad]), { stream: true });\
+                 p1.length + '|' + p2"
+            )
+            .unwrap()
+            .value,
+        "0|中"
+    );
+    // ⑦大输入 parity（>8192 chunk 边界跨切，ASCII+多字节混排 bulk apply 面）。
+    assert_eq!(
+        sandbox
+            .execute(
+                "var bytes = new Uint8Array(20000);\
+                 for (var i = 0; i < 20000; i++) bytes[i] = ((i % 97) === 0) ? 0xe4 : (0x20 + (i % 95));\
+                 new TextDecoder().decode(bytes).length"
+            )
+            .unwrap()
+            .value,
+        "20000"
+    );
+}
+
+#[test]
 fn test_url_search_params_r2772() {
     // R2772：URLSearchParams（query 解析/序列化，location.search/fetch query 高频）。纯 JS。
     // 构造（string/?前缀/对象）+ get/getAll/has/set/append/delete + toString（space→+）+ 可迭代。
