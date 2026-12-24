@@ -15556,6 +15556,27 @@
   //（setBase），相对输入簇全挂（探针实证：基址 = 页面 location、document.baseURI undefined）。
   globalThis._zwDocBaseURL = function () {
     var fallback = globalThis.location ? String(globalThis.location.href) : 'about:blank';
+    // OPTIMIZATION：无变更代际（文档 mutation 总代际/apply 代际/树代际/pending 长度）
+    // 时复用上次「无 base 元素」的 fallback 结果——旧实现每次 URL 解析都
+    // `querySelectorAll('base')` 全文档扫描（bilibili 装载期 nodeType/tagName 读主源）。
+    var _dbC = globalThis.__zwDocBaseURLCache;
+    var _dbRev = globalThis.__zwXPathDocRev | 0;
+    var _dbGen = (typeof _zwApplyGeneration === 'function') ? _zwApplyGeneration() : 0;
+    var _dbPL = (typeof _zwParentLinkGen === 'number') ? _zwParentLinkGen : 0;
+    var _dbAdd = (typeof _zwPendingAdded !== 'undefined' && _zwPendingAdded) ? _zwPendingAdded.length : 0;
+    var _dbRem = (typeof _zwPendingRemoved !== 'undefined' && _zwPendingRemoved) ? _zwPendingRemoved.length : 0;
+    var _dbPAG = (typeof _zwPAGen !== 'undefined') ? _zwPAGen : 0;
+    if (_dbC && _dbC.href === fallback && _dbC.rev === _dbRev && _dbC.gen === _dbGen
+        && _dbC.pl === _dbPL && _dbC.add === _dbAdd && _dbC.rem === _dbRem && _dbC.pag === _dbPAG) {
+      return _dbC.val;
+    }
+    var _dbStoreFallback = function () {
+      globalThis.__zwDocBaseURLCache = {
+        href: fallback, rev: _dbRev, gen: _dbGen, pl: _dbPL,
+        add: _dbAdd, rem: _dbRem, pag: _dbPAG, val: fallback,
+      };
+      return fallback;
+    };
     // R5270（html-semantics M2 切片 63）：pending 增补 base 先扫——querySelectorAll
     // 的 R161 归并把 pending 追加快照尾，树序不保（head.prepend 的新 base 应先于
     // 快照 base 评估；base-data/-javascript 案 3「动态插入 data: base → 回落」实证
@@ -15635,7 +15656,7 @@
         return _bHref;
       }
     } catch (_eDb) {}
-    return fallback;
+    return _dbStoreFallback();
   };
   // spec tag → HTML 元素接口名映射（HTMLElement 接口表，html.spec.whatwg.org#toc-named-given）。
   // getPrototypeOf（part05）按元素 tag 查此表返对应子类 prototype；未知/自定义元素 → HTMLUnknownElement。

@@ -169,3 +169,10 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 临时诊断（写 `target/stylediag.log`，已移除）显示增量样式调用中多 changed 批次（30 项/24 项/9 项）花费 31–40ms，其中祖先链样式重算占主体且重复；单 changed 大子树批次仍 62–78ms。`compute_styles_incremental_impl` 在单次调用内对非嵌套 changed 集缓存祖先链 `(ComputedStyle, CustomProperties, ContainerEntry)`，命中时复用并恢复 `custom_properties`/`container_chain` 状态；changed 存在祖先-后代嵌套时禁用缓存保持原语义。
 - 新增 `test_incremental_multi_changed_chain_cache_matches_full` 验证两个 changed 节点共享祖先链时增量结果与全量 `compute_styles` 逐节点一致；`zero-style-system` incremental 过滤 15 项、`zero-engine` generation_cache 13 项通过；`cargo fmt --all`、`git diff --check` 通过。
 - 诊断显示多 changed 批次缓存命中 332/276/97 次（30/24/9 项批次），comp 仍约 29–40ms；单 changed 大容器子树重算约 78ms，为后续样式匹配主体目标。
+
+## 追加：文档 base URL 代际缓存
+
+- 临时 get trap 采样（已移除）显示 `nodeType`/`tagName`/`__zwHandle` 读主源为 `_zwDocBaseURL` 每次 URL 解析都 `document.querySelectorAll('base')` 全文档扫描（bilibili 无 base 时也反复扫描 pending 与宿主视图；脚本/资源 URL 解析期产生数百万次 `nodeType`/`tagName` 读）。
+- `_zwDocBaseURL` 增加无 base 路径的 fallback 结果缓存，键为 `(location.href, XPathDocRev, ApplyGeneration, ParentLinkGen, pendingAdded.length, pendingRemoved.length, _zwPAGen)`；任一代际变化重新扫描；存在 `<base>` 时仍走实时查找与 CSP 门不缓存，保持动态 `<base href>` 语义。
+- 动态验证：bilibili 页面注入 `<base href>` 后 `document.baseURI` 立即反映新 URL、改 href 同步更新；定向 `test_r5325_form_action_reflection_document_url_vs_base` 通过；`node target\assemble_shim.cjs` + `node --check target\shim_check.js` 通过。
+- bilibili 3 次有效 fresh profile `loadMs` 为 6103 / 5677 / 6105 ms（中位数 6103ms，`els` 1691/1645/1645；最低单次 5677ms，页面变体与网络波动仍主导中位数）。
