@@ -217,6 +217,12 @@
     var source = tl.source;
     if (!_isScroller(source)) return null;
     var physical = _resolveAxis(source, tl.axis || 'block');
+    var csS = null;
+    try { csS = globalThis.getComputedStyle(source); } catch (_eCsS) {}
+    var ovS = csS ? String((physical === 'x' ? (csS.overflowX || csS.overflow) : (csS.overflowY || csS.overflow)) || '').toLowerCase() : '';
+    var _isRootSrc = false;
+    try { _isRootSrc = !!(globalThis.document && source === globalThis.document.scrollingElement); } catch (_eRootSrc) {}
+    if (!_isRootSrc && ovS !== 'auto' && ovS !== 'scroll' && ovS !== 'hidden' && ovS !== 'overlay') return null;
     var size = _fullSize(source, physical === 'x' ? 'width' : 'height');
     var client = physical === 'x' ? (Number(source.clientWidth) || 0) : (Number(source.clientHeight) || 0);
     var range = size - client;
