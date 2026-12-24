@@ -9318,6 +9318,8 @@ pub fn generate_js_dom_shim() -> &'static str {
         s.push_str(include_str!("js_dom_shim/part59-webxr-hand-input.js"));
         // part58（2026-12-24）：WebXR IDL 接口链后修（对齐 part18 微任务包装后的全局构造器）。
         s.push_str(include_str!("js_dom_shim/part58-webxr-idl-relink.js"));
+        // part60（2026-12-24）：Web Animations Level 1/2 + Scroll IDL 原型链与缺失接口补全。
+        s.push_str(include_str!("js_dom_shim/part60-web-animations-idl.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }
