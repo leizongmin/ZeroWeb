@@ -16,7 +16,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 
 const SUBCLASS_ID: usize = 0x5A57_5442;
 const WINDOW_CONTROL_BUTTON_WIDTH: f32 = 46.0;
-const TAB_STRIP_HEIGHT: f32 = 40.0;
+// 顶栏高（单行工具栏；与 crate::layout::TOP_BAR_HEIGHT 同值——本模块在
+// winit 子类回调内无法引用 crate 路径，保持字面同步）。
+const TOP_BAR_HEIGHT: f32 = 44.0;
 static MAXIMIZE_HOVERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// 当前鼠标是否位于由系统命中的自绘最大化/还原按钮上。
@@ -86,7 +88,7 @@ unsafe fn is_maximize_button(hwnd: HWND, point: POINT) -> bool {
     let maximize_left = client_width - button_width * 2.0;
     let maximize_right = client_width - button_width;
     point.y >= 0
-        && (point.y as f32) < TAB_STRIP_HEIGHT * dpi_scale
+        && (point.y as f32) < TOP_BAR_HEIGHT * dpi_scale
         && (point.x as f32) >= maximize_left
         && (point.x as f32) < maximize_right
 }

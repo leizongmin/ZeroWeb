@@ -1,0 +1,371 @@
+// 垂直标签侧栏渲染（render_sidebar：标签行列表 + 底部「固定」分区 + 「新建标签页」行）。
+//
+// 从 app_render.rs 拆分为独立文件（蓝图 v1 S2），经 `include!` 文本包含进 app.rs
+// 模块作用域，与 app_render_address.rs 同模式；方法保留在 `impl BrowserApp { }` 内。
+// 视觉基准：design/browser-ui-redesign.html 方向 D——active=raised 卡片（r9），
+// hover=墨 5%/纸白 6%，close 仅 hover/active 行显示（渐进披露）。
+//
+// FIXME(ui-redesign 蓝图 v1)：纵向拖拽重排未实现，标签管理走右键上下文菜单；
+// 后续按蓝图以 y 轴复刻拖拽机制。
+
+impl BrowserApp {
+    /// 渲染垂直标签侧栏。
+    ///
+    /// 分区：普通标签区（顶部）→「新建标签页」行（普通区尾部）→ flex spacer →
+    /// 「固定」cap + pinned 行（底部）。行区高度不足时启用 `sidebar_scroll_y`
+    /// 滚动，active 行自动滚入视口。写入命中缓存：`tab_layout`（行 y/h），
+    /// `sidebar_close_rects`（渐进披露的 close 命中区），`sidebar_new_tab_rect`。
+    fn render_sidebar(
+        &mut self,
+        fills: &mut Vec<FillPrimitive>,
+        glyphs: &mut Vec<GlyphDraw>,
+        width: u32,
+        height: u32,
+        font_size: f32,
+        s: f32,
+    ) {
+        let _ = width;
+        let sidebar_w = self.sidebar_width_for(s);
+        let pad_h = layout::SIDEBAR_PAD_H * s;
+        let pad_v = layout::SIDEBAR_PAD_V * s;
+        let row_h = layout::TAB_ROW_HEIGHT * s;
+        let row_w = (sidebar_w - 2.0 * pad_h).max(0.0);
+        let gap = layout::TAB_ROW_GAP * s;
+        let cap_h = layout::SIDEBAR_CAP_HEIGHT * s;
+        // flex spacer 的最小间隔：内容放得下时「固定」分区贴底，贴底前至少留此间隔。
+        let spacer_min = 8.0 * s;
+        let viewport_h = (height as f32 - 2.0 * pad_v).max(0.0);
+        let icon_size = layout::TAB_ICON_SIZE * s;
+        let spinner_angle = self.chrome_anim_start.elapsed().as_secs_f32() * 3.5;
+        let active_id = self.shell.active_tab_id();
+
+        // 行模型：普通区在前、「固定」分区在后；分区标题占 cap_h。
+        struct SidebarRow {
+            id: TabId,
+            pinned: bool,
+            /// 分区内行序（普通区 / pinned 区各自从 0 计）。
+            group_index: usize,
+            is_active: bool,
+            is_loading: bool,
+            is_muted: bool,
+            is_crashed: bool,
+            needs_attention: bool,
+            label: String,
+            page_url: Option<String>,
+            html_hint: Option<&'static str>,
+        }
+        let mut rows: Vec<SidebarRow> = Vec::new();
+        let mut pinned_count = 0usize;
+        let mut normal_count = 0usize;
+        for tab in self.shell.tabs() {
+            let mut label = tab.title().or(tab.url()).unwrap_or("New Tab").to_string();
+            if tab.is_private() {
+                label = format!("无痕 · {label}");
+            }
+            let pinned = tab.is_pinned();
+            // 记录各自行序（pinned 标签可出现在标签序任意位置，分区行索引
+            // 按分组内序号计，不能用全序 index 减 normal_count）。
+            let group_index = if pinned {
+                let idx = pinned_count;
+                pinned_count += 1;
+                idx
+            } else {
+                let idx = normal_count;
+                normal_count += 1;
+                idx
+            };
+            rows.push(SidebarRow {
+                id: tab.id(),
+                pinned,
+                group_index,
+                is_active: Some(tab.id()) == active_id,
+                is_loading: tab.is_loading(),
+                is_muted: tab.is_muted(),
+                is_crashed: tab.is_crashed(),
+                needs_attention: tab.needs_attention(),
+                label,
+                page_url: tab.url().map(str::to_string),
+                html_hint: Self::tab_html_hint(tab.url()),
+            });
+        }
+        // 内容总高（内容坐标，未含 pad_v）：普通行 + 「新建标签页」行 + spacer +
+        // 「固定」cap + pinned 行。
+        let new_tab_h = row_h + gap;
+        let pinned_block_h = cap_h + pinned_count as f32 * (row_h + gap);
+        let content_h = normal_count as f32 * (row_h + gap) + new_tab_h + spacer_min + pinned_block_h;
+
+        // 滚动 clamp：内容不超高时归零；超高时夹到可滚区间。
+        let max_scroll = (content_h - viewport_h).max(0.0);
+        self.sidebar_scroll_y = self.sidebar_scroll_y.clamp(0.0, max_scroll);
+        // 「固定」分区的内容 y：viewport 放得下时贴底（flex spacer 撑开），
+        // 否则紧跟普通区（随内容滚动）。
+        let pinned_content_y = if content_h <= viewport_h {
+            viewport_h - pinned_block_h
+        } else {
+            normal_count as f32 * (row_h + gap) + new_tab_h + spacer_min
+        };
+        // active 行自动滚入视口：内容坐标换算后按行高整行可见约束调整。
+        if let Some(active_row) = rows.iter().find(|row| row.is_active) {
+            let row_content_y = if active_row.pinned {
+                pinned_content_y + cap_h + active_row.group_index as f32 * (row_h + gap)
+            } else {
+                active_row.group_index as f32 * (row_h + gap)
+            };
+            if row_content_y < self.sidebar_scroll_y {
+                self.sidebar_scroll_y = row_content_y;
+            } else if row_content_y + row_h > self.sidebar_scroll_y + viewport_h {
+                self.sidebar_scroll_y = (row_content_y + row_h - viewport_h).max(0.0);
+            }
+            self.sidebar_scroll_y = self.sidebar_scroll_y.clamp(0.0, max_scroll);
+        }
+
+        self.tab_layout.clear();
+        self.sidebar_close_rects.clear();
+        self.sidebar_new_tab_rect = None;
+
+        let (text_top, _) = self.ui_text_centered_in_height(row_h, font_size);
+        let text_left_inset = 12.0 * s + icon_size + 8.0 * s;
+
+        // 逐行绘制 + 命中缓存。内容坐标 → 屏幕 y（减滚动偏移，加顶部 pad）。
+        for row in rows.iter() {
+            let content_y = if row.pinned {
+                pinned_content_y + cap_h + row.group_index as f32 * (row_h + gap)
+            } else {
+                row.group_index as f32 * (row_h + gap)
+            };
+            let row_y = pad_v + content_y - self.sidebar_scroll_y;
+            self.tab_layout.push((row.id, row_y, row_h));
+            // 滚出可视区的行不绘制（命中区同样随屏幕外坐标失效）。
+            if row_y + row_h <= pad_v || row_y >= height as f32 - pad_v {
+                continue;
+            }
+
+            let is_hovered = !row.is_active && self.pointer_in_rect(pad_h, row_y, row_w, row_h);
+            if row.is_active {
+                // active = raised 卡片：tab_active_bg（与 page_bg 同色，标签连页面）。
+                // 柔影可省（蓝图 v1）。
+                push_rounded_rect_fill(
+                    fills,
+                    pad_h,
+                    row_y,
+                    row_w,
+                    row_h,
+                    layout::TAB_ROW_RADIUS * s,
+                    self.chrome_palette.tab_active_bg,
+                );
+            } else if is_hovered {
+                push_rounded_rect_fill(
+                    fills,
+                    pad_h,
+                    row_y,
+                    row_w,
+                    row_h,
+                    layout::TAB_ROW_RADIUS * s,
+                    self.chrome_palette.tab_hover_bg,
+                );
+            }
+
+            let row_cy = row_y + row_h * 0.5;
+            let icon_cx = pad_h + 12.0 * s + icon_size * 0.5;
+            let text_color = if row.is_crashed {
+                self.chrome_palette.tab_crashed
+            } else if row.is_active {
+                self.chrome_palette.tab_text
+            } else {
+                self.chrome_palette.page_hint
+            };
+
+            if row.needs_attention && !row.is_loading {
+                // attention 圆点：替代 favicon 位（左侧）。
+                push_circle_fill(fills, icon_cx, row_cy, 8.0 * s, self.chrome_palette.tab_attention);
+            } else if row.is_loading {
+                crate::tab_chrome::push_loading_spinner(
+                    fills,
+                    icon_cx,
+                    row_cy,
+                    icon_size,
+                    spinner_angle,
+                    self.chrome_palette.loading_indicator,
+                );
+            } else if self.font_id.is_some() {
+                let favicon_url = row.page_url.as_deref().or(Some("zero://newtab"));
+                crate::tab_favicon::render_tab_favicon(
+                    &mut self.font_loader,
+                    glyphs,
+                    row.id,
+                    favicon_url,
+                    row.html_hint,
+                    icon_cx,
+                    row_cy,
+                    icon_size,
+                    text_color,
+                );
+            }
+
+            // 标题单行截断。
+            if self.font_id.is_some() {
+                let text_area_w = row_w - text_left_inset - 60.0 * s;
+                let truncated = self.truncate_ui_text(&row.label, text_area_w.max(0.0), font_size);
+                self.draw_ui_text(
+                    &truncated,
+                    pad_h + text_left_inset,
+                    row_y + text_top,
+                    font_size,
+                    text_color,
+                    glyphs,
+                );
+            }
+
+            // muted / crashed 状态图标：close 按钮左侧的右侧固定槽。
+            if row.is_crashed {
+                let st_x = pad_h + row_w - 52.0 * s;
+                let st_cx = st_x + 12.0 * s;
+                let st_hovered = self.pointer_in_rect(st_x, row_y, 24.0 * s, row_h);
+                if st_hovered {
+                    push_circle_fill(fills, st_cx, row_cy, 24.0 * s, self.chrome_palette.tab_hover_bg);
+                }
+                crate::ui_icons::render_icon(
+                    &mut self.font_loader,
+                    glyphs,
+                    crate::ui_icons::Icon::AlertTriangle,
+                    st_cx,
+                    row_cy,
+                    14.0 * s,
+                    self.chrome_palette.tab_crashed,
+                );
+            } else if row.is_muted {
+                let st_x = pad_h + row_w - 52.0 * s;
+                let st_cx = st_x + 12.0 * s;
+                let st_hovered = self.pointer_in_rect(st_x, row_y, 24.0 * s, row_h);
+                if st_hovered {
+                    push_circle_fill(fills, st_cx, row_cy, 24.0 * s, self.chrome_palette.tab_hover_bg);
+                }
+                let st_color = if row.is_active {
+                    self.chrome_palette.tab_text
+                } else {
+                    self.chrome_palette.page_hint
+                };
+                crate::ui_icons::render_icon(
+                    &mut self.font_loader,
+                    glyphs,
+                    crate::ui_icons::Icon::VolumeOff,
+                    st_cx,
+                    row_cy,
+                    14.0 * s,
+                    st_color,
+                );
+            }
+
+            // close 按钮：仅 active/hover 行绘制（渐进披露）；命中区与绘制同源写入
+            // sidebar_close_rects。
+            if row.is_active || is_hovered {
+                let close_cx = pad_h + row_w - 16.0 * s;
+                let close_hovered = self.pointer_in_rect(pad_h + row_w - 28.0 * s, row_y, 24.0 * s, row_h);
+                if close_hovered && !row.is_active {
+                    push_circle_fill(fills, close_cx, row_cy, 24.0 * s, self.chrome_palette.tab_hover_bg);
+                }
+                let close_color = if close_hovered {
+                    self.chrome_palette.address_bar_text
+                } else {
+                    self.chrome_palette.tab_close
+                };
+                crate::ui_icons::render_icon(
+                    &mut self.font_loader,
+                    glyphs,
+                    crate::ui_icons::Icon::Close,
+                    close_cx,
+                    row_cy,
+                    12.0 * s,
+                    close_color,
+                );
+                self.sidebar_close_rects
+                    .push((row.id, pad_h + row_w - 28.0 * s, row_y, 24.0 * s, row_h));
+            }
+        }
+        // 「新建标签页」行：普通区尾部（内容坐标 = 普通行区之后）。
+        let new_tab_content_y = normal_count as f32 * (row_h + gap);
+        let new_tab_y = pad_v + new_tab_content_y - self.sidebar_scroll_y;
+        let new_tab_visible = new_tab_y + row_h > pad_v && new_tab_y < height as f32 - pad_v;
+        if new_tab_visible {
+            let plus_hover = self.pointer_in_rect(pad_h, new_tab_y, row_w, row_h);
+            if plus_hover {
+                push_rounded_rect_fill(
+                    fills,
+                    pad_h,
+                    new_tab_y,
+                    row_w,
+                    row_h,
+                    layout::TAB_ROW_RADIUS * s,
+                    self.chrome_palette.tab_hover_bg,
+                );
+            }
+            let plus_color = if plus_hover {
+                self.chrome_palette.address_bar_text
+            } else {
+                self.chrome_palette.new_tab_button
+            };
+            crate::ui_icons::render_icon(
+                &mut self.font_loader,
+                glyphs,
+                crate::ui_icons::Icon::Plus,
+                pad_h + 12.0 * s + icon_size * 0.5,
+                new_tab_y + row_h * 0.5,
+                layout::CHROME_ICON_SIZE * s,
+                plus_color,
+            );
+            if self.font_id.is_some() {
+                self.draw_ui_text(
+                    "新建标签页",
+                    pad_h + text_left_inset,
+                    new_tab_y + text_top,
+                    font_size,
+                    self.chrome_palette.page_hint,
+                    glyphs,
+                );
+            }
+            self.sidebar_new_tab_rect = Some((pad_h, new_tab_y, row_w, row_h));
+        }
+
+        // 「固定」分区 cap + pinned 行（底部）。
+        if pinned_count > 0 {
+            let cap_y = pad_v + pinned_content_y - self.sidebar_scroll_y;
+            if cap_y + cap_h > pad_v && cap_y < height as f32 {
+                if self.font_id.is_some() {
+                    // 分区标题：小号 muted 字（设计稿 cap 10.5px 字距加宽在 UI 字体
+                    // 层近似为原字号）。
+                    let cap_font = 10.5 * s;
+                    let (cap_top, _) = self.ui_text_centered_in_height(cap_h, cap_font);
+                    self.draw_ui_text(
+                        "固定",
+                        pad_h + 2.0 * s,
+                        cap_y + cap_top,
+                        cap_font,
+                        self.chrome_palette.page_hint,
+                        glyphs,
+                    );
+                }
+            }
+            // pinned 行已在上方 rows 循环内绘制。
+        }
+    }
+
+    /// 侧栏行标题是否被截断（tooltip 候选判定，与 render_sidebar 文本区宽度同源）。
+    pub(crate) fn sidebar_row_title_truncated(&self, tab_id: TabId) -> bool {
+        let Some(tab) = self.shell.tab(tab_id) else {
+            return false;
+        };
+        if self.font_id.is_none() {
+            return false;
+        }
+        let mut label = tab.title().or(tab.url()).unwrap_or("New Tab").to_string();
+        if tab.is_private() {
+            label = format!("无痕 · {label}");
+        }
+        let s = self.scale_factor;
+        let sidebar_w = self.sidebar_width_for(s);
+        let row_w = sidebar_w - 2.0 * layout::SIDEBAR_PAD_H * s;
+        let text_left_inset = 12.0 * s + layout::TAB_ICON_SIZE * s + 8.0 * s;
+        let text_area_w = row_w - text_left_inset - 60.0 * s;
+        self.measure_ui_text_width(&label, layout::CHROME_FONT_SIZE * s) > text_area_w.max(0.0)
+    }
+}

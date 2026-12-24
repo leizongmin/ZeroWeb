@@ -29,30 +29,25 @@ impl BrowserApp {
         self.address_bar_focused
     }
 
-    /// 演示流用：标签栏「+」新标签按钮矩形 `(x, y, w, h)`（物理像素；T52 右键
-    /// 菜单验证的点击定位源，与 new_tab_button_x 布局同源）。
+    /// 演示流用：侧栏「新建标签页」行矩形 `(x, y, w, h)`（物理像素；T52 右键
+    /// 菜单验证的点击定位源，与 render_sidebar 布局同源；首帧前返回窗口左上
+    /// 零矩形占位——调用方先等一帧渲染）。
     pub fn smoke_new_tab_button_rect(&self) -> (f32, f32, f32, f32) {
-        let s = self.scale_factor;
-        (
-            self.new_tab_button_x(),
-            layout::TAB_BAR_TOP_INSET * s,
-            layout::NEW_TAB_BTN_WIDTH * s,
-            layout::TAB_BAR_HEIGHT * s,
-        )
+        self.new_tab_row_rect().unwrap_or((0.0, 0.0, 0.0, 0.0))
     }
 
-    /// 演示流用：标签条可视槽位 id 序（tab_layout 原序；溢出时不含隐藏标签，
-    /// 帧渲染时随 build_scene 刷新——T54 溢出拖拽 e2e 的顺序断言源）。
+    /// 演示流用：侧栏行 id 序（tab_layout 原序；普通区在前、「固定」分区在后，
+    /// 帧渲染时随 build_scene 刷新——顺序断言源）。
     pub fn smoke_tab_layout_ids(&self) -> Vec<zero_browser_shell::TabId> {
         self.tab_layout.iter().map(|&(id, _, _)| id).collect()
     }
 
-    /// 演示流用：标签在标签条中的 `(x, width)` 布局（帧渲染时随 build_scene 刷新）。
+    /// 演示流用：标签在侧栏中的 `(y, height)` 行布局（帧渲染时随 build_scene 刷新）。
     pub fn smoke_tab_rect(&self, tab_id: zero_browser_shell::TabId) -> Option<(f32, f32)> {
         self.tab_layout
             .iter()
             .find(|(id, _, _)| *id == tab_id)
-            .map(|&(_, x, w)| (x, w))
+            .map(|&(_, y, h)| (y, h))
     }
 
     /// 演示流用：标签最近快照的导航 epoch（刷新后前进，用于断言重载确实发生）。
@@ -128,11 +123,24 @@ impl BrowserApp {
         self.presented_frames
     }
 
-    /// 演示流用：第 `index` 个标签槽位中心坐标（tooltip 悬停定位；None = 越界）。
+    /// 演示流用：第 `index` 个侧栏行中心坐标（tooltip 悬停 / 行点击定位；None = 越界）。
     pub fn smoke_tab_center(&self, index: usize) -> Option<(f64, f64)> {
-        let &(_, tx, tw) = self.tab_layout.get(index)?;
-        let y = (layout::TAB_BAR_TOP_INSET + layout::TAB_BAR_HEIGHT * 0.5) * self.scale_factor;
-        Some(((tx + tw * 0.5) as f64, y as f64))
+        let &(id, ry, rh) = self.tab_layout.get(index)?;
+        let _ = id;
+        let s = self.scale_factor;
+        let cx = (self.sidebar_width_for(s) * 0.5) as f64;
+        Some((cx, f64::from(ry + rh * 0.5)))
+    }
+
+    /// 演示流用：第 `index` 个侧栏行 close 按钮命中中心坐标（close 仅 active/hover
+    /// 行渐进披露，与 render_sidebar/sidebar_close_rects 同源；None = 越界/未渲染）。
+    pub fn smoke_tab_close_center(&self, index: usize) -> Option<(f64, f64)> {
+        let id = self.tab_layout.get(index).map(|&(id, _, _)| id)?;
+        let &(_, cx, cy, cw, ch) = self
+            .sidebar_close_rects
+            .iter()
+            .find(|&(close_id, ..)| *close_id == id)?;
+        Some((f64::from(cx + cw * 0.5), f64::from(cy + ch * 0.5)))
     }
 
     /// 演示流用：上下文菜单是否可见。
@@ -216,24 +224,9 @@ impl BrowserApp {
         )
     }
 
-    /// 演示流用：标签溢出状态 `(下拉展开, 隐藏标签数)`（T18 断言面）。
-    pub fn smoke_tab_overflow(&self) -> (bool, usize) {
-        (self.tab_overflow_open, self.tab_overflow_ids.len())
-    }
-
     /// 演示流用：崩溃恢复气泡可见性（T20 driver 断言源）。
     pub fn smoke_session_restore_prompt(&self) -> bool {
         self.session_restore_prompt_visible
-    }
-
-    /// 演示流用：溢出 ▾ 按钮矩形（T18 driver 点击定位）。
-    pub fn smoke_tab_overflow_button_rect(&self) -> Option<(f32, f32, f32, f32)> {
-        self.tab_overflow_button_rect()
-    }
-
-    /// 演示流用：溢出下拉面板矩形（T18 driver 行点击定位）。
-    pub fn smoke_tab_overflow_panel_rect(&self) -> Option<(f32, f32, f32, f32)> {
-        self.tab_overflow_panel_rect()
     }
 
     /// 演示流用：当前渲染媒体类型（"Print"/"Screen"，打印预览断言面）。

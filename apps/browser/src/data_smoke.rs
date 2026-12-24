@@ -362,7 +362,7 @@ impl DataSmoke {
         let s = app.scale_factor;
         let item_w = "M4 Data Page".len() as f32 * 12.0 * s * 0.6 + 24.0 * s;
         let x = f64::from(8.0 * s + item_w * 0.5);
-        let toolbar_h = layout::TOOLBAR_HEIGHT * s;
+        let toolbar_h = layout::TOP_BAR_HEIGHT * s;
         let chrome_top = app.chrome_top_y_for(s);
         let y = f64::from((toolbar_h + chrome_top) * 0.5);
         (x, y)
