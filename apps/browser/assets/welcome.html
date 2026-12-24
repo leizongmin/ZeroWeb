@@ -2,107 +2,75 @@
 <html lang="zh">
 <head>
   <title>ZeroBrowser</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%234285f4' stroke-width='2'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20'/%3E%3Cpath d='M2 12h20'/%3E%3C/svg%3E">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237a766e' stroke-width='2'%3E%3Ccircle cx='12' cy='12' r='10'/%3E%3Cpath d='M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20'/%3E%3Cpath d='M2 12h20'/%3E%3C/svg%3E">
   <style>
 head, style, title { display: none; }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
+/* Quiet 体系（D 方案）：暖纸色单表面 + 墨色强调，无渐变无 Google 色。 */
 body {
   font-family: sans-serif;
-  background: #f4f6f8;
-  color: #1a1a2e;
+  background: #f5f4f1;
+  color: #1b1a18;
 }
 
 .page {
-  max-width: 920px;
+  max-width: 640px;
   margin: 0 auto;
-  padding: 20px 40px 24px;
-}
-
-.hero {
-  padding: 16px 0 20px;
-}
-
-.hero-accent {
-  height: 4px;
-  border-radius: 2px;
-  background: linear-gradient(90deg, #4285f4, #34a853, #fbbc04, #ea4335);
-  margin-bottom: 20px;
-}
-
-.hero-inner {
-  padding-left: 6px;
-}
-
-.hero-top {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 10px;
+  padding: 48px 36px 20px;
 }
 
 .eyebrow {
-  font-size: 12px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: #5f6368;
-}
-
-.version {
-  display: inline-block;
   font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.05em;
-  color: #5f6368;
-  background: #e8eaed;
-  padding: 4px 10px;
-  border-radius: 999px;
-  white-space: nowrap;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #96928a;
+  margin-bottom: 16px;
 }
 
 .title {
-  font-size: 42px;
-  font-weight: 700;
-  line-height: 1.08;
+  font-size: 44px;
+  font-weight: 300;
+  letter-spacing: -0.01em;
+  line-height: 1.05;
   margin-bottom: 10px;
 }
 
-.title-zero { color: #1a73e8; }
-.title-browser { color: #202124; }
+.title-zero { color: #7a766e; }
+.title-browser { color: #1b1a18; }
 
 .tagline {
-  font-size: 15px;
-  line-height: 1.5;
-  color: #5f6368;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #7a766e;
+  margin-bottom: 26px;
 }
 
 .search-area {
-  margin: 4px auto 8px;
+  margin: 0 0 28px;
 }
 
 .search-form {
   display: flex;
-  justify-content: center;
 }
 
 .search-input {
   /* 固定 px 宽：width:100% 百分宽下引擎输入框文本/占位渲染异常（input-probe 实测）。 */
-  width: 560px;
+  width: 480px;
   height: 44px;
-  padding: 0 22px;
+  padding: 0 20px;
   font-size: 15px;
-  color: #202124;
+  color: #1b1a18;
   background: #ffffff;
-  border: 1px solid #dfe1e5;
-  border-radius: 24px;
+  border: 1px solid rgba(27, 26, 24, 0.09);
+  border-radius: 22px;
   outline: none;
 }
 
 .search-input:focus {
-  border-color: #1a73e8;
-  box-shadow: 0 1px 6px rgba(32, 33, 36, 0.28);
+  border-color: #1b1a18;
+  box-shadow: 0 0 0 3px rgba(27, 26, 24, 0.05);
 }
 
 .content {
@@ -112,44 +80,44 @@ body {
 }
 
 .section-title {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: #80868b;
-  margin-bottom: 12px;
+  color: #96928a;
+  margin-bottom: 10px;
 }
 
 .cards {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 14px;
+  gap: 10px;
 }
 
 .card {
   background: #ffffff;
+  border: 1px solid rgba(27, 26, 24, 0.06);
   border-radius: 10px;
-  padding: 16px 18px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+  padding: 12px 16px;
 }
 
 .card h3 {
-  font-size: 16px;
+  font-size: 14px;
   font-weight: 600;
-  color: #202124;
-  margin-bottom: 4px;
+  color: #1b1a18;
+  margin-bottom: 2px;
 }
 
 .card-sub {
-  font-size: 12px;
-  color: #1a73e8;
-  margin-bottom: 6px;
+  font-size: 11px;
+  color: #96928a;
+  margin-bottom: 4px;
 }
 
 .card-desc {
   font-size: 12px;
   line-height: 1.45;
-  color: #5f6368;
+  color: #7a766e;
 }
 
 .bottom-row {
@@ -169,7 +137,7 @@ body {
   align-items: center;
   gap: 4px;
   font-size: 12px;
-  color: #3c4043;
+  color: #57534a;
 }
 
 .shortcut kbd {
@@ -180,116 +148,109 @@ body {
   font-family: sans-serif;
   text-align: center;
   background: #ffffff;
-  border: 1px solid #dadce0;
+  border: 1px solid rgba(27, 26, 24, 0.12);
   border-radius: 5px;
-  box-shadow: 0 1px 0 #dadce0;
 }
 
 .shortcut-label {
   margin-left: 6px;
-  color: #5f6368;
+  color: #7a766e;
   line-height: 1.25;
 }
 
 .links {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 10px;
+  gap: 8px;
 }
 
 .link-tile {
   display: block;
   background: #ffffff;
+  border: 1px solid rgba(27, 26, 24, 0.06);
   border-radius: 10px;
-  padding: 14px 16px;
+  padding: 11px 14px;
   text-decoration: none;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
 }
 
 .link-title {
   display: block;
-  font-size: 14px;
-  font-weight: 600;
-  color: #1a73e8;
-  margin-bottom: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #1b1a18;
+  margin-bottom: 2px;
 }
 
 .link-sub {
   display: block;
   font-size: 11px;
-  color: #5f6368;
+  color: #7a766e;
 }
 
 .footer {
-  margin-top: 20px;
+  margin-top: 22px;
   text-align: center;
   font-size: 12px;
-  color: #80868b;
+  color: #96928a;
 }
 
 @media (prefers-color-scheme: dark) {
   body {
-    background: #0f1117;
-    color: #e8eaed;
+    background: #1c1b19;
+    color: #eceae6;
   }
 
-  .eyebrow { color: #9aa0a6; }
-  .title-browser { color: #e8eaed; }
-  .tagline { color: #9aa0a6; }
-  .version { color: #9aa0a6; background: #2d2f36; }
-  .section-title { color: #9aa0a6; }
+  .eyebrow { color: #969289; }
+  .title-browser { color: #eceae6; }
+  .title-zero { color: #969289; }
+  .tagline { color: #969289; }
+  .section-title { color: #969289; }
 
   .card {
-    background: #1a1d24;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+    background: #272623;
+    border-color: rgba(236, 234, 230, 0.09);
   }
 
-  .card h3 { color: #e8eaed; }
-  .card-desc { color: #9aa0a6; }
+  .card h3 { color: #eceae6; }
+  .card-desc { color: #969289; }
 
   .search-input {
-    background: #1a1d24;
-    border-color: #3c4043;
-    color: #e8eaed;
+    background: #272623;
+    border-color: rgba(236, 234, 230, 0.10);
+    color: #eceae6;
   }
 
   .search-input:focus {
-    border-color: #8ab4f8;
+    border-color: #eceae6;
+    box-shadow: 0 0 0 3px rgba(236, 234, 230, 0.06);
   }
 
-  .shortcut { color: #bdc1c6; }
+  .shortcut { color: #b5b1a8; }
   .shortcut kbd {
-    background: #2d2f36;
-    border-color: #3c4043;
-    box-shadow: 0 1px 0 #3c4043;
-    color: #e8eaed;
+    background: #272623;
+    border-color: rgba(236, 234, 230, 0.12);
+    color: #eceae6;
   }
-  .shortcut-label { color: #9aa0a6; }
+  .shortcut-label { color: #969289; }
 
   .link-tile {
-    background: #1a1d24;
-    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+    background: #272623;
+    border-color: rgba(236, 234, 230, 0.09);
   }
 
-  .link-sub { color: #9aa0a6; }
-  .footer { color: #9aa0a6; }
+  .link-sub { color: #969289; }
+  .footer { color: #969289; }
 }
   </style>
 </head>
 <body>
   <div class="page">
     <header class="hero">
-      <div class="hero-accent"></div>
-      <div class="hero-inner">
-        <div class="hero-top">
-          <p class="eyebrow">Welcome · 欢迎</p>
-          <span class="version">v0.1.0</span>
-        </div>
-        <h1 class="title">
-          <span class="title-zero">Zero</span><span class="title-browser">Browser</span>
-        </h1>
-        <p class="tagline">A cross-platform browser built in Rust<br>基于 Rust 的跨平台浏览器</p>
-      </div>
+      <p class="eyebrow">Welcome · 欢迎</p>
+      <h1 class="title">
+        <span class="title-zero">Zero</span><span class="title-browser">Browser</span>
+      </h1>
+      <p class="tagline">A cross-platform browser built in Rust · 基于 Rust 的跨平台浏览器</p>
     </header>
 
     <section class="search-area">
@@ -303,17 +264,17 @@ body {
           <div class="card">
             <h3>Self-built core</h3>
             <p class="card-sub">自研内核</p>
-            <p class="card-desc">DOM / CSS / layout / paint in Rust · Rust 原生渲染管线</p>
+            <p class="card-desc">DOM / CSS / layout / paint in Rust</p>
           </div>
           <div class="card">
             <h3>Cross-platform</h3>
             <p class="card-sub">跨平台</p>
-            <p class="card-desc">Linux / macOS / Windows / Android · 多平台目标</p>
+            <p class="card-desc">Linux / macOS / Windows / Android</p>
           </div>
           <div class="card">
             <h3>Embeddable</h3>
             <p class="card-sub">可嵌入 WebView</p>
-            <p class="card-desc">Ship pages via ZeroWebView · 以库形式嵌入应用</p>
+            <p class="card-desc">Ship pages via ZeroWebView</p>
           </div>
           <div class="card">
             <h3>Open source</h3>
