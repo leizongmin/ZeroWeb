@@ -6292,6 +6292,8 @@ pub(crate) struct CorpusRunOptions {
     /// referrer 逐套件先例同款闸门面，其余通道零变化（全 wpt-data 215 个
     /// sidecar 横跨 12 目录，全局开启会放大到其他套件账面）。
     pub(crate) inject_sidecar: Option<fn(&Path, &str, &str) -> String>,
+    /// 可选 `.any.js` / `.window.js` JS 源前置脚本（HTML 走 inject_sidecar）。
+    pub(crate) inject_js_prelude: Option<&'static str>,
 }
 
 pub(crate) fn run_any_js_corpus_subdirs_with_helpers_variants(
@@ -6347,6 +6349,9 @@ pub(crate) fn run_any_js_corpus_subdirs_with_helpers_variants(
             let Ok(mut source) = read_corpus_to_string(&path) else {
                 continue;
             };
+            if is_any_js && let Some(prelude) = options.inject_js_prelude {
+                source = format!("{prelude}\n{source}");
+            }
             if case_skipped(&relative, &source) {
                 continue;
             }

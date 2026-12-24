@@ -741,6 +741,11 @@
         // 区间，HAVE_NOTHING 空集合；duration 解析序：桥真值 → _mediaState →
         // settle durationMs → headless 600）。
         if ((resourceTag === 'AUDIO' || resourceTag === 'VIDEO') && (prop === 'seekable' || prop === 'buffered')) {
+          var _mseRoute = _mediaState[key] && _mediaState[key]._zwMse;
+          if (_mseRoute && typeof globalThis.__zwMseRangesFor === 'function') {
+            var _mseR = globalThis.__zwMseRangesFor(_mseRoute, prop);
+            if (_mseR) return _mseR;
+          }
           return globalThis.__zwMediaSeekableRanges(_mediaState[key], key);
         }
         if (resourceTag === 'IMG' && prop === 'complete') {

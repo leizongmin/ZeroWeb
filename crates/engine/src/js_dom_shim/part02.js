@@ -10681,6 +10681,9 @@
   }
   if (!globalThis.URL.createObjectURL) {
     globalThis.URL.createObjectURL = function (obj) {
+      if (obj === null || (typeof obj !== 'object' && typeof obj !== 'function')) {
+        throw new TypeError("Failed to execute 'createObjectURL' on 'URL': Overload resolution failed.");
+      }
       var origin = (globalThis.location && globalThis.location.origin) || 'null';
       var url = 'blob:' + origin + '/' + _zwUuidV4();
       _zwBlobStore[url] = obj;

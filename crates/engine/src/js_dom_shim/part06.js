@@ -25527,6 +25527,12 @@
     // loadedmetadata 前（event_order_durationchange_resize_loadedmetadata 断言面）。
     if (tag === 'video') _zwMediaFire(sel, handle, key, 'resize');
     _zwMediaFire(sel, handle, key, 'loadedmetadata');
+    if (ms._zwMse && globalThis.__zwMseVirtualTest) {
+      ms._zwMseMetadataNotified = true;
+      ms.readyState = 1;
+      ms.networkState = 1;
+      return;
+    }
     // M3 扩批 XXIX：HAVE_NOTHING 期 play() 的挂起事件补派（play 事件在 readyState
     // 变化 task——此处先于 canplay 派，promise 保持 pending 至 playing 点）。
     if (ms._zwPlayPendingEvents) {
@@ -25613,326 +25619,24 @@
       else _rsPost.networkState = 2; // 有候选 → fetch 启动（headless：LOADING 面）
     });
   };
-  // t8n（Media Source Extensions）：MediaSource / SourceBuffer / SourceBufferList shim。
-  // 真值链：SourceBuffer.appendBuffer → base64 → __zwVideoBridge.mseAppend（registry
-  // 共享缓冲，symphonia isomp4 + openh264 解码）；video.src = blob: URL
-  //（createObjectURL(MediaSource)）→ _zwMediaScheduleLoad 短路 _zwMediaAttachMse
-  //（mseCreate 登记 + sourceopen）；首次 append 成功 → mseDims 维度探针（moov 真值）
-  // → _zwSettleResourceKey 走既有 loaded settle 面（loadedmetadata/canplay 序列 +
-  // videoWidth/Height 真值链）。feature-detect 单点 = `__zwVideoBridge.mseCreate`
-  //（decode-h264 feature 关闭 → isTypeSupported 恒 false，不虚报支持面；MSE 通路
-  // 不短路，blob: 走普通 fetch 失败面）。
-  // FIXME(mse-full-semantics)：buffered 真实区间解析（现保守：ended 且时长已知才报
-  // [0, duration]，否则空）、SourceBuffer.remove/appendStream/changeType、音频轨
-  // MSE（audio/* 恒不支持）、src 移除时 MediaSource → 'closed' 回落；append-after-
-  // endOfStream 仅回转 shim 状态机 + 清 feed 闩锁，已呈 Ended 的 player 复活归既有
-  // play/reset 链（不自动续播）；解码硬错误无出口（不可解 payload 下 player 恒
-  // Playing——error 事件 + 失败态映射归后续切片）。
-  // https://www.w3.org/TR/media-source/
-  // https://html.spec.whatwg.org/multipage/media.html#mediasource-urls
-  function _zwMseEt() { this._zwEtL = {}; }
-  _zwMseEt.prototype.addEventListener = function (type, cb) {
-    if (typeof type !== 'string' || cb == null) return;
-    (this._zwEtL[type] = this._zwEtL[type] || []).push(cb);
-  };
-  _zwMseEt.prototype.removeEventListener = function (type, cb) {
-    var arr = this._zwEtL[type];
-    if (!arr) return;
-    var i = arr.indexOf(cb);
-    if (i >= 0) arr.splice(i, 1);
-  };
-  _zwMseEt.prototype.dispatchEvent = function (ev) {
-    _zwEvSetM(ev, 'target', this);
-    _zwEvSetM(ev, 'currentTarget', this);
-    var type = String((ev && ev.type) || '');
-    var arr = (this._zwEtL[type] || []).slice();
-    for (var i = 0; i < arr.length; i++) {
-      if (typeof arr[i] === 'function') { try { arr[i].call(this, ev); } catch (_eMseD) {} }
-    }
-    var h = this['on' + type];
-    if (typeof h === 'function') { try { h.call(this, ev); } catch (_eMseH) {} }
-    return true;
-  };
-  _zwMseEt.prototype._zwFire = function (type) {
+  // MSE（Media Source Extensions）对接桥：接口实现位于 part47-mse.js；本段保留
+  // 与媒体元素加载管线耦合的两个闭包钩子（首次 append settle 与 blob: attach）。
+  // bridge 缺失（无 native __zwVideoBridge）时不虚报 MSE 支持面。
+  globalThis.__zwMseDetachOnLoad = function (key) {
     try {
-      this.dispatchEvent((typeof _makeEvent === 'function')
-        ? _makeEvent(type, { bubbles: false, cancelable: false }) : { type: type });
-    } catch (_eMseF) {}
+      var ms = _mediaState[key];
+      if (!ms || !ms._zwMse) return;
+      var old = ms._zwMse;
+      ms._zwMse = null;
+      if (typeof old._zwDetachAndClose === 'function') old._zwDetachAndClose();
+    } catch (_eMseLdH) {}
   };
-  function _zwMseThrow(name, msg) {
-    throw new (globalThis.DOMException || Error)(msg, name);
-  }
-  // ArrayBuffer/TypedArray → base64（chunked fromCharCode——大 append 分段避免
-  // apply 参数上限）；btoa 为 shim 既有面（part01b）。
-  function _zwMseToBase64(data) {
-    var bytes = null;
-    if (data instanceof ArrayBuffer) bytes = new Uint8Array(data);
-    else if (data && data.buffer instanceof ArrayBuffer && typeof data.byteLength === 'number') {
-      bytes = new Uint8Array(data.buffer, data.byteOffset | 0, data.byteLength);
-    }
-    if (!bytes) return null;
-    var bin = '';
-    var CH = 0x8000;
-    for (var i = 0; i < bytes.length; i += CH) {
-      bin += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + CH, bytes.length)));
-    }
-    return (typeof globalThis.btoa === 'function') ? globalThis.btoa(bin) : null;
-  }
-  globalThis.SourceBufferList = globalThis.SourceBufferList || function SourceBufferList() {
-    _zwMseEt.call(this);
-    this._zwArr = [];
-  };
-  // EventTarget 原型链接（addEventListener/removeEventListener/dispatchEvent 面）。
-  globalThis.SourceBufferList.prototype = Object.create(_zwMseEt.prototype);
-  Object.defineProperty(globalThis.SourceBufferList.prototype, 'length', {
-    get: function () { return this._zwArr.length; }
-  });
-  globalThis.SourceBufferList.prototype.item = function (i) { return this._zwArr[i] || null; };
-  globalThis.SourceBufferList.prototype._zwPush = function (sb) {
-    var idx = this._zwArr.length;
-    this._zwArr.push(sb);
-    // indexed getter 面（list[i] 直取——页脚本标准取法）。
-    Object.defineProperty(this, String(idx), {
-      get: function () { return this._zwArr[idx] || null; },
-      configurable: true
-    });
-    this._zwFire('addsourcebuffer');
-  };
-  globalThis.SourceBuffer = globalThis.SourceBuffer || function SourceBuffer(mediaSource) {
-    _zwMseEt.call(this);
-    this._zwMs = mediaSource || null;
-    this._zwUpdating = false;
-    // t8s-3 轨类型章（'video'|'audio'）——addSourceBuffer 按 mimeType 盖章，
-    // appendBuffer 据此路由视频/音频独立字节流（DASH 双轨分缓冲）。
-    this._zwTrackKind = 'video';
-  };
-  globalThis.SourceBuffer.prototype = Object.create(_zwMseEt.prototype);
-  Object.defineProperty(globalThis.SourceBuffer.prototype, 'updating', {
-    get: function () { return !!this._zwUpdating; }
-  });
-  // FIXME(mse-full-semantics)：buffered 保守面（见块头 FIXME）——ended（全量在
-  // 缓冲）且时长已知才报 [0, duration]，否则空集合（不虚报中途缓冲进度）。
-  Object.defineProperty(globalThis.SourceBuffer.prototype, 'buffered', {
-    get: function () {
-      var _idxErr = function () { throw new (globalThis.DOMException || Error)('IndexSizeError', 'IndexSizeError'); };
-      var msObj = this._zwMs;
-      if (msObj && msObj.readyState === 'ended' && typeof msObj.duration === 'number'
-          && isFinite(msObj.duration) && msObj.duration > 0) {
-        var d = msObj.duration;
-        return {
-          length: 1,
-          start: function (i) { if (i !== 0) _idxErr(); return 0; },
-          end: function (i) { if (i !== 0) _idxErr(); return d; }
-        };
-      }
-      return { length: 0, start: _idxErr, end: _idxErr };
-    }
-  });
-  // spec appendBuffer：异步段——updating=true，任务完成派 update/updateend
-  //（失败改派 error + updateend）；bridge 返 '1' 之外一律按 append 失败面。
-  // https://www.w3.org/TR/media-source/#dom-sourcebuffer-appendbuffer
-  globalThis.SourceBuffer.prototype.appendBuffer = function (data) {
-    if (this._zwUpdating) _zwMseThrow('InvalidStateError', 'append already in progress');
-    if (!this._zwMs || this._zwMs.readyState === 'closed') {
-      _zwMseThrow('InvalidStateError', 'MediaSource is closed');
-    }
-    var b64 = _zwMseToBase64(data);
-    if (b64 == null) throw new TypeError('appendBuffer: expected ArrayBuffer or ArrayBufferView');
-    var self = this;
-    var msObj = this._zwMs;
-    this._zwUpdating = true;
-    var _done = function () {
-      self._zwUpdating = false;
-      var ok = false;
-      try {
-        if (msObj._zwUrl && typeof globalThis.__zwVideoBridge === 'object'
-            && typeof globalThis.__zwVideoBridge.mseAppend === 'function') {
-          // t8s-3 轨路由：video SB → 视频流；audio SB → 独立音频流；audio SB
-          // 遇 mseAppendAudio 门面缺席（decode-h264 关闭构建——addSourceBuffer
-          // 桥门放行的唯一形态）走失败面，绝不把音频字节写入视频流（能力诚实）；
-          // 该形态下 SB 创建成功而 append 恒败（error 事件面），非「不可达」。
-          if (self._zwTrackKind === 'audio') {
-            ok = typeof globalThis.__zwVideoBridge.mseAppendAudio === 'function'
-              && globalThis.__zwVideoBridge.mseAppendAudio(msObj._zwUrl, b64) === true;
-          } else {
-            ok = globalThis.__zwVideoBridge.mseAppend(msObj._zwUrl, b64) === true;
-          }
-        }
-      } catch (_eMseAp) {}
-      if (ok) {
-        // spec append buffer 算法步 6：'ended' → 'open' + 派 sourceopen——
-        // append-after-endOfStream 回转（ABR 切换等流末续喂形态；duration setter
-        // 的 'ended' → 'open' 同款但 spec 不派 sourceopen）。feed 侧 ended 闩锁
-        // 随 append 清除（字节不再被 EOF 闩死）；player 已 Ended 的复活归既有
-        // play/reset 链（单向流模型，见块头 FIXME）。
-        // https://www.w3.org/TR/media-source/#dom-sourcebuffer-appendbuffer
-        if (msObj.readyState === 'ended') {
-          msObj.readyState = 'open';
-          msObj._zwFire('sourceopen');
-        }
-        self._zwFire('update');
-        self._zwFire('updateend');
-        _zwMseFirstAppendSettle(msObj);
-      } else {
-        self._zwFire('error');
-        self._zwFire('updateend');
-      }
-    };
-    if (typeof setTimeout === 'function') setTimeout(_done, 0);
-    else _done();
-  };
-  globalThis.SourceBuffer.prototype.abort = function () {
-    if (!this._zwMs || this._zwMs.readyState !== 'open') {
-      _zwMseThrow('InvalidStateError', 'MediaSource is not open');
-    }
-    if (!this._zwUpdating) return;
-    this._zwUpdating = false;
-    this._zwFire('abort');
-    this._zwFire('updateend');
-  };
-  globalThis.MediaSource = globalThis.MediaSource || function MediaSource() {
-    _zwMseEt.call(this);
-    this.readyState = 'closed';
-    this.sourceBuffers = new globalThis.SourceBufferList();
-    // 通路身份（_zwMediaAttachMse 写入）：blob URL（registry 键）+ 目标元素 settle 身份。
-    this._zwUrl = '';
-    this._zwElementKey = null;
-    this._zwAttach = null;
-  };
-  globalThis.MediaSource.prototype = Object.create(_zwMseEt.prototype);
-  // spec isTypeSupported 真值表不虚报：video/mp4 + H.264（avc1/avc3）恒真值；
-  // audio/mp4 + AAC-LC（mp4a.40.2 / 'aac' 别名）与组合串音频腿以「音频 append
-  // 流在位」（mseAppendAudio 门面 = 音频解码链可用，t8s-3）为支持面真值——门面
-  // 缺席恒 false（能力诚实）；HE-AAC/SBR（40.5）等非 LC 面恒 false（解码面不虚报，t8s-4）。
-  // 其他容器恒 false；容器无 codecs 查询按 Chromium 口径 true（载荷不可解时
-  // appendBuffer error 事件如实报）。decode-h264 feature 关闭（桥缺失）→ 恒 false。
-  // https://www.w3.org/TR/media-source/#dom-mediasource-istypesupported
-  globalThis.MediaSource.isTypeSupported = function (type) {
-    if (typeof globalThis.__zwVideoBridge !== 'object'
-        || typeof globalThis.__zwVideoBridge.mseCreate !== 'function') return false;
-    var t = String(type == null ? '' : type).trim().toLowerCase();
-    // t8s-3 音频腿：audio/mp4 + AAC（mp4a.40.x/aac）——音频 append 流在位才真
-    //（mseAppendAudio 门面 = 解码链可用；组合串逐 leg 全支持才 true——
-    // bilibili DASH 探针 'video/mp4; codecs="avc1.42E01E,mp4a.40.2"' 形态）。
-    var isAudio = t.indexOf('audio/mp4') === 0;
-    if (!isAudio && t.indexOf('video/mp4') !== 0) return false;
-    // 音频 leg 支持面 = 音频 append 流在位（解码链可用，能力诚实）。
-    var audioOk = typeof globalThis.__zwVideoBridge.mseAppendAudio === 'function'
-      && typeof globalThis.__zwVideoBridge.mseAppend === 'function';
-    if (isAudio && !audioOk) return false;
-    var m = /codecs\s*=\s*"([^"]*)"/.exec(t) || /codecs\s*=\s*'([^']*)'/.exec(t)
-      || /codecs\s*=\s*([^;]+)/.exec(t);
-    if (!m) return true;
-    var parts = m[1].split(',');
-    for (var i = 0; i < parts.length; i++) {
-      var c = parts[i].trim();
-      if (!c) continue;
-      // 音频解码面真值：symphonia aac 仅 AAC-LC（mp4a.40.2；aac/mod.rs 显式拒
-      // Main/SSR/LTP/SBR——40.5 HE-AAC append 必 "aac too complex" 失败）→
-      // 只宣称 40.2 与 'aac' 别名（t8s-4 诚实面收窄，40.5 等恒 false）。
-      var isAac = audioOk && /^(mp4a\.40\.2|aac)\b/.test(c);
-      if (isAudio) {
-        if (!isAac) return false;
-      } else if (!/^avc[13]\./.test(c) && !isAac) {
-        // 组合串逐 leg（bilibili DASH 探针 'avc1…,mp4a.40.2' 形态）——视频腿
-        // avc1/avc3 或音频腿 AAC 全支持才 true。
-        return false;
-      }
-    }
-    return true;
-  };
-  globalThis.MediaSource.prototype.addSourceBuffer = function (type) {
-    var t = String(type == null ? '' : type);
-    // spec addSourceBuffer：type 不支持 → NotSupportedError；readyState 非 open →
-    // InvalidStateError。
-    // https://www.w3.org/TR/media-source/#dom-mediasource-addsourcebuffer
-    // 受理面（ingest face）与 isTypeSupported 的解码面**解耦**（UA 纬度——Chrome 同
-    // 款：SB 创建按容器/家族受理，解码失败走 error/静音降级）：音频家族 mp4a.40.x/aac
-    // 全受理（HE-AAC 40.5 创建成功但解码不支持 → 音频静音降级，视频轨照常——t8s-4
-    // bilibili 未登录默认音轨 30216=40.5，硬拒使 nano sourceopen handler 中断、
-    // 双轨 append 全不发生 → 起播死循环）。视频面 avc1/avc3 不变。
-    // 桥存在门（feature-detect 单点，t8n 契约）：无 MSE 通路 → NotSupportedError。
-    if (typeof globalThis.__zwVideoBridge !== 'object'
-        || typeof globalThis.__zwVideoBridge.mseCreate !== 'function') {
-      _zwMseThrow('NotSupportedError', 'unsupported source buffer type: ' + t);
-    }
-    var _tl = t.trim().toLowerCase();
-    var _m = /codecs\s*=\s*"([^"]*)"/.exec(_tl) || /codecs\s*=\s*'([^']*)'/.exec(_tl)
-      || /codecs\s*=\s*([^;]+)/.exec(_tl);
-    var _accepted = false;
-    if (_tl.indexOf('video/mp4') === 0 || _tl.indexOf('audio/mp4') === 0) {
-      if (!_m) _accepted = true;
-      else {
-        var _parts = _m[1].split(',');
-        _accepted = true;
-        for (var _pi = 0; _pi < _parts.length; _pi++) {
-          var _pc = _parts[_pi].trim();
-          if (!_pc) continue;
-          if (/^avc[13]\./.test(_pc) || /^(mp4a\.40|aac)\b/.test(_pc)) continue;
-          _accepted = false;
-          break;
-        }
-      }
-    }
-    if (!_accepted) {
-      _zwMseThrow('NotSupportedError', 'unsupported source buffer type: ' + t);
-    }
-    if (this.readyState !== 'open') {
-      _zwMseThrow('InvalidStateError', 'MediaSource is not open');
-    }
-    var sb = new globalThis.SourceBuffer(this);
-    // t8s-3 轨章：audio/mp4 → 音频流（registry 独立 feed）；其余按视频。
-    sb._zwTrackKind = t.trim().toLowerCase().indexOf('audio/') === 0 ? 'audio' : 'video';
-    this.sourceBuffers._zwPush(sb);
-    return sb;
-  };
-  globalThis.MediaSource.prototype.endOfStream = function () {
-    // spec endOfStream：closed / 任一 append 进行中 → InvalidStateError；readyState
-    // → 'ended'，流末旗标经桥（registry player Ended 可达）。
-    // https://www.w3.org/TR/media-source/#dom-mediasource-endofstream
-    if (this.readyState === 'closed') _zwMseThrow('InvalidStateError', 'MediaSource is closed');
-    var sbs = this.sourceBuffers._zwArr;
-    for (var i = 0; i < sbs.length; i++) {
-      if (sbs[i].updating) _zwMseThrow('InvalidStateError', 'append in progress');
-    }
-    this.readyState = 'ended';
-    try {
-      if (this._zwUrl && typeof globalThis.__zwVideoBridge === 'object'
-          && typeof globalThis.__zwVideoBridge.mseEnd === 'function') {
-        globalThis.__zwVideoBridge.mseEnd(this._zwUrl);
-      }
-    } catch (_eMseEos) {}
-  };
-  // duration 属性面：getter 初始 NaN（未确定）；setter NaN/负值 → TypeError
-  //（spec duration setter），'ended' → 'open'，真值桥推（registry duration 优先面）。
-  // https://www.w3.org/TR/media-source/#dom-mediasource-duration
-  Object.defineProperty(globalThis.MediaSource.prototype, 'duration', {
-    get: function () { return this._zwDuration === undefined ? NaN : this._zwDuration; },
-    set: function (v) {
-      var d = Number(v);
-      if (isNaN(d) || d < 0) throw new TypeError('duration must be a non-negative number');
-      this._zwDuration = d;
-      if (this.readyState === 'ended') this.readyState = 'open';
-      try {
-        if (this._zwUrl && typeof globalThis.__zwVideoBridge === 'object'
-            && typeof globalThis.__zwVideoBridge.mseSetDuration === 'function') {
-          globalThis.__zwVideoBridge.mseSetDuration(this._zwUrl, d);
-        }
-      } catch (_eMseDur) {}
-    }
-  });
-  // 首次成功 append → 元数据 settle：mseDims 探针（moov 已入缓冲则得真值；
-  // progressive 布局 moov 在尾部未到齐 → 返回空，留待后续 append 重试）。settle
-  // 走既有 loaded 面（_zwSettleResourceKey → _zwMediaLoadSequence：durationchange/
-  // loadedmetadata/…/canplaythrough 序列 + videoWidth/Height 真值）。显式 duration
-  //（mediaSource.duration setter）优先入 settle；NaN → settle 无时长真值，duration
-  // getter 走 registry/回落链。
-  function _zwMseFirstAppendSettle(msObj) {
+  globalThis.__zwMseNotifyAppend = function _zwMseFirstAppendSettle(msObj) {
     try {
       var att = msObj && msObj._zwAttach;
       var key = msObj && msObj._zwElementKey;
       if (!att || !key || typeof _zwSettleResourceKey !== 'function') return;
-      if (_resourceStates[key]) return; // 已 settle（幂等，先探针省成本）
+      if (_resourceStates[key]) return;
       var dims = null;
       try {
         if (typeof globalThis.__zwVideoBridge === 'object'
@@ -25941,22 +25645,23 @@
           if (m) dims = { w: Number(m[1]), h: Number(m[2]) };
         }
       } catch (_eMseDim) {}
-      if (!dims) return; // 元数据未可解——不 settle（loadedmetadata 待真值）
+      if (!dims) return;
       var durMs;
       if (typeof msObj.duration === 'number' && isFinite(msObj.duration) && msObj.duration > 0) {
         durMs = msObj.duration * 1000;
       }
       _zwSettleResourceKey(key, att.sel, att.handle, att.tag, att.url, 'loaded', dims.w, dims.h, undefined, durMs);
     } catch (_eMseSt) {}
-  }
-  // MSE attach 短路（_zwMediaScheduleLoad 专用）：src 为 blob: URL 且
-  // createObjectURL 注册表命中 MediaSource 实例 → provider object 通路（不进
-  // fetch/settle 失败面）。spec 资源选择：loadstart → sourceopen（readyState
-  // 'open'）；HAVE_METADATA 前移由首 append settle 承载（真 init segment 解析时序，
-  // 不在 attach 时虚报元数据就绪）。
-  // https://html.spec.whatwg.org/multipage/media.html#resource-selection
+  };
   function _zwMediaAttachMse(sel, handle, key, tag, absUrl, msObj, epoch) {
+    if ((msObj._zwOpeningKey || msObj._zwReadyState !== 'closed') &&
+        msObj._zwElementKey && msObj._zwElementKey !== key) {
+      try { _zwSettleResourceKey(key, sel, handle, tag, absUrl, 'error', 0, 0, 4, undefined); } catch (_eMseConflict) {}
+      return;
+    }
+    msObj._zwOpeningKey = key;
     var ms = _mediaState[key] || (_mediaState[key] = {});
+    ms.networkState = 2;
     msObj._zwUrl = absUrl;
     msObj._zwElementKey = key;
     msObj._zwAttach = { sel: sel, handle: handle, tag: tag, url: absUrl };
@@ -25964,8 +25669,6 @@
     if (globalThis.__zwEmeActive && typeof globalThis._zwEmeOnMseAttach === 'function') {
       try { globalThis._zwEmeOnMseAttach(absUrl, sel, handle); } catch (_eEmeAtt) {}
     }
-    // registry 登记（feed 句柄新建——load() 重跑幂等替换）；attach 前已设的显式
-    // duration 随 create 清除 → 重推。
     try {
       if (typeof globalThis.__zwVideoBridge === 'object'
           && typeof globalThis.__zwVideoBridge.mseCreate === 'function') {
@@ -25977,18 +25680,129 @@
       }
     } catch (_eMseCr) {}
     var _open = function () {
-      if ((ms.loadEpoch || 0) !== epoch) return; // load() 已重调度 → 作废
+      if ((ms.loadEpoch || 0) !== epoch) return;
       var _msNow = _mediaState[key];
-      if (_msNow) _msNow.networkState = 1; // NETWORK_IDLE——provider object 已接通
-      // loadstart 不在此派：首 append settle 的加载序列（_zwMediaLoadSequence）是
-      // 唯一 loadstart 源（headless 模型「数据在首 append 才开始流动」——attach 时
-      // 派会与 settle 序列双发）。
-      msObj.readyState = 'open';
+      if (_msNow) _msNow.networkState = 2;
+      try { msObj.readyState; } catch (_eOpenProbe) {}
+      if (msObj._zwOpeningKey === key) msObj._zwOpeningKey = null;
+      if (typeof msObj._zwSetReadyState === 'function') msObj._zwSetReadyState('open');
+      else msObj.readyState = 'open';
       msObj._zwFire('sourceopen');
+      try { if (typeof globalThis.__zwMseOnSourceOpen === 'function') globalThis.__zwMseOnSourceOpen(msObj); } catch (_eMseOs) {}
     };
     if (typeof setTimeout === 'function') setTimeout(_open, 0);
     else _open();
   }
+  globalThis.__zwMseFireMediaEvent = function (msObj, type) {
+    try {
+      var att = msObj && msObj._zwAttach;
+      if (!att) return;
+      _zwMediaFire(att.sel, att.handle, msObj._zwElementKey, String(type));
+    } catch (_eMseFm) {}
+  };
+  globalThis.__zwMseSyncAttachState = function (msObj) {
+    try {
+      if (!msObj || !msObj._zwAttach) return;
+      var key = msObj._zwElementKey;
+      var ms = _mediaState[key];
+      if (!ms) return;
+      ms._zwMseState = msObj._zwReadyState;
+      var d = msObj.duration;
+      if (typeof d === 'number' && !isNaN(d)) {
+        ms.duration = d;
+        var rs = _resourceStates[key];
+        if (rs) rs.durationMs = isFinite(d) ? d * 1000 : undefined;
+        try {
+          var _vb = globalThis.__zwVideoBridge;
+          if (globalThis.__zwMseVirtualTest && msObj._zwUrl && _vb &&
+              typeof _vb.mseSetDuration === 'function' && isFinite(d)) {
+            _vb.mseSetDuration(msObj._zwUrl, d);
+          }
+        } catch (_eMseDurSync) {}
+      }
+    } catch (_eMseSs) {}
+  };
+  globalThis.__zwMseDurationTruncated = function (msObj) {
+    try {
+      if (!msObj || !msObj._zwAttach) return;
+      var key = msObj._zwElementKey;
+      var ms = _mediaState[key];
+      if (!ms) return;
+      var d = msObj.duration;
+      if (typeof d !== 'number' || !isFinite(d) || d < 0) return;
+      var cur = ms.currentTime;
+      if (typeof cur !== 'number' || !(cur > d)) return;
+      if (ms.bridgeOn && ms.bridgeSrc && typeof globalThis.__zwVideoBridge === 'object'
+          && typeof globalThis.__zwVideoBridge.seek === 'function') {
+        try { globalThis.__zwVideoBridge.seek(ms.bridgeSrc, d * 1000); } catch (_eDtrSk) {}
+      }
+      ms.currentTime = d;
+      ms.seeking = true;
+      if (typeof setTimeout === 'function') {
+        setTimeout(function () {
+          var now = _mediaState[key];
+          if (!now) return;
+          _zwMediaFire(msObj._zwAttach.sel, msObj._zwAttach.handle, key, 'seeking');
+          now.seeking = false;
+          _zwMediaFire(msObj._zwAttach.sel, msObj._zwAttach.handle, key, 'timeupdate');
+          _zwMediaFire(msObj._zwAttach.sel, msObj._zwAttach.handle, key, 'seeked');
+        }, 0);
+      }
+    } catch (_eDurTr) {}
+  };
+  globalThis.__zwMseNotifyMediaData = function (msObj) {
+    try {
+      if (!msObj || !msObj._zwAttach) return;
+      var att = msObj._zwAttach;
+      var key = msObj._zwElementKey;
+      var ms = _mediaState[key];
+      if (!ms || ms._zwMseDataNotified) return;
+      ms._zwMseDataNotified = true;
+      ms._zwMseHasData = true;
+      ms.readyState = 2;
+      _zwMediaFire(att.sel, att.handle, key, 'loadeddata');
+      ms.readyState = 3;
+      _zwMediaFire(att.sel, att.handle, key, 'canplay');
+      if (ms._zwPlayPendingEvents) {
+        var _pp = ms._zwPlayPendingEvents;
+        delete ms._zwPlayPendingEvents;
+        ms._zwPlayPendingPlaying = _pp;
+        _zwMediaFire(_pp.sel, _pp.handle, _pp.key, 'play');
+      }
+      if (ms._zwPlayPendingPlaying) {
+        var _ppp = ms._zwPlayPendingPlaying;
+        delete ms._zwPlayPendingPlaying;
+        _zwMediaFire(_ppp.sel, _ppp.handle, _ppp.key, 'playing');
+        _zwMediaFire(_ppp.sel, _ppp.handle, _ppp.key, 'timeupdate');
+        if (ms.playPromise === _ppp.entry) {
+          delete ms.playPromise;
+          if (ms.playing) _ppp.entry.resolve(undefined);
+          else _ppp.entry.reject(new (globalThis.DOMException || Error)('play() was interrupted by pause()', 'AbortError'));
+        }
+      }
+      ms.networkState = 1;
+    } catch (_eMseNd) {}
+  };
+  globalThis.__zwMseMarkEnded = function (msObj) {
+    try {
+      if (!msObj || !msObj._zwAttach) return;
+      var att = msObj._zwAttach;
+      var key = msObj._zwElementKey;
+      var ms = _mediaState[key];
+      if (!ms || !ms._zwMseHasData) return;
+      if (ms._zwMseEosNotified) return;
+      ms._zwMseEosNotified = true;
+      ms.readyState = 4;
+      ms.networkState = 1;
+      var _eosFire = function () {
+        var cur = _mediaState[key];
+        if (!cur) return;
+        _zwMediaFire(att.sel, att.handle, key, 'canplaythrough');
+      };
+      if (typeof setTimeout === 'function') setTimeout(_eosFire, 0);
+      else _eosFire();
+    } catch (_eMseMark) {}
+  };
   // ── s281：video lazy loading 唤醒机具（drain/sweep/mutation 三入口合一）
   // ──
   // 三入口共享同一唤醒体：遍历 deferred 册、按冻结参数重入 _zwMediaScheduleLoad
@@ -26156,6 +25970,16 @@
       try { if (typeof globalThis.__zwMediaPosterAttrMutated5281 === 'function') globalThis.__zwMediaPosterAttrMutated5281(sel, handle); } catch (_e5281pp3) {}
     }
     var ms = _mediaState[key] || (_mediaState[key] = {});
+    // MSE：资源选择重新触发时旧 MediaSource 进入 closed 并派 sourceclose
+    //（spec dom-media-load detach；同 URL 重入保留现有实例）。
+    if (ms._zwMse) {
+      var _oldMse = ms._zwMse;
+      var _sameMseSrc = !isEmptySrc && !sourceChild && absUrl && _oldMse._zwUrl === absUrl;
+      if (!_sameMseSrc) {
+        ms._zwMse = null;
+        try { if (typeof _oldMse._zwDetachAndClose === 'function') _oldMse._zwDetachAndClose(); } catch (_eMseDet) {}
+      }
+    }
     // M3 扩批 XI（spec dom-media-load 同步段）：media load invoke → 播放中止——paused
     // 置 true（同步面）、pending play promises reject AbortError、timeupdate + pause
     //（「If paused is false... fire timeupdate, fire pause」）。set-src-networkState
@@ -26250,6 +26074,15 @@
       _zwMediaAttachMse(sel, handle, key, tag, absUrl, _mseObj, _ldMyEpoch);
       return;
     }
+    // blob: URL 已不在注册表（revoked / 篡改）或指向非 MediaSource Blob 的
+    // MSE 失败面：spec dom-media-error MEDIA_ERR_SRC_NOT_SUPPORTED。
+    try {
+      if (String(absUrl).indexOf('blob:') === 0 && !_mseObj &&
+          !(_zwBlobStore && Object.prototype.hasOwnProperty.call(_zwBlobStore, absUrl))) {
+        _zwSettleResourceKey(key, sel, handle, tag, absUrl, 'error', 0, 0, 4, undefined);
+        return;
+      }
+    } catch (_eBlobErr) {}
     // M3 扩批 XI：settle 触发时**重验候选**（spec 同步段「await a stable state」后续段——
     // stable state 前候选被移除（removeAttribute('src') / source 子被移除）→ 加载中断，
     // 不派 loadstart/不 settle；resource-selection-remove-src / -remove-source /

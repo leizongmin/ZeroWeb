@@ -55456,6 +55456,7 @@ return e;
             var _ldKey = _elKey(sel, handle);
             var _ldMs = _mediaState[_ldKey];
             if (_ldMs) _ldMs.pendingVc = 0;
+            try { if (typeof globalThis.__zwMseDetachOnLoad === 'function') globalThis.__zwMseDetachOnLoad(_ldKey); } catch (_eMseLd) {}
             // media-elements M3 扩批 XI：load() 即**重跑** media load 算法（spec
             // dom-media-load：「invoke the media element's resource selection
             // algorithm」）——无条件重调度 headless 加载模拟（既有 _resourceStates
