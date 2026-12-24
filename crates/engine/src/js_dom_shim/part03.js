@@ -28516,11 +28516,32 @@
     else { a = parts[0]; b = parts[1]; c = parts[2]; d = parts[3]; }
     return [{ p: box[0], v: a }, { p: box[1], v: b }, { p: box[2], v: c }, { p: box[3], v: d }];
   }
+  function _zwCssAnimRuleSheets() {
+    var out = [];
+    try {
+      var sheets = globalThis.document && globalThis.document.styleSheets;
+      if (sheets) {
+        for (var i = 0; i < sheets.length; i++) {
+          if (sheets[i] && out.indexOf(sheets[i]) < 0) out.push(sheets[i]);
+        }
+      }
+    } catch (_eSh1) {}
+    try {
+      var doc = globalThis.document;
+      var styles = (doc && typeof doc.querySelectorAll === 'function') ? doc.querySelectorAll('style') : null;
+      if (styles) {
+        for (var j = 0; j < styles.length; j++) {
+          var sh = styles[j] && styles[j].sheet;
+          if (sh && out.indexOf(sh) < 0) out.push(sh);
+        }
+      }
+    } catch (_eSh2) {}
+    return out;
+  }
   // @keyframes 规则按名查找（document.styleSheets cssRules——刀 KF 物化面）。
   function _zwCssAnimKeyframesRule(name) {
-    var sheets = null;
-    try { sheets = globalThis.document && globalThis.document.styleSheets; } catch (_eS) { return null; }
-    if (!sheets) return null;
+    var sheets = _zwCssAnimRuleSheets();
+    if (!sheets || !sheets.length) return null;
     var low = String(name).toLowerCase();
     for (var si = 0; si < sheets.length; si++) {
       var rules = null;
@@ -28718,18 +28739,116 @@
   }
   // CSS animation 对象面主入口：返本元素（sel/handle 身份）当前 CSS 动画
   // Animation 对象数组。槽位注册表保身份；timing/frames 每调用刷新。
-  function _zwCssAnimationsForElement(sel, handle) {
+  function _zwCssAnimationsForElement(sel, handle, pseudo) {
     var key = _elKey(sel, handle);
     if (!key) return [];
+    if (pseudo) key += '::' + pseudo;
+    var pseudoArg = pseudo || '';
     var gcs = function (prop) {
       if (sel != null && sel !== '' && typeof __zw_get_computed_style === 'function') {
-        try { return String(__zw_get_computed_style(String(sel), prop) || ''); } catch (_eG) {}
+        try {
+          return String((pseudoArg ? __zw_get_computed_style(String(sel), prop, pseudoArg)
+            : __zw_get_computed_style(String(sel), prop)) || '');
+        } catch (_eG) {}
       }
       if (handle != null && handle !== '' && typeof __zw_get_computed_style_by_handle === 'function') {
-        try { return String(__zw_get_computed_style_by_handle(String(handle), prop) || ''); } catch (_eG2) {}
+        try {
+          return String((pseudoArg ? __zw_get_computed_style_by_handle(String(handle), prop, pseudoArg)
+            : __zw_get_computed_style_by_handle(String(handle), prop)) || '');
+        } catch (_eG2) {}
       }
       return '';
     };
+    if (pseudoArg.indexOf('part(') === 0) {
+      var partName = pseudoArg.slice(5, -1).trim().toLowerCase();
+      var partEl = null;
+      try {
+        if (sel != null && sel !== '' && typeof _wrapSelector === 'function') partEl = _wrapSelector(String(sel));
+        else if (handle != null && handle !== '' && typeof _wrapHandle === 'function') partEl = _wrapHandle(String(handle));
+      } catch (_ePartEl) { partEl = null; }
+      var partRuleTexts = [];
+      if (partEl && partName) {
+        var partSheets = _zwCssAnimRuleSheets();
+        for (var psi = 0; psi < partSheets.length; psi++) {
+          var partRules = null;
+          try { partRules = partSheets[psi].cssRules; } catch (_ePrs) { continue; }
+          if (!partRules) continue;
+          for (var pri = 0; pri < partRules.length; pri++) {
+            var ruleO = partRules[pri];
+            var selTextO = null;
+            try { selTextO = ruleO && ruleO.selectorText; } catch (_ePst) { selTextO = null; }
+            if (!selTextO) continue;
+            var selsO = String(selTextO).split(',');
+            for (var pso = 0; pso < selsO.length; pso++) {
+              var sp = selsO[pso].trim();
+              var pmO = /^(.*?)::part\(([^)]+)\)$/.exec(sp);
+              if (!pmO || pmO[2].trim().toLowerCase() !== partName) continue;
+              var prefixO = pmO[1].trim();
+              var hitO = !prefixO;
+              if (!hitO) {
+                try { hitO = !!(partEl.matches && partEl.matches(prefixO)); } catch (_ePm) { hitO = false; }
+              }
+              if (hitO) {
+                var cssTxtO = '';
+                try { cssTxtO = String((ruleO.style && ruleO.style.cssText) || ruleO.cssText || ''); } catch (_ePct) {}
+                if (cssTxtO) partRuleTexts.push(cssTxtO);
+              }
+            }
+          }
+        }
+      }
+      if (partRuleTexts.length) {
+        var partNames = [], partDurs = [], partDelays = [], partFills = [], partIters = [], partDirs = [], partPss = [], partEas = [];
+        var easeWords = {linear: 1, ease: 1, 'ease-in': 1, 'ease-out': 1, 'ease-in-out': 1};
+        for (var pti = 0; pti < partRuleTexts.length; pti++) {
+          var chunksO = String(partRuleTexts[pti]).split(';');
+          for (var pci = 0; pci < chunksO.length; pci++) {
+            var chunkO = chunksO[pci];
+            var colonO = chunkO.indexOf(':');
+            if (colonO <= 0) continue;
+            var propO = chunkO.slice(0, colonO).replace(/^\s+|\s+$/g, '').toLowerCase();
+            var valO = chunkO.slice(colonO + 1).replace(/^\s+|\s+$/g, '');
+            if (propO !== 'animation') continue;
+            var toksO = valO.split(/\s+/), nmO = '', durO = '', delayO = '', iterO = '1', dirO = 'normal', fillO = 'none', psO = 'running', easeO = 'ease';
+            for (var pti2 = 0; pti2 < toksO.length; pti2++) {
+              var tokO = toksO[pti2];
+              var lcO = tokO.toLowerCase();
+              if (/^-?(?:\d+\.?\d*|\.\d+)(?:ms|s)$/i.test(tokO)) {
+                if (!durO) durO = tokO; else if (!delayO) delayO = tokO;
+              } else if (lcO === 'infinite') { iterO = 'infinite'; }
+              else if (lcO === 'normal' || lcO === 'reverse' || lcO === 'alternate' || lcO === 'alternate-reverse') { dirO = lcO; }
+              else if (lcO === 'none' || lcO === 'forwards' || lcO === 'backwards' || lcO === 'both') { fillO = lcO; }
+              else if (lcO === 'running' || lcO === 'paused') { psO = lcO; }
+              else if (easeWords[lcO] || /^(?:cubic-bezier|steps|linear)\(/.test(lcO)) { easeO = tokO; }
+              else if (/^\d+(?:\.\d+)?$/.test(tokO)) { iterO = tokO; }
+              else if (!nmO) { nmO = tokO.replace(/^['"]|['"]$/g, ''); }
+            }
+            if (nmO && nmO.toLowerCase() !== 'none') {
+              partNames.push(nmO); partDurs.push(durO || '0s'); partDelays.push(delayO || '0s');
+              partFills.push(fillO); partIters.push(iterO); partDirs.push(dirO);
+              partPss.push(psO); partEas.push(easeO);
+            }
+          }
+        }
+        if (partNames.length) {
+          var partGcs = {
+            'animation-name': partNames.join(', '),
+            'animation-duration': partDurs.join(', '),
+            'animation-delay': partDelays.join(', '),
+            'animation-fill-mode': partFills.join(', '),
+            'animation-iteration-count': partIters.join(', '),
+            'animation-direction': partDirs.join(', '),
+            'animation-play-state': partPss.join(', '),
+            'animation-timing-function': partEas.join(', '),
+          };
+          var baseGcsPart = gcs;
+          gcs = function (prop) {
+            if (Object.prototype.hasOwnProperty.call(partGcs, prop)) return partGcs[prop];
+            return baseGcsPart(prop);
+          };
+        }
+      }
+    }
     var namesRaw = gcs('animation-name');
     var names = (namesRaw && namesRaw !== 'none') ? _zwCssSplitList(namesRaw) : [];
     names = names.filter(function (n) { return n !== 'none' && n.replace(/^['"]|['"]$/g, '') !== 'none'; });
@@ -28841,6 +28960,7 @@
         if (!anim) {
           var eff = new KeyframeEffect(targetWrap, [], timing);
           eff._keyframes = frames;
+          if (pseudoArg) eff._timing.pseudoElement = '::' + pseudoArg;
           anim = new Animation(eff, timeline);
           slot.anim = anim;
           // startTime 为 timeline 秒（_zwTlSec：getComputedTiming localTime 毫秒口径换算）。
@@ -29609,19 +29729,45 @@
       for (var k in pa) if (pb[k]) return true;
       return false;
     }
+    function _zwJsaParsePseudo(raw) {
+      var s = String(raw == null ? '' : raw).trim();
+      var m = /^(::?)([a-zA-Z-][\w-]*)(?:\(([^)]*)\))?$/.exec(s);
+      if (!m) throw new (globalThis.DOMException || DOMException || Error)("Invalid pseudo-element selector '" + s + "'", 'SyntaxError');
+      var name = m[2].toLowerCase();
+      var arg = m[3];
+      var known = {
+        before: 1, after: 1, marker: 1, placeholder: 1, 'first-line': 1,
+        'first-letter': 1, selection: 1, backdrop: 1, 'file-selector-button': 1,
+        'details-content': 1, 'target-text': 1, 'grammar-error': 1,
+        'spelling-error': 1, 'search-text': 1,
+      };
+      if (name === 'part' || name === 'highlight' || name === 'slotted' || name === 'cue') {
+        if (arg === undefined || arg.trim() === '') {
+          throw new (globalThis.DOMException || DOMException || Error)("Invalid pseudo-element selector '" + s + "'", 'SyntaxError');
+        }
+        return name + '(' + arg.trim() + ')';
+      }
+      if (arg !== undefined || !known[name]) {
+        throw new (globalThis.DOMException || DOMException || Error)("Invalid pseudo-element selector '" + s + "'", 'SyntaxError');
+      }
+      return name;
+    }
     function _zwJsaGetAnimations(target, _sel, _hnd, options, key) {
       _sel = _sel || null;
       _hnd = _hnd || null;
       var opts = (options && typeof options === 'object') ? options : {};
+      var pseudoReq = null;
       if (opts.pseudoElement !== undefined && opts.pseudoElement !== null) {
-        var pe = String(opts.pseudoElement);
-        if (!/^(::?(before|after|first-line|first-letter|marker)|::(part|highlight|slotted|cue)\([^)]*\))$/.test(pe)) {
-          throw new (globalThis.DOMException || DOMException || Error)("Invalid pseudo-element selector '" + pe + "'", 'SyntaxError');
+        pseudoReq = _zwJsaParsePseudo(opts.pseudoElement);
+        var pAnims = [];
+        if (pseudoReq.indexOf('highlight(') !== 0 && typeof _zwCssAnimationsForElement === 'function') {
+          pAnims = _zwCssAnimationsForElement(_sel, _hnd, pseudoReq) || [];
         }
-        return [];
+        return pAnims;
       }
       var ownKey = key || _elKey(_sel, _hnd);
       var keys = [ownKey];
+      var items = [{ sel: _sel, hnd: _hnd, key: ownKey }];
       if (opts.subtree === true) {
         try {
           var desc = (target && typeof target.querySelectorAll === 'function') ? target.querySelectorAll('*') : null;
@@ -29629,20 +29775,38 @@
             for (var di = 0; di < desc.length; di++) {
               var de = desc[di];
               if (!de || de.nodeType !== 1) continue;
-              var dk = _elKey(de.__zwSelector || null, de.__zwHandle || null);
-              if (dk && keys.indexOf(dk) < 0) keys.push(dk);
+              var dsel = de.__zwSelector || null;
+              var dhnd = de.__zwHandle || null;
+              var dk = _elKey(dsel, dhnd);
+              if (dk && keys.indexOf(dk) < 0) {
+                keys.push(dk);
+                items.push({ sel: dsel, hnd: dhnd, key: dk });
+              }
             }
           }
         } catch (_eSub) {}
       }
       var seen = [], out = [];
-      for (var ki = 0; ki < keys.length; ki++) {
-        var arr = _elementAnimations[keys[ki]] || [];
+      for (var ki = 0; ki < items.length; ki++) {
+        var arr = _elementAnimations[items[ki].key] || [];
         for (var ai = 0; ai < arr.length; ai++) {
           var a = arr[ai];
           if (!a || seen.indexOf(a) >= 0) continue;
           seen.push(a);
           if (_zwJsaRelevant(a)) out.push(a);
+        }
+      }
+      if (opts.subtree === true && typeof _zwCssAnimationsForElement === 'function') {
+        var pseudoNames = ['before', 'after', 'marker', 'placeholder', 'file-selector-button'];
+        for (var pi = 0; pi < items.length; pi++) {
+          for (var pj = 0; pj < pseudoNames.length; pj++) {
+            try {
+              var pa = _zwCssAnimationsForElement(items[pi].sel, items[pi].hnd, pseudoNames[pj]) || [];
+              for (var pk = 0; pk < pa.length; pk++) {
+                if (seen.indexOf(pa[pk]) < 0) { seen.push(pa[pk]); out.push(pa[pk]); }
+              }
+            } catch (_ePa) {}
+          }
         }
       }
       var out2 = [];
