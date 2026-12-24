@@ -9229,6 +9229,23 @@
         set href(v) {
           var frame = null;
           try { frame = _proxyCache[frameKey] || null; } catch (_eLocHref) {}
+          // 刀jsnav3（wptfyi-network unsafe-hashes window_location 族）：location.href
+          // = javascript: 直达装载通道——aux 弹窗自身文档（_proxyCache 键缺席时旧形
+          // 整体 no-op 静默吞）与帧 proxy 在场形一并覆盖：旧 reload 臂先经
+          // iframeResolveHistoryUrl 规范化，new URL opaque-path 序列化变形后 CSP
+          // hash 失配即误阻（探针臂 3 判例——政策 hash 对赋值原串算，含空格形
+          // `, '*'` 序列化后失配）→ javascript: 形不分 frame 有无直达（原 v 直传
+          // 不规范化）；门语境 previous.doc 政策槽＋求值语境 previous.win＋SPV
+          // 帧窗站由装载臂承接。http(s) 面维持既有 frame 依赖通道零变化。
+          var _rlRaw3 = String(v == null ? '' : v).replace(/^[\t\n\f\r ]+/, '');
+          if (_rlRaw3.length >= 11 && _rlRaw3.slice(0, 11).toLowerCase() === 'javascript:'
+              && typeof _zwLoadIframeEntry === 'function') {
+            try {
+              _zwLoadIframeEntry(frameKey, String(v),
+                { viaNavigation: true, __zwChildNav: true });
+            } catch (_eJsNav3) {}
+            return;
+          }
           if (frame && typeof globalThis.__zw_reload_iframe === 'function') {
             // viaNavigation：子发起导航不经「process the iframe attributes」，即使
             // srcdoc 属性仍在场也按 URL 取资源（about:srcdoc 只由属性处理路径服务）。

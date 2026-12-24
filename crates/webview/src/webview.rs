@@ -6547,6 +6547,34 @@ impl WebView {
                 "__zwCspJsUrlAllowed",
                 Box::new(move |args: &[String]| -> String {
                     let url = args.first().map(String::as_str).unwrap_or("");
+                    // 刀jsnav3：第 2 参＝帧政策原文（javascript: 导航继承发起帧
+                    // 政策容器——window_location 族子窗 meta 政策槽透传）。在场走
+                    // 即席解析判定（`__zwCspFrameCheck` 同形——单文档通道主
+                    // SecurityContext 无帧政策）；缺席维持主窗政策链旧形零变化。
+                    // 判定语义同 `check_javascript_url`：hash 输入＝整条 URL 串、
+                    // 'unsafe-hashes'+hash 放行、directive 口径 script-src-elem。
+                    let frame_policy_raw = args.get(1).map(String::as_str).unwrap_or("");
+                    if !frame_policy_raw.is_empty() {
+                        let hash = zero_security::csp::script_hash_sha256_base64(url);
+                        let policy = zero_security::ContentSecurityPolicy::parse(frame_policy_raw);
+                        if !policy.is_javascript_url_allowed(Some(&hash)) {
+                            let wants_sample = frame_policy_raw
+                                .split_whitespace()
+                                .any(|t| t.trim_end_matches(';') == "'report-sample'");
+                            let sample = if wants_sample {
+                                url.chars().take(40).collect::<String>()
+                            } else {
+                                String::new()
+                            };
+                            return format!(
+                                "0\u{1f}{}\u{1f}{}\u{1f}inline\u{1f}{}",
+                                policy.effective_script_directive(),
+                                frame_policy_raw,
+                                sample
+                            );
+                        }
+                        return "1".to_string();
+                    }
                     match csp_jsurl_ctx.check_javascript_url(url) {
                         None => "1".to_string(),
                         Some(violation) => {

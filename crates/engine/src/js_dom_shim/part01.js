@@ -7080,6 +7080,30 @@
       // 父容器；_zwMakeIframeWin 的帧 eval 门解析消费；空串缺席零触碰，srcdoc/
       // about: 等本地 scheme 不落网络交付通道故恒空）。
       try { if (_zwFrameCspRaw) entry.doc._zwCSPHttpRaw = _zwFrameCspRaw; } catch (_eFrameCsp) {}
+      // 刀jsnav3（wptfyi-network unsafe-hashes javascript: 导航族）：帧 meta CSP
+      // 原文落帧 doc 槽——帧政策容器的 meta 交付腿（刀evframe `_zwCSPHttpRaw` 只
+      // 收响应头；child_window_location_navigate 等语料以 meta 交付子窗政策）。
+      // 提取＝head 内首个 `http-equiv=Content-Security-Policy` 的 content 原文
+      //（CSP3 meta 元素语义：仅 head-scoped 首个生效；body 前截断近似 head 域）。
+      // 后续 javascript: 导航（帧 location.href = javascript:）继承本政策容器
+      //（spec navigate policy container 同源继承），门按本槽判定。空缺席零触碰。
+      // https://w3c.github.io/webappsec-csp/#meta-element
+      if (!_zwFrameCspRaw && body) {
+        try {
+          var _zwMetaHead = String(body).split(/<body[\s>]/i)[0];
+          var _zwMetaM = _zwMetaHead.match(/<meta[^>]*http-equiv\s*=\s*["']?content-security-policy["']?[^>]*>/i);
+          if (_zwMetaM) {
+            // 刀jsnav3 补：按属性引号对提取（`"..."` 优先、缺省 `'...'`）——旧形
+            // `["']([^"']*)["']` 的 `[^"']*` 在政策值内首个引号即提前终止
+            //（`content="script-src 'unsafe-hashes' ..."` → 槽只剩 `script-src `
+            // 空源列表 → 判定恒阻）。wpt 语料 meta 政策 token 全带 `'`，此截断
+            // 波及全部 meta 交付的帧政策面。
+            var _zwMetaC = String(_zwMetaM[0]).match(/content\s*=\s*"([^"]*)"/i)
+              || String(_zwMetaM[0]).match(/content\s*=\s*'([^']*)'/i);
+            if (_zwMetaC && (_zwMetaC[1] != null && _zwMetaC[1] !== '')) entry.doc._zwCSPMetaRaw = _zwMetaC[1];
+          }
+        } catch (_eMetaCsp) {}
+      }
       // https://html.spec.whatwg.org/multipage/dom.html#dom-document-referrer
       // s431（html-semantics M2 切片 431）：aux 上下文（form target=_blank 提交）
       // flags.referrer 预置——noreferrer 导航致 ''（form-submission-target reltester
@@ -8962,7 +8986,20 @@
     if (_r115Src && _r115Src.indexOf('javascript:') === 0
         && typeof globalThis.__zwCspJsUrlAllowed === 'function') {
       var _jsUrlChk = '1';
-      try { _jsUrlChk = String(globalThis.__zwCspJsUrlAllowed(_r115Src)); } catch (_eJsUrlChk) { _jsUrlChk = '1'; }
+      // 刀jsnav3：门语境＝导航发起文档的政策容器（spec navigate 到 javascript:
+      // URL 继承发起者 policy container）——既有帧的 meta/响应头政策槽优先
+      //（window_location 族子窗 meta 政策），缺省旧形＝主窗政策（桥零参旧形）。
+      var _jsFramePol = '';
+      try {
+        _jsFramePol = (_fsPrev && _fsPrev.doc)
+          ? String(_fsPrev.doc._zwCSPMetaRaw || _fsPrev.doc._zwCSPHttpRaw || '')
+          : '';
+      } catch (_eJsPol) { _jsFramePol = ''; }
+      try {
+        _jsUrlChk = _jsFramePol
+          ? String(globalThis.__zwCspJsUrlAllowed(_r115Src, _jsFramePol))
+          : String(globalThis.__zwCspJsUrlAllowed(_r115Src));
+      } catch (_eJsUrlChk) { _jsUrlChk = '1'; }
       if (_jsUrlChk !== '1') {
         if (_fsPrev) {
           _iframeDocCache[frameKey] = _fsPrev;
@@ -8976,11 +9013,69 @@
         if (!_jsElSel && !_jsElHdl && String(frameKey).indexOf('@') === 0) {
           _jsElHdl = String(frameKey).slice(1);
         }
-        if (typeof globalThis.__zwAttrSpvFromPacked === 'function') {
+        // 刀jsnav3：帧语境 violation target = 被导航 navigable 的活动文档
+        // global（aux 弹窗 listener 挂子窗 window；主文档 doc 站不可达）——
+        // **无元素站**（aux 弹窗语境，reload/首载无 frameEl/'@' key）且既有帧
+        // 窗在场走帧窗站；元素站可达（iframe src=javascript: 語料——e.target
+        // = iframe 元素，listener 挂主窗）维持 AttrSpvFromPacked 元素站旧形
+        // 优先（script-sample 腿钉面回归防线）。
+        if (!_jsElSel && !_jsElHdl && _fsPrev && _fsPrev.win
+            && typeof globalThis.__zw_dispatch_securitypolicyviolation === 'function') {
+          var _jsPk = String(_jsUrlChk).split('\u001f');
+          globalThis.__zw_dispatch_securitypolicyviolation({
+            effectiveDirective: _jsPk[1] || '',
+            originalPolicy: _jsPk[2] || '',
+            blockedURI: _jsPk[3] || '',
+            sample: _jsPk[4] || '',
+            documentURI: (_fsPrev.doc && _fsPrev.doc._zwURL)
+              || (globalThis.location && globalThis.location.href) || '',
+            frameWin: _fsPrev.win,
+            disposition: 'enforce',
+          });
+        } else if (typeof globalThis.__zwAttrSpvFromPacked === 'function') {
           globalThis.__zwAttrSpvFromPacked(_jsUrlChk, _jsElSel, _jsElHdl);
         }
         return _r115Entry;
       }
+      // 刀jsnav3：javascript: src 放行体执行臂——spec navigate javascript:
+      // protocol：在目标 navigable 活动文档全局求值脚本体；完成值字符串 → 以
+      // 该串为 HTML 源继续导航（文档 URL 保持——s404 object 嵌套核同判读）；
+      // 非字符串/抛错 → 导航静默中止（帧保持既有文档，不派 load）。求值通道 =
+      // R206 形参遮蔽（s404 同形＋opener 参——弹窗体 opener.postMessage/
+      // navigated 回投链；flags.opener = open/锚通道发起窗，reload 子窗通道走
+      // previous.win.opener finish 预置）＋percent-decode（href setter 先经 URL
+      // 解析百分号编码 path，s404 同判）。此前放行落 no-src 静默近似零变化
+      //（window_open/location_href/href_blank javascript: 导航族永挂根因）。
+      // https://html.spec.whatwg.org/multipage/browsing-the-web.html#javascript-protocol
+      var _jsBody3 = _r115Src.replace(/^javascript:/i, '');
+      try { _jsBody3 = decodeURIComponent(_jsBody3); } catch (_eJsDec3) {}
+      var _jsCtx3 = (_fsPrev && _fsPrev.win) ? _fsPrev.win
+        : { opener: (flags && flags.opener != null) ? flags.opener
+            : (globalThis.opener != null ? globalThis.opener : null) };
+      var _jsDoc3 = (_jsCtx3 && _jsCtx3.document) ? _jsCtx3.document
+        : ((_fsPrev && _fsPrev.doc) ? _fsPrev.doc : null);
+      var _jsOpener3 = (flags && flags.opener != null) ? flags.opener
+        : ((_jsCtx3 && _jsCtx3.opener != null) ? _jsCtx3.opener
+          : (globalThis.opener != null ? globalThis.opener : null));
+      var _jsRes3;
+      try {
+        var _jsFn3 = new __zwNativeFunction('window', 'self', 'parent', 'top', 'document',
+          'location', 'navigator', 'history', 'opener',
+          'var eval=globalThis.__zwNativeEval;return eval(' + JSON.stringify(_jsBody3) + ');');
+        _jsRes3 = _jsFn3(_jsCtx3, _jsCtx3, _jsCtx3, _jsCtx3, _jsDoc3,
+          (_jsCtx3 && _jsCtx3.location)
+            || { href: (_fsPrev && _fsPrev.url) || _r115Src },
+          (_jsCtx3 && _jsCtx3.navigator) || globalThis.navigator,
+          (_jsCtx3 && _jsCtx3.history) || globalThis.history,
+          _jsOpener3);
+      } catch (_eJsEv3) { return _r115Entry; }
+      if (typeof _jsRes3 !== 'string') return _r115Entry;
+      // 完成值字符串 → 以该串为 HTML 源 finish 直通（srcdoc 臂同构 wire；
+      // URL 槽保持导航前 URL——previous.url 或 about:blank 初载近似）。
+      var _jsNavUrl3 = (_fsPrev && _fsPrev.url) ? _fsPrev.url : 'about:blank';
+      _zwFinishIframeEntry(_r115Entry, frameKey, _jsNavUrl3,
+        '200\x1fOK\x1fcontent-type\x1etext/html\x1e\x1f' + _jsRes3);
+      return _r115Entry;
     }
     // 刀㊸（wptfyi-dom s10k43）face B：data:/blob: src 先截臂——host `__zw_fetch`
     // 是 http(s) 桥：data:/blob: 落 fetch 分支无 wire 永挂 pending（data 帧

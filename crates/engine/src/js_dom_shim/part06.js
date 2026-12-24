@@ -34081,6 +34081,14 @@
       //（receiverProxy = 页面持有 proxy——R52 identity 保持），bubble 上行 doc/win
       //（document watcher 双达 + e.target = 被阻止元素）。解析失败/无 key → document 站。
       var tgtEl = null;
+      // 刀jsnav3：帧窗站——javascript: 导航被阻的 violation target = 被导航
+      // navigable 活动文档 global（aux 弹窗语境 listener 挂子窗 window；主文档
+      // doc 站不可达）。帧窗 EventTarget 直派（k281 companion 同形——shim 事件
+      // 站内检查要求 shim 形态事件，ev 已是 _makeEvent 产物）。事件不跨文档
+      // bubble（spec：target document 的 window 站即止——主窗 listener 不收）。
+      if (f.frameWin && typeof f.frameWin.dispatchEvent === 'function') {
+        try { f.frameWin.dispatchEvent(ev); return 'ok'; } catch (_eFwD) { return 'error'; }
+      }
       // 刀rpcsp-attr：attr 站 key 直传（检查点现场 sel/handle）——元素站派发，target
       // proxy 由 _dispatchWithBubble _makeProxy 重建（语料断言面 violation.target.id
       // 为属性读，不涉 identity 保持；receiverProxy null → 重建 proxy 承载）。
