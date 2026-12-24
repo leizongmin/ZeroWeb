@@ -586,6 +586,24 @@ pub fn set_process_font_metric_map(map: &HashMap<String, computed::FontRelativeM
     slot.extend(map.iter().map(|(k, v)| (k.clone(), *v)));
 }
 
+/// 伪元素 `::before`/`::after` 匹配声明是否可能改变元素存储门或继承态：仅
+/// `content`/`color`/`background`/`background-color`/`all` 与自定义属性（`--*`）
+/// 参与 `before_pseudo`/`after_pseudo` 存储判据或 custom 属性宿主状态；全站 reset 类
+/// `*,::before,::after{box-sizing:inherit;...}` 不触门（伪样式等价默认早返：content
+/// Normal、color 继承、背景 Transparent，零存储）。
+/// https://drafts.csswg.org/css-pseudo-4/#generated-content
+fn pseudo_decls_affect_gate(decls: &[matcher::MatchingDecl]) -> bool {
+    decls.iter().any(|(prop, ..)| {
+        let p = prop.as_str();
+        p.eq_ignore_ascii_case("content")
+            || p.eq_ignore_ascii_case("color")
+            || p.eq_ignore_ascii_case("background")
+            || p.eq_ignore_ascii_case("background-color")
+            || p.eq_ignore_ascii_case("all")
+            || p.starts_with("--")
+    })
+}
+
 impl StyleSystem {
     /// 创建新的样式系统实例。
     pub fn new() -> Self {
@@ -1505,7 +1523,76 @@ impl StyleSystem {
         } else {
             None
         };
-        if has_pseudo_rules || is_q {
+        let pseudo_node_tag = match &node_data.kind {
+            NodeKind::Element(e) => e.local_name(),
+            _ => "",
+        };
+        let pseudo_block_skip = if has_pseudo_rules
+            && !is_q
+            && !has_first_letter_rules
+            && !has_first_line_rules
+            && !has_selection_rules
+            && !has_scroll_button_rules
+            && !(has_marker_rules && pseudo_node_tag.eq_ignore_ascii_case("li"))
+            && other_pseudo_keys.is_empty()
+            && computed.scroll_marker_group.is_none()
+            && parent_style.map_or(true, |p| p.scroll_marker_group.is_none())
+            && !pseudo_node_tag.eq_ignore_ascii_case("input")
+            && !pseudo_node_tag.eq_ignore_ascii_case("textarea")
+            && doc.shadow_root(node).is_none()
+            && doc.assigned_slot(node).is_none()
+            && doc
+                .get_attribute_str(node, "part")
+                .map_or(true, |v| v.is_empty())
+        {
+            // OPTIMIZATION：本页仅含全局 before/after reset 类伪规则时，整块伪元素
+            // 处理（含 elem_style 大对象克隆、容器条目、custom 快照）结果恒零存储；
+            // 以同源媒体/容器上下文预收双伪声明判定（无任何其他伪元素产源为前置门），
+            // 双端均不涉门则整块跳过（K3 探针 963 元素 1927 次伪计算 → ~38 次）。
+            self.container_chain.push(container_entry_for(
+                &*computed,
+                Some(std::sync::Arc::clone(&computed.custom_properties)),
+                element_attrs_snapshot(doc, node),
+            ));
+            let media_ctx = match (self.viewport_width, self.viewport_height) {
+                (Some(w), Some(h)) => {
+                    let mut ctx = zero_css_parser::media_query::MediaContext::new(w, h);
+                    ctx.prefers_color_scheme = self.prefers_color_scheme;
+                    ctx.media_type = self.media_type;
+                    Some(ctx)
+                }
+                _ => None,
+            };
+            let container_ctx = container_context_from_chain(&self.container_chain);
+            let before_decls = matcher::collect_pseudo_declarations_with_media(
+                doc,
+                node,
+                stylesheets,
+                rule_index,
+                media_ctx.as_ref(),
+                container_ctx.as_ref(),
+                "before",
+            );
+            let skip = if pseudo_decls_affect_gate(&before_decls) {
+                false
+            } else {
+                let after_decls = matcher::collect_pseudo_declarations_with_media(
+                    doc,
+                    node,
+                    stylesheets,
+                    rule_index,
+                    media_ctx.as_ref(),
+                    container_ctx.as_ref(),
+                    "after",
+                );
+                !pseudo_decls_affect_gate(&after_decls)
+            };
+            self.container_chain.pop();
+            skip
+        } else {
+            false
+        };
+        if !pseudo_block_skip && (has_pseudo_rules || is_q) {
             let saved_custom = self.custom_properties.clone();
             let elem_style = computed.clone();
             // R4127（css-conditional-5 §container-queries + css-pseudo-4）：伪元素
@@ -1550,17 +1637,6 @@ impl StyleSystem {
                     _ => None,
                 };
                 let container_ctx = container_context_from_chain(&self.container_chain);
-                let affects_pseudo = |decls: &[matcher::MatchingDecl]| {
-                    decls.iter().any(|(prop, ..)| {
-                        let p = prop.as_str();
-                        p.eq_ignore_ascii_case("content")
-                            || p.eq_ignore_ascii_case("color")
-                            || p.eq_ignore_ascii_case("background")
-                            || p.eq_ignore_ascii_case("background-color")
-                            || p.eq_ignore_ascii_case("all")
-                            || p.starts_with("--")
-                    })
-                };
                 let before_decls = matcher::collect_pseudo_declarations_with_media(
                     doc,
                     node,
@@ -1570,7 +1646,7 @@ impl StyleSystem {
                     container_ctx.as_ref(),
                     "before",
                 );
-                if affects_pseudo(&before_decls) {
+                if pseudo_decls_affect_gate(&before_decls) {
                     false
                 } else {
                     let after_decls = matcher::collect_pseudo_declarations_with_media(
@@ -1582,7 +1658,7 @@ impl StyleSystem {
                         container_ctx.as_ref(),
                         "after",
                     );
-                    !affects_pseudo(&after_decls)
+                    !pseudo_decls_affect_gate(&after_decls)
                 }
             } else {
                 false

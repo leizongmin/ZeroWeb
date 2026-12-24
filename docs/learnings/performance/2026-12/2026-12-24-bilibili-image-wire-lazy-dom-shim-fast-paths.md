@@ -216,3 +216,8 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - `attach_pseudo_elements` 新增快筛：非 `<q>` 且无 shadow 宿主/slotted/part 额外来源时，先以同源媒体/容器上下文预收 before/after 声明；双端均不含 `content`/`color`/`background`/`background-color`/`all`/自定义属性（`--*`）则等价默认早返（content Normal、color 继承 elem_style、bg Transparent）零存储门，跳过两次 `compute_element_style_internal` 伪级联；有相关声明/特殊来源仍走原完整路径。`before`/`after` 存储门改为 `Option` 守卫。
 - 验证：K3 探针（963 元素）`pseudo` 1927→38、全量级联 `wall ~70→45ms`（`match 23→17ms`、`computed 44→26ms`）；5.2 秒探针（els 963）宿主总回调 1192.9→1013.6ms，`__zw_get_computed_style_by_handle` 340-455→262.7ms（15 次，max 95.9ms），`__zw_getBoundingClientRect` ~245→214.2ms；样式/引擎 `pseudo` 过滤 75+32 项通过，shim 未改动。
 - 小型页面 fresh profile 3 次 `loadMs` 6071 / 6060 / 5989 ms（`els` 926/926/927、`req` 150/151/170）；相邻页变体元素数略少，探针侧级联收益更稳定。
+
+## 追加：伪元素整块跳过（无特殊伪源页面）
+
+- 在 before/after 无关声明判定基础上继续：若页仅含通用 before/after reset 类规则，且无 `::marker`（li）、`::placeholder` 宿主（input/textarea）、`::selection`/`::first-letter`/`::first-line`/`::scroll-button`/异种伪元素规则、无 shadow host/slotted/part 来源、元素无 `scroll-marker-group` 且父无 `scroll-marker-group`，预收双声明均不触存储门时，直接跳过整段伪元素挂载（免 `computed.clone()` 3.3KB、`saved_custom.clone()` 与容器条目/恢复路径）。`pseudo_decls_affect_gate` 抽为共享 helper。
+- 验证：`zero-style-system --lib pseudo` 75 项通过；5.2 秒探针（els 928）宿主总回调 961.1ms，`__zw_get_computed_style_by_handle` 15 次 255.8ms（max 93.6ms），`__zw_getBoundingClientRect` 383 次 211.7ms（max 81.6ms）；页面变体差异下与上一提交同量级，确认无回退。
