@@ -1625,6 +1625,21 @@
   };
   _setMeta(XRSystem.prototype.requestSession, 'requestSession', 1);
 
+  // Sync all sessions with the document's visibility state (Window minimize/restore).
+  globalThis.__zwXrDocumentVisibility = function (hidden) {
+    try {
+      var sys = _windowSystem && _windowSystem._zwSystem;
+      if (!sys || !sys._zwSessions) return;
+      var sessions = sys._zwSessions.slice();
+      var target = hidden ? 'hidden' : 'visible';
+      for (var i = 0; i < sessions.length; i++) {
+        var sess = sessions[i];
+        if (!sess || !sess._zwS || sess._zwS.ended) continue;
+        if (sess._zwS.visibilityState !== target) _sessionSetVisibility(sess, target);
+      }
+    } catch (_eVisSync) {}
+  };
+
   // ===== expose window globals =====
   try { Object.defineProperty(XRWebGLLayerCtor.prototype, 'constructor', { value: XRWebGLLayerCtor, writable: true, enumerable: false, configurable: true }); } catch (_eCtorLayer) {}
   _expose('XRSystem', XRSystem);

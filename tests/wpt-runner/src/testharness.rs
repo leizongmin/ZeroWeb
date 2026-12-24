@@ -17662,6 +17662,18 @@ const TESTDRIVER_STUB: &str = r#"<script>
     // 活引用一并解挂。
     //   https://github.com/web-platform-tests/wpt/blob/315976933870/resources/testdriver.js
     set_test_context: function(context) {},
+    minimize_window: function() {
+      globalThis.__ZW_HIDDEN = true;
+      try { if (globalThis.document) globalThis.document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); } catch (_eMinVis) {}
+      try { if (typeof globalThis.__zwXrDocumentVisibility === 'function') globalThis.__zwXrDocumentVisibility(true); } catch (_eMinXr) {}
+      return Promise.resolve({ x: 0, y: 0, width: 800, height: 600 });
+    },
+    set_window_rect: function(rect) {
+      globalThis.__ZW_HIDDEN = false;
+      try { if (globalThis.document) globalThis.document.dispatchEvent(new Event('visibilitychange', { bubbles: true })); } catch (_eRestVis) {}
+      try { if (typeof globalThis.__zwXrDocumentVisibility === 'function') globalThis.__zwXrDocumentVisibility(false); } catch (_eRestXr) {}
+      return Promise.resolve(rect || { x: 0, y: 0, width: 800, height: 600 });
+    },
     // cookies-compat M1（2026-10-12）：delete_all_cookies——清空页面 cookie store，不经宿主
     // 命令队列（无宿主 cookie jar 语义，操作面就是 shim 的 in-JS store）。转发 shim
     // `__zwDeleteAllCookies` 钩子（domCookieTest 每子测试前后清 jar——exact-match 序列化
