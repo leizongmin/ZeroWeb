@@ -2430,6 +2430,10 @@ fn js_worker_main(
         Box::new(zero_script_sandbox::QuickJSSandbox::with_config(js_config).expect("QuickJS sandbox init"));
     let page_url: Arc<std::sync::Mutex<String>> = Arc::new(std::sync::Mutex::new(String::from("about:blank")));
     register_dom_callbacks(&mut *sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+    // handle→selector 正置表发布：renderer worker 的 handle 视图槽（gCS/gBCR pending
+    // 增量级联）经 `sel_handle_map_snapshot` 预解析既有 handle，与 webview 侧发布通道
+    // 同源；runtime apply 路径合并进同一 `handle_selector_map` Arc，worker 线程读到最新表。
+    zero_engine::js_dom_bridge::publish_forward_handle_map(Some(Arc::clone(&handle_selector_map)));
     // 缺陷2（M3）：发布本线程 mutation 历史收件箱——此后 handle 属性/text/tag 读回调在
     // 当前批 miss 时经 sync_mutation_history_inbox 收宿主已应用批（R100 宿主半边接线；
     // 未接线前 drain 后 handle 属性读恒落空，probe7 实证）。

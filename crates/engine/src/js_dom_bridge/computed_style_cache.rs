@@ -1417,6 +1417,101 @@ fn _hv_store_base(
     HANDLE_VIEW_BASE.with(|cell| *cell.borrow_mut() = Some(base));
 }
 
+/// 收集 `split=handle` 形式的引用节点（`__nNNN`）在旧视图 doc 的解析：handle 经
+/// 视图 `nodes` 表定位，其余按选择器查询。用于 InsertBefore 族预检与 `ref_selector`。
+fn resolve_ref_node(doc: &Document, nodes: &HashMap<String, NodeId>, ref_sel: &str) -> Option<NodeId> {
+    if ref_sel.starts_with("__n") {
+        nodes.get(ref_sel).copied()
+    } else {
+        super::find_by_selector(doc, ref_sel)
+    }
+}
+
+/// 待重放切片引用的 handle 列表（OnHandle 要素 + 结构插入/追加/删除的父/子/参考
+/// handle），供 [`prepopulate_view_handles`] 从宿主正置表解析到旧视图 doc。
+#[cfg(feature = "script-runtime")]
+fn pending_view_handle_refs<'a>(slice: &'a [DomMutation], nodes: &HashMap<String, NodeId>) -> Vec<&'a str> {
+    let mut need: Vec<&'a str> = Vec::new();
+    let mut seen: std::collections::HashSet<&'a str> = std::collections::HashSet::new();
+    let mut add = |h: &'a str| {
+        if !nodes.contains_key(h) && seen.insert(h) {
+            need.push(h);
+        }
+    };
+    for mm in slice {
+        match mm {
+            DomMutation::SetStyleOnHandle { handle, .. }
+            | DomMutation::RemoveStyleOnHandle { handle, .. }
+            | DomMutation::SetAttrOnHandle { handle, .. }
+            | DomMutation::RemoveAttrOnHandle { handle, .. }
+            | DomMutation::SetTextOnHandle { handle, .. }
+            | DomMutation::SetInnerHtmlOnHandle { handle, .. }
+            | DomMutation::SetInnerHtmlOnHandleUnsafe { handle, .. }
+            | DomMutation::RemoveHandle { handle, .. } => add(handle),
+            DomMutation::InsertBeforeByHandleHandle {
+                parent_handle,
+                child_handle,
+                ref_handle,
+            } => {
+                add(parent_handle);
+                add(child_handle);
+                add(ref_handle);
+            }
+            DomMutation::InsertBeforeByHandle {
+                parent_handle,
+                child_handle,
+                ref_selector,
+            } => {
+                add(parent_handle);
+                add(child_handle);
+                if ref_selector.starts_with("__n") {
+                    add(ref_selector);
+                }
+            }
+            DomMutation::AppendChildByHandle {
+                parent_handle,
+                child_handle,
+            } => {
+                add(parent_handle);
+                add(child_handle);
+            }
+            DomMutation::InsertChildAt { child_handle, .. } | DomMutation::AppendChild { child_handle, .. } => {
+                add(child_handle);
+            }
+            DomMutation::InsertBefore {
+                child_handle,
+                ref_selector,
+                ..
+            } => {
+                add(child_handle);
+                if ref_selector.starts_with("__n") {
+                    add(ref_selector);
+                }
+            }
+            _ => {}
+        }
+    }
+    need
+}
+
+/// 从宿主正置 handle→selector 表把本切片引用的既有 handle 预植进视图 `nodes`。
+/// 旧实现只覆盖 OnHandle 变体且未去重 O(n²)；补齐结构突变引用并走线性去重后，
+/// InsertBefore/InsertChildAt 等可在 apply 前解析父/参考节点并走局部化计划。
+#[cfg(feature = "script-runtime")]
+fn prepopulate_view_handles(doc: &Document, slice: &[DomMutation], nodes: &mut HashMap<String, NodeId>) {
+    let need = pending_view_handle_refs(slice, nodes);
+    if need.is_empty() {
+        return;
+    }
+    let fwd = super::callbacks::sel_handle_map_snapshot();
+    let fmap = fwd.lock().unwrap_or_else(|e| e.into_inner());
+    for h in need {
+        if let Some(nid) = fmap.get(h).and_then(|sel| super::find_by_selector(doc, sel)) {
+            nodes.insert(h.to_string(), nid);
+        }
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn _hv_rebuild_from_base(
     html: &str,
@@ -1469,33 +1564,7 @@ fn _hv_rebuild_from_base(
     if !slice.is_empty() {
         #[cfg(feature = "script-runtime")]
         {
-            let mut need: Vec<&str> = Vec::new();
-            for mm in slice {
-                let h = match mm {
-                    DomMutation::SetStyleOnHandle { handle, .. }
-                    | DomMutation::RemoveStyleOnHandle { handle, .. }
-                    | DomMutation::SetAttrOnHandle { handle, .. }
-                    | DomMutation::RemoveAttrOnHandle { handle, .. }
-                    | DomMutation::SetTextOnHandle { handle, .. }
-                    | DomMutation::SetInnerHtmlOnHandle { handle, .. }
-                    | DomMutation::SetInnerHtmlOnHandleUnsafe { handle, .. }
-                    | DomMutation::RemoveHandle { handle, .. } => Some(handle),
-                    _ => None,
-                }
-                .filter(|h| !nodes.contains_key(h.as_str()) && !need.contains(&h.as_str()));
-                if let Some(h) = h {
-                    need.push(h);
-                }
-            }
-            if !need.is_empty() {
-                let fwd = super::callbacks::sel_handle_map_snapshot();
-                let fmap = fwd.lock().unwrap_or_else(|e| e.into_inner());
-                for h in need {
-                    if let Some(nid) = fmap.get(h).and_then(|sel| super::find_by_selector(&doc, sel)) {
-                        nodes.insert(h.to_string(), nid);
-                    }
-                }
-            }
+            prepopulate_view_handles(&doc, slice, &mut nodes);
         }
         let plan = collect_handle_view_changes(&doc, slice, &nodes, &sheets)?;
         super::apply_dom_mutations_view(&mut doc, slice, &mut nodes, None);
@@ -2112,33 +2181,7 @@ fn ensure_handle_view_slot_from(
                     let slice = &delta[..expected];
                     #[cfg(feature = "script-runtime")]
                     {
-                        let mut need: Vec<&str> = Vec::new();
-                        for mm in slice {
-                            let h = match mm {
-                                DomMutation::SetStyleOnHandle { handle, .. }
-                                | DomMutation::RemoveStyleOnHandle { handle, .. }
-                                | DomMutation::SetAttrOnHandle { handle, .. }
-                                | DomMutation::RemoveAttrOnHandle { handle, .. }
-                                | DomMutation::SetTextOnHandle { handle, .. }
-                                | DomMutation::SetInnerHtmlOnHandle { handle, .. }
-                                | DomMutation::SetInnerHtmlOnHandleUnsafe { handle, .. }
-                                | DomMutation::RemoveHandle { handle, .. } => Some(handle),
-                                _ => None,
-                            }
-                            .filter(|h| !nodes.contains_key(h.as_str()) && !need.contains(&h.as_str()));
-                            if let Some(h) = h {
-                                need.push(h);
-                            }
-                        }
-                        if !need.is_empty() {
-                            let fwd = super::callbacks::sel_handle_map_snapshot();
-                            let fmap = fwd.lock().unwrap_or_else(|e| e.into_inner());
-                            for h in need {
-                                if let Some(nid) = fmap.get(h).and_then(|sel| super::find_by_selector(&doc, sel)) {
-                                    nodes.insert(h.to_string(), nid);
-                                }
-                            }
-                        }
+                        prepopulate_view_handles(&doc, slice, &mut nodes);
                     }
                     incremental_plan = collect_handle_view_changes(&doc, slice, &nodes, &sheets);
                     super::apply_dom_mutations_view(&mut doc, slice, &mut nodes, None);
@@ -2327,33 +2370,8 @@ fn ensure_handle_view_slot_from(
                     // callbacks 模块，且无 JS 桥即无 OnHandle 突变——整块跳过＝刀75 前行为。
                     #[cfg(feature = "script-runtime")]
                     {
-                        let mut need: Vec<&str> = Vec::new();
-                        for mm in &m[start.min(m.len())..] {
-                            let h = match mm {
-                                DomMutation::SetStyleOnHandle { handle, .. }
-                                | DomMutation::RemoveStyleOnHandle { handle, .. }
-                                | DomMutation::SetAttrOnHandle { handle, .. }
-                                | DomMutation::RemoveAttrOnHandle { handle, .. }
-                                | DomMutation::SetTextOnHandle { handle, .. }
-                                | DomMutation::SetInnerHtmlOnHandle { handle, .. }
-                                | DomMutation::SetInnerHtmlOnHandleUnsafe { handle, .. }
-                                | DomMutation::RemoveHandle { handle, .. } => Some(handle),
-                                _ => None,
-                            }
-                            .filter(|h| !nodes.contains_key(h.as_str()) && !need.contains(&h.as_str()));
-                            if let Some(h) = h {
-                                need.push(h);
-                            }
-                        }
-                        if !need.is_empty() {
-                            let fwd = super::callbacks::sel_handle_map_snapshot();
-                            let fmap = fwd.lock().unwrap_or_else(|e| e.into_inner());
-                            for h in need {
-                                if let Some(nid) = fmap.get(h).and_then(|sel| super::find_by_selector(&doc, sel)) {
-                                    nodes.insert(h.to_string(), nid);
-                                }
-                            }
-                        }
+                        let slice = &m[start.min(m.len())..];
+                        prepopulate_view_handles(&doc, slice, &mut nodes);
                     }
                     // 权威全量 applier：Err = 批内失配（已 apply 前缀保留）——视图近似，
                     // 同批失配面与 drain 路径一致，不掩盖 applier 真 bug（warn 通道在
@@ -2506,6 +2524,14 @@ struct HandleViewChangeSet {
     attr_changed: Vec<NodeId>,
     deferred_targets: Vec<String>,
     deferred_attr_targets: Vec<String>,
+    /// apply 后定位的插入：`(parent_node_before_apply, child_handle)`。
+    deferred_inserts: Vec<(NodeId, String)>,
+    /// 每个涉及延迟插入的父节点在旧视图中的旧末尾元素 / 各 tag 旧末元素快照，用于
+    /// apply 后精确补算失去 `:last-child`/`:last-of-type` 的既有兄弟。
+    deferred_insert_old_tails: HashMap<NodeId, (Option<NodeId>, Vec<(String, NodeId)>)>,
+    /// `RemoveChildAt` 在旧视图越界（批内前序插入/删除移位）时的延迟对照基线：
+    /// `(parent_node, old_children_snapshot)`。
+    deferred_remove_checks: Vec<(NodeId, Vec<NodeId>)>,
     inserted_handle_roots: Vec<String>,
     inserted_node_roots: Vec<NodeId>,
     removed: Vec<NodeId>,
@@ -2738,6 +2764,14 @@ fn _hv_child_element_tag(
     created_tags.get(handle).cloned()
 }
 
+fn _hv_children_have_style_content(doc: &Document, children: &[NodeId]) -> bool {
+    children.iter().copied().any(|c| match doc.get(c).map(|n| &n.kind) {
+        Some(zero_dom::NodeKind::Element(_)) => true,
+        Some(zero_dom::NodeKind::Text(t)) => !t.content.is_empty(),
+        _ => false,
+    })
+}
+
 fn _hv_children_have_style_content_after_remove(doc: &Document, children: &[NodeId], target: NodeId) -> bool {
     for &c in children {
         if c == target {
@@ -2961,6 +2995,31 @@ fn _hv_subtree_has_style_or_meta(doc: &Document, root: NodeId) -> bool {
     false
 }
 
+/// 延迟插入记账：暂存新子树句柄供 apply 后定位，并首次记录父节点旧末尾元素快照
+///（`:last-child`/`:last-of-type` 旧兄弟须在最终树中补算）。
+fn defer_view_insert(doc: &Document, plan: &mut HandleViewChangeSet, parent: NodeId, child_handle: &str) {
+    plan.deferred_inserts.push((parent, child_handle.to_string()));
+    plan.deferred_targets.push(child_handle.to_string());
+    plan.inserted_handle_roots.push(child_handle.to_string());
+    plan.deferred_insert_old_tails.entry(parent).or_insert_with(|| {
+        let children = doc.child_nodes(parent);
+        let mut old_last = None;
+        let mut last_by_tag: Vec<(String, NodeId)> = Vec::new();
+        for &c in &children {
+            if let Some(zero_dom::NodeKind::Element(e)) = doc.get(c).map(|n| &n.kind) {
+                old_last = Some(c);
+                let tag = e.local_name().to_ascii_lowercase();
+                if let Some(entry) = last_by_tag.iter_mut().find(|(t, _)| *t == tag) {
+                    entry.1 = c;
+                } else {
+                    last_by_tag.push((tag, c));
+                }
+            }
+        }
+        (old_last, last_by_tag)
+    });
+}
+
 /// handle 视图链式追加的增量样式输入：接受样式/属性/文本、handle 族与常见结构
 /// append/insert/remove 变体；apply 前在旧视图解析旧父/旧子树与样式面脏（style/meta/
 /// shadow），apply 后收口新建句柄、扫描插入子树是否携带 style/meta，并剔除已删/脱离
@@ -3009,6 +3068,12 @@ fn collect_handle_view_changes(
                 }
                 let sens = _hv_sensitivity(&mut sens_cache, sheets);
                 let child = doc.child_nodes(nid).get(*child_index).copied();
+                // 批内前序插入/删除已移位：旧视图越界时不可直接把父节点整棵子树推入
+                // changed（大容器下等于全页级联）。延迟到 apply 后比较前后子序定位实际移除。
+                if child.is_none() {
+                    plan.deferred_remove_checks.push((nid, doc.child_nodes(nid).to_vec()));
+                    continue;
+                }
                 let planned = child.is_some_and(|child| _hv_try_plan_remove_child(doc, nid, child, sens, &mut plan));
                 if !planned {
                     _hv_push_changed(doc, &mut plan.changed, nid);
@@ -3114,7 +3179,7 @@ fn collect_handle_view_changes(
                 if is_style_or_meta(doc, p) || !_hv_is_element(doc, Some(p))? {
                     return None;
                 }
-                let ref_nid = super::find_by_selector(doc, ref_selector).filter(|&r| doc.parent_node(r) == Some(p));
+                let ref_nid = resolve_ref_node(doc, nodes, ref_selector).filter(|&r| doc.parent_node(r) == Some(p));
                 let ref_idx = ref_nid.and_then(|r| doc.child_nodes(p).iter().position(|&c| c == r));
                 let trailing = ref_idx.is_some_and(|idx| _hv_tail_are_non_elements(doc, p, idx));
                 if trailing {
@@ -3140,6 +3205,12 @@ fn collect_handle_view_changes(
                         &mut plan,
                     )
                 {
+                    continue;
+                }
+                if !nodes.get(child_handle).is_some_and(|&c| _hv_is_connected(doc, c)) {
+                    // 参考节点为批内新建 handle（旧视图查不到）：apply 后按最终子序定位，
+                    // 仅重算新子树与受影响兄弟，避免把父容器整棵子树推入 changed。
+                    defer_view_insert(doc, &mut plan, p, &child_handle);
                     continue;
                 }
                 _hv_push_changed(doc, &mut plan.changed, p);
@@ -3182,6 +3253,10 @@ fn collect_handle_view_changes(
                 ) {
                     continue;
                 }
+                if !nodes.get(child_handle).is_some_and(|&c| _hv_is_connected(doc, c)) {
+                    defer_view_insert(doc, &mut plan, p, &child_handle);
+                    continue;
+                }
                 _hv_push_changed(doc, &mut plan.changed, p);
                 if let Some(&c) = nodes.get(child_handle)
                     && let Some(op) = doc.parent_node(c)
@@ -3213,11 +3288,13 @@ fn collect_handle_view_changes(
                 ref_selector,
             } => {
                 let mut optimized = false;
+                let mut resolved_parent = None;
                 if let Some(&p) = nodes.get(parent_handle)
                     && _hv_is_connected(doc, p)
                     && _hv_is_element(doc, Some(p))?
                 {
-                    let ref_idx = super::find_by_selector(doc, ref_selector)
+                    resolved_parent = Some(p);
+                    let ref_idx = resolve_ref_node(doc, nodes, ref_selector)
                         .filter(|&r| doc.parent_node(r) == Some(p))
                         .and_then(|r| doc.child_nodes(p).iter().position(|&c| c == r));
                     let trailing = ref_idx.is_some_and(|idx| _hv_tail_are_non_elements(doc, p, idx));
@@ -3250,13 +3327,19 @@ fn collect_handle_view_changes(
                     }
                 }
                 if !optimized {
-                    plan.deferred_targets.push(parent_handle.clone());
-                    if let Some(&c) = nodes.get(child_handle)
-                        && let Some(op) = doc.parent_node(c)
+                    if let Some(p) = resolved_parent
+                        && !nodes.get(child_handle).is_some_and(|&c| _hv_is_connected(doc, c))
                     {
-                        _hv_push_changed(doc, &mut plan.changed, op);
+                        defer_view_insert(doc, &mut plan, p, &child_handle);
+                    } else {
+                        plan.deferred_targets.push(parent_handle.clone());
+                        if let Some(&c) = nodes.get(child_handle)
+                            && let Some(op) = doc.parent_node(c)
+                        {
+                            _hv_push_changed(doc, &mut plan.changed, op);
+                        }
+                        plan.inserted_handle_roots.push(child_handle.clone());
                     }
-                    plan.inserted_handle_roots.push(child_handle.clone());
                 }
             }
             DomMutation::InsertBeforeByHandleHandle {
@@ -3265,10 +3348,12 @@ fn collect_handle_view_changes(
                 ref_handle,
             } => {
                 let mut optimized = false;
+                let mut resolved_parent = None;
                 if let Some(&p) = nodes.get(parent_handle)
                     && _hv_is_connected(doc, p)
                     && _hv_is_element(doc, Some(p))?
                 {
+                    resolved_parent = Some(p);
                     let ref_idx = nodes
                         .get(ref_handle)
                         .filter(|&&r| doc.parent_node(r) == Some(p))
@@ -3303,13 +3388,19 @@ fn collect_handle_view_changes(
                     }
                 }
                 if !optimized {
-                    plan.deferred_targets.push(parent_handle.clone());
-                    if let Some(&c) = nodes.get(child_handle)
-                        && let Some(op) = doc.parent_node(c)
+                    if let Some(p) = resolved_parent
+                        && !nodes.get(child_handle).is_some_and(|&c| _hv_is_connected(doc, c))
                     {
-                        _hv_push_changed(doc, &mut plan.changed, op);
+                        defer_view_insert(doc, &mut plan, p, &child_handle);
+                    } else {
+                        plan.deferred_targets.push(parent_handle.clone());
+                        if let Some(&c) = nodes.get(child_handle)
+                            && let Some(op) = doc.parent_node(c)
+                        {
+                            _hv_push_changed(doc, &mut plan.changed, op);
+                        }
+                        plan.inserted_handle_roots.push(child_handle.clone());
                     }
-                    plan.inserted_handle_roots.push(child_handle.clone());
                 }
             }
             DomMutation::Remove { selector } => {
@@ -3434,6 +3525,156 @@ fn finalize_handle_view_changes(
             && _hv_is_connected(doc, nid)
         {
             plan.attr_changed.push(nid);
+        }
+    }
+    if !plan.deferred_inserts.is_empty() {
+        let sens = zero_style_system::structural_mutation_sensitivity(sheets);
+        let old_tails = std::mem::take(&mut plan.deferred_insert_old_tails);
+        let inserts = std::mem::take(&mut plan.deferred_inserts);
+        for (parent, child_handle) in inserts {
+            let Some(&child) = nodes.get(&child_handle) else {
+                _hv_push_changed(doc, &mut changed, parent);
+                continue;
+            };
+            if sens.force_parent || !_hv_is_connected(doc, parent) || doc.parent_node(child) != Some(parent) {
+                _hv_push_changed(doc, &mut changed, parent);
+                continue;
+            }
+            let children = doc.child_nodes(parent);
+            let Some(pos) = children.iter().position(|&c| c == child) else {
+                _hv_push_changed(doc, &mut changed, parent);
+                continue;
+            };
+            if _hv_is_element(doc, Some(child)) != Some(true) {
+                let nonempty_text = matches!(
+                    doc.get(child).map(|n| &n.kind),
+                    Some(zero_dom::NodeKind::Text(t)) if !t.content.is_empty()
+                );
+                if nonempty_text && sens.empty && !_hv_children_have_style_content_after_remove(doc, &children, child) {
+                    _hv_push_changed(doc, &mut changed, parent);
+                }
+                continue;
+            }
+            for &c in &children[pos + 1..] {
+                if _hv_is_element(doc, Some(c)) == Some(true) {
+                    _hv_push_changed(doc, &mut changed, c);
+                }
+            }
+            if let Some((old_last, last_by_tag)) = old_tails.get(&parent) {
+                if sens.last_child
+                    && let Some(x) = *old_last
+                    && doc.parent_node(x) == Some(parent)
+                {
+                    _hv_push_changed(doc, &mut changed, x);
+                }
+                if sens.last_of_type {
+                    for (_, x) in last_by_tag {
+                        if doc.parent_node(*x) == Some(parent) {
+                            _hv_push_changed(doc, &mut changed, *x);
+                        }
+                    }
+                }
+            }
+            if sens.empty && !_hv_children_have_style_content_after_remove(doc, &children, child) {
+                _hv_push_changed(doc, &mut changed, parent);
+            }
+        }
+    }
+    if !plan.deferred_remove_checks.is_empty() {
+        let sens = zero_style_system::structural_mutation_sensitivity(sheets);
+        let checks = std::mem::take(&mut plan.deferred_remove_checks);
+        for (parent, old_children) in checks {
+            if !_hv_is_connected(doc, parent) {
+                continue;
+            }
+            if sens.force_parent {
+                _hv_push_changed(doc, &mut changed, parent);
+                continue;
+            }
+            let new_children = doc.child_nodes(parent).to_vec();
+            let old_elems: Vec<NodeId> = old_children
+                .iter()
+                .copied()
+                .filter(|&c| _hv_is_element(doc, Some(c)) == Some(true))
+                .collect();
+            let new_elems: Vec<NodeId> = new_children
+                .iter()
+                .copied()
+                .filter(|&c| _hv_is_element(doc, Some(c)) == Some(true))
+                .collect();
+            let old_set: std::collections::HashSet<NodeId> = old_children.iter().copied().collect();
+            if sens.empty
+                && _hv_children_have_style_content(doc, &old_children)
+                    != _hv_children_have_style_content(doc, &new_children)
+            {
+                _hv_push_changed(doc, &mut changed, parent);
+            }
+            for &oc in &old_children {
+                if doc.parent_node(oc) != Some(parent) {
+                    plan.removed.push(oc);
+                    if _hv_is_connected(doc, oc) {
+                        _hv_push_changed(doc, &mut changed, oc);
+                    }
+                }
+            }
+            for (old_idx, &oc) in old_elems.iter().enumerate() {
+                if doc.parent_node(oc) == Some(parent) && new_elems.iter().position(|&x| x == oc) != Some(old_idx) {
+                    _hv_push_changed(doc, &mut changed, oc);
+                }
+            }
+            for &nc in &new_elems {
+                if !old_set.contains(&nc) {
+                    _hv_push_changed(doc, &mut changed, nc);
+                }
+            }
+            if sens.last_child {
+                let old_last = old_elems.last().copied();
+                let new_last = new_elems.last().copied();
+                if old_last != new_last {
+                    if let Some(x) = old_last {
+                        _hv_push_changed(doc, &mut changed, x);
+                    }
+                    if let Some(x) = new_last {
+                        _hv_push_changed(doc, &mut changed, x);
+                    }
+                }
+            }
+            if sens.last_of_type {
+                let tag_of = |nid: NodeId| -> Option<String> {
+                    match doc.get(nid).map(|n| &n.kind) {
+                        Some(zero_dom::NodeKind::Element(e)) => Some(e.local_name().to_ascii_lowercase()),
+                        _ => None,
+                    }
+                };
+                let mut tags: Vec<String> = Vec::new();
+                for &c in old_elems.iter().chain(new_elems.iter()) {
+                    if let Some(tag) = tag_of(c)
+                        && !tags.contains(&tag)
+                    {
+                        tags.push(tag);
+                    }
+                }
+                for tag in tags {
+                    let old_last = old_elems
+                        .iter()
+                        .rev()
+                        .copied()
+                        .find(|&c| tag_of(c).as_deref() == Some(tag.as_str()));
+                    let new_last = new_elems
+                        .iter()
+                        .rev()
+                        .copied()
+                        .find(|&c| tag_of(c).as_deref() == Some(tag.as_str()));
+                    if old_last != new_last {
+                        if let Some(x) = old_last {
+                            _hv_push_changed(doc, &mut changed, x);
+                        }
+                        if let Some(x) = new_last {
+                            _hv_push_changed(doc, &mut changed, x);
+                        }
+                    }
+                }
+            }
         }
     }
     if !plan.attr_changed.is_empty() {
@@ -7668,6 +7909,49 @@ mod mid_insert_remove_incremental_tests {
             handle: "hp3".to_string(),
         }];
         run_case_with_handles(HTML, &mutations, true, &[("hp3", "#p3")]);
+    }
+
+    #[test]
+    fn deferred_insert_with_unresolved_ref_handle_matches_full_without_parent_dirty() {
+        let mutations = vec![
+            DomMutation::CreateElement {
+                handle: "href".to_string(),
+                tag: "p".to_string(),
+            },
+            DomMutation::AppendChild {
+                parent_selector: "#box".to_string(),
+                child_handle: "href".to_string(),
+            },
+            DomMutation::CreateElement {
+                handle: "hnew".to_string(),
+                tag: "p".to_string(),
+            },
+            DomMutation::InsertBefore {
+                parent_selector: "#box".to_string(),
+                child_handle: "hnew".to_string(),
+                ref_selector: "href".to_string(),
+            },
+        ];
+        run_case(HTML, &mutations, true);
+    }
+
+    #[test]
+    fn deferred_remove_child_at_out_of_old_range_matches_full_without_parent_dirty() {
+        let mutations = vec![
+            DomMutation::CreateElement {
+                handle: "hnew".to_string(),
+                tag: "p".to_string(),
+            },
+            DomMutation::AppendChild {
+                parent_selector: "#box".to_string(),
+                child_handle: "hnew".to_string(),
+            },
+            DomMutation::RemoveChildAt {
+                parent_selector: "#box".to_string(),
+                child_index: 3,
+            },
+        ];
+        run_case(HTML, &mutations, true);
     }
 
     #[test]
