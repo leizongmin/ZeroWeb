@@ -30141,6 +30141,10 @@
       for (var k in src) {
         if (k === 'offset' || k === 'composite' || k === 'easing') {
           if (k === 'composite' && keepComp && src[k] != null) { frame.c = String(src[k]); }
+          if (k === 'easing' && src[k] != null) {
+            var _zwKfEase = String(src[k]);
+            if (_zwKfEase !== '' && _zwKfEase !== 'linear') frame.e = _zwKfEase;
+          }
           continue;
         }
         if (Array.isArray(src[k]) || typeof src[k] === 'function') continue; // 属性索引形跳过该属性

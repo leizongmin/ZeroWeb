@@ -6387,9 +6387,16 @@ fn fold_sizing_keyword_core(
 /// used px gCS 串通道整数化（half-down：x.5 下取整，frac>0.5 上取整——钉形
 /// 依据见 [`used_size_from_border_box`] 尾注）。
 pub(crate) fn format_used_px_half_down(v: f64) -> String {
-    let fl = v.floor();
-    let q = if v - fl > 0.5 { fl + 1.0 } else { fl };
-    format!("{}px", q as i64)
+    // Preserve subpixel used lengths at 1/64 px layout precision while keeping
+    // exact integer results in compact "Npx" form (matching Chromium LayoutUnit
+    // serialization for animated/computed width & height).
+    let q = (v * 64.0).round() / 64.0;
+    if (q - q.round()).abs() < 1e-9 {
+        return format!("{}px", q.round() as i64);
+    }
+    let s = format!("{q:.5}");
+    let s = s.trim_end_matches('0').trim_end_matches('.');
+    format!("{s}px")
 }
 
 /// 折叠核数值臂（k180 抽取）：任意 apply 受理值（sizing 关键字／calc-size()

@@ -289,11 +289,8 @@ pub fn apply_timing_function(t: f64, tf: &TimingFunctionValue) -> f64 {
         TimingFunctionValue::EaseOut => cubic_bezier(t, 0.0, 0.0, 0.58, 1.0),
         TimingFunctionValue::EaseInOut => cubic_bezier(t, 0.42, 0.0, 0.58, 1.0),
         TimingFunctionValue::StepStart => {
-            if t > 0.0 {
-                1.0
-            } else {
-                0.0
-            }
+            let r = t.floor() + 1.0;
+            if r > 1.0 { 1.0 } else { r }
         }
         TimingFunctionValue::StepEnd => {
             if t >= 1.0 {
@@ -312,8 +309,7 @@ pub fn apply_timing_function(t: f64, tf: &TimingFunctionValue) -> f64 {
             // transition_registry 本地 entry_eased 同语义清偿共享面。
             let n = (*n).max(1) as f64;
             match pos {
-                Some(StepPosition::Start) if t > 0.0 => ((t * n).ceil() / n).min(1.0),
-                Some(StepPosition::Start) => 0.0,
+                Some(StepPosition::Start) => (((t * n).floor() + 1.0) / n).min(1.0),
                 Some(StepPosition::Both) if t <= 0.0 => 0.0,
                 Some(StepPosition::Both) if t >= 1.0 => 1.0,
                 Some(StepPosition::Both) => ((t * n).ceil() / n).min(1.0),
@@ -329,28 +325,55 @@ pub fn apply_timing_function(t: f64, tf: &TimingFunctionValue) -> f64 {
 }
 
 /// 三次贝塞尔曲线求值（Newton-Raphson 求解参数 t）。
-fn cubic_bezier(x: f64, x1: f64, _y1: f64, x2: f64, y2: f64) -> f64 {
-    // 简化实现：使用采样法近似
-    // 对于精确实现需要 Newton-Raphson 迭代
+fn cubic_bezier(x: f64, x1: f64, y1: f64, x2: f64, y2: f64) -> f64 {
+    // CSS Easing §2.1：输入进度位于 [0,1] 外时按端点切线线性外推。
+    if x < 0.0 && x1 != 0.0 {
+        return x * (y1 / x1);
+    }
+    if x > 1.0 && x2 != 1.0 {
+        return 1.0 + (x - 1.0) * ((1.0 - y2) / (1.0 - x2));
+    }
     let cx = 3.0 * x1;
     let bx = 3.0 * (x2 - x1) - cx;
     let ax = 1.0 - cx - bx;
 
-    let cy = 3.0 * _y1;
-    let by = 3.0 * (y2 - _y1) - cy;
+    let cy = 3.0 * y1;
+    let by = 3.0 * (y2 - y1) - cy;
     let ay = 1.0 - cy - by;
-
-    // 二分查找求解参数 t，使 bezier_x(t) ≈ x
-    let mut lo = 0.0_f64;
-    let mut hi = 1.0_f64;
-    let mut t = x; // 初始猜测
-
-    for _ in 0..20 {
+    let x_for_t = |t: f64| {
         let t2 = t * t;
         let t3 = t2 * t;
-        let sample_x = ax * t3 + bx * t2 + cx * t;
-
-        if (sample_x - x).abs() < 1e-6 {
+        ax * t3 + bx * t2 + cx * t
+    };
+    let y_for_t = |t: f64| {
+        let t2 = t * t;
+        let t3 = t2 * t;
+        ay * t3 + by * t2 + cy * t
+    };
+    // 端点切线退化（0/0，如 cubic-bezier(0,0,0,0) / (1,1,1,1)）时扩张搜索区间。
+    let mut lo = 0.0_f64;
+    let mut hi = 1.0_f64;
+    if x < 0.0 {
+        let mut guard = 0;
+        while x_for_t(lo) > x && guard < 24 {
+            lo *= 2.0;
+            if lo == 0.0 {
+                lo = -1.0;
+            }
+            guard += 1;
+        }
+    } else if x > 1.0 {
+        let mut guard = 0;
+        while x_for_t(hi) < x && guard < 24 {
+            hi *= 2.0;
+            guard += 1;
+        }
+    }
+    // 二分查找求解参数 t，使 bezier_x(t) ≈ x
+    let mut t = x.clamp(lo, hi);
+    for _ in 0..40 {
+        let sample_x = x_for_t(t);
+        if (sample_x - x).abs() < 1e-7 {
             break;
         }
         if sample_x < x {
@@ -360,10 +383,7 @@ fn cubic_bezier(x: f64, x1: f64, _y1: f64, x2: f64, y2: f64) -> f64 {
         }
         t = (lo + hi) / 2.0;
     }
-
-    let t2 = t * t;
-    let t3 = t2 * t;
-    ay * t3 + by * t2 + cy * t
+    y_for_t(t)
 }
 
 // ── 属性值插值 ────────────────────────────────────────────────────────
@@ -1484,8 +1504,14 @@ pub fn interpolate_between_with_timing(
         return result;
     }
 
-    // 局部进度归一化到 [0,1]，再按段 timing 映射
-    let normalized = ((progress - from.offset) / span).clamp(0.0, 1.0);
+    // 局部进度归一化；显式帧级 easing 时保留区间外进度用于切线外推
+    //（CSS Easing §2.1；全局 effect easing 输出可越 [0,1]）。
+    let raw_normalized = (progress - from.offset) / span;
+    let normalized = if from.timing.is_some() {
+        raw_normalized
+    } else {
+        raw_normalized.clamp(0.0, 1.0)
+    };
     let timing = from.timing.as_ref().unwrap_or(global_timing);
     let local = apply_timing_function(normalized, timing);
 
@@ -1537,7 +1563,12 @@ fn interpolate_between_with_timing_accumulate(
         return result;
     }
 
-    let normalized = ((progress - from.offset) / span).clamp(0.0, 1.0);
+    let raw_normalized = (progress - from.offset) / span;
+    let normalized = if from.timing.is_some() {
+        raw_normalized
+    } else {
+        raw_normalized.clamp(0.0, 1.0)
+    };
     let timing = from.timing.as_ref().unwrap_or(global_timing);
     let local = apply_timing_function(normalized, timing);
 
@@ -8076,11 +8107,17 @@ impl AnimationClock {
             if kfs.len() < 2 {
                 continue;
             }
+            let has_frame_timing = kfs.iter().any(|kf| kf.timing.is_some());
+            let selection = if has_frame_timing && !matches!(anim.timing_function, TimingFunctionValue::Linear) {
+                apply_timing_function(directed, &anim.timing_function)
+            } else {
+                directed
+            };
             let mut from_idx = 0;
             for (i, kf) in kfs.iter().enumerate() {
-                if kf.offset <= directed && i + 1 < kfs.len() {
+                if kf.offset <= selection && i + 1 < kfs.len() {
                     from_idx = i;
-                } else if kf.offset > directed {
+                } else if kf.offset > selection {
                     break;
                 }
             }
@@ -8090,8 +8127,14 @@ impl AnimationClock {
             if span.abs() < 1e-9 {
                 continue;
             }
-            let normalized = ((directed - from_kf.offset) / span).clamp(0.0, 1.0);
-            let timing = from_kf.timing.as_ref().unwrap_or(&anim.timing_function);
+            let normalized = ((selection - from_kf.offset) / span).clamp(0.0, 1.0);
+            let identity = TimingFunctionValue::Linear;
+            let fallback = if has_frame_timing {
+                &identity
+            } else {
+                &anim.timing_function
+            };
+            let timing = from_kf.timing.as_ref().unwrap_or(fallback);
             let eased = apply_timing_function(normalized, timing);
             // k180（css-easing-1 §easing-functions 输出超程）：bezier 输出可越
             // (0,1)（harness createEasing(at) 以 eased 编码目标进度——at∈(-0.25,
@@ -8552,15 +8595,21 @@ fn interpolate_keyframes(
     //——normalized=1.0 走端点 blend，产出经 canonicalize/apply 过 gCS 串化器与
     // WPT 期望（at(1) 混合公式形，如 rule-inset 跨单位对 `calc(0% + 1px)`）对齐；
     // apply 解析两形同值，渲染面零漂移（wptfyi-css 刀 E，2026-11-17）。
-    let (from_idx, to_idx) = select_keyframe_segment(keyframes, progress);
-
-    interpolate_between_with_timing(
-        &keyframes[from_idx],
-        &keyframes[to_idx],
-        progress,
-        global_timing,
-        sibling,
-    )
+    // Web Animations §4.7.7 + §5.3.4：存在帧级 easing 时 effect easing 作用于
+    // 整体 iteration progress（先变换再选段），帧 easing 在段内叠加应用。
+    let has_frame_timing = keyframes.iter().any(|kf| kf.timing.is_some());
+    let selection = if has_frame_timing && !matches!(global_timing, TimingFunctionValue::Linear) {
+        apply_timing_function(progress, global_timing)
+    } else {
+        progress
+    };
+    let (from_idx, to_idx) = select_keyframe_segment(keyframes, selection);
+    let fallback = if has_frame_timing {
+        &TimingFunctionValue::Linear
+    } else {
+        global_timing
+    };
+    interpolate_between_with_timing(&keyframes[from_idx], &keyframes[to_idx], selection, fallback, sibling)
 }
 
 /// 段选址（progress 所在区间 [i, i+1]；progress 落末帧不选末帧自身——语义注释
@@ -8605,12 +8654,23 @@ fn interpolate_keyframes_accumulate(
             })
             .collect();
     }
-    let (from_idx, to_idx) = select_keyframe_segment(keyframes, progress);
+    let has_frame_timing = keyframes.iter().any(|kf| kf.timing.is_some());
+    let selection = if has_frame_timing && !matches!(global_timing, TimingFunctionValue::Linear) {
+        apply_timing_function(progress, global_timing)
+    } else {
+        progress
+    };
+    let (from_idx, to_idx) = select_keyframe_segment(keyframes, selection);
+    let fallback = if has_frame_timing {
+        &TimingFunctionValue::Linear
+    } else {
+        global_timing
+    };
     interpolate_between_with_timing_accumulate(
         &keyframes[from_idx],
         &keyframes[to_idx],
-        progress,
-        global_timing,
+        selection,
+        fallback,
         sibling,
         iteration,
     )

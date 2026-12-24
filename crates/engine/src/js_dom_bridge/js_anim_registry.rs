@@ -861,6 +861,13 @@ fn build_keyframes_rule(name: &str, kf: Option<&Json>) -> Option<zero_css_parser
         {
             css.push_str(&format!("animation-composition:{c};"));
         }
+        // Web Animations §5.3.3 / CSS Animations §keyframes：帧级 easing 声明
+        // 作用于该关键帧到下一关键帧的段；无声明回落动画全局 easing。
+        if let Some(e) = frame.get("e").and_then(Json::as_str)
+            && zero_css_parser::values::parse_transform::parse_timing_function(e).is_some()
+        {
+            css.push_str(&format!("animation-timing-function:{e};"));
+        }
         for (k, v) in props {
             let value = match v {
                 Json::String(s) => s.clone(),
