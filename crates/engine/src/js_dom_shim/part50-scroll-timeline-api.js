@@ -115,6 +115,83 @@
     } catch (_eRootSz) {}
     return Math.max(0, Math.round(kind === 'width' ? sw : sh));
   }
+  var _autoPadCache = new WeakMap();
+  function _padPx(token, viewport) {
+    var m = /^(-?(?:\d+\.?\d*|\.\d+))(px|%)$/i.exec(String(token || '').trim());
+    if (!m) return null;
+    return m[2] === '%' ? Number(m[1]) * (viewport || 0) / 100 : Number(m[1]);
+  }
+  function _padTokenFromText(text, side, viewport) {
+    var toks = String(text || '').trim().split(/\s+/);
+    if (!toks.length || !toks[0]) return null;
+    return _padPx(side === 'start' ? toks[0] : (toks[1] || toks[0]), viewport);
+  }
+  function _ruleMatchesEl(el, sel) {
+    try { if (typeof el.matches === 'function') return el.matches(sel); } catch (_eM) {}
+    try {
+      var cls = sel.match(/\.([A-Za-z0-9_-]+)/g) || [];
+      for (var i = 0; i < cls.length; i++) {
+        if (!el.classList || !el.classList.contains(cls[i].slice(1))) return false;
+      }
+      return cls.length > 0;
+    } catch (_eM2) { return false; }
+  }
+  function _computeAutoPad(scroller, side, physical, viewport) {
+    var wm = _writingMode(scroller);
+    var vertical = wm.indexOf('vertical') === 0 || wm.indexOf('sideways') === 0;
+    var logical = (physical === 'x') ? (vertical ? 'block' : 'inline') : (vertical ? 'inline' : 'block');
+    var props = physical === 'x'
+      ? ['scroll-padding-inline-' + side, 'scroll-padding-' + (side === 'start' ? 'left' : 'right')]
+      : ['scroll-padding-block-' + side, 'scroll-padding-' + (side === 'start' ? 'top' : 'bottom')];
+    var val = null;
+    for (var pi = 0; pi < props.length && val == null; pi++) {
+      var raw = _cs(scroller, props[pi]);
+      if (raw && raw !== 'auto') val = _padPx(raw, viewport);
+      if (val == null) {
+        try { var inl = scroller.style.getPropertyValue(props[pi]); if (inl && inl !== 'auto') val = _padPx(inl, viewport); } catch (_eIp) {}
+      }
+    }
+    if (val == null) {
+      var sh1 = _cs(scroller, 'scroll-padding-' + logical);
+      if (sh1) val = _padTokenFromText(sh1, side, viewport);
+      if (val == null) {
+        try { var shI = scroller.style.getPropertyValue('scroll-padding-' + logical); if (shI) val = _padTokenFromText(shI, side, viewport); } catch (_eShI) {}
+      }
+      if (val == null) {
+        try { var sh = scroller.style.getPropertyValue('scroll-padding'); if (sh) val = _padTokenFromText(sh, side, viewport); } catch (_eSh) {}
+      }
+    }
+    if (val == null) {
+      try {
+        var sheets = globalThis.document && globalThis.document.styleSheets || [];
+        for (var si = 0; si < sheets.length; si++) {
+          var rules = sheets[si].cssRules || [];
+          for (var ri = 0; ri < rules.length; ri++) {
+            var ru = rules[ri], rs = ru && ru.style;
+            if (!ru || !rs || !ru.selectorText || !_ruleMatchesEl(scroller, ru.selectorText)) continue;
+            var rv = rs.getPropertyValue('scroll-padding-' + logical);
+            if (rv && rv !== 'auto') val = _padTokenFromText(rv, side, viewport);
+            var rs1 = rs.getPropertyValue('scroll-padding-' + logical + '-' + side);
+            if (rs1 && rs1 !== 'auto') val = _padPx(rs1, viewport);
+            var rp1 = rs.getPropertyValue(props[0]), rp2 = rs.getPropertyValue(props[1]);
+            if (rp1 && rp1 !== 'auto') val = _padPx(rp1, viewport);
+            if (rp2 && rp2 !== 'auto') val = _padPx(rp2, viewport);
+          }
+        }
+      } catch (_eRules) {}
+    }
+    return val == null ? 0 : val;
+  }
+  globalThis.__zwScrollAutoPad = function (scroller, side, physical, viewport) {
+    var key = '';
+    try { key = String(scroller.className || '') + '|' + String(scroller.style && scroller.style.cssText || ''); } catch (_ePdKey) {}
+    var hit = _autoPadCache.get(scroller);
+    if (hit && hit.key === key) return side === 'start' ? hit.start : hit.end;
+    var startV = _computeAutoPad(scroller, 'start', physical, viewport);
+    var endV = _computeAutoPad(scroller, 'end', physical, viewport);
+    _autoPadCache.set(scroller, { key: key, start: startV, end: endV });
+    return side === 'start' ? startV : endV;
+  };
   globalThis.__zwScrollSourceAtEnd = function (tl) {
     try {
       var src = tl && tl.source;

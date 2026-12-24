@@ -335,24 +335,7 @@
     var flag = tl._zwInsetSpecs || [{ kind: 'auto' }, { kind: 'auto' }];
     // For auto inset, use scroll-padding on the scroll container.
     function autoPad(side) {
-      var props = physical === 'x'
-        ? ['scroll-padding-inline-' + side, 'scroll-padding-' + (side === 'start' ? 'left' : 'right'), 'scroll-padding-' + (side === 'start' ? 'left' : 'right')]
-        : ['scroll-padding-block-' + side, 'scroll-padding-' + (side === 'start' ? 'top' : 'bottom'), 'scroll-padding-' + (side === 'start' ? 'top' : 'bottom')];
-      for (var pi = 0; pi < props.length; pi++) {
-        var raw = _computed(scroller, props[pi]);
-        if (raw && raw !== 'auto') {
-          var mm = /^(-?(?:\d+\.?\d*|\.\d+))(px|%)$/i.exec(raw);
-          if (mm) return mm[2] === '%' ? Number(mm[1]) * viewport / 100 : Number(mm[1]);
-        }
-        var mm2 = (pi === 0) ? _computed(scroller, physical === 'x' ? 'scroll-padding-inline' : 'scroll-padding-block') : '';
-        if (mm2 && mm2 !== 'auto') {
-          var toks = mm2.split(/\s+/);
-          var pick = side === 'start' ? toks[0] : (toks[1] || toks[0]);
-          var res = /^(-?(?:\d+\.?\d*|\.\d+))(px|%)$/i.exec(pick || '');
-          if (res) return res[2] === '%' ? Number(res[1]) * viewport / 100 : Number(res[1]);
-        }
-      }
-      return 0;
+      return (typeof globalThis.__zwScrollAutoPad === 'function') ? globalThis.__zwScrollAutoPad(scroller, side, physical, viewport) : 0;
     }
     var startSide = _resolveInsetPx(flag[0], viewport, autoPad('start'));
     var endSide = _resolveInsetPx(flag[1], viewport, autoPad('end'));
