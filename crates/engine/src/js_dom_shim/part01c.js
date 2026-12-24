@@ -2061,6 +2061,15 @@
     for (var i = 0; i < sels.length; i++) {
       var s = sels[i].trim().toLowerCase();
       if (!s) continue;
+      // :root 精确臂（css-selectors-4 §:root）：文档根元素唯一可精确建模的
+      // 伪类——corpus custom property 页族 ':root { --x: ... }' 声明面（html
+      // 裸元素臂同义）；其余伪类维持越界漏配口径。
+      if (s === ':root') {
+        var docRoot = null;
+        try { docRoot = globalThis.document ? globalThis.document.documentElement : null; } catch (_ePARt) {}
+        if (docRoot && el === docRoot) return true;
+        continue;
+      }
       // 有界域：简单选择器（元素/.类/#id/:link/:visited）；含组合器/属性/通配/
       // 其他伪类的选择器一律不匹配（越界宁可漏配不误配——reset.css 无此形态）。
       var bare = s.replace(/:link|:visited/g, '');

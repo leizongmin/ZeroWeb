@@ -749,6 +749,16 @@
     return 'alpha(from ' + o2 + ' / ' + a2 + ')';
   }
 
+  // CSS ident 转义解码（css-syntax-3 §4.3.10 consume escaped code point）：
+  // 'r\gb' / 'r\67 b' → 'rgb'（与 part11-computed-color.js _zwCCDecodeEscapes
+  // 同构——IIFE 自包含先例，声明面 fn 名解码镜像）。
+  function _zwCDecodeIdentEscapes(s) {
+    return String(s).replace(/\\([0-9a-fA-F]{1,6})[ \t\n]?/g, function (_m, h) {
+      var cp = parseInt(h, 16);
+      return (cp >= 0 && cp <= 0x10ffff) ? String.fromCodePoint(cp) : '�';
+    }).replace(/\\([\s\S])/g, '$1');
+  }
+
   // ── 函数形解析 ──
   // 返回 { form, legacy, comps:[c,c,c], alpha, space, name } 或 null（非法）或
   // { form: 'raw' }（本批透传形：color-mix/relative/light-dark/contrast-color）。
@@ -779,14 +789,20 @@
       var a8 = hx.length === 8 ? parseInt(hx.slice(6, 8), 16) : 255;
       return { form: 'hex', r: r, g: g, b: b, a: a8 / 255 };
     }
-    // 透传形（本批不建模；保原串/null 判定交后续批次）。
-    var fm = /^([a-z][a-z0-9-]*)\(/.exec(low);
+    // 透传形（本批不建模；保原串/null 判定交后续批次）。fn 名允许转义序列
+    //（css-syntax-3 ident：'r\gb'/'r\67 b'——解码消费 hex 转义终止空格，残余
+    // 空白即裸空格形 'rgb (' 仍拒）。
+    var fm = /^([a-z][a-z0-9\\ -]*)\(/.exec(low);
     if (!fm) return null;
-    var fn = fm[1];
+    var fn = _zwCDecodeIdentEscapes(fm[1]).toLowerCase();
+    if (/[\s\\]/.test(fn)) return null;
     if (fn === 'color-mix' || fn === 'light-dark' || fn === 'contrast-color' || fn === 'color-mix-in-predefined' || fn === 'color-layers') {
       return { form: 'raw' };
     }
     if (fn === 'var') return { form: 'raw' }; // var() 引用：declared 保形，宿主替换后计算面重入
+    // fn 实参含 var()（css-variables-1：替换在 computed-value time）——
+    // 'rgb(var(--high), 0, 0)' 与顶层 var 同规保形，计算面展开臂接管。
+    if (/(^|[^\w-])var\(/.test(low.slice(fm[1].length + 1))) return { form: 'raw' };
     if (fn === 'alpha') {
       // relative alpha（css-color-5）：alpha(from <color> / <alpha>) declared
       // 规范化（origin 规范序列化 + alpha-part calc 折形）；其余形保透传。
@@ -795,7 +811,7 @@
     }
     if (low.indexOf('from ') >= 0 || low.indexOf('from\n') >= 0) return { form: 'raw' }; // relative（次批建模）
     if (!/\)$/.test(low)) return null;
-    var inner = low.slice(fn.length + 1, low.length - 1);
+    var inner = low.slice(fm[1].length + 1, low.length - 1); // fn 名转义解码长度≠原头长，按原头切片
     if (fn === 'color') {
       // color(<space> <c> <c> <c> [/ <alpha>])——space 归一 xyz→xyz-d65。
       // 禁逗号形（css-color-4 §9.1 modern-only；corpus `color(srgb 0, 0, 0)` 拒）。

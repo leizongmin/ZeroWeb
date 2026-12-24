@@ -1438,9 +1438,17 @@
     if (vm) {
       var val = el ? _zwCCVarLookup(el, vm[2]) : '';
       if (!val && vm[3] != null) val = vm[3];
-      // supports 判定通道（el 缺席）：未定义 var 视作可替换（CSS.supports
-      // ('color', 'var(--x)') Chrome 返 true——语法面不含值级联）。
-      if (!val && !el) val = 'rgb(0, 0, 0)';
+      if (!val && !el) {
+        // supports 判定通道（el 缺席）：未定义 var 视作可替换（CSS.supports
+        // ('color', 'var(--x)') Chrome 返 true——语法面不含值级联）。槽位形态
+        // 未知按候选序列尝试：顶层色槽 rgb 形 / fn 数值槽 0 形。
+        var cands = ['rgb(0, 0, 0)', '0'];
+        for (var ci = 0; ci < cands.length; ci++) {
+          var rC = _zwCCResolveText(vm[1] + cands[ci] + vm[4], el, depth + 1);
+          if (rC) return rC;
+        }
+        return null;
+      }
       if (!val) return null;
       return _zwCCResolveText(vm[1] + val + vm[4], el, depth + 1);
     }
@@ -2426,6 +2434,14 @@
           var rVar = null;
           try { rVar = _zwCCResolveText(rawS, el, 0); } catch (_eVR) { rVar = null; }
           if (rVar) return _zwCCSerialResolve(rVar);
+        }
+        // 非 RCS var 形（'rgb(var(--high), 0, 0)' 函数实参 var）：基座/宿主链
+        // 不建模 var()（part11-color.js 未建模清单），管线展开臂自解——el 在场
+        //（gCS 通道）才接管；自解失败保基座零漂移。
+        if (!vrHit && el) {
+          var rVar2 = null;
+          try { rVar2 = _zwCCResolveText(rawS, el, 0); } catch (_eVR2) { rVar2 = null; }
+          if (rVar2) return _zwCCSerialResolve(rVar2);
         }
         return _zwCCPrevComputed ? _zwCCPrevComputed(raw, el) : '';
       }
