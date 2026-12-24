@@ -77,6 +77,9 @@ struct JsAnimEntry {
     flip_ok: bool,
     /// 离散翻转端点对（prop → (from, to)，按帧选择器 0%/100% 归侧而非数组序）。
     flip_pairs: std::collections::HashMap<String, (String, String)>,
+    /// 多关键帧逐属性分段（start, end, from, to, frame_timing）——逐段离散翻转
+    /// 采纳（web-animations-1 §5.3.4 / css-values-4 §8.5.6）。
+    segments: std::collections::HashMap<String, Vec<(f64, f64, String, String, Option<TimingFunctionValue>)>>,
     /// 全局方向（k321：setKeyframes 换帧端点表重算复算 flip 门需要；setKeyframes
     /// 不改 timing——spec §dom-keyframeeffect-setkeyframes 只换 keyframes）。
     direction: AnimationDirectionValue,
@@ -168,6 +171,7 @@ pub fn register(sel: Option<&str>, hnd: Option<&str>, spec_json: &str) -> u64 {
 
     let clock_id = id;
     let (flip_ok, flip_pairs, endpoints) = derive_anim_tables(&rule, direction.clone());
+    let segments = derive_flip_segments(&rule);
     // 登记面诊断（ZW_BOUNDARY_DEBUG 门， kc5r86）：块序/归侧/flip 门形态直读——
     // neutral 材料化反置序先例在案（PROBE FAIL→dump 定谳）。
     if std::env::var("ZW_BOUNDARY_DEBUG").is_ok() {
@@ -230,6 +234,7 @@ pub fn register(sel: Option<&str>, hnd: Option<&str>, spec_json: &str) -> u64 {
             timing: entry_timing,
             flip_ok,
             flip_pairs,
+            segments,
             direction,
         })
     });
@@ -311,6 +316,63 @@ fn derive_anim_tables(
     (flip_ok, flip_pairs, endpoints)
 }
 
+/// 逐属性关键帧分段表：按 offset 排列每属性声明值，相邻帧构成可翻转段。
+fn derive_flip_segments(
+    rule: &zero_css_parser::ast::KeyframesRule,
+) -> std::collections::HashMap<String, Vec<(f64, f64, String, String, Option<TimingFunctionValue>)>> {
+    type Seg = (f64, f64, String, String, Option<TimingFunctionValue>);
+    let mut per_prop: std::collections::HashMap<String, Vec<(f64, String, Option<TimingFunctionValue>)>> =
+        std::collections::HashMap::new();
+    for block in &rule.keyframes {
+        let off = match block.selectors.first() {
+            Some(zero_css_parser::ast::KeyframeSelector::Percentage(p)) => *p / 100.0,
+            Some(zero_css_parser::ast::KeyframeSelector::From) => 0.0,
+            Some(zero_css_parser::ast::KeyframeSelector::To) => 1.0,
+            _ => continue,
+        };
+        let mut timing: Option<TimingFunctionValue> = None;
+        let mut props: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        for d in &block.declarations {
+            if d.property.eq_ignore_ascii_case("animation-timing-function") {
+                if let Some(tf) = zero_css_parser::values::parse_transform::parse_timing_function(d.value.trim()) {
+                    timing = Some(tf);
+                }
+            } else if !d.property.eq_ignore_ascii_case("animation-composition") && !d.value.trim().is_empty() {
+                props.insert(d.property.clone(), d.value.clone());
+            }
+        }
+        for (prop, val) in props {
+            per_prop.entry(prop).or_default().push((off, val, timing.clone()));
+        }
+    }
+    let mut out = std::collections::HashMap::new();
+    for (prop, mut frames) in per_prop {
+        frames.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        let mut ded: Vec<(f64, String, Option<TimingFunctionValue>)> = Vec::new();
+        for item in frames {
+            if let Some(last) = ded.last_mut()
+                && (last.0 - item.0).abs() < 1e-9
+            {
+                *last = item;
+            } else {
+                ded.push(item);
+            }
+        }
+        let mut segs: Vec<Seg> = Vec::new();
+        for pair in ded.windows(2) {
+            let (s0, ref v0, ref t0) = pair[0];
+            let (s1, ref v1, _) = pair[1];
+            if s1 - s0 > 1e-9 {
+                segs.push((s0, s1, v0.clone(), v1.clone(), t0.clone()));
+            }
+        }
+        if !segs.is_empty() {
+            out.insert(prop, segs);
+        }
+    }
+    out
+}
+
 /// shimming 侧 `__zw_js_anim_set_keyframes`（k321/R6911）：`KeyframeEffect
 /// .setKeyframes` 换帧重登记——同注册表槽（同 id 同 clock 实例）换 keyframes，
 /// 播放态（hold/paused/start_anchor）与终态标志不动；端点原文表与离散翻转门
@@ -332,12 +394,14 @@ pub fn set_keyframes(id: u64, kf_json: &str) -> bool {
             return false;
         };
         let (flip_ok, flip_pairs, endpoints) = derive_anim_tables(&rule, entry.direction.clone());
+        let segments = derive_flip_segments(&rule);
         if !CLOCK.with(|clock_cell| clock_cell.borrow_mut().set_animation_keyframes(entry.clock_id, &rule)) {
             return false;
         }
         entry.endpoints = endpoints;
         entry.flip_ok = flip_ok;
         entry.flip_pairs = flip_pairs;
+        entry.segments = segments;
         true
     })
 }
@@ -518,13 +582,32 @@ fn point_fallback(e: &JsAnimEntry, name: &str, value: &str, prog: f64, open_inte
         .endpoints
         .get(name)
         .is_some_and(|vals| vals.iter().any(|v| v == value));
-    let flip_adopted = endpoint_hit
-        && open_interval
-        && e.flip_ok
+    if !endpoint_hit || !open_interval {
+        return false;
+    }
+    if e.flip_ok
         && e.flip_pairs
             .get(name)
-            .is_some_and(|(f, tv)| flip_eased_adopts(f, tv, value, prog, &e.timing));
-    endpoint_hit && open_interval && !flip_adopted
+            .is_some_and(|(f, tv)| flip_eased_adopts(f, tv, value, prog, &e.timing))
+    {
+        return false;
+    }
+    if let Some(segs) = e.segments.get(name) {
+        for (idx, (start, end, from, to, timing)) in segs.iter().enumerate().rev() {
+            let at_or_after = prog >= *start - 1e-12;
+            let within_end = prog <= *end + 1e-12 || idx + 1 == segs.len();
+            if at_or_after && within_end {
+                let span = (*end - *start).max(1e-12);
+                let local = ((prog - *start) / span).clamp(0.0, 1.0);
+                let tf = timing.as_ref().unwrap_or(&e.timing);
+                if flip_eased_adopts(from, to, value, local, tf) {
+                    return false;
+                }
+                break;
+            }
+        }
+    }
+    true
 }
 
 /// 条目求值时间：hold（含 delay 的 local time）冻结；paused 冻结于 0；running

@@ -26217,7 +26217,7 @@
     'column-rule-width': 1, 'column-width': 1, 'fill': 1, 'fill-opacity': 1,
     'filter': 1, 'flex': 1, 'flex-basis': 1, 'flex-grow': 1, 'flex-shrink': 1,
     'float': 0, 'font-size': 0, 'font-size-adjust': 1, 'font-stretch': 1,
-    'font-weight': 1, 'height': 1, 'inline-size': 1, 'inset': 1,
+    'font-style': 1, 'font-weight': 1, 'height': 1, 'inline-size': 1, 'inset': 1,
     'inset-block': 1, 'inset-block-end': 1, 'inset-block-start': 1,
     'inset-inline': 1, 'inset-inline-end': 1, 'inset-inline-start': 1,
     'left': 1, 'letter-spacing': 1, 'line-height': 1, 'margin': 1,
@@ -28637,7 +28637,7 @@
           // 委托表含 text-justify＋canonicalize 串化（枚举五值全）。
           // https://drafts.csswg.org/css-text-4/#propdef-text-justify
           if ((/^(auto|fit-content|min-content|max-content|stretch|normal|neutral)$/.test(_zgvT) &&
-               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings|font-palette|offset-position|position-anchor|position-try-order|fit-tolerance|flow-tolerance|text-align-last|letter-spacing|word-spacing|text-justify)$/.test(_zwWaapiPropKebab(_zgk)) ||
+               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings|font-palette|offset-position|position-anchor|position-try-order|fit-tolerance|flow-tolerance|text-align-last|letter-spacing|word-spacing|text-justify|font-style)$/.test(_zwWaapiPropKebab(_zgk)) ||
                  (/^(width|height|min-width|max-width|min-height|max-height)$/.test(_zwWaapiPropKebab(_zgk)) &&
                   /^(auto|fit-content|min-content|max-content|stretch|none)$/.test(_zgvT))))) {
             _zwUnsafe = true; break;
