@@ -512,6 +512,13 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 验证：`zero-style-system --lib attr_style_key` 6 项（原 3 + var 谓词域/模式门/`:root`+`--c` 解析、`data-t` 子树覆写分键、内联 `style='--c:...'` 祖先分键全不串色）；全量 3232 passed / 5 failed（既有基线同数）；engine `computed_style` 183、`var` 65 通过；release 重建；bilibili probe 完整加载（els 2070）。
 - **bilibili 第二门定谳**：主 CSS `:hover` 156 处（态键外）、`:last-child` 11 + `:first-child` 4（兄弟位次键外）→ 谓词排除 → 仍 Off（`style_cache_hit` 55 不动）。解 blocked 链：attr ✓（上轮）→ var ✓（本轮）→ **伪类态/兄弟位次键化**（:hover 需 state 粒度键或「per-pass 缓存下 state 常量」的引擎语义论证——per-pass style_cache 内 hover 恒定、状态变化经 settle 触发新 pass 时天然安全，但需核实引擎 hover 变更确实触发重算 pass；兄弟位次可经「sheets 含兄弟位次伪类时 own-sibling-index 入键」条件化，代价是同构兄弟不共享键）。两刀均为独立可评估项，挂账。WithVars 本身对无 hover/位次伪类的 var() 页（设计系统类站点常见形态）是真实解锁。
 
+## 追加：WithVars 键化完整落地 + bilibili S11 根因定谳（兄弟组合器根本性排除）
+
+- 实施：①谓词 `Simple(name)` 白名单扩展（恒不匹配集 hover/active/focus-visible/autofill/-webkit-autofill + per-pass 冻结态 focus/visited/target + 兄弟位次族 first-child/last-child/only-child/first-of-type/last-of-type/only-of-type）②专用 Nth* 变体白名单（`NthChild`/`NthLastChild`/`NthOfType`/`NthLastOfType`——此前落入 `_ => return false` 未知臂）③`PseudoElement(_)` 入安全域（伪元素样式经 `attach_pseudo_elements` 独立收集缓存，不影响主元素 StyleKey 缓存正确性）④`StyleKey` 增 `sibling_pos: (u32, u32)` 字段 + `from_element_with_attrs` 增 `pos` 参数 ⑤`stylesheet_has_positional_pseudo` 判定器 ⑥`resolve_style_key_mode` 增 `var_eligible` 参数（= shared_clean + registered_properties 双空）⑦`compute_styles_recursive` 增 `sibling_pos_in_key` 参数穿透 4 个调用点 ⑧全量/增量路径 `sibling_pos_in_key` 下行。
+- 验证：`zero-style-system --lib attr_style_key` 6 项全绿；全量 3232 passed / 5 failed（既有基线同数）；engine `computed_style` 183 项通过；release 重建。
+- **bilibili S11 根因定谳**：CSS 含 **175 个 `+` 相邻兄弟组合器** + **4 个 `~` 通用兄弟组合器**——StyleKey 键（tag/class/id/attrs/父链）不含兄弟元素身份，`+`/`~` 引入前驱兄弟匹配依赖 → 同位置同身份键碰撞（div+div 实锤 R3804）→ **根本性排除**，不可通过白名单/键组件增量修复。所有放宽轮次（WithAttrs/WithVars/positional/PseudoElement）对 bilibili 均 Off（`style_cache_hit` 55 恒定），对其他无兄弟组合器页面是逐层真实解锁。bilibili style 税（40-105ms/帧）的正确解法是**帧间样式复用**（上一帧 styles → 下一帧增量 cascade，跳过全量 match+cascade）——这是帧相位大刀，挂账。
+
+
 
 ## 追加：S11 元素样式键缓存键域放宽（WithAttrs）——bilibili 判 Off 的量化定谳
 

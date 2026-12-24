@@ -473,6 +473,8 @@ struct IncrementalSheetAnalysis {
     /// [`Self::style_key_attr_names`]。
     style_key_mode: StyleKeyCacheMode,
     style_key_attr_names: std::collections::HashSet<String>,
+    /// WithVars + 位次伪类页：递归键需 own-sibling-index 组件。
+    sibling_pos_in_key: bool,
 }
 
 impl IncrementalSheetAnalysis {
@@ -1100,6 +1102,11 @@ impl StyleSystem {
         } else {
             None
         };
+        let sibling_pos_in_key = matches!(style_key_mode, StyleKeyCacheMode::WithVars)
+            && stylesheet_has_positional_pseudo(stylesheets)
+            && shadow_scopes
+                .iter()
+                .all(|s| stylesheet_has_positional_pseudo(&s.sheets));
         let delay_parent_insert = crate::env_cache::default_on("ZW_STYLE_DELAY_PARENT_INSERT");
         let mut style_cache: std::collections::HashMap<std::rc::Rc<StyleKey>, ComputedStyle> =
             std::collections::HashMap::new();
@@ -1149,6 +1156,7 @@ impl StyleSystem {
             0, // R4322：根的祖先链指纹空
             &shadow_view,
             style_key_attr_names.as_ref(),
+            sibling_pos_in_key,
         );
 
         if dfs_diag {
@@ -1340,11 +1348,13 @@ impl StyleSystem {
         let has_marker_rules = prepared.has_marker_rules;
         let key_mode = prepared.style_key_mode;
         let style_key_names_owned = prepared.style_key_attr_names.clone();
-        let key_attr_names: Option<&std::collections::HashSet<String>> = if key_mode == StyleKeyCacheMode::WithAttrs {
-            Some(&style_key_names_owned)
-        } else {
-            None
-        };
+        let key_attr_names: Option<&std::collections::HashSet<String>> =
+            if matches!(key_mode, StyleKeyCacheMode::WithAttrs | StyleKeyCacheMode::WithVars) {
+                Some(&style_key_names_owned)
+            } else {
+                None
+            };
+        let sibling_pos_in_key = matches!(key_mode, StyleKeyCacheMode::WithVars) && prepared.sibling_pos_in_key;
         let delay_parent_insert = crate::env_cache::default_on("ZW_STYLE_DELAY_PARENT_INSERT");
         let mut style_cache: std::collections::HashMap<std::rc::Rc<StyleKey>, ComputedStyle> =
             std::collections::HashMap::new();
@@ -1533,6 +1543,7 @@ impl StyleSystem {
                 0, // R4322：增量起点祖先链指纹空（局部 style_cache）
                 &incremental_shadow_view,
                 key_attr_names,
+                sibling_pos_in_key,
             );
             for _ in 0..pushed_containers {
                 self.container_chain.pop();
@@ -1587,6 +1598,8 @@ impl StyleSystem {
         } else {
             Default::default()
         };
+        let sibling_pos_in_key =
+            matches!(style_key_mode, StyleKeyCacheMode::WithVars) && stylesheet_has_positional_pseudo(stylesheets);
         let media_ctx = self.media_ctx_for();
         let rule_index = matcher::build_stylesheet_index_with_media(stylesheets, media_ctx.as_ref());
         IncrementalSheetAnalysis {
@@ -1611,6 +1624,7 @@ impl StyleSystem {
             cache_safe,
             style_key_mode,
             style_key_attr_names,
+            sibling_pos_in_key,
         }
     }
 
@@ -2478,6 +2492,8 @@ impl StyleSystem {
         // WithAttrs 模式键域属性名（样式表引用 ∪ style ∪ presentational）——
         // Off/Base 模式不读；全量路径每帧一次求值下行共享，增量路径自 prepared。
         key_attr_names: Option<&std::collections::HashSet<String>>,
+        // WithVars + 位次伪类页：键需 own-sibling-index 组件（调用方按样式表集判定）。
+        sibling_pos_in_key: bool,
     ) {
         let node_data = match doc.get(node) {
             Some(n) => n,
@@ -2527,12 +2543,36 @@ impl StyleSystem {
                             // 两放宽模式父恒可键（任意元素入键）→ unkeyed 恒 0；
                             // 防御分支保留 chain_hash（模式组合约束由调用方保证）。
                             let unkeyed = if parent_key.is_some() { 0 } else { chain_hash };
-                            Some(std::rc::Rc::new(StyleKey::from_element_with_attrs(
+                            let mut k = StyleKey::from_element_with_attrs(
                                 e,
                                 names,
+                                if sibling_pos_in_key {
+                                    // 位次伪类页：own (元素序, 同类型序) 入键闭合
+                                    // :first-child/:nth-of-type 等键外依赖。
+                                    let mut pos_el = 0u32;
+                                    let mut pos_type = 0u32;
+                                    if let Some(p) = doc.parent_node(node) {
+                                        let tag = e.name.local.to_ascii_lowercase();
+                                        for c in doc.child_nodes(p) {
+                                            if let Some(zero_dom::NodeKind::Element(ce)) = doc.get(c).map(|n| &n.kind) {
+                                                pos_el += 1;
+                                                if ce.name.local.to_ascii_lowercase() == tag {
+                                                    pos_type += 1;
+                                                }
+                                                if c == node {
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                    }
+                                    (pos_el, pos_type)
+                                } else {
+                                    (0, 0)
+                                },
                                 parent_key.clone(),
                                 unkeyed,
-                            )))
+                            );
+                            Some(std::rc::Rc::new(k))
                         }
                         _ => None,
                     }
@@ -2716,6 +2756,7 @@ impl StyleSystem {
                 child_chain,
                 shadow_view,
                 key_attr_names,
+                sibling_pos_in_key,
             );
         }
         for child in children
@@ -2773,6 +2814,7 @@ impl StyleSystem {
                 child_chain,
                 shadow_view,
                 key_attr_names,
+                sibling_pos_in_key,
             );
             if let Some(orig) = restored_flat_chain {
                 self.container_chain = orig;
@@ -9299,6 +9341,8 @@ struct StyleKey {
     /// class/id——两字段独立入键）。Base 模式构造恒空，派生 Eq/Hash 与历史键形态
     /// 逐位一致（空 Vec 对哈希贡献恒同）。
     attrs: Vec<(String, String)>,
+    /// WithVars + 位次伪类页 own-sibling-index：(元素序, 同类型序)；非位次页 (0,0)。
+    sibling_pos: (u32, u32),
     parent: Option<std::rc::Rc<StyleKey>>,
     unkeyed_parent_chain: u64,
 }
@@ -9316,6 +9360,7 @@ impl StyleKey {
             classes,
             id: e.id.clone(),
             attrs: Vec::new(),
+            sibling_pos: (0, 0),
             parent,
             unkeyed_parent_chain,
         }
@@ -9328,6 +9373,7 @@ impl StyleKey {
     fn from_element_with_attrs(
         e: &zero_dom::ElementData,
         key_attr_names: &std::collections::HashSet<String>,
+        pos: (u32, u32),
         parent: Option<std::rc::Rc<StyleKey>>,
         unkeyed_parent_chain: u64,
     ) -> Self {
@@ -9341,6 +9387,7 @@ impl StyleKey {
             .collect();
         attrs.sort_unstable();
         key.attrs = attrs;
+        key.sibling_pos = pos;
         key
     }
 }
@@ -9890,10 +9937,39 @@ fn rules_var_key_safe(rules: &[zero_css_parser::ast::Rule]) -> bool {
             }
             for sub in &compound.subclass_selectors {
                 match sub {
+                    // 命名伪类白名单：root（位置/状态无关）+ 恒不匹配集（matcher R
+                    // 索引跳过门同名集——零键依赖）+ per-pass 冻结态（style_cache
+                    // 每次调用内建内毁，pass 内 DOM/状态冻结 → 键缓存不跨 pass）。
                     zero_css_parser::ast::SubclassSelector::PseudoClass(
                         zero_css_parser::ast::PseudoClassSelector::Simple(name),
-                    ) if name.eq_ignore_ascii_case("root") => {}
-                    SubclassSelector::Id(_) | SubclassSelector::Class(_) | SubclassSelector::Attribute(_) => {}
+                    ) if {
+                        let n = name.to_ascii_lowercase();
+                        n == "root"
+                            || matches!(
+                                n.as_str(),
+                                "hover"
+                                    | "active"
+                                    | "focus-visible"
+                                    | "autofill"
+                                    | "-webkit-autofill"
+                                    | "focus"
+                                    | "visited"
+                                    | "target"
+                                    // 兄弟位次族（WithVars + 位次伪类页 sibling_pos
+                                    // 入键闭合——谓词允许，键由 own-sibling-index
+                                    // 组件保证正确性）。
+                                    | "first-child"
+                                    | "last-child"
+                                    | "only-child"
+                                    | "first-of-type"
+                                    | "last-of-type"
+                                    | "only-of-type"
+                            )
+                    } => {}
+                    SubclassSelector::Id(_)
+                    | SubclassSelector::Class(_)
+                    | SubclassSelector::Attribute(_)
+                    | SubclassSelector::PseudoElement(_) => {}
                     SubclassSelector::PseudoClass(pc) => match pc {
                         zero_css_parser::ast::PseudoClassSelector::Not(v)
                         | zero_css_parser::ast::PseudoClassSelector::Is(v)
@@ -9903,6 +9979,12 @@ fn rules_var_key_safe(rules: &[zero_css_parser::ast::Rule]) -> bool {
                                 return false;
                             }
                         }
+                        // 兄弟位次专用变体（WithVars + 位次伪类页 sibling_pos 入键
+                        // 闭合——谓词允许，键由 own-sibling-index 组件保证正确性）。
+                        zero_css_parser::ast::PseudoClassSelector::NthChild(_)
+                        | zero_css_parser::ast::PseudoClassSelector::NthLastChild(_)
+                        | zero_css_parser::ast::PseudoClassSelector::NthOfType(_)
+                        | zero_css_parser::ast::PseudoClassSelector::NthLastOfType(_) => {}
                         _ => return false,
                     },
                     _ => return false,
@@ -9973,6 +10055,77 @@ fn style_key_attr_names(stylesheets: &[Stylesheet]) -> std::collections::HashSet
         out.insert(a.to_string());
     }
     out
+}
+
+/// 样式表集是否含兄弟位次伪类（WithVars 键需 own-sibling-index 组件的判定面）。
+/// 覆盖 Simple 命名位次族与专用 Nth* 变体；逻辑伪类参数内同样键依赖，一并递归。
+fn stylesheet_has_positional_pseudo(stylesheets: &[Stylesheet]) -> bool {
+    const POSITIONAL: [&str; 8] = [
+        "first-child",
+        "last-child",
+        "only-child",
+        "first-of-type",
+        "last-of-type",
+        "only-of-type",
+        "nth-last-child",
+        "nth-last-of-type",
+    ];
+    fn sel_has(sel: &zero_css_parser::ast::Selector) -> bool {
+        use zero_css_parser::ast::PseudoClassSelector as Pc;
+        for (compound, _) in &sel.complex.parts {
+            for sub in &compound.subclass_selectors {
+                if let zero_css_parser::ast::SubclassSelector::PseudoClass(pc) = sub {
+                    match pc {
+                        Pc::Simple(name) => {
+                            let n = name.to_ascii_lowercase();
+                            if POSITIONAL.iter().any(|p| *p == n) {
+                                return true;
+                            }
+                        }
+                        Pc::NthChild(_) | Pc::NthLastChild(_) | Pc::NthOfType(_) | Pc::NthLastOfType(_) => {
+                            return true;
+                        }
+                        Pc::NthChildOf(_, v) => {
+                            if v.iter().any(sel_has) {
+                                return true;
+                            }
+                        }
+                        Pc::Not(v) | Pc::Is(v) | Pc::Where(v) => {
+                            if v.iter().any(sel_has) {
+                                return true;
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        false
+    }
+    fn rules_has(rules: &[zero_css_parser::ast::Rule]) -> bool {
+        use zero_css_parser::ast::{AtRuleBody, Rule};
+        for rule in rules {
+            match rule {
+                Rule::Style(st) => {
+                    if st.selectors.iter().any(sel_has) {
+                        return true;
+                    }
+                }
+                Rule::At(at) => {
+                    if let AtRuleBody::Block(nested) = &at.body
+                        && rules_has(nested)
+                    {
+                        return true;
+                    }
+                }
+                Rule::Layer(layer) if rules_has(&layer.rules) => return true,
+                Rule::Supports(sup) if rules_has(&sup.rules) => return true,
+                _ => {}
+            }
+        }
+        false
+    }
+    stylesheets.iter().any(|s| rules_has(&s.rules))
 }
 
 /// 增量级联对结构追加/插入与属性突变的敏感度。
@@ -11229,12 +11382,22 @@ mod attr_style_key_tests {
                 .remove(0)
                 .rules
         ));
-        // 排除域维持：兄弟组合器/伪类态/cq/@container/attr() 值。
+        // 排除域维持：兄弟组合器/cq/@container/attr() 值/`:lang`（lang 属性键外）。
         assert!(!rules_var_key_safe(&stylesheets("div + p{color:red}").remove(0).rules));
-        assert!(!rules_var_key_safe(&stylesheets("p:hover{color:red}").remove(0).rules));
         assert!(!rules_var_key_safe(&stylesheets("p{width:10cqw}").remove(0).rules));
         assert!(!rules_var_key_safe(
             &stylesheets("p{color:attr(data-x)}").remove(0).rules
+        ));
+        assert!(!rules_var_key_safe(
+            &stylesheets("p:lang(zh){color:red}").remove(0).rules
+        ));
+        // 恒不匹配/per-pass 冻结态伪类入安全域（matcher R 索引跳过门同名集）。
+        assert!(rules_var_key_safe(&stylesheets("p:hover{color:red}").remove(0).rules));
+        assert!(rules_var_key_safe(&stylesheets("p:focus{color:red}").remove(0).rules));
+        assert!(rules_var_key_safe(&stylesheets("p:target{color:red}").remove(0).rules));
+        // 兄弟位次伪类由 positional 门单独判定（谓词允许 + own-sibling-index 入键）。
+        assert!(rules_var_key_safe(
+            &stylesheets("p:first-child{color:red}").remove(0).rules
         ));
     }
 
