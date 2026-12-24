@@ -153,11 +153,12 @@ pub fn parse_color_with_scheme(value: &str, dark: bool) -> Option<ColorValue> {
     // CanvasText 白配套）；light 面板 = 既有静态值（parse_color 恒 dark=false，既有调用方
     // 零回归）。driving: html/semantics meta color-scheme 语料 assert 经 CanvasText
     // light(黑)/dark(白) 差分判定文档 scheme（compute-root-color-scheme.js）；
-    // the-dialog-element/default-color 案2 经 Canvas dark 差分断言面板（dialog UA 色）。
-    // scrollbar 等 dark 面板异值键不在本臂（无钉面不扩刀，light 静态值兜底）。
+    // the-dialog-element/default-color 案2 经 Canvas dark 差分断言面板（dialog UA 色）；
+    // css-color system-color-support 页 scheme-aware 12 键 assert_not_equals(light, dark)
+    // 差分（Rust 通道——shim 侧 _zwCCSystemDark 同面已覆盖，本臂补齐六键对齐）。
     if dark {
         let l = value.to_ascii_lowercase();
-        if matches!(l.as_str(), "canvas" | "window") {
+        if matches!(l.as_str(), "canvas" | "window" | "appworkspace") {
             return Some(ColorValue::Rgba(32, 33, 36, 255));
         }
         // menu：dark 面板暗底（system-color-compute 页 Menu 差分断言驱动——
@@ -197,6 +198,22 @@ pub fn parse_color_with_scheme(value: &str, dark: bool) -> Option<ColorValue> {
         }
         if matches!(l.as_str(), "fieldtext") {
             return Some(ColorValue::Rgba(255, 255, 255, 255));
+        }
+        // system-color-support 页 scheme-aware 补齐六键（值对齐 shim
+        // _zwCCSystemDark 既有近似——两通道同值自洽；具体值仅须 ≠ light 静态
+        // 面板，spec 不钉值）。appworkspace/scrollbar 为 deprecated 系统色
+        //（§deprecated-system-colors → Canvas 族），dark 面板随之异值。
+        if matches!(l.as_str(), "linktext") {
+            return Some(ColorValue::Rgba(138, 180, 255, 255));
+        }
+        if matches!(l.as_str(), "visitedtext") {
+            return Some(ColorValue::Rgba(191, 145, 229, 255));
+        }
+        if matches!(l.as_str(), "highlight" | "selecteditem") {
+            return Some(ColorValue::Rgba(13, 71, 161, 255));
+        }
+        if matches!(l.as_str(), "scrollbar") {
+            return Some(ColorValue::Rgba(60, 64, 67, 255));
         }
     }
 
@@ -1747,8 +1764,25 @@ mod tests {
         );
         // light 面板 = 既有静态白，不受 dark 臂影响。
         assert_eq!(parse_color_with_scheme("Canvas", false), parse_color("Canvas"));
-        // scrollbar 等 dark 面板异值键不在本臂——dark 下保持 light 静态兜底。
-        assert_eq!(parse_color_with_scheme("Scrollbar", true), parse_color("Scrollbar"));
+        // system-color-support 页 scheme-aware 12 键差分（Rust 通道补齐六键，
+        // 值对齐 shim _zwCCSystemDark 近似）：appworkspace 为 deprecated→Canvas
+        // 族同面板；scrollbar 独立暗值；link/visited/highlight/selecteditem
+        // 异值即可（assert_not_equals 差分面）。
+        assert_eq!(
+            parse_color_with_scheme("AppWorkspace", true),
+            Some(ColorValue::Rgba(32, 33, 36, 255))
+        );
+        assert_eq!(
+            parse_color_with_scheme("Scrollbar", true),
+            Some(ColorValue::Rgba(60, 64, 67, 255))
+        );
+        assert_ne!(parse_color_with_scheme("LinkText", true), parse_color("LinkText"));
+        assert_ne!(parse_color_with_scheme("VisitedText", true), parse_color("VisitedText"));
+        assert_ne!(parse_color_with_scheme("Highlight", true), parse_color("Highlight"));
+        assert_ne!(
+            parse_color_with_scheme("SelectedItem", true),
+            parse_color("SelectedItem")
+        );
     }
 
     // ── CSS Color 4 color() 预定义颜色空间（R2255）──────────────────────

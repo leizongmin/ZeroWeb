@@ -4203,7 +4203,13 @@ impl StyleSystem {
                     ua_decl_inputs.push(("padding-left".to_string(), "1.2em".to_string(), false, (0, 0, 0), None));
                 }
                 "a" => {
-                    let link_color = html_body_link_color(doc).unwrap_or_else(|| "#0000ee".to_string());
+                    // UA 链接色 = LinkText 系统色关键词声明（system-color-consistency
+                    // 页 dark 轮驱动——「color: LinkText == 链接 UA 色」两轮自洽）：
+                    // 关键词经 parse_color_with_scheme 按元素 used color-scheme 解析
+                    //（dark 面板见 css-parser color.rs；light = 既有 #0000ee 同值
+                    // rgb(0,0,238) 零漂移）。body[link] 属性保留静态 hex（legacy
+                    // 作者信号，scheme 无关）。R1396 表单族同款先例。
+                    let link_color = html_body_link_color(doc).unwrap_or_else(|| "LinkText".to_string());
                     ua_decl_inputs.push(("color".to_string(), link_color, false, (0, 0, 0), None));
                     ua_decl_inputs.push((
                         "text-decoration".to_string(),
