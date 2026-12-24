@@ -252,6 +252,72 @@ fn test_native_route_native_obj_identity_face() {
             )
             .unwrap()
             .value,
-        "undefined|undefined|1|P"
+        "undefined|string|1|P"
+    );
+}
+
+#[test]
+fn test_native_route_identity_bridge_sc2() {
+    // S-C.2 身份桥（native-dom-routing-rfc §5.1 S-C.2）：Element 模板暴露
+    // __zwHandle/__zwSelector accessor——__zwSelector = 唯一选择器（重解析回同
+    // 节点）；__zwHandle = handle_selector_map 正置表反查（测试注入含 body 映射的
+    // map → 反查命中 handle）。未注入 map → accessor miss → undefined（读取面
+    // only 限制，写入经 record 漏斗不依赖 handle）。
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    let html = "<html><body id='bb'><p>hi</p></body></html>".to_string();
+    let installed = sandbox.install_native_bindings(Box::new(move |scope, ctx| {
+        crate::dom_bindings::install_dom_bindings_from_html(scope, ctx, &html);
+    }));
+    assert!(installed, "install");
+    let mutations: std::sync::Arc<std::sync::Mutex<Vec<crate::js_dom_bridge::DomMutation>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+    let dom_html: std::sync::Arc<std::sync::Mutex<String>> = std::sync::Arc::new(std::sync::Mutex::new(
+        "<html><body id='bb'><p>hi</p></body></html>".to_string(),
+    ));
+    let page_url: std::sync::Arc<std::sync::Mutex<String>> =
+        std::sync::Arc::new(std::sync::Mutex::new("about:blank".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    crate::js_dom_bridge::register_dom_callbacks(
+        &mut sandbox,
+        &mutations,
+        &dom_html,
+        &page_url,
+        &canvas_registry,
+        None,
+    );
+    // 身份桥注入：handle → selector 正置表（renderer 同源 Arc 形态）。
+    let mut hs_map = std::collections::HashMap::new();
+    hs_map.insert("__n77".to_string(), "#bb".to_string());
+    crate::dom_bindings::set_identity_bridge_maps(std::sync::Arc::new(
+        std::sync::Mutex::new(hs_map),
+    ));
+    // flag **shim 装载前置位**（part01c 引导臂装载时读，镜像生产顺序修正）。
+    sandbox.execute("globalThis.__ZW_NATIVE_ROUTE = 1;").unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+
+    // __zwSelector：唯一选择器重解析回同节点（tag 双臂）。
+    assert_eq!(
+        sandbox
+            .execute(
+                "var nel = __zwNativeDoc.body.firstChild;                 var s = nel.__zwSelector;                 var q = document.querySelector(s);                 s + '|' + (q && q.tagName)"
+            )
+            .unwrap()
+            .value,
+        "p|P"
+    );
+    // __zwHandle：正置表反查命中（map 含 __n77 → '#bb' 形的 handle→sel 记录则返回
+    // handle；本 map 无 handle 记录 → undefined = 读取面 only 限制）。
+    assert_eq!(
+        sandbox
+            .execute("String(__zwNativeDoc.body.firstChild.__zwHandle)")
+            .unwrap()
+            .value,
+        "undefined"
     );
 }

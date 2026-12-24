@@ -97,7 +97,7 @@ pub fn reset_native_state() {
 
 // S-B.0（native-dom-routing-rfc §5.1 B-0）：pending-aware attr 读源注入面
 //（element.rs 定义，本层 re-export 供 js_worker bootstrap 注入）。
-pub use element::{set_mutation_record_sink, set_pending_attr_read_source};
+pub use element::{set_identity_bridge_maps, set_mutation_record_sink, set_pending_attr_read_source};
 
 /// 线程局部绑定状态代际（R384，js-dom M5）——每次 [`reset_native_state`] 递增。
 ///
@@ -212,6 +212,13 @@ pub fn install_dom_bindings(scope: &mut v8::PinScope, ctx: v8::Local<v8::Context
     // shim wire 回落分派键。
     if let Some(k) = v8::String::new(scope, "__zwShimSel") {
         tmpl.set_accessor(k.into(), element::native_shim_sel_getter);
+    }
+    // S-C.2 身份桥：__zwHandle/__zwSelector getter（shim 互操作面，RFC §6.2）。
+    if let Some(k) = v8::String::new(scope, "__zwHandle") {
+        tmpl.set_accessor(k.into(), element::native_identity_handle_getter);
+    }
+    if let Some(k) = v8::String::new(scope, "__zwSelector") {
+        tmpl.set_accessor(k.into(), element::native_identity_selector_getter);
     }
     // R3165 `namespaceURI` getter（spec `dom-node-namespaceuri`）：元素命名空间 URI 字符串
     //（空 namespace → null）。闭合 R3163 限制②，使 namespace 检查经原生可达。

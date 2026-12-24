@@ -74,6 +74,84 @@ pub(super) fn native_shim_sel_getter(
     }
 }
 
+/// S-C.2 身份桥 map（native-dom-routing-rfc §5.1 S-C.2）：handle ↔ selector 正置
+/// 表（renderer `handle_selector_map` 同源 Arc，js_worker bootstrap 注入）。原生
+/// `__zwHandle`/`__zwSelector` getter 据此反查 shim 身份。
+pub(crate) struct IdentityBridgeMaps {
+    pub(crate) handle_selector: crate::rect_bridge::HandleSelectorMap,
+}
+
+thread_local! {
+    static IDENTITY_BRIDGE: std::cell::RefCell<Option<std::sync::Arc<IdentityBridgeMaps>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// 注入身份桥 map（js_worker bootstrap；Arc 同源共享，renderer 侧更新即时可见）。
+pub fn set_identity_bridge_maps(map: crate::rect_bridge::HandleSelectorMap) {
+    IDENTITY_BRIDGE.with(|slot| {
+        *slot.borrow_mut() = Some(std::sync::Arc::new(IdentityBridgeMaps { handle_selector: map }));
+    });
+}
+
+/// `__zwHandle` getter（S-C.2 身份桥）：优先从 handle_selector 反查（selector →
+/// handle——正置表 O(n) 反向扫，调用频率 = shim 互操作面低频）；未命中 → undefined
+///（合成 handle 会破坏 shim handle 单调不变式，不做——读取面 only，S-C.2 限制）。
+/// 非 Element / 派生失败 → undefined。
+pub(super) fn native_identity_handle_getter(
+    scope: &mut v8::PinScope,
+    _name: v8::Local<v8::Name>,
+    args: v8::PropertyCallbackArguments,
+    mut rv: v8::ReturnValue<v8::Value>,
+) {
+    let holder = args.holder();
+    let Some(id) = read_node_id(scope, &holder) else {
+        return;
+    };
+    let sel: Option<String> = with_dom(|d| crate::js_dom_bridge::unique_selector_for_node(d, id)).flatten();
+    let Some(sel) = sel.filter(|s| !s.is_empty()) else {
+        return;
+    };
+    let handle: Option<String> = IDENTITY_BRIDGE.with(|slot| {
+        let guard = slot.borrow();
+        guard
+            .as_ref()
+            .and_then(|maps| maps.handle_selector.lock().ok())
+            .and_then(|map| {
+                map.iter()
+                    .find(|(_, mapped_sel)| mapped_sel.as_str() == sel)
+                    .map(|(h, _)| h.clone())
+            })
+    });
+    if let Some(h) = handle {
+        if let Some(s) = v8::String::new(scope, &h) {
+            rv.set(s.into());
+        }
+    }
+    // 未命中 → undefined（留 ReturnValue 默认）。
+}
+
+/// `__zwSelector` getter（S-C.2 身份桥）：本元素 shim 身份域选择器（与
+/// `__zwShimSel` 同语义——显式命名别名，CE/MO/监听器 store 双通消费面）。
+/// 非 Element / 派生失败 → undefined。
+pub(super) fn native_identity_selector_getter(
+    scope: &mut v8::PinScope,
+    _name: v8::Local<v8::Name>,
+    args: v8::PropertyCallbackArguments,
+    mut rv: v8::ReturnValue<v8::Value>,
+) {
+    let holder = args.holder();
+    let Some(id) = read_node_id(scope, &holder) else {
+        return;
+    };
+    let sel: Option<String> = with_dom(|d| crate::js_dom_bridge::unique_selector_for_node(d, id)).flatten();
+    let Some(sel) = sel.filter(|s| !s.is_empty()) else {
+        return;
+    };
+    if let Some(s) = v8::String::new(scope, &sel) {
+        rv.set(s.into());
+    }
+}
+
 /// `namespaceURI` getter（spec `dom-node-namespaceuri`）：元素命名空间 URI 字符串，
 /// 空 namespace → null；非 Element / stale → undefined（与 tagName getter 一致）。
 /// 闭合 R3163 限制②（namespace 经 native 可读）。`createElement` 元素为 XHTML 命名空间

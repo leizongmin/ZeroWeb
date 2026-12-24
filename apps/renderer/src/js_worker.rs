@@ -2624,6 +2624,9 @@ fn js_worker_main(
     // setAttribute/removeAttribute 写经 `record_attr_write` 以 unique selector 域
     // DomMutation 入队（renderer drain apply 消费契约同 shim 写面）。
     zero_engine::dom_bindings::set_mutation_record_sink(std::sync::Arc::clone(&mutations));
+    // S-C.2（native-dom-routing-rfc §5.1）：身份桥 map 注入——原生 __zwHandle/
+    // __zwSelector getter 反查 shim 身份（handle_selector_map 同源 Arc）。
+    zero_engine::dom_bindings::set_identity_bridge_maps(std::sync::Arc::clone(&handle_selector_map));
     let indexed_db_bridge = zero_engine::IndexedDbBridge::new(indexed_db_handler);
     indexed_db_bridge.register(&mut *sandbox, &page_url);
     if let Some(client) = service_worker_client {
