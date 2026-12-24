@@ -233,15 +233,18 @@
   }
   function _findScrollAncestor(el) {
     if (!_isElement(el)) return null;
-    var p = null;
-    try { p = el.parentElement; } catch (_ePe) {}
-    var guard = 0;
-    while (p && _isElement(p) && guard++ < 128) {
-      if (_isScrollContainer(p)) return p;
-      try { p = p.parentElement; } catch (_ePe2) { break; }
+    var p = null, pos = 'static', guard = 0;
+    try { pos = (_computed(el, 'position') || 'static').toLowerCase(); p = el.parentElement; } catch (_ePs) {}
+    if (pos === 'absolute' || pos === 'fixed') {
+      while (p && _isElement(p)) {
+        var pp = 'static'; try { pp = (_computed(p, 'position') || 'static').toLowerCase(); } catch (_ePp) {}
+        if (pp !== 'static') break;
+        try { p = p.parentElement; } catch (_ePp2) { p = null; }
+      }
+      if (p && _isElement(p)) { if (_isScrollContainer(p)) return p; try { p = p.parentElement; } catch (_ePp3) { p = null; } }
     }
-    if (globalThis.document && globalThis.document.scrollingElement) return globalThis.document.scrollingElement;
-    return null;
+    while (p && _isElement(p) && guard++ < 128) { if (_isScrollContainer(p)) return p; try { p = p.parentElement; } catch (_ePe2) { break; } }
+    return (globalThis.document && globalThis.document.scrollingElement) ? globalThis.document.scrollingElement : null;
   }
   function _parseInsetList(inset, viewport) {
     if (inset === undefined) return [ { kind: 'auto' }, { kind: 'auto' } ];
@@ -1552,19 +1555,18 @@
     return p < 0.5 ? sa : sb;
   }
   function _rangeBasePx(lay, rn) {
-    var vp = lay.viewport, tp = lay.targetPos, ts = lay.targetSize;
-    var si = lay.startInset, ei = lay.endInset;
+    var vp = lay.viewport, tp = lay.targetPos, ts = lay.targetSize, si = lay.startInset, ei = lay.endInset;
     if (!rn || rn === 'cover' || rn === 'normal') return [lay.startOffset, lay.endOffset];
-    if (rn === 'contain') return [tp - vp + ts + ei, tp - si];
-    if (rn === 'entry' || rn === 'entry-crossing') return [tp - vp + ei, tp - vp + ts + ei];
-    if (rn === 'exit' || rn === 'exit-crossing') return [tp - si, tp + ts - si];
     if (rn === 'scroll') {
-      var scp = lay.scroller, phy = lay.axis;
-      var fsz = _scrollSize(scp, phy === 'x' ? 'width' : 'height');
-      var csz = phy === 'x' ? (Number(scp.clientWidth) || 0) : (Number(scp.clientHeight) || 0);
-      return [0, Math.max(0, fsz - csz)];
+      var scp = lay.scroller, phy = lay.axis, fsz = _scrollSize(scp, phy === 'x' ? 'width' : 'height');
+      return [0, Math.max(0, fsz - (phy === 'x' ? (Number(scp.clientWidth) || 0) : (Number(scp.clientHeight) || 0)))];
     }
-    return [lay.startOffset, lay.endOffset];
+    var a, b; if (rn === 'contain') { a = tp - vp + ts + ei; b = tp - si; }
+    else if (rn === 'entry') { a = tp - vp + ei; b = Math.min(tp - vp + ts + ei, tp - si); }
+    else if (rn === 'entry-crossing') { a = tp - vp + ei; b = tp - vp + ts + ei; }
+    else if (rn === 'exit') { a = Math.max(tp - si, tp - vp + ts + ei); b = tp + ts - si; }
+    else if (rn === 'exit-crossing') { a = tp - si; b = tp + ts - si; } else return [lay.startOffset, lay.endOffset];
+    return a <= b ? [a, b] : [b, a];
   }
   function _rangeOffsetPx(off, span, vp) {
     if (off == null) return 0;

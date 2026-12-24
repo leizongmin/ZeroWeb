@@ -138,12 +138,13 @@
       if (!(this instanceof VT)) throw new TypeError("Failed to execute 'getCurrentTime': Illegal invocation");
       if (arguments.length === 0 || rangeName === undefined || rangeName === null) return this.currentTime;
       var rn = String(rangeName);
+      var lay0 = null;
+      try { lay0 = globalThis.__zwScrollKfGeom && globalThis.__zwScrollKfGeom.viewLayout ? globalThis.__zwScrollKfGeom.viewLayout(this) : null; } catch (_eL0) {}
+      if (!lay0 || !((lay0.endOffset - lay0.startOffset) > 0)) return null;
       if (rn === 'scroll') {
         var src = this.source;
         if (!_isScroller(src)) return null;
-        var lay0 = null;
-        try { lay0 = globalThis.__zwScrollKfGeom && globalThis.__zwScrollKfGeom.viewLayout ? globalThis.__zwScrollKfGeom.viewLayout(this) : null; } catch (_eL0) {}
-        var axis = lay0 ? lay0.axis : _resolveAxis(src, this.axis || 'block');
+        var axis = lay0.axis;
         var size = _fullSize(src, axis === 'x' ? 'width' : 'height');
         var client = axis === 'x' ? (Number(src.clientWidth) || 0) : (Number(src.clientHeight) || 0);
         var range0 = size - client;
