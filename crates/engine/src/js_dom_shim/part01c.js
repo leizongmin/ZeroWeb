@@ -3115,6 +3115,16 @@
 // 的 part01c 尾——保证 `document` 全局已定型。
 if (globalThis.__ZW_NATIVE_ROUTE === 1 && typeof __zw_native_get_document === 'function') {
   globalThis.__zwNativeDoc = __zw_native_get_document();
+  // S-A.2'/S-C.1：sel → 原生元素对象（`__zw_native_query_selector` 文档级工厂，
+  // factories.rs 注册面）。
+  globalThis.__zwNativeElFor = function (sel) {
+    if (!sel || typeof __zw_native_query_selector !== 'function') return null;
+    try {
+      return __zw_native_query_selector(sel) || null;
+    } catch (_eNef) {
+      return null;
+    }
+  };
   // S-A.1 混合分派骨架（RFC §3）：原生对象未迁移 API 的 wire 回落——经 `__zwShimSel`
   // 身份桥（native accessor，unique_selector_for_node 派生）取 shim 身份，走既有
   // `__zw_get_attr` selector 域字符串 wire。attr 读为首个迁移验证臂。

@@ -158,7 +158,7 @@ pub fn set_mutation_record_sink(mutations: std::sync::Arc<std::sync::Mutex<Vec<c
 }
 
 /// 记录一条 mutation（漏斗未注入 → 不记录，返回 false）。
-fn record_mutation(mu: crate::js_dom_bridge::DomMutation) -> bool {
+pub(crate) fn record_mutation(mu: crate::js_dom_bridge::DomMutation) -> bool {
     MUTATION_RECORD_SINK.with(|slot| {
         let guard = slot.borrow();
         match guard.as_ref() {

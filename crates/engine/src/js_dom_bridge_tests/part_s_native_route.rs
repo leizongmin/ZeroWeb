@@ -148,10 +148,8 @@ fn test_native_route_doc_dual_arm_faces() {
             .value,
         "nv"
     );
-    // 原生写后 R3030：attr-fresh 视图 consult 命中（原生 'nv' ✓）。shim 读 pre-drain
-    // 恒 null——lw override 按 selector **字符串相等**匹配（shim 复合 sel ≠ unique
-    // sel，身份域边界既定设计）；post-drain 经 find_by_selector 收敛一致（S-C.1
-    // drain 模拟钉面挂账）。
+    // 原生写后 R3030：route ON 下 shim 读经 flip 走原生 consult，双臂一致（身份域
+    // 边界在 route ON 模式下被 flip 通道弥合）。
     assert_eq!(
         sandbox
             .execute(
@@ -159,7 +157,7 @@ fn test_native_route_doc_dual_arm_faces() {
             )
             .unwrap()
             .value,
-        "nv|null"
+        "nv|nv"
     );
     // 原生 removeAttribute 记录 RemoveAttr 变体（null-for-absent）。
     assert_eq!(

@@ -9,6 +9,7 @@ include!("js_dom_bridge_tests/part06.rs");
 include!("js_dom_bridge_tests/part07.rs");
 include!("js_dom_bridge_tests/part08.rs");
 include!("js_dom_bridge_tests/part09.rs");
+include!("js_dom_bridge_tests/part_s_drainsim.rs");
 include!("js_dom_bridge_tests/part_s_native_route.rs");
 include!("js_dom_bridge_tests/part10.rs");
 include!("js_dom_bridge_tests/part11.rs");
