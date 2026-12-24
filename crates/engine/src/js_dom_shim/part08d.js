@@ -1072,6 +1072,47 @@
     return { x: x, y: Hh - yGL, w: w, vary: vout.vary, uni: uni };
   }
 
+  function _zwStencilPass(state, sf, scis, px, py) {
+    if (px < 0 || py < 0 || px >= sf.W || py >= sf.H) return false;
+    if (scis && (px < scis[0] || py < scis[1] || px >= scis[0] + scis[2] || py >= scis[1] + scis[3])) return false;
+    if (!state._enabled[0x0B90]) return true;
+    var W = sf.W, H = sf.H;
+    if (!state._stencilBuf || state._stencilBuf.length !== W * H) state._stencilBuf = new Uint8Array(W * H);
+    var idx = py * W + px;
+    var oldVal = state._stencilBuf[idx];
+    var ref = (state._stencilRef || 0) & 0xFF;
+    var mask = (state._stencilValueMask === undefined ? 0xFF : state._stencilValueMask) & 0xFF;
+    var a = ref & mask, b = oldVal & mask, fn = state._stencilFunc, pass = false;
+    switch (fn) {
+      case 0x0200: pass = false; break;
+      case 0x0201: pass = a < b; break;
+      case 0x0202: pass = a === b; break;
+      case 0x0203: pass = a <= b; break;
+      case 0x0204: pass = a > b; break;
+      case 0x0205: pass = a !== b; break;
+      case 0x0206: pass = a >= b; break;
+      case 0x0207: pass = true; break;
+      default: pass = true;
+    }
+    var op = pass ? (state._stencilPass === undefined ? 0x1E00 : state._stencilPass)
+                  : (state._stencilFail === undefined ? 0x1E00 : state._stencilFail);
+    var nv = oldVal;
+    switch (op) {
+      case 0x1E00: nv = oldVal; break;
+      case 0x0000: nv = 0; break;
+      case 0x1E01: nv = ref; break;
+      case 0x1E02: nv = Math.min(255, oldVal + 1); break;
+      case 0x1E03: nv = Math.max(0, oldVal - 1); break;
+      case 0x150A: nv = (~oldVal) & 0xFF; break;
+      case 0x8507: nv = (oldVal + 1) & 0xFF; break;
+      case 0x8508: nv = (oldVal - 1) & 0xFF; break;
+      default: nv = oldVal;
+    }
+    var wm = (state._stencilWritemask === undefined ? 0xFF : state._stencilWritemask) & 0xFF;
+    state._stencilBuf[idx] = ((nv & wm) | (oldVal & (~wm & 0xFF))) & 0xFF;
+    return pass;
+  }
+
   function _zwWritePix(sf, scis, cm, px, py, col) {
     if (px < 0 || py < 0 || px >= sf.W || py >= sf.H) return;
     if (scis) {
@@ -1111,7 +1152,7 @@
     return z;
   }
 
-  function _zwRasterTri(dp, sf, scis, cm, tri, shared) {
+  function _zwRasterTri(state, dp, sf, scis, cm, tri, shared) {
     var v0 = tri[0], v1 = tri[1], v2 = tri[2];
     var minX = Math.max(0, Math.floor(Math.min(v0.x, v1.x, v2.x)));
     var maxX = Math.min(sf.W - 1, Math.ceil(Math.max(v0.x, v1.x, v2.x)));
@@ -1134,6 +1175,7 @@
         var l1 = ((v0.x - v2.x) * (cy - v2.y) - (v0.y - v2.y) * (cx - v2.x)) / area;
         var l2 = 1 - l0 - l1;
         if (l0 < 0 || l1 < 0 || l2 < 0) continue;
+        if (!_zwStencilPass(state, sf, scis, px, py)) continue;
         var iw0 = l0 / v0.w, iw1 = l1 / v1.w, iw2 = l2 / v2.w;
         var g = _zwBuildScope(dp.fs, {
           uniforms: v0.uni, attribs: {}, varyings: null, ctx: shared
@@ -1153,7 +1195,7 @@
     }
   }
 
-  function _zwRasterLine(dp, sf, scis, cm, a, b, shared) {
+  function _zwRasterLine(state, dp, sf, scis, cm, a, b, shared) {
     var steps = Math.max(1, Math.ceil(Math.max(Math.abs(b.x - a.x), Math.abs(b.y - a.y))));
     var varyNames = dp.fs.varyings, vz = _zwFsVaryZeros(dp), vi;
     for (var i = 0; i <= steps; i++) {
@@ -1162,6 +1204,7 @@
       var iw0 = (1 - t) / a.w, iw1 = t / b.w, s = iw0 + iw1;
       var x = a.x * (1 - t) + b.x * t, y = a.y * (1 - t) + b.y * t;
       var px = Math.floor(x), py = Math.floor(y);
+      if (!_zwStencilPass(state, sf, scis, px, py)) continue;
       var g = _zwBuildScope(dp.fs, { uniforms: a.uni, attribs: {}, varyings: null, ctx: shared });
       for (vi = 0; vi < varyNames.length; vi++) {
         var nm = varyNames[vi];
@@ -1175,7 +1218,9 @@
     }
   }
 
-  function _zwRasterPoint(dp, sf, scis, cm, v, shared) {
+  function _zwRasterPoint(state, dp, sf, scis, cm, v, shared) {
+    var pxp = Math.floor(v.x), pyp = Math.floor(v.y);
+    if (!_zwStencilPass(state, sf, scis, pxp, pyp)) return;
     var g = _zwBuildScope(dp.fs, { uniforms: v.uni, attribs: {}, varyings: null, ctx: shared });
     var varyNames = dp.fs.varyings, vz = _zwFsVaryZeros(dp), vi;
     for (vi = 0; vi < varyNames.length; vi++) {
@@ -1184,7 +1229,7 @@
     }
     g.gl_FragCoord = { k: _T_VEC4, c: [Math.floor(v.x) + 0.5, sf.H - v.y - 0.5, 0, 1] };
     var col = _zwRunFragment(dp, g, shared);
-    if (col) _zwWritePix(sf, scis, cm, Math.floor(v.x), Math.floor(v.y), col);
+    if (col) _zwWritePix(sf, scis, cm, pxp, pyp, col);
   }
 
   // 图元装配（GLES2 §2.8）：返回顶点槽位三元组/二元组/单元组。
@@ -1273,9 +1318,9 @@
               if (!pr[j] || pr[j].w <= 0) { clip = true; break; }
             }
             if (clip) continue;
-            if (pr.length === 3) _zwRasterTri(dp, sf, scis, cm, pr, shared);
-            else if (pr.length === 2) _zwRasterLine(dp, sf, scis, cm, pr[0], pr[1], shared);
-            else _zwRasterPoint(dp, sf, scis, cm, pr[0], shared);
+            if (pr.length === 3) _zwRasterTri(state, dp, sf, scis, cm, pr, shared);
+            else if (pr.length === 2) _zwRasterLine(state, dp, sf, scis, cm, pr[0], pr[1], shared);
+            else _zwRasterPoint(state, dp, sf, scis, cm, pr[0], shared);
           }
           if (!shared.aborted) _zwPresent(state, sf);
         }

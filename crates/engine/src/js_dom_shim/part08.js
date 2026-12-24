@@ -235,7 +235,7 @@
   // render-foundation 接入对齐，FIXME；超限 INVALID_VALUE 防裸分配 OOM）。
   var _ZW_MAX_BUFFER_BYTES = 0x4000000;
   var _ZW_BEGIN_MODES = { 0: 1, 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1 };
-  var _ZW_CLEAR_MASKS = 0x4100; // DEPTH|STENCIL|COLOR_BUFFER_BIT
+  var _ZW_CLEAR_MASKS = 0x4500; // DEPTH|STENCIL|COLOR_BUFFER_BIT
   // vertexAttribPointer 数据类型 → 字节尺寸（GLES2 §2.8 表：BYTE/UNSIGNED_BYTE/
   // SHORT/UNSIGNED_SHORT/FIXED/FLOAT 六型——INT/UNSIGNED_INT 不在表内）。
   var _ZW_VATTR_TYPE_SIZES = {
@@ -768,9 +768,28 @@
       var fn = +args[0];
       if (!_ZW_DEPTH_FUNCS[fn]) { _zwGlSetError(state, 0x0500); return; }
       state._stencilFunc = fn;
-      state._stencilRef = +args[1] || 0;
+      state._stencilRef = (+args[1] || 0) & 0xFF;
       var m = args.length > 2 ? +args[2] : 0xFFFFFFFF;
       state._stencilValueMask = isNaN(m) ? 0xFFFFFFFF : (m >>> 0); // mask=0 合法，不得回退全掩码
+    },
+    stencilMask: function (state, args) {
+      state._stencilWritemask = _zwGlToInteger(args[0]) >>> 0;
+    },
+    stencilMaskSeparate: function (state, args) {
+      state._stencilWritemask = _zwGlToInteger(args[1]) >>> 0;
+    },
+    stencilOp: function (state, args) {
+      state._stencilFail = _zwGlToInteger(args[0]);
+      state._stencilZFail = _zwGlToInteger(args[1]);
+      state._stencilPass = _zwGlToInteger(args[2]);
+    },
+    stencilOpSeparate: function (state, args) {
+      state._stencilFail = _zwGlToInteger(args[1]);
+      state._stencilZFail = _zwGlToInteger(args[2]);
+      state._stencilPass = _zwGlToInteger(args[3]);
+    },
+    clearStencil: function (state, args) {
+      state._stencilClearValue = _zwGlToInteger(args[0]) & 0xFF;
     },
 
     // —— clear（标尺①：本地 reftest 光栅化面）——
@@ -786,11 +805,15 @@
         _zwGlSetError(state, 0x0500);
         return;
       }
+      var w = state._drawingBufferWidth;
+      var h = state._drawingBufferHeight;
+      if ((mask & 0x0400) !== 0 && w > 0 && h > 0) {
+        if (!state._stencilBuf || state._stencilBuf.length !== w * h) state._stencilBuf = new Uint8Array(w * h);
+        state._stencilBuf.fill((state._stencilClearValue >>> 0) & (state._stencilWritemask >>> 0) & 0xFF);
+      }
       if ((mask & 0x4000) === 0) return; // COLOR_BUFFER_BIT
       var m = state._colorMask;
       if (!m[0] && !m[1] && !m[2] && !m[3]) return;
-      var w = state._drawingBufferWidth;
-      var h = state._drawingBufferHeight;
       if (w <= 0 || h <= 0) return;
       var x = 0;
       var y = 0;
@@ -1399,6 +1422,8 @@
       _stencilRef: 0,
       _stencilValueMask: 0xFFFFFFFF,
       _stencilWritemask: 0xFFFFFFFF,
+      _stencilClearValue: 0,
+      _stencilFail: 0x1E00, _stencilZFail: 0x1E00, _stencilPass: 0x1E00,
       _blendColor: [0, 0, 0, 0],
       _blendSrcRGB: 1, _blendDstRGB: 0,   // glBlendFunc 默认 ONE/ZERO（no-op blend）
       _blendSrcAlpha: 1, _blendDstAlpha: 0,

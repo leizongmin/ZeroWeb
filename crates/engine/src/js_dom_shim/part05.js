@@ -931,6 +931,12 @@
               // R34xx：设尺寸重置绘图状态——client 镜像同步默认（spec §4.12.5.1；
               // 2d.canvas.host.initial.reset.2dstate 同值设置亦复位）。
               _zwResetCtxMirrors(_cctx);
+              if (_cctx && _cctx._zwGlState) {
+                _cctx._zwGlState._drawingBufferWidth = _cw;
+                _cctx._zwGlState._drawingBufferHeight = _chh;
+                _cctx._zwGlState._viewport = [0, 0, _cw, _chh];
+                _cctx._zwGlState._scissor = [0, 0, _cw, _chh];
+              }
             }
           }
         } else if (p === 'scrollTop' || p === 'scrollLeft') {
@@ -18827,6 +18833,12 @@
       if (target._ctx && typeof __zw_canvas_op === 'function') {
         __zw_canvas_op(target._ctx._handle, 'resizeContext', String(target._zwCW), String(target._zwCH));
         _zwResetCtxMirrors(target._ctx);
+        if (target._ctx._zwGlState) {
+          target._ctx._zwGlState._drawingBufferWidth = target._zwCW;
+          target._ctx._zwGlState._drawingBufferHeight = target._zwCH;
+          target._ctx._zwGlState._viewport = [0, 0, target._zwCW, target._zwCH];
+          target._ctx._zwGlState._scissor = [0, 0, target._zwCW, target._zwCH];
+        }
       }
     };
     // 刀153：width/height/getContext/toDataURL/toBlob 五成员 own→原型迁移
