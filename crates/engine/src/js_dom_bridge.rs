@@ -36,6 +36,7 @@ pub use computed_style::*;
 
 // getComputedStyle per-generation 缓存（E14 真站停摆修复，从 computed_style 拆出）。
 mod computed_style_cache;
+pub(crate) use computed_style_cache::memoized_external_sheet;
 pub use computed_style_cache::*;
 
 // gCS inset 族 resolved-value echo（刀 CSSOM-INSETS-USEDECHO，OM 流 2026-11-22）——

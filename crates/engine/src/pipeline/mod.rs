@@ -4558,7 +4558,10 @@ fn generic_font_ids_from_resolver(resolver: &HashMap<String, u32>) -> std::colle
 }
 
 pub(crate) fn collect_stylesheets(doc: &Document, css: &str, viewport: (f64, f64)) -> Vec<Stylesheet> {
-    collect_stylesheets_with_parsed_external(doc, css, None, viewport)
+    // OPTIMIZATION: 主渲染线程多帧复用同一外部 CSS 文本的已解析 AST，免每帧 tokenize/parse；
+    // 交由 memo 按精确 css 文本换版，混合 @mixin 情形由 collect 侧按预解析表适用门自行回退。
+    let parsed = crate::js_dom_bridge::memoized_external_sheet(css);
+    collect_stylesheets_with_parsed_external(doc, css, parsed, viewport)
 }
 
 /// 同 [`collect_stylesheets`]，但外部 `css` 表用调用方提供的已解析结果（`css` 非空

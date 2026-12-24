@@ -286,3 +286,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - K3 探针指出 computed 仍约 31ms，其中 `resolve_var_in_cascaded` 快路对每个普通声明值都会调用 `has_ident_call`，而旧实现先 `value.to_ascii_lowercase()` 分配一份新串再扫 `ident(`；bilibili 全量 1,286 元素 × 多声明属性反复分配。
 - `property/ident.rs` 的 `has_ident_call` 改为直接逐字节 `eq_ignore_ascii_case(b"ident(")` 匹配（保持 string token 跳越与词边界语义），不再分配小写副本。功能等价测试 `zero-style-system --lib ident` 20 项通过。
 - K3 探针（elements≥1200，同页前后）平均 wall 56.85→56.03ms、computed 31.44→30.98ms（match 22.72→22.34ms 同量级波动）；`cargo fmt --all -- --check` 通过。
+
+## 追加：主渲染管线复用外部 CSS 已解析 AST
+
+- 探针 census 显示主渲染大帧 `style_ms` 约 75–85ms；其中外部 CSS（bilibili 聚合样式文本）在各帧被重复 tokenize + parse，而 `js_dom_bridge` 的 gCS 兜底路径已有按精确 css 文本记忆化的 `memoized_external_sheet`。
+- `collect_stylesheets` 改走 `memoized_external_sheet(css)` 后传入 `collect_stylesheets_with_parsed_external`，与 gCS 路径共用同一 memo；`@mixin` 聚合非空且首表含 `@apply` 时仍由 `parse_sheets_with_doc_mixins` 的既有适用门丢弃预解析结果并重 parse，条目交错分支（entries 非空）保持原行为。
+- 验证：`zero-engine --lib mixin` 10 项通过；`cargo fmt --all -- --check` 通过；`ZW_JS_WORKER_CENSUS` 同页大帧 `style_ms` 约从 77–84ms 降到 72–83ms（约 3–4ms/帧）；fresh profile bilibili 3 次 `loadMs` 6151 / 6057 / 7122 ms（中位 6151ms，前轮 6434ms，波动带内偏正向）。

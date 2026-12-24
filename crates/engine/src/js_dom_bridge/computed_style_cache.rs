@@ -669,7 +669,7 @@ thread_local! {
 /// 外链结构化条目在场时 collector 走条目交错装配并忽略 blob 预解析表
 /// （[`collect_stylesheets_with_parsed_external`] entries 分支），此处直接返 `None`
 /// 免每代无谓深度克隆整棵外部 AST。
-pub(super) fn memoized_external_sheet(css: &str) -> Option<zero_css_parser::Stylesheet> {
+pub(crate) fn memoized_external_sheet(css: &str) -> Option<zero_css_parser::Stylesheet> {
     if css.is_empty() || !active_external_css_entries().is_empty() {
         return None;
     }
