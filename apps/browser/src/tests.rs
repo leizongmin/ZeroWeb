@@ -3897,6 +3897,68 @@ fn append_webview_primitives_clip_pins_scroll_overflow_to_content_top() {
     );
 }
 
+/// 滚动回退路径：字形与视口上沿部分相交时必须保留，不能整字丢弃。
+/// 旧实现用 `top < clip_top` 跳过跨上沿字形，morning.work 滚动时页眉文字会整行消失。
+#[test]
+fn append_webview_primitives_keeps_glyphs_straddling_clip_top() {
+    let mut primitives = RenderPrimitives::new();
+    // baseline 贴近 clip 上沿：估计 top = baseline - font_size 落在 clip 之上，
+    // 但字形下半仍在视口内。
+    primitives.add_glyph(GlyphPrimitive {
+        x: 8.0,
+        y: 54.0,
+        font_size: 18.0,
+        color: Color::rgb(0, 0, 0),
+        glyph_id: '早' as u32,
+        font_glyph_index: None,
+        source: None,
+        font_id: FontId(0),
+        font_variation_id: None,
+        bitmap_width: None,
+        bitmap_height: None,
+        rotation: 0.0,
+        synthetic_italic: false,
+    });
+    primitives.add_glyph(GlyphPrimitive {
+        x: 8.0,
+        y: 20.0,
+        font_size: 18.0,
+        color: Color::rgb(0, 0, 0),
+        glyph_id: 'X' as u32,
+        font_glyph_index: None,
+        source: None,
+        font_id: FontId(0),
+        font_variation_id: None,
+        bitmap_width: None,
+        bitmap_height: None,
+        rotation: 0.0,
+        synthetic_italic: false,
+    });
+
+    let mut fills = Vec::new();
+    let mut glyphs = Vec::new();
+    let clip_top = 50.0;
+    let clip_bottom = 400.0;
+    assert!(append_webview_primitives(
+        &primitives,
+        &mut fills,
+        &mut glyphs,
+        0.0,
+        0.0,
+        1,
+        1.0,
+        Some((clip_top, clip_bottom)),
+        None,
+    ));
+    assert_eq!(
+        glyphs.len(),
+        1,
+        "partially visible glyph must stay; fully outside glyph must drop"
+    );
+    assert_eq!(glyphs[0].ch, '早');
+    assert_eq!(glyphs[0].baseline_y, 54.0);
+}
+
 /// 圆角矩形等 extra 图元须与 fill 一样裁剪，避免滚动后盖住地址栏。
 #[test]
 fn transform_webview_primitives_clips_rounded_rect_above_viewport() {

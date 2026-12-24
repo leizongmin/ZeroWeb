@@ -108,7 +108,10 @@ pub fn append_webview_primitives(
         if let Some((clip_top, clip_bottom)) = clip_y {
             let top = baseline_y - font_size;
             let bottom = baseline_y + font_size * 0.25;
-            if bottom <= clip_top || top >= clip_bottom || top < clip_top {
+            // 只丢掉完全落在视口外的字形。跨上沿的字形仍要交给光栅器，
+            // 否则滚动回退路径会把页眉和首行整字裁掉。
+            // https://drafts.csswg.org/cssom-view/#scrolling
+            if bottom <= clip_top || top >= clip_bottom {
                 continue;
             }
         }
