@@ -183,6 +183,8 @@ page: el.someUnmigratedProp
 
 **生产启用建议**：route ON 在 bilibili 上体验一致（渲染正常、无 missing 属性），且 loadMs 收益超过散布带。建议 flip `ZW_NATIVE_ROUTE` 默认 on——或经 V8 code cache 持久化（§6.4）进一步压低冷装载。
 
+**回退（2026-12-25 后续）**：默认 on flip（652d155c9）被 renderer_js_worker_range_mutation_ops_r2929 回归否决——route ON + Range 变异 + 未 drain 快照换代下 getElementById/querySelector 对变异元素 miss（native/wire 面已证健康，shim 查询层交互根因待闭合，全量证据见学习文档同日条目）。已回退 opt-in；§6.5 的 A/B 收敛数据仍有效，重 land 前置为该根因修复。
+
 **限制**：仅 className 读走 flip（getAttribute 泛化面由本地属性表服务无增益）。id 读仍走 wire。text 域未接入。
 
 

@@ -620,3 +620,12 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **机理**：S-C.3 className flip 臂 + S-B.0 accessor attr-fresh consult + §5.3 增量失效 memo 组合——bilibili 框架 className 密集读（百万级/装载）从 trap→wire→Rust（~310ns/读）转原生 accessor+memo（~90ns/读），每读省 ~220ns × 百万级 ≈ 1.1s。此前 §5.2/§5.3 synthetic 否证条件已变：增量 memo 消除写风暴 +31% 劣化、写面（S-C.0/1）+身份桥（S-C.2）补全通道。
 - **生产 flip**（652d155c9）：ZW_NATIVE_ROUTE opt-in → kill-switch（=0 回退 shim 全量路径）。flip 后 bench_batch 6 有效样本 loadMs 2830-2924ms（中位 ~2887ms），对比 flip 前基线 3995ms（6 样本中位）——**基线由 ~3995ms → ~2887ms（-27.7%）**。native_route 钉测 6/6 全绿；全量失败集 102F vs 114F 前值（远端修复缩减，零新回归）。
 - **诚实边界**：收益限于 className 读路径；id 读仍走 wire、text 域/getComputedStyle 未接入——下一目标按剩余窗口签名级采样重排热点后择路。
+## 追加：route ON 默认 flip 回退——Range 变异 × 未 drain 快照换代查询 miss（2026-12-25）
+
+- **回归暴露**：flip 默认 on（652d155c9）后 renderer_js_worker_range_mutation_ops_r2929 失败（16F vs 15F 漂移基线；kill-switch OFF 复跑 15F 逐项一致定位为 flip 引入）。
+- **复现面**：Route ON 加载 → Range deleteContents/extractContents/insertNode 变异 → apply_mutations_to_html + set_dom_snapshot（无 context rebuild、无 mutation drain）→ `getElementById`/`querySelector` 对变异元素（#dc/#ic）返 null，未变异元素（#cc）正常。
+- **排除面（证据）**：native 世界健康（`__zwNativeElFor('#dc').tagName/getAttribute('id')` = DIV/dc ✓；native `query_selector_all('*')` 全 id 正确）；wire 健康（`__zw_get_attr('#dc','id')` = "dc" 双模式 ✓）；getElementById 期间 flip arm 零触发（__zwNativeElFor/__zw_native_query_selector hook 零流量）；快照 html1 与 recorded mutations 双模式逐字节一致。
+- **观测特征**：getElementById 匹配走 `queryOne('[id="…"]')`（part03:47354 形）——ON 下 `__zw_get_attr_lw('#dc','id')` 一次调用返 "dc" 但最终 null（OFF 两次调用命中）；shim 元素 `getAttribute('id')` 经 flip arm 对 #dc/#ic 返 null（attrIdPerEl=" cc,ec,null,null" vs OFF " cc,ec,dc,ic,"）。分歧在 shim 查询/attr 表层与 route ON 装载的交互，机制未闭合。
+- **实验陷阱**：首脚本前挂 hook 被 context 生命周期清空（`__flipLog`=undefined；T9 首文档快照免等待 + bootstrap 异步窗），实验需锚点在快照 apply 稳定后。
+- **决策**：按「行为回归不带病交付」回退默认关（opt-in 复原）。flip 面（S-C.3 className 臂 + S-A.2' getAttribute 臂）保留，`ZW_NATIVE_ROUTE=1` 可复测。重 land 前置：闭合 shim 查询层与 route 装载的交互根因（怀疑 queryBody/attr 表 cache 在 route ON 装载期的失效时序；或 pending world 未 drain 队列与 flip 臂的元素记账冲突）。
+- **生产影响评估**：回归流程（未 drain 手工 apply + 同 context 快照换代）是测试形态；生产 renderer 每 batch drain + 逐帧 publish。bilibili 真页 A/B 6 样本 route ON 无功能性破坏迹象（渲染/674 elements/pinia 有效）——但真页粗粒度校验不能证明无隐性查询 miss，重 land 需先闭合根因。
