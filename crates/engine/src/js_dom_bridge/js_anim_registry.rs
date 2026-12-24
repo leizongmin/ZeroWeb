@@ -1095,7 +1095,14 @@ fn build_keyframes_rule(name: &str, kf: Option<&Json>) -> Option<zero_css_parser
 fn json_f64(v: &Json) -> Option<f64> {
     match v {
         Json::Number(n) => n.as_f64(),
-        Json::String(s) => s.trim().parse::<f64>().ok(),
+        Json::String(s) => {
+            let t = s.trim();
+            if t.eq_ignore_ascii_case("infinity") || t.eq_ignore_ascii_case("inf") {
+                Some(f64::INFINITY)
+            } else {
+                t.parse::<f64>().ok()
+            }
+        }
         _ => None,
     }
 }

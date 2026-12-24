@@ -26979,7 +26979,13 @@
   });
   Object.defineProperty(KeyframeEffect.prototype, 'iterationComposite', {
     get: function () { return this._timing.iterationComposite || 'replace'; },
-    set: function (v) { this._timing.iterationComposite = String(v); },
+    set: function (v) {
+      this._timing.iterationComposite = String(v);
+      var anim = this._timing._animation;
+      if (anim && anim._effect === this && typeof _zwAnimResyncComposite === 'function') {
+        try { _zwAnimResyncComposite(anim); } catch (_eIcSync) {}
+      }
+    },
     configurable: true,
   });
   Object.defineProperty(KeyframeEffect.prototype, 'pseudoElement', {
@@ -27229,7 +27235,7 @@
     if (!kfs.length) return null;
     var spec = {
       kf: _zwWaapiSpecKeyframes(kfs, false),
-      dur: (typeof t.duration === 'number') ? t.duration : 0,
+      dur: (typeof t.duration === 'number') ? (isFinite(t.duration) ? t.duration : 'Infinity') : 0,
       delay: Number(t.delay) || 0,
       easing: t.easing || 'linear',
       fill: (t.fill && t.fill !== 'auto') ? String(t.fill) : 'none',
@@ -27299,7 +27305,7 @@
     }
     var spec = {
       kf: _zwWaapiSpecKeyframes(kfs, true),
-      dur: (typeof t.duration === 'number') ? t.duration : 0,
+      dur: (typeof t.duration === 'number') ? (isFinite(t.duration) ? t.duration : 'Infinity') : 0,
       delay: Number(t.delay) || 0,
       easing: t.easing || 'linear',
       fill: (t.fill && t.fill !== 'auto') ? String(t.fill) : 'none',
@@ -29196,7 +29202,8 @@
         var _zwKfReg = _zwAnimResolveTransformFrames(_zwKf, _targetObj);
         var _zwSpec = {
           kf: _zwWaapiSpecKeyframes(_zwKfReg, _zwEngComp !== '' || _zwMbMixed === true),
-          dur: (effectOptions && typeof effectOptions.duration === 'number') ? effectOptions.duration : 0,
+          dur: (effectOptions && typeof effectOptions.duration === 'number')
+            ? (isFinite(effectOptions.duration) ? effectOptions.duration : 'Infinity') : 0,
           delay: (effectOptions && effectOptions.delay != null) ? Number(effectOptions.delay) || 0 : 0,
           easing: (effectOptions && effectOptions.easing) || 'linear',
           fill: (effectOptions && effectOptions.fill && effectOptions.fill !== 'auto') ? String(effectOptions.fill) : 'none',

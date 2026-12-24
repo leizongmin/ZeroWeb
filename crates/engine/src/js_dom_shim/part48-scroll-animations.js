@@ -435,7 +435,7 @@
     return null;
   });
   _defGetter(AnimationTimelineCtor.prototype, 'duration', function () {
-    return _pct(100);
+    return (this && this instanceof ScrollTimeline) ? _pct(100) : null;
   });
   Object.defineProperty(ScrollTimeline.prototype, 'duration', {
     get: function () { _brand(this, ScrollTimeline, 'duration'); return _pct(100); },
