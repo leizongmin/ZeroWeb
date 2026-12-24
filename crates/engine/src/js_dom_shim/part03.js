@@ -54476,11 +54476,20 @@ return e;
     'ariaDetailsElements', 'ariaErrorMessageElements', 'ariaFlowToElements', 'ariaLabelledByElements',
     'ariaOwnsElements', 'anchorElement', 'commandForElement', 'popoverTargetElement'];
   var _zwInNamesCbi = _zwInNamesBase.concat(['interestForElement']);
-  var _zwInNamesLabel = _zwInNamesCbi.concat(['htmlFor', 'control', 'form']);
-  var _zwInNamesTemplate = _zwInNamesCbi.concat(['htmlFor']);
-  var _zwInNamesOutput = _zwInNamesCbi.concat(['htmlFor', 'form']);
-  var _zwInNamesForm = _zwInNamesCbi.concat(['form']);
-  var _zwInNamesInput = _zwInNamesCbi.concat(['form', 'list']);
+  // 刀k542（wptfyi-html）：组合面 base 自 Cbi 收回 Base——k208 只收窄默认门，这五个
+  // 组合仍以 Cbi（含 interestForElement）为底，把 label/template/output/legend/
+  // option/fieldset/input/object/select/textarea/rangegroup 的 `in` 续泄成 true。
+  // chrome @pin interestForElement IDL 归属 A/AREA/BUTTON（interestfor-input-invalid
+  // 「interestForElement should not be available on input」6/6 钉 input 无此反射）；
+  // property-reflection 助手注册门 `reflected_property in createElement(type)`
+  // （守卫在 test() 之前，skip 不产结果）与 input-invalid 同读这一真值。其余成员
+  // （htmlFor/control/form/list）维持 DC-2 口径不动。
+  var _zwInNamesLabel = _zwInNamesBase.concat(['htmlFor', 'control', 'form']);
+  var _zwInNamesTemplate = _zwInNamesBase.concat(['htmlFor']);
+  var _zwInNamesOutput = _zwInNamesBase.concat(['htmlFor', 'form']);
+  var _zwInNamesForm = _zwInNamesBase.concat(['form']);
+  var _zwInNamesInput = _zwInNamesBase.concat(['form', 'list']);
+  var _zwInNamesCbiForm = _zwInNamesCbi.concat(['form']);
   // T79 F1 返修（2026-11-18，PR #310 双首轮 F1/DF-01）：get trap memo 动态面禁缓存
   // 标记栈——载体（原 trap 体）内可变 function 面（on* handler 重指派/R3042 expando
   // 覆盖与删除/R93 原型走查含 CE 方法猴子补丁/R95 constructor/ShadowRoot accessor）
@@ -54568,14 +54577,19 @@ return e;
     // 三接口；input-invalid「interestForElement should not be available on input」钉面
     // ——原 DC-2 全元素预置把 input 的 `in` 泄成 true）。getter/setter trap 臂同轴
     // 收窄（part04 同刀注）。
-    if (_inTag === 'A' || _inTag === 'AREA' || _inTag === 'BUTTON' || _inTag === 'MENUITEM') _inNames = _zwInNamesCbi; // 刀k209：menuitem 同门
+    // 刀k542：BUTTON 单列 CbiForm——k469 form 臂撤出 BUTTON 后由本门同供
+    // interestForElement＋form（button.form 反射面不回退，净面与修前恒等）。
+    if (_inTag === 'BUTTON') { _inNames = _zwInNamesCbiForm; }
+    else if (_inTag === 'A' || _inTag === 'AREA' || _inTag === 'MENUITEM') _inNames = _zwInNamesCbi; // 刀k209：menuitem 同门
     if (_inTag === 'LABEL') { _inNames = _zwInNamesLabel; }
     else if (_inTag === 'TEMPLATE') { _inNames = _zwInNamesTemplate; }
     else if (_inTag === 'OUTPUT') { _inNames = _zwInNamesOutput; }
     else if (_inTag === 'LEGEND' || _inTag === 'OPTION') { _inNames = _zwInNamesForm; }
     // 刀k469（wptfyi-html）：RANGEGROUP 入 form 反射 `in` 门（listed form-associated；
     // rangegroup-element 语料 `'form' in group` 钉面，FIELDSET 同款）。
-    else if (_inTag === 'BUTTON' || _inTag === 'FIELDSET' || _inTag === 'INPUT' || _inTag === 'OBJECT'
+    // 刀k542：BUTTON 撤出本臂（原 Cbi 底复供 interestForElement 泄面；button 面改由
+    // 上方 CbiForm 门同供 interestForElement＋form）。
+    else if (_inTag === 'FIELDSET' || _inTag === 'INPUT' || _inTag === 'OBJECT'
           || _inTag === 'SELECT' || _inTag === 'TEXTAREA' || _inTag === 'RANGEGROUP') { _inNames = _zwInNamesForm; }
     if (_inTag === 'INPUT') { _inNames = _zwInNamesInput; }
     for (var _ini = 0; _ini < _inNames.length; _ini++) {
