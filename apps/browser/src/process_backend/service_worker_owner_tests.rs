@@ -760,8 +760,11 @@ fn committed_page_fetch_is_routed_through_active_service_worker() {
         std::thread::sleep(Duration::from_millis(1));
     }
 
-    let mut backend =
-        ProcessTabBackend::with_renderer_bin_and_service_worker_owner(PathBuf::from("unused-renderer"), owner);
+    let mut backend = ProcessTabBackend::with_renderer_bin_and_service_worker_owner(
+        PathBuf::from("unused-renderer"),
+        PrefersColorSchemeValue::Light,
+        owner,
+    );
     let tab_id = TabId(812);
     let renderer_id = 112;
     backend.tab_to_renderer.insert(tab_id, renderer_id);
@@ -904,8 +907,11 @@ fn service_worker_respond_with_octet_stream_document_routes_to_download() {
         std::thread::sleep(Duration::from_millis(1));
     }
 
-    let mut backend =
-        ProcessTabBackend::with_renderer_bin_and_service_worker_owner(PathBuf::from("unused-renderer"), owner);
+    let mut backend = ProcessTabBackend::with_renderer_bin_and_service_worker_owner(
+        PathBuf::from("unused-renderer"),
+        PrefersColorSchemeValue::Light,
+        owner,
+    );
     let tab_id = TabId(814);
     let renderer_id = 114;
     backend.tab_to_renderer.insert(tab_id, renderer_id);

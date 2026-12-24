@@ -22,6 +22,14 @@ fn url_display_host(url: &str) -> Option<String> {
 /// 菜单打开渐入时长（秒）：150ms 内 alpha 从 0 渐到 1，Chrome 同款。
 const MENU_FADE_IN_SECONDS: f32 = 0.15;
 
+/// 被拖拽标签行的半透明投影色（视觉拿起）。
+const TAB_DRAG_SHADOW: Color = Color {
+    r: 0,
+    g: 0,
+    b: 0,
+    a: 70,
+};
+
 /// 按 `opacity`（0.0~1.0）收缩颜色 alpha 通道（菜单渐入动画用）；
 /// `opacity >= 1.0` 时原样返回，避免无谓的浮点换算。
 fn fade_color(color: Color, opacity: f32) -> Color {

@@ -126,6 +126,9 @@ pub struct BrowserSettings {
     pub home_url: String,
     /// 是否显示书签栏。
     pub show_bookmarks_bar: bool,
+    /// 垂直标签侧栏收缩态（true = 48px 图标轨；跨会话保持展开/收缩）。
+    #[serde(default)]
+    pub sidebar_collapsed: bool,
     /// 是否允许 JavaScript。
     pub javascript_enabled: bool,
     /// 是否允许 Cookie。
@@ -161,6 +164,7 @@ impl Default for BrowserSettings {
             search_engine: SearchEngine::Google,
             home_url: "https://example.com".to_string(),
             show_bookmarks_bar: true,
+            sidebar_collapsed: false,
             javascript_enabled: true,
             cookies_enabled: true,
             block_third_party_cookies: true,

@@ -10,6 +10,7 @@ fn test_settings_default() {
     assert_eq!(settings.search_engine, SearchEngine::Google);
     assert_eq!(settings.home_url, "https://example.com");
     assert!(settings.show_bookmarks_bar);
+    assert!(!settings.sidebar_collapsed);
     assert!(settings.javascript_enabled);
     assert!(settings.cookies_enabled);
     assert!(settings.block_third_party_cookies);
@@ -238,6 +239,7 @@ fn test_settings_roundtrip_preserves_all_fields() {
     settings.search_engine = SearchEngine::Baidu;
     settings.home_url = "https://home.test".to_string();
     settings.show_bookmarks_bar = false;
+    settings.sidebar_collapsed = true;
     settings.javascript_enabled = false;
     settings.cookies_enabled = false;
     settings.block_third_party_cookies = false;
@@ -257,6 +259,7 @@ fn test_settings_roundtrip_preserves_all_fields() {
     assert_eq!(loaded.search_engine, SearchEngine::Baidu);
     assert_eq!(loaded.home_url, "https://home.test");
     assert!(!loaded.show_bookmarks_bar);
+    assert!(loaded.sidebar_collapsed);
     assert!(!loaded.javascript_enabled);
     assert!(!loaded.cookies_enabled);
     assert!(!loaded.block_third_party_cookies);
@@ -281,6 +284,8 @@ fn test_settings_load_legacy_without_zoom_by_origin() {
     let loaded = BrowserSettings::load(&path);
     assert_eq!(loaded.search_engine, SearchEngine::Google);
     assert!(loaded.zoom_by_origin.is_empty());
+    // 旧格式缺 `sidebar_collapsed` 字段时 serde 兜底 false（展开态）。
+    assert!(!loaded.sidebar_collapsed);
 
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -175,7 +175,8 @@ pub struct BrowserApp {
     /// 屏幕坐标；pinned 行在底部「固定」分区，同序追加）。
     tab_layout: Vec<(TabId, f32, f32)>,
     /// 侧栏收缩态：true = 48px 图标轨（行只显示图标，不显示标题）。
-    /// 顶栏最左按钮切换；会话内状态，不持久化（FIXME: 设置项持久化）。
+    /// 顶栏最左按钮切换；经 `shell.apply_settings` 持久化到
+    /// `settings.sidebar_collapsed`（跨会话保持）。
     pub(crate) sidebar_collapsed: bool,
     /// 侧栏滚动偏移（物理像素）：行区高度不足时启用，wheel 路由；active 行
     /// 切换时自动滚入视口（clamp）。
@@ -276,6 +277,13 @@ pub struct BrowserApp {
     /// 后台标签的最近 title 快照，用于检测 title 变化触发 attention。
     /// 仅缓存非活跃标签的 title；活跃标签的 title 变化不需要提醒。
     background_tab_titles: HashMap<TabId, String>,
+    /// 当前标签拖拽状态（垂直侧栏，y 轴）。None 表示未拖拽。
+    tab_drag: Option<TabDragState>,
+    /// 标签拖拽让位动画：各行当前视觉位移（物理像素，0 = 原槽位）。
+    /// 渲染帧朝目标位移指数平滑，拖拽结束/取消后首次渲染清零。
+    tab_drag_paint_offsets: HashMap<TabId, f32>,
+    /// 让位动画上一帧时间戳（帧率无关平滑）。
+    tab_drag_anim_last: Option<Instant>,
     /// 触摸 tap 候选：Started 时记录，Ended 时若移动 <阈值则合成为左键 click。
     /// 仅 chrome UI 区（非页面内容）走此路径；页面内容区用 touch_scroll。
     touch_tap_candidate: Option<(u64, f64, f64)>,
@@ -394,6 +402,8 @@ impl BrowserApp {
         let shell = BrowserShell::new_with_persisted_settings();
         let detected = detect_system_color_scheme();
         let color_scheme = resolve_effective_color_scheme(shell.settings().color_theme, None, detected);
+        // 侧栏收缩态从持久化设置恢复（跨会话保持展开/收缩）。
+        let sidebar_collapsed = shell.settings().sidebar_collapsed;
 
         let mut app = Self {
             shell,
@@ -431,7 +441,7 @@ impl BrowserApp {
             find_input: String::new(),
             last_find_query: String::new(),
             tab_layout: Vec::new(),
-            sidebar_collapsed: false,
+            sidebar_collapsed,
             sidebar_scroll_y: 0.0,
             sidebar_close_rects: Vec::new(),
             sidebar_new_tab_rect: None,
@@ -473,6 +483,9 @@ impl BrowserApp {
             last_tab_click_time: None,
             last_tab_click_id: None,
             background_tab_titles: HashMap::new(),
+            tab_drag: None,
+            tab_drag_paint_offsets: HashMap::new(),
+            tab_drag_anim_last: None,
             touch_tap_candidate: None,
             touch_long_press: None,
             color_scheme,
@@ -927,8 +940,20 @@ impl BrowserApp {
 
     /// 切换侧栏展开/收缩（顶栏最左按钮）。收缩态行只显示图标，
     /// 滚动偏移保留（clamp 由 render_sidebar 按新视口收敛）。
+    /// 经 `shell.apply_settings` 持久化后再同步内存字段（color_theme 切换同款写法）。
     pub fn toggle_sidebar(&mut self) {
-        self.sidebar_collapsed = !self.sidebar_collapsed;
+        let collapsed = !self.sidebar_collapsed;
+        if cfg!(test) {
+            // 测试构建不落盘：全量测试并发共享真实 profile 的 settings.json，
+            // 收缩态落盘窗口会让并行构造 BrowserApp 的用例读到 48px 轨宽
+            //（窄窗药丸降级阈值等几何断言漂移）。内存设置照常翻转供断言；
+            // 字段持久化机制由 browser-shell 的 apply_settings/serde 测试覆盖。
+            self.shell.settings_mut().sidebar_collapsed = collapsed;
+        } else {
+            self.shell
+                .apply_settings(|settings| settings.sidebar_collapsed = collapsed);
+        }
+        self.sidebar_collapsed = collapsed;
         self.needs_redraw = true;
     }
 
@@ -1373,6 +1398,24 @@ impl BrowserApp {
     #[cfg(test)]
     pub fn tab_layout_ids_for_test(&self) -> Vec<TabId> {
         self.tab_layout.iter().map(|&(id, _, _)| id).collect()
+    }
+
+    /// 测试用：标签拖拽是否已激活（越过阈值）。
+    #[cfg(test)]
+    pub fn tab_drag_active_for_test(&self) -> bool {
+        self.tab_drag.is_some_and(|drag| drag.active)
+    }
+
+    /// 测试用：拖拽让位目标位移表（id → y 位移，物理像素）。
+    #[cfg(test)]
+    pub fn tab_drag_yield_targets_for_test(&self) -> HashMap<TabId, f32> {
+        self.tab_drag_yield_targets()
+    }
+
+    /// 测试用：拖拽让位动画当前位移表（id → y 位移，物理像素）。
+    #[cfg(test)]
+    pub fn tab_drag_paint_offsets_for_test(&self) -> &HashMap<TabId, f32> {
+        &self.tab_drag_paint_offsets
     }
 
     /// 测试用：注入标签页渲染快照（不经过 worker，避免异步覆盖）。
