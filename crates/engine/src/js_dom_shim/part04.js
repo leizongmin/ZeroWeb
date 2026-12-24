@@ -2160,8 +2160,8 @@
         //   with(document) 绑帧 doc，top 自由变量落 globalThis 与帧语境同值）。
         //   error 事件 setTimeout 0 异步派（spec update-the-image-data 错误事件
         //   异步；runner timer 通道等待窗运转探针已证）。
-        // - 非 blocked → _zwAvailableImages 命中登记 load；miss 保守维持 pending
-        //   （子帧 img fetch 臂后续刀）。
+        // - 非 blocked → _zwAvailableImages 命中登记 load；miss 走刀frimg fetch 臂
+        //   （真取回＋解码登记，网络/解码失败派 error）。
         // 幂等：img 元素盖 `_zwInhImgDone` 印（MEl plain 对象 own 属性承载；
         // appendChild 重复触发/settle 100ms 重跑不重派）。
         // https://html.spec.whatwg.org/multipage/browsers.html#policy-containers
@@ -2273,33 +2273,98 @@
               var _inhAv = (globalThis._zwAvailableImages || {})[_inhAbs];
               if (_inhAv) _inhType = 'load';
             }
-            if (!_inhType) return;
-            var _inhH = '';
-            try { _inhH = String(_inhIm.getAttribute(_inhType === 'error' ? 'onerror' : 'onload') || ''); } catch (_eInhH) {}
-            if (_inhH) {
-              setTimeout((function (_imInh, _hInh, _tInh) {
-                return function () {
-                  try {
-                    var _fInh = new Function('event', 'with(document){with(this){\n' + _hInh + '\n}}');
-                    _fInh.call(_imInh, { type: _tInh });
-                  } catch (_eInhRun) {}
-                };
-              })(_inhIm, _inhH, _inhType), 0);
-              return;
-            }
-            // 刀xo-pageshow：JS 属性形 handler（帧内脚本 `img.onload = fn` 函数
-            // 赋值）——无 attr 字符串可编译，函数对象直调（箭头闭包自携帧语境，
-            // this 绑元素对齐 attr 形 with(this) 语义）。
-            try {
-              var _inhFn = _inhIm[_inhType === 'error' ? 'onerror' : 'onload'];
-              if (typeof _inhFn === 'function') {
-                setTimeout((function (_imInh2, _fInh2, _tInh2) {
+            // 终态派发闭包（attr 编译形优先，回落 JS 属性函数形；setTimeout 0
+            // 异步＝spec update-the-image-data 终态事件异步；刀frimg fetch 臂复用）。
+            // 刀frimg：帧章槽置位（R206/s339 置位/finally 恢复同形）——settle 终态
+            // timer 从 fetch 微任务注册（章已复位），handler 内 `top.postMessage`
+            // 的 source 章槽读调用期值，无置位＝source 落主窗（sb6 探针 src=DIFF
+            // 实锤＝sandbox-iframe 页 `e.source === i.contentWindow` 门吞 PASS 直因）。
+            var _inhFireWin = null;
+            try { _inhFireWin = (doc && doc.defaultView) || null; } catch (_eInhFw) {}
+            var _inhFire = function (_tFire) {
+              var _inhH = '';
+              try { _inhH = String(_inhIm.getAttribute(_tFire === 'error' ? 'onerror' : 'onload') || ''); } catch (_eInhH) {}
+              if (_inhH) {
+                setTimeout((function (_imInh, _hInh, _tInh, _wInh, _dInh) {
                   return function () {
-                    try { _fInh2.call(_imInh2, { type: _tInh2 }); } catch (_eInhRun2) {}
+                    var _sw43 = globalThis.__zwActiveIframeWin, _sd43 = globalThis.__zwActiveIframeDoc;
+                    try { if (_wInh != null) { globalThis.__zwActiveIframeWin = _wInh; globalThis.__zwActiveIframeDoc = _dInh; } } catch (_e43sw) {}
+                    try {
+                      var _fInh = new Function('event', 'with(document){with(this){\n' + _hInh + '\n}}');
+                      _fInh.call(_imInh, { type: _tInh });
+                    } catch (_eInhRun) {}
+                    try { globalThis.__zwActiveIframeWin = _sw43; globalThis.__zwActiveIframeDoc = _sd43; } catch (_e43rw) {}
                   };
-                })(_inhIm, _inhFn, _inhType), 0);
+                })(_inhIm, _inhH, _tFire, _inhFireWin, doc), 0);
+                return;
               }
-            } catch (_eInhFn) {}
+              // 刀xo-pageshow：JS 属性形 handler（帧内脚本 `img.onload = fn` 函数
+              // 赋值）——无 attr 字符串可编译，函数对象直调（箭头闭包自携帧语境，
+              // this 绑元素对齐 attr 形 with(this) 语义）。
+              try {
+                var _inhFn = _inhIm[_tFire === 'error' ? 'onerror' : 'onload'];
+                if (typeof _inhFn === 'function') {
+                  setTimeout((function (_imInh2, _fInh2, _tInh2, _wInh2, _dInh2) {
+                    return function () {
+                      var _sw43b = globalThis.__zwActiveIframeWin, _sd43b = globalThis.__zwActiveIframeDoc;
+                      try { if (_wInh2 != null) { globalThis.__zwActiveIframeWin = _wInh2; globalThis.__zwActiveIframeDoc = _dInh2; } } catch (_e43sw2) {}
+                      try { _fInh2.call(_imInh2, { type: _tInh2 }); } catch (_eInhRun2) {}
+                      try { globalThis.__zwActiveIframeWin = _sw43b; globalThis.__zwActiveIframeDoc = _sd43b; } catch (_e43rw2) {}
+                    };
+                  })(_inhIm, _inhFn, _tFire, _inhFireWin, doc), 0);
+                }
+              } catch (_eInhFn) {}
+            };
+            if (_inhType) { _inhFire(_inhType); return; }
+            // 刀frimg（wptfyi-network meta/sandbox-iframe 簇）：miss fetch 臂——原
+            // miss 保守 pending（「子帧 img fetch 臂后续刀」挂账）＝CSP 放行且
+            // available-images 未登记时终态永等（帧动态 img 无宿主装载管线：帧
+            // createElement 产物走 `_zwIframeCreateElement` 工厂，其 rptag3 src 钩
+            // 连接门自守——src 在 appendChild 前设置的 detached 形永不驱动）＝
+            // sandbox-iframe 页级 Timeout 直因。此处发起真取回：CSP 已过双门（帧
+            // meta 并集 + 容器策略），fetch 成功经 decodeImageBitmap 解码登记
+            // wire/available-images（同 rptag3 applyWire 契约形，同 URL 后续 settle
+            // 走上方命中臂不重取），解码 wire 在场派 load、网络失败/解码失败派
+            // error（s288 判据同形）。幂等：入口 `_zwInhImgDone` 印已盖——单元素
+            // 恰一次驱动，重复 append/settle 扫描零重取。
+            // https://html.spec.whatwg.org/multipage/images.html#updating-the-image-data
+            var _inhWin = null;
+            try { _inhWin = (doc && doc.defaultView) || globalThis.__zwActiveIframeWin || null; } catch (_eInhWf) {}
+            var _inhFetch = null;
+            try {
+              if (_inhWin && typeof _inhWin.fetch === 'function') _inhFetch = _inhWin.fetch.bind(_inhWin);
+              else if (typeof globalThis.fetch === 'function') _inhFetch = globalThis.fetch;
+            } catch (_eInhFb) {}
+            if (!_inhFetch) return;
+            try {
+              _inhFetch(_inhAbs).then(function (_inhRes) {
+                if (!_inhRes || (!_inhRes.ok && !_inhRes.status)) { _inhFire('error'); return; }
+                return _inhRes.blob().then(function (_inhBlob) {
+                  var _inhWire = '';
+                  try {
+                    var _inhBytes = _zw_blobBytes(_inhBlob);
+                    if (_inhBytes && _inhBytes.length > 0 && typeof __zw_canvas_op === 'function') {
+                      var _inhBin = '';
+                      for (var _inhBi = 0; _inhBi < _inhBytes.length; _inhBi++) _inhBin += String.fromCharCode(_inhBytes[_inhBi]);
+                      var _inhMime = (_inhBlob.type && _inhBlob.type.indexOf('image/') === 0) ? _inhBlob.type : 'image/png';
+                      _inhWire = String(__zw_canvas_op('0', 'decodeImageBitmap', 'data:' + _inhMime + ';base64,' + btoa(_inhBin)));
+                    }
+                  } catch (_eInhDec) { _inhWire = ''; }
+                  if (_inhWire && _inhWire.indexOf(';') > 0) {
+                    try {
+                      var _inhDims = _inhWire.substring(0, _inhWire.indexOf(';')).split(':');
+                      var _inhTable = globalThis.__zwImgWireByUrl5277 = globalThis.__zwImgWireByUrl5277 || {};
+                      _inhTable[_inhAbs] = _inhWire;
+                      var _inhAvail = globalThis._zwAvailableImages = globalThis._zwAvailableImages || {};
+                      _inhAvail[_inhAbs] = { width: parseInt(_inhDims[0], 10) || 0, height: parseInt(_inhDims[1], 10) || 0, corsOk: true };
+                    } catch (_eInhReg) {}
+                    _inhFire('load');
+                  } else {
+                    _inhFire('error');
+                  }
+                });
+              }, function () { _inhFire('error'); });
+            } catch (_eInhF) { _inhFire('error'); }
           } catch (_eInhEl) {}
         };
         globalThis.__zwInhImgSettleDoc = function (doc) {
