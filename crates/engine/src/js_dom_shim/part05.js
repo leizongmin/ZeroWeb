@@ -28177,6 +28177,69 @@
   // 引用。不能放 part04 顶部——那在 get trap 内，每属性访问会重置）。
   var _zwSubmitBusy = false;
 
+  // 刀k545：shadow-including 树序比较器（preorder, depth-first）——RT form owner 域
+  // .elements 成员序（form.html test5 注释「tree order (preorder, depth-first)」钉面）。
+  // cDP 跨树走 sort-key 兜底（DISCONNECTED|IMPLEMENTATION_SPECIFIC，方向与树序无关
+  // ——k545 探针 P4a-d 裸值定谳），不能承载跨树序；本比较器沿「shadow root 拼接
+  // host」的祖先链自根下查，首分歧 sibling 序裁决。shadow 内容先于 host light 子
+  // （flat 树默认槽尾语义近似）。键走查用 sel/handle 身份键（walk 代理与 qSA canonical
+  // wrap 异身份，r5/r6 定谳同源）。
+  // FIXME: slot 分配序未建模（无 light 子 vs shadow 内容共存的语料钉面）。
+  function _zwNodeKey545(n) {
+    try { if (n && n.__zwSelector) return 's:' + n.__zwSelector; } catch (_e545nk1) {}
+    try { if (n && n.__zwHandle != null) return 'h:' + n.__zwHandle; } catch (_e545nk2) {}
+    return n;
+  }
+  function _zwSiCompare545(a, b) {
+    if (a === b) return 0;
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return 0;
+    function chain545(n) {
+      var up = [], c = n, g = 0;
+      while (c && g++ < 128) {
+        up.push(c);
+        var p = null;
+        try { p = c.parentNode; } catch (_e545cp) { p = null; }
+        if (!p) {
+          var isSR = false;
+          try { isSR = c.nodeType === 11 && !!c.host; } catch (_e545csr) { isSR = false; }
+          if (isSR) { c = c.host; continue; } // shadow root 拼接 host（SR.parentNode null 或 host 两形态同链）
+          break;
+        }
+        c = p;
+      }
+      up.reverse(); // 根先序
+      return up;
+    }
+    var A = chain545(a), B = chain545(b);
+    var n545 = Math.min(A.length, B.length);
+    for (var i = 0; i < n545; i++) {
+      if (A[i] === B[i]) continue;
+      if (i === 0) return 0; // 不同文档/根——不可比，保源序
+      // 分歧点：A[i]/B[i] 的拼接父＝共同祖先 A[i-1]。SR 特判先于 light 子
+      //（SR 不是 childNodes 成员，host 先序于 shadow 内容）。
+      var aSR545 = false, bSR545 = false;
+      try { aSR545 = A[i].nodeType === 11; } catch (_e545as) {}
+      try { bSR545 = B[i].nodeType === 11; } catch (_e545bs) {}
+      if (bSR545) { try { if (B[i].host === A[i - 1]) return -1; } catch (_e545bh) {} }
+      if (aSR545) { try { if (A[i].host === B[i - 1]) return 1; } catch (_e545ah) {} }
+      if (aSR545 !== bSR545) return 0; // 单侧 SR 但 host 不匹配——不可比，保源序
+      if (aSR545 && bSR545) return 0;  // 双 SR 异 host——不可比，保源序
+      var kids = null;
+      try { kids = A[i - 1].childNodes; } catch (_e545ck) { kids = null; }
+      if (!kids || typeof kids.length !== 'number') return 0;
+      var ka545 = _zwNodeKey545(A[i]), kb545 = _zwNodeKey545(B[i]);
+      var ia545 = -1, ib545 = -1;
+      for (var j = 0; j < kids.length; j++) {
+        if (ia545 < 0 && _zwNodeKey545(kids[j]) === ka545) ia545 = j;
+        if (ib545 < 0 && _zwNodeKey545(kids[j]) === kb545) ib545 = j;
+        if (ia545 >= 0 && ib545 >= 0) break;
+      }
+      if (ia545 < 0 || ib545 < 0) return 0; // 键不可解析（视图滞后）——保源序
+      return ia545 < ib545 ? -1 : (ia545 > ib545 ? 1 : 0);
+    }
+    // 前缀＝祖先先序（host 先于其 shadow 后代）
+    return A.length === B.length ? 0 : (A.length < B.length ? -1 : 1);
+  }
   function _formControls(sel, handle) {
     var controls = [];
     if (!sel && !handle) return controls;
@@ -28346,8 +28409,54 @@
         }
       }
     } catch (_e117ext) {}
+    // 刀k545：shadow 树内 [form] 控件补集（第四源）——RT form owner 域：shadow
+    // 树内带 form= 的控件对文档 qSA 失明（test5 buttonInShadow/test6 input 钉面）。
+    // 经 `_shadowRoots` 注册表逐根 qSA（声明式根 hydrate 后经 `@handle` 键登记，
+    // attachShadow 即登记）；owner 过滤与文档臂同款 FACE/k442b 双臂。跨树 owner
+    // 解析（链终 form）由 _zwCeFormOwner117 RT 链承载。
+    // https://github.com/WICG/webcomponents/blob/main/proposals/reference-target-explainer.md
+    try {
+      if (formProxy117 && typeof _shadowRoots !== 'undefined' && _shadowRoots) {
+        for (var sk545 in _shadowRoots) {
+          if (!Object.prototype.hasOwnProperty.call(_shadowRoots, sk545)) continue;
+          var srMeta545 = _shadowRoots[sk545];
+          if (!srMeta545 || typeof srMeta545 !== 'object') continue;
+          var srView545 = null;
+          try {
+            srView545 = (srMeta545.handle != null && typeof _wrapHandle === 'function')
+              ? _wrapHandle(srMeta545.handle) : null;
+          } catch (_e545wh) { srView545 = null; }
+          if (!srView545 || typeof srView545.querySelectorAll !== 'function') continue;
+          var ext545 = null;
+          try { ext545 = srView545.querySelectorAll('[form]'); } catch (_e545sq) { ext545 = null; }
+          for (var ei545 = 0; ext545 && ei545 < ext545.length; ei545++) {
+            var e545 = ext545[ei545];
+            if (!e545 || e545.nodeType !== 1) continue;
+            try {
+              if (_zwCeIsFace117(e545) && _ceUpgraded.get(e545)
+                  && _zwCeFormOwner117(e545) === formProxy117) push(e545);
+            } catch (_e545fx) {}
+            try {
+              if (_formControlTags[String(e545.tagName || '')]) {
+                var _k545Img = String(e545.tagName || '') === 'INPUT'
+                  && String(e545.getAttribute('type') || '').toLowerCase() === 'image';
+                if (!_k545Img) {
+                  var _k545Own = null;
+                  try { _k545Own = _zwCeFormOwner117(e545); } catch (_e545ko) { _k545Own = null; }
+                  if (_k545Own === formProxy117) push(e545);
+                }
+              }
+            } catch (_e545kb) {}
+          }
+        }
+      }
+    } catch (_e545sr) {}
     // 刀117d：三源（host 列表/walk/FACE 补集）文档序稳定化——cDP 近序插入排序
     //（控制数小；PRECEDING 位才换位，DISCONNECTED/EQUIVALENT 保源序防误排）。
+    // 刀k545：跨树对（DISCONNECTED|IMPLEMENTATION_SPECIFIC 兜底脸）改走
+    // _zwSiCompare545 shadow-including 比较器——cDP 跨树方向与树序无关（P4 裸值
+    // 定谳），RT 域 .elements 序（test5 [resetButton, input, buttonInShadow]）
+    // 必须经比较器；同树对维持 cDP 位语义零漂移。
     try {
       for (var si117 = 1; si117 < controls.length; si117++) {
         var cur117 = controls[si117];
@@ -28355,7 +28464,16 @@
         while (sj117 >= 0) {
           var cmp117 = 0;
           try { cmp117 = controls[sj117].compareDocumentPosition(cur117) | 0; } catch (_e117cdp) { cmp117 = 0; }
-          if (!(cmp117 & 2)) break; // 非 PRECEDING（含 FOLLOWING/断连/等价）→ 已序
+          var cross545 = !!(cmp117 & 1) && !!(cmp117 & 32); // DISCONNECTED|IMPL＝跨树兜底脸
+          var precedes117 = false;
+          if (cross545) {
+            var c545 = 0;
+            try { c545 = _zwSiCompare545(cur117, controls[sj117]); } catch (_e545cmp) { c545 = 0; }
+            precedes117 = c545 < 0;
+          } else {
+            precedes117 = !!(cmp117 & 2); // 非 PRECEDING（含 FOLLOWING/等价）→ 已序
+          }
+          if (!precedes117) break;
           controls[sj117 + 1] = controls[sj117];
           controls[sj117] = cur117;
           sj117--;

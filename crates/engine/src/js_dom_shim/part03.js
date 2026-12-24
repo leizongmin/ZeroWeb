@@ -20119,6 +20119,22 @@
           var tg502 = '';
           try { tg502 = String(t502.tagName || '').toUpperCase(); } catch (_eTg502) { tg502 = ''; }
           if (tg502 === 'FORM') return t502;
+          // 刀k545：RT 链端——entry 非 form 时沿 RT 链下行，链终 form 才 owner＝
+          // 链终（RT 未设/未命中/链终非 form 均 null，不返 entry——test6
+          // 「RT=null → resetButton.form null」钉面）。
+          // https://github.com/WICG/webcomponents/blob/main/proposals/reference-target-explainer.md
+          var _ceT545 = null;
+          try { _ceT545 = _zwRtFormChainEnd545(t502); } catch (_e545ct) { _ceT545 = null; }
+          if (_ceT545 && typeof _ceT545 === 'object' && !_cutContains(_ceT545)) {
+            if (typeof _zwK502SameLiveTree === 'function') {
+              try { if (!_zwK502SameLiveTree(_ceT545, el)) _ceT545 = null; } catch (_e545clt) {}
+            }
+            if (_ceT545) {
+              var _ceTg545 = '';
+              try { _ceTg545 = String(_ceT545.tagName || '').toUpperCase(); } catch (_e545tg) { _ceTg545 = ''; }
+              if (_ceTg545 === 'FORM') return _ceT545;
+            }
+          }
         }
         return null;
       }
@@ -20166,6 +20182,20 @@
             var _shTg502 = '';
             try { _shTg502 = String(_shHit502.tagName || '').toUpperCase(); } catch (_eSg502) { _shTg502 = ''; }
             if (_shTg502 === 'FORM') return _shHit502;
+            // 刀k545：RT 链端（doc 臂同款）——entry 非 form 时链下行，链终 form
+            // 才 owner＝链终；链可跨回其他树（host RT 下行，test6 内层嵌套段）。
+            var _ceS545 = null;
+            try { _ceS545 = _zwRtFormChainEnd545(_shHit502); } catch (_e545cs) { _ceS545 = null; }
+            if (_ceS545 && typeof _ceS545 === 'object' && !_cutContains(_ceS545)) {
+              if (typeof _zwK502SameLiveTree === 'function') {
+                try { if (!_zwK502SameLiveTree(_ceS545, el)) _ceS545 = null; } catch (_e545slt) {}
+              }
+              if (_ceS545) {
+                var _ceSg545 = '';
+                try { _ceSg545 = String(_ceS545.tagName || '').toUpperCase(); } catch (_e545sg) { _ceSg545 = ''; }
+                if (_ceSg545 === 'FORM') return _ceS545;
+              }
+            }
           }
           return null;
         }
@@ -32461,6 +32491,27 @@
     } catch (_eRt23g) { inner = null; }
     return (inner && typeof inner === 'object') ? inner : null;
   }
+  // 刀k545：RT form owner 链端解析（shadow-dom/reference-target/tentative/form.html
+  // 8 子测试语义定谳）——entry（步3 控件所在树内树序首个 id 匹配，任意标签）沿 RT
+  // 链下行：cur 为 shadow host 且 referenceTarget 非空 → shadow 树内树序首个 id 命中
+  // 续链；RT 未设/空串/未命中 → 链停在 cur。返回链终元素（未走任何一跳即 entry）。
+  // owner/getter 不对称：form owner＝链终（elements 收集与 reset 目标），.form IDL
+  // getter＝entry 本身（test6「resetButton.form==fancyForm」/test8
+  // 「input.form==outerFancyForm」双钉面）——调用方以 localName==='form' 判链存活。
+  // 语义源＝WPT 期望＋WICG explainer（RT 未 spec 化：HTML/DOM spec 无 reference
+  // target 语言，k545 勘形定谳）。hop 上限 8（循环 RT 病态输入防护）。
+  // FIXME: spec 迭代期无环检测语言，上限截断后按断链处理。
+  // https://github.com/WICG/webcomponents/blob/main/proposals/reference-target-explainer.md
+  function _zwRtFormChainEnd545(entry) {
+    var cur = entry;
+    for (var hop545 = 0; cur && typeof cur === 'object' && hop545 < 8; hop545++) {
+      var nxt545 = null;
+      try { nxt545 = _zwRtResolveTarget(cur); } catch (_e545h) { nxt545 = null; }
+      if (!nxt545 || typeof nxt545 !== 'object') return cur;
+      cur = nxt545;
+    }
+    return cur;
+  }
   function _zwLabeledControl(lSel, lHnd) {
     var fRaw = lHnd ? __zw_get_attr_handle(lHnd, 'for')
       : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(lSel, 'for') : __zw_get_attr(lSel, 'for'));
@@ -40310,6 +40361,24 @@
       if (!k502Conn) {
         try { k502Shadow = !!(root && root.nodeType === 11 && root.host); } catch (_eK502sh) { k502Shadow = false; }
       }
+      // 刀k545：shadow 域 host 连接门——host 链到文档才步3 id 域成立，host 断连
+      // 即 spec disconnected → 落步4 祖先臂（test6 L190/L198 断连 shadow 内
+      // input.form null 钉面；与 _zwCeFormOwner117 _srHostIn502 门同形）。
+      // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#reset-the-form-owner
+      var k502HostIn545 = false;
+      if (k502Shadow) {
+        try {
+          for (var k545Hc = root.host; k545Hc; ) {
+            var k545Hn = 0;
+            try { k545Hn = k545Hc.nodeType; } catch (_e545Hn) { break; }
+            if (k545Hn === 9 || k545Hc === globalThis.document) { k502HostIn545 = true; break; }
+            var k545Hp = null;
+            try { k545Hp = k545Hc.parentNode; } catch (_e545Hp) { break; }
+            if (!k545Hp) break;
+            k545Hc = k545Hp;
+          }
+        } catch (_e545Hsh) { k502HostIn545 = false; }
+      }
       // 刀k502：自身链墓碑门——pending 移除不清 parentNode 槽，上判 connected
       // 沿 stale 链升至 document 误走步3；链上命中墓碑即 spec disconnected
       //（removing steps 同步生效），跳过步3 id 域落步4 祖先臂（radio reset 页
@@ -40318,7 +40387,7 @@
       if (typeof _zwK502SameLiveTree === 'function') {
         try { k502Detached502 = !_zwK502SameLiveTree(node, node); } catch (_eK502dt) { k502Detached502 = false; }
       }
-      if ((k502Conn || k502Shadow) && !k502Detached502) {
+      if ((k502Conn || (k502Shadow && k502HostIn545)) && !k502Detached502) {
         // r6 定谳：单一文档域 childNodes 走查即正道——plain 局部槽（container
         // childNodes 移除即同步，zz-k502-diag r4 len=6 实证）与 proxy canonical
         // 物化（HEAD findForm 同通道，form_attribute 93P 钉面）都走 childNodes；
@@ -40327,7 +40396,19 @@
         // 匹配（步3 全局树序语义），已撤。
         // 旧 FIXME（pending 移除 stale 链误走步3）已由上方墓碑门修复。
         var k502Hit = _k502FirstIdAnyTag(root, formId);
-        return k502Hit && k502Hit.localName === 'form' ? k502Hit : null;
+        if (k502Hit && k502Hit.localName === 'form') return k502Hit;
+        // 刀k545：RT 链——entry 非 form 时沿 RT 链下行，链终 form 才存活；
+        // getter 返 **entry 本身**（owner/getter 不对称：owner＝链终由
+        // _zwCeFormOwner117 承载，test6 resetButton.form==fancyForm、test8
+        // input.form==outerFancyForm 双钉面）。链死（RT 未设/未命中/链终非
+        // form）→ null。
+        // https://github.com/WICG/webcomponents/blob/main/proposals/reference-target-explainer.md
+        if (k502Hit) {
+          var _k545Chain = null;
+          try { _k545Chain = _zwRtFormChainEnd545(k502Hit); } catch (_e545kc) { _k545Chain = null; }
+          if (_k545Chain && _k545Chain.localName === 'form') return k502Hit;
+        }
+        return null;
       }
     }
     // 刀k502（r10）：指针臂前移到祖先爬升之前——form owner 是存储槽，祖先携带
@@ -57939,10 +58020,29 @@ return e;
                   if (!fRootIsDoc) {
                     try { fRootIsShadow502 = !!(fRoot && fRoot.nodeType === 11 && fRoot.host); } catch (_e502sr) { fRootIsShadow502 = false; }
                   }
+                  // 刀k545：shadow 域 host 连接门——host 链到文档才步3 id 域成立，
+                  // host 断连即 spec disconnected → 落步4 祖先臂（test6 L190/L198
+                  // 断连 shadow 内 input.form null 钉面；与 _zwCeFormOwner117
+                  // _srHostIn502 门同形）。
+                  // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#reset-the-form-owner
+                  var _fHostIn545 = false;
+                  if (fRootIsShadow502) {
+                    try {
+                      for (var _fh545 = fRoot.host; _fh545; ) {
+                        var _fhn545 = 0;
+                        try { _fhn545 = _fh545.nodeType; } catch (_eFhn545) { break; }
+                        if (_fhn545 === 9 || _fh545 === globalThis.document) { _fHostIn545 = true; break; }
+                        var _fhp545 = null;
+                        try { _fhp545 = _fh545.parentNode; } catch (_eFhp545) { break; }
+                        if (!_fhp545) break;
+                        _fh545 = _fhp545;
+                      }
+                    } catch (_eFsh545) { _fHostIn545 = false; }
+                  }
                   if (fRootIsDoc) {
                     fHit = (typeof globalThis.__zwFormFirstIdAnyTag502 === 'function')
                       ? globalThis.__zwFormFirstIdAnyTag502(formAttr) : null;
-                  } else if (fRootIsShadow502) {
+                  } else if (fRootIsShadow502 && _fHostIn545) {
                     // 刀k502：shadow 域步3 经 shadow root qSA 解析（canonical wrap
                     // 通道与 root.querySelector 同源——shadow childNodes 物化 wrap
                     // 异身份，r2「expected form but got form」定谳）；[id=…] 任意
@@ -57960,15 +58060,19 @@ return e;
                     try { if (!_zwK502SameLiveTree(fHit, proxy)) fHit = null; } catch (_e502lt) {}
                   }
                   if (fHit && String(fHit.tagName || '').toUpperCase() === 'FORM') return fHit;
-                  // DC-2 切片 2（矩阵 form 行，ReflectsHostReadOnly / IsNull 二态）：@form
-                  // 指向 shadow host 且 RT 目标为 form 元素 → 返 host 元素本身；RT 目标非
-                  // form 或 RT 无效 → null（矩阵 IsNull 行与 invalid-id 变体同径）。
-                  var _fRtT = null;
-                  try { _fRtT = _zwRtResolveTarget(fHit); } catch (_eFrRt) { _fRtT = null; }
-                  if (_fRtT && String(_fRtT.tagName || '').toUpperCase() === 'FORM') return fHit;
-                  // 刀k502：connected/shadow 步3 未中即 null（无祖先回落）；真
-                  // disconnected 落下方祖先臂（步4）。
-                  if (fRootIsDoc || fRootIsShadow502) return null;
+                  // 刀k545：RT 链（原 DC-2 切片 2 单跳臂收编扩展）——fHit 非 form
+                  // 时沿 RT 链下行，链终 form 才存活；getter 返 **entry（fHit）本身**
+                  //（test8「input.form==outerFancyForm」/test7 imageInput.form==
+                  // fancyForm 钉面；链终 form 是 owner，不在此返）。链死 → null。
+                  // https://github.com/WICG/webcomponents/blob/main/proposals/reference-target-explainer.md
+                  if (fHit) {
+                    var _fChain545 = null;
+                    try { _fChain545 = _zwRtFormChainEnd545(fHit); } catch (_e545fc) { _fChain545 = null; }
+                    if (_fChain545 && String(_fChain545.tagName || '').toUpperCase() === 'FORM') return fHit;
+                  }
+                  // 刀k502：connected/shadow 步3 未中即 null（无祖先回落）；刀k545 起
+                  // 断连 host 的 shadow 域不再视作 connected——落下方祖先臂（步4）。
+                  if (fRootIsDoc || (fRootIsShadow502 && _fHostIn545)) return null;
                 } else {
                   return null;
                 }

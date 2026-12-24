@@ -19616,6 +19616,20 @@
         function _zwSubmitBtnDefaultAction(sel, handle, asReset) {
           var frm = null;
           try { frm = _makeProxy(sel, handle).form; } catch (_eSf0) { frm = null; }
+          // 刀k545：RT 链端转换——RT 域 `.form` getter 返 entry（host）而非链终
+          // form（owner/getter 不对称），reset/submit 激活目标是 **owner**＝链终
+          // form（test8 两跳 reset、test6 嵌套链 reset 钉面）。getter 值非 form
+          // 时链下行，链终 form 即换；链死保持原值（host 无 zw-form-reset symbol
+          // → 激活行为 no-op，test8「Before reference target change, reset button
+          // doesn't reset」钉面）。
+          // https://github.com/WICG/webcomponents/blob/main/proposals/reference-target-explainer.md
+          try {
+            if (frm && typeof frm === 'object' && String(frm.tagName || '').toUpperCase() !== 'FORM') {
+              var _k545Ce = _zwRtFormChainEnd545(frm);
+              if (_k545Ce && typeof _k545Ce === 'object'
+                  && String(_k545Ce.tagName || '').toUpperCase() === 'FORM') frm = _k545Ce;
+            }
+          } catch (_e545sa) {}
           // 刀k235：声明式 shadow 内 submitter（sel 是 zwsh 地址）——form 属性 idref
           // 指向 shadow 内 form host（event-path.html I 案 form=middleI）时 IDL form
           // getter 全局 id 解析 miss、祖先 walk 不达（form host 非祖先）→ 树作用域
