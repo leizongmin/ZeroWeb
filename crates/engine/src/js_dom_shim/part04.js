@@ -6472,6 +6472,26 @@
               var _ttSinkD = globalThis.__zwTtAttrSinkData(proxy, null, n);
               if (_ttSinkD) v = String(globalThis.__zwTtSinkValue(_ttSinkD.type, value, _ttSinkD.sink));
             }
+            // 刀spvsmp（style-sample 族 style 属性腿）：动态 style 属性 CSP 门——
+            // spec style-src-attr 属性集面（parse 门 gate_style_attributes 只覆盖
+            // 静态 markup，DOM set 车道此前零检查点）。值取 TT sink 管道变换后
+            // 判定（与 inline script TT-变换后-再查同口径）。阻止 → 打包违规
+            // `__zwAttrSpvFromPacked` 元素站 task FIFO 派发（violation 目标 = 属性
+            // 所在元素，断连态照派——style-sample 腿 2 监听在 setAttribute 之后
+            // 同任务注册，task 载体恰达）。CSSOM 写持久化（part05 cssText 反射
+            // →setAttribute）经 `__zwCssomStyleSpvSuspend` 豁免
+            //（inline-style-allowed-while-cloning-objects 判据族：CSSOM 置样式
+            // 不受 style-src-attr 约束）。空值不查（parse 门幂等同口径）。
+            // https://w3c.github.io/webappsec-csp/#directive-style-src-attr
+            if (n === 'style' && v !== ''
+                && typeof globalThis.__zwCspStyleAttrAllowed === 'function'
+                && globalThis.__zwCssomStyleSpvSuspend !== true) {
+              var _saSpvC = '';
+              try { _saSpvC = String(globalThis.__zwCspStyleAttrAllowed(v)); } catch (_eSaSpv) { _saSpvC = '1'; }
+              if (_saSpvC !== '1' && typeof globalThis.__zwAttrSpvFromPacked === 'function') {
+                globalThis.__zwAttrSpvFromPacked(_saSpvC, sel || null, handle || null);
+              }
+            }
             // R3909：option selected 内容属性变更步前半（快照须在写入前取——dirtiness
             // false 时 selectedness 跟随属性增删，翻转即重置所属 select）。
             var _optSelSnap9 = (n === 'selected') ? _zwOptSelAttrPre(sel, handle) : null;
@@ -13616,20 +13636,30 @@
                 if (_r387conn && !_r387frag && _r387cls343 !== 'module' && !_r387typ && !_r387nomod && !_r387forev && _r387src && !(globalThis._zwRanScripts && globalThis._zwRanScripts[child.__zwHandle])) {
                   if (!globalThis._zwRanScripts) globalThis._zwRanScripts = {};
                   globalThis._zwRanScripts[child.__zwHandle] = true;
-                  // s341（html-semantics M2 切片 341）：spec 脚本元素栈——执行窗 push
-                  // 元素身份、finally pop（getter 栈通道 part06；per-document：栈挂
-                  // 当前连接文档。移动出树后 currentScript 仍指原元素——
-                  // moving-between-documents-during-evaluation [2] 断言面）。
-                  // https://html.spec.whatwg.org/multipage/webappapis.html#dom-document-currentscript
-                  var _zwCsDoc341 = globalThis.document;
-                  var _zwCsSt341 = _zwCsDoc341.__zwScriptElStack
-                    || (_zwCsDoc341.__zwScriptElStack = []);
-                  _zwCsSt341.push(child);
-                  try {
-                    // 执行体免门遮蔽（刀㉙返修三g，part15 同类收口）。
-                    (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, _r387src);
-                  } finally {
-                    _zwCsSt341.pop();
+                  // 刀spvsmp（script-sample 族）：直 eval 车道 CSP script-src-elem 门
+                  // （part03 __zwCspMaybeBlockInlineScript）——本章已置（prepare ＝
+                  // already-started 同 part03 阻断臂口径），阻止不 eval、元素站派发
+                  // 在 helper 内。宿主桥缺席恒放行零路径变化。
+                  var _r387Csp = '1';
+                  if (typeof globalThis.__zwCspMaybeBlockInlineScript === 'function') {
+                    _r387Csp = String(globalThis.__zwCspMaybeBlockInlineScript(child, _r387src));
+                  }
+                  if (_r387Csp === '1') {
+                    // s341（html-semantics M2 切片 341）：spec 脚本元素栈——执行窗 push
+                    // 元素身份、finally pop（getter 栈通道 part06；per-document：栈挂
+                    // 当前连接文档。移动出树后 currentScript 仍指原元素——
+                    // moving-between-documents-during-evaluation [2] 断言面）。
+                    // https://html.spec.whatwg.org/multipage/webappapis.html#dom-document-currentscript
+                    var _zwCsDoc341 = globalThis.document;
+                    var _zwCsSt341 = _zwCsDoc341.__zwScriptElStack
+                      || (_zwCsDoc341.__zwScriptElStack = []);
+                    _zwCsSt341.push(child);
+                    try {
+                      // 执行体免门遮蔽（刀㉙返修三g，part15 同类收口）。
+                      (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, _r387src);
+                    } finally {
+                      _zwCsSt341.pop();
+                    }
                   }
                 }
                 // R387b（site-compat baidu-20260929-r1）：**动态 src 脚本加载**——src 型脚本
@@ -13717,12 +13747,28 @@
                           var _zwCsDoc341d = globalThis.document;
                           var _zwCsSt341d = _zwCsDoc341d.__zwScriptElStack
                             || (_zwCsDoc341d.__zwScriptElStack = []);
+                          // 刀spvsmp（script-sample 族）：直 eval 车道 CSP 门（part03
+                          // __zwCspMaybeBlockInlineScript）——阻止不 eval、元素站派发
+                          // 在 helper 内；章按 sel/hdl 落（prepare 即 already-started
+                          // 同 part03 阻断臂口径），后续补写不重触发。
+                          var _s95Csp = '1';
+                          if (typeof globalThis.__zwCspMaybeBlockInlineScript === 'function') {
+                            _s95Csp = String(globalThis.__zwCspMaybeBlockInlineScript(_s95self, _s95Post));
+                          }
+                          if (_s95Csp !== '1') {
+                            if (sel) {
+                              (globalThis._zwScriptStarted = globalThis._zwScriptStarted || {})[sel] = true;
+                            } else if (handle) {
+                              (globalThis._zwRanScripts = globalThis._zwRanScripts || {})[handle] = true;
+                            }
+                          } else {
                           _zwCsSt341d.push(_s95self);
                           try {
                             // 执行体免门遮蔽（刀㉙返修三g，part15 同类收口）。
                             (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, _s95Post);
                           } finally {
                             _zwCsSt341d.pop();
+                          }
                           }
                           // 执行即置位（spec prepare 末段 already started = true）——
                           // 自摘子再补文本不重跑（execution-timing 059 形态）。
@@ -16131,18 +16177,27 @@
                     && !(globalThis._zwRanScripts && globalThis._zwRanScripts[newNode.__zwHandle])) {
                   if (!globalThis._zwRanScripts) globalThis._zwRanScripts = {};
                   globalThis._zwRanScripts[newNode.__zwHandle] = true;
-                  // s341（html-semantics M2 切片 341）：spec 脚本元素栈——insertBefore
-                  // 镜像臂与 R387 appendChild 臂同型 push/pop（getter 栈通道 part06）。
-                  // https://html.spec.whatwg.org/multipage/webappapis.html#dom-document-currentscript
-                  var _zwCsDoc341c = globalThis.document;
-                  var _zwCsSt341c = _zwCsDoc341c.__zwScriptElStack
-                    || (_zwCsDoc341c.__zwScriptElStack = []);
-                  _zwCsSt341c.push(newNode);
-                  try {
-                    // 执行体免门遮蔽（刀㉙返修三g，part15 同类收口）。
-                    (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, _s97ibSrc);
-                  } finally {
-                    _zwCsSt341c.pop();
+                  // 刀spvsmp（script-sample 族）：直 eval 车道 CSP 门（part03
+                  // __zwCspMaybeBlockInlineScript）——阻止不 eval、元素站派发在
+                  // helper 内；本章已置＝already-started 同 R387 臂口径。
+                  var _s97ibCsp = '1';
+                  if (typeof globalThis.__zwCspMaybeBlockInlineScript === 'function') {
+                    _s97ibCsp = String(globalThis.__zwCspMaybeBlockInlineScript(newNode, _s97ibSrc));
+                  }
+                  if (_s97ibCsp === '1') {
+                    // s341（html-semantics M2 切片 341）：spec 脚本元素栈——insertBefore
+                    // 镜像臂与 R387 appendChild 臂同型 push/pop（getter 栈通道 part06）。
+                    // https://html.spec.whatwg.org/multipage/webappapis.html#dom-document-currentscript
+                    var _zwCsDoc341c = globalThis.document;
+                    var _zwCsSt341c = _zwCsDoc341c.__zwScriptElStack
+                      || (_zwCsDoc341c.__zwScriptElStack = []);
+                    _zwCsSt341c.push(newNode);
+                    try {
+                      // 执行体免门遮蔽（刀㉙返修三g，part15 同类收口）。
+                      (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, _s97ibSrc);
+                    } finally {
+                      _zwCsSt341c.pop();
+                    }
                   }
                 } else if (!_s97ibFrag && !_s97ibNomod
                            && !(globalThis._zwRanScripts && globalThis._zwRanScripts[newNode.__zwHandle])

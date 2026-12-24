@@ -13175,6 +13175,7 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
                     0,
                     None,
                     0,
+                    None,
                 ));
                 continue;
             }

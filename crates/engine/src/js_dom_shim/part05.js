@@ -5834,7 +5834,15 @@
     var writeStyleAttr = function () {
       var node = hostEl();
       if (!node || typeof node.setAttribute !== 'function') return;
-      try { node.setAttribute('style', cssTextOf()); } catch (_eStyleWrite) {}
+      // 刀spvsmp：CSSOM 写持久化豁免窗——style-src-attr 不约束 CSSOM 置样式
+      //（inline-style-allowed-while-cloning-objects 判据族：el.style.* 写入不产生
+      // style 属性违规）；part04 setAttribute 陷阱的 style 属性 CSP 门经本旗豁免
+      //（finally 复位，异常窗不泄漏）。FIXME(compat)：style.cssText 直接赋值的
+      // SPV 面语料无驱动页，与 CSSOM 属性写同窗豁免挂账。
+      try {
+        globalThis.__zwCssomStyleSpvSuspend = true;
+        node.setAttribute('style', cssTextOf());
+      } catch (_eStyleWrite) {} finally { globalThis.__zwCssomStyleSpvSuspend = false; }
     };
     var kebab = function (name) {
       return String(name).replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
@@ -26793,6 +26801,15 @@
         if (!src377) return;
         if (!globalThis._zwRanScripts) globalThis._zwRanScripts = {};
         globalThis._zwRanScripts[scriptHandle] = true;
+        // 刀spvsmp（script-sample 族）：直 eval 车道 CSP 门（part03
+        // __zwCspMaybeBlockInlineScript）——本章已置＝already-started，阻止不
+        // eval、元素站派发在 helper 内。元素形按 handle 反查（R387/s97ib 回落
+        // 臂、R321 克隆插入、insertAdjacent 三调用方共享本单点）。
+        var _r377El = (typeof _makeProxy === 'function') ? _makeProxy(null, scriptHandle) : null;
+        if (_r377El && typeof globalThis.__zwCspMaybeBlockInlineScript === 'function'
+            && String(globalThis.__zwCspMaybeBlockInlineScript(_r377El, src377)) !== '1') {
+          return;
+        }
         // 执行体免门遮蔽（刀㉙返修三g，part15 同类收口）。
         (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, src377);
       } catch (_e377run) {
@@ -27572,10 +27589,48 @@
           if (_s4pSrc && !(globalThis._zwRanScripts && globalThis._zwRanScripts[_s4pN.__zwHandle])) {
             if (!globalThis._zwRanScripts) globalThis._zwRanScripts = {};
             globalThis._zwRanScripts[_s4pN.__zwHandle] = true;
-            // 执行体免门遮蔽（刀㉙返修三g，part15 同类收口）。
-            (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, _s4pSrc);
+            // 刀spvsmp（script-sample 族）：直 eval 车道 CSP 门（part03
+            // __zwCspMaybeBlockInlineScript）——阻止不 eval、元素站派发在 helper
+            // 内；本章已置＝already-started 同 part03 阻断臂口径。
+            var _s4pCsp = '1';
+            if (typeof globalThis.__zwCspMaybeBlockInlineScript === 'function') {
+              _s4pCsp = String(globalThis.__zwCspMaybeBlockInlineScript(_s4pN, _s4pSrc));
+            }
+            if (_s4pCsp === '1') {
+              // 执行体免门遮蔽（刀㉙返修三g，part15 同类收口）。
+              (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, _s4pSrc);
+            }
           }
         } catch (_eS4p) {}
+      }
+      // 刀spvsmp（style-sample 族）：STYLE 元素 append 变参车道 style block 更新触发
+      // ——appendChild trap s162 臂（part04）同型对偶：`head.append(sty)` 形此前本
+      // 车道零触发＝CSP SPV 零派发（style-sample 腿 1 根因）。触发走 setTimeout(0)
+      // ——spec update a style block 本身排队任务（relevant mutations → queue a
+      // task），且 append 同步窗内页面侧 isConnected 尚未物化（v23 探针 conn=false
+      // 实证），deferred tick 连接判真、连接门放行。去重/type/连接门在 helper
+      //（part03 _zwStyleBlockQueueUpdate，queue='1' created 车道——阻止臂 wire 入队
+      // SPV＋现地清空文本＋async 臂 error 事件）；文本读 elObj 兜底（R368 盖章
+      // plain 子镜像同 part04 注记）。insertAdjacent 车道已有 R377 邻接臂，不扩。
+      // https://html.spec.whatwg.org/multipage/semantics.html#update-a-style-block
+      for (var _s162pI = 0; _s162pI < added.length; _s162pI++) {
+        var _s162pN = added[_s162pI];
+        if (!_s162pN || typeof _s162pN !== 'object' || !_s162pN.__zwHandle) continue;
+        try {
+          if (String(_s162pN.tagName || '').toUpperCase() !== 'STYLE') continue;
+          if (typeof globalThis._zwStyleBlockQueueUpdate !== 'function') continue;
+          var _s162pSel = _s162pN.__zwSelector || null;
+          var _s162pHdl = !_s162pSel ? (_s162pN.__zwHandle || null) : null;
+          if (_s162pSel || _s162pHdl) {
+            setTimeout((function (_s162pS, _s162pH, _s162pE) {
+              return function () {
+                try {
+                  globalThis._zwStyleBlockQueueUpdate(_s162pS, _s162pH, false, _s162pE);
+                } catch (_eS162pt) {}
+              };
+            })(_s162pSel, _s162pHdl, _s162pN), 0);
+          }
+        } catch (_eS162p) {}
       }
     }
     return added;

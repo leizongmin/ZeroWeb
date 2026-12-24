@@ -491,6 +491,11 @@ struct PendingCspStyleViolation {
     /// 元素站 selector（security-hardening M2-s8——运行时 img：createElement 产物
     /// 携带 `__zwSelector`，querySelector 解析目标元素）。
     target_selector: Option<String>,
+    /// 刀spvsmp（style-sample 族）：元素站 handle（createElement 产物插入后仍
+    /// handle-keyed——无 `__zwSelector`，querySelector 不可达；派发侧以
+    /// `targetKeyHandle` 直传元素站，`__zw_dispatch_securitypolicyviolation`
+    /// key 分支消费）。selector 在场时忽略（selector 优先）。
+    target_handle: Option<String>,
     /// 外链 stylesheet 附带 link error 事件（abs href）。
     link_error: Option<String>,
     /// s412：被阻止的声明式 CSS module（`<style type=module>`）附带 error 事件
@@ -507,6 +512,11 @@ struct PendingCspStyleViolation {
     /// 脸面无真响应，runner 恒 200 服役形；FIXME: 真实响应状态随 fetch 管线
     /// 接入）；其余面 0（旧形）。
     status_code: u16,
+    /// 刀spvsmp（script-sample 族）：SPV sample 字段（inline style 文本前 40 字符
+    /// ——'report-sample' 门控由入队侧预裁）。None ＝ 无 sample 段（生成器省略
+    /// 字段，既有页面 e.sample 默认 '' 零变化）；Some("") ＝ 政策无 opt-in 的
+    /// no-opt-in 断言面。
+    sample: Option<String>,
 }
 
 /// security-hardening M2-s2：被 CSP 阻止的 markup img（刀imgwild 起携违规面字段
@@ -547,12 +557,14 @@ impl zero_engine::ws_bridge::WsHost for CspGateWsHost {
                     target_tag: String::new(),
                     target_ordinal: usize::MAX,
                     target_selector: None,
+                    target_handle: None,
                     link_error: None,
                     style_error: false,
                     line: 0,
                     column: 0,
                     source_file: None,
                     status_code: 0,
+                    sample: None,
                 });
             }
             self.emitter.emit(
@@ -1337,6 +1349,7 @@ impl WebView {
                     target_tag: "style".to_string(),
                     target_ordinal: ordinal,
                     target_selector: None,
+                    target_handle: None,
                     link_error: None,
                     // 刀rpcsp-ss2：error 面扩至全部被阻 style——语料判据
                     // style-src-error-event-fires t2 / nonce-blocked-error-event
@@ -1348,6 +1361,7 @@ impl WebView {
                     column: 0,
                     source_file: None,
                     status_code: 0,
+                    sample: None,
                 });
                 first_of_element = false;
             }
@@ -1462,12 +1476,14 @@ impl WebView {
                     target_tag: info.tag.clone(),
                     target_ordinal: info.tag_ordinal,
                     target_selector: None,
+                    target_handle: None,
                     link_error: None,
                     style_error: false,
                     line: 0,
                     column: 0,
                     source_file: None,
                     status_code: 0,
+                    sample: None,
                 },
             ));
         }
@@ -2175,12 +2191,14 @@ impl WebView {
                     target_tag: "link".to_string(),
                     target_ordinal: link_ordinal,
                     target_selector: None,
+                    target_handle: None,
                     link_error: Some(fetch_url.clone()),
                     style_error: false,
                     line: 0,
                     column: 0,
                     source_file: None,
                     status_code: 0,
+                    sample: None,
                 });
                 continue;
             }
@@ -5285,12 +5303,14 @@ impl WebView {
                                 target_tag: String::new(),
                                 target_ordinal: usize::MAX,
                                 target_selector: selector,
+                                target_handle: None,
                                 link_error: None,
                                 style_error: false,
                                 line: v_line,
                                 column: v_column,
                                 source_file: v_source,
                                 status_code: 200,
+                                sample: None,
                             });
                         }
                         "1".to_string()
@@ -5544,12 +5564,14 @@ impl WebView {
                                 target_tag: String::new(),
                                 target_ordinal: usize::MAX,
                                 target_selector: None,
+                                target_handle: None,
                                 link_error: None,
                                 style_error: false,
                                 line: 0,
                                 column: 0,
                                 source_file: None,
                                 status_code: 200,
+                                sample: None,
                             });
                         }
                         "1".to_string()
@@ -5651,13 +5673,17 @@ impl WebView {
         );
         // 刀rpcsp-ss2：动态 style-src 检查点（`__zwCspStyleElemCheck` 原生回调——
         // shim 动态车道同步查询 elem 链：createElement link 注入、@import 内层取回、
-        // createElement style 注入。入参 (nonce, url, text, queue)：url 非空走
-        // resolved_url 臂（link sheet / 取回源），否则 text 非空走 inline hash 臂
-        // （sha256 原文，与 parse 门同口径）；queue='1' 时阻止即 violation 入共享
-        // 队列（document 站——run 尾统一派发，同 img/connect 形），queue 缺省纯
-        // 查询（docwrite 车道登记判读用——SPV 所有权在宿主 re-extract 门，双查
-        // 双派形）。阻止返 '1'、放行返 '0'。快照随文档代际更新（同 img/connect
-        // 检查快照口径）。
+        // createElement style 注入。入参 (nonce, url, text, queue[, sel, handle])：
+        // url 非空走 resolved_url 臂（link sheet / 取回源），否则 text 非空走 inline
+        // hash 臂（sha256 原文，与 parse 门同口径）；queue='1' 时阻止即 violation 入
+        // 共享队列（run 尾统一派发，同 img/connect 形），queue 缺省纯查询（docwrite
+        // 车道登记判读用——SPV 所有权在宿主 re-extract 门，双查双派形）。阻止返 '1'、
+        // 放行返 '0'。快照随文档代际更新（同 img/connect 检查快照口径）。
+        // 刀spvsmp（style-sample 族）：第 5/6 参 = 检查点现场元素 key（__zwSelector/
+        // __zwHandle，createElement style 注入车道传入）——在场且 inline 臂被阻时
+        // 入队条目带 target_selector（元素站，style-sample 断言 target = style 元素）
+        // ＋sample（inline 文本前 40 字符，'report-sample' 门控；URL 臂无 sample）。
+        // 缺席（@import/link 车道既有四参调用）维持 document 站无 sample 旧形。
         // https://w3c.github.io/webappsec-csp/#should-block-style-elem
         let stylecheck_csp_ctx = self.config.csp_enforcement.then(|| self.security_context.clone());
         let stylecheck_page_url = std::sync::Arc::clone(&self.page_url_wire);
@@ -5672,6 +5698,8 @@ impl WebView {
                 let url = args.get(1).map(String::as_str).filter(|s| !s.is_empty());
                 let text = args.get(2).cloned().unwrap_or_default();
                 let queue = args.get(3).map(String::as_str) == Some("1");
+                let target_sel = args.get(4).map(String::as_str).filter(|s| !s.is_empty());
+                let target_hdl = args.get(5).map(String::as_str).filter(|s| !s.is_empty());
                 let page = stylecheck_page_url.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 let violation = if let Some(src) = url {
                     let abs = zero_engine::resolve_document_url(&page, src);
@@ -5687,22 +5715,72 @@ impl WebView {
                     return "0".to_string();
                 };
                 if queue && let Ok(mut q) = stylecheck_violations.lock() {
+                    let wants_sample = url.is_none()
+                        && v.original_policy
+                            .split_whitespace()
+                            .any(|t| t.trim_end_matches(';') == "'report-sample'");
+                    let sample = if wants_sample {
+                        Some(text.chars().take(40).collect::<String>())
+                    } else {
+                        None
+                    };
                     q.push(PendingCspStyleViolation {
                         effective_directive: v.effective_directive,
                         blocked_uri: v.blocked_uri,
                         original_policy: v.original_policy,
                         target_tag: String::new(),
                         target_ordinal: usize::MAX,
-                        target_selector: None,
+                        target_selector: target_sel.map(|s| s.to_string()),
+                        target_handle: target_hdl.map(|s| s.to_string()),
                         link_error: None,
                         style_error: false,
                         line: 0,
                         column: 0,
                         source_file: None,
                         status_code: 0,
+                        sample,
                     });
                 }
                 "1".to_string()
+            }),
+        );
+        // 刀spvsmp（style-sample 族 style 属性腿）：动态 style 属性 CSP 检查桥——
+        // shim part04 setAttribute 陷阱对 `style` 名同步查询（CSP3 §6.6.2.6
+        // style-src-attr 属性集面——parse 门 [`Self::gate_style_attributes`] 只覆盖
+        // 静态 markup，DOM set 车道此前零检查点）。入参 (value)＝属性值原文；
+        // 返 '1' 放行，阻止返打包违规
+        // `"0\x1f<directive>\x1f<policy>\x1f<blockedURI>\x1f<sample>"`（shim
+        // `__zwAttrSpvFromPacked` 元素站 task FIFO 派发）。sample ＝ 属性值前 40
+        // 字符（'report-sample' 门控——style-sample / -no-opt-in 断言面）。无文档级
+        // CSP 早退（非 CSP 页零 sha256 零路径）。
+        // https://w3c.github.io/webappsec-csp/#directive-style-src-attr
+        let styleattr_csp_ctx = self.security_context.clone();
+        sandbox.register_callback(
+            "__zwCspStyleAttrAllowed",
+            Box::new(move |args: &[String]| -> String {
+                let value = args.first().map(String::as_str).unwrap_or("");
+                if !styleattr_csp_ctx.has_document_csp() || value.is_empty() {
+                    return "1".to_string();
+                }
+                let attr_hash = zero_security::csp::script_hash_sha256_base64(value);
+                match styleattr_csp_ctx.check_style_attr(Some(&attr_hash)) {
+                    None => "1".to_string(),
+                    Some(violation) => {
+                        let wants_sample = violation
+                            .original_policy
+                            .split_whitespace()
+                            .any(|t| t.trim_end_matches(';') == "'report-sample'");
+                        let sample = if wants_sample {
+                            value.chars().take(40).collect::<String>()
+                        } else {
+                            String::new()
+                        };
+                        format!(
+                            "0\x1f{}\x1f{}\x1f{}\x1f{}",
+                            violation.effective_directive, violation.original_policy, violation.blocked_uri, sample
+                        )
+                    }
+                }
             }),
         );
         if let Some(fetch_handler) = self.fetch_handler.clone() {
@@ -6298,12 +6376,14 @@ impl WebView {
                                 target_tag: String::new(),
                                 target_ordinal: usize::MAX,
                                 target_selector: None,
+                                target_handle: None,
                                 link_error: None,
                                 style_error: false,
                                 line: 0,
                                 column: 0,
                                 source_file: None,
                                 status_code: 0,
+                                sample: None,
                             });
                         }
                         return String::new();
@@ -6401,10 +6481,25 @@ impl WebView {
                         creator_trusted,
                     ) {
                         None => "1".to_string(),
-                        Some(violation) => format!(
-                            "0\u{1f}{}\u{1f}{}\u{1f}{}",
-                            violation.effective_directive, violation.original_policy, violation.blocked_uri
-                        ),
+                        Some(violation) => {
+                            // 刀spvsmp（script-sample 族）：sample 段随打包（'0\x1f' 打包
+                            // 可选第 5 段）——CSP3 §create-violation-for-inline-script：
+                            // 政策含 'report-sample' 时取执行体前 40 字符，否则空串
+                            //（script-sample / script-sample-no-opt-in 断言面）。
+                            let wants_sample = violation
+                                .original_policy
+                                .split_whitespace()
+                                .any(|t| t.trim_end_matches(';') == "'report-sample'");
+                            let sample = if wants_sample {
+                                code.chars().take(40).collect::<String>()
+                            } else {
+                                String::new()
+                            };
+                            format!(
+                                "0\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
+                                violation.effective_directive, violation.original_policy, violation.blocked_uri, sample
+                            )
+                        }
                     }
                 }),
             );
@@ -6454,10 +6549,24 @@ impl WebView {
                     let url = args.first().map(String::as_str).unwrap_or("");
                     match csp_jsurl_ctx.check_javascript_url(url) {
                         None => "1".to_string(),
-                        Some(violation) => format!(
-                            "0\u{1f}{}\u{1f}{}\u{1f}{}",
-                            violation.effective_directive, violation.original_policy, violation.blocked_uri
-                        ),
+                        Some(violation) => {
+                            // 刀spvsmp（script-sample 族 iframe javascript: 腿）：sample =
+                            // URL 串原文前 40 字符（CSP3 §create-violation-for-javascript-url
+                            // ——语料断言 sample 即完整 src 串，'report-sample' 门控）。
+                            let wants_sample = violation
+                                .original_policy
+                                .split_whitespace()
+                                .any(|t| t.trim_end_matches(';') == "'report-sample'");
+                            let sample = if wants_sample {
+                                url.chars().take(40).collect::<String>()
+                            } else {
+                                String::new()
+                            };
+                            format!(
+                                "0\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
+                                violation.effective_directive, violation.original_policy, violation.blocked_uri, sample
+                            )
+                        }
                     }
                 }),
             );
@@ -6918,6 +7027,7 @@ impl WebView {
                     column,
                     None,
                     0,
+                    None,
                 );
                 let _ = sandbox.execute(&snippet);
                 continue;
@@ -7629,12 +7739,14 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                                 target_tag: String::new(),
                                 target_ordinal: usize::MAX,
                                 target_selector: None,
+                                target_handle: None,
                                 link_error: None,
                                 style_error: false,
                                 line: 0,
                                 column: 0,
                                 source_file: None,
                                 status_code: 0,
+                                sample: None,
                             });
                         }
                         "1".to_string()
@@ -8061,6 +8173,7 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                     0,
                     None,
                     200,
+                    None,
                 ));
             }
         }
@@ -8098,6 +8211,7 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                     item.column,
                     item.source_file.as_deref(),
                     item.status_code,
+                    item.sample.as_deref(),
                 );
                 // 元素站 target 经通用 tag/ordinal 形态传参（scriptOrdinal=usize::MAX
                 // 即「无 script ordinal」哨兵，shim 侧以 targetTag 优先）。
@@ -8105,6 +8219,15 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                     snippet.replacen(
                         "scriptOrdinal:18446744073709551615,",
                         &format!("targetSelector:'{}',", escape_js_selector(selector)),
+                        1,
+                    )
+                } else if let Some(handle) = &item.target_handle {
+                    // 刀spvsmp（style-sample 族）：handle-keyed 元素（createElement 产物
+                    // 插入后无 __zwSelector，querySelector 不可达）——key 直传元素站
+                    //（shim key 分支 _elKey 反解 '@'+handle，先于 selector/tag 臂）。
+                    snippet.replacen(
+                        "scriptOrdinal:18446744073709551615,",
+                        &format!("targetKeyHandle:'{}',", escape_js_selector(handle)),
                         1,
                     )
                 } else {

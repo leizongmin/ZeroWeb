@@ -8943,6 +8943,45 @@
         }
       }
     }
+    // 刀spvsmp（script-sample 族 iframe javascript: 腿）：javascript: src CSP 门——
+    // frame-src 导航检查臂上方显式排除 javascript:（导航型 inline 判定归
+    // script-src-elem 链，非 frame-src）。spec：navigate 到 javascript: URL 前跑
+    // 「Should inline behavior be blocked by Content Security Policy?」（CSP3
+    // §should-block-inline——hash 输入＝整条 URL 串含 scheme 前缀，与锚导航面
+    // `__zwCspJsUrlAllowed` 同桥；_r115Src＝src 内容属性原文，IDL setter 反射写
+    // raw 值）。阻止 → 不装载不执行（帧保持既有文档，同 frame-src 阻止臂 cache
+    // 恢复形；load 不派——同臂防护性省略近似）＋violation 元素站派发（target =
+    // iframe 元素——reload 路径 flags.__zwFrameEl 刀fa3 章直取；插入路径
+    // contentWindow getter 首建无章，按 frameKey 反解（`_elKey` handle 形 '@<h>'
+    // 前缀；plain 帧合成键无章 → 缺省 document 站回落）；sample = URL 串原文前
+    // 40 字，宿主按 'report-sample' 预裁——script-sample 腿 3 断言 e.sample =
+    // 完整 src 串、no-opt-in 断言 ''）。放行/无政策恒 '1' → 落既有 no-src 静默
+    // 近似零变化（javascript: 体执行面另族挂账——iframe_javascript_url_* 语料）。
+    // https://w3c.github.io/webappsec-csp/#should-block-inline
+    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#javascript-protocol
+    if (_r115Src && _r115Src.indexOf('javascript:') === 0
+        && typeof globalThis.__zwCspJsUrlAllowed === 'function') {
+      var _jsUrlChk = '1';
+      try { _jsUrlChk = String(globalThis.__zwCspJsUrlAllowed(_r115Src)); } catch (_eJsUrlChk) { _jsUrlChk = '1'; }
+      if (_jsUrlChk !== '1') {
+        if (_fsPrev) {
+          _iframeDocCache[frameKey] = _fsPrev;
+        } else {
+          delete _iframeDocCache[frameKey];
+        }
+        var _jsFrameEl = (flags && flags.__zwFrameEl) || null;
+        var _jsElSel = null, _jsElHdl = null;
+        try { _jsElSel = (_jsFrameEl && _jsFrameEl.__zwSelector) || null; } catch (_eJsSel) { _jsElSel = null; }
+        try { _jsElHdl = (_jsFrameEl && _jsFrameEl.__zwHandle) || null; } catch (_eJsHdl) { _jsElHdl = null; }
+        if (!_jsElSel && !_jsElHdl && String(frameKey).indexOf('@') === 0) {
+          _jsElHdl = String(frameKey).slice(1);
+        }
+        if (typeof globalThis.__zwAttrSpvFromPacked === 'function') {
+          globalThis.__zwAttrSpvFromPacked(_jsUrlChk, _jsElSel, _jsElHdl);
+        }
+        return _r115Entry;
+      }
+    }
     // 刀㊸（wptfyi-dom s10k43）face B：data:/blob: src 先截臂——host `__zw_fetch`
     // 是 http(s) 桥：data:/blob: 落 fetch 分支无 wire 永挂 pending（data 帧
     // cd=null 直证）/空 text/plain wire（blob 帧 <pre> 壳直证）。先截命中即走

@@ -16010,21 +16010,31 @@
                 var _dwsVcsp = String(globalThis.__zwCspInlineScriptAllowed(_dwsNcsp, _dwsExecText, '0', '1'));
                 if (_dwsVcsp !== '1') {
                   _dwsDone[_dwsWm] = true;
-                  var _dwsPcsp = _dwsVcsp.split('\u001f');
-                  setTimeout(function () {
-                    try {
-                      var duW = '';
-                      try { duW = String(globalThis.document && globalThis.document.documentURI || ''); } catch (_eDuW) {}
-                      globalThis.__zw_dispatch_securitypolicyviolation({
-                        documentURI: duW,
-                        effectiveDirective: _dwsPcsp[1] || 'script-src-elem',
-                        violatedDirective: _dwsPcsp[1] || 'script-src-elem',
-                        originalPolicy: _dwsPcsp[2] || '',
-                        blockedURI: _dwsPcsp[3] || 'inline',
-                        disposition: 'enforce'
-                      });
-                    } catch (_eDwVcsp) {}
-                  }, 0);
+                  // 刀spvsmp（script-sample 族）：派发升级走 `__zwAttrSpvFromPacked`
+                  // （同 part03 刀㊘ 门升级形）——sample 段透传＋元素站 target
+                  //（_dwsEl 章 key 在场时；docwrite 产物 script 元素）。
+                  if (typeof globalThis.__zwAttrSpvFromPacked === 'function') {
+                    var _dwsSelCsp = null, _dwsHdlCsp = null;
+                    try { _dwsSelCsp = _dwsEl.__zwSelector || null; } catch (_eDwSelCsp) { _dwsSelCsp = null; }
+                    try { _dwsHdlCsp = _dwsEl.__zwHandle || null; } catch (_eDwHdlCsp) { _dwsHdlCsp = null; }
+                    globalThis.__zwAttrSpvFromPacked(_dwsVcsp, _dwsSelCsp, _dwsHdlCsp);
+                  } else {
+                    var _dwsPcsp = _dwsVcsp.split('\u001f');
+                    setTimeout(function () {
+                      try {
+                        var duW = '';
+                        try { duW = String(globalThis.document && globalThis.document.documentURI || ''); } catch (_eDuW) {}
+                        globalThis.__zw_dispatch_securitypolicyviolation({
+                          documentURI: duW,
+                          effectiveDirective: _dwsPcsp[1] || 'script-src-elem',
+                          violatedDirective: _dwsPcsp[1] || 'script-src-elem',
+                          originalPolicy: _dwsPcsp[2] || '',
+                          blockedURI: _dwsPcsp[3] || 'inline',
+                          disposition: 'enforce'
+                        });
+                      } catch (_eDwVcsp) {}
+                    }, 0);
+                  }
                   _dwsWm++;
                   continue;
                 }

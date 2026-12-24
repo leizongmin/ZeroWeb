@@ -8226,21 +8226,32 @@
           } else if (_hdl109 != null) {
             (globalThis._zwRanScripts = globalThis._zwRanScripts || {})[_hdl109] = true;
           }
-          var _cspP109 = _cspV109.split('\u001f');
-          setTimeout(function () {
-            try {
-              var duC = '';
-              try { duC = String(globalThis.document && globalThis.document.documentURI || ''); } catch (_eDuC) {}
-              globalThis.__zw_dispatch_securitypolicyviolation({
-                documentURI: duC,
-                effectiveDirective: _cspP109[1] || 'script-src-elem',
-                violatedDirective: _cspP109[1] || 'script-src-elem',
-                originalPolicy: _cspP109[2] || '',
-                blockedURI: _cspP109[3] || 'inline',
-                disposition: 'enforce'
-              });
-            } catch (_eCspV109) {}
-          }, 0);
+          // 刀spvsmp（script-sample 族）：派发升级走 `__zwAttrSpvFromPacked`——
+          // ①sample 段随打包透传（宿主按 'report-sample' 预裁前 40 字——
+          // script-sample 断言 e.sample = 执行体原文，no-opt-in 断言 ''）；
+          // ②元素站 target（_sel109/_hdl109 检查点现场 key——script-sample 腿 1
+          // waitForViolation(s) 断言监听在 script 元素上；旧 doc 站派发不达
+          // 元素监听）。setTimeout(0) task FIFO 队列契约不变（刀㉘ 同队列）。
+          // https://w3c.github.io/webappsec-csp/#create-violation-for-inline-script
+          if (typeof globalThis.__zwAttrSpvFromPacked === 'function') {
+            globalThis.__zwAttrSpvFromPacked(_cspV109, _sel109, _hdl109);
+          } else {
+            var _cspP109 = _cspV109.split('\u001f');
+            setTimeout(function () {
+              try {
+                var duC = '';
+                try { duC = String(globalThis.document && globalThis.document.documentURI || ''); } catch (_eDuC) {}
+                globalThis.__zw_dispatch_securitypolicyviolation({
+                  documentURI: duC,
+                  effectiveDirective: _cspP109[1] || 'script-src-elem',
+                  violatedDirective: _cspP109[1] || 'script-src-elem',
+                  originalPolicy: _cspP109[2] || '',
+                  blockedURI: _cspP109[3] || 'inline',
+                  disposition: 'enforce'
+                });
+              } catch (_eCspV109) {}
+            }, 0);
+          }
           return;
         }
       }
@@ -8435,6 +8446,57 @@
   // sel 形臂经 globalThis 守卫调用（_zwPrepareSrcScript 同款顶层导出模式；
   // part01 _mo_notify 臂经作用域链裸呼不受影响）。
   globalThis._zwScriptMaybeStartDynamic = _zwScriptMaybeStartDynamic;
+
+  // 刀spvsmp（script-sample 族）：直 eval 车道共享 CSP script-src-elem 门——
+  // R387 appendChild / s95 补文本 / s97ib insertBefore / R377 registry / s4p
+  // append 变参五臂对 classic 内联脚本同步 eval（prepare 同步求值语义），此前
+  // 绕过刀㉘门（门仅在 _zwScriptMaybeStartDynamic 内，五臂抢先置 run-once 章
+  // 令该函数 already-started 早退＝无检查无派发；script-sample 腿 1 根因——
+  // 本仓 solo 定谳 eval at _appendVariadic 栈帧）。本 helper 由五臂 eval 前调：
+  // 返 '1' 放行；阻止返打包违规（宿主 sample 段按 'report-sample' 预裁）并
+  // 元素站派发（__zwAttrSpvFromPacked；缺席回落 doc 站手派同刀㉘ fallback 形）。
+  // creator 信任快照＝调用窗 currentScript（spec creator script；R387/s4p 的
+  // 脚本元素栈 push 在 eval 窗，本检查时点为外层 appending script，同义）。
+  // 宿主桥缺席恒 '1'（engine 钉测直驱沙箱零路径变化）。
+  // https://w3c.github.io/webappsec-csp/#create-violation-for-inline-script
+  globalThis.__zwCspMaybeBlockInlineScript = function (el, code) {
+    if (typeof globalThis.__zwCspInlineScriptAllowed !== 'function') return '1';
+    var _cspMN = '';
+    try { _cspMN = String(el.getAttribute('nonce') || ''); } catch (_eCspMN) {}
+    var _cspMT = '0';
+    try {
+      _cspMT = !!(globalThis.document && globalThis.document.currentScript) ? '1' : '0';
+    } catch (_eCspMT) {}
+    var _cspMV = '1';
+    try {
+      _cspMV = String(globalThis.__zwCspInlineScriptAllowed(_cspMN, String(code), _cspMT));
+    } catch (_eCspMV) { _cspMV = '1'; }
+    if (_cspMV === '1') return '1';
+    var _cspMSel = null, _cspMHdl = null;
+    try { _cspMSel = el.__zwSelector != null ? el.__zwSelector : null; } catch (_eCspMS) {}
+    try { _cspMHdl = el.__zwHandle != null ? el.__zwHandle : null; } catch (_eCspMH) {}
+    if (typeof globalThis.__zwAttrSpvFromPacked === 'function') {
+      globalThis.__zwAttrSpvFromPacked(_cspMV, _cspMSel, _cspMHdl);
+    } else {
+      var _cspMP = _cspMV.split('\u001f');
+      setTimeout(function () {
+        try {
+          var duM = '';
+          try { duM = String(globalThis.document && globalThis.document.documentURI || ''); } catch (_eDuM) {}
+          globalThis.__zw_dispatch_securitypolicyviolation({
+            documentURI: duM,
+            effectiveDirective: _cspMP[1] || 'script-src-elem',
+            violatedDirective: _cspMP[1] || 'script-src-elem',
+            originalPolicy: _cspMP[2] || '',
+            blockedURI: _cspMP[3] || 'inline',
+            sample: _cspMP[4] || '',
+            disposition: 'enforce'
+          });
+        } catch (_eCspMD) {}
+      }, 0);
+    }
+    return _cspMV;
+  };
 
   // s110（html-semantics M2 切片 110）：s96 外链 prepare 家族迁至本层——原定义在
   // 元素实例闭包内、导出点在闭包体尾，导出随首个实例创建才生效；早触发页
@@ -10742,7 +10804,15 @@
         }
         var _dgBlocked = false;
         try {
-          _dgBlocked = String(__zwCspStyleElemCheck(_dgNonce, '', _dgText, queue ? '1' : '0') || '0') === '1';
+          // 刀spvsmp（style-sample 族）：第 5/6 参 = 元素 __zwSelector/__zwHandle（wire
+          // 入队条目带 target_selector/target_handle——run 尾 drain 派发：selector 在场
+          // querySelector 解析；handle-only 元素（createElement 产物插入后仍
+          // handle-keyed，v24 探针 sel=null 实证）走 targetKeyHandle key 直传元素站，
+          // style-sample 断言监听在 style 元素上）。@import/link 车道既有四参调用不传
+          // ——宿主缺省 document 站旧形零变化。
+          _dgBlocked = String(__zwCspStyleElemCheck(_dgNonce, '', _dgText, queue ? '1' : '0',
+            sel != null ? String(sel) : '',
+            handle != null ? String(handle) : '') || '0') === '1';
         } catch (_eDgCk) { _dgBlocked = false; }
         if (_dgBlocked) {
           _zwStyleCspBlocked[_dgKey] = true;
