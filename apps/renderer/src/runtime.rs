@@ -1342,6 +1342,7 @@ impl RendererRuntime {
         // end_script_batch 渲染，T68 返修边界）——timer/异步回调驱动窗的
         // 无痕空隙分解面。mark 关闭时零行为差。
         let mutation_t0 = Instant::now();
+        let async_pending = self.js_worker.has_pending_async_callbacks();
         let changed = text_metrics::with_measure_ctx_opt(&font_loader, font_id, || {
             let mut ctx = PageScriptContext {
                 html: &mut self.cached_html,
@@ -1363,6 +1364,16 @@ impl RendererRuntime {
             }
             changed
         });
+        // iframe 子文档落定往往不改父 HTML，drain 会报未变更。收集到新文档后仍须发布。
+        // 无 iframe 的页面跳过收集脚本，避免每个 timer 节拍都进 JS worker。
+        let iframe_changed = async_pending
+            && self.cached_html.to_ascii_lowercase().contains("iframe")
+            && self.webview.as_mut().is_some_and(|wv| {
+                text_metrics::with_measure_ctx_opt(&font_loader, font_id, || {
+                    wv.repaint_if_iframe_paint_documents_changed()
+                })
+            });
+        let changed = changed || iframe_changed;
         if crate::js_worker::nav_phase_mark_enabled() {
             crate::js_worker::nav_phase_mark_line(&crate::js_worker::phase_mark_line(&format!(
                 "mutationrender elapsed_ms={}",
@@ -5403,14 +5414,20 @@ fn publish_render_with_layout(
     // （FIFO、不被 latest-wins 替换）先于帧发送，帧本体置空——否则超大全页
     // 图片帧被 transport 64MiB 帧上限整体拒绝且 key 永不标记 sent，每次 publish
     // 全量重试、图片永久缺失。批写出成功的 key 同样走 sent 标记（R3254-M1）。
+    //
+    // compositor 发布模式即使未超上限也拆批：帧走 latest-wins，首帧刚带上
+    // canvas/iframe 位图时，紧随其后的无载荷帧会把首帧换掉。像素若只在帧内，
+    // sent_keys 已标记，合成器缓存永远缺图，iframe 内容盒保持空白。
     let total_image_bytes = image_payloads.iter().map(|p| p.rgba.len()).sum::<usize>();
-    let (image_batches, frame_image_payloads) = if total_image_bytes > zero_protocol::MAX_PAINT_IMAGE_BATCH_BYTES {
-        let (batches, _skipped) =
-            paint_export::split_image_payload_batches(image_payloads, zero_protocol::MAX_PAINT_IMAGE_BATCH_BYTES);
-        (batches, Vec::new())
-    } else {
-        (Vec::new(), image_payloads)
-    };
+    let compositor_fifo_batch = publish_state.mode == FramePublishMode::Compositor && !image_payloads.is_empty();
+    let (image_batches, frame_image_payloads) =
+        if compositor_fifo_batch || total_image_bytes > zero_protocol::MAX_PAINT_IMAGE_BATCH_BYTES {
+            let (batches, _skipped) =
+                paint_export::split_image_payload_batches(image_payloads, zero_protocol::MAX_PAINT_IMAGE_BATCH_BYTES);
+            (batches, Vec::new())
+        } else {
+            (Vec::new(), image_payloads)
+        };
     // R3254-M1：同步写出成功后才标记这些 key（sent 标记 = 实际在线上）。
     // 按帧实际携带的 payload 取 key：拆批时帧载荷为空，批 key 由各批发送路径补齐。
     let sync_sent_keys = frame_image_payloads

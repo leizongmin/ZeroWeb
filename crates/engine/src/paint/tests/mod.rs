@@ -14,6 +14,8 @@ mod css_unpainted;
 mod effects;
 mod effects_visual;
 mod helpers;
+/// iframe `srcdoc` 与脚本收集的 live 子文档须画进父页面内容盒。
+mod iframe_srcdoc_paint_tests;
 /// 文章行内 code 芯片盒级与 orphan 片段背景都须带 4px 圆角。
 mod inline_code_chip_radius_tests;
 mod inline_dashed_border_tests;

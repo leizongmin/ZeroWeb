@@ -1465,6 +1465,11 @@ impl RendererJsWorker {
         self.async_callbacks_ready.swap(false, Ordering::AcqRel)
     }
 
+    /// 异步回调是否已就绪。只读，不消费 drain 旗标。
+    pub fn has_pending_async_callbacks(&self) -> bool {
+        self.async_callbacks_ready.load(Ordering::Acquire)
+    }
+
     #[cfg(test)]
     pub fn execution_count_for_test(&self) -> u64 {
         self.execution_count.load(Ordering::Acquire)

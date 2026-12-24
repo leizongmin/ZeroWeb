@@ -91,6 +91,11 @@ fn layout_extent_x(layout_box: &zero_layout_engine::LayoutBox, offset_x: f32) ->
     max_x
 }
 
+/// 按子文档 URL 取回 `<link rel=stylesheet>`，供 iframe 滚动尺寸和绘制共用。
+pub(crate) fn iframe_document_linked_css(html: &str, base_url: &str) -> String {
+    collect_linked_stylesheets(html, base_url)
+}
+
 fn collect_linked_stylesheets(html: &str, base_url: &str) -> String {
     let mut css = String::new();
     let mut fetched = 0usize;

@@ -620,3 +620,53 @@ fn total_image_bytes_one_over_cap_splits() {
     assert!(painted.image_payloads.is_empty());
     assert_eq!(sent_now, vec![51, 52]);
 }
+
+/// compositor 帧 latest-wins：未超上限的像素也必须走 FIFO 批，不能只放在帧内。
+/// 否则首帧带图、紧随的无载荷帧把首帧换掉后，合成器再也收不到位图。
+#[test]
+fn compositor_small_image_payloads_use_fifo_batch() {
+    let buf = SharedBuf(Arc::new(Mutex::new(Vec::new())));
+    let mut outbound = PipeTransport::new(std::io::empty(), Box::new(buf.clone()) as Box<dyn Write + Send>);
+    let mut next_msg_id = 1_u64;
+    let mut publish_state = FramePublishState::new(73, FramePublishMode::Compositor);
+    let frame = sample_frame();
+    let payloads = vec![zero_protocol::IpcImagePayload {
+        image_key: 61,
+        width: 1,
+        height: 1,
+        rgba: vec![255u8; 16],
+    }];
+
+    let sent_now = publish_render_with_layout(
+        &mut outbound,
+        None,
+        &mut next_msg_id,
+        &mut publish_state,
+        &frame,
+        1.0,
+        None,
+        payloads,
+        7,
+        1,
+        Vec::new(),
+    )
+    .expect("publish compositor small images");
+
+    let mut messages = drain_messages(&buf.0.lock().unwrap());
+    let frame_message = messages.pop().expect("帧消息");
+    assert_eq!(messages.len(), 1);
+    match &messages[0].kind {
+        IpcMessageKind::ImagePayloadBatch {
+            surface_id, payloads, ..
+        } => {
+            assert_eq!(*surface_id, Some(73));
+            assert_eq!(payloads.iter().map(|p| p.image_key).collect::<Vec<_>>(), vec![61]);
+        }
+        other => panic!("批应先于帧，实际 {other:?}"),
+    }
+    let IpcMessageKind::CompositorFrame { paint, .. } = frame_message.kind else {
+        panic!("末尾应为 CompositorFrame");
+    };
+    assert!(paint.image_payloads.is_empty());
+    assert_eq!(sent_now, vec![61]);
+}

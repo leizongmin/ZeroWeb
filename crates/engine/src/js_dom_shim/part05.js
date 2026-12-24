@@ -3475,7 +3475,14 @@
     if (!doc) return null;
     if (typeof __zw_iframe_document_scroll_size !== 'function' || typeof _zwMOuterHtml !== 'function') return null;
     var html = '';
-    try { html = String(_zwMOuterHtml(doc) || ''); } catch (_eScrollHtml) { html = ''; }
+    try {
+      if (typeof globalThis.__zwSerializeIframePaintDoc === 'function') {
+        html = String(globalThis.__zwSerializeIframePaintDoc(doc) || '');
+      }
+    } catch (_ePaintHtml) { html = ''; }
+    if (!html) {
+      try { html = String(_zwMOuterHtml(doc) || ''); } catch (_eScrollHtml) { html = ''; }
+    }
     if (!html) return null;
     var base = '';
     try { base = String(doc._zwURL || ''); } catch (_eScrollBase) { base = ''; }
