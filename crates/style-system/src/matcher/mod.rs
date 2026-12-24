@@ -3103,17 +3103,31 @@ impl Drop for PseudoGateOnlyGuard {
     }
 }
 
-/// 当前规则表/嵌套块是否对该元素存在 gate 伪元素候选（保守：不评估媒体，
-/// 任一嵌套块有候选即返回 true，交完整收集器裁定）。
-fn gate_pseudo_candidate_present(idx: &RuleListIndex, doc: &Document, element: NodeId, key: &str) -> bool {
-    if let Some(bucket) = idx.pseudo_gate_by_tail.get(key)
-        && !element_candidates(bucket, doc, element).is_empty()
-    {
-        return true;
+/// 当前规则表/嵌套块是否对该元素存在 gate 伪元素匹配（媒体条件保守不评估，
+/// 命中交完整收集器裁定）。
+fn gate_pseudo_candidate_present(
+    rules: &[zero_css_parser::ast::Rule],
+    idx: &RuleListIndex,
+    doc: &Document,
+    element: NodeId,
+    key: &str,
+    pseudo_name: &str,
+) -> bool {
+    if let Some(bucket) = idx.pseudo_gate_by_tail.get(key) {
+        for (ri, si) in element_candidates(bucket, doc, element) {
+            if let Some(zero_css_parser::ast::Rule::Style(style_rule)) = rules.get(ri)
+                && let Some(selector) = style_rule.selectors.get(si)
+                && matches_selector_for_pseudo(doc, element, selector, pseudo_name)
+            {
+                return true;
+            }
+        }
     }
-    idx.nested
-        .values()
-        .any(|block| gate_pseudo_candidate_present(&block.index, doc, element, key))
+    idx.nested.iter().any(|(ri, block)| {
+        nested_block_inner_rules(&rules[*ri]).is_some_and(|inner_rules| {
+            gate_pseudo_candidate_present(inner_rules, &block.index, doc, element, key, pseudo_name)
+        })
+    })
 }
 
 /// 只收集含伪元素存储门属性的规则声明——用于 attach_pseudo_elements 早筛；
@@ -3132,11 +3146,9 @@ pub fn collect_pseudo_gate_declarations_with_media(
         Some((base, _)) => base,
         None => pseudo_name,
     };
-    if !index
-        .sheets
-        .iter()
-        .any(|sheet| gate_pseudo_candidate_present(sheet, doc, element, key))
-    {
+    if !index.sheets.iter().zip(stylesheets).any(|(sheet, stylesheet)| {
+        gate_pseudo_candidate_present(&stylesheet.rules, sheet, doc, element, key, pseudo_name)
+    }) {
         return Vec::new();
     }
     let _guard = PseudoGateOnlyGuard::enter();

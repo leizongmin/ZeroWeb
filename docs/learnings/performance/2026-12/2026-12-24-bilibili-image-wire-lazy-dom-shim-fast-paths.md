@@ -317,3 +317,8 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 临时 `SDIAG`（`ZW_PIPE_DIAG`，已还原）显示 style DFS 约 68–72ms，其中 `attach_pseudo_elements` 约 8.3ms：bilibili 含 `::before`/`::after` 规则时，每元素仍用全量伪声明收集预筛双端（含层级 map/结果 Vec/全伪规则桶），即使规则只含 reset 属性。
 - `matcher/mod.rs` 的 `RuleListIndex` 新增 `pseudo_gate_by_tail` 镜像桶，仅收录声明含 `content`/`color`/`background`/`background-color`/`all`/`--*` 的伪元素规则；新增 `collect_pseudo_gate_declarations_with_media`，先以 `gate_pseudo_candidate_present` 递归各嵌套规则表/`element_candidates` 确认该元素有任何门属性伪规则候选，否则直接返回空（不分配 layer_map/Vec、不走 collect 走查），命中时线程局部切换 gate 桶走既有完整媒体/容器/层级收集。
 - `attach_pseudo_elements` 两处 before/after 预筛改用 gate 收集。验证：`zero-style-system --lib pseudo` 75 项通过；`matcher` 512 项通过，2 项 `test_property_supported_*` 为既有基线失败；`cargo fmt --all -- --check` 通过；`SDIAG` 单帧 `attach` 约 `8.3ms→4.25ms`；fresh profile bilibili 3 次 `loadMs` 6760 / 5956 / 5940 ms（中位 5956ms，前轮 6011ms）。
+
+## 追加：门伪元素候选早筛加精确选择器匹配
+
+- `gate_pseudo_candidate_present` 原先仅以 `element_candidates` 非空即触发完整收集；右端桶对提示/通用候选存在大量假阳，继续为未命中元素分配并走收集器。改为按候选 `(ri, si)` 取实际选择器并调用 `matches_selector_for_pseudo` 精确确认主体匹配（媒体条件仍保守不评估，命中后交完整收集器裁定）；嵌套规则表经 `nested_block_inner_rules` 取对应内层规则递归。
+- 验证：`zero-style-system --lib pseudo` 75 项通过；`cargo fmt --all -- --check` 通过；fresh profile bilibili 3 次 `loadMs` 6151 / 6678 / 6252 ms（中位 6252ms，页面/网络波动带内）。
