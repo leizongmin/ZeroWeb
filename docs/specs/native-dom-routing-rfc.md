@@ -79,6 +79,19 @@ page: el.someUnmigratedProp
 | **S-E CE 与 forms** | custom elements registry/upgrade + FORM named-first 门（shim 最复杂行为面，最后迁） | ~3-5 天 | WPT ce/form 语料 |
 | **S-F 收尾** | 默认 flip（`ZW_NATIVE_ROUTE` 默认 1）+ shim 代理路径退役评估 | ~1 天 | 全量测试 + A/B 总验收 |
 
+### §5.1 S-B 设计前置精化（2026-12-25 审计）
+
+**已落地前置**（S-A.0/S-A.1，8715d42b7/620b0b16b）：`__zwNativeDoc` 单例引用外布 + `__zwShimSel` 身份桥（`unique_selector_for_node` 派生）+ `__zwNativeWireGetAttr` 混合分派骨架（selector 域 `__zw_get_attr` wire 回落——首轮误用 handle 域回调经钉测定位修正）。
+
+**S-A.2 原案否证（关键）**：把 shim attr 读臂直替换为**现有**原生 accessor（快照源直读）会破坏 R3030 读后写语义——wire 回调（`__zw_get_attr_lw`）已含 pending-mutation overlay（latest-wins 队列 consult，callbacks.rs:4538-4582），原生 accessor 只读快照源。`_zwRawIds` 仅 surrogate 边角回填（part04:6844）= 普通 id 逐读走 pending-aware wire 是**既定正确性设计**非 bug。
+
+**S-B 正确实现 = pending 视图集成的 accessor**，机制二选一：
+- **B-0（推荐前置，~1 天）handler 抽取**：把 `__zw_get_attr_lw` 的 handler 构造从 `register_dom_callbacks` 闭包中抽为 `pub fn make_attr_lw_handler(dom_html, mutations, ...) -> Arc<dyn Fn(&str, &str) -> Option<String>>`（selector, name → pending-correct 值），经 `install_dom_bindings` 新参注入 dom_bindings，存 gc.rs thread-local；原生 `id`/`className`/`getAttribute` accessor 改调 `handler(sel, name)`——**零 marshaling**（V8 accessor 直收对象+名，返 V8 串），保留完整 pending overlay。
+- **B-1（备选，风险高）视图直查**：accessor 内 `unique_selector_for_node` → attr-fresh 视图（`with_query_view_doc_attr_fresh`）重解析 → 节点属性直读。陷阱：结构 pending（插入/移除）使派生选择器在重放视图中**漂移**（nth 位次改变）→ 误绑节点。仅当 S-C 树面迁移完成后（原生写面不再依赖 shim 结构 pending）此风险消散——排序依赖：B-1 需 S-C 先行。
+
+**身份桥边界记录**（S-A.1 钉测实证）：`unique_selector_for_node` 派生选择器经 shim querySelector 重解析到同一节点 ✓（无结构 pending 窗口内）；`__zw_get_attr_handle`（handle 域回调）对该选择器恒空——selector/handle 双域回调不可混用（首轮实现误用经钉测定位）。
+
+
 ## 6. 风险
 
 - **R1 行为面低估**：shim 21 万行的对象行为面逐域盘点可能超出切片估算——缓解：混合分派使未迁移域持续可用，切片可任意重排/暂停。
