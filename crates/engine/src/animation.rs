@@ -1558,6 +1558,7 @@ fn interpolate_between_with_timing_accumulate(
     global_timing: &TimingFunctionValue,
     sibling: Option<(u64, u64)>,
     iteration: u64,
+    final_values: &HashMap<String, String>,
 ) -> Vec<InterpolatedProperty> {
     let mut result = Vec::new();
     let span = to.offset - from.offset;
@@ -1589,6 +1590,11 @@ fn interpolate_between_with_timing_accumulate(
         let interpolated = if name.starts_with("--") && iteration > 0 {
             crate::js_dom_bridge::registered_properties::compose_accum_value(name, &from_r, &to_r, local, iteration)
                 .unwrap_or_else(|| interpolate_property_value(name, &from_r, &to_r, local))
+        } else if iteration > 0 {
+            let final_val = final_values.get(name).map(String::as_str).unwrap_or(&to_r);
+            let from_acc = accumulate_iteration_value(name, final_val, &from_r, iteration);
+            let to_acc = accumulate_iteration_value(name, final_val, &to_r, iteration);
+            interpolate_property_value(name, &from_acc, &to_acc, local)
         } else {
             interpolate_property_value(name, &from_r, &to_r, local)
         };
@@ -1599,6 +1605,255 @@ fn interpolate_between_with_timing_accumulate(
     }
 
     result
+}
+
+/// 单个属性单步 CSS Values 4 accumulation 操作（iterationComposite accumulate）。
+/// 返回 None 表示该类型不支持 accumulation（调用方保持当前关键帧值 Vb）。
+fn accumulate_iteration_atomic(name: &str, final_val: &str, cur_val: &str) -> Option<String> {
+    use zero_css_parser::values::{
+        BoxShadowValue, ClipRectValue, ColorValue, FilterValue as F, LengthValue, parse_box_shadow_list, parse_clip,
+        parse_filter_list,
+    };
+    let parse_opacity = |s: &str| -> Option<f64> {
+        let t = s.trim();
+        if let Some(p) = t.strip_suffix('%') {
+            p.trim().parse::<f64>().ok().map(|v| v / 100.0)
+        } else {
+            t.parse::<f64>().ok()
+        }
+    };
+    let add_lp = |a: &str, b: &str| -> Option<String> {
+        let (apx, apc) = parse_lp_terms(a)?;
+        let (bpx, bpc) = parse_lp_terms(b)?;
+        Some(render_lp_terms(apx + bpx, apc + bpc))
+    };
+    match name {
+        "transform" | "rotate" | "scale" | "translate" | "perspective" | "perspective-origin" => {
+            transform_compose::compose_transform_property(
+                name,
+                &AnimationCompositionValue::Accumulate,
+                final_val,
+                cur_val,
+            )
+        }
+        "opacity" => {
+            let a = parse_opacity(final_val)?;
+            let b = parse_opacity(cur_val)?;
+            Some(format_interp_num(a + b))
+        }
+        "flex-grow" | "flex-shrink" | "order" | "font-weight" => {
+            let a: f64 = final_val.trim().parse().ok()?;
+            let b: f64 = cur_val.trim().parse().ok()?;
+            Some(format_interp_num(a + b))
+        }
+        "color"
+        | "background-color"
+        | "border-top-color"
+        | "border-right-color"
+        | "border-bottom-color"
+        | "border-left-color"
+        | "caret-color"
+        | "stop-color"
+        | "flood-color"
+        | "lighting-color" => {
+            let (ar, ag, ab, aa) = parse_color(final_val);
+            let (br, bg, bb, ba) = parse_color(cur_val);
+            Some(format!(
+                "rgba({}, {}, {}, {:.3})",
+                format_interp_num(ar + br),
+                format_interp_num(ag + bg),
+                format_interp_num(ab + bb),
+                aa + ba - 1.0
+            ))
+        }
+        "width" | "height" | "min-width" | "max-width" | "min-height" | "max-height" | "margin-left"
+        | "margin-right" | "margin-top" | "margin-bottom" | "padding-left" | "padding-right" | "padding-top"
+        | "padding-bottom" | "top" | "right" | "bottom" | "left" | "line-height" | "letter-spacing"
+        | "word-spacing" => add_lp(final_val, cur_val),
+        "clip" => {
+            let add_len = |a: &LengthValue, b: &LengthValue| -> Option<LengthValue> {
+                match (a, b) {
+                    (LengthValue::Px(x), LengthValue::Px(y)) => Some(LengthValue::Px(x + y)),
+                    (LengthValue::Auto, LengthValue::Auto) => Some(LengthValue::Auto),
+                    _ => None,
+                }
+            };
+            let (f, c) = (parse_clip(final_val)?, parse_clip(cur_val)?);
+            match (f, c) {
+                (ClipRectValue::Rect(fx, fy, fz, fw), ClipRectValue::Rect(cx, cy, cz, cw)) => {
+                    let l = |lv: &LengthValue| -> String {
+                        match lv {
+                            LengthValue::Px(v) => format!("{}px", format_interp_num(*v)),
+                            LengthValue::Auto => "auto".to_string(),
+                            _ => String::new(),
+                        }
+                    };
+                    let x = add_len(&fx, &cx)?;
+                    let y = add_len(&fy, &cy)?;
+                    let z = add_len(&fz, &cz)?;
+                    let w = add_len(&fw, &cw)?;
+                    Some(format!("rect({}, {}, {}, {})", l(&x), l(&y), l(&z), l(&w)))
+                }
+                _ => None,
+            }
+        }
+        "box-shadow" => {
+            let fl = parse_box_shadow_list(final_val, false)?;
+            let cl = parse_box_shadow_list(cur_val, false)?;
+            if fl.len() != 1 || cl.len() != 1 {
+                return None;
+            }
+            let px = |lv: &LengthValue| -> Option<f64> {
+                match lv {
+                    LengthValue::Px(v) => Some(*v),
+                    LengthValue::Em(v) | LengthValue::Rem(v) => Some(*v * 16.0),
+                    _ => None,
+                }
+            };
+            let rgb = |c: &ColorValue| -> Option<(f64, f64, f64, f64)> {
+                match c {
+                    ColorValue::Rgba(r, g, b, a) => Some((*r as f64, *g as f64, *b as f64, *a as f64 / 255.0)),
+                    ColorValue::CurrentColor => Some((0.0, 0.0, 0.0, 1.0)),
+                    _ => None,
+                }
+            };
+            let (f, c): (&BoxShadowValue, &BoxShadowValue) = (&fl[0], &cl[0]);
+            if f.inset != c.inset {
+                return None;
+            }
+            let fc = rgb(&f.color)?;
+            let cc = rgb(&c.color)?;
+            let x = px(&f.offset_x)? + px(&c.offset_x)?;
+            let y = px(&f.offset_y)? + px(&c.offset_y)?;
+            let b = px(&f.blur_radius)? + px(&c.blur_radius)?;
+            let sp = px(&f.spread_radius)? + px(&c.spread_radius)?;
+            let color = format!(
+                "rgba({}, {}, {}, {:.3})",
+                format_interp_num(fc.0 + cc.0),
+                format_interp_num(fc.1 + cc.1),
+                format_interp_num(fc.2 + cc.2),
+                fc.3 + cc.3 - 1.0
+            );
+            Some(format!(
+                "{color} {}px {}px {}px {}px{}",
+                format_interp_num(x),
+                format_interp_num(y),
+                format_interp_num(b),
+                format_interp_num(sp),
+                if f.inset { " inset" } else { "" }
+            ))
+        }
+        "filter" | "backdrop-filter" => {
+            let fl = parse_filter_list(final_val)?;
+            let cl = parse_filter_list(cur_val)?;
+            if fl.is_empty() && cl.is_empty() {
+                return Some("none".to_string());
+            }
+            let n = fl.len().max(cl.len());
+            let mut fp = fl.clone();
+            let mut cp = cl.clone();
+            for i in fp.len()..n {
+                fp.push(filter_function_initial(&cp[i]));
+            }
+            for i in cp.len()..n {
+                cp.push(filter_function_initial(&fp[i]));
+            }
+            let mut out = Vec::with_capacity(n);
+            for (a, b) in fp.iter().zip(cp.iter()) {
+                if filter_function_name(a) != filter_function_name(b) {
+                    return None;
+                }
+                let res = match (a, b) {
+                    (F::DropShadow(ax, ay, abl, ac), F::DropShadow(bx, by, bbl, bc)) => {
+                        let ca = color_value_rgba(ac)?;
+                        let cb = color_value_rgba(bc)?;
+                        let (r, g, bl, al) = (ca.0 + cb.0, ca.1 + cb.1, ca.2 + cb.2, ca.3 + cb.3 - 1.0);
+                        F::DropShadow(
+                            ax + bx,
+                            ay + by,
+                            abl + bbl,
+                            ColorValue::Rgba(
+                                r.round().clamp(0.0, 255.0) as u8,
+                                g.round().clamp(0.0, 255.0) as u8,
+                                bl.round().clamp(0.0, 255.0) as u8,
+                                ((al.max(0.0).min(1.0)) * 255.0).round() as u8,
+                            ),
+                        )
+                    }
+                    _ => {
+                        let va = filter_function_param(a)? as f64;
+                        let vb = filter_function_param(b)? as f64;
+                        let mul_identity =
+                            matches!(a, F::Brightness(_) | F::Contrast(_) | F::Opacity(_) | F::Saturate(_));
+                        let sum = if mul_identity { va + vb - 1.0 } else { va + vb };
+                        match a {
+                            F::Blur(_) => F::Blur(sum as f32),
+                            F::HueRotate(_) => F::HueRotate(sum as f32),
+                            F::Brightness(_) => F::Brightness(sum as f32),
+                            F::Contrast(_) => F::Contrast(sum as f32),
+                            F::Grayscale(_) => F::Grayscale(sum as f32),
+                            F::Invert(_) => F::Invert(sum as f32),
+                            F::Opacity(_) => F::Opacity(sum as f32),
+                            F::Saturate(_) => F::Saturate(sum as f32),
+                            F::Sepia(_) => F::Sepia(sum as f32),
+                            _ => return None,
+                        }
+                    }
+                };
+                out.push(res);
+            }
+            let parts: Vec<String> = out
+                .iter()
+                .map(|f| match f {
+                    F::Blur(v) => format!("blur({}px)", format_interp_num(*v as f64)),
+                    F::HueRotate(v) => format!("hue-rotate({}deg)", format_interp_num(*v as f64)),
+                    F::Brightness(v) => format!("brightness({})", format_interp_num(*v as f64)),
+                    F::Contrast(v) => format!("contrast({})", format_interp_num(*v as f64)),
+                    F::Grayscale(v) => format!("grayscale({})", format_interp_num(*v as f64)),
+                    F::Invert(v) => format!("invert({})", format_interp_num(*v as f64)),
+                    F::Opacity(v) => format!("opacity({})", format_interp_num(*v as f64)),
+                    F::Saturate(v) => format!("saturate({})", format_interp_num(*v as f64)),
+                    F::Sepia(v) => format!("sepia({})", format_interp_num(*v as f64)),
+                    F::DropShadow(x, y, b, c) => {
+                        let (r, g, bl, a) = match c {
+                            ColorValue::Rgba(r, g, bl, a) => (*r, *g, *bl, *a as f64 / 255.0),
+                            _ => (0, 0, 0, 1.0),
+                        };
+                        format!(
+                            "drop-shadow({}px {}px {}px rgba({}, {}, {}, {:.2}))",
+                            format_interp_num(*x as f64),
+                            format_interp_num(*y as f64),
+                            format_interp_num(*b as f64),
+                            r,
+                            g,
+                            bl,
+                            a
+                        )
+                    }
+                    F::None => "none".to_string(),
+                    F::Url(u) => format!("url({u})"),
+                })
+                .collect();
+            Some(parts.join(" "))
+        }
+        _ => None,
+    }
+}
+
+/// 对当前关键帧值按 iterationComposite accumulate 重复 `iteration` 次
+/// 执行 accumulation(final, Vb)（web-animations-2 §3.2.1 step 12）。
+fn accumulate_iteration_value(name: &str, final_val: &str, cur_val: &str, iteration: u64) -> String {
+    let mut out = cur_val.to_string();
+    if iteration == 0 {
+        return out;
+    }
+    for _ in 0..iteration {
+        match accumulate_iteration_atomic(name, final_val, &out) {
+            Some(n) => out = n,
+            None => break,
+        }
+    }
+    out
 }
 
 /// content-visibility 插值值（刀 k169，css-contain-2 §4.1 Animating and
@@ -8052,9 +8307,17 @@ impl AnimationClock {
 
             // 单次迭代内的进度 [0,1)
             let iter_progress = iteration_progress.fract();
-            // 如果正好在整数迭代边界且不是 infinite，使用 1.0
+            // 迭代边界：iterationComposite=accumulate 时边界即下一迭代 0%；
+            // 其他动画保持上一迭代 1.0（容器边界显示末值）。
             let iter_progress = if iter_progress == 0.0 && iteration_progress > 0.0 {
-                1.0
+                let at_final = anim
+                    .iteration_count
+                    .is_some_and(|m| (iteration_progress - m).abs() < 1e-9);
+                if anim.iteration_composite && !at_final {
+                    0.0
+                } else {
+                    1.0
+                }
             } else {
                 iter_progress
             };
@@ -8703,6 +8966,12 @@ fn interpolate_keyframes_accumulate(
     } else {
         global_timing
     };
+    let mut final_values: HashMap<String, String> = HashMap::new();
+    for kf in keyframes.iter().rev() {
+        for (k, v) in &kf.properties {
+            final_values.entry(k.clone()).or_insert_with(|| v.clone());
+        }
+    }
     interpolate_between_with_timing_accumulate(
         &keyframes[from_idx],
         &keyframes[to_idx],
@@ -8710,6 +8979,7 @@ fn interpolate_keyframes_accumulate(
         fallback,
         sibling,
         iteration,
+        &final_values,
     )
 }
 
