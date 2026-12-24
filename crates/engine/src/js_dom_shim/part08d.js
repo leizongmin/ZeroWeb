@@ -1289,7 +1289,8 @@
     var prog = state._program;
     var link = prog && prog._zwLink;
     if (!link || !link.ok) return 0x0502; // 未链接程序（GLES2 §2.8）
-    if (state._bindings[_ZW_FBO]) return 0; // FBO 绑定绘制未实现（FIXME 头注）——静默
+    var _fboBind = state._bindings[_ZW_FBO];
+    if (_fboBind && !_fboBind._zwXrFramebuffer) return 0; // FBO 绑定绘制未实现（FIXME 头注）——静默
     var dp = _zwDrawProgOf(prog);
     if (!dp.ok) return 0; // 评估器子集外（FIXME 头注）——spec 不允许报错
     var attrs = state._vertexAttribs;
@@ -1330,7 +1331,8 @@
     var prog = state._program;
     var link = prog && prog._zwLink;
     if (!link || !link.ok) return 0x0502;
-    if (state._bindings[_ZW_FBO]) return 0;
+    var _fboBind2 = state._bindings[_ZW_FBO];
+    if (_fboBind2 && !_fboBind2._zwXrFramebuffer) return 0;
     var dp = _zwDrawProgOf(prog);
     if (!dp.ok) return 0;
     var isz = type === 0x1403 ? 2 : 1; // UNSIGNED_SHORT / UNSIGNED_BYTE（part08 已拒其余）

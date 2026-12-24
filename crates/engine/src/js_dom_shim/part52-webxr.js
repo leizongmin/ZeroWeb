@@ -461,6 +461,10 @@
     if (session._zwS.mode !== 'inline') {
       try { fb = context.createFramebuffer(); } catch (_eFb) {}
       if (!fb) fb = { _zwXrFramebuffer: true };
+      try {
+        fb._zwXrFramebuffer = true;
+        fb._zwXrSession = session;
+      } catch (_eFbMark) {}
     }
     _initET(this);
     var st = {

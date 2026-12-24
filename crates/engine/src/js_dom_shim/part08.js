@@ -623,7 +623,19 @@
         _zwGlSetError(state, 0x0502); return; // 类型失配（须 Uint8Array/Clamped——§5.14.12）
       }
       if (px.byteLength < w * h * 4) { _zwGlSetError(state, 0x0502); return; } // 容量不足
-      if (state._bindings[0x8D40]) { _zwGlSetError(state, 0x0502); return; } // FBO 读回未实现（FIXME render-to-texture）
+      var _rpFbo = state._bindings[0x8CA8] !== undefined ? state._bindings[0x8CA8] : state._bindings[0x8D40];
+      if (_rpFbo) {
+        if (_rpFbo._zwXrFramebuffer) {
+          var _rpSess = _rpFbo._zwXrSession;
+          if (!_rpSess || !_rpSess._zwS || _rpSess._zwS.ended || !_rpSess._zwS.activeFrame) {
+            _zwGlSetError(state, 0x0506);
+            return;
+          }
+        } else {
+          _zwGlSetError(state, 0x0502);
+          return;
+        }
+      }
       if (w === 0 || h === 0) return;
       var W = state._drawingBufferWidth;
       var H = state._drawingBufferHeight;
@@ -902,7 +914,7 @@
         case 0x8069: return state._texBindings[0x0DE1]; // TEXTURE_BINDING_2D
         case 0x8514: return state._texBindings[0x8513]; // TEXTURE_BINDING_CUBE_MAP
         case 0x8B8D: return state._program;             // CURRENT_PROGRAM
-        case 0x8CA6: return state._bindings[0x8D40];    // FRAMEBUFFER_BINDING（M3-S3）
+        case 0x8CA6: return state._bindings[0x8CA9] !== undefined ? state._bindings[0x8CA9] : state._bindings[0x8D40]; // FRAMEBUFFER_BINDING（M3-S3）
         case 0x8CA7: return state._bindings[0x8D41];    // RENDERBUFFER_BINDING（M3-S3）
         // —— WebGL 专有像素存取参数（WebGL §5.14.8；经 pixelStorei 入 _pixelStore）——
         case 0x9240: return !!state._pixelStore['0x9240'];  // UNPACK_FLIP_Y_WEBGL
@@ -1290,6 +1302,10 @@
             if (!obj._zwGlObj || obj._zwGlIface !== tag) {
               throw new TypeError('parameter 1 is not of type ' + tag);
             }
+            if (tag === 'WebGLFramebuffer' && obj._zwXrFramebuffer) {
+              _zwGlSetError(state, 0x0502);
+              return;
+            }
             obj._zwDeleted = true;
             // 删除已绑定对象：绑定置 null（spec——binding 保留删除对象的实现
             // 差异面，WebGL 按立即解除处理）。
@@ -1339,7 +1355,9 @@
     ctx._zwGlCtx = true;
     ctx._zwGlIface = _want2 ? _ZW_IFACE2 : _ZW_IFACE;
     ctx._handle = String(hostHandle);
+    var _ctxIsWebGL2 = !!_want2;
     ctx._zwGlState = {
+      _isWebGL2: _ctxIsWebGL2,
       _err: 0,
       _handle: String(hostHandle),
       _canvas: canvasEl || null,
@@ -1538,6 +1556,23 @@
           // 返回值清单（getSupportedExtensions/getExtension 保持可用——
           // restoreContext 触达面）。
           if (st._lost && !_ZW_LOST_ALLOW[op]) return undefined;
+          if (st._bindings) {
+            var _xrFboCheck = st._bindings[0x8D40] || st._bindings[0x8CA8] || st._bindings[0x8CA9];
+            if (_xrFboCheck && _xrFboCheck._zwXrFramebuffer) {
+              var _xrFboOps = {
+                drawArrays: 1, drawElements: 1, drawArraysInstanced: 1, drawElementsInstanced: 1,
+                clear: 1, clearBufferfi: 1, clearBufferfv: 1, clearBufferiv: 1, clearBufferuiv: 1,
+                invalidateFramebuffer: 1, invalidateSubFramebuffer: 1, blitFramebuffer: 1
+              };
+              if (_xrFboOps[op]) {
+                var _xrSessCheck = _xrFboCheck._zwXrSession;
+                if (!_xrSessCheck || !_xrSessCheck._zwS || _xrSessCheck._zwS.ended || !_xrSessCheck._zwS.activeFrame) {
+                  _zwGlSetError(st, 0x0506);
+                  return undefined;
+                }
+              }
+            }
+          }
           var impl = _zwGlOps[op];
           return impl ? impl(st, arguments) : undefined;
         };
