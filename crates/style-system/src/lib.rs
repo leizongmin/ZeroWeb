@@ -6593,51 +6593,52 @@ impl StyleSystem {
         // attr(/ident( 残形＝4.755/4.7/4.76/4.75/k287/g19 后续站域。
         // <https://drafts.csswg.org/css-variables-1/#invalid-variables>
         {
-            let mut prod_iacvt: Vec<String> = Vec::new();
-            for (prop, val) in &resolved_cascaded {
-                if prop.starts_with("--") {
-                    continue;
-                }
-                let Some(raw) = cascaded.get(prop.as_str()) else {
-                    continue;
+            // OPTIMIZATION：只查 color 族两个键（旧实现对 resolved_cascaded 全量
+            // 属性逐项 cascaded.get + 前缀/白名单判断，再过滤掉其余属性——每次
+            // 全量/增量元素计算白做几十次哈希查找）。两键互异，就地校验并移除
+            // 与旧收集后统一移除语义一致。
+            for prop in ["color", "background-color"] {
+                let invalid = {
+                    let Some(val) = resolved_cascaded.get(prop) else {
+                        continue;
+                    };
+                    let Some(raw) = cascaded.get(prop) else {
+                        continue;
+                    };
+                    // oracle 域门：本站收窄 color 族（语料钉死产物无效→unset 处置
+                    // 的属性面——property-cascade color 槽判例；k288 cycles test5
+                    // color 槽同族）。全域 oracle 存在 apply 缺臂盲区：known_
+                    // properties 是 supports 注册面（stroke-dasharray 等在册但
+                    // apply 无臂、值走 svg_presentation_decl 表外承载 k277 面），
+                    // 缺臂属性 oracle 恒 false＝合法代换产物被误杀（svgpres
+                    // stroke-dasharray/offset 2P2F 实证）。缺臂感知 oracle
+                    //（arm-aware probe）挂 FIXME(k294+)。
+                    // FIXME(k294+): pending-value 长手 fallback 语义＋arm-aware
+                    // oracle 全族扩展。
+                    if !raw.contains("var(")
+                        || is_css_wide_keyword_value(val)
+                        || has_dashed_function_call(val)
+                        || decl_value_has_random(val)
+                        || has_substitution_fn_call(val)
+                        || decl_value_has_tree_counting(val)
+                        || val.contains("attr(")
+                        || val.contains("ident(")
+                    {
+                        false
+                    } else {
+                        !crate::property::apply::apply_property_value_with_quirks(
+                            &mut crate::property::ComputedStyle::default(),
+                            prop,
+                            val.trim(),
+                            quirks_mode == QuirksMode::Quirks,
+                            prefers_dark,
+                            None,
+                        )
+                    }
                 };
-                // oracle 域门：本站收窄 color 族（语料钉死产物无效→unset 处置
-                // 的属性面——property-cascade color 槽判例；k288 cycles test5
-                // color 槽同族）。全域 oracle 存在 apply 缺臂盲区：known_
-                // properties 是 supports 注册面（stroke-dasharray 等在册但
-                // apply 无臂、值走 svg_presentation_decl 表外承载 k277 面），
-                // 缺臂属性 oracle 恒 false＝合法代换产物被误杀（svgpres
-                // stroke-dasharray/offset 2P2F 实证）。缺臂感知 oracle
-                //（arm-aware probe）挂 FIXME(k294+)。
-                // FIXME(k294+): pending-value 长手 fallback 语义＋arm-aware
-                // oracle 全族扩展。
-                if !matches!(prop.as_str(), "color" | "background-color") {
-                    continue;
+                if invalid {
+                    resolved_cascaded.remove(prop);
                 }
-                if !raw.contains("var(")
-                    || is_css_wide_keyword_value(val)
-                    || has_dashed_function_call(val)
-                    || decl_value_has_random(val)
-                    || has_substitution_fn_call(val)
-                    || decl_value_has_tree_counting(val)
-                    || val.contains("attr(")
-                    || val.contains("ident(")
-                {
-                    continue;
-                }
-                if !crate::property::apply::apply_property_value_with_quirks(
-                    &mut crate::property::ComputedStyle::default(),
-                    prop,
-                    val.trim(),
-                    quirks_mode == QuirksMode::Quirks,
-                    prefers_dark,
-                    None,
-                ) {
-                    prod_iacvt.push(prop.clone());
-                }
-            }
-            for k in prod_iacvt {
-                resolved_cascaded.remove(&k);
             }
         }
 

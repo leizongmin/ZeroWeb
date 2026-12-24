@@ -4186,6 +4186,9 @@ struct RuleListBuckets {
     /// [`selector_univ_attr`]。普查（p_g2b_univ_hint_census，github.com 快照，
     /// 刀 5 后剩余平桶 519 条）：attr_sub=271（52%）。
     univ_attr: FastHashMap<u64, Vec<(usize, usize)>>,
+    /// 右端复合直接含 `:root`/`:scope` 的选择器（文档根元素唯一可匹配；`:root`
+    /// 规则常见于主题变量声明）：仅对根元素投候选，避免每元素白枚举。
+    root_only: Vec<(usize, usize)>,
 }
 
 /// 带内层规则表的块（@media/@layer/@supports/@container）的预建索引。
@@ -4413,6 +4416,22 @@ fn selector_univ_attr(selector: &Selector) -> Option<u64> {
     })
 }
 
+/// 右端复合直接含 `:root`/`:scope`（静态匹配等价文档根元素，见
+/// `matches_pseudo_class`）的选择器：只有根元素可能匹配；非根元素直接跳过候选。
+/// 链式多复合选择器同样只对根元素投候选（精确匹配裁定链式不可能形态）。
+fn selector_is_root_only(selector: &Selector) -> bool {
+    let Some((compound, _)) = selector.complex.parts.last() else {
+        return false;
+    };
+    compound.subclass_selectors.iter().any(|sub| {
+        matches!(
+            sub,
+            SubclassSelector::PseudoClass(PseudoClassSelector::Simple(name))
+                if name == "root" || name == "scope"
+        )
+    })
+}
+
 /// 直接子类伪类恒不匹配（静态级联无指针/交互信号：`matches_pseudo_class` 对
 /// hover/active/focus-visible/autofill 恒返 false）。选择器任一复合直接含此类
 /// 伪类则整条选择器永不匹配，构建索引时直接跳过——省去每次全量/增量匹配对
@@ -4443,6 +4462,10 @@ fn selector_never_matches(selector: &Selector) -> bool {
 /// 候选无重复不变。
 fn push_selector_bucket(b: &mut RuleListBuckets, selector: &Selector, pair: (usize, usize)) {
     if selector_never_matches(selector) {
+        return;
+    }
+    if selector_is_root_only(selector) {
+        b.root_only.push(pair);
         return;
     }
     if let Some((right, hint)) = selector_hint_keys(selector) {
@@ -4631,6 +4654,7 @@ fn build_rule_list_index(rules: &[zero_css_parser::ast::Rule]) -> RuleListIndex 
         bucket.sort_unstable();
     }
     buckets.universal.sort_unstable();
+    buckets.root_only.sort_unstable();
     for mirror in pseudo_by_tail.values_mut().chain(pseudo_gate_by_tail.values_mut()) {
         for bucket in mirror
             .ids
@@ -4644,6 +4668,7 @@ fn build_rule_list_index(rules: &[zero_css_parser::ast::Rule]) -> RuleListIndex 
             bucket.sort_unstable();
         }
         mirror.universal.sort_unstable();
+        mirror.root_only.sort_unstable();
     }
     // P124：候选驱动走查的访问集（升序）——嵌套块下标 ∪ 空 @layer 语句下标
     //（`@layer a, b;` / 匿名空层不在 nested，但走查时承担层序注册副作用 R4246，
@@ -4915,6 +4940,9 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
                 std::sync::atomic::Ordering::Relaxed,
             );
         }
+    }
+    if !buckets.root_only.is_empty() && is_root_element(doc, element) {
+        candidates.extend_from_slice(&buckets.root_only);
     }
     candidates.extend_from_slice(buckets.universal.as_slice());
     if cand_diag {

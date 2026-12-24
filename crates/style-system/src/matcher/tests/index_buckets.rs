@@ -917,3 +917,23 @@ fn media_miss_walk_ris_pruned_preserves_indexed_equivalence() {
         assert!(!indexed.iter().any(|(_, v, ..)| v == "rgb(1, 2, 3)"));
     }
 }
+
+#[test]
+fn root_only_selectors_bucket_matches_root_and_skips_others() {
+    let css = ":root { --theme: red; color: rgb(1, 2, 3); } \
+        .a:root { color: rgb(4, 5, 6); } \
+        .item { color: rgb(7, 8, 9); }";
+    let sheets = vec![Parser::parse_stylesheet(css)];
+    let index = build_stylesheet_index(&sheets);
+    assert_eq!(
+        index.sheets[0].buckets.root_only.len(),
+        2,
+        ":root / .a:root 应进 root_only 桶（不占非根元素候选）"
+    );
+    let doc = parse_html("<html><body><div class=\"item\">x</div></body></html>");
+    for el in elements_by_tags(&doc, &["html", "body", "div"]) {
+        let indexed = collect_matching_declarations_with_media(&doc, el, &sheets, &index, None, None);
+        let full = full_scan(&doc, el, &sheets, None, None, None);
+        assert_eq!(indexed, full, "root_only 桶路由后索引结果须与全量逐声明一致");
+    }
+}
