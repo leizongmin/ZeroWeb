@@ -618,6 +618,8 @@ fn pseudo_decls_affect_gate(decls: &[matcher::MatchingDecl]) -> bool {
             || p.eq_ignore_ascii_case("background-color")
             || p.eq_ignore_ascii_case("all")
             || p.starts_with("--")
+            || p.starts_with("margin")
+            || p.starts_with("padding")
     })
 }
 
