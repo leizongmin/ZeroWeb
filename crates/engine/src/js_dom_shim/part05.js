@@ -7667,9 +7667,16 @@
       // （detHtml → _tree.innerHTML）都消费 outerHTML/serializer——旧 iframe 工厂
       // 元素无此属性，append 进 doc 树后本树 walk 即 abort（outerHTML 空守卫），
       // 整个 compound 门被打回 JSON 往返。
+      // 刀k547（wptfyi-html）：outerHTML setter 补装（spec
+      // `dom-element-outerhtml`——工厂元素旧 get-only，赋值 sloppy 静默 no-op＝
+      // html-setters「Setter outerHTML should patch targets inside the fragment」
+      // 根因）。解析/替换复用 part03 _zwOuterHTMLSet（跨 part 作用域同
+      // _zwMSerialize 口径；DPU scoped 应用在该 setter 内统一接线）。
+      // https://dom.spec.whatwg.org/#dom-element-outerhtml
       Object.defineProperty(el, 'outerHTML', {
         configurable: true,
         get: function () { return _zwMSerialize(el); },
+        set: function (v) { _zwOuterHTMLSet.call(el, v); },
       });
       // R181（js-dom M4）：innerHTML setter + firstChild/lastChild getter（spec
       // `dom-inner-html-setter` / Node 导航）——iframe/detached 工厂元素旧只有
@@ -13648,6 +13655,59 @@
       // →深臂 host 解析带 rwc），handle 视图（`_uMat`→`_handleChildren`）与引擎
       // 树形一致；undefined（既有面）零漂移。
       _uAdded = _zwFragmentAddedUnsafe(_uVal, handle, undefined, rwcTargets);
+      // 刀k547（wptfyi-html）：declarative partial updates 无消毒 trap 写面——
+      // shadowrootmode-not-attached 语料 T5（fragment 根宿主）/T6（a 宿主）形：
+      // SR 物化门按宿主资格拒挂（shadowRoot null assert 既有绿形），拒挂时
+      // template[for] 留 light 树无补丁。解析产物上即席补丁；T8 control 形 SR
+      // 已随解析消费模板——收集器不可见＝零扰动，宿主资格判定归引擎/物化门
+      // 不在此复刻。scope=合成 fragment 父（childNodes 即 _uAdded，插入/摘除
+      // 直接落注册面数组）——顶层面 marker PI 的 parentNode 不可依（解析期
+      // parent 印/数组身份与 _uAdded 不保证一致，probe4 V3-V5 实证零补丁），
+      // 临时重挂逐点恢复（拔钉 identity 对账，DPU 新插 payload 不在原集＝保
+      // 合成父）。regex 预门零成本快路径。
+      // spec: https://github.com/WICG/declarative-partial-updates
+      if (_uAdded.length && /<template[^>]*\sfor\s*=/i.test(_uVal)
+          && typeof globalThis.__zwDpuApplyScoped === 'function') {
+        var _k547Fr = { nodeType: 11, childNodes: _uAdded };
+        _k547Fr.insertBefore = function (n, ref) {
+          var ix = _uAdded.indexOf(ref);
+          if (ix < 0) ix = _uAdded.length;
+          _uAdded.splice(ix, 0, n);
+          try { n.parentNode = _k547Fr; } catch (_eK547Ib) {}
+          return n;
+        };
+        _k547Fr.appendChild = function (n) {
+          _uAdded.push(n);
+          try { n.parentNode = _k547Fr; } catch (_eK547Ab) {}
+          return n;
+        };
+        _k547Fr.removeChild = function (n) {
+          var ix = _uAdded.indexOf(n);
+          if (ix >= 0) _uAdded.splice(ix, 1);
+          try { n.parentNode = null; } catch (_eK547Rc) {}
+          return n;
+        };
+        var _k547OrigN = [];
+        var _k547OrigP = [];
+        for (var _k547sk = 0; _k547sk < _uAdded.length; _k547sk++) {
+          var _k547nd0 = _uAdded[_k547sk];
+          _k547OrigN.push(_k547nd0);
+          var _k547op = null;
+          try { _k547op = _k547nd0.parentNode || null; } catch (_eK547op2) { _k547op = null; }
+          _k547OrigP.push(_k547op);
+          try { _k547nd0.parentNode = _k547Fr; } catch (_eK547sk2) {}
+        }
+        try {
+          globalThis.__zwDpuApplyScoped(_k547Fr);
+        } catch (_eK547Sh) {}
+        for (var _k547rk = 0; _k547rk < _uAdded.length; _k547rk++) {
+          var _k547nd1 = _uAdded[_k547rk];
+          var _k547oi = _k547OrigN.indexOf(_k547nd1);
+          if (_k547oi >= 0) {
+            try { _k547nd1.parentNode = _k547OrigP[_k547oi]; } catch (_eK547rk2) {}
+          }
+        }
+      }
       // s118 同章：fragment 产物 SCRIPT 盖 already-started（innerHTML setter 同款递归）。
       if (_uAdded.length) {
         var _uS118 = function (_ndU) {

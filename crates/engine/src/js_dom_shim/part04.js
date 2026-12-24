@@ -18171,6 +18171,18 @@
             // proxy 插入原语逐个落位（registry 记账 + MO record + CE attach 全链）。
             if (!sel && handle) {
               var _iahHAdded = _zwFragmentAdded(text, handle);
+              // 刀k547（wptfyi-html）：declarative partial updates trap iAH handle
+              // 臂——解析片段内 template[for] 即席补丁（template-for-insert-adjacent-
+              // html beforeend/afterbegin 语料形——runtime 容器 handle 域）。补丁先于
+              // 盖章/物化/插入（_iahHAdded 为插入源——先补后插＝补丁进树）。
+              // scope=解析片段伪根；regex 预门零成本快路径。
+              // spec: https://github.com/WICG/declarative-partial-updates
+              if (_iahHAdded && _iahHAdded.length && /<template[^>]*\sfor\s*=/i.test(String(text))
+                  && typeof globalThis.__zwDpuApplyScoped === 'function') {
+                try {
+                  globalThis.__zwDpuApplyScoped({ nodeType: 11, childNodes: _iahHAdded });
+                } catch (_eK547IahH) {}
+              }
               // dc2-s10k9（刀⑨）：handle-only 容器臂同款 already-started 盖章（sel 臂
               // _k9fs118 的镜像，本臂内联定义——sel 臂局部函数在本臂调用形不可达。
               // testPositions「descendant script via IAH 后移动不得执行」脸的

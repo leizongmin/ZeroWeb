@@ -1204,6 +1204,31 @@
         && _p15RunScriptsOn(options, processed, safe, _pr.viaPolicy)) {
       _p15ReleaseFragScripts(_collectScripts(kids));
     }
+    // 5.6 刀k547（wptfyi-html）：declarative partial updates positional setter 面——
+    // 解析片段内 template[for] 即席补丁（html-setters append/prepend/before/after/
+    // replaceWithHTMLUnsafe 语料形）。消毒后、插入前应用（marker PI 经消毒判决
+    // 存活后才可被命中）；scope=解析片段伪根（目标树既有 marker 不可及＝not-patch
+    // 判据）；docOverride 跟随容器文档（ShadowRoot 容器缺 ownerDocument 回落主
+    // 文档工厂）。regex 预门零成本快路径。
+    // spec: https://github.com/WICG/declarative-partial-updates
+    if (kids.length && /<template[^>]*\sfor\s*=/i.test(String(text))
+        && typeof globalThis.__zwDpuApplyScoped === 'function') {
+      var _k547DocP = null;
+      try { _k547DocP = (container && container.ownerDocument) || null; } catch (_eK547odP) { _k547DocP = null; }
+      try {
+        globalThis.__zwDpuApplyScoped({ nodeType: 11, childNodes: kids }, _k547DocP || undefined);
+      } catch (_eK547DpuP) {}
+      // 遍毕清扫兜底：inert 解析产物 parentNode 指向解析内部 mock（非本 kids
+      // 数组持有者）时 scoped 清扫通道①「成功」但不落本数组（probe3 #7/#8/#10
+      // tpl=left 实证；builder-childNodes 直连形——part03 iAH/innerHTML 陷阱
+      // 通道①即落本数组无需兜底）——就地按 consumed 章补摘（章与 sweep 互证，
+      // 双摘幂等）。
+      for (var _k547sw = kids.length - 1; _k547sw >= 0; _k547sw--) {
+        var _k547sc = false;
+        try { _k547sc = kids[_k547sw].__zwDpuConsumed === true; } catch (_eK547swE) {}
+        if (_k547sc) kids.splice(_k547sw, 1);
+      }
+    }
     // 6. 插入（prepend 参考子在 TT 后读——trusted-types 页 prepend mutation 案；
     // after 参考子 = self 后继快照，null = 尾插；replaceWith 前插全批后移除自身）
     var insertRef = refNode;

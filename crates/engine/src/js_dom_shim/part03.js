@@ -17455,6 +17455,19 @@
         for (var _ci22x = 0; _ci22x < _cs22.length; _ci22x++) _st22walk(_cs22[_ci22x]);
       })(_kids22[_ki22]);
     }
+    // 刀k547（wptfyi-html）：declarative partial updates plain 世界 iAH 面——解析
+    // 片段内 template[for] 即席补丁（html-setters iframe body.insertAdjacentHTML
+    // 语料形）。scope=解析片段伪根（目标树既有 marker 不可及＝
+    // template-for-insert-adjacent-html not-patch 判据）；docOverride 跟随目标
+    // 文档。regex 预门零成本快路径（非 DPU 页主面零扰动）。
+    // spec: https://github.com/WICG/declarative-partial-updates
+    if (_kids22.length && /<template[^>]*\sfor\s*=/i.test(String(text))
+        && typeof globalThis.__zwDpuApplyScoped === 'function') {
+      try {
+        globalThis.__zwDpuApplyScoped({ nodeType: 11, childNodes: _kids22 },
+          node.ownerDocument || undefined);
+      } catch (_eK547Iah) {}
+    }
     var _oi22;
     if (_iah22 === 'beforeend') {
       for (_oi22 = 0; _oi22 < _kids22.length; _oi22++) {
@@ -40929,6 +40942,18 @@
     try { parent = node.parentNode; } catch (_eOhP) { parent = null; }
     if (!parent || typeof parent !== 'object') return;
     var added = _zwFragmentAdded(markup == null ? '' : String(markup));
+    // 刀k547（wptfyi-html）：declarative partial updates plain outerHTML 面——
+    // 解析片段内 template[for] 即席补丁（html-setters 工厂容器 outerHTML 语料形
+    // ——R174 补 set 后经本 setter 落位）。scope=解析片段伪根；docOverride 跟随
+    // 目标文档。regex 预门零成本快路径。
+    // spec: https://github.com/WICG/declarative-partial-updates
+    if (added && added.length && /<template[^>]*\sfor\s*=/i.test(String(markup == null ? '' : markup))
+        && typeof globalThis.__zwDpuApplyScoped === 'function') {
+      try {
+        globalThis.__zwDpuApplyScoped({ nodeType: 11, childNodes: added },
+          node.ownerDocument || undefined);
+      } catch (_eK547Oh) {}
+    }
     if (typeof _ceApplyConn === 'function') {
       try { _ceApplyConn(node, false); } catch (_eOhD) {}
     }
@@ -47380,17 +47405,32 @@ return e;
             && typeof _zwCeRegEntries.size === 'number' && _zwCeRegEntries.size > 0) _k212HasReg = true;
         if (!_k212HasReg && typeof globalThis.__zwCeRealmRegCount === 'number'
             && globalThis.__zwCeRealmRegCount > 0) _k212HasReg = true;
+        var _vs547 = v == null ? '' : String(v);
+        // 刀k547（wptfyi-html）：declarative partial updates body 视图 setter 面——
+        // 存串惰性树对 template[for] 永不补挂（html-setters iframe body.innerHTML
+        // 语料形）。regex 门内 ensureTree 后 scoped 应用（scope=本树根——
+        // replace-all 插入内容即全树；docOverride=本 doc 工厂跟随语义）。
+        // spec: https://github.com/WICG/declarative-partial-updates
+        var _dpu547 = _vs547.length > 0 && /<template[^>]*\sfor\s*=/i.test(_vs547)
+          && typeof globalThis.__zwDpuApplyScoped === 'function';
         if (_k212HasReg && typeof _ceApplyConn === 'function') {
           // 替换前旧树 disconnect walk（was 记账门内逐元素派 disconnected——spec
           // replace-all 移除步）。
           try { if (_tree) _ceApplyConn(_tree, false, doc); } catch (_eK212bo) {}
-          bodyHtml = v == null ? '' : String(v); _tree = null; _zwQWrapGen++; _zwQWrapCache.clear(); _zwNodeBridgeMap.clear();
+          bodyHtml = _vs547; _tree = null; _zwQWrapGen++; _zwQWrapCache.clear(); _zwNodeBridgeMap.clear();
           // 新树 construct+connect：synthetic=true 放行 k117i 连接面升级门（iframe
           // per-realm registry 域；主/零 registry 域 entry 缺失自然零派发）。
-          try { ensureTree(); _ceApplyConn(_tree, true, doc, false, true); } catch (_eK212bn) {}
+          try {
+            ensureTree();
+            if (_dpu547) { try { globalThis.__zwDpuApplyScoped(_tree, doc); } catch (_eK547DpuB) {} }
+            _ceApplyConn(_tree, true, doc, false, true);
+          } catch (_eK212bn) {}
           return;
         }
-        bodyHtml = v == null ? '' : String(v); _tree = null; _zwQWrapGen++; _zwQWrapCache.clear(); _zwNodeBridgeMap.clear();
+        bodyHtml = _vs547; _tree = null; _zwQWrapGen++; _zwQWrapCache.clear(); _zwNodeBridgeMap.clear();
+        if (_dpu547) {
+          try { ensureTree(); globalThis.__zwDpuApplyScoped(_tree, doc); } catch (_eK547DpuB2) {}
+        }
       },
       get textContent() { ensureTree(); return _tree.textContent || ''; },
       set textContent(v) { bodyHtml = v == null ? '' : String(v); _tree = null; _zwQWrapGen++; _zwQWrapCache.clear(); _zwNodeBridgeMap.clear(); },
