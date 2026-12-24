@@ -9241,6 +9241,11 @@ pub fn generate_js_dom_shim() -> &'static str {
         s.push_str(include_str!("js_dom_shim/part39-webrtc-core.js"));
         s.push_str(include_str!("js_dom_shim/part40-webrtc-pc.js"));
         s.push_str(include_str!("js_dom_shim/part41-webrtc-ext.js"));
+        // part42（2026-12-24）：WICG WebUSB API 与 WebUSB Testing API（USB / USBDevice /
+        // USBConfiguration / USBInterface / USBAlternateInterface / USBEndpoint /
+        // USBConnectionEvent 及传输结果类型；navigator.usb.test 虚拟设备）。
+        // https://wicg.github.io/webusb/
+        s.push_str(include_str!("js_dom_shim/part42-webusb.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

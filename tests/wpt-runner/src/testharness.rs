@@ -5180,7 +5180,9 @@ pub(crate) fn run_any_js_window_case(
 ) -> Vec<HarnessSubtestResult> {
     let case_dir = Path::new(relative).parent().unwrap_or_else(|| Path::new(""));
     let mut support_sources = Vec::new();
-    for script in wpt_meta_scripts(relative, source) {
+    let meta_scripts = wpt_meta_scripts(relative, source);
+    let uses_testdriver = meta_scripts.iter().any(|script| script == "/resources/testdriver.js");
+    for script in meta_scripts {
         // testdriver.js / testdriver-vendor.js / testdriver-actions.js are provided directly by
         // prepare_harness_html's built-in stub; inlining upstream testdriver.js would trigger false
         // unsupported-API detection on its unused method declarations.
@@ -5210,7 +5212,18 @@ pub(crate) fn run_any_js_window_case(
         .iter()
         .map(|(name, source)| (name.as_str(), source.as_str()))
         .collect::<Vec<_>>();
-    let html = any_js_window_wrapper(relative, &support_refs, source);
+    let mut html = any_js_window_wrapper(relative, &support_refs, source);
+    // `.any.js` / `.window.js` 的 META testdriver.js 由 prepare_harness_html 的
+    // built-in stub 供给（上游 testdriver.js 本体在 support 循环已跳过）——wrapper
+    // 需保留占位 `<script src="/resources/testdriver.js">` 标签，否则 test_driver
+    // 全局永不注入（source 仅 META 声明时）。
+    if uses_testdriver {
+        html = html.replacen(
+            "<script src=\"/resources/testharness.js\"></script>",
+            "<script src=\"/resources/testdriver.js\"></script><script src=\"/resources/testharness.js\"></script>",
+            1,
+        );
+    }
     run_testharness_html(wpt_root, relative, &html, harness_source, corpus_case_timeout())
 }
 
@@ -5786,6 +5799,15 @@ fn navigator_secure_context_case_uses_http_page(case_name: &str) -> bool {
         || case_name == "notifications/permissions-non-secure.html"
         || case_name == "notifications/constructor-non-secure.html"
         || case_name == "speech-api/SpeechRecognition-non-secure-context.http.html"
+}
+
+/// WICG WebUSB `insecure-context.any.js`（window + worker 双变体）：上游 plain
+/// 命名由 http 交付，页内断言 isSecureContext=false 且显式调用
+/// `assert_false('usb' in navigator)`，即任务要求在非安全上下文下不暴露
+/// `navigator.usb` 与全部 USB* 接口（[SecureContext]）。runner 恒 https 锚下
+/// 该断言必红——类 webcrypto_case_uses_http_page 单案翻 http 页/worker 锚。
+fn webusb_case_uses_http_page(case_name: &str) -> bool {
+    case_name.starts_with("webusb/insecure-context")
 }
 
 /// 刀k295（wptfyi-html）：dom/self-origin 页锚 http :8000——上游 wptserve 形态
@@ -7696,6 +7718,7 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
         || csp_frame_ancestors_case_uses_http_page(case_name)
         || csp_generic_case_uses_http_page(case_name)
         || navigator_secure_context_case_uses_http_page(case_name)
+        || webusb_case_uses_http_page(case_name)
         || self_origin_case_uses_http_page(case_name)
         || timing_case_uses_http_page(case_name)
         || domparsing_case_uses_http_ported_page(case_name)

@@ -50,6 +50,7 @@ mod testharness_webcrypto;
 mod testharness_webmessaging;
 mod testharness_webnn;
 mod testharness_webrtc;
+mod testharness_webusb;
 mod testharness_workers;
 mod testharness_xhtml_syntax;
 mod wpt_file_loader;
@@ -133,6 +134,7 @@ Commands:
   testharness-webrtc-encoded-transform Run imported webrtc-encoded-transform/ testharness cases
   testharness-webrtc-ext Run imported webrtc-{extensions,svc,ice,identity}/ testharness cases
   testharness-mediacapture-streams Run imported mediacapture-streams/ testharness cases
+  testharness-webusb Run imported webusb/ testharness cases (WICG WebUSB API)
   testharness-wasm  Run pinned WebAssembly (wasm/jsapi) window testharness cases (page-wasm goal M1 / DC-1)
   testharness-wasm-core  Run imported wasm/core + wasm/webapi testharness corpus
                        (wasm-compat goal M1 / DC-2)
@@ -726,6 +728,9 @@ fn run_main() {
         }),
         "testharness-webrtc-ext" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_webrtc::run_webrtc_ext_cases(wpt_root, filter)
+        }),
+        "testharness-webusb" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_webusb::run_webusb_cases(wpt_root, filter)
         }),
         "testharness-mediacapture-streams" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_webrtc::run_mediacapture_streams_cases(wpt_root, filter)

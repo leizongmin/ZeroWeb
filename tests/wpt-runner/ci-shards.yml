@@ -718,3 +718,10 @@ shards:
     fetch: "fetch-wpt-webrtc"
     fetch_scripts: ""
     time_limit: 3600
+  # 2026-12-24：WICG WebUSB API（webusb/ 49 文件，865 子测分母；navigator.usb +
+  # WebUSB Testing API 虚拟设备，纯 JS shim）。
+  - name: webusb
+    suites: "webusb"
+    fetch: "fetch-wpt-webusb"
+    fetch_scripts: ""
+    time_limit: 1800

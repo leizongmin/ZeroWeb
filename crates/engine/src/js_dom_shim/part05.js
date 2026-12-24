@@ -33874,6 +33874,11 @@
     wctx.location = wctx.location || new WorkerLocation(main._resolvedScriptUrl, _zwK132IfaceBrand);
     wctx.WorkerNavigator = WorkerNavigator;
     wctx.navigator = new WorkerNavigator(_zwK132IfaceBrand);
+    // WICG WebUSB（part42）：worker 面独立 USB 接口（requestDevice 仅 Window 暴露）
+    // 与 WorkerNavigator.usb 组装。https://wicg.github.io/webusb/
+    if (globalThis.__zwWebUsbInternal && typeof globalThis.__zwWebUsbInternal.attachWorkerContext === 'function') {
+      try { globalThis.__zwWebUsbInternal.attachWorkerContext(wctx, WorkerNavigator); } catch (_eZwWebUsbW) {}
+    }
     // WICG Prioritized Task Scheduling（https://wicg.github.io/scheduling-apis/）：
     // worker 独立 [Replaceable] scheduler 实例。
     if (typeof globalThis.__zwCreateScheduler === 'function') {
