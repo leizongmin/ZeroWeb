@@ -491,6 +491,13 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 验证：`zero-engine --lib lazy_refresh` 2 项钉测（defer 后读前刷新内容更新 / reset 清空登记）通过；gETB 7 + live_collection 4 + current_script 系定向通过；fmt --check 通过；release 重建通过。bench A/B（同窗口文件交换）：新 4002/4091/4212 vs 旧 3999/4083/4126——统计相同（节实 ~10×15ms parse 被噪声淹没；worker 臂耗时确降，模块/子资源相位后续可用 census 复核）。tab_js_worker 同型路径未接线（挂账，bilibili 走 renderer 不受影响）。
 - 提交陷阱沉淀：①PowerShell `>` 重定向按宿主编码重写（`git show > file` 得到的是 UTF-16 重编码而非 blob 原字节，byte 级比对必须 `cmd /c` 或 node 读）；②rustfmt `newline_style=Auto` 在 Windows 把本仓 LF 源文件写成 CRLF——fmt 后过 LF 归一再提交（本轮 gc.rs 608 行假 diff 根因）。
 
+## 追加：S11 元素样式键缓存键域放宽（WithAttrs）——bilibili 判 Off 的量化定谳
+
+- 动机：装载期/稳态帧 style 40-105ms/帧，cascade 缓存已 100% 命中（k3 `ch≈1704 cm=0`）而元素样式键缓存 `style_cache_hit=0`——`stylesheet_cache_safe` 因属性选择器整表禁用。实施 `StyleKeyCacheMode` 三态（Off/Base/WithAttrs）：Base 不安全但放宽谓词（属性选择器 + `:not/:is/:where` 参数内 attr 门）安全时启用 WithAttrs——StyleKey 增 `attrs: Vec<(name,value)>` 字段（键域属性名 = 样式表属性选择器引用名 ∪ `style` ∪ presentational 17 属性集，排除 class/id 独立字段；排序后入键，Base 模式恒空与历史键逐位一致）。父链经 `parent_key` 递归携带祖先属性值；兄弟组合器/伪类（态+兄弟位次）/伪元素/`--*`/`var()`/cq/@container 排除域逐位维持。kill-switch `ZW_STYLE_KEY_ATTR=0`。
+- 验证：`zero-style-system --lib attr_style_key` 3 项（谓词域/模式判定/同构异属性值分键不串色 + 同值跨子树复用 + 伪类页 Off 兜底不串位次）；全量 3229 passed / 5 failed（既有基线同数）；engine `computed_style` 183 项通过；fmt --check 通过；release 重建通过。
+- **bilibili 判 Off 定谳**：`ZW_K3_STYLE_PROBE` 实测 style_cache_hit 仅 55（UA 兜底量级）——根因是 bilibili 主 CSS 含 **1039 处 var() 与 248 条 `--*` 自定义属性声明**，`rules_attr_key_safe` 声明域排除（var 解析依赖继承 custom props，键链不闭合）→ 全表 Off，属性放宽对 bilibili 无效（bench 3 样本 3961-4484 同噪声带，预期内）。attr 放宽对无 var 的属性选择器页（WPT attr 族等）是真实解锁。**后续大刀挂账**：var() 页键化需把「祖先 custom props 求值态」入键（如祖先链 custom-props 哈希随 StyleKey 链累积）——`@property` 注册/JS inline `--x` 写改链面正确性评估量大，非本轮范围。
+
+
 
 
 ## 追加：ExecuteModule 三段侧信道与代理载体体量化（浏览器侧可优化空间定谳）
