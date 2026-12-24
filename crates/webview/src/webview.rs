@@ -888,6 +888,10 @@ pub struct WebView {
     script_batch_dirty: bool,
     /// 批量期间各次 apply 产出的 handle→唯一选择器累积（`end_script_batch` 重锚用）。
     batch_handle_selectors: HashMap<String, String>,
+    /// 批量期间图片子资源异步预取在途表（fetch_url → ResourceLoader 接收端）。
+    /// `apply_dom_mutations_and_render` 批量臂快照产出后立即提交，`end_script_batch`
+    /// 的 `fetch_image_subresources` 统一收包解码，避免图片网络等待独占批量收尾。
+    batch_image_prefetch: HashMap<String, mpsc::Receiver<zero_net::FetchJobResult>>,
     /// ratio-only 图片信号（url hash → width/height 比，CSS §10.3.2 仅 SVG 出现）。
     /// %-dim / viewBox-only SVG 无确定固有尺寸、仅有 viewBox 宽高比，布局仅设 aspect_ratio。
     cached_image_ratios: HashMap<u64, f32>,
@@ -1092,6 +1096,7 @@ impl WebView {
             script_batch_active: false,
             script_batch_dirty: false,
             batch_handle_selectors: HashMap::new(),
+            batch_image_prefetch: HashMap::new(),
             cached_image_ratios: HashMap::new(),
             cached_image_no_ratio: HashMap::new(),
             runtime_img_sync_pending: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
@@ -1792,6 +1797,14 @@ impl WebView {
         // 脚本批量期间（`script_batch_active`）跳过图片扫描与渲染消费——渲染管线
         // 由 `end_script_batch` 统一执行一次（HTML「update the rendering」批量语义，
         // 2026-10-02 bilibili 取证：逐脚本全量渲染 ~1s/次 × 8 占死主循环 9s+）。
+        // OPTIMIZATION：批量快照已含新插入的 `<img>`/CSS 图源时立即提交网络预取（不等
+        // 解码），使图片下载与后续脚本执行、批量收尾渲染重叠；收尾统一收包入表。
+        if self.script_batch_active
+            && let Some(mutated) = html_snapshot.as_deref()
+            && let Some(page_url) = self.current_url.clone()
+        {
+            self.prefetch_image_subresources_async(mutated, &page_url);
+        }
         if !self.script_batch_active
             && let (Some(mutated), Some(page_url)) = (html_snapshot.as_deref(), self.current_url.clone())
         {
@@ -1832,6 +1845,7 @@ impl WebView {
         self.script_batch_dirty = false;
         self.batch_handle_selectors.clear();
         self.batch_removed_handles.clear();
+        self.batch_image_prefetch.clear();
         self.pipeline.set_defer_render(true);
     }
 
@@ -1859,6 +1873,7 @@ impl WebView {
         // 防残留跨批）。
         let batch_removed = std::mem::take(&mut self.batch_removed_handles);
         if !self.script_batch_dirty || self.cached_html.is_empty() {
+            self.batch_image_prefetch.clear();
             return Ok(false);
         }
         self.script_batch_dirty = false;
@@ -1896,6 +1911,7 @@ impl WebView {
             self.pipeline.set_image_ratios(image_ratios);
             self.pipeline.set_image_no_ratio(image_no_ratio);
         }
+        self.batch_image_prefetch.clear();
         self.last_render = Some(self.absorb_render_result(&result));
         // s425：批量边界渲染承载页内脚本排队的结构变更（createElement/appendChild
         // 经共享 mutation 队列）——渲染后刷新布局 rect 快照（gBCR/offset* 回调读取
@@ -2010,6 +2026,7 @@ impl WebView {
         self.script_batch_dirty = false;
         self.batch_handle_selectors.clear();
         self.batch_removed_handles.clear();
+        self.batch_image_prefetch.clear();
         self.pipeline.set_defer_render(false);
     }
 
@@ -2203,6 +2220,79 @@ impl WebView {
             .collect();
         let combined = buckets.concat();
         (entries, combined)
+    }
+
+    /// 脚本批量期间图片子资源的异步预取：快照生成后立刻按与
+    /// [`Self::fetch_image_subresources`] 相同的 CSP/mixed-content/data:/ImageCache/
+    /// image_source_fetcher/本地文件判定筛选 HTTP 图源并提交 ResourceLoader，接收端
+    /// 存入 `batch_image_prefetch`；批量收尾统一收包解码（复用同一在途请求，不重复提交）。
+    fn prefetch_image_subresources_async(&mut self, html: &str, base_url: &str) {
+        if self.image_source_fetcher.is_some() {
+            return;
+        }
+        if !html.contains("<img")
+            && !html.contains("<image")
+            && !html.contains("srcset")
+            && !html.contains("<source")
+            && !html.contains("<input")
+            && !html.contains("url(")
+        {
+            return;
+        }
+        let srcs = extract_img_srcs(html);
+        let input_image_srcs = extract_input_image_srcs(html);
+        let mut combined_css = self.cached_css.clone();
+        combined_css.push('\n');
+        combined_css.push_str(&extract_html_style_text(html));
+        let css_image_urls = extract_css_image_urls(&combined_css);
+        let mut all_urls: Vec<&String> = srcs
+            .iter()
+            .chain(input_image_srcs.iter())
+            .chain(css_image_urls.iter())
+            .collect();
+        all_urls.sort();
+        all_urls.dedup();
+        let base = url::Url::parse(base_url).ok();
+        for src in all_urls {
+            if src.starts_with("data:") {
+                continue;
+            }
+            if self.config.csp_enforcement && self.security_context.has_document_csp() {
+                let check_url = base
+                    .as_ref()
+                    .and_then(|b| b.join(src).ok())
+                    .map(|u| u.to_string())
+                    .unwrap_or_else(|| src.clone());
+                if self.security_context.check_image(&check_url).is_some() {
+                    continue;
+                }
+            }
+            let abs = match base.as_ref().and_then(|b| b.join(src).ok()) {
+                Some(u) => u.to_string(),
+                None => src.clone(),
+            };
+            let fetch_url = if self.config.mixed_content_enforcement {
+                match self.security_context.check_resource_url(&abs, "img") {
+                    ResourceCheckResult::Allow => abs.clone(),
+                    ResourceCheckResult::Upgraded(upgraded) => upgraded,
+                    ResourceCheckResult::Blocked(_) => continue,
+                }
+            } else {
+                abs.clone()
+            };
+            let key_hash = image_resource_key(&abs, None);
+            if self.image_cache.get(&ImageKey::new(key_hash)).is_some() {
+                continue;
+            }
+            if is_file_url(&fetch_url) || self.batch_image_prefetch.contains_key(&fetch_url) {
+                continue;
+            }
+            let request = ResourceRequest::get(&fetch_url, FetchPriority::MEDIUM)
+                .with_destination("image")
+                .with_timeout_secs(self.http_client.timeout_secs);
+            let rx = ResourceLoader::shared().submit(request);
+            self.batch_image_prefetch.insert(fetch_url, rx);
+        }
     }
 
     /// 抓取并解码 HTML 中所有 `<img src>` 引用的图片子资源。
@@ -2460,10 +2550,14 @@ impl WebView {
                 }
                 continue;
             }
-            let request = ResourceRequest::get(&fetch_url, FetchPriority::MEDIUM)
-                .with_destination("image")
-                .with_timeout_secs(self.http_client.timeout_secs);
-            let rx = ResourceLoader::shared().submit(request);
+            let rx = if let Some(rx) = self.batch_image_prefetch.remove(&fetch_url) {
+                rx
+            } else {
+                let request = ResourceRequest::get(&fetch_url, FetchPriority::MEDIUM)
+                    .with_destination("image")
+                    .with_timeout_secs(self.http_client.timeout_secs);
+                ResourceLoader::shared().submit(request)
+            };
             pending_network_images.push(PendingNetworkImage { src, abs, key_hash, rx });
         }
         // OPTIMIZATION: 解码（单帧约 5–6ms × 数十图）与其余图片网络在途等待原为串行；

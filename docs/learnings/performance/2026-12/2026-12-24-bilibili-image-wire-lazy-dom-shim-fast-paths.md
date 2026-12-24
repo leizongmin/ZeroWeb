@@ -377,3 +377,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 临时分段计时（已还原）拆解 `fetch_image_subresources`：一轮 `total_ms=876`、`recv_ms=688`、`decode_ms=188`、`decode_n=32`；网络并发行后按 URL 顺序阻塞 `recv()` 再同步解码，解码成本叠加在最后一张图完成之后。
 - 收包循环改为 `try_recv()` 非阻塞轮询 32 个接收端：任一图就绪即 `swap_remove` 取出并解码入表，解码与其他图片在途下载重叠；全部未就绪时休眠 1ms 避免忙等，失败/断开与 broken 定谳口径不变。
 - 验证：`zero-webview --lib test_reload_html_uses_cached_image_without_refetch` 通过；`cargo fmt --all -- --check` 通过；fresh profile bilibili 3 次 `loadMs` 5022 / 4943 / 5006 ms（中位 5006ms，前轮 5126ms，els 1187–1188 稳定）。
+
+## 追加：脚本批量期间图像子资源异步预取重叠
+
+- 批量收尾的图片网络等待仍是主成本：脚本循环 `loop_ms≈1975` 后 `end_script_batch_ms≈1006`，其中 `render_after_deferred_batch` ~123ms，`before_images→after_images` 占 ~832ms（网络 32 图 last-done ~850ms，解码 188ms）。图片由页面脚本经 DOM 变更注入，批量模式此前跳过每次 apply 的图片扫描，直到收尾才提交请求。
+- WebView 新增 `batch_image_prefetch: HashMap<fetch_url, mpsc::Receiver<FetchJobResult>>`：`apply_dom_mutations_and_render` 批量臂在拿到新 html 快照后立即 `prefetch_image_subresources_async`（与 `fetch_image_subresources` 同口径的 CSP / mixed-content / data: / ImageCache / image_source_fetcher / 本地文件判定后提交 HTTP 请求，不等待）；`fetch_image_subresources` 优先 `remove` 复用同一在途接收端，未命中才新提交；批量开始/中止/收尾与早退清空残留表。
+- 验证：`zero-webview --lib image` 16 项通过（`proxy_mode_decodes_png_correctly` 既有环境失败），`zero-webview --lib script_batch` 通过；`cargo fmt --all -- --check` 通过；fresh profile bilibili 3 次 `loadMs` 4220 / 4157 / 4178 ms（中位 4178ms，前轮 5006ms；页面变体 els 1612–2271）。
