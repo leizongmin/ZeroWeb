@@ -24739,9 +24739,18 @@
       }
     }
     if (addFlat.length) {
+      var _baseAddedK = false;
       for (var a1 = 0; a1 < addFlat.length; a1++) {
         var nd0 = addFlat[a1];
         if (!nd0) continue;
+        // OPTIMIZATION：文档 base URL 无 base 缓存只被「新增 base 节点」打破——
+        // childList 汇总已展平插入子树，此处顺带判 BASE 标签，命中即置空缓存
+        //（避免每次 childList mutation 后 baseURL 重新全文档查询）。
+        if (!_baseAddedK && globalThis.__zwDocBaseURLCache && nd0.nodeType === 1) {
+          try {
+            if (String(nd0.tagName || '').toUpperCase() === 'BASE') _baseAddedK = true;
+          } catch (_eBaseK0) {}
+        }
         // 刀127：re-register 解除死亡印记——消零后 re-append 的节点复活（adjust 快筛
         // 不得再跳过它；无此解除，印记会永久否决复活条目的 adjust 命中与压实保留）。
         if (_zwHCDeadSet) _zwHCDeadSet.delete(nd0);
@@ -24793,6 +24802,7 @@
         _zwPendingDeadCount = 0;
         _zwPAGen++;
       }
+      if (_baseAddedK) globalThis.__zwDocBaseURLCache = null;
     }
     // R54：本批挂载点非主文档树（detached/foreign/shadow 容器）→ 子树不并入文档级 live collection
     //（els 泄漏源；els 快照基线与 removed 剔除路径不动）。noShadow=true 严守 document tree 边界。

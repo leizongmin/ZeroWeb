@@ -15575,21 +15575,15 @@
     // 时复用上次「无 base 元素」的 fallback 结果——旧实现每次 URL 解析都
     // `querySelectorAll('base')` 全文档扫描（bilibili 装载期 nodeType/tagName 读主源）。
     var _dbC = globalThis.__zwDocBaseURLCache;
-    var _dbRev = globalThis.__zwXPathDocRev | 0;
+    // 无 base 态只可能被「新增含 base 的 pending 节点（part05 childList 汇流点置空缓存）
+    // 或宿主 apply 换代」改变；键限 (href, ApplyGeneration)，不随普通 mutation/pending
+    // 增长失效（旧 key 含全代际/pending 长度导致装载期频繁恢复全文档 querySelectorAll）。
     var _dbGen = (typeof _zwApplyGeneration === 'function') ? _zwApplyGeneration() : 0;
-    var _dbPL = (typeof _zwParentLinkGen === 'number') ? _zwParentLinkGen : 0;
-    var _dbAdd = (typeof _zwPendingAdded !== 'undefined' && _zwPendingAdded) ? _zwPendingAdded.length : 0;
-    var _dbRem = (typeof _zwPendingRemoved !== 'undefined' && _zwPendingRemoved) ? _zwPendingRemoved.length : 0;
-    var _dbPAG = (typeof _zwPAGen !== 'undefined') ? _zwPAGen : 0;
-    if (_dbC && _dbC.href === fallback && _dbC.rev === _dbRev && _dbC.gen === _dbGen
-        && _dbC.pl === _dbPL && _dbC.add === _dbAdd && _dbC.rem === _dbRem && _dbC.pag === _dbPAG) {
+    if (_dbC && _dbC.href === fallback && _dbC.gen === _dbGen) {
       return _dbC.val;
     }
     var _dbStoreFallback = function () {
-      globalThis.__zwDocBaseURLCache = {
-        href: fallback, rev: _dbRev, gen: _dbGen, pl: _dbPL,
-        add: _dbAdd, rem: _dbRem, pag: _dbPAG, val: fallback,
-      };
+      globalThis.__zwDocBaseURLCache = { href: fallback, gen: _dbGen, val: fallback };
       return fallback;
     };
     // R5270（html-semantics M2 切片 63）：pending 增补 base 先扫——querySelectorAll

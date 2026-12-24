@@ -181,3 +181,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 
 - `_zwIdlOwnMask` 位于主 shim IIFE 外的 part06，无法直接访问闭包内 `_zwProxyHandleOf`/`_zwProxySelOf`（此前 try/catch 静默失败，`_k94proxy` 热读仍回落 proxy trap）。主 IIFE 暴露 `globalThis.__zwProxyMetaSetFrom(proxy, src)`，`_zwIdlOwnMask` 构造 `_k94proxy` 后调用登记 handle/sel；`_zwProxyHandleFast`/`_zwProxySelFast` 在非元素集合循环（tagNameNS/all collections/pending find）即 O(1) WeakMap 命中。
 - 定向测试通过：`create_element_ns`（3）、`document_parent_node`、`get_elements_by_tag_name`（7）、`htmlcollection`（4）、`live_childnodes`、`parent_node`（10）、`effective_rect_handler`（3）、`generation_cache`（13）；`node --check target\shim_check.js` 通过。小型页面 3 次有效 fresh profile `loadMs` 6131 / 6203 / 6093 ms（中位数 6131ms，`els` 969/970/969）。
+
+## 追加：base URL 缓存键去除普通 mutation 失效
+
+- 探针复查显示首版 key `(href, XPathDocRev, ApplyGeneration, ParentLinkGen, pendingAdded/removed.length, _zwPAGen)` 在装载期每次普通 mutation 后失效，`__zw_query_all` 仍 85–160 次/12 秒。改为无 base 态仅键 `(href, ApplyGeneration)`：`_zwHCLiveInvalidate` 的 childList `addFlat` 展平扫描一旦发现 `BASE` 标签立即置空 `__zwDocBaseURLCache`；普通 attr/text/非 base 节点插入/删除不再使缓存失效（存在 base 时仍实时查找不缓存）。
+- 验证：12 秒探针（els 962）`__zw_query_all` 160→11 次/12 秒，`__zw_contains` 44027→6951、总宿主回调 1798→1425ms（页面体量 1637→962 同步缩小）；动态注入 `<base href>`、改 href 的 `document.baseURI` 验证通过；`test_r5325_form_action_reflection_document_url_vs_base`、`parent_node`（10）、`effective_rect_handler`（3）、`get_elements_by_tag_name`（7）、`live_childnodes` 通过；shim 语法检查通过。
+- 小型页面 3 次有效 fresh profile `loadMs` 6474 / 6219 / 6258 ms（中位数 6258ms，`els` 969/969/969）；缓存消除后 load 未显著变化，说明宿主 base 查询已非剩余主瓶颈。
