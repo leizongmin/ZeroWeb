@@ -305,3 +305,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 临时 PDIAG/LPDIAG（`ZW_PIPE_DIAG`，已还原）显示布局大帧 44–48ms 中 `apply_intrinsic_content_sizing` 约 10ms、`remeasure_text_with_float_exclusions` 约 5ms，`intrinsic_sizing.rs`/`engine/sizing.rs`/`inline_finalization.rs` 在递归/逐节点路径反复调用 `std::env::var`（Windows 每次取全局环境锁并分配字符串）。
 - 新增 `layout-engine/src/env_cache.rs`：线程局部 `HashMap` 缓存 `ZW_*` 开关首次读取（`default_on` / `is_one`），把 `intrinsic_sizing.rs` 34 处、`engine/sizing.rs` 22 处、`inline_finalization.rs` 32 处热路径 env 读取替换为查表；保留原有 LazyLock/OnceLock 静态项与动态测试入口不动。
 - 验证：`zero-layout-engine --lib intrinsic` 232 项、`float_remeasure` 2 项通过；`cargo fmt --all -- --check` 通过；`ZEROWEB_LAYOUT_PROBE` 大帧（els≥1200）平均 `measure1_ms 10.36→10.08ms`、`compute1_ms 12.29→12.14ms`；fresh profile bilibili 3 次 `loadMs` 6187 / 6184 / 6211 ms（中位 6187ms，前轮 6006ms，属页面/网络波动带；环境读取已从热点缩减）。
+
+## 追加：intrinsic 宽度单次 sizing pass 备忘
+
+- 临时 `SIZDIAG`（写 `ZW_PIPE_DIAG`，已还原）显示 `apply_intrinsic_content_sizing` 的 8.6ms 集中在 5 个 flex/grid 容器（其中 4 个 `width:min/max-content`），嵌套测量反复重算同一子树/子盒的 `box_content_max_width_inner`、`block_intrinsic_width_ex` 与 flex/grid intrinsic 宽度。
+- `intrinsic_sizing.rs` 新增线程局部 `INTRINSIC_WIDTH_MEMO` 与 `IntrinsicWidthMemoGuard`：`apply_intrinsic_content_sizing` 入口建立单次 pass 作用域（退出恢复外层，嵌套调用安全），按 `(&LayoutBox 指针, 函数/模式 tag)` 备忘五项 intrinsic 宽度结果；无 guard（单测、其他调用点）不启用缓存，避免跨 pass 陈旧。
+- 验证：`zero-layout-engine --lib intrinsic` 232 项、`sizing` 173 项通过；`cargo fmt --all -- --check` 通过；`SIZDIAG` 单帧 intrinsic 测量 `~8.6ms→2.4ms`；fresh profile bilibili 3 次 `loadMs` 6304 / 5960 / 6011 ms（中位 6011ms，前轮 6187ms）。

@@ -40,6 +40,38 @@ static WIDTHSHRINK_PB_FACE_MARKER: &str = "WIDTHSHRINK-PB border-box definite wi
 thread_local! {
     static INTRINSIC_ADVANCE: RefCell<Option<crate::inline::AdvanceSourceHandle>> = const { RefCell::new(None) };
     static INTRINSIC_RESOLVER: RefCell<Option<Rc<HashMap<String, u32>>>> = const { RefCell::new(None) };
+    static INTRINSIC_WIDTH_MEMO: RefCell<Option<HashMap<(usize, u8), f32>>> = const { RefCell::new(None) };
+}
+
+/// 单次 intrinsic sizing pass 内的固有宽度备忘作用域（RAII 恢复外层状态）。
+pub(crate) struct IntrinsicWidthMemoGuard {
+    prev: Option<HashMap<(usize, u8), f32>>,
+}
+
+impl Drop for IntrinsicWidthMemoGuard {
+    fn drop(&mut self) {
+        let prev = self.prev.take();
+        INTRINSIC_WIDTH_MEMO.with(|cell| *cell.borrow_mut() = prev);
+    }
+}
+
+pub(crate) fn intrinsic_width_memo_guard() -> IntrinsicWidthMemoGuard {
+    let prev = INTRINSIC_WIDTH_MEMO.with(|cell| cell.borrow_mut().replace(HashMap::new()));
+    IntrinsicWidthMemoGuard { prev }
+}
+
+fn width_memo_get(box_node: &LayoutBox, tag: u8) -> Option<f32> {
+    let key = (box_node as *const LayoutBox as usize, tag);
+    INTRINSIC_WIDTH_MEMO.with(|cell| cell.borrow().as_ref().and_then(|m| m.get(&key).copied()))
+}
+
+fn width_memo_put(box_node: &LayoutBox, tag: u8, value: f32) {
+    let key = (box_node as *const LayoutBox as usize, tag);
+    INTRINSIC_WIDTH_MEMO.with(|cell| {
+        if let Some(m) = cell.borrow_mut().as_mut() {
+            m.insert(key, value);
+        }
+    });
 }
 
 /// 布局线程注入 intrinsic 测量用的 advance 源与 resolver（幂等，同值覆盖）。
@@ -666,6 +698,21 @@ pub(crate) fn subtree_has_mixed_inline_content(
 }
 
 fn box_content_max_width_inner(
+    box_node: &LayoutBox,
+    doc: &Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    include_own_width: bool,
+) -> f32 {
+    let tag = include_own_width as u8;
+    if let Some(v) = width_memo_get(box_node, tag) {
+        return v;
+    }
+    let v = box_content_max_width_inner_uncached(box_node, doc, styles, include_own_width);
+    width_memo_put(box_node, tag, v);
+    v
+}
+
+fn box_content_max_width_inner_uncached(
     box_node: &LayoutBox,
     doc: &Document,
     styles: &HashMap<NodeId, ComputedStyle>,
@@ -1963,6 +2010,22 @@ pub(crate) fn clamp_used_width_cross_constraints(style: &ComputedStyle, frame: f
 /// intrinsic（`own_explicit` 的 width 臂置 0）——containment CIS 替代与 aspect-ratio
 /// transferred 仍保留（同属内容基内在尺寸语义）。
 fn block_intrinsic_width_ex(
+    box_node: &LayoutBox,
+    doc: &Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    min_mode: bool,
+    include_own_width: bool,
+) -> f32 {
+    let tag = 2 + (min_mode as u8) * 2 + include_own_width as u8;
+    if let Some(v) = width_memo_get(box_node, tag) {
+        return v;
+    }
+    let v = block_intrinsic_width_ex_uncached(box_node, doc, styles, min_mode, include_own_width);
+    width_memo_put(box_node, tag, v);
+    v
+}
+
+fn block_intrinsic_width_ex_uncached(
     box_node: &LayoutBox,
     doc: &Document,
     styles: &HashMap<NodeId, ComputedStyle>,
@@ -3969,6 +4032,23 @@ pub(crate) fn flex_row_intrinsic_width(
     styles: &HashMap<NodeId, ComputedStyle>,
     min_mode: bool,
 ) -> Option<f32> {
+    let tag = 6 + min_mode as u8;
+    if let Some(v) = width_memo_get(box_node, tag) {
+        return Some(v);
+    }
+    let v = flex_row_intrinsic_width_uncached(box_node, doc, styles, min_mode);
+    if let Some(v) = v {
+        width_memo_put(box_node, tag, v);
+    }
+    v
+}
+
+fn flex_row_intrinsic_width_uncached(
+    box_node: &LayoutBox,
+    doc: &Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    min_mode: bool,
+) -> Option<f32> {
     // R1017：容器 definite cross（height Px）作 item stretch 源——item 无自身 main 时，
     // width = container_content_height × ratio（inline-flex height:100px + item aspect-ratio:1/1）。
     // R1018：百分比/auto height 经 taffy 第一趟已解析到 LayoutBox.height（border-box），
@@ -4211,6 +4291,23 @@ pub(crate) fn flex_column_intrinsic_width(
     styles: &HashMap<NodeId, ComputedStyle>,
     min_mode: bool,
 ) -> Option<f32> {
+    let tag = 8 + min_mode as u8;
+    if let Some(v) = width_memo_get(box_node, tag) {
+        return Some(v);
+    }
+    let v = flex_column_intrinsic_width_uncached(box_node, doc, styles, min_mode);
+    if let Some(v) = v {
+        width_memo_put(box_node, tag, v);
+    }
+    v
+}
+
+fn flex_column_intrinsic_width_uncached(
+    box_node: &LayoutBox,
+    doc: &Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    min_mode: bool,
+) -> Option<f32> {
     let mut max = 0.0f32;
     let mut count = 0usize;
     // k38414：balance 臂收集面——item cross 贡献＋definite 主轴（高）尺寸
@@ -4412,6 +4509,23 @@ pub(crate) fn grid_intrinsic_width(
 /// 列流网格内 overflow:auto + ratio 2/1 item 的列宽应 0 而非 transfer 200）。max-content
 /// 语境不适用（scroller 的 max-content 仍是内容 fit 宽）。
 pub(crate) fn grid_intrinsic_width_ex(
+    box_node: &LayoutBox,
+    doc: &Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    min_mode: bool,
+) -> Option<f32> {
+    let tag = 10 + min_mode as u8;
+    if let Some(v) = width_memo_get(box_node, tag) {
+        return Some(v);
+    }
+    let v = grid_intrinsic_width_ex_uncached(box_node, doc, styles, min_mode);
+    if let Some(v) = v {
+        width_memo_put(box_node, tag, v);
+    }
+    v
+}
+
+fn grid_intrinsic_width_ex_uncached(
     box_node: &LayoutBox,
     doc: &Document,
     styles: &HashMap<NodeId, ComputedStyle>,

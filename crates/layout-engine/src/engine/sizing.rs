@@ -100,6 +100,7 @@ impl LayoutEngine {
         doc: &Document,
         replaced_intrinsic: &HashMap<NodeId, (f32, f32)>,
     ) -> bool {
+        let _intrinsic_width_memo = crate::intrinsic_sizing::intrinsic_width_memo_guard();
         let mut changed = false;
         // R5036：栈携带第一趟 content CB 宽——fit-content(%) 的 arg 相对 CB 解析
         //（css-sizing-3 #valdef-width-fit-content-length-percentage；root 的 CB = viewport）。
