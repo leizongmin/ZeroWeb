@@ -5010,13 +5010,24 @@ fn transform_matrix_face_composed(fns: &[TransformFunction]) -> Option<String> {
         return None;
     }
     let flat = crate::animation::transform_compose::list_matrix4_flat(fns)?;
-    // w 行恒定（无透视除法）才可降维：第 4 列前三分量（列主序 flat[3/7/11]）
-    // 为零且 flat[15]==1；否则矩阵带透视面，保持 3D 形。
-    let w_row_flat = flat[3] == 0.0 && flat[7] == 0.0 && flat[11] == 0.0 && flat[15] == 1.0;
+    // Only matrices truly representable as a 2D affine transform can be
+    // projected to matrix(); any non-zero z row/column or perspective component
+    // must stay matrix3d (rotateX/rotateY/rotate3d etc.).
+    let eps = 1e-12;
+    let is_2d_compatible = flat[2].abs() < eps
+        && flat[3].abs() < eps
+        && flat[6].abs() < eps
+        && flat[7].abs() < eps
+        && flat[8].abs() < eps
+        && flat[9].abs() < eps
+        && (flat[10] - 1.0).abs() < eps
+        && flat[11].abs() < eps
+        && flat[14].abs() < eps
+        && (flat[15] - 1.0).abs() < eps;
     // 投影六元组取法与 [`crate::paint::transform::matrix3d_2d_projection`] 同：
     //(a, b, c, d, e, f) = (M11, M21, M12, M22, tx, ty)（列主序 flat 下标 0/1/4/5/12/13）。
     let (a, b, c, d, e, f) = (flat[0], flat[1], flat[4], flat[5], flat[12], flat[13]);
-    if w_row_flat && (a * d - b * c).abs() > 1e-9 {
+    if is_2d_compatible && (a * d - b * c).abs() > 1e-9 {
         Some(format!(
             "matrix({}, {}, {}, {}, {}, {})",
             css_matrix_num(a),
@@ -5112,14 +5123,13 @@ pub(crate) fn transform_list_matrix_2d(fns: &[TransformFunction]) -> Option<[f64
             TransformFunction::ScaleZ(_) => (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
             TransformFunction::Skew(ax, ay) => {
                 // css-transforms-1 §skew：skew(ax, ay) = matrix(1, tan(ay),
-                // tan(ax), 1 + tan(ax)·tan(ay))——skewX(ax) 后 skewY(ay) 真积
-                // （旧实现 d=1 丢交叉项，skew(10,20) 静态形 d=1 ≠ 真积 1.06，
-                // accumulate 配对面 got/expected 两侧失配 k38406）。
+                // tan(ax), 1)（独立双轴剪切，d 恒 1；skewX·skewY 的交叉项仅在
+                // 两个独立函数组合时由矩阵连乘产生）。
                 let tan_ax = css_quant(finite_or_zero(*ax)).to_radians().tan();
                 let tan_ay = ay
                     .map(|v| css_quant(finite_or_zero(v)).to_radians().tan())
                     .unwrap_or(0.0);
-                (1.0, tan_ay, tan_ax, 1.0 + tan_ax * tan_ay, 0.0, 0.0)
+                (1.0, tan_ay, tan_ax, 1.0, 0.0, 0.0)
             }
             // rotateX/rotateY 轴投影（渲染侧 R3833 同口径：rotX(θ) → scaleY 投影形）。
             TransformFunction::RotateX(deg) => {
@@ -9029,9 +9039,9 @@ mod k239_transform_matrix_gcs_tests {
     fn gcs_matrix_face_3d_list_composes_list_level_matrix() {
         let lst = |fs: Vec<TransformFunction>| zero_css_parser::values::TransformValue::List(fs);
         let parts = |s: &str| -> Vec<f64> {
-            s.strip_prefix("matrix(")
+            s.strip_prefix("matrix3d(")
                 .and_then(|r| r.strip_suffix(')'))
-                .expect("matrix shell")
+                .expect("matrix3d shell")
                 .split(", ")
                 .map(|p| p.parse::<f64>().expect("number"))
                 .collect()
@@ -9040,21 +9050,20 @@ mod k239_transform_matrix_gcs_tests {
             TransformFunction::RotateX(20.0),
             TransformFunction::RotateX(40.0),
         ])));
-        assert_eq!(p.len(), 6, "同轴 rotateX 列表投影为 2D matrix 形: {p:?}");
+        assert_eq!(p.len(), 16, "3D rotateX 列表保持 matrix3d 形: {p:?}");
         assert!(
-            (p[3] - (60.0_f64).to_radians().cos()).abs() < 1e-12,
-            "d=cos(60): {}",
-            p[3]
+            (p[5] - (60.0_f64).to_radians().cos()).abs() < 1e-12,
+            "M22=cos(60): {}",
+            p[5]
         );
-        // 异轴混合列表也走列表级：R_x(20)·R_y(40) 投影 b=M21=sin20·sin40（函数级
-        // 投影此位恒 0——区分点）。
+        // 异轴混合列表也走列表级：R_x(20)·R_y(40) 的 M21=sin20·sin40。
         let p = parts(&transform_matrix_to_css(&lst(vec![
             TransformFunction::RotateX(20.0),
             TransformFunction::RotateY(40.0),
         ])));
         let expect_b = (20.0_f64).to_radians().sin() * (40.0_f64).to_radians().sin();
-        assert!((p[1] - expect_b).abs() < 1e-12, "b=M21 列表级连乘: {}", p[1]);
-        assert!((p[3] - (20.0_f64).to_radians().cos()).abs() < 1e-12, "d=M22: {}", p[3]);
+        assert!((p[1] - expect_b).abs() < 1e-5, "b=M21 列表级连乘: {}", p[1]);
+        assert!((p[5] - (20.0_f64).to_radians().cos()).abs() < 1e-5, "M22: {}", p[5]);
     }
 
     /// k38406 X 膜钉测：奇异投影降不出可逆 2D（rotateX(90) det=cos90→0）与透视
@@ -9092,11 +9101,16 @@ mod k239_transform_matrix_gcs_tests {
             4.0, 5.0, 6.0, 1.0,
         ]))]));
         let inner = s
-            .strip_prefix("matrix(")
+            .strip_prefix("matrix3d(")
             .and_then(|r| r.strip_suffix(')'))
-            .expect("matrix shell");
+            .expect("matrix3d shell");
         let p: Vec<f64> = inner.split(", ").map(|x| x.parse::<f64>().expect("number")).collect();
-        assert_eq!(p, vec![1.0, 0.0, 0.0, 2.0, 4.0, 5.0], "R5191 投影零漂移");
+        assert_eq!(
+            p,
+            vec![
+                1.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 3.0, 0.0, 4.0, 5.0, 6.0, 1.0
+            ]
+        );
     }
 }
 

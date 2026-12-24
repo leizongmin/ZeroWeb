@@ -521,15 +521,13 @@ fn fn_matrix4(f: &Tf) -> Option<Mat4> {
             m[2][1] = y * z * inc + x * sn;
             m[2][2] = cs + z * z * inc;
         }
-        // skew(ax, ay) = skewX(ax) 后 skewY(ay)（css-transforms-1）：
-        // matrix(1, tan(ay), tan(ax), 1+tax·tay) → m21=tax（M[0][1]）、
-        // m12=tay（M[1][0]）、m22=1+tax·tay（M[1][1]）。
+        // skew(ax, ay) = matrix(1, tan(ay), tan(ax), 1)（双轴独立剪切，
+        // 矩阵主对角 d 恒 1；交叉项仅由独立 skewX/skewY 连乘产生）。
         Tf::Skew(ax, ay) => {
             let tax = ax.to_radians().tan();
             let tay = ay.unwrap_or(0.0).to_radians().tan();
             m[0][1] = tax;
             m[1][0] = tay;
-            m[1][1] = 1.0 + tax * tay;
         }
         Tf::Perspective(d) => {
             // 1px 深度下限（css-transforms-1 perspective()；Blink 同域钳制

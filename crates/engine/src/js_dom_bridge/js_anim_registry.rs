@@ -611,7 +611,7 @@ fn point_fallback(e: &JsAnimEntry, name: &str, value: &str, prog: f64, open_inte
     if e.flip_ok
         && e.flip_pairs
             .get(name)
-            .is_some_and(|(f, tv)| flip_eased_adopts(f, tv, value, prog, &e.timing))
+            .is_some_and(|(f, tv)| flip_eased_adopts_prop(name, f, tv, value, prog, &e.timing))
     {
         return false;
     }
@@ -623,7 +623,7 @@ fn point_fallback(e: &JsAnimEntry, name: &str, value: &str, prog: f64, open_inte
                 let span = (*end - *start).max(1e-12);
                 let local = ((prog - *start) / span).clamp(0.0, 1.0);
                 let tf = timing.as_ref().unwrap_or(&e.timing);
-                if flip_eased_adopts(from, to, value, local, tf) {
+                if flip_eased_adopts_prop(name, from, to, value, local, tf) {
                     return false;
                 }
                 break;
@@ -836,12 +836,19 @@ fn query_core(
 /// [`crate::animation::content_visibility_interp_value`] 恒等即采纳，不经
 /// 0.5 半边界。同侧对（auto↔visible）不入门，维持下方离散翻转判定。
 /// <https://drafts.csswg.org/css-contain-2/#content-visibility-animation>
-fn flip_eased_adopts(from: &str, to: &str, value: &str, prog: f64, timing: &TimingFunctionValue) -> bool {
-    if from.trim().eq_ignore_ascii_case("visible") || to.trim().eq_ignore_ascii_case("visible") {
+fn flip_eased_adopts_prop(
+    name: &str,
+    from: &str,
+    to: &str,
+    value: &str,
+    prog: f64,
+    timing: &TimingFunctionValue,
+) -> bool {
+    if name == "visibility" {
         let eased = apply_timing_function(prog, timing);
         return value.trim() == crate::animation::visibility_interp_value(from, to, eased).trim();
     }
-    if (from.trim() == "hidden") != (to.trim() == "hidden") {
+    if name == "content-visibility" {
         let eased = apply_timing_function(prog, timing);
         return value.trim() == crate::animation::content_visibility_interp_value(from, to, eased).trim();
     }
@@ -855,6 +862,14 @@ fn flip_eased_adopts(from: &str, to: &str, value: &str, prog: f64, timing: &Timi
     }
     let eased = apply_timing_function(prog, timing);
     value == from && eased < 0.5
+}
+
+/// 兼容单测入口（沿用 content-visibility 语义）；生产路径走属性感知的
+/// [`flip_eased_adopts_prop`]，防止其它属性（如 visibility hidden→collapse）
+/// 被 content-visibility 特例误判。
+#[cfg(test)]
+fn flip_eased_adopts(from: &str, to: &str, value: &str, prog: f64, timing: &TimingFunctionValue) -> bool {
+    flip_eased_adopts_prop("content-visibility", from, to, value, prog, timing)
 }
 
 /// A/B 快照二进制 provenance 标记（strings 抽验 B0/B1 装载面——shim JS 未动轮
