@@ -3454,6 +3454,108 @@
   // contentType 'application/xml'（R81 `new Document()` 同款语义）；XHTML：HTML 解析 +
   // namespaceURI HTMLNS。文档模型复用 `_makeDetachedDocument`（查询/mutation/Range 全可用），
   // docEl.textContent 供用例 load 断言。
+  // iframe 文档没有独立布局树。scrollHeight 旧值为 undefined，Disqus lounge 用
+  // `scrollHeight || 0` 把评论 iframe 高度写成 0。这里按当前序列化文档向宿主要滚动尺寸。
+  // https://drafts.csswg.org/cssom-view/#dom-element-scrollheight
+  // https://drafts.csswg.org/cssom-view/#dom-element-scrollwidth
+  function _zwIframeDocScrollPair(doc) {
+    if (!doc) return null;
+    if (typeof __zw_iframe_document_scroll_size !== 'function' || typeof _zwMOuterHtml !== 'function') return null;
+    var html = '';
+    try { html = String(_zwMOuterHtml(doc) || ''); } catch (_eScrollHtml) { html = ''; }
+    if (!html) return null;
+    var base = '';
+    try { base = String(doc._zwURL || ''); } catch (_eScrollBase) { base = ''; }
+    var width = 0;
+    try {
+      var view = doc.defaultView;
+      var frameEl = view && view.frameElement;
+      var frameW = frameEl && (frameEl.clientWidth || frameEl.offsetWidth || frameEl.width);
+      if (frameW > 0) width = frameW;
+      else if (view && view.innerWidth > 0) width = view.innerWidth;
+    } catch (_eScrollW) {}
+    if (!(width > 0)) {
+      try { width = globalThis.innerWidth || 0; } catch (_eScrollGw) { width = 0; }
+    }
+    if (!(width > 0)) width = 800;
+    var key = width + '\n' + base + '\n' + html;
+    if (doc.__zwIframeScrollCache && doc.__zwIframeScrollCache.key === key) return doc.__zwIframeScrollCache.pair;
+    var raw = '';
+    try { raw = String(__zw_iframe_document_scroll_size(html, base, String(width), '1') || ''); } catch (_eScrollCb) { raw = ''; }
+    var parts = raw.split(',');
+    if (parts.length < 2) return null;
+    var scrollW = parseFloat(parts[0]);
+    var scrollH = parseFloat(parts[1]);
+    if (!isFinite(scrollW) || !isFinite(scrollH)) return null;
+    var pair = { w: scrollW, h: scrollH };
+    try { doc.__zwIframeScrollCache = { key: key, pair: pair }; } catch (_eScrollCache) {}
+    return pair;
+  }
+  function _zwIframeDocBox(doc) {
+    var pair = _zwIframeDocScrollPair(doc);
+    return {
+      w: pair ? pair.w : 0,
+      h: pair ? pair.h : 0
+    };
+  }
+  function _zwIframeDocRect(doc) {
+    var box = _zwIframeDocBox(doc);
+    if (typeof _makeDomRect === 'function') return _makeDomRect(0, 0, box.w, box.h);
+    return { x: 0, y: 0, width: box.w, height: box.h, top: 0, left: 0, right: box.w, bottom: box.h };
+  }
+  function _zwAttachIframeScrollMetrics(doc) {
+    if (!doc) return;
+    var nodes = [];
+    try { if (doc.documentElement) nodes.push(doc.documentElement); } catch (_eScrollHtmlEl) {}
+    try { if (doc.body && nodes.indexOf(doc.body) < 0) nodes.push(doc.body); } catch (_eScrollBodyEl) {}
+    for (var i = 0; i < nodes.length; i++) {
+      (function (el) {
+        if (!el || el.nodeType !== 1) return;
+        function metric(axis) {
+          return function () {
+            var box = _zwIframeDocBox(doc);
+            return axis === 'w' ? box.w : box.h;
+          };
+        }
+        // jQuery `$("html").height()` 在 computed height 为 auto 时改读
+        // offsetHeight，且要求 getClientRects().length > 0。iframe html/body
+        // 旧 rect 列表为空，高度被算成 0，评论 iframe 停在 0。
+        // https://drafts.csswg.org/cssom-view/#dom-element-scrollheight
+        // https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetheight
+        // https://drafts.csswg.org/cssom-view/#dom-element-clientheight
+        // https://drafts.csswg.org/cssom-view/#dom-element-getclientrects
+        // https://drafts.csswg.org/cssom-view/#dom-element-getboundingclientrect
+        try {
+          Object.defineProperty(el, 'scrollHeight', { configurable: true, enumerable: false, get: metric('h') });
+        } catch (_eScrollH) {}
+        try {
+          Object.defineProperty(el, 'scrollWidth', { configurable: true, enumerable: false, get: metric('w') });
+        } catch (_eScrollW2) {}
+        try {
+          Object.defineProperty(el, 'offsetHeight', { configurable: true, enumerable: false, get: metric('h') });
+        } catch (_eOffH) {}
+        try {
+          Object.defineProperty(el, 'offsetWidth', { configurable: true, enumerable: false, get: metric('w') });
+        } catch (_eOffW) {}
+        try {
+          Object.defineProperty(el, 'clientHeight', { configurable: true, enumerable: false, get: metric('h') });
+        } catch (_eCliH) {}
+        try {
+          Object.defineProperty(el, 'clientWidth', { configurable: true, enumerable: false, get: metric('w') });
+        } catch (_eCliW) {}
+        try {
+          el.getBoundingClientRect = function () { return _zwIframeDocRect(doc); };
+        } catch (_eGbcr) {}
+        try {
+          el.getClientRects = function () {
+            var rect = _zwIframeDocRect(doc);
+            if (typeof globalThis.__zwMakeDOMRectList === 'function') return globalThis.__zwMakeDOMRectList([rect]);
+            return [rect];
+          };
+        } catch (_eGcr) {}
+      })(nodes[i]);
+    }
+  }
   function _zwMakeIframeDoc(kind, markup, charsetLabel, fullDoc) {
     // B1 切片 2（editing goal d22）：传 undefined（非 ''）——R130 title 合成分支
     // 的门是 `title !== undefined`，'' 会给每个 iframe 文档的 headEl 视图塞一个
@@ -3679,7 +3781,14 @@
           // 138F——common.js rangeFromEndpoints 经 ownerDocument(docEl).createRange()
           // 建域内 Range；旧 undefined → 'reading createRange' TypeError 整簇）。
           ownerDocument: doc,
-          getBoundingClientRect: function () { return _makeDomRect(0, 0, 0, 0); }
+          getBoundingClientRect: function () { return _makeDomRect(0, 0, 0, 0); },
+          // html 视图已有 getBoundingClientRect，旧实现缺 getClientRects。
+          // jQuery `:visible` / offset 会调用它；缺方法时评论脚本 TypeError。
+          // https://drafts.csswg.org/cssom-view/#dom-element-getclientrects
+          getClientRects: function () {
+            if (typeof globalThis.__zwMakeDOMRectList === 'function') return globalThis.__zwMakeDOMRectList([]);
+            return [];
+          }
         };
         // R207（js-dom M4）：docEl 的**可变面**——childNodes/appendChild/append/
         // cloneNode（restoreIframe 的 `refDoc.documentElement.cloneNode(true)` +
@@ -3833,6 +3942,29 @@
             });
           }
         } catch (_e26die) {}
+        // HTML 元素 className 反射 class。iframe 的 html 视图旧实现缺这个 IDL，
+        // Modernizr 读 `documentElement.className.replace(...)` 会 TypeError。
+        // https://html.spec.whatwg.org/multipage/dom.html#dom-element-classname
+        try {
+          if (docEl.className === undefined) {
+            Object.defineProperty(docEl, 'className', {
+              configurable: true,
+              get: function () {
+                try {
+                  var v = docEl.getAttribute('class');
+                  return v == null ? '' : String(v);
+                } catch (_eCnG) { return ''; }
+              },
+              set: function (v) {
+                try {
+                  var s = v == null ? '' : String(v);
+                  if (s === '' && typeof docEl.removeAttribute === 'function') docEl.removeAttribute('class');
+                  else docEl.setAttribute('class', s);
+                } catch (_eCnS) {}
+              },
+            });
+          }
+        } catch (_eCnE) {}
         try { Object.setPrototypeOf(docEl, globalThis.HTMLHtmlElement ? globalThis.HTMLHtmlElement.prototype : Object.prototype); } catch (_eR207p) {}
         if (kind !== 'xml') {
         // R159：html/body 属性经 doc 槽传递——detHtml 包装层恢复 `<html ...><body ...>`
@@ -3969,6 +4101,13 @@
         // common.js rangeFromEndpoints 经 ownerDocument(docEl).createRange()）。
         ownerDocument: doc,
         childNodes: [], parentNode: null,
+        getBoundingClientRect: function () { return _makeDomRect(0, 0, 0, 0); },
+        // 空文档合成 html 与解析 html 视图同一几何面，避免 getClientRects 缺失。
+        // https://drafts.csswg.org/cssom-view/#dom-element-getclientrects
+        getClientRects: function () {
+          if (typeof globalThis.__zwMakeDOMRectList === 'function') return globalThis.__zwMakeDOMRectList([]);
+          return [];
+        },
         hasChildNodes: function () { return _r177syntheticHtml.childNodes.length > 0; },
         get firstChild() { return _r177syntheticHtml.childNodes.length ? _r177syntheticHtml.childNodes[0] : null; },
         get lastChild() { return _r177syntheticHtml.childNodes.length ? _r177syntheticHtml.childNodes[_r177syntheticHtml.childNodes.length - 1] : null; },
@@ -4078,7 +4217,26 @@
     (function () {
       var _r5520Attrs = {};
       var _r5520Get = docEl.getAttribute;
-      docEl.setAttribute = function (n, v) { _r5520Attrs[String(n).toLowerCase()] = v == null ? '' : String(v); };
+      docEl.setAttribute = function (n, v) {
+        var key5520 = String(n).toLowerCase();
+        var val5520 = v == null ? '' : String(v);
+        _r5520Attrs[key5520] = val5520;
+        // 嵌套排版序列化读 `doc._r159HtmlAttrs`。只写覆盖表时，Disqus 给
+        // `<html>` 加上的 embed-refresh 类进不了序列化 HTML，lounge 规则不生效。
+        // https://html.spec.whatwg.org/multipage/dom.html#dom-element-setattribute
+        try {
+          var raw5520 = String(doc._r159HtmlAttrs || '');
+          var kept5520 = [];
+          var re5520 = /([^\s=]+)(?:\s*=\s*("[^"]*"|'[^']*'|[^\s]*))?/g;
+          var m5520;
+          while ((m5520 = re5520.exec(raw5520)) !== null) {
+            if (String(m5520[1]).toLowerCase() !== key5520) kept5520.push(m5520[0]);
+          }
+          var piece5520 = key5520 + '="' + val5520.replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '"';
+          kept5520.push(piece5520);
+          doc._r159HtmlAttrs = kept5520.join(' ');
+        } catch (_e5520sync) {}
+      };
       docEl.getAttribute = function (n) {
         var k = String(n == null ? '' : n).toLowerCase();
         if (Object.prototype.hasOwnProperty.call(_r5520Attrs, k)) return _r5520Attrs[k];
@@ -5517,6 +5675,7 @@
               _k120Html = _k120html2;
               _k120Head = _k120head2;
               _k120Body = _k120body2;
+              try { _zwAttachIframeScrollMetrics(doc); } catch (_eScrollK120r) {}
               // R206b 动态脚本通道随 body 换树重挂（同首建）。
               try {
                 var _k120BA2 = _k120Body.appendChild;
@@ -5556,6 +5715,9 @@
           } catch (_eK120pl) { _k120PreLive = null; }
         }
       } catch (_eK120doc) {}
+    }
+    if (kind === 'html') {
+      try { _zwAttachIframeScrollMetrics(doc); } catch (_eScrollAttach) {}
     }
     return doc;
   }
@@ -5631,7 +5793,14 @@
   // 的 setup 前置全灭）。expando 表承载声明，camelCase 直写/读 + setProperty/
   // getPropertyValue/removeProperty + cssText；写通经 el.setAttribute('style', …) 持久化到
   // 属性层（序列化/克隆可见）。
-  function _zwIframeStyleDecl(el) {
+  function _zwIframeStyleDecl(elOrGet) {
+    // `var el = { style: _zwIframeStyleDecl(el) }` 在对象字面量求值时 `el` 仍是
+    // undefined。写 style.display 只改 decls，setAttribute 被吞掉，序列化看不到
+    // display:none。传入取值函数，写回时再取已赋好的元素。
+    // https://drafts.csswg.org/cssom-1/#update-style-attribute
+    var hostEl = function () {
+      return typeof elOrGet === 'function' ? elOrGet() : elOrGet;
+    };
     var decls = {};
     var cssTextOf = function () {
       var out = '';
@@ -5641,6 +5810,11 @@
         }
       }
       return out;
+    };
+    var writeStyleAttr = function () {
+      var node = hostEl();
+      if (!node || typeof node.setAttribute !== 'function') return;
+      try { node.setAttribute('style', cssTextOf()); } catch (_eStyleWrite) {}
     };
     var kebab = function (name) {
       return String(name).replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
@@ -5657,13 +5831,13 @@
           var pv = parts[i].slice(colon + 1).trim();
           if (pn && pv) decls[pn] = pv;
         }
-        try { el.setAttribute('style', cssTextOf()); } catch (_eCt) {}
+        writeStyleAttr();
       },
       setProperty: function (name, value, _priority) {
         var pn = kebab(name).toLowerCase();
         if (value == null || value === '') delete decls[pn];
         else decls[pn] = String(value);
-        try { el.setAttribute('style', cssTextOf()); } catch (_eSp) {}
+        writeStyleAttr();
       },
       getPropertyValue: function (name) {
         var v = decls[kebab(name).toLowerCase()];
@@ -5673,7 +5847,7 @@
         var pn = kebab(name).toLowerCase();
         var old = decls[pn] || '';
         delete decls[pn];
-        try { el.setAttribute('style', cssTextOf()); } catch (_eRp) {}
+        writeStyleAttr();
         return old;
       },
       item: function (i) {
@@ -6191,19 +6365,109 @@
           win.fetch(absXo).then(function (res) { return res.text(); }).then(function (body) {
             var ok = false;
             try {
+              // classic script 的顶层 var/function 必须落在 iframe window 上。
+              // 旧 Function 包装把它们留在函数局部，Disqus common.bundle 的
+              // `var require` 到不了 window，lounge onload 里的 require() 接不上。
+              // with(window) 让后续脚本的裸名解析到该 window。
+              // https://html.spec.whatwg.org/multipage/webappapis.html#run-a-classic-script
+              var _zwFetchCode = String(body);
+              // 压缩脚本里 `var f = g(1, void 0)` 会被逗号切开。保留字不能当标识符导出，
+              // 否则 `window['void']=void` 让整段 Function 在执行前 SyntaxError。
+              var _zwFetchReserved = {
+                break:1, case:1, catch:1, continue:1, debugger:1, default:1, delete:1,
+                do:1, else:1, finally:1, for:1, function:1, if:1, in:1, instanceof:1,
+                new:1, return:1, switch:1, this:1, throw:1, try:1, typeof:1, var:1,
+                void:1, while:1, with:1, class:1, const:1, enum:1, export:1, extends:1,
+                import:1, super:1, implements:1, interface:1, let:1, package:1,
+                private:1, protected:1, public:1, static:1, yield:1, await:1
+              };
+              function _zwFetchExportName(n) {
+                return /^[A-Za-z_$][0-9A-Za-z_$]*$/.test(n) && !_zwFetchReserved[n];
+              }
+              function _zwFetchVarNames(list) {
+                var names = [];
+                var depth = 0;
+                var start = 0;
+                var s = String(list);
+                for (var i = 0; i <= s.length; i++) {
+                  var ch = i < s.length ? s.charAt(i) : ',';
+                  if (ch === '(' || ch === '[' || ch === '{') depth++;
+                  else if (ch === ')' || ch === ']' || ch === '}') {
+                    if (depth > 0) depth--;
+                  } else if ((ch === ',' && depth === 0) || i === s.length) {
+                    var part = s.slice(start, i);
+                    var nm = /^\s*([A-Za-z_$][0-9A-Za-z_$]*)/.exec(part);
+                    if (nm && _zwFetchExportName(nm[1])) names.push(nm[1]);
+                    start = i + 1;
+                  }
+                }
+                return names;
+              }
+              var _zwFetchFns = [];
+              var _zwFetchFnRe = /\bfunction\s+([A-Za-z_$][0-9A-Za-z_$]*)\s*\(/g;
+              var _zwFetchFnMatch;
+              while ((_zwFetchFnMatch = _zwFetchFnRe.exec(_zwFetchCode))) {
+                if (_zwFetchExportName(_zwFetchFnMatch[1])) _zwFetchFns.push(_zwFetchFnMatch[1]);
+              }
+              var _zwFetchExport = '';
+              for (var _zwFetchFi = 0; _zwFetchFi < _zwFetchFns.length; _zwFetchFi++) {
+                _zwFetchExport += '\ntry{if(typeof ' + _zwFetchFns[_zwFetchFi]
+                  + '==="function")window[' + JSON.stringify(_zwFetchFns[_zwFetchFi])
+                  + ']=' + _zwFetchFns[_zwFetchFi] + ';}catch(_){}';
+              }
+              var _zwFetchVarRe = /\bvar\s+([^;]+);/g;
+              var _zwFetchVarMatch;
+              while ((_zwFetchVarMatch = _zwFetchVarRe.exec(_zwFetchCode))) {
+                var _zwFetchParts = _zwFetchVarNames(_zwFetchVarMatch[1]);
+                for (var _zwFetchVi = 0; _zwFetchVi < _zwFetchParts.length; _zwFetchVi++) {
+                  var _zwFetchVn = _zwFetchParts[_zwFetchVi];
+                  if (_zwFetchFns.indexOf(_zwFetchVn) >= 0) continue;
+                  _zwFetchExport += '\ntry{window[' + JSON.stringify(_zwFetchVn) + ']='
+                    + _zwFetchVn + ';}catch(_){}';
+                }
+              }
               // 形参集对齐 part01 _zwRunIframeScripts merged 体面（window/self/parent/
               // top/document/location/navigator＋postMessage 绑帧 win）。
               var fn = new globalThis.Function('window', 'self', 'parent', 'top', 'document',
-                'location', 'navigator', 'postMessage', String(body));
-              fn.call(win, win, win, (win.__zwParentWin || globalThis), globalThis,
-                doc, win.location, win.navigator,
-                function (msg, to) { win.postMessage(msg, to || '*'); });
-              ok = true;
+                'location', 'navigator', 'postMessage',
+                'with(window){' + _zwFetchCode + _zwFetchExport + '\n}');
+              // 取回脚本是帧自己的 classic script，读 location.href 必须按帧语境放行。
+              // 缺 `__zwActiveIframeWin` 时跨源门把读者当成父页，jQuery 初始化即 SecurityError。
+              // https://html.spec.whatwg.org/multipage/webappapis.html#run-a-classic-script
+              var _zwFetchSlotW = '__zwActiveIframeWin' in globalThis ? globalThis.__zwActiveIframeWin : undefined;
+              var _zwFetchSlotD = '__zwActiveIframeDoc' in globalThis ? globalThis.__zwActiveIframeDoc : undefined;
+              var _zwFetchPrevFrameWin = (typeof _zwCurExecFrameWin !== 'undefined') ? _zwCurExecFrameWin : null;
+              globalThis.__zwActiveIframeWin = win;
+              globalThis.__zwActiveIframeDoc = doc;
+              try { _zwCurExecFrameWin = win; } catch (_eRt3fw) {}
+              try {
+                fn.call(win, win, win, (win.__zwParentWin || globalThis), globalThis,
+                  doc, win.location, win.navigator,
+                  function (msg, to) { win.postMessage(msg, to || '*'); });
+                ok = true;
+              } finally {
+                try { _zwCurExecFrameWin = _zwFetchPrevFrameWin; } catch (_eRt3fw2) {}
+                if (_zwFetchSlotW === undefined) { try { delete globalThis.__zwActiveIframeWin; } catch (_eRt3sw) {} }
+                else globalThis.__zwActiveIframeWin = _zwFetchSlotW;
+                if (_zwFetchSlotD === undefined) { try { delete globalThis.__zwActiveIframeDoc; } catch (_eRt3sd) {} }
+                else globalThis.__zwActiveIframeDoc = _zwFetchSlotD;
+              }
             } catch (_eRt3ev) {
               try { if (typeof globalThis._zwReportListenerError === 'function') globalThis._zwReportListenerError(_eRt3ev, null); } catch (_eRt3rp) {}
             }
             try {
-              el.dispatchEvent(_makeEvent(ok ? 'load' : 'error', {}));
+              var _zwLoadSlotW = '__zwActiveIframeWin' in globalThis ? globalThis.__zwActiveIframeWin : undefined;
+              var _zwLoadSlotD = '__zwActiveIframeDoc' in globalThis ? globalThis.__zwActiveIframeDoc : undefined;
+              globalThis.__zwActiveIframeWin = win;
+              globalThis.__zwActiveIframeDoc = doc;
+              try {
+                el.dispatchEvent(_makeEvent(ok ? 'load' : 'error', {}));
+              } finally {
+                if (_zwLoadSlotW === undefined) { try { delete globalThis.__zwActiveIframeWin; } catch (_eRt3lw) {} }
+                else globalThis.__zwActiveIframeWin = _zwLoadSlotW;
+                if (_zwLoadSlotD === undefined) { try { delete globalThis.__zwActiveIframeDoc; } catch (_eRt3ld) {} }
+                else globalThis.__zwActiveIframeDoc = _zwLoadSlotD;
+              }
             } catch (_eRt3ev2) {}
           }, function (_eRt3fe) {
             try { el.dispatchEvent(_makeEvent('error', {})); } catch (_eRt3ev3) {}
@@ -6488,7 +6752,7 @@
       _zwCreatorDoc: doc,
       // R3254-E2 切片 6：CSSStyleDeclaration 面板（工厂元素此前无 `.style`——test-iframe
       // 的 `testDiv.style.display` TypeError → unexpectedException → iframe 簇 setup 全灭）。
-      style: _zwIframeStyleDecl(el),
+      style: _zwIframeStyleDecl(function () { return el; }),
       childNodes: [],
       attributes: [],
       parentNode: null,
@@ -7851,6 +8115,19 @@
           set: function (v) { el.setAttribute('href', v == null ? '' : String(v)); },
         });
       } catch (_e283href) {}
+      // 帧工厂 link/a/area 的 rel 是反射字符串。旧实现只装 href，
+      // `link.rel = "stylesheet"` 落成普通 JS 属性，序列化丢掉 rel，
+      // 嵌套文档排版取不到外链样式表。
+      // https://html.spec.whatwg.org/multipage/semantics.html#dom-link-rel
+      // https://html.spec.whatwg.org/multipage/links.html#dom-a-rel
+      // https://html.spec.whatwg.org/multipage/image-maps.html#dom-area-rel
+      try {
+        Object.defineProperty(el, 'rel', {
+          configurable: true,
+          get: function () { var v = el.getAttribute('rel'); return v == null ? '' : String(v); },
+          set: function (v) { el.setAttribute('rel', v == null ? '' : String(v)); },
+        });
+      } catch (_e283rel) {}
     }
     // k283（wptfyi-html）：帧工厂元素 EventTarget own 注册面——本原型链上
     // addEventListener 解析到 Element.prototype stub（part03 全局桶 _listenerStore
@@ -8296,6 +8573,32 @@
       return _inhR;
     }
     try { return new globalThis.URL(s, s).origin || 'null'; } catch (_eInh2) { return 'null'; }
+  }
+  // MessageEvent.origin 是调用方 origin。子帧脚本执行期 `__zwActiveIframeWin` 已置位；
+  // 顶层 `location.origin` 在 file 文档上是 "null"。Disqus embed.js 用
+  // getHost(event.origin) 对评论 iframe host，origin 写成顶层 "null" 会丢掉 ready，
+  // 评论框高度停在 0。origin 读走文档 URL 推导，避开跨源 location.origin 门。
+  // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-window-postmessage
+  function _zwPostMessageCallerOrigin() {
+    var caller = null;
+    try { caller = globalThis.__zwActiveIframeWin; } catch (_ePmCaller) { caller = null; }
+    if (caller != null) {
+      try {
+        var cdoc = caller.document;
+        var curl = cdoc && cdoc._zwURL;
+        if (curl) {
+          var co = _zwDocOriginFA(cdoc, String(curl), null, null, 0);
+          if (co) return String(co);
+        }
+      } catch (_ePmCallerDoc) {}
+      try {
+        if (caller.location && caller.location.origin) return String(caller.location.origin);
+      } catch (_ePmCallerLoc) {}
+    }
+    try {
+      if (globalThis.location && globalThis.location.origin) return String(globalThis.location.origin);
+    } catch (_ePmTopOrigin) {}
+    return '';
   }
   function _zwMakeIframeWin(doc, frameKey, flags, previousWin) {
     flags = flags || {};
@@ -9054,6 +9357,11 @@
       while ((match = re.exec(markup))) {
         var attrs = String(match[1] || '');
         if (/\bsrc\s*=/i.test(attrs)) continue;
+        // data block 不执行。与 part01 `_zwRunIframeScripts` 同门，避免 defer 通道
+        // 再把 JSON 当 classic script 跑。
+        // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+        if (typeof globalThis._zwIframeScriptAttrsExecutable === 'function'
+            && !globalThis._zwIframeScriptAttrsExecutable(attrs)) continue;
         var code = String(match[2] || '');
         var functionNames = [];
         var fnMatch;
@@ -11109,9 +11417,33 @@
     // runner probe 循环按真实时间 fire；与 part01 全局 setTimeout 同一 pending
     // 队列），回调在主 realm 执行（iframe 脚本经形参 window 访问本 realm 面）。
     // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#timers
+    // 帧 timer 回调必须仍按本帧语境读 location。RequireJS 用 setTimeout 跑
+    // define 工厂，Disqus common/main 首句就是 window.location.search。
+    // 回调触发时脚本执行章已复位，跨源门会把读者当成宿主页并抛 SecurityError。
+    // https://html.spec.whatwg.org/multipage/timers-and-user-prompts.html#timers
+    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#location
+    function _zwWrapFrameCallback(fn) {
+      if (typeof fn !== 'function') return fn;
+      var frameWin = win;
+      var frameDoc = doc;
+      return function () {
+        var prevW = '__zwActiveIframeWin' in globalThis ? globalThis.__zwActiveIframeWin : undefined;
+        var prevD = '__zwActiveIframeDoc' in globalThis ? globalThis.__zwActiveIframeDoc : undefined;
+        globalThis.__zwActiveIframeWin = frameWin;
+        globalThis.__zwActiveIframeDoc = frameDoc;
+        try {
+          return fn.apply(this, arguments);
+        } finally {
+          if (prevW === undefined) { try { delete globalThis.__zwActiveIframeWin; } catch (_eTw) {} }
+          else globalThis.__zwActiveIframeWin = prevW;
+          if (prevD === undefined) { try { delete globalThis.__zwActiveIframeDoc; } catch (_eTd) {} }
+          else globalThis.__zwActiveIframeDoc = prevD;
+        }
+      };
+    }
     win.setTimeout = function (fn356, delay356) {
       if (typeof globalThis.setTimeout !== 'function') return null;
-      return globalThis.setTimeout(fn356, delay356);
+      return globalThis.setTimeout(_zwWrapFrameCallback(fn356), delay356);
     };
     win.clearTimeout = function (handle356) {
       if (typeof globalThis.clearTimeout === 'function') globalThis.clearTimeout(handle356);
@@ -11126,11 +11458,38 @@
     win.setInterval = function (fn356i, delay356i) {
       _zwK174WinRecv(this);
       if (typeof globalThis.setInterval !== 'function') return null;
-      return globalThis.setInterval(fn356i, delay356i);
+      return globalThis.setInterval(_zwWrapFrameCallback(fn356i), delay356i);
     };
     win.clearInterval = function (handle356i) {
       _zwK174WinRecv(this);
       if (typeof globalThis.clearInterval === 'function') globalThis.clearInterval(handle356i);
+    };
+    // iframe Window 须具备 WindowOrWorkerGlobalScope 的 atob/btoa 与
+    // requestAnimationFrame。Disqus getBrowserSupport 读隐藏 iframe 的
+    // contentWindow.atob / requestAnimationFrame，缺一则 unsupported=1，
+    // 评论 iframe 进入 degraded，高度钉在 500px。
+    // https://html.spec.whatwg.org/multipage/webappapis.html#windoworworkerglobalscope
+    // https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#animation-frames
+    win.atob = function (data) {
+      if (typeof globalThis.atob !== 'function') {
+        throw new TypeError('atob is not available');
+      }
+      return globalThis.atob(data);
+    };
+    win.btoa = function (data) {
+      if (typeof globalThis.btoa !== 'function') {
+        throw new TypeError('btoa is not available');
+      }
+      return globalThis.btoa(data);
+    };
+    win.requestAnimationFrame = function (fn) {
+      if (typeof globalThis.requestAnimationFrame !== 'function') return 0;
+      return globalThis.requestAnimationFrame(_zwWrapFrameCallback(fn));
+    };
+    win.cancelAnimationFrame = function (id) {
+      if (typeof globalThis.cancelAnimationFrame === 'function') {
+        globalThis.cancelAnimationFrame(id);
+      }
     };
     // 刀175（wptfyi-dom）：frame win [Global] 成员 accessor 化＋品牌门＋per-frame
     // implicit-this（webidl global-object-implicit-this-value-cross-realm 5F 面）。
@@ -11437,7 +11796,7 @@
         // 校验用 URL origin 恒 'null' 失真）。
         if (_faPmU) origin = _zwDocOriginFA(win.document, String(_faPmU), null, null, 0);
       } catch (_eFaPm) { origin = ''; }
-      var sourceOrigin = globalThis.location && globalThis.location.origin || '';
+      var sourceOrigin = _zwPostMessageCallerOrigin();
       var t = targetOrigin == null ? '*' : String(targetOrigin);
       if (t !== '*' && t !== '/' && t !== origin) {
         throw new DOMException(
@@ -11579,6 +11938,23 @@
       var _zwWinCtor399 = function Window() {};
       _zwWinCtor399.prototype = _zwChildWinProto37;
       win.Window = _zwWinCtor399;
+      // 子窗原型的 constructor 不能停在 Object。Immer 等库用
+      // `prototype.constructor === Object` 判断普通对象；iframe window 的
+      // `window.self === window`，一旦被当成普通对象草稿，finalize 会沿
+      // Object.entries 无限递归。[[Class]] 也必须是 Window，不能落到
+      // WindowProperties。
+      // https://webidl.spec.whatwg.org/#js-window
+      // https://webidl.spec.whatwg.org/#es-toStringTag
+      try {
+        Object.defineProperty(_zwChildWinProto37, 'constructor',
+          { value: _zwWinCtor399, writable: true, enumerable: false, configurable: true });
+      } catch (_eWinCtor399) {}
+      try {
+        if (typeof Symbol === 'function' && Symbol.toStringTag) {
+          Object.defineProperty(_zwChildWinProto37, Symbol.toStringTag,
+            { value: 'Window', writable: false, enumerable: false, configurable: true });
+        }
+      } catch (_eWinTag399) {}
       // k197f：child win 内建构造器 per-win clone——fresh 函数持 clone .prototype
       //（own 槽 value 换克隆，invariant 安全），call/construct 透传主构造器
       //（new w.Object() 经 GetPrototypeFromConstructor(newTarget) 得 clone 原型——

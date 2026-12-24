@@ -4765,7 +4765,14 @@ pub(crate) fn adjust_float_positions_with_context(
     // 注意：子元素的 x/y 坐标是相对于父元素 content area 的，
     // 所以 content_bottom 也是相对于 content area 顶部的。
     // 不需要减去 content_y（那是相对于自身 border-box 的局部偏移，不含位置量）。
-    if !float_taffy_y.is_empty() || ran_adjoining_clearance {
+    // 容器没有直接 float 子、clearance 来自非 BFC 后代里的嵌套浮动时，
+    // float_taffy_y 为空。正 clearance 已把空 cleared 子放到浮动底并记下
+    // had_empty_clearance，但旧门只认直接 float 或 adjoining 吸收，父级
+    // auto 高度不进入 containment 扩张，停在清浮动前的 taffy 高度。
+    // CSS 2.1 §9.5.2、§10.6.3。
+    // https://www.w3.org/TR/CSS22/visuren.html#flow-control
+    // https://www.w3.org/TR/CSS22/visudet.html#normal-block
+    if !float_taffy_y.is_empty() || ran_adjoining_clearance || had_empty_clearance {
         let establishes_bfc = crate::margin_collapse::establishes_bfc(box_node);
         // 多列容器虽然建立 BFC（阻止 margin 折叠），
         // 但其内容通过列分布，不应使用 BFC 的浮动包含高度逻辑。
@@ -4863,6 +4870,14 @@ pub(crate) fn adjust_float_positions_with_context(
                             + box_node.border_top
                             + box_node.border_bottom;
                         if new_total > box_node.height {
+                            // 祖先仍按撑高前的子高度排后续兄弟。只有本次新开门
+                            //（容器没有直接 float）才记下增量。已有直接 float 的
+                            // containment 扩张由 sibling-shift 收回后续兄弟；再记
+                            // 增量会把已收回的兄弟重新推下去。
+                            // r1316 `test_sibling_shift_after_clearance_containment`。
+                            if float_taffy_y.is_empty() && !ran_adjoining_clearance {
+                                box_node.clearance_extent_growth += new_total - box_node.height;
+                            }
                             box_node.height = new_total;
                         }
                         // 仅当 containment 实际扩张时才标记 had_clearance（exclude_floats 跳过用）。

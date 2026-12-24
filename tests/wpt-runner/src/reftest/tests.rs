@@ -4878,3 +4878,6 @@ fn picture_page_collects_all_declared_candidates_s306() {
         "{srcs3:?}"
     );
 }
+
+include!("iframe_comments_bridge_tests.rs");
+include!("iframe_detached_query_tests.rs");

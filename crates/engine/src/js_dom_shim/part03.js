@@ -1183,7 +1183,9 @@
       // 独立同规门（https/wss 页对 http/ws URL 拒）。sync send 网络错误约定：
       // NetworkError 同步抛（同上 scheme dispatch 臂）。
       //   https://fetch.spec.whatwg.org/#http-fetch
-      var _zwPageMcSync = String(_zwCurrentHref() || '');
+      var _zwXhrClientHref = (self._zwXhrBaseUrl && (String(self._zwXhrBaseUrl).indexOf('https://') === 0 || String(self._zwXhrBaseUrl).indexOf('http://') === 0))
+        ? String(self._zwXhrBaseUrl) : _zwCurrentHref();
+      var _zwPageMcSync = String(_zwXhrClientHref || '');
       if (_zwPageMcSync.indexOf('https://') === 0 || _zwPageMcSync.indexOf('wss://') === 0) {
         var _zwReqMcSync = String(self._zwXhrUrl);
         if (_zwReqMcSync.indexOf('http://') === 0 || _zwReqMcSync.indexOf('ws://') === 0) {
@@ -1323,18 +1325,18 @@
         // safelisted-content-type 同源腿端点按 Origin 缺席回 500（status 500 ≠
         // 期望 200）面。GET/HEAD 同源维持不附（线上最小扰动）。
         // https://fetch.spec.whatwg.org/#http-fetch
-        if ((_zwUrlOrigin(self._zwXhrUrl) !== _zwUrlOrigin(_zwCurrentHref()) ||
+        if ((_zwUrlOrigin(self._zwXhrUrl) !== _zwUrlOrigin(_zwXhrClientHref) ||
              (self._zwXhrMethod !== 'GET' && self._zwXhrMethod !== 'HEAD')) &&
-            _zwUrlOrigin(_zwCurrentHref()) && !_zwHasHeader(syncHeaders, 'origin')) {
-          syncHeaders = _zwAddHeader(syncHeaders, 'Origin', _zwUrlOrigin(_zwCurrentHref()));
+            _zwUrlOrigin(_zwXhrClientHref) && !_zwHasHeader(syncHeaders, 'origin')) {
+          syncHeaders = _zwAddHeader(syncHeaders, 'Origin', _zwUrlOrigin(_zwXhrClientHref));
         }
         // net-api M4-S18：同步路径 CORS-preflight（与异步同规——非 safelisted cors 请求
         // 先 OPTIONS，2xx + ACAM/ACAH 覆盖才继续）。
         if (typeof _zwFetchNeedsPreflight === 'function' && self._zwXhrMethod !== 'OPTIONS' &&
             _zwFetchNeedsPreflight(self._zwXhrMethod, syncHeaders) &&
-            _zwUrlOrigin(self._zwXhrUrl) !== _zwUrlOrigin(_zwCurrentHref()) &&
-            _zwUrlOrigin(_zwCurrentHref())) {
-          var preDocOrigin = _zwUrlOrigin(_zwCurrentHref());
+            _zwUrlOrigin(self._zwXhrUrl) !== _zwUrlOrigin(_zwXhrClientHref) &&
+            _zwUrlOrigin(_zwXhrClientHref)) {
+          var preDocOrigin = _zwUrlOrigin(_zwXhrClientHref);
           // net-api M2：preflight 请求头取**最小集**（镜像异步 M4-S26——spec
           // §cors-preflight-fetch 的 OPTIONS 不转发原请求自定义头；旧实现全转发
           // syncHeaders 使 no-custom-header-on-preflight 端点 OPTIONS 臂探得 x-test
@@ -1408,7 +1410,7 @@
         // https://fetch.spec.whatwg.org/#determine-request-s-referrer
         if (!_zwHasHeader(syncHeaders, 'referer')) {
           var _zwSyncRefPolicy = _zwDocReferrerPolicy();
-          var _zwSyncHref = _zwCurrentHref();
+          var _zwSyncHref = _zwXhrClientHref;
           var _zwSyncDowngrade = String(_zwSyncHref).indexOf('https:') === 0 &&
             String(self._zwXhrUrl).indexOf('https:') !== 0;
           var _zwSyncRefUrl = _zwSyncHref;
@@ -1532,7 +1534,7 @@
             // https://fetch.spec.whatwg.org/#concept-filtered-response-cors
             try {
               syncProbe = _zwFetchApplyFilteredResponse(syncProbe, syncUrl, 'cors', 'follow',
-                self._zwWithCreds ? 'include' : 'same-origin');
+                self._zwWithCreds ? 'include' : 'same-origin', false, false, false, false, _zwXhrClientHref);
             } catch (_eSyncCors) {
               throw new (globalThis.DOMException || Error)('Failed to fetch', 'NetworkError');
             }
@@ -1550,7 +1552,7 @@
           // 逐跳 CORS 门控（与异步同规——跨源跳响应须过 cors check）。
           try {
             _zwFetchApplyFilteredResponse(syncProbe, syncUrl, 'cors', 'follow',
-              self._zwWithCreds ? 'include' : 'same-origin');
+              self._zwWithCreds ? 'include' : 'same-origin', false, false, false, false, _zwXhrClientHref);
           } catch (_eSyncHopCors) {
             throw new (globalThis.DOMException || Error)('Failed to fetch', 'NetworkError');
           }
@@ -1590,7 +1592,7 @@
             syncMethod = 'GET';
             syncBody = '';
           }
-          var syncDocOrigin = _zwUrlOrigin(_zwCurrentHref());
+          var syncDocOrigin = _zwUrlOrigin(_zwXhrClientHref);
           if (syncNext && _zwUrlOrigin(syncNext) !== syncDocOrigin && syncDocOrigin &&
               !_zwHasHeader(syncHeaders, 'origin')) {
             syncHeaders = _zwAddHeader(syncHeaders, 'Origin', syncDocOrigin);
@@ -16349,6 +16351,20 @@
         var _r291h = '<html';
         try {
           var _r291ha = (n._r159HtmlAttrs != null && String(n._r159HtmlAttrs)) || '';
+          // iframe html 视图的 class 可能只在 getAttribute 覆盖表里。序列化若只读
+          // 解析期 `_r159HtmlAttrs`，运行时加上的 class 不会进入嵌套排版。
+          // https://html.spec.whatwg.org/multipage/semantics.html#the-html-element
+          try {
+            var _r291liveCls = _r291de.getAttribute && _r291de.getAttribute('class');
+            if (_r291liveCls != null && String(_r291liveCls) !== '') {
+              var _r291cls = String(_r291liveCls);
+              if (/(?:^|\s)class\s*=/.test(_r291ha)) {
+                _r291ha = _r291ha.replace(/(?:^|\s)class\s*=\s*(?:"[^"]*"|'[^']*'|[^\s]*)/i, ' class="' + _r291cls.replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '"').trim();
+              } else {
+                _r291ha = (_r291ha ? _r291ha + ' ' : '') + 'class="' + _r291cls.replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '"';
+              }
+            }
+          } catch (_e291liveCls) {}
           if (_r291ha) _r291h += ' ' + _r291ha;
         } catch (_e291ha) {}
         _r291h += '>';
@@ -18166,6 +18182,17 @@
       try { _r127Kids = this.childNodes || []; } catch (_e127b) {}
       _r127DocPreInsertCheck(newChild, _r127Kids, oldChild);
     }
+    // replace-with-self 必须在 adopt 之前短路。先 remove 再找 oldChild 时，
+    // 节点已经离树，index 变成 -1，表单会被摘掉且不会插回。
+    // Disqus 登录态变化后 `parent.replaceChild(form, form)` 走这条原型路径。
+    // https://dom.spec.whatwg.org/#dom-node-replacechild
+    if (newChild === oldChild) {
+      try {
+        if (globalThis.__zwAdjustRangesForRemove) globalThis.__zwAdjustRangesForRemove(oldChild);
+        if (globalThis.__zwAdjustRangesForInsert) globalThis.__zwAdjustRangesForInsert(newChild);
+      } catch (_eR263self) {}
+      return oldChild;
+    }
     // R127：spec replace 语义——先 adopt（从原父移除 newChild——new 是 old 的兄弟时
     // old 的 index 不受影响），再原位替换（splice index）。旧 fallback remove+append
     // 使 replace-with-sibling / replace-with-self 丢失原位（WPT "Replacing a node with
@@ -18185,8 +18212,6 @@
       }
     } catch (_e127d) {}
     if (_r127Idx < 0) return oldChild;
-    // replace-with-self：new === old 时不动（spec「node is child」短路）。
-    if (newChild === oldChild) return oldChild;
     this.childNodes[_r127Idx] = newChild;
     try { _zwK91Set(newChild, 'parentNode',  this); } catch (_e127e) {}
     try { _zwK91Set(oldChild, 'parentNode',  null); } catch (_e127f) {}
@@ -36589,12 +36614,20 @@
 
   function _zwMElReplaceChild(n, o) {
     var node = this;
+    // replace-with-self 先于 adopt。先摘再查 index 时节点已不在 childNodes 里。
+    // https://dom.spec.whatwg.org/#dom-node-replacechild
+    if (n === o) {
+      if (node.childNodes.indexOf(o) < 0) return o;
+      try {
+        if (globalThis.__zwAdjustRangesForRemove) globalThis.__zwAdjustRangesForRemove(o);
+        if (globalThis.__zwAdjustRangesForInsert) globalThis.__zwAdjustRangesForInsert(n);
+      } catch (_eR263mself) {}
+      return o;
+    }
     // spec 顺序：先 adopt（从原父移除 newChild），再定位 oldChild 当前 index（移除可能前移 oldChild）。
     if (n && n.parentNode) n.parentNode.removeChild(n);
     var i = node.childNodes.indexOf(o);
     if (i < 0) return o;
-    // R127：replace-with-self 短路（spec「node is child」——`a.replaceChild(b, b)` 不动）。
-    if (n === o) return o;
     node.childNodes[i] = n;
     // t7（js-dom P15 修复，对偶面）：被替换的旧 handle 子同步摘 host。替换位的新节点
     // host 落地属 insertBefore 对偶后续切片（与修复前一致——摘除面不残留幽灵即可）。
@@ -37429,6 +37462,10 @@
         if (!pol && typeof _zwDocReferrerPolicy === 'function') pol = _zwDocReferrerPolicy();
         if (!pol) pol = 'strict-origin-when-cross-origin';
         var src = docURL || base;
+        // file:/about: 等非 HTTP(S) 源不外发 referrer。URL.origin 对 file 是
+        // "null"，再拼 '/' 会得到 "null/"，Disqus lounge 把它当成宿主 origin。
+        // https://w3c.github.io/webappsec-referrer-policy/#determine-requests-referrer
+        if (/^https?:\/\//i.test(String(src || ''))) {
         var srcOrg = _zwUrlOrigin(src);
         var down = String(src).indexOf('https:') === 0
           && String(absUrl).indexOf('https:') !== 0;
@@ -37437,6 +37474,7 @@
         if (out) {
           flags.referrer = String(out);
           flags.headersWire = _zwAddHeader('', 'referer', out);
+        }
         }
         // 刀rptag4：policy 键随 flags 下传——iframe 重定向跟随臂据此门控逐跳
         // Referer 重算（gen srcdoc* 源 iframe-tag swap-origin 尾面同主世界）。
@@ -37491,6 +37529,9 @@
       if (!pol && typeof _zwDocReferrerPolicy === 'function') pol = _zwDocReferrerPolicy();
       if (!pol) pol = 'strict-origin-when-cross-origin';
       var docUrl = String(_zwCurrentHref() || '');
+      // 与帧内导航同一条：非 HTTP(S) 父页不把 "null/" 写成 document.referrer。
+      // https://w3c.github.io/webappsec-referrer-policy/#determine-requests-referrer
+      if (/^https?:\/\//i.test(docUrl)) {
       var docOrg = _zwUrlOrigin(docUrl);
       var down = String(docUrl).indexOf('https:') === 0
         && String(absUrl).indexOf('https:') !== 0;
@@ -37499,6 +37540,7 @@
       if (out) {
         flags.referrer = String(out);
         flags.headersWire = _zwAddHeader('', 'referer', out);
+      }
       }
       // 刀rptag4：policy 键随 flags 下传——iframe 重定向跟随臂
       //（_zwFollowIframeRedirects 第 8 参）据此门控逐跳 Referer 重算；其余
@@ -40243,6 +40285,21 @@
         configurable: true, enumerable: true,
       });
     }
+    // plain 解析节点的 rel 同样反射内容属性。iframe 解析树走本工厂，
+    // 动态改写 `link.rel` 时必须写回属性，序列化才能带上 stylesheet。
+    // https://html.spec.whatwg.org/multipage/semantics.html#dom-link-rel
+    // https://html.spec.whatwg.org/multipage/links.html#dom-a-rel
+    // https://html.spec.whatwg.org/multipage/image-maps.html#dom-area-rel
+    if (tag === 'a' || tag === 'area' || tag === 'link') {
+      Object.defineProperty(node, 'rel', {
+        get: function () {
+          var raw = node.getAttribute('rel');
+          return raw == null ? '' : String(raw);
+        },
+        set: function (v) { node.setAttribute('rel', v === null ? '' : String(v)); },
+        configurable: true, enumerable: true,
+      });
+    }
     // s239（html-semantics M2）：plain OPTION 的 value/label/text IDL 读三联
     //（HTML §4.10.9 dom-option-value/label/text getter，身份路径 R3907 同语义——
     // 解析视图 plain option 三读 undefined 实证面：innerHTML= 直写 option 的宿主
@@ -41038,6 +41095,36 @@
       }
       _r516Walk(this);
       return _r516Out;
+    };
+    // 解析节点没有 own getElementsByTagName 时会落到 Element.prototype，品牌检查
+    // 对 _zwMEl 抛 Illegal invocation。iframe innerHTML 子节点因此不能被
+    // jQuery buildFragment 查询 script，Disqus lounge init 失败。
+    // 作用域是元素子树，不含自身。HTML 文档按 ASCII 小写比较 tag。
+    // https://dom.spec.whatwg.org/#dom-element-getelementsbytagname
+    node.getElementsByTagName = function (tag) {
+      var want = String(tag == null ? '' : tag);
+      var out = [];
+      if (want !== '') {
+        var htmlDoc = true;
+        try {
+          var od = this.ownerDocument;
+          if (od && od.contentType && String(od.contentType).indexOf('xml') >= 0
+              && String(od.contentType).indexOf('html') < 0) htmlDoc = false;
+        } catch (_eGebtnDoc) {}
+        if (htmlDoc && want !== '*') want = want.toLowerCase();
+        (function walk(n) {
+          var kids = (n && n.childNodes) || [];
+          for (var i = 0; i < kids.length; i++) {
+            var k = kids[i];
+            if (!k || k.nodeType !== 1) continue;
+            var name = String(k.tagName || '');
+            if (want === '*' || (htmlDoc ? name.toLowerCase() === want : name === want)) out.push(k);
+            walk(k);
+          }
+        })(this);
+      }
+      if (typeof _zwMakeCollection === 'function') return _zwMakeCollection(out, true);
+      return out;
     };
     // Parsed local fragments must expose the same geometry API as live element
     // proxies. They have no layout identity until inserted, so the spec fallback
@@ -44493,13 +44580,16 @@ return e;
       try { if (!hh179 && doc._r159HeadHtml) hh179 = String(doc._r159HeadHtml); } catch (_e159hs) {}
       // R159：html/body 属性恢复到包装层（`<html id="html"><body id="body">`——
       // 查询树保真；普通 detached doc 无槽零变化）。
+      var _zwDetOut;
       if (ha || ba || hh179) {
-        return '<html' + (ha && ha.charAt(0) !== ' ' ? ' ' + ha : ha)
+        _zwDetOut = '<html' + (ha && ha.charAt(0) !== ' ' ? ' ' + ha : ha)
           + '>' + hh179
           + '<body' + (ba && ba.charAt(0) !== ' ' ? ' ' + ba : ba)
           + '>' + inner + '</body></html>';
+      } else {
+        _zwDetOut = '<body>' + inner + '</body>';
       }
-      return '<body>' + inner + '</body>';
+      return _zwDetOut;
     }
     // R164（L2-d1）：**纯 tag 选择器的本树查询**——queryBody 对 `tag` / `*` 形态
     // 直接遍历自身 `_tree`（活树——mutation 即时可见，消 detHtml 序列化 → host
@@ -44524,15 +44614,23 @@ return e;
       var out = [];
       var want = !comp.tag || comp.tag === '*' ? '*' : String(comp.tag).toUpperCase();
       var aborted = false;
-      (function walk165(n) {
+      function walk165(n) {
         if (!n || aborted) return;
         var cs = n.childNodes || [];
         for (var i = 0; i < cs.length; i++) {
           var c = cs[i];
           if (!c || c.nodeType !== 1) continue;
-          var oh165 = '';
-          try { oh165 = String(c.outerHTML || ''); } catch (_e165o) {}
-          if (!oh165) { aborted = true; return; }
+          // `_zwMEl` 的 outerHTML 走整棵子树序列化。查询只需要知道节点能否序列化；
+          // 每次 named lookup 都读 outerHTML 会把评论 iframe 的 miss 查询拖过脚本预算。
+          // 非 M 元素仍读 outerHTML：空串表示树视图与序列化分歧，整次查询回落 JSON。
+          var complete165 = false;
+          try {
+            if (c.__zwIsMEl === true) complete165 = true;
+            else complete165 = !!String(c.outerHTML || '');
+          } catch (_e165o) { complete165 = false; }
+          if (!complete165) {
+            aborted = true; return;
+          }
           var tagOk = want === '*' || String(c.nodeName || '') === want;
           if (tagOk) {
             var idOk = !comp.id || String(c.id || '') === comp.id;
@@ -44574,7 +44672,12 @@ return e;
               && walk165(c) === true && !all) return true;
         }
         return false;
-      })(_tree);
+      }
+      // 文档序先 head 后 body。head 子树不在 body `_tree` 内；只走 body 时
+      // head 里的 script/meta 零命中，旧路径因此整页回落 JSON。
+      // https://dom.spec.whatwg.org/#dom-document-getelementsbytagname
+      if (typeof headEl !== 'undefined' && headEl) walk165(headEl);
+      if (!aborted && (all || !out.length)) walk165(_tree);
       return aborted ? null : out;
     }
     function queryBody(sel, all) {
@@ -44608,7 +44711,7 @@ return e;
       // html/body 例外：_tree 源是 body 内容（无 html/body 容器——它们只存在于
       // detHtml 的 R159 属性保真包装层），须走 JSON 往返命中包装容器。
       var compTag = comp165 && comp165.tag ? String(comp165.tag).toLowerCase() : '';
-      var isContainerTag = compTag === 'html' || compTag === 'body';
+      var isContainerTag = compTag === 'html' || compTag === 'body' || compTag === 'head';
       // R306（js-dom M4）：裸 `*` 同容器例外——_tree 是 body 内容树（无 html/
       // head 层），doc 作用域的 `*` 须含结构元素且以 html 起（WPT
       // ParentNode-querySelector-All "Document.querySelectorAll tree order" 的
@@ -44620,7 +44723,12 @@ return e;
       var isBareUniversal = comp165 && (!comp165.tag || comp165.tag === '*') && !comp165.id && !(comp165.classes && comp165.classes.length) && !(comp165.attrs && comp165.attrs.length);
       if (comp165 && !isContainerTag && !isBareUniversal) {
         var hits = _queryTreeByCompound(comp165, all);
-        if (hits && hits.length) {
+        // 走查完成（hits 非 null）时零命中是合法结果。旧实现零命中回落
+        // detHtml 序列化 + host 重解析；iframe 窗 named property 未命中会反复
+        // getElementsByTagName(EMBED/FORM/IMG/OBJECT/iframe)，评论脚本因此在
+        // 默认 5s 预算内完不成 resize。outerHTML 为空的残树仍返回 null，继续 JSON。
+        // https://dom.spec.whatwg.org/#dom-document-getelementsbytagname
+        if (hits) {
           var out164 = [];
           for (var hi = 0; hi < hits.length; hi++) {
             var node = hits[hi];
@@ -44634,8 +44742,7 @@ return e;
           }
           return out164;
         }
-        // 树零命中/中止（aborted）→ **继续走 JSON 往返**（旧路径语义——零命中
-        // 可能是树视图不完整如 bare-div 边缘形态；硬返 [] 曾致 postLen:0 回归）。
+        // 树中止（aborted）→ 继续走 JSON 往返。
       }
       if (typeof __zw_parse_html_query !== 'function') return [];
       try {
@@ -44643,7 +44750,9 @@ return e;
         // fragment 判定，host 侧 set_url → is_target_element；无槽零变化）。
         var furl = '';
         try { furl = doc._zwFragmentUrl ? String(doc._zwFragmentUrl) : ''; } catch (_e160u) {}
-        return JSON.parse(__zw_parse_html_query(detHtml(), String(sel), all ? '1' : '0', furl));
+        var _zwJHtml = detHtml();
+        var _zwJRaw = __zw_parse_html_query(_zwJHtml, String(sel), all ? '1' : '0', furl);
+        return JSON.parse(_zwJRaw);
       } catch (_e) { return []; }
     }
     // R158（js-dom M4）：per-element wrapper 缓存——同一元素的 querySelector 与
@@ -45058,6 +45167,27 @@ return e;
       },
       hasAttribute: function (n) { ensureTree(); return _tree.hasAttribute(String(n)); },
       removeAttribute: function (n) { ensureTree(); _tree.removeAttribute(String(n)); },
+      // HTML body.className 反射 class。视图旧实现只有 getAttribute，读 className 为 undefined。
+      // https://html.spec.whatwg.org/multipage/dom.html#dom-element-classname
+      get className() {
+        var v = this.getAttribute('class');
+        return v == null ? '' : String(v);
+      },
+      set className(v) {
+        var s = v == null ? '' : String(v);
+        if (s === '') this.removeAttribute('class');
+        else this.setAttribute('class', s);
+      },
+      // iframe body 视图是 plain 对象，旧实现没有几何方法。jQuery 可见性与
+      // offset 会调用 `body.getClientRects()`，缺方法时 TypeError，评论 iframe
+      // 在 ready 前后中断。无 iframe 文档布局时与其它帧内元素一样返回空列表。
+      // https://drafts.csswg.org/cssom-view/#dom-element-getclientrects
+      // https://drafts.csswg.org/cssom-view/#dom-element-getboundingclientrect
+      getBoundingClientRect: function () { return _makeDomRect(0, 0, 0, 0); },
+      getClientRects: function () {
+        if (typeof globalThis.__zwMakeDOMRectList === 'function') return globalThis.__zwMakeDOMRectList([]);
+        return [];
+      },
       // R132：getAttributeNode/getAttributeNodeNS——Attr 对象（instanceof Attr 经
       // _zwMakeAttr；NS 变体按本地元数据反查 qname 后补 prefix/ns/localName 字段）。
       getAttributeNode: function (n) {
@@ -45641,6 +45771,10 @@ return e;
       // 刀xo-auxblankdoc：帧 doc head 站载入桥（真案 head.appendChild script——
       // inline script 执行臂；body 站同桥形 part03:~45363，docHint=doc 直判连接；
       // fragment 展开经本递归逐子过桥）。
+      // iframe 文档的 head 视图不是工厂元素。动态 script 插到 head 时旧出口不走
+      // `_zwFrameElLoadBridge`，外链不取回。Disqus comments 用 `document.head.appendChild`
+      // 挂 lounge.load，评论 iframe 因此停在默认高度。body.appendChild 已接同一座桥。
+      // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
       try { if (typeof _zwFrameElLoadBridge === 'function') _zwFrameElLoadBridge(c, headEl, doc); } catch (_eXoHeb) {}
       return c;
     };
@@ -45672,6 +45806,8 @@ return e;
       if (i < 0) { _r223SetParent(c, headEl); this.childNodes.push(c); }
       else { _r223SetParent(c, headEl); this.childNodes.splice(i, 0, c); }
       _r130WireSiblings(headEl.childNodes);
+      // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+      try { if (typeof _zwFrameElLoadBridge === 'function') _zwFrameElLoadBridge(c, headEl, doc); } catch (_eHeadInsLoad) {}
       return c;
     };
     // 刀k299（wptfyi-html，template-end-tag-without-start-one 5F + generating-of-implied-end-tags
@@ -46037,6 +46173,15 @@ return e;
         // `Object.create(document).head` 经此 own 面；真身 doc 注册放行返 headEl）。
         if (globalThis.__zwK176NodeBrand) globalThis.__zwK176NodeBrand(this);
         return headEl;
+      },
+      // iframe / detached 文档没有主文档 `__zw_query_all` 通道。缺这个 getter 时
+      // `document.styleSheets` 为 undefined，页面按 ownerNode.id 轮询新插入的
+      // `<style>` 会一直失败。
+      // https://drafts.csswg.org/cssom/#dom-document-stylesheets
+      get styleSheets() {
+        return (typeof globalThis._zwDetachedDocStyleSheets === 'function')
+          ? globalThis._zwDetachedDocStyleSheets(doc)
+          : [];
       },
       // 刀k282（wptfyi-html，2026-12-11）：detached 文档 activeElement——本厂产物
       // （cloneNode/createHTMLDocument/DOMParser/template）无焦点域（无 bootstrap
@@ -47390,6 +47535,9 @@ return e;
         // R127：Document pre-insert step 6「给定当前子」校验（kids + oldChild——
         // WPT Node-replaceChild fragment 多元素/element 重复/doctype 位置 8 用例）。
         _r127DocPreInsertCheck(newChild, kids, oldChild);
+        // replace-with-self 先于 adopt，避免先摘后找不到 oldChild。
+        // https://dom.spec.whatwg.org/#dom-node-replacechild
+        if (newChild === oldChild) return oldChild;
         // R127：spec replace 语义——先 adopt（new 是 old 兄弟时移除不影响 old 位），
         // 再定位 splice。fragment flatten（doc.childNodes = [...df 子] 而非 df 本身）。
         if (newChild.parentNode && typeof newChild.parentNode.removeChild === 'function') {
@@ -47404,7 +47552,6 @@ return e;
           if (doc.childNodes[j] === oldChild) { idx = j; break; }
         }
         if (idx < 0) return oldChild;
-        if (newChild === oldChild) return oldChild;
         if (nnt === 11) {
           var fk = newChild.childNodes || [];
           var fc = fk.slice();
@@ -48125,6 +48272,21 @@ return e;
               else if (c.nodeType === 1 && typeof c.textContent === 'string') t += c.textContent;
             }
             return t;
+          },
+          // DocumentFragment.textContent 的 setter 是 replace-all。只有 getter 时，
+          // strict 脚本赋值抛 "only a getter"。jQuery buildFragment 在 iframe 里
+          // 写 `fragment.textContent = ""`，Disqus lounge init 因此停在 js_exception。
+          // https://dom.spec.whatwg.org/#dom-node-textcontent
+          // https://dom.spec.whatwg.org/#concept-node-replace-all
+          set textContent(v) {
+            var s = v == null ? '' : String(v);
+            var kids = this.childNodes.slice();
+            for (var i = 0; i < kids.length; i++) {
+              try { this.removeChild(kids[i]); } catch (_eFragTc) {}
+            }
+            if (s !== '' && doc && typeof doc.createTextNode === 'function') {
+              this.appendChild(doc.createTextNode(s));
+            }
           },
           // R81：fragment 导航面（WPT Node-properties xmlDocfrag/foreignDocfrag.nextSibling/
           // previousSibling/parentElement 恒 null——旧 undefined；detached fragment 无兄弟）。

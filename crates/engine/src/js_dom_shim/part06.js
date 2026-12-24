@@ -6138,6 +6138,14 @@
         try { __zw_set_text(sel, text); } catch (_e) {}
       } else if (handle && typeof __zw_set_text_handle === 'function') {
         try { __zw_set_text_handle(handle, text); } catch (_eh) {}
+      } else if (owner && !sel && !handle && owner.nodeType === 1) {
+        // iframe 子文档工厂 `<style>` 没有 sel/handle。insertRule 只改 CSSOM
+        // cache 时，嵌套排版序列化仍读元素文本，规则到不了布局。
+        // https://drafts.csswg.org/cssom/#dom-cssstylesheet-insertrule
+        try {
+          var _flushDoc = owner.ownerDocument || null;
+          if (_flushDoc && _flushDoc._zwMarkup !== undefined) owner.textContent = text;
+        } catch (_ePlainFlush) {}
       }
     }
     var ss = {
@@ -6305,6 +6313,93 @@
         }
       } catch (_eTdFill) {}
       out.push(_ssTd);
+    }
+    return out;
+  };
+
+  // iframe / detached 文档的 `document.styleSheets`。
+  // 主文档 getter 走 `__zw_query_all('style')`，子文档没有这条宿主查询。
+  // iframe 是双树：head 子节点不在 documentElement.childNodes 里，不能只走薄文档 DFS。
+  // 文档序取 head、documentElement、body，按节点身份去重。
+  // https://drafts.csswg.org/cssom/#dom-document-stylesheets
+  // https://html.spec.whatwg.org/multipage/semantics.html#update-a-style-block
+  // https://html.spec.whatwg.org/multipage/semantics.html#link-type-stylesheet
+  globalThis._zwDetachedDocStyleSheets = function (doc) {
+    var out = [];
+    if (!doc) return out;
+    var seen = [];
+    var owners = [];
+    function seenHas(n) {
+      for (var i = 0; i < seen.length; i++) if (seen[i] === n) return true;
+      return false;
+    }
+    function walk(n, depth) {
+      if (!n || depth > 64 || seenHas(n)) return;
+      seen.push(n);
+      if (n.nodeType === 1) {
+        var ln = '';
+        try { ln = String(n.localName || n.tagName || '').toLowerCase(); } catch (_eLn) { ln = ''; }
+        if (ln === 'style' || ln === 'link') owners.push(n);
+      }
+      var kids = null;
+      try { kids = n.childNodes; } catch (_eKids) { kids = null; }
+      if (!kids || !kids.length) return;
+      for (var i = 0; i < kids.length; i++) walk(kids[i], depth + 1);
+    }
+    try { if (doc.head) walk(doc.head, 0); } catch (_eHead) {}
+    try { if (doc.documentElement) walk(doc.documentElement, 0); } catch (_eRoot) {}
+    try { if (doc.body) walk(doc.body, 0); } catch (_eBody) {}
+    var cache = null;
+    try {
+      cache = doc.__zwDetachedDocSs
+        || (doc.__zwDetachedDocSs = (typeof WeakMap === 'function' ? new WeakMap() : null));
+    } catch (_eCache) { cache = null; }
+    for (var oi = 0; oi < owners.length; oi++) {
+      var owner = owners[oi];
+      var tag = '';
+      try { tag = String(owner.localName || owner.tagName || '').toLowerCase(); } catch (_eTag) { tag = ''; }
+      var ty = '';
+      try {
+        ty = (typeof owner.getAttribute === 'function')
+          ? String(owner.getAttribute('type') || '')
+          : '';
+      } catch (_eTy) { ty = ''; }
+      if (ty !== '' && ty.toLowerCase() !== 'text/css') continue;
+      if (tag === 'link') {
+        var rel = '';
+        try { rel = String(owner.getAttribute('rel') || ''); } catch (_eRel) { rel = ''; }
+        var parts = (typeof _zwLinkRelTokens === 'function')
+          ? _zwLinkRelTokens(rel)
+          : String(rel).split(/[\t\n\x0C\r ]+/).filter(Boolean);
+        var isSheet = false;
+        for (var pi = 0; pi < parts.length; pi++) {
+          if (String(parts[pi]).toLowerCase() === 'stylesheet') { isSheet = true; break; }
+        }
+        if (!isSheet) continue;
+      } else if (tag !== 'style') {
+        continue;
+      }
+      var fp = '';
+      try {
+        var kidsFp = owner.childNodes || [];
+        for (var fi = 0; fi < kidsFp.length; fi++) {
+          var kid = kidsFp[fi];
+          if (!kid) continue;
+          fp += ':' + kid.nodeType + ':' + (kid.data != null ? kid.data : (kid.nodeValue != null ? kid.nodeValue : ''));
+        }
+      } catch (_eFp) { fp = ''; }
+      var ss = null;
+      try {
+        var hit = cache ? cache.get(owner) : null;
+        if (hit && hit.fp === fp) ss = hit.ss;
+        if (!ss) {
+          ss = _makeSheetBuild(owner);
+          if (cache) {
+            try { cache.set(owner, { fp: fp, ss: ss }); } catch (_eSet) {}
+          }
+        }
+      } catch (_eSs) { continue; }
+      if (ss) out.push(ss);
     }
     return out;
   };
@@ -18101,8 +18196,15 @@
     var payload = (typeof structuredClone === 'function') ? structuredClone(message) : message;
     var ports = Object.freeze(_zwConsumeTransferList(transferList, null));
     _zwDetachTransferables(transferList);
+    // 调用方 origin 与上面的接收窗 origin 分开。iframe 调 parent.postMessage
+    // 时 self 是顶层窗，event.origin 必须是子帧 origin，不能沿用顶层 "null"。
+    // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-window-postmessage
+    var eventOrigin = origin;
+    try {
+      if (globalThis.__zwActiveIframeWin != null) eventOrigin = _zwPostMessageCallerOrigin();
+    } catch (_ePmEventOrigin) {}
     var ev = _zwMakeMessageEvent('message', {
-      data: payload, origin: origin, ports: ports,
+      data: payload, origin: eventOrigin, ports: ports,
       // k188（wptfyi-html）：aux 上下文 postToOpener 的 source 槽位——aux 脚本
       // 执行期 `__zwActiveIframeWin` 置位（part01 脚本包裹桥），e.source = 开窗侧
       // win（companion 消费 e.source.close() 清理语义）；主窗自投递无槽位回 self。
@@ -18110,11 +18212,25 @@
       source: (globalThis.__zwActiveIframeWin != null ? globalThis.__zwActiveIframeWin : self)
     }, payload);
     setTimeout(function () {
+      // 投递任务跑在接收窗。iframe 调 parent.postMessage 时，注册期子文档章会被
+      // timer 带回；父页 listener 再 contentWindow.postMessage 就会被当成子帧发出，
+      // MessageEvent.origin 变成 iframe 自己的 origin。Disqus 在 ready 回调里回 init。
+      // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-window-postmessage
+      var _zwPmPrevW = '__zwActiveIframeWin' in globalThis ? globalThis.__zwActiveIframeWin : undefined;
+      var _zwPmPrevD = '__zwActiveIframeDoc' in globalThis ? globalThis.__zwActiveIframeDoc : undefined;
       try {
+        try { delete globalThis.__zwActiveIframeWin; } catch (_ePmClrW) { globalThis.__zwActiveIframeWin = null; }
+        try { delete globalThis.__zwActiveIframeDoc; } catch (_ePmClrD) { globalThis.__zwActiveIframeDoc = null; }
         // s336 R3：postMessage 面派发走逐 listener 微任务链（宿主任务栈空——
         // WebIDL clean-up-after-running-script checkpoint 成立面）。
         self.dispatchEvent(ev, { zwAsyncDrain: true });
       } catch (_e) {}
+      finally {
+        if (_zwPmPrevW === undefined) { try { delete globalThis.__zwActiveIframeWin; } catch (_ePmRsW) {} }
+        else globalThis.__zwActiveIframeWin = _zwPmPrevW;
+        if (_zwPmPrevD === undefined) { try { delete globalThis.__zwActiveIframeDoc; } catch (_ePmRsD) {} }
+        else globalThis.__zwActiveIframeDoc = _zwPmPrevD;
+      }
     }, 0);
   };
   // R376（js-dom M4/DC-3）：**window 级 attachEvent/detachEvent 移除**——spec 已从

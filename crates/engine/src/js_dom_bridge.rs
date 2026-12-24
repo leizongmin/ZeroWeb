@@ -138,6 +138,10 @@ pub use form_activation::*;
 mod shadow_forest;
 pub use shadow_forest::{shadow_forest_mutations, strip_declarative_shadow_templates};
 
+// iframe 文档滚动尺寸：mutation 路径不布局嵌套文档，scrollHeight 由此单独排版。
+#[cfg(feature = "script-runtime")]
+mod iframe_document_scroll;
+
 // `register_dom_callbacks` —— 全部 `__zw_*` 回调注册（R2976 从本文件拆出，控制主文件行数）。最大单体函数。
 #[cfg(feature = "script-runtime")]
 mod callbacks;
