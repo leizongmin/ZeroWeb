@@ -484,6 +484,15 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 验证：`zero-engine --lib get_elements_by_tag_name` 7 项、`live_collection` 4 项、`intersection` 5 项通过；shim 装配 + `node --check` 通过；`cargo fmt --all -- --check` 通过；release 重建通过。`probe_pre` 单轮（els 2240）gBCR 224.8ms/145 与基线同带——bilibili IO 用默认 viewport root，③ 的 rootSel 收益在其页面不显现，JS 内循环收益不进宿主回调统计。
 - 基准 A/B（文件交换法，不用 stash）：新代码两批 6 样本 3832–4126（中位 ~4061），旧代码同窗口批 4032/4039/4117（中位 4039）——高段为环境漂移（DCL 501–549 稳定、req 179–203 同涨），改动无回归亦无可测 loadMs 收益；两项为逻辑严格减负，WPT 导入面（gETB 家族/IO rootMargin 等 16 项）全绿兜底。元素代理陷阱税（~78 tick）留待 env 门控计数器量化后再动。
 
+## 追加：worker 快照换代 DOM 源刷新惰性化（defer + 读前刷新）
+
+- 时间线定谳（当前 HEAD census + `ZW_MODULE_TIMING` 基准轮）：DCL→load 2458ms ≈ worker JS 链 1807ms（模块 660 + 异步续体 1037 + Execute 110）+ 渲染帧 150ms；装载期 `SetDomSnapshot` 臂 ~10 次 × 15-20ms，其中 `refresh_worker_native_dom_source` 每代全量 re-parse 170KB HTML。
+- `dom_bindings` 新增惰性刷新：`defer_dom_source_refresh(html)` 只登记文本（thread_local `PENDING_DOM_HTML`），`gc::with_dom`/`with_dom_mut` 入口消费登记并 parse 换入——两次换代间无原生绑定读时零 parse 成本，有读时读前刷新（与 eager 逐位一致）；`reset_native_state` 与 `install_dom_bindings_from_html` 清登记（复位后读 None 旧行为保持 / 装入同 HTML 免双 parse）。renderer `refresh_worker_native_dom_source` 同代际臂改走 defer，kill-switch `ZW_DOM_LAZY_REFRESH=0` 回退 eager（工厂单读）。
+- 验证：`zero-engine --lib lazy_refresh` 2 项钉测（defer 后读前刷新内容更新 / reset 清空登记）通过；gETB 7 + live_collection 4 + current_script 系定向通过；fmt --check 通过；release 重建通过。bench A/B（同窗口文件交换）：新 4002/4091/4212 vs 旧 3999/4083/4126——统计相同（节实 ~10×15ms parse 被噪声淹没；worker 臂耗时确降，模块/子资源相位后续可用 census 复核）。tab_js_worker 同型路径未接线（挂账，bilibili 走 renderer 不受影响）。
+- 提交陷阱沉淀：①PowerShell `>` 重定向按宿主编码重写（`git show > file` 得到的是 UTF-16 重编码而非 blob 原字节，byte 级比对必须 `cmd /c` 或 node 读）；②rustfmt `newline_style=Auto` 在 Windows 把本仓 LF 源文件写成 CRLF——fmt 后过 LF 归一再提交（本轮 gc.rs 608 行假 diff 根因）。
+
+
+
 ## 追加：ExecuteModule 三段侧信道与代理载体体量化（浏览器侧可优化空间定谳）
 
 - `js_worker.rs` 新增 `ZW_MODULE_TIMING` 侧信道（P105 `ZW_EXEC_TIMING` 同形制，env 未设零开销）：`execute_module_in_sandbox` 三段（prelude / transform / V8 顶层执行）逐模块落一行。实测（bilibili 6s）：3 模块合计 prelude 15.6ms + transform 20.1ms + **exec 640ms**——1.7MB laputa 模块 560.6ms exec 中浏览器侧可优化仅 prelude/transform 35ms，其余为页面代码本体执行；131B vite 探针模块 `import.meta.url;import("_").catch(()=>1)` exec **95ms**＝动态导入裸说明符未命中路径（`__zwImportMapResolve` miss 链），为确认的浏览器侧优化点（快速失败缓存，预计 −90ms）。

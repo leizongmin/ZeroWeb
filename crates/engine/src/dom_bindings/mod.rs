@@ -76,6 +76,8 @@ use gc::{
 /// （re-parse 入参 html；不随页面 mutation 同步，写入切片后续）。
 pub fn install_dom_bindings_from_html(scope: &mut v8::PinScope, ctx: v8::Local<v8::Context>, html: &str) {
     let dom = Rc::new(RefCell::new(zero_dom::parse_html(html)));
+    // 惰性刷新登记与本源同 HTML——装入即同代，清登记免后续双 parse。
+    clear_pending_dom_refresh();
     install_dom_bindings(scope, ctx, dom);
 }
 
@@ -89,6 +91,7 @@ pub fn install_dom_bindings_from_html(scope: &mut v8::PinScope, ctx: v8::Local<v
 /// 默认关路径（`native_dom=false`）不调本函数——shim 无 Rust↔V8 Handle 生命周期耦合，零回归。
 pub fn reset_native_state() {
     gc::reset();
+    clear_pending_dom_refresh();
     NATIVE_STATE_GEN.with(|epoch| epoch.set(epoch.get() + 1));
 }
 
@@ -130,6 +133,32 @@ pub fn refresh_dom_source(dom: Rc<RefCell<Document>>) {
 /// 依赖 `zero_dom`（镜像 [`install_dom_bindings_from_html`] 的依赖边界理由）。
 pub fn refresh_dom_source_from_html(html: &str) {
     gc::set_dom_source(Rc::new(RefCell::new(zero_dom::parse_html(html))));
+}
+
+thread_local! {
+    /// 惰性 DOM 源刷新（perf-mem bilibili 装载轮）：worker 快照换代本应每代
+    /// `refresh_dom_source_from_html` 全量 parse 170KB HTML（装载期 ~10 次快照
+    /// × ~15ms ≈ 150ms）。defer 形式只存文本；下一次 `gc::with_dom`/`with_dom_mut`
+    /// 进入时才 parse 换入——两次换代间无原生绑定读时零 parse 成本，有读时读前
+    /// 刷新（语义与 eager 逐位一致）。`reset()` 清空（复位后读回落 None 旧行为）；
+    /// `install_dom_bindings_from_html` 装入时清空（同 HTML 双 parse 免除）。
+    static PENDING_DOM_HTML: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// 惰性 DOM 源刷新的登记侧（见 [`PENDING_DOM_HTML`]）。kill-switch
+/// `ZW_DOM_LAZY_REFRESH=0` 时由调用方回退 eager 路径，本函数不被调用。
+pub fn defer_dom_source_refresh(html: impl Into<String>) {
+    PENDING_DOM_HTML.with(|c| *c.borrow_mut() = Some(html.into()));
+}
+
+/// 进入原生 DOM 源访问前消费待刷新文本（无待刷/已同源零成本）。
+pub(crate) fn take_pending_dom_refresh() -> Option<String> {
+    PENDING_DOM_HTML.with(|c| c.borrow_mut().take())
+}
+
+/// 清空待刷新登记（`reset` / install 装入时调用——装入即同源，双 parse 免除）。
+pub(crate) fn clear_pending_dom_refresh() {
+    PENDING_DOM_HTML.with(|c| *c.borrow_mut() = None);
 }
 
 /// 在当前原生 DOM 源上执行只读闭包（未安装/已复位返回 `None`）。
@@ -975,3 +1004,50 @@ mod tests_ab_compare;
 #[cfg(test)]
 #[cfg(feature = "v8")]
 mod tests_ce;
+
+// 惰性 DOM 源刷新（perf-mem bilibili 装载轮）——defer/读前刷新/reset 清空钉面。
+// 不依赖 V8（纯 DOM 源槽语义），全 feature 矩阵编译。
+#[cfg(test)]
+mod lazy_refresh_tests {
+    use super::{clear_pending_dom_refresh, defer_dom_source_refresh, reset_native_state};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    fn text_of(sel: &str) -> Option<String> {
+        super::gc::with_dom(|d| {
+            d.query_selector(d.root(), sel)
+                .and_then(|id| d.text_content(id))
+                .unwrap_or_default()
+        })
+    }
+
+    #[test]
+    fn with_dom_reads_refreshed_source_after_defer() {
+        super::gc::set_dom_source(Rc::new(RefCell::new(zero_dom::parse_html(
+            "<html><body><div id=\"a\">1</div></body></html>",
+        ))));
+        assert_eq!(text_of("#a").as_deref(), Some("1"), "基线源内容");
+
+        // defer 新快照（#a 文本已变）——无显式 refresh，下一次读必须看到新值。
+        defer_dom_source_refresh("<html><body><div id=\"a\">2</div></body></html>".to_string());
+        assert_eq!(text_of("#a").as_deref(), Some("2"), "defer 后读前必须刷新");
+
+        // 二次读不再刷新（登记已消费）——内容稳定即等价证明。
+        assert_eq!(text_of("#a").as_deref(), Some("2"));
+        super::gc::reset();
+        clear_pending_dom_refresh();
+    }
+
+    #[test]
+    fn reset_clears_pending_refresh() {
+        // 预置源 + 登记，reset 后（源 None 且登记清空）with_dom 返 None。
+        super::gc::set_dom_source(Rc::new(RefCell::new(zero_dom::parse_html(
+            "<html><body></body></html>",
+        ))));
+        defer_dom_source_refresh("<html><body></body></html>".to_string());
+        reset_native_state();
+        let after = super::gc::with_dom(|d| d.root());
+        assert!(after.is_none(), "reset 后源 None 且登记清空（旧行为：读 None）");
+        clear_pending_dom_refresh();
+    }
+}

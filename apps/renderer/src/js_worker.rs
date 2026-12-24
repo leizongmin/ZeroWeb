@@ -1588,9 +1588,20 @@ fn refresh_worker_native_dom_source(
     html: &str,
     native_installed: &mut bool,
 ) {
+    // OPTIMIZATION（perf-mem bilibili 装载轮）：同代际刷新改**惰性**——只登记快照
+    // 文本（`defer_dom_source_refresh`），下一次原生 DOM 源访问（`gc::with_dom`/
+    // `with_dom_mut` 入口）才 parse 换入。装载期 ~10 次快照 × ~15ms 全量 parse 的
+    // 税只在「换代间确有原生绑定读」时支付，语义与 eager 逐位一致（读前必刷新）。
+    // kill-switch `ZW_DOM_LAZY_REFRESH=0` 回退 eager re-parse 旧行为（工厂单读）。
+    static LAZY_DOM_REFRESH: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var("ZW_DOM_LAZY_REFRESH").as_deref() != Ok("0"));
     #[cfg(feature = "v8")]
     {
         if *native_installed {
+            if *LAZY_DOM_REFRESH {
+                zero_engine::dom_bindings::defer_dom_source_refresh(html.to_string());
+                return;
+            }
             // 同代际：全局工厂/模板在位，仅刷新 DOM 源（re-parse 快照 → Rc 交换）。
             zero_engine::dom_bindings::refresh_dom_source_from_html(html);
             return;

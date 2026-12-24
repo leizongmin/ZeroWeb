@@ -346,7 +346,12 @@ pub(crate) fn cache_attr(scope: &mut v8::PinScope, owner_ffi: u64, name: &str, o
 /// 在当前 DOM 源上执行只读操作；无 DOM 源时返 `None`。
 ///
 /// 先克隆 `Rc` 出线程局部（释放 borrow）再 `RefCell::borrow`，避免 borrow 跨调用边界。
+/// 入口先消费惰性刷新登记（perf-mem bilibili 装载轮：快照换代 defer 下的首次原生读
+/// 在此 parse 换入，语义与 eager refresh 逐位一致——见 dom_bindings::PENDING_DOM_HTML）。
 pub(crate) fn with_dom<R>(f: impl FnOnce(&Document) -> R) -> Option<R> {
+    if let Some(html) = super::take_pending_dom_refresh() {
+        set_dom_source(Rc::new(RefCell::new(zero_dom::parse_html(&html))));
+    }
     let rc = DOM_SOURCE.with(|c| c.borrow().clone())?;
     let doc = rc.borrow();
     // 仅 `&self` 读操作（node_type / get / get_element_by_id）；无嵌套 borrow_mut，
@@ -360,6 +365,9 @@ pub(crate) fn with_dom<R>(f: impl FnOnce(&Document) -> R) -> Option<R> {
 /// 不触发 JS 回调再入（纯 Rust mutation + record_mutation 推 pending_mutations，无 observer 回调），
 /// 故无嵌套 `borrow_mut`；V8 回调顶层单次持 borrow。
 pub(crate) fn with_dom_mut<R>(f: impl FnOnce(&mut Document) -> R) -> Option<R> {
+    if let Some(html) = super::take_pending_dom_refresh() {
+        set_dom_source(Rc::new(RefCell::new(zero_dom::parse_html(&html))));
+    }
     let rc = DOM_SOURCE.with(|c| c.borrow().clone())?;
     let mut doc = rc.borrow_mut();
     Some(f(&mut doc))
