@@ -26284,6 +26284,7 @@
     'border-top-color': 1, 'border-top-left-radius': 1,
     'border-top-right-radius': 1, 'border-top-width': 1, 'border-width': 1,
     'bottom': 1, 'caret-color': 1, 'clip': 1, 'clip-path': 1, 'color': 1,
+    'display': 1,
     'column-count': 1, 'column-gap': 1, 'column-rule': 1, 'column-rule-color': 1,
     'column-rule-width': 1, 'column-width': 1, 'fill': 1, 'fill-opacity': 1,
     'filter': 1, 'flex': 1, 'flex-basis': 1, 'flex-grow': 1, 'flex-shrink': 1,
@@ -27427,6 +27428,58 @@
     }
     anim._zwRegId = null;
   }
+  // Natural wall-clock finish scheduler: an auto-played animation finishes
+  // when the timeline reaches its effect end, not on the next microtask.
+  // Reschedule after pause/seek/playbackRate changes; clear on cancel/finish.
+  function _zwAnimClearAutoFinish(anim) {
+    if (anim && anim._zwAutoFinishTimer != null) {
+      try {
+        if (typeof globalThis.clearTimeout === 'function') globalThis.clearTimeout(anim._zwAutoFinishTimer);
+      } catch (_eClearAf) {}
+      anim._zwAutoFinishTimer = null;
+    }
+  }
+  function _zwAnimScheduleAutoFinish(anim) {
+    _zwAnimClearAutoFinish(anim);
+    if (!anim || anim._zwTlSec || anim._cancelled || !anim._zwAutoPlay) return;
+    if (anim._pendingPause || anim._pendingPlay || anim._pendingPlaybackRate != null) return;
+    if (_zwAnimPlayStateNow(anim) !== 'running') return;
+    var ct = null;
+    try { ct = anim.currentTime; } catch (_eAfCt) { ct = anim._currentTime; }
+    if (ct === null || ct === undefined) return;
+    var rate = _zwAnimEffectiveRate(anim);
+    if (!rate || !isFinite(rate) || rate <= 0) return;
+    var end = _zwAnimEffectEndTime(anim);
+    var remaining = (end - Number(ct)) / rate;
+    if (!isFinite(remaining)) return;
+    if (remaining <= 0) {
+      _defer(function () { _zwAnimFlushDueAutoFinishes(); });
+      return;
+    }
+    if (typeof globalThis.setTimeout !== 'function') return;
+    anim._zwAutoFinishTimer = globalThis.setTimeout(function () {
+      anim._zwAutoFinishTimer = null;
+      _zwAnimFlushDueAutoFinishes();
+    }, Math.max(0, remaining));
+  }
+  function _zwAnimFlushDueAutoFinishes() {
+    var list = (typeof _zwAllAnimations !== 'undefined' && _zwAllAnimations) ? _zwAllAnimations.slice() : [];
+    for (var i = 0; i < list.length; i++) {
+      var a = list[i];
+      if (!a || a._zwTlSec || a._cancelled || a._pendingPause || a._pendingPlay || !a._zwAutoPlay) continue;
+      if (_zwAnimPlayStateNow(a) !== 'running') continue;
+      var ct = null;
+      try { ct = a.currentTime; } catch (_eAfCt2) { ct = a._currentTime; }
+      if (ct === null || ct === undefined) continue;
+      var rate = _zwAnimEffectiveRate(a);
+      if (!rate || !isFinite(rate) || rate <= 0) continue;
+      var end = _zwAnimEffectEndTime(a);
+      if (Number(ct) >= end - 0.01) {
+        _zwAnimClearAutoFinish(a);
+        a._finishNow();
+      }
+    }
+  }
   function _zwAnimScheduleFinishUpdate(anim) {
     if (anim._zwTlSec || anim._zwFinishUpdScheduled) return;
     anim._zwFinishUpdScheduled = true;
@@ -27472,6 +27525,7 @@
       if (this._finishSettled) _zwAnimNewFinished(this);
       this._zwOnfinishScheduled = false;
     }
+    if (this._zwAutoPlay) _zwAnimScheduleAutoFinish(this);
   };
   Animation.prototype._zwResolveReadyNow = function () {
     if (!this._zwTlSec) _zwAnimResolveReady(this);
@@ -27609,6 +27663,7 @@
   };
   Animation.prototype._finishNow = function (atTime) {
     var self = this;
+    _zwAnimClearAutoFinish(self);
     self._playState = 'finished';
     if (!self._zwTlSec) {
       self._pendingPlay = false;
@@ -27730,21 +27785,13 @@
           else self._startTime = Number(tl);
         }
         _zwAnimResolveReady(self);
-        if (!reattachedNow && self._zwAutoPlay && !self._cancelled && self._playState === 'running' && !self._pendingPause) {
-          _defer(function () {
-            if (self._zwAutoPlay && !self._cancelled && !self._pendingPlay
-                && !self._pendingPause && self._pendingPlaybackRate == null
-                && !self._zwExplicitSeek
-                && self._playState === 'running' && Number(self._playbackRate) > 0) {
-              self._finishNow();
-            }
-          });
-        }
+        _zwAnimScheduleAutoFinish(self);
       }
     });
   };
   Animation.prototype.pause = function () {
     var self = this;
+    _zwAnimClearAutoFinish(self);
     if (!self._zwTlSec) {
       var prevState = _zwAnimPlayStateNow(self);
       var ct = null;
@@ -27759,7 +27806,7 @@
       }
       self._zwPrePauseStart = (self._startTime !== undefined && self._startTime !== null) ? self._startTime : null;
       self._currentTime = ct;
-      self._startTime = null;
+      self._holdActive = true;
       var hadPending = !!(self._pendingPlay || self._pendingPause || self._pending);
       if (!hadPending && !self._pendingPlay && !self._pendingPause
           && (self._readyResolved || self._readySettled)) {
@@ -27777,6 +27824,8 @@
           if (tl === null || tl === undefined) return;
           self._pendingPause = false;
           self._pending = false;
+          self._startTime = null;
+          self._holdActive = true;
           self._zwPrePauseStart = null;
           _zwAnimResolveReady(self);
         }
@@ -27789,6 +27838,7 @@
     }
   };
   Animation.prototype.cancel = function () {
+    _zwAnimClearAutoFinish(this);
     var err = null;
     try { err = new (globalThis.DOMException || DOMException || Error)('The animation was canceled', 'AbortError'); }
     catch (_eCnlErr) { err = new Error('The animation was canceled'); }
@@ -28004,6 +28054,22 @@
     while (walk && walk.nodeType === 1) {
       if (_notRendered(walk)) throw _domFail('InvalidStateError', 'commitStyles: target element is not rendered');
       walk = walk.parentElement || walk.parentNode || null;
+    }
+    var ctCommit = null;
+    try { ctCommit = this.currentTime; } catch (_eCtc) { ctCommit = this._currentTime; }
+    if (timing && ctCommit !== null && ctCommit !== undefined && isFinite(Number(ctCommit))) {
+      var delayC = Number(timing.delay) || 0;
+      var durC = (typeof timing.duration === 'number') ? timing.duration : 0;
+      var iterC = (timing.iterations === undefined || timing.iterations === null) ? 0 : Number(timing.iterations);
+      if (!isFinite(iterC)) iterC = Infinity;
+      var activeEndC = delayC + durC * iterC;
+      var fillC = String(timing.fill || 'none');
+      var ctN = Number(ctCommit);
+      if ((ctN < delayC && fillC !== 'backwards' && fillC !== 'both') ||
+          (isFinite(activeEndC) && ctN > activeEndC + 1e-6 && fillC !== 'forwards' && fillC !== 'both')) {
+        this._committed = true;
+        return;
+      }
     }
     var frames = (eff && Array.isArray(eff._keyframes)) ? eff._keyframes : [];
     var props = [];

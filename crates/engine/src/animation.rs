@@ -8927,12 +8927,19 @@ impl AnimationClock {
                 });
                 // 计算最终帧进度（考虑方向）
                 let final_progress = final_animation_progress(anim);
-                // 刀 ANIMCOMP S2：终帧同走结果合成
-                let props = compose_tick_props(
-                    anim,
-                    interpolate_keyframes(&anim.keyframes, final_progress, &anim.timing_function, sibling),
+                // fill forwards/both 才在结束相位输出终帧；fill none/backwards 在
+                // active interval 结束后不应再影响 computed style。
+                let fills_after = matches!(
+                    anim.fill_mode,
+                    AnimationFillModeValue::Forwards | AnimationFillModeValue::Both
                 );
-                all_props.extend(props);
+                if fills_after {
+                    let props = compose_tick_props(
+                        anim,
+                        interpolate_keyframes(&anim.keyframes, final_progress, &anim.timing_function, sibling),
+                    );
+                    all_props.extend(props);
+                }
                 continue;
             }
 

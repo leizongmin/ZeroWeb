@@ -210,12 +210,14 @@
       this._playbackRate = newRate;
       this._pendingPlaybackRate = null;
       if (ctBefore !== null && ctBefore !== undefined && this._startTime !== undefined && this._startTime !== null
-          && this._timeline && !this._holdActive) {
+          && this._timeline) {
         var tlPr = null;
         try { tlPr = this._timeline.currentTime; } catch (_ePrTl) { tlPr = null; }
         if (tlPr !== null && tlPr !== undefined) {
-          if (newRate !== 0) this._startTime = Number(tlPr) - Number(ctBefore) / newRate;
-          else { this._currentTime = ctBefore; this._holdActive = true; }
+          if (newRate !== 0) {
+            this._startTime = Number(tlPr) - Number(ctBefore) / newRate;
+            this._holdActive = false;
+          } else { this._currentTime = ctBefore; this._holdActive = true; }
         }
       }
       if (this._readyP && typeof this._zwSyncTimeState === 'function') this._zwSyncTimeState(prevState);
