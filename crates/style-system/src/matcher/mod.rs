@@ -883,7 +883,7 @@ fn element_tag_name(doc: &Document, element: NodeId) -> Option<String> {
 
 /// 零分配标签名借用：nth-of-type / first/last-of-type 热路径循环逐兄弟比较时避免
 /// 每兄弟 `to_ascii_lowercase` 堆分配（tag 比较统一走 `eq_ignore_ascii_case`）。
-fn element_local_name<'a>(doc: &'a Document, element: NodeId) -> Option<&'a str> {
+fn element_local_name(doc: &Document, element: NodeId) -> Option<&str> {
     match &doc.get(element)?.kind {
         zero_dom::NodeKind::Element(e) => Some(e.local_name()),
         _ => None,

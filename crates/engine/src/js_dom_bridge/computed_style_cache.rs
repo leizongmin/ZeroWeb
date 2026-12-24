@@ -257,10 +257,10 @@ pub fn set_active_adopted_css(css: &str) {
     if in_runner_scope {
         return;
     }
-    if let Ok(mut slot) = ACTIVE_ADOPTED_CSS.write() {
-        if slot.as_ref() != css {
-            *slot = Arc::from(css);
-        }
+    if let Ok(mut slot) = ACTIVE_ADOPTED_CSS.write()
+        && slot.as_ref() != css
+    {
+        *slot = Arc::from(css);
     }
 }
 
@@ -2817,13 +2817,13 @@ fn _hv_try_plan_insert_mid(
         && !children[insert_index..].iter().any(|&c| {
             matches!(
                 doc.get(c).map(|n| &n.kind),
-                Some(zero_dom::NodeKind::Element(e)) if e.local_name().eq_ignore_ascii_case(&tag)
+                Some(zero_dom::NodeKind::Element(e)) if e.local_name().eq_ignore_ascii_case(tag)
             )
         })
     {
         for &c in children[..insert_index].iter().rev() {
             if let Some(zero_dom::NodeKind::Element(e)) = doc.get(c).map(|n| &n.kind)
-                && e.local_name().eq_ignore_ascii_case(&tag)
+                && e.local_name().eq_ignore_ascii_case(tag)
             {
                 _hv_push_changed(doc, &mut changed, c);
                 break;
@@ -3059,10 +3059,8 @@ fn collect_handle_view_changes(
                     return None;
                 }
                 let parent = doc.parent_node(nid);
-                if let Some(p) = parent {
-                    if is_style_or_meta(doc, p) {
-                        return None;
-                    }
+                if parent.is_some_and(|p| is_style_or_meta(doc, p)) {
+                    return None;
                 }
                 // OPTIMIZATION：插入文本节点只可能改变插入容器的 `:empty`（以及
                 // textarea 的 `:blank`/`:placeholder-shown` 空内容判定），不影响选项/
@@ -7490,7 +7488,7 @@ mod drain_record_retention_tests {
             let mut doc = parse_html(html0);
             let mut nodes = HashMap::new();
             let failed = sync_handle_view_drain(html0, 2, &mut doc, &mut nodes, &[], html1, 0, &mut |_| Vec::new());
-            if failed.is_some() || !has_ptr(&*HANDLE_DRAIN_RECORDS.lock().unwrap(), &rec) {
+            if failed.is_some() || !has_ptr(&HANDLE_DRAIN_RECORDS.lock().unwrap(), &rec) {
                 continue;
             }
             // 合法槽重放成功：消费链内记录，同时保留 replay 期间新发布的后续批。
