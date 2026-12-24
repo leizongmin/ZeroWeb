@@ -165,6 +165,16 @@ pub(crate) mod callbacks {
     pub(crate) fn removed_id_replay_enter() {}
     /// 重放上下文出栈（同上）。
     pub(crate) fn removed_id_replay_exit() {}
+    /// S-B.0（native-dom-routing-rfc §5.1 B-0）：scriptless 无视图/无脚本执行面
+    /// ⇒ 恒 None（native accessor 回落快照读，与「无提示未注册」态同语义）。
+    pub(crate) fn attr_fresh_attr_read(
+        _html: &std::sync::Arc<std::sync::Mutex<String>>,
+        _m: &std::sync::Arc<std::sync::Mutex<Vec<crate::js_dom_bridge::DomMutation>>>,
+        _sel: &str,
+        _attr: &str,
+    ) -> Option<String> {
+        None
+    }
     /// 排空 removed-id 提示（scriptless 恒无提示 ⇒ 恒空）。
     pub(crate) fn drain_removed_id_hints() -> Vec<String> {
         Vec::new()

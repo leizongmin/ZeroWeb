@@ -134,6 +134,67 @@ pub(super) fn native_class_name_getter(
 
 /// 反射属性 getter 共用：读 internal slot NodeId → `Document::get_attribute(name)`，
 /// 缺省 `default`（reflected 属性缺省 `""`）。
+/// S-B.0（native-dom-routing-rfc §5.1 B-0）：原生 accessor 的 pending-aware attr 读源
+/// ——worker bootstrap 注入（`set_pending_attr_read_source`）；`read_reflected_attr`
+/// 对非身份属性（≠id——id/name 变更有 shim 补偿链权威，见 callbacks.rs attr_fresh 注）
+/// 经 `attr_fresh_attr_read` 消费。thread_local：与 JS 执行线程同线程（js_worker 单线程）。
+pub fn set_pending_attr_read_source(
+    html: std::sync::Arc<std::sync::Mutex<String>>,
+    mutations: std::sync::Arc<std::sync::Mutex<Vec<crate::js_dom_bridge::DomMutation>>>,
+) {
+    PENDING_ATTR_READ_SOURCE.with(|slot| {
+        *slot.borrow_mut() = Some((html, mutations));
+    });
+}
+
+/// 源借用（未注入 → None——webview 路径/单测回落快照读零变化）。
+pub(crate) fn with_pending_attr_read_source<R>(
+    f: impl FnOnce(
+        &std::sync::Arc<std::sync::Mutex<String>>,
+        &std::sync::Arc<std::sync::Mutex<Vec<crate::js_dom_bridge::DomMutation>>>,
+    ) -> R,
+) -> Option<R> {
+    PENDING_ATTR_READ_SOURCE.with(|slot| {
+        let guard = slot.borrow();
+        guard.as_ref().map(|(h, m)| f(h, m))
+    })
+}
+
+// 源 cell（worker 线程注入一次——Arc 身份跨导航 reset 稳定，仅内容换代）。
+thread_local! {
+    static PENDING_ATTR_READ_SOURCE:
+        std::cell::RefCell<
+            Option<(
+                std::sync::Arc<std::sync::Mutex<String>>,
+                std::sync::Arc<std::sync::Mutex<Vec<crate::js_dom_bridge::DomMutation>>>,
+            )>,
+        > = const { std::cell::RefCell::new(None) };
+}
+
+// S-B.0 accessor memo（与 ATTR_LW_MEMO/TAG_MEMO 同族代际纪律）：键 = 源对 + 读写计数 +
+// drain/view 代际；值 = (NodeId, attr) → tri-state。命中免 selector 派生（树走 + 串
+// 构造）与视图查询——原生读稳态 ~60-100ns（对 shim wire 读 5-10x）。写入
+//（SetAttr/RemoveAttr）bump count → miss 重解析，R3030 保持。
+thread_local! {
+    static PENDING_ATTR_READ_MEMO:
+        std::cell::RefCell<
+            Option<(
+                (
+                    std::sync::Arc<std::sync::Mutex<String>>,
+                    std::sync::Arc<std::sync::Mutex<Vec<crate::js_dom_bridge::DomMutation>>>,
+                    usize,
+                    usize,
+                    usize,
+                ),
+                std::collections::HashMap<(u64, String), Option<String>>,
+            )>,
+        > = const { std::cell::RefCell::new(None) };
+}
+/// R3030 读后写语义（native-dom-routing-rfc §5.1 B-0）：shim 属性写（mutation 记录）
+/// 后、drain 应用前，原生 accessor 读须反映 pending 值——wire 通道（`__zw_get_attr_lw`）
+/// 的 pending overlay 由此下沉承接。非身份属性经 attr-fresh 视图 consult；id accessor
+/// 保持快照读（id/name 身份属性变更有 shim 补偿链权威，attr-fresh 视图排除 id/name
+/// 重放——native id 读在 id pending 窗口内回落快照前值，限制入档 RFC §5.1）。
 fn read_reflected_attr(
     scope: &mut v8::PinScope,
     args: &v8::PropertyCallbackArguments,
@@ -145,6 +206,88 @@ fn read_reflected_attr(
     let Some(id) = read_node_id(scope, &holder) else {
         return;
     };
+    // S-B.0：非身份属性经 attr-fresh 视图 consult（pending overlay 集成）。Some(v) =
+    // 属性存在值 v（含空串）；None = 不存在/视图漂移 → reflected 缺省（保守方向，
+    // 不回落 stale 快照）。id 保持快照读（见上注）。源未注入 → 快照路径零变化。
+    if attr != "id" {
+        // memo 命中臂（键代际与 ATTR_LW_MEMO 同族）：源未注入时整段跳过（快照路径）。
+        let memo_hit = PENDING_ATTR_READ_SOURCE.with(|src| {
+            let g = src.borrow();
+            let Some((h, m)) = g.as_ref() else { return None };
+            let count = m.lock().unwrap_or_else(|e| e.into_inner()).len();
+            let drain_gen = crate::js_dom_bridge::MUT_DRAIN_GEN.load(std::sync::atomic::Ordering::Relaxed);
+            let view_gen = crate::js_dom_bridge::DOM_VIEW_GEN.load(std::sync::atomic::Ordering::Relaxed);
+            PENDING_ATTR_READ_MEMO.with(|memo| {
+                let mg = memo.borrow();
+                let Some((k, map)) = mg.as_ref() else { return None };
+                if !(std::sync::Arc::ptr_eq(&k.0, h)
+                    && std::sync::Arc::ptr_eq(&k.1, m)
+                    && k.2 == count
+                    && k.3 == drain_gen
+                    && k.4 == view_gen)
+                {
+                    return None;
+                }
+                map.get(&(crate::hit_test::node_id_to_u64(id), attr.to_string()))
+                    .cloned()
+            })
+        });
+        if let Some(tri) = memo_hit {
+            let val = tri.unwrap_or_else(|| default.to_string());
+            if let Some(s) = v8::String::new(scope, &val) {
+                rv.set(s.into());
+            }
+            return;
+        }
+        let sel = with_dom(|d| crate::js_dom_bridge::unique_selector_for_node(d, id))
+            .flatten()
+            .filter(|s| !s.is_empty());
+        if let Some(sel) = sel {
+            let consulted = with_pending_attr_read_source(|h, m| {
+                let count = m.lock().unwrap_or_else(|e| e.into_inner()).len();
+                let drain_gen = crate::js_dom_bridge::MUT_DRAIN_GEN.load(std::sync::atomic::Ordering::Relaxed);
+                let view_gen = crate::js_dom_bridge::DOM_VIEW_GEN.load(std::sync::atomic::Ordering::Relaxed);
+                let v = crate::js_dom_bridge::attr_fresh_attr_read(h, m, &sel, attr);
+                PENDING_ATTR_READ_MEMO.with(|memo| {
+                    let mut mg = memo.borrow_mut();
+                    let stale = mg
+                        .as_ref()
+                        .map(|(k, _)| {
+                            !(std::sync::Arc::ptr_eq(&k.0, h)
+                                && std::sync::Arc::ptr_eq(&k.1, m)
+                                && k.2 == count
+                                && k.3 == drain_gen
+                                && k.4 == view_gen)
+                        })
+                        .unwrap_or(true);
+                    if stale {
+                        *mg = Some((
+                            (
+                                std::sync::Arc::clone(h),
+                                std::sync::Arc::clone(m),
+                                count,
+                                drain_gen,
+                                view_gen,
+                            ),
+                            std::collections::HashMap::new(),
+                        ));
+                    }
+                    mg.as_mut()
+                        .expect("entry ensured")
+                        .1
+                        .insert((crate::hit_test::node_id_to_u64(id), attr.to_string()), v.clone());
+                });
+                v
+            });
+            if let Some(inner) = consulted {
+                let val = inner.unwrap_or_else(|| default.to_string());
+                if let Some(s) = v8::String::new(scope, &val) {
+                    rv.set(s.into());
+                }
+                return;
+            }
+        }
+    }
     let val = with_dom(|d| d.get_attribute(id, attr))
         .flatten()
         .unwrap_or_else(|| default.to_string());

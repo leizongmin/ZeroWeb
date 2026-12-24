@@ -8430,6 +8430,23 @@ thread_local! {
 /// absent（override RemoveAttr / 快照无属性 / 元素不存在）。
 // OPTIMIZATION: bilibili 反应波对同 (sel,attr) 重复读为主（初始化潮 jQuery/框架模
 // 式），备忘把每次 O(列长) override 扫 + O(树) 选择器定位塌缩为每视图键一次。
+/// S-B.0（native-dom-routing-rfc §5.1 B-0）：selector 域 pending-aware attr 读——
+/// attr-fresh 视图（`with_query_view_doc_attr_fresh`：基座 + 结构与属性 pending
+/// 重放，排除 id/name 身份属性）内重解析选择器后读属性。原生 accessor（dom_bindings
+/// `read_reflected_attr`）经源注入消费（`dom_bindings::set_pending_attr_read_source`），
+/// 零字符串 marshaling 保 R3030 读后写语义。None = 属性不存在（reflected 缺省）；
+/// 选择器在视图中漂移（结构 pending 改变位次）时同样返缺省——保守方向。
+pub(crate) fn attr_fresh_attr_read(
+    html: &Arc<std::sync::Mutex<String>>,
+    m: &Arc<std::sync::Mutex<Vec<DomMutation>>>,
+    sel: &str,
+    attr: &str,
+) -> Option<String> {
+    with_query_view_doc_attr_fresh(html, m, |doc, _| {
+        crate::js_dom_bridge::find_by_selector(doc, sel).and_then(|node| doc.get_attribute(node, attr))
+    })
+}
+
 fn resolved_attr_lw(
     html: &Arc<std::sync::Mutex<String>>,
     m: &Arc<std::sync::Mutex<Vec<DomMutation>>>,

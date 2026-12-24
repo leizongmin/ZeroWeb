@@ -39,6 +39,8 @@ fn s_native_route_setup(with_route_flag: bool) -> V8Sandbox {
         &canvas_registry,
         None,
     );
+    // S-B.0 源注入：pending-aware attr 读源（element.rs read_reflected_attr 消费）。
+    crate::dom_bindings::set_pending_attr_read_source(dom_html.clone(), mutations.clone());
     // flag 先于 shim 装载置位（镜像生产：worker bootstrap 置位 → shim Execute 臂自读），
     // part01c 尾引导臂（`__zwNativeDoc` 外布 + `__zwNativeWireGetAttr` 混合分派骨架）
     // 随 shim 装载自然生效。
@@ -75,6 +77,29 @@ fn test_native_route_doc_dual_arm_faces() {
         sandbox.execute("typeof globalThis.__zwNativeDoc").unwrap().value,
         "object",
         "置位后外布原生 document 单例引用"
+    );
+    // S-B.0 R3030 读后写：shim 属性写（mutation 记录）后、drain 前，原生 accessor
+    // 读反映 pending 值（attr-fresh 视图 consult——wire overlay 下沉的语义验证面）。
+    assert_eq!(
+        sandbox
+            .execute(
+                "document.body.className = 'zz';\
+                 __zwNativeDoc.body.className + '|' + document.body.className"
+            )
+            .unwrap()
+            .value,
+        "zz|zz"
+    );
+    // 属性移除（SetAttr '' 形）：原生读返空串（attr 存在空值，非 stale 前值）。
+    assert_eq!(
+        sandbox
+            .execute(
+                "document.body.className = '';\
+                 __zwNativeDoc.body.className + '|' + document.body.className"
+            )
+            .unwrap()
+            .value,
+        "|"
     );
     // documentElement tagName 双臂对照。
     assert_eq!(

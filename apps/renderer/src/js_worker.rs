@@ -2612,6 +2612,14 @@ fn js_worker_main(
     // re-parse（与 RectBridge handler 的确定性同源）。快照换代经 `SetDomSnapshot`/
     // `ResetDocumentState` 消费方刷新。
     install_worker_native_dom_bindings(&mut *sandbox, &dom_html);
+    // S-B.0（native-dom-routing-rfc §5.1 B-0）：pending-aware attr 读源注入——原生
+    // accessor（dom_bindings `read_reflected_attr` 非 id 面）经 `attr_fresh_attr_read`
+    // 消费（零 marshaling 保 R3030 读后写）。Arc 身份跨导航 reset 稳定，bootstrap
+    // 注入一次。
+    zero_engine::dom_bindings::set_pending_attr_read_source(
+        std::sync::Arc::clone(&dom_html),
+        std::sync::Arc::clone(&mutations),
+    );
     let indexed_db_bridge = zero_engine::IndexedDbBridge::new(indexed_db_handler);
     indexed_db_bridge.register(&mut *sandbox, &page_url);
     if let Some(client) = service_worker_client {
@@ -2714,15 +2722,15 @@ fn js_worker_main(
     // 的 context 重建会丢一次性 execute 的门面全局（native 回调表自动重挂，门面不会），
     // shim 重装后按此踪迹补挂（`video_bridge_facade_script`）。
     let mut video_bridge_armed = false;
+    // S-A.0（native-dom-routing-rfc §5 S-A）：原生路由实验面 flag——**shim 装载前置位**
+    //（part01c 尾引导臂在 shim 装载时读 `__ZW_NATIVE_ROUTE` 外布 `__zwNativeDoc`）。
+    // 默认关零变化；context 重建重装载处同款（下方 ResetDocumentState 臂）。
+    if native_route_enabled() {
+        let _ = sandbox.execute("globalThis.__ZW_NATIVE_ROUTE = 1;");
+    }
     let shim = generate_js_dom_shim();
     if let Err(e) = sandbox.execute(shim) {
         tracing::error!("JS DOM shim init failed: {e}");
-    }
-    // S-A.0（native-dom-routing-rfc §5 S-A）：原生路由实验面 flag——shim 引导臂据此
-    // 外布原生 document 单例引用（`__zwNativeDoc`）。默认关零变化；context 重建的
-    // 重装载处同款（下方 ResetDocumentState 臂）。
-    if native_route_enabled() {
-        let _ = sandbox.execute("globalThis.__ZW_NATIVE_ROUTE = 1;");
     }
     // ②C'（renderer 信任边界 ②）：非测试模式在页面脚本前删除 `__zw*` 特权 mutator 页面
     // 可见全局（counter-plugin；shim 定义保留、内部消费闭包化）。测试模式（runner/自动
@@ -3285,12 +3293,12 @@ fn js_worker_main(
                     if raf_frame_driven_enabled() {
                         let _ = sandbox.execute("globalThis.__ZW_RAF_FRAME_DRIVEN = true;");
                     }
-                    if let Err(e) = sandbox.execute(generate_js_dom_shim()) {
-                        tracing::error!("JS DOM shim reinit failed after document reset: {e}");
-                    }
-                    // S-A.0：原生路由实验面 flag 随 shim 重装载重置（同 bootstrap）。
+                    // S-A.0：原生路由实验面 flag **shim 重装载前置位**（引导臂装载时读）。
                     if native_route_enabled() {
                         let _ = sandbox.execute("globalThis.__ZW_NATIVE_ROUTE = 1;");
+                    }
+                    if let Err(e) = sandbox.execute(generate_js_dom_shim()) {
+                        tracing::error!("JS DOM shim reinit failed after document reset: {e}");
                     }
                     // ②C'：context 重建重新定义钩子全局，counter-plugin 须随每次 shim 装载
                     // 再执行（同 bootstrap）。
