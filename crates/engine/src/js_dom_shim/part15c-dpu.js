@@ -793,6 +793,11 @@
   // ── 区域初清（k327 流式：start 后至 end 界/父尾的既有子摘除，start/end 本
   // 体不动——流式期 start 是脚本搬移对象、end 是游标；findTarget 同 tick 直后
   // 调用，idx/endIdx 无漂移）────────────────────────────────────────────
+  // 刀k534：逐节点移除循环按 spec 语义——先快照 removedNodes（findTarget 后
+  // 一次收齐），随后逐节点「parent 非空才移除」（移除可派 pagehide，处理器可
+  // 变异 DOM；不查父身份，仍有父即移除）；每个被移除子树内的活 iframe 逐个派
+  // pagehide。
+  // https://html.spec.whatwg.org/multipage/scripting.html#prepare-content-patching
   function _dpuClearRegion(tgt) {
     var kids = null;
     try { kids = tgt.parent.childNodes; } catch (_eDpuCr) { kids = null; }
@@ -801,7 +806,15 @@
     var doomed = [];
     for (var j = tgt.idx + 1; j < killTo && j < kids.length; j++) doomed.push(kids[j]);
     for (var r = 0; r < doomed.length; r++) {
-      try { tgt.parent.removeChild(doomed[r]); } catch (_eDpuCr2) {}
+      var _dp534 = null;
+      try { _dp534 = doomed[r].parentNode; } catch (_eDpuCrP) { _dp534 = null; }
+      if (!_dp534) continue;
+      try {
+        if (typeof globalThis.__zwFireIframePagehideForNode === 'function') {
+          globalThis.__zwFireIframePagehideForNode(doomed[r]);
+        }
+      } catch (_eDpuCrPh) {}
+      try { _dp534.removeChild(doomed[r]); } catch (_eDpuCr2) {}
     }
   }
 
@@ -1000,7 +1013,26 @@
     // ＝回落原父尾插（move-marker seg5 E / seg7 G、move-start seg5 e 实证）。
     var origParent = tgt.parent;
     var cursorRef = tgt.kind === 'point' ? tgt.pi : (tgt.endRef || null);
-    if (tgt.kind === 'region') _dpuClearRegion(tgt);
+    if (tgt.kind === 'region') {
+      // 刀k534：移除循环在 throw-on-dynamic-markup-insertion counter 置位窗内
+      // 跑——scope 的 node document 抬升（fragment 案 parserDocument 是惰性
+      // fragment parser 文档，本实现无对应可达对象不抬）。pagehide 处理器内
+      // document.open/write/close 即抛 InvalidStateError（part03/part06 各面
+      // k118 门消费同名字段）。
+      // https://html.spec.whatwg.org/multipage/scripting.html#prepare-content-patching
+      // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#throw-on-dynamic-markup-insertion-counter
+      var _sd534 = null;
+      try { _sd534 = (scope && scope.nodeType === 9) ? scope : ((scope && scope.ownerDocument) || null); } catch (_e534sd) { _sd534 = null; }
+      if (!_sd534 && typeof globalThis.document !== 'undefined') _sd534 = globalThis.document;
+      if (_sd534) {
+        _sd534._zwThrowOnDynK118 = (Number(_sd534._zwThrowOnDynK118) || 0) + 1;
+        try { _dpuClearRegion(tgt); } finally {
+          _sd534._zwThrowOnDynK118 = (Number(_sd534._zwThrowOnDynK118) || 0) - 1;
+        }
+      } else {
+        _dpuClearRegion(tgt);
+      }
+    }
     for (var seg = 0; seg < segs.length; seg++) {
       var sg = segs[seg];
       if (sg.script) {

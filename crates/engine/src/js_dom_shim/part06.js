@@ -15441,6 +15441,16 @@
         var _k290ro = globalThis.__zwRealOpenK290 || globalThis.open;
         return _k290ro(arguments[0], arguments[1], arguments[2]);
       }
+      // 刀k534：throw-on-dynamic-markup-insertion counter 置位窗内 open 抛
+      // InvalidStateError——主文档面此前缺同名门（part03 工厂面 k118 已有）。
+      // 2+ 参且第 2 参为 string 的 window-open 变体不在门内（spec
+      // #dom-document-open-window 不咨询 counter；part03 k118 同豁免形）。
+      // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#throw-on-dynamic-markup-insertion-counter
+      if ((Number(globalThis.document && globalThis.document._zwThrowOnDynK118) || 0) > 0
+          && !(arguments.length >= 2 && typeof arguments[1] === 'string')) {
+        throw new (globalThis.DOMException || Error)(
+          "Failed to execute 'open' on 'Document': A custom element is being synchronously constructed or its custom element reactions are being processed.", 'InvalidStateError');
+      }
       // 刀k301（wptfyi-html）：显式 open＝新流起点——隐式会话写流在途即弃
       //（k358 会话回收；open 后 write 走显式流早退，R5001 契约原样）。
       if (typeof globalThis.__zwDocWriteSessDrop === 'function') {
@@ -15494,6 +15504,14 @@
       return globalThis.document;
     },
     write: function () {
+      // 刀k534：throw-on-dynamic-markup-insertion counter 置位窗内 write 抛
+      // InvalidStateError 且零解析零插入（主文档面补同名门——part03 工厂面
+      // k118 已有；counter 由 DPU 移除循环/k471 构造窗抬升）。
+      // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#throw-on-dynamic-markup-insertion-counter
+      if ((Number(globalThis.document && globalThis.document._zwThrowOnDynK118) || 0) > 0) {
+        throw new (globalThis.DOMException || Error)(
+          "Failed to execute 'write' on 'Document': A custom element is being synchronously constructed or its custom element reactions are being processed.", 'InvalidStateError');
+      }
       // 刀k369（wptfyi-dom）：ignore-destructive-writes 计数窗静默忽略——stream
       // 外链阻塞脚本求值期计数在位（part03 _zwExecFetchedImpl k369 窗），体内
       // document.write 整体忽略（F7 案「External script document.write is
@@ -16432,6 +16450,13 @@
       }
     },
     close: function () {
+      // 刀k534：throw-on-dynamic-markup-insertion counter 置位窗内 close 抛
+      // InvalidStateError（主文档面补同名门——part03 工厂面 k118 已有）。
+      // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#throw-on-dynamic-markup-insertion-counter
+      if ((Number(globalThis.document && globalThis.document._zwThrowOnDynK118) || 0) > 0) {
+        throw new (globalThis.DOMException || Error)(
+          "Failed to execute 'close' on 'Document': A custom element is being synchronously constructed or its custom element reactions are being processed.", 'InvalidStateError');
+      }
       // 刀k301（wptfyi-html）：会话写流 close＝余量喂入＋EOF 弹栈终轮（spec
       // document close steps——parser imply EOF 全量解析）。旧臂缓冲一次性
       // innerHTML 应用为显式 open/close 周期（PW setContent R5001 契约）语义，

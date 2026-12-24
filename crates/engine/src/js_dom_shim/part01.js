@@ -7438,6 +7438,9 @@
           if (_zwNsLocal1.toUpperCase() === 'IFRAME') _zwNodeTag = 'IFRAME';
         }
         if ((nodeSel || nodeHandle) && _zwNodeTag === 'IFRAME') {
+          // 刀k534：印记收口前卸载派发——pagehide 处理器是活窗上最后一次观察
+          // 点（destroyed 印后 k439 失活门会吞掉全部派发）。
+          try { _zwDispatchIframePagehideEntry(_iframeDocCache[nodeKey]); } catch (_e534td) {}
           _zwRemoveIframeWindowClient(nodeKey);
           // R373（js-dom M4/DC-3）：frame detach 取消该 realm 的 AbortSignal.timeout
           // 定时器（spec `abortsignal-timeout` 定时器归属当前全局——iframe 移除后其
@@ -7468,6 +7471,71 @@
     if (!nodes || typeof _zwRemoveIframeWindowClientForNode !== 'function') return;
     for (var i = 0; i < nodes.length; i++) _zwRemoveIframeWindowClientForNode(nodes[i]);
   }
+  // 刀k534（wptfyi-html template-for pagehide 簇）：iframe 移除＝浏览上下文丢弃
+  // 前卸载活动文档——对帧 win 派 pagehide（not-fully-active 印记收口**之前**，
+  // 处理器须在活窗上执行）。单条目派发臂：entry 在席且 win 可派发即派；谓词
+  // 门（superseded/destroyed）不拦——本次卸载正要置 destroyed 印，处理器是
+  // 「窗口尚活」的最后一次观察点。persisted:false（无 bfcache 恢复）。
+  // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-iframe-element
+  // https://html.spec.whatwg.org/multipage/browsers.html#unloading-documents
+  function _zwDispatchIframePagehideEntry(entry) {
+    if (!entry || entry._zwSwDestroyed === true) return false;
+    var win = entry.win;
+    if (!win || typeof win.dispatchEvent !== 'function') return false;
+    var ev = null;
+    try {
+      ev = (typeof globalThis.PageTransitionEvent === 'function')
+        ? new globalThis.PageTransitionEvent('pagehide', { persisted: false })
+        : new globalThis.Event('pagehide');
+    } catch (_e534pe) { return false; }
+    if (!ev) return false;
+    try { win.dispatchEvent(ev); } catch (_e534pd) { return false; }
+    return true;
+  }
+  // 节点子树卸载派发——被移除子树内每个带活浏览上下文的 iframe 逐个派
+  // pagehide（spec 移除步级联卸载语义）。条目源两路：①`_iframeDocCache[nodeKey]`
+  // （handle/selector 帧的加载路径登记键）；②`__zwNestedEntry`（k194 no-src 帧
+  // 惰性物化印——无柄 plain 帧唯一可达面）。walk 内 seen 双键防同帧双派
+  //（handle 路与 nested-entry 路可能指同一条目）。
+  globalThis.__zwFireIframePagehideForNode = function (node) {
+    if (!node || node.__zwIsText) return;
+    var seen = {};
+    function walk534(current) {
+      if (!current || current.__zwIsText) return;
+      var nodeSel = current.__zwSelector || null;
+      var nodeHandle = current.__zwHandle || null;
+      var nodeKey = _elKey(nodeSel, nodeHandle);
+      if (nodeKey && seen[nodeKey]) return;
+      if (nodeKey) seen[nodeKey] = true;
+      try {
+        var _zwNodeTag = _realTag(nodeSel, nodeHandle);
+        // ns fallback 臂同 teardown（createElementNS(HTMLNS,'iframe') 形）。
+        if (_zwNodeTag !== 'IFRAME' && nodeHandle && typeof _nsHandles !== 'undefined' && _nsHandles[nodeHandle]
+            && _nsHandles[nodeHandle].namespace === 'http://www.w3.org/1999/xhtml') {
+          var _zwNsLocal1 = String(_nsHandles[nodeHandle].qualifiedName || '');
+          var _zwNsColon1 = _zwNsLocal1.indexOf(':');
+          if (_zwNsColon1 >= 0) _zwNsLocal1 = _zwNsLocal1.slice(_zwNsColon1 + 1);
+          if (_zwNsLocal1.toUpperCase() === 'IFRAME') _zwNodeTag = 'IFRAME';
+        }
+        if ((nodeSel || nodeHandle) && nodeKey && _zwNodeTag === 'IFRAME') {
+          if (_zwDispatchIframePagehideEntry(_iframeDocCache[nodeKey])) seen.__zw534fired = true;
+        }
+      } catch (_e534tag) {}
+      try {
+        var _e534ne = current.__zwNestedEntry;
+        if (_e534ne && !seen[_e534ne]) {
+          seen[_e534ne] = true;
+          _zwDispatchIframePagehideEntry(_e534ne);
+        }
+      } catch (_e534ne) {}
+      try {
+        var kids534 = current.childNodes;
+        if (!kids534) return;
+        for (var i534 = 0; i534 < kids534.length; i534++) walk534(kids534[i534]);
+      } catch (_e534kids) {}
+    }
+    walk534(node);
+  };
   function _zwResolveIframeSrc(rawSrc) {
     var out = String(rawSrc || '');
     if (!out) return '';

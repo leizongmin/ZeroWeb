@@ -2291,14 +2291,40 @@
         if (tgtB.kind === 'region') {
           // 区域初清（start 后至 end 界既有子摘除——marker 本体不动；part15c
           // _dpuClearRegion 同语义，idx/endIdx 同 tick 内无漂移）。
+          // 刀k534：移除循环按 spec prepare-content-patching——①逐节点 parent
+          // 非空复检（移除派 pagehide，处理器可变异 DOM）；②被移除子树活
+          // iframe 逐个派 pagehide；③全程在 scope node document 的
+          // throw-on-dynamic-markup-insertion counter 置位窗内（流式案
+          // parserDocument 是惰性 fragment parser 文档，不抬）。
+          // https://html.spec.whatwg.org/multipage/scripting.html#prepare-content-patching
+          // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#throw-on-dynamic-markup-insertion-counter
           try {
             var kidsCB = tgtB.parent.childNodes;
             if (kidsCB && kidsCB.length) {
               var killToB = tgtB.endIdx >= 0 ? tgtB.endIdx : kidsCB.length;
               var doomedB = [];
               for (var jb = tgtB.idx + 1; jb < killToB && jb < kidsCB.length; jb++) doomedB.push(kidsCB[jb]);
-              for (var rb = 0; rb < doomedB.length; rb++) {
-                try { tgtB.parent.removeChild(doomedB[rb]); } catch (_eB4cr) {}
+              var _sd534 = null;
+              try {
+                _sd534 = (st.container && st.container.nodeType === 9)
+                  ? st.container : ((st.container && st.container.ownerDocument) || null);
+              } catch (_e534sds) { _sd534 = null; }
+              if (!_sd534 && typeof globalThis.document !== 'undefined') _sd534 = globalThis.document;
+              if (_sd534) _sd534._zwThrowOnDynK118 = (Number(_sd534._zwThrowOnDynK118) || 0) + 1;
+              try {
+                for (var rb = 0; rb < doomedB.length; rb++) {
+                  var _dp534B = null;
+                  try { _dp534B = doomedB[rb].parentNode; } catch (_e534dpB) { _dp534B = null; }
+                  if (!_dp534B) continue;
+                  try {
+                    if (typeof globalThis.__zwFireIframePagehideForNode === 'function') {
+                      globalThis.__zwFireIframePagehideForNode(doomedB[rb]);
+                    }
+                  } catch (_e534phB) {}
+                  try { _dp534B.removeChild(doomedB[rb]); } catch (_eB4cr) {}
+                }
+              } finally {
+                if (_sd534) _sd534._zwThrowOnDynK118 = (Number(_sd534._zwThrowOnDynK118) || 0) - 1;
               }
             }
           } catch (_eB4clr) {}
@@ -3063,14 +3089,41 @@
                 if (tgtK476.kind === 'region') {
                   // 区域初清（start 处理点语义——批臂同形清扫，时点前移至
                   // start tag；marker 本体不动，idx/endIdx 同 tick 内无漂移）。
+                  // 刀k534：移除循环按 spec prepare-content-patching——①逐节点
+                  // parent 非空复检（移除派 pagehide，处理器可变异 DOM）；②被
+                  // 移除子树活 iframe 逐个派 pagehide（处理器可 open/write——
+                  // counter 置位窗由下③覆盖）；③全程在 region parent node
+                  // document 的 throw-on-dynamic-markup-insertion counter 置位
+                  // 窗内（pagehide-dynamic-markup-insertion 流式四脸判据面）。
+                  // https://html.spec.whatwg.org/multipage/scripting.html#prepare-content-patching
+                  // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#throw-on-dynamic-markup-insertion-counter
                   try {
                     var kidsK476 = tgtK476.parent.childNodes;
                     if (kidsK476 && kidsK476.length) {
                       var killK476 = tgtK476.endIdx >= 0 ? tgtK476.endIdx : kidsK476.length;
                       var doomK476 = [];
                       for (var jk476 = tgtK476.idx + 1; jk476 < killK476 && jk476 < kidsK476.length; jk476++) doomK476.push(kidsK476[jk476]);
-                      for (var rk476 = 0; rk476 < doomK476.length; rk476++) {
-                        try { tgtK476.parent.removeChild(doomK476[rk476]); } catch (_eK476cr) {}
+                      var _sd534 = null;
+                      try {
+                        _sd534 = (tgtK476.parent.nodeType === 9)
+                          ? tgtK476.parent : ((tgtK476.parent.ownerDocument) || null);
+                      } catch (_e534sdk) { _sd534 = null; }
+                      if (!_sd534 && typeof globalThis.document !== 'undefined') _sd534 = globalThis.document;
+                      if (_sd534) _sd534._zwThrowOnDynK118 = (Number(_sd534._zwThrowOnDynK118) || 0) + 1;
+                      try {
+                        for (var rk476 = 0; rk476 < doomK476.length; rk476++) {
+                          var _dp534K = null;
+                          try { _dp534K = doomK476[rk476].parentNode; } catch (_e534dpK) { _dp534K = null; }
+                          if (!_dp534K) continue;
+                          try {
+                            if (typeof globalThis.__zwFireIframePagehideForNode === 'function') {
+                              globalThis.__zwFireIframePagehideForNode(doomK476[rk476]);
+                            }
+                          } catch (_e534phK) {}
+                          try { _dp534K.removeChild(doomK476[rk476]); } catch (_eK476cr) {}
+                        }
+                      } finally {
+                        if (_sd534) _sd534._zwThrowOnDynK118 = (Number(_sd534._zwThrowOnDynK118) || 0) - 1;
                       }
                     }
                   } catch (_eK476clr) {}
