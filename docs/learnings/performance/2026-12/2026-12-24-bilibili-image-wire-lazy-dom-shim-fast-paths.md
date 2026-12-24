@@ -244,3 +244,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 探针细分（`__zw_query_all_sub` detail）显示 304 次调用 42.7ms 中 252 次（后一轮 308 次 50.3ms）是同一 `head >> meta` 子树查询（`head.getElementsByTagName('meta')` 路径反复扫描 head 子树）。
 - 新增 `SUB_QUERY_ALL_MEMO`：键 = `(dom_arc, mut_arc, count, drain_gen, view_gen, applied)` + `elem_sel`/`sel` 二层表（与 `TAG_MEMO` 同视图恒等式 + 已应用游标）；同视图代际重复子树查询直接返回记忆串，键变即整表作废，不跨 pending 污染。
 - 验证：`zero-engine --lib query_all` 3 项通过；5.2 秒探针（els 927）`__zw_query_all_sub` 312 次 21.3ms（对照前次 304 次 42.7ms，减少约 21ms；该轮 gBCR 波动放大，宿主总回调不作同量级横比）。
+
+## 追加：`_realTag` 显式 type selector 文本自证
+
+- 探针 detail（els 928，8,320 次 / 44.4ms）显示 `__zw_get_tag` 仍为热回调：大量 selectors 为 `html`、`div.container`、`main.bili-feed4-layout`、`body.win` 等显式 type selector，而 `_realTag` 在 tag/epoch 章未命中时仍打宿主 `__zw_get_tag`。
+- `part03.js` 的 `_realTag` 增加首段 type selector 自证快路（ASCII ident token 后接 `.`/`[`/`:`/组合器/空白或串尾；`#id` 边界、`ns|tag`、`.class`/`[attr]`/`*`/伪类/转义开头不命中）：tag 由 CSS Selectors 4 §3.1 type selector 语义自证，直接 ASCII 大写返回；其余 sel/handle 仍走原 `_zwTagCache`/`_zwP39TagSeen`/`__zw_get_tag` 权威链。
+- 验证：5.2 秒探针（els 1224）`__zw_get_tag` 384 次 0.9ms（对照前一轮 els 928 的 8,349 次 42.9ms；探针宿主日总回调 730ms，页面变体不同不作跨轮横比）。`zero-engine --lib tag` 59 项通过；剩余 3 项失败（P39 `realtag_stamp_mismatch...`、`tag_authority_evolution...`、`pipeline_inline::test_inline_style_tag_hidden_in_layout`）在 clean HEAD 同样复现（`p39` 过滤基线 4 项失败），非本轮引入。

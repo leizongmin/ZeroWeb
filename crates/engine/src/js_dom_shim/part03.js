@@ -33439,6 +33439,33 @@
     return hit;
   };
   function _realTag(sel, handle) {
+    // OPTIMIZATION：唯一选择器以显式 type selector 开头（`html`、`div.foo`、
+    // `main#app`、`section > ...` 等）时 tag 由选择器文本自证（CSS Selectors 4 §3.1
+    // type selector），免 `__zw_get_tag` 宿主往返；`ns|tag`（`|` 边界）、`#id`/
+    // `.class`/`[attr]`/`*`/伪类开头与转义首字符不命中，仍走下方权威链。
+    // https://drafts.csswg.org/selectors-4/#type-selectors
+    if (sel) {
+      var _rtc0 = sel.charCodeAt(0);
+      if ((_rtc0 >= 65 && _rtc0 <= 90) || (_rtc0 >= 97 && _rtc0 <= 122)) {
+        var _rti = 1, _rtn = sel.length;
+        while (_rti < _rtn) {
+          var _rtc = sel.charCodeAt(_rti);
+          if ((_rtc >= 65 && _rtc <= 90) || (_rtc >= 97 && _rtc <= 122)
+              || (_rtc >= 48 && _rtc <= 57) || _rtc === 45 || _rtc === 95) _rti++;
+          else break;
+        }
+        if (_rti < _rtn) {
+          var _rtb = sel.charAt(_rti);
+          if (_rtb === '.' || _rtb === '[' || _rtb === ':' || _rtb === '>'
+              || _rtb === '+' || _rtb === '~' || _rtb === ',' || _rtb === ' '
+              || _rtb === '\t' || _rtb === '\n' || _rtb === '\r') {
+            return _zwAsciiUpper(sel.slice(0, _rti));
+          }
+        } else {
+          return _zwAsciiUpper(sel);
+        }
+      }
+    }
     // R-baidu3：批量 tag 缓存命中（part05 _zwTagCache——getElementsByTagName('*')
     // 枚举时经 __zw_query_all_tagged 灌入）。印章 = (apply 代际, pending 记账长度)，
     // 不符即走原链——apply 后同 sel 重绑定新元素的窗口不服务旧 tag，语义与逐元素
