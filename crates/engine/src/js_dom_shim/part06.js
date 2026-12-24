@@ -34550,8 +34550,9 @@ function _zwIdlOwnMask(obj) {
     },
   });
   try {
-    _zwProxyHandleOf.set(_k94proxy, (function () { var h = _zwProxyHandleFast(obj); return h == null ? null : h; })());
-    _zwProxySelOf.set(_k94proxy, (function () { var s = _zwProxySelFast(obj); return s == null ? null : s; })());
+    if (typeof globalThis.__zwProxyMetaSetFrom === 'function') {
+      globalThis.__zwProxyMetaSetFrom(_k94proxy, obj);
+    }
   } catch (_e94wm) {}
   if (!_zwIdlMaskRev) _zwIdlMaskRev = new WeakMap();
   _zwIdlMaskRev.set(_k94proxy, obj);

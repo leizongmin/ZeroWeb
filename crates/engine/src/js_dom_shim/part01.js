@@ -764,6 +764,16 @@
     if (s !== undefined) return s;
     return p.__zwSelector;
   }
+  // 主 IIFE 外的代理工厂（part06 `_zwIdlOwnMask` 等）无法直接访问闭包 WeakMap：
+  // 经此入口把源对象/代理的 handle/sel 登记到同一牌子表，内部热循环即可免 trap 读。
+  globalThis.__zwProxyMetaSetFrom = function (proxy, src) {
+    try {
+      var h = _zwProxyHandleFast(src);
+      _zwProxyHandleOf.set(proxy, h == null ? null : h);
+      var s = _zwProxySelFast(src);
+      _zwProxySelOf.set(proxy, s == null ? null : s);
+    } catch (_ePmf) {}
+  };
   // R4005（html-semantics M2 切片 17）：消零 purge 复活旁表（key → WeakRef(proxy)）。
   // R52 的 `_proxyCache` 定点清理（内存泄漏修复）使同 turn append+remove 节点的强
   // 缓存条目消失；页面仍持有的原 proxy 之后经 `_wrapHandle`/`_parentNodeFor` 重铸出

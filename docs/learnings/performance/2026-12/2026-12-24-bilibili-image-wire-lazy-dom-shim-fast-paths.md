@@ -176,3 +176,8 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - `_zwDocBaseURL` 增加无 base 路径的 fallback 结果缓存，键为 `(location.href, XPathDocRev, ApplyGeneration, ParentLinkGen, pendingAdded.length, pendingRemoved.length, _zwPAGen)`；任一代际变化重新扫描；存在 `<base>` 时仍走实时查找与 CSP 门不缓存，保持动态 `<base href>` 语义。
 - 动态验证：bilibili 页面注入 `<base href>` 后 `document.baseURI` 立即反映新 URL、改 href 同步更新；定向 `test_r5325_form_action_reflection_document_url_vs_base` 通过；`node target\assemble_shim.cjs` + `node --check target\shim_check.js` 通过。
 - bilibili 3 次有效 fresh profile `loadMs` 为 6103 / 5677 / 6105 ms（中位数 6103ms，`els` 1691/1645/1645；最低单次 5677ms，页面变体与网络波动仍主导中位数）。
+
+## 追加：跨 IIFE 代理元数据登记
+
+- `_zwIdlOwnMask` 位于主 shim IIFE 外的 part06，无法直接访问闭包内 `_zwProxyHandleOf`/`_zwProxySelOf`（此前 try/catch 静默失败，`_k94proxy` 热读仍回落 proxy trap）。主 IIFE 暴露 `globalThis.__zwProxyMetaSetFrom(proxy, src)`，`_zwIdlOwnMask` 构造 `_k94proxy` 后调用登记 handle/sel；`_zwProxyHandleFast`/`_zwProxySelFast` 在非元素集合循环（tagNameNS/all collections/pending find）即 O(1) WeakMap 命中。
+- 定向测试通过：`create_element_ns`（3）、`document_parent_node`、`get_elements_by_tag_name`（7）、`htmlcollection`（4）、`live_childnodes`、`parent_node`（10）、`effective_rect_handler`（3）、`generation_cache`（13）；`node --check target\shim_check.js` 通过。小型页面 3 次有效 fresh profile `loadMs` 6131 / 6203 / 6093 ms（中位数 6131ms，`els` 969/970/969）。
