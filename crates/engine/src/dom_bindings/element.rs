@@ -258,7 +258,7 @@ thread_local! {
 
 /// S-C.0 原生写记录：锚定元素（唯一选择器可派生）→ selector 域变体记录；未锚定
 /// （createElement 产物等——handle 域属 S-C.1 盘点项）→ 不记录（本地语义，限制入档）。
-fn record_attr_write(node: zero_dom::NodeId, name: &str, value: Option<&str>) -> bool {
+pub(crate) fn record_attr_write(node: zero_dom::NodeId, name: &str, value: Option<&str>) -> bool {
     let sel = with_dom(|d| crate::js_dom_bridge::unique_selector_for_node(d, node))
         .flatten()
         .filter(|s| !s.is_empty());

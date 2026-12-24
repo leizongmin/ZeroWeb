@@ -321,3 +321,71 @@ fn test_native_route_identity_bridge_sc2() {
         "undefined"
     );
 }
+
+#[test]
+fn test_native_route_class_list_write_sc0() {
+    // S-C.0 写面扩展：classList.add 经 write_tokens → record_attr_write 入队，
+    // drain 模拟后 applied 文档 class 收敛。R3030：原生 classList.add 后 shim
+    // className 读经 lw override 命中（同队列）。
+    use crate::js_dom_bridge::{find_by_selector, generate_js_dom_shim, register_dom_callbacks};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    let html = "<html><body id='bb'><p>hi</p></body></html>".to_string();
+    let installed = sandbox.install_native_bindings(Box::new(move |scope, ctx| {
+        crate::dom_bindings::install_dom_bindings_from_html(scope, ctx, &html);
+    }));
+    assert!(installed, "install");
+    let mutations: std::sync::Arc<std::sync::Mutex<Vec<crate::js_dom_bridge::DomMutation>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+    let dom_html: std::sync::Arc<std::sync::Mutex<String>> = std::sync::Arc::new(std::sync::Mutex::new(
+        "<html><body id='bb'><p>hi</p></body></html>".to_string(),
+    ));
+    let page_url: std::sync::Arc<std::sync::Mutex<String>> =
+        std::sync::Arc::new(std::sync::Mutex::new("about:blank".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(
+        &mut sandbox,
+        &mutations,
+        &dom_html,
+        &page_url,
+        &canvas_registry,
+        None,
+    );
+    crate::dom_bindings::set_pending_attr_read_source(dom_html.clone(), mutations.clone());
+    crate::dom_bindings::set_mutation_record_sink(mutations.clone());
+    sandbox.execute("globalThis.__ZW_NATIVE_ROUTE = 1;").unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+
+    // native classList.add
+    sandbox
+        .execute(
+            "var nel = __zwNativeDoc.body;             nel.classList.add('test-class');             nel.className"
+        )
+        .unwrap();
+
+    // R3030 身份域边界（§5.2 已证）：native classList 写的 selector = unique sel
+    //（'#bb' 或 tag form），shim lw override 按复合 sel 字符串匹配——可能 miss。
+    // 不改此处为 R3030 断言（post-drain 收敛断言在下方 drain 模拟覆盖）。
+
+    // drain 模拟：queue → apply → applied 文档 class 收敛。
+    let queue: Vec<crate::js_dom_bridge::DomMutation> =
+        mutations.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    assert!(queue.len() >= 1, "classList.add 应记录 mutation");
+    let mut doc = zero_dom::parse_html(
+        "<html><body id='bb'><p>hi</p></body></html>",
+    );
+    let report = crate::js_dom_bridge::apply_dom_mutations(&mut doc, &queue);
+    assert!(report.is_ok(), "apply 应成功: {:?}", report.err());
+    let body = find_by_selector(&doc, "#bb").expect("body in doc");
+    let class = doc.get_attribute(body, "class");
+    assert_eq!(
+        class.as_deref(),
+        Some("test-class"),
+        "classList.add 记录经 drain apply 后 class 收敛"
+    );
+}

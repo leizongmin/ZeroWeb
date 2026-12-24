@@ -45,6 +45,15 @@ fn current_tokens(doc: &zero_dom::Document, id: NodeId) -> Vec<String> {
 fn write_tokens(doc: &mut zero_dom::Document, id: NodeId, tokens: &[String]) {
     let joined = tokens.join(" ");
     doc.set_attribute(id, "class", &joined);
+    // S-C.0 写面：classList mutation 记录（doc 参数直接派生 selector——无嵌套
+    // with_dom 借用冲突；record_mutation 经 super::element 跨模块调用）。
+    if let Some(sel) = crate::js_dom_bridge::unique_selector_for_node(doc, id) {
+        super::element::record_mutation(crate::js_dom_bridge::DomMutation::SetAttr {
+            selector: sel,
+            name: "class".to_string(),
+            value: joined,
+        });
+    }
 }
 
 /// spec DOMTokenList token 校验（`dom-domtokenlist-validation`）：token 须非空且不含 ASCII 空白。
