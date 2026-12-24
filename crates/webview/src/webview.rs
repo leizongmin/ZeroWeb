@@ -5193,10 +5193,23 @@ impl WebView {
                         // 显式默认端口（语料 cross-origin 面模板写死 :443，断言按请求
                         // URL 原始序列化形）；src 已带 scheme → 原样上报，相对形维持
                         // 解析后 abs。
-                        let blocked_for_event = if src.contains("://") {
-                            src.clone()
-                        } else {
-                            violation.blocked_uri.clone()
+                        // 刀xo-imgrd（wptfyi-network img-src-redirect 簇）：第 4 参
+                        // report override——重定向 hop 重查臂（shim part03 响应链）以
+                        // 终跳 URL 判定、violation blockedURI 取原始 request URL
+                        //（CSP3 create-violation-for-global 的 request 槽；语料断言
+                        // blockedURI === 原始 redirect.py 全形，Chromium 同口径）。
+                        // 缺省维持 raw 保留臂语义（既有调用面零变化）。
+                        //   https://www.w3.org/TR/CSP3/#create-violation-for-global
+                        let report_override = args.get(3).filter(|s| !s.is_empty()).cloned();
+                        let blocked_for_event = match report_override {
+                            Some(report) => report,
+                            None => {
+                                if src.contains("://") {
+                                    src.clone()
+                                } else {
+                                    violation.blocked_uri.clone()
+                                }
+                            }
                         };
                         if let Ok(mut queue) = img_violations.lock() {
                             queue.push(PendingCspStyleViolation {

@@ -6287,6 +6287,28 @@
             if (!pkg || pkg.netError) { _imFail(); return; }
             var resp = pkg.resp;
             var blob = pkg.blob;
+            // 刀xo-imgrd（wptfyi-network img-src-redirect 簇）：重定向 hop img-src
+            // 重查——spec main fetch 每请求（含 http-redirect fetch 递归臂）过
+            // 「should request be blocked by CSP?」；初始检查点（M2-s8）只判 request
+            // 原始 URL（同源 redirect.py 过检），redirect 后新 URL 须按同一 img-src
+            // 政策重判。宿主回调第 4 参 report override＝violation blockedURI 取原始
+            // request URL（CSP3 create-violation-for-global 的 request 槽——语料
+            // 断言 blockedURI === 原始 redirect.py 全形，Chromium 同口径）。无重定向
+            //（resp.url 同 src）零调用＝既有面零变化。shared blob 去重表载同一链，
+            // 判定随链单次（spec 一请求一检查）。
+            // FIXME: 逐跳重查（CSP3 每重定向 hop 各判）——fetch 桥仅向 shim 暴露
+            // 终跳响应，中间 hop URL 不可达，本臂终跳判定为可达上限。
+            //   https://fetch.spec.whatwg.org/#main-fetch
+            //   https://www.w3.org/TR/CSP3/#create-violation-for-global
+            if (typeof __zwCspImgCheck === 'function') {
+              var _imRdUrl = '';
+              try { _imRdUrl = (resp && resp.url) ? String(resp.url) : ''; } catch (_eImRdU) {}
+              if (_imRdUrl && _imRdUrl !== _imSrc
+                  && String(__zwCspImgCheck(_imRdUrl, '', _imCspPos, _imSrc) || '') === '1') {
+                _imFail();
+                return;
+              }
+            }
             var _imBmP = null;
             try {
               if (typeof _zwImgCreateBitmapLazy5277 === 'function') _imBmP = _zwImgCreateBitmapLazy5277(blob);
