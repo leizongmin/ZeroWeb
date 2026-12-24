@@ -28640,7 +28640,7 @@
           // 委托表含 text-justify＋canonicalize 串化（枚举五值全）。
           // https://drafts.csswg.org/css-text-4/#propdef-text-justify
           if ((/^(auto|fit-content|min-content|max-content|stretch|normal|neutral)$/.test(_zgvT) &&
-               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings|font-palette|offset-position|position-anchor|position-try-order|fit-tolerance|flow-tolerance|text-align-last|letter-spacing|word-spacing|text-justify|font-style)$/.test(_zwWaapiPropKebab(_zgk)) ||
+               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings|font-palette|offset-position|position-anchor|position-try-order|fit-tolerance|flow-tolerance|text-align-last|letter-spacing|word-spacing|text-justify|font-style|line-height|flex-basis)$/.test(_zwWaapiPropKebab(_zgk)) ||
                  (/^(width|height|min-width|max-width|min-height|max-height)$/.test(_zwWaapiPropKebab(_zgk)) &&
                   /^(auto|fit-content|min-content|max-content|stretch|none)$/.test(_zgvT))))) {
             _zwUnsafe = true; break;

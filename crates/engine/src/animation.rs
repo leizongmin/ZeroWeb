@@ -9509,12 +9509,20 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
                 _ => style.border_left_color = c,
             }
         }
-        "caret-color" | "text-emphasis-color" | "fill" | "stroke" | "stop-color" => {
+        "caret-color" => {
+            let _ = zero_style_system::property::apply_advanced::apply_advanced_property_value(
+                style, name, value, None,
+            );
+        }
+        "text-emphasis-color" | "fill" | "stroke" => {
             if !zero_style_system::property::apply::apply_property_value(style, name, value) {
                 let _ = zero_style_system::property::apply_advanced::apply_advanced_property_value(
                     style, name, value, None,
                 );
             }
+        }
+        "text-decoration" => {
+            zero_style_system::property::apply::apply_property_value(style, name, value);
         }
         // ── r3 fame2b 委托臂·r69 R5 修复形（wptfyi-css，2026-11-23）：sizing 六长手
         // 动画回写委托 style-system apply_property_value（css-sizing-3 §width/height/

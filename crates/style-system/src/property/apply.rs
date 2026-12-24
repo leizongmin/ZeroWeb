@@ -1701,6 +1701,9 @@ pub fn apply_property_value_with_quirks(
         "text-decoration" => {
             if let Some(v) = parse_text_decoration(value) {
                 style.text_decoration = v;
+                if let Some(line) = parse_text_decoration_line(value) {
+                    style.text_decoration_line = line;
+                }
                 return true;
             }
         }
@@ -1990,6 +1993,33 @@ pub fn apply_property_value_with_quirks(
         "stroke-width" => {
             if let Some(v) = parse_stroke_width(value) {
                 style.stroke_width = v;
+                return true;
+            }
+        }
+        "caret-color" => {
+            if let Some(v) = zero_css_parser::values::parse_caret_color(value, dark) {
+                style.caret_color = match v {
+                    zero_css_parser::values::CaretColorValue::Auto => super::types::CaretColorComputedValue::Auto,
+                    zero_css_parser::values::CaretColorValue::Color(c) => {
+                        super::types::CaretColorComputedValue::Color(c)
+                    }
+                    zero_css_parser::values::CaretColorValue::TwoValue(a, b) => {
+                        fn one(v: zero_css_parser::values::CaretColorValue) -> super::types::CaretColorComputedValue {
+                            match v {
+                                zero_css_parser::values::CaretColorValue::Auto => {
+                                    super::types::CaretColorComputedValue::Auto
+                                }
+                                zero_css_parser::values::CaretColorValue::Color(c) => {
+                                    super::types::CaretColorComputedValue::Color(c)
+                                }
+                                zero_css_parser::values::CaretColorValue::TwoValue(_, _) => {
+                                    super::types::CaretColorComputedValue::Auto
+                                }
+                            }
+                        }
+                        super::types::CaretColorComputedValue::TwoValue(Box::new(one(*a)), Box::new(one(*b)))
+                    }
+                };
                 return true;
             }
         }

@@ -439,18 +439,40 @@ pub fn parse_caret_color(value: &str, dark: bool) -> Option<CaretColorValue> {
         parse_color_with_scheme(token, dark).map(CaretColorValue::Color)
     }
     let v = value.trim();
-    let mut parts = v.split_ascii_whitespace();
-    let first = parse_one(parts.next()?, dark)?;
-    match parts.next() {
-        None => Some(first),
-        // 两值形式（css-ui-4 §5.2.2）：第二值 = block caret 覆盖字符的文字色。
-        Some(second) => {
-            if parts.next().is_some() {
-                return None;
+    // Single color value (may contain spaces inside rgb()/hsl()/... functions).
+    if let Some(single) = parse_one(v, dark) {
+        return Some(single);
+    }
+    // Two-value form (css-ui-4 §5.2.2): split on top-level whitespace only,
+    // preserving spaces inside color functions.
+    let mut tokens: Vec<&str> = Vec::new();
+    let mut depth = 0usize;
+    let mut start = None;
+    for (i, ch) in v.char_indices() {
+        if ch == '(' {
+            depth += 1;
+        } else if ch == ')' && depth > 0 {
+            depth -= 1;
+        }
+        if ch.is_ascii_whitespace() && depth == 0 {
+            if let Some(st) = start.take() {
+                tokens.push(&v[st..i]);
             }
+        } else if start.is_none() {
+            start = Some(i);
+        }
+    }
+    if let Some(st) = start {
+        tokens.push(&v[st..]);
+    }
+    match tokens.as_slice() {
+        [first] => parse_one(first, dark),
+        [first, second] => {
+            let first = parse_one(first, dark)?;
             let second = parse_one(second, dark)?;
             Some(CaretColorValue::TwoValue(Box::new(first), Box::new(second)))
         }
+        _ => None,
     }
 }
 
