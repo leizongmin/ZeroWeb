@@ -461,6 +461,53 @@
     });
   });
 
+  // ===== TimelineTrigger =====
+  function TimelineTrigger(ranges) {
+    if (!(this instanceof TimelineTrigger)) {
+      throw new TypeError("Failed to construct 'TimelineTrigger': Please use the 'new' operator.");
+    }
+    var list = [];
+    if (ranges !== undefined && ranges !== null) {
+      if (typeof ranges !== 'object') throw new TypeError('ranges must be a sequence');
+      try { list = Array.prototype.slice.call(ranges); } catch (_eTTl) { throw new TypeError('ranges must be a sequence'); }
+    }
+    if (list.length > 1) throw new TypeError('Multiple timelines are not supported');
+    var out = [];
+    var docTl = (globalThis.document && globalThis.document.timeline) || null;
+    for (var i = 0; i < list.length; i++) {
+      var opt = list[i];
+      if (opt === null || opt === undefined) opt = {};
+      if (typeof opt !== 'object') throw new TypeError('TimelineTrigger range must be an object');
+      var hasAS = Object.prototype.hasOwnProperty.call(opt, 'activationRangeStart') && opt.activationRangeStart !== undefined;
+      var hasAE = Object.prototype.hasOwnProperty.call(opt, 'activationRangeEnd') && opt.activationRangeEnd !== undefined;
+      var hasCS = Object.prototype.hasOwnProperty.call(opt, 'activeRangeStart') && opt.activeRangeStart !== undefined;
+      var hasCE = Object.prototype.hasOwnProperty.call(opt, 'activeRangeEnd') && opt.activeRangeEnd !== undefined;
+      var aS = hasAS ? String(opt.activationRangeStart) : null;
+      var aE = hasAE ? String(opt.activationRangeEnd) : null;
+      var cS = hasCS ? String(opt.activeRangeStart) : null;
+      var cE = hasCE ? String(opt.activeRangeEnd) : null;
+      if (aS === null) aS = cS !== null ? cS : 'normal';
+      if (aE === null) aE = cE !== null ? cE : 'normal';
+      if (cS === null) cS = hasAS ? String(opt.activationRangeStart) : 'auto';
+      if (cE === null) cE = hasAE ? String(opt.activationRangeEnd) : 'auto';
+      var tl = (opt.timeline === undefined) ? docTl : opt.timeline;
+      out.push({
+        timeline: tl,
+        activationRangeStart: aS,
+        activationRangeEnd: aE,
+        activeRangeStart: cS,
+        activeRangeEnd: cE
+      });
+    }
+    this._zwTlRanges = out;
+  }
+  var TTlProto = Object.create(Object.prototype);
+  _defCtor(TimelineTrigger, 'TimelineTrigger', 0, TTlProto, Object.prototype, Function.prototype);
+  _defGetter(TTlProto, 'ranges', function () {
+    if (!_hasOwn(this, '_zwTlRanges')) throw _typeErr();
+    return this._zwTlRanges.slice();
+  });
+
   // ===== Document / ShadowRoot / Element =====
   if (DocumentCtor && DocumentCtor.prototype) {
     try {

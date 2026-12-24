@@ -444,14 +444,13 @@
   _expose('ScrollTimeline', ScrollTimeline);
   function ViewTimeline(options) {
     if (!(this instanceof ViewTimeline)) throw _typeErr("Failed to construct 'ViewTimeline': Please use the 'new' operator.");
-    if (arguments.length < 1 || options === undefined || options === null || typeof options !== 'object') {
-      throw _typeErr('ViewTimelineOptions required');
-    }
-    if (!Object.prototype.hasOwnProperty.call(options, 'subject') || !_isElement(options.subject)) {
+    if (options === undefined || options === null) options = {};
+    if (typeof options !== 'object') throw _typeErr('ViewTimelineOptions required');
+    if (Object.prototype.hasOwnProperty.call(options, 'subject') && !_isElement(options.subject)) {
       throw _typeErr('ViewTimeline requires a subject Element');
     }
     var axis = (options.axis !== undefined) ? _parseAxisEnum(options.axis) : 'block';
-    this._zwSubject = options.subject;
+    this._zwSubject = options.subject || null;
     this._zwAxis = axis;
     this._zwInsetSpecs = _parseInsetList(options.inset, 0);
   }
