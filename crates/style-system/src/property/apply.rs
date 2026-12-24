@@ -5008,7 +5008,7 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         // 未建模。
         // https://drafts.csswg.org/css-shapes/#shape-outside-property
         return values::parse_clip_path(v).is_some_and(|p| match p {
-            values::ClipPathValue::Url(_) => false,
+            values::ClipPathValue::Url(_) => true,
             values::ClipPathValue::WithBox { shape, geometry } => {
                 use values::parse_extended_visual::MaskGeometryBoxValue as G;
                 matches!(geometry, G::ContentBox | G::PaddingBox | G::BorderBox | G::MarginBox)

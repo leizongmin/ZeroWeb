@@ -5463,6 +5463,18 @@ pub(crate) fn clip_path_to_css(c: &ClipPathValue, font_size_px: f64) -> String {
 /// .html 期望钉面，与 [`clip_path_to_css`] WithBox 臂 default 省略语义分叉）。
 fn shape_outside_basic_shape_to_css(c: &ClipPathValue, font_size_px: f64) -> String {
     match c {
+        // css-shapes-1 <url> image: computed serialization uses quoted url().
+        ClipPathValue::Url(s) => {
+            let t = s.trim();
+            let raw = if t.len() >= 2
+                && ((t.starts_with('"') && t.ends_with('"')) || (t.starts_with('\'') && t.ends_with('\'')))
+            {
+                &t[1..t.len() - 1]
+            } else {
+                t
+            };
+            format!("url(\"{}\")", raw.replace('\\', "\\\\").replace('"', "\\\""))
+        }
         ClipPathValue::Rect(_) | ClipPathValue::Xywh(_) => match crate::animation::clip_interp::rect_xywh_to_inset(c) {
             Some(i) => clip_path_to_css(&i, font_size_px),
             None => clip_path_to_css(c, font_size_px),

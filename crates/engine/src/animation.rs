@@ -895,7 +895,12 @@ pub(crate) fn compose_animation_value(
             .unwrap_or_else(|| animated.to_string());
     }
     match name {
-        "text-shadow" | "box-shadow" => format!("{u}, {animated}"),
+        "text-shadow" | "box-shadow" => match op {
+            AnimationCompositionValue::Accumulate => {
+                compose_shadow_accumulate(name, u, animated).unwrap_or_else(|| format!("{u}, {animated}"))
+            }
+            _ => format!("{u}, {animated}"),
+        },
         "filter" | "backdrop-filter" => compose_filter_composition(op, u, animated),
         "fill-opacity" | "flood-opacity" | "stop-opacity" | "stroke-opacity" => {
             match (parse_svg_opacity(u), parse_svg_opacity(animated)) {
@@ -5315,6 +5320,133 @@ fn filter_function_initial(f: &zero_css_parser::values::FilterValue) -> zero_css
     }
 }
 
+/// Accumulate shadow lists pairwise (css-text-decor-3 §text-shadow /
+/// css-backgrounds-3 §box-shadow accumulation): colors are added in
+/// premultiplied space, lengths are summed; missing entries use transparent
+/// zero shadows. Returns None when endpoint parsing fails (caller falls back).
+fn compose_shadow_accumulate(name: &str, u: &str, v: &str) -> Option<String> {
+    use crate::js_dom_bridge::computed_style::format_num;
+    use zero_css_parser::values::{ColorValue, LengthValue};
+    #[derive(Clone)]
+    struct Sh {
+        x: f64,
+        y: f64,
+        blur: f64,
+        spread: f64,
+        color: ColorValue,
+        inset: bool,
+    }
+    let px = |lv: &LengthValue| -> Option<f64> {
+        match lv {
+            LengthValue::Px(v) => Some(*v),
+            LengthValue::Em(v) | LengthValue::Rem(v) => Some(*v * 16.0),
+            _ => None,
+        }
+    };
+    let mut a: Vec<Sh> = Vec::new();
+    let mut b: Vec<Sh> = Vec::new();
+    if name == "text-shadow" {
+        for sh in zero_css_parser::values::parse_text_shadow_list(u, false)? {
+            a.push(Sh {
+                x: px(&sh.offset_x)?,
+                y: px(&sh.offset_y)?,
+                blur: px(&sh.blur_radius)?,
+                spread: 0.0,
+                color: sh.color,
+                inset: false,
+            });
+        }
+        for sh in zero_css_parser::values::parse_text_shadow_list(v, false)? {
+            b.push(Sh {
+                x: px(&sh.offset_x)?,
+                y: px(&sh.offset_y)?,
+                blur: px(&sh.blur_radius)?,
+                spread: 0.0,
+                color: sh.color,
+                inset: false,
+            });
+        }
+    } else {
+        for sh in zero_css_parser::values::parse_box_shadow_list(u, false)? {
+            a.push(Sh {
+                x: px(&sh.offset_x)?,
+                y: px(&sh.offset_y)?,
+                blur: px(&sh.blur_radius)?,
+                spread: px(&sh.spread_radius)?,
+                color: sh.color,
+                inset: sh.inset,
+            });
+        }
+        for sh in zero_css_parser::values::parse_box_shadow_list(v, false)? {
+            b.push(Sh {
+                x: px(&sh.offset_x)?,
+                y: px(&sh.offset_y)?,
+                blur: px(&sh.blur_radius)?,
+                spread: px(&sh.spread_radius)?,
+                color: sh.color,
+                inset: sh.inset,
+            });
+        }
+    }
+    let zero = Sh {
+        x: 0.0,
+        y: 0.0,
+        blur: 0.0,
+        spread: 0.0,
+        color: ColorValue::Transparent,
+        inset: false,
+    };
+    let n = a.len().max(b.len());
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let sa = a.get(i).unwrap_or(&zero);
+        let sb = b.get(i).unwrap_or(&zero);
+        let ca = crate::resolve_color_current(&sa.color, &ColorValue::CurrentColor);
+        let cb = crate::resolve_color_current(&sb.color, &ColorValue::CurrentColor);
+        let a1 = ca.a as f64 / 255.0;
+        let a2 = cb.a as f64 / 255.0;
+        let alpha = (a1 + a2).min(1.0);
+        let (r, g, bl) = if alpha > 0.0 {
+            (
+                (ca.r as f64 * a1 + cb.r as f64 * a2) / alpha,
+                (ca.g as f64 * a1 + cb.g as f64 * a2) / alpha,
+                (ca.b as f64 * a1 + cb.b as f64 * a2) / alpha,
+            )
+        } else {
+            (0.0, 0.0, 0.0)
+        };
+        let cs = if (alpha - 1.0).abs() < 1e-6 {
+            format!("rgb({}, {}, {})", r.round() as u8, g.round() as u8, bl.round() as u8)
+        } else {
+            format!(
+                "rgba({}, {}, {}, {:.2})",
+                r.round() as u8,
+                g.round() as u8,
+                bl.round() as u8,
+                alpha
+            )
+        };
+        if name == "text-shadow" {
+            out.push(format!(
+                "{cs} {} {} {}",
+                format_num(sa.x + sb.x, "px"),
+                format_num(sa.y + sb.y, "px"),
+                format_num((sa.blur + sb.blur).max(0.0), "px"),
+            ));
+        } else {
+            out.push(format!(
+                "{cs} {} {} {} {}{}",
+                format_num(sa.x + sb.x, "px"),
+                format_num(sa.y + sb.y, "px"),
+                format_num((sa.blur + sb.blur).max(0.0), "px"),
+                format_num(sa.spread + sb.spread, "px"),
+                if sa.inset || sb.inset { " inset" } else { "" },
+            ));
+        }
+    }
+    Some(out.join(", "))
+}
+
 /// Filter list composition for composite add/accumulate (CSS Filter Effects 1
 /// §interpolation of filters + Web Animations §5.4.4). Add concatenates filter
 /// lists; accumulate combines same-ordered functions using their additive
@@ -7926,6 +8058,12 @@ impl AnimationClock {
                         && let Some(resolved) = zero_style_system::inheritance::ua_revert_endpoint_value(ua_ctx, p_name)
                     {
                         *p_value = resolved;
+                    } else if p_name.eq_ignore_ascii_case("text-shadow")
+                        && let Some(resolved) = serialize_text_shadow_resolved(p_value, ua_ctx)
+                    {
+                        // WAAPI text-shadow currentColor / font-relative endpoint
+                        // resolution (css-color-4 §5.4; loaded with underlying=None).
+                        *p_value = resolved;
                     } else if p_name.eq_ignore_ascii_case("box-shadow")
                         && let Some(resolved) = serialize_box_shadow_resolved(p_value, ua_ctx)
                     {
@@ -9974,6 +10112,13 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
             let _ =
                 zero_style_system::property::apply_advanced::apply_advanced_property_value(style, name, value, None);
         }
+        // mask shorthand: expand to longhands then write each slot (animation
+        // write path does not pass through cascade shorthand expansion).
+        "mask" => {
+            for (p, v) in zero_style_system::shorthand::expand_shorthand("mask", value) {
+                apply_single_property(&p, &v, style);
+            }
+        }
         // ── wptfyi-css css-ui OA 刀 applier 臂 ── outline-width/color/offset 委托
         // style-system apply_property_value（css-ui-4 §5.2/§5.3/§5.5 写值通道单点）；
         // accent-color 委托 apply_advanced（AccentColorValue 文法单点）。此前无臂致
@@ -10072,10 +10217,8 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
                             _ => None,
                         }
                     }
-                    // url() 变体（CLIP-URL 刀起 parse 受理 clip-path
-                    // <clip-source>）域外拒收——shape-outside 文法 url()
-                    // <image> 形未建模，不动样式回落。
-                    zero_css_parser::values::ClipPathValue::Url(_) => None,
+                    // url() <image> form (css-shapes-1 §shape-outside).
+                    zero_css_parser::values::ClipPathValue::Url(_) => Some(ShapeOutsideComputedValue::Shape(v)),
                     v => Some(ShapeOutsideComputedValue::Shape(v)),
                 };
                 if let Some(s) = next {

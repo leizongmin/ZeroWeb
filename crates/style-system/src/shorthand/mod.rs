@@ -355,6 +355,15 @@ pub fn expand_pending_shorthands(
 /// # 返回值
 ///
 /// 展开后的声明列表（所有属性均为长属性）
+/// 展开单个简写为 `(property, value)` 长手列表（动画回写通道复用，跳过
+/// 级联 specificity/important 细节）。非简写返回自身单条；非法简写返回空。
+pub fn expand_shorthand(property: &str, value: &str) -> Vec<(String, String)> {
+    expand_one(property, value, false, (0, 0, 0))
+        .into_iter()
+        .map(|(p, v, _, _)| (p, v))
+        .collect()
+}
+
 pub fn expand_shorthands(declarations: &[MatchingDecl]) -> Vec<MatchingDecl> {
     let mut result = Vec::with_capacity(declarations.len() * 2);
 

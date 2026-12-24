@@ -3784,10 +3784,8 @@ pub fn apply_advanced_property_value(
                             _ => return false,
                         }
                     }
-                    // url() 变体（CLIP-URL 刀起 parse 受理 clip-path
-                    // <clip-source>）域外拒收——shape-outside 文法 url()
-                    // <image> 形未建模（写面门同口径）。
-                    zero_css_parser::values::ClipPathValue::Url(_) => return false,
+                    // url() <image> form (css-shapes-1 §shape-outside).
+                    zero_css_parser::values::ClipPathValue::Url(_) => ShapeOutsideComputedValue::Shape(v),
                     v => ShapeOutsideComputedValue::Shape(v),
                 };
                 return true;

@@ -28762,6 +28762,7 @@
             // clip rect components may omit units (auto); unit-multiset mismatch is
             // interpolable by the engine parsers.
             _zup === 'filter' || _zup === 'backdrop-filter' || _zup === 'clip' ||
+            _zup === 'text-shadow' || _zup === 'box-shadow' ||
             // k264（wptfyi-css，2026-12-04）：custom property 单位 multiset 门豁免
             //——注册 custom property 端点按 syntax 分型插值（css-properties-
             // values-api-1 §animation），帧间单位串不约束插值性（'100deg' ↔

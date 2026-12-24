@@ -695,9 +695,7 @@ fn query_core(
                     if !matches {
                         continue;
                     }
-                    if base.ua_revert_values.is_some() {
-                        clock.resolve_revert_keyframes(e.clock_id, base);
-                    }
+                    clock.resolve_revert_keyframes(e.clock_id, base);
                     let t = entry_eval_time(&mut clock, e, now);
                     let prog = if e.dur_s > 0.0 { (t - e.delay_s) / e.dur_s } else { 1.0 };
                     let open_interval = prog > 0.0 && prog < 1.0;
@@ -745,13 +743,10 @@ fn query_core(
             }
             for e in matched {
                 // 求值时间：hold（含 delay 的 local time）冻结；running 墙钟推进。
-                // k320/R6910：关键帧 `revert` 端点 WAAPI 通道补解析——start 时无
-                // 元素样式（underlying=None），首咨询持 base 时对活跃动画实例的
-                // keyframes 克隆就地解析（tick 读实例副本；UA 段空元素 base 旁表
-                // None，O(1) 跳过）。
-                if base.ua_revert_values.is_some() {
-                    clock.resolve_revert_keyframes(e.clock_id, base);
-                }
+                // k320/R6910：关键帧 `revert` / shadow currentColor 端点 WAAPI
+                // 通道补解析——start 时无元素样式（underlying=None），首咨询持
+                // base 时对活跃动画实例 keyframes 克隆就地解析（幂等）。
+                clock.resolve_revert_keyframes(e.clock_id, base);
                 // 刀 k38434：`inherit`/继承属性 `unset` 端点 start 期 parent=None
                 // 保持原文（k320 同合同）——咨询持父 computed 补解析（css-cascade-4
                 // §inheritance：inherit＝父 computed，元素自有声明不涉入；
