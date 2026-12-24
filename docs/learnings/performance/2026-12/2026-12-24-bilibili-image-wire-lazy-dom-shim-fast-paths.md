@@ -157,3 +157,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 诊断对比：R155 full sweep 2292→7 次/8–10 秒，get trap 总次数约 1419 万→1200 万上下，`_parentNodeFor` 的 parentNode 采样耗时约 47→25ms（随后 top-level fast path 后退出 body 采样）；`node target\assemble_shim.cjs` + `node --check target\shim_check.js` 通过。
 - 定向测试通过：`parent_node`（10）、`get_elements_by_tag_name`（7）、`create_element_ns`（3）、`document_parent_node`（1）、`live_childnodes`（1）、`effective_rect_handler`（3）、`generation_cache`（13）、`s421_pending_handle_rect`（2）、`s423_pending_selector_rect`（2）、`k147_fn_wire_pending_overlay_pins`、`g1b_handle_used_echo`、`get_computed_style_cache_invalidation`、`get_computed_style_dynamic_inline_r3030`、`p113_persisted_sys`（3）、`htmlcollection`（4）均通过；`clone` 3 项与 `is_connected_handle_orphan_identity_recheck_r5247` 在未改 shim 的 HEAD 上复现相同失败（基线问题）。
 - 当前 bilibili 3 次有效 fresh profile `loadMs` 为 5885 / 5990 / 6068 ms（中位数 5990ms，`els` 1380/2260/1675；较上一轮中位数 6141ms 下降约 0.15 秒）。
+
+## 追加：live NodeList refresh 代际快路
+
+- V8 `--prof` 意式采样顶列 `_r140Refresh`：每次 `childNodes`/live NodeList 读取都 `_childNodeList` 重建融合视图并 O(N) 同步承载数组；无变更代际时重复读同列表仍反复遍历。`_r140Refresh` 增加 `(XPathDocRev, applyGeneration, ParentLinkGen, pendingAdded.length, pendingRemoved.length)` 五元快照短路，`_zwLiveNLSync` 钩子调用时强制清快照重算，保持 childList/本地文本/apply 换代后的 live 语义。
+- 定向测试通过：`live_childnodes`、`htmlcollection`（4）、`child_nodes`（6）、`parent_node`（10）、`get_elements_by_tag_name`（7）、`first_child`、`next_sibling`；`node target\assemble_shim.cjs` + `node --check target\shim_check.js` 通过。`collection` 过滤中 `test_t8g_npo_iframe_scan_no_collection_leak` 失败与本次改动无交集（基线既有）。
+- bilibili 两次 3 轮有效 fresh profile（重页面变体，els 2264–2325、imgs 38–41、req 202–207）：前一轮 6423/6014/6431（中位 6423），后一轮 5967/6106/6374（中位 6106ms）；同轮页面体量显著大于上一节 5990ms 轮（els 1380–1675），跨轮不可直接横比。

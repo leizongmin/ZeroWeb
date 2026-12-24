@@ -4458,7 +4458,26 @@
           }
           var _r140IsContainer = _isContainerHandle(handle);
           var _r140Sel = sel, _r140Handle = handle;
+          // OPTIMIZATION：无变更代际时重复 childNodes/NodeList 读（length/索引/迭代）免
+          // 每次重建 `_childNodeList` 视与 O(N) 同步循环；mutation/apply/pending 变更
+          // 代际或 `_zwLiveNLSync` 强制刷新时重算。
+          var _r140HasRefreshed = false;
+          var _r140LastRev = -1, _r140LastGen = -1, _r140LastPL = -1, _r140LastAdd = -1, _r140LastRem = -1;
           var _r140Refresh = function (arr) {
+            var _r140RevNow = globalThis.__zwXPathDocRev | 0;
+            var _r140GenNow = (typeof _zwApplyGeneration === 'function') ? _zwApplyGeneration() : 0;
+            var _r140PLNow = (typeof _zwParentLinkGen === 'number') ? _zwParentLinkGen : 0;
+            var _r140AddNow = (typeof _zwPendingAdded !== 'undefined' && _zwPendingAdded) ? _zwPendingAdded.length : 0;
+            var _r140RemNow = (typeof _zwPendingRemoved !== 'undefined' && _zwPendingRemoved) ? _zwPendingRemoved.length : 0;
+            if (_r140HasRefreshed
+                && _r140RevNow === _r140LastRev && _r140GenNow === _r140LastGen
+                && _r140PLNow === _r140LastPL && _r140AddNow === _r140LastAdd
+                && _r140RemNow === _r140LastRem) {
+              return arr.length;
+            }
+            _r140HasRefreshed = true;
+            _r140LastRev = _r140RevNow; _r140LastGen = _r140GenNow; _r140LastPL = _r140PLNow;
+            _r140LastAdd = _r140AddNow; _r140LastRem = _r140RemNow;
             var view;
             if (_r140IsContainer) {
               // k131（css-mixins mixin-shadow-dom 判读黑根因收口）：shadow 容器的
@@ -4535,7 +4554,7 @@
           // 调用，对本元素 key 的 live 数组执行 refresh（同步 length + 索引）。refresh
           // 自身也在每次 get trap 命中缓存时执行（读时兜底）。
           var _r140Sync = globalThis._zwLiveNLSync || (globalThis._zwLiveNLSync = {});
-          _r140Sync[_r140Key] = function () { _r140Refresh(_r140Arr); };
+          _r140Sync[_r140Key] = function () { _r140HasRefreshed = false; _r140Refresh(_r140Arr); };
           // refresh 挂数组自身（刀178 起经 proxy get '__zwRefresh' 臂服务缓存命中分支）。
           _r140Arr.__zwRefresh = function () { _r140Refresh(_r140Arr); };
           _r140Refresh(_r140Arr);
