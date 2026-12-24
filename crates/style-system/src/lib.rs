@@ -537,6 +537,10 @@ pub struct StyleSystem {
     /// push/pop）。每项 = 最近 container-type ≠ normal 祖先的 name + content-box
     /// 尺寸（静态可推时），@container 条件按链顶求值。
     container_chain: Vec<matcher::ContainerEntry>,
+    /// 本轮样式表集合是否含容器查询消费者（@container/@function 或 cq* 单位）。
+    /// false 时容器链/容器条目/属性快照与 ContainerContext 全部不可观察，跳过压链与
+    /// 每元素属性快照分配（现代大页无容器特性时显著降低级联分配与拷贝）。
+    container_context_active: bool,
     /// 增量入口因 `:has()` 退化为全量的次数（DC-2"全量回退有计数"审计，
     /// incremental-rendering-oracle goal）。实例字段而非进程级 static：测试
     /// 并行下互不污染，oracle 可精确断言。
@@ -604,6 +608,74 @@ fn pseudo_decls_affect_gate(decls: &[matcher::MatchingDecl]) -> bool {
     })
 }
 
+/// 样式表集合是否含容器查询消费者：`@container`、`@function` 条件组容器分支，或声明值内
+/// `cq*` 容器相对单位（含 keyframes/@position-try/@property initial-value）。
+/// 全部缺席时容器链、`ContainerContext` 与 `ContainerEntry.attrs` 快照均不可观察，
+/// 可跳过每元素容器条目构造与属性快照分配。
+fn stylesheets_require_container_context(stylesheets: &[Stylesheet]) -> bool {
+    use zero_css_parser::ast::{AtRuleBody, Declaration, FunctionBodyItem, FunctionCondKind, Rule};
+    fn decls_have(decls: &[Declaration]) -> bool {
+        decls.iter().any(|d| computed::declaration_has_container_unit(&d.value))
+    }
+    fn function_body_has(items: &[FunctionBodyItem]) -> bool {
+        items.iter().any(|item| match item {
+            FunctionBodyItem::Decl(d) => computed::declaration_has_container_unit(&d.value),
+            FunctionBodyItem::Conditional(group) => {
+                matches!(group.kind, FunctionCondKind::Container(_)) || function_body_has(&group.children)
+            }
+        })
+    }
+    fn rules_have(rules: &[Rule]) -> bool {
+        for rule in rules {
+            let hit = match rule {
+                Rule::Style(s) => decls_have(&s.declarations),
+                Rule::At(a) => match &a.body {
+                    AtRuleBody::Block(inner) => rules_have(inner),
+                    AtRuleBody::Statement => false,
+                },
+                Rule::Keyframes(k) => k.keyframes.iter().any(|b| decls_have(&b.declarations)),
+                Rule::Layer(l) => rules_have(&l.rules),
+                Rule::Import(_) => false,
+                Rule::Supports(s) => rules_have(&s.rules),
+                Rule::Container(_) => true,
+                Rule::FontFace(_) => false,
+                Rule::FontFeatureValues(_) | Rule::FontPaletteValues(_) | Rule::Page(_) => false,
+                Rule::Property(p) => p
+                    .initial_value
+                    .as_deref()
+                    .is_some_and(computed::declaration_has_container_unit),
+                Rule::CounterStyle(_) => false,
+                Rule::PositionTry(p) => decls_have(&p.declarations),
+                Rule::Function(f) => function_body_has(&f.body),
+            };
+            if hit {
+                return true;
+            }
+        }
+        false
+    }
+    stylesheets.iter().any(|s| rules_have(&s.rules))
+}
+
+/// 元素内联 `style` 属性是否含 `cq*` 容器相对单位——内联声明不经样式表扫描，
+/// 无 @container 规则也依赖容器链解析。
+fn document_has_inline_container_unit(doc: &Document) -> bool {
+    fn walk(doc: &Document, root: NodeId) -> bool {
+        let mut stack = vec![root];
+        while let Some(id) = stack.pop() {
+            if doc
+                .get_attribute_str(id, "style")
+                .is_some_and(computed::declaration_has_container_unit)
+            {
+                return true;
+            }
+            stack.extend(doc.child_nodes(id));
+        }
+        false
+    }
+    doc.shadow_root_ids().into_iter().any(|sr| walk(doc, sr)) || walk(doc, doc.root())
+}
+
 impl StyleSystem {
     /// 创建新的样式系统实例。
     pub fn new() -> Self {
@@ -627,6 +699,7 @@ impl StyleSystem {
             media_type: MediaType::Screen,
             context_version: 0,
             container_chain: Vec::new(),
+            container_context_active: false,
             incremental_has_fallbacks: 0,
             cascade_cache: CascadeCache {
                 enabled: CASCADE_CACHE_DEFAULT_ENABLED.as_ref().copied().unwrap_or(true),
@@ -855,6 +928,11 @@ impl StyleSystem {
         shadow_scopes: &[ShadowScopeStylesheets],
     ) -> HashMap<NodeId, ComputedStyle> {
         self.invalidate_incremental_sheet_cache();
+        self.container_context_active = stylesheets_require_container_context(stylesheets)
+            || shadow_scopes
+                .iter()
+                .any(|s| stylesheets_require_container_context(&s.sheets))
+            || document_has_inline_container_unit(doc);
         // t-g2b impl-010：DFS 细分诊断门控初始化+累积器复位（OnceLock 边界快照，
         // learning #9）。
         let dfs_diag = *DFS_DIAG_ON.get_or_init(|| std::env::var("ZW_INNERTEXT_STAGE_MS").is_ok());
@@ -1137,6 +1215,8 @@ impl StyleSystem {
         styles: &mut HashMap<NodeId, ComputedStyle>,
         use_cache: bool,
     ) {
+        self.container_context_active =
+            stylesheets_require_container_context(stylesheets) || document_has_inline_container_unit(doc);
         let cache_pos = if use_cache {
             self.incremental_sheet_cache
                 .iter()
@@ -1240,7 +1320,7 @@ impl StyleSystem {
         // 祖先样式只依赖祖先自身（:has 已退全量），缓存 (style, custom, container_entry)
         // 可复用。changed 存在祖先-后代嵌套时保守禁用缓存保持原语义。
         let mut chain_cache: Option<
-            std::collections::HashMap<NodeId, (ComputedStyle, CustomProperties, matcher::ContainerEntry)>,
+            std::collections::HashMap<NodeId, (ComputedStyle, CustomProperties, Option<matcher::ContainerEntry>)>,
         > = None;
         if changed.len() > 1 {
             let changed_set: std::collections::HashSet<NodeId> = changed.iter().copied().collect();
@@ -1283,8 +1363,10 @@ impl StyleSystem {
                     parent_style = Some(cs.clone());
                     parent_custom = cc.clone();
                     self.custom_properties = cc.clone();
-                    self.container_chain.push(ce.clone());
-                    pushed_containers += 1;
+                    if let Some(ce) = ce {
+                        self.container_chain.push(ce.clone());
+                        pushed_containers += 1;
+                    }
                     continue;
                 }
                 let mut s = *self.compute_element_style_internal(
@@ -1327,16 +1409,22 @@ impl StyleSystem {
                 // 反例 C 修复：≡ 全量递归下行语义（R4124/k158 style query 全祖先
                 // 资格）——全元素压链（is_size 尺寸语义资格不变，见全量递归位注），
                 // 更深祖先与变更子树的 @container / cq 单位按真实祖先容器求值。
-                let centry = container_entry_for(
-                    &s,
-                    Some(std::sync::Arc::clone(&parent_custom)),
-                    element_attrs_snapshot(doc, cid),
-                );
+                let centry = if self.container_context_active {
+                    Some(container_entry_for(
+                        &s,
+                        Some(std::sync::Arc::clone(&parent_custom)),
+                        element_attrs_snapshot(doc, cid),
+                    ))
+                } else {
+                    None
+                };
                 if let Some(cache) = chain_cache.as_mut() {
                     cache.insert(cid, (s.clone(), parent_custom.clone(), centry.clone()));
                 }
-                self.container_chain.push(centry);
-                pushed_containers += 1;
+                if let Some(centry) = centry {
+                    self.container_chain.push(centry);
+                    pushed_containers += 1;
+                }
                 parent_style = Some(s.clone());
                 styles.insert(cid, s);
             }
@@ -1541,19 +1629,20 @@ impl StyleSystem {
             && !pseudo_node_tag.eq_ignore_ascii_case("textarea")
             && doc.shadow_root(node).is_none()
             && doc.assigned_slot(node).is_none()
-            && doc
-                .get_attribute_str(node, "part")
-                .map_or(true, |v| v.is_empty())
+            && doc.get_attribute_str(node, "part").map_or(true, |v| v.is_empty())
         {
             // OPTIMIZATION：本页仅含全局 before/after reset 类伪规则时，整块伪元素
             // 处理（含 elem_style 大对象克隆、容器条目、custom 快照）结果恒零存储；
             // 以同源媒体/容器上下文预收双伪声明判定（无任何其他伪元素产源为前置门），
             // 双端均不涉门则整块跳过（K3 探针 963 元素 1927 次伪计算 → ~38 次）。
-            self.container_chain.push(container_entry_for(
-                &*computed,
-                Some(std::sync::Arc::clone(&computed.custom_properties)),
-                element_attrs_snapshot(doc, node),
-            ));
+            let pseudo_container_pushed = self.container_context_active;
+            if pseudo_container_pushed {
+                self.container_chain.push(container_entry_for(
+                    &*computed,
+                    Some(std::sync::Arc::clone(&computed.custom_properties)),
+                    element_attrs_snapshot(doc, node),
+                ));
+            }
             let media_ctx = match (self.viewport_width, self.viewport_height) {
                 (Some(w), Some(h)) => {
                     let mut ctx = zero_css_parser::media_query::MediaContext::new(w, h);
@@ -1563,7 +1652,11 @@ impl StyleSystem {
                 }
                 _ => None,
             };
-            let container_ctx = container_context_from_chain(&self.container_chain);
+            let container_ctx = if pseudo_container_pushed {
+                container_context_from_chain(&self.container_chain)
+            } else {
+                None
+            };
             let before_decls = matcher::collect_pseudo_declarations_with_media(
                 doc,
                 node,
@@ -1587,7 +1680,9 @@ impl StyleSystem {
                 );
                 !pseudo_decls_affect_gate(&after_decls)
             };
-            self.container_chain.pop();
+            if pseudo_container_pushed {
+                self.container_chain.pop();
+            }
             skip
         } else {
             false
@@ -1607,11 +1702,14 @@ impl StyleSystem {
             // k158 判据页 #target::before（--x: before）查 #target 命中形。custom
             // 快照 = originating element 最终产物表（elem_style 已是完整级联产物，
             // 含自身声明——先前 None 保守形解开）。
-            self.container_chain.push(container_entry_for(
-                &elem_style,
-                Some(std::sync::Arc::clone(&elem_style.custom_properties)),
-                element_attrs_snapshot(doc, node),
-            ));
+            let pseudo_container_pushed = self.container_context_active;
+            if pseudo_container_pushed {
+                self.container_chain.push(container_entry_for(
+                    &elem_style,
+                    Some(std::sync::Arc::clone(&elem_style.custom_properties)),
+                    element_attrs_snapshot(doc, node),
+                ));
+            }
             // OPTIMIZATION：页含任一伪元素规则即 has_pseudo_rules=true，旧路径对每元素
             // 无条件计算 ::before/::after 两次完整伪级联（媒体/容器上下文构建 + 候选
             // 匹配 + 大对象克隆；bilibili K3 探针 963 元素 1927 次伪计算）。先以同源
@@ -1623,9 +1721,7 @@ impl StyleSystem {
             let pseudo_ba_skip = if !is_q
                 && doc.shadow_root(node).is_none()
                 && doc.assigned_slot(node).is_none()
-                && doc
-                    .get_attribute_str(node, "part")
-                    .map_or(true, |v| v.is_empty())
+                && doc.get_attribute_str(node, "part").map_or(true, |v| v.is_empty())
             {
                 let media_ctx = match (self.viewport_width, self.viewport_height) {
                     (Some(w), Some(h)) => {
@@ -2195,7 +2291,9 @@ impl StyleSystem {
                 // 非 inherited，无规则伪计算回落 initial（Transparent）即可能与元素 UA
                 // 背景相异而误存（R5052 表单默认陷阱同型）——用 Transparent 值探针，
                 // 作者规则设非透明背景才存（R5065 selection 门先例同型）。
-                else if before.color != elem_style.color || !matches!(before.background_color, ColorValue::Transparent) {
+                else if before.color != elem_style.color
+                    || !matches!(before.background_color, ColorValue::Transparent)
+                {
                     computed.before_pseudo = Some(Box::new(before));
                 }
             }
@@ -2220,12 +2318,15 @@ impl StyleSystem {
                 }
                 // k133：after diff 门同 before（见上注；is_q 引号臂优先）。k135：background
                 // 判据同 before——Transparent 值探针（见 before 位注，不比 elem_style）。
-                else if after.color != elem_style.color || !matches!(after.background_color, ColorValue::Transparent) {
+                else if after.color != elem_style.color || !matches!(after.background_color, ColorValue::Transparent)
+                {
                     computed.after_pseudo = Some(Box::new(after));
                 }
             }
             // k158：伪元素 originating element 恒入链（1150 区 push 对称弹）。
-            self.container_chain.pop();
+            if pseudo_container_pushed {
+                self.container_chain.pop();
+            }
         } // if has_pseudo_rules || is_q（S10）
         // R5258 切片 2（css-pseudo-4 §first-line-inheritance）：首格式行 inline 后代
         // 从祖先块的 `::first-line` 伪样式继承可继承属性——本切片只传播 color
@@ -2433,7 +2534,7 @@ impl StyleSystem {
         // 条目对两通道不可见；无名 style 条件 nearest_custom 取链顶＝最近祖先，
         // k158 判据页 #parent 无 type/name 命中形）；custom 快照 = 本元素已解析的
         // 自定义属性（含自身声明，与子元素继承同源 current_custom）。
-        let pushed_container = is_element
+        let pushed_container = (self.container_context_active && is_element)
             .then(|| {
                 let elem_style = delayed_style.as_deref().or_else(|| styles.get(&node))?;
                 Some(container_entry_for(
@@ -2915,7 +3016,11 @@ impl StyleSystem {
         // → false）；链空（页无容器）时 @container 全不适用（无最近容器 → false）。
         // R4582：尺寸维度取链上最近 is_size 条目；style_named/nearest_custom 供
         // style() 条件求值（css-contain-3 §style queries）。
-        let container_ctx = container_context_from_chain(&self.container_chain);
+        let container_ctx = if self.container_context_active {
+            container_context_from_chain(&self.container_chain)
+        } else {
+            None
+        };
 
         // 0.7 k131 Face C（css-shadow-1 §css-tree-scoped-name）：本元素所在树
         // 作用域根——仅 scope_fn_tables 非空（页带 shadow @function）时走查，

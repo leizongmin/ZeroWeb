@@ -221,3 +221,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 
 - 在 before/after 无关声明判定基础上继续：若页仅含通用 before/after reset 类规则，且无 `::marker`（li）、`::placeholder` 宿主（input/textarea）、`::selection`/`::first-letter`/`::first-line`/`::scroll-button`/异种伪元素规则、无 shadow host/slotted/part 来源、元素无 `scroll-marker-group` 且父无 `scroll-marker-group`，预收双声明均不触存储门时，直接跳过整段伪元素挂载（免 `computed.clone()` 3.3KB、`saved_custom.clone()` 与容器条目/恢复路径）。`pseudo_decls_affect_gate` 抽为共享 helper。
 - 验证：`zero-style-system --lib pseudo` 75 项通过；5.2 秒探针（els 928）宿主总回调 961.1ms，`__zw_get_computed_style_by_handle` 15 次 255.8ms（max 93.6ms），`__zw_getBoundingClientRect` 383 次 211.7ms（max 81.6ms）；页面变体差异下与上一提交同量级，确认无回退。
+
+## 追加：无容器查询消费者页跳过容器链与属性快照
+
+- 级联递归原对每个元素构造 `ContainerEntry`（含 `element_attrs_snapshot` 全属性 HashMap）并压入 `container_chain`，供 `@container` 与 `cq*` 单位消费。bilibili 三张样式表（2451 条规则）经扫描不含 `@container`/`cq*` 单位/`@function`，内联 `style` 也无 `cq*` 单位，容器上下文在该页不可观察。
+- `StyleSystem` 新增 `container_context_active`：全量入口按文档/影子样式表与内联 `style` 扫描判定，增量入口同样判定；`false` 时跳过每元素容器条目创建、属性快照、伪元素临时入链与 `container_context_from_chain`，增量 `chain_cache` 的容器位改 `Option`。命中 `@container`、`@function` 容器条件或任一 `cq*` 单位（含 keyframes/@position-try/@property initial-value 与内联 `style`、shadow 子树）仍走完整容器链。
+- 验证：`zero-style-system --lib container` 152 项、`pseudo` 75 项通过；`cargo fmt --all`、`git diff --check` 通过。K3 探针 `wall 42–44ms`（同页 45–47ms），5.2 秒探针（els 927）宿主总回调 921.6ms，`__zw_get_computed_style_by_handle` 175.9ms、`__zw_getBoundingClientRect` 195.5ms、`__zw_set_current_script` 49.5ms。小型页 fresh profile 3 次 `loadMs` 6310 / 6499 / 6697 ms（`els` 2260/973/926、`req` 232/152/151，页面变体与网络波动主导）。
