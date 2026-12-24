@@ -490,6 +490,13 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 代理载体体（临时 1/64 采样直方图，已还原）：get 陷阱入口 **953k 读**，`_zwTrapGetBodyRef` 载体体 **35k 次调用**、采样均 ~15µs ⇒ 总量 **~0.5s**，且时间**均匀分布**在数十个属性上（per-prop 直方图 top 仅 firstChild/nextSibling 2ms、其余 ≤1ms）——非单点属性可快路化，是逐属性顺序分支链（数千 StrictEqual）的一次性合成税；既有 memo 只缓存 `typeof==='function'` 产物，值面逐读现算。结构性解法（branch-chain 跳转表化 / 值面 memo 语义安全域 / 页面直通 native 绑定）均为大刀，挂账账本。
 - 归因定谳：~1.5s「页面 JS 运行时」中浏览器侧可直接优化 ≈ 0.1s 量级（vite import 未命中 95ms + module prelude/transform 35ms + resolve glue 尾差）；其余为页面代码本体执行与一次性合成税——逼近 Chrome 的剩余路径在①动态导入未命中快速失败，②合成税的架构级方案（账本项），③渲染管线帧与网络相位。
 
+## 追加：vite 首模块 75-95ms 定谳为微任务检查点排空——动态导入快速失败证伪
+
+- 假设检验（临时 bootstrap 逐形状计时，已还原）：ASG 声明/`next()`、三级 promise 链、首次宿主回调、`new Function` 在 isolate 首用均 ~0-6ms——bootstrap 预热假设证伪。继而本地 HTML 逐形状二分（`target/vt/*.html`，同 131B 内容逐项拆分，`ZW_MODULE_TIMING` 读数）：完整 vite 形状 10.3ms、仅 `import("_").catch()` 10.0ms、仅 `async function* g(){}` 0.4ms、仅 `import.meta.url` 0.6ms、空模块 0.4ms——首模块三段 execute 内**不存在** 75-95ms 的导入/编译成本。
+- 定谳：bilibili 首模块 exec 75-95ms ＝ 该模块是页面首个 module script，`sandbox.execute` 返回前的 **V8 微任务检查点**把此前 classic 脚本积压的页面 promise 续体一并排空（宿主回调计时归属到模块臂）。「动态导入未命中快速失败」优化前提不成立（resolve 本身 ~10ms 且为微任务归属），无优化可实施；module-timing 读数在多 module 页面应理解为「执行 + 检查点排空」复合值。
+- 浏览器侧可优化面收敛：module prelude/transform 35ms + 首动态导入 ~10ms + resolve glue 尾差 ≈ 50ms 量级；其余 ~1.4s 差距在①页面 bundle 本体执行（Chrome 同付，引擎差异面）②代理合成税 ~0.5s（架构级，账本）③渲染帧/网络。下一优先级转向 ③（帧相位：style 40-56ms/帧 × 装载期多帧）与网络相位测量（HTML 抓取 ~250ms 窗口）。
+
+
 
 
 
