@@ -389,3 +389,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 脚本阶段临时分段落盘（`ZW_SCRIPT_PHASE_LOG`，已还原）显示 `notify_shim_apply_generation` 在每次有 DOM 变更的 apply 后执行 `__zw_apply_generation_bump`，页面异步回调积压时 `execute_script_direct_bounded` 等满 200ms 才放行：加载期多次 apply 分别等待 182ms、210ms、30ms、76ms，合计约 500ms，期间 renderer 主循环被阻塞。
 - `apps/renderer/src/page_scripts.rs` 的 `notify_shim_apply_generation` 改用 `submit_script`（普通 FIFO fire-and-forget）：bump 命令仍按既有提交顺序入队并执行，worker 忙时不再同步等待；导航复位按 seq 清扫滞留命令的语义不变（`bounded_wait_tests` 中滞留补执行与 reset 丢弃钉保持通过）。
 - 验证：`zero-renderer --lib page_scripts::` 55 通过、5 项既有基线失败（`finish_page_load_batches_and_dedupes_link_events_p102` 等，同 clean HEAD）；`bounded_wait_tests` 4 项、`page_script_apply_bumps_shim_apply_generation_s34` 通过；`cargo fmt --all -- --check` 通过；fresh profile bilibili 3 次有效 `loadMs` 4008 / 3873 / 3873 ms（中位数 3873ms，前轮 4178ms；els 2097/1622/1801）。
+
+## 追加：外部样式源槽内容未变保留 `Arc` 指针
+
+- 临时诊断（`ZW_HV_DIAG2`，已还原）显示 handle 视图槽在 `SetDomSnapshot` 后频繁无法走 `sync_handle_view_drain` 增量同步：`prev` 槽的 `ceq=0`、`aeq=0`，即外部 CSS/adopted 源 `Arc::ptr_eq` 失配，触发全量 parse+cascade 50-70ms/次。原因是每帧 `SetDomSnapshot` 都调用 `set_active_external_css`/`__zw_adopted_restore`，旧实现无条件 `Arc::from(css)` 新建指针，即使文本完全相同。
+- `computed_style_cache.rs` 的 `set_active_external_css`、`set_active_external_css_entries`、`set_active_shadow_css_entries`、`set_active_adopted_css` 改为内容相同保留既有 `Arc`；`entries` 通道仍同步派生 blob（空 entries 清空 blob 的语义保持）。诊断复测中 `ceq=1`、`aeq=1`，`ensure` 开始出现 `branch=sync`（drain 链增量推进）。
+- 验证：`zero-engine --lib generation_cache` 13 项通过、`external_css` 2 项通过；`cargo fmt --all -- --check` 通过；rebuild release 通过；fresh profile bilibili 3 次有效 `loadMs` 3944 / 3885 / 3929 ms（中位数 3929ms，前轮 3873ms；els 1914–2223 页面变体，暂未见清晰 load 差）。

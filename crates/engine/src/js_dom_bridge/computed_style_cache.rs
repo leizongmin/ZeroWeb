@@ -124,11 +124,19 @@ thread_local! {
 /// s167：blob 写者独占槽——同步清结构化条目（静态解析路径与 overlay 交错条目
 /// 互斥拥有；导航/换页经本点复位，旧页条目不跨文档泄漏）。
 pub fn set_active_external_css(css: &str) {
-    ACTIVE_EXTERNAL_CSS.with(|cell| *cell.borrow_mut() = Arc::from(css));
+    // OPTIMIZATION：内容未变时保留既有 `Arc` 指针——每次快照刷新的 `SetDomSnapshot`
+    // 无条件下发同一份 CSS，旧实现每次新建 `Arc` 会让视图槽/代际槽的 `Arc::ptr_eq`
+    // 键全部失配（gBCR/gCS 视图槽无法走 drain 链增量同步，退化为全量 parse+cascade）。
+    ACTIVE_EXTERNAL_CSS.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.as_ref() != css {
+            *slot = Arc::from(css);
+        }
+    });
     ACTIVE_EXTERNAL_CSS_ENTRIES.with(|cell| {
-        let non_empty = !cell.borrow().is_empty();
-        if non_empty {
-            *cell.borrow_mut() = Arc::new(Vec::new());
+        let mut slot = cell.borrow_mut();
+        if !slot.is_empty() {
+            *slot = Arc::new(Vec::new());
         }
     });
 }
@@ -138,9 +146,16 @@ pub fn set_active_external_css(css: &str) {
 /// [`ACTIVE_EXTERNAL_CSS_ENTRIES`] 注）。空条目 = 清空（等价 blob 写 ""）。
 pub fn set_active_external_css_entries(entries: Vec<(String, String)>) {
     let derived: String = entries.iter().map(|(_, text)| format!("{};\n", text)).collect();
-    let entries = Arc::new(entries);
-    ACTIVE_EXTERNAL_CSS.with(|cell| *cell.borrow_mut() = Arc::from(derived.as_str()));
-    ACTIVE_EXTERNAL_CSS_ENTRIES.with(|cell| *cell.borrow_mut() = entries);
+    let entries_same = ACTIVE_EXTERNAL_CSS_ENTRIES.with(|cell| cell.borrow().as_ref() == &entries);
+    if !entries_same {
+        ACTIVE_EXTERNAL_CSS_ENTRIES.with(|cell| *cell.borrow_mut() = Arc::new(entries));
+    }
+    ACTIVE_EXTERNAL_CSS.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        if slot.as_ref() != derived.as_str() {
+            *slot = Arc::from(derived.as_str());
+        }
+    });
 }
 
 /// s167：读本代外链结构化条目（collector 交错装配 + 代际槽键分量）。
@@ -152,6 +167,10 @@ pub fn active_external_css_entries() -> Arc<Vec<(String, String)>> {
 /// 宿主回调）。只写 shadow 槽——文档表派生 blob 不掺 shadow 文本（CSS Scoping
 /// 互不可见；p4 泄漏方向由真案 a2/a4 断言钉）。空条目 = 清空。
 pub fn set_active_shadow_css_entries(entries: Vec<(String, String, String)>) {
+    let unchanged = ACTIVE_SHADOW_CSS_ENTRIES.with(|cell| cell.borrow().as_ref() == &entries);
+    if unchanged {
+        return;
+    }
     ACTIVE_SHADOW_CSS_ENTRIES.with(|cell| *cell.borrow_mut() = Arc::new(entries));
 }
 
@@ -227,7 +246,9 @@ pub fn set_active_adopted_css(css: &str) {
     let in_runner_scope = RUNNER_LOCAL_ADOPTED.with(|cell| {
         let mut slot = cell.borrow_mut();
         if slot.is_some() {
-            *slot = Some(Arc::from(css));
+            if !slot.as_ref().is_some_and(|cur| cur.as_ref() == css) {
+                *slot = Some(Arc::from(css));
+            }
             true
         } else {
             false
@@ -237,7 +258,9 @@ pub fn set_active_adopted_css(css: &str) {
         return;
     }
     if let Ok(mut slot) = ACTIVE_ADOPTED_CSS.write() {
-        *slot = Arc::from(css);
+        if slot.as_ref() != css {
+            *slot = Arc::from(css);
+        }
     }
 }
 
