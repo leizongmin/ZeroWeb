@@ -123,6 +123,12 @@ pub(super) fn apply_scripted_dom_mutations(
                 .replace(std::path::MAIN_SEPARATOR, "/");
             Some(format!("https://wpt.test/{rel}/"))
         })
+        .or_else(|| {
+            // product-smoke 等无 wpt_root 的本地页：相对动态脚本按文档目录解析。
+            // 目录 URL 必须带尾斜杠，否则 `embed.js` 会解析到父目录。
+            let dir = std::fs::canonicalize(base_dir?).ok()?;
+            Some(format!("file://{}/", dir.display()))
+        })
         .unwrap_or_else(|| String::from("about:blank"));
     let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new(page_url_str));
     register_dom_callbacks(&mut *sandbox, &mutations, &dom_html, &page_url, canvas_registry, None);
@@ -134,9 +140,15 @@ pub(super) fn apply_scripted_dom_mutations(
     // handler 复用 testharness 通道 wpt_data_fetch_handler_with_stash（wpt_root
     // 本地文件 + wptserve py 端点协议同源）；fetch 只在脚本阶段消费（同步调用落
     // wire，V8 execute 末 microtask checkpoint 排空 then 链）。
-    if let Some(root) = wpt_root
-        && let Some(handler) = crate::testharness::reftest_mutation_fetch_handler(root)
-    {
+    // 无 wpt_root 时（product-smoke 本地 fixture）改走文档目录 + http(s) 取回，
+    // 否则 `createElement('script'); s.src=...; appendChild` 的动态外链永不执行。
+    // https://html.spec.whatwg.org/multipage/scripting.html#fetch-a-classic-script
+    let fetch_handler = if let Some(root) = wpt_root {
+        crate::testharness::reftest_mutation_fetch_handler(root)
+    } else {
+        Some(mutation_document_fetch_handler(base_dir))
+    };
+    if let Some(handler) = fetch_handler {
         sandbox.register_callback(
             "__zw_fetch",
             Box::new(move |args: &[String]| -> String {
@@ -666,6 +678,109 @@ pub(super) fn extract_onload_handlers(html: &str) -> Vec<String> {
         }
     }
     out
+}
+
+/// product-smoke / 本地 fixture 的 mutation fetch：文档目录内 `file:` 与相对路径，以及页面发起的 http(s)。
+///
+/// 动态 classic `<script src>` 经 shim `fetch()` 取回。无此桥时 `fetch` 落 no-handler，
+/// morning.work 文章页的 Disqus `embed.js` 不会执行，`#disqus_thread` 保持空盒。
+/// 本地文件限制在 `base_dir` 内，避免页面用 `file:` 读出 fixture 目录。
+fn mutation_document_fetch_handler(base_dir: Option<&Path>) -> zero_engine::fetch_bridge::FetchHandler {
+    let base_dir = base_dir.map(Path::to_path_buf);
+    let client = zero_net::HttpClient::new();
+    std::sync::Arc::new(move |req: &zero_engine::fetch_bridge::FetchRequest| {
+        fetch_mutation_document_url(&client, base_dir.as_deref(), req)
+    })
+}
+
+fn fetch_mutation_document_url(
+    client: &zero_net::HttpClient,
+    base_dir: Option<&Path>,
+    req: &zero_engine::fetch_bridge::FetchRequest,
+) -> Result<zero_engine::fetch_bridge::FetchResponse, String> {
+    let url = req.url.trim();
+    if url.starts_with("http://") || url.starts_with("https://") {
+        return fetch_mutation_http(client, req);
+    }
+
+    let path = if zero_net::is_file_url(url) {
+        zero_net::file_url_to_path(url).map_err(|e| e.to_string())?
+    } else if url.starts_with('/') {
+        return Err(format!("absolute path {url} requires wpt_root"));
+    } else if let Some(base) = base_dir {
+        base.join(url.split('?').next().unwrap_or(url))
+    } else {
+        return Err(format!("relative URL {url} has no document base"));
+    };
+    read_mutation_local_file(base_dir, &path)
+}
+
+fn fetch_mutation_http(
+    client: &zero_net::HttpClient,
+    req: &zero_engine::fetch_bridge::FetchRequest,
+) -> Result<zero_engine::fetch_bridge::FetchResponse, String> {
+    let method = match req.method.to_ascii_uppercase().as_str() {
+        "POST" => zero_net::HttpMethod::Post,
+        "PUT" => zero_net::HttpMethod::Put,
+        "DELETE" => zero_net::HttpMethod::Delete,
+        "PATCH" => zero_net::HttpMethod::Patch,
+        "HEAD" => zero_net::HttpMethod::Head,
+        "OPTIONS" => zero_net::HttpMethod::Options,
+        _ => zero_net::HttpMethod::Get,
+    };
+    let mut request = zero_net::HttpRequest::get(&req.url).with_method(method);
+    request.headers = req.headers.clone();
+    request.body = if let Some(bytes) = &req.body_bytes {
+        Some(bytes.clone())
+    } else {
+        req.body.as_ref().map(|body| body.as_bytes().to_vec())
+    };
+    let response = client.send(request).map_err(|e| e.to_string())?;
+    Ok(http_response_to_fetch(response))
+}
+
+fn read_mutation_local_file(
+    base_dir: Option<&Path>,
+    path: &Path,
+) -> Result<zero_engine::fetch_bridge::FetchResponse, String> {
+    let canon = std::fs::canonicalize(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let Some(base) = base_dir else {
+        return Err(format!("local file fetch requires document base: {}", canon.display()));
+    };
+    let base = std::fs::canonicalize(base).map_err(|e| format!("{}: {e}", base.display()))?;
+    if !canon.starts_with(&base) {
+        return Err(format!("blocked path outside document base: {}", canon.display()));
+    }
+    let body = std::fs::read(&canon).map_err(|e| format!("{}: {e}", canon.display()))?;
+    let content_type = match canon
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .map(|ext| ext.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("js") | Some("mjs") => "text/javascript",
+        Some("html") | Some("htm") => "text/html",
+        Some("css") => "text/css",
+        Some("json") => "application/json",
+        _ => "application/octet-stream",
+    };
+    Ok(zero_engine::fetch_bridge::FetchResponse {
+        status: 200,
+        status_text: "OK".to_string(),
+        headers: vec![("Content-Type".to_string(), content_type.to_string())],
+        body: String::from_utf8_lossy(&body).into_owned(),
+        body_bytes: Some(body),
+    })
+}
+
+fn http_response_to_fetch(response: zero_net::HttpResponse) -> zero_engine::fetch_bridge::FetchResponse {
+    zero_engine::fetch_bridge::FetchResponse {
+        status: response.status_code,
+        status_text: String::new(),
+        headers: response.headers,
+        body: String::from_utf8_lossy(&response.body).into_owned(),
+        body_bytes: Some(response.body),
+    }
 }
 
 /// 解析并读取外链脚本（reftest 离线运行，失败返回 `Err` 由调用方跳过、不阻塞）。

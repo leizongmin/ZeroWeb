@@ -3859,6 +3859,39 @@ pub(super) fn shift_siblings_after_clearance_containment(box_node: &mut LayoutBo
     total
 }
 
+/// 空 cleared containment 撑高后，把增量传给祖先 auto 高，并下移后续 in-flow 兄弟。
+///
+/// `adjust_float_positions` 只改被 clearance 撑高的那一层。Disqus `.nav` 从 41 长到
+/// 50 后，外层 `header` 仍是 41，评论表单停在 y=65。CSS 2.1 §10.6.3。
+/// https://www.w3.org/TR/CSS22/visudet.html#normal-block
+pub(super) fn grow_ancestors_after_clearance_expansion(box_node: &mut LayoutBox) -> f32 {
+    use zero_css_parser::values::FloatValue;
+    let mut shift = 0.0f32;
+    let mut growth = 0.0f32;
+    for child in &mut box_node.children {
+        let in_flow = !child.is_absolute && !child.is_fixed && matches!(child.float, FloatValue::None);
+        if shift > 0.0 && in_flow {
+            child.y += shift;
+        }
+        let mut child_growth = grow_ancestors_after_clearance_expansion(child);
+        if child.clearance_extent_growth > 0.0 {
+            child_growth += child.clearance_extent_growth;
+            child.clearance_extent_growth = 0.0;
+        }
+        if child_growth > 0.0 && in_flow {
+            shift += child_growth;
+            growth += child_growth;
+        }
+    }
+    if growth > 0.0 && box_node.declared_height_auto {
+        box_node.height += growth;
+        box_node.content_height += growth;
+        growth
+    } else {
+        0.0
+    }
+}
+
 /// R5205：跨块 clamp 收缩的后续兄弟位移 + 祖先缩高传播（css-overflow-4 #line-clamp）。
 /// `apply_cross_block_line_clamp` 在布局后收缩 clamp 容器高（可见 extent），但布局期
 /// taffy 定位的后续兄弟 y 与祖先高仍是收缩前值（line-clamp-023 的 Following content

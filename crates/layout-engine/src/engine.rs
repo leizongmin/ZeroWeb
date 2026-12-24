@@ -1719,6 +1719,9 @@ impl LayoutEngine {
         // 按「泄漏的 mb」定位后续兄弟（偏低）。位移后续兄弟 + 祖先缩高（delta 传播）。
         // 修复 margin-collapse-clear-012/013 的 #next-yellow 定位。
         shift_siblings_after_clearance_containment(&mut root_box);
+        // containment 撑高只写在 clearance 容器自身。祖先 auto 高和后续兄弟仍是
+        // taffy 旧值，须在缩高传播之后把增量补回去。
+        grow_ancestors_after_clearance_expansion(&mut root_box);
 
         // 5.3 后处理（CSS §8.3.1）：min-height 溢出型块阻止末子 margin collapse-through
         // 穿透父底部。taffy 0.7 CollapsibleMarginSet 未实现此 min-height 细节，须后处理
@@ -4605,6 +4608,7 @@ impl LayoutEngine {
             had_clearance: false,
             clearance_active: false,
             clearance_extent_reduction: 0.0,
+            clearance_extent_growth: 0.0,
             clearance_chain_absorbed: false,
             clamp_shrink_delta: 0.0,
             table_grid_max_width: 0.0,

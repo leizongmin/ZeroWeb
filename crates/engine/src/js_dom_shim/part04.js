@@ -15952,9 +15952,28 @@
                 }
               }
               // R2994 connectedCallback：子树按父连接态传播。
+              // insertBefore 与 appendChild 同属插入已连接树：iframe/object/embed
+              // 必须在这里启动导航。Disqus 用 insertBefore 挂评论 iframe，旧出口
+              // 只派 connectedCallback，src 已写上但永不取回，评论区高度停在 0。
+              // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-iframe-element
               if (ceAdded) {
                 var cePconn = _ceParentConnected(sel, handle);
-                for (var ci = 0; ci < ceAdded.length; ci++) _ceApplyConn(ceAdded[ci], cePconn);
+                for (var ci = 0; ci < ceAdded.length; ci++) {
+                  _ceApplyConn(ceAdded[ci], cePconn);
+                  var _ibTagUp = '';
+                  try {
+                    _ibTagUp = typeof _realTag === 'function'
+                      ? _realTag(ceAdded[ci].__zwSelector || null, ceAdded[ci].__zwHandle || null)
+                      : String(ceAdded[ci].tagName || '');
+                  } catch (_eIbTag) {
+                    _ibTagUp = String(ceAdded[ci].tagName || '');
+                  }
+                  _ibTagUp = String(_ibTagUp || ceAdded[ci].tagName || '').toUpperCase();
+                  _zwStartConnectedIframe(ceAdded[ci], cePconn, _ibTagUp);
+                  _zwStartConnectedObject(ceAdded[ci], cePconn, undefined, _ibTagUp);
+                  _zwStartConnectedEmbed(ceAdded[ci], cePconn, undefined, _ibTagUp);
+                  _zwStartConnectedSvgImage(ceAdded[ci], cePconn, _ibTagUp);
+                }
               }
               // R4100（html-semantics M2 切片 21）：移动插入面 details name= 互斥
               //（given-prong，同 appendChild 尾口径——spec details element insertion

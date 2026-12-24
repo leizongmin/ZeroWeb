@@ -437,6 +437,10 @@ pub struct LayoutBox {
     /// test/td 内容高多出 16/64px 露红底）。`shift_siblings_after_clearance_containment`
     /// 消费本值（后序上浮：后续兄弟上移 + 祖先缩高），消费后清零防重入双计。
     pub clearance_extent_reduction: f32,
+    /// 空 cleared 子触发的 containment 把本盒 auto 高度撑高的 border-box 增量。
+    /// taffy 祖先高度仍按撑高前的子 extent 计算；`grow_ancestors_after_clearance_expansion`
+    /// 消费本值，把后续 in-flow 兄弟下移并把祖先 auto 高同步加大。消费后清零。
+    pub clearance_extent_growth: f32,
     /// R5212 §9.5.2 forced clearance：本盒（clear 盒）的邻接 top-margin 链被
     /// clearance 吸收（direct-float 或 R1393 nested 变体，盒顶贴 float 底）。
     /// 折入该链的首流内子（R5210 链值折叠语义）其字段 mt 已随整链上折吸收，
@@ -970,6 +974,7 @@ impl Default for LayoutBox {
             has_size_containment: false,
             clearance_active: false,
             clearance_extent_reduction: 0.0,
+            clearance_extent_growth: 0.0,
             clearance_chain_absorbed: false,
             clamp_shrink_delta: 0.0,
             table_grid_max_width: 0.0,

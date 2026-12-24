@@ -665,6 +665,8 @@ fn render_with_layout_inner(
     // 经 pipeline.set_focused_selector 注入 `:focus`/`:focus-within` 样式判定。
     // R5384：Selection 插入点一并取出（`getSelection()` collapse/addRange → CE 宿主
     // caret 定位），照 R5052 文本选区同款回流。
+    // iframe 子文档布局宽度跟渲染 viewport，不跟 shim 默认 innerWidth 1280。
+    zero_engine::js_dom_bridge::set_pending_layout_viewport(config.viewport_width, config.viewport_height);
     let (mutated_html, focus_selector, scroll_offsets, text_selections, ce_caret, anim_clock_ms) =
         apply_scripted_dom_mutations(html, base_dir, config.wpt_root.as_deref(), &canvas_registry);
     // s307：注入虚拟动画时钟（脚本期 setTimeout 总等待 = 截图时刻动画推进量；
@@ -1057,6 +1059,7 @@ pub fn render_via_webview_to_framebuffer_with_base(
         let reg = canvas_registry.lock().unwrap_or_else(|e| e.into_inner());
         *reg.font_loader.lock().unwrap_or_else(|e| e.into_inner()) = create_font_loader();
     }
+    zero_engine::js_dom_bridge::set_pending_layout_viewport(config.viewport_width, config.viewport_height);
     let (mutated_html, focus_selector, scroll_offsets, text_selections, ce_caret, anim_clock_ms) =
         apply_scripted_dom_mutations(html, base_dir, config.wpt_root.as_deref(), &canvas_registry);
     // s307：虚拟动画时钟同款注入（见 render_with_layout_inner 注释）。

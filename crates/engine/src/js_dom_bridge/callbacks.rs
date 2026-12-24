@@ -4143,6 +4143,30 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    // iframe 文档不进主页面布局。shim 读 html/body 的 scrollHeight 时把序列化文档
+    // 交给本回调单独排版。返回 "width,height"；失败返回空串，shim 按 0 处理。
+    // https://drafts.csswg.org/cssom-view/#dom-element-scrollheight
+    sandbox.register_callback(
+        "__zw_iframe_document_scroll_size",
+        Box::new(|args| {
+            if args.len() < 4 {
+                return String::new();
+            }
+            let mut width = args[2].parse::<f32>().unwrap_or(0.0);
+            let height = args[3].parse::<f32>().unwrap_or(0.0);
+            // mutation 沙箱的 innerWidth 仍是 shim 默认 1280。渲染 viewport 已同步时，
+            // 用它限制 iframe 文档布局宽度，避免评论区按更宽视口排版。
+            let (host_w, _) = super::computed_style_cache::gcs_viewport_dims();
+            if host_w > 0.0 && (width <= 0.0 || width > host_w as f32) {
+                width = host_w as f32;
+            }
+            match super::iframe_document_scroll::iframe_document_scroll_size(&args[0], &args[1], width, height) {
+                Some((scroll_width, scroll_height)) => format!("{scroll_width:.3},{scroll_height:.3}"),
+                None => String::new(),
+            }
+        }),
+    );
+
     // t-g2b R6：innerText 批量样式通道——子树全元素 display/visibility 一次往返
     // （`innertext_bulk_styles_doc` 记录流约定见其文档）。与 `__zw_get_computed_style`
     // 同一 (html, drain_gen, style_version, css/adopted/entries/shadow_entries) 代际

@@ -7670,6 +7670,58 @@
       }, 0);
     } catch (_eSdV) {}
   }
+  // iframe 子文档脚本提取必须跳过 data block。`type=text/json` 不是 classic script；
+  // 旧路径把它并进合并 Function，JSON 变成 SyntaxError，后面的 classic 脚本整段不跑。
+  // Disqus comments 文档用 JSON script 放 forum/thread 数据，评论 iframe 因此停在 height 0。
+  // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+  // https://html.spec.whatwg.org/multipage/scripting.html#javascript-mime-type
+  function _zwIframeScriptAttrsExecutable(attrs) {
+    attrs = String(attrs || '');
+    function attrValue(name) {
+      var m = new RegExp('\\b' + name + '\\s*=\\s*("([^"]*)"|\\\'([^\\\']*)\\\'|([^\\s>]+))', 'i').exec(attrs);
+      if (!m) return null;
+      return m[2] != null ? m[2] : (m[3] != null ? m[3] : (m[4] || ''));
+    }
+    var ty = attrValue('type');
+    var lg = attrValue('language');
+    var typeStr;
+    if (ty === '' || (ty === null && (lg === null || lg === ''))) {
+      typeStr = 'text/javascript';
+    } else if (ty !== null) {
+      typeStr = ty;
+    } else {
+      typeStr = 'text/' + lg;
+    }
+    if (/^[\t\n\x0C\r ]*module[\t\n\x0C\r ]*$/i.test(typeStr)) return true;
+    var essence = String(ty !== null ? ty : typeStr)
+      .replace(/^[\t\n\x0C\r ]+/, '')
+      .replace(/[\t\n\x0C\r ]+$/, '')
+      .toLowerCase();
+    // language 推导串不剥白：`language="javascript "` 保持旧 classify 的不执行口径。
+    var classic = ty !== null ? essence : String(typeStr).toLowerCase();
+    switch (classic) {
+      case 'application/ecmascript':
+      case 'application/javascript':
+      case 'application/x-ecmascript':
+      case 'application/x-javascript':
+      case 'text/ecmascript':
+      case 'text/javascript':
+      case 'text/javascript1.0':
+      case 'text/javascript1.1':
+      case 'text/javascript1.2':
+      case 'text/javascript1.3':
+      case 'text/javascript1.4':
+      case 'text/javascript1.5':
+      case 'text/jscript':
+      case 'text/livescript':
+      case 'text/x-ecmascript':
+      case 'text/x-javascript':
+        return true;
+    }
+    return false;
+  }
+  globalThis._zwIframeScriptAttrsExecutable = _zwIframeScriptAttrsExecutable;
+
   function _zwRunIframeScripts(win, doc, body, pageUrl, flags, opts44b) {
     try {
       // 刀㊹b（wptfyi-dom s10k44b）：force 臂——write-into-finished-doc 执行链
@@ -7832,6 +7884,8 @@
       // 时代的内联臂语义（data-inline 记原始 URL 入 partSrcs 槽）。
       var _k269Inlined = /\bdata-zw-inlined\b/.test(attrs);
       if (srcM && !_k269Inlined) {
+        // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+        if (!_zwIframeScriptAttrsExecutable(attrs)) continue;
         var src = srcM[2] != null ? srcM[2] : (srcM[3] != null ? srcM[3] : (srcM[4] || ''));
         if (src && typeof __zw_fetch_script === 'function') {
           try {
@@ -7840,6 +7894,8 @@
           } catch (_eR206f) {}
         }
       } else if (code.trim()) {
+        // data block（text/json 等）不执行，也不进入合并体。
+        if (!_zwIframeScriptAttrsExecutable(attrs)) continue;
         // s339：s261 预内联投递形态（`data-zw-inlined data-inline="<原始 src>"`——
         // runner 语料外链脚本就地内联）以 data-inline 记原始外链 URL——partSrcs 槽
         // 语义 = 「原外链 URL 或 ''（真内联）」，下方 s339 harness 段检测按 URL 命中
@@ -10497,6 +10553,32 @@
     }
     return 'about:blank';
   }
+  // fetch/XHR 的 client 是发起文档。单 realm 里 globalThis.location 恒为顶层页，
+  // iframe 脚本的 with(window) 改不到 shim 内部的 _zwCurrentHref()。跨源子文档
+  // 因此会带上父页 Origin/Referer；file 父页会序列化成 null，域名受限 API 直接 400。
+  // about:srcdoc / about:blank 没有自己的 http(s) URL，继续回落宿主页。
+  // https://fetch.spec.whatwg.org/#concept-request-client
+  // https://fetch.spec.whatwg.org/#concept-request-origin
+  function _zwHttpDocumentHref(url) {
+    url = String(url || '');
+    return (url.indexOf('https://') === 0 || url.indexOf('http://') === 0) ? url : '';
+  }
+  function _zwFetchClientHref() {
+    try {
+      var activeDoc = globalThis.__zwActiveIframeDoc;
+      var activeUrl = activeDoc && _zwHttpDocumentHref(activeDoc._zwURL);
+      if (activeUrl) return activeUrl;
+    } catch (_eClientDoc) {}
+    try {
+      var frameRef = _zwHttpDocumentHref(globalThis.__zwFetchReferrer);
+      if (frameRef) return frameRef;
+    } catch (_eClientRef) {}
+    try {
+      var frameSrc = _zwHttpDocumentHref(globalThis.__zwFetchRefSource);
+      if (frameSrc) return frameSrc;
+    } catch (_eClientSrc) {}
+    return _zwCurrentHref();
+  }
   function _zwResolveFetchUrl(inputUrl) {
     var url = String(inputUrl == null ? '' : inputUrl);
     if (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(url)) return url;
@@ -10937,15 +11019,16 @@
   // 零变化）。Sec-Fetch-Mode 按本旗标派生。
   //   https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
   var _zwClassicScriptCorsDepth = 0;
-  function _zwFetchApplyFilteredResponse(response, requestUrl, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, opaqueOrigin, _zwScriptChannel) {
+  function _zwFetchApplyFilteredResponse(response, requestUrl, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, opaqueOrigin, _zwScriptChannel, requestClientHref) {
     // https://fetch.spec.whatwg.org/#concept-filtered-response-basic
     // https://fetch.spec.whatwg.org/#concept-filtered-response-cors
     // https://fetch.spec.whatwg.org/#concept-filtered-response-opaque
     // https://fetch.spec.whatwg.org/#concept-filtered-response-opaque-redirect
     var responseUrl = response && response.url ? response.url : requestUrl;
-    var requestOrigin = _zwUrlOrigin(_zwCurrentHref());
+    var requestHref = requestClientHref || _zwFetchClientHref();
+    var requestOrigin = _zwUrlOrigin(requestHref);
     var responseOrigin = _zwUrlOrigin(responseUrl || requestUrl);
-    if (!_zwSsChannel && !_zwImgChannel && !_zwScriptChannel && mode === 'cors' && responseOrigin !== requestOrigin && _zwHasRealPageOrigin() && response && response.headers && typeof response.headers.get === 'function') {
+    if (!_zwSsChannel && !_zwImgChannel && !_zwScriptChannel && mode === 'cors' && responseOrigin !== requestOrigin && _zwHasRealPageOrigin(requestHref) && response && response.headers && typeof response.headers.get === 'function') {
       // https://fetch.spec.whatwg.org/#cors-check——按 spec 步序：`*` 先行通配
       // （步骤 3，credentials 非 include；include 下 `*` 不可用——access-control-
       // and-redirects with-credentials 面）；步骤 4 以 byte-serializing a request
@@ -10974,7 +11057,7 @@
     if (mode === 'no-cors' && responseOrigin !== requestOrigin) {
       return _zwFetchMakeOpaqueLike(response, 'opaque');
     }
-    if (!_zwSsChannel && !_zwScriptChannel && mode === 'cors' && responseOrigin !== requestOrigin && _zwHasRealPageOrigin() && response && response.headers && typeof response.headers.forEach === 'function') {
+    if (!_zwSsChannel && !_zwScriptChannel && mode === 'cors' && responseOrigin !== requestOrigin && _zwHasRealPageOrigin(requestHref) && response && response.headers && typeof response.headers.forEach === 'function') {
       // https://fetch.spec.whatwg.org/#concept-filtered-response-cors——cors 响应仅暴露
       // CORS-safelisted 响应头 + Access-Control-Expose-Headers 白名单；Set-Cookie 恒排除；
       // `*` 通配（credentials mode include 下仅字面匹配——cors-expose-star 页）。
@@ -11020,8 +11103,8 @@
   // 头名单 + Content-Type 安全 MIME）。非 safelisted → cors 请求须 preflight（OPTIONS）。
   // net-api M4-S18：文档 origin 可用性（about:-scheme / 空 → 无 CORS 执行语境——裸
   // sandbox 管路测试语义；真实页面恒有 origin）。preflight 与 cors check/filter 门控。
-  function _zwHasRealPageOrigin() {
-    var href = _zwCurrentHref();
+  function _zwHasRealPageOrigin(href) {
+    if (href == null || href === '') href = _zwCurrentHref();
     return !!href && String(href).indexOf('about:') !== 0 && _zwUrlOrigin(href) !== '';
   }
   // net-api M4-S24：scheme 宽化 origin（https→http 归一）——仅用于「当前跳相对文档
@@ -11996,6 +12079,9 @@
       var isObj = input && typeof input === 'object';
       var isRequestLike = isObj && input.url !== undefined;
       var url = _zwResolveFetchUrl(_zwFetchInputUrl(input));
+      // 发起瞬间固化 client URL。iframeFetch 在同步调用返回前就会清掉帧槽，
+      // 异步响应落地时再读会退回父页。
+      var _zwClientHref = _zwFetchClientHref();
       // net-api M2-S11：method 归一走 `_zwNormalizeMethod`（spec 只大写 8 固定 token——
       // patch 与自定义方法保持原串，ACRM 回显逐字比对前提；旧盲 toUpperCase 使
       // patcH/chicken/patch 面全翻红）。https://fetch.spec.whatwg.org/#concept-method-normalize
@@ -12205,7 +12291,7 @@
         // swap-scheme 降级跟随臂语料期望 allowed——真浏览器同形），仅拦初始 http/ws。
         //   https://fetch.spec.whatwg.org/#http-fetch
         if (!_zwSsChannel) {
-          var _zwPageHrefMc = String(_zwCurrentHref() || '');
+          var _zwPageHrefMc = String(_zwClientHref || '');
           if (_zwPageHrefMc.indexOf('https://') === 0 || _zwPageHrefMc.indexOf('wss://') === 0) {
             var _zwReqUrlMc = String(url);
             if (_zwReqUrlMc.indexOf('http://') === 0) {
@@ -12237,7 +12323,7 @@
         //（上臂分派 data:/非 HTTP scheme 先行，arm 排序对齐 spec switch）。
         //   https://fetch.spec.whatwg.org/#concept-main-fetch
         if (mode === 'no-cors' && redirect !== 'follow' &&
-            _zwUrlOrigin(url) !== _zwUrlOrigin(_zwCurrentHref())) {
+            _zwUrlOrigin(url) !== _zwUrlOrigin(_zwClientHref)) {
           reject(new TypeError('Failed to fetch'));
           return;
         }
@@ -12248,7 +12334,7 @@
         // 端口仍在比较面）。
         //   https://fetch.spec.whatwg.org/#concept-main-fetch
         if (mode === 'same-origin' &&
-            _zwUrlOriginLenient(url) !== _zwUrlOriginLenient(_zwCurrentHref())) {
+            _zwUrlOriginLenient(url) !== _zwUrlOriginLenient(_zwClientHref)) {
           reject(new TypeError('Failed to fetch'));
           return;
         }
@@ -12275,7 +12361,7 @@
         // same-origin.html 跨源 "" 期望面）。
         var _zwBeaconPolicy = (init && typeof init.__zwBeaconReferrerPolicy === 'string' && init.__zwBeaconReferrerPolicy)
           ? init.__zwBeaconReferrerPolicy : null;
-        var _zwRefIsDowngrade = String(_zwCurrentHref()).indexOf('https:') === 0 && String(url).indexOf('https:') !== 0;
+        var _zwRefIsDowngrade = String(_zwClientHref).indexOf('https:') === 0 && String(url).indexOf('https:') !== 0;
         // 刀⑤：策略→外发值 helper 已提升到 IIFE 顶层（本闭包原位定义对 part03
         // 同步 XHR 臂不可见，见 _zwDocReferrerPolicy 后定义）。downgrade 臂按真实
         // 降序旗标判定（此前仅 beacon 通道生效，https 页 → http 子资源按非降序
@@ -12307,10 +12393,10 @@
           if (_refInit === 'about:client') _refInit = null;
           else if (_refInit === 'no-referrer') _refPolicy = 'no-referrer';
           if (_refPolicy !== 'no-referrer') {
-            var _refUrl = _zwFrameSrc36 || _zwCurrentHref();
+            var _refUrl = _zwFrameSrc36 || _zwClientHref;
             if (_refInit && typeof _refInit === 'string' && _refInit !== '') {
               try {
-                _refUrl = new URL(_refInit, _zwFrameSrc36 || _zwCurrentHref()).href;
+                _refUrl = new URL(_refInit, _zwFrameSrc36 || _zwClientHref).href;
                 // 线缆面净化（spec referrer 永不携带 credentials/fragment——basic/referrer
                 // 网络往返面：inspect-headers.py echo 断言 `http://wpt.test:8000/`）。
                 var _refParsed = new URL(_refUrl);
@@ -12320,14 +12406,14 @@
                 _refUrl = _refParsed.href;
               } catch (_eRefUrl) {}
             }
-            var _tgtCross = _zwUrlOrigin(url) !== _zwUrlOrigin(_zwFrameSrc36 || _zwCurrentHref());
+            var _tgtCross = _zwUrlOrigin(url) !== _zwUrlOrigin(_zwFrameSrc36 || _zwClientHref);
             // origin-only 用真实 scheme origin（spec 序列化 referrerOrigin =
             // location.origin + '/'，header-referrer-origin.html 等 https 断言面
             // page-state-compat M2 beacon 先行同形；刀⑤残面勘根 2026-12-10 统一
             // fetch 通道——M4-S25 lenient 宽化在 net-api M2-S3b http 页锚下本为
             // no-op，referrer gen https 页锚（wpt.test 无端口）断言 `self.origin
             // + '/'` 即真值本身）。
-            var _originOnly = _zwUrlOrigin(_zwFrameSrc36 || _zwCurrentHref()) + '/';
+            var _originOnly = _zwUrlOrigin(_zwFrameSrc36 || _zwClientHref) + '/';
             _zwRefOut = _zwReferrerPolicyOut(_refPolicy, _refUrl, _tgtCross, _originOnly,
               _zwRefIsDowngrade, _zwBeaconPolicy != null);
             if (_zwRefOut && !_zwHasHeader(headersWire, 'referer')) {
@@ -12354,19 +12440,19 @@
         //   https://fetch.spec.whatwg.org/#http-network-fetch
         //   https://fetch.spec.whatwg.org/#append-a-request-origin-header
         var _zwOriginOut = null;
-        if (_zwHasRealPageOrigin() &&
+        if (_zwHasRealPageOrigin(_zwClientHref) &&
             ((method !== 'GET' && method !== 'HEAD') ||
-             (mode === 'cors' && _zwUrlOrigin(url) !== _zwUrlOrigin(_zwCurrentHref())))) {
+             (mode === 'cors' && _zwUrlOrigin(url) !== _zwUrlOrigin(_zwClientHref)))) {
           if (mode === 'cors') {
-            _zwOriginOut = _zwUrlOrigin(_zwCurrentHref()) || 'null';
+            _zwOriginOut = _zwUrlOrigin(_zwClientHref) || 'null';
           } else {
             var _zwOriPolicy = String(init.referrerPolicy != null ? init.referrerPolicy
               : (isRequestLike && input.referrerPolicy != null ? input.referrerPolicy : '')
               || _zwDocReferrerPolicy());
-            var _zwOriCross = _zwUrlOrigin(url) !== _zwUrlOrigin(_zwCurrentHref());
+            var _zwOriCross = _zwUrlOrigin(url) !== _zwUrlOrigin(_zwClientHref);
             _zwOriginOut = (_zwOriPolicy === 'no-referrer' ||
                             (_zwOriPolicy === 'same-origin' && _zwOriCross))
-              ? 'null' : (_zwUrlOrigin(_zwCurrentHref()) || 'null');
+              ? 'null' : (_zwUrlOrigin(_zwClientHref) || 'null');
           }
         }
         if (_zwOriginOut != null && !_zwHasHeader(headersWire, 'origin')) {
@@ -12377,8 +12463,8 @@
         // 失败 → network error。M4-S22：cache 命中（ACAM/ACAH 覆盖当前 method/自定义头，
         // Max-Age 未过期）→ 跳过 OPTIONS。
         if (!_zwPreDone && mode === 'cors' && _zwFetchNeedsPreflight(method, headersWire) &&
-            _zwHasRealPageOrigin() && _zwUrlOrigin(url) !== _zwUrlOrigin(_zwCurrentHref())) {
-          var preDocOrigin = _zwUrlOrigin(_zwCurrentHref());
+            _zwHasRealPageOrigin(_zwClientHref) && _zwUrlOrigin(url) !== _zwUrlOrigin(_zwClientHref)) {
+          var preDocOrigin = _zwUrlOrigin(_zwClientHref);
           // net-api M2-S11：缓存键补 URL 维度（spec 条目按 (origin, URL, credentials)
           // 索引——origin 级键使同 origin 异 URL 误命中，redirect-preflight 污染链）。
           if (!_zwPreflightCacheHit(
@@ -12485,7 +12571,7 @@
         // cross-origin / unsafe-url → 文档 origin。普通 fetch no-cors 非幂等方法仍缺
         // Origin——net-api M2-S10 补第三分支（下方 else if 尾）。
         var _zwReqOrigin = _zwUrlOrigin(url);
-        var _zwDocOrigin = _zwUrlOrigin(_zwCurrentHref());
+        var _zwDocOrigin = _zwUrlOrigin(_zwClientHref);
         if (mode === 'cors' && _zwReqOrigin && _zwDocOrigin && _zwReqOrigin !== _zwDocOrigin && !_zwHasHeader(headersWire, 'origin')) {
           headersWire = _zwAddHeader(headersWire, 'Origin', _zwDocOrigin);
         } else if (_zwBeaconPolicy != null && mode !== 'cors' && method !== 'GET' && method !== 'HEAD' &&
@@ -12687,7 +12773,7 @@
           // net-api-compat-v3 M2：链上跨源跳已置 opaque origin → cors check 按请求
           // opaque 序列化（`null`）比对（见 #cors-check 步骤 4——authentication-
           // redirection 跨源腿面）。
-          response = _zwFetchApplyFilteredResponse(response, hopUrl || url, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, _zwHopOriginOpaque, _zwScriptChannel);
+          response = _zwFetchApplyFilteredResponse(response, hopUrl || url, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, _zwHopOriginOpaque, _zwScriptChannel, _zwClientHref);
           // net-api：opaque filtered response url ""（fetch spec filtered response
           // opaque——mode-no-cors.sub「Opaque filter: url is ""」面）。settleFetch
           // 直连形把请求 URL 传作 hopUrl 实参，包裹后重设会盖掉清空——opaqueredirect
@@ -12756,7 +12842,7 @@
           if (typeof globalThis.__zwServiceWorkerFetchSettled === 'function') {
             try { globalThis.__zwServiceWorkerFetchSettled(); } catch (_eSwFetchSettled) {}
           }
-          response = _zwFetchApplyFilteredResponse(response, hopUrl, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, _zwScriptChannel);
+          response = _zwFetchApplyFilteredResponse(response, hopUrl, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, _zwScriptChannel, undefined, _zwClientHref);
           response._zwUrl = hopUrl;
           return response;
         };
@@ -12791,7 +12877,7 @@
         // 随跨源跳转翻转后不回退）。HTTP-redirect fetch 的 Location credentials
         // network error 规则②依赖它。
         var _zwRespTaintingCors = mode === 'cors' &&
-          _zwUrlOriginLenient(url) !== _zwUrlOriginLenient(_zwCurrentHref());
+          _zwUrlOriginLenient(url) !== _zwUrlOriginLenient(_zwClientHref);
         // net-api-compat-v3 M3：链上「曾跨源」追踪（mode 无关）——response tainting
         // 持久语义（main fetch mode switch 同源臂门在 tainting "basic"，cors/opaque
         // 置位后递归 re-entry 恒不再回退；redirect-back-to-original-origin
@@ -12988,7 +13074,7 @@
             // 每跳 CORS 门控（跨源重定向响应本身须过 cors check——fetch spec）。
             // 请求 origin 在先序跳已 opaque → 按 `null` 比对（#cors-check 步骤 4）。
             try {
-              _zwFetchApplyFilteredResponse(response, hopUrl, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, _zwHopOriginOpaque, _zwScriptChannel);
+              _zwFetchApplyFilteredResponse(response, hopUrl, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, _zwHopOriginOpaque, _zwScriptChannel, _zwClientHref);
             } catch (eHop) {
               settled = true;
               delete globalThis.__zw_pending[id];
@@ -13007,7 +13093,7 @@
             //   https://fetch.spec.whatwg.org/#http-redirect-fetch
             if (((_zwImgMixedLane && !_zwPicMixedLane) || _zwMediaMixedLane) &&
                 String(nextUrl).indexOf('http://') === 0) {
-              var _zwPageHopMc = String(_zwCurrentHref() || '');
+              var _zwPageHopMc = String(_zwClientHref || '');
               if (_zwPageHopMc.indexOf('https://') === 0 || _zwPageHopMc.indexOf('wss://') === 0) {
                 nextUrl = 'https://' + String(nextUrl).slice('http://'.length);
               }
@@ -13018,7 +13104,7 @@
               // `http://[host]:[https-port]`，升级回 https 落 check-scheme
               // upgraded 判据；无政策页跳不升级维持 mixed-1 语义零变化）。
               //   https://w3c.github.io/webappsec-upgrade-insecure-requests/#upgrade-request
-              var _zwPageHopUir = String(_zwCurrentHref() || '');
+              var _zwPageHopUir = String(_zwClientHref || '');
               if (_zwPageHopUir.indexOf('https://') === 0 || _zwPageHopUir.indexOf('wss://') === 0) {
                 nextUrl = 'https://' + String(nextUrl).slice('http://'.length);
               }
@@ -13050,7 +13136,7 @@
             } catch (_eHopU) {}
             if (_hopHasCreds && mode === 'cors' &&
                 (_zwRespTaintingCors ||
-                 _zwUrlOrigin(_zwCurrentHref()) !== _zwUrlOrigin(nextUrl))) {
+                 _zwUrlOrigin(_zwClientHref) !== _zwUrlOrigin(nextUrl))) {
               settled = true;
               delete globalThis.__zw_pending[id];
               reject(new TypeError('Redirect location with credentials is not allowed'));
@@ -13155,11 +13241,11 @@
             // redirects-async-same-origin 面）；初始请求已带 Origin（跨源注入）——须
             // **替换**而非跳过。
             if (mode === 'cors' && nextUrl &&
-                _zwUrlOriginLenient(hopUrl) !== _zwUrlOriginLenient(_zwCurrentHref()) &&
+                _zwUrlOriginLenient(hopUrl) !== _zwUrlOriginLenient(_zwClientHref) &&
                 _zwUrlOrigin(nextUrl) !== _zwUrlOrigin(hopUrl)) {
               _zwHopOriginOpaque = true;
             }
-            var _hopDocOrigin = _zwUrlOrigin(_zwCurrentHref());
+            var _hopDocOrigin = _zwUrlOrigin(_zwClientHref);
             // cors 跳 Origin 发射门（net-api-compat-v3 M3 收敛，矩阵覆盖
             // cors-redirect 20 行 + redirect-origin 40 行全绿）：
             // - 跳不透明（_zwHopOriginOpaque 置位——已污染链再跨源，值**sticky**，
@@ -13201,7 +13287,7 @@
             // 上方既有门零回归（M3 收敛 60 行全绿面不动）。
             //   https://fetch.spec.whatwg.org/#http-redirect-fetch
             if (mode !== 'cors' && nextUrl && _zwOriginOut != null) {
-              if (_zwUrlOriginLenient(hopUrl) !== _zwUrlOriginLenient(_zwCurrentHref()) &&
+              if (_zwUrlOriginLenient(hopUrl) !== _zwUrlOriginLenient(_zwClientHref) &&
                   _zwUrlOrigin(nextUrl) !== _zwUrlOrigin(hopUrl)) {
                 _zwOriginOut = 'null';
               }
@@ -13299,12 +13385,12 @@
             // 「cors to same origin」面）。`_zwRespTaintingCors` 于跨跳处置位先行置位，
             // 首个同源收尾跳到达本门时已就绪。
             if (mode === 'cors' && _zwFetchNeedsPreflight(nextMethod, nextWire) &&
-                nextUrl && (_zwUrlOrigin(nextUrl) !== _zwUrlOrigin(_zwCurrentHref()) ||
+                nextUrl && (_zwUrlOrigin(nextUrl) !== _zwUrlOrigin(_zwClientHref) ||
                   _zwRespTaintingCors) &&
                 !_zwPreflightCacheHit(
                   _zwUrlOrigin(nextUrl) + '|' + nextUrl + '|' + (credentials === 'include' ? 'i' : 's'),
                   nextMethod, _rpNames)) {
-              var rpDocOrigin = _zwHopOriginOpaque ? 'null' : _zwUrlOrigin(_zwCurrentHref());
+              var rpDocOrigin = _zwHopOriginOpaque ? 'null' : _zwUrlOrigin(_zwClientHref);
               // 最小集（同上——不转发原请求自定义头）。
               var rpHeaders = _zwAddHeader('', 'Origin', rpDocOrigin);
               if (_zwRefOut) rpHeaders = _zwAddHeader(rpHeaders, 'referer', _zwRefOut);
@@ -14919,6 +15005,28 @@
       };
     }
     if (typeof fn !== 'function') return handle;
+    // 函数 timer 也要带回注册时的子文档章。iframe 脚本常用裸 setTimeout，
+    // 回调里读 location 时执行章已复位，跨源门会误判。字符串臂已有 s382 捕获。
+    // https://html.spec.whatwg.org/multipage/nav-history-apis.html#location
+    var _zwFnWin = ('__zwActiveIframeWin' in globalThis) ? globalThis.__zwActiveIframeWin : undefined;
+    var _zwFnDoc = ('__zwActiveIframeDoc' in globalThis) ? globalThis.__zwActiveIframeDoc : undefined;
+    if (_zwFnWin) {
+      var _zwFnRaw = fn;
+      fn = function () {
+        var _zwPrevW = '__zwActiveIframeWin' in globalThis ? globalThis.__zwActiveIframeWin : undefined;
+        var _zwPrevD = '__zwActiveIframeDoc' in globalThis ? globalThis.__zwActiveIframeDoc : undefined;
+        globalThis.__zwActiveIframeWin = _zwFnWin;
+        globalThis.__zwActiveIframeDoc = _zwFnDoc;
+        try {
+          return _zwFnRaw.apply(this, arguments);
+        } finally {
+          if (_zwPrevW === undefined) { try { delete globalThis.__zwActiveIframeWin; } catch (_eFnW) {} }
+          else globalThis.__zwActiveIframeWin = _zwPrevW;
+          if (_zwPrevD === undefined) { try { delete globalThis.__zwActiveIframeDoc; } catch (_eFnD) {} }
+          else globalThis.__zwActiveIframeDoc = _zwPrevD;
+        }
+      };
+    }
     var id = _timerIdKey(handle);
     var level = _zwTimerNesting;
     globalThis.__zw_pending[id] = function() {
@@ -15009,6 +15117,26 @@
       };
     }
     if (typeof fn !== 'function') return handle;
+    // 与 setTimeout 函数臂相同：interval 回调也要带回注册时的子文档章。
+    var _zwFnWinI = ('__zwActiveIframeWin' in globalThis) ? globalThis.__zwActiveIframeWin : undefined;
+    var _zwFnDocI = ('__zwActiveIframeDoc' in globalThis) ? globalThis.__zwActiveIframeDoc : undefined;
+    if (_zwFnWinI) {
+      var _zwFnRawI = fn;
+      fn = function () {
+        var _zwPrevWI = '__zwActiveIframeWin' in globalThis ? globalThis.__zwActiveIframeWin : undefined;
+        var _zwPrevDI = '__zwActiveIframeDoc' in globalThis ? globalThis.__zwActiveIframeDoc : undefined;
+        globalThis.__zwActiveIframeWin = _zwFnWinI;
+        globalThis.__zwActiveIframeDoc = _zwFnDocI;
+        try {
+          return _zwFnRawI.apply(this, arguments);
+        } finally {
+          if (_zwPrevWI === undefined) { try { delete globalThis.__zwActiveIframeWin; } catch (_eFnWI) {} }
+          else globalThis.__zwActiveIframeWin = _zwPrevWI;
+          if (_zwPrevDI === undefined) { try { delete globalThis.__zwActiveIframeDoc; } catch (_eFnDI) {} }
+          else globalThis.__zwActiveIframeDoc = _zwPrevDI;
+        }
+      };
+    }
     var id = _intervalIdKey(handle);
     var ms = delay | 0;
     var hostSt = _zwHostSetTimeout();
