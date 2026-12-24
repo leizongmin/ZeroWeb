@@ -579,6 +579,7 @@
             var parsed = _parseRangeOption(v, 0);
             if (which === 'start') { this._zwRangeStart = parsed; this._zwRangeStartRaw = v; }
             else { this._zwRangeEnd = parsed; this._zwRangeEndRaw = v; }
+            _syncRangeStartTime(this);
             _updateOneScrollAnim(this);
           },
           enumerable: true, configurable: true
@@ -722,8 +723,7 @@
       var tl = _timelineTimeNum(anim._timeline);
       if (tl == null) return null;
       if (anim._zwStartVal == null) {
-        var st0 = anim._zwCurExplicit != null ? anim._zwCurExplicit : 0;
-        anim._zwStartVal = r2 < 0 ? (tl + 100 / (-r2)) : (tl - st0 / r2);
+        anim._zwStartVal = r2 === 0 ? 0 : _rangeStartFor(anim, r2);
       }
       return (tl - anim._zwStartVal) * r2;
     }
@@ -914,9 +914,13 @@
             }
           } else {
             _ensureAnimListeners(this);
-            if (this._zwStartVal != null) {
-              // Re-anchor start time when switching between scroll timelines.
-              this._zwStartSet = true;
+            if (wasScroll && v !== prevTimeline && (this._playState === 'running' || this._playState === 'finished')) {
+              this._playState = 'running'; this._pending = true; this._zwStartSet = false; this._zwStartVal = null; this._zwCurExplicit = null;
+              if (!this._zwReadyPending) _setupReadyPromise(this);
+              _resolveReadySoon(this);
+            } else {
+              if (this._zwStartVal != null) this._zwStartSet = true;
+              _syncRangeStartTime(this);
             }
           }
           _updateOneScrollAnim(this);
@@ -989,7 +993,7 @@
         if (anim._zwCurExplicit != null && tl != null && rate === 0) {
           anim._zwStartVal = 0;
         } else {
-          anim._zwStartVal = rate < 0 ? 100 : 0;
+          anim._zwStartVal = _rangeStartFor(anim, rate);
         }
       }
     }
@@ -1437,7 +1441,7 @@
     };
     var endTime = Math.max(delay + activeDuration + endDelay, 0);
     var fill = (t.fill === 'auto') ? 'none' : t.fill;
-    var localTime = (rawCur != null ? rawCur : cur) - rg.start;
+    var localTime = (rawCur != null ? rawCur : cur);
     var activeTime = null;
     var activeEnd = delay + activeDuration;
     var inclusiveEnd = rawEndDelay <= 0 && _scrollSourceAtEnd(anim._timeline);
@@ -1615,6 +1619,12 @@
     throw _typeErr('Invalid range offset');
   }
   function _scrollSourceAtEnd(tl) { return !!(globalThis.__zwScrollSourceAtEnd && globalThis.__zwScrollSourceAtEnd(tl)); }
+  function _rangeStartFor(anim, rate) { var rg = _animRangeCoords(anim) || {}, v = rate < 0 ? rg.end : rg.start; return isFinite(v) ? v : (rate < 0 ? 100 : 0); }
+  function _syncRangeStartTime(anim) {
+    if (!anim || !anim._zwScrollEnabled || anim._playState !== 'running') return;
+    anim._zwStartVal = _rangeStartFor(anim, (typeof anim._zwPlaybackRate === 'number' && isFinite(anim._zwPlaybackRate)) ? anim._zwPlaybackRate : 1);
+    anim._zwStartSet = true;
+  }
   function _animRangeCoords(anim) {
     var tl = anim && anim._timeline;
     var rs = anim && anim._zwRangeStart;
@@ -1914,6 +1924,7 @@
             var parsed = _parseRangeOption(v, 0);
             if (which === 'start') { this._zwRangeStart = parsed; this._zwRangeStartRaw = v; }
             else { this._zwRangeEnd = parsed; this._zwRangeEndRaw = v; }
+            _syncRangeStartTime(this);
             _updateOneScrollAnim(this);
           },
           enumerable: true, configurable: true
