@@ -472,6 +472,44 @@
     return false;
   }
 
+  // 刀k543：RT 公共面链式解析（accname 2B labelledby 消费臂专用）。closed 根页影
+  // getter null 不可达（spec），交 k236 注册表回落臂；open 根经 SR 公共视图三态
+  // 消费——语义同 part03 _zwRtConsumerTarget（命中→内目标链式多层、未设→host
+  // 本身、''/dangling→null 无效）。
+  // https://dom.spec.whatwg.org/#shadowroot-reference-target
+  function _k543RtHostTarget(start) {
+    var cur = start, guard = 0;
+    while (cur && guard++ < 16) {
+      var sr = null;
+      try { sr = cur.shadowRoot; } catch (_e543sr) { return cur; }
+      if (!sr || typeof sr !== 'object' || sr.nodeType !== 11) return cur;
+      var rtId = null;
+      try { rtId = sr.referenceTarget; } catch (_e543rt) { return cur; }
+      if (rtId == null) return cur;
+      if (String(rtId) === '') return null;
+      var inner = null;
+      try {
+        inner = (typeof sr.getElementById === 'function') ? sr.getElementById(String(rtId)) : null;
+      } catch (_e543g) { inner = null; }
+      if (!inner || typeof inner !== 'object') return null;
+      cur = inner;
+    }
+    return null;
+  }
+
+  // 刀k543：shadow 树内判定（accname 2D 原生 label 关联 RT 承接臂的门）——
+  // parentNode 链上行遇 ShadowRoot（nodeType 11）即真；guard 16 防环。light DOM
+  // 控件不经此臂（part28 既有 document 走查语义零变化）。
+  function _k543InShadowTree(node) {
+    var cur = node, guard = 0;
+    while (cur && guard++ < 16) {
+      try { cur = cur.parentNode; } catch (_e543pn) { return false; }
+      if (!cur || typeof cur !== 'object') return false;
+      if (cur.nodeType === 11) return true;
+    }
+    return false;
+  }
+
   function _computeAccName(node, visited, inLabelledBy, isRoot) {
     if (!node || typeof node !== 'object') return '';
     if (node.nodeType === 3) {
@@ -501,6 +539,22 @@
           // 允许自引用（ref === node）：跳过 2B 直接继续 2C/2D/2F
           var refVisited = (ref === node) ? visited : nextVisited;
           var txt = _computeAccName(ref, refVisited, true, false);
+          // 刀k543（wptfyi-html）：ref 为 shadow host 时名称经 reference target
+          // 解析（shadowrootreferencetarget 声明面与 attachShadow init 命令面同读
+          // SR 公共视图）。2B 递归只走 light DOM——host light 子被声明式模板消费后
+          // 恒空，名称住在 SR 内 RT 元素（reference-target dom-mutation host1→label1
+          // 面），light flatten 空＝假空标签。closed 根页影 getter null 不可达，沿
+          // 下方 reflection 回落臂（k236 注册表通道）承接，不在此重复。三态语义同
+          // part03 _zwRtConsumerTarget：命中→内目标（链式多层）、未设→host 本身
+          // （不重算）、''/dangling→该源无效（维持空 txt 剔除）。
+          // https://w3c.github.io/accname/#step-2B
+          // https://dom.spec.whatwg.org/#shadowroot-reference-target
+          if (!txt) {
+            var rtEl = _k543RtHostTarget(ref);
+            if (rtEl && rtEl !== ref) {
+              txt = _computeAccName(rtEl, refVisited, true, false);
+            }
+          }
           if (txt) parts.push(txt);
         }
         var joined = _normalizeWs(parts.join(' '));
@@ -567,11 +621,31 @@
       if (isRoot) {
         var lblText = _collectHtmlLabels(node, nextVisited);
         if (lblText !== '') return lblText;
+        // 刀k543（wptfyi-html）：shadow 树内控件的原生 label 关联承接——label[for=host]
+        // /包裹 label 经 reference target 链把关联落在 SR 内 labelable 控件上
+        //（label-for/label-descendant computed name 面：RT 目标 input/button 等
+        // get_computed_label 应得 label 文本）。本臂 document 走查不含 RT 透传，
+        // 关联域语义复用 k237 RT 链式共享核心（_zwK237LabelsOf——.labels 关联域
+        // 既有绿面同源），经 k236 转发 shim（_prevComputedLabel）消费；light DOM
+        // 不进此臂零变化。
+        // https://html.spec.whatwg.org/multipage/forms.html#the-label-element
+        // https://dom.spec.whatwg.org/#shadow-host-reference-target（tentative）
+        if (_k543InShadowTree(node) && _prevComputedLabel) {
+          var prevLbl = _prevComputedLabel(node);
+          if (prevLbl) return prevLbl;
+        }
       }
     }
     if (isRoot && (tag === 'textarea' || tag === 'select' || tag === 'meter' || tag === 'output' || tag === 'progress' || tag === 'button')) {
       var ctrlLbl = _collectHtmlLabels(node, nextVisited);
       if (ctrlLbl !== '') return ctrlLbl;
+      // 刀k543：同上——shadow 树内七 labelable tag 的 RT 关联承接（fancy-host→
+      // button/select/textarea 等 label-descendant 面）。
+      // https://dom.spec.whatwg.org/#shadow-host-reference-target（tentative）
+      if (_k543InShadowTree(node) && _prevComputedLabel) {
+        var prevLbl2 = _prevComputedLabel(node);
+        if (prevLbl2) return prevLbl2;
+      }
     }
     if (tag === 'fieldset') {
       var kids = node.children || [];
