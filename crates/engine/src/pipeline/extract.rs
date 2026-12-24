@@ -489,7 +489,20 @@ pub fn extract_page_scripts_sched(html: &str) -> Vec<(PageScript, usize, ScriptS
             // 大量 .xht 用 CDATA 包裹脚本（insert-* 动态簇等）。兼容两种写法：裸 `<![CDATA[`
             //（占绝大多数）与 `//<![CDATA[`（JS 注释隐藏，HTML/XHTML 双兼容）。
             let code = strip_script_cdata(raw.trim()).trim();
-            if !code.is_empty() {
+            // spec 空源判定 = source text is the empty string——source text 是
+            // child text content **原文**，无空白剥离：纯空白体
+            // `<script>\n  </script>` 非空串，进交付集执行 no-op 并置
+            // already-started（s349 预盖章同批），后续 appendChild 注入文本的
+            // re-prepare 被 already-started 挡住不执行（execution-timing/057 判据）。
+            // 旧 trim 口径把空白体当空源排除出交付集，append 后 re-prepare 无章可
+            // 挡按 LIVE 融合文本执行注入码（057 P2F——6e76a6d03 _realTag 末段自证
+            // 修正 part01 childList 臂 tag 门后暴露：此前错 tag HTML 恰好让门不放
+            // 行，靠错误掩蔽 Pass）。执行体仍取 trim 后的 code（执行 "\n  " 与 ""
+            // 等效 no-op，交付体不膨胀）；145 形真空体（""）不进交付集不盖章——
+            // 补文本仍可触发（056 判据保持）。伴生表（script_csp_info/base_urls/
+            // first_code_lines）均全量 script 元素序空间，本处膨胀零错位。
+            // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+            if !code.is_empty() || !raw.is_empty() {
                 if is_module {
                     scripts.push((PageScript::InlineModule(code.to_string()), this_idx, sched));
                 } else {

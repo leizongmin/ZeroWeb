@@ -33472,39 +33472,64 @@
     return hit;
   };
   function _realTag(sel, handle) {
-    // OPTIMIZATION：唯一选择器以显式 type selector 开头（`html`、`div.foo`、
+    // OPTIMIZATION：选择器段以显式 type selector 开头（`html`、`div.foo`、
     // `main#app`、`script:nth-of-type(4)` 等）时 tag 由选择器文本自证（CSS
-    // Selectors 4 §3.1 type selector），免 `__zw_get_tag` 宿主往返。刀k536 两处
-    // 排除：①shadow 锚定树链 sel（`zwsh50:…|#host|#target`，zwsh 前缀/`|` 分隔——
+    // Selectors 4 §3.1 type selector），免 `__zw_get_tag` 宿主往返。自证段取法：
+    // 含 `>` 的 complex selector（`html:nth-child(1) > body:nth-child(2) >
+    // img:nth-child(N)`）取**最后一个 `>` 之后的末段**——complex selector 末段
+    // compound 才匹配元素自身（§compound，首段 type selector 是祖先 tag，img/
+    // srcset 域 622 脸首段自证 HTML 错喂 tag 门实证）；无 `>` 用整串。刀k536 排
+    // 除：①shadow 锚定树链 sel（`zwsh50:…|#host|#target`，zwsh 前缀/`|` 分隔——
     // 引擎既有内部约定，见 part01/part04 同判据）首段是内部 shadow 域前缀而非
     // 元素 tag，自证必错（reference-target label-descendant `.labels` labelable
     // 判定被自证错 tag 打回 undefined），仍走权威链由宿主按全链解析；②**组合器/
     // 后代空白截停**（`picture img:nth-of-type(1)`、`fancy-input input` 等）——
-    // 首段 type selector 是祖先的 tag 而非匹配元素自身（img/picture relevant-
-    // mutations 域 236 脸实证）。伪类/伪元素修饰后缀保留自证：位置形 sel
-    // （`script:nth-of-type(N)`，057 scheduler 实证）宿主权威解析不了，须由
-    // 首段 type selector 兜底。`#id`/`.class`/`[attr]`/`*`/伪类/转义开头与转义
-    // 首字符不命中，走下方权威链。
+    // 空白是后代组合器，首段 type selector 是祖先的 tag 而非匹配元素自身（img/
+    // picture relevant-mutations 域 236 脸实证）。伪类/伪元素修饰后缀保留自证：
+    // 位置形 sel（`script:nth-of-type(N)`，057 scheduler 实证）宿主权威解析不
+    // 了，须由段内 type selector 兜底。引号内 `>` 使切割点后移时末段不以 ident
+    // 开头 → 不自证落权威链（只损自证率不损正确性）。selector list（`,` 分隔）
+    // 整 sel 排除：末段取法按最后一个 `>` 切割会吞掉 list 首臂语义
+    //（`div > img, div > span` 末段纯 ident `span` 自证 SPAN 恒错一半），段内
+    // `,` 截停只护住首段形态——含 `,` 的 sel 现状（首段逻辑）本就全落权威链，
+    // 整排除零行为面新增。`#id`/`.class`/`[attr]`/`*`/伪类/转义开头与转义首
+    // 字符不命中，走下方权威链。
     // https://drafts.csswg.org/selectors-4/#type-selectors
-    if (sel && sel.indexOf('zwsh') !== 0 && sel.indexOf('|') < 0) {
-      var _rtc0 = sel.charCodeAt(0);
+    if (sel && sel.indexOf('zwsh') !== 0 && sel.indexOf('|') < 0
+        && sel.indexOf(',') < 0) {
+      var _rtsel = sel;
+      var _rtgt = _rtsel.lastIndexOf('>');
+      if (_rtgt >= 0) {
+        _rtsel = _rtsel.slice(_rtgt + 1);
+        // 跳过组合器后空白（`div > img` 的 ` img`）。
+        var _rtj = 0, _rtjn = _rtsel.length;
+        while (_rtj < _rtjn) {
+          var _rtwc = _rtsel.charCodeAt(_rtj);
+          if (_rtwc === 32 || _rtwc === 9 || _rtwc === 10
+              || _rtwc === 12 || _rtwc === 13) _rtj++;
+          else break;
+        }
+        _rtsel = _rtsel.slice(_rtj);
+      }
+      var _rtc0 = _rtsel.charCodeAt(0);
       if ((_rtc0 >= 65 && _rtc0 <= 90) || (_rtc0 >= 97 && _rtc0 <= 122)) {
-        var _rti = 1, _rtn = sel.length;
+        var _rti = 1, _rtn = _rtsel.length;
         while (_rti < _rtn) {
-          var _rtc = sel.charCodeAt(_rti);
+          var _rtc = _rtsel.charCodeAt(_rti);
           if ((_rtc >= 65 && _rtc <= 90) || (_rtc >= 97 && _rtc <= 122)
               || (_rtc >= 48 && _rtc <= 57) || _rtc === 45 || _rtc === 95) _rti++;
           else break;
         }
         if (_rti < _rtn) {
-          var _rtb = sel.charAt(_rti);
+          var _rtb = _rtsel.charAt(_rti);
           // `.class`/`[attr]`/伪类修饰自证；组合器（`>` `+` `~` `,`）与后代空白
-          // 截停——首段是祖先 tag，须落权威链由宿主按全链解析真 tag。
+          // 截停——段是 selector list 或组合器左侧，段内 type selector 非目标
+          // tag，须落权威链由宿主按全链解析真 tag。
           if (_rtb === '.' || _rtb === '[' || _rtb === ':') {
-            return _zwAsciiUpper(sel.slice(0, _rti));
+            return _zwAsciiUpper(_rtsel.slice(0, _rti));
           }
         } else {
-          return _zwAsciiUpper(sel);
+          return _zwAsciiUpper(_rtsel);
         }
       }
     }
