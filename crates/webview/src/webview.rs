@@ -2349,7 +2349,7 @@ impl WebView {
         // OPTIMIZATION: 图像子资源原先逐个同步 resource_get（每图阻塞等待网络），
         // bilibili 首页 50+ 图串行等待约 2.5s；网络未命中项先统一向 ResourceLoader
         // 提交（并发在途），再按提交序收结果并解码，语义与逐图同步取回一致。
-        #[allow(clippy::type_complexity)]
+        #[allow(clippy::type_complexity, clippy::too_many_arguments)]
         fn record_decoded_image(
             image_cache: &mut ImageCache,
             image_sizes: &mut HashMap<u64, (f32, f32)>,

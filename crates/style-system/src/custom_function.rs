@@ -147,8 +147,7 @@ pub(crate) fn has_dashed_function_call(value: &str) -> bool {
         return false;
     }
     let mut prev: Option<char> = None;
-    let mut chars = value.char_indices();
-    while let Some((i, c)) = chars.next() {
+    for (i, c) in value.char_indices() {
         if c == '-' && value.as_bytes().get(i + 1) == Some(&b'-') {
             // ident 边界：`a--f(` 是单 ident `a--f` 的函数形，非双杠名调用。
             if !prev.is_some_and(is_ident_char) {

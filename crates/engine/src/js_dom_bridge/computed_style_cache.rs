@@ -2581,6 +2581,7 @@ fn _hv_sensitivity(
 ///   （`A + B + C` 级联沿后缀传播，故扩展全部后继兄弟）；
 /// - `:nth-child(… of S)`：目标进出过滤集 ⇒ 其后（前向计数）兄弟序位漂移；
 ///   `:nth-last-child(… of S)` 反向计数 ⇒ 其前兄弟序位漂移。
+///
 /// 仅在样式表含相应形状时扩展；目标非连接元素（attr 落在已移除节点）跳过。
 /// https://drafts.csswg.org/selectors-4/#combinators
 /// https://drafts.csswg.org/selectors-4/#the-nth-child-pseudo

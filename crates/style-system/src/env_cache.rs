@@ -25,8 +25,3 @@ fn cached(name: &'static str, one: bool, read: impl FnOnce(Option<&str>) -> bool
 pub(crate) fn default_on(name: &'static str) -> bool {
     cached(name, false, |v| v != Some("0"))
 }
-
-/// `ZW_<name>=1` 开启、其余关闭的开关。
-pub(crate) fn is_one(name: &'static str) -> bool {
-    cached(name, true, |v| v == Some("1"))
-}

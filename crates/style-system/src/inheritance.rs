@@ -95,6 +95,11 @@ fn inherited_canonical_properties() -> &'static [&'static str] {
     .as_slice()
 }
 
+/// 继承属性级联取值入口（quirks/prefers-dark/scheme-dark/sibling/revert 旁表
+/// 全参数形态）：以 `parent_style` 为继承基线，对 `cascaded` 中命中继承表
+/// （`canonical_property_name` 原名 + `PropertyRegistry::is_inherited`）的
+/// 属性逐项求值，env 开关与树计数上下文随参数注入；revert 消费臂的
+/// UA 回退段与槽位豁免数据源由调用方按 k319 语义提供。
 #[allow(clippy::too_many_arguments)]
 pub fn compute_inherited_style_with_quirks(
     parent_style: Option<&ComputedStyle>,
