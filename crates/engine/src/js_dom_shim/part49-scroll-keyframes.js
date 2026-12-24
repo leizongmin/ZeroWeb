@@ -253,16 +253,24 @@
     if (typeof v === 'object') return v.rangeName !== undefined && v.rangeName !== null;
     return false;
   }
+  function _dataOffset(f) {
+    if (!f || typeof f !== 'object') return undefined;
+    var d = null;
+    try { d = Object.getOwnPropertyDescriptor(f, 'offset'); } catch (_eDo) { return undefined; }
+    if (!d) return undefined;
+    if (d.get || d.set) return undefined;
+    return d.value;
+  }
   function _hasTimelineOffsets(keyframes) {
     if (keyframes == null) return false;
     if (Array.isArray(keyframes)) {
       for (var i = 0; i < keyframes.length; i++) {
         var f = keyframes[i];
-        if (f && typeof f === 'object' && _offsetHasTimeline(f.offset)) return true;
+        if (f && typeof f === 'object' && _offsetHasTimeline(_dataOffset(f))) return true;
       }
       return false;
     }
-    if (typeof keyframes === 'object') return _offsetHasTimeline(keyframes.offset);
+    if (typeof keyframes === 'object') return _offsetHasTimeline(_dataOffset(keyframes));
     return false;
   }
   function ScrollKeyframeEffect(target, keyframes, options) {

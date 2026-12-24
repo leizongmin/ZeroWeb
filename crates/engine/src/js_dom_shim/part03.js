@@ -25897,7 +25897,7 @@
     if (!props || typeof props !== 'object') return;
     for (var propName in props) {
       if (!Object.prototype.hasOwnProperty.call(props, propName)) continue;
-      if (propName === 'offset' || propName === 'easing' || propName === 'composite') continue;
+      if (propName === 'offset' || propName === 'computedOffset' || propName === 'easing' || propName === 'composite') continue;
       // T51：名参经 `_styleDeclName` 归一（与 IDL 写面/规则面/csstext 面同函数）——全大写
       // 书写形（'COLOR'）逐大写字母加连字符落 '-c-o-l-o-r' 垃圾键（cascade 不识别，动画
       // 终态静默失效），大写折叠 + `--` 保形 + vendor 归一收口。Blink 154 oracle（t51-
@@ -25914,6 +25914,13 @@
     _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style' });
   }
 
+  function _zwEndStateFromNormalized(kfs) {
+    if (!Array.isArray(kfs) || kfs.length === 0) return null;
+    for (var i = 0; i < kfs.length; i++) {
+      if (kfs[i] && kfs[i].offset === 1) return kfs[i];
+    }
+    return kfs[kfs.length - 1] || null;
+  }
   function _endStateFromKeyframes(keyframes) {
     // 末态关键帧：优先 offset===1 项；无显式 offset 则取数组末项。空数组 / 非数组 → null（无末态可应用）。
     if (!Array.isArray(keyframes) || keyframes.length === 0) return null;
@@ -26437,30 +26444,82 @@
       if (!_zwIsValidComposite(s, allowAuto)) { pendingError = pendingError || new TypeError("composite '" + s + "' is not valid"); }
       return s;
     }
-    if (Array.isArray(keyframes)) {
+    var _isArray = Array.isArray(keyframes);
+    var _iterFn = null;
+    if (!_isArray && keyframes && (typeof keyframes === 'object' || typeof keyframes === 'function')
+        && typeof Symbol === 'function' && Symbol.iterator) {
+      _iterFn = keyframes[Symbol.iterator];
+    }
+    if (_isArray || (_iterFn !== undefined && _iterFn !== null)) {
+      var seqList;
+      if (_isArray) {
+        seqList = keyframes;
+      } else {
+        if (typeof _iterFn !== 'function') throw new TypeError('Keyframes iterator is not a function');
+        var iterObj = _iterFn.call(keyframes);
+        if (iterObj === null || (typeof iterObj !== 'object' && typeof iterObj !== 'function')) {
+          throw new TypeError('Keyframes iterator did not return an object');
+        }
+        var nextFn = iterObj.next;
+        if (typeof nextFn !== 'function') throw new TypeError('Iterator has no next method');
+        seqList = [];
+        while (true) {
+          var step = nextFn.call(iterObj);
+          if (step === null || (typeof step !== 'object' && typeof step !== 'function')) {
+            throw new TypeError('Iterator result is not an object');
+          }
+          if (step.done) break;
+          var item = step.value;
+          if (item === undefined || item === null) item = {};
+          else if (typeof item !== 'object') throw new TypeError('Keyframe is not an object');
+          seqList.push(item);
+        }
+      }
       var lastOff = -1;
-      for (var i = 0; i < keyframes.length; i++) {
-        var src = (keyframes[i] && typeof keyframes[i] === 'object') ? keyframes[i] : {};
-        var kf = { offset: null };
-        for (var prop in src) {
-          if (!Object.prototype.hasOwnProperty.call(src, prop)) continue;
-          if (prop === 'offset' || prop === 'easing' || prop === 'composite' || prop === 'computedOffset') continue;
+      for (var i = 0; i < seqList.length; i++) {
+        var src = seqList[i];
+        if (src === null || src === undefined) src = {};
+        else if (typeof src !== 'object') throw new TypeError('Keyframe is not an object');
+        var kf = { offset: null, easing: 'linear', composite: 'auto' };
+        var ownKeys = Object.keys(src);
+        var keySet = {};
+        for (var ki = 0; ki < ownKeys.length; ki++) keySet[ownKeys[ki]] = true;
+        // Web Animations §6.6.3：先按规范顺序读取 composite/easing/offset，
+        // 其余属性按 Unicode codepoint 升序读取。
+        if (keySet.composite) {
+          var cv = src.composite;
+          kf.composite = cv === undefined ? 'auto' : _validateComposite(cv, true);
+        }
+        if (keySet.easing) {
+          var ev = src.easing;
+          kf.easing = ev === undefined || ev === null ? 'linear' : _validateEasing(String(ev));
+        }
+        if (keySet.offset) {
+          var off = _zwParseOffsetValue(src.offset);
+          if (off !== null && (isNaN(off) || off < 0 || off > 1)) {
+            pendingError = pendingError || new TypeError('offset must be in the range [0, 1]');
+            off = null;
+          } else if (off !== null) {
+            if (off < lastOff) pendingError = pendingError || new TypeError('Keyframes are not loosely sorted by offset');
+            else lastOff = off;
+          }
+          kf.offset = off;
+        }
+        var otherKeys = [];
+        for (var oi = 0; oi < ownKeys.length; oi++) {
+          var ok = ownKeys[oi];
+          if (ok === 'composite' || ok === 'easing' || ok === 'offset' || ok === 'computedOffset') continue;
+          otherKeys.push(ok);
+        }
+        otherKeys.sort();
+        for (var ki2 = 0; ki2 < otherKeys.length; ki2++) {
+          var prop = otherKeys[ki2];
           if (!_zwIsAnimatableProp(prop)) continue;
           var val = src[prop];
           if (val === null || val === undefined) continue;
+          if (typeof val === 'object' || typeof val === 'function' || typeof val === 'symbol') continue;
           kf[prop] = _zwKfSerializeValue(prop, val);
         }
-        var off = _zwParseOffsetValue(src.offset);
-        if (off !== null && (isNaN(off) || off < 0 || off > 1)) {
-          pendingError = pendingError || new TypeError('offset must be in the range [0, 1]');
-          off = null;
-        } else if (off !== null) {
-          if (off < lastOff) pendingError = pendingError || new TypeError('Keyframes are not loosely sorted by offset');
-          else lastOff = off;
-        }
-        kf.offset = off;
-        kf.easing = src.easing === undefined || src.easing === null ? 'linear' : _validateEasing(String(src.easing));
-        kf.composite = src.composite === undefined ? 'auto' : _validateComposite(src.composite, true);
         out.push(kf);
       }
       if (pendingError) { out.length = 0; throw pendingError; }
@@ -26469,11 +26528,13 @@
     }
     if (typeof keyframes === 'object') {
       var spans = 0;
+      var _zwPropVals = {};
       for (var p in keyframes) {
         if (!Object.prototype.hasOwnProperty.call(keyframes, p)) continue;
         if (p === 'offset' || p === 'easing' || p === 'composite') continue;
         if (!_zwIsAnimatableProp(p)) continue;
         var v = keyframes[p];
+        _zwPropVals[p] = v;
         if (Array.isArray(v)) { if (v.length > spans) spans = v.length; }
         else spans = Math.max(spans, 1);
       }
@@ -26521,7 +26582,7 @@
         if (!Object.prototype.hasOwnProperty.call(keyframes, prop2)) continue;
         if (prop2 === 'offset' || prop2 === 'easing' || prop2 === 'composite') continue;
         if (!_zwIsAnimatableProp(prop2)) continue;
-        var pv = keyframes[prop2];
+        var pv = _zwPropVals[prop2];
         if (Array.isArray(pv)) {
           var mlen = pv.length;
           if (mlen === 0) continue;
@@ -26607,7 +26668,7 @@
     }
     this._timing = _zwEffParseOptions(options, (target === undefined) ? null : target);
     this._keyframes = _zwKfNormalize((keyframes === undefined) ? null : keyframes);
-    this._endState = _endStateFromKeyframes(keyframes);
+    this._endState = _zwEndStateFromNormalized(this._keyframes);
   }
   KeyframeEffect.prototype.getTarget = function () { return this._timing.target || null; };
   KeyframeEffect.prototype.getTiming = function () {
@@ -26647,7 +26708,7 @@
   };
   KeyframeEffect.prototype.setKeyframes = function (keyframes) {
     this._keyframes = _zwKfNormalize((keyframes === undefined) ? null : keyframes);
-    this._endState = _endStateFromKeyframes(keyframes);
+    this._endState = _zwEndStateFromNormalized(this._keyframes);
     // 刀k321（wptfyi-css，2026-12-06）R6911：setKeyframes 换帧重登记——引擎
     // clock 面活跃实例 keyframes 克隆同步替换（web-animations-1
     // §dom-keyframeeffect-setkeyframes：进行中动画按新帧插值）。此前仅 JS 面
