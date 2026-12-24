@@ -2466,35 +2466,59 @@ impl WebView {
             let rx = ResourceLoader::shared().submit(request);
             pending_network_images.push(PendingNetworkImage { src, abs, key_hash, rx });
         }
-        for pending in pending_network_images {
-            let bytes = match pending.rx.recv().ok().and_then(|res| res.ok()).map(|resp| resp.body) {
-                Some(bytes) => bytes,
-                None => {
-                    tracing::warn!("image {} fetch failed", pending.abs);
-                    // 刀k530：fetch 失败 = broken 定谳（键 = markup 原始串）。
-                    broken_src_hashes.insert(image_resource_key(pending.src, None));
-                    continue;
+        // OPTIMIZATION: 解码（单帧约 5–6ms × 数十图）与其余图片网络在途等待原为串行；
+        // 改为非阻塞轮询接收端，完成即收包解码，把解码开销隐藏在其他图下载窗口内。
+        let mut pending_network_images = pending_network_images;
+        while !pending_network_images.is_empty() {
+            let mut progressed = false;
+            let mut idx = 0usize;
+            while idx < pending_network_images.len() {
+                match pending_network_images[idx].rx.try_recv() {
+                    Ok(res) => {
+                        let pending = pending_network_images.swap_remove(idx);
+                        progressed = true;
+                        let bytes = match res.ok().map(|resp| resp.body) {
+                            Some(bytes) => bytes,
+                            None => {
+                                tracing::warn!("image {} fetch failed", pending.abs);
+                                // 刀k530：fetch 失败 = broken 定谳（键 = markup 原始串）。
+                                broken_src_hashes.insert(image_resource_key(pending.src, None));
+                                continue;
+                            }
+                        };
+                        match decode_image_with_animation(&bytes) {
+                            Ok((img, anim)) => {
+                                record_decoded_image(
+                                    &mut self.image_cache,
+                                    &mut image_sizes,
+                                    &mut image_ratios,
+                                    &mut image_no_ratio,
+                                    &mut image_natural_sizes,
+                                    pending.key_hash,
+                                    img,
+                                    anim,
+                                    false,
+                                );
+                            }
+                            Err(e) => {
+                                tracing::warn!("image {} decode failed (PNG/JPEG/WebP): {e}", pending.abs);
+                                // 刀k530：位图解码失败 = broken 定谳（键 = markup 原始串）。
+                                broken_src_hashes.insert(image_resource_key(pending.src, None));
+                            }
+                        }
+                    }
+                    Err(std::sync::mpsc::TryRecvError::Empty) => idx += 1,
+                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                        let pending = pending_network_images.swap_remove(idx);
+                        progressed = true;
+                        tracing::warn!("image {} fetch failed", pending.abs);
+                        // 刀k530：fetch 失败 = broken 定谳（键 = markup 原始串）。
+                        broken_src_hashes.insert(image_resource_key(pending.src, None));
+                    }
                 }
-            };
-            match decode_image_with_animation(&bytes) {
-                Ok((img, anim)) => {
-                    record_decoded_image(
-                        &mut self.image_cache,
-                        &mut image_sizes,
-                        &mut image_ratios,
-                        &mut image_no_ratio,
-                        &mut image_natural_sizes,
-                        pending.key_hash,
-                        img,
-                        anim,
-                        false,
-                    );
-                }
-                Err(e) => {
-                    tracing::warn!("image {} decode failed (PNG/JPEG/WebP): {e}", pending.abs);
-                    // 刀k530：位图解码失败 = broken 定谳（键 = markup 原始串）。
-                    broken_src_hashes.insert(image_resource_key(pending.src, None));
-                }
+            }
+            if !progressed && !pending_network_images.is_empty() {
+                std::thread::sleep(std::time::Duration::from_millis(1));
             }
         }
         // 刀k530：失败定谳集发布（空集同样发布——每次页面装载重发布，防上一页
