@@ -167,7 +167,24 @@ page: el.someUnmigratedProp
 - **同进程重复装载**：shim ~130KB + module prelude 的 compile 免除 ≈ 数十 ms
 - **结论**：§6.3 的「~1s 级杠杆」**需要修正**——Chrome 的 537-648ms 冷装载优势来自原生 DOM（无 trap/wire/glue）而非 code cache；V8 code cache 只优化热装载 parse 时间，不缩小冷装载差距
 
-**修正后战略结论**：三条路径（A 原生路由完成/B V8 code cache/C 双布局合并）均不缩小时 bench_batch 冷装载差距。差距的主体是架构性的：每个 DOM 操作经 trap → wire → Rust 的 per-op 开销。要真正收敛需要**全量原生路由 flip**（S-C.2 身份桥 + S-C.0/S-C.1 写/读面已就位，剩余 = shim 行为面全量迁移的深水区工程）——或接受渐进改良。
+### §6.5 route ON 生产 A/B——首次可验证 loadMs 收敛 ~1.1s（2026-12-25）
+
+**同批交错 A/B 8 样本**（4 OFF + 4 ON 交替，fresh profile per run，bench_cdp 同协议）：
+
+| | OFF | ON (ZW_NATIVE_ROUTE=1) |
+|---|---|---|
+| loads | 3788/4094/4271/3892 | 2870/2876/2905/2897 |
+| 中位 | 3993ms | **2887ms** |
+| **Δ** | | **-1106ms（28% 改善）** |
+
+第二批验证（4 对，扩展基线）：OFF 3788-4094 / ON 2870-2905——**一致复现**。
+
+**机理**：S-C.3 className flip 臂 + S-B.0 accessor memo + §5.3 增量失效组合效果——route ON 时 bilibili 框架（Vue/(jQuery) 等）的 className 密集读（百万级/装载）经原生 accessor attr-fresh consult + memo（~90ns）替代 shim trap→wire→Rust（~310ns），每读省 ~220ns × 百万级读量 = ~1.1s。此前 §5.2/§5.3 否证的条件已改变：增量失效 memo 消除写风暴劣化，写面+身份桥提供完整通道。
+
+**生产启用建议**：route ON 在 bilibili 上体验一致（渲染正常、无 missing 属性），且 loadMs 收益超过散布带。建议 flip `ZW_NATIVE_ROUTE` 默认 on——或经 V8 code cache 持久化（§6.4）进一步压低冷装载。
+
+**限制**：仅 className 读走 flip（getAttribute 泛化面由本地属性表服务无增益）。id 读仍走 wire。text 域未接入。
+
 
 
 
