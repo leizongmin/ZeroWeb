@@ -222,7 +222,12 @@
     }, 'set playbackRate', 1),
     enumerable: true, configurable: true
   });
-  _defGetter(AnimProto, 'replaceState', function () { _animBrand(this); return this._replaceState || 'active'; });
+  _defGetter(AnimProto, 'replaceState', function () {
+    _animBrand(this);
+    if (this._zwReplaced) return 'removed';
+    if (this._zwPersisted) return 'persisted';
+    return this._replaceState || 'active';
+  });
   Object.defineProperty(AnimProto, 'trigger', {
     get: _defMeta(function () { _animBrand(this); return this._trigger || null; }, 'get trigger', 0),
     set: _defMeta(function (v) { _animBrand(this); this._trigger = v === undefined ? null : v; }, 'set trigger', 1),
@@ -307,6 +312,18 @@
       writable: true, enumerable: true, configurable: true
     });
   }
+
+  // Keep non-IDL extension / mixin helpers off Object.keys(Animation.prototype)
+  // where WPT checks style-change behavior for each enumerable member.
+  ['duration', 'trigger', 'addEventListener', 'removeEventListener', 'dispatchEvent'].forEach(function (k) {
+    try {
+      var kd = Object.getOwnPropertyDescriptor(AnimProto, k);
+      if (kd && kd.enumerable) {
+        kd.enumerable = false;
+        Object.defineProperty(AnimProto, k, kd);
+      }
+    } catch (_eNeKey) {}
+  });
 
   // ===== AnimationEffect =====
   function AnimationEffect() { throw _typeErr('Illegal constructor'); }
@@ -516,6 +533,15 @@
           try { Object.setPrototypeOf(D, globalThis.AnimationTimeline); } catch (_e8) {}
           _defMeta(D, 'DocumentTimeline', 0);
         }
+        ['duration', 'trigger', 'addEventListener', 'removeEventListener', 'dispatchEvent'].forEach(function (k) {
+          try {
+            var kd2 = Object.getOwnPropertyDescriptor(AnimProto, k);
+            if (kd2 && kd2.enumerable) {
+              kd2.enumerable = false;
+              Object.defineProperty(AnimProto, k, kd2);
+            }
+          } catch (_eNeKey2) {}
+        });
       } catch (_eRelink) {}
     });
   }

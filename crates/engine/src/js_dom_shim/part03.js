@@ -27335,10 +27335,15 @@
     var err = null;
     try { err = new (globalThis.DOMException || DOMException || Error)('The animation was canceled', 'AbortError'); }
     catch (_eCnlErr) { err = new Error('The animation was canceled'); }
+    var prevPS = _zwAnimPlayStateNow(this);
+    var hadPendingReady = !this._readySettled;
     if (!this._zwTlSec) {
-      if (!this._readySettled) _zwAnimRejectReady(this, err);
-      _zwAnimNewReady(this);
-      _zwAnimRejectFinished(this, err);
+      if (hadPendingReady) {
+        _zwAnimRejectReady(this, err);
+        _zwAnimNewReady(this);
+        _zwAnimResolveReady(this);
+      }
+      if (prevPS !== 'idle') _zwAnimRejectFinished(this, err);
       _zwAnimNewFinished(this);
     }
     this._cancelled = true;
@@ -27359,7 +27364,7 @@
     this._zwRegId = null;
     if (!this._zwTlSec) {
       this._zwExplicitSeek = false;
-      _zwAnimScheduleOncancel(this);
+      if (prevPS !== 'idle') _zwAnimScheduleOncancel(this);
     }
   };
   Animation.prototype.updatePlaybackRate = function (rate) {
@@ -27723,6 +27728,19 @@
   Object.defineProperty(Animation.prototype, 'finished', {
     get: function () { return this._finishedP; },
     configurable: true,
+  });
+  ['_zwSyncTimeState', '_zwResolveReadyNow', '_applyEndState', '_finishNow', 'getEffect'].forEach(function (k) {
+    try { Object.defineProperty(Animation.prototype, k, { enumerable: false }); } catch (_eNe) {}
+  });
+  Object.defineProperty(Animation.prototype, 'rangeStart', {
+    get: function () { return this._zwRangeStart === undefined ? 'normal' : this._zwRangeStart; },
+    set: function (v) { this._zwRangeStart = v; },
+    enumerable: true, configurable: true,
+  });
+  Object.defineProperty(Animation.prototype, 'rangeEnd', {
+    get: function () { return this._zwRangeEnd === undefined ? 'normal' : this._zwRangeEnd; },
+    set: function (v) { this._zwRangeEnd = v; },
+    enumerable: true, configurable: true,
   });
   try { Animation.prototype[Symbol.toStringTag] = 'Animation'; } catch (_e) {}
   globalThis.Animation = Animation;
