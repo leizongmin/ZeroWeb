@@ -723,3 +723,10 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 | ④网络空窗/连接 | 线程外（seg1 ~2s 空窗） | 未知（需连接级计时） | 周-月 | **待拍板** |
 
 - **拍板请求（最终）**：③④的线程外成本（渲染帧 730ms+连接空窗 ~2s=段级分解最大两块）需阶段 3 管线工程定谳与收敛——**月级投入决策**。拍板前无自主可推进的收敛项（V8 线程内份额已系统性排尽）。
+## 追加：flip 形态 IPC 帧反序列化崩溃 bug——renderer 断连根因定位（2026-12-25）
+
+- **崩溃证据**（threads4 跑，browser 主进程 stderr）：`[zero-protocol/ipc] frame deserialize failed: Deserialization error: tag for enum is not valid, found 2; len=330192` → `[zero-protocol/renderer-1] ipc reader terminated`——330KB IPC 帧反序列化失败（enum tag=2 无效）→ renderer 与主进程断连。
+- **现象闭环**：窗 2 FLIP 组的 load 后快照 elements=undefined、settle 窗 renderer 进程消失（thread 快照 3 起无 renderer）、FLIP 劣化 +457ms（断连后页面僵尸态运行）——全部由此 IPC 断连解释。
+- **帧来源推断**：330KB 帧（JHD flip 形态、bilibili canvas 动画页）——候选：①canvas op 响应帧（toDataURL/decodeImageBitmap 图片数据 ~330KB 量级吻合）②mutation 批次帧。`DomMutation`（engine）**无 serde derive**（renderer 进程内 Arc 共享不经 IPC）——mutation 帧假设弱化；canvas/图片数据帧假设强化（tag=2 = protocol 侧 enum 序 2 无效——需查 zero-protocol 帧枚举对齐）。
+- **修复方向（下一轮 P0）**：zero-protocol 帧枚举与发送侧序列化对齐（found 2 = 接收端枚举无此变体——**发送/接收两侧 enum 定义漂移**）；复现形态 = ZW_JHD=1+ZW_JHD_FLIP=1 + bilibili（canvas 页）。普通形态（SHIM/影子）无此崩溃（三窗等正常跑）——**flip 专属协议 bug**。
+- **窗 2 数据修订**：FLIP 劣化 +457ms 的主成分 = 断连后页面僵尸态（非 JHD 行为面固有成本）——**JHD 行为面成本的真实量级需在 IPC bug 修复后重测**（当前 -457ms 判定降级为「含断连异常混合态」）。
