@@ -27848,6 +27848,7 @@
   Animation.prototype.pause = function () {
     var self = this;
     _zwAnimClearAutoFinish(self);
+    var pauseCt = null;
     if (!self._zwTlSec) {
       var prevState = _zwAnimPlayStateNow(self);
       var ct = null;
@@ -27860,6 +27861,7 @@
         }
         ct = rate0 < 0 ? end0 : 0;
       }
+      pauseCt = ct;
       self._zwPrePauseStart = (self._startTime !== undefined && self._startTime !== null) ? self._startTime : null;
       self._currentTime = ct;
       self._holdActive = true;
@@ -27889,7 +27891,10 @@
     } else {
       self._playState = 'paused';
     }
-    if (self._zwRegId != null && typeof __zw_js_anim_playpause === 'function') {
+    if (self._zwRegId != null && pauseCt !== null && pauseCt !== undefined
+        && typeof __zw_js_anim_seek === 'function') {
+      try { __zw_js_anim_seek(String(self._zwRegId), String(pauseCt)); } catch (_eJsPz) {}
+    } else if (self._zwRegId != null && typeof __zw_js_anim_playpause === 'function') {
       try { __zw_js_anim_playpause(self._zwRegId, '1', String(Date.now())); } catch (_eJsPz) {}
     }
   };

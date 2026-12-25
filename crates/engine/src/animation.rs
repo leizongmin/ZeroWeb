@@ -8886,6 +8886,34 @@ impl AnimationClock {
         }
     }
 
+    /// 关键帧端点（offset 0/1）缺该属性时，用当前 underlying 动态补齐，
+    /// 实现 `none → underlying` 类末段插值。
+    pub fn fill_missing_boundary_prop(&mut self, clock_id: u64, prop: &str, value: Option<&str>) {
+        let Some(states) = self.active_animations.get_mut(&clock_id) else {
+            return;
+        };
+        for state in states.iter_mut() {
+            if state.template_keyframes.len() != state.keyframes.len() {
+                continue;
+            }
+            let has_prop = state.template_keyframes.iter().any(|p| p.properties.contains_key(prop));
+            if !has_prop {
+                continue;
+            }
+            let u = value.filter(|v| !v.trim().is_empty());
+            for (idx, tmpl) in state.template_keyframes.iter().enumerate() {
+                let at_end = tmpl.offset.abs() < 1e-9 || (tmpl.offset - 1.0).abs() < 1e-9;
+                if at_end && !tmpl.properties.contains_key(prop) {
+                    if let Some(u) = u {
+                        state.keyframes[idx].properties.insert(prop.to_string(), u.to_string());
+                    } else {
+                        state.keyframes[idx].properties.remove(prop);
+                    }
+                }
+            }
+        }
+    }
+
     /// 从 ComputedStyle 的 animation 属性自动创建动画。
     ///
     /// 检查元素的 animation-name 列表，为每个名称创建动画。

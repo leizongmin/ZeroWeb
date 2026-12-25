@@ -771,11 +771,30 @@ fn query_core(
                 let dyn_underlying = latest.clone().unwrap_or_else(|| {
                     super::computed_style::serialize_computed_property_with_sibling(base, prop, sibling)
                 });
-                clock.set_animation_underlying(
-                    e.clock_id,
-                    prop,
-                    if dyn_underlying.trim().is_empty() { None } else { Some(dyn_underlying.as_str()) },
-                );
+                let dyn_u_opt = if dyn_underlying.trim().is_empty() {
+                    None
+                } else {
+                    Some(dyn_underlying.as_str())
+                };
+                clock.set_animation_underlying(e.clock_id, prop, dyn_u_opt);
+                let fill_underlying: Option<String> = if prop.eq_ignore_ascii_case("transform") {
+                    let mut tmp = base.clone();
+                    if let Some(raw) = latest.as_ref() {
+                        AnimationClock::apply_to_computed_style(
+                            &[InterpolatedProperty {
+                                name: prop.to_string(),
+                                value: raw.clone(),
+                            }],
+                            &mut tmp,
+                        );
+                    }
+                    let s =
+                        super::computed_style::serialize_gcs_property_with_sibling(&tmp, prop, sibling);
+                    (!s.trim().is_empty()).then_some(s)
+                } else {
+                    dyn_u_opt.map(str::to_string)
+                };
+                clock.fill_missing_boundary_prop(e.clock_id, prop, fill_underlying.as_deref());
                 let t = entry_eval_time(&mut clock, e, now);
                 // fallback 检测（A/B 定谳 2026-11-15，REGRESSED=245 归因）：开区间
                 // 进度内 raw 恒等端点原文 = 引擎未真插值（关键字/calc-size/url 等
