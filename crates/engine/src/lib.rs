@@ -53,6 +53,7 @@ pub mod hit_test;
 pub mod hit_test_svg;
 pub mod indexed_db_bridge;
 pub mod js_dom_bridge;
+#[cfg(feature = "script-runtime")]
 pub mod js_dom_jhd;
 #[cfg(feature = "script-runtime")]
 pub mod navigation_bridge;

@@ -47,6 +47,7 @@ pub fn install_jhd_host_bridge(
     );
 }
 
+// JHD 测试直接使用 V8Sandbox 与原生 DOM 绑定，quickjs 模式下不编译。
 #[cfg(test)]
-#[cfg(test)]
+#[cfg(feature = "v8")]
 mod tests;
