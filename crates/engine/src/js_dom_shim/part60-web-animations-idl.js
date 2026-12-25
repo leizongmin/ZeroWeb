@@ -512,6 +512,12 @@
             try { anim.cancel(); } catch (_eEtCancel) {}
             try { anim.currentTime = 0; } catch (_eEtReset) {}
             try { anim.play(); } catch (_eEtReplay) {}
+            // 重新触发从下一帧起点开始：避免点击命令往返延迟使“刚复位”的进度反超首个采样。
+            try {
+              var _etTl = anim.timeline;
+              var _etNow = _etTl && _etTl.currentTime;
+              if (typeof _etNow === 'number' && isFinite(_etNow)) anim.startTime = _etNow + 100;
+            } catch (_eEtFuture) {}
           }
         } else {
           try { anim.play(); } catch (_eEtPlay) {}
@@ -595,30 +601,108 @@
     if (!_hasOwn(this, '_zwTlRanges')) throw _typeErr();
     return this._zwTlRanges.slice();
   });
+  function _ttrAlwaysTripped(range) {
+    if (!range || !range.timeline) return true;
+    var tl = range.timeline;
+    if (globalThis.document && tl === globalThis.document.timeline) return true;
+    return !(typeof globalThis.__zwScrollAnimIsTimeline === 'function' && globalThis.__zwScrollAnimIsTimeline(tl));
+  }
+  function _ttrRangeTripped(range) {
+    if (_ttrAlwaysTripped(range)) return true;
+    var tl = range.timeline;
+    var geom = globalThis.__zwScrollKfGeom;
+    if (!geom || typeof geom.viewLayout !== 'function' || typeof geom.parseRange !== 'function'
+        || typeof geom.animRange !== 'function') return false;
+    var lay = null;
+    try { lay = geom.viewLayout(tl); } catch (_eTtrL) { lay = null; }
+    if (!lay) return false;
+    var curObj = null;
+    try { curObj = tl.currentTime; } catch (_eTtrC) { curObj = null; }
+    if (curObj === null || curObj === undefined) return false;
+    var cur = (typeof curObj === 'object' && curObj.value !== undefined) ? Number(curObj.value) : Number(curObj);
+    if (!isFinite(cur)) return false;
+    try {
+      var ps = geom.parseRange(range.activationRangeStart || 'normal', lay.viewport);
+      var pe = geom.parseRange(range.activationRangeEnd || 'normal', lay.viewport);
+      var coords = geom.animRange({ _timeline: tl, _zwRangeStart: ps, _zwRangeEnd: pe });
+      var lo = Math.min(coords.start, coords.end);
+      var hi = Math.max(coords.start, coords.end);
+      return cur >= lo && cur <= hi;
+    } catch (_eTtrR) { return false; }
+  }
+  function _ttrUpdate(trigger) {
+    var entries = trigger._zwTlEntries || [];
+    for (var i = 0; i < entries.length; i++) {
+      var e = entries[i];
+      if (!e || !e.animation || typeof e.animation.play !== 'function') continue;
+      if (e.animation.playState === 'idle') {
+        entries.splice(i, 1);
+        i--;
+        var ai = trigger._zwTlAnims ? trigger._zwTlAnims.indexOf(e.animation) : -1;
+        if (ai >= 0) trigger._zwTlAnims.splice(ai, 1);
+        continue;
+      }
+      var tripped = _ttrRangeTripped(e.range);
+      if (tripped !== e.tripped) {
+        e.tripped = tripped;
+        try {
+          if (tripped) {
+            e.animation.play();
+          } else if (String(e.backwardBehavior || '').indexOf('backwards') >= 0) {
+            e.animation.playbackRate = -1;
+            e.animation.play();
+          }
+        } catch (_eTtrP) {}
+      }
+      try {
+        if (!e.zwFinishSettled && e.animation.playState === 'finished') {
+          e.zwFinishSettled = true;
+          e.animation.finish();
+        }
+      } catch (_eTtrFin) {}
+    }
+  }
+  function _ttrSchedule(trigger) {
+    if (trigger._zwTlScheduled) return;
+    var raf = globalThis.requestAnimationFrame || function (cb) { return globalThis.setTimeout(cb, 16); };
+    trigger._zwTlScheduled = true;
+    raf(function () {
+      trigger._zwTlScheduled = false;
+      try { _ttrUpdate(trigger); } catch (_eTtrT) {}
+      if ((trigger._zwTlEntries || []).length) _ttrSchedule(trigger);
+    });
+  }
   _defMethod(TTlProto, 'addAnimation', 2, function (animation, forwardBehavior, backwardBehavior) {
     if (!_hasOwn(this, '_zwTlRanges')) throw _typeErr();
     if (!animation || typeof animation.play !== 'function') throw _typeErr();
     if (!this._zwTlAnims) this._zwTlAnims = [];
+    if (!this._zwTlEntries) this._zwTlEntries = [];
     this._zwTlAnims.push(animation);
     var ranges = this._zwTlRanges || [];
-    var alwaysTripped = ranges.length === 0;
-    if (ranges.length) {
-      var tl = ranges[0].timeline;
-      if (!tl || (globalThis.document && tl === globalThis.document.timeline)) alwaysTripped = true;
-    }
+    var range = ranges.length ? ranges[0] : null;
+    var tripped = _ttrRangeTripped(range);
+    this._zwTlEntries.push({
+      animation: animation,
+      forwardBehavior: forwardBehavior,
+      backwardBehavior: backwardBehavior,
+      range: range,
+      tripped: tripped
+    });
     try {
-      if (alwaysTripped) {
+      if (tripped || _ttrAlwaysTripped(range)) {
         animation.play();
       } else {
         animation.pause();
         animation.currentTime = 0;
       }
+      if (range && !_ttrAlwaysTripped(range)) _ttrSchedule(this);
     } catch (_eTTA) {}
     return undefined;
   });
   _defMethod(TTlProto, 'getAnimations', 0, function () {
     if (!_hasOwn(this, '_zwTlRanges')) throw _typeErr();
-    return this._zwTlAnims ? this._zwTlAnims.slice() : [];
+    var list = this._zwTlAnims || [];
+    return list.filter(function (a) { return a && a.playState !== 'idle'; });
   });
 
   // ===== Document / ShadowRoot / Element =====

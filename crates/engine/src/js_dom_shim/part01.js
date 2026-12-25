@@ -26704,8 +26704,17 @@
   }
   function _zwFireScroll(key, sel, handle) {
     try {
-      if (sel || handle) _dispatchWithBubble(key, sel, handle, _makeEvent('scroll'));
-      else {
+      if (sel || handle) {
+        _dispatchWithBubble(key, sel, handle, _makeEvent('scroll'));
+        // CSSOM View §2.1/§2.2：程序化滚动结束后异步派发 scrollend（listener 常在
+        // scrollTo 调用后才注册，故走 task 位而非同步派发）。
+        // https://drafts.csswg.org/cssom-view-1/#scrolling-events
+        var _fireScrollEnd = function () {
+          try { _dispatchWithBubble(key, sel, handle, _makeEvent('scrollend')); } catch (_eScEnd) {}
+        };
+        if (typeof _zwInternalTask === 'function') _zwInternalTask(_fireScrollEnd);
+        else if (typeof globalThis.setTimeout === 'function') globalThis.setTimeout(_fireScrollEnd, 0);
+      } else {
         // 置位 + task 兜底：rAF drain 无注册时兜底派发（microtask_after_script 页
         // 无 rAF——promise1child 在 promise1 执行时注册，FIFO 序下任何微任务位
         // flush 都会抢在其前，故须落真 task 位晚于全部微任务）。englib 无 host
