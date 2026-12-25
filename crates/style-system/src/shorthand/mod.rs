@@ -244,6 +244,14 @@ fn pending_shorthand_longhands(property: &str) -> Option<&'static [&'static str]
             "animation-fill-mode",
             "animation-play-state",
         ],
+        "timeline-trigger" => &[
+            "timeline-trigger-name",
+            "timeline-trigger-source",
+            "timeline-trigger-activation-range-start",
+            "timeline-trigger-activation-range-end",
+            "timeline-trigger-active-range-start",
+            "timeline-trigger-active-range-end",
+        ],
         "transition" => &[
             "transition-property",
             "transition-duration",
@@ -915,6 +923,32 @@ fn expand_one(property: &str, value: &str, important: bool, specificity: (u32, u
         // ── animation 简写 ──
         // animation: name duration timing-function delay iteration-count direction fill-mode play-state
         "animation" => expand_animation(value, important, specificity),
+
+        // ── timeline-trigger 简写（css-animations-2）──
+        "timeline-trigger" => {
+            let names = [
+                "timeline-trigger-name",
+                "timeline-trigger-source",
+                "timeline-trigger-activation-range-start",
+                "timeline-trigger-activation-range-end",
+                "timeline-trigger-active-range-start",
+                "timeline-trigger-active-range-end",
+            ];
+            if matches_css_wide_keyword(value) {
+                names.iter().map(|n| mk(n, value.trim())).collect()
+            } else if let Some(sh) = zero_css_parser::values::parse_timeline_trigger_shorthand(value) {
+                vec![
+                    mk(names[0], &sh.names.join(", ")),
+                    mk(names[1], &sh.sources.join(", ")),
+                    mk(names[2], &sh.activation_starts.join(", ")),
+                    mk(names[3], &sh.activation_ends.join(", ")),
+                    mk(names[4], &sh.active_starts.join(", ")),
+                    mk(names[5], &sh.active_ends.join(", ")),
+                ]
+            } else {
+                vec![]
+            }
+        }
 
         // ── Grid placement 简写 ──
         "grid-column" => expand_grid_axis(value, "grid-column-start", "grid-column-end", important, specificity),

@@ -9067,7 +9067,34 @@
               else if (block === 'center') newTop = top - vh / 2 + h / 2;
             }
             if (newTop < 0) newTop = 0;
-            globalThis.scrollTo(0, newTop); // behavior: instant（smooth 无动画，headless documented）
+            // 优先滚动最近的 overflow scroll/auto 祖先容器（元素级 scrollIntoView），
+            // 无滚动容器时回落视口 scrollTo。
+            var _sivScrolled = false;
+            try {
+              var _sivSelf = this;
+              var _sivP = _sivSelf && (_sivSelf.parentElement || _sivSelf.parentNode);
+              for (var _sivG = 0; _sivP && _sivP.nodeType === 1 && _sivG < 64; _sivG++) {
+                var _sivCS = (typeof globalThis.getComputedStyle === 'function') ? globalThis.getComputedStyle(_sivP) : null;
+                var _sivOy = _sivCS ? String(_sivCS.getPropertyValue('overflow-y') || _sivCS.overflowY || '') : '';
+                if (_sivOy === 'scroll' || _sivOy === 'auto') {
+                  var _sivSR = _sivP.getBoundingClientRect ? _sivP.getBoundingClientRect() : null;
+                  var _sivER = _sivSelf.getBoundingClientRect ? _sivSelf.getBoundingClientRect() : null;
+                  if (_sivSR && _sivER) {
+                    var _sivVH = Number(_sivP.clientHeight) || Number(_sivSR.height) || vh;
+                    var _sivBase = Number(_sivP.scrollTop) || 0;
+                    var _sivTop = _sivBase + (_sivER.top - _sivSR.top);
+                    if (block === 'end') _sivTop = _sivBase + (_sivER.bottom - _sivSR.bottom);
+                    else if (block === 'center') _sivTop = _sivBase + (_sivER.top - _sivSR.top) - _sivVH / 2 + (_sivER.height || 0) / 2;
+                    if (_sivTop < 0) _sivTop = 0;
+                    _sivP.scrollTop = _sivTop;
+                    _sivScrolled = true;
+                  }
+                  break;
+                }
+                _sivP = _sivP.parentElement || _sivP.parentNode;
+              }
+            } catch (_eSivScr) {}
+            if (!_sivScrolled) globalThis.scrollTo(0, newTop); // behavior: instant（smooth 无动画，headless documented）
             // s273：滚动唤起面——落位后重验未启动 lazy img（近似 IntersectionObserver
             // 回调：滚动位移后距离门（含 s273 scrollX/Y 折算）放行滚入视口的图）。
             // （s281 video sweep 不在此——script 创建 video 无 rect 快照会在此早退，
@@ -11520,6 +11547,9 @@
             ? _zwCssAnimationsForElement(sel, handle) : [];
           for (var _cai = 0; _cai < _cssAnims.length; _cai++) _out.push(_cssAnims[_cai]);
         } catch (_eCssAnims) {}
+        if (typeof globalThis.__zwCssTriggerApply === 'function') {
+          try { _out = globalThis.__zwCssTriggerApply(this, _out); } catch (_eCssTrigApply) {}
+        }
         return _out;
           };
         }

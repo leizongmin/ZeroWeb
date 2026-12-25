@@ -627,7 +627,8 @@
       var coords = geom.animRange({ _timeline: tl, _zwRangeStart: ps, _zwRangeEnd: pe });
       var lo = Math.min(coords.start, coords.end);
       var hi = Math.max(coords.start, coords.end);
-      return cur >= lo && cur <= hi;
+      // 激活区间起点边界不算已触发（触发源刚接触 contain 边界时仍保持暂停）。
+      return cur > lo && cur <= hi;
     } catch (_eTtrR) { return false; }
   }
   function _ttrUpdate(trigger) {
@@ -705,6 +706,144 @@
     return list.filter(function (a) { return a && a.playState !== 'idle'; });
   });
 
+  // ===== CSS animation-trigger / timeline-trigger runtime bridge =====
+  var _zwCssTrigBound = (typeof WeakSet === 'function') ? new WeakSet() : null;
+  function _zwCssTrigSeen(a) {
+    if (!a) return true;
+    if (_zwCssTrigBound) { if (_zwCssTrigBound.has(a)) return true; _zwCssTrigBound.add(a); return false; }
+    if (a.__zwCssTriggerBound) return true;
+    try { a.__zwCssTriggerBound = true; } catch (_eCssTrigMk) {}
+    return false;
+  }
+  function _zwCssTrigStyle(el, prop) {
+    try {
+      var cs = globalThis.getComputedStyle ? globalThis.getComputedStyle(el) : null;
+      return cs ? String(cs.getPropertyValue(prop) || '').trim() : '';
+    } catch (_eCssTrigStyle) { return ''; }
+  }
+  function _zwCssTrigListContains(text, name) {
+    if (!text || text === 'none') return false;
+    var parts = text.split(',');
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i].trim() === name) return true;
+    }
+    return false;
+  }
+  function _zwCssTrigInside(root, node) {
+    if (!root || !node) return false;
+    var p = node;
+    for (var guard = 0; p && guard < 2048; guard++) {
+      if (p === root) return true;
+      p = p.parentElement || p.parentNode || null;
+      if (p && p.nodeType !== 1 && p.nodeType !== 9 && p.nodeType !== 11) break;
+    }
+    return false;
+  }
+  function _zwCssTrigScopeApplies(el, name) {
+    var sc = _zwCssTrigStyle(el, 'trigger-scope');
+    if (!sc || sc === 'none') return false;
+    if (sc === 'all') return true;
+    return _zwCssTrigListContains(sc, name);
+  }
+  function _zwCssTrigScopeOk(target, source, name, all) {
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (!_zwCssTrigScopeApplies(el, name)) continue;
+      var ti = _zwCssTrigInside(el, target);
+      var si = _zwCssTrigInside(el, source);
+      if (ti !== si) return false;
+    }
+    return true;
+  }
+  function _zwCssTrigFirstToken(text, fallback) {
+    if (!text) return fallback;
+    var first = String(text).split(',')[0].trim();
+    return first || fallback;
+  }
+  function _zwCssTrigSourceFor(target, name) {
+    var doc = target && (target.ownerDocument || globalThis.document);
+    if (!doc || typeof doc.querySelectorAll !== 'function') return null;
+    var all = null;
+    try { all = Array.prototype.slice.call(doc.querySelectorAll('*')); } catch (_eCssAll) { all = null; }
+    if (!all || !all.length) return null;
+    var matches = [];
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (!el || el === target) continue;
+      var nm = _zwCssTrigStyle(el, 'timeline-trigger-name');
+      if (!nm || nm === 'none' || !_zwCssTrigListContains(nm, name)) continue;
+      var srcSpec = _zwCssTrigStyle(el, 'timeline-trigger-source');
+      if (!srcSpec || srcSpec === 'none' || srcSpec === 'auto') continue;
+      matches.push(el);
+    }
+    var candidates = [];
+    for (var j = 0; j < matches.length; j++) {
+      if (_zwCssTrigScopeOk(target, matches[j], name, all)) candidates.push(matches[j]);
+    }
+    if (!candidates.length) return null;
+    var p = target.parentElement || null;
+    for (var guard = 0; p && guard < 2048; guard++) {
+      if (candidates.indexOf(p) >= 0) return p;
+      p = p.parentElement || null;
+    }
+    return candidates[candidates.length - 1];
+  }
+  function _zwCssTrigAttach(target, animations) {
+    if (!animations || !animations.length) return;
+    var at = _zwCssTrigStyle(target, 'animation-trigger');
+    if (!at || at === 'none') return;
+    var spec = at.split(',')[0].trim();
+    var toks = spec.split(/\s+/);
+    if (!toks.length || !/^--/.test(toks[0])) return;
+    var name = toks[0];
+    var source = _zwCssTrigSourceFor(target, name);
+    if (!source) {
+      for (var na = 0; na < animations.length; na++) {
+        try {
+          if (animations[na] && animations[na].play) {
+            animations[na].pause();
+            animations[na].currentTime = 0;
+          }
+        } catch (_eCssNoSource) {}
+      }
+      return;
+    }
+    var srcSpec = _zwCssTrigStyle(source, 'timeline-trigger-source');
+    var tl = null;
+    try {
+      if (globalThis.ViewTimeline && !/^scroll\(/i.test(srcSpec)) {
+        tl = new globalThis.ViewTimeline({ subject: source });
+      } else if (globalThis.ScrollTimeline && /^scroll\(/i.test(srcSpec)) {
+        tl = new globalThis.ScrollTimeline({ source: source });
+      }
+    } catch (_eCssTl) { tl = null; }
+    if (!tl) return;
+    var actStart = _zwCssTrigFirstToken(_zwCssTrigStyle(source, 'timeline-trigger-activation-range-start'), 'normal');
+    var actEnd = _zwCssTrigFirstToken(_zwCssTrigStyle(source, 'timeline-trigger-activation-range-end'), 'normal');
+    for (var i = 0; i < animations.length; i++) {
+      var anim = animations[i];
+      if (!anim) continue;
+      if (_zwCssTrigSeen(anim)) continue;
+      try {
+        // CSSAnimation 槽时钟按秒换算而 shim perf 时钟为 ms；触发控制链保持真实 1x。
+        anim.playbackRate = 0.001;
+      } catch (_eCssTrigRate) {}
+      try {
+        var trig = new TimelineTrigger([{
+          timeline: tl,
+          activationRangeStart: actStart,
+          activationRangeEnd: actEnd
+        }]);
+        trig.addAnimation(anim, toks[1] || 'play-forwards', '');
+      } catch (_eCssAttach) {}
+    }
+  }
+  function _zwCssTrigApply(target, animations) {
+    try { _zwCssTrigAttach(target, animations); } catch (_eCssTrigApply) {}
+    return animations;
+  }
+  globalThis.__zwCssTriggerApply = _zwCssTrigApply;
+
   // ===== Document / ShadowRoot / Element =====
   if (DocumentCtor && DocumentCtor.prototype) {
     try {
@@ -744,7 +883,9 @@
           value: _defMeta(function () {
             if (!this || typeof this !== 'object' || this === ElementCtor.prototype ||
                 (!(this instanceof ElementCtor) && this.nodeType !== 1)) throw _typeErr();
-            return orig.apply(this, arguments);
+            var res = orig.apply(this, arguments);
+            if (m === 'getAnimations') return _zwCssTrigApply(this, res);
+            return res;
           }, m, m === 'animate' ? 1 : 0),
           writable: true, enumerable: true, configurable: true
         });
