@@ -8436,6 +8436,9 @@ thread_local! {
 /// `read_reflected_attr`）经源注入消费（`dom_bindings::set_pending_attr_read_source`），
 /// 零字符串 marshaling 保 R3030 读后写语义。None = 属性不存在（reflected 缺省）；
 /// 选择器在视图中漂移（结构 pending 改变位次）时同样返缺省——保守方向。
+// 唯一调用方 dom_bindings（`#[cfg(feature = "v8")]` 模块树）——v8 关（如 quickjs 腿）时
+// 本模块仍随 script-runtime 编入，函数合法 dead。
+#[cfg_attr(not(feature = "v8"), allow(dead_code))]
 pub(crate) fn attr_fresh_attr_read(
     html: &Arc<std::sync::Mutex<String>>,
     m: &Arc<std::sync::Mutex<Vec<DomMutation>>>,

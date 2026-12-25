@@ -2169,12 +2169,8 @@ fn accumulate_iteration_atomic(name: &str, final_val: &str, cur_val: &str) -> Op
             let n = fl.len().max(cl.len());
             let mut fp = fl.clone();
             let mut cp = cl.clone();
-            for i in fp.len()..n {
-                fp.push(filter_function_initial(&cp[i]));
-            }
-            for i in cp.len()..n {
-                cp.push(filter_function_initial(&fp[i]));
-            }
+            fp.extend((fp.len()..n).map(|i| filter_function_initial(&cp[i])));
+            cp.extend((cp.len()..n).map(|i| filter_function_initial(&fp[i])));
             let mut out = Vec::with_capacity(n);
             for (a, b) in fp.iter().zip(cp.iter()) {
                 if filter_function_name(a) != filter_function_name(b) {
@@ -2193,7 +2189,7 @@ fn accumulate_iteration_atomic(name: &str, final_val: &str, cur_val: &str) -> Op
                                 r.round().clamp(0.0, 255.0) as u8,
                                 g.round().clamp(0.0, 255.0) as u8,
                                 bl.round().clamp(0.0, 255.0) as u8,
-                                ((al.max(0.0).min(1.0)) * 255.0).round() as u8,
+                                (al.clamp(0.0, 1.0) * 255.0).round() as u8,
                             ),
                         )
                     }
@@ -2305,6 +2301,10 @@ pub fn visibility_interp_value(from: &str, to: &str, t: f64) -> String {
     if t >= 0.5 { v.to_string() } else { f.to_string() }
 }
 
+/// content-visibility 插值（css-contain-2 §content-visibility 过渡特殊规则）：
+/// hidden↔非 hidden 互变时端点走声明值、过渡区间（0<t<1）恒取非 hidden 侧
+/// （过渡期间元素保持可见）；其余对为 discrete，t≥0.5 取 `to` 否则 `from`。
+/// <https://drafts.csswg.org/css-contain-2/#content-visibility>
 pub fn content_visibility_interp_value(from: &str, to: &str, t: f64) -> String {
     let f = from.trim();
     let tval = to.trim();
