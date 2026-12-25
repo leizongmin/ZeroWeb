@@ -736,3 +736,10 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **tag=2 语义**：接收端枚举变体缺失/漂移——发送侧（renderer）产生了 tag=2 的新变体帧，接收侧（browser）枚举无对应。**flip 专属**：SHIM/影子形态三窗无此崩溃——JHD 影子/flip 树触发的新 paint/compositor 帧路径产生该变体（如 JHD 无布局支撑的 fallback paint 帧）。
 - **修复方向**：paint_snapshot/compositor 协议链深挖（renderer→browser 帧枚举两侧对齐；frame_shm Windows 旁路引入为大修候选）——**协议链跨 renderer compositor/browser，需独立轮次**。
 - **JHD 路线影响**：flip 形态（ZW_JHD_FLIP=1）在 canvas/动画重页触发此崩溃——flip 生产化阻塞于此协议 bug；影子形态（ZW_JHD=1 不设 FLIP）**不受影响**（等价抽样六面 PASS 的跑为影子形态）。
+## 追加：IPC 崩溃二级判别定谳——与 JHD/wire 工作全部无关，远端提交潮引入的生产级协议 bug（2026-12-25）
+
+- **二级判别**（kernel 装载跳过：ZW_JHD=1 但 kernel_script 不执行、纯 shim 形态）：**IPC 崩溃仍发生**（tag=2 invalid，len=335394）——一级判别（影子重建跳过仍崩）+ 二级判别（kernel 装载跳过仍崩）双重实证：**崩溃与 JHD kernel/影子树/flip 全部无关**。
+- **bug 性质修订**：**远端提交潮引入的生产级协议 bug**（SHIM 默认形态也崩——非 flip 专属）。时间耦合：崩溃首次见于 threads4 跑（远端 12 提交潮 rebase 后）——嫌疑提交域：orientation-event（da2174317）/shape-detection（eba0bc4b9）/payment-handler（88788705d）/docwfr iframe（2ebffef5c）/webmcp（ca5f32e64）等新 IPC 帧变体——发送侧写入了接收端枚举（bincode `IpcMessageKind` 或嵌套两变体枚举）无对应 tag=2 的变体。
+- **影响面（升级）**：SHIM 默认形态生产路径也崩（bilibili canvas 动画页）——生产级 P0。现象链：330KB 帧（渲染帧快照 RGBA 内联/canvas 数据）反序列化失败 → renderer 断连 → 页面僵尸 + load 后快照死。
+- **前序判读修订**：窗 2 FLIP「-457ms 劣化」判定作废（断连僵尸态混入两态——数据污染）；JHD flip「负收益」结论撤回待修后重测；**JHD 路线的三窗数据（分离前混合形态）同样污染**——JHD 效应待 bug 修复后全量重测。
+- **修复归属**：协议帧 bug 为远端协作线的 P0——建议由引入提交的会话修复（协作者活跃）；我方可协助定位（tag=2 变体对照表可提供）。
