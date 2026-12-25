@@ -39,6 +39,24 @@ object NativeBridge {
     @JvmStatic
     external fun nativeGoForward(): Boolean
 
+    /** 活动标签导航栈是否可后退/前进（R4a：MenuSheet 前进行启用态数据源之一）。 */
+    @JvmStatic
+    external fun nativeCanGoBack(): Boolean
+
+    @JvmStatic
+    external fun nativeCanGoForward(): Boolean
+
+    /**
+     * 恢复渲染装载口：向 renderer 重发活动标签当前 URL，shell 侧不新增历史条目
+     * （attach 补导航/断连恢复/撤销恢复共用；地址栏用户输入仍走 [nativeNavigate]）。
+     */
+    @JvmStatic
+    external fun nativeLoadActiveTab(): Boolean
+
+    /** 上报 prefers-color-scheme 并广播到所有已附着 renderer 槽（uimode 变化时调用）。 */
+    @JvmStatic
+    external fun nativeSetColorScheme(dark: Boolean)
+
     @JvmStatic
     external fun nativeToggleBookmark(): Boolean
 

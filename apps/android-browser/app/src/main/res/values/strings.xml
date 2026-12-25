@@ -43,7 +43,7 @@
     <string name="desc_secure_connection">Secure connection</string>
     <string name="desc_insecure_connection">Insecure connection</string>
     <string name="preview_page_frame_content">Page frame rendered by the renderer and compositor</string>
-    <string name="error_invalid_url">Only valid HTTP(S) addresses are supported</string>
+    <string name="error_invalid_url">Unable to open this address — the page renderer may be recovering</string>
     <string name="error_external_url_scheme">Only HTTP(S) external addresses are supported</string>
     <string name="error_external_url_too_long">External address is too long</string>
     <string name="error_snapshot_unreadable">Unable to read browser state</string>

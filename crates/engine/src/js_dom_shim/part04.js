@@ -1898,6 +1898,9 @@
             // 的 pending 判据不得泄入本文档 flight 启动；s277 存活的解析期在飞
             // chain 落定走代纪/在飞册恢复，本表非在飞账目、照原置空语义）。
             globalThis._zwImgPrevLoaded5277 = {};
+            // 刀xo-objspv：object/embed CSP 检查幂等印表 per-document 重置（img
+            // 表族同点——跨案键隔离，同文档两全量 settle 调用点防重驱）。
+            globalThis._zwObjCspSent5277 = {};
             // s274：after-load 装载队列 + fetch 在飞键册同点重置（跨案残留防
             // ——队列 settle 时填充、window load 后 drain，同文档生命周期）。
             globalThis._zwImgAfterLoadQueue5277 = [];
@@ -2104,6 +2107,44 @@
               }
             }
           } catch (_eSweep) {}
+          // 刀xo-objspv（wptfyi-network object-src blocked 簇）：主窗静态
+          // object/embed object-src 检查扫描——解析产料直入树无元素工厂检查点
+          //（img settle 扫描同点搭挂；SVG foreignObject 内 HTML 命名空间 embed
+          // 同命中——in-body 插入模式切回 HTML 命名空间）。幂等印防 settle 两
+          // 全量调用点重驱（per-document 重置在上方 !skipResets 表族）。无政策
+          // 早退零开销（CSP 关/无 meta 政策页零路径变化）；阻断 packed 经
+          // _zwFrameSrcDispatchViolation 文档站 setTimeout(0) FIFO 派发（frame-src
+          // 门同契约形）。about: 空白页豁免与空 url Chromium 形判定在 wire
+          // __zwCspObjectAllowed。
+          // https://www.w3.org/TR/CSP3/#directive-object-src
+          try {
+            if (typeof globalThis.__zwCspObjectAllowed === 'function'
+                && typeof _zwFrameSrcScanPolicies === 'function') {
+              var _zwObjPol36 = _zwFrameSrcScanPolicies()[0] || '';
+              if (_zwObjPol36) {
+                var _zwObjList36 = document.querySelectorAll('object,embed');
+                for (var _zwObjI36 = 0; _zwObjI36 < _zwObjList36.length; _zwObjI36++) {
+                  var _zwObj36 = _zwObjList36[_zwObjI36];
+                  var _zwObjSel36 = null, _zwObjHandle36 = null;
+                  try { _zwObjSel36 = _zwObj36.__zwSelector; _zwObjHandle36 = _zwObj36.__zwHandle; } catch (_eObjK36) {}
+                  var _zwObjKey36 = _elKey(_zwObjSel36, _zwObjHandle36);
+                  globalThis._zwObjCspSent5277 = globalThis._zwObjCspSent5277 || {};
+                  if (globalThis._zwObjCspSent5277[_zwObjKey36]) continue;
+                  globalThis._zwObjCspSent5277[_zwObjKey36] = true;
+                  var _zwObjUrl36 = '';
+                  try {
+                    _zwObjUrl36 = String(_zwObj36.getAttribute(
+                      String(_zwObj36.tagName || '').toUpperCase() === 'OBJECT' ? 'data' : 'src') || '');
+                  } catch (_eObjU36) {}
+                  var _zwObjChk36 = '';
+                  try { _zwObjChk36 = String(globalThis.__zwCspObjectAllowed(_zwObjUrl36, _zwObjPol36) || ''); } catch (_eObjC36) { _zwObjChk36 = ''; }
+                  if (_zwObjChk36.indexOf('1') === 0) {
+                    _zwFrameSrcDispatchViolation(_zwObjChk36.split('\u001f'), 'enforce');
+                  }
+                }
+              }
+            }
+          } catch (_eObjCsp36) {}
           var _zwPend = globalThis._zwImgPendingEvents;
           if (_zwPend && _zwPend.length) {
             globalThis._zwImgPendingEvents = [];

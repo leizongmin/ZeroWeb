@@ -20,7 +20,9 @@ mod testharness;
 mod testharness_aam;
 mod testharness_accname;
 mod testharness_ai;
+mod testharness_compute_pressure;
 mod testharness_console;
+mod testharness_content_index;
 mod testharness_cookies;
 mod testharness_cookiestore;
 mod testharness_css_corpus;
@@ -28,6 +30,7 @@ mod testharness_device_apis;
 mod testharness_dnd;
 mod testharness_editing_corpus;
 mod testharness_encrypted_media;
+mod testharness_file_system_access;
 mod testharness_fileapi;
 mod testharness_gamepad;
 mod testharness_html_infra;
@@ -39,9 +42,11 @@ mod testharness_media_recorder;
 mod testharness_media_source;
 mod testharness_mediasession;
 mod testharness_notifications;
+mod testharness_orientation_event;
 mod testharness_page_state;
 mod testharness_permissions;
 mod testharness_pointerlock;
+mod testharness_presentation_api;
 mod testharness_py_routes;
 mod testharness_scheduler;
 mod testharness_scroll_animations;
@@ -765,6 +770,21 @@ fn run_main() {
         }),
         "testharness-shape-detection" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_shape_detection::run_shape_detection_cases(wpt_root, filter)
+        }),
+        "testharness-compute-pressure" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_compute_pressure::run_compute_pressure_cases(wpt_root, filter)
+        }),
+        "testharness-orientation-event" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_orientation_event::run_orientation_event_cases(wpt_root, filter)
+        }),
+        "testharness-content-index" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_content_index::run_content_index_cases(wpt_root, filter)
+        }),
+        "testharness-file-system-access" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_file_system_access::run_file_system_access_cases(wpt_root, filter)
+        }),
+        "testharness-presentation-api" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_presentation_api::run_presentation_api_cases(wpt_root, filter)
         }),
         "testharness-webvtt" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_webvtt::run_webvtt_cases(wpt_root, filter)

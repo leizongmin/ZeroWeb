@@ -5392,6 +5392,64 @@ impl WebView {
                 }
             }),
         );
+        // 刀xo-objspv（wptfyi-network object-src blocked 簇）：主窗静态 object/embed
+        // object-src 检查点快照（shim part04 settle 扫描臂调用——解析产料直入树无
+        // 元素工厂检查点，img settle 扫描同点搭挂）。第 1 参＝元素 data/src 属性
+        // raw（空串＝无 url 形），第 2 参＝shim 扫描的现行 meta 政策串（\u{1e}
+        // join，同 `__zwCspImgCheckMeta` 形）。阻断返
+        // '1\u{1f}dir\u{1f}policy\u{1f}blockedURI' / 放行 '0'——violation 事件面
+        // 由 shim 消费 packed 经 `_zwFrameSrcDispatchViolation` 文档站
+        // setTimeout(0) FIFO 派发（frame-src 门同契约形）。空 url 形走
+        // `check_object_empty_url_with_meta_policies`（Chromium 形——空 url 只被
+        // 全拦形源列表拦，blockedURI 空串）；非空 url 先按 CSP3
+        // should-request-be-blocked 的 about: 空白页豁免放行
+        //（child-src/frame-src allowed-by-default 姊妹页 meta `object-src 'none'`
+        // + `data="about:blank"` 断言零 SPV），再走
+        // `check_object_with_meta_policies`（blockedURI＝resolve 后绝对形——svg
+        // foreignObject 页按 {{location}} 模板断言绝对串）。
+        // https://www.w3.org/TR/CSP3/#should-request-be-blocked
+        let obj_csp_ctx = self.config.csp_enforcement.then(|| self.security_context.clone());
+        let obj_page_url = std::sync::Arc::clone(&self.page_url_wire);
+        sandbox.register_callback(
+            "__zwCspObjectAllowed",
+            Box::new(move |args: &[String]| -> String {
+                let Some(ctx) = obj_csp_ctx.as_ref() else {
+                    return "0".to_string();
+                };
+                let raw = args.first().cloned().unwrap_or_default();
+                let meta_policies: Vec<String> = args
+                    .get(1)
+                    .map(|packed| {
+                        packed
+                            .split('\u{1e}')
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if raw.is_empty() {
+                    return match ctx.check_object_empty_url_with_meta_policies(&meta_policies) {
+                        Some(violation) => format!(
+                            "1\u{1f}{}\u{1f}{}\u{1f}",
+                            violation.effective_directive, violation.original_policy
+                        ),
+                        None => "0".to_string(),
+                    };
+                }
+                let page = obj_page_url.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let abs = zero_engine::resolve_document_url(&page, &raw);
+                if abs == "about:blank" || abs == "about:srcdoc" {
+                    return "0".to_string();
+                }
+                match ctx.check_object_with_meta_policies(&abs, &meta_policies) {
+                    Some(violation) => format!(
+                        "1\u{1f}{}\u{1f}{}\u{1f}{}",
+                        violation.effective_directive, violation.original_policy, violation.blocked_uri
+                    ),
+                    None => "0".to_string(),
+                }
+            }),
+        );
         // 刀uir-imgro（wptfyi-network img-src-redirect-upgrade-reporting 簇）：img
         // report-only 检查点（`__zwCspImgCheckReportOnly` 原生回调：RO meta 政策对
         // img 请求 URL 同构判定但不阻止装载——violation 由 shim 以
@@ -6506,13 +6564,31 @@ impl WebView {
                     // 写流产物 parse 期物化——刀sdprop2/3 同语义盖章面）。缺席 =
                     // '0' = 旧契约（动态 prepare 臂三参调用语义不变）。
                     let parser_inserted = args.get(3).is_some_and(|value| value == "1");
-                    match csp_inline_ctx.check_script(
-                        nonce_opt,
-                        hash.as_deref(),
-                        None,
-                        parser_inserted,
-                        creator_trusted,
-                    ) {
+                    // 刀cspreport（wptfyi-network blob-url 继承族）：wire arg 4 =
+                    // 帧继承政策原文槽（blob/data 载荷文档政策容器继承——shim
+                    // Face B 快照落 doc 槽透传）。在场走即席解析判定（jsnav3
+                    // `__zwCspJsUrlAllowed` 第 2 参先例同构——单文档通道主
+                    // SecurityContext 无帧政策）；缺席维持主窗政策链旧形零变化
+                    //（srcdoc 段主窗政策同源语义保持）。
+                    let frame_policy_raw = args.get(4).map(String::as_str).unwrap_or("");
+                    let violation = if !frame_policy_raw.is_empty() {
+                        let hash_slice: Vec<&str> = hash.as_deref().into_iter().collect();
+                        let policies = vec![(
+                            zero_security::ContentSecurityPolicy::parse(frame_policy_raw),
+                            frame_policy_raw.to_string(),
+                        )];
+                        csp_inline_ctx.check_script_in(
+                            &policies,
+                            nonce_opt,
+                            &hash_slice,
+                            None,
+                            parser_inserted,
+                            creator_trusted,
+                        )
+                    } else {
+                        csp_inline_ctx.check_script(nonce_opt, hash.as_deref(), None, parser_inserted, creator_trusted)
+                    };
+                    match violation {
                         None => "1".to_string(),
                         Some(violation) => {
                             // 刀spvsmp（script-sample 族）：sample 段随打包（'0\x1f' 打包

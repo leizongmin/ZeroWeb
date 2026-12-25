@@ -9,7 +9,7 @@ use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jstring};
 use jni::sys::{jbyteArray, jfloat};
 
 #[cfg(target_os = "android")]
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 #[cfg(target_os = "android")]
 use std::sync::{Mutex, OnceLock};
 #[cfg(target_os = "android")]
@@ -18,9 +18,10 @@ use zero_protocol::CompositorUiSurfaceInfo;
 use zero_protocol::IpcChannel;
 #[cfg(target_os = "android")]
 use zero_protocol::message::{
-    FetchParams, FetchResponseParams, FramePublishMode, ImageDecodeParams, ImeEventParams, ImeEventType, IpcMessage,
-    IpcMessageKind, KeyboardEventParams, KeyboardEventType, LoadHtmlParams, MouseEventParams, MouseEventType,
-    NavigateParams, ScrollEventParams, SetViewportParams,
+    FetchParams, FetchResponseParams, FramePublishMode, ImageDecodeParams, ImeEventParams, ImeEventType,
+    IpcColorScheme, IpcMessage, IpcMessageKind, KeyboardEventParams, KeyboardEventType, LoadHtmlParams,
+    MouseEventParams, MouseEventType, NavigateParams, ScrollEventParams, SetColorSchemeParams, SetViewportParams,
+    TabNavigateRequestParams,
 };
 
 const NATIVE_VERSION: &str = "ZeroWeb Android M2";
@@ -59,6 +60,10 @@ static ANDROID_PAGE_META: OnceLock<Vec<Mutex<Option<AndroidPageMeta>>>> = OnceLo
 static ANDROID_SECURITY: OnceLock<Mutex<zero_security::SecurityContext>> = OnceLock::new();
 #[cfg(target_os = "android")]
 static ANDROID_NAVIGATION_EPOCH: AtomicU64 = AtomicU64::new(1);
+/// 宿主上报的 prefers-color-scheme（P2：uimode 变化时 `nativeSetColorScheme` 写入，
+/// attach 尾随发送与广播共用；默认 Light 与 renderer 初值一致）。
+#[cfg(target_os = "android")]
+static ANDROID_COLOR_SCHEME_DARK: AtomicBool = AtomicBool::new(false);
 
 #[cfg(target_os = "android")]
 fn android_compositor() -> &'static Mutex<Option<AndroidCompositorTransport>> {
@@ -280,6 +285,47 @@ pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeGoForward(_env:
         JNI_FALSE,
         |did_navigate| if did_navigate { JNI_TRUE } else { JNI_FALSE },
     )
+}
+
+/// Reports whether the active tab can go back in its navigation history (R4a).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeCanGoBack(_env: JNIEnv, _class: JClass) -> jboolean {
+    facade::can_go_back().map_or(JNI_FALSE, |can| if can { JNI_TRUE } else { JNI_FALSE })
+}
+
+/// Reports whether the active tab can go forward in its navigation history (R4a).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeCanGoForward(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jboolean {
+    facade::can_go_forward().map_or(JNI_FALSE, |can| if can { JNI_TRUE } else { JNI_FALSE })
+}
+
+/// Reloads the active tab's current URL into the renderer without pushing a new
+/// shell history entry (R4a 恢复装载口)：attach 补导航/断连恢复/撤销恢复共用——
+/// 恢复场景的 URL 已是 shell 当前条目，重发导航只为 renderer 装载。
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeLoadActiveTab(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jboolean {
+    let outcome = match facade::active_tab_url() {
+        Ok(Some(url)) => {
+            #[cfg(target_os = "android")]
+            {
+                navigate_renderer(&url)
+            }
+            #[cfg(not(target_os = "android"))]
+            {
+                let _ = url;
+                Ok(())
+            }
+        }
+        Ok(None) => Err("active tab has no URL".to_string()),
+        Err(error) => Err(error),
+    };
+    outcome.map_or(JNI_FALSE, |_| JNI_TRUE)
 }
 
 /// Toggles the active page bookmark and persists the browser profile.
@@ -544,6 +590,17 @@ pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeAttachRenderer(
                     IpcMessageKind::TitleChanged(title) => {
                         let _ = facade::page_loaded(&title);
                     }
+                    IpcMessageKind::TabNavigateRequest(params) => {
+                        // 渲染端转交的导航（zero:// 内部页 GET，如欢迎页瓦片）：
+                        // 走地址栏同款管线（facade 记账 + renderer 装载），作用于活动标签。
+                        // facade 失败静默忽略（页面停留原状）；带 body 的请求渲染端不会
+                        // 转交，防御性跳过。
+                        if params.body.is_none() && facade::navigate(&params.url).is_ok() {
+                            if let Err(error) = navigate_renderer(&params.url) {
+                                tracing::warn!("android tab navigate request failed: {error}");
+                            }
+                        }
+                    }
                     _ => {}
                 }
             }
@@ -573,6 +630,16 @@ pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeAttachRenderer(
             url: Some("zero://android-renderer-smoke".to_string()),
             navigation_epoch: 1,
         }))
+    })
+    // 尾随发送当前颜色方案（桌面 attach_tab_renderer_tail_sends_current_color_scheme
+    // 同语义：新 renderer 进程拿到宿主最新 prefers-color-scheme 再等导航）
+    .and_then(|_| {
+        send_renderer_to_slot(
+            slot,
+            IpcMessageKind::SetColorScheme(SetColorSchemeParams {
+                scheme: current_color_scheme(),
+            }),
+        )
     });
     // 握手失败说明刚 attach 的 transport 已不可用：清除避免僵尸槽位。
     if handshake.is_err() {
@@ -651,6 +718,20 @@ fn navigate_renderer(url: &str) -> Result<(), String> {
     if !renderer_attached(slot) {
         return Err(format!("renderer slot {slot} is not attached"));
     }
+    // zero:// 内部页（R3）：renderer 网络栈无 zero:// 处理（fetch builder error），
+    // 由 browser 本地生成欢迎页 HTML 经 LoadHtml 装载——桌面 load_local_tab_url
+    // 分派语义（地址栏 zero://newtab 与渲染端 TabNavigateRequest 转交共用此口）。
+    if let Some(html) = facade::internal_page_html(url)? {
+        return send_renderer_to_slot(
+            slot,
+            IpcMessageKind::LoadHtml(LoadHtmlParams {
+                html,
+                css: None,
+                url: Some(url.to_string()),
+                navigation_epoch: epoch,
+            }),
+        );
+    }
     send_renderer_to_slot(
         slot,
         IpcMessageKind::Navigate(NavigateParams {
@@ -659,6 +740,45 @@ fn navigate_renderer(url: &str) -> Result<(), String> {
             navigation_epoch: epoch,
         }),
     )
+}
+
+/// 宿主上报 prefers-color-scheme 并广播到所有已附着 renderer 槽（P2：uimode
+/// 变化时 Kotlin 调用；桌面 tab_manager.set_color_scheme 的 Android 对应面）。
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeSetColorScheme(
+    _env: JNIEnv,
+    _class: JClass,
+    dark: jboolean,
+) -> jboolean {
+    ANDROID_COLOR_SCHEME_DARK.store(dark == JNI_TRUE, Ordering::Relaxed);
+    broadcast_color_scheme();
+    JNI_TRUE
+}
+
+#[cfg(target_os = "android")]
+fn current_color_scheme() -> IpcColorScheme {
+    if ANDROID_COLOR_SCHEME_DARK.load(Ordering::Relaxed) {
+        IpcColorScheme::Dark
+    } else {
+        IpcColorScheme::Light
+    }
+}
+
+/// 广播当前颜色方案到所有已附着槽（多进程 backend set_color_scheme 的广播语义）。
+/// 单槽发送失败不阻断其余槽：transport 已坏的槽由其 reader 线程按 EOF 清理。
+#[cfg(target_os = "android")]
+fn broadcast_color_scheme() {
+    let params = SetColorSchemeParams {
+        scheme: current_color_scheme(),
+    };
+    for slot in 0..facade::RENDERER_SLOT_COUNT {
+        if renderer_attached(slot)
+            && send_renderer_to_slot(slot, IpcMessageKind::SetColorScheme(params.clone())).is_err()
+        {
+            tracing::warn!("android color scheme broadcast failed on slot {slot}");
+        }
+    }
 }
 
 #[cfg(target_os = "android")]

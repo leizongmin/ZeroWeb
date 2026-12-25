@@ -760,6 +760,41 @@ shards:
     fetch: "fetch-wpt-shape-detection"
     fetch_scripts: ""
     time_limit: 900
+  # 2026-12-25：W3C Compute Pressure Level 1（compute-pressure/ 语料；
+  # PressureObserver / PressureRecord + testdriver 虚拟压力源）。
+  - name: compute-pressure
+    suites: "compute-pressure"
+    fetch: "fetch-wpt-compute-pressure"
+    fetch_scripts: ""
+    time_limit: 900
+  # 2026-12-25：Device Orientation and Motion（orientation-event/ 语料；
+  # DeviceMotionEvent / DeviceOrientationEvent + 虚拟传感器事件桥）。
+  - name: orientation-event
+    suites: "orientation-event"
+    fetch: "fetch-wpt-orientation-event"
+    fetch_scripts: ""
+    time_limit: 900
+  # 2026-12-25：WICG Content Index API（content-index/ 语料；
+  # ContentIndex / ServiceWorkerRegistration.index）。
+  - name: content-index
+    suites: "content-index"
+    fetch: "fetch-wpt-content-index"
+    fetch_scripts: ""
+    time_limit: 900
+  # 2026-12-25：WICG File System Access API（file-system-access/ 语料；
+  # show*Picker 参数校验 + FileSystemHandle 权限查询扩展）。
+  - name: file-system-access
+    suites: "file-system-access"
+    fetch: "fetch-wpt-file-system-access"
+    fetch_scripts: ""
+    time_limit: 900
+  # 2026-12-25：W3C Presentation API（presentation-api/ 语料；
+  # PresentationRequest 校验 + Navigator.presentation + sandbox allow-presentation）。
+  - name: presentation-api
+    suites: "presentation-api"
+    fetch: "fetch-wpt-presentation-api"
+    fetch_scripts: ""
+    time_limit: 900
   # 2026-12-24：W3C WebVTT（webvtt/ API/解析 74 测试页，251 子测分母）。
   - name: webvtt
     suites: "webvtt"

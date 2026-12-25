@@ -4862,6 +4862,9 @@
         // `typedef Window WindowProxy` 归一。win own 集零变，枚举/索引语义零扰）。
         get: function () {
           var w = _r115WinRef;
+          if (w && typeof globalThis.__zwFrameInactive === 'function') {
+            try { if (globalThis.__zwFrameInactive(w)) return null; } catch (_eDvInact) {}
+          }
           if (w && typeof globalThis.Window === 'function'
               && !(w instanceof globalThis.Window)) {
             try { Object.setPrototypeOf(w, globalThis.Window.prototype); } catch (_e140DV) {}
@@ -9260,6 +9263,23 @@
             } catch (_eJsNav3) {}
             return;
           }
+          // 刀cspreport（wptfyi-network blob-url 继承族）：location.href =
+          // blob:/data: 直达装载臂——aux 弹窗自导航语境（_proxyCache 键缺席＝旧
+          // reload 臂静默吞，blob-url-in-main-window-self-navigate-inherits 弹窗
+          // 链根因）与帧 proxy 在场形一并覆盖。原串直传不规范化（blob: URL 已
+          // 绝对；iframeResolveHistoryUrl 的 opaque-path 序列化变形会错开 Face B
+          // 政策快照键 `_zwBlobPolicyStore[原串]`，jsnav3 判例同源）；装载臂 Face
+          // B 截取（_zwLocalWire43）→ 政策继承快照（_zwLocalCspSnap）→ 内联门
+          // blob/data 域阻断（本刀门扩）→ SPV→report 投递（part06 派发点）。
+          if (_rlRaw3.length >= 5 && (_rlRaw3.slice(0, 5).toLowerCase() === 'blob:'
+              || _rlRaw3.slice(0, 5).toLowerCase() === 'data:')
+              && typeof _zwLoadIframeEntry === 'function') {
+            try {
+              _zwLoadIframeEntry(frameKey, String(v),
+                { viaNavigation: true, __zwChildNav: true });
+            } catch (_eLocBlobNav) {}
+            return;
+          }
           if (frame && typeof globalThis.__zw_reload_iframe === 'function') {
             // viaNavigation：子发起导航不经「process the iframe attributes」，即使
             // srcdoc 属性仍在场也按 URL 取资源（about:srcdoc 只由属性处理路径服务）。
@@ -10888,6 +10908,88 @@
       CharacterData: globalThis.CharacterData,
       Event: globalThis.Event,
       DOMException: globalThis.DOMException,
+      DeviceMotionEvent: (function () {
+        var _oeApi = globalThis.__zwOrientationEventInternal;
+        if (!_oeApi || typeof _oeApi.makeFrameCtor !== 'function') return globalThis.DeviceMotionEvent;
+        var _oeFk = frameKey;
+        return _oeApi.makeFrameCtor(function () {
+          var _oeE = _oeFk ? _iframeDocCache[_oeFk] : null;
+          return !!(_oeE && !_oeE._zwSwDestroyed && (!_oeE.win || _oeE.win === win));
+        }, 'motion');
+      })(),
+      DeviceOrientationEvent: (function () {
+        var _oeApi = globalThis.__zwOrientationEventInternal;
+        if (!_oeApi || typeof _oeApi.makeFrameCtor !== 'function') return globalThis.DeviceOrientationEvent;
+        var _oeFk = frameKey;
+        return _oeApi.makeFrameCtor(function () {
+          var _oeE = _oeFk ? _iframeDocCache[_oeFk] : null;
+          return !!(_oeE && !_oeE._zwSwDestroyed && (!_oeE.win || _oeE.win === win));
+        }, 'orientation');
+      })(),
+      showOpenFilePicker: (globalThis.__zwFileSystemAccessInternal &&
+        typeof globalThis.__zwFileSystemAccessInternal.showOpenFilePicker === 'function')
+        ? globalThis.__zwFileSystemAccessInternal.showOpenFilePicker : globalThis.showOpenFilePicker,
+      showSaveFilePicker: (globalThis.__zwFileSystemAccessInternal &&
+        typeof globalThis.__zwFileSystemAccessInternal.showSaveFilePicker === 'function')
+        ? globalThis.__zwFileSystemAccessInternal.showSaveFilePicker : globalThis.showSaveFilePicker,
+      showDirectoryPicker: (globalThis.__zwFileSystemAccessInternal &&
+        typeof globalThis.__zwFileSystemAccessInternal.showDirectoryPicker === 'function')
+        ? globalThis.__zwFileSystemAccessInternal.showDirectoryPicker : globalThis.showDirectoryPicker,
+      // W3C Presentation API（part70）：sandboxed iframe 无 allow-presentation 时
+      // PresentationRequest 构造抛 SecurityError（WPT presentation-api
+      // PresentationRequest_sandboxing_error/success）。有指令则转发主构造器。
+      PresentationRequest: (function () {
+        var _prMainW = globalThis.PresentationRequest;
+        if (typeof _prMainW !== 'function') return undefined;
+        function IframePresentationRequest() {
+          var _prSb = flags || null;
+          try {
+            if (typeof _zwIframeSandboxFlags === 'function') {
+              var _prParsedSb = _zwIframeSandboxFlags(frameKey);
+              if (_prParsedSb && _prParsedSb.sandboxed) _prSb = _prParsedSb;
+            }
+          } catch (_ePrSb) {}
+          if (_prSb && _prSb.sandboxed && !_prSb.allowPresentation) {
+            var _prDomEx = globalThis.DOMException;
+            if (typeof _prDomEx === 'function') {
+              throw new _prDomEx(
+                "Failed to construct 'PresentationRequest': The frame is sandboxed and the 'allow-presentation' permission is not granted.",
+                'SecurityError');
+            }
+            var _prErr = new Error('SecurityError');
+            _prErr.name = 'SecurityError';
+            throw _prErr;
+          }
+          return Reflect.construct(_prMainW, arguments, _prMainW);
+        }
+        try {
+          IframePresentationRequest.prototype = _prMainW.prototype;
+          Object.defineProperty(IframePresentationRequest, 'prototype', {
+            value: _prMainW.prototype, writable: false, enumerable: false, configurable: false
+          });
+          Object.defineProperty(IframePresentationRequest, 'name', { value: 'PresentationRequest', configurable: true });
+          Object.defineProperty(IframePresentationRequest, 'length', { value: 1, configurable: true });
+        } catch (_ePrWrap) {}
+        return IframePresentationRequest;
+      })(),
+      // W3C Compute Pressure（part66）：iframe realm 面 PressureObserver 仅在
+      // attached/fully active 帧暴露；detached 帧读回 undefined（WPT
+      // compute_pressure_detached_iframe 断言），构造函数绑定帧活性以拒绝对
+      // detached frame 的 observe（NotSupportedError）。
+      get PressureObserver() {
+        var _cpEntryW = frameKey ? _iframeDocCache[frameKey] : null;
+        if (!_cpEntryW || _cpEntryW._zwSwDestroyed) return undefined;
+        if (!_cpEntryW._zwPressureObserverCtor) {
+          var _cpApiW = globalThis.__zwComputePressureInternal;
+          if (!_cpApiW || typeof _cpApiW.makeFrameConstructor !== 'function') return undefined;
+          var _cpFk = frameKey;
+          _cpEntryW._zwPressureObserverCtor = _cpApiW.makeFrameConstructor(function () {
+            var _cpNow = _cpFk ? _iframeDocCache[_cpFk] : null;
+            return !!(_cpNow && !_cpNow._zwSwDestroyed && (!_cpNow.win || _cpNow.win === win));
+          });
+        }
+        return _cpEntryW._zwPressureObserverCtor;
+      },
       // R373（js-dom M4/DC-3）：AbortSignal/AbortController 转发（fetch 中止域的 realm
       // 面——WPT dom/abort 的 `iframe.contentWindow.AbortSignal.abort()/.timeout()`
       // 旧 undefined：iframe win 字面量无此名）。AbortSignal 用 **per-realm 包装**：
@@ -34946,6 +35048,18 @@
     // TextDetector 与测试 mock。
     if (globalThis.__zwShapeDetectionInternal && typeof globalThis.__zwShapeDetectionInternal.attachWorkerContext === 'function') {
       try { globalThis.__zwShapeDetectionInternal.attachWorkerContext(wctx); } catch (_eZwShapeDetectionW) {}
+    }
+    // W3C Compute Pressure（part66）：worker 面 PressureObserver / PressureRecord。
+    if (globalThis.__zwComputePressureInternal && typeof globalThis.__zwComputePressureInternal.attachWorkerContext === 'function') {
+      try { globalThis.__zwComputePressureInternal.attachWorkerContext(wctx); } catch (_eZwComputePressureW) {}
+    }
+    // WICG Content Index（part68）：worker 面 ContentIndex。
+    if (globalThis.__zwContentIndexInternal && typeof globalThis.__zwContentIndexInternal.attachWorkerContext === 'function') {
+      try { globalThis.__zwContentIndexInternal.attachWorkerContext(wctx); } catch (_eZwContentIndexW) {}
+    }
+    // WICG File System Access（part69）：worker 面 FileSystemHandle 权限扩展。
+    if (globalThis.__zwFileSystemAccessInternal && typeof globalThis.__zwFileSystemAccessInternal.attachWorkerContext === 'function') {
+      try { globalThis.__zwFileSystemAccessInternal.attachWorkerContext(wctx); } catch (_eZwFileSystemAccessW) {}
     }
     // WICG Prioritized Task Scheduling（https://wicg.github.io/scheduling-apis/）：
     // worker 独立 [Replaceable] scheduler 实例。

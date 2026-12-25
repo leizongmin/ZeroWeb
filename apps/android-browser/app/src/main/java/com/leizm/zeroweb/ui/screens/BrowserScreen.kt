@@ -69,6 +69,7 @@ internal fun BrowserScreen(
     tabThumbnails: Map<Long, ImageBitmap>,
     onNavigate: (String) -> Unit,
     onGoForward: () -> Unit,
+    onReload: () -> Unit,
     onNewTab: () -> Unit,
     onRestoreClosedTab: (String) -> Unit,
     onSelectTab: (Long) -> Unit,
@@ -114,7 +115,7 @@ internal fun BrowserScreen(
                 onOpenOverview = { page = BrowserPage.OVERVIEW },
                 onNewTab = onNewTab,
                 onToggleBookmark = onToggleBookmark,
-                onRefreshPage = { activeTab?.url?.let(onNavigate) },
+                onReloadPage = onReload,
                 onPageScroll = onPageScroll,
                 onPageTap = onPageTap,
                 onPageInputViewCreated = onPageInputViewCreated,
@@ -209,6 +210,7 @@ internal fun BrowserScreen(
                 readyServiceCount = readyServiceCount,
                 nativeVersion = nativeVersion,
                 keyboardRequested = keyboardRequested,
+                canGoForward = snapshot.canGoForward,
                 onGoForward = {
                     showMenu = false
                     onGoForward()
@@ -257,7 +259,7 @@ private fun BrowsePane(
     onOpenOverview: () -> Unit,
     onNewTab: () -> Unit,
     onToggleBookmark: () -> Unit,
-    onRefreshPage: () -> Unit,
+    onReloadPage: () -> Unit,
     onPageScroll: (Float) -> Unit,
     onPageTap: (Float, Float) -> Unit,
     onPageInputViewCreated: (PageInputView) -> Unit,
@@ -273,7 +275,7 @@ private fun BrowsePane(
             bookmarked = snapshot.bookmarked,
             isLoading = isLoading,
             onOpenInput = onOpenUrlInput,
-            onRefresh = onRefreshPage,
+            onRefresh = onReloadPage,
             onToggleBookmark = onToggleBookmark,
             modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 6.dp),
         )
@@ -289,12 +291,13 @@ private fun BrowsePane(
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         ) {
             // 下拉刷新（material3 PullToRefreshBox，BOM 2025.12.01 含 1.3+ 稳定 API）。
-            // FIXME(桥上无 nativeReload / 无页首滚动位置 API)：刷新复用「重导航当前 URL」
-            // 通路（与地址药丸刷新一致）；且预览帧上的页面拖拽手势优先消费，刷新手势
-            // 仅在视口无预览帧时可触发，待 nativeReload + 滚动位置接口接入后完善门控。
+            // 刷新走恢复装载口 nativeLoadActiveTab（重发当前 URL，不推重复历史条目
+            // ——桌面 refresh 同语义）。FIXME(无页首滚动位置 API)：预览帧上的页面拖拽
+            // 手势优先消费，刷新手势仅在视口无预览帧时可触发，待滚动位置接口接入后
+            // 完善门控。
             PullToRefreshBox(
                 isRefreshing = isLoading,
-                onRefresh = onRefreshPage,
+                onRefresh = onReloadPage,
                 modifier = Modifier.fillMaxSize(),
                 contentAlignment = Alignment.Center,
             ) {

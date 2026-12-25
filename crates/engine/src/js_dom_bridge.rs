@@ -9368,6 +9368,26 @@ pub fn generate_js_dom_shim() -> &'static str {
         // BarcodeDetector / TextDetector 与 Shape Detection 测试 mock）。
         // https://wicg.github.io/shape-detection-api/
         s.push_str(include_str!("js_dom_shim/part65-shape-detection.js"));
+        // part66（2026-12-25）：W3C Compute Pressure Level 1（PressureObserver /
+        // PressureRecord / 虚拟压力源 testdriver 后端）。
+        // https://w3c.github.io/compute-pressure/
+        s.push_str(include_str!("js_dom_shim/part66-compute-pressure.js"));
+        // part67（2026-12-25）：Device Orientation and Motion（DeviceMotionEvent /
+        // DeviceOrientationEvent / requestPermission 与虚拟传感器事件桥）。
+        // https://w3c.github.io/deviceorientation/
+        s.push_str(include_str!("js_dom_shim/part67-orientation-event.js"));
+        // part68（2026-12-25）：WICG Content Index API（ContentIndex /
+        // ServiceWorkerRegistration.index）。
+        // https://wicg.github.io/content-index/spec/
+        s.push_str(include_str!("js_dom_shim/part68-content-index.js"));
+        // part69（2026-12-25）：WICG File System Access API（FileSystemHandle
+        // permissions + window picker methods + DataTransferItem）。
+        // https://wicg.github.io/file-system-access/
+        s.push_str(include_str!("js_dom_shim/part69-file-system-access.js"));
+        // part70（2026-12-25）：W3C Presentation API（Navigator.presentation +
+        // PresentationRequest/Connection/Receiver + sandbox allow-presentation）。
+        // https://w3c.github.io/presentation-api/
+        s.push_str(include_str!("js_dom_shim/part70-presentation-api.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

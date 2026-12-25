@@ -1003,6 +1003,7 @@ mod tests {
             http_cache_py_stash: std::sync::Arc::default(),
             secfeat_stash: std::sync::Arc::clone(&stash),
             metadata_stash: std::sync::Arc::default(),
+            report_stash: std::sync::Arc::default(),
             case_cache: std::sync::Arc::new(std::sync::Mutex::new(zero_net::HttpCache::new())),
         };
         (ctx, stash)

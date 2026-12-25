@@ -2283,6 +2283,13 @@ fn apply_dom_snapshot_arm(
         refresh_worker_native_dom_source(sandbox, &html, native_installed);
         *snap = html;
     }
+    // JHD 影子重建（js-heap-dom-rfc §5.5 迁移期并存）：每次快照换代以当前 html
+    // 重建 JHD 树——影子对照验证域等价性；页面仍用 shim document，零行为影响。
+    if zero_engine::js_dom_jhd::jhd_enabled()
+        && let Err(e) = sandbox.execute("__jhdBootstrapFromHost();")
+    {
+        tracing::warn!(error = %e, "JHD shadow bootstrap failed");
+    }
     // js-dom R384 不变式（github home exc1 根因修复，2026-10-09）：跨代际全量
     // native install（上臂 `refresh_worker_native_dom_source` 走 install 分支）
     // 之后**重申 shim HTMLElement ctor 桥**。native install 无条件
@@ -2783,6 +2790,16 @@ fn js_worker_main(
     // 默认关零变化；context 重建重装载处同款（下方 ResetDocumentState 臂）。
     if native_route_enabled() {
         let _ = sandbox.execute("globalThis.__ZW_NATIVE_ROUTE = 1;");
+    }
+    // JHD 影子装载前置（js-heap-dom-rfc §5.5 迁移期并存形态）：kernel 装载 + host
+    // 桥回调注册；页面仍用 shim document，JHD 树经 `__jhdBootstrapFromHost` 每次
+    // 快照换代重建（apply_dom_snapshot_arm）——影子对照验证域等价性。默认关。
+    if zero_engine::js_dom_jhd::jhd_enabled() {
+        let _ = sandbox.execute("globalThis.__ZW_JHD = 1;");
+        if let Err(e) = sandbox.execute(zero_engine::js_dom_jhd::kernel_script()) {
+            tracing::error!("JHD kernel init failed: {e}");
+        }
+        zero_engine::js_dom_jhd::install_jhd_host_bridge(&mut *sandbox, &dom_html);
     }
     let shim = generate_js_dom_shim();
     if let Err(e) = sandbox.execute(shim) {
@@ -7801,6 +7818,45 @@ mod tests {
             "setter 后 select.value 应为 c"
         );
         worker.shutdown();
+    }
+
+    #[test]
+    fn renderer_js_worker_jhd_shadow_bootstrap_wiring() {
+        // JHD 影子接线（js-heap-dom-rfc §5.5 迁移期并存形态）：ZW_JHD=1 时 kernel
+        // 装载 + 每次快照换代影子重建——`__jhdDoc()` 返回 JHD 树且 body 形态正确；
+        // 页面 shim document 照常（零行为影响）。env_guard 持锁防并行 env 串扰。
+        let _guard = env_guard();
+        // 前置清残留（并行 env_guard 串行化下安全）
+        unsafe { std::env::remove_var("ZW_JHD") };
+        let mut worker_off = RendererJsWorker::spawn(96);
+        worker_off.set_dom_snapshot("<html><body id='off'></body></html>", "about:blank");
+        assert_eq!(
+            worker_off.execute_script_direct("String(globalThis.__jhdDoc)").unwrap(),
+            "undefined",
+            "ZW_JHD 未设：kernel 不装载（零变化守卫）"
+        );
+        worker_off.shutdown();
+
+        unsafe { std::env::set_var("ZW_JHD", "1") };
+        let mut worker = RendererJsWorker::spawn(97);
+        worker.set_dom_snapshot(
+            "<html><body id='jhd-p1'><div id='d1'>t</div></body></html>",
+            "about:blank",
+        );
+        assert_eq!(
+            worker
+                .execute_script_direct(
+                    "var j = globalThis.__jhdDoc; \
+                     (typeof j === 'function' && j() && j().body) ? \
+                     j().body.tagName + '/' + j().body.id + '/' + j().body.children.length + '/' + \
+                     String(j().getElementById('d1') !== null) : 'kernel-missing'"
+                )
+                .unwrap(),
+            "BODY/jhd-p1/1/true",
+            "ZW_JHD=1：影子 JHD 树随快照装载（body 形态 + idIndex）"
+        );
+        worker.shutdown();
+        unsafe { std::env::remove_var("ZW_JHD") };
     }
 
     #[test]

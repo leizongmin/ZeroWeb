@@ -25,6 +25,9 @@ data class BrowserDownload(val id: Long, val filename: String, val url: String, 
 data class BrowserSnapshot(
     val activeTabId: Long?,
     val activeRendererSlot: Int?,
+    /** 活动标签是否可后退/前进（Rust Tab::can_go_back/can_go_forward，导航按钮启用态）。 */
+    val canGoBack: Boolean,
+    val canGoForward: Boolean,
     val tabs: List<BrowserTab>,
     val bookmarked: Boolean,
     val bookmarkCount: Int,
@@ -36,7 +39,7 @@ data class BrowserSnapshot(
 ) {
     companion object {
         fun empty() =
-            BrowserSnapshot(null, null, emptyList(), false, 0, 0, 0, emptyList(), emptyList(), emptyList())
+            BrowserSnapshot(null, null, false, false, emptyList(), false, 0, 0, 0, emptyList(), emptyList(), emptyList())
 
         fun fromJson(raw: String): BrowserSnapshot {
             val json = JSONObject(raw)
@@ -45,6 +48,8 @@ data class BrowserSnapshot(
             return BrowserSnapshot(
                 activeTabId = if (json.isNull("activeTabId")) null else json.getLong("activeTabId"),
                 activeRendererSlot = if (json.isNull("activeRendererSlot")) null else json.getInt("activeRendererSlot"),
+                canGoBack = json.optBoolean("canGoBack"),
+                canGoForward = json.optBoolean("canGoForward"),
                 tabs = List(tabs.length()) { index ->
                     val tab = tabs.getJSONObject(index)
                     BrowserTab(

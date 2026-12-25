@@ -3019,6 +3019,41 @@ fetch-wpt-shape-detection:
 testharness-shape-detection: target-disk-guard fetch-wpt-shape-detection target/test-guard zero-wpt-runner-release
 	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-shape-detection $(if $(FILTER),$(FILTER),)
 
+# W3C Compute Pressure Level 1（compute-pressure/ 语料，PressureObserver 与测试虚拟压力源）。
+fetch-wpt-compute-pressure:
+	bash tests/wpt-runner/scripts/fetch-compute-pressure-subset.sh
+
+testharness-compute-pressure: target-disk-guard fetch-wpt-compute-pressure target/test-guard zero-wpt-runner-release
+	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-compute-pressure $(if $(FILTER),$(FILTER),)
+
+# Device Orientation and Motion（orientation-event/ 语料，DeviceMotion/OrientationEvent + 虚拟传感器事件）。
+fetch-wpt-orientation-event:
+	bash tests/wpt-runner/scripts/fetch-orientation-event-subset.sh
+
+testharness-orientation-event: target-disk-guard fetch-wpt-orientation-event target/test-guard zero-wpt-runner-release
+	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-orientation-event $(if $(FILTER),$(FILTER),)
+
+# WICG Content Index API（content-index/ 语料，ContentIndex / ServiceWorkerRegistration.index）。
+fetch-wpt-content-index:
+	bash tests/wpt-runner/scripts/fetch-content-index-subset.sh
+
+testharness-content-index: target-disk-guard fetch-wpt-content-index target/test-guard zero-wpt-runner-release
+	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-content-index $(if $(FILTER),$(FILTER),)
+
+# WICG File System Access API（file-system-access/ 语料，picker 校验 + handle 权限扩展）。
+fetch-wpt-file-system-access:
+	bash tests/wpt-runner/scripts/fetch-file-system-access-subset.sh
+
+testharness-file-system-access: target-disk-guard fetch-wpt-file-system-access target/test-guard zero-wpt-runner-release
+	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-file-system-access $(if $(FILTER),$(FILTER),)
+
+# W3C Presentation API（presentation-api/ 语料，controlling-ua 校验/idlharness/sandboxing）。
+fetch-wpt-presentation-api:
+	bash tests/wpt-runner/scripts/fetch-presentation-api-subset.sh
+
+testharness-presentation-api: target-disk-guard fetch-wpt-presentation-api target/test-guard zero-wpt-runner-release
+	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-presentation-api $(if $(FILTER),$(FILTER),)
+
 # W3C WebVTT（webvtt/ API/解析测试 + VTTRegion/VTTCue）。
 fetch-wpt-webvtt:
 	bash tests/wpt-runner/scripts/fetch-webvtt-subset.sh

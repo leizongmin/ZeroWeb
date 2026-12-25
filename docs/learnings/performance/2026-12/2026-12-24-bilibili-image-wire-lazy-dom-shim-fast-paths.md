@@ -649,3 +649,20 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **段形状**：seg0 [47-2068ms] 146 ticks/96% rust（renderer bootstrap + shim 装载，轻忙 7%）→ seg1 [2068-4088ms] **仅 5 ticks（连接/网络空窗 ~2s）** → seg2 [4088-6108ms] 274 ticks/81% native（导航开始 + 网络 + HTML parse）→ **seg3 [6108-8128ms] 838 ticks 峰值 + seg4 [8128-10149ms] 873 ticks 峰值（bundle 执行主段，43% 忙度：页面 JS baseline IC 密集 + rust wire 处理）** → seg5 [10149-12169ms] 336 ticks（`_zwDecodeBytesPrefix`/`_zw_utf8_decode_state` settle 资源 decode）→ seg6/7 递减 settle 尾。
 - **load 关键路径钉段**：load 事件 ≈ 导航（seg2 起点 ~4100ms epoch）+ ~4000ms ≈ seg3/4 边界——**bundle 执行段（seg3+seg4，1711 ticks）确认为 load 窗主体**，构成 = 页面 JS 执行（IC 密集 baseline）+ rust wire 处理。bootstrap 段（seg0）轻忙非大头；网络空窗 seg1 ~2s 与既有「网络 0.5s + 连接 setup」一致（renderer isolate 先于导航创建）。
 - **决策含义**：三块结构性构成中，**bundle 执行（页面 JS + GC + wire）主导 load 窗**；io_rect/query 域（settle 窗更重）不在 load 关键路径前列——结构性投资优先级应为 ①bundle/GC 域 ②解析器 ③布局读域（settle/交互收益为主）。段级证据入档供路径定夺。
+## 追加：JHD P2 收口——bilibili 真页影子等价抽样 PASS（2026-12-25）
+
+- **抽样**（真页 ZW_JHD=1 影子并存形态，bench_cdp 11s 协议 + CDP evaluate 三面对比）：**elements JHD 2262 = shim 2262（0% 差）**；id 身份抽样 **14/14 全命中**（shim `[id]` 枚举前 30 → JHD getElementById 对位）；title 文本匹配 ✓（25/25 字符）。loadMs 4237（影子并存零行为影响确认——页面完整渲染，snapshots elements=2260 与影子计数同源量级）。
+- **域状态**：D0 内核/D1 树写（双树物化）/D2 attributes/D3 查询（本地走查）/D4 text+HTML（双 parse 物化）五域落地，钉测 8/8；dom-bench 直字段读 0.6ms（RFC §8 <20ms 标尺达成，~300x 收敛）。
+- **P3 前瞻**：events/CE/MO 域（D5-D7）——页面事件派发面是 flip 前最大缺口；ZW_JHD 视角 flip 评估仍需 D5+ 域覆盖与多窗 A/B（RFC §6.1 P5）。
+## 追加：JHD 影子等价抽样扩展到 classList/style/事件面——六面全 PASS（flip 评估前置达成）（2026-12-25）
+
+- **扩展抽样**（真页 ZW_JHD=1 影子并存 + 影子对象上 round-trip 操作——页面无感）：基础三面（elements 1657=1657/0% 差、id 11/11、title ✓）+ **classList round-trip PASS**（add/contains/remove/className 反射/还原）+ **style face PASS**（setProperty/getPropertyValue/attr 串反射/removeProperty）+ **事件面 PASS**（两相序 body-cap→target 合并→body-bub + this/target 语义）。
+- **行为面缺口清单（flip 评估输入）首项实锤即修**：`firstElementChild`/`lastElementChild` getter 缺失（影子抽样 no-el 暴露）——D1 面补齐。事件面判据修正一处：target 阶段 capture listener 合并触发为 spec 正确行为（初版误标 wrong）。
+- **flip 评估状态**：六面等价 PASS 后，D0-D8+D7CE 域覆盖的 JHD kernel 在真页影子形态下功能等价确认。flip 前剩余缺口：D9 接口表（具体接口 instanceof）/forms/tables 长尾域——flip 试点风险评估的输入（RFC §6.1 P5）。
+## 追加：JHD flip 评估窗 1——功能可行确认 + loadMs 无即时收敛（多窗 1/3）（2026-12-25）
+
+- **形态澄清**：P1 影子接线的 `__jhdBootstrap` 已含 `globalThis.document = doc` 覆盖——**ZW_JHD=1 影子模式即 flip 事实形态**（页面 document = JhdDocument；shim 的 window 面基底保留）。上轮真页跑（elements 2260 完整渲染）即 flip 形态实证。
+- **窗 1 A/B**（同批交错 4 SHIM + 4 JHD，fresh profile）：SHIM 中位 **4060ms**（3880-4159）vs JHD 中位 **4123ms**（4102-4178）——Δ **+63ms**（JHD 略慢，散布带内）。
+- **判定**：①JHD document flip **功能可行**（bilibili 完整加载、bench 校验门过——97 missing 清零后的行为面足够页面主流程）；②loadMs **无即时收敛**——DOM 读税（0.6ms/200k vs 186ms wire）的微观收益在真页 load 窗的实际份额远低于 RFC §8 预估（-1.5s 量级预期**未兑现**）；③JHD 略慢的可能成分：精简行为面在某些页面路径的 fallback/额外走查——需 P3 后续域（D5 事件源/D9 长尾）补齐后复测。
+- **多窗纪律**：窗 1/3 完成；窗 2/3 需不同时段复测（跨批漂移带 ±1.1s 教训）。三窗收敛结论一致后才可定谳 flip 的 loadMs 效应。**诚实边界：RFC §8 的 -1.5s 量级预期在窗 1 被否定**——load 窗构成（bundle 执行/网络/渲染）主导，DOM 读操作非关键路径主体（与段级分解 seg3+4 结论一致）。
+- **战略含义**：JHD 路线的价值重定位——**架构收敛性验证已完成**（JS 堆 DOM 可行、等价、可维护），loadMs 收敛需要交互期/读密集场景红利（IO observer/框架轮询/SPA 路由切换——settle 窗与运行时），或配合渲染管线（阶段 3）的网络/解析深化。flip 生产决策建议**缓行**（无 loadMs 收敛论据 + 行为面长尾风险）。
