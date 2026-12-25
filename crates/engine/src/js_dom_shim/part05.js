@@ -9253,6 +9253,23 @@
             } catch (_eJsNav3) {}
             return;
           }
+          // 刀cspreport（wptfyi-network blob-url 继承族）：location.href =
+          // blob:/data: 直达装载臂——aux 弹窗自导航语境（_proxyCache 键缺席＝旧
+          // reload 臂静默吞，blob-url-in-main-window-self-navigate-inherits 弹窗
+          // 链根因）与帧 proxy 在场形一并覆盖。原串直传不规范化（blob: URL 已
+          // 绝对；iframeResolveHistoryUrl 的 opaque-path 序列化变形会错开 Face B
+          // 政策快照键 `_zwBlobPolicyStore[原串]`，jsnav3 判例同源）；装载臂 Face
+          // B 截取（_zwLocalWire43）→ 政策继承快照（_zwLocalCspSnap）→ 内联门
+          // blob/data 域阻断（本刀门扩）→ SPV→report 投递（part06 派发点）。
+          if (_rlRaw3.length >= 5 && (_rlRaw3.slice(0, 5).toLowerCase() === 'blob:'
+              || _rlRaw3.slice(0, 5).toLowerCase() === 'data:')
+              && typeof _zwLoadIframeEntry === 'function') {
+            try {
+              _zwLoadIframeEntry(frameKey, String(v),
+                { viaNavigation: true, __zwChildNav: true });
+            } catch (_eLocBlobNav) {}
+            return;
+          }
           if (frame && typeof globalThis.__zw_reload_iframe === 'function') {
             // viaNavigation：子发起导航不经「process the iframe attributes」，即使
             // srcdoc 属性仍在场也按 URL 取资源（about:srcdoc 只由属性处理路径服务）。

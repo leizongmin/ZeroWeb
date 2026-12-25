@@ -186,7 +186,32 @@ impl SecurityContext {
         parser_inserted: bool,
         creator_trusted: bool,
     ) -> Option<CspViolation> {
-        for (policy, original) in &self.enforced_csp {
+        self.check_script_in(
+            &self.enforced_csp,
+            nonce,
+            inline_hashes,
+            resolved_url,
+            parser_inserted,
+            creator_trusted,
+        )
+    }
+
+    /// 刀cspreport（wptfyi-network blob-url 继承族）：即席政策面 script 检查点
+    /// ——判定链与文档级通道逐字同构，政策源换透传列表（blob/data 载荷文档
+    /// 政策容器继承落 shim 槽、宿主主窗通道无该政策，jsnav3
+    /// `__zwCspJsUrlAllowed` 即席解析先例同构；`__zwCspInlineScriptAllowed`
+    /// 第 5 wire 参透传消费）。`policies` 条目 = (解析政策, 原始政策串)，同
+    /// [`Self::enforced_csp`] 形。
+    pub fn check_script_in(
+        &self,
+        policies: &[(ContentSecurityPolicy, String)],
+        nonce: Option<&str>,
+        inline_hashes: &[&str],
+        resolved_url: Option<&str>,
+        parser_inserted: bool,
+        creator_trusted: bool,
+    ) -> Option<CspViolation> {
+        for (policy, original) in policies {
             if policy.is_script_strict_dynamic() {
                 // nonce/hash 判定同走元素面 elem 链（显式 script-src-elem 首取，
                 // script-src 不叠加——attr-elem 语料单政策双指令形）。候选任一

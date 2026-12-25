@@ -10754,6 +10754,16 @@
     }
     return h;
   }
+  // 刀cspreport（wptfyi-network blob-url 继承族）：blob URL 政策容器快照副表——
+  // spec blob URL store 记录创建时 creator 的 policy container（装载即继承，
+  // https://w3c.github.io/FileAPI/#blob-url-scheme-fetch 消费端语义）。快照取
+  // incumbent 章执行窗文档（页脚本 with(win) 作用域执行——shim 共享 realm
+  // globalThis.document 是主文档无印，刀jsself 判例同源）的 meta/响应头政策原文
+  //；主窗语境 incumbent 缺席回落主文档。**副表**：_zwBlobStore 主结构多消费方
+  //（MediaSource/媒体 VTT 面零触碰）。revoke 同步清防悬垂键。
+  if (typeof globalThis._zwBlobPolicyStore === 'undefined') {
+    globalThis._zwBlobPolicyStore = {};
+  }
   if (!globalThis.URL.createObjectURL) {
     globalThis.URL.createObjectURL = function (obj) {
       if (obj === null || (typeof obj !== 'object' && typeof obj !== 'function')) {
@@ -10762,12 +10772,23 @@
       var origin = (globalThis.location && globalThis.location.origin) || 'null';
       var url = 'blob:' + origin + '/' + _zwUuidV4();
       _zwBlobStore[url] = obj;
+      try {
+        var _zwBlSnapDoc = (typeof _zwCurExecFrameWin !== 'undefined' && _zwCurExecFrameWin
+          && _zwCurExecFrameWin.document) || globalThis.document || null;
+        var _zwBlSnap = _zwBlSnapDoc
+          ? String(_zwBlSnapDoc._zwCSPMetaRaw || _zwBlSnapDoc._zwCSPHttpRaw || '') : '';
+        if (_zwBlSnap) globalThis._zwBlobPolicyStore[url] = _zwBlSnap;
+      } catch (_eBlPol) {}
       return url;
     };
   }
   if (!globalThis.URL.revokeObjectURL) {
     globalThis.URL.revokeObjectURL = function (url) {
       if (url && Object.prototype.hasOwnProperty.call(_zwBlobStore, url)) delete _zwBlobStore[url];
+      if (url && globalThis._zwBlobPolicyStore
+          && Object.prototype.hasOwnProperty.call(globalThis._zwBlobPolicyStore, url)) {
+        delete globalThis._zwBlobPolicyStore[url];
+      }
     };
   }
 

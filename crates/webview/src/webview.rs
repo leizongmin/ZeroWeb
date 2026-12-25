@@ -6473,13 +6473,31 @@ impl WebView {
                     // 写流产物 parse 期物化——刀sdprop2/3 同语义盖章面）。缺席 =
                     // '0' = 旧契约（动态 prepare 臂三参调用语义不变）。
                     let parser_inserted = args.get(3).is_some_and(|value| value == "1");
-                    match csp_inline_ctx.check_script(
-                        nonce_opt,
-                        hash.as_deref(),
-                        None,
-                        parser_inserted,
-                        creator_trusted,
-                    ) {
+                    // 刀cspreport（wptfyi-network blob-url 继承族）：wire arg 4 =
+                    // 帧继承政策原文槽（blob/data 载荷文档政策容器继承——shim
+                    // Face B 快照落 doc 槽透传）。在场走即席解析判定（jsnav3
+                    // `__zwCspJsUrlAllowed` 第 2 参先例同构——单文档通道主
+                    // SecurityContext 无帧政策）；缺席维持主窗政策链旧形零变化
+                    //（srcdoc 段主窗政策同源语义保持）。
+                    let frame_policy_raw = args.get(4).map(String::as_str).unwrap_or("");
+                    let violation = if !frame_policy_raw.is_empty() {
+                        let hash_slice: Vec<&str> = hash.as_deref().into_iter().collect();
+                        let policies = vec![(
+                            zero_security::ContentSecurityPolicy::parse(frame_policy_raw),
+                            frame_policy_raw.to_string(),
+                        )];
+                        csp_inline_ctx.check_script_in(
+                            &policies,
+                            nonce_opt,
+                            &hash_slice,
+                            None,
+                            parser_inserted,
+                            creator_trusted,
+                        )
+                    } else {
+                        csp_inline_ctx.check_script(nonce_opt, hash.as_deref(), None, parser_inserted, creator_trusted)
+                    };
+                    match violation {
                         None => "1".to_string(),
                         Some(violation) => {
                             // 刀spvsmp（script-sample 族）：sample 段随打包（'0\x1f' 打包
