@@ -697,8 +697,11 @@
           if (tripped) {
             var _fwdBeh = String(e.forwardBehavior || '');
             if (!(e.animation.playState === 'finished' && _fwdBeh.indexOf('replay') < 0 && _fwdBeh.indexOf('repeat') < 0)) {
+              e.zwFinishSettled = false;
               e.animation.play();
             }
+          } else if (!(e.range && e.range.zwNoTrigger) && String(e.backwardBehavior || '').indexOf('pause') >= 0) {
+            e.animation.pause();
           } else if (!(e.range && e.range.zwNoTrigger) && String(e.backwardBehavior || '').indexOf('backwards') >= 0) {
             e.animation.playbackRate = -1;
             e.animation.play();
@@ -712,7 +715,7 @@
           var _trigEff = e.animation.effect;
           var _trigCtTiming = _trigEff && _trigEff.getComputedTiming ? _trigEff.getComputedTiming() : null;
           var _trigEnd = _trigCtTiming ? Number(_trigCtTiming.endTime) : NaN;
-          if (isFinite(_trigCt) && isFinite(_trigEnd) && _trigCt >= _trigEnd - 0.01) _trigDone = true;
+          if (isFinite(_trigCt) && isFinite(_trigEnd) && _trigEnd > 0 && _trigCt >= _trigEnd - 0.01) _trigDone = true;
         }
         if (!e.zwFinishSettled && _trigDone) {
           e.zwFinishSettled = true;
