@@ -1455,6 +1455,48 @@ fn test_gpu_full_scene_path_fill() {
     assert_eq!(pixels[corner], 255, "path-fill outside corner should be white");
 }
 
+/// GPU PathFillPrimitive 含内孔的多回路（圆角边框环）按 even-odd 绘制：
+/// 环带区域填充，内孔保持背景色，不能被耳切/凸包整块填满。
+#[serial]
+#[test]
+fn test_gpu_full_scene_path_fill_ring_keeps_hole() {
+    let mut renderer = GpuRenderer::new_headless(32, 32).expect("headless renderer");
+    let mut primitives = RenderPrimitives::default();
+    primitives.path_fills.push(crate::primitive::PathFillPrimitive {
+        vertices: vec![
+            4.0, 4.0, 28.0, 4.0, 28.0, 28.0, 4.0, 28.0, 4.0, 4.0, // 外框
+            10.0, 10.0, 22.0, 10.0, 22.0, 22.0, 10.0, 22.0, 10.0, 10.0, // 内孔
+        ],
+        color: Color::BLACK,
+    });
+    let font_loader = FontLoader::new();
+    let mut glyph_cache = GlyphCache::new(64);
+
+    renderer.render_full_scene_gpu(
+        &primitives,
+        &font_loader,
+        &mut glyph_cache,
+        None,
+        &[],
+        &[],
+        &[],
+        &[],
+        1.0,
+    );
+
+    let pixels = renderer.read_pixels().expect("read_pixels");
+    // 环带 (6,16) 在内外框之间 → 黑
+    let ring = (16 * 32 + 6) * 4;
+    assert_eq!(pixels[ring], 0, "ring band R should be 0 (black), got {}", pixels[ring]);
+    // 内孔中心 (16,16) 应保持背景白
+    let hole = (16 * 32 + 16) * 4;
+    assert_eq!(
+        pixels[hole], 255,
+        "hole center R should stay 255 (background), got {}",
+        pixels[hole]
+    );
+}
+
 /// DC-9 GPU PathStrokePrimitive — 渲染闭合矩形描边，断言描边边有黑像素、内部为背景白。
 ///
 /// R661 gap：PathStroke 此前仅 mesh 顶点测试（gpu/mesh.rs），无 framebuffer readback。

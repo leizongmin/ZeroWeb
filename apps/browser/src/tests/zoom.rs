@@ -76,3 +76,84 @@ fn menu_zoom_reset_persists_default_zoom_for_next_start() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// 回归：无修饰键的裸 `-`/`+`/`0` 缩放快捷键必须走 `apply_page_zoom_change`，
+/// 同步 renderer 视口（dsf + CSS 视口）并按站点持久化，否则滚动回退会用新缩放
+/// 变换旧视口布局的图元，页面缩小并错位。
+#[test]
+#[serial_test::serial]
+fn bare_zoom_shortcuts_sync_render_zoom_and_viewport() {
+    let dir = std::env::temp_dir().join(format!("zw-bare-zoom-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("create isolated config dir");
+    // SAFETY: 测试进程内独占消费，测试尾清理。
+    unsafe {
+        std::env::set_var("ZERO_CONFIG_DIR", &dir);
+    }
+
+    let mut app = BrowserApp::new(RenderMode::Cpu);
+    app.physical_size = (1280, 900);
+    app.scale_factor = 2.0;
+    app.shell.apply_settings(|settings| {
+        settings.default_zoom = 1.0;
+        settings.zoom_by_origin.clear();
+    });
+    app.navigate_to("https://example.com/");
+    app.sync_webview_viewport();
+    let tab_id = app.shell.active_tab_id().expect("active tab");
+    let viewport_100 = app.webview_logical_size_for_tab(tab_id).expect("logical viewport");
+
+    for _ in 0..2 {
+        app.handle_key("-", true, None);
+        app.handle_key("-", false, None);
+    }
+    assert!(
+        (app.shell.zoom() - 0.8).abs() < 1e-4,
+        "bare '-' zoom={}",
+        app.shell.zoom()
+    );
+    assert!(
+        (app.page_render_scale_for_test() - 1.6).abs() < 1e-4,
+        "render scale={}",
+        app.page_render_scale_for_test()
+    );
+    let synced = app
+        .webview_logical_size_for_tab(tab_id)
+        .expect("logical viewport after zoom");
+    assert_ne!(synced, viewport_100, "zoom must push the new CSS viewport to renderer");
+    assert_eq!(
+        synced,
+        app.content_logical_size(),
+        "renderer viewport must match zoomed layout size"
+    );
+    let stored = app
+        .shell
+        .settings()
+        .zoom_by_origin
+        .get("https://example.com")
+        .copied()
+        .unwrap_or(0.0);
+    assert!(
+        (stored - 0.8).abs() < 1e-4,
+        "bare '-' must persist site zoom, got {stored}"
+    );
+
+    app.handle_key("0", true, None);
+    app.handle_key("0", false, None);
+    assert!(
+        (app.shell.zoom() - 1.0).abs() < 1e-6,
+        "bare '0' zoom={}",
+        app.shell.zoom()
+    );
+    assert_eq!(
+        app.webview_logical_size_for_tab(tab_id),
+        Some(viewport_100),
+        "reset must restore the 100% CSS viewport"
+    );
+
+    // SAFETY: 测试尾恢复环境，临时目录清理。
+    unsafe {
+        std::env::remove_var("ZERO_CONFIG_DIR");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

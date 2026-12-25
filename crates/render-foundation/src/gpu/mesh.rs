@@ -383,9 +383,9 @@ fn push_dotted_line_mesh(vertices: &mut Vec<f32>, x1: f32, y1: f32, x2: f32, y2:
 
 /// 推入路径填充（PathFillPrimitive）的网格顶点
 ///
-/// 使用耳切三角化（ear clipping）：简单多边形（含凹）三角化。
-/// 旧 fan 三角化仅凸多边形正确，凹多边形（CSS clip-path / canvas 任意形状）画错
-/// （P2-8 对齐 CPU even-odd 扫描线语义）。
+/// 简单多边形（含凹）使用耳切三角化；含子路径孔洞（如圆角边框环，多个闭合
+/// 回路以重复顶点分隔）时改用 even-odd 扫描线条带三角化，与 CPU 路径填充的
+/// even-odd 语义一致，避免耳切把环的孔洞填满。
 pub fn push_path_fill_mesh(vertices: &mut Vec<f32>, path: &PathFillPrimitive, scale: f32) {
     let coords = &path.vertices;
     if coords.len() < 6 {
@@ -400,6 +400,15 @@ pub fn push_path_fill_mesh(vertices: &mut Vec<f32>, path: &PathFillPrimitive, sc
         .map(|i| (coords[i * 2] * scale, coords[i * 2 + 1] * scale))
         .collect();
 
+    if has_multiple_loops(&pts) {
+        for tri in even_odd_scanline_triangles(&pts) {
+            for (x, y) in tri {
+                vertices.extend_from_slice(&[x, y, u, v, r, g, b, a]);
+            }
+        }
+        return;
+    }
+
     for (i0, i1, i2) in ear_clip(&pts) {
         let (x0, y0) = pts[i0];
         let (x1, y1) = pts[i1];
@@ -408,6 +417,83 @@ pub fn push_path_fill_mesh(vertices: &mut Vec<f32>, path: &PathFillPrimitive, sc
         vertices.extend_from_slice(&[x1, y1, u, v, r, g, b, a]);
         vertices.extend_from_slice(&[x2, y2, u, v, r, g, b, a]);
     }
+}
+
+/// 顶点列表是否包含多个闭合回路（子路径）或非末尾重复顶点。
+///
+/// 末尾 `points[n-1] == points[0]` 视为普通闭合多边形；其余重复顶点表示
+/// 多回路（如边框环的外廓 + 内廓），耳切无法表达孔洞。
+fn has_multiple_loops(points: &[(f32, f32)]) -> bool {
+    let n = points.len();
+    for i in 0..n {
+        for j in (i + 1)..n {
+            let same = (points[i].0 - points[j].0).abs() <= 1e-4 && (points[i].1 - points[j].1).abs() <= 1e-4;
+            if same && !(i == 0 && j == n - 1) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// even-odd 扫描线条带三角化：按所有顶点 y 坐标切分水平条带，条带内按 x
+/// 排序求交并两两配对，把配对区间拆成梯形（两个三角形）。
+fn even_odd_scanline_triangles(points: &[(f32, f32)]) -> Vec<[(f32, f32); 3]> {
+    let n = points.len();
+    let mut ys: Vec<f32> = points.iter().map(|p| p.1).collect();
+    ys.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    ys.dedup_by(|a, b| (*a - *b).abs() <= 1e-4);
+
+    struct Edge {
+        p0: (f32, f32),
+        p1: (f32, f32),
+        lo: f32,
+        hi: f32,
+    }
+    let edges: Vec<Edge> = (0..n)
+        .filter_map(|i| {
+            let p0 = points[i];
+            let p1 = points[(i + 1) % n];
+            let lo = p0.1.min(p1.1);
+            let hi = p0.1.max(p1.1);
+            (hi - lo > 1e-5).then_some(Edge { p0, p1, lo, hi })
+        })
+        .collect();
+
+    let x_at = |p0: (f32, f32), p1: (f32, f32), y: f32| p0.0 + (p1.0 - p0.0) * (y - p0.1) / (p1.1 - p0.1);
+
+    let mut tris = Vec::new();
+    for band in ys.windows(2) {
+        let (y0, y1) = (band[0], band[1]);
+        if y1 - y0 <= 1e-4 {
+            continue;
+        }
+        let y_mid = (y0 + y1) * 0.5;
+        let mut spans: Vec<(f32, f32, f32)> = edges
+            .iter()
+            .filter(|edge| edge.lo < y1 - 1e-5 && edge.hi > y0 + 1e-5)
+            .map(|edge| {
+                let xm = x_at(edge.p0, edge.p1, y_mid);
+                (xm, x_at(edge.p0, edge.p1, y0), x_at(edge.p0, edge.p1, y1))
+            })
+            .collect();
+        spans.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+
+        for pair in spans.chunks(2) {
+            if pair.len() < 2 {
+                break;
+            }
+            let (_, l0, l1) = pair[0];
+            let (_, r0, r1) = pair[1];
+            if (l0 - r0).abs() <= 1e-4 && (l1 - r1).abs() <= 1e-4 {
+                continue;
+            }
+            let (tl, tr, bl, br) = ((l0, y0), (r0, y0), (l1, y1), (r1, y1));
+            tris.push([tl, tr, bl]);
+            tris.push([tr, br, bl]);
+        }
+    }
+    tris
 }
 
 /// 点是否在三角形内（重心坐标法，含边界）。
@@ -715,6 +801,34 @@ mod tests {
         };
         push_stroke_mesh(&mut vertices, &stroke, 1.0);
         assert!(vertices.is_empty());
+    }
+
+    /// 含内孔的多回路（边框环）按 even-odd 三角化：面积等于外框减内孔，
+    /// 不能把内孔填满。
+    #[test]
+    fn test_path_fill_mesh_ring_excludes_hole() {
+        let mut vertices = Vec::new();
+        let path = PathFillPrimitive {
+            vertices: vec![
+                0.0, 0.0, 10.0, 0.0, 10.0, 10.0, 0.0, 10.0, 0.0, 0.0, // 外回路
+                3.0, 3.0, 7.0, 3.0, 7.0, 7.0, 3.0, 7.0, 3.0, 3.0, // 内孔
+            ],
+            color: Color::BLACK,
+        };
+        push_path_fill_mesh(&mut vertices, &path, 1.0);
+        assert!(!vertices.is_empty(), "ring should produce triangles");
+        let mut area = 0.0f32;
+        for tri in vertices.chunks(24) {
+            assert_eq!(tri.len(), 24, "each triangle has 3 vertices × 8 floats");
+            let (x0, y0) = (tri[0], tri[1]);
+            let (x1, y1) = (tri[8], tri[9]);
+            let (x2, y2) = (tri[16], tri[17]);
+            area += ((x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0)).abs() * 0.5;
+        }
+        assert!(
+            (area - (100.0 - 16.0)).abs() < 0.2,
+            "ring triangle area should be 84 (outer 100 - hole 16), got {area}"
+        );
     }
 
     #[test]

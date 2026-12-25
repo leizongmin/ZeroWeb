@@ -677,11 +677,16 @@ impl BrowserApp {
         let Some(frame) = self.tabs.compositor_frame(tab_id) else {
             return;
         };
+        let (cx, cy, _, _) = self.page_content_rect_for(width, height);
+        let page_x = cx.round().max(0.0) as u32;
+        let page_y = cy.round().max(0.0) as u32;
         crate::compositor_client::request_present_frame(
             frame.surface_id,
             crate::compositor_client::CHROME_UI_SURFACE_ID,
             width,
             height,
+            page_x,
+            page_y,
         );
     }
 

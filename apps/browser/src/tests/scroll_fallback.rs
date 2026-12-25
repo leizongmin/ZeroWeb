@@ -126,3 +126,120 @@ fn scroll_fallback_preserves_paint_order_pixels() {
         &px[..3]
     );
 }
+
+/// GPU 滚动回退必须正确处理圆角边框环（PathFill 多回路内孔）：
+/// 边框环着色不能把 `<pre>` 背景整块填成边框色，CPU/GPU 输出应一致。
+#[test]
+fn code_block_border_ring_preserves_background_on_scroll() {
+    use crate::page_scroll::TabScrollState;
+
+    let mut app = BrowserApp::new(RenderMode::Cpu);
+    app.physical_size = (800, 600);
+    app.scale_factor = 1.0;
+    let tab_id = app.shell.active_tab_id().unwrap();
+    app.ensure_webview(tab_id);
+    let html = r#"<!doctype html><html><head><style>
+    :root { --color-bg: #f9f7f4; --color-border: #d8dce0; --color-code-bg: #efecea; }
+    html, body { background: var(--color-bg); margin: 0; }
+    body { font-family: Helvetica, sans-serif; font-size: 16px; }
+    pre { margin: 40px; padding: 16px 20px; background-color: var(--color-code-bg); border-radius: 8px; border: 1px solid var(--color-border); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04); }
+    </style></head><body><pre>line one
+line two</pre><div style="height:1200px"></div><pre>bottom</pre></body></html>"#;
+    app.load_webview_html(tab_id, html, None);
+    for _ in 0..100 {
+        app.sync_webview_viewport_and_poll(tab_id);
+        if app.last_render_primitives_for_test(tab_id).is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(
+        app.last_render_primitives_for_test(tab_id).is_some(),
+        "page render should arrive before scroll fallback check"
+    );
+
+    app.set_tab_scroll_for_test(tab_id, TabScrollState { x: 0.0, y: 40.0 });
+    let (cx, cy, _, _) = app.page_content_rect();
+    let sample_x = (cx + 400.0).round() as u32;
+    let sample_y = (cy + 60.0).round() as u32;
+    let expected = [239, 236, 234];
+
+    let cpu = app.render_full_scene_with_webview_for_test(800, 600);
+    assert_eq!(
+        &cpu.get_pixel(sample_x, sample_y)[..3],
+        expected,
+        "CPU scroll fallback must show pre background, not border color"
+    );
+    let gpu = app
+        .render_full_scene_gpu_capture(800, 600)
+        .expect("GPU capture should render scroll fallback scene");
+    assert_eq!(
+        &gpu.get_pixel(sample_x, sample_y)[..3],
+        expected,
+        "GPU scroll fallback must show pre background, not border color"
+    );
+}
+
+/// 表格 outer box-shadow 必须按 CSS 语义在 border-box 内挖空、盒外保留：
+/// 滚动回退（CPU/GPU）与静态帧一致，透明单元格不再被阴影整体染深，
+/// 且 GPU draw_order 路径的 blur 阴影不能在祖先背景之下被盖掉。
+#[test]
+fn table_shadow_punches_out_and_outer_halo_matches_cpu_gpu() {
+    use crate::page_scroll::TabScrollState;
+
+    let mut app = BrowserApp::new(RenderMode::Cpu);
+    app.physical_size = (800, 600);
+    app.scale_factor = 1.0;
+    let tab_id = app.shell.active_tab_id().unwrap();
+    app.ensure_webview(tab_id);
+    let html = r#"<!doctype html><html><head><style>
+    :root { --color-border: #d8dce0; --color-bg: #f9f7f4; --color-thead-bg: #f2efeb; }
+    html, body { background: var(--color-bg); margin: 0; color: #3d4752; }
+    body { font-family: Helvetica, sans-serif; font-size: 16px; }
+    table { width: 94%; margin: 40px auto; background-color: transparent; border-collapse: collapse; border-spacing: 0; border-radius: 8px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+    td, th { border: 1px solid var(--color-border); padding: 0.6em 0.85em; font-size: 0.875em; }
+    th { background-color: var(--color-thead-bg); font-weight: 600; }
+    </style></head><body><table><tbody><tr><td>1</td><td>Left</td></tr><tr><td>2</td><td>Right</td></tr></tbody></table><div style="height:1200px"></div></body></html>"#;
+    app.load_webview_html(tab_id, html, None);
+    for _ in 0..100 {
+        app.sync_webview_viewport_and_poll(tab_id);
+        if app.last_render_primitives_for_test(tab_id).is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert!(
+        app.last_render_primitives_for_test(tab_id).is_some(),
+        "page render should arrive before table scroll fallback check"
+    );
+
+    app.set_tab_scroll_for_test(tab_id, TabScrollState { x: 0.0, y: 20.0 });
+    let (cx, cy, _, _) = app.page_content_rect();
+    let inside = ((cx + 100.0).round() as u32, (cy + 80.0).round() as u32);
+    let halo = ((cx + 16.0).round() as u32, (cy + 50.0).round() as u32);
+    let cpu = app.render_full_scene_with_webview_for_test(800, 600);
+    let gpu = app
+        .render_full_scene_gpu_capture(800, 600)
+        .expect("GPU capture should render scroll fallback scene");
+
+    assert_eq!(
+        &cpu.get_pixel(inside.0, inside.1)[..3],
+        &[249, 247, 244],
+        "CPU: transparent table cell must show page background, not shadow"
+    );
+    assert_eq!(
+        &gpu.get_pixel(inside.0, inside.1)[..3],
+        &[249, 247, 244],
+        "GPU: transparent table cell must show page background, not shadow"
+    );
+    assert_eq!(
+        &cpu.get_pixel(halo.0, halo.1)[..3],
+        &[244, 242, 239],
+        "CPU: outer table shadow halo must remain visible outside border-box"
+    );
+    assert_eq!(
+        &gpu.get_pixel(halo.0, halo.1)[..3],
+        &[244, 242, 239],
+        "GPU: outer table shadow halo must match CPU (drawn at draw_order position)"
+    );
+}

@@ -164,6 +164,8 @@ enum WorkerCommand {
         ui_surface_id: u64,
         width: u32,
         height: u32,
+        page_x: u32,
+        page_y: u32,
     },
     /// M3-S1c（compositor-animation-continuity）：worker canvas patch 三消息中继。
     /// fire-and-forget（compositor 静默消费不回执）；Update 同 (surface, patch) 原地
@@ -311,12 +313,22 @@ impl CommandChannel {
         })
     }
 
-    fn fetch_present(&self, page_surface_id: u64, ui_surface_id: u64, width: u32, height: u32) -> bool {
+    fn fetch_present(
+        &self,
+        page_surface_id: u64,
+        ui_surface_id: u64,
+        width: u32,
+        height: u32,
+        page_x: u32,
+        page_y: u32,
+    ) -> bool {
         self.send(WorkerCommand::FetchPresent {
             page_surface_id,
             ui_surface_id,
             width,
             height,
+            page_x,
+            page_y,
         })
     }
 
@@ -810,11 +822,19 @@ impl Client {
         }
     }
 
-    fn fetch_present(&self, page_surface_id: u64, ui_surface_id: u64, width: u32, height: u32) {
+    fn fetch_present(
+        &self,
+        page_surface_id: u64,
+        ui_surface_id: u64,
+        width: u32,
+        height: u32,
+        page_x: u32,
+        page_y: u32,
+    ) {
         if self.status.load() != CompositorStatus::Disconnected {
             let _ = self
                 .commands
-                .fetch_present(page_surface_id, ui_surface_id, width, height);
+                .fetch_present(page_surface_id, ui_surface_id, width, height, page_x, page_y);
         }
     }
 
@@ -1287,12 +1307,16 @@ fn process_batch(
                 ui_surface_id,
                 width,
                 height,
+                page_x,
+                page_y,
             } => {
                 transport.send(IpcMessage {
                     id: message_id,
                     kind: IpcMessageKind::GetCompositorPresentFrame {
                         width,
                         height,
+                        page_x,
+                        page_y,
                         page_surface_id,
                         ui_surface_id,
                     },
@@ -1711,14 +1735,26 @@ pub fn present_enabled() -> bool {
 }
 
 /// 请求 compositor 合成 present 帧（异步；结果经 [`take_present_frame`] 取回）。
-pub fn request_present_frame(page_surface_id: u64, ui_surface_id: u64, width: u32, height: u32) {
+pub fn request_present_frame(
+    page_surface_id: u64,
+    ui_surface_id: u64,
+    width: u32,
+    height: u32,
+    page_x: u32,
+    page_y: u32,
+) {
     if !enabled() {
         return;
     }
     let mut client = CLIENT.lock().unwrap_or_else(|error| error.into_inner());
-    client
-        .get_or_insert_with(Client::start)
-        .fetch_present(page_surface_id, ui_surface_id, width, height);
+    client.get_or_insert_with(Client::start).fetch_present(
+        page_surface_id,
+        ui_surface_id,
+        width,
+        height,
+        page_x,
+        page_y,
+    );
 }
 
 /// 非阻塞取回指定 page surface 的最新 present 帧。

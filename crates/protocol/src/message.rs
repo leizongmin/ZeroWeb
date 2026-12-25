@@ -193,6 +193,12 @@ pub enum IpcMessageKind {
         width: u32,
         /// 输出高度（像素）。
         height: u32,
+        /// 页面内容区原点 x（像素，相对窗口左上角）。
+        #[serde(default)]
+        page_x: u32,
+        /// 页面内容区原点 y（像素，相对窗口左上角）。
+        #[serde(default)]
+        page_y: u32,
         /// 页面 surface 标识。
         page_surface_id: u64,
         /// UI surface 标识。

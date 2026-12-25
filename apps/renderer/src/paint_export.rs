@@ -595,6 +595,9 @@ pub fn paint_snapshot_from_primitives(
                 offset_y: s.offset_y,
                 blur_radius: s.blur_radius,
                 spread_radius: s.spread_radius,
+                inset: s.inset,
+                clip: s.clip.as_ref().map(rect_to_ipc),
+                clip_out: s.clip_out.as_ref().map(rect_to_ipc),
             })
             .collect(),
         images: primitives
@@ -1050,5 +1053,37 @@ mod tests {
 
         let payloads = fetch_image_payloads_with_cache(html, PAGE_URL, &mut cache, &mut fetcher, &sent_keys);
         assert!(payloads.is_empty());
+    }
+
+    /// box-shadow 的 inset / clip / clip_out 字段必须随 IPC 快照发布，
+    /// 否则子进程/合成器与浏览器回退路径会丢失阴影挖空区域。
+    #[test]
+    fn paint_snapshot_exports_shadow_clip_out_and_inset() {
+        use zero_render_foundation::geometry::Rect;
+        use zero_render_foundation::primitive::ShadowPrimitive;
+
+        let mut primitives = RenderPrimitives::new();
+        primitives.shadows.push(ShadowPrimitive {
+            rect: Rect::new(8.0, 8.0, 20.0, 10.0),
+            color: Color::rgba(0, 0, 0, 13),
+            offset_x: 0.0,
+            offset_y: 1.0,
+            blur_radius: 3.0,
+            spread_radius: 0.0,
+            inset: true,
+            clip: Some(Rect::new(0.0, 0.0, 64.0, 64.0)),
+            clip_out: Some(Rect::new(8.0, 8.0, 20.0, 10.0)),
+        });
+        let snapshot =
+            paint_snapshot_from_primitives(800, 600, 1.0, 600.0, &primitives, &[], Vec::new(), None, 1, 1, &[]);
+        let shadow = &snapshot.shadows[0];
+        assert!(shadow.inset);
+        let clip = shadow.clip.expect("shadow clip window");
+        assert_eq!((clip.x, clip.y, clip.width, clip.height), (0.0, 0.0, 64.0, 64.0));
+        let clip_out = shadow.clip_out.expect("shadow punch-out rect");
+        assert_eq!(
+            (clip_out.x, clip_out.y, clip_out.width, clip_out.height),
+            (8.0, 8.0, 20.0, 10.0)
+        );
     }
 }

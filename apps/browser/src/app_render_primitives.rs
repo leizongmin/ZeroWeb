@@ -283,6 +283,18 @@ fn transform_webview_primitives_impl(
         s_clone.offset_y *= s;
         s_clone.blur_radius *= s;
         s_clone.spread_radius *= s;
+        if let Some(clip) = s_clone.clip.as_mut() {
+            clip.origin.x = clip.origin.x * s + x_offset;
+            clip.origin.y = clip.origin.y * s + y_offset;
+            clip.size.width *= s;
+            clip.size.height *= s;
+        }
+        if let Some(clip_out) = s_clone.clip_out.as_mut() {
+            clip_out.origin.x = clip_out.origin.x * s + x_offset;
+            clip_out.origin.y = clip_out.origin.y * s + y_offset;
+            clip_out.size.width *= s;
+            clip_out.size.height *= s;
+        }
         if let Some(clip) = clip_viewport
             && !clip_rect_field(&mut s_clone.rect, clip)
         {

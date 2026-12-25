@@ -44,6 +44,12 @@ pub fn paint_for_viewport(paint: &PaintSnapshotParams, scroll_x: f32, scroll_y: 
     }
     for shadow in &mut out.shadows {
         translate_rect(&mut shadow.rect, x, y);
+        if let Some(clip) = &mut shadow.clip {
+            translate_rect(clip, x, y);
+        }
+        if let Some(clip_out) = &mut shadow.clip_out {
+            translate_rect(clip_out, x, y);
+        }
     }
     for image in &mut out.images {
         translate_rect(&mut image.rect, x, y);
@@ -96,4 +102,56 @@ pub fn paint_for_viewport(paint: &PaintSnapshotParams, scroll_x: f32, scroll_y: 
         height: out.viewport_height.max(1) as f32,
     }];
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use zero_protocol::paint_snapshot::{IpcColor, IpcShadow};
+
+    #[test]
+    fn scroll_translates_shadow_clip_out_punch_region() {
+        let paint = PaintSnapshotParams {
+            shadows: vec![IpcShadow {
+                rect: IpcRect {
+                    x: 10.0,
+                    y: 40.0,
+                    width: 100.0,
+                    height: 60.0,
+                },
+                color: IpcColor {
+                    r: 0,
+                    g: 0,
+                    b: 0,
+                    a: 13,
+                },
+                offset_x: 0.0,
+                offset_y: 1.0,
+                blur_radius: 3.0,
+                spread_radius: 0.0,
+                inset: false,
+                clip: Some(IpcRect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 200.0,
+                    height: 300.0,
+                }),
+                clip_out: Some(IpcRect {
+                    x: 10.0,
+                    y: 40.0,
+                    width: 100.0,
+                    height: 60.0,
+                }),
+            }],
+            ..Default::default()
+        };
+        let out = paint_for_viewport(&paint, 0.0, 25.0);
+        let shadow = &out.shadows[0];
+        assert_eq!(shadow.rect.y, 15.0);
+        let clip = shadow.clip.expect("shadow clip");
+        assert_eq!((clip.x, clip.y), (0.0, -25.0));
+        let clip_out = shadow.clip_out.expect("shadow punch-out");
+        assert_eq!((clip_out.x, clip_out.y), (10.0, 15.0));
+        assert_eq!((clip_out.width, clip_out.height), (100.0, 60.0));
+    }
 }
