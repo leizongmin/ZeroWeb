@@ -27244,6 +27244,51 @@
       _zwAnimScheduleOnremove(other);
     }
   }
+  // XHR/inert documents have no browsing context: animations targeting their
+  // elements stay pending until the target is adopted into a rendered document
+  // (https://drafts.csswg.org/web-animations-1/#ready-animation).
+  function _zwAnimTargetNotReady(anim) {
+    var eff = anim && anim._effect;
+    var target = eff && eff._timing && eff._timing.target;
+    if (!target) return false;
+    try {
+      var od = target.ownerDocument;
+      if (od && od.__zwNoBrowsingContext && !target.__zwSelector && !target.__zwHandle) return true;
+    } catch (_eZwANR) {}
+    return false;
+  }
+  function _zwAnimDeferredSyncAdd(anim) {
+    if (!anim) return;
+    try {
+      if (!Array.isArray(globalThis._zwAnimDeferredSync)) globalThis._zwAnimDeferredSync = [];
+      if (globalThis._zwAnimDeferredSync.indexOf(anim) < 0) globalThis._zwAnimDeferredSync.push(anim);
+    } catch (_eZwADS) {}
+  }
+  globalThis.__zwSyncAnimationsForElement = function (elt) {
+    var list = globalThis._zwAnimDeferredSync;
+    if (!list || !list.length || !elt) return;
+    var remain = [], toSync = [];
+    for (var i = 0; i < list.length; i++) {
+      var a = list[i];
+      var eff = a && a._effect;
+      var target = eff && eff._timing && eff._timing.target;
+      if (a && target === elt && !a._zwSyncing) {
+        a._zwSyncing = true;
+        toSync.push(a);
+      } else if (a) {
+        remain.push(a);
+      }
+    }
+    globalThis._zwAnimDeferredSync = remain;
+    for (var j = 0; j < toSync.length; j++) {
+      var b = toSync[j];
+      var ok = false;
+      try { ok = _zwAnimSyncEngine(b); } catch (_eZwSAE) { ok = false; }
+      b._zwSyncing = false;
+      if (!ok) remain.push(b);
+    }
+    globalThis._zwAnimDeferredSync = remain;
+  };
   function _zwAnimTargetIds(target) {
     if (!target || typeof target !== 'object' || target.nodeType !== 1) {
       return { sel: null, hnd: null };
@@ -27392,7 +27437,7 @@
       return hadReg;
     }
     var ids = _zwAnimTargetIds(target);
-    if (!ids.sel && !ids.hnd) return false;
+    if (!ids.sel && !ids.hnd) { _zwAnimDeferredSyncAdd(anim); return false; }
     var key = (ids.sel || '') + '|' + (ids.hnd || '') + '|' + pseudo;
     if (anim._zwRegId != null && anim._zwRegKey === key) {
       anim._sel = ids.sel;
@@ -27862,6 +27907,7 @@
         var tl = null;
         if (self._timeline) { try { tl = self._timeline.currentTime; } catch (_eTlp) { tl = null; } }
         if (tl === null || tl === undefined) return;
+        if (_zwAnimTargetNotReady(self)) return;
         self._pendingPlay = false;
         self._pending = false;
         if (self._pendingPlaybackRate != null) {
@@ -28616,6 +28662,10 @@
     anim._sel = sel;
     anim._handle = handle;
     anim._zwAutoPlay = true;
+    if (_targetObj) {
+      var _zwTgtIds0 = _zwAnimTargetIds(_targetObj);
+      if (!_zwTgtIds0.sel && !_zwTgtIds0.hnd) _zwAnimDeferredSyncAdd(anim);
+    }
     anim.play();
     var _akey = _elKey(sel, handle);
     (_elementAnimations[_akey] || (_elementAnimations[_akey] = [])).push(anim);
