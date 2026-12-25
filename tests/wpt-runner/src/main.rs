@@ -51,6 +51,7 @@ mod testharness_svg;
 mod testharness_test262;
 mod testharness_wasm_core;
 mod testharness_web_locks;
+mod testharness_web_nfc;
 mod testharness_webcodecs;
 mod testharness_webcrypto;
 mod testharness_webhid;
@@ -757,6 +758,9 @@ fn run_main() {
         }),
         "testharness-webmidi" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_webmidi::run_webmidi_cases(wpt_root, filter)
+        }),
+        "testharness-web-nfc" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_web_nfc::run_web_nfc_cases(wpt_root, filter)
         }),
         "testharness-webvtt" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_webvtt::run_webvtt_cases(wpt_root, filter)
