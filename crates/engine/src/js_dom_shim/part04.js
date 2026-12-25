@@ -2413,7 +2413,7 @@
           if (_zwNsLocal.toUpperCase() === 'IFRAME') _zwIframeTag = 'IFRAME';
         }
         if ((prop === 'contentDocument' || prop === 'contentWindow' || prop === 'getSVGDocument') && _zwIframeTag === 'IFRAME') {
-          var _r115Entry = _iframeDocCache[key];
+          var _r115Entry = _zwLookupIframeEntry(key, handle, sel);
           if (!_r115Entry) {
             var _r115Src = '';
             try { _r115Src = handle ? __zw_get_attr_handle(handle, 'src') : (sel ? __zw_get_attr(sel, 'src') : ''); } catch (_e115s) {}
@@ -2424,6 +2424,7 @@
             // helper 返 null → `{}` 保既有语义零漂移。
             _r115Entry = _zwLoadIframeEntry(key, _r115Src,
               (typeof globalThis.__zwMainNavFlags === 'function' && globalThis.__zwMainNavFlags(sel, handle, null)) || {});
+            _zwRememberIframeEntry(key, handle, sel, _r115Entry);
             if (_r115Entry.url) _r115Entry.history = [_r115Entry.url];
           }
           if (_r115Entry && _r115Entry.state === 'loading' && _r115Entry.pendingId &&
@@ -2545,7 +2546,7 @@
           // 调用时点现查（test 于 onload 期调用，initial 期物化前也须正确）。
           if (prop === 'getSVGDocument') {
             return function () {
-              var _r115EntryG = _iframeDocCache[key];
+              var _r115EntryG = _zwLookupIframeEntry(key, handle, sel);
               if (!_r115EntryG) return null;
               var _r115CoG = (_r115EntryG.flags && _r115EntryG.flags.sandboxed && !_r115EntryG.flags.allowSameOrigin) ||
                 (typeof _r115EntryG.url === 'string' && _r115EntryG.url.indexOf('data:') === 0);

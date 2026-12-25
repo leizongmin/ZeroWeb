@@ -3,7 +3,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
@@ -99,6 +99,7 @@ pub(crate) fn raf_frame_driven_enabled() -> bool {
 
 type ScriptFn = Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>;
 type ModuleFn = Arc<dyn Fn(&str, &str, &str, &[(String, String)]) -> Result<String, String> + Send + Sync>;
+type IframePaintCollectPending = Arc<std::sync::Mutex<Option<Receiver<Result<String, String>>>>>;
 
 enum JsWorkerCommand {
     Execute {
@@ -710,6 +711,51 @@ impl RendererJsWorker {
     #[allow(dead_code)]
     pub fn executor(&self) -> ScriptFn {
         Arc::clone(&self.executor)
+    }
+
+    /// iframe 绘制收集执行器：worker 忙时最多等一小段，未完成的收集留到下一拍取回。
+    ///
+    /// 普通 [`Self::executor`] 会等到 [`TAB_JS_CHANNEL_TIMEOUT`]。预算渲染若走那条路，
+    /// Disqus 长回调期间主循环停摆，评论帧画完也发布不出去。
+    pub fn iframe_paint_collect_executor(&self) -> ScriptFn {
+        const COLLECT_WAIT: Duration = Duration::from_millis(200);
+        let cmd_tx = self.cmd_tx.clone();
+        let cmd_seq = Arc::clone(&self.cmd_seq);
+        let document_started = Arc::clone(&self.document_started);
+        let pending: IframePaintCollectPending = Arc::new(std::sync::Mutex::new(None));
+        Arc::new(move |script: &str| {
+            let mut slot = pending.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(rx) = slot.as_ref() {
+                match rx.try_recv() {
+                    Ok(result) => {
+                        *slot = None;
+                        return result;
+                    }
+                    Err(TryRecvError::Empty) => {
+                        return Err("iframe paint collect pending".to_string());
+                    }
+                    Err(TryRecvError::Disconnected) => {
+                        *slot = None;
+                    }
+                }
+            }
+            let (reply_tx, reply_rx) = mpsc::channel();
+            document_started.store(true, Ordering::Relaxed);
+            cmd_tx
+                .send(JsWorkerCommand::Execute {
+                    script: script.to_string(),
+                    reply: reply_tx,
+                    seq: cmd_seq.fetch_add(1, Ordering::Relaxed),
+                })
+                .map_err(|e| e.to_string())?;
+            match reply_rx.recv_timeout(COLLECT_WAIT) {
+                Ok(result) => result,
+                Err(_) => {
+                    *slot = Some(reply_rx);
+                    Err("iframe paint collect pending".to_string())
+                }
+            }
+        })
     }
 
     /// 执行 ES module（含依赖注册表）。`cache_key` 语义见 [`JsExecutor::execute_module`]。

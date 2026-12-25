@@ -6386,6 +6386,13 @@
       try { srcXo = String(el.getAttribute('src') || ''); } catch (_eXoSrc) {}
       if (srcXo) {
         // 外链臂（刀rptag3 既有形——按 el 重新解析，直 img/script append 站共用）。
+        // 动态外链脚本只跑一次。旧臂只在内联执行前记入 `_zwK433KeylessRan`，
+        // head.appendChild 与后续 prepare 会把同一 lounge 脚本跑两遍。
+        // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+        try {
+          if (!globalThis._zwK433KeylessRan) globalThis._zwK433KeylessRan = new globalThis.WeakSet();
+          globalThis._zwK433KeylessRan.add(el);
+        } catch (_eXoRegSrc) {}
         var absXo;
         try { absXo = new globalThis.URL(srcXo, base).href; } catch (_eXoU) { return; }
         if (typeof win.fetch !== 'function') return;

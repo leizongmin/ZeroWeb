@@ -6653,6 +6653,49 @@
   // win }）——静态 `<iframe src="/common/dummy.xml|.xhtml">` 用例族（Document-createElement /
   // case / createElementNS 等 ~750 subtest）经此取子文档。导航清空（页级）。
   var _iframeDocCache = {};
+  // 同一 iframe 会先后以创建 handle（`@__n27`）和 id/结构选择器（`#dsq-app4779`）
+  // 出现。cache 只按当次 `_zwKey` 查找时，第二次 contentWindow 读会当成新帧再导航。
+  // 父页因此收到第二次 load，Disqus 再走一遍 LOADED，评论高度被打回 0。
+  // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-iframe-element
+  function _zwIframeHandleForKey(key, handle, sel) {
+    if (handle) return String(handle);
+    if (key && String(key).charAt(0) === '@') return String(key).slice(1);
+    var probe = sel || key || '';
+    if (!probe || String(probe).charAt(0) === '@') return '';
+    try {
+      if (typeof __zw_handle_for_selector === 'function') {
+        return String(__zw_handle_for_selector(String(probe)) || '');
+      }
+    } catch (_eIframeHandle) {}
+    return '';
+  }
+  function _zwLookupIframeEntry(key, handle, sel) {
+    if (key && _iframeDocCache[key]) return _iframeDocCache[key];
+    var resolved = _zwIframeHandleForKey(key, handle, sel);
+    if (!resolved) return null;
+    var handleKey = '@' + resolved;
+    var hit = _iframeDocCache[handleKey] || null;
+    if (!hit) return null;
+    if (key && key !== handleKey) _iframeDocCache[key] = hit;
+    if (sel && sel !== key && sel !== handleKey) _iframeDocCache[sel] = hit;
+    return hit;
+  }
+  function _zwRememberIframeEntry(key, handle, sel, entry) {
+    if (!entry) return;
+    if (key) _iframeDocCache[key] = entry;
+    var resolved = _zwIframeHandleForKey(key, handle, sel);
+    if (resolved) _iframeDocCache['@' + resolved] = entry;
+    if (sel) _iframeDocCache[sel] = entry;
+  }
+  function _zwRetargetIframeEntry(previous, entry, key, handle, sel) {
+    if (previous && previous !== entry) {
+      var keys = Object.keys(_iframeDocCache);
+      for (var i = 0; i < keys.length; i++) {
+        if (_iframeDocCache[keys[i]] === previous) _iframeDocCache[keys[i]] = entry;
+      }
+    }
+    _zwRememberIframeEntry(key, handle, sel, entry);
+  }
   // navigation-compat M3-S4：iframe 导航序号（父窗 back 的 frame 局部回退目标选取
   // ——最近活动 frame 优先；_zwJointFrameBackTarget 消费）。
   var _zwIframeNavSeq = 0;
@@ -7333,7 +7376,7 @@
   function _zwWhenIframeSettled(frame, callback) {
     var key = frame && frame.__zwHandle ? _elKey(null, frame.__zwHandle)
       : (frame ? _elKey(frame.__zwSelector || null, null) : '');
-    var entry = key ? _iframeDocCache[key] : null;
+    var entry = key ? _zwLookupIframeEntry(key, frame && frame.__zwHandle, frame && frame.__zwSelector) : null;
     if (!entry || entry.state !== 'loading') {
       callback();
       return;
@@ -8879,10 +8922,21 @@
 
   function _zwLoadIframeEntry(frameKey, rawSrc, flags) {
     // 刀fscheck：previous 先存（cache 覆盖前）——blocked 臂恢复帧既有文档。
-    var _fsPrev = _iframeDocCache[frameKey] || null;
+    var _fsFrameEl = flags && flags.__zwFrameEl;
+    var _fsPrev = _zwLookupIframeEntry(
+      frameKey,
+      _fsFrameEl && _fsFrameEl.__zwHandle,
+      _fsFrameEl && _fsFrameEl.__zwSelector
+    ) || _iframeDocCache[frameKey] || null;
     flags = _zwIframeSandboxFlags(frameKey, flags);
     var _r115Entry = { doc: null, win: null, state: 'loading', history: [], flags: flags };
-    _iframeDocCache[frameKey] = _r115Entry;
+    _zwRetargetIframeEntry(
+      _fsPrev,
+      _r115Entry,
+      frameKey,
+      _fsFrameEl && _fsFrameEl.__zwHandle,
+      _fsFrameEl && _fsFrameEl.__zwSelector
+    );
     // 刀xo-histsync（wptfyi-network inheritance 跨源 about:blank 簇）：装载脚本前
     // 预播种帧会话历史——finish 管线的 history sync 在**页脚本执行前**跑，而
     // reload_iframe 的记账＋sync 在脚本后（探针 wid/hid 实锤：sync(w4,h3,ehlen=3)
@@ -8953,9 +9007,18 @@
         // 返回弃用的本装载 entry（cache 外孤儿、永不 settle）——调用方 settle
         // 收口钩挂其上不触发＝无 load 派发（环断根，FIXME 见门头注）。
         if (_fsPrev) {
-          _iframeDocCache[frameKey] = _fsPrev;
+          _zwRetargetIframeEntry(
+            _r115Entry,
+            _fsPrev,
+            frameKey,
+            _fsFrameEl && _fsFrameEl.__zwHandle,
+            _fsFrameEl && _fsFrameEl.__zwSelector
+          );
         } else {
-          delete _iframeDocCache[frameKey];
+          var _fsDropKeys = Object.keys(_iframeDocCache);
+          for (var _fsDi = 0; _fsDi < _fsDropKeys.length; _fsDi++) {
+            if (_iframeDocCache[_fsDropKeys[_fsDi]] === _r115Entry) delete _iframeDocCache[_fsDropKeys[_fsDi]];
+          }
         }
         return _r115Entry;
       }
@@ -9407,7 +9470,7 @@
       } catch (_ePft120) {}
       if (!frameKey) return null;
     }
-    var previous = _iframeDocCache[frameKey];
+    var previous = _zwLookupIframeEntry(frameKey, frame.__zwHandle, frame.__zwSelector) || _iframeDocCache[frameKey];
     var nextSrc = rawSrc;
     if (nextSrc == null || nextSrc === '') {
       try { nextSrc = frame.__zwHandle ? __zw_get_attr_handle(frame.__zwHandle, 'src') : __zw_get_attr_lw(frame.__zwSelector, 'src'); } catch (_eSrc) { nextSrc = ''; }
@@ -9601,7 +9664,7 @@
     _defer(function() {
       var frameKey = frame.__zwHandle ? _elKey(null, frame.__zwHandle) : _elKey(frame.__zwSelector || null, null);
       try { frame.contentWindow; } catch (_eIframeStart) {}
-      var entry = frameKey ? _iframeDocCache[frameKey] : null;
+      var entry = frameKey ? _zwLookupIframeEntry(frameKey, frame.__zwHandle, frame.__zwSelector) : null;
       if (entry && entry._zwFrameElementLoadQueued) return;
       if (entry) entry._zwFrameElementLoadQueued = true;
       _zwWhenIframeEntrySettled(frameKey, entry, function() {

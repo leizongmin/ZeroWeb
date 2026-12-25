@@ -880,6 +880,7 @@ impl RendererRuntime {
             canvas_registry: Some(canvas_registry),
             ..Default::default()
         });
+        webview.set_iframe_paint_collect(Some(js_worker.iframe_paint_collect_executor()));
         webview.set_font_resolver(font_resolver);
         // R2202 U1b-wiring 生产接通：注入 per-family 行度量（env-gated ZW_PERFONT_LINEHEIGHT=1，
         // 默认 dormant 零回归；激活后 line-height:normal 走真实 ascent−descent+line_gap）。
@@ -1342,7 +1343,6 @@ impl RendererRuntime {
         // end_script_batch 渲染，T68 返修边界）——timer/异步回调驱动窗的
         // 无痕空隙分解面。mark 关闭时零行为差。
         let mutation_t0 = Instant::now();
-        let async_pending = self.js_worker.has_pending_async_callbacks();
         let changed = text_metrics::with_measure_ctx_opt(&font_loader, font_id, || {
             let mut ctx = PageScriptContext {
                 html: &mut self.cached_html,
@@ -1366,8 +1366,8 @@ impl RendererRuntime {
         });
         // iframe 子文档落定往往不改父 HTML，drain 会报未变更。收集到新文档后仍须发布。
         // 无 iframe 的页面跳过收集脚本，避免每个 timer 节拍都进 JS worker。
-        let iframe_changed = async_pending
-            && self.cached_html.to_ascii_lowercase().contains("iframe")
+        // 收集改为有界等待后，上一拍未完成的结果也要在后续 drain 取回，不能只看 async 旗标。
+        let iframe_changed = self.cached_html.to_ascii_lowercase().contains("iframe")
             && self.webview.as_mut().is_some_and(|wv| {
                 text_metrics::with_measure_ctx_opt(&font_loader, font_id, || {
                     wv.repaint_if_iframe_paint_documents_changed()
