@@ -901,6 +901,24 @@ const RESOURCES_TESTDRIVER_STUB_JS: &str = r#"(function () {
   if (typeof td.set_test_context !== 'function') {
     td.set_test_context = function (context) {};
   }
+  if (typeof td.bless !== 'function') {
+    // wptfyi-network DC-2 blob-url-inherits（2026-12-26）：bless——授予瞬态激活
+    //（`__zwUserActivate` 缺席容错）＋回调执行/resolve。与顶层 stub bless 同语义
+    //（testharness.rs `bless: function(...)`），但不走命令队列——嵌套面命令
+    // pump 只轮询顶层页 state，队列化命令永不取走。活引用：CSP inheritance
+    // navigate-parent-to-blob.html `bless(...).then(() => parent.location = blob)`。
+    td.bless = function (intent, callback) {
+      if (typeof globalThis.__zwUserActivate === 'function') globalThis.__zwUserActivate();
+      if (typeof callback === 'function') {
+        try {
+          return Promise.resolve(callback());
+        } catch (e) {
+          return Promise.reject(e);
+        }
+      }
+      return Promise.resolve();
+    };
+  }
   if (typeof td.delete_all_cookies === 'function') return;
   function zwTdRootHook(name) {
     try {
@@ -923,6 +941,13 @@ const RESOURCES_TESTDRIVER_STUB_JS: &str = r#"(function () {
   };
 })();
 "#;
+
+/// 嵌套文档 testdriver 文件臂 JS 体——script fetcher 通道同体复用入口
+///（companion/plain 帧页 `<script src>` 经 `__zw_fetch_script` 取源，不经网络
+/// fetch dispatch；见 testharness.rs [`wpt_data_script_fetcher_with_stash`] 臂）。
+pub(crate) fn resources_testdriver_stub_js() -> &'static str {
+    RESOURCES_TESTDRIVER_STUB_JS
+}
 
 /// 嵌套文档 testdriver 文件臂——路径与体见 [`RESOURCES_TESTDRIVER_STUB_JS`] 注。
 pub(crate) fn route_resources_testdriver_stub(

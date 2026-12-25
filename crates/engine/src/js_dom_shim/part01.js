@@ -7327,6 +7327,15 @@
       if (entry.flags && entry.flags.aux) {
         try { entry.win.opener = entry.flags.opener != null ? entry.flags.opener : null; } catch (_eAuxOp) {}
         try { entry.win.close = function () {}; } catch (_eAuxCl) {}
+        // 刀blobcont（wptfyi-network blob-url-inherits）：开窗侧 companion stub
+        // flags 预背书——entry 新建于本 finish 内，脚本期同步 postMessage（blob
+        // 载荷 opener.postMessage）先于导航返回侧 `auxStubWin` 补印（刀auxlocset
+        // 装载后写）＝part06 source 槽 `auxStubWin` 判空落 WindowProxy 壳，
+        // `e.source !== window.open()` 身份门恒失配（zzprobe129 msg 到达 4 次
+        // 全早退＝pending 判例）。flags.auxStub（_zwAuxNavTo 载入）在脚本执行前
+        // 落 entry——source 回 stub、开窗侧 identity 门成立。
+        // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-window-postmessage
+        try { if (entry.flags.auxStub != null) entry.auxStubWin = entry.flags.auxStub; } catch (_eAuxStub2) {}
         // k283（wptfyi-html）：window.open 通道（auxPopup 判别——s431 form
         // target=_blank 通道无 auxPopup 零漂移）装载文档伴生活跃印——dialog
         // show/showModal companion 臂（R5256 域判定豁免，k281）在装载文档上
@@ -8706,9 +8715,29 @@
             'throw new ReferenceError("' + _zsN + ' is not defined");}\n';
         }
       }
-      var _omWrapped = /(^|[^\w.$])on(message|popstate)\s*=[^=]/.test(combined206)
-        ? 'with(window){' + _zwRealmShadow + combined206 + exportSuffix206 + '\n}'
-        : _zwRealmShadow + combined206 + exportSuffix206;
+      // 刀blobcont（wptfyi-network blob-url-inherits）：帧 eval 门裸名影子——
+      // with(window) 包装是**条件形**（on(message|popstate) 内容属性扫描命中才
+      // 包，zzprobe128 判例：blob 载荷脚本无该形＝裸 `eval` 解析落 globalThis
+      // %eval%、win.eval 门（part05 刀evframe _zwMakeIframeWin 尾装）整面绕行）。
+      // doc 政策（_zwCSPHttpRaw——blob:/data:/javascript: 完成臂印＋网络交付头
+      // 刀fa 同槽）治理 eval 且缺 'unsafe-eval' 时前置 `var eval = window.eval`
+      // 函数域影子（门在位＝blocker throws EvalError；门缺席＝原生本体恒等透
+      // 传）——非 with 车道裸名与帧 win eval 面对齐。刀evframe 帧 win eval 门
+      // 语义同源（同槽同解析器）；with 车道裸名本就解析 win.eval 零变化。
+      // https://www.w3.org/TR/CSP3/#directive-script-src
+      var _zwEvalShadow206 = '';
+      try {
+        var _zwEvDir206 = (doc && doc._zwCSPHttpRaw
+          && typeof globalThis.__zwFrameEvalDirectiveOf === 'function')
+          ? String(globalThis.__zwFrameEvalDirectiveOf(doc._zwCSPHttpRaw)) : '';
+        if (_zwEvDir206 && String(_zwEvDir206).indexOf("'unsafe-eval'") < 0) {
+          _zwEvalShadow206 = 'var eval = window.eval;\n';
+        }
+      } catch (_eEvSh206) {}
+      var _omWrapped = _zwEvalShadow206
+        + (/(^|[^\w.$])on(message|popstate)\s*=[^=]/.test(combined206)
+          ? 'with(window){' + _zwRealmShadow + combined206 + exportSuffix206 + '\n}'
+          : _zwRealmShadow + combined206 + exportSuffix206);
       // s432（html-semantics M2 切片 432）：aux 上下文裸 `opener`/`close` 形参。
       // links target_blank_implicit_noopener 端点读**裸** `opener`（form 双胞胎端
       // 点用 window.opener 限定名，R206 既有形参已达——s431 通过而 links 挂的分歧
@@ -8774,6 +8803,7 @@
       // 单 realm 近似＝脚本体执行窗的 win 盖章，part06 _makeNodeWalker 消费）。
       var _zwPrevFrameWin107v = _zwCurExecFrameWin;
       _zwCurExecFrameWin = win;
+      _zwLastExecFrameWin = win; // 刀blobcont：last 章同步置位（不复位——异步续延 creator 快照）
       try {
         fn.apply(
           win,

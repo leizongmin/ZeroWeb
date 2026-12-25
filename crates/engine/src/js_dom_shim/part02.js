@@ -10792,8 +10792,17 @@
       var url = 'blob:' + origin + '/' + _zwUuidV4();
       _zwBlobStore[url] = obj;
       try {
+        // 刀blobcont（wptfyi-network blob-url-inherits）：快照 doc 链补 last 章
+        // 臂——同步调用方 incumbent 章（_zwCurExecFrameWin）优先；promise 续延
+        // 执行期章已复位（finally 同步窗），last 章（part01 合并体/part05 face
+        // 脚本置位、不复位）接住「页脚本完结后首 execute 边界排水」的续延形
+        //（navigate-parent-to-blob.html bless(...).then 内 createObjectURL）。
+        // https://w3c.github.io/webappsec-csp/#policy-containers
         var _zwBlSnapDoc = (typeof _zwCurExecFrameWin !== 'undefined' && _zwCurExecFrameWin
-          && _zwCurExecFrameWin.document) || globalThis.document || null;
+          && _zwCurExecFrameWin.document)
+          || (typeof _zwLastExecFrameWin !== 'undefined' && _zwLastExecFrameWin
+            && _zwLastExecFrameWin.document)
+          || globalThis.document || null;
         var _zwBlSnap = _zwBlSnapDoc
           ? String(_zwBlSnapDoc._zwCSPMetaRaw || _zwBlSnapDoc._zwCSPHttpRaw || '') : '';
         // 刀blobcreator（wptfyi-network inheritance-from-initiator blob variant）：

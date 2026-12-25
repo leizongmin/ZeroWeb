@@ -65,6 +65,9 @@ use xhr_endpoints::*;
 // 刀nosniff-corp：script 分表 js.py/worker.py 臂共用的 body 派生与图片解码
 // 通道臂回供（testharness.rs script 臂区 / wpt_data_image_fetcher 消费）。
 pub(crate) use fetch_security::{fetchsec_image_arm, fetchsec_js_body};
+// wptfyi-network DC-2 blob-url-inherits：嵌套文档 testdriver 文件臂 JS 体——
+// script fetcher 通道（testharness.rs script 臂区）与网络 fetch 臂同体复用。
+pub(crate) use misc::resources_testdriver_stub_js;
 // 刀k323：refresh-with-svg.py SVG 体常量回供（testharness.rs img 通道臂消费，
 // py 臂 route_refresh_subresource_py 同源）。
 pub(crate) use site::REFRESH_WITH_SVG_BODY;

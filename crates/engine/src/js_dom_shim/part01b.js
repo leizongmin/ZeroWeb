@@ -1937,6 +1937,68 @@
       // k188：companion location 最小面（href 反映装载 URL）＋几何（features 解析
       // 值优先——open_initial_size 断 `data.width == win.innerWidth` 同一特征值；
       // 未命中回落主窗 stub）。
+      // 刀auxlocset（wptfyi-network history.sub/window-open-local spinner 族）：
+      // companion `location` 槽访问器——spec #dom-window-location `window.location
+      // = url`（string 化 setter = 导航）。此前 plain object 直槽无 setter：
+      // `popup.location = 'https://…'` 把整槽覆盖成字符串（zzprobe111 判例：赋值
+      // 后 popup.location.href 恒 undefined、postmessage-opener 的 ready 永不达
+      // ＝history.sub 六子测全 pending 挂到 harness timeout、blob-url-inherits
+      // `parent.location = blob_url` 同形）。key 解析 keyless blank 臂按伴生 doc
+      // `__zwAuxBlank:` owner-key 印回查（_zwAuxKey 判例恒 null——「blank 首开
+      // key null 跳过导航」开窗语义不变，导航时现查）。
+      // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-location
+      // 刀auxhist：companion session history 计数（spec session history 是
+      // browsing context 级；initial about:blank 不入史 → 开窗后 0，每次真导航
+      // +1——history.sub 断导航 2 后 `popup.history.length == 2`）。装载文档
+      // 闭包 history 恒重置单 entry（__zw_reset_history），转发臂 length 恒 1
+      // 伪值，故本地计数。FIXME(companion history): back/forward/pushState
+      // 方法面未实现（history.sub 只断 length）。
+      var _zwAuxHistLen = 0;
+      var _zwAuxNavKey = function () {
+        if (_zwAuxKey != null) return _zwAuxKey;
+        try {
+          if (_zwIsNamed && globalThis.__zwAuxOpenByName
+              && globalThis.__zwAuxOpenByName[_zwTargetName]) {
+            return globalThis.__zwAuxOpenByName[_zwTargetName].key;
+          }
+        } catch (_eAuxNavK1) {}
+        try {
+          if (_zwOpenDoc
+              && String(_zwOpenDoc._zwOwnerFrameKey || '').indexOf('__zwAuxBlank:') === 0) {
+            return String(_zwOpenDoc._zwOwnerFrameKey);
+          }
+        } catch (_eAuxNavK2) {}
+        return null;
+      };
+      var _zwAuxNavTo = function (v) {
+        try {
+          // 相对解析基 = entry settings object（调用方）文档 URL（spec
+          // #dom-location-href "relative to the entry settings object"）——
+          // 父窗 `w.location.href = 'resources/dest.html'` 相对父窗解析，
+          // 不对目标窗现 URL（_zwOUrl 是伴生窗基，print-during 双页
+          // resources/ 重复拼接直证）。
+          var _zwSetHref = new URL(String(v),
+            (globalThis.location && globalThis.location.href)
+              ? globalThis.location.href
+              : (_zwOUrl ? _zwOUrl.href : (_zwOpenHref || 'about:blank'))).href;
+          var _zwSetKey = _zwAuxNavKey();
+          if (_zwSetKey != null && typeof _zwLoadIframeEntry === 'function') {
+            _zwLoadIframeEntry(_zwSetKey, _zwSetHref,
+              { aux: true, opener: globalThis, auxPopup: _zwPopup, auxGeom: _zwGeom188,
+                // 刀blobcont：开窗侧 stub flags 预背书（finish 内脚本期 source
+                // 槽消费——postMessage 先于返回侧 auxStubWin 补印的同步窗）。
+                auxStub: _zwOpenWin,
+                targetName: _zwTargetName !== '' ? _zwTargetName : undefined });
+            try {
+              if (typeof _iframeDocCache !== 'undefined' && _iframeDocCache[_zwSetKey]) {
+                _iframeDocCache[_zwSetKey].auxStubWin = _zwOpenWin;
+              }
+            } catch (_eSetStub) {}
+            try { _zwOUrl = new URL(_zwSetHref); } catch (_eK188ou) {}
+            _zwAuxHistLen++;
+          }
+        } catch (_eK188sh) {}
+      };
       try {
         var _zwOUrl = new URL(_zwOpenHref);
         _zwOpenWin.location = {
@@ -1953,6 +2015,23 @@
       } catch (_eK188loc) {
         try { _zwOpenWin.location = { href: _zwOpenHref }; } catch (_eK188loc2) {}
       }
+      try {
+        var _zwCompanionLoc = _zwOpenWin.location;
+        Object.defineProperty(_zwOpenWin, 'location', {
+          configurable: true, enumerable: true,
+          get: function () { return _zwCompanionLoc; },
+          set: function (v) { _zwAuxNavTo(v); }
+        });
+      } catch (_eAuxLocSet) {}
+      try {
+        var _zwCompanionHist = {};
+        Object.defineProperty(_zwCompanionHist, 'length',
+          { configurable: true, enumerable: true, get: function () { return _zwAuxHistLen; } });
+        Object.defineProperty(_zwOpenWin, 'history', {
+          configurable: true, enumerable: true,
+          get: function () { return _zwCompanionHist; }
+        });
+      } catch (_eAuxHist) {}
       // named 复用导航后 companion href 反映 entry 当前 URL（window-open-noopener
       // ?indexed 断 `w1.location.href !== 'about:blank'`——同 navigable 装载语义）
       try {
@@ -1978,35 +2057,7 @@
           // _zwLoadIframeEntry 装载 + _zwOUrl 同步（getter 回落面反映新 URL）。
           // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-location-href
           set: function (v) {
-            try {
-              // 相对解析基 = entry settings object（调用方）文档 URL（spec
-              // #dom-location-href "relative to the entry settings object"）——
-              // 父窗 `w.location.href = 'resources/dest.html'` 相对父窗解析，
-              // 不对目标窗现 URL（_zwOUrl 是伴生窗基，print-during 双页
-              // resources/ 重复拼接直证）。
-              var _zwSetHref = new URL(String(v),
-                (globalThis.location && globalThis.location.href)
-                  ? globalThis.location.href
-                  : (_zwOUrl ? _zwOUrl.href : (_zwOpenHref || 'about:blank'))).href;
-              var _zwSetKey = _zwAuxKey;
-              try {
-                if (_zwIsNamed && globalThis.__zwAuxOpenByName
-                    && globalThis.__zwAuxOpenByName[_zwTargetName]) {
-                  _zwSetKey = globalThis.__zwAuxOpenByName[_zwTargetName].key;
-                }
-              } catch (_eK188sk) {}
-              if (_zwSetKey != null && typeof _zwLoadIframeEntry === 'function') {
-                _zwLoadIframeEntry(_zwSetKey, _zwSetHref,
-                  { aux: true, opener: globalThis, auxPopup: _zwPopup, auxGeom: _zwGeom188,
-                    targetName: _zwTargetName !== '' ? _zwTargetName : undefined });
-                try {
-                  if (typeof _iframeDocCache !== 'undefined' && _iframeDocCache[_zwSetKey]) {
-                    _iframeDocCache[_zwSetKey].auxStubWin = _zwOpenWin;
-                  }
-                } catch (_eSetStub) {}
-                try { _zwOUrl = new URL(_zwSetHref); } catch (_eK188ou) {}
-              }
-            } catch (_eK188sh) {}
+            _zwAuxNavTo(v);
           }
         });
       } catch (_eK188uh2) {}

@@ -6689,6 +6689,13 @@
     if (tag === 'iframe') {
       var src3 = '';
       try { src3 = String(c.getAttribute('src') || ''); } catch (_eRt3s) {}
+      // 刀auxlocset（wptfyi-network blob-url-inherits）：plain 工厂 iframe 元素
+      // src IDL 赋值不落 attr（zzprobe120 判例：`el.src=…` 后 getAttribute('src')
+      // NULL、setAttribute 形装载正常）——attr 读空回落 IDL 读，与
+      // __zw_reload_iframe 刀120 plain 帧回落同形。
+      if (!src3) {
+        try { src3 = String(c.src || ''); } catch (_eRt3s2) {}
+      }
       if (!src3) return;
       var abs3;
       try { abs3 = new globalThis.URL(src3, base).href; } catch (_eRt3u) { return; }
@@ -8737,6 +8744,16 @@
   // iframe 脚本」的窗对象盖章近似）。同步执行窗内有效——异步回调期创建的遍历器无章不钳
   //（保守零扰动）。
   var _zwCurExecFrameWin = null;
+  // 刀blobcont（wptfyi-network blob-url-inherits）：last 执行窗章——同章机制但
+  // **不随 finally 复位**（持续保留最近一次帧脚本执行窗）。同步调用方 incumbent
+  // 章（_zwCurExecFrameWin）照旧优先；异步续延（promise .then 回调等）执行期
+  // 章已复位＝blob creator 容器快照落主文档（zzprobe127 url-shared=true + pol=
+  // absent 判例——CSP inheritance navigate-parent-to-blob.html 的
+  // bless(...).then 回调内 createObjectURL 读不到帧 doc meta 政策）。消费方＝
+  // part02 createObjectURL 政策快照兜底（近似语义：上游续延继承创建时 realm，
+  // 单 realm 引擎以「最近执行帧窗」近似——续延通常在页脚本完结后的首个
+  // execute 边界排水，间隔窗 = 同帧）。
+  var _zwLastExecFrameWin = null;
 
   // 刀evframe（wptfyi-network DC-2 unsafe-eval iframe 面）：帧政策 eval 治理
   // 指令解析——按 directive 序扫描原文，script-src 优先、缺席回落 default-src
@@ -8755,6 +8772,10 @@
     }
     return scriptSrc || defaultSrc;
   }
+  // 刀blobcont（wptfyi-network blob-url-inherits）：跨单元发布钩——part14
+  // eval CSP face 按活动帧文档自有政策（_zwCSPHttpRaw）判 eval 门同源复用
+  //（各分片独立 IIFE，跨单元仅 globalThis 通道；k194 物化钩同发布形）。
+  globalThis.__zwFrameEvalDirectiveOf = _zwFrameEvalDirectiveOf;
 
   // 刀inh-origin（wptfyi-network DC-2 inheritance 簇）：文档 origin 推导——URL
   // origin 对本地 scheme 恒 'null'（URL spec：非 special scheme origin opaque），
@@ -9708,6 +9729,7 @@
           }
         }
         _zwCurExecFrameWin = win; // 刀107'v：执行窗盖章（part06 _makeNodeWalker 消费）
+        _zwLastExecFrameWin = win; // 刀blobcont：last 章同步置位（不复位——异步续延 creator 快照）
         try {
           new __zwNativeFunction(
             'window', 'self', 'document', 'navigator', 'XMLHttpRequest',

@@ -8842,6 +8842,17 @@ fn wpt_data_script_fetcher_with_stash(
             // upstream testdriver.js into iframe documents without test_driver_internal.
             return Ok("\n".to_string());
         }
+        // wptfyi-network DC-2 blob-url-inherits（2026-12-26）：嵌套文档 testdriver
+        // 文件臂 script-fetcher 通道——companion/plain 帧页（window.open() aux doc
+        // 的 iframe 等）外链 `<script src="/resources/testdriver.js">` 经
+        // `__zw_fetch_script`（ScriptSourceFetcher）取源，不经网络 fetch dispatch
+        //（fetch 臂 route_resources_testdriver_stub 已覆盖网络通道，probe124 判例
+        // 200/stub 体）；语料无此物理文件＝Err→shim unwrap 空串→页面
+        // `test_driver` undefined（zzprobe123 td-ERR 判例）。fedcm 臂维持优先
+        //（帧宽内建 test_driver 面）。
+        if src.contains("/resources/testdriver.js") || src.contains("/resources/testdriver-vendor.js") {
+            return Ok(crate::testharness_py_routes::resources_testdriver_stub_js().to_string());
+        }
         if src.contains("/storage-access-api/helpers.js") {
             return Ok(include_str!("fedcm_storage_access_helpers.js").to_string());
         }
