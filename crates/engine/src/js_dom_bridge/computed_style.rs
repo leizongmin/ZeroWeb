@@ -5984,6 +5984,13 @@ fn timing_function_to_css(tf: &TimingFunctionValue) -> String {
             Some(StepPosition::Both) => format!("steps({n}, jump-both)"),
             Some(StepPosition::None) => format!("steps({n}, jump-none)"),
         },
+        TimingFunctionValue::LinearEasing(stops) => {
+            let parts: Vec<String> = stops
+                .iter()
+                .map(|(inp, out)| format!("{} {}%", format_num(*out, ""), format_num(*inp * 100.0, "")))
+                .collect();
+            format!("linear({})", parts.join(", "))
+        }
     }
 }
 

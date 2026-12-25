@@ -143,8 +143,9 @@ pub fn register(sel: Option<&str>, hnd: Option<&str>, spec_json: &str) -> u64 {
     let duration_s = spec.get("dur").and_then(json_f64).unwrap_or(0.0) / 1000.0;
     let delay_s = spec.get("delay").and_then(json_f64).unwrap_or(0.0) / 1000.0;
     let easing = spec.get("easing").and_then(Json::as_str).unwrap_or("linear");
-    let timing_function =
-        zero_css_parser::values::parse_transform::parse_timing_function(easing).unwrap_or(TimingFunctionValue::Linear);
+    let timing_function = zero_css_parser::values::parse_transform::parse_timing_function(easing)
+        .or_else(|| zero_css_parser::values::parse_transform::parse_linear_timing_function(easing))
+        .unwrap_or(TimingFunctionValue::Linear);
     // 条目侧留存（AnimationConfig 构造 move 走原值——登记闭包借用序先 clone）。
     let entry_timing = timing_function.clone();
     // iterations：null（JS Infinity）/<=0 → None（infinite）；其余 Some(n)。
@@ -771,11 +772,30 @@ fn query_core(
                 let dyn_underlying = latest.clone().unwrap_or_else(|| {
                     super::computed_style::serialize_computed_property_with_sibling(base, prop, sibling)
                 });
-                clock.set_animation_underlying(
-                    e.clock_id,
-                    prop,
-                    if dyn_underlying.trim().is_empty() { None } else { Some(dyn_underlying.as_str()) },
-                );
+                let dyn_u_opt = if dyn_underlying.trim().is_empty() {
+                    None
+                } else {
+                    Some(dyn_underlying.as_str())
+                };
+                clock.set_animation_underlying(e.clock_id, prop, dyn_u_opt);
+                let fill_underlying: Option<String> = if prop.eq_ignore_ascii_case("transform") {
+                    let mut tmp = base.clone();
+                    if let Some(raw) = latest.as_ref() {
+                        AnimationClock::apply_to_computed_style(
+                            &[InterpolatedProperty {
+                                name: prop.to_string(),
+                                value: raw.clone(),
+                            }],
+                            &mut tmp,
+                        );
+                    }
+                    let s =
+                        super::computed_style::serialize_gcs_property_with_sibling(&tmp, prop, sibling);
+                    (!s.trim().is_empty()).then_some(s)
+                } else {
+                    dyn_u_opt.map(str::to_string)
+                };
+                clock.fill_missing_boundary_prop(e.clock_id, prop, fill_underlying.as_deref());
                 let t = entry_eval_time(&mut clock, e, now);
                 // fallback 检测（A/B 定谳 2026-11-15，REGRESSED=245 归因）：开区间
                 // 进度内 raw 恒等端点原文 = 引擎未真插值（关键字/calc-size/url 等
@@ -931,6 +951,17 @@ pub(crate) fn canonicalize(prop: &str, raw: &str, base: &ComputedStyle, sibling:
     // https://drafts.csswg.org/css-sizing-3/#width-resolution
     if matches!(prop, "width" | "height") && super::computed_style_cache::is_foldable_sizing_keyword(raw) {
         return Some(raw.trim().to_ascii_lowercase());
+    }
+    // line-height 百分比按字体大小折算为 px（gCS used-value 串化；WPT 迭代累计页
+    // lineHeight() 读取 px 或单位数，不再以百分比数值放大）。
+    if prop.eq_ignore_ascii_case("line-height")
+        && let Some(v) = raw.trim().strip_suffix('%').and_then(|n| n.trim().parse::<f64>().ok())
+    {
+        let fs = match &base.font_size {
+            zero_css_parser::values::LengthValue::Px(v) => f64::from(*v),
+            _ => 16.0,
+        };
+        return Some(super::computed_style::format_num(fs * v / 100.0, "px"));
     }
     if prop == "align-content" {
         return Some(raw.trim().to_ascii_lowercase());
@@ -1111,7 +1142,7 @@ fn json_f64(v: &Json) -> Option<f64> {
 
 /// offset 百分比文本：整数无小数点，小数去尾零（0.5 → "50"，0.123 → "12.3"）。
 fn trim_float(v: f64) -> String {
-    let s = format!("{v:.3}");
+    let s = format!("{v:.6}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
     if s == "-0" || s.is_empty() {
         "0".to_string()

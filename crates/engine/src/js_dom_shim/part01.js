@@ -9048,6 +9048,11 @@
       //（window_open/location_href/href_blank javascript: 导航族永挂根因）。
       // https://html.spec.whatwg.org/multipage/browsing-the-web.html#javascript-protocol
       var _jsBody3 = _r115Src.replace(/^javascript:/i, '');
+      // 刀jsself 判例：URL 解析的 tab/newline 剥离步——直达臂保赋值原串（CSP
+      // hash 面），但求值体须经 URL 语法清理：裸 LF/CR/TAB 在单引号脚本字面量
+      // 内即 SyntaxError（真语料多行模板字面量 payload，探针 x15 定谳）。
+      // https://url.spec.whatwg.org/#basic-url-parser （remove all ASCII tab or newline）
+      try { _jsBody3 = String(_jsBody3).replace(/[\t\n\r]/g, ''); } catch (_eJsStrip3) {}
       try { _jsBody3 = decodeURIComponent(_jsBody3); } catch (_eJsDec3) {}
       var _jsCtx3 = (_fsPrev && _fsPrev.win) ? _fsPrev.win
         : { opener: (flags && flags.opener != null) ? flags.opener
@@ -9072,9 +9077,58 @@
       if (typeof _jsRes3 !== 'string') return _r115Entry;
       // 完成值字符串 → 以该串为 HTML 源 finish 直通（srcdoc 臂同构 wire；
       // URL 槽保持导航前 URL——previous.url 或 about:blank 初载近似）。
+      // 刀jsself：finish 须 defer（setTimeout 0）——发起语境是页脚本执行栈内
+      //（open/location.href 调用中），完成值文档装载异步入队；spec javascript:
+      // 导航本就 queue task 异步（evaluate 后 navigate queue a global task），
+      // defer 同语义。早期「同步 finish 死锁」归因（V8 重入假说）经探针 x15
+      // 定谳证伪——真因链为 body 多行 SyntaxError 吞错（体提取缺 URL tab/newline
+      // 剥离）＋消息丢失假象；defer 保留取 spec 异步语义。
+      // https://html.spec.whatwg.org/multipage/browsing-the-web.html#javascript-protocol
       var _jsNavUrl3 = (_fsPrev && _fsPrev.url) ? _fsPrev.url : 'about:blank';
-      _zwFinishIframeEntry(_r115Entry, frameKey, _jsNavUrl3,
-        '200\x1fOK\x1fcontent-type\x1etext/html\x1e\x1f' + _jsRes3);
+      setTimeout(function () {
+        _zwFinishIframeEntry(_r115Entry, frameKey, _jsNavUrl3,
+          '200\x1fOK\x1fcontent-type\x1etext/html\x1e\x1f' + _jsRes3);
+        // 刀jsself（wptfyi-network inheritance javascript-url-open-in-main-window
+        // 族）：完成值文档政策槽继承——spec navigate 到 javascript: URL 完成值继续
+        // 导航的政策容器继承发起者（img-src 'none' 弹窗 → payload 文档 img 门）。
+        // 落 `_zwCSPHttpRaw`（img settle 并集源 `__zwInhImgSettleEl` 消费——该链读
+        // 帧自身 meta/`_zwCSPHttpRaw`/顶页三源，meta 交付腿的发起者槽归一落此）。
+        // 发起者无政策槽时零触碰。
+        try {
+          if (_r115Entry.doc && _fsPrev && _fsPrev.doc) {
+            var _jsInhPol3 = String(_fsPrev.doc._zwCSPMetaRaw || _fsPrev.doc._zwCSPHttpRaw || '');
+            if (_jsInhPol3 && !_r115Entry.doc._zwCSPHttpRaw) _r115Entry.doc._zwCSPHttpRaw = _jsInhPol3;
+          }
+        } catch (_eJsInh3) {}
+        // 刀jsself：opener 继承——spec 同一 browsing context 导航换 document 不换
+        // Window（contextual object），引擎换装第二代 win 后 own opener 丢失（aux
+        // 预置臂 7170 只 flags.aux 面盖，导航 flags 无 aux 印）＝payload attr handler
+        // opener.postMessage 的 opener null 直因。继承发起者 own opener（无印 win
+        // ＝主窗语境 opener 本就 null，零触碰）。
+        // https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigate
+        try {
+          if (_r115Entry.win && _fsPrev && _fsPrev.win
+              && _fsPrev.win.opener != null && _r115Entry.win.opener == null) {
+            _r115Entry.win.opener = _fsPrev.win.opener;
+          }
+        } catch (_eJsOp3c) {}
+        // 刀jsself：完成值文档 parser img settle 扫——同 data:/blob: 臂判读（刀
+        // xo-metaspv）：完成值 img 由解析产料直入 MEl 树、无元素工厂 CSP 检查点、
+        // mutation hook 于该树不挂＝settle 永不驱动＝onload/onerror 永等。finish
+        // 内子脚本同步先跑＋政策槽继承已写（上块），此处逐 img 复用
+        // __zwInhImgSettleEl（幂等印防重驱；meta/槽阻断臂带帧站 SPV 派发）。
+        try {
+          var _jsSpDoc3 = _r115Entry.doc;
+          if (_jsSpDoc3 && typeof globalThis.__zwInhImgSettleEl === 'function') {
+            var _jsSpImgs3 = _jsSpDoc3.getElementsByTagName('img');
+            if (_jsSpImgs3) {
+              for (var _jsSpI3 = 0; _jsSpI3 < _jsSpImgs3.length; _jsSpI3++) {
+                try { globalThis.__zwInhImgSettleEl(_jsSpImgs3[_jsSpI3], _jsSpDoc3); } catch (_eJsSpS3) {}
+              }
+            }
+          }
+        } catch (_eJsSp3) {}
+      }, 0);
       return _r115Entry;
     }
     // 刀㊸（wptfyi-dom s10k43）face B：data:/blob: src 先截臂——host `__zw_fetch`
@@ -23872,6 +23926,7 @@
   // `_camelToKebab` 归一后查询。host 未注册（polyfill/WebView）或未覆盖属性 → ''（fallback，
   // 不抛，同旧 stub 行为）；handle-only（无 sel）→ ''。
   globalThis.getComputedStyle = function(elt, _pseudo) {
+    try { if (typeof globalThis.__zwSyncAnimationsForElement === 'function') globalThis.__zwSyncAnimationsForElement(elt); } catch (_eAnimSyncGcs) {}
     var sel = elt && elt.__zwSelector;
     // 刀k436（wptfyi-html，2026-12-18）：id 突变 fresh-id 重锚（k429 同药换应用点）
     // ——章为 `#单段` 形且元素现 id ≠ 章值时，槽 doc canonical sel 已随 SetAttr(id)

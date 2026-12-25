@@ -7281,6 +7281,20 @@
   // 解析（`__zw_parse_html_child_nodes` arg[3]='0'）与序列化（`__zwTreeScripting`
   // 印章 → noscript 转义分支）按旗标分流。
   _zwParsedDoc.prototype.__zwScriptingEnabled = false;
+  // Inert documents have no browsing context, so their default timeline is
+  // inactive (currentTime reports null) and distinct from the active document.
+  _zwParsedDoc.prototype.__zwNoBrowsingContext = true;
+  Object.defineProperty(_zwParsedDoc.prototype, 'timeline', {
+    configurable: true,
+    enumerable: true,
+    get: function () {
+      if (!this._zwInactiveTimeline && typeof globalThis.DocumentTimeline === 'function') {
+        this._zwInactiveTimeline = new globalThis.DocumentTimeline();
+        try { this._zwInactiveTimeline._zwInactive = true; } catch (_eInTl) {}
+      }
+      return this._zwInactiveTimeline || null;
+    },
+  });
   // 刀110'：inert 文档无浏览上下文 → location 恒 null（spec parse-from-string
   // 步骤「document's URL set to about:blank」语境下无 Window；WPT
   // DOMParser-parseFromString-html「Location value」断言 `doc.location === null`
@@ -8486,6 +8500,34 @@
         };
       }
     } catch (_eRxR) {}
+    // XHR response document has no browsing context: its DocumentTimeline is
+    // inactive (currentTime null) and distinct from the active document's.
+    // Also stamp ownerDocument on parsed XML nodes so Element.animate picks the
+    // document timeline (https://xhr.spec.whatwg.org/#the-responsexml-attribute).
+    (function () {
+      var walk = function (n) {
+        if (!n || typeof n !== 'object') return;
+        if (n.nodeType !== 9 && !n.ownerDocument) {
+          try { _zwK91Set(n, 'ownerDocument', doc); } catch (_eRxOd) {}
+        }
+        var kids = n.childNodes || [];
+        for (var ki = 0; ki < kids.length; ki++) walk(kids[ki]);
+      };
+      walk(doc);
+    })();
+    try {
+      var _rxInactiveTl = null;
+      Object.defineProperty(doc, 'timeline', {
+        get: function () {
+          if (!_rxInactiveTl && typeof globalThis.DocumentTimeline === 'function') {
+            _rxInactiveTl = new globalThis.DocumentTimeline();
+            try { _rxInactiveTl._zwInactive = true; } catch (_eRxTlIn) {}
+          }
+          return _rxInactiveTl;
+        },
+        configurable: true,
+      });
+    } catch (_eRxTlDef) {}
     doc.referrer = '';
     doc.title = '';
     doc.readyState = 'complete';

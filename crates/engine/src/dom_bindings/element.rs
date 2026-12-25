@@ -409,12 +409,11 @@ fn read_reflected_attr(
                                 crate::js_dom_bridge::DomMutation::RemoveStyle { selector, .. } => Some(selector),
                                 _ => None,
                             };
-                            if let Some(sel) = sel {
-                                if let Some(node) =
+                            if let Some(sel) = sel
+                                && let Some(node) =
                                     with_dom(|d| crate::js_dom_bridge::find_by_selector(d, sel)).flatten()
-                                {
-                                    nodes.remove(&crate::hit_test::node_id_to_u64(node));
-                                }
+                            {
+                                nodes.remove(&crate::hit_test::node_id_to_u64(node));
                             }
                         }
                         *scanned = count;
@@ -429,16 +428,17 @@ fn read_reflected_attr(
                         .filter(|s| !s.is_empty())?;
                     let v = crate::js_dom_bridge::attr_fresh_attr_read(h, m, &sel, attr);
                     PENDING_ATTR_READ_STATE.with(|slot| {
-                        if let Some((kh, km, _kd, _kv, _sc, nodes)) = slot.borrow_mut().as_mut() {
-                            if std::sync::Arc::ptr_eq(kh, h) && std::sync::Arc::ptr_eq(km, m) {
-                                nodes
-                                    .entry(node_u64)
-                                    .or_insert(PendingNodeAttrs {
-                                        attrs: std::collections::HashMap::new(),
-                                    })
-                                    .attrs
-                                    .insert(attr.to_string(), v.clone());
-                            }
+                        if let Some((kh, km, _kd, _kv, _sc, nodes)) = slot.borrow_mut().as_mut()
+                            && std::sync::Arc::ptr_eq(kh, h)
+                            && std::sync::Arc::ptr_eq(km, m)
+                        {
+                            nodes
+                                .entry(node_u64)
+                                .or_insert(PendingNodeAttrs {
+                                    attrs: std::collections::HashMap::new(),
+                                })
+                                .attrs
+                                .insert(attr.to_string(), v.clone());
                         }
                     });
                     Some(v)
@@ -449,9 +449,7 @@ fn read_reflected_attr(
         if let Some(tri) = consulted {
             // tri: Option<Option<String>>（源存在 → memo/consult tri-state）。
             // 外层 None = tri 缺失（视图漂移等）→ reflected 缺省；内层 None = absent。
-            let val = tri
-                .unwrap_or_else(|| Option::<String>::None)
-                .unwrap_or_else(|| default.to_string());
+            let val = tri.unwrap_or(None).unwrap_or_else(|| default.to_string());
             if let Some(s) = v8::String::new(scope, &val) {
                 rv.set(s.into());
             }
