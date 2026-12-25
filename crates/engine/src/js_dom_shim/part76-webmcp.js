@@ -133,6 +133,28 @@
       if (doc === globalThis.document && typeof globalThis.origin === 'string') return globalThis.origin;
     } catch (_eGO2) {}
     try {
+      var href0 = _docHref(doc);
+      var base0 = String(href0 || '').replace(/[?#].*$/, '');
+      if (base0 === 'about:blank' || base0 === 'about:srcdoc') {
+        var fl0 = null;
+        try { if (globalThis.__zwWebMcpFrameFlagsFor) fl0 = globalThis.__zwWebMcpFrameFlagsFor(doc); } catch (_eFl0) {}
+        if (fl0 && fl0.sandboxed && !fl0.allowSameOrigin) return 'null';
+        var w0 = _winOfDoc(doc);
+        var par0 = null;
+        try { par0 = (w0 && w0.__zwParentWin) ? w0.__zwParentWin : null; } catch (_eP0a) {}
+        if (!par0 && w0 && w0 !== globalThis) {
+          try { var p0 = w0.parent; if (p0 && p0 !== w0) par0 = p0; } catch (_eP0b) {}
+        }
+        if (par0 && par0 !== w0) {
+          try { if (typeof par0.origin === 'string') return par0.origin; } catch (_eP0c) {}
+          try { if (par0.location && typeof par0.location.origin === 'string') return String(par0.location.origin); } catch (_eP0d) {}
+        }
+        if (w0 && w0 !== globalThis) {
+          try { if (typeof globalThis.origin === 'string') return globalThis.origin; } catch (_eP0e) {}
+        }
+      }
+    } catch (_eAboutOrig) {}
+    try {
       var win = _winOfDoc(doc);
       if (win && win !== globalThis) {
         try { if (typeof win.origin === 'string') return win.origin; } catch (_eWo) {}
@@ -926,15 +948,34 @@
     try {
       var attrs = ['toolname', 'tooldescription', 'tooltitle', 'toolautosubmit', 'toolparamdescription'];
       var out = [];
-      for (var i = 0; i < attrs.length; i++) out.push(String(_attr(form, attrs[i]) || ''));
+      for (var i = 0; i < attrs.length; i++) {
+        var av = _attr(form, attrs[i]);
+        out.push(av === null ? '\u0000' : '=' + String(av));
+      }
+      try {
+        var treeSig = '';
+        var walkSig = function (n, depth) {
+          if (!n || depth > 6) return;
+          treeSig += String(n.nodeType || 0) + ':' + String(n.nodeName || n.tagName || '') + ';';
+          var kids = null;
+          try { kids = n.childNodes; } catch (_eSk) { kids = null; }
+          if (!kids) return;
+          treeSig += '(';
+          for (var ki = 0; ki < kids.length; ki++) walkSig(kids[ki], depth + 1);
+          treeSig += ')';
+        };
+        walkSig(form, 0);
+        out.push('TREE:' + treeSig);
+      } catch (_eH) {}
       var controls = form.querySelectorAll('input,textarea,select');
       for (var j = 0; j < controls.length; j++) {
         var c = controls[j];
-        out.push(String(c.tagName || '') + '|' + String(c.getAttribute('name') || '') + '|' +
-          String(c.type || '') + '|' + String(c.getAttribute('type') || '') + '|' +
-          String(!!c.required) + '|' + String(c.getAttribute('required') || '') + '|' +
-          String(c.getAttribute('toolparamdescription') || '') + '|' + String(c.getAttribute('pattern') || '') + '|' +
-          String(c.getAttribute('min') || '') + '|' + String(c.getAttribute('max') || '') + '|' +
+        function avOf(el, n) { var v = null; try { v = _attr(el, n); } catch (_e) { v = null; } return v === null ? '\u0000' : '=' + String(v); }
+        out.push(String(c.tagName || '') + '|' + avOf(c, 'name') + '|' +
+          String(c.type || '') + '|' + avOf(c, 'type') + '|' +
+          String(!!c.required) + '|' + avOf(c, 'required') + '|' +
+          avOf(c, 'toolparamdescription') + '|' + avOf(c, 'pattern') + '|' +
+          avOf(c, 'min') + '|' + avOf(c, 'max') + '|' +
           String(!!c.multiple) + '|' + String(c.multiple || false) + '|' + String(c.value || ''));
       }
       return out.join('\u001e');
@@ -952,12 +993,17 @@
     for (var i = 0; i < forms.length; i++) {
       var form = forms[i];
       var connected = false;
-      try { connected = form.isConnected !== false && (!doc.documentElement || doc.documentElement.contains(form)); } catch (_eC) { connected = false; }
+      try {
+        if (form.isConnected === true) connected = true;
+        else if (form.isConnected === false) connected = false;
+        else if (!doc.documentElement) connected = true;
+        else connected = !!doc.documentElement.contains(form);
+      } catch (_eC) { connected = false; }
       if (!connected) continue;
       seen.push(form);
       var sig = _formSignature(form);
       var prev = _formStates.get(form);
-      if (prev && prev.sig === sig) continue;
+      if (prev && prev.doc === doc && prev.sig === sig) continue;
       var oldRecord = prev && prev.record ? prev.record : null;
       var oldActive = !!(oldRecord && oldRecord.active);
       // Remove old record (don't notify until state settled).
@@ -984,7 +1030,7 @@
         };
         _tools.push(newRecord);
       }
-      _formStates.set(form, { sig: sig, record: newRecord });
+      _formStates.set(form, { sig: sig, doc: doc, record: newRecord });
       if (oldActive || newRecord) changedRecord = newRecord || oldRecord;
       if ((oldActive && !newRecord) || (!oldActive && newRecord) ||
           (oldActive && newRecord && oldRecord !== newRecord)) {
@@ -1013,10 +1059,32 @@
     return changed;
   }
   function _pollDeclarativeForms() {
+    // Materialize modelContext for active frame documents so declarative forms
+    // in iframes register even when their scripts never touch modelContext.
+    if (typeof globalThis.__zwWebMcpFrameDocs === 'function') {
+      try {
+        var fdocs = globalThis.__zwWebMcpFrameDocs() || [];
+        for (var fi = 0; fi < fdocs.length; fi++) {
+          var fd = fdocs[fi];
+          if (!fd || !fd.doc || fd.doc === globalThis.document) continue;
+          var fb = fd.flags || null;
+          if (!fb) { try { if (globalThis.__zwWebMcpFrameFlagsFor) fb = globalThis.__zwWebMcpFrameFlagsFor(fd.doc); } catch (_eFb) {} }
+          if (fb && fb.sandboxed && !fb.allowScripts) continue;
+          if (!_isActiveDoc(fd.doc)) continue;
+          if (!_docContexts.has(fd.doc)) _contextForDoc(fd.doc);
+        }
+      } catch (_eFdPoll) {}
+    }
     for (var i = 0; i < _contextList.length; i++) {
       var c = _contextList[i];
       if (!_isActiveDoc(c.doc)) continue;
       try { _syncDeclarativeDoc(c.ctx); } catch (_eP) {}
+    }
+    for (var t = 0; t < _tools.length; t++) {
+      var r = _tools[t];
+      if (!r || !r.active || !r.declarative) continue;
+      if (_isActiveDoc(r.ownerDoc)) continue;
+      try { _unregisterRecord(r, true); } catch (_eInact) {}
     }
   }
   function _startPolling() {
@@ -1224,9 +1292,7 @@
       var settled = false;
       var pending = null;
       var submitListenersAdded = false;
-      var resetWrapped = false;
-      var origReset = null;
-      var origSubmit = null;
+      var resetListener = null;
       function cleanup() {
         if (signal) { try { signal.removeEventListener('abort', onAbort); } catch (_eC1) {} }
         if (pending) {
@@ -1238,10 +1304,9 @@
             try { form.removeEventListener('submit', pending.onBubble); } catch (_eC3) {}
             submitListenersAdded = false;
           }
-          if (resetWrapped) {
-            try { Object.defineProperty(form, 'reset', { value: origReset, writable: true, enumerable: false, configurable: true }); }
-            catch (_eC4) { try { form.reset = origReset; } catch (_eC5) {} }
-            resetWrapped = false;
+          if (resetListener) {
+            try { form.removeEventListener('reset', resetListener); } catch (_eC4) {}
+            resetListener = null;
           }
         }
         _markDeclActive(record, false);
@@ -1334,6 +1399,7 @@
       // user-initiated submit event (or abort/reset/removal).
       pending = {
         active: true, responded: false, promise: null, record: record,
+        lastEvent: null, handleScheduled: false,
         onCapture: null, onBubble: null,
         abort: function (reason) {
           if (settled) return;
@@ -1346,7 +1412,6 @@
       _pendingDecl.push(pending);
       pending.onCapture = function (ev) {
         if (!pending.active || settled) return;
-        if (!ev.submitter) return;
         try { Object.defineProperty(ev, 'agentInvoked', { configurable: true, enumerable: true, value: true }); } catch (_eAi) {}
         try {
           Object.defineProperty(ev, 'respondWith', {
@@ -1367,15 +1432,33 @@
       pending.onBubble = function (ev) {
         if (!pending.active || settled) return;
         if (ev.__zwIgnoreToolSubmit) return;
-        if (pending.responded) {
-          Promise.resolve(pending.promise).then(function (val) {
-            succeedSerialized(val);
-          }, function () { fail(_domErr('Tool respondWith promise was rejected.', 'OperationError')); });
-          return;
-        }
-        if (ev.defaultPrevented) { fail(_domErr('Submit event was canceled without respondWith().', 'OperationError')); return; }
-        try { _navigateForm(form, record.ownerDoc); } catch (_eNav2) {}
-        succeedRaw(null);
+        pending.lastEvent = ev;
+        if (pending.handleScheduled) return;
+        pending.handleScheduled = true;
+        Promise.resolve().then(function () {
+          if (!pending.active || settled) return;
+          if (!record.active || !record.form || record.form.isConnected === false) {
+            fail(_domErr('The tool form was removed.', 'AbortError'));
+            return;
+          }
+          if (pending.responded) {
+            Promise.resolve(pending.promise).then(function (val) {
+              if (!record.active || !record.form || record.form.isConnected === false) {
+                fail(_domErr('The tool form was removed.', 'AbortError'));
+                return;
+              }
+              succeedSerialized(val);
+            }, function () { fail(_domErr('Tool respondWith promise was rejected.', 'OperationError')); });
+            return;
+          }
+          var ev2 = pending.lastEvent;
+          if (ev2 && ev2.defaultPrevented) {
+            fail(_domErr('Submit event was canceled without respondWith().', 'OperationError'));
+            return;
+          }
+          try { _navigateForm(form, record.ownerDoc); } catch (_eNav2) {}
+          succeedRaw(null);
+        });
       };
       try {
         form.addEventListener('submit', pending.onCapture, true);
@@ -1383,22 +1466,10 @@
         submitListenersAdded = true;
       } catch (_eAdd) {}
       try {
-        origReset = form.reset;
-        var wrappedReset = function () {
-          var ret;
-          try { ret = origReset.apply(this, arguments); } catch (e) { throw e; }
+        resetListener = function () {
           _cancelPendingFor(record, _domErr('The form was reset.', 'AbortError'));
-          return ret;
         };
-        try {
-          Object.defineProperty(form, 'reset', {
-            value: wrappedReset, writable: true, enumerable: false, configurable: true
-          });
-          resetWrapped = true;
-        } catch (_eDpReset) {
-          form.reset = wrappedReset;
-          resetWrapped = form.reset === wrappedReset;
-        }
+        form.addEventListener('reset', resetListener);
       } catch (_eReset) {}
       var btn = _findSubmitButtonDeep(form);
       if (btn && typeof btn.focus === 'function') { try { btn.focus(); } catch (_eFocus) {} }

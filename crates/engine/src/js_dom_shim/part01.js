@@ -7579,6 +7579,45 @@
       try { return win.__zwParentWin || globalThis; } catch (_ePx2) { return globalThis; }
     }
   };
+  // WebMCP declarative tools: expose materialized iframe documents and their
+  // live sandbox flags so forms inside child frames register (unless scripts
+  // are disabled by sandbox).
+  globalThis.__zwWebMcpFrameDocs = function () {
+    var out = [];
+    try {
+      var keys = Object.keys(_iframeDocCache);
+      for (var i = 0; i < keys.length; i++) {
+        var e = _iframeDocCache[keys[i]];
+        if (!e || !e.doc) continue;
+        var rec = null;
+        for (var j = 0; j < out.length; j++) {
+          if (out[j].doc === e.doc) { rec = out[j]; break; }
+        }
+        var fl = null;
+        try {
+          if (typeof _zwIframeSandboxFlags === 'function') {
+            fl = _zwIframeSandboxFlags(keys[i], e.flags || {});
+          } else { fl = e.flags || null; }
+        } catch (_eF) { fl = e.flags || null; }
+        if (!rec) {
+          rec = { doc: e.doc, flags: fl || (e.flags || null) };
+          out.push(rec);
+        } else if (fl && fl.sandboxed && !(rec.flags && rec.flags.sandboxed)) {
+          rec.flags = fl;
+        }
+      }
+    } catch (_eMcpFd) {}
+    return out;
+  };
+  globalThis.__zwWebMcpFrameFlagsFor = function (doc) {
+    try {
+      var list = globalThis.__zwWebMcpFrameDocs();
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].doc === doc) return list[i].flags || null;
+      }
+    } catch (_eMcpFf) {}
+    return null;
+  };
   globalThis.__zwFrameInactiveTarget = function (t) {
     try {
       if (!t || typeof t !== 'object') return null;
