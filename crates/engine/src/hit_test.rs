@@ -495,6 +495,36 @@ fn fill_rect_from_layout_box(
     }
 }
 
+/// 阶段 3（布局读路径）：单节点布局 rect 提取——坐标语义与
+/// [`fill_rect_from_layout_box`] 逐字节同源（inline_reported_rect 上报消费 /
+/// 匿名块片段盒跳过 / child_origin 累计），早退返回目标节点 rect。
+/// pending miss 路径用：hydration 写读抖动下单槽缓存摊销率≈0，O(doc) 全量
+/// 填表只为 1 个 rect 支付（实测 130ms/次）。svg 形状子元素不适用本函数
+/// （布局盒为退化体，视觉盒 = viewBox 合成覆盖，调用方须走全量路径）。
+pub(crate) fn find_layout_rect_for_node(
+    box_node: &LayoutBox,
+    abs_x: f32,
+    abs_y: f32,
+    target: u64,
+) -> Option<crate::rect_bridge::Rect4> {
+    let (reported_y, reported_h) = box_node.inline_reported_rect.unwrap_or((box_node.y, box_node.height));
+    let box_x = abs_x + box_node.x;
+    let box_y = abs_y + reported_y;
+    if let Some(id) = box_node.node_id {
+        let anon_block_mixed_fragment = box_node.is_r109_block_mixed && box_node.fragment_node_ids.is_some();
+        if !anon_block_mixed_fragment && node_id_to_u64(id) == target {
+            return Some((box_x, box_y, box_node.width, reported_h));
+        }
+    }
+    let (child_x, child_y) = child_origin(box_node, box_x, abs_y + box_node.y);
+    for child in &box_node.children {
+        if let Some(r) = find_layout_rect_for_node(child, child_x, child_y, target) {
+            return Some(r);
+        }
+    }
+    None
+}
+
 /// IPC / 快照可传输的命中测试布局节点（仅几何 + node id）。
 #[derive(Debug, Clone)]
 pub struct HitTestLayoutSnapshot {

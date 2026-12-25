@@ -19,6 +19,91 @@ use zero_script_sandbox::Sandbox;
 
 use crate::hit_test::{HitTestLayoutSnapshot, node_id_to_u64};
 
+// 阶段 3 布局读路径归因仪器（ZW_RECT_TIMING=<path> 门控）：pending gBCR 路径
+// 逐事件聚合（count+累计 ns），500 事件整体重写 dump。事件名：fast_snapshot
+// （无 pending 快路径）/ view_hit（handle 视图槽增量命中）/ cache_hit（单槽
+// 布局缓存命中）/ compute（LayoutEngine::new+compute 全量布局）/ hitfill
+// （HitTestCache::from_document+fill 全量填表）/ h_total/h_clone/h_resolve/
+// h_view（handler 闭包总耗时与分段）。pub(crate)：computed_style_cache 的
+// view_ensure/view_find 细分探针同用。
+#[cfg(feature = "script-runtime")]
+pub(crate) mod rect_timing {
+    use std::collections::HashMap;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::{LazyLock, Mutex};
+    use std::time::Instant;
+
+    pub(crate) static GATE: LazyLock<Option<String>> =
+        LazyLock::new(|| std::env::var("ZW_RECT_TIMING").ok().filter(|p| p.as_str() != "1"));
+
+    pub(crate) static AGGR: LazyLock<Mutex<HashMap<String, (u64, u64)>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+    static EVENTS: AtomicU64 = AtomicU64::new(0);
+
+    fn dump(aggr: &mut HashMap<String, (u64, u64)>) {
+        let Some(path) = GATE.as_ref() else { return };
+        let mut rows: Vec<_> = aggr.iter().map(|(k, (c, ns))| (k.clone(), *c, *ns)).collect();
+        rows.sort_by(|a, b| b.2.cmp(&a.2));
+        let mut body = String::from("# event count total_ms\n");
+        for (k, c, ns) in rows {
+            body.push_str(&format!("{k} {c} {:.3}\n", ns as f64 / 1e6));
+        }
+        if let Ok(mut f) = std::fs::File::create(path) {
+            use std::io::Write;
+            let _ = f.write_all(body.as_bytes());
+        }
+    }
+
+    /// 仅计数（零时长事件：fast/view_hit/cache_hit/miss）
+    pub(crate) fn count(name: &str) {
+        if GATE.is_none() {
+            return;
+        }
+        accumulate(name, 0);
+    }
+
+    pub(crate) fn accumulate(name: &str, ns: u64) {
+        if let Ok(mut aggr) = AGGR.lock() {
+            let e = aggr.entry(name.to_string()).or_insert((0, 0));
+            e.0 += 1;
+            e.1 += ns;
+            let n = EVENTS.fetch_add(1, Ordering::Relaxed) + 1;
+            if n % 500 == 0 {
+                dump(&mut aggr);
+            }
+        }
+    }
+
+    /// 计时段守卫（Drop 聚合）
+    pub(crate) struct RTimer {
+        name: &'static str,
+        started: Instant,
+    }
+
+    impl RTimer {
+        pub(crate) fn start(name: &'static str) -> Option<Self> {
+            if GATE.is_none() {
+                return None;
+            }
+            Some(Self {
+                name,
+                started: Instant::now(),
+            })
+        }
+    }
+
+    impl Drop for RTimer {
+        fn drop(&mut self) {
+            accumulate(self.name, self.started.elapsed().as_nanos() as u64);
+        }
+    }
+}
+
+#[cfg(feature = "script-runtime")]
+use rect_timing::RTimer;
+#[cfg(feature = "script-runtime")]
+use rect_timing::count as rect_timing_count;
+
 /// 布局 rect（x, y, w, h），序列化为 `"x,y,w,h"` 供 JS 解析。
 pub type Rect4 = (f32, f32, f32, f32);
 
@@ -391,18 +476,26 @@ pub fn make_effective_dom_rect_handler(
         return make_dom_html_rect_handler(dom_html, snapshot, handle_map);
     }
     Arc::new(move |identity: &str| -> Option<Rect4> {
-        let html = dom_html.lock().ok()?.clone();
+        let _t_total = RTimer::start("h_total");
+        let html = {
+            let _t = RTimer::start("h_clone");
+            dom_html.lock().ok()?.clone()
+        };
         let selector: String = if is_handle_identity(identity) {
             handle_map.lock().ok()?.get(identity).cloned()?
         } else {
             identity.to_string()
         };
-        let node_id = resolve_selector_node_cached(&html, &selector)?;
+        let node_id = {
+            let _t = RTimer::start("h_resolve");
+            resolve_selector_node_cached(&html, &selector)?
+        };
         // pending 判定只读 len，不 clone 队列（gCS 热 path 同款考量，P104）。
         let mlen = mutations.lock().ok()?.len();
         let applied = crate::js_dom_bridge::applied_mutations_cursor().min(mlen);
         if mlen <= applied {
             // 快路径：无未应用尾 → renderer 渲染后 snapshot 是真值（旧行为逐字节）。
+            rect_timing_count("fast_snapshot");
             let snap = snapshot.lock().ok()?;
             return snap.get(&node_id_to_u64(node_id)).copied();
         }
@@ -420,21 +513,26 @@ pub fn make_effective_dom_rect_handler(
         // gBCR 都经选择器槽全量 parse+cascade + 整文档 layout。img/CV 等被视图槽排除
         // 的目标返回 None，继续走下方原有 selector 槽布局路径保持语义不变。
         let view_gen = crate::js_dom_bridge::DOM_VIEW_GEN.load(std::sync::atomic::Ordering::Relaxed);
-        if let Some(rect) = crate::js_dom_bridge::pending_view_selector_rect(
-            &html,
-            drain_gen,
-            mlen,
-            view_gen,
-            applied,
-            &selector,
-            |from| {
-                mutations
-                    .lock()
-                    .ok()
-                    .map(|g| g[from.min(g.len())..].to_vec())
-                    .unwrap_or_default()
-            },
-        ) {
+        let view_rect = {
+            let _t = RTimer::start("h_view");
+            crate::js_dom_bridge::pending_view_selector_rect(
+                &html,
+                drain_gen,
+                mlen,
+                view_gen,
+                applied,
+                &selector,
+                |from| {
+                    mutations
+                        .lock()
+                        .ok()
+                        .map(|g| g[from.min(g.len())..].to_vec())
+                        .unwrap_or_default()
+                },
+            )
+        };
+        if let Some(rect) = view_rect {
+            rect_timing_count("view_hit");
             return Some(rect);
         }
         RECT_LAYOUT_CACHE.with(|slot| {
@@ -450,6 +548,7 @@ pub fn make_effective_dom_rect_handler(
                     && *ht == vh
                     && crate::js_dom_bridge::generation_cache_matches(&html, drain_gen, mlen)
                 {
+                    rect_timing_count("cache_hit");
                     return s
                         .as_ref()
                         .expect("guarded Some above")
@@ -458,6 +557,7 @@ pub fn make_effective_dom_rect_handler(
                         .copied();
                 }
             } // 释放 borrow
+            rect_timing_count("miss");
             let mlist = mutations.lock().ok()?.clone();
             let map = crate::js_dom_bridge::with_cached_document_styles_lazy(
                 &html,
@@ -467,10 +567,44 @@ pub fn make_effective_dom_rect_handler(
                 |doc, styles| {
                     // f 体纯计算（无 JS/宿主回流）——满足代际缓存「f 不得重入」契约。
                     let mut engine = zero_layout_engine::LayoutEngine::new(vw, vh);
-                    let layout = engine.compute(doc, styles);
-                    let cache = crate::hit_test::HitTestCache::from_document(doc, &layout.root, styles);
+                    let layout = {
+                        let _t = RTimer::start("compute");
+                        engine.compute(doc, styles)
+                    };
+                    // 阶段 3（布局读路径）：单节点 rect 提取替代 O(doc) 全量填表——
+                    // hydration 写读抖动下单槽缓存摊销率≈0（实测 miss 摊销 <1%），
+                    // 每 miss 只取查询节点 rect。svg 形状子元素布局盒为退化体（视觉
+                    // 盒 = viewBox 合成覆盖，M2-S201）——祖先链含 svg 时保留全量路径。
+                    let target = node_id_to_u64(node_id);
+                    let mut cur = doc.get(node_id).and_then(|n| n.parent);
+                    let mut inside_svg = false;
+                    while let Some(pid) = cur {
+                        match doc.get(pid) {
+                            Some(pn) => {
+                                if let zero_dom::NodeKind::Element(e) = &pn.kind {
+                                    if e.local_name() == "svg" {
+                                        inside_svg = true;
+                                        break;
+                                    }
+                                }
+                                cur = pn.parent;
+                            }
+                            None => break,
+                        }
+                    }
                     let store = new_layout_rect_snapshot();
-                    cache.fill_layout_rect_snapshot(&store);
+                    if inside_svg {
+                        let _t = RTimer::start("hitfill");
+                        let cache = crate::hit_test::HitTestCache::from_document(doc, &layout.root, styles);
+                        cache.fill_layout_rect_snapshot(&store);
+                    } else {
+                        let _t = RTimer::start("singlerect");
+                        if let Ok(mut map) = store.lock()
+                            && let Some(r) = crate::hit_test::find_layout_rect_for_node(&layout.root, 0.0, 0.0, target)
+                        {
+                            map.insert(target, r);
+                        }
+                    }
                     store.lock().ok().map(|g| g.clone())
                 },
             );

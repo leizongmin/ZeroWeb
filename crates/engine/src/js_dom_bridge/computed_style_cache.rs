@@ -6680,7 +6680,10 @@ pub(crate) fn pending_view_selector_rect(
     let vw = if vw_raw == 0 { 1280.0 } else { vw_raw as f32 };
     let vh = if vh_raw == 0 { 800.0 } else { vh_raw as f32 };
     // 视图槽填充（同键命中零成本；同代际追加走增量重放）。
-    ensure_handle_view_slot_from(html, drain_gen, style_version, view_gen, applied, pending_from);
+    {
+        let _t = crate::rect_bridge::rect_timing::RTimer::start("view_ensure");
+        ensure_handle_view_slot_from(html, drain_gen, style_version, view_gen, applied, pending_from);
+    }
     HANDLE_VIEW_CACHE.with(|view_cell| {
         let view = view_cell.borrow();
         let (h, g, v, vg, ap, c, a, e, se, doc, _, styles, _, _) = view.as_ref()?;
@@ -6701,7 +6704,10 @@ pub(crate) fn pending_view_selector_rect(
         // 既有节点；结构性 pending 变更下选择器位次语义与 drain 后快照一致）。
         // 刀k512 C 组：shadow 穿透（shadow-internal '#id' 身份封装门 miss 回收，
         // 身份通道内部寻址——同 find_by_selector_piercing 注）。
-        let nid = super::find_by_selector(doc, selector).or_else(|| super::find_by_selector_piercing(doc, selector))?;
+        let nid = {
+            let _t = crate::rect_bridge::rect_timing::RTimer::start("view_find");
+            super::find_by_selector(doc, selector).or_else(|| super::find_by_selector_piercing(doc, selector))?
+        };
         // s437：img 几何排除在现算视图之外——img 布局尺寸携带非 DOM 的资源态
         // （解码固有尺寸，见 [`crate::pipeline::Pipeline::build_img_intrinsic_all`]，
         // 由渲染泵按 image_sizes 注入），视图 re-parse 只有 DOM+CSS，`img` 无
