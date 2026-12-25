@@ -4862,6 +4862,9 @@
         // `typedef Window WindowProxy` 归一。win own 集零变，枚举/索引语义零扰）。
         get: function () {
           var w = _r115WinRef;
+          if (w && typeof globalThis.__zwFrameInactive === 'function') {
+            try { if (globalThis.__zwFrameInactive(w)) return null; } catch (_eDvInact) {}
+          }
           if (w && typeof globalThis.Window === 'function'
               && !(w instanceof globalThis.Window)) {
             try { Object.setPrototypeOf(w, globalThis.Window.prototype); } catch (_e140DV) {}
@@ -10898,6 +10901,24 @@
       CharacterData: globalThis.CharacterData,
       Event: globalThis.Event,
       DOMException: globalThis.DOMException,
+      DeviceMotionEvent: (function () {
+        var _oeApi = globalThis.__zwOrientationEventInternal;
+        if (!_oeApi || typeof _oeApi.makeFrameCtor !== 'function') return globalThis.DeviceMotionEvent;
+        var _oeFk = frameKey;
+        return _oeApi.makeFrameCtor(function () {
+          var _oeE = _oeFk ? _iframeDocCache[_oeFk] : null;
+          return !!(_oeE && !_oeE._zwSwDestroyed && (!_oeE.win || _oeE.win === win));
+        }, 'motion');
+      })(),
+      DeviceOrientationEvent: (function () {
+        var _oeApi = globalThis.__zwOrientationEventInternal;
+        if (!_oeApi || typeof _oeApi.makeFrameCtor !== 'function') return globalThis.DeviceOrientationEvent;
+        var _oeFk = frameKey;
+        return _oeApi.makeFrameCtor(function () {
+          var _oeE = _oeFk ? _iframeDocCache[_oeFk] : null;
+          return !!(_oeE && !_oeE._zwSwDestroyed && (!_oeE.win || _oeE.win === win));
+        }, 'orientation');
+      })(),
       // W3C Compute Pressure（part66）：iframe realm 面 PressureObserver 仅在
       // attached/fully active 帧暴露；detached 帧读回 undefined（WPT
       // compute_pressure_detached_iframe 断言），构造函数绑定帧活性以拒绝对

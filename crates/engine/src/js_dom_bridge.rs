@@ -9372,6 +9372,10 @@ pub fn generate_js_dom_shim() -> &'static str {
         // PressureRecord / 虚拟压力源 testdriver 后端）。
         // https://w3c.github.io/compute-pressure/
         s.push_str(include_str!("js_dom_shim/part66-compute-pressure.js"));
+        // part67（2026-12-25）：Device Orientation and Motion（DeviceMotionEvent /
+        // DeviceOrientationEvent / requestPermission 与虚拟传感器事件桥）。
+        // https://w3c.github.io/deviceorientation/
+        s.push_str(include_str!("js_dom_shim/part67-orientation-event.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

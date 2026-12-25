@@ -767,6 +767,13 @@ shards:
     fetch: "fetch-wpt-compute-pressure"
     fetch_scripts: ""
     time_limit: 900
+  # 2026-12-25：Device Orientation and Motion（orientation-event/ 语料；
+  # DeviceMotionEvent / DeviceOrientationEvent + 虚拟传感器事件桥）。
+  - name: orientation-event
+    suites: "orientation-event"
+    fetch: "fetch-wpt-orientation-event"
+    fetch_scripts: ""
+    time_limit: 900
   # 2026-12-24：W3C WebVTT（webvtt/ API/解析 74 测试页，251 子测分母）。
   - name: webvtt
     suites: "webvtt"

@@ -3026,6 +3026,13 @@ fetch-wpt-compute-pressure:
 testharness-compute-pressure: target-disk-guard fetch-wpt-compute-pressure target/test-guard zero-wpt-runner-release
 	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-compute-pressure $(if $(FILTER),$(FILTER),)
 
+# Device Orientation and Motion（orientation-event/ 语料，DeviceMotion/OrientationEvent + 虚拟传感器事件）。
+fetch-wpt-orientation-event:
+	bash tests/wpt-runner/scripts/fetch-orientation-event-subset.sh
+
+testharness-orientation-event: target-disk-guard fetch-wpt-orientation-event target/test-guard zero-wpt-runner-release
+	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-orientation-event $(if $(FILTER),$(FILTER),)
+
 # W3C WebVTT（webvtt/ API/解析测试 + VTTRegion/VTTCue）。
 fetch-wpt-webvtt:
 	bash tests/wpt-runner/scripts/fetch-webvtt-subset.sh

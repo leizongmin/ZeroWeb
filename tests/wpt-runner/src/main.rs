@@ -40,6 +40,7 @@ mod testharness_media_recorder;
 mod testharness_media_source;
 mod testharness_mediasession;
 mod testharness_notifications;
+mod testharness_orientation_event;
 mod testharness_page_state;
 mod testharness_permissions;
 mod testharness_pointerlock;
@@ -769,6 +770,9 @@ fn run_main() {
         }),
         "testharness-compute-pressure" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_compute_pressure::run_compute_pressure_cases(wpt_root, filter)
+        }),
+        "testharness-orientation-event" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_orientation_event::run_orientation_event_cases(wpt_root, filter)
         }),
         "testharness-webvtt" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_webvtt::run_webvtt_cases(wpt_root, filter)
