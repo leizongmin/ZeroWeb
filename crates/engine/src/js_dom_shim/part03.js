@@ -49770,6 +49770,23 @@ return e;
                       _k121Fl || null);
                   }
                 } catch (_eK121Sc) {}
+                // 刀docwfr（wptfyi-network document-write-iframe 簇）：close 重建树
+                // img settle——k121 全量重建把写流 img 载入新树（写入体节点丢弃），
+                // img settle 驱动面只有帧 finish/append 两族（part01 blob/data/
+                // javascript finish 臂、part05 body appendChild 包），重建路径零
+                // 触发＝帧内 img 零政策结算（探针定谳：无 onerror/无 SPV/无
+                // postMessage）。流内脚本执行后对新树跑继承 settle 扫（settle 终态
+                // 事件异步派发，与下序 load 派发时序无涉；`_zwInhImgDone` 幂等印
+                // 防与 append 面重驱重派）。
+                // transient 旗标传播——写流目标 doc 处于 finish→load 派发窗
+                // （part01 finish 戳记章）时，重建体继承该窗语义（settle 臂
+                // 容器继承并集门，document-write-iframe#transient 形）。
+                try { if (doc._zwPreLoadTransient && !_k121NewDoc._zwPreLoadTransient) _k121NewDoc._zwPreLoadTransient = true; } catch (_eK121Tr) {}
+                try {
+                  if (typeof globalThis.__zwInhImgSettleDoc === 'function') {
+                    globalThis.__zwInhImgSettleDoc(_k121NewDoc);
+                  }
+                } catch (_eK121Inh) {}
                 // 刀k471：构造窗收口（load listener 非解析器上下文——spec 步骤窗已闭）。
                 globalThis.__zwK471SCtx = _k471Ps121;
                 // load 派发：iframe 元素上 trusted load（part01 导航路径同款，

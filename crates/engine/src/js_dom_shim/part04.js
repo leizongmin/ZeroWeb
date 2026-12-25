@@ -2306,6 +2306,48 @@
               var _inhHdrPol = doc ? String(doc._zwCSPHttpRaw || '') : '';
               if (_inhHdrPol) _inhMetaPacked += (_inhMetaPacked ? '\u001e' : '') + _inhHdrPol;
             } catch (_eInhHdr) {}
+            // 刀docwfr（wptfyi-network document-write-iframe 簇）：本地 scheme 帧
+            // 政策容器继承并入集——about:blank/about:srcdoc（含 doc.open/write/
+            // close 写流 k121 重建体）、blob/data/javascript 完成值按 CSP3
+            // policy container 继承容器页政策。父窗 document meta 扫描＋父槽对
+            //（`_zwCSPMetaRaw || _zwCSPHttpRaw`，javascript: 完成值继承腿 刀jsself
+            // 同形）串入本帧并集（blob/data 快照槽既有面照旧，同政策重复串并集
+            // 幂等）。网络交付帧（http/https）政策容器自带不继承父政策——不入
+            // 本门（下序 host 兜底门同口径收窄，否则网络帧 img 被顶页 img-src
+            // 'none' 误拦＝document-write-iframe#non-network-scheme 直因）。
+            // https://www.w3.org/TR/CSP3/#policy-containers
+            var _inhIsLocal = false;
+            try {
+              var _inhDUrl = 'about:blank';
+              try {
+                _inhDUrl = String((doc && doc._zwURL) || (doc && doc.location && doc.location.href) || 'about:blank');
+              } catch (_eInhDu) {}
+              _inhIsLocal = /^(about:|blob:|data:|javascript:)/i.test(_inhDUrl);
+              // 刀docwfr：pre-load transient 窗（引擎同步 finish→load 派发 defer，
+              // spec 导航任务未跑＝初始文档继承容器页）同享继承门——旗标戳记见
+              // part01 finish 章；load 派发三站清除＝committed 网络帧回归自有
+              // 政策容器（document.write-iframe#non-network-scheme 形不变）。
+              try { if (doc && doc._zwPreLoadTransient) _inhIsLocal = true; } catch (_eInhTr) {}
+            } catch (_eInhLd) {}
+            if (_inhIsLocal) {
+              try {
+                var _inhPw = null;
+                try { _inhPw = (doc && doc.defaultView && doc.defaultView.parent) || null; } catch (_eInhPw) {}
+                var _inhPdoc = _inhPw && _inhPw.document;
+                if (_inhPdoc && _inhPdoc !== doc) {
+                  if (typeof _inhMspPol === 'function' && _inhPdoc.getElementsByTagName) {
+                    var _inhPms = _inhPdoc.getElementsByTagName('meta');
+                    for (var _inhPmi = 0; _inhPms && _inhPmi < _inhPms.length; _inhPmi++) {
+                      var _inhPct = _inhMspPol(_inhPms[_inhPmi]);
+                      if (_inhPct) _inhMetaPacked += (_inhMetaPacked ? '\u001e' : '') + _inhPct;
+                    }
+                  }
+                  var _inhPslot = '';
+                  try { _inhPslot = String(_inhPdoc._zwCSPMetaRaw || _inhPdoc._zwCSPHttpRaw || ''); } catch (_eInhPs) {}
+                  if (_inhPslot) _inhMetaPacked += (_inhMetaPacked ? '\u001e' : '') + _inhPslot;
+                }
+              } catch (_eInhPar) {}
+            }
             var _inhType = null;
             var _mspChk = '';
             if (_inhMetaPacked && typeof globalThis.__zwCspImgCheckMeta === 'function') {
@@ -2327,7 +2369,12 @@
                   _zwDispatchFrameSpvFromPacked((doc && doc.defaultView) || null, doc, _mspChk);
                 }
               } catch (_eMsp) {}
-            } else if (typeof __zwCspImgCheck === 'function' && __zwCspImgCheck(_inhAbs, '', '') === '1') {
+            // 刀docwfr：host 兜底（顶页政策源）本地 scheme 门——顶页政策在本臂只作
+            // 本地 scheme 帧的继承替身（CSP3 policy container；网络交付帧自有政策
+            // 容器＝自身 meta/头槽已在上序并集，顶页政策不得外溢到网络帧——
+            // document-write-iframe#non-network-scheme：父 img-src 'none' 帧内
+            // pass.png 须 load。网络帧无自有政策时落 available-images/fetch 臂）。
+            } else if (_inhIsLocal && typeof __zwCspImgCheck === 'function' && __zwCspImgCheck(_inhAbs, '', '') === '1') {
               _inhType = 'error';
             } else {
               var _inhAv = (globalThis._zwAvailableImages || {})[_inhAbs];

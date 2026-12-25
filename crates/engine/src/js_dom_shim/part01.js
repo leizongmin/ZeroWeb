@@ -7072,6 +7072,14 @@
         } catch (_e23hid) {}
       } catch (_e23bid) {}
       try { entry.doc._zwURL = effectiveUrl; } catch (_e115u) {}
+      // 刀docwfr（wptfyi-network document-write-iframe 簇）：pre-load transient
+      // 旗标——引擎 src 帧同步 finish（URL 预戳即 committed 语形）而元素 load
+      // 派发 defer（_zwWhenIframeEntrySettled 收口），finish→load 派发窗对应
+      // spec transient about:blank 窗（导航任务未跑、初始文档在位，doc.open/
+      // write/close 落初始文档＝继承容器页政策）。旗标使窗内 img settle 走
+      // 容器继承并集（part04 settle 臂 `_zwPreLoadTransient` 门），load 派发
+      // 三站（9593/9675/9732 loadedOnce 翻转）清除。
+      try { entry.doc._zwPreLoadTransient = true; } catch (_e115tr) {}
       // 刀rpframe：帧响应 Referrer-Policy 原文落帧 doc 槽（http-rp 交付——
       // _zwRunIframeScripts gen 帧政策门解析消费；空串缺席零触碰）。
       try { if (_zwFrameRpRaw) entry.doc._zwRPHttpRaw = _zwFrameRpRaw; } catch (_eFrameRp) {}
@@ -9592,6 +9600,8 @@
           }
         } catch (_eFaWinFa) {}
         try { entry.loadedOnce = true; } catch (_eFaLo) {}
+        // 刀docwfr：load 派发＝transient 窗闭（旗标清除，见 finish 戳记章）。
+        try { if (entry.doc && entry.doc._zwPreLoadTransient) entry.doc._zwPreLoadTransient = false; } catch (_eFaTr) {}
         try { entry._zwFrameEl = frame; } catch (_eFaEl) {}
         try {
           frame.dispatchEvent(typeof globalThis.__zwMakeTrustedEvent === 'function'
@@ -9674,6 +9684,8 @@
           // navigation-compat M3-S4：首 load 已派——后续导航按 push 记账
           //（replace-before-load 翻转点；被取代文档的 dispatch 因 entry 失位不达此处）。
           entry.loadedOnce = true;
+          // 刀docwfr：load 派发＝transient 窗闭（旗标清除，见 finish 戳记章）。
+          try { if (entry.doc && entry.doc._zwPreLoadTransient) entry.doc._zwPreLoadTransient = false; } catch (_eTransCl2) {}
           // 刀121（wptfyi-html）：entry→iframe 元素反查桩——document.close()
           // 收口（part03 k121 臂）派元素 load 时经 `_zwFrameEl` 取回元素。
           try { entry._zwFrameEl = frame; } catch (_eK121El2) {}
@@ -9731,6 +9743,8 @@
         // navigation-compat M3-S4：与 reload 路径同批的首 load 翻转（src 先于插入
         // 设定的 iframe 走本通道——loadedOnce 翻转点不缺位）。
         try { entry.loadedOnce = true; } catch (_eLoadOnce) {}
+        // 刀docwfr：load 派发＝transient 窗闭（旗标清除，见 finish 戳记章）。
+        try { if (entry.doc && entry.doc._zwPreLoadTransient) entry.doc._zwPreLoadTransient = false; } catch (_eTransCl3) {}
         // 刀121：entry→iframe 元素反查桩（同 reload 位——动态插入路径的 load
         // 派发点；part03 close() 收口臂消费）。
         try { entry._zwFrameEl = frame; } catch (_eK121El1) {}
