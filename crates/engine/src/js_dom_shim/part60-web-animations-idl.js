@@ -603,18 +603,29 @@
   });
   function _zwCssTrigRefreshRange(range) {
     if (!range || !range.zwSourceEl) return;
+    if (range.zwTriggerName) {
+      var curName = _zwCssTrigStyle(range.zwSourceEl, 'timeline-trigger-name');
+      if (!curName || curName === 'none' || !_zwCssTrigListContains(curName, range.zwTriggerName)) {
+        range.zwNoTrigger = true;
+        return;
+      }
+    }
     var spec = _zwCssTrigStyle(range.zwSourceEl, 'timeline-trigger-source');
     if (!spec || spec === 'none') { range.zwNoTrigger = true; return; }
     if (spec === 'auto') {
       range.zwNoTrigger = false;
+      range._zwCssSourceSpec = spec;
       range.timeline = (globalThis.document && globalThis.document.timeline) || null;
       return;
     }
+    if (range._zwCssSourceSpec === spec && range.timeline && !range.zwNoTrigger) return;
     if (/^view\(/i.test(spec) && globalThis.ViewTimeline) {
       range.zwNoTrigger = false;
+      range._zwCssSourceSpec = spec;
       range.timeline = new globalThis.ViewTimeline({ subject: range.zwSourceEl });
     } else if (/^scroll\(/i.test(spec) && globalThis.ScrollTimeline) {
       range.zwNoTrigger = false;
+      range._zwCssSourceSpec = spec;
       range.timeline = new globalThis.ScrollTimeline({ source: range.zwSourceEl });
     }
   }
@@ -669,7 +680,7 @@
         try {
           if (tripped) {
             e.animation.play();
-          } else if (String(e.backwardBehavior || '').indexOf('backwards') >= 0) {
+          } else if (!(e.range && e.range.zwNoTrigger) && String(e.backwardBehavior || '').indexOf('backwards') >= 0) {
             e.animation.playbackRate = -1;
             e.animation.play();
           }
@@ -729,6 +740,42 @@
   // ===== CSS animation-trigger / timeline-trigger runtime bridge =====
   var _zwCssTrigBound = (typeof WeakSet === 'function') ? new WeakSet() : null;
   var _zwCssTrigTargets = (typeof WeakMap === 'function') ? new WeakMap() : null;
+  var _zwCssTrigWatchList = [];
+  var _zwCssTrigWatchScheduled = false;
+  function _zwCssTrigWatchLoop() {
+    _zwCssTrigWatchScheduled = false;
+    var list = _zwCssTrigWatchList.slice();
+    for (var wi = 0; wi < list.length; wi++) {
+      var w = list[wi];
+      if (!w) continue;
+      var src = null;
+      try { src = _zwCssTrigSourceFor(w.target, w.name); } catch (_eWatchSrc) {}
+      if (!src) continue;
+      var pos = _zwCssTrigWatchList.indexOf(w);
+      if (pos >= 0) _zwCssTrigWatchList.splice(pos, 1);
+      try { _zwCssTrigAttach(w.target, w.animations); } catch (_eWatchAtt) {}
+    }
+    if (_zwCssTrigWatchList.length && !_zwCssTrigWatchScheduled) {
+      _zwCssTrigWatchScheduled = true;
+      var rafW = globalThis.requestAnimationFrame || function (cb) { return globalThis.setTimeout(cb, 16); };
+      rafW(_zwCssTrigWatchLoop);
+    }
+  }
+  function _zwCssTrigWatch(target, name, animations) {
+    for (var i = 0; i < _zwCssTrigWatchList.length; i++) {
+      if (_zwCssTrigWatchList[i].target === target) {
+        _zwCssTrigWatchList[i].name = name;
+        _zwCssTrigWatchList[i].animations = animations;
+        return;
+      }
+    }
+    _zwCssTrigWatchList.push({ target: target, name: name, animations: animations });
+    if (!_zwCssTrigWatchScheduled) {
+      _zwCssTrigWatchScheduled = true;
+      var rafW = globalThis.requestAnimationFrame || function (cb) { return globalThis.setTimeout(cb, 16); };
+      rafW(_zwCssTrigWatchLoop);
+    }
+  }
   function _zwCssTrigDeactivate(target) {
     if (!_zwCssTrigTargets || !target) return;
     var old = _zwCssTrigTargets.get(target);
@@ -838,6 +885,7 @@
           }
         } catch (_eCssNoSource) {}
       }
+      _zwCssTrigWatch(target, name, animations);
       return;
     }
     var srcSpec = _zwCssTrigStyle(source, 'timeline-trigger-source');
@@ -880,16 +928,20 @@
           activationRangeStart: actStart,
           activationRangeEnd: actEnd
         };
+        rangeObj.zwSourceEl = source;
+        rangeObj.zwTriggerName = name;
+        rangeObj._zwCssSourceSpec = srcSpec;
         if (srcSpec === 'none' || srcSpec === 'auto') {
-          rangeObj.zwSourceEl = source;
           rangeObj.zwNoTrigger = (srcSpec === 'none');
         }
         var trig = new TimelineTrigger([rangeObj]);
-        if (rangeObj.zwSourceEl) {
+        if (trig._zwTlRanges && trig._zwTlRanges[0]) {
           trig._zwTlRanges[0].zwSourceEl = rangeObj.zwSourceEl;
+          trig._zwTlRanges[0].zwTriggerName = rangeObj.zwTriggerName;
+          trig._zwTlRanges[0]._zwCssSourceSpec = rangeObj._zwCssSourceSpec;
           trig._zwTlRanges[0].zwNoTrigger = !!rangeObj.zwNoTrigger;
         }
-        trig.addAnimation(anim, toks[1] || 'play-forwards', '');
+        trig.addAnimation(anim, toks[1] || 'play-forwards', toks[2] || '');
         if (nowTripped && wasTripped && prePaused) {
           try { anim.pause(); anim.currentTime = 0; } catch (_eCssHold) {}
         }

@@ -30446,9 +30446,7 @@
             _zwCssAnimScheduleFlush();
           };
           anim.finish = function () {
-            if ((slot.rate != null ? slot.rate : 1) < 0) {
-              throw new (globalThis.DOMException || DOMException || Error)('Cannot finish Animation with a negative playbackRate', 'InvalidStateError');
-            }
+            var _finNeg = (slot.rate != null ? slot.rate : 1) < 0;
             slot.api = true;
             var nSf = (typeof _perfNow === 'function') ? _perfNow() : 0;
             _zwCssAnimArmPhase(slot, nSf);
@@ -30458,13 +30456,13 @@
               slot.hold = true;
               slot.pendingPlay = false;
               slot.styleOvr = true;
-              slot.anchorCt = tF.totalMs;
+              slot.anchorCt = _finNeg ? 0 : tF.totalMs;
               slot.anchorAt = nSf;
               // spec finish()：seek 活跃期末（localTime = delay + activeDuration——
               // 非 integral 迭代数 after 相位 currentIteration ceil 律依赖）。
               slot.internal = true;
               try { Animation.prototype.finish.call(this); } finally { slot.internal = false; }
-              this._currentTime = tF.totalMs;
+              this._currentTime = _finNeg ? 0 : tF.totalMs;
               _zwCssAnimScheduleFlush();
             } else {
               slot.finishedX = true;
