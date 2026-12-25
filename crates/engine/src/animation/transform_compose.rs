@@ -337,6 +337,7 @@ fn is_2d_mat4(m: &Mat4) -> bool {
         && m[2][2] == 1.0
         && m[2][0] == 0.0
         && m[2][1] == 0.0
+        && m[2][3] == 0.0
         && m[3][0] == 0.0
         && m[3][1] == 0.0
         && m[3][2] == 0.0
@@ -521,15 +522,13 @@ fn fn_matrix4(f: &Tf) -> Option<Mat4> {
             m[2][1] = y * z * inc + x * sn;
             m[2][2] = cs + z * z * inc;
         }
-        // skew(ax, ay) = skewX(ax) 后 skewY(ay)（css-transforms-1）：
-        // matrix(1, tan(ay), tan(ax), 1+tax·tay) → m21=tax（M[0][1]）、
-        // m12=tay（M[1][0]）、m22=1+tax·tay（M[1][1]）。
+        // skew(ax, ay) = matrix(1, tan(ay), tan(ax), 1)（双轴独立剪切，
+        // 矩阵主对角 d 恒 1；交叉项仅由独立 skewX/skewY 连乘产生）。
         Tf::Skew(ax, ay) => {
             let tax = ax.to_radians().tan();
             let tay = ay.unwrap_or(0.0).to_radians().tan();
             m[0][1] = tax;
             m[1][0] = tay;
-            m[1][1] = 1.0 + tax * tay;
         }
         Tf::Perspective(d) => {
             // 1px 深度下限（css-transforms-1 perspective()；Blink 同域钳制
@@ -791,11 +790,17 @@ fn mat4_recompose(d: &Decomp) -> Mat4 {
 /// 分解加法（css-transforms-2 §15 accumulate 矩阵语义）：平移/skew 算术加、
 /// scale 一基和、quaternion xyz 加 + w 一基和后归一（§15 one-based 垫齐）。
 fn decomp_add(a: &Decomp, b: &Decomp) -> Decomp {
-    let mut quat = [0.0f64; 4];
-    for i in 0..3 {
-        quat[i] = a.quat[i] + b.quat[i];
-    }
-    quat[3] = a.quat[3] + b.quat[3] - 1.0;
+    // Accumulate quaternion rotations by composing them (Hamilton product) then
+    // normalizing; component-wise addition does not correspond to rotation
+    // accumulation (WPT transform-matrix3d accumulate 45° ⊕acc −90° = −45°).
+    let (x1, y1, z1, w1) = (a.quat[0], a.quat[1], a.quat[2], a.quat[3]);
+    let (x2, y2, z2, w2) = (b.quat[0], b.quat[1], b.quat[2], b.quat[3]);
+    let mut quat = [
+        w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+        w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+        w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2,
+        w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+    ];
     let len = (quat[0] * quat[0] + quat[1] * quat[1] + quat[2] * quat[2] + quat[3] * quat[3]).sqrt();
     if len > 1e-9 {
         for v in &mut quat {
@@ -1019,7 +1024,13 @@ fn compose_translate_property(u: &str, v: &str) -> Option<String> {
         if px == 0.0 {
             return format!("{}%", super::format_interp_num(pct));
         }
-        super::render_lp_terms(px, pct)
+        let sign = if px < 0.0 { "-" } else { "+" };
+        format!(
+            "calc({}% {} {}px)",
+            super::format_interp_num(pct),
+            sign,
+            super::format_interp_num(px.abs())
+        )
     };
     let mut out = vec![slot(a[0], b[0]), slot(a[1], b[1])];
     let sz = a[2].0 + b[2].0;
@@ -1050,11 +1061,10 @@ fn compose_perspective_property(accumulate: bool, u: &str, v: &str) -> Option<St
     let b = parse(v)?;
     let combined = match (a, b) {
         (Some(x), Some(y)) => {
-            if accumulate {
-                Some(1.0 / (1.0 / x + 1.0 / y))
-            } else {
-                Some(x + y)
-            }
+            // CSS Transforms 2 perspective property: add and accumulate are both
+            // length addition (acc-per-property expects 10px ⊕ 10px = 20px).
+            let _ = accumulate;
+            Some(x + y)
         }
         // add：none = 无穷远（perspective none 语义 = 距离 +∞，非零元）→ 任一侧
         // none 和为 none（WPT perspective-composition `underlying 100px addFrom
@@ -1288,12 +1298,13 @@ mod tests {
         assert_eq!(compose(false, "translate", "50px", "50px").unwrap(), "100px");
     }
 
-    /// perspective 属性：add px 和、accumulate 倒数和、none = +∞（add 任一侧
-    /// none 保持 none，accumulate 取对侧原值）。
+    /// perspective 属性：add/accumulate 均按长度和（WPT accumulation-per-property
+    /// 期望 10px⊕10px=20px）；none = +∞（add 任一侧 none 保持 none，accumulate 取
+    /// 对侧原值）。
     #[test]
     fn perspective_property_semantics() {
         assert_eq!(compose(false, "perspective", "10px", "50px").unwrap(), "60px");
-        assert_eq!(compose(true, "perspective", "10px", "10px").unwrap(), "5px");
+        assert_eq!(compose(true, "perspective", "10px", "10px").unwrap(), "20px");
         // add：none = +∞（WPT perspective-composition addFrom/addTo none 块——
         // 组合端点保持 raw none → none↔length 离散插值）。
         assert_eq!(compose(false, "perspective", "none", "100px").unwrap(), "none");

@@ -1892,6 +1892,62 @@ fn test_parse_color_mix_rejects_non_finite_percentages() {
 }
 
 #[test]
+/// 刀k38438：color-mix 分量内 `light-dark()` 按 scheme 取支（dark 传播——此前分量
+/// 恒经 parse_color 静态取 light 支）。driving: color-mix-variadic-computed-integration
+/// light-dark-dark 行 / color-mix-variadic-invalidation color-scheme 行。
+fn test_parse_color_mix_light_dark_scheme() {
+    use crate::values::ColorValue;
+    // dark=false（light）→ 分量取 light 支（既有行为）。
+    let light = super::super::parse_color("color-mix(in srgb, light-dark(black, red), white)").unwrap();
+    let ColorValue::Mix(spec) = &light else {
+        panic!("应为 Mix")
+    };
+    assert_eq!(spec.sides[0].color, super::super::parse_color("black").unwrap());
+    // dark=true → 分量取 dark 支。
+    let dark =
+        super::super::parse_color_with_scheme("color-mix(in srgb, light-dark(black, red), white)", true).unwrap();
+    let ColorValue::Mix(spec) = &dark else {
+        panic!("应为 Mix")
+    };
+    assert_eq!(spec.sides[0].color, super::super::parse_color("red").unwrap());
+    // 嵌套 light-dark 同样传播。
+    let nested = super::super::parse_color_with_scheme(
+        "color-mix(in srgb, light-dark(black, light-dark(blue, green)), white)",
+        true,
+    )
+    .unwrap();
+    let ColorValue::Mix(spec) = &nested else {
+        panic!("应为 Mix")
+    };
+    assert_eq!(spec.sides[0].color, super::super::parse_color("green").unwrap());
+}
+
+#[test]
+/// 刀k38438：RCS origin 内 `light-dark()`/`color-mix()` 按 scheme 取支（dark 传播）。
+fn test_parse_relative_color_origin_scheme() {
+    use crate::values::ColorValue;
+    // identity 形：origin light-dark 取 dark 支 → 结果 = 选中支。
+    let dark = super::super::parse_color_with_scheme("rgb(from light-dark(black, red) r g b)", true).unwrap();
+    assert_eq!(dark, super::super::parse_color("red").unwrap());
+    let light = super::super::parse_color_with_scheme("rgb(from light-dark(black, red) r g b)", false).unwrap();
+    assert_eq!(light, super::super::parse_color("black").unwrap());
+    // 非 identity 形（通道置换）：origin color-mix 分量内 light-dark 取 dark 支
+    //（origin 保留未解析 Mix）。
+    let mix_origin = super::super::parse_color_with_scheme(
+        "rgb(from color-mix(in srgb, light-dark(black, red), white) g r b)",
+        true,
+    )
+    .unwrap();
+    let ColorValue::RelativeColor(spec) = &mix_origin else {
+        panic!("应为 RelativeColor")
+    };
+    let ColorValue::Mix(origin) = &spec.origin else {
+        panic!("origin 应为 Mix")
+    };
+    assert_eq!(origin.sides[0].color, super::super::parse_color("red").unwrap());
+}
+
+#[test]
 /// R2268：RCS 相对色 identity 快捷——`<func>(from currentColor <自然关键字>)` → CurrentColor。
 /// driving: css-color relative-currentcolor-*（14 identity 案）。
 fn test_parse_relative_color_identity() {

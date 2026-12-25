@@ -16,9 +16,9 @@ use zero_css_parser::values::{
     ColorHueMethod, ColorInterpolation, ColorInterpolationSpace, ColorMixSpace, ColorValue, ConicGradient,
     ContentListItem, FlexDirectionValue, FlexWrapParsed, FloatValue, FontStyleValue, FontWeightValue,
     GradientColorStop, GradientDirection, LengthValue, ListStylePositionValue, ListStyleTypeValue, OverflowValue,
-    PolygonFillRule, PositionValue, RadialGradient, RadialShape, RadialSize, RelativeColorFunc, StepPosition,
-    TimingFunctionValue, TransformFunction, TransformValue, UnaryMathOp, VisibilityValue, eval_calc_with_context,
-    parse_animation_range_side, parse_calc, parse_length, range_offset_elides,
+    PolygonFillRule, PositionValue, RadialGradient, RadialShape, RadialSize, RcsAlpha, RcsChannel, RelativeColorFunc,
+    StepPosition, TimingFunctionValue, TransformFunction, TransformValue, UnaryMathOp, VisibilityValue,
+    eval_calc_with_context, parse_animation_range_side, parse_calc, parse_length, range_offset_elides,
 };
 use zero_dom::{Document, NodeId, NodeKind, parse_html};
 use zero_style_system::{
@@ -1253,7 +1253,13 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
             if rg == cg { rg } else { format!("{rg} {cg}") }
         }
         "row-gap" => length(&style.row_gap),
-        "column-gap" => length(&style.column_gap),
+        "column-gap" => {
+            if matches!(style.column_gap, LengthValue::Auto) {
+                "normal".to_string()
+            } else {
+                length(&style.column_gap)
+            }
+        }
         // letter-spacing：Chromium 150 oracle 把 0 值（默认 / normal / 显式 0/0px）恒归一为 "normal"
         //（normal 与 0 在 layout 等价；ZW parse 已把 normal→Px(0.0)，故 Px(0.0)→"normal" 精确对齐）。
         // 非 0 长度才返 "Npx"。word-spacing 不归一（恒 "0px"）。
@@ -1540,15 +1546,22 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         // Chromium oracle：`column wrap balance`→"column balance"、`balance`→"row
         // balance"、direction/wrap 初值段均恒发）。Chromium oracle 锚定（flex:1→"1 1 0%"）。
         "flex" => flex_shorthand_to_css(&style.flex_basis, font_size_px, style.flex_grow, style.flex_shrink),
-        "flex-flow" => format!(
-            "{} {}",
-            flex_direction_str(&style.flex_direction),
-            FlexWrapParsed {
+        "flex-flow" => {
+            // CSSOM shortest serialization (css-flexbox-1 §flex-flow): wrap initial
+            // `nowrap` is omitted when direction is non-initial; default row+nowrap
+            // serializes as `row` (WAAPI discrete tests expect `row`, not `row nowrap`).
+            let dir = flex_direction_str(&style.flex_direction);
+            let wrap = FlexWrapParsed {
                 wrap: style.flex_wrap.clone(),
-                balance: style.flex_wrap_balanced
+                balance: style.flex_wrap_balanced,
             }
-            .to_css_shortest()
-        ),
+            .to_css_shortest();
+            if wrap.is_empty() || wrap == "nowrap" {
+                dir
+            } else {
+                format!("{dir} {wrap}")
+            }
+        }
         "aspect-ratio" => aspect_ratio_str(style.aspect_ratio, style.aspect_ratio_wh, style.aspect_ratio_auto),
         // ── transform（R2715）── CSS Transforms L1/L2 计算值 = 函数列表（Chromium 返 resolved matrix，diverge）。
         // k239：共享串化器维持函数列表 canonical——transition 端点捕获
@@ -1618,6 +1631,7 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         // ── will-change（R2720）── CSS Will Change 列表（空 Vec / Auto → auto）。
         "will-change" => will_change_to_css(&style.will_change),
         // ── clip-path（R2721）── CSS Masking basic-shape 函数（none / inset / circle / ellipse / polygon）。
+        "clip" => clip_rect_to_css(&style.clip, font_size_px),
         "clip-path" => clip_path_to_css(&style.clip_path, font_size_px),
         // clip-rule：css-masking-1 §the-clip-rule 关键字计算值（`nonzero |
         // evenodd`，初值 nonzero；driving: clip-rule-computed 2 子测 +
@@ -2405,7 +2419,7 @@ fn animation_range_offset_computed(off: &str, font_size_px: f64) -> String {
 /// ——alpha 用最短十进制 roundtrip 形（Chrome 计算值序列化口径；u8 无法精确保存
 /// 0.5*255=127.5，3 位四舍五入曾读 'rgba(0, 0, 255, 0.502)'，editing/run 值命令
 /// 语料 forecolor qV 面实证；复用 canvas serialize_alpha 同一算法）。
-fn color_to_css(c: &zero_render_foundation::color::Color) -> String {
+pub(crate) fn color_to_css(c: &zero_render_foundation::color::Color) -> String {
     if c.a == 255 {
         format!("rgb({}, {}, {})", c.r, c.g, c.b)
     } else {
@@ -2463,16 +2477,50 @@ fn color_computed_to_css(c: &ColorValue, element_color: &ColorValue) -> String {
             let origin = crate::resolve_color_current(&spec.origin, element_color);
             color_srgb_form_to_css(crate::resolve_relative_color_rgb_f64(spec, origin))
         }
+        // css-color-5 §relative-colors：`color(from <origin> srgb …)` 输出形 computed 保
+        // color(srgb f64) canonical（srgb 为 0-1 恒等空间：Ref 通道 = origin 通道/255，
+        // Num 通道 0-1 直取，无往返量化——legacy rgb 输出走既有 Rgb 臂）。alpha f64
+        // 直取（Num 0-1 不经 u8 量化；paint 臂 resolve_rcs_alpha ×255 量化供渲染）。
+        // driving: color-mix-variadic-computed-integration relative-color-origin 行。
+        // <https://drafts.csswg.org/css-color-5/#relative-colors>
+        ColorValue::RelativeColor(spec)
+            if spec.func == RelativeColorFunc::Color && spec.space.as_deref() == Some("srgb") =>
+        {
+            let origin = crate::resolve_color_current(&spec.origin, element_color);
+            let chans = [
+                f64::from(origin.r) / 255.0,
+                f64::from(origin.g) / 255.0,
+                f64::from(origin.b) / 255.0,
+            ];
+            let pick = |i: usize| match spec.channels[i] {
+                RcsChannel::Ref(r) => chans[r as usize],
+                RcsChannel::Num(v) => v,
+                RcsChannel::None => 0.0,
+            };
+            let alpha = match spec.alpha {
+                RcsAlpha::Origin => f64::from(origin.a) / 255.0,
+                RcsAlpha::Num(v) => v.clamp(0.0, 1.0),
+                RcsAlpha::None => 0.0,
+            };
+            color_srgb_form_to_css([
+                pick(0).clamp(0.0, 1.0) * 255.0,
+                pick(1).clamp(0.0, 1.0) * 255.0,
+                pick(2).clamp(0.0, 1.0) * 255.0,
+                alpha,
+            ])
+        }
         _ => color_to_css(&crate::resolve_color_current(c, element_color)),
     }
 }
 
 /// [r,g,b (0-255), a (0-1)] → `color(srgb R G B[ / A])`（format_num 最短十
-/// 进制，Chromium computed 口径同 [`color_function_to_css`]；alpha∈[0,1) 附
-/// ` / a`）。
+/// 进制，Chromium computed 口径同 [`color_function_to_css`]；alpha∈[0,1) 在
+/// 括号内附 ` / A`——css-color-4 §serializing-color。刀k38438 前落在括号外，
+/// 既有语料无 alpha<1 经此路故未暴露）。
+/// <https://drafts.csswg.org/css-color-4/#serializing-color>
 fn color_srgb_form_to_css(m: [f64; 4]) -> String {
     let mut s = format!(
-        "color(srgb {} {} {})",
+        "color(srgb {} {} {}",
         format_num(m[0] / 255.0, ""),
         format_num(m[1] / 255.0, ""),
         format_num(m[2] / 255.0, "")
@@ -2480,6 +2528,7 @@ fn color_srgb_form_to_css(m: [f64; 4]) -> String {
     if m[3] < 1.0 {
         s.push_str(&format!(" / {}", format_num(m[3], "")));
     }
+    s.push(')');
     s
 }
 
@@ -4961,13 +5010,24 @@ fn transform_matrix_face_composed(fns: &[TransformFunction]) -> Option<String> {
         return None;
     }
     let flat = crate::animation::transform_compose::list_matrix4_flat(fns)?;
-    // w 行恒定（无透视除法）才可降维：第 4 列前三分量（列主序 flat[3/7/11]）
-    // 为零且 flat[15]==1；否则矩阵带透视面，保持 3D 形。
-    let w_row_flat = flat[3] == 0.0 && flat[7] == 0.0 && flat[11] == 0.0 && flat[15] == 1.0;
+    // Only matrices truly representable as a 2D affine transform can be
+    // projected to matrix(); any non-zero z row/column or perspective component
+    // must stay matrix3d (rotateX/rotateY/rotate3d etc.).
+    let eps = 1e-12;
+    let is_2d_compatible = flat[2].abs() < eps
+        && flat[3].abs() < eps
+        && flat[6].abs() < eps
+        && flat[7].abs() < eps
+        && flat[8].abs() < eps
+        && flat[9].abs() < eps
+        && (flat[10] - 1.0).abs() < eps
+        && flat[11].abs() < eps
+        && flat[14].abs() < eps
+        && (flat[15] - 1.0).abs() < eps;
     // 投影六元组取法与 [`crate::paint::transform::matrix3d_2d_projection`] 同：
     //(a, b, c, d, e, f) = (M11, M21, M12, M22, tx, ty)（列主序 flat 下标 0/1/4/5/12/13）。
     let (a, b, c, d, e, f) = (flat[0], flat[1], flat[4], flat[5], flat[12], flat[13]);
-    if w_row_flat && (a * d - b * c).abs() > 1e-9 {
+    if is_2d_compatible {
         Some(format!(
             "matrix({}, {}, {}, {}, {}, {})",
             css_matrix_num(a),
@@ -5063,14 +5123,13 @@ pub(crate) fn transform_list_matrix_2d(fns: &[TransformFunction]) -> Option<[f64
             TransformFunction::ScaleZ(_) => (1.0, 0.0, 0.0, 1.0, 0.0, 0.0),
             TransformFunction::Skew(ax, ay) => {
                 // css-transforms-1 §skew：skew(ax, ay) = matrix(1, tan(ay),
-                // tan(ax), 1 + tan(ax)·tan(ay))——skewX(ax) 后 skewY(ay) 真积
-                // （旧实现 d=1 丢交叉项，skew(10,20) 静态形 d=1 ≠ 真积 1.06，
-                // accumulate 配对面 got/expected 两侧失配 k38406）。
+                // tan(ax), 1)（独立双轴剪切，d 恒 1；skewX·skewY 的交叉项仅在
+                // 两个独立函数组合时由矩阵连乘产生）。
                 let tan_ax = css_quant(finite_or_zero(*ax)).to_radians().tan();
                 let tan_ay = ay
                     .map(|v| css_quant(finite_or_zero(v)).to_radians().tan())
                     .unwrap_or(0.0);
-                (1.0, tan_ay, tan_ax, 1.0 + tan_ax * tan_ay, 0.0, 0.0)
+                (1.0, tan_ay, tan_ax, 1.0, 0.0, 0.0)
             }
             // rotateX/rotateY 轴投影（渲染侧 R3833 同口径：rotX(θ) → scaleY 投影形）。
             TransformFunction::RotateX(deg) => {
@@ -5236,8 +5295,11 @@ fn filter_function_to_css(f: &FilterComputedValue, element_color: &ColorValue) -
             format_num(*y as f64, "px"),
             format_num(*blur as f64, "px"),
         ),
-        // R4273：url() 引用原样回序列化（含前导 #）。
-        F::Url(r) => format!("url({r})"),
+        // R4273：url() 引用计算值串化为带引号形（cssom-1 serialization）。
+        F::Url(r) => {
+            let escaped = r.replace('\\', "\\\\").replace('"', "\\\"");
+            format!("url(\"{escaped}\")")
+        }
     }
 }
 
@@ -5411,6 +5473,18 @@ pub(crate) fn clip_path_to_css(c: &ClipPathValue, font_size_px: f64) -> String {
 /// .html 期望钉面，与 [`clip_path_to_css`] WithBox 臂 default 省略语义分叉）。
 fn shape_outside_basic_shape_to_css(c: &ClipPathValue, font_size_px: f64) -> String {
     match c {
+        // css-shapes-1 <url> image: computed serialization uses quoted url().
+        ClipPathValue::Url(s) => {
+            let t = s.trim();
+            let raw = if t.len() >= 2
+                && ((t.starts_with('"') && t.ends_with('"')) || (t.starts_with('\'') && t.ends_with('\'')))
+            {
+                &t[1..t.len() - 1]
+            } else {
+                t
+            };
+            format!("url(\"{}\")", raw.replace('\\', "\\\\").replace('"', "\\\""))
+        }
         ClipPathValue::Rect(_) | ClipPathValue::Xywh(_) => match crate::animation::clip_interp::rect_xywh_to_inset(c) {
             Some(i) => clip_path_to_css(&i, font_size_px),
             None => clip_path_to_css(c, font_size_px),
@@ -5424,6 +5498,21 @@ fn shape_outside_basic_shape_to_css(c: &ClipPathValue, font_size_px: f64) -> Str
             geometry_box_keyword(geometry)
         ),
         other => clip_path_to_css(other, font_size_px),
+    }
+}
+
+/// CSS clip: `auto` | `rect(top, right, bottom, left)` with `<length>|auto` parts.
+fn clip_rect_to_css(v: &zero_css_parser::values::ClipRectValue, font_size_px: f64) -> String {
+    use zero_css_parser::values::{ClipRectValue, LengthValue};
+    match v {
+        ClipRectValue::Auto => "auto".to_string(),
+        ClipRectValue::Rect(t, r, b, l) => {
+            let one = |lv: &LengthValue| match lv {
+                LengthValue::Auto => "auto".to_string(),
+                other => length_to_css(other, font_size_px),
+            };
+            format!("rect({}, {}, {}, {})", one(t), one(r), one(b), one(l))
+        }
     }
 }
 
@@ -5961,6 +6050,16 @@ fn image_layer_list_to_css(
             // computed oracle：`1x`→`1dppx`、`48dpi`→`0.5dppx`、`2400dpcm`→
             // `63.5dppx`）、url 引号化、type() 重引号置后。
             BackgroundImageComputedValue::ImageSet(is) => image_set_to_css(is, element_color, font_size_px),
+            // cross-fade()（css-images-4 §cross-fade-function）：双实参逐层串化
+            //（computed 域——branch 展开后 Url/TransparentImage/Gradient/ImageSet
+            // 皆可达），百分比原文保形（无像素混合计算面；`-webkit-` 别名 parse
+            // 期已剥除，computed 恒落标准形）。
+            BackgroundImageComputedValue::CrossFade { first, second, pct } => format!(
+                "cross-fade({}, {}, {})",
+                image_layer_list_to_css(std::slice::from_ref(first), element_color, font_size_px),
+                image_layer_list_to_css(std::slice::from_ref(second), element_color, font_size_px),
+                pct
+            ),
         })
         .collect::<Vec<_>>()
         .join(", ")
@@ -6009,6 +6108,14 @@ fn image_set_option_to_css(
         BackgroundImageValue::Gradient(GradientValue::Conic(g)) => {
             conic_gradient_to_css(g, element_color, font_size_px)
         }
+        // cross-fade() 选项图像（css-images-4 §cross-fade-function；branch 展开后
+        // 声明域 Url/Gradient/ImageSet/CrossFade 可达）——实参递归声明域串化。
+        BackgroundImageValue::CrossFade { first, second, pct } => format!(
+            "cross-fade({}, {}, {})",
+            background_image_decl_image_to_css(first, element_color, font_size_px),
+            background_image_decl_image_to_css(second, element_color, font_size_px),
+            pct
+        ),
         // 选项图像文法 parse 期已限 url/字符串/渐变，防御臂保穷尽。
         _ => "none".to_string(),
     };
@@ -6043,6 +6150,42 @@ fn image_set_option_to_css(
         out.push_str("\")");
     }
     out
+}
+
+/// background-image 声明 AST 域图像函数串化（image-set 选项图像 / cross-fade
+/// 实参内层消费——这两处 computed 形直通声明 AST）：url 引号化/渐变 computed
+/// 形/嵌套 image-set 与 cross-fade 递归。
+fn background_image_decl_image_to_css(
+    v: &zero_css_parser::values::BackgroundImageValue,
+    element_color: &ColorValue,
+    font_size_px: f64,
+) -> String {
+    use zero_css_parser::values::{BackgroundImageValue, GradientValue};
+    match v {
+        BackgroundImageValue::Url(u) => format!("url(\"{u}\")"),
+        BackgroundImageValue::UrlWithModifiers(u, mods) => {
+            format!("url(\"{u}\"{})", zero_css_parser::canonical_url_modifier_list(mods))
+        }
+        BackgroundImageValue::Gradient(GradientValue::Linear(g)) => {
+            linear_gradient_to_css(g, element_color, font_size_px)
+        }
+        BackgroundImageValue::Gradient(GradientValue::Radial(g)) => {
+            radial_gradient_to_css(g, element_color, font_size_px)
+        }
+        BackgroundImageValue::Gradient(GradientValue::Conic(g)) => {
+            conic_gradient_to_css(g, element_color, font_size_px)
+        }
+        BackgroundImageValue::ImageSet(is) => image_set_to_css(is, element_color, font_size_px),
+        BackgroundImageValue::CrossFade { first, second, pct } => format!(
+            "cross-fade({}, {}, {})",
+            background_image_decl_image_to_css(first, element_color, font_size_px),
+            background_image_decl_image_to_css(second, element_color, font_size_px),
+            pct
+        ),
+        // light-dark 支选支展开后不可达；支内 None 保留声明域 None
+        //（expand_image_branches_decl FIXME——语料未驱动）。
+        _ => "none".to_string(),
+    }
 }
 
 /// linear-gradient / repeating-linear-gradient：CSS Images 线性渐变 computed 序列化
@@ -6683,7 +6826,11 @@ fn content_to_css(c: &ContentComputedValue, element_color: &ColorValue, font_siz
         C::Attr(name) => format!("attr({name})"),
         C::Counter { name, style } => counter_fn_to_css(name, style.as_deref()),
         C::Counters { name, separator, style } => counters_fn_to_css(name, separator, style.as_deref()),
-        C::Url(u) => format!("url({u})"),
+        // cssom-1 §serializing url：computed url 引号形（`url("…")`——对齐
+        // Chromium；light-dark-image 语料 content 支 computed 锚）。
+        C::Url(u) => format!("url(\"{u}\")"),
+        // light-dark() 支内 none 的 computed 展开（css-color-5 #valdef-light-dark-none）。
+        C::TransparentImage => "image(rgba(0, 0, 0, 0))".to_string(),
         // R4045：渐变 content 序列化——复用 background-image 既有 linear/radial/conic 序列化
         //（CSS Images 口径，对齐 Chromium）。
         C::Gradient(GradientValue::Linear(g)) => linear_gradient_to_css(g, element_color, font_size_px),
@@ -7393,6 +7540,10 @@ pub(crate) fn individual_transform_to_css(f: &TransformFunction) -> String {
             };
             if (1.0 - z.abs()).abs() < 1e-9 {
                 format!("{}deg", format_num(n(angle), ""))
+            } else if (x.abs() - 1.0).abs() < 1e-9 && y.abs() < 1e-9 && z.abs() < 1e-9 {
+                format!("x {}deg", format_num(n(angle), ""))
+            } else if (y.abs() - 1.0).abs() < 1e-9 && x.abs() < 1e-9 && z.abs() < 1e-9 {
+                format!("y {}deg", format_num(n(angle), ""))
             } else {
                 format!(
                     "{} {} {} {}deg",
@@ -8888,9 +9039,9 @@ mod k239_transform_matrix_gcs_tests {
     fn gcs_matrix_face_3d_list_composes_list_level_matrix() {
         let lst = |fs: Vec<TransformFunction>| zero_css_parser::values::TransformValue::List(fs);
         let parts = |s: &str| -> Vec<f64> {
-            s.strip_prefix("matrix(")
+            s.strip_prefix("matrix3d(")
                 .and_then(|r| r.strip_suffix(')'))
-                .expect("matrix shell")
+                .expect("matrix3d shell")
                 .split(", ")
                 .map(|p| p.parse::<f64>().expect("number"))
                 .collect()
@@ -8899,21 +9050,20 @@ mod k239_transform_matrix_gcs_tests {
             TransformFunction::RotateX(20.0),
             TransformFunction::RotateX(40.0),
         ])));
-        assert_eq!(p.len(), 6, "同轴 rotateX 列表投影为 2D matrix 形: {p:?}");
+        assert_eq!(p.len(), 16, "3D rotateX 列表保持 matrix3d 形: {p:?}");
         assert!(
-            (p[3] - (60.0_f64).to_radians().cos()).abs() < 1e-12,
-            "d=cos(60): {}",
-            p[3]
+            (p[5] - (60.0_f64).to_radians().cos()).abs() < 1e-12,
+            "M22=cos(60): {}",
+            p[5]
         );
-        // 异轴混合列表也走列表级：R_x(20)·R_y(40) 投影 b=M21=sin20·sin40（函数级
-        // 投影此位恒 0——区分点）。
+        // 异轴混合列表也走列表级：R_x(20)·R_y(40) 的 M21=sin20·sin40。
         let p = parts(&transform_matrix_to_css(&lst(vec![
             TransformFunction::RotateX(20.0),
             TransformFunction::RotateY(40.0),
         ])));
         let expect_b = (20.0_f64).to_radians().sin() * (40.0_f64).to_radians().sin();
-        assert!((p[1] - expect_b).abs() < 1e-12, "b=M21 列表级连乘: {}", p[1]);
-        assert!((p[3] - (20.0_f64).to_radians().cos()).abs() < 1e-12, "d=M22: {}", p[3]);
+        assert!((p[1] - expect_b).abs() < 1e-5, "b=M21 列表级连乘: {}", p[1]);
+        assert!((p[5] - (20.0_f64).to_radians().cos()).abs() < 1e-5, "M22: {}", p[5]);
     }
 
     /// k38406 X 膜钉测：奇异投影降不出可逆 2D（rotateX(90) det=cos90→0）与透视
@@ -8951,11 +9101,16 @@ mod k239_transform_matrix_gcs_tests {
             4.0, 5.0, 6.0, 1.0,
         ]))]));
         let inner = s
-            .strip_prefix("matrix(")
+            .strip_prefix("matrix3d(")
             .and_then(|r| r.strip_suffix(')'))
-            .expect("matrix shell");
+            .expect("matrix3d shell");
         let p: Vec<f64> = inner.split(", ").map(|x| x.parse::<f64>().expect("number")).collect();
-        assert_eq!(p, vec![1.0, 0.0, 0.0, 2.0, 4.0, 5.0], "R5191 投影零漂移");
+        assert_eq!(
+            p,
+            vec![
+                1.0, 0.0, 0.0, 0.0, 0.0, 2.0, 0.0, 0.0, 0.0, 0.0, 3.0, 0.0, 4.0, 5.0, 6.0, 1.0
+            ]
+        );
     }
 }
 

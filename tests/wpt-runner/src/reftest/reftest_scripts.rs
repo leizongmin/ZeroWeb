@@ -74,6 +74,7 @@ pub(super) fn apply_scripted_dom_mutations(
     let scripts = extract_page_scripts(html);
     let onload_handlers = extract_onload_handlers(html);
     if scripts.is_empty() && onload_handlers.is_empty() {
+        zero_engine::clear_iframe_paint_documents();
         return (html.to_string(), None, Vec::new(), Vec::new(), None, 0.0);
     }
 
@@ -394,6 +395,13 @@ pub(super) fn apply_scripted_dom_mutations(
     if !doc_write_hits.is_empty() {
         current = apply_document_write_flushes(current, &doc_write_hits);
     }
+    // 父 HTML 序列化不含 iframe contentDocument。须在清 live 查询文档之前收集。
+    let iframe_json = sandbox
+        .execute_json(zero_engine::iframe_paint_collect_script())
+        .ok()
+        .map(|r| r.value)
+        .unwrap_or_else(|| "[]".to_string());
+    zero_engine::set_iframe_paint_documents_json(&iframe_json);
     // R4344：脚本阶段结束——清 live 查询文档（防跨 case 泄漏；渲染管线走 apply 后
     // 的 html 字符串，不消费 live 文档）。
     zero_engine::publish_live_query_doc(None);

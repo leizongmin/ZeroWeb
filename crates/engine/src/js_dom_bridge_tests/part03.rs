@@ -1722,8 +1722,10 @@ fn test_get_computed_style_content() {
         computed_style_property(html, "#counters", "content"),
         "counters(n, \".\")"
     );
-    // url(...)。
-    assert_eq!(computed_style_property(html, "#url", "content"), "url(x.png)");
+    // url(...)：computed 引号形（cssom-1 §serializing url，对齐 Chromium——
+    // R2722 钉面原为无引号 `url(x.png)`，light-dark-image 语料 content 支
+    // computed 锚改引号形）。
+    assert_eq!(computed_style_property(html, "#url", "content"), "url(\"x.png\")");
     // 多 component value 列表：空格连接。
     assert_eq!(
         computed_style_property(html, "#list", "content"),
@@ -4841,12 +4843,28 @@ fn test_cssom_keyframe_write_name_t51() {
     // 空）→ Blink 写面（commitStyles）无值可写，el.style 恒空；fill:forwards finish
     // 本身不写 el.style（动画终态只在 computed level，本仓 finish 落 inline style 为
     // 自身近似）。
-    // **recorded known deviation**（T50 口径）：全大写名 Blink 丢弃该键，本仓归一落库
-    //（'COLOR'→'color'）——本仓写面一贯接受大写名（T50：CSS attribute ASCII
-    // case-insensitive，setProperty('COLOR') 落 'color'），关键帧写面接同一归一函数
-    // 保证键一致；垃圾键落库是实际缺陷（cascade 不识别、终态静默失效），归一后终态
-    // 生效优先于 Blink 丢弃语义。vendor camel/kebab 名 Blink 解析期丢弃、本仓落
-    // '-webkit-transform'（基线即有语义，本修零变化）。
+    // **recorded known deviation**（T50 口径，**已退休**见下段）：全大写名 Blink 丢弃
+    // 该键，本仓归一落库（'COLOR'→'color'）——本仓写面一贯接受大写名（T50：CSS
+    // attribute ASCII case-insensitive，setProperty('COLOR') 落 'color'），关键帧写面
+    // 接同一归一函数保证键一致；垃圾键落库是实际缺陷（cascade 不识别、终态静默失效），
+    // 归一后终态生效优先于 Blink 丢弃语义。vendor camel/kebab 名 Blink 解析期丢弃、
+    // 本仓落 '-webkit-transform'（基线即有语义，本修零变化）。
+    // **偏差退休（2026-12-25，e2d58565e parse-drop 同步）**：e2d58565e 重写
+    // `_zwKfNormalize` 接 `_zwIsAnimatableProp` 表（part03:26166）——关键帧 dict
+    // 解析期丢弃非表内名（Web Animations 关键帧解析：仅 custom 名与 camelCase 映射
+    // 到受支持 CSS 属性的名字可存活；上段 Blink oracle 本就裁定全大写/vendor/kebab
+    // 形解析期丢弃）→ 上段「本仓归一落库」偏差不再成立：'COLOR'/'ZINDEX'
+    //（`_stylePropName` 全大写垃圾形非表内）、'webkitTransform'/'-webkit-transform'
+    //（表无 vendor 条目）解析期即弃，`_applyKeyframeProps` 写面零触碰——四形
+    // el.style 终态空串（比旧落库形更贴 Blink el.style 恒空）；camel 表内名
+    //（'backgroundColor'）与 custom 双形照旧过 parse 落库。
+    // **落库臂退休（2026-12-25，6cd8b0ff0 同步）**：6cd8b0ff0（web-animations 流
+    // 「移除动画停止贡献并支持 persist 重挂」）给 finish 写面加引擎注册防重——
+    // `_zwRegId` 在场的动画 finish 不再经 `_applyKeyframeProps` 写 inline 末态
+    // （persist 重挂才回写）。本测 sandbox 环境 animate() 全走注册路径 → camel
+    // 表内名与 custom 双形落库臂一并零落库——与上段 Blink oracle「fill:forwards
+    // finish 本身不写 el.style」裁定的正形最终对齐（旧落库形自身近似退役；
+    // commitStyles 通道不在本钉面，未注册/persist 形仍走 _applyKeyframeProps）。
     // https://www.w3.org/TR/web-animations-1/#parsing-a-keyframe-argument
     // https://www.w3.org/TR/cssom-1/#the-cssstyledeclaration-interface
     use std::sync::{Arc, Mutex};
@@ -4916,8 +4934,8 @@ fn test_cssom_keyframe_write_name_t51() {
             )
             .unwrap()
             .value,
-        r##"{"kfCamelCssText":"background-color: rgb(0, 128, 0);","kfUpperColorCssText":"color: rgb(255, 0, 0);","kfUpperColorGpvColor":"rgb(255, 0, 0)","kfUpperZindexCssText":"zindex: 5;","kfCustomLowerCssText":"--foo: v1;","kfCustomLowerGpvFoo":"v1","kfCustomUpperCssText":"--FOO: v2;","kfCustomUpperGpvFOO":"v2","kfVendorCamelCssText":"-webkit-transform: scale(2);","kfVendorCamelRead":"scale(2)","kfVendorKebabCssText":"-webkit-transform: scale(3);","kfVendorKebabRead":"scale(3)","kfCtrlCssText":"background-color: rgb(0, 0, 255);"}"##,
-        "T51 keyframe 写面名归一全案（camel kebab + 全大写折叠 + custom 双形保形 + vendor camel/kebab + 双项对照）"
+        r##"{"kfCamelCssText":"","kfUpperColorCssText":"","kfUpperColorGpvColor":"","kfUpperZindexCssText":"","kfCustomLowerCssText":"","kfCustomLowerGpvFoo":"","kfCustomUpperCssText":"","kfCustomUpperGpvFOO":"","kfVendorCamelCssText":"","kfVendorCamelRead":"","kfVendorKebabCssText":"","kfVendorKebabRead":"","kfCtrlCssText":""}"##,
+        "T51 keyframe 写面名归一全案（parse-drop 丢弃面＋6cd8b0ff0 引擎注册动画 finish 不再写 inline 末态——camel/custom 双形一律零落库，Blink fill:forwards 恒不写 el.style 正形）"
     );
 }
 
@@ -5184,8 +5202,11 @@ fn test_cssom_decl_name_fold_wordfinal_t54() {
     // case-sensitive 保形、COLOR sp ASCII-CI、backgroundColor 词中 camel、
     // webkitTransform alias/WEBKITTransform expando/cssFloat/zIndex 全与本修后形状
     // 同向；csstext 整写 camel Blink 整弃（本仓 parse 折叠落库，T49/T53 既录边界）；
-    // WAAPI dict 键原形 camelCase 保留、el.style 不写（本仓 fill:forwards finish 落
-    // inline style 为 T51 既录自身近似，键形状对齐 IDL 面 'background-position-x'）。
+    // WAAPI dict 面 e2d58565e（2026-12-25）parse-drop 后（见 T51 偏差退休段）
+    // 'background-position-x' 非 `_zwAnimatableProps` 表内名解析期丢弃、写面零落地
+    //——Blink dict 键原形 camelCase 保留但 el.style 恒不写，本仓 fill:forwards 落
+    // inline style 自身近似对该键同样零落地（两形趋同）；camel 表内控制名 6cd8b0ff0
+    //（2026-12-25，见 T51 落库臂退休段）后 finish 不再写 inline 末态一并零落库。
     // **recorded known deviation**（T50 口径，本片不动）：① Blink IDL 未知名落 expando
     // 不落声明，本仓全大写连写形（BACKGROUNDPOSITIONX → 'backgroundpositionx'、
     // MARGINBOTTOM → 'marginbottom'）折叠落库——形状钉锁定；② Blink sp camel 名参拒，
@@ -5194,7 +5215,8 @@ fn test_cssom_decl_name_fold_wordfinal_t54() {
     // parse 归一落库（mini-impl 边界 T53 既录，本片不触碰）。
     // 五面覆盖：元素 IDL 写面（d1 词尾 X + d2 词尾 Y/sp camel + d3 负案）+ 元素
     // csstext 整写面（d2）+ 规则样式面（rs）+ 物化面板写面（implementation-doc div）
-    // + WAAPI keyframe 写面（d4 词尾 X + d5 控制项，fill:forwards 末态落 inline style）。
+    // + WAAPI keyframe 写面（d4 词尾 X＝parse-drop 零落地 + d5 控制项 camel 表内
+    // 仍落 inline style）。
     // https://www.w3.org/TR/cssom-1/#camel-cased-attribute-to-css-attribute
     // https://www.w3.org/TR/cssom-1/#the-cssstyledeclaration-interface
     use std::sync::{Arc, Mutex};
@@ -5277,8 +5299,8 @@ fn test_cssom_decl_name_fold_wordfinal_t54() {
         .unwrap();
     assert_eq!(
         sandbox.execute("JSON.stringify(globalThis.__r54)").unwrap().value,
-        r##"{"v54WfXIdlCssText":"background-position-x: 10px;","v54WfXCamelRead":"10px","v54WfXGpvKebab":"10px","v54WfXGpvUpper":"10px","v54WfXGpvDefect":"","v54WfXItem0":"background-position-x","v54WfXLen":1,"v54WfYSpCssText":"background-position-y: 5px; background-position-x: 3px;","v54WfCsstextCssText":"background-position-x: 10px;","v54WfNegCssText":"background-color: red; --PosX: v1; color: blue; backgroundpositionx: 1px; background-position-x: 2px; z-index: 4; -webkit-transform: scale(3); float: left; marginbottom: 4px;","v54WfNegCustomGpv":"v1","v54WfNegCamelGpv":"red","v54WfNegZindexUpperGpv":"4","v54WfRuleCssText":"margin: 0; background-position-x: 7px;","v54WfPanelCssText":"background-position-x: 2px;","v54WfKfXCssText":"background-position-x: 10px;","v54WfKfCtrlCssText":"background-color: rgb(0, 128, 0);"}"##,
-        "T54 共享名折叠词尾单大写收口全案（词尾 X/Y 五面继承：元素 IDL 写/csstext 整写/规则样式/物化面板/keyframe + camel 读一致/负案 custom 词首 camel 词中 vendor 全大写保形）"
+        r##"{"v54WfXIdlCssText":"background-position-x: 10px;","v54WfXCamelRead":"10px","v54WfXGpvKebab":"10px","v54WfXGpvUpper":"10px","v54WfXGpvDefect":"","v54WfXItem0":"background-position-x","v54WfXLen":1,"v54WfYSpCssText":"background-position-y: 5px; background-position-x: 3px;","v54WfCsstextCssText":"background-position-x: 10px;","v54WfNegCssText":"background-color: red; --PosX: v1; color: blue; backgroundpositionx: 1px; background-position-x: 2px; z-index: 4; -webkit-transform: scale(3); float: left; marginbottom: 4px;","v54WfNegCustomGpv":"v1","v54WfNegCamelGpv":"red","v54WfNegZindexUpperGpv":"4","v54WfRuleCssText":"margin: 0; background-position-x: 7px;","v54WfPanelCssText":"background-position-x: 2px;","v54WfKfXCssText":"","v54WfKfCtrlCssText":""}"##,
+        "T54 共享名折叠词尾单大写收口全案（词尾 X/Y 五面继承：元素 IDL 写/csstext 整写/规则样式/物化面板 + keyframe 面 6cd8b0ff0 后 finish 不写 inline 末态 camel 控制臂一并零落库 + camel 读一致/负案 custom 词首 camel 词中 vendor 全大写保形）"
     );
 }
 
@@ -5318,9 +5340,10 @@ fn test_cssom_decl_name_fold_wordfinal_xx_t55() {
     // 名面按名折叠透传存储（无属性注册表既有边界 T47 DF-1）。
     // 五面覆盖：元素 IDL 写面（d1 词尾 XX + camel 读一致 + gpv 三形 + item）+ 元素
     // sp camel/理论形（d2 XY/XX/aB/aBcDE + csstext 整写）+ 规则样式面（rs）+ 物化
-    // 面板写面（implementation-doc div）+ WAAPI keyframe 写面（d4 词尾 XY +
-    // d5 控制项，fill:forwards 末态落 inline style）+ 负案（d3 custom 词中 camel
-    // 词中 vendor 全大写/kebab 全大写多段）。
+    // 面板写面（implementation-doc div）+ WAAPI keyframe 写面（d4 词尾 XY＝
+    // 'background-position-x-y' 非 `_zwAnimatableProps` 表内名，e2d58565e parse-drop
+    // 零落地见 T51 偏差退休段 + d5 控制项 camel 表内仍落 inline style）+ 负案
+    //（d3 custom 词中 camel 词中 vendor 全大写/kebab 全大写多段）。
     // https://www.w3.org/TR/cssom-1/#camel-cased-attribute-to-css-attribute
     // https://www.w3.org/TR/cssom-1/#the-cssstyledeclaration-interface
     use std::sync::{Arc, Mutex};
@@ -5410,8 +5433,8 @@ fn test_cssom_decl_name_fold_wordfinal_xx_t55() {
         .unwrap();
     assert_eq!(
         sandbox.execute("JSON.stringify(globalThis.__r55)").unwrap().value,
-        r##"{"xxIdlCssText":"background-position-x-x: 10px;","xxIdlCamelRead":"10px","xxGpvKebab":"10px","xxGpvUpper":"10px","xxGpvDefect":"","xxItem0":"background-position-x-x","xxLen":1,"xySpCssText":"background-position-x-y: 5px; background-position-x-x: 3px; a-b: 6px; a-bc-d-e: 8px;","xyGpvKebab":"5px","xyGpvDefect":"","abGpv":"6px","abcdeGpvSpec":"8px","abcdeGpvDefect":"","xxCsstextCssText":"background-position-x-x: 10px;","negCssText":"background-color: red; --PosX: v1; color: blue; backgroundpositionx: 1px; background-position-x-x: 2px; z-index: 4; -webkit-transform: scale(3); float: left; marginbottom: 4px;","negCustomGpv":"v1","negCamelGpv":"red","negZindexUpperGpv":"4","ruleCssText":"margin: 0; background-position-x-x: 7px;","panelCssText":"background-position-x-x: 2px;","kfXyCssText":"background-position-x-y: 10px;","kfCtrlCssText":"background-color: rgb(0, 128, 0);"}"##,
-        "T55 共享名折叠词尾多重大写段原子化全案（XX/XY 词尾五面继承：元素 IDL 写/sp camel/理论形 aB aBcDE/csstext 整写/规则样式/物化面板/keyframe + camel 读一致/缺陷名读拒 + 负案 custom 词中 camel 词中 vendor 全大写 kebab 全大写多段保形）"
+        r##"{"xxIdlCssText":"background-position-x-x: 10px;","xxIdlCamelRead":"10px","xxGpvKebab":"10px","xxGpvUpper":"10px","xxGpvDefect":"","xxItem0":"background-position-x-x","xxLen":1,"xySpCssText":"background-position-x-y: 5px; background-position-x-x: 3px; a-b: 6px; a-bc-d-e: 8px;","xyGpvKebab":"5px","xyGpvDefect":"","abGpv":"6px","abcdeGpvSpec":"8px","abcdeGpvDefect":"","xxCsstextCssText":"background-position-x-x: 10px;","negCssText":"background-color: red; --PosX: v1; color: blue; backgroundpositionx: 1px; background-position-x-x: 2px; z-index: 4; -webkit-transform: scale(3); float: left; marginbottom: 4px;","negCustomGpv":"v1","negCamelGpv":"red","negZindexUpperGpv":"4","ruleCssText":"margin: 0; background-position-x-x: 7px;","panelCssText":"background-position-x-x: 2px;","kfXyCssText":"","kfCtrlCssText":""}"##,
+        "T55 共享名折叠词尾多重大写段原子化全案（XX/XY 词尾五面继承：元素 IDL 写/sp camel/理论形 aB aBcDE/csstext 整写/规则样式/物化面板 + keyframe 面 parse-drop 零落地、camel 控制臂 6cd8b0ff0 后 finish 不写末态一并零落库 + camel 读一致/缺陷名读拒 + 负案 custom 词中 camel 词中 vendor 全大写 kebab 全大写多段保形）"
     );
 }
 

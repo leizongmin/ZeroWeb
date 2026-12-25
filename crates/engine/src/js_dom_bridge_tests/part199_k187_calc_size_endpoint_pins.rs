@@ -59,7 +59,7 @@ fn test_k187_definite_calc_size_slot_end_to_end() {
         fold_sizing_pair_px(&doc, nid, &styles, "height", &from, &to, e, None)
     };
     assert_eq!(fold(0.0).as_deref(), Some("100px"), "连续 lerp at 0 = from used px");
-    assert_eq!(fold(0.75).as_deref(), Some("62px"), "P1 页锚 lerp(100,50,.75)=62.5 half-down");
+    assert_eq!(fold(0.75).as_deref(), Some("62.5px"), "P1 页锚 lerp(100,50,.75)=62.5（3bb155512 后亚像素保留）");
     assert_eq!(fold(1.0).as_deref(), Some("50px"), "连续 lerp at 1 = to px");
     assert!((eased - 0.5).abs() < 1.0, "eased 中程捕获（delay -50s/duration 100s）");
     clear_all();
@@ -133,8 +133,8 @@ fn test_k187_bare_pct_auto_parent_zero() {
             None
         )
         .as_deref(),
-        Some("162px"),
-        "definite 父轴 parent-used 换算零漂移（lerp(200, 150, .75)）"
+        Some("162.5px"),
+        "definite 父轴 parent-used 换算零漂移（lerp(200, 150, .75)＝162.5）"
     );
 }
 
@@ -213,8 +213,8 @@ fn test_k187_half_down_epsilon_fold() {
     assert_eq!(fold(0.0).as_deref(), Some("50px"), "外推基锚 at 0");
     assert_eq!(
         fold(-0.04999999999999999).as_deref(),
-        Some("22px"),
-        "eased 噪声 22.500000000000007 折断 22px（旧序 23px）"
+        Some("22.5px"),
+        "eased 噪声 22.500000000000007 量化归 22.5 格（1/64 格吸收噪声）"
     );
-    assert_eq!(fold(-0.05).as_deref(), Some("22px"), "精确 x.5 half-down 基锚");
+    assert_eq!(fold(-0.05).as_deref(), Some("22.5px"), "精确 x.5 亚像素格保留");
 }

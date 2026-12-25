@@ -2527,6 +2527,9 @@ impl super::Painter {
                 BackgroundImageComputedValue::TransparentImage => {}
                 // g45：image-set() 蒙版未实现（FIXME: 选源蒙版刀）。
                 BackgroundImageComputedValue::ImageSet(_) => {}
+                // cross-fade() 蒙版未实现（css-images-4 §cross-fade-function 像素
+                // 混合面——FIXME: 混合蒙版刀，语料未涉及）。
+                BackgroundImageComputedValue::CrossFade { .. } => {}
                 // loop 顶 inner() 已剥 filter() 壳——静态穷尽防御臂（运行时不可达）。
                 BackgroundImageComputedValue::Filtered { .. } => {}
             }

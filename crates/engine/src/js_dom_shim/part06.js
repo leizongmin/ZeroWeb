@@ -4044,6 +4044,21 @@
     // wptfyi-css k98 P05 定谳）；其余属性通道零漂移。
     // 回调未注册（兜底链）不校验零漂移。
     // https://drafts.csswg.org/css-images-4/#serializing-gradients
+    // DC-2 light-dark image 批：image 四属性 light-dark() 顶层前缀浅校验
+    //（part11-color.js __zwImageNormalizeDecl——undefined=不介入 passthrough、
+    // null=拒、串=放行原串）。light-dark-image 语料 invalid 组锚（arity≠2/
+    // 空参段/色值支）；未装配（兜底链）不校验零漂移。
+    // 臂序刀 k38436：置 gradient 臂**前**——gradient 臂对 background-image 全值
+    // 域透传短接（非渐变面原文 passthrough，g43 通道），排其后的 light-dark
+    // 校验对 background-image 恒不可达（invalid light-dark 全数漏拒）。本钩只
+    // 介入顶层 light-dark( 前缀值（其余值 undefined 落下方各臂零漂移）。
+    if (typeof globalThis.__zwImageNormalizeDecl === 'function') {
+      try {
+        var _ind = globalThis.__zwImageNormalizeDecl(propName, raw);
+        if (_ind === null) return null;
+        if (_ind !== undefined) return _ind;
+      } catch (_eIND) {}
+    }
     if ((propName === 'background-image'
          || propName === 'object-position'
          || ((propName === 'content' || propName === 'border-image-source'
@@ -4054,17 +4069,6 @@
       var _grd = globalThis.__zw_gradient_normalize_decl(propName, raw);
       if (_grd === 'null') return null;
       if (typeof _grd === 'string') return _grd;
-    }
-    // DC-2 light-dark image 批：image 四属性 light-dark() 顶层前缀浅校验
-    //（part11-color.js __zwImageNormalizeDecl——undefined=不介入 passthrough、
-    // null=拒、串=放行原串）。light-dark-image 语料 invalid 组锚（arity≠2/
-    // 空参段/色值支）；未装配（兜底链）不校验零漂移。
-    if (typeof globalThis.__zwImageNormalizeDecl === 'function') {
-      try {
-        var _ind = globalThis.__zwImageNormalizeDecl(propName, raw);
-        if (_ind === null) return null;
-        if (_ind !== undefined) return _ind;
-      } catch (_eIND) {}
     }
     // zw-random-decl-arm（wptfyi-css kc5r88 Arm A）：random()/random-item() 声明值
     // 宿主裁决委托。色/opacity 值被下方 DC-2 色管线整值承接，函数形 random 词
@@ -15594,10 +15598,6 @@
       globalThis.__zwDocWritePendingSlot = -1;
       globalThis.__zwDocWriteEvalSlot = -1;
       globalThis.__zwDocWriteDoneSlots = {};
-      // s114：defer 改道面记账同步重置（新写流独立——队/布防旗/排水旗不复用）。
-      globalThis.__zwDocWriteDeferQueue = [];
-      globalThis.__zwDocWriteDeferArmed = false;
-      globalThis.__zwDocWriteDeferDrained = false;
       // s352：嵌套链记账同步重置（新写流独立——队/在途旗/标记/消费/槽位计数/分界）。
       globalThis.__zwDocWriteNestedQueue = [];
       globalThis.__zwDocWriteNestedBusy = false;
@@ -15736,7 +15736,18 @@
             globalThis.__zwDocWriteNestedDrive();
             if (globalThis.__zwDocWriteNestedBusy) return;
           }
-          var _dwsWm = _dwsThrowaway ? _dwsEvalSlot + 1 : (globalThis.__zwDocWriteExecWatermark || 0);
+          // 刀k541（wptfyi-html）：会话臂求值窗即时 pass 起点修正——k301 会话臂
+          // src 载荷不进 face 槽位清单（part15b flushStash src 分支 roots 排除，
+          // 链泵以 `__zwDocWritePendingSlot=0` 哨兵驻留），part03 求值窗从哨兵
+          // 派生 EvalSlot=0 非真实槽位；旧 ev+1 起点把会话清单（纯 inline 产物，
+          // 索引自 0 起）首个新写内联跳过——009/012 嵌套 write 的 written inline
+          // 落后续主链晚执行（a-c-b 序）。会话在途时清单只含 inline 产物（roots
+          // 追加序稳定）且已执行槽位有 DoneSlots 记账（执行前先标），从 0 起走查
+          // 安全；非会话臂维持 ev+1（真实槽位算术，041 既有面）。
+          // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-write-steps
+          var _dwsWm = _dwsThrowaway
+            ? ((globalThis.__zwDwSActive === true) ? 0 : _dwsEvalSlot + 1)
+            : (globalThis.__zwDocWriteExecWatermark || 0);
           var _dwsGuard = 0;
           while (_dwsWm < _dwsList.length && _dwsGuard++ < 1024) {
             var _dwsEl = _dwsList[_dwsWm];
@@ -15792,16 +15803,13 @@
                 continue;
               }
               // s114（html-semantics M2 切片 114）：写入 defer 外链改道——spec：
-              // parser-inserted defer 外链解析期并行取回、the-end 相位依文档序执行
-              //（先于 DCL）。既有阻塞链（下方）取回即执行，写面无插入点时序，defer
-              // 直走会早于后续页面内联脚本（096 got 形）。改道：立即发起取回（并行
-              // 语义；s110 在飞计数挂 load 等待），代码到齐入 FIFO 队；排水投
-              // `__zwSchedRegister('defer')` 单元（runner 生命周期 interactive 后
-              // 排水、同任务派 DCL——spec the-end 序）。取回晚于排水（慢源）立即补
-              // 执行；流后段 defer 写入（interactive 后，语料无此形）不再被排水——
-              // FIXME(spec-gap): 多 defer 写入按取回完成序近似写入序；interactive
-              // 后注册的排水单元无二次布防。
-              // async 属性在场仍走既有阻塞链（写面 async 语义既有口径）；
+              // parser-inserted defer 外链解析期并行取回（prepare-the-script-element
+              // 插入时发起）、the-end 相位依文档序执行（先于 DCL）。既有阻塞链
+              //（下方）取回即执行，写面无插入点时序，defer 直走会早于后续页面内联
+              // 脚本（096 got 形）。改道：写时建副本写时取回（全 prepare 面），求值
+              // 经 s110 队列哨位压到 `__zwSchedRegister('defer')` 排水相位（runner
+              // 生命周期 interactive 后排水、同任务派 DCL——spec the-end 序；臂内
+              // 注）。async 属性在场仍走既有阻塞链（写面 async 语义既有口径）；
               // `__zwSchedRegister` 缺席（非 runner 环境）不改道，维持阻塞链。
               // https://html.spec.whatwg.org/multipage/scripting.html#the-end
               if (_dwsIsDefer && !_dwsIsAsync && typeof globalThis.__zwSchedRegister === 'function') {
@@ -15812,31 +15820,78 @@
                       && globalThis._zwScriptTypeClassify(_dwsEl) === 'blocked');
                 } catch (_eS114db) {}
                 if (!_dwsDeferBlocked) {
-                  if (!globalThis.__zwDocWriteDeferQueue) globalThis.__zwDocWriteDeferQueue = [];
-                  globalThis._zwScriptFetchInFlight = (globalThis._zwScriptFetchInFlight || 0) + 1;
-                  fetch(_dwsSrc).then(function (_r) {
-                    if (!_r.ok && _r.status) throw new Error('HTTP ' + _r.status);
-                    return _r.text();
-                  }).then(function (_code) {
-                    globalThis._zwScriptFetchInFlight = Math.max(0, (globalThis._zwScriptFetchInFlight || 0) - 1);
-                    globalThis.__zwDocWriteDeferQueue.push(_code);
-                    if (globalThis.__zwDocWriteDeferDrained === true) {
-                      try { (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, _code); } catch (_eS114lf) {}
-                    }
-                  }).catch(function () {
-                    globalThis._zwScriptFetchInFlight = Math.max(0, (globalThis._zwScriptFetchInFlight || 0) - 1);
-                  });
-                  // 排水单元全局只注册一次；单元内排空 FIFO 队（多写入按完成序）。
-                  if (!globalThis.__zwDocWriteDeferArmed) {
-                    globalThis.__zwDocWriteDeferArmed = true;
-                    globalThis.__zwSchedRegister('defer', 0, function () {
-                      globalThis.__zwDocWriteDeferDrained = true;
-                      var _dwsQ = globalThis.__zwDocWriteDeferQueue || [];
-                      for (var _dwsQi = 0; _dwsQi < _dwsQ.length; _dwsQi++) {
-                        try { (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, _dwsQ[_dwsQi]); } catch (_eS114dq) {}
+                  // 刀xmsp9（wptfyi-network）：改道执行形——写时建 handle 域副本
+                  //（属性快照；xlink:href 回退形 _dwsSrc 已归一 src）盖 parser-
+                  // inserted 快照章（刀sdprop2），**写时**走 _zwPrepareSrcScript
+                  // 全 prepare 面（script 车道 check_script 门＝strict-dynamic
+                  // 丢弃语义 SPV 派发、classic/module 管线、MIME/事件面）。取回
+                  // 发起自写时（spec prepare-the-script-element 于插入时发起
+                  // fetch；s355 交付窗 hold 挂起臂交付毕 flush，仍先于 defer
+                  // 排水）。求值压到 defer 排水相位：gate 调用前按 s110 表登记
+                  // 副本 force-async=false（parser-inserted defer 语义——同 s95
+                  // 投递臂口径），gate 即入 s110 in-order FIFO；再押一枚永不就绪
+                  // 哨位 entry 封队头（settle 排水头阻塞停车＝不提前求值），排水
+                  // 单元移哨位后 _zwDrainInOrderScriptQueue 放行——求值窗
+                  //（currentScript）与 the-end 文档序由 s110 队列承载（096：DCL
+                  // 监听器断言外链已入序；多写入序＝哨位序，后继写入 entry 不越
+                  // 本写入哨位）。旧形（裸 fetch＋代码串 FIFO 队＋裸 eval 排水）
+                  // 既无 CSP 检查点（无 nonce 写入恒逃检零违规）、又无执行窗
+                  //（document.currentScript 恒 null——correct_nonce 页载荷
+                  // postMessage(document.currentScript.id) 抛 TypeError 零
+                  // message；strict-dynamic parser-inserted 双页 defer 双测页级
+                  // Timeout 根因）。load 等待覆盖无缝：写时取回由车道在飞计数挂
+                  //（车道自管），求值在排水单元内同步完成（interactive 后排水、
+                  // 同任务派 DCL——spec the-end 序）。FIXME(spec-gap): 解析中止
+                  // 面哨位滞留队列（页级生命周期内无观测面）。
+                  // https://html.spec.whatwg.org/multipage/scripting.html#the-end
+                  var _dwsCopyD114 = null;
+                  try {
+                    _dwsCopyD114 = (typeof globalThis.__zwDocWriteBuildCopy === 'function')
+                      ? globalThis.__zwDocWriteBuildCopy(_dwsEl, _dwsSrc) : null;
+                  } catch (_eS114bc) { _dwsCopyD114 = null; }
+                  // 刀sdprop2：写面产物 parser-inserted 快照——document.write 写入时
+                  // parser 在执行，产物 script 元素（classic/module 皆然）按 spec 是
+                  // parser-inserted：strict-dynamic 丢弃语义阻断（传播不救）。章随
+                  // 副本经 prepare 面车道检查读快照（gate 同步段快照，写时调用＝
+                  // 写时快照）。
+                  // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-write-steps
+                  try { if (_dwsCopyD114) _dwsCopyD114.__zwCspParserInserted = true; } catch (_eS114pi) {}
+                  // s110：副本登记 force-async=false（parser-inserted defer 同 s95
+                  // 投递臂口径）——gate 据此入 in-order FIFO（异步直执臂不查哨位）。
+                  // https://html.spec.whatwg.org/multipage/scripting.html#concept-script-force-async
+                  try {
+                    if (_dwsCopyD114 && _dwsCopyD114.__zwHandle != null
+                      && typeof _elKey === 'function') {
+                      var _faKeyD114 = _elKey(_dwsCopyD114.__zwSelector, _dwsCopyD114.__zwHandle);
+                      if (_faKeyD114 != null) {
+                        if (!globalThis._zwScriptForceAsync) globalThis._zwScriptForceAsync = {};
+                        globalThis._zwScriptForceAsync[_faKeyD114] = false;
                       }
-                      globalThis.__zwDocWriteDeferQueue = [];
+                    }
+                  } catch (_eS114fa) {}
+                  if (_dwsCopyD114 && typeof globalThis._zwPrepareSrcScript === 'function') {
+                    // 哨位 entry：永不就绪——封队头使 settle 排水停车（取回先行
+                    // 不提前求值）；排水单元移哨位后放行（头阻塞语义见 s110 注）。
+                    var _dwsSentinel114 = { ready: false, failed: false, code: '', url: '', el: null, cb: null };
+                    try {
+                      if (!globalThis._zwInOrderScriptQueue) globalThis._zwInOrderScriptQueue = [];
+                      globalThis._zwInOrderScriptQueue.push(_dwsSentinel114);
+                    } catch (_eS114sq) {}
+                    globalThis.__zwSchedRegister('defer', 0, function () {
+                      try {
+                        var _qi114 = globalThis._zwInOrderScriptQueue;
+                        if (_qi114) {
+                          var _si114 = _qi114.indexOf(_dwsSentinel114);
+                          if (_si114 >= 0) _qi114.splice(_si114, 1);
+                        }
+                        if (typeof globalThis._zwDrainInOrderScriptQueue === 'function') {
+                          globalThis._zwDrainInOrderScriptQueue();
+                        }
+                      } catch (_eS114dr) {}
                     });
+                    try {
+                      globalThis._zwPrepareSrcScript(_dwsCopyD114, function () {});
+                    } catch (_eS114pw) {}
                   }
                 }
                 _dwsWm++;
@@ -15955,21 +16010,31 @@
                 var _dwsVcsp = String(globalThis.__zwCspInlineScriptAllowed(_dwsNcsp, _dwsExecText, '0', '1'));
                 if (_dwsVcsp !== '1') {
                   _dwsDone[_dwsWm] = true;
-                  var _dwsPcsp = _dwsVcsp.split('\u001f');
-                  setTimeout(function () {
-                    try {
-                      var duW = '';
-                      try { duW = String(globalThis.document && globalThis.document.documentURI || ''); } catch (_eDuW) {}
-                      globalThis.__zw_dispatch_securitypolicyviolation({
-                        documentURI: duW,
-                        effectiveDirective: _dwsPcsp[1] || 'script-src-elem',
-                        violatedDirective: _dwsPcsp[1] || 'script-src-elem',
-                        originalPolicy: _dwsPcsp[2] || '',
-                        blockedURI: _dwsPcsp[3] || 'inline',
-                        disposition: 'enforce'
-                      });
-                    } catch (_eDwVcsp) {}
-                  }, 0);
+                  // 刀spvsmp（script-sample 族）：派发升级走 `__zwAttrSpvFromPacked`
+                  // （同 part03 刀㊘ 门升级形）——sample 段透传＋元素站 target
+                  //（_dwsEl 章 key 在场时；docwrite 产物 script 元素）。
+                  if (typeof globalThis.__zwAttrSpvFromPacked === 'function') {
+                    var _dwsSelCsp = null, _dwsHdlCsp = null;
+                    try { _dwsSelCsp = _dwsEl.__zwSelector || null; } catch (_eDwSelCsp) { _dwsSelCsp = null; }
+                    try { _dwsHdlCsp = _dwsEl.__zwHandle || null; } catch (_eDwHdlCsp) { _dwsHdlCsp = null; }
+                    globalThis.__zwAttrSpvFromPacked(_dwsVcsp, _dwsSelCsp, _dwsHdlCsp);
+                  } else {
+                    var _dwsPcsp = _dwsVcsp.split('\u001f');
+                    setTimeout(function () {
+                      try {
+                        var duW = '';
+                        try { duW = String(globalThis.document && globalThis.document.documentURI || ''); } catch (_eDuW) {}
+                        globalThis.__zw_dispatch_securitypolicyviolation({
+                          documentURI: duW,
+                          effectiveDirective: _dwsPcsp[1] || 'script-src-elem',
+                          violatedDirective: _dwsPcsp[1] || 'script-src-elem',
+                          originalPolicy: _dwsPcsp[2] || '',
+                          blockedURI: _dwsPcsp[3] || 'inline',
+                          disposition: 'enforce'
+                        });
+                      } catch (_eDwVcsp) {}
+                    }, 0);
+                  }
                   _dwsWm++;
                   continue;
                 }
@@ -18855,16 +18920,33 @@
             // 回调缺席/越界（foreign script 等边界）回落 gETB 保持原语义。
             var _s95ScriptsFallback = null;
             var _s95SelsFallback = '';
+            // OPTIMIZATION：按 idx 只取当前 script 一个唯一选择器（host query view
+            // 同源同序：query_selector_all('script') + 单项 unique_selector），免每次
+            // 生成全部 script 选择器串（bilibili 16 次调用约 20ms）。
+            var _k107UsedAt = false;
             try {
-              if (typeof __zw_query_all === 'function') {
-                _s95SelsFallback = String(__zw_query_all('script') || '');
+              if (typeof __zw_script_selector_at === 'function') {
+                _k107UsedAt = true;
+                _s95SelsFallback = String(__zw_script_selector_at(_zwCurrentScriptIdx) || '');
               }
-            } catch (_eS95Qa) { _s95SelsFallback = ''; }
+            } catch (_eS95At) { _s95SelsFallback = ''; }
+            if (!_k107UsedAt) {
+              try {
+                if (typeof __zw_query_all === 'function') {
+                  _s95SelsFallback = String(__zw_query_all('script') || '');
+                }
+              } catch (_eS95Qa) { _s95SelsFallback = ''; }
+              if (_s95SelsFallback) {
+                var _s95ListFallback = _s95SelsFallback.split('|').filter(Boolean);
+                if (_zwCurrentScriptIdx < _s95ListFallback.length) {
+                  _s95SelsFallback = String(_s95ListFallback[_zwCurrentScriptIdx]);
+                } else {
+                  _s95SelsFallback = '';
+                }
+              }
+            }
             if (_s95SelsFallback) {
-              var _s95ListFallback = _s95SelsFallback.split('|').filter(Boolean);
-              if (_zwCurrentScriptIdx < _s95ListFallback.length) {
-                try { _s95El = _wrapSelector(String(_s95ListFallback[_zwCurrentScriptIdx])); } catch (_eS95Wrap) { _s95El = null; }
-              }
+              try { _s95El = _wrapSelector(_s95SelsFallback); } catch (_eS95Wrap) { _s95El = null; }
             }
             if (!_s95El) {
               _s95ScriptsFallback = globalThis.document.getElementsByTagName('script');
@@ -33999,6 +34081,14 @@
       //（receiverProxy = 页面持有 proxy——R52 identity 保持），bubble 上行 doc/win
       //（document watcher 双达 + e.target = 被阻止元素）。解析失败/无 key → document 站。
       var tgtEl = null;
+      // 刀jsnav3：帧窗站——javascript: 导航被阻的 violation target = 被导航
+      // navigable 活动文档 global（aux 弹窗语境 listener 挂子窗 window；主文档
+      // doc 站不可达）。帧窗 EventTarget 直派（k281 companion 同形——shim 事件
+      // 站内检查要求 shim 形态事件，ev 已是 _makeEvent 产物）。事件不跨文档
+      // bubble（spec：target document 的 window 站即止——主窗 listener 不收）。
+      if (f.frameWin && typeof f.frameWin.dispatchEvent === 'function') {
+        try { f.frameWin.dispatchEvent(ev); return 'ok'; } catch (_eFwD) { return 'error'; }
+      }
       // 刀rpcsp-attr：attr 站 key 直传（检查点现场 sel/handle）——元素站派发，target
       // proxy 由 _dispatchWithBubble _makeProxy 重建（语料断言面 violation.target.id
       // 为属性读，不涉 identity 保持；receiverProxy null → 重建 proxy 承载）。
@@ -34597,6 +34687,160 @@
         { get: _k174oGet, set: _k174oSet, enumerable: true, configurable: true });
     } catch (_eK174org) {}
   })();
+
+  // iframe 子文档没有可用的 documentElement.outerHTML。绘制前用与 scrollHeight
+  // 相同的 _zwMOuterHtml 序列化 live 子文档。父页跨源读不到 contentDocument，
+  // 绘制仍要子文档像素，所以仅宿主收集期间走内部 cache。
+  // 动态插入的评论 iframe 在本页上 querySelectorAll('iframe') 会漏掉，文档序改走
+  // getElementsByTagName，并带上 id/src 供绘制侧对齐。
+  // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-iframe-element
+  // https://html.spec.whatwg.org/multipage/browsers.html#integration-with-the-javascript-agent-formalism
+  function _zwFrameAttr(frame, name) {
+    try {
+      if (frame && frame.getAttribute) return String(frame.getAttribute(name) || '');
+    } catch (_eAttr) {}
+    return '';
+  }
+  function _zwCacheEntryForFrame(frame) {
+    if (!frame) return null;
+    try {
+      var key = frame._zwKey;
+      if (key && _iframeDocCache[key]) return _iframeDocCache[key];
+    } catch (_eKey) {}
+    try {
+      var keys = Object.keys(_iframeDocCache);
+      var id = _zwFrameAttr(frame, 'id');
+      for (var i = 0; i < keys.length; i++) {
+        var entry = _iframeDocCache[keys[i]];
+        if (!entry) continue;
+        if (entry._zwFrameEl === frame) return entry;
+        if (id && entry._zwFrameEl && _zwFrameAttr(entry._zwFrameEl, 'id') === id) return entry;
+      }
+    } catch (_eScan) {}
+    return null;
+  }
+  function _zwPaintDocOfFrame(frame) {
+    if (!frame) return null;
+    // 跨源 iframe 的 contentDocument 对父页应为 null；即便 getter 给出初始壳文档，
+    // 绘制也要 cache 里脚本跑完的活跃文档。
+    var entry = _zwCacheEntryForFrame(frame);
+    if (entry && (entry.servedDoc || entry.doc)) return entry.servedDoc || entry.doc;
+    try { return frame.contentDocument; } catch (_eCd) { return null; }
+  }
+  // `_zwMOuterHtml` 对 iframe 轻量视图只反射 id/class，body 的 style 等属性会丢。
+  // 绘制收集走 getAttributeNames，保留内联样式和其余属性。
+  // https://html.spec.whatwg.org/multipage/parsing.html#serialising-html-fragments
+  function _zwPaintEscText(value) {
+    return String(value == null ? '' : value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function _zwPaintEscAttr(value) {
+    return String(value == null ? '' : value).replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+  }
+  function _zwPaintAttrNames(el) {
+    var names = [];
+    try {
+      if (el && typeof el.getAttributeNames === 'function') names = el.getAttributeNames() || [];
+    } catch (_eNames) { names = []; }
+    if (names && names.length) return names;
+    try {
+      var attrs = el && el.attributes;
+      if (attrs && attrs.length) {
+        for (var i = 0; i < attrs.length; i++) {
+          if (attrs[i] && attrs[i].name) names.push(String(attrs[i].name));
+        }
+      }
+    } catch (_eAttrs) {}
+    if (!names.length && el && typeof el.getAttribute === 'function') {
+      var fallback = ['id', 'class', 'style', 'href', 'src', 'rel', 'type', 'name'];
+      for (var j = 0; j < fallback.length; j++) {
+        try {
+          if (el.getAttribute(fallback[j]) != null) names.push(fallback[j]);
+        } catch (_eFb) {}
+      }
+    }
+    return names;
+  }
+  function _zwSerializePaintNode(node, depth, rawText) {
+    if (!node || depth > 64) return '';
+    if (node.nodeType === 3 || node.nodeType === 4) {
+      var text = node.nodeValue != null ? node.nodeValue : node.data;
+      return rawText ? String(text == null ? '' : text) : _zwPaintEscText(text);
+    }
+    if (node.nodeType === 8) return '<!--' + String(node.nodeValue == null ? '' : node.nodeValue) + '-->';
+    if (node.nodeType === 9) {
+      var root = null;
+      try { root = node.documentElement; } catch (_eRoot) { root = null; }
+      if (!root) return '';
+      var html = '<html' + _zwPaintAttrString(root) + '>';
+      try { if (node.head) html += _zwSerializePaintNode(node.head, depth + 1, false); } catch (_eHead) {}
+      try { if (node.body) html += _zwSerializePaintNode(node.body, depth + 1, false); } catch (_eBody) {}
+      return html + '</html>';
+    }
+    if (node.nodeType !== 1) return '';
+    var tag = String(node.nodeName || '').toLowerCase();
+    if (!tag) return '';
+    var open = '<' + tag + _zwPaintAttrString(node) + '>';
+    if (typeof _ZW_VOID_TAGS !== 'undefined' && _ZW_VOID_TAGS[tag]) return open;
+    var inner = '';
+    var kids = null;
+    try { kids = node.childNodes; } catch (_eKids) { kids = null; }
+    var childRaw = tag === 'script' || tag === 'style' || tag === 'xmp' || tag === 'iframe' || tag === 'noembed' || tag === 'noframes' || tag === 'plaintext';
+    if (kids) {
+      for (var k = 0; k < kids.length; k++) inner += _zwSerializePaintNode(kids[k], depth + 1, childRaw);
+    }
+    return open + inner + '</' + tag + '>';
+  }
+  function _zwPaintAttrString(el) {
+    var names = _zwPaintAttrNames(el);
+    var out = '';
+    for (var i = 0; i < names.length; i++) {
+      var name = names[i];
+      if (!name) continue;
+      var value = '';
+      try { value = el.getAttribute(name); } catch (_eVal) { value = ''; }
+      out += ' ' + name + '="' + _zwPaintEscAttr(value) + '"';
+    }
+    return out;
+  }
+  function _zwHtmlOfPaintDoc(doc) {
+    if (!doc) return '';
+    try {
+      var html = _zwSerializePaintNode(doc, 0, false);
+      if (html) return html;
+    } catch (_ePaintHtml) {}
+    if (typeof _zwMOuterHtml !== 'function') return '';
+    try { return String(_zwMOuterHtml(doc) || ''); } catch (_eHtml) { return ''; }
+  }
+  globalThis.__zwSerializeIframePaintDoc = _zwHtmlOfPaintDoc;
+  function _zwBaseOfPaintDoc(doc, frame) {
+    try { if (doc && doc._zwURL) return String(doc._zwURL); } catch (_eBase) {}
+    var src = _zwFrameAttr(frame, 'src');
+    if (src) return src;
+    try { if (frame && frame.src) return String(frame.src); } catch (_eSrc) {}
+    return '';
+  }
+  function _zwWalkIframePaintDocs(doc, depth) {
+    if (!doc || depth > 3) return [];
+    var frames;
+    try { frames = doc.getElementsByTagName('iframe'); } catch (_eQ) { return []; }
+    var out = [];
+    for (var i = 0; i < frames.length; i++) {
+      var frame = frames[i];
+      var child = _zwPaintDocOfFrame(frame);
+      out.push({
+        id: _zwFrameAttr(frame, 'id'),
+        src: _zwBaseOfPaintDoc(child, frame),
+        html: _zwHtmlOfPaintDoc(child),
+        base: _zwBaseOfPaintDoc(child, frame),
+        children: _zwWalkIframePaintDocs(child, depth + 1)
+      });
+    }
+    return out;
+  }
+  globalThis.__zwCollectIframePaintDocs = function () {
+    if (globalThis.__zwIframePaintCollectArm !== 1) return '[]';
+    try { return JSON.stringify(_zwWalkIframePaintDocs(document, 0)); } catch (_eWalk) { return '[]'; }
+  };
 
 })();
 

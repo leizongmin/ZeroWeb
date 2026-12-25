@@ -441,3 +441,211 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - `matcher/mod.rs` 新增 `RuleListBuckets.root_only` 桶：右端复合直接含 `:root`/`:scope` 的选择器仅对 `is_root_element` 元素投候选（旧路径落入 universal 桶，被每元素枚举；bilibili CSS 中 `:root{--...}` 主题变量规则约 7 条）；`element_candidates_inner` 只在根元素追加该桶，主桶与伪元素镜像桶同步排序。新增 `root_only_selectors_bucket_matches_root_and_skips_others` 差分/桶域测试。
 - `style-system/src/lib.rs` 的 computed 阶段 color 族 IACVT 复裁站（4.9）旧实现对 `resolved_cascaded` 全量属性逐项 `cascaded.get` + 白名单过滤，实际只消费 `color`/`background-color` 两键；改为直接迭代这两个键并按需移除，删除每次全量/增量元素计算的数十次无效 HashMap 查找与临时 `Vec<String>`。
 - 验证：`zero-style-system --lib index_buckets` 11 项通过；全量 `zero-style-system --lib` 3226 passed / 5 failed（既有属性支持/初值表基线失败）；`cargo fmt --all -- --check` 通过；rebuild release 通过；fresh profile bilibili 3 次有效 `loadMs` 3945 / 3645 / 3849 ms（中位数 3849ms，前轮 3929ms；els 1668/2227/2236，单轮 3645ms 偏低与网络波动相关）。
+
+## 追加：首次导航复用 bootstrap pristine 上下文跳过 17MB shim 重装
+
+- 临时 `ResetDocumentState` 分段计时（已还原）显示复位 98ms 中 `sandbox.execute(generate_js_dom_shim())` 占 95.3ms（`reset_context` 0.2ms、counter-plugin 1.1ms）；曾试 V8 代码缓存（已还原），缓存命中（1.95MB、rejected=false）后顶层执行仍约 95ms，确认瓶颈是 17MB shim 顶层执行而非解析。
+- `apps/renderer/src/js_worker.rs` 新增 `command_dirties_document_context` 与 `document_context_pristine` 状态：bootstrap 后未执行非空页面脚本/快照（空 Execute、配置类命令与无可执行页面回调的 ResolveAsyncCallback 不弄脏）时，`ResetDocumentState` 跳过 `reset_context` 与 shim/counter-plugin/video facade 重装，保留 bootstrap 的 shim/原生绑定，首个快照走既有同代 refresh 快路；任何 Execute(非空)/ExecuteModule/AutomationEval/SetDomSnapshot/DispatchIndexedDbConnectionEvent 后恢复完整复位，复位臂结束重置为 `true`（新文档 pristine 起点）。
+- 验证：定向 `renderer_js_worker_reset_document_state_clears_handle_selector_map` 通过；`zero-renderer --lib js_worker::tests` 116 passed / 8 failed（抽查 `resolve_batch_drain_preserves_order_and_keeps_aside_command_p103` 在 f01f5182d clean HEAD 上复现同一 `__zwtid:1` 前置噪声，属既有基线）；`cargo fmt --all -- --check` 通过；rebuild release 通过。
+- `ZW_JS_WORKER_CENSUS` 单轮实测 `ResetDocumentState` arm `elapsed_ms` 96→0（总 t=0ms，shim 重装消失）；fresh profile bilibili 3 次有效 `loadMs` 3918 / 3920 / 3939 ms（中位数 3920ms，前轮 3945 / 3645 / 3849 中位 3849ms；els 1775/1622/1576、req 188/171/165，页面变体与网络波动主导跨轮差，census 消减为确定证据）。
+
+## 追加：getElementsByTagName 同视图缓存去掉 pending/计数键
+
+- `probe_s95`（5 秒窗）显示 `document.getElementsByTagName` 133 次 138.6ms，其中 `'meta'` 128 次，前载窗 49 次 62.5ms；旧 `_zwDocTagCollectionCached` 键包含视图戳全串（含 host mutations count，每次 JS 变异改变）、`_zwPAGen`、pending added/removed 长度，导致 bilibili 装载期页面脚本反复调用 `gETB('meta')` 时频繁换代，重建过滤数组并新建 live 集合登记进 `_zwLiveCollections`。
+- `part05.js` 的 `_zwDocTagCollectionCached` 键收窄为视图戳身份四元组（epoch/ptr/drain/view_gen，去掉 mutation count）加 `_zwApplyGeneration`；同视图 JS 变异期间的成员增删由既有 `_zwHCLiveInvalidate` 对 live 集合维护，保留 apply 代际换代边界。
+- 验证：`zero-engine --lib get_elements_by_tag_name` 7 项通过、`live_collection` 4 项通过、`htmlcollection` 4 项通过；shim 按装配序拼接 + `node --check target/shim_check.js` 通过；rebuild release 通过。
+- `probe_s95` 单轮（els 1668→1838 页面变体）：`getETB` 138.6ms/133 次→77.9ms/151 次，前载 49 次 62.5→42.5ms。fresh profile bilibili 3 次有效 `loadMs` 3852 / 3811 / 3658 ms（中位数 3811ms，前轮 3918 / 3920 / 3939 中位 3920ms；els 1985/2248/1962、req 187/188/177，页面体量更大且网络波动主导，probe 回调消减为确定证据）。
+
+## 追加：currentScript 单脚本选择器与 DPU 模板快判复用原生已解析 DOM 源
+
+- 临时分段计时（`__s95Seg`，已还原）显示 `__zw_set_current_script` 20 次共 21.6ms 中 resolve 段占 20.65ms、其中 `__zw_query_all('script')` 占 20.28ms：renderer 页面脚本路径未 stamp 解析期序表，每个 classic 脚本调 host `__zw_query_all('script')`，而 `with_query_view_doc_attr_fresh` 按 SetDomSnapshot 的 view_gen 换代每次重 parse 170KB HTML。仅改 `__zw_script_selector_at` 原生 DOM 快速路径后，解析成本转移到 `_dpuEnsureCollected` 的 `__zw_query_all('template')` 快判（`dpuBefore` 0.5→18ms），总体未降。
+- `js_dom_bridge.rs` 新增 `script_selector_at_doc_cached(doc, ctx, index)`：与 `query_all_selector_list_doc_cached` 同源同序（`query_selector_all("script")` + 单项 `unique_selector_for_node_ctx` + `adopt_normalized_report`），只算当前下标脚本的选择器。`callbacks.rs` 注册 `__zw_script_selector_at`（pending 为空且 v8 原生 DOM 源在场时经 `dom_bindings::with_native_dom` 复用 worker 快照换代已解析 Document，否则回落视图查询）与 `__zw_has_template_fast`（pending 空时在原生 DOM 源上查 `<template>` 存在性，返回 `"1"/"0"`，否则空串回落）。`dom_bindings/mod.rs` 暴露 `pub(crate) fn with_native_dom`。`part06.js` 的 `__zw_set_current_script` 无解析期序表分支优先走 `__zw_script_selector_at`（缺失回落旧 `__zw_query_all`）；`part15c-dpu.js` 的 `_dpuEnsureCollected` 先问 `__zw_has_template_fast`，`'0'` 空队列早返、`'1'` 走完整收集、空串回落 `__zw_query_all('template')`。
+- 验证：`zero-engine --lib template` 23 passed / 1 failed（`test_template_clone_checkbox_activation_r155` 为既有基线，实测 `acts:2` 期望 1，clean HEAD 同形）；shim 按装配序拼接 + `node --check target/shim_check.js` 通过；`cargo fmt --all -- --check` 通过；rebuild release 通过。
+- `probe_s95` 单轮（els 1674）：`setCur` 26ms/20 次→7.8ms/20 次，`dpuBefore` 0.4ms（中间态 18ms 消失），`queryAll` 3.7→4.5ms。fresh profile bilibili 3 次有效 `loadMs` 3555 / 3605 / 3648 ms（中位数 3605ms，前轮 3852 / 3811 / 3658 中位 3811ms；els 2237/1566/1669、req 191/172/174，页面变体与网络波动仍有影响，probe 的 currentScript/DPU 回调消减与中位下降一致）。
+
+## 追加：handle 视图槽结构突变局部化与 renderer 侧正置表发布
+
+- 临时分段诊断（`ZW_RECT_DIAG`，已还原）显示 bilibili 装载期 handle 视图槽增量计划三大退化源：① renderer worker 线程从未发布 forward handle 表（`publish_forward_handle_map` 仅 webview 调用），视图重建时既有 handle 预解析恒落空；② `InsertBefore`/`InsertBeforeByHandle` 的 `ref_selector` 实际是 `__n1048` 这类 handle 字面串（shim 对 createElement 产物填 handle），旧代码按 CSS 选择器查恒 miss → 父容器整棵子树入 changed（div#67880 1184 节点单次 ~57ms）；③ 同批前序插入使 `RemoveChildAt` 在旧视图越界（`idx=18 len=17`），fallback 同样把父容器整棵推入 changed。
+- `computed_style_cache.rs`：新增 `pending_view_handle_refs`/`prepopulate_view_handles`（OnHandle 变体之外补齐结构突变引用的 parent/child/ref handle，HashSet 线性去重替代 O(n²) `Vec::contains`，三处旧预植块统一走该函数）；新增 `resolve_ref_node`（`__n` 前缀走 `nodes` 表、其余按选择器）供 InsertBefore 族解析参考节点；`HandleViewChangeSet` 新增 `deferred_inserts`/`deferred_insert_old_tails`/`deferred_remove_checks`——ref 为批内新建 handle 或 `RemoveChildAt` 旧视图越界时不再标脏父容器，apply 后按最终子序定位：插入只重算新子树 + 后续元素兄弟 + 旧末元素快照（旧 `:last-child`/各 tag `:last-of-type` 失配者），移除按新旧子序比对只标真实移除/移位者并回填 `removed`。
+- `js_worker.rs`：worker 启动时 `publish_forward_handle_map(Some(handle_selector_map))`——runtime apply 路径 merge 的同一 Arc，worker 线程视图槽预解析自此可命中既有 handle。
+- 验证：`zero-engine --lib computed_style_cache` 19 项通过（新增 `deferred_insert_with_unresolved_ref_handle_matches_full_without_parent_dirty`、`deferred_remove_child_at_out_of_old_range_matches_full_without_parent_dirty` 两个全量逐位对照钉测）；`s421`/`s423` pending rect 4 项通过；`cargo fmt --all -- --check` 通过；release 重建通过。
+- `probe_pre` 单轮（els 1662）：`gBCR` 230.2ms/136 次、`gCS handle` 68.5ms/6 次，与基线（223.7/80.7）同噪声带——bilibili 装载期 pending 视图最大成本是 `SetInnerHtmlOnHandle` 整容器替换（1184 节点新子树样式计算，属必要工作），本刀消除的是其余结构突变的父容器级联放大。fresh profile bilibili 6 样本 `loadMs` 3591–4306ms（中位 ~3818ms，历史同码带 3658–3991ms，无归因回归）。下一热点：页面 JS 运行时（ExecuteModule 594ms + ResolveAsyncCallback 批次 ~1.5s，V8 `--prof` 76% tick 在原生代码）。
+
+## 追加：页面 JS 运行时的 V8 tick 函数名级归因（ perf-mem 工具化 + 热点清单）
+
+- 方法：`ZW_V8_FLAGS="--prof --logfile=<abs> --prof-sampling-interval=200 --log-api"` 跑 `probe_pre` 6s（`--log-api` 本构建未编入、采样密度 flag 未生效，290 tick）。自写解析器（`target/js_prof_map.cjs`，未提交工具，同 `probe_pre` 形制）把 `code-creation`/`code-move` 建地址→函数名区间，映射 `tick` 行 vm_state=0（JS）且带栈帧的 238 tick（`node --prof-process` 因版本不匹配只解析出 11 个 JS tick；vm_state 分布证明先前「76% tick 在原生代码」实为 **JS 状态下命中内嵌 builtin/解释器地址**，即真实 JS 执行，而非自有 Rust 绑定）。
+- 函数名级 any-frame 计数（238 tick 样本）：页面 bundle（`:222` 系 `se`/`P.j.update`/`g`/`U`/`C`/`B`/`D`/`O`/`N`，Vue 运行时+业务）≈340；tslib/async glue `fulfilled` 103；shim `run` 67（归属待定）；shim `_zwFilterByTagNameNS` 62；IO shim `_compute`/`_io_rectFromSel`/`_zwLayoutRectTrap`/`_zwDocAllElements` ≈90；元素代理陷阱 `get`/`set`+`_zwTrapGetBodyRef` ≈78；`__zwResolveCallback` 41；fetch wire `_zwParseWire`/`_makeResponseFromWire` ≈15。top-of-stack 前列：匿名 wrapper 23、`IO._compute` 16、`_zwTrapGetBodyRef` 14、`_io_rectFromSel` 17、`_zwLayoutRectTrap` 10（注：probe_pre 自身的 `__zw_*` 包装器也入了采样，量级 ~25 tick）。
+- 归因结论：~1.5s「页面 JS」= ①页面 bundle 自身执行（Chrome 同样支付）；②**每次 DOM 操作的 shim 代理陷阱/过滤税**（`_zwFilterByTagNameNS`、`_zwTrapGetBodyRef`、get/set 陷阱、IO shim 每 target 逐个 gBCR）——这是与 Chrome 差距中可优化部分；③timer/fetch 异步续体 glue。code-creation 名内 `:A:B` 位置语义未解（与装配行号/脚本 id 均不符），函数名级已足够定位下一轮优化面：元素代理 `get` 陷阱与 `_zwTrapGetBodyRef` 回落链、`_zwFilterByTagNameNS` 主循环（payload 表命中时仍逐元素 4 项代际比较 + 2 次 `map.has`）、IO `_compute` 每 target 重读 root rect。
+- 工具化沉淀：`ZW_V8_FLAGS` 直透 V8 flags 已可用；`--log-api`/采样密度调参在本 v8 crate 构建无效，后续函数级计时须走 shim/绑定侧 env 门控计数器（勿再依赖 `--prof` 采样密度）。
+
+## 追加：IO root rect 每派发一次与 gETB 主循环代际校验外提
+
+- 按上轮函数名级归因落地两项低风险 shim 税优化：① `IntersectionObserver._compute` 增加可选 `_rootBase` 参数，`_schedule` 每次派发微任务预读 root rect 一次逐 target 传入（同微任务内 DOM/布局不可变；旧实现每 target 一次 gBCR/innerWidth 读，rootSel 观察器逐 target 付 host 往返）；② `_zwFilterByTagNameNS` 主循环的 payload 表代际校验（逐元素 4 项比较 ×2 表 + `typeof` 函数读，采样 62 tick 主税）外提为批前单次 `_fCacheOk` 布尔，失效时逐元素回落 proxy 读语义不变。元素代理 `get` 陷阱已经 T79/刀k233 多轮优化（内部键顶部短路、per-proxy 方法 memo、收养版本号缓存），本轮不动。
+- 验证：`zero-engine --lib get_elements_by_tag_name` 7 项、`live_collection` 4 项、`intersection` 5 项通过；shim 装配 + `node --check` 通过；`cargo fmt --all -- --check` 通过；release 重建通过。`probe_pre` 单轮（els 2240）gBCR 224.8ms/145 与基线同带——bilibili IO 用默认 viewport root，③ 的 rootSel 收益在其页面不显现，JS 内循环收益不进宿主回调统计。
+- 基准 A/B（文件交换法，不用 stash）：新代码两批 6 样本 3832–4126（中位 ~4061），旧代码同窗口批 4032/4039/4117（中位 4039）——高段为环境漂移（DCL 501–549 稳定、req 179–203 同涨），改动无回归亦无可测 loadMs 收益；两项为逻辑严格减负，WPT 导入面（gETB 家族/IO rootMargin 等 16 项）全绿兜底。元素代理陷阱税（~78 tick）留待 env 门控计数器量化后再动。
+
+## 追加：worker 快照换代 DOM 源刷新惰性化（defer + 读前刷新）
+
+- 时间线定谳（当前 HEAD census + `ZW_MODULE_TIMING` 基准轮）：DCL→load 2458ms ≈ worker JS 链 1807ms（模块 660 + 异步续体 1037 + Execute 110）+ 渲染帧 150ms；装载期 `SetDomSnapshot` 臂 ~10 次 × 15-20ms，其中 `refresh_worker_native_dom_source` 每代全量 re-parse 170KB HTML。
+- `dom_bindings` 新增惰性刷新：`defer_dom_source_refresh(html)` 只登记文本（thread_local `PENDING_DOM_HTML`），`gc::with_dom`/`with_dom_mut` 入口消费登记并 parse 换入——两次换代间无原生绑定读时零 parse 成本，有读时读前刷新（与 eager 逐位一致）；`reset_native_state` 与 `install_dom_bindings_from_html` 清登记（复位后读 None 旧行为保持 / 装入同 HTML 免双 parse）。renderer `refresh_worker_native_dom_source` 同代际臂改走 defer，kill-switch `ZW_DOM_LAZY_REFRESH=0` 回退 eager（工厂单读）。
+- 验证：`zero-engine --lib lazy_refresh` 2 项钉测（defer 后读前刷新内容更新 / reset 清空登记）通过；gETB 7 + live_collection 4 + current_script 系定向通过；fmt --check 通过；release 重建通过。bench A/B（同窗口文件交换）：新 4002/4091/4212 vs 旧 3999/4083/4126——统计相同（节实 ~10×15ms parse 被噪声淹没；worker 臂耗时确降，模块/子资源相位后续可用 census 复核）。tab_js_worker 同型路径未接线（挂账，bilibili 走 renderer 不受影响）。
+- 提交陷阱沉淀：①PowerShell `>` 重定向按宿主编码重写（`git show > file` 得到的是 UTF-16 重编码而非 blob 原字节，byte 级比对必须 `cmd /c` 或 node 读）；②rustfmt `newline_style=Auto` 在 Windows 把本仓 LF 源文件写成 CRLF——fmt 后过 LF 归一再提交（本轮 gc.rs 608 行假 diff 根因）。
+
+## 追加：伪类键化实施计划（WithVars → bilibili On 的最后一刀，挂账细节定谳）
+
+- 已验证事实：bilibili 主 CSS 伪类面 = `:hover` 156（恒不匹配，R 索引跳过门）、`:active` 39（同门）、`:focus` 20（.focus() 桥 per-pass 冻结）、`:root` 20（位置/状态无关）、`:not()` 35（参数递归 attr/class 安全域）、`:last-child` 11 / `:first-child` 4 / `:nth-*()` 86（兄弟位次）、`:visited` 3（per-pass 冻结）、`:focus-visible` / `-webkit-autofill` / `:target`（同恒不匹配或 per-pass 冻结）。无 `:has()`、无 `@property`、无 `attr()` 函数值。
+- 实施步骤（全部改动面在 `crates/style-system/src/lib.rs`，其他文件零改动）：
+  1. `rules_var_key_safe` 谓词 `Simple(name)` 臂白名单扩展：`"root"` + `"hover"|"active"|"focus-visible"|"autofill"|"-webkit-autofill"`（恒不匹配集）+ `"focus"|"visited"|"target"`（per-pass 冻结集）——`:lang`（lang 属性键外）、`:empty`（子树依赖）、`:first-child` 等位次族不入此白名单（另由 sibling_pos 入键闭合）。
+  2. `StyleKey` 增 `sibling_pos: (u32, u32)` 字段（Base 恒 `(0,0)`，派生 Eq/Hash 兼容历史键）+ `from_element_with_attrs(e, names, pos, parent, unkeyed)` 构造器（pos 由调用方按位次伪类门计算）。
+  3. 新增 `stylesheet_has_positional_pseudo(stylesheets) -> bool`：Simple 位次族名 + `NthChild`/`NthLastChild`/`NthOfType`/`NthLastOfType`/`NthChildOf` 专用变体 + `:not/:is/:where` 参数递归。
+  4. `resolve_style_key_mode` 增 `var_eligible: bool` 参数（= `!tree_counting && !random && scope_fn_tables.is_empty() && registered_properties.is_empty() && js_registered_properties_snapshot().is_empty()`）——WithAttrs 优先，WithVars 次之（`var_eligible && rules_var_key_safe`），否则 Off。
+  5. `compute_styles_recursive` 签名 `cache_safe: bool` → `key_mode: StyleKeyCacheMode` + `key_attr_names: Option<&HashSet<String>>` + `sibling_pos_in_key: bool` 三参数穿透（4 个调用点：全量 1113、增量 1494、shadow 子树 2652、slot 子树 2704）；`WithAttrs | WithVars` 臂构造时 `sibling_pos_in_key` 为 true 则计算 `(元素序, 同类型序)` 调 `set_sibling_pos`。
+  6. 全量路径（1070 区）与增量路径（`build_incremental_sheet_analysis` + `IncrementalSheetAnalysis` 结构体）计算 `var_eligible`/`sibling_pos_in_key`/`style_key_attr_names` 三值下行。
+  7. kill-switch `ZW_STYLE_KEY_ATTR=0` 全模式回退两态。
+- 验证面：S11 现有钉测 + 新增 WithVars 6 项（谓词域含 :root/:hover/:focus/:visited 白名单、模式门、`:root{--c}` 解析、`data-t` 覆写分键、内联 `style='--c'` 祖先分键、兄弟位次伪类页 first-child 不串色 + sibling_pos 命中）；bilibili K3 probe `style_cache_hit` 预期 55 → 数千（首个 bilibili On 判定）；bench_batch 3 + A/B 文件交换。
+- 补丁方法教训（本轮反复失败根因）：PS 内联 `node -e` 多行模板字符串含反引号/中文/`&` 均脆弱——大块 Rust 代码改动写 `.cjs` 补丁脚本文件（文本 → 字节 → 字符集 → 拼接），或直接用 edit 工具逐 edit 块走；避免 PS 内联多行 JS。
+
+
+## 追加：WithVars 模式（var() 页键化）——bilibili 仍 Off 的第二门定谳（:hover/兄弟位次伪类）
+
+- 实施：`StyleKeyCacheMode::WithVars`——在 WithAttrs 键域（引用属性名 ∪ style ∪ presentational 入键 + 父键链）上放开声明域（`--*` 声明与 `var()` 值）。正确性论证入档：声明匹配 = f(元素身份键)，custom props 求值 = f(自身匹配声明 + 祖先求值态)——祖先求值态随祖先键递归携带，键链闭合全部输入。启用门 = tree-counting/random/scope_fn 排除 + **注册表双空**（CSS `@property` 构建集 + JS `CSS.registerProperty` k285 镜像快照均空——注册属性引入键外初始值/继承语义）；`attr()` 函数值保守排除。谓词 `rules_var_key_safe`：选择器域同 attr 门（逻辑伪类参数递归）+ 命名伪类白名单（仅 `:root`——位置/状态无关；:hover 态、:first-child/:nth-* 兄弟位次、:lang 键外均排除）。
+- 验证：`zero-style-system --lib attr_style_key` 6 项（原 3 + var 谓词域/模式门/`:root`+`--c` 解析、`data-t` 子树覆写分键、内联 `style='--c:...'` 祖先分键全不串色）；全量 3232 passed / 5 failed（既有基线同数）；engine `computed_style` 183、`var` 65 通过；release 重建；bilibili probe 完整加载（els 2070）。
+- **bilibili 第二门定谳**：主 CSS `:hover` 156 处（态键外）、`:last-child` 11 + `:first-child` 4（兄弟位次键外）→ 谓词排除 → 仍 Off（`style_cache_hit` 55 不动）。解 blocked 链：attr ✓（上轮）→ var ✓（本轮）→ **伪类态/兄弟位次键化**（:hover 需 state 粒度键或「per-pass 缓存下 state 常量」的引擎语义论证——per-pass style_cache 内 hover 恒定、状态变化经 settle 触发新 pass 时天然安全，但需核实引擎 hover 变更确实触发重算 pass；兄弟位次可经「sheets 含兄弟位次伪类时 own-sibling-index 入键」条件化，代价是同构兄弟不共享键）。两刀均为独立可评估项，挂账。WithVars 本身对无 hover/位次伪类的 var() 页（设计系统类站点常见形态）是真实解锁。
+
+## 追加：WithVars 键化完整落地 + bilibili S11 根因定谳（兄弟组合器根本性排除）
+
+- 实施：①谓词 `Simple(name)` 白名单扩展（恒不匹配集 hover/active/focus-visible/autofill/-webkit-autofill + per-pass 冻结态 focus/visited/target + 兄弟位次族 first-child/last-child/only-child/first-of-type/last-of-type/only-of-type）②专用 Nth* 变体白名单（`NthChild`/`NthLastChild`/`NthOfType`/`NthLastOfType`——此前落入 `_ => return false` 未知臂）③`PseudoElement(_)` 入安全域（伪元素样式经 `attach_pseudo_elements` 独立收集缓存，不影响主元素 StyleKey 缓存正确性）④`StyleKey` 增 `sibling_pos: (u32, u32)` 字段 + `from_element_with_attrs` 增 `pos` 参数 ⑤`stylesheet_has_positional_pseudo` 判定器 ⑥`resolve_style_key_mode` 增 `var_eligible` 参数（= shared_clean + registered_properties 双空）⑦`compute_styles_recursive` 增 `sibling_pos_in_key` 参数穿透 4 个调用点 ⑧全量/增量路径 `sibling_pos_in_key` 下行。
+- 验证：`zero-style-system --lib attr_style_key` 6 项全绿；全量 3232 passed / 5 failed（既有基线同数）；engine `computed_style` 183 项通过；release 重建。
+- **bilibili S11 根因定谳**：CSS 含 **175 个 `+` 相邻兄弟组合器** + **4 个 `~` 通用兄弟组合器**——StyleKey 键（tag/class/id/attrs/父链）不含兄弟元素身份，`+`/`~` 引入前驱兄弟匹配依赖 → 同位置同身份键碰撞（div+div 实锤 R3804）→ **根本性排除**，不可通过白名单/键组件增量修复。所有放宽轮次（WithAttrs/WithVars/positional/PseudoElement）对 bilibili 均 Off（`style_cache_hit` 55 恒定），对其他无兄弟组合器页面是逐层真实解锁。bilibili style 税（40-105ms/帧）的正确解法是**帧间样式复用**（上一帧 styles → 下一帧增量 cascade，跳过全量 match+cascade）——这是帧相位大刀，挂账。
+
+## 追加：帧间增量样式复用架构分析与实施路径（帧相位大刀设计稿）
+
+- 当前架构：`BudgetedRenderSession` 状态机 Pending→Parse→Style→Layout→Paint→Done，每次 HTML 快照变化创建新 session，Parse 步 fresh-`parse_html`，Style 步 `compute_styles`（match+cascade 全量）。bilibili 装载期 ~7 帧 × style 40-105ms ≈ 300-700ms。
+- 数据流：JS 脚本执行 → mutations 积累 → drain → `apply_recorded_mutations` 到 live DOM → HTML 序列化快照更新 → 新 `BudgetedRenderSession`（fresh-parse 全帧）。`publish_gcs_drain_record(old_html, new_html, mutations)` 已在 drain 站发布链式记录——gCS 代际缓存消费方（`try_sync_with_drain_record`）已实现同型增量推进。
+- 最小实施路径（复用 gCS 模式）：①`advance_budgeted_render` Parse 步检查 drain record 链——若 old_html 匹配上一帧 HTML 且 new_html 匹配当前 session.html，则复用 `self.cached_doc` + `self.cached_styles` + `self.cached_stylesheets`，经 `apply_dom_mutations_view` + `compute_styles_incremental_cached` 增量推进，跳过 fresh-parse + 全量 match+cascade；②record 断链/样式表脏/树突变失败 → 回退全量（当前行为）；③完成臂写回 `cached_doc`/`cached_styles`/drain record（闭环）。
+- 关键正确性面：①drain record 的 mutations 与 HTML 序列化一致（`publish_gcs_drain_record` 由 `apply_recorded_mutations` 同点发布，序一致性由 applier 权威保障）；②NodeIds 跨 parse 代不稳定 → StyleKey 的 NodeId 无关性使 `PERSISTED_STYLE_SYSTEM` CascadeCache 跨代命中（已验证），但 `cached_doc` 的 NodeIds 必须与增量 cascade 的 changed 集 NodeIds 一致——增量路径不经 fresh-parse，NodeIds 自然稳定；③`inject_pseudo_text_nodes`/`apply_intrinsic_size_overrides`/动画时钟注册需在增量路径同样执行。
+- 预期收益：bilibili 装载期 style 40-105ms/帧 → 增量 cascade 变更子树 5-15ms/帧，节约 300-600ms；稳态帧（懒加载/轮播）同型收益。
+- 实施量评估：AsyncPageLoad 状态机 + BudgetedRenderSession Parse/Style 步改造 + drain record 管线接线 + 回退兜底 + WPT 全量回归，约 2-3 天多文件架构刀。
+
+
+
+
+## 追加：S11 元素样式键缓存键域放宽（WithAttrs）——bilibili 判 Off 的量化定谳
+
+- 动机：装载期/稳态帧 style 40-105ms/帧，cascade 缓存已 100% 命中（k3 `ch≈1704 cm=0`）而元素样式键缓存 `style_cache_hit=0`——`stylesheet_cache_safe` 因属性选择器整表禁用。实施 `StyleKeyCacheMode` 三态（Off/Base/WithAttrs）：Base 不安全但放宽谓词（属性选择器 + `:not/:is/:where` 参数内 attr 门）安全时启用 WithAttrs——StyleKey 增 `attrs: Vec<(name,value)>` 字段（键域属性名 = 样式表属性选择器引用名 ∪ `style` ∪ presentational 17 属性集，排除 class/id 独立字段；排序后入键，Base 模式恒空与历史键逐位一致）。父链经 `parent_key` 递归携带祖先属性值；兄弟组合器/伪类（态+兄弟位次）/伪元素/`--*`/`var()`/cq/@container 排除域逐位维持。kill-switch `ZW_STYLE_KEY_ATTR=0`。
+- 验证：`zero-style-system --lib attr_style_key` 3 项（谓词域/模式判定/同构异属性值分键不串色 + 同值跨子树复用 + 伪类页 Off 兜底不串位次）；全量 3229 passed / 5 failed（既有基线同数）；engine `computed_style` 183 项通过；fmt --check 通过；release 重建通过。
+- **bilibili 判 Off 定谳**：`ZW_K3_STYLE_PROBE` 实测 style_cache_hit 仅 55（UA 兜底量级）——根因是 bilibili 主 CSS 含 **1039 处 var() 与 248 条 `--*` 自定义属性声明**，`rules_attr_key_safe` 声明域排除（var 解析依赖继承 custom props，键链不闭合）→ 全表 Off，属性放宽对 bilibili 无效（bench 3 样本 3961-4484 同噪声带，预期内）。attr 放宽对无 var 的属性选择器页（WPT attr 族等）是真实解锁。**后续大刀挂账**：var() 页键化需把「祖先 custom props 求值态」入键（如祖先链 custom-props 哈希随 StyleKey 链累积）——`@property` 注册/JS inline `--x` 写改链面正确性评估量大，非本轮范围。
+
+
+
+
+## 追加：ExecuteModule 三段侧信道与代理载体体量化（浏览器侧可优化空间定谳）
+
+- `js_worker.rs` 新增 `ZW_MODULE_TIMING` 侧信道（P105 `ZW_EXEC_TIMING` 同形制，env 未设零开销）：`execute_module_in_sandbox` 三段（prelude / transform / V8 顶层执行）逐模块落一行。实测（bilibili 6s）：3 模块合计 prelude 15.6ms + transform 20.1ms + **exec 640ms**——1.7MB laputa 模块 560.6ms exec 中浏览器侧可优化仅 prelude/transform 35ms，其余为页面代码本体执行；131B vite 探针模块 `import.meta.url;import("_").catch(()=>1)` exec **95ms**＝动态导入裸说明符未命中路径（`__zwImportMapResolve` miss 链），为确认的浏览器侧优化点（快速失败缓存，预计 −90ms）。
+- 代理载体体（临时 1/64 采样直方图，已还原）：get 陷阱入口 **953k 读**，`_zwTrapGetBodyRef` 载体体 **35k 次调用**、采样均 ~15µs ⇒ 总量 **~0.5s**，且时间**均匀分布**在数十个属性上（per-prop 直方图 top 仅 firstChild/nextSibling 2ms、其余 ≤1ms）——非单点属性可快路化，是逐属性顺序分支链（数千 StrictEqual）的一次性合成税；既有 memo 只缓存 `typeof==='function'` 产物，值面逐读现算。结构性解法（branch-chain 跳转表化 / 值面 memo 语义安全域 / 页面直通 native 绑定）均为大刀，挂账账本。
+- 归因定谳：~1.5s「页面 JS 运行时」中浏览器侧可直接优化 ≈ 0.1s 量级（vite import 未命中 95ms + module prelude/transform 35ms + resolve glue 尾差）；其余为页面代码本体执行与一次性合成税——逼近 Chrome 的剩余路径在①动态导入未命中快速失败，②合成税的架构级方案（账本项），③渲染管线帧与网络相位。
+
+## 追加：vite 首模块 75-95ms 定谳为微任务检查点排空——动态导入快速失败证伪
+
+- 假设检验（临时 bootstrap 逐形状计时，已还原）：ASG 声明/`next()`、三级 promise 链、首次宿主回调、`new Function` 在 isolate 首用均 ~0-6ms——bootstrap 预热假设证伪。继而本地 HTML 逐形状二分（`target/vt/*.html`，同 131B 内容逐项拆分，`ZW_MODULE_TIMING` 读数）：完整 vite 形状 10.3ms、仅 `import("_").catch()` 10.0ms、仅 `async function* g(){}` 0.4ms、仅 `import.meta.url` 0.6ms、空模块 0.4ms——首模块三段 execute 内**不存在** 75-95ms 的导入/编译成本。
+- 定谳：bilibili 首模块 exec 75-95ms ＝ 该模块是页面首个 module script，`sandbox.execute` 返回前的 **V8 微任务检查点**把此前 classic 脚本积压的页面 promise 续体一并排空（宿主回调计时归属到模块臂）。「动态导入未命中快速失败」优化前提不成立（resolve 本身 ~10ms 且为微任务归属），无优化可实施；module-timing 读数在多 module 页面应理解为「执行 + 检查点排空」复合值。
+- 浏览器侧可优化面收敛：module prelude/transform 35ms + 首动态导入 ~10ms + resolve glue 尾差 ≈ 50ms 量级；其余 ~1.4s 差距在①页面 bundle 本体执行（Chrome 同付，引擎差异面）②代理合成税 ~0.5s（架构级，账本）③渲染帧/网络。下一优先级转向 ③（帧相位：style 40-56ms/帧 × 装载期多帧）与网络相位测量（HTML 抓取 ~250ms 窗口）。
+
+## 追加：loadMs 墙钟分解定谳 + 跨批噪声模型校准（对全Session A/B 结论的元修正）
+
+- **load 语义统一**（timing-probe 墙钟对齐，同宿主 `Date.now()`）：CDP `Page.loadEventFired`（bench loadMs 计时点）与页内 `addEventListener('load')` 是**同一事件**——墙钟差 12ms（cdpLoad t0+3941 / 页内 t0+3953）。bench 指标诚实，无需修正；此前「页内 loadAt 2335ms 更早」是 initSource 时钟起点差异（t0=上下文创建 ~+500ms，非导航零点），非两个 load。
+- **权威墙钟时间线**（census + bench 交叉，nav begin 为零点）：0-520ms 文档/CSS/首屏 JS 抓取（**7 个首屏 JS 全部 508-524ms 完成**，h2 并发正常——网络非瓶颈，「网络相位 250ms」结论维持）；580-2190ms 页面 bundle 执行（6 个 >40KB 大臂连续排队：+580/632/953/1088/1122/2186，合计 ~1.6s）；2190-2840ms settle 尾巴（脚本 fetch 回调落定→突变→最后两个重渲染带 +2817/+2876 各 75ms，渲染会话静默后 `ready_for_load_event` 判真）；load 里程碑 +2839。装载后：非关键资源闸（`defer_noncritical_fetches`）到脚本阶段结束才开——67 张图 6.7s 才开始抓、8.6s 完成，不影响 loadMs。
+- **loadMs ≈ 抓取 0.5s + bundle 执行 1.6s + settle 尾 0.65s ≈ 2.8s（最快运行）**，bench 中位 3996ms 的额外 ~1.1s 是**跨批运行漂移**（同二进制同协议：census 轮 +2839 vs timing-probe 轮 +3941）；批内 3 样本散布仅 180ms（3857/4037/3996）。
+- **元修正（解释全 Session「A/B 无收益」模式）**：跨批对比在 ±1.1s 漂移带内对 <1s 的改动**不可判**——WithAttrs/WithVars/DOM 源惰性化/shim 税②③等轮次各自攻击 30-100ms 切片，跨批 bench_batch 中位数比较必然淹没在漂移里。后续验证纪律：**同批交错 A/B**（同时间窗内 A/B/A/B 交替 ≥4 样本对，只比批内差值），或只接受理论面 >1s 的改动做跨批验证。
+- **代理合成税量化修正**：此前「35k×15µs≈0.5s」来自临时 wrap 直测，与 tick census 归属（14/438 样本 ≈ 48ms）矛盾一个量级——wrap 直测改变了内联/优化形态，采样归属更可信：载体税实际 ≈ 50ms 量级。真实 distributed 税 = 953k 陷阱入口 × 每入口 prologue（内部键短路/收养检查/expando 快路/memo 查）≈ 0.1-0.3s，且前几轮快路刀已收走大头；进一步压榨（值面 memo/跳转表化）预期 <0.2s，风险/收益比劣化。
+- **剩余差距的正确分解**（loadMs ~2.8s 最快值 vs Chrome 0.6-2.2s，差 ~0.6-2s）：①bundle 执行 1.6s 中页面代码本体 ~1.2s（Chrome 同付，引擎差异 ≈ V8 代码缓存/编译策略，架构级）+ 浏览器侧 slice ~0.2-0.4s（IO shim `_compute` 逐 target gBCR、rectFromSel、陷阱 prologue 残余）；②settle 尾 0.65s（突变→重渲染带→静默判定的架构节奏，可压 ~0.3s 理论面）；③抓取 0.5s 已接近 h2 极限。**无单刀 >0.5s 的安全可实施项**——下一刀需在 IO shim 逐 target gBCR 批量化（IO._compute 16 ticks + rectFromSel 17 ticks ≈ 8% 执行时间）或 settle 判定提前（脚本阶段收尾立即静默检查）中选。
+
+## 追加：干净 V8 tick 采样 + IO rect 批量化落地（loadMs 效应不可判的诚实记录）
+
+- **采样方法定谳**：`ZW_V8_FLAGS="--prof --logfile=..."` 环境钩子（v8_runtime.rs 平台初始化前注入，零代码改动）+ 无注入 bench_cdp 驱动 = 干净函数级归因。**带 probe_pre 的采样被污染**：`:28:24` 20.4% = probe initSource 第 28 行 `var s = rawNow()`（`__profWrapPre` 包装器自身）——插桩探针歪曲 JS profile ~20%，归因必须用无注入驱动。tick 处理器（`target/v8prof-attr.mjs`）：code-creation 区间二分 + tick 栈帧自内向外找首个 JS heap-code 帧（top-pc 78% 落宿主 .text = V8 内建嵌入段，不可区分）。
+- **干净归因**（271 ticks，post-3d8bb8e75）：`_io_rectFromSel` 35（12.9%）+ gCS 逐属性查询 `query :23774` 22（8.1%）+ `_zwLayoutRectTrap` 11（4.1%）+ `_zwDocAllElements` 8（3.0%）+ `_zwTrapGetBodyRef` 7（2.6%）+ `__zw_load_module` 5 + fetch wire glue ~6——**rect/gCS wire 读管线 ≈ 17-18% 为最大连贯浏览器侧 slice**；前两刀（IO root rect 预读、gETB 代际外提）已生效（gETB 62→2 ticks）。native top 78% = V8 内建+ntdll 17.3%（syscall/分配churn，无符号不可分）。
+- **IO rect 批量化落地**：RectBridge `register_batch`（`__zw_getBoundingClientRect_batch`，`\u{1f}` 分隔同序身份串，逐项调同一 handler-cell）+ js_worker 默认注册（kill-switch `ZW_IO_RECT_BATCH=0`）+ shim `_schedule` 两相循环（一相收集过文档门 target 身份与 `_compute` 内 `sel||handle` 同式，一次往返；二相按预读 rect 计算）+ `_compute` 第三参 + 宿主缺回调逐项回落。正确性：派发微任务无 DOM 变更，同 turn 布局不可变 → 批量与逐项读恒等；entries 序不变。钉测：rect_bridge batch 纯函数测 + IO e2e（批量 mock 几何 + delete-global 回落面）。
+- **A/B（同批交错 4 对，本 Session 首次按新纪律）**：ON 中位 3926（3769/3778/3926/4044）vs OFF 中位 3981（3795/3817/3981/4030），Δ=55ms **散布带内不可判**。机理修正：35 ticks 大部分是**装载后** IO 活动（懒加载轮询），load 事件不等它们——本刀的真实价值 = 全程 CPU 削减 + 为后续 IO/懒加载刀铺结构，loadMs 效应 ~0-60ms 本就低于可判阈值。
+- **基线 A/B 定谳（HEAD~1 文件交换法）**：engine 全量 4845P/111F 与 renderer 全量 388P/15F 在两代 HEAD **逐一相同**（含 `renderer_js_worker_observer_tick_refires_on_size_change`、gBCR ambiguous_tag 等 suspect 项）——全部既有基线，非本刀引入；旧记录「engine 部分 / js_worker 8 项」的基线计数过时，以本轮 111/15 为准。
+- **下一刀候选更新**：gCS 逐属性 wire 查询缓存（`query :23774` 8.1%，元素级 computed style 串按代缓存——动画钟/有效性是正确性面，需设计稿）；settle 判定提前已被 census 否证（load 前末帧 +2817 → load +2839 仅 22ms，尾巴是正当回调+重渲染带工作）。
+
+## 追加：Chrome 本机参照基线实测 + gCS 刀否证（差距结构性重构）
+
+- **Chrome 参照（本机首测，headless=new --disable-gpu 冷 profile，bench_cdp 同协议）**：load = 548/592/648/537/647ms 五样本，中位 **~615ms**，DCL ~410ms，els 1487。objective 假设的「Chrome 0.6-2.2s」实测落在 0.54-0.65s——**真实差距 ~3.3s**，比此前全部归因的假设上界更大。测量脚本沉淀（`target/bench-chrome-one.ps1` 单样本模式；同脚本多实例迭代会因 `$profile` 自动变量遮蔽 + 端口复用打到旧实例——单实例单调用才可靠）。
+- **结构性事实**：Chrome DCL 410 → load 647 仅 **240ms** 完成 deferred scripts 执行 + 初始资源收口；我们同段 3.4s（DCL 506 → load 2839-3941）。同是 V8（同版本代际），主 bundle 执行差 **~8 倍**（我们 580-2190ms ≈1.6s vs Chrome ~200ms 级）。此前「bundle 本体执行 Chrome 同付」的定性**被推翻**——Chrome 付的 bundle 执行成本 ~0.2s 不是 1.6s。
+- **8 倍差的主嫌疑（下一轮归因方向）**：页面代码在 shim 层做更多/更慢的工作——①宿主 wire 总开销：插桩 run 59,843 次宿主调用 ~590ms（含 wrapper ~20% 虚高，真实 ~470ms），几乎全部落在 load 窗口（stats 只计 load 前）；②事件派发/rAF/IO/resize 等 shim 合成通道的频率与语义差异导致页面框架（Vue scheduler 等）做更多工作（页面函数 B:222 等 340/438 ticks 是「页面代码」但工作量可能是我们环境诱增的）；③457 个 Execute 臂排队过沙箱边界的编排开销。可用 Chrome CDP Profiler domain 测同页 JS 总时间做对照（下一轮大归因）。
+- **gCS 逐属性缓存刀否证（不实施）**：插桩 run 宿主调用台账显示装载窗口内 gCS 通道几乎不用——`__zw_get_computed_style_by_handle` 仅 6 次/66.4ms，selector 通道未进 top20；8.1% ticks 为**装载后**轮询流量。按精准原则不实施（复杂度：动画采样通道先于值缓存 M2-S2a、pending 窗口内 `_zwApplyGeneration` 不 bump、CSSOM/adopted/shadow 多失效源）。
+- **单次强制布局实测**：`__zw_getBoundingClientRect` 145 次/259.6ms，**单次 max 107ms**（首触全文档强制布局）+ gCS by_handle 单次 max 66ms——布局引擎首刷与强制 style flush 是 load 窗口内最大的单点宿主成本（Chrome 同场景为增量布局，无此单点）。
+
+## 追加：Chrome CDP Profiler 对照——同页 CPU 4-8 倍差坐实（工作量诱增定谳）
+
+- **Chrome 侧剖面**（Profiler.setSamplingInterval 500µs，9s 窗，loadEventFired 505ms）：profiled wall 9014.7ms 中 **(idle) 8530.6ms = 94.6%**——Chrome 加载完 bilibili 后几乎全程睡眠。非 idle 合计 **~484ms**：(program) 119.7 + GC 12.0 + 页面函数 ~350（top：log-reporter `f` 37.1、minntaki-wasm-sdk 匿名 33.3、laputa index 10.9/9.3——单函数自时间无一超过 40ms）。
+- **我们同窗**（同协议同 URL）：JS worker 457 臂持续占用（6 大脚本臂 580→2190 连续 1.6s 墙钟）+ 渲染线程 156 次 mutationrender + 7 帧共 ~729ms——总 CPU **~3-4s，为 Chrome 的 4-8 倍**。同一段页面代码、同为 V8，CPU 差 4-8 倍 = **工作量诱增（页面在我们环境做更多次/更慢的同类工作）为主因**，非「页面代码本体不可优化」。
+- **诱增构成候选（按证据排序）**：①宿主 wire 总量 59,843 次 ~470-590ms（gBCR 145 次/259.6ms 单项最大——每次触发 pending 布局重算，load 窗口 156 次 mutationrender 互相放大）；②代理陷阱 953k 入口 × prologue ≈ 100-300ms；③异步唤醒面 308 次 ResolveAsyncCallback + promise 续体 drain glue（103 ticks）；④微任务检查点风暴（模块边界 75-95ms）。①④有既存结构，②③是 shim 架构面。
+- **下一刀排序**：A) gBCR 强制布局成本（259.6ms/145 次，单次 107ms 单点）——pending 布局重算的增量化为最大单项；B) 原生绑定覆盖审计——js_worker 已装 `install_worker_native_dom_bindings`（R384 default-on）但热路径仍走 `__zw_*` 字符串 wire（__zw_parent 20,492 次、get_attr_handle 7,650 次）——查这些算子为何未走原生通道；C) 定时器/IO 唤醒节流对照 Chrome 语义。每刀独立 A/B。
+- 工具沉淀：`target/chrome-profiler.mjs`（Profiler domain 采样 + 自时间聚合 + load 事件标记；注意 .mjs 内不能用 require——JSON 落盘改 import fs）。
+
+## 追加：候选刀 A/B 实施前审计——双双否证（memo 已存在 / 原生通道是未路由脚手架）
+
+- **刀 B（原生绑定覆盖审计）定谳**：R384 装的原生绑定是**已安装未路由的脚手架**——webview（webview.rs:4238）与 worker（js_worker.rs:1566）两路径都只经 escape-hatch 注册 `__zw_native_get_document`/`__zw_native_create_element` 等**工厂全局**，shim 对其零引用（全 shim 仅 part03:2460 一处注释）；页面对象恒为 shim proxy（953k 陷阱入口佐证）。mod.rs:11 明示「run_page_scripts 生产接线…为**下一切片**」——即生产路由从未实施。「恢复原生通道」= 补完整个路由切片（shim proxy 承载 FORM named-first 门/CE 机制/expando/live collections 数千行为面），多周工程非单刀。原生绑定在 dom_bindings 自测（直呼 escape-hatch）可达，生产页面不可达。
+- **刀 A（gBCR 增量化）实施前审计**：`RECT_LAYOUT_CACHE` 布局 memo **已存在**（rect_bridge.rs:440-479，键 html+drain_gen+mlen+viewport + `generation_cache_matches` 校验 css/adopted/外链条目代际）；命中校验用 `Arc::ptr_eq` O(1)（computed_style_cache.rs:7094）。145 次 gBCR = 1 次 107ms 冷窗口首算（1MB HTML parse+style+layout，正当成本）+ 144 次 × ~1.8ms 命中（含 ~1MB html 串比较 ~0.1ms/次）。剩余可削减 ~50-150ms（命中路径解析+校验），非此前估的 250ms 单刀。
+- **真正的结构肥肉（下一阶段排序）**：①**双布局**——worker 桥 pending 视图（gBCR/gCS 触发）与渲染管线 mutationrender 对同一文档各算一遍布局（156 次 mutationrender × 全管线 vs 桥内 RECT_LAYOUT_CACHE），共享/合并是架构刀；②**原生路由切片**（mod.rs:11 挂账的下一切片）——让页面可见 DOM 走原生对象，绕开 953k 陷阱入口与字符串 wire，预期削减 shim 层大部分诱增 CPU；③两者都是多会话工程，单轮 A/B 验证的微刀已收敛殆尽（各 ~50-150ms 理论面）。
+- 结论诚实化：Session 已实施的可单轮完成 knives（陷阱快路/IO 批量/谓词放宽/DOM 惰性化）理论面均在 50-150ms 级且多被散布带吞没；3.3s 差距的主体（bundle 执行 1.6s vs Chrome 0.2s）需要 ②原生路由 或 ③双布局合并 这类多会话结构刀才能撼动。
+
+## 追加：逐操作 DOM 读税实测（25-30x）与测量盲区定谳（RFC Stage 0 依据）
+
+- **机制实验**（dom-bench.mjs，200k 次 4 属性读 className/id/tagName/nodeType，双引擎同脚本各 2 轮）：ZeroWeb **186-200ms** vs Chrome **5-9ms**——**每属性读 ~310ns vs ~15-35ns，25-30x 税**。wire 计数铁证：200k 读触发 **600,000 次 `__zw_get_attr_handle`**（每读 className/id/tagName 各付一次完整 wire 往返；nodeType 本地）。誠實边界：装载窗口台账显示 bilibili 装载期 attr wire 仅 7,650 次/6.4ms——**attr memo 刀对 loadMs 无效**（价值在装载后：953k 陷阱入口的持续税）；但本实验把「原生路由切片」的机制论据从推测升级为实测铁证。
+- **测量盲区定谳（RFC Stage 0）**：我们侧 `--prof` 采样器不可靠——270 ticks、间隔中位 15.7ms（p90 62ms）、µs 时间轴、**load 窗口中段（1-3.75s）全空**且零 EXTERNAL 态样本，总时长推算自相矛盾；Chrome CDP Profiler domain 同期 9,065 样本（500µs 间隔）干净可用。我们的 headless CDP **未实现 Profiler domain**（Profiler.stop 返回空）。「bundle 执行 1.6s 中纯页面 JS 占比」因此**当前不可分解**——1.1s「页面 JS」估值混入了 wire/调度/等待。RFC Stage 0 = 实现 renderer CDP Profiler domain（V8 CpuProfiler 桥，~1-2 天）或修复 --prof 采样可靠性，之后才可能把结构刀的 A/B 验证做到签名级。
+- **RFC 主案收紧**（原生路由切片的论据重构）：其 loadMs 论据不靠装载窗口 wire（已 memo 化），而靠 ①逐操作 25-30x 税在页面框架代码（Vue 响应式/模板编译产物的属性密集循环）里的放大——需 Stage 0 的可靠采样器定位页面函数级差距；②装载后 953k 陷阱入口的持续 CPU（4-8 倍总 CPU 差的主体）。
+
+## 追加：Stage 0 落地——高分辨率定时器修复 --prof 采样（270→2700 ticks），CPU 差精确化为 5.6x
+
+- **根因**：`--prof` tick 采样器走 OS 定时器，Windows 默认 15.6ms 分辨率 → 实测间隔中位 15.7ms（p90 62ms）且 load 窗中段饿死。**修复**：js_worker bootstrap 增 `ZW_PROF_HIGH_RES_TIMER=1` 门控的 `timeBeginPeriod(1)`（winmm；进程级副作用仅显式测量运行承担）。实测 270 → **2700 ticks**（恰为 15.7ms→1ms 预测比 10x），GC 态样本出现，deeper-JS-frame 未命中仅 9.8%。
+- **签名级归因**（probe_pre 插桩 run，`:28:24` 468 ticks=17.3% 为探针包装器，扣除后 ~2232 有效）：**JS 线程忙 ~2.7s（1ms 采样）vs Chrome 同窗 ~0.48s = 精确 5.6x CPU 差**。引擎 shim 胶水面合计 ~30%：`decode :33597` 109 ticks（4.0%）——**已定位 = `TextDecoder.decode()`**（blob 轴线 33597 = part02.js:1805，encoding-compat M2 host 有状态 decoder；bilibili fetch 响应体 2.9MB JS+文档+JSON 全经 shim TextDecoder→host wire 往返解码，潜在刀面：utf-8 快路/wire 直返串化）、`_fcKind` 2.7%、gCS query 2.9%、`_io_rectFromSelBatch` 3.7%（上轮批量刀在剖面可见）、`__zw_load_module` 2.1%、`_zwTrapGetBodyRef` 1.8%、set/write 2%、querySelectorAll 1.2%、`_domRectFromId`/`_childNodeList`/`_r140Refresh`/`_makeResponseFromWire`/`_zwDocAllElements`/`_makeProxy` 各 0.6-0.9%。native top 57%（V8 内建嵌入段）+ ntdll 16.5%（syscall/分配 churn）+ VCRUNTIME 5.6%。
+- **RFC 数据基座齐备**：页面函数级差距（我们 vs Chrome 同函数分布）、wire decode 热点（decode/fcKind/makeResponse ~7%）、原生路由/双布局两案的量化前置全部就位。Stage 1 候选排序更新：A) wire payload decode 通道（~110ms，避免 base64/串化或增批）；B) 原生路由切片（多周）；C) 双布局合并（多会话）。
+
+## 追加：Stage 1-A 签名验证通过 + RFC 主案入档（docs/specs/native-dom-routing-rfc.md）
+
+- **签名验证**（重建含远端 web-animations 提交，probe_pre 插桩，2693 ticks）：**`decode` 从 top-20 完全消失**（上轮 109 ticks/4.0% → <0.7%）——ASCII 快路生效。新排序：`_io_rectFromSelBatch` 219 ticks（8.1%，升为最大 shim 项——含宿主 rect 查询挂账）、`get :108653` 4.8%、`_fcKind` 3.0%、gCS query 1.8+1.4%、页面 bundle 函数（`y :222:990` 1.2%）开始进入可见区。JS 线程总时长 ~2.69s 持平（decode 削减被轮次 IO 波动稀释）。
+- **RFC 主案**（`docs/specs/native-dom-routing-rfc.md` v0.1 草案）：现状盘点（两个互不相通 DOM 对象世界）、混合分派设计（原生 accessor 已迁移域 + internal-slot 兼容分派未迁移域，单 API 粒度回退）、正确性门 G1-G5（测试全绿/双臂 pin/mutation 契约/身份域/签名级 A/B）、六切片 S-A~S-F（路由开关→Element 读面→树变更→事件 observers→CE+forms→flip），每切片独立审批实施。
+
+## 追加：Stage 1-A 落地——TextDecoder ASCII 快路（文件交换 A/B 三臂定谳）
+
+- **实施**（part02.js `_zwUtf8FastDecode` + decode 非 stream 臂）：仅**全 ASCII** 响应体走快路（批量 `String.fromCharCode.apply` 8192-chunk 直组串），含多字节返 null 回落逐字节状态机（U+FFFD/fatal/long-form 排除语义逐位不变）；stream 面不走快路（跨 chunk 状态驻留不变）。
+- **A/B 三臂**（同机同协议文件交换，3MB 合成体）：①纯 ASCII：状态机 114-115ms → 快路 **44-63ms（~2x）**；②mixed 1% 多字节：escape+decodeURIComponent 全串两遍臂 122-149ms **慢于**状态机 115-119ms（首轮实现的该臂被 A/B 否证弃用）→ 回落臂 113-120ms 持平 ✓；③语义 parity 钉测 7 面（ASCII/多字节 BMP+astral/非法 non-fatal U+FFFD/overlong/截断尾/fatal throw/stream 驻留）+ 既有 streaming/legacy labels/R2771 全绿。
+- **预期 loadMs 效应**：bilibili 装载窗口 decode 税 109ms 中响应体主体为纯 ASCII JS/JSON → 减半 ≈ **-40~60ms**——签名级（decode tick 份额）可验，loadMs 仍在散布带边缘；后续按 ZW_PROF_HIGH_RES_TIMER=1 + v8prof-attr.mjs 复测 decode 份额（预期 109→~50 ticks）。
+## 追加：route ON 生产 flip 定谳——同批交错 A/B 首次可验证 loadMs 收敛 -1.1s（28%），ZW_NATIVE_ROUTE 默认 on（2026-12-25）
+
+- **A/B 实测**（bilibili 同批交错 4 OFF + 4 ON 交替，fresh profile per run，bench_cdp 同协议；第二批 4 对独立复现）：OFF 3788/4094/4271/3892（中位 3993ms）vs ON 2870/2876/2905/2897（中位 2887ms）——**Δ≈-1106ms，远超 ±150ms 散布带**，session 首次超带收敛。
+- **机理**：S-C.3 className flip 臂 + S-B.0 accessor attr-fresh consult + §5.3 增量失效 memo 组合——bilibili 框架 className 密集读（百万级/装载）从 trap→wire→Rust（~310ns/读）转原生 accessor+memo（~90ns/读），每读省 ~220ns × 百万级 ≈ 1.1s。此前 §5.2/§5.3 synthetic 否证条件已变：增量 memo 消除写风暴 +31% 劣化、写面（S-C.0/1）+身份桥（S-C.2）补全通道。
+- **生产 flip**（652d155c9）：ZW_NATIVE_ROUTE opt-in → kill-switch（=0 回退 shim 全量路径）。flip 后 bench_batch 6 有效样本 loadMs 2830-2924ms（中位 ~2887ms），对比 flip 前基线 3995ms（6 样本中位）——**基线由 ~3995ms → ~2887ms（-27.7%）**。native_route 钉测 6/6 全绿；全量失败集 102F vs 114F 前值（远端修复缩减，零新回归）。
+- **诚实边界**：收益限于 className 读路径；id 读仍走 wire、text 域/getComputedStyle 未接入——下一目标按剩余窗口签名级采样重排热点后择路。
+## 追加：route ON 默认 flip 回退——Range 变异 × 未 drain 快照换代查询 miss（2026-12-25）
+
+- **回归暴露**：flip 默认 on（652d155c9）后 renderer_js_worker_range_mutation_ops_r2929 失败（16F vs 15F 漂移基线；kill-switch OFF 复跑 15F 逐项一致定位为 flip 引入）。
+- **复现面**：Route ON 加载 → Range deleteContents/extractContents/insertNode 变异 → apply_mutations_to_html + set_dom_snapshot（无 context rebuild、无 mutation drain）→ `getElementById`/`querySelector` 对变异元素（#dc/#ic）返 null，未变异元素（#cc）正常。
+- **排除面（证据）**：native 世界健康（`__zwNativeElFor('#dc').tagName/getAttribute('id')` = DIV/dc ✓；native `query_selector_all('*')` 全 id 正确）；wire 健康（`__zw_get_attr('#dc','id')` = "dc" 双模式 ✓）；getElementById 期间 flip arm 零触发（__zwNativeElFor/__zw_native_query_selector hook 零流量）；快照 html1 与 recorded mutations 双模式逐字节一致。
+- **观测特征**：getElementById 匹配走 `queryOne('[id="…"]')`（part03:47354 形）——ON 下 `__zw_get_attr_lw('#dc','id')` 一次调用返 "dc" 但最终 null（OFF 两次调用命中）；shim 元素 `getAttribute('id')` 经 flip arm 对 #dc/#ic 返 null（attrIdPerEl=" cc,ec,null,null" vs OFF " cc,ec,dc,ic,"）。分歧在 shim 查询/attr 表层与 route ON 装载的交互，机制未闭合。
+- **实验陷阱**：首脚本前挂 hook 被 context 生命周期清空（`__flipLog`=undefined；T9 首文档快照免等待 + bootstrap 异步窗），实验需锚点在快照 apply 稳定后。
+- **决策**：按「行为回归不带病交付」回退默认关（opt-in 复原）。flip 面（S-C.3 className 臂 + S-A.2' getAttribute 臂）保留，`ZW_NATIVE_ROUTE=1` 可复测。重 land 前置：闭合 shim 查询层与 route 装载的交互根因（怀疑 queryBody/attr 表 cache 在 route ON 装载期的失效时序；或 pending world 未 drain 队列与 flip 臂的元素记账冲突）。
+- **生产影响评估**：回归流程（未 drain 手工 apply + 同 context 快照换代）是测试形态；生产 renderer 每 batch drain + 逐帧 publish。bilibili 真页 A/B 6 样本 route ON 无功能性破坏迹象（渲染/674 elements/pinia 有效）——但真页粗粒度校验不能证明无隐性查询 miss，重 land 需先闭合根因。
+## 追加：r2929 根因闭合 + 修复落地 + route ON A/B 复测否定（2026-12-25）
+
+- **根因链闭合**（门级插桩 part06 getElementById + part05 s81 + part03 flip arm）：gEBI 主查 `__zw_query_match('[id="dc"]')` host 命中（M=true）→ s81 门 `_zwIdConViolated`：`_zwIdCurOfSel` lw 原始读 = "dc"（host 真值正常），但 k257 交叉核对取 **proxy getAttribute('id')（经 S-A.2' flip arm → native accessor）= null** → k257 以 proxy 读覆写 cur=null → `null !== 'dc'` violated → base 命中误杀。native accessor 此刻返 null 的机制：快照换代（SetDomSnapshot → defer_dom_source_refresh 惰性）+ 未 drain pending 队列窗内，native id 读（快照语义）与 shim 补偿链权威（k257 设计假设 proxy 读=页面可见真值=shim latest-wins）打架——flip arm 让 proxy 读变成 native 快照读，超出了 RFC §5.1 B-0「id/name 身份属性由 shim 补偿链权威」边界。
+- **修复**（flip arm wrapper，part03）：身份属性（id/name）不路由 native——wrapper 内回落 wire 直读（与 .id 属性臂同链：handle → `__zw_get_attr_handle`，sel → `__zw_get_attr_lw`）；其余属性照走 native。route OFF 时 flip 条件假零影响（结构保证）。className 臂不动（k257 只交叉核对 id）。
+- **验证**：r2929 route ON 通过；renderer 双态（ON/OFF）各 15F 与漂移基线逐项一致（零新回归）；engine native_route 钉测 6/6；engine 全量 106F（animation 系 8F 双态完全一致=远端 web-animations 提交漂移，与本刀无关）。
+- **A/B 复测否定**：修复后两批交错 A/B（4+4 对，fresh profile）**-1.1s 不可复现**——批1 OFF 中位 4500ms / ON 4430ms（-70ms），批2 OFF 4048ms / ON 4177ms（+129ms），ON 无优势。**§6.5 首轮 -1106ms 判定为单窗环境伪效应**（上轮 ON 样本异常集中 ±17ms + 两态窗位相关；交错设计不能对抗整窗同步漂移）。教训：单窗 A/B 的「远超散布带」结论必须跨窗复测才能采信。
+- **定谳**：route ON 保持 opt-in（=1），flip 面功能可用（r2929 已修）；默认 on 的重 land 无 A/B 论据支撑。className flip 每读 ~220ns 的微观节省在真页 loadMs 不可见——读税份额低于散布带，与 §5.2/§5.3 synthetic 否证结论一致（生产真页 A/B 亦然）。
+## 追加：route OFF 生产态签名级分解——native 构成符号化定谳（2026-12-25）
+
+- **采样**（route OFF 生产默认态，ZW_PROF_HIGH_RES_TIMER=1 + --prof，bilibili 11s 窗协议同 bench_cdp）：3168 ticks（vm_state s0=3164）。**top-of-stack：zero-renderer native 53.9% + ntdll 16.8% + VCRUNTIME 6.1% = 76.8% native**；JS 面碎片化无单一主导。
+- **JS 函数 top**：`_io_rectFromSelBatch` 11.1%（IO rect 批量 host 函数）+ `query` 9.1%（选择器引擎）+ `_zwLayoutRectTrap`/`_domRectFromId`/`IntersectionObserver._compute` 合计布局读域 **~16.7%**——getBoundingClientRect/IO 懒加载域是 shim 后第二大 JS 成本。
+- **native 构成符号化**（DbgHelp 就近匹配，top-30 RVA≈200 ticks 代表性样本）：**V8 执行+GC ≈55%**（Builtins StrictEqual/KeyedLoadIC + **Scavenger/Marking/StringTable/WeakMap Ephemeron**——shim WeakMap 缓存（_zwFormCollCache/_zwChildrenCollCache 等）的 Ephemeron 表扫描是系统性 GC 压力源）；**zero_dom Document 方法 ≈22%**（create_document_fragment/attr 比对/popover/xml 检测）；**html5ever tokenizer + BufferQueue ≈12%**（settle 期动态注入逐次 parse 仍在付解析税）；样式 matcher/taffy grid ≈6%。
+- **OFF vs ON tick 对照**：同窗同协议 OFF JS 忙 3168 ticks vs ON 1174 ticks（**2.7×**）——className flip 真实大幅降低 JS 忙，但 loadMs A/B 无差异（两批 8 对）→ **收益落在 settle/后台忙窗，不在 load 关键路径**。修正上轮定性：-1.1s 是环境伪效应，但 ON 的 JS 忙削减是真实的（对交互期 CPU/功耗有意义，对 loadMs 无）。
+- **剩余 ~3.3s 差距构成定谳**（route OFF）：①页面 bundle 执行 + V8 GC 压力（native 55% 主体 + JS 混淆函数）——shim 对象模型的 WeakMap 密集缓存放大 GC；②DOM 操作域（io_rect/布局读/query，JS ~26% + zero_dom 22%）——布局依赖读走 wire→Rust 布局管线；③html5ever 解析税 12%（动态注入逐次 parse）。三块均无单轮可验证 loadMs 刀：GC 削减（WeakMap→代际 Map）与解析器复用为新增结构性候选（量化前置已就位），维持「剩余收敛需结构性工程」结论。
+## 追加：prof log 段级时间分解——load 关键路径段定位（2026-12-25）
+
+- **方法**：tick 行时间戳（µs）均匀 8 段归因（offprof1，isolate epoch 47ms-16.2s）。段边界显示为 ms。
+- **段形状**：seg0 [47-2068ms] 146 ticks/96% rust（renderer bootstrap + shim 装载，轻忙 7%）→ seg1 [2068-4088ms] **仅 5 ticks（连接/网络空窗 ~2s）** → seg2 [4088-6108ms] 274 ticks/81% native（导航开始 + 网络 + HTML parse）→ **seg3 [6108-8128ms] 838 ticks 峰值 + seg4 [8128-10149ms] 873 ticks 峰值（bundle 执行主段，43% 忙度：页面 JS baseline IC 密集 + rust wire 处理）** → seg5 [10149-12169ms] 336 ticks（`_zwDecodeBytesPrefix`/`_zw_utf8_decode_state` settle 资源 decode）→ seg6/7 递减 settle 尾。
+- **load 关键路径钉段**：load 事件 ≈ 导航（seg2 起点 ~4100ms epoch）+ ~4000ms ≈ seg3/4 边界——**bundle 执行段（seg3+seg4，1711 ticks）确认为 load 窗主体**，构成 = 页面 JS 执行（IC 密集 baseline）+ rust wire 处理。bootstrap 段（seg0）轻忙非大头；网络空窗 seg1 ~2s 与既有「网络 0.5s + 连接 setup」一致（renderer isolate 先于导航创建）。
+- **决策含义**：三块结构性构成中，**bundle 执行（页面 JS + GC + wire）主导 load 窗**；io_rect/query 域（settle 窗更重）不在 load 关键路径前列——结构性投资优先级应为 ①bundle/GC 域 ②解析器 ③布局读域（settle/交互收益为主）。段级证据入档供路径定夺。

@@ -4195,7 +4195,12 @@
             // fourParent 残留；t1 无槽形态 mark 正常生效反证分叉）。标记中节点先走
             // 下游 `_parentNodeFor`（其头部 mark 短路返 null，spec remove() 后
             // parentNode null——上游注记「removed 标记已在上游短路」实指此）。
-            if (_xlPending && _xlPending.parentSel
+            // 刀k546（wptfyi-html）：parentHandle 槽臂同门（s325 对称）——R5241 容器
+            // 槽臂补上后，mirror 域章子槽形 `{parentSel:null, parentHandle:rootHandle}`
+            // （part05 s173 镜像构建同款）在 remove() 后仍指旧 handle 父（pn=11；
+            // zz-k545-m3 实证）——removed 标记中节点同走下游 `_parentNodeFor` 短路返
+            // null（spec concept-node-remove「set parent」对容器父同效）。
+            if (_xlPending && (_xlPending.parentSel || _xlPending.parentHandle)
                 && typeof _zwIsRemoved === 'function' && _zwIsRemoved(sel)) {
               _xlPending = null;
             }
@@ -6471,6 +6476,26 @@
             if (typeof globalThis.__zwTtSinkValue === 'function' && typeof globalThis.__zwTtAttrSinkData === 'function') {
               var _ttSinkD = globalThis.__zwTtAttrSinkData(proxy, null, n);
               if (_ttSinkD) v = String(globalThis.__zwTtSinkValue(_ttSinkD.type, value, _ttSinkD.sink));
+            }
+            // 刀spvsmp（style-sample 族 style 属性腿）：动态 style 属性 CSP 门——
+            // spec style-src-attr 属性集面（parse 门 gate_style_attributes 只覆盖
+            // 静态 markup，DOM set 车道此前零检查点）。值取 TT sink 管道变换后
+            // 判定（与 inline script TT-变换后-再查同口径）。阻止 → 打包违规
+            // `__zwAttrSpvFromPacked` 元素站 task FIFO 派发（violation 目标 = 属性
+            // 所在元素，断连态照派——style-sample 腿 2 监听在 setAttribute 之后
+            // 同任务注册，task 载体恰达）。CSSOM 写持久化（part05 cssText 反射
+            // →setAttribute）经 `__zwCssomStyleSpvSuspend` 豁免
+            //（inline-style-allowed-while-cloning-objects 判据族：CSSOM 置样式
+            // 不受 style-src-attr 约束）。空值不查（parse 门幂等同口径）。
+            // https://w3c.github.io/webappsec-csp/#directive-style-src-attr
+            if (n === 'style' && v !== ''
+                && typeof globalThis.__zwCspStyleAttrAllowed === 'function'
+                && globalThis.__zwCssomStyleSpvSuspend !== true) {
+              var _saSpvC = '';
+              try { _saSpvC = String(globalThis.__zwCspStyleAttrAllowed(v)); } catch (_eSaSpv) { _saSpvC = '1'; }
+              if (_saSpvC !== '1' && typeof globalThis.__zwAttrSpvFromPacked === 'function') {
+                globalThis.__zwAttrSpvFromPacked(_saSpvC, sel || null, handle || null);
+              }
             }
             // R3909：option selected 内容属性变更步前半（快照须在写入前取——dirtiness
             // false 时 selectedness 跟随属性增删，翻转即重置所属 select）。
@@ -11036,9 +11061,14 @@
         // `prop\x1Ffrom\x1Fto\x1Fdur\x1Fdelay\x1Fstart\x1Fdisc`，条目间 `\x1E`。
         // typeof 守卫——通道缺席时零扰动回落（cancelled 条目本地摘除集防重复浮出）。
         if (prop === 'getAnimations') {
-          return function () {
-            var _anims = _elementAnimations[key] || [];
-            var _out = _anims.filter(function (a) { return a && a.playState !== 'idle'; }).slice();
+          return function (options) {
+            var _out = [];
+            if (typeof globalThis.__zwJsaGetAnimations === 'function') {
+              _out = globalThis.__zwJsaGetAnimations(this, sel, handle, options, key);
+            } else {
+              var _anims = _elementAnimations[key] || [];
+              _out = _anims.filter(function (a) { return a && a.playState !== 'idle'; }).slice();
+            }
             // 双身份路由（s161 同款）：sel 通道（Gen world）优先，handle 通道
             // （View world，createElement 产物无 __zwSelector）回落。
             var _tsRaw = '';
@@ -13611,20 +13641,30 @@
                 if (_r387conn && !_r387frag && _r387cls343 !== 'module' && !_r387typ && !_r387nomod && !_r387forev && _r387src && !(globalThis._zwRanScripts && globalThis._zwRanScripts[child.__zwHandle])) {
                   if (!globalThis._zwRanScripts) globalThis._zwRanScripts = {};
                   globalThis._zwRanScripts[child.__zwHandle] = true;
-                  // s341（html-semantics M2 切片 341）：spec 脚本元素栈——执行窗 push
-                  // 元素身份、finally pop（getter 栈通道 part06；per-document：栈挂
-                  // 当前连接文档。移动出树后 currentScript 仍指原元素——
-                  // moving-between-documents-during-evaluation [2] 断言面）。
-                  // https://html.spec.whatwg.org/multipage/webappapis.html#dom-document-currentscript
-                  var _zwCsDoc341 = globalThis.document;
-                  var _zwCsSt341 = _zwCsDoc341.__zwScriptElStack
-                    || (_zwCsDoc341.__zwScriptElStack = []);
-                  _zwCsSt341.push(child);
-                  try {
-                    // 执行体免门遮蔽（刀㉙返修三g，part15 同类收口）。
-                    (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, _r387src);
-                  } finally {
-                    _zwCsSt341.pop();
+                  // 刀spvsmp（script-sample 族）：直 eval 车道 CSP script-src-elem 门
+                  // （part03 __zwCspMaybeBlockInlineScript）——本章已置（prepare ＝
+                  // already-started 同 part03 阻断臂口径），阻止不 eval、元素站派发
+                  // 在 helper 内。宿主桥缺席恒放行零路径变化。
+                  var _r387Csp = '1';
+                  if (typeof globalThis.__zwCspMaybeBlockInlineScript === 'function') {
+                    _r387Csp = String(globalThis.__zwCspMaybeBlockInlineScript(child, _r387src));
+                  }
+                  if (_r387Csp === '1') {
+                    // s341（html-semantics M2 切片 341）：spec 脚本元素栈——执行窗 push
+                    // 元素身份、finally pop（getter 栈通道 part06；per-document：栈挂
+                    // 当前连接文档。移动出树后 currentScript 仍指原元素——
+                    // moving-between-documents-during-evaluation [2] 断言面）。
+                    // https://html.spec.whatwg.org/multipage/webappapis.html#dom-document-currentscript
+                    var _zwCsDoc341 = globalThis.document;
+                    var _zwCsSt341 = _zwCsDoc341.__zwScriptElStack
+                      || (_zwCsDoc341.__zwScriptElStack = []);
+                    _zwCsSt341.push(child);
+                    try {
+                      // 执行体免门遮蔽（刀㉙返修三g，part15 同类收口）。
+                      (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, _r387src);
+                    } finally {
+                      _zwCsSt341.pop();
+                    }
                   }
                 }
                 // R387b（site-compat baidu-20260929-r1）：**动态 src 脚本加载**——src 型脚本
@@ -13712,12 +13752,28 @@
                           var _zwCsDoc341d = globalThis.document;
                           var _zwCsSt341d = _zwCsDoc341d.__zwScriptElStack
                             || (_zwCsDoc341d.__zwScriptElStack = []);
+                          // 刀spvsmp（script-sample 族）：直 eval 车道 CSP 门（part03
+                          // __zwCspMaybeBlockInlineScript）——阻止不 eval、元素站派发
+                          // 在 helper 内；章按 sel/hdl 落（prepare 即 already-started
+                          // 同 part03 阻断臂口径），后续补写不重触发。
+                          var _s95Csp = '1';
+                          if (typeof globalThis.__zwCspMaybeBlockInlineScript === 'function') {
+                            _s95Csp = String(globalThis.__zwCspMaybeBlockInlineScript(_s95self, _s95Post));
+                          }
+                          if (_s95Csp !== '1') {
+                            if (sel) {
+                              (globalThis._zwScriptStarted = globalThis._zwScriptStarted || {})[sel] = true;
+                            } else if (handle) {
+                              (globalThis._zwRanScripts = globalThis._zwRanScripts || {})[handle] = true;
+                            }
+                          } else {
                           _zwCsSt341d.push(_s95self);
                           try {
                             // 执行体免门遮蔽（刀㉙返修三g，part15 同类收口）。
                             (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, _s95Post);
                           } finally {
                             _zwCsSt341d.pop();
+                          }
                           }
                           // 执行即置位（spec prepare 末段 already started = true）——
                           // 自摘子再补文本不重跑（execution-timing 059 形态）。
@@ -14722,6 +14778,32 @@
               } catch (_eK502rp) {}
               try { if (typeof __zw_remove === 'function') __zw_remove(_r125Wire); } catch (_eR125r) {}
               _zwMarkRemoved(_r125Sel, child && child.__zwHandle, _zwK411SigOf(child));
+              // 刀k546（wptfyi-html）：handle 父 registry 同步——child 章元素（无
+              // __zwHandle）挂 handle 父（声明式 SR proxy / fragment proxy，
+              // childNodes 直读 `_handleChildren`）时，R2994/R195 臂门（child.__zwHandle /
+              // container 限定）不命中，registry 永不剔除 → 死元素滞留
+              // childNodes/qSA/getElementById 三面（WPT form.html test 5「elements
+              // after removing the button」；m1/t5c/m2 勘形探针 inKids identity 实证）
+              // 。R2927/R2928 同款面（identity filter，非成员零操作——主树 sel 父
+              // registry 无条目零影响）。
+              // https://dom.spec.whatwg.org/#concept-node-remove
+              if (handle && typeof _unrecordHandleChild === 'function') {
+                _unrecordHandleChild(handle, child);
+              }
+              // 刀k546（wptfyi-html）：removeChild 路径同款 registry 插入缓存物化
+              //（上方 trap remove 臂头注全案）——仅无 `__zwHandle` 的 shadow 镜像/s176
+              // 子（walk 供位依赖面）在移除窗口写父 SR wrapper 的 `_zwCERegistry`
+              // 槽值入 child own 槽，s325 门断供位后 resolver 首查位命中。
+              // https://wicg.github.io/webcomponents/proposals/Scoped-Custom-Element-Registries
+              try {
+                var _k546RmReg = (!child.__zwHandle && handle && typeof _wrapHandle === 'function'
+                  && _wrapHandle(handle) && _wrapHandle(handle)._zwCERegistry !== undefined)
+                  ? _wrapHandle(handle)._zwCERegistry : undefined;
+                if (_k546RmReg !== undefined && typeof _zwCeElRegSlots !== 'undefined'
+                    && _zwCeElRegSlots && child && child.nodeType === 1) {
+                  _zwCeElRegSlots.set(child, _k546RmReg);
+                }
+              } catch (_eK546RmSt2) {}
               // 刀k502：被移节点自身的 removing steps 触发 form owner 重置
               //（HTML §4.10.18.3——FORM 直拔断指针、listed 控件直拔落祖先臂）。
               try { if (typeof globalThis.__zwK502MarkDirectMove === 'function') globalThis.__zwK502MarkDirectMove(child); } catch (_eK502dm4) {}
@@ -15719,6 +15801,29 @@
                   // mouse_boundary_events_on_image_map "new <area> is available" 断言面。
                   __zw_insert_adjacent_html(refNode.__zwSelector, 'beforebegin', _zwIb9Serialized(newNode));
                 } else __zw_insert_before(sel, newNode.__zwHandle, refNode.__zwSelector);
+                // 刀k546（wptfyi-html）：handle 父 + 章元素 ref（解析声明式 shadow 子，
+                // __zwSelector 章形无 __zwHandle——m2 探针实锉 registry identity）按位
+                // 记录。旧版本臂零 registry 记录（无 splice 无 append）→ mirror 域
+                // childNodes/qSA 视图缺新子，`_zwSiCompare545` 分歧点键解析 miss 返 0
+                // 保源序 → 树序断言错位（WPT form.html test 5「The 2nd element should
+                // be the button」——elements[1] 得 input 而非 insertBefore 于引用目标
+                // 前的新钮）。R97 fragment / R101 handle-ref 两臂同款 splice 先例。
+                // refNode 为 registry 成员（章 wrapper identity）→ indexOf 直接定位；
+                // ref 缺席兜尾附（同 R101 apply 侧 miss 降级 append 语义）。仅元素子
+                // 入册（文本子 wire 面=既有缺口，不扩）。
+                // https://dom.spec.whatwg.org/#concept-node-pre-insert
+                if (handle && newNode && newNode.nodeType === 1) {
+                  if (!_handleChildren[handle]) _handleChildren[handle] = [];
+                  var _k546Reg = _handleChildren[handle];
+                  var _k546At = _k546Reg.indexOf(refNode);
+                  if (_k546At >= 0) _k546Reg.splice(_k546At, 0, newNode);
+                  else _k546Reg.push(newNode);
+                  try {
+                    if (typeof _zwNodeParent !== 'undefined' && _zwNodeParent && newNode.__zwHandle) {
+                      _zwNodeParent[newNode.__zwHandle] = { parentSel: null, parentHandle: handle, nextSibling: null };
+                    }
+                  } catch (_eK546np) {}
+                }
               } else if (handle && refNode.__zwHandle) {
                 // js-dom M3 R97：refNode 为 create 句柄节点（comment marker / detached 元素，
                 // 无 selector）但父是 handle 容器——JS 侧 registry 插入（appendChild R84 路径
@@ -16126,18 +16231,27 @@
                     && !(globalThis._zwRanScripts && globalThis._zwRanScripts[newNode.__zwHandle])) {
                   if (!globalThis._zwRanScripts) globalThis._zwRanScripts = {};
                   globalThis._zwRanScripts[newNode.__zwHandle] = true;
-                  // s341（html-semantics M2 切片 341）：spec 脚本元素栈——insertBefore
-                  // 镜像臂与 R387 appendChild 臂同型 push/pop（getter 栈通道 part06）。
-                  // https://html.spec.whatwg.org/multipage/webappapis.html#dom-document-currentscript
-                  var _zwCsDoc341c = globalThis.document;
-                  var _zwCsSt341c = _zwCsDoc341c.__zwScriptElStack
-                    || (_zwCsDoc341c.__zwScriptElStack = []);
-                  _zwCsSt341c.push(newNode);
-                  try {
-                    // 执行体免门遮蔽（刀㉙返修三g，part15 同类收口）。
-                    (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, _s97ibSrc);
-                  } finally {
-                    _zwCsSt341c.pop();
+                  // 刀spvsmp（script-sample 族）：直 eval 车道 CSP 门（part03
+                  // __zwCspMaybeBlockInlineScript）——阻止不 eval、元素站派发在
+                  // helper 内；本章已置＝already-started 同 R387 臂口径。
+                  var _s97ibCsp = '1';
+                  if (typeof globalThis.__zwCspMaybeBlockInlineScript === 'function') {
+                    _s97ibCsp = String(globalThis.__zwCspMaybeBlockInlineScript(newNode, _s97ibSrc));
+                  }
+                  if (_s97ibCsp === '1') {
+                    // s341（html-semantics M2 切片 341）：spec 脚本元素栈——insertBefore
+                    // 镜像臂与 R387 appendChild 臂同型 push/pop（getter 栈通道 part06）。
+                    // https://html.spec.whatwg.org/multipage/webappapis.html#dom-document-currentscript
+                    var _zwCsDoc341c = globalThis.document;
+                    var _zwCsSt341c = _zwCsDoc341c.__zwScriptElStack
+                      || (_zwCsDoc341c.__zwScriptElStack = []);
+                    _zwCsSt341c.push(newNode);
+                    try {
+                      // 执行体免门遮蔽（刀㉙返修三g，part15 同类收口）。
+                      (0, (typeof globalThis.__zwNativeEval === 'function' ? globalThis.__zwNativeEval : eval)).call(globalThis, _s97ibSrc);
+                    } finally {
+                      _zwCsSt341c.pop();
+                    }
                   }
                 } else if (!_s97ibFrag && !_s97ibNomod
                            && !(globalThis._zwRanScripts && globalThis._zwRanScripts[newNode.__zwHandle])
@@ -16750,6 +16864,34 @@
               _rmPrev = ceSelf.previousSibling || null;
               _rmNext = ceSelf.nextSibling || null;
             } catch (_e) {}
+            // 刀k546（wptfyi-html）：父 handle 移除前捕获（下方三分支 wire 后统一
+            // 消费剔除 registry；_rmParent 同窗口语义——wire 发射后的本地移除标记
+            // 会令 parentNode 读 null，不可后补）。
+            var _k546RmPh = null;
+            try {
+              _k546RmPh = (_rmParent && _rmParent.__zwHandle) ? _rmParent.__zwHandle : null;
+            } catch (_eK546ph) {}
+            // 刀k546（wptfyi-html）：scoped registry 插入缓存物化于移除时点——
+            // 上游语义＝创建时上下文盖章、移除不清除且**插入不重盖**
+            //（element-mutation「preserve global」三测：轻世界子入 scoped 根仍保
+            // global——其解析走 handle 印/文档默认，不依赖 walk 供位）。本臂只对
+            // **无 `__zwHandle` 的 shadow 镜像/s176 子**（连接态解析依赖
+            // pending-parent 槽供位的 parentNode walk——s10 刀④）写缓存：刀k546
+            // s325 门切断供位后 walk 落文档默认 → null→object 假变
+            //（element-mutation-null-registry-removal「should remain null after
+            // removal」钉面）。移除窗口（parentNode 链尚完整）读 `_rmParent`（SR
+            // wrapper）的 `_zwCERegistry` 槽写入自元素 own 槽（resolver 首查位）；
+            // 显式槽（对象/null 印）才写，无属性 SR 维持动态解析。
+            // https://wicg.github.io/webcomponents/proposals/Scoped-Custom-Element-Registries
+            try {
+              var _k546RmReg = (!ceSelf.__zwHandle && _rmParent
+                && _rmParent._zwCERegistry !== undefined)
+                ? _rmParent._zwCERegistry : undefined;
+              if (_k546RmReg !== undefined && typeof _zwCeElRegSlots !== 'undefined'
+                  && _zwCeElRegSlots && ceSelf && ceSelf.nodeType === 1) {
+                _zwCeElRegSlots.set(ceSelf, _k546RmReg);
+              }
+            } catch (_eK546RmSt) {}
             _zwRemoveIframeWindowClientForNode(ceSelf);
             // WC-M1 切片 3：el.remove() 的 CE 断连派发提前到 host 移除前（此刻
             // parentNode 链完整——_ceApplyConn 断开分支的 root walk 记录当下树文档，
@@ -16926,6 +17068,18 @@
                 try { _zwK502OwnerSweepPost502(_k502SmSnap); } catch (_eK502sr) {}
               }
               try { ceSelf.__zwLastRemoveWireSel = _k261Wire; } catch (_eK261s) {}
+            }
+            // 刀k546（wptfyi-html）：handle 父 registry 同步——element.remove() 面同
+            // removeChild R125 臂缺口（该处注全案）：章元素（无 __zwHandle）挂 handle
+            // 父（声明式 SR mirror proxy，childNodes/qSA/getElementById 读
+            // `_handleChildren` registry）时，三分支 wire 发射均不剔除 registry →
+            // 死元素滞留查询面（WPT form.html test 5「elements after removing the
+            // button」；zz-k545-m3 双路径分叉实锤——removeChild 直调 qDirect=1 而
+            // btn.remove() qRm=2）。主树 sel 父 registry 无条目 → identity filter
+            // 零操作（R2927/R2928 同款面）。
+            // https://dom.spec.whatwg.org/#concept-node-remove
+            if (_k546RmPh && typeof _unrecordHandleChild === 'function') {
+              _unrecordHandleChild(_k546RmPh, ceSelf);
             }
             // WAB2-M3-s2：移除子树含全屏元素 → fullscreenElement 同步置 null + 异步 change
             //（target=document）。见 part06 _fsOnNodeRemoved。
@@ -18017,6 +18171,18 @@
             // proxy 插入原语逐个落位（registry 记账 + MO record + CE attach 全链）。
             if (!sel && handle) {
               var _iahHAdded = _zwFragmentAdded(text, handle);
+              // 刀k547（wptfyi-html）：declarative partial updates trap iAH handle
+              // 臂——解析片段内 template[for] 即席补丁（template-for-insert-adjacent-
+              // html beforeend/afterbegin 语料形——runtime 容器 handle 域）。补丁先于
+              // 盖章/物化/插入（_iahHAdded 为插入源——先补后插＝补丁进树）。
+              // scope=解析片段伪根；regex 预门零成本快路径。
+              // spec: https://github.com/WICG/declarative-partial-updates
+              if (_iahHAdded && _iahHAdded.length && /<template[^>]*\sfor\s*=/i.test(String(text))
+                  && typeof globalThis.__zwDpuApplyScoped === 'function') {
+                try {
+                  globalThis.__zwDpuApplyScoped({ nodeType: 11, childNodes: _iahHAdded });
+                } catch (_eK547IahH) {}
+              }
               // dc2-s10k9（刀⑨）：handle-only 容器臂同款 already-started 盖章（sel 臂
               // _k9fs118 的镜像，本臂内联定义——sel 臂局部函数在本臂调用形不可达。
               // testPositions「descendant script via IAH 后移动不得执行」脸的
@@ -19611,6 +19777,20 @@
         function _zwSubmitBtnDefaultAction(sel, handle, asReset) {
           var frm = null;
           try { frm = _makeProxy(sel, handle).form; } catch (_eSf0) { frm = null; }
+          // 刀k545：RT 链端转换——RT 域 `.form` getter 返 entry（host）而非链终
+          // form（owner/getter 不对称），reset/submit 激活目标是 **owner**＝链终
+          // form（test8 两跳 reset、test6 嵌套链 reset 钉面）。getter 值非 form
+          // 时链下行，链终 form 即换；链死保持原值（host 无 zw-form-reset symbol
+          // → 激活行为 no-op，test8「Before reference target change, reset button
+          // doesn't reset」钉面）。
+          // https://github.com/WICG/webcomponents/blob/main/proposals/reference-target-explainer.md
+          try {
+            if (frm && typeof frm === 'object' && String(frm.tagName || '').toUpperCase() !== 'FORM') {
+              var _k545Ce = _zwRtFormChainEnd545(frm);
+              if (_k545Ce && typeof _k545Ce === 'object'
+                  && String(_k545Ce.tagName || '').toUpperCase() === 'FORM') frm = _k545Ce;
+            }
+          } catch (_e545sa) {}
           // 刀k235：声明式 shadow 内 submitter（sel 是 zwsh 地址）——form 属性 idref
           // 指向 shadow 内 form host（event-path.html I 案 form=middleI）时 IDL form
           // getter 全局 id 解析 miss、祖先 walk 不达（form host 非祖先）→ 树作用域
@@ -23711,9 +23891,6 @@
                   globalThis.__zwDocWritePendingSlot = -1;
                   globalThis.__zwDocWriteEvalSlot = -1;
                   globalThis.__zwDocWriteDoneSlots = {};
-                  globalThis.__zwDocWriteDeferQueue = [];
-                  globalThis.__zwDocWriteDeferArmed = false;
-                  globalThis.__zwDocWriteDeferDrained = false;
                   globalThis.__zwDocWriteNestedQueue = [];
                   globalThis.__zwDocWriteNestedBusy = false;
                   globalThis.__zwDocWriteNestedMark = {};

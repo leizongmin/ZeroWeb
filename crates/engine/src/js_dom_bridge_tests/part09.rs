@@ -3516,6 +3516,118 @@ fn test_intersection_observer_root_margin_r2966() {
 }
 
 #[test]
+fn test_intersection_observer_rect_batch_prefetch() {
+    // IO rect 批量预读（perf-mem bilibili 装载轮，tick 采样 `_io_rectFromSel` ~13% 为
+    // 执行期最大浏览器侧切片）：`_schedule` 一相收集全部过文档门 target 身份（与
+    // `_compute` 内 `sel || handle` 同式），一次 `__zw_getBoundingClientRect_batch`
+    // 往返读全部 rect（`\u{1f}` 分隔同序），二相按预读 rect 计算。派发微任务内无 DOM
+    // 变更 → 批量与逐项读恒等。断言：① 批量回调收到同序身份串；② entry 几何来自
+    // 批量 mock；③ 宿主无批量回调时逐项回落（零 rect 通知照发 = 旧行为，零回归）。
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
+        "<html><body><div id='bt1'></div><div id='bt2'></div></body></html>".to_string(),
+    ));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+
+    // 批量 mock：记录调用台账；#bt1 → 视口内 50x50，#bt2 → 视口外 200,200，空段 miss。
+    let batch_calls: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(vec![]));
+    {
+        let calls = Arc::clone(&batch_calls);
+        sandbox.register_callback(
+            "__zw_getBoundingClientRect_batch",
+            Box::new(move |args| {
+                let idents = args.first().cloned().unwrap_or_default();
+                calls.lock().unwrap().push(idents.clone());
+                let mut out = Vec::new();
+                for ident in idents.split('\u{1f}') {
+                    if ident.contains("bt1") {
+                        out.push("0,0,50,50".to_string());
+                    } else if ident.contains("bt2") {
+                        out.push("200,200,10,10".to_string());
+                    } else {
+                        out.push(String::new());
+                    }
+                }
+                out.join("\u{1f}")
+            }),
+        );
+    }
+
+    sandbox
+        .execute(
+            "globalThis.innerWidth = 100; globalThis.innerHeight = 100;\
+             globalThis.__resB1 = null; globalThis.__resB2 = null;\
+             new IntersectionObserver(function(e){ globalThis.__resB1 = e[0]; }, {})\
+               .observe(document.querySelector('#bt1'));\
+             new IntersectionObserver(function(e){ globalThis.__resB2 = e[0]; }, {})\
+               .observe(document.querySelector('#bt2'));",
+        )
+        .unwrap();
+
+    // ① 批量回调被调用且身份串含对应 selector（两 observer 各自派发一次）。
+    let calls = batch_calls.lock().unwrap().clone();
+    assert!(!calls.is_empty(), "批量回调应被调用");
+    assert!(
+        calls.iter().any(|c| c.contains("bt1")),
+        "身份串应含 #bt1 selector（got {calls:?}）"
+    );
+    assert!(
+        calls.iter().any(|c| c.contains("bt2")),
+        "身份串应含 #bt2 selector（got {calls:?}）"
+    );
+
+    // ② entry 几何来自批量 mock（批量与逐项读恒等的正向验证）。
+    assert_eq!(
+        sandbox.execute("String(globalThis.__resB1 && globalThis.__resB1.isIntersecting)").unwrap().value,
+        "true",
+        "#bt1 批量 rect 0,0,50,50 与视口 100x100 相交"
+    );
+    assert_eq!(
+        sandbox.execute("String(globalThis.__resB2 && globalThis.__resB2.isIntersecting)").unwrap().value,
+        "false",
+        "#bt2 批量 rect 200,200,10,10 视口外"
+    );
+    assert_eq!(
+        sandbox.execute("String(globalThis.__resB1 && globalThis.__resB1.boundingClientRect && globalThis.__resB1.boundingClientRect.width)").unwrap().value,
+        "50",
+        "boundingClientRect 来自批量预读 rect"
+    );
+
+    // ③ 宿主无批量回调：delete global 后新 observer 派发逐项回落——此处单读回调亦未
+    // 注册（register_dom_callbacks 不注册 gBCR），`_io_rectFromSel` typeof 短路返零
+    // rect；首派发 `_crossed` prev=null 恒 true，通知照发 = 旧行为。
+    sandbox
+        .execute(
+            "delete globalThis.__zw_getBoundingClientRect_batch;\
+             globalThis.__resB3 = null;\
+             new IntersectionObserver(function(e){ globalThis.__resB3 = e[0]; }, {})\
+               .observe(document.querySelector('#bt1'));",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("String(globalThis.__resB3 !== null)").unwrap().value,
+        "true",
+        "宿主无批量+无单读回调：回落零 rect 通知照发（旧行为）"
+    );
+    assert_eq!(
+        sandbox.execute("String(globalThis.__resB3 && globalThis.__resB3.isIntersecting)").unwrap().value,
+        "false",
+        "零 rect → 不相交"
+    );
+}
+
+#[test]
 fn test_pointer_capture_api_r3068() {
     // R3068：Pointer Capture API（setPointerCapture/releasePointerCapture/hasPointerCapture）。
     // uievents-compat M3（2026-10-03）语义化：set/release 校验 active pointerId

@@ -5,6 +5,7 @@ mod broken_img_alt;
 mod color;
 mod composite;
 mod dirty;
+mod iframe_handle_reanchor_tests;
 mod incremental_oracle;
 mod paint;
 mod pipeline;

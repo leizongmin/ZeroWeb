@@ -435,7 +435,7 @@
     return null;
   });
   _defGetter(AnimationTimelineCtor.prototype, 'duration', function () {
-    return _pct(100);
+    return (this && this instanceof ScrollTimeline) ? _pct(100) : null;
   });
   Object.defineProperty(ScrollTimeline.prototype, 'duration', {
     get: function () { _brand(this, ScrollTimeline, 'duration'); return _pct(100); },
@@ -444,14 +444,13 @@
   _expose('ScrollTimeline', ScrollTimeline);
   function ViewTimeline(options) {
     if (!(this instanceof ViewTimeline)) throw _typeErr("Failed to construct 'ViewTimeline': Please use the 'new' operator.");
-    if (arguments.length < 1 || options === undefined || options === null || typeof options !== 'object') {
-      throw _typeErr('ViewTimelineOptions required');
-    }
-    if (!Object.prototype.hasOwnProperty.call(options, 'subject') || !_isElement(options.subject)) {
+    if (options === undefined || options === null) options = {};
+    if (typeof options !== 'object') throw _typeErr('ViewTimelineOptions required');
+    if (Object.prototype.hasOwnProperty.call(options, 'subject') && !_isElement(options.subject)) {
       throw _typeErr('ViewTimeline requires a subject Element');
     }
     var axis = (options.axis !== undefined) ? _parseAxisEnum(options.axis) : 'block';
-    this._zwSubject = options.subject;
+    this._zwSubject = options.subject || null;
     this._zwAxis = axis;
     this._zwInsetSpecs = _parseInsetList(options.inset, 0);
   }
@@ -709,7 +708,8 @@
       var rawC = _rawCurNum(anim);
       if (rawC == null) return anim._zwStartVal == null ? 100 : 100;
       if (rawC < 0) rawC = 0;
-      if (rawC > 100) rawC = 100;
+      var endPct = _scrollEffectEndPct(anim);
+      if (rawC > endPct) rawC = endPct;
       return rawC;
     }
     if (anim._playState === 'running') {
@@ -1391,22 +1391,15 @@
     if (cb) return _cubicBezierEval(p, Number(cb[1]), Number(cb[2]), Number(cb[3]), Number(cb[4]));
     return p;
   }
-  function _computeScrollTiming(anim) {
-    var eff = anim._effect;
+  function _scrollTimingProportions(anim) {
+    var eff = anim && anim._effect;
     var t = eff && eff._timing;
     if (!t) return null;
-    var cur = _curNum(anim);
-    var rawCur = cur;
-    if (anim._playState === 'finished' && anim._zwHoldCur == null) {
-      var rc = _rawCurNum(anim);
-      if (rc != null) rawCur = rc;
-    }
     var rg = _animRangeCoords(anim) || { start: 0, end: 100, span: 100 };
     var rangeSpan = (isFinite(rg.span) && rg.span > 0) ? rg.span : 100;
     var rawDelay = Number(t.delay) || 0;
     var rawEndDelay = Number(t.endDelay) || 0;
     var iterations = (t.iterations === undefined) ? 1 : Number(t.iterations);
-    var easingNorm = _normalizeEasing(t.easing);
     var duration, activeDuration, delay, endDelay;
     var rawDurVal = (t.duration === 'auto' || t.duration === undefined || t.duration === null) ? NaN : Number(t.duration);
     if (iterations === 0) {
@@ -1432,6 +1425,34 @@
       delay = rawDelay * scale;
       endDelay = rawEndDelay * scale;
     }
+    return {
+      t: t, rawEndDelay: rawEndDelay, iterations: iterations,
+      duration: duration, activeDuration: activeDuration, delay: delay, endDelay: endDelay,
+    };
+  }
+  function _scrollEffectEndPct(anim) {
+    var p = _scrollTimingProportions(anim);
+    if (!p) return 100;
+    var et = Math.max(p.delay + p.activeDuration + p.endDelay, 0);
+    return isFinite(et) ? et : 100;
+  }
+  function _computeScrollTiming(anim) {
+    var prop = _scrollTimingProportions(anim);
+    if (!prop) return null;
+    var t = prop.t;
+    var rawEndDelay = prop.rawEndDelay;
+    var iterations = prop.iterations;
+    var duration = prop.duration;
+    var activeDuration = prop.activeDuration;
+    var delay = prop.delay;
+    var endDelay = prop.endDelay;
+    var cur = _curNum(anim);
+    var rawCur = cur;
+    if (anim._playState === 'finished' && anim._zwHoldCur == null) {
+      var rc = _rawCurNum(anim);
+      if (rc != null) rawCur = rc;
+    }
+    var easingNorm = _normalizeEasing(t.easing);
     var fillNull = (t.fill === 'auto') ? 'none' : t.fill;
     if (cur === null) return {
       startTime: _pct(0), endTime: _pct(Math.max(delay + activeDuration + endDelay, 0)),
@@ -1747,7 +1768,8 @@
     var cur = _curNum(anim);
     var rate = (typeof anim._zwPlaybackRate === 'number' && isFinite(anim._zwPlaybackRate)) ? anim._zwPlaybackRate : 1;
     if (anim._playState === 'running' && !anim._zwReadyPending && cur != null && rate !== 0) {
-      if ((rate > 0 && cur >= 100) || (rate < 0 && cur <= 0)) {
+      var endPct = rate > 0 ? _scrollEffectEndPct(anim) : 100;
+      if ((rate > 0 && cur >= endPct) || (rate < 0 && cur <= 0)) {
         if (anim._zwStartVal == null && rate > 0) anim._zwStartVal = 0;
         anim._playState = 'finished';
         anim._zwHoldCur = null;
@@ -1755,7 +1777,8 @@
       }
     } else if (anim._playState === 'finished' && anim._zwHoldCur == null && !anim._zwReadyPending) {
       var rawC = _rawCurNum(anim);
-      if (rawC != null && ((rate > 0 && rawC < 100) || (rate < 0 && rawC > 0))) {
+      var endPctRevive = rate > 0 ? _scrollEffectEndPct(anim) : 100;
+      if (rawC != null && ((rate > 0 && rawC < endPctRevive) || (rate < 0 && rawC > 0))) {
         anim._playState = 'running';
         anim._zwHoldCur = null;
         _finishDeferred(anim);

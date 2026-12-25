@@ -1771,6 +1771,25 @@
         // k398：顶层 owner＝builder body mock（直装面无 serialize 回环，但
         // 后续 innerHTML 读面序列化同判 parentNode——reparent 同口径）。
         if (san && addedS.length) _zwSanFilterList(addedS, san, safe, undefined, _k398tree);
+        // 刀k547（wptfyi-html）：declarative partial updates mock 域 setter 面——
+        // 解析片段内 template[for] 即席补丁（html-setters iframe body.setHTMLUnsafe /
+        // ShadowRoot.setHTMLUnsafe 语料形）。filter 后、splice 前应用（marker PI 的
+        // 存活判决先于补丁命中）；scope=解析片段伪根（目标树既有 marker 不可及＝
+        // innerHTML-ambiguous 钉面同纪律）；docOverride 跟随 target 文档（SR 域
+        // 回落 host 文档；body 视图缺 own ownerDocument 时降级主文档工厂——补丁
+        // 内容读面 nodeType duck-typing 跨域安全）。regex 预门零成本快路径。
+        // spec: https://github.com/WICG/declarative-partial-updates
+        if (addedS.length && /<template[^>]*\sfor\s*=/i.test(strS)
+            && typeof globalThis.__zwDpuApplyScoped === 'function') {
+          var _k547DocM = null;
+          try { _k547DocM = target.ownerDocument || null; } catch (_eK547odM) { _k547DocM = null; }
+          if (!_k547DocM) {
+            try { _k547DocM = (target.host && target.host.ownerDocument) || null; } catch (_eK547odM2) { _k547DocM = null; }
+          }
+          try {
+            globalThis.__zwDpuApplyScoped({ nodeType: 11, childNodes: addedS }, _k547DocM || undefined);
+          } catch (_eK547DpuM) {}
+        }
         // 刀k280：移除侧 CE 断开＋runScripts 执行臂（#12495）——mock 域经
         // `__zwSanBridge.unsafePostWrite` 桥（sel/handle 域同语义在 impl 内直跑）。
         // host sel/handle 透传（连接态派发判据——SR 域连接沿 host 判）。
@@ -1828,7 +1847,12 @@
     // 刀k404：isShadow 由写臂按 `_shadowHandles[handle]` 透传（影子面 parse-time
     // 管线缺失＝门内表族窄域回 mock）。
     // https://wicg.github.io/sanitizer-api/#dom-element-sethtmlunsafe
-    if (san && _zwSanRwcEligible(san, str, isShadow)) {
+    // 刀k547：DPU 门——template[for] 输入改走下方 string-face filter+scoped 补丁
+    // 管道（引擎 parse-time rwc 臂不识 template[for]，补丁会丢；string-face 的
+    // unwrap 标记经 DPU native 重建 attr 回放保形＝sanitizer-config
+    // replaceWithChildrenElements 仍补判据）。
+    if (san && _zwSanRwcEligible(san, str, isShadow)
+        && !/<template[^>]*\sfor\s*=/i.test(str)) {
       _zwSanBridge.setHtmlUnsafeImpl(sel, handle, str, _rs280,
         _zwSanRwcTargetsJson(san.__zwSanCfg.replaceWithChildrenElements));
       return;
@@ -1850,6 +1874,22 @@
     // fragmentAddedUnsafe 已重挂宿主容器 proxy——非 rawtext 名，同安全）。
     var _k398ow = (added.length && added[0]) ? added[0].parentNode : null;
     if (san && added.length) _zwSanFilterList(added, san, safe, true, _k398ow);
+    // 刀k547（wptfyi-html）：declarative partial updates sanitizer string 面——
+    // filter 后、serialize 前对片段补丁（marker PI 经 filter 判决存活后才可被
+    // template[for] 命中＝sanitizer-config not-patched 判据；rwc unwrap 标记随
+    // DPU native 重建 attr 回放保形、写后 rwcPostPass 收口）。scope=片段伪根
+    // （innerHTML-ambiguous 钉面同纪律）；regex 预门零成本快路径。shadowrootmode
+    // 模板不回本域——mock 片段解析不作 SR 物化判决（attach 与否是引擎 parse-time
+    // 规则），补丁会抢在 SR attach 前消费模板（control「shadowrootmode wins」破形），
+    // 保持原文直通引擎 parse-time。
+    // spec: https://github.com/WICG/declarative-partial-updates
+    if (added.length && /<template[^>]*\sfor\s*=/i.test(str)
+        && !/<template[^>]*\ssHadowrootmode/i.test(str)
+        && typeof globalThis.__zwDpuApplyScoped === 'function') {
+      try {
+        globalThis.__zwDpuApplyScoped({ nodeType: 11, childNodes: added }, undefined);
+      } catch (_eK547DpuS) {}
+    }
     var clean = '';
     for (var j = 0; j < added.length; j++) {
       if (added[j]) clean += _zwSanBridge.serialize(added[j]);

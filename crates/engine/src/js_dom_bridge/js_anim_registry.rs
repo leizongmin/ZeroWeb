@@ -77,9 +77,20 @@ struct JsAnimEntry {
     flip_ok: bool,
     /// 离散翻转端点对（prop → (from, to)，按帧选择器 0%/100% 归侧而非数组序）。
     flip_pairs: std::collections::HashMap<String, (String, String)>,
+    /// 多关键帧逐属性分段（start, end, from, to, frame_timing）——逐段离散翻转
+    /// 采纳（web-animations-1 §5.3.4 / css-values-4 §8.5.6）。
+    segments: std::collections::HashMap<String, Vec<(f64, f64, String, String, Option<TimingFunctionValue>)>>,
     /// 全局方向（k321：setKeyframes 换帧端点表重算复算 flip 门需要；setKeyframes
     /// 不改 timing——spec §dom-keyframeeffect-setkeyframes 只换 keyframes）。
     direction: AnimationDirectionValue,
+    /// 注册时刻（MONOTONIC_START 基准秒）——运行态起点，避免长进程已有 elapsed 令新动画瞬完。
+    registered_at: f64,
+    /// 墙钟（Date.now）与 MONOTONIC_START 基准的偏移，用于转换 play_pause 墙钟锚。
+    wall_offset: f64,
+    /// 动画创建序（shim `_zwSeq`；persist 重挂后仍按原创建序参与效果栈合成）。
+    order: f64,
+    /// 动画级 composite 操作（用于 opacity 跨动画动态栈合成）。
+    composition: AnimationCompositionValue,
 }
 
 thread_local! {
@@ -155,6 +166,12 @@ pub fn register(sel: Option<&str>, hnd: Option<&str>, spec_json: &str) -> u64 {
     // 刀 k265b：iterationComposite accumulate 透传（web-animations-2 §3.4——shim
     // spec `ic` 字段；缺省/其他值 false = replace，刀前行为恒等）。
     let iteration_composite = spec.get("ic").and_then(Json::as_str) == Some("accumulate");
+    let order = spec.get("ord").and_then(json_f64).unwrap_or(0.0);
+    let implicit_sides: Vec<f64> = spec
+        .get("imp")
+        .and_then(Json::as_array)
+        .map(|arr| arr.iter().filter_map(json_f64).collect())
+        .unwrap_or_default();
     let mut underlying_values = std::collections::HashMap::new();
     if let Some(und) = spec.get("und").and_then(Json::as_object) {
         for (k, v) in und {
@@ -167,7 +184,14 @@ pub fn register(sel: Option<&str>, hnd: Option<&str>, spec_json: &str) -> u64 {
     }
 
     let clock_id = id;
+    let registered_at = MONOTONIC_START.elapsed().as_secs_f64();
+    let wall_now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs_f64())
+        .unwrap_or(0.0);
+    let wall_offset = wall_now - registered_at;
     let (flip_ok, flip_pairs, endpoints) = derive_anim_tables(&rule, direction.clone());
+    let segments = derive_flip_segments(&rule);
     // 登记面诊断（ZW_BOUNDARY_DEBUG 门， kc5r86）：块序/归侧/flip 门形态直读——
     // neutral 材料化反置序先例在案（PROBE FAIL→dump 定谳）。
     if std::env::var("ZW_BOUNDARY_DEBUG").is_ok() {
@@ -206,7 +230,7 @@ pub fn register(sel: Option<&str>, hnd: Option<&str>, spec_json: &str) -> u64 {
                 direction: direction.clone(),
                 fill_mode,
                 current_time: 0.0,
-                composition,
+                composition: composition.clone(),
                 underlying_values,
                 iteration_composite,
             },
@@ -214,6 +238,9 @@ pub fn register(sel: Option<&str>, hnd: Option<&str>, spec_json: &str) -> u64 {
     });
     if !started {
         return 0;
+    }
+    if !implicit_sides.is_empty() {
+        CLOCK.with(|cell| cell.borrow_mut().set_implicit_sides(clock_id, &implicit_sides));
     }
     ENTRIES.with(|cell| {
         cell.borrow_mut().push(JsAnimEntry {
@@ -230,7 +257,12 @@ pub fn register(sel: Option<&str>, hnd: Option<&str>, spec_json: &str) -> u64 {
             timing: entry_timing,
             flip_ok,
             flip_pairs,
+            segments,
             direction,
+            registered_at,
+            wall_offset,
+            order,
+            composition,
         })
     });
     id
@@ -311,6 +343,63 @@ fn derive_anim_tables(
     (flip_ok, flip_pairs, endpoints)
 }
 
+/// 逐属性关键帧分段表：按 offset 排列每属性声明值，相邻帧构成可翻转段。
+fn derive_flip_segments(
+    rule: &zero_css_parser::ast::KeyframesRule,
+) -> std::collections::HashMap<String, Vec<(f64, f64, String, String, Option<TimingFunctionValue>)>> {
+    type Seg = (f64, f64, String, String, Option<TimingFunctionValue>);
+    let mut per_prop: std::collections::HashMap<String, Vec<(f64, String, Option<TimingFunctionValue>)>> =
+        std::collections::HashMap::new();
+    for block in &rule.keyframes {
+        let off = match block.selectors.first() {
+            Some(zero_css_parser::ast::KeyframeSelector::Percentage(p)) => *p / 100.0,
+            Some(zero_css_parser::ast::KeyframeSelector::From) => 0.0,
+            Some(zero_css_parser::ast::KeyframeSelector::To) => 1.0,
+            _ => continue,
+        };
+        let mut timing: Option<TimingFunctionValue> = None;
+        let mut props: std::collections::HashMap<String, String> = std::collections::HashMap::new();
+        for d in &block.declarations {
+            if d.property.eq_ignore_ascii_case("animation-timing-function") {
+                if let Some(tf) = zero_css_parser::values::parse_transform::parse_timing_function(d.value.trim()) {
+                    timing = Some(tf);
+                }
+            } else if !d.property.eq_ignore_ascii_case("animation-composition") && !d.value.trim().is_empty() {
+                props.insert(d.property.clone(), d.value.clone());
+            }
+        }
+        for (prop, val) in props {
+            per_prop.entry(prop).or_default().push((off, val, timing.clone()));
+        }
+    }
+    let mut out = std::collections::HashMap::new();
+    for (prop, mut frames) in per_prop {
+        frames.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+        let mut ded: Vec<(f64, String, Option<TimingFunctionValue>)> = Vec::new();
+        for item in frames {
+            if let Some(last) = ded.last_mut()
+                && (last.0 - item.0).abs() < 1e-9
+            {
+                *last = item;
+            } else {
+                ded.push(item);
+            }
+        }
+        let mut segs: Vec<Seg> = Vec::new();
+        for pair in ded.windows(2) {
+            let (s0, ref v0, ref t0) = pair[0];
+            let (s1, ref v1, _) = pair[1];
+            if s1 - s0 > 1e-9 {
+                segs.push((s0, s1, v0.clone(), v1.clone(), t0.clone()));
+            }
+        }
+        if !segs.is_empty() {
+            out.insert(prop, segs);
+        }
+    }
+    out
+}
+
 /// shimming 侧 `__zw_js_anim_set_keyframes`（k321/R6911）：`KeyframeEffect
 /// .setKeyframes` 换帧重登记——同注册表槽（同 id 同 clock 实例）换 keyframes，
 /// 播放态（hold/paused/start_anchor）与终态标志不动；端点原文表与离散翻转门
@@ -332,12 +421,14 @@ pub fn set_keyframes(id: u64, kf_json: &str) -> bool {
             return false;
         };
         let (flip_ok, flip_pairs, endpoints) = derive_anim_tables(&rule, entry.direction.clone());
+        let segments = derive_flip_segments(&rule);
         if !CLOCK.with(|clock_cell| clock_cell.borrow_mut().set_animation_keyframes(entry.clock_id, &rule)) {
             return false;
         }
         entry.endpoints = endpoints;
         entry.flip_ok = flip_ok;
         entry.flip_pairs = flip_pairs;
+        entry.segments = segments;
         true
     })
 }
@@ -370,14 +461,18 @@ pub fn play_pause(id: u64, paused: &str, now_ms: &str) {
             }
             if paused == "1" {
                 e.paused = true;
-                // fresh pause（无 seek）：冻结于当前运行相位（无 anchor = 0 近似）。
                 if e.hold_time.is_none() {
-                    e.hold_time = Some(e.start_anchor.map_or(0.0, |a| (now - a).max(0.0)));
+                    let cur = e.start_anchor.map_or_else(
+                        || (now - e.wall_offset - e.registered_at).max(0.0),
+                        |a| (now - a).max(0.0),
+                    );
+                    e.hold_time = Some(cur);
                 }
             } else {
+                let hold = e.hold_time.take().unwrap_or(0.0);
                 e.paused = false;
-                e.hold_time = None;
-                e.start_anchor = Some(now);
+                // 恢复播放：让评估起点 = 当前墙钟时刻 - hold，续接暂停点。
+                e.start_anchor = Some(now - hold);
             }
         }
     });
@@ -518,13 +613,32 @@ fn point_fallback(e: &JsAnimEntry, name: &str, value: &str, prog: f64, open_inte
         .endpoints
         .get(name)
         .is_some_and(|vals| vals.iter().any(|v| v == value));
-    let flip_adopted = endpoint_hit
-        && open_interval
-        && e.flip_ok
+    if !endpoint_hit || !open_interval {
+        return false;
+    }
+    if e.flip_ok
         && e.flip_pairs
             .get(name)
-            .is_some_and(|(f, tv)| flip_eased_adopts(f, tv, value, prog, &e.timing));
-    endpoint_hit && open_interval && !flip_adopted
+            .is_some_and(|(f, tv)| flip_eased_adopts_prop(name, f, tv, value, prog, &e.timing))
+    {
+        return false;
+    }
+    if let Some(segs) = e.segments.get(name) {
+        for (idx, (start, end, from, to, timing)) in segs.iter().enumerate().rev() {
+            let at_or_after = prog >= *start - 1e-12;
+            let within_end = prog <= *end + 1e-12 || idx + 1 == segs.len();
+            if at_or_after && within_end {
+                let span = (*end - *start).max(1e-12);
+                let local = ((prog - *start) / span).clamp(0.0, 1.0);
+                let tf = timing.as_ref().unwrap_or(&e.timing);
+                if flip_eased_adopts_prop(name, from, to, value, local, tf) {
+                    return false;
+                }
+                break;
+            }
+        }
+    }
+    true
 }
 
 /// 条目求值时间：hold（含 delay 的 local time）冻结；paused 冻结于 0；running
@@ -533,16 +647,17 @@ fn point_fallback(e: &JsAnimEntry, name: &str, value: &str, prog: f64, open_inte
 ///（base 相关，仅咨询路径）。
 fn entry_eval_time(clock: &mut AnimationClock, e: &JsAnimEntry, now: f64) -> f64 {
     if let Some(h) = e.hold_time {
+        clock.set_start_time(e.clock_id, 0.0);
         clock.set_hold(e.clock_id, Some(h));
         h
     } else if e.paused {
+        clock.set_start_time(e.clock_id, 0.0);
         clock.set_hold(e.clock_id, Some(0.0));
         0.0
     } else {
         clock.set_hold(e.clock_id, None);
-        if let Some(a) = e.start_anchor {
-            clock.set_start_time(e.clock_id, a);
-        }
+        let start = e.start_anchor.map(|a| a - e.wall_offset).unwrap_or(e.registered_at);
+        clock.set_start_time(e.clock_id, start);
         now
     }
 }
@@ -560,6 +675,7 @@ fn query_core(
     }
     let now = MONOTONIC_START.elapsed().as_secs_f64();
     let mut latest: Option<String> = None;
+    let mut opacity_stack: Option<f64> = None;
     // 刀 k38349（wptfyi-css，2026-12-19）：死简写查询名逐长手批量合成（ANIM 姊妹臂
     // 见 cssa_registry `query_core` 同刀注）。WAI keyframes 经注册端 ingest 展开
     // 为长手 points，tick 产长手名流——简写查询名按名匹配恒 miss → 动画值不进
@@ -587,9 +703,10 @@ fn query_core(
                     if !matches {
                         continue;
                     }
-                    if base.ua_revert_values.is_some() {
-                        clock.resolve_revert_keyframes(e.clock_id, base);
-                    }
+                    clock.resolve_context_endpoints(e.clock_id, base, parent);
+                    clock.resolve_revert_keyframes(e.clock_id, base);
+                    let dyn_u = super::computed_style::serialize_computed_property_with_sibling(base, prop, sibling);
+                    clock.set_animation_underlying(e.clock_id, prop, if dyn_u.trim().is_empty() { None } else { Some(dyn_u.as_str()) });
                     let t = entry_eval_time(&mut clock, e, now);
                     let prog = if e.dur_s > 0.0 { (t - e.delay_s) / e.dur_s } else { 1.0 };
                     let open_interval = prog > 0.0 && prog < 1.0;
@@ -620,29 +737,45 @@ fn query_core(
             if shorthand_ser.is_some() {
                 return;
             }
-            for e in entries.borrow().iter() {
-                let matches = if let Some(s) = sel {
-                    e.sel.as_deref() == Some(s)
-                } else {
-                    e.hnd.as_deref() == hnd
-                };
-                if !matches {
-                    continue;
-                }
+            let entries_borrow = entries.borrow();
+            let mut matched: Vec<&JsAnimEntry> = entries_borrow
+                .iter()
+                .filter(|e| {
+                    if let Some(s) = sel {
+                        e.sel.as_deref() == Some(s)
+                    } else {
+                        e.hnd.as_deref() == hnd
+                    }
+                })
+                .collect();
+            if prop == "opacity" {
+                // 按动画创建序合成效果栈（persist 重挂不得改变 composite order）。
+                matched.sort_by(|a, b| a.order.partial_cmp(&b.order).unwrap_or(std::cmp::Ordering::Equal));
+            }
+            for e in matched {
                 // 求值时间：hold（含 delay 的 local time）冻结；running 墙钟推进。
-                // k320/R6910：关键帧 `revert` 端点 WAAPI 通道补解析——start 时无
-                // 元素样式（underlying=None），首咨询持 base 时对活跃动画实例的
-                // keyframes 克隆就地解析（tick 读实例副本；UA 段空元素 base 旁表
-                // None，O(1) 跳过）。
-                if base.ua_revert_values.is_some() {
-                    clock.resolve_revert_keyframes(e.clock_id, base);
-                }
+                // k320/R6910：关键帧 `revert` / shadow currentColor 端点 WAAPI
+                // 通道补解析——start 时无元素样式（underlying=None），首咨询持
+                // base 时对活跃动画实例 keyframes 克隆就地解析（幂等）。
+                clock.resolve_context_endpoints(e.clock_id, base, parent);
+                clock.resolve_revert_keyframes(e.clock_id, base);
                 // 刀 k38434：`inherit`/继承属性 `unset` 端点 start 期 parent=None
                 // 保持原文（k320 同合同）——咨询持父 computed 补解析（css-cascade-4
                 // §inheritance：inherit＝父 computed，元素自有声明不涉入；
                 // handle/sel lane 沿 gCS 读点传父，无父 lane 回落 base 同式近似）。
                 // 幂等，解析先于 tick。
                 clock.resolve_keyword_endpoints(e.clock_id, base, parent);
+                // Dynamic composite order: an additive/accumulate animation's
+                // underlying value is the result of animations below it in the
+                // stack (or the current base computed value for the first one).
+                let dyn_underlying = latest.clone().unwrap_or_else(|| {
+                    super::computed_style::serialize_computed_property_with_sibling(base, prop, sibling)
+                });
+                clock.set_animation_underlying(
+                    e.clock_id,
+                    prop,
+                    if dyn_underlying.trim().is_empty() { None } else { Some(dyn_underlying.as_str()) },
+                );
                 let t = entry_eval_time(&mut clock, e, now);
                 // fallback 检测（A/B 定谳 2026-11-15，REGRESSED=245 归因）：开区间
                 // 进度内 raw 恒等端点原文 = 引擎未真插值（关键字/calc-size/url 等
@@ -686,7 +819,25 @@ fn query_core(
                     }
                     let fallback = point_fallback(e, &p.name, &p.value, prog, open_interval);
                     if !fallback {
-                        latest = Some(p.value);
+                        if prop == "opacity" {
+                            if let Ok(raw) = p.value.trim().parse::<f64>() {
+                                let base_val = opacity_stack.unwrap_or(base.opacity);
+                                let composed = if matches!(
+                                    e.composition,
+                                    AnimationCompositionValue::Add | AnimationCompositionValue::Accumulate
+                                ) {
+                                    base_val + raw
+                                } else {
+                                    raw
+                                };
+                                opacity_stack = Some(composed);
+                                latest = Some(format!("{:.4}", composed));
+                            } else {
+                                latest = Some(p.value);
+                            }
+                        } else {
+                            latest = Some(p.value);
+                        }
                     }
                 }
             }
@@ -708,8 +859,19 @@ fn query_core(
 /// [`crate::animation::content_visibility_interp_value`] 恒等即采纳，不经
 /// 0.5 半边界。同侧对（auto↔visible）不入门，维持下方离散翻转判定。
 /// <https://drafts.csswg.org/css-contain-2/#content-visibility-animation>
-fn flip_eased_adopts(from: &str, to: &str, value: &str, prog: f64, timing: &TimingFunctionValue) -> bool {
-    if (from.trim() == "hidden") != (to.trim() == "hidden") {
+fn flip_eased_adopts_prop(
+    name: &str,
+    from: &str,
+    to: &str,
+    value: &str,
+    prog: f64,
+    timing: &TimingFunctionValue,
+) -> bool {
+    if name == "visibility" {
+        let eased = apply_timing_function(prog, timing);
+        return value.trim() == crate::animation::visibility_interp_value(from, to, eased).trim();
+    }
+    if name == "content-visibility" {
         let eased = apply_timing_function(prog, timing);
         return value.trim() == crate::animation::content_visibility_interp_value(from, to, eased).trim();
     }
@@ -723,6 +885,14 @@ fn flip_eased_adopts(from: &str, to: &str, value: &str, prog: f64, timing: &Timi
     }
     let eased = apply_timing_function(prog, timing);
     value == from && eased < 0.5
+}
+
+/// 兼容单测入口（沿用 content-visibility 语义）；生产路径走属性感知的
+/// [`flip_eased_adopts_prop`]，防止其它属性（如 visibility hidden→collapse）
+/// 被 content-visibility 特例误判。
+#[cfg(test)]
+fn flip_eased_adopts(from: &str, to: &str, value: &str, prog: f64, timing: &TimingFunctionValue) -> bool {
+    flip_eased_adopts_prop("content-visibility", from, to, value, prog, timing)
 }
 
 /// A/B 快照二进制 provenance 标记（strings 抽验 B0/B1 装载面——shim JS 未动轮
@@ -761,6 +931,15 @@ pub(crate) fn canonicalize(prop: &str, raw: &str, base: &ComputedStyle, sibling:
     // https://drafts.csswg.org/css-sizing-3/#width-resolution
     if matches!(prop, "width" | "height") && super::computed_style_cache::is_foldable_sizing_keyword(raw) {
         return Some(raw.trim().to_ascii_lowercase());
+    }
+    if prop == "align-content" {
+        return Some(raw.trim().to_ascii_lowercase());
+    }
+    // translate individual transform mixed calc form: keep interpolated calc
+    // terms (css-values-4 canonical has % first and preserves zero % term;
+    // apply+gCS would collapse `calc(0% + 200px)` to `200px`).
+    if prop == "translate" && raw.contains("calc(") {
+        return Some(raw.trim().to_string());
     }
     // k180 定谳（r2/r3 电池 + 切片 r4/r5/r6 家族账五证，2026-11-30）：calc-size
     // 的 apply+串化路径可信域 = 单层 + 基 ∈ {any, 纯 px/% 字面} + 表达式 ∈
@@ -861,6 +1040,13 @@ fn build_keyframes_rule(name: &str, kf: Option<&Json>) -> Option<zero_css_parser
         {
             css.push_str(&format!("animation-composition:{c};"));
         }
+        // Web Animations §5.3.3 / CSS Animations §keyframes：帧级 easing 声明
+        // 作用于该关键帧到下一关键帧的段；无声明回落动画全局 easing。
+        if let Some(e) = frame.get("e").and_then(Json::as_str)
+            && zero_css_parser::values::parse_transform::parse_timing_function(e).is_some()
+        {
+            css.push_str(&format!("animation-timing-function:{e};"));
+        }
         for (k, v) in props {
             let value = match v {
                 Json::String(s) => s.clone(),
@@ -911,7 +1097,14 @@ fn build_keyframes_rule(name: &str, kf: Option<&Json>) -> Option<zero_css_parser
 fn json_f64(v: &Json) -> Option<f64> {
     match v {
         Json::Number(n) => n.as_f64(),
-        Json::String(s) => s.trim().parse::<f64>().ok(),
+        Json::String(s) => {
+            let t = s.trim();
+            if t.eq_ignore_ascii_case("infinity") || t.eq_ignore_ascii_case("inf") {
+                Some(f64::INFINITY)
+            } else {
+                t.parse::<f64>().ok()
+            }
+        }
         _ => None,
     }
 }

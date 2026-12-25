@@ -390,6 +390,8 @@ fn slerp_axis_angle(fa: ([f64; 3], f64), ga: ([f64; 3], f64), t: f64) -> ([f64; 
 /// `100px↔none` at(0.5)=`200px`）。none 承载 +∞（1/d = 0）；一侧 d=0 退化线性
 ///（WPT `0px↔3px` at(0.5)=`1.5px`）。
 fn lerp_perspective(d0: f64, d1: f64, t: f64) -> Option<f64> {
+    let clamp = |d: f64| if d.is_finite() { d.max(1.0) } else { d };
+    let (d0, d1) = (clamp(d0), clamp(d1));
     if (d0 > 0.0 || d0.is_infinite()) && (d1 > 0.0 || d1.is_infinite()) {
         // 正有限/∞ 对：倒数插值。倒数和 < 0（外插越过深度零点，WPT
         // `perspective(10px)↔perspective(1px)` at(−1) 期望仅 translateZ 保留）→

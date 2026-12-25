@@ -142,6 +142,8 @@ pub use shadow_forest::{shadow_forest_mutations, strip_declarative_shadow_templa
 // iframe 文档滚动尺寸：mutation 路径不布局嵌套文档，scrollHeight 由此单独排版。
 #[cfg(feature = "script-runtime")]
 mod iframe_document_scroll;
+#[cfg(feature = "script-runtime")]
+pub(crate) use iframe_document_scroll::iframe_document_linked_css;
 
 // `register_dom_callbacks` —— 全部 `__zw_*` 回调注册（R2976 从本文件拆出，控制主文件行数）。最大单体函数。
 #[cfg(feature = "script-runtime")]
@@ -163,6 +165,16 @@ pub(crate) mod callbacks {
     pub(crate) fn removed_id_replay_enter() {}
     /// 重放上下文出栈（同上）。
     pub(crate) fn removed_id_replay_exit() {}
+    /// S-B.0（native-dom-routing-rfc §5.1 B-0）：scriptless 无视图/无脚本执行面
+    /// ⇒ 恒 None（native accessor 回落快照读，与「无提示未注册」态同语义）。
+    pub(crate) fn attr_fresh_attr_read(
+        _html: &std::sync::Arc<std::sync::Mutex<String>>,
+        _m: &std::sync::Arc<std::sync::Mutex<Vec<crate::js_dom_bridge::DomMutation>>>,
+        _sel: &str,
+        _attr: &str,
+    ) -> Option<String> {
+        None
+    }
     /// 排空 removed-id 提示（scriptless 恒无提示 ⇒ 恒空）。
     pub(crate) fn drain_removed_id_hints() -> Vec<String> {
         Vec::new()
@@ -4904,6 +4916,22 @@ pub fn query_all_selector_list_doc_cached(doc: &Document, ctx: UniqSelCtx, selec
     query_all_selector_list_doc_ctx(doc, Some(ctx), selector)
 }
 
+/// `__zw_script_selector_at(index)` 回调：按 `query_selector_all("script")` 文档序
+/// 取单个 script 元素的唯一选择器（与 [`query_all_selector_list_doc_cached`] 的
+/// `query_all("script")` 输出同源同序：同一 query_selector_all、同一 ctx 缓存、
+/// 同一 `unique_selector_for_node_ctx` + `adopt_normalized_report`），仅省去其余
+/// script 的选择器生成。`__zw_set_current_script` 无解析期序表时每 classic 脚本只需
+/// 自身选择器；越界/非法下标返回空串，调用方回落 gETB 路径保持原语义。
+pub fn script_selector_at_doc_cached(doc: &Document, ctx: UniqSelCtx, index: usize) -> String {
+    let ids = doc.query_selector_all(doc.root(), "script");
+    let Some(&id) = ids.get(index) else {
+        return String::new();
+    };
+    unique_selector_for_node_ctx(doc, Some(ctx), id)
+        .map(|sel| adopt_normalized_report(id, sel))
+        .unwrap_or_default()
+}
+
 /// 刀121（wptfyi-dom s10k141 翻转窗，2026-12-02）：pending `SetInnerHtml` 窗口的
 /// 全查 stale 过滤变体——剔除被 `innerHTML=` 替换掉的旧子树命中（id 集语义见
 /// callbacks [`pending_sih_stale_ids`]），余序 doc 序不变；`stale` 空即与
@@ -9318,6 +9346,8 @@ pub fn generate_js_dom_shim() -> &'static str {
         s.push_str(include_str!("js_dom_shim/part59-webxr-hand-input.js"));
         // part58（2026-12-24）：WebXR IDL 接口链后修（对齐 part18 微任务包装后的全局构造器）。
         s.push_str(include_str!("js_dom_shim/part58-webxr-idl-relink.js"));
+        // part60（2026-12-24）：Web Animations Level 1/2 + Scroll IDL 原型链与缺失接口补全。
+        s.push_str(include_str!("js_dom_shim/part60-web-animations-idl.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

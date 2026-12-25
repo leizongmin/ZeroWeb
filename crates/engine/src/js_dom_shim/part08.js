@@ -235,7 +235,7 @@
   // render-foundation 接入对齐，FIXME；超限 INVALID_VALUE 防裸分配 OOM）。
   var _ZW_MAX_BUFFER_BYTES = 0x4000000;
   var _ZW_BEGIN_MODES = { 0: 1, 1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1 };
-  var _ZW_CLEAR_MASKS = 0x4100; // DEPTH|STENCIL|COLOR_BUFFER_BIT
+  var _ZW_CLEAR_MASKS = 0x4500; // DEPTH|STENCIL|COLOR_BUFFER_BIT
   // vertexAttribPointer 数据类型 → 字节尺寸（GLES2 §2.8 表：BYTE/UNSIGNED_BYTE/
   // SHORT/UNSIGNED_SHORT/FIXED/FLOAT 六型——INT/UNSIGNED_INT 不在表内）。
   var _ZW_VATTR_TYPE_SIZES = {
@@ -623,7 +623,19 @@
         _zwGlSetError(state, 0x0502); return; // 类型失配（须 Uint8Array/Clamped——§5.14.12）
       }
       if (px.byteLength < w * h * 4) { _zwGlSetError(state, 0x0502); return; } // 容量不足
-      if (state._bindings[0x8D40]) { _zwGlSetError(state, 0x0502); return; } // FBO 读回未实现（FIXME render-to-texture）
+      var _rpFbo = state._bindings[0x8CA8] !== undefined ? state._bindings[0x8CA8] : state._bindings[0x8D40];
+      if (_rpFbo) {
+        if (_rpFbo._zwXrFramebuffer) {
+          var _rpSess = _rpFbo._zwXrSession;
+          if (!_rpSess || !_rpSess._zwS || _rpSess._zwS.ended || !_rpSess._zwS.activeFrame) {
+            _zwGlSetError(state, 0x0506);
+            return;
+          }
+        } else {
+          _zwGlSetError(state, 0x0502);
+          return;
+        }
+      }
       if (w === 0 || h === 0) return;
       var W = state._drawingBufferWidth;
       var H = state._drawingBufferHeight;
@@ -756,9 +768,28 @@
       var fn = +args[0];
       if (!_ZW_DEPTH_FUNCS[fn]) { _zwGlSetError(state, 0x0500); return; }
       state._stencilFunc = fn;
-      state._stencilRef = +args[1] || 0;
+      state._stencilRef = (+args[1] || 0) & 0xFF;
       var m = args.length > 2 ? +args[2] : 0xFFFFFFFF;
       state._stencilValueMask = isNaN(m) ? 0xFFFFFFFF : (m >>> 0); // mask=0 合法，不得回退全掩码
+    },
+    stencilMask: function (state, args) {
+      state._stencilWritemask = _zwGlToInteger(args[0]) >>> 0;
+    },
+    stencilMaskSeparate: function (state, args) {
+      state._stencilWritemask = _zwGlToInteger(args[1]) >>> 0;
+    },
+    stencilOp: function (state, args) {
+      state._stencilFail = _zwGlToInteger(args[0]);
+      state._stencilZFail = _zwGlToInteger(args[1]);
+      state._stencilPass = _zwGlToInteger(args[2]);
+    },
+    stencilOpSeparate: function (state, args) {
+      state._stencilFail = _zwGlToInteger(args[1]);
+      state._stencilZFail = _zwGlToInteger(args[2]);
+      state._stencilPass = _zwGlToInteger(args[3]);
+    },
+    clearStencil: function (state, args) {
+      state._stencilClearValue = _zwGlToInteger(args[0]) & 0xFF;
     },
 
     // —— clear（标尺①：本地 reftest 光栅化面）——
@@ -774,11 +805,15 @@
         _zwGlSetError(state, 0x0500);
         return;
       }
+      var w = state._drawingBufferWidth;
+      var h = state._drawingBufferHeight;
+      if ((mask & 0x0400) !== 0 && w > 0 && h > 0) {
+        if (!state._stencilBuf || state._stencilBuf.length !== w * h) state._stencilBuf = new Uint8Array(w * h);
+        state._stencilBuf.fill((state._stencilClearValue >>> 0) & (state._stencilWritemask >>> 0) & 0xFF);
+      }
       if ((mask & 0x4000) === 0) return; // COLOR_BUFFER_BIT
       var m = state._colorMask;
       if (!m[0] && !m[1] && !m[2] && !m[3]) return;
-      var w = state._drawingBufferWidth;
-      var h = state._drawingBufferHeight;
       if (w <= 0 || h <= 0) return;
       var x = 0;
       var y = 0;
@@ -902,7 +937,7 @@
         case 0x8069: return state._texBindings[0x0DE1]; // TEXTURE_BINDING_2D
         case 0x8514: return state._texBindings[0x8513]; // TEXTURE_BINDING_CUBE_MAP
         case 0x8B8D: return state._program;             // CURRENT_PROGRAM
-        case 0x8CA6: return state._bindings[0x8D40];    // FRAMEBUFFER_BINDING（M3-S3）
+        case 0x8CA6: return state._bindings[0x8CA9] !== undefined ? state._bindings[0x8CA9] : state._bindings[0x8D40]; // FRAMEBUFFER_BINDING（M3-S3）
         case 0x8CA7: return state._bindings[0x8D41];    // RENDERBUFFER_BINDING（M3-S3）
         // —— WebGL 专有像素存取参数（WebGL §5.14.8；经 pixelStorei 入 _pixelStore）——
         case 0x9240: return !!state._pixelStore['0x9240'];  // UNPACK_FLIP_Y_WEBGL
@@ -1290,6 +1325,10 @@
             if (!obj._zwGlObj || obj._zwGlIface !== tag) {
               throw new TypeError('parameter 1 is not of type ' + tag);
             }
+            if (tag === 'WebGLFramebuffer' && obj._zwXrFramebuffer) {
+              _zwGlSetError(state, 0x0502);
+              return;
+            }
             obj._zwDeleted = true;
             // 删除已绑定对象：绑定置 null（spec——binding 保留删除对象的实现
             // 差异面，WebGL 按立即解除处理）。
@@ -1339,7 +1378,9 @@
     ctx._zwGlCtx = true;
     ctx._zwGlIface = _want2 ? _ZW_IFACE2 : _ZW_IFACE;
     ctx._handle = String(hostHandle);
+    var _ctxIsWebGL2 = !!_want2;
     ctx._zwGlState = {
+      _isWebGL2: _ctxIsWebGL2,
       _err: 0,
       _handle: String(hostHandle),
       _canvas: canvasEl || null,
@@ -1381,6 +1422,8 @@
       _stencilRef: 0,
       _stencilValueMask: 0xFFFFFFFF,
       _stencilWritemask: 0xFFFFFFFF,
+      _stencilClearValue: 0,
+      _stencilFail: 0x1E00, _stencilZFail: 0x1E00, _stencilPass: 0x1E00,
       _blendColor: [0, 0, 0, 0],
       _blendSrcRGB: 1, _blendDstRGB: 0,   // glBlendFunc 默认 ONE/ZERO（no-op blend）
       _blendSrcAlpha: 1, _blendDstAlpha: 0,
@@ -1538,6 +1581,23 @@
           // 返回值清单（getSupportedExtensions/getExtension 保持可用——
           // restoreContext 触达面）。
           if (st._lost && !_ZW_LOST_ALLOW[op]) return undefined;
+          if (st._bindings) {
+            var _xrFboCheck = st._bindings[0x8D40] || st._bindings[0x8CA8] || st._bindings[0x8CA9];
+            if (_xrFboCheck && _xrFboCheck._zwXrFramebuffer) {
+              var _xrFboOps = {
+                drawArrays: 1, drawElements: 1, drawArraysInstanced: 1, drawElementsInstanced: 1,
+                clear: 1, clearBufferfi: 1, clearBufferfv: 1, clearBufferiv: 1, clearBufferuiv: 1,
+                invalidateFramebuffer: 1, invalidateSubFramebuffer: 1, blitFramebuffer: 1
+              };
+              if (_xrFboOps[op]) {
+                var _xrSessCheck = _xrFboCheck._zwXrSession;
+                if (!_xrSessCheck || !_xrSessCheck._zwS || _xrSessCheck._zwS.ended || !_xrSessCheck._zwS.activeFrame) {
+                  _zwGlSetError(st, 0x0506);
+                  return undefined;
+                }
+              }
+            }
+          }
           var impl = _zwGlOps[op];
           return impl ? impl(st, arguments) : undefined;
         };

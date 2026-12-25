@@ -52,9 +52,108 @@ pub(super) fn native_tag_name_getter(
     // 非 Element / stale → undefined（留 ReturnValue 默认）。
 }
 
+/// `__zwShimSel` getter（native-dom-routing-rfc §3 S-A.1 身份桥）：本元素在 shim
+/// 身份域的唯一选择器（`crate::js_dom_bridge::unique_selector_for_node`——文档锚定
+/// 元素可重解析）。shim 混合分派消费：未迁移 API 面经此身份回落 `__zw_*` 字符串
+/// wire（RFC §3 分派设计）。非 Element / 派生失败（未锚定 createElement 产物）→
+/// 空串（shim 侧空判守卫）。
+pub(super) fn native_shim_sel_getter(
+    scope: &mut v8::PinScope,
+    _name: v8::Local<v8::Name>,
+    args: v8::PropertyCallbackArguments,
+    mut rv: v8::ReturnValue<v8::Value>,
+) {
+    let holder = args.holder();
+    let Some(id) = read_node_id(scope, &holder) else {
+        return;
+    };
+    let sel: Option<String> = with_dom(|d| crate::js_dom_bridge::unique_selector_for_node(d, id)).flatten();
+    let sel = sel.unwrap_or_default();
+    if let Some(s) = v8::String::new(scope, &sel) {
+        rv.set(s.into());
+    }
+}
+
+/// S-C.2 身份桥 map（native-dom-routing-rfc §5.1 S-C.2）：handle ↔ selector 正置
+/// 表（renderer `handle_selector_map` 同源 Arc，js_worker bootstrap 注入）。原生
+/// `__zwHandle`/`__zwSelector` getter 据此反查 shim 身份。
+pub(crate) struct IdentityBridgeMaps {
+    pub(crate) handle_selector: crate::rect_bridge::HandleSelectorMap,
+}
+
+thread_local! {
+    static IDENTITY_BRIDGE: std::cell::RefCell<Option<std::sync::Arc<IdentityBridgeMaps>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// 注入身份桥 map（js_worker bootstrap；Arc 同源共享，renderer 侧更新即时可见）。
+pub fn set_identity_bridge_maps(map: crate::rect_bridge::HandleSelectorMap) {
+    IDENTITY_BRIDGE.with(|slot| {
+        *slot.borrow_mut() = Some(std::sync::Arc::new(IdentityBridgeMaps { handle_selector: map }));
+    });
+}
+
+/// `__zwHandle` getter（S-C.2 身份桥）：优先从 handle_selector 反查（selector →
+/// handle——正置表 O(n) 反向扫，调用频率 = shim 互操作面低频）；未命中 → undefined
+///（合成 handle 会破坏 shim handle 单调不变式，不做——读取面 only，S-C.2 限制）。
+/// 非 Element / 派生失败 → undefined。
+pub(super) fn native_identity_handle_getter(
+    scope: &mut v8::PinScope,
+    _name: v8::Local<v8::Name>,
+    args: v8::PropertyCallbackArguments,
+    mut rv: v8::ReturnValue<v8::Value>,
+) {
+    let holder = args.holder();
+    let Some(id) = read_node_id(scope, &holder) else {
+        return;
+    };
+    let sel: Option<String> = with_dom(|d| crate::js_dom_bridge::unique_selector_for_node(d, id)).flatten();
+    let Some(sel) = sel.filter(|s| !s.is_empty()) else {
+        return;
+    };
+    let handle: Option<String> = IDENTITY_BRIDGE.with(|slot| {
+        let guard = slot.borrow();
+        guard
+            .as_ref()
+            .and_then(|maps| maps.handle_selector.lock().ok())
+            .and_then(|map| {
+                map.iter()
+                    .find(|(_, mapped_sel)| mapped_sel.as_str() == sel)
+                    .map(|(h, _)| h.clone())
+            })
+    });
+    if let Some(h) = handle {
+        if let Some(s) = v8::String::new(scope, &h) {
+            rv.set(s.into());
+        }
+    }
+    // 未命中 → undefined（留 ReturnValue 默认）。
+}
+
+/// `__zwSelector` getter（S-C.2 身份桥）：本元素 shim 身份域选择器（与
+/// `__zwShimSel` 同语义——显式命名别名，CE/MO/监听器 store 双通消费面）。
+/// 非 Element / 派生失败 → undefined。
+pub(super) fn native_identity_selector_getter(
+    scope: &mut v8::PinScope,
+    _name: v8::Local<v8::Name>,
+    args: v8::PropertyCallbackArguments,
+    mut rv: v8::ReturnValue<v8::Value>,
+) {
+    let holder = args.holder();
+    let Some(id) = read_node_id(scope, &holder) else {
+        return;
+    };
+    let sel: Option<String> = with_dom(|d| crate::js_dom_bridge::unique_selector_for_node(d, id)).flatten();
+    let Some(sel) = sel.filter(|s| !s.is_empty()) else {
+        return;
+    };
+    if let Some(s) = v8::String::new(scope, &sel) {
+        rv.set(s.into());
+    }
+}
+
 /// `namespaceURI` getter（spec `dom-node-namespaceuri`）：元素命名空间 URI 字符串，
 /// 空 namespace → null；非 Element / stale → undefined（与 tagName getter 一致）。
-///
 /// 闭合 R3163 限制②（namespace 经 native 可读）。`createElement` 元素为 XHTML 命名空间
 ///（`http://www.w3.org/1999/xhtml`），`createElementNS` 元素为指定命名空间（SVG/MathML 等），
 /// 使 namespace 检查（如 `el.namespaceURI === 'http://www.w3.org/2000/svg'`）经原生可达。
@@ -113,6 +212,129 @@ pub(super) fn native_class_name_getter(
 
 /// 反射属性 getter 共用：读 internal slot NodeId → `Document::get_attribute(name)`，
 /// 缺省 `default`（reflected 属性缺省 `""`）。
+/// S-B.0（native-dom-routing-rfc §5.1 B-0）：原生 accessor 的 pending-aware attr 读源
+/// ——worker bootstrap 注入（`set_pending_attr_read_source`）；`read_reflected_attr`
+/// 对非身份属性（≠id——id/name 变更有 shim 补偿链权威，见 callbacks.rs attr_fresh 注）
+/// 经 `attr_fresh_attr_read` 消费。thread_local：与 JS 执行线程同线程（js_worker 单线程）。
+pub fn set_pending_attr_read_source(
+    html: std::sync::Arc<std::sync::Mutex<String>>,
+    mutations: std::sync::Arc<std::sync::Mutex<Vec<crate::js_dom_bridge::DomMutation>>>,
+) {
+    PENDING_ATTR_READ_SOURCE.with(|slot| {
+        *slot.borrow_mut() = Some((html, mutations));
+    });
+}
+
+/// S-C.0（native-dom-routing-rfc §6.2）：原生写面的 mutation 记录漏斗——原生
+/// `setAttribute`/`removeAttribute` 写入本地 DOM 源后，经此把等价 `DomMutation`
+/// 追加进共享队列（renderer drain apply 的消费契约与 shim 写面完全一致）。未注入
+/// （webview live-doc 路径/单测）→ 原生写保持本地语义零变化。
+pub fn set_mutation_record_sink(mutations: std::sync::Arc<std::sync::Mutex<Vec<crate::js_dom_bridge::DomMutation>>>) {
+    MUTATION_RECORD_SINK.with(|slot| {
+        *slot.borrow_mut() = Some(mutations);
+    });
+}
+
+/// 记录一条 mutation（漏斗未注入 → 不记录，返回 false）。
+pub(crate) fn record_mutation(mu: crate::js_dom_bridge::DomMutation) -> bool {
+    MUTATION_RECORD_SINK.with(|slot| {
+        let guard = slot.borrow();
+        match guard.as_ref() {
+            Some(m) => {
+                m.lock().unwrap_or_else(|e| e.into_inner()).push(mu);
+                true
+            }
+            None => false,
+        }
+    })
+}
+
+thread_local! {
+    static MUTATION_RECORD_SINK:
+        std::cell::RefCell<
+            Option<std::sync::Arc<std::sync::Mutex<Vec<crate::js_dom_bridge::DomMutation>>>>,
+        > = const { std::cell::RefCell::new(None) };
+}
+
+/// S-C.0 原生写记录：锚定元素（唯一选择器可派生）→ selector 域变体记录；未锚定
+/// （createElement 产物等——handle 域属 S-C.1 盘点项）→ 不记录（本地语义，限制入档）。
+pub(crate) fn record_attr_write(node: zero_dom::NodeId, name: &str, value: Option<&str>) -> bool {
+    let sel = with_dom(|d| crate::js_dom_bridge::unique_selector_for_node(d, node))
+        .flatten()
+        .filter(|s| !s.is_empty());
+    let Some(sel) = sel else { return false };
+    match value {
+        Some(v) => record_mutation(crate::js_dom_bridge::DomMutation::SetAttr {
+            selector: sel,
+            name: name.to_string(),
+            value: v.to_string(),
+        }),
+        None => record_mutation(crate::js_dom_bridge::DomMutation::RemoveAttr {
+            selector: sel,
+            name: name.to_string(),
+        }),
+    }
+}
+
+/// S-C.0 原生写记录：reflected 属性 setter 面（id 除外——身份属性由 drain 侧
+/// id_map 更新，同 shim；attr-fresh 视图排除 id/name 重放的限制与此一致）。
+fn record_reflected_attr_write(node: zero_dom::NodeId, attr: &str, value: Option<&str>) -> bool {
+    if attr == "id" {
+        return false;
+    }
+    record_attr_write(node, attr, value)
+}
+
+/// 源借用（未注入 → None——webview 路径/单测回落快照读零变化）。
+pub(crate) fn with_pending_attr_read_source<R>(
+    f: impl FnOnce(
+        &std::sync::Arc<std::sync::Mutex<String>>,
+        &std::sync::Arc<std::sync::Mutex<Vec<crate::js_dom_bridge::DomMutation>>>,
+    ) -> R,
+) -> Option<R> {
+    PENDING_ATTR_READ_SOURCE.with(|slot| {
+        let guard = slot.borrow();
+        guard.as_ref().map(|(h, m)| f(h, m))
+    })
+}
+
+// 源 cell（worker 线程注入一次——Arc 身份跨导航 reset 稳定，仅内容换代）。
+thread_local! {
+    static PENDING_ATTR_READ_SOURCE:
+        std::cell::RefCell<
+            Option<(
+                std::sync::Arc<std::sync::Mutex<String>>,
+                std::sync::Arc<std::sync::Mutex<Vec<crate::js_dom_bridge::DomMutation>>>,
+            )>,
+        > = const { std::cell::RefCell::new(None) };
+}
+
+/// per-node 属性 memo 条目（§5.3 增量失效：该 node 的 attr 写时整条移除）。
+struct PendingNodeAttrs {
+    attrs: std::collections::HashMap<String, Option<String>>,
+}
+
+// §5.3 状态 cell：源对 + drain/view 代际 + scanned（失效扫描推进位）+ per-node memo。
+// 写风暴下 count 逐写 bump 不再全量失效（增量扫描只作废受影响 node 条目）。
+thread_local! {
+    static PENDING_ATTR_READ_STATE:
+        std::cell::RefCell<
+            Option<(
+                std::sync::Arc<std::sync::Mutex<String>>,
+                std::sync::Arc<std::sync::Mutex<Vec<crate::js_dom_bridge::DomMutation>>>,
+                usize,
+                usize,
+                usize,
+                std::collections::HashMap<u64, PendingNodeAttrs>,
+            )>,
+        > = const { std::cell::RefCell::new(None) };
+}
+
+/// R3030 读后写语义（native-dom-routing-rfc §5.1 B-0）：shim 属性写（mutation 记录）
+/// 后、drain 应用前，原生 accessor 读须反映 pending 值——wire 通道（`__zw_get_attr_lw`）
+/// 的 pending overlay 由此下沉承接。非身份属性经 attr-fresh 视图 consult；id accessor
+/// 保持快照读（id/name 身份属性变更有 shim 补偿链权威，attr-fresh 视图排除 id/name
+/// 重放——native id 读在 id pending 窗口内回落快照前值，限制入档 RFC §5.1）。
 fn read_reflected_attr(
     scope: &mut v8::PinScope,
     args: &v8::PropertyCallbackArguments,
@@ -124,6 +346,118 @@ fn read_reflected_attr(
     let Some(id) = read_node_id(scope, &holder) else {
         return;
     };
+    // §5.3：非身份属性经增量失效 memo + attr-fresh 视图 consult。memo 命中即答
+    //（写风暴下 per-node 条目仅在该 node 的 attr 写时移除）；miss 走 selector 派生
+    // + consult + 回填。源未注入 → 快照路径零变化。id 保持快照读（见上注）。
+    if attr != "id" {
+        let node_u64 = crate::hit_test::node_id_to_u64(id);
+        let consulted = with_pending_attr_read_source(|h, m| {
+            let count = m.lock().unwrap_or_else(|e| e.into_inner()).len();
+            let drain_gen = crate::js_dom_bridge::MUT_DRAIN_GEN.load(std::sync::atomic::Ordering::Relaxed);
+            let view_gen = crate::js_dom_bridge::DOM_VIEW_GEN.load(std::sync::atomic::Ordering::Relaxed);
+            PENDING_ATTR_READ_STATE
+                .with(|slot| {
+                    let mut guard = slot.borrow_mut();
+                    let reset = match guard.as_ref() {
+                        Some((kh, km, kd, kv, _sc, _nodes)) => {
+                            !(std::sync::Arc::ptr_eq(kh, h)
+                                && std::sync::Arc::ptr_eq(km, m)
+                                && *kd == drain_gen
+                                && *kv == view_gen)
+                        }
+                        None => true,
+                    };
+                    if reset {
+                        *guard = Some((
+                            std::sync::Arc::clone(h),
+                            std::sync::Arc::clone(m),
+                            drain_gen,
+                            view_gen,
+                            0,
+                            std::collections::HashMap::new(),
+                        ));
+                    }
+                    let (_kh, km, _kd, _kv, scanned, nodes) = guard.as_mut().unwrap();
+                    // §5.3 增量失效扫描 [scanned..count)：attr 写移除该 node 条目；结构性写
+                    // 全清（选择器位次重映射，保守方向）；解析失败跳过（节点不在原生源，
+                    // 不可能命中原生锚定条目）；SetFormValue/SetText 等不触属性面跳过。
+                    if count > *scanned {
+                        let region: Vec<crate::js_dom_bridge::DomMutation> = {
+                            let g = km.lock().unwrap_or_else(|e| e.into_inner());
+                            let hi = count.min(g.len());
+                            if *scanned < hi {
+                                g[*scanned..hi].to_vec()
+                            } else {
+                                Vec::new()
+                            }
+                        };
+                        for mu in &region {
+                            let structural = matches!(
+                                mu,
+                                crate::js_dom_bridge::DomMutation::SetInnerHtml { .. }
+                                    | crate::js_dom_bridge::DomMutation::SetOuterHtml { .. }
+                                    | crate::js_dom_bridge::DomMutation::Remove { .. }
+                            );
+                            if structural {
+                                nodes.clear();
+                                continue;
+                            }
+                            let sel: Option<&String> = match mu {
+                                crate::js_dom_bridge::DomMutation::SetAttr { selector, .. } => Some(selector),
+                                crate::js_dom_bridge::DomMutation::RemoveAttr { selector, .. } => Some(selector),
+                                crate::js_dom_bridge::DomMutation::SetStyle { selector, .. } => Some(selector),
+                                crate::js_dom_bridge::DomMutation::RemoveStyle { selector, .. } => Some(selector),
+                                _ => None,
+                            };
+                            if let Some(sel) = sel {
+                                if let Some(node) =
+                                    with_dom(|d| crate::js_dom_bridge::find_by_selector(d, sel)).flatten()
+                                {
+                                    nodes.remove(&crate::hit_test::node_id_to_u64(node));
+                                }
+                            }
+                        }
+                        *scanned = count;
+                    }
+                    // 读（memo）。
+                    nodes.get(&node_u64).and_then(|e| e.attrs.get(attr)).cloned()
+                })
+                .or_else(|| {
+                    // memo miss：selector 派生 + attr-fresh consult + 回填。
+                    let sel = with_dom(|d| crate::js_dom_bridge::unique_selector_for_node(d, id))
+                        .flatten()
+                        .filter(|s| !s.is_empty())?;
+                    let v = crate::js_dom_bridge::attr_fresh_attr_read(h, m, &sel, attr);
+                    PENDING_ATTR_READ_STATE.with(|slot| {
+                        if let Some((kh, km, _kd, _kv, _sc, nodes)) = slot.borrow_mut().as_mut() {
+                            if std::sync::Arc::ptr_eq(kh, h) && std::sync::Arc::ptr_eq(km, m) {
+                                nodes
+                                    .entry(node_u64)
+                                    .or_insert(PendingNodeAttrs {
+                                        attrs: std::collections::HashMap::new(),
+                                    })
+                                    .attrs
+                                    .insert(attr.to_string(), v.clone());
+                            }
+                        }
+                    });
+                    Some(v)
+                })
+        });
+        // consulted: Option<Option<String>>——外层 None = 源未注入（回落快照）；内层
+        // tri = Some(v) 存在值 / None 不存在（reflected 缺省）。
+        if let Some(tri) = consulted {
+            // tri: Option<Option<String>>（源存在 → memo/consult tri-state）。
+            // 外层 None = tri 缺失（视图漂移等）→ reflected 缺省；内层 None = absent。
+            let val = tri
+                .unwrap_or_else(|| Option::<String>::None)
+                .unwrap_or_else(|| default.to_string());
+            if let Some(s) = v8::String::new(scope, &val) {
+                rv.set(s.into());
+            }
+            return;
+        }
+    }
     let val = with_dom(|d| d.get_attribute(id, attr))
         .flatten()
         .unwrap_or_else(|| default.to_string());
@@ -131,7 +465,6 @@ fn read_reflected_attr(
         rv.set(s.into());
     }
 }
-
 /// `id` setter（reflected，spec `dom-id`）：值 ToString 后 `set_attribute('id', val)`。
 /// 经 [`with_dom_mut`] 写真实 DOM（更新 id_map）。**null → 空串**（spec `[LegacyNullToEmptyString]`）。
 pub(super) fn native_id_setter(
@@ -177,6 +510,8 @@ fn write_reflected_attr(
         local_value_to_string(scope, value)
     };
     with_dom_mut(|d| d.set_attribute(id, attr, &val));
+    // S-C.0：reflected setter 写记录（id 除外——身份属性补偿链权威）。
+    record_reflected_attr_write(id, attr, Some(&val));
 }
 
 // ── R3155 tabIndex 反射 long 属性（spec HTML `tabindex` content ↔ `tabIndex` IDL long）──
@@ -679,6 +1014,10 @@ fn name_to_attr(scope: &mut v8::PinScope, name: v8::Local<v8::Name>) -> String {
 
 /// `getAttribute(name)`：读 internal slot NodeId → `Document::get_attribute`。
 /// spec `dom-element-getattribute`：缺省/非 Element → `null`。
+///
+/// S-B 扩展（native-dom-routing-rfc §5.1 B-0）：非身份属性名经 attr-fresh 视图
+/// consult（pending overlay 集成——shim 写后 drain 前读到 pending 值）。身份属性
+/// id 与 consult 未命中（视图无此元素/属性）回落快照读（null 语义不变）。
 pub(super) fn native_get_attribute_invoke(
     scope: &mut v8::PinScope,
     args: v8::FunctionCallbackArguments,
@@ -689,6 +1028,28 @@ pub(super) fn native_get_attribute_invoke(
         return;
     };
     let name = string_arg(scope, &args, 0);
+    // S-B：非身份属性名 pending consult（read_reflected_attr 同族语义；null-for-absent
+    // 与快照路径一致）。
+    if name != "id" {
+        let sel = with_dom(|d| crate::js_dom_bridge::unique_selector_for_node(d, id))
+            .flatten()
+            .filter(|s| !s.is_empty());
+        if let Some(sel) = sel {
+            let consulted =
+                with_pending_attr_read_source(|h, m| crate::js_dom_bridge::attr_fresh_attr_read(h, m, &sel, &name));
+            if let Some(tri) = consulted {
+                match tri {
+                    Some(v) => {
+                        if let Some(s) = v8::String::new(scope, &v) {
+                            rv.set(s.into());
+                        }
+                    }
+                    None => rv.set(v8::null(scope).into()),
+                }
+                return;
+            }
+        }
+    }
     let val = with_dom(|d| d.get_attribute(id, &name)).flatten();
     match val {
         Some(v) => {
@@ -738,6 +1099,8 @@ pub(super) fn native_set_attribute_invoke(
     // S5d：mutation 前读 oldVal + tag（custom 元素才需派发；非 custom tag 仍读但 JS 侧 registry 查询过滤）。
     let (old_val, tag) = super::custom_elements::read_attr_change_context(id, &name);
     with_dom_mut(|d| d.set_attribute(id, &name, &value));
+    // S-C.0：写记录（selector 域 mutation——renderer drain apply 消费契约同 shim 写面）。
+    record_attr_write(id, &name, Some(&value));
     super::custom_elements::notify_attribute_change(scope, id, &name, old_val.as_deref(), Some(&value), tag.as_deref());
 }
 
@@ -758,6 +1121,8 @@ pub(super) fn native_remove_attribute_invoke(
     // S5d：mutation 前读 oldVal + tag（remove newVal=null）。
     let (old_val, tag) = super::custom_elements::read_attr_change_context(id, &name);
     with_dom_mut(|d| d.remove_attribute(id, &name));
+    // S-C.0：移除记录（RemoveAttr 变体——布尔属性存在性语义与 shim RemoveAttrOnHandle 同族）。
+    record_attr_write(id, &name, None);
     super::custom_elements::notify_attribute_change(scope, id, &name, old_val.as_deref(), None, tag.as_deref());
 }
 
@@ -1050,6 +1415,14 @@ pub(super) fn native_inner_html_setter(
     let res = with_dom_mut(|d| crate::js_dom_bridge::replace_inner_html(d, id, &html));
     if let Some(Err(e)) = res {
         tracing::warn!(error = %e, "native innerHTML setter failed");
+    }
+    // S-C.0 写面：selector 域 SetInnerHtml mutation 记录（与 attr 写同漏斗模式——
+    // renderer drain apply 消费契约同 shim 写面；unique selector 可解析时入队）。
+    let sel = with_dom(|d| crate::js_dom_bridge::unique_selector_for_node(d, id))
+        .flatten()
+        .filter(|s| !s.is_empty());
+    if let Some(sel) = sel {
+        record_mutation(crate::js_dom_bridge::DomMutation::SetInnerHtml { selector: sel, html });
     }
 }
 

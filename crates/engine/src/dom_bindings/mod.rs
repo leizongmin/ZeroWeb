@@ -76,6 +76,8 @@ use gc::{
 /// （re-parse 入参 html；不随页面 mutation 同步，写入切片后续）。
 pub fn install_dom_bindings_from_html(scope: &mut v8::PinScope, ctx: v8::Local<v8::Context>, html: &str) {
     let dom = Rc::new(RefCell::new(zero_dom::parse_html(html)));
+    // 惰性刷新登记与本源同 HTML——装入即同代，清登记免后续双 parse。
+    clear_pending_dom_refresh();
     install_dom_bindings(scope, ctx, dom);
 }
 
@@ -89,8 +91,13 @@ pub fn install_dom_bindings_from_html(scope: &mut v8::PinScope, ctx: v8::Local<v
 /// 默认关路径（`native_dom=false`）不调本函数——shim 无 Rust↔V8 Handle 生命周期耦合，零回归。
 pub fn reset_native_state() {
     gc::reset();
+    clear_pending_dom_refresh();
     NATIVE_STATE_GEN.with(|epoch| epoch.set(epoch.get() + 1));
 }
+
+// S-B.0（native-dom-routing-rfc §5.1 B-0）：pending-aware attr 读源注入面
+//（element.rs 定义，本层 re-export 供 js_worker bootstrap 注入）。
+pub use element::{set_identity_bridge_maps, set_mutation_record_sink, set_pending_attr_read_source};
 
 /// 线程局部绑定状态代际（R384，js-dom M5）——每次 [`reset_native_state`] 递增。
 ///
@@ -133,6 +140,41 @@ pub fn refresh_dom_source_from_html(html: &str) {
 }
 
 thread_local! {
+    /// 惰性 DOM 源刷新（perf-mem bilibili 装载轮）：worker 快照换代本应每代
+    /// `refresh_dom_source_from_html` 全量 parse 170KB HTML（装载期 ~10 次快照
+    /// × ~15ms ≈ 150ms）。defer 形式只存文本；下一次 `gc::with_dom`/`with_dom_mut`
+    /// 进入时才 parse 换入——两次换代间无原生绑定读时零 parse 成本，有读时读前
+    /// 刷新（语义与 eager 逐位一致）。`reset()` 清空（复位后读回落 None 旧行为）；
+    /// `install_dom_bindings_from_html` 装入时清空（同 HTML 双 parse 免除）。
+    static PENDING_DOM_HTML: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// 惰性 DOM 源刷新的登记侧（见 [`PENDING_DOM_HTML`]）。kill-switch
+/// `ZW_DOM_LAZY_REFRESH=0` 时由调用方回退 eager 路径，本函数不被调用。
+pub fn defer_dom_source_refresh(html: impl Into<String>) {
+    PENDING_DOM_HTML.with(|c| *c.borrow_mut() = Some(html.into()));
+}
+
+/// 进入原生 DOM 源访问前消费待刷新文本（无待刷/已同源零成本）。
+pub(crate) fn take_pending_dom_refresh() -> Option<String> {
+    PENDING_DOM_HTML.with(|c| c.borrow_mut().take())
+}
+
+/// 清空待刷新登记（`reset` / install 装入时调用——装入即同源，双 parse 免除）。
+pub(crate) fn clear_pending_dom_refresh() {
+    PENDING_DOM_HTML.with(|c| *c.borrow_mut() = None);
+}
+
+/// 在当前原生 DOM 源上执行只读闭包（未安装/已复位返回 `None`）。
+///
+/// 宿主查询回调（如 `__zw_script_selector_at`）复用 worker 快照换代时
+/// [`refresh_dom_source_from_html`] 已解析的 Document，避免 `with_query_view_doc`
+/// 在每次快照换代后再次 parse 整页 HTML。
+pub(crate) fn with_native_dom<R>(f: impl FnOnce(&zero_dom::Document) -> R) -> Option<R> {
+    gc::with_dom(f)
+}
+
+thread_local! {
     /// 见 [`state_generation`] 文档注：守护 thread_local 模板缓存的同线程代际计数。
     static NATIVE_STATE_GEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
@@ -164,6 +206,19 @@ pub fn install_dom_bindings(scope: &mut v8::PinScope, ctx: v8::Local<v8::Context
     }
     if let Some(k) = v8::String::new(scope, "tagName") {
         tmpl.set_accessor(k.into(), element::native_tag_name_getter);
+    }
+    // S-A.1 身份桥（native-dom-routing-rfc §3 混合分派）：`__zwShimSel` getter——
+    // 本元素 shim 身份域唯一选择器（unique_selector_for_node），未迁移 API 面的
+    // shim wire 回落分派键。
+    if let Some(k) = v8::String::new(scope, "__zwShimSel") {
+        tmpl.set_accessor(k.into(), element::native_shim_sel_getter);
+    }
+    // S-C.2 身份桥：__zwHandle/__zwSelector getter（shim 互操作面，RFC §6.2）。
+    if let Some(k) = v8::String::new(scope, "__zwHandle") {
+        tmpl.set_accessor(k.into(), element::native_identity_handle_getter);
+    }
+    if let Some(k) = v8::String::new(scope, "__zwSelector") {
+        tmpl.set_accessor(k.into(), element::native_identity_selector_getter);
     }
     // R3165 `namespaceURI` getter（spec `dom-node-namespaceuri`）：元素命名空间 URI 字符串
     //（空 namespace → null）。闭合 R3163 限制②，使 namespace 检查经原生可达。
@@ -966,3 +1021,50 @@ mod tests_ab_compare;
 #[cfg(test)]
 #[cfg(feature = "v8")]
 mod tests_ce;
+
+// 惰性 DOM 源刷新（perf-mem bilibili 装载轮）——defer/读前刷新/reset 清空钉面。
+// 不依赖 V8（纯 DOM 源槽语义），全 feature 矩阵编译。
+#[cfg(test)]
+mod lazy_refresh_tests {
+    use super::{clear_pending_dom_refresh, defer_dom_source_refresh, reset_native_state};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    fn text_of(sel: &str) -> Option<String> {
+        super::gc::with_dom(|d| {
+            d.query_selector(d.root(), sel)
+                .and_then(|id| d.text_content(id))
+                .unwrap_or_default()
+        })
+    }
+
+    #[test]
+    fn with_dom_reads_refreshed_source_after_defer() {
+        super::gc::set_dom_source(Rc::new(RefCell::new(zero_dom::parse_html(
+            "<html><body><div id=\"a\">1</div></body></html>",
+        ))));
+        assert_eq!(text_of("#a").as_deref(), Some("1"), "基线源内容");
+
+        // defer 新快照（#a 文本已变）——无显式 refresh，下一次读必须看到新值。
+        defer_dom_source_refresh("<html><body><div id=\"a\">2</div></body></html>".to_string());
+        assert_eq!(text_of("#a").as_deref(), Some("2"), "defer 后读前必须刷新");
+
+        // 二次读不再刷新（登记已消费）——内容稳定即等价证明。
+        assert_eq!(text_of("#a").as_deref(), Some("2"));
+        super::gc::reset();
+        clear_pending_dom_refresh();
+    }
+
+    #[test]
+    fn reset_clears_pending_refresh() {
+        // 预置源 + 登记，reset 后（源 None 且登记清空）with_dom 返 None。
+        super::gc::set_dom_source(Rc::new(RefCell::new(zero_dom::parse_html(
+            "<html><body></body></html>",
+        ))));
+        defer_dom_source_refresh("<html><body></body></html>".to_string());
+        reset_native_state();
+        let after = super::gc::with_dom(|d| d.root());
+        assert!(after.is_none(), "reset 后源 None 且登记清空（旧行为：读 None）");
+        clear_pending_dom_refresh();
+    }
+}

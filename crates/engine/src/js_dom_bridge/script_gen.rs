@@ -975,7 +975,10 @@ if(__zwEl)__zwEl.dispatchEvent(new Event('{esc_ty}'));}}catch(_e){{}}}})()"
 /// R2-s1 探针，故事件形态走 shim 侧）。line/column 刀rpvpos 起由调用方携带源位置
 ///（静态面 = script_positions 表；运行时面 = shim 捕获包解析值），缺省 0。`source_file`
 /// 为 Some 时透传 `sourceFile`（缺省 shim 侧回落 documentURI）；`status_code` 语料
-/// 锚定（blocked 元素取报 200，其余面 0）。字段经 [`escape_js_string`] 安全嵌入。
+/// 锚定（blocked 元素取报 200，其余面 0）。`sample` 为 Some 时透传 CSP3
+/// §create-violation-for-inline-script 的 sample 字段（刀spvsmp——'report-sample'
+/// 门控由入队侧预裁，None ＝ 省略字段，事件侧默认 '' 旧形零变化）。字段经
+/// [`escape_js_string`] 安全嵌入。
 #[allow(clippy::too_many_arguments)]
 pub fn script_dispatch_securitypolicyviolation(
     script_ordinal: usize,
@@ -987,6 +990,7 @@ pub fn script_dispatch_securitypolicyviolation(
     column: u32,
     source_file: Option<&str>,
     status_code: u16,
+    sample: Option<&str>,
 ) -> String {
     let esc_doc_uri = escape_js_string(document_uri);
     let esc_directive = escape_js_string(effective_directive);
@@ -994,6 +998,9 @@ pub fn script_dispatch_securitypolicyviolation(
     let esc_blocked = escape_js_string(blocked_uri);
     let src_field = source_file
         .map(|f| format!(",sourceFile:'{}'", escape_js_string(f)))
+        .unwrap_or_default();
+    let sample_field = sample
+        .map(|s| format!(",sample:'{}'", escape_js_string(s)))
         .unwrap_or_default();
     format!(
         "(function(){{try{{\
@@ -1004,7 +1011,7 @@ documentURI:'{esc_doc_uri}',\
 effectiveDirective:'{esc_directive}',\
 originalPolicy:'{esc_policy}',\
 blockedURI:'{esc_blocked}',\
-lineNumber:{line},columnNumber:{column},statusCode:{status_code}{src_field}}});\
+lineNumber:{line},columnNumber:{column},statusCode:{status_code}{src_field}{sample_field}}});\
 }}catch(_eSpv){{}}}})()"
     )
 }

@@ -2099,6 +2099,11 @@ pub enum ContentComputedValue {
         /// 滤镜函数计算值列表（可为空 = 无滤镜）。
         filters: Vec<FilterComputedValue>,
     },
+    /// image(rgba(0, 0, 0, 0)) — light-dark() 支内 none 的 computed 展开
+    ///（css-color-5 #valdef-light-dark-none：light-dark() 图像上下文内的 none
+    /// 计算为透明图像，序列化 `image(rgba(0, 0, 0, 0))`；与顶层 none
+    ///（序列化 `none`）分野。同 BackgroundImageComputedValue::TransparentImage 形）。
+    TransparentImage,
 }
 
 impl ContentComputedValue {

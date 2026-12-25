@@ -8226,21 +8226,32 @@
           } else if (_hdl109 != null) {
             (globalThis._zwRanScripts = globalThis._zwRanScripts || {})[_hdl109] = true;
           }
-          var _cspP109 = _cspV109.split('\u001f');
-          setTimeout(function () {
-            try {
-              var duC = '';
-              try { duC = String(globalThis.document && globalThis.document.documentURI || ''); } catch (_eDuC) {}
-              globalThis.__zw_dispatch_securitypolicyviolation({
-                documentURI: duC,
-                effectiveDirective: _cspP109[1] || 'script-src-elem',
-                violatedDirective: _cspP109[1] || 'script-src-elem',
-                originalPolicy: _cspP109[2] || '',
-                blockedURI: _cspP109[3] || 'inline',
-                disposition: 'enforce'
-              });
-            } catch (_eCspV109) {}
-          }, 0);
+          // 刀spvsmp（script-sample 族）：派发升级走 `__zwAttrSpvFromPacked`——
+          // ①sample 段随打包透传（宿主按 'report-sample' 预裁前 40 字——
+          // script-sample 断言 e.sample = 执行体原文，no-opt-in 断言 ''）；
+          // ②元素站 target（_sel109/_hdl109 检查点现场 key——script-sample 腿 1
+          // waitForViolation(s) 断言监听在 script 元素上；旧 doc 站派发不达
+          // 元素监听）。setTimeout(0) task FIFO 队列契约不变（刀㉘ 同队列）。
+          // https://w3c.github.io/webappsec-csp/#create-violation-for-inline-script
+          if (typeof globalThis.__zwAttrSpvFromPacked === 'function') {
+            globalThis.__zwAttrSpvFromPacked(_cspV109, _sel109, _hdl109);
+          } else {
+            var _cspP109 = _cspV109.split('\u001f');
+            setTimeout(function () {
+              try {
+                var duC = '';
+                try { duC = String(globalThis.document && globalThis.document.documentURI || ''); } catch (_eDuC) {}
+                globalThis.__zw_dispatch_securitypolicyviolation({
+                  documentURI: duC,
+                  effectiveDirective: _cspP109[1] || 'script-src-elem',
+                  violatedDirective: _cspP109[1] || 'script-src-elem',
+                  originalPolicy: _cspP109[2] || '',
+                  blockedURI: _cspP109[3] || 'inline',
+                  disposition: 'enforce'
+                });
+              } catch (_eCspV109) {}
+            }, 0);
+          }
           return;
         }
       }
@@ -8435,6 +8446,57 @@
   // sel 形臂经 globalThis 守卫调用（_zwPrepareSrcScript 同款顶层导出模式；
   // part01 _mo_notify 臂经作用域链裸呼不受影响）。
   globalThis._zwScriptMaybeStartDynamic = _zwScriptMaybeStartDynamic;
+
+  // 刀spvsmp（script-sample 族）：直 eval 车道共享 CSP script-src-elem 门——
+  // R387 appendChild / s95 补文本 / s97ib insertBefore / R377 registry / s4p
+  // append 变参五臂对 classic 内联脚本同步 eval（prepare 同步求值语义），此前
+  // 绕过刀㉘门（门仅在 _zwScriptMaybeStartDynamic 内，五臂抢先置 run-once 章
+  // 令该函数 already-started 早退＝无检查无派发；script-sample 腿 1 根因——
+  // 本仓 solo 定谳 eval at _appendVariadic 栈帧）。本 helper 由五臂 eval 前调：
+  // 返 '1' 放行；阻止返打包违规（宿主 sample 段按 'report-sample' 预裁）并
+  // 元素站派发（__zwAttrSpvFromPacked；缺席回落 doc 站手派同刀㉘ fallback 形）。
+  // creator 信任快照＝调用窗 currentScript（spec creator script；R387/s4p 的
+  // 脚本元素栈 push 在 eval 窗，本检查时点为外层 appending script，同义）。
+  // 宿主桥缺席恒 '1'（engine 钉测直驱沙箱零路径变化）。
+  // https://w3c.github.io/webappsec-csp/#create-violation-for-inline-script
+  globalThis.__zwCspMaybeBlockInlineScript = function (el, code) {
+    if (typeof globalThis.__zwCspInlineScriptAllowed !== 'function') return '1';
+    var _cspMN = '';
+    try { _cspMN = String(el.getAttribute('nonce') || ''); } catch (_eCspMN) {}
+    var _cspMT = '0';
+    try {
+      _cspMT = !!(globalThis.document && globalThis.document.currentScript) ? '1' : '0';
+    } catch (_eCspMT) {}
+    var _cspMV = '1';
+    try {
+      _cspMV = String(globalThis.__zwCspInlineScriptAllowed(_cspMN, String(code), _cspMT));
+    } catch (_eCspMV) { _cspMV = '1'; }
+    if (_cspMV === '1') return '1';
+    var _cspMSel = null, _cspMHdl = null;
+    try { _cspMSel = el.__zwSelector != null ? el.__zwSelector : null; } catch (_eCspMS) {}
+    try { _cspMHdl = el.__zwHandle != null ? el.__zwHandle : null; } catch (_eCspMH) {}
+    if (typeof globalThis.__zwAttrSpvFromPacked === 'function') {
+      globalThis.__zwAttrSpvFromPacked(_cspMV, _cspMSel, _cspMHdl);
+    } else {
+      var _cspMP = _cspMV.split('\u001f');
+      setTimeout(function () {
+        try {
+          var duM = '';
+          try { duM = String(globalThis.document && globalThis.document.documentURI || ''); } catch (_eDuM) {}
+          globalThis.__zw_dispatch_securitypolicyviolation({
+            documentURI: duM,
+            effectiveDirective: _cspMP[1] || 'script-src-elem',
+            violatedDirective: _cspMP[1] || 'script-src-elem',
+            originalPolicy: _cspMP[2] || '',
+            blockedURI: _cspMP[3] || 'inline',
+            sample: _cspMP[4] || '',
+            disposition: 'enforce'
+          });
+        } catch (_eCspMD) {}
+      }, 0);
+    }
+    return _cspMV;
+  };
 
   // s110（html-semantics M2 切片 110）：s96 外链 prepare 家族迁至本层——原定义在
   // 元素实例闭包内、导出点在闭包体尾，导出随首个实例创建才生效；早触发页
@@ -10742,7 +10804,15 @@
         }
         var _dgBlocked = false;
         try {
-          _dgBlocked = String(__zwCspStyleElemCheck(_dgNonce, '', _dgText, queue ? '1' : '0') || '0') === '1';
+          // 刀spvsmp（style-sample 族）：第 5/6 参 = 元素 __zwSelector/__zwHandle（wire
+          // 入队条目带 target_selector/target_handle——run 尾 drain 派发：selector 在场
+          // querySelector 解析；handle-only 元素（createElement 产物插入后仍
+          // handle-keyed，v24 探针 sel=null 实证）走 targetKeyHandle key 直传元素站，
+          // style-sample 断言监听在 style 元素上）。@import/link 车道既有四参调用不传
+          // ——宿主缺省 document 站旧形零变化。
+          _dgBlocked = String(__zwCspStyleElemCheck(_dgNonce, '', _dgText, queue ? '1' : '0',
+            sel != null ? String(sel) : '',
+            handle != null ? String(handle) : '') || '0') === '1';
         } catch (_eDgCk) { _dgBlocked = false; }
         if (_dgBlocked) {
           _zwStyleCspBlocked[_dgKey] = true;
@@ -17385,6 +17455,19 @@
         for (var _ci22x = 0; _ci22x < _cs22.length; _ci22x++) _st22walk(_cs22[_ci22x]);
       })(_kids22[_ki22]);
     }
+    // 刀k547（wptfyi-html）：declarative partial updates plain 世界 iAH 面——解析
+    // 片段内 template[for] 即席补丁（html-setters iframe body.insertAdjacentHTML
+    // 语料形）。scope=解析片段伪根（目标树既有 marker 不可及＝
+    // template-for-insert-adjacent-html not-patch 判据）；docOverride 跟随目标
+    // 文档。regex 预门零成本快路径（非 DPU 页主面零扰动）。
+    // spec: https://github.com/WICG/declarative-partial-updates
+    if (_kids22.length && /<template[^>]*\sfor\s*=/i.test(String(text))
+        && typeof globalThis.__zwDpuApplyScoped === 'function') {
+      try {
+        globalThis.__zwDpuApplyScoped({ nodeType: 11, childNodes: _kids22 },
+          node.ownerDocument || undefined);
+      } catch (_eK547Iah) {}
+    }
     var _oi22;
     if (_iah22 === 'beforeend') {
       for (_oi22 = 0; _oi22 < _kids22.length; _oi22++) {
@@ -20119,6 +20202,22 @@
           var tg502 = '';
           try { tg502 = String(t502.tagName || '').toUpperCase(); } catch (_eTg502) { tg502 = ''; }
           if (tg502 === 'FORM') return t502;
+          // 刀k545：RT 链端——entry 非 form 时沿 RT 链下行，链终 form 才 owner＝
+          // 链终（RT 未设/未命中/链终非 form 均 null，不返 entry——test6
+          // 「RT=null → resetButton.form null」钉面）。
+          // https://github.com/WICG/webcomponents/blob/main/proposals/reference-target-explainer.md
+          var _ceT545 = null;
+          try { _ceT545 = _zwRtFormChainEnd545(t502); } catch (_e545ct) { _ceT545 = null; }
+          if (_ceT545 && typeof _ceT545 === 'object' && !_cutContains(_ceT545)) {
+            if (typeof _zwK502SameLiveTree === 'function') {
+              try { if (!_zwK502SameLiveTree(_ceT545, el)) _ceT545 = null; } catch (_e545clt) {}
+            }
+            if (_ceT545) {
+              var _ceTg545 = '';
+              try { _ceTg545 = String(_ceT545.tagName || '').toUpperCase(); } catch (_e545tg) { _ceTg545 = ''; }
+              if (_ceTg545 === 'FORM') return _ceT545;
+            }
+          }
         }
         return null;
       }
@@ -20166,6 +20265,20 @@
             var _shTg502 = '';
             try { _shTg502 = String(_shHit502.tagName || '').toUpperCase(); } catch (_eSg502) { _shTg502 = ''; }
             if (_shTg502 === 'FORM') return _shHit502;
+            // 刀k545：RT 链端（doc 臂同款）——entry 非 form 时链下行，链终 form
+            // 才 owner＝链终；链可跨回其他树（host RT 下行，test6 内层嵌套段）。
+            var _ceS545 = null;
+            try { _ceS545 = _zwRtFormChainEnd545(_shHit502); } catch (_e545cs) { _ceS545 = null; }
+            if (_ceS545 && typeof _ceS545 === 'object' && !_cutContains(_ceS545)) {
+              if (typeof _zwK502SameLiveTree === 'function') {
+                try { if (!_zwK502SameLiveTree(_ceS545, el)) _ceS545 = null; } catch (_e545slt) {}
+              }
+              if (_ceS545) {
+                var _ceSg545 = '';
+                try { _ceSg545 = String(_ceS545.tagName || '').toUpperCase(); } catch (_e545sg) { _ceSg545 = ''; }
+                if (_ceSg545 === 'FORM') return _ceS545;
+              }
+            }
           }
           return null;
         }
@@ -25895,9 +26008,17 @@
   function _applyKeyframeProps(props, sel, handle) {
     // 把单关键帧 dict 的 CSS 属性写入元素 inline style。跳过 meta 键；camelCase→kebab（复用 _styleDeclName）。
     if (!props || typeof props !== 'object') return;
+    var moId = null, moOld = null;
+    try {
+      if (typeof _mo_id === 'function') moId = _mo_id(handle, sel);
+      if (moId != null && typeof _mo_any_wants_attr_old === 'function'
+          && _mo_any_wants_attr_old(moId, 'style') && typeof _mo_read_attr === 'function') {
+        moOld = _mo_read_attr(sel, handle, 'style');
+      }
+    } catch (_eMoPre) {}
     for (var propName in props) {
       if (!Object.prototype.hasOwnProperty.call(props, propName)) continue;
-      if (propName === 'offset' || propName === 'easing' || propName === 'composite') continue;
+      if (propName === 'offset' || propName === 'computedOffset' || propName === 'easing' || propName === 'composite') continue;
       // T51：名参经 `_styleDeclName` 归一（与 IDL 写面/规则面/csstext 面同函数）——全大写
       // 书写形（'COLOR'）逐大写字母加连字符落 '-c-o-l-o-r' 垃圾键（cascade 不识别，动画
       // 终态静默失效），大写折叠 + `--` 保形 + vendor 归一收口。Blink 154 oracle（t51-
@@ -25911,9 +26032,16 @@
         try { __zw_set_style(sel, cssProp, val); } catch (_e) {}
       }
     }
-    _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style' });
+    _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style', oldValue: moOld });
   }
 
+  function _zwEndStateFromNormalized(kfs) {
+    if (!Array.isArray(kfs) || kfs.length === 0) return null;
+    for (var i = 0; i < kfs.length; i++) {
+      if (kfs[i] && kfs[i].offset === 1) return kfs[i];
+    }
+    return kfs[kfs.length - 1] || null;
+  }
   function _endStateFromKeyframes(keyframes) {
     // 末态关键帧：优先 offset===1 项；无显式 offset 则取数组末项。空数组 / 非数组 → null（无末态可应用）。
     if (!Array.isArray(keyframes) || keyframes.length === 0) return null;
@@ -25932,6 +26060,26 @@
   // 播放语义保持「瞬间完成」近似（running→defer finished），时序断言族按真实缺口
   // Fail/Timeout，不放容差（goal 契约 DC-3 如实标注）。
 
+  function _zwPseudoSyntaxError(msg) {
+    var C = globalThis.DOMException || DOMException || Error;
+    return new C(msg, 'SyntaxError');
+  }
+  function _zwNormalizePseudoElement(v) {
+    if (v === undefined || v === null) return null;
+    var s = String(v).trim();
+    var m = /^::([a-zA-Z-][\w-]*)$/.exec(s);
+    if (!m) throw _zwPseudoSyntaxError("Invalid pseudo-element selector '" + s + "'");
+    var name = m[1].toLowerCase();
+    var allowed = {
+      before: 1, after: 1, marker: 1, placeholder: 1, 'file-selector-button': 1,
+      backdrop: 1, 'first-line': 1, 'first-letter': 1, selection: 1,
+      'details-content': 1, 'target-text': 1, 'spelling-error': 1,
+      'grammar-error': 1, 'search-text': 1,
+    };
+    if (!allowed[name]) throw _zwPseudoSyntaxError("Invalid pseudo-element selector '" + s + "'");
+    return '::' + name;
+  }
+
   // EffectTiming 默认值（KeyframeEffectOptions / OptionalEffectTiming）。
   function _zwEffBaseTiming() {
     return {
@@ -25944,22 +26092,61 @@
   function _zwEffParseOptions(options, target) {
     var t = _zwEffBaseTiming();
     t.composite = 'replace';
+    t.iterationComposite = 'replace';
     if (target != null) t.target = target;
+    function _numNonNeg(v, label, allowInf, allowNeg) {
+      var n = Number(v);
+      if (isNaN(n) || n === -Infinity || (!allowNeg && n < 0) || (!allowInf && n === Infinity)) {
+        throw new TypeError('Invalid ' + label + ' value');
+      }
+      return n;
+    }
+    function _dur(v) {
+      if (typeof v === 'string') {
+        if (v !== 'auto') throw new TypeError('Invalid duration');
+        return 'auto';
+      }
+      var n = Number(v);
+      if (isNaN(n) || n === -Infinity || n < 0) throw new TypeError('Invalid duration');
+      return n;
+    }
     if (options != null) {
       if (typeof options === 'number') {
-        t.duration = options;
+        t.duration = _dur(options);
       } else if (typeof options === 'object') {
-        if (options.delay != null) t.delay = Number(options.delay);
-        if (options.endDelay != null) t.endDelay = Number(options.endDelay);
-        if (options.fill != null) t.fill = String(options.fill);
-        if (options.iterationStart != null) t.iterationStart = Number(options.iterationStart);
-        if (options.iterations != null) t.iterations = Number(options.iterations);
-        if (options.duration != null) t.duration = (options.duration === 'auto') ? 'auto' : Number(options.duration);
-        if (options.direction != null) t.direction = String(options.direction);
-        if (options.easing != null) t.easing = String(options.easing);
-        if (options.composite != null) t.composite = String(options.composite);
-        if (options.iterationComposite != null) t.iterationComposite = String(options.iterationComposite);
-        if (options.pseudoElement != null) t.pseudoElement = String(options.pseudoElement);
+        if (options.delay !== undefined) t.delay = _numNonNeg(options.delay, 'delay', false, true);
+        if (options.endDelay !== undefined) t.endDelay = _numNonNeg(options.endDelay, 'endDelay', false, true);
+        if (options.fill !== undefined) {
+          var fill = String(options.fill);
+          if (['none', 'forwards', 'backwards', 'both', 'auto'].indexOf(fill) < 0) throw new TypeError('Invalid fill');
+          t.fill = fill;
+        }
+        if (options.iterationStart !== undefined) t.iterationStart = _numNonNeg(options.iterationStart, 'iterationStart', false, false);
+        if (options.iterations !== undefined) t.iterations = _numNonNeg(options.iterations, 'iterations', true, false);
+        if (options.duration !== undefined) t.duration = _dur(options.duration);
+        if (options.direction !== undefined) {
+          var dir = String(options.direction);
+          if (['normal', 'reverse', 'alternate', 'alternate-reverse'].indexOf(dir) < 0) throw new TypeError('Invalid direction');
+          t.direction = dir;
+        }
+        if (options.easing !== undefined) {
+          var ea = _zwCanonicalEasing(String(options.easing));
+          if (ea === null) throw new TypeError("Invalid easing '" + String(options.easing) + "'");
+          t.easing = ea;
+        }
+        if (options.composite !== undefined) {
+          var cp = String(options.composite);
+          if (!_zwIsValidComposite(cp, false)) throw new TypeError("Invalid composite '" + cp + "'");
+          t.composite = cp;
+        }
+        if (options.iterationComposite !== undefined) {
+          var ic = String(options.iterationComposite);
+          if (ic !== 'replace' && ic !== 'accumulate') throw new TypeError('Invalid iterationComposite');
+          t.iterationComposite = ic;
+        }
+        if (options.pseudoElement !== undefined && options.pseudoElement !== null) t.pseudoElement = _zwNormalizePseudoElement(options.pseudoElement);
+      } else if (typeof options !== 'undefined') {
+        throw new TypeError('Invalid KeyframeEffect options');
       }
     }
     return t;
@@ -25987,77 +26174,86 @@
     var localTime = null;
     var anim = t._animation || null;
     if (anim && anim.currentTime != null) {
-      // CSS 动画槽位 startTime 为 timeline 秒、currentTime 为毫秒（shim 约定）——
-      // localTime 统一毫秒口径；构造 Animation 依调用方单位原样。
-      var st = anim.startTime;
-      if (st != null && anim._zwTlSec) st = st * 1000;
-      localTime = anim.currentTime - (st == null ? 0 : st);
-    }
-
-    // §4.9.2 active time：before/after 相位仅 fill backwards/forwards/both 提供
-    // activeTime（0 / activeDuration），fill none → null（progress 随之 null——
-    // assert_phase 以「fill none 下 progress 是否 null」判相位）。
-    var activeTime = null;
-    if (localTime !== null) {
-      if (localTime < t.delay) {
-        if (fill === 'backwards' || fill === 'both') activeTime = 0;
-      } else if (localTime < t.delay + activeDuration) {
-        activeTime = localTime - t.delay;
+      // CSS 动画槽位 startTime 为 timeline 秒、currentTime 为毫秒（shim 约定）；
+      // 普通 Animation 的 local time 即 animation.currentTime（无需再减 startTime）。
+      if (anim._zwTlSec) {
+        var st = anim.startTime;
+        if (st != null) st = st * 1000;
+        localTime = anim.currentTime - (st == null ? 0 : st);
       } else {
-        if (fill === 'forwards' || fill === 'both') activeTime = activeDuration;
+        localTime = anim.currentTime;
       }
     }
 
-    // §4.9.3 overall progress 统一模型：before→iterationStart / active→
-    // activeTime/duration + iterationStart / after→iterationStart + iterations
-    //（零时长无 active 相位——activeDuration 0 时 localTime ≥ delay 即 after）；
-    // §4.9.3 整数 overall progress 的迭代进度为 1（边界）；§4.9.4 current
-    // iteration：after 相位 = ceil(iterationStart + iterations) − 1（无限迭代 →
-    // Infinity），迭代数 0 → iterationStart 取整，active 相位 = floor(overall)。
+    // §4.9.2 相位边界按 endTime 裁剪后的活动区间计算；负 playbackRate 时
+    // 起始边界归属 before、活动末端归属 active。
+    var negRate = !!(anim && Number(anim.playbackRate) < 0);
+    var beforeActive = Math.max(Math.min(t.delay, endTime), 0);
+    var activeAfter = Math.max(Math.min(t.delay + activeDuration, endTime), 0);
+    var isBefore = false;
+    var isAfter = false;
+    if (localTime !== null) {
+      if (negRate ? localTime <= beforeActive : localTime < beforeActive) isBefore = true;
+      else if (negRate ? localTime > activeAfter : localTime >= activeAfter) isAfter = true;
+    }
+
+    // §4.7.2 active time：before/after 相位仅 fill backwards/forwards/both 提供
+    // activeTime，fill none → null（progress 随之 null）。
+    var activeTime = null;
+    if (localTime !== null) {
+      if (isBefore) {
+        if (fill === 'backwards' || fill === 'both') activeTime = Math.max(localTime - t.delay, 0);
+      } else if (isAfter) {
+        if (fill === 'forwards' || fill === 'both') {
+          activeTime = Math.max(Math.min(localTime - t.delay, activeDuration), 0);
+        }
+      } else {
+        activeTime = localTime - t.delay;
+      }
+    }
+
+    // §4.7.3–§4.7.7 overall/simple/current iteration/directed/transformed progress。
     var progress = null;
     var currentIteration = null;
     if (activeTime !== null) {
       var overall;
-      var isAfter = (localTime >= t.delay + activeDuration);
-      if (localTime < t.delay) {
-        overall = t.iterationStart;
-      } else if (isAfter) {
-        overall = t.iterationStart + t.iterations;
-      } else {
-        overall = (activeTime / duration) + t.iterationStart;
-      }
-      if (isAfter && iterations === Infinity) {
-        // 无限迭代 after 相位极限：进度 1、迭代索引 Infinity（零时长无限迭代页）。
-        progress = 1;
-        currentIteration = Infinity;
-      } else {
-        var idx = Math.floor(overall);
-        var frac = overall - idx;
-        var directed = frac;
-        var dir = t.direction;
-        if (dir === 'reverse') {
-          directed = 1 - frac;
-        } else if (dir === 'alternate' || dir === 'alternate-reverse') {
-          var even = (idx % 2 === 0);
-          if (dir === 'alternate') directed = even ? frac : 1 - frac;
-          else directed = even ? 1 - frac : frac;
-        }
-        progress = (frac === 0 && overall > 0) ? 1 : directed;
-        if (isAfter) {
-          if (iterations === 0) currentIteration = Math.floor(t.iterationStart);
-          else currentIteration = Math.ceil(t.iterationStart + iterations) - 1;
-        } else {
-          currentIteration = idx;
-        }
-      }
-    }
+      if (duration === 0) overall = isBefore ? 0 : iterations;
+      else overall = activeTime / duration;
+      overall = overall + t.iterationStart;
 
+      var simple;
+      if (overall === Infinity) simple = t.iterationStart % 1;
+      else simple = overall % 1;
+      if (simple === 0 && !isBefore && activeTime === activeDuration && iterations !== 0) {
+        simple = 1;
+      }
+
+      if (isAfter && iterations === Infinity) currentIteration = Infinity;
+      else if (simple === 1) currentIteration = Math.floor(overall) - 1;
+      else currentIteration = Math.floor(overall);
+
+      var currentDir = 'forwards';
+      var dir = t.direction;
+      if (dir === 'reverse') currentDir = 'reverse';
+      else if (dir === 'alternate' || dir === 'alternate-reverse') {
+        var d = currentIteration;
+        if (d === Infinity) currentDir = 'forwards';
+        else {
+          if (dir === 'alternate-reverse') d = d + 1;
+          currentDir = (d % 2 === 0) ? 'forwards' : 'reverse';
+        }
+      }
+      var directed = (currentDir === 'forwards') ? simple : (1 - simple);
+      var beforeFlag = (isBefore && currentDir === 'forwards') ||
+        (isAfter && currentDir === 'reverse');
+      progress = _zwEvalEasing(t.easing, directed, beforeFlag);
+    }
     // §4.9.2 相位命名。
     var phase;
     if (localTime === null) phase = 'idle';
-    else if (localTime < t.delay) phase = 'before';
-    else if (localTime < t.delay + activeDuration) phase = 'active';
-    else phase = 'after';
+    else if (isBefore) phase = 'before';
+    else if (isAfter) phase = 'after';
+    else phase = 'active';
 
     return {
       startTime: anim ? (anim.startTime == null ? 0 : anim.startTime) : 0,
@@ -26081,7 +26277,10 @@
   //   ∈ {replace,add,accumulate,auto}——校验在**全部属性读取之后**统一抛 TypeError
   //   （processing-002「All properties were read before throwing」断言）
   var _zwAnimatableProps = {
-    'accent-color': 1,
+    'accent-color': 1, 'align-content': 1,
+    'border': 1, 'border-top': 1, 'border-right': 1, 'border-bottom': 1, 'border-left': 1,
+    'box-shadow': 1,
+    'background': 1, 'border-image': 1, 'flex-flow': 1, 'text-emphasis-position': 1,
     'background-color': 1, 'background-position': 1, 'background-size': 1,
     'block-size': 1, 'border-block-color': 1, 'border-block-end-color': 1,
     'border-block-end-width': 1, 'border-block-start-color': 1,
@@ -26098,11 +26297,12 @@
     'border-top-color': 1, 'border-top-left-radius': 1,
     'border-top-right-radius': 1, 'border-top-width': 1, 'border-width': 1,
     'bottom': 1, 'caret-color': 1, 'clip': 1, 'clip-path': 1, 'color': 1,
+    'display': 1,
     'column-count': 1, 'column-gap': 1, 'column-rule': 1, 'column-rule-color': 1,
     'column-rule-width': 1, 'column-width': 1, 'fill': 1, 'fill-opacity': 1,
     'filter': 1, 'flex': 1, 'flex-basis': 1, 'flex-grow': 1, 'flex-shrink': 1,
     'float': 0, 'font-size': 0, 'font-size-adjust': 1, 'font-stretch': 1,
-    'font-weight': 1, 'height': 1, 'inline-size': 1, 'inset': 1,
+    'font-style': 1, 'font-weight': 1, 'height': 1, 'inline-size': 1, 'inset': 1,
     'inset-block': 1, 'inset-block-end': 1, 'inset-block-start': 1,
     'inset-inline': 1, 'inset-inline-end': 1, 'inset-inline-start': 1,
     'left': 1, 'letter-spacing': 1, 'line-height': 1, 'margin': 1,
@@ -26133,44 +26333,188 @@
   };
 
   function _zwIsAnimatableProp(prop) {
+    if (typeof prop === 'string' && prop.slice(0, 2) === '--') return true;
     var v = _zwAnimatableProps[prop];
     if (v !== undefined) return !!v;
     var kebab = (typeof _stylePropName === 'function') ? _stylePropName(prop) : prop;
     return !!_zwAnimatableProps[kebab];
   }
 
-  function _zwIsValidEasing(e) {
-    if (typeof e !== 'string') return false;
-    var s = e.trim();
-    if (s === 'linear' || s === 'ease' || s === 'ease-in' || s === 'ease-out'
-      || s === 'ease-in-out' || s === 'step-start' || s === 'step-end') return true;
-    var m = s.match(/^cubic-bezier\(([^)]*)\)$/);
+  function _zwDecodeCssEscapes(str) {
+    return String(str).replace(/\\([0-9a-fA-F]{1,6})(?:\r\n|[ \t\r\n\f])?|\\([^\r\n\f0-9a-fA-F])/g,
+      function (m, hex, ch) {
+        if (hex) {
+          var cp = parseInt(hex, 16);
+          if (!cp || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return '\uFFFD';
+          try { return String.fromCodePoint(cp); } catch (_e) { return '\uFFFD'; }
+        }
+        return ch;
+      });
+  }
+  function _zwCanonicalEasing(e) {
+    if (typeof e !== 'string') return null;
+    var s = _zwDecodeCssEscapes(e).replace(/\/\*[\s\S]*?\*\//g, ' ').trim().toLowerCase();
+    if (!s) return null;
+    if (s === 'linear' || s === 'ease' || s === 'ease-in' || s === 'ease-out' || s === 'ease-in-out') return s;
+    if (s === 'step-start') return 'steps(1, start)';
+    if (s === 'step-end') return 'steps(1)';
+    var m = /^cubic-bezier\(([^()]*)\)$/.exec(s);
     if (m) {
       var parts = m[1].split(',');
-      if (parts.length !== 4) return false;
-      var x1 = Number(parts[0].trim());
-      var x2 = Number(parts[2].trim());
-      var y1 = Number(parts[1].trim());
-      var y2 = Number(parts[3].trim());
-      return !(isNaN(x1) || isNaN(x2) || isNaN(y1) || isNaN(y2))
-        && x1 >= 0 && x1 <= 1 && x2 >= 0 && x2 <= 1;
+      if (parts.length !== 4) return null;
+      var nums = [];
+      for (var i = 0; i < 4; i++) {
+        var raw = parts[i].trim();
+        if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(raw)) return null;
+        var n = Number(raw);
+        if (!isFinite(n)) return null;
+        nums.push(n);
+      }
+      if (nums[0] < 0 || nums[0] > 1 || nums[2] < 0 || nums[2] > 1) return null;
+      return 'cubic-bezier(' + nums.join(', ') + ')';
     }
-    m = s.match(/^steps\(([^)]*)\)$/);
+    m = /^steps\(([^()]*)\)$/.exec(s);
     if (m) {
       var sp = m[1].split(',');
-      var n = Number(sp[0].trim());
-      if (sp.length > 2) return false;
-      if (!(n >= 1)) return false;
-      if (sp.length === 2) {
-        var kw = sp[1].trim();
-        if (kw !== 'jump-start' && kw !== 'jump-end' && kw !== 'jump-none'
-          && kw !== 'jump-both' && kw !== 'start' && kw !== 'end') return false;
-      }
-      return true;
+      if (sp.length > 2) return null;
+      var nr = sp[0].trim();
+      if (!/^[+-]?\d+$/.test(nr)) return null;
+      var n = Number(nr);
+      if (!(n >= 1)) return null;
+      var kw = sp.length === 2 ? sp[1].trim() : 'end';
+      if (kw === 'end' || kw === 'jump-end') return 'steps(' + n + ')';
+      if (kw === 'start' || kw === 'jump-start') return 'steps(' + n + ', start)';
+      if (kw === 'jump-none') { if (n < 2) return null; return 'steps(' + n + ', jump-none)'; }
+      if (kw === 'jump-both') return 'steps(' + n + ', jump-both)';
+      return null;
     }
-    m = s.match(/^linear\(([^)]*)\)$/);
-    if (m) return m[1].trim().length > 0;
-    return false;
+    m = /^linear\(([^()]*)\)$/.exec(s);
+    if (m) {
+      var inner = m[1].trim();
+      if (!inner || /(?:^|,)\s*(?:,|$)/.test(inner)) return null;
+      return 'linear(' + inner.replace(/\s*,\s*/g, ', ') + ')';
+    }
+    return null;
+  }
+  function _zwIsValidEasing(e) { return _zwCanonicalEasing(e) !== null; }
+  function _zwCubicBezier(x, x1, y1, x2, y2) {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    var xForT = function (t) { var omt = 1 - t; return 3 * omt * omt * t * x1 + 3 * omt * t * t * x2 + t * t * t; };
+    var yForT = function (t) { var omt = 1 - t; return 3 * omt * omt * t * y1 + 3 * omt * t * t * y2 + t * t * t; };
+    var lo = 0, hi = 1;
+    for (var i = 0; i < 40; i++) {
+      var mid = (lo + hi) / 2;
+      if (x < xForT(mid)) hi = mid; else lo = mid;
+    }
+    return yForT((lo + hi) / 2);
+  }
+  function _zwEvalLinearEasing(inner, p) {
+    // css-easing-2 §linear-easing-function
+    var chunks = String(inner).split(',');
+    var stops = [];
+    for (var i = 0; i < chunks.length; i++) {
+      var toks = chunks[i].replace(/^\s+|\s+$/g, '').split(/\s+/);
+      var out = null, pos = [];
+      for (var ti = 0; ti < toks.length; ti++) {
+        var tk = toks[ti];
+        if (!tk) continue;
+        if (/%$/.test(tk)) {
+          var pn = parseFloat(tk);
+          if (isNaN(pn)) return p;
+          pos.push(pn / 100);
+        } else {
+          var on = Number(tk);
+          if (!isFinite(on)) return p;
+          out = on;
+        }
+      }
+      if (pos.length > 2) return p;
+      if (out === null) out = stops.length ? stops[stops.length - 1].out : 0;
+      stops.push({ out: out, pos: pos });
+    }
+    var n = stops.length;
+    if (!n) return p;
+    if (n === 1) return stops[0].out;
+    function _pair(st, def) {
+      if (!st.pos.length) st.pos = [def, def];
+      else if (st.pos.length === 1) st.pos = [st.pos[0], st.pos[0]];
+    }
+    _pair(stops[0], 0);
+    _pair(stops[n - 1], 1);
+    var i = 0;
+    while (i < n) {
+      if (stops[i].pos.length) { i++; continue; }
+      var j = i;
+      while (j < n && !stops[j].pos.length) j++;
+      var start = stops[i - 1].pos[stops[i - 1].pos.length - 1];
+      var end = stops[j].pos[0];
+      var count = j - i + 1;
+      for (var k = i; k < j; k++) {
+        var q = start + (end - start) * (k - i + 1) / count;
+        stops[k].pos = [q, q];
+      }
+      i = j;
+    }
+    if (p <= stops[0].pos[0]) return stops[0].out;
+    for (i = 0; i < n; i++) {
+      var st = stops[i];
+      if (st.pos.length === 2 && st.pos[0] !== st.pos[1] &&
+          p >= st.pos[0] && p <= st.pos[1]) return st.out;
+      if (i === n - 1) break;
+      var curEnd = st.pos[st.pos.length - 1];
+      var nextStart = stops[i + 1].pos[0];
+      if (p >= curEnd && p <= nextStart) {
+        if (nextStart <= curEnd) return stops[i + 1].out;
+        var t = (p - curEnd) / (nextStart - curEnd);
+        return st.out + (stops[i + 1].out - st.out) * t;
+      }
+    }
+    return stops[n - 1].out;
+  }
+  function _zwEvalEasing(e, p, beforeFlag) {
+    var s = _zwCanonicalEasing(typeof e === 'string' ? e : 'linear') || 'linear';
+    if (s === 'linear') return p;
+    if (s.indexOf('linear(') === 0) {
+      return _zwEvalLinearEasing(s.slice(7, -1), p);
+    }
+    if (s === 'ease') return _zwCubicBezier(p, 0.25, 0.1, 0.25, 1);
+    if (s === 'ease-in') return _zwCubicBezier(p, 0.42, 0, 1, 1);
+    if (s === 'ease-out') return _zwCubicBezier(p, 0, 0, 0.58, 1);
+    if (s === 'ease-in-out') return _zwCubicBezier(p, 0.42, 0, 0.58, 1);
+    var m = /^cubic-bezier\(([^()]*)\)$/.exec(s);
+    if (m) {
+      var ns = m[1].split(',').map(function (v) { return Number(v.trim()); });
+      if (ns.length === 4) return _zwCubicBezier(p, ns[0], ns[1], ns[2], ns[3]);
+    }
+    m = /^steps\((\d+)(?:,\s*(start|end|jump-start|jump-end|jump-none|jump-both))?\)$/.exec(s);
+    if (m) {
+      // css-easing-2 §step-easing-functions
+      var n = Number(m[1]), kw = m[2] || 'end';
+      if (!(n >= 1)) return p;
+      var jumps = n;
+      if (kw === 'jump-none') jumps = n - 1;
+      else if (kw === 'jump-both') jumps = n + 1;
+      var scaled = p * n;
+      var step = Math.floor(scaled);
+      if (kw === 'start' || kw === 'jump-start' || kw === 'jump-both') step += 1;
+      if (beforeFlag && scaled === Math.floor(scaled)) step -= 1;
+      if (p >= 0 && step < 0) step = 0;
+      if (p <= 1 && step > jumps) step = jumps;
+      return step / jumps;
+    }
+    return p;
+  }
+
+  function _zwParseOffsetValue(v) {
+    if (v === null || v === undefined) return null;
+    if (typeof v === 'number') return v;
+    var s = String(v).trim();
+    var m = /^calc\(([\s\S]*)\)$/i.exec(s);
+    if (m) s = m[1].trim();
+    if (/^[+-]?(?:\d+\.?\d*|\.\d+)%$/.test(s)) return Number(s.slice(0, -1)) / 100;
+    if (/^[+-]?(?:\d+\.?\d*|\.\d+)$/.test(s)) return Number(s);
+    return NaN;
   }
 
   function _zwIsValidComposite(v, allowAuto) {
@@ -26180,149 +26524,255 @@
   // 关键帧解析（§5.4.15 normalize）：数组形态（每项属性 dict + 可选 offset/easing/
   // composite）与 property-indexed 形态（属性 → 数组）统一展开为关键帧序列，
   // offset 缺席按均分补 computedOffset；纯 offset/easing/composite 元键不落属性。
+  function _zwKfComputedOffsets(out) {
+    var n = out.length;
+    if (n === 0) return;
+    var prevIdx = -1, prevOff = 0;
+    for (var i = 0; i < n; i++) {
+      var off = out[i].offset;
+      if (off === null || off === undefined) continue;
+      out[i].computedOffset = off;
+      if (prevIdx < 0) {
+        for (var j = 0; j < i; j++) out[j].computedOffset = off * (j / i);
+      } else {
+        var gap = i - prevIdx;
+        for (var j2 = prevIdx + 1; j2 < i; j2++) out[j2].computedOffset = prevOff + (off - prevOff) * ((j2 - prevIdx) / gap);
+      }
+      prevIdx = i; prevOff = off;
+    }
+    if (prevIdx < 0) {
+      for (var k = 0; k < n; k++) out[k].computedOffset = (n === 1) ? 1 : k / (n - 1);
+    } else {
+      var tailGap = (n - 1) - prevIdx;
+      for (var k2 = prevIdx + 1; k2 < n; k2++) {
+        out[k2].computedOffset = prevOff + (1 - prevOff) * ((k2 - prevIdx) / Math.max(tailGap, 1));
+      }
+    }
+  }
+  function _zwKfSerializeValue(prop, val) {
+    var s = String(val);
+    var t = s.replace(/^\s+|\s+$/g, '');
+    var m = /^(rgba?|hsla?)\(([^()]*)\)$/i.exec(t);
+    if (m && t.indexOf(',') >= 0) {
+      var parts = m[2].split(',');
+      for (var i = 0; i < parts.length; i++) parts[i] = parts[i].replace(/^\s+|\s+$/g, '');
+      s = m[1].toLowerCase() + '(' + parts.join(', ') + ')';
+    }
+    return s;
+  }
+  function _zwKfValueValid(prop, val) {
+    if (val === null || val === undefined) return false;
+    var str = String(val);
+    if (str === 'invalid') return false;
+    var cssProp = prop;
+    if (typeof prop === 'string' && prop.slice(0, 2) === '--') return true;
+    if (typeof globalThis.__zw_validate_decl_value === 'function') {
+      try {
+        if (typeof _stylePropName === 'function') cssProp = _stylePropName(prop);
+        else if (typeof _zwStylePropName === 'function') cssProp = _zwStylePropName(prop);
+      } catch (_eVp) { cssProp = prop; }
+      if (str.indexOf('var(') < 0 && str.indexOf('env(') < 0) {
+        try { if (globalThis.__zw_validate_decl_value(String(cssProp), str) === 'false') return false; } catch (_eVv) {}
+      }
+    }
+    return true;
+  }
   function _zwKfNormalize(keyframes) {
     var out = [];
-    var i;
-    var j;
-    var prop;
     var pendingError = null;
     if (keyframes == null) return out;
-    if (Array.isArray(keyframes)) {
-      var _lastOff = -1;
-      for (i = 0; i < keyframes.length; i++) {
-        var src = (keyframes[i] && typeof keyframes[i] === 'object') ? keyframes[i] : {};
-        var kf = { offsets: null };
-        for (prop in src) {
-          if (!Object.prototype.hasOwnProperty.call(src, prop)) continue;
-          if (prop === 'offset' || prop === 'easing' || prop === 'composite') continue;
-          if (!_zwIsAnimatableProp(prop)) continue;
-          kf[prop] = String(src[prop]);
+    function _validateEasing(e) {
+      var c = _zwCanonicalEasing(e);
+      if (c === null) { pendingError = pendingError || new TypeError("easing '" + String(e) + "' is not a valid easing function"); return String(e); }
+      return c;
+    }
+    function _validateComposite(c, allowAuto) {
+      var s = String(c);
+      if (!_zwIsValidComposite(s, allowAuto)) { pendingError = pendingError || new TypeError("composite '" + s + "' is not valid"); }
+      return s;
+    }
+    var _isArray = Array.isArray(keyframes);
+    var _iterFn = null;
+    if (!_isArray && keyframes && (typeof keyframes === 'object' || typeof keyframes === 'function')
+        && typeof Symbol === 'function' && Symbol.iterator) {
+      _iterFn = keyframes[Symbol.iterator];
+    }
+    if (_isArray || (_iterFn !== undefined && _iterFn !== null)) {
+      var seqList;
+      if (_isArray) {
+        seqList = keyframes;
+      } else {
+        if (typeof _iterFn !== 'function') throw new TypeError('Keyframes iterator is not a function');
+        var iterObj = _iterFn.call(keyframes);
+        if (iterObj === null || (typeof iterObj !== 'object' && typeof iterObj !== 'function')) {
+          throw new TypeError('Keyframes iterator did not return an object');
         }
-        kf.offset = (src.offset == null) ? null : Number(src.offset);
-        if (kf.offset != null && (isNaN(kf.offset) || kf.offset < 0 || kf.offset > 1)) {
-          pendingError = pendingError || new TypeError('offset must be in the range [0, 1]');
-        } else if (kf.offset != null) {
-          // https://drafts.csswg.org/web-animations-1/#processing-a-keyframes-argument
-          // Non-null offsets must be loosely sorted in ascending order.
-          if (kf.offset < _lastOff) {
-            pendingError = pendingError || new TypeError('Keyframes are not loosely sorted by offset');
-          } else {
-            _lastOff = kf.offset;
+        var nextFn = iterObj.next;
+        if (typeof nextFn !== 'function') throw new TypeError('Iterator has no next method');
+        seqList = [];
+        while (true) {
+          var step = nextFn.call(iterObj);
+          if (step === null || (typeof step !== 'object' && typeof step !== 'function')) {
+            throw new TypeError('Iterator result is not an object');
           }
+          if (step.done) break;
+          var item = step.value;
+          if (item === undefined || item === null) item = {};
+          else if (typeof item !== 'object') throw new TypeError('Keyframe is not an object');
+          seqList.push(item);
         }
-        kf.computedOffset = (kf.offset == null || isNaN(kf.offset)) ? null : kf.offset;
-        kf.easing = (src.easing != null) ? String(src.easing) : 'linear';
-        kf.composite = (src.composite != null) ? String(src.composite) : 'auto';
-        if (!_zwIsValidEasing(kf.easing)) {
-          pendingError = pendingError || new TypeError("easing '" + kf.easing + "' is not a valid easing function");
+      }
+      var lastOff = -1;
+      for (var i = 0; i < seqList.length; i++) {
+        var src = seqList[i];
+        if (src === null || src === undefined) src = {};
+        else if (typeof src !== 'object') throw new TypeError('Keyframe is not an object');
+        var kf = { offset: null, easing: 'linear', composite: 'auto' };
+        var ownKeys = Object.keys(src);
+        var keySet = {};
+        for (var ki = 0; ki < ownKeys.length; ki++) keySet[ownKeys[ki]] = true;
+        // Web Animations §6.6.3：先按规范顺序读取 composite/easing/offset，
+        // 其余属性按 Unicode codepoint 升序读取。
+        if (keySet.composite) {
+          var cv = src.composite;
+          kf.composite = cv === undefined ? 'auto' : _validateComposite(cv, true);
         }
-        if (!_zwIsValidComposite(kf.composite, true)) {
-          pendingError = pendingError || new TypeError("composite '" + kf.composite + "' is not valid");
+        if (keySet.easing) {
+          var ev = src.easing;
+          kf.easing = ev === undefined || ev === null ? 'linear' : _validateEasing(String(ev));
+        }
+        if (keySet.offset) {
+          var off = _zwParseOffsetValue(src.offset);
+          if (off !== null && (isNaN(off) || off < 0 || off > 1)) {
+            pendingError = pendingError || new TypeError('offset must be in the range [0, 1]');
+            off = null;
+          } else if (off !== null) {
+            if (off < lastOff) pendingError = pendingError || new TypeError('Keyframes are not loosely sorted by offset');
+            else lastOff = off;
+          }
+          kf.offset = off;
+        }
+        var otherKeys = [];
+        for (var oi = 0; oi < ownKeys.length; oi++) {
+          var ok = ownKeys[oi];
+          if (ok === 'composite' || ok === 'easing' || ok === 'offset' || ok === 'computedOffset') continue;
+          otherKeys.push(ok);
+        }
+        otherKeys.sort();
+        for (var ki2 = 0; ki2 < otherKeys.length; ki2++) {
+          var prop = otherKeys[ki2];
+          if (!_zwIsAnimatableProp(prop)) continue;
+          var val = src[prop];
+          if (val === null || val === undefined) continue;
+          if (typeof val === 'object' || typeof val === 'function' || typeof val === 'symbol') continue;
+          kf[prop] = _zwKfSerializeValue(prop, val);
         }
         out.push(kf);
       }
-    } else if (typeof keyframes === 'object') {
+      if (pendingError) { out.length = 0; throw pendingError; }
+      _zwKfComputedOffsets(out);
+      return out;
+    }
+    if (typeof keyframes === 'object') {
       var spans = 0;
-      for (prop in keyframes) {
-        if (!Object.prototype.hasOwnProperty.call(keyframes, prop)) continue;
-        if (prop === 'offset' || prop === 'easing' || prop === 'composite') continue;
-        if (!_zwIsAnimatableProp(prop)) continue;
-        if (Array.isArray(keyframes[prop]) && keyframes[prop].length > spans) {
-          spans = keyframes[prop].length;
-        } else if (!Array.isArray(keyframes[prop])) {
-          spans = Math.max(spans, 1);
+      var _zwPropVals = {};
+      for (var p in keyframes) {
+        if (!Object.prototype.hasOwnProperty.call(keyframes, p)) continue;
+        if (p === 'offset' || p === 'easing' || p === 'composite') continue;
+        if (!_zwIsAnimatableProp(p)) continue;
+        var v = keyframes[p];
+        _zwPropVals[p] = v;
+        if (Array.isArray(v)) { if (v.length > spans) spans = v.length; }
+        else spans = Math.max(spans, 1);
+      }
+      var rawEasing = keyframes.easing;
+      var easyList = null, scalarEasing = null;
+      if (Array.isArray(rawEasing)) {
+        easyList = [];
+        for (var ei = 0; ei < rawEasing.length; ei++) {
+          easyList.push(rawEasing[ei] === undefined || rawEasing[ei] === null ? 'linear' : _validateEasing(String(rawEasing[ei])));
+        }
+      } else if (rawEasing !== undefined && rawEasing !== null) {
+        scalarEasing = _validateEasing(String(rawEasing));
+      }
+      var hasCompProp = Object.prototype.hasOwnProperty.call(keyframes, 'composite') && keyframes.composite !== undefined;
+      var rawComp = keyframes.composite;
+      var compList = null, scalarComp = null;
+      if (hasCompProp) {
+        if (Array.isArray(rawComp)) {
+          compList = [];
+          for (var ci = 0; ci < rawComp.length; ci++) compList.push(_validateComposite(rawComp[ci], true));
+        } else {
+          scalarComp = _validateComposite(rawComp, true);
         }
       }
-      if (spans === 0) spans = 1;
-      var offsets = Array.isArray(keyframes.offset) ? keyframes.offset : null;
-      var easings = Array.isArray(keyframes.easing) ? keyframes.easing : null;
-      var composites = Array.isArray(keyframes.composite) ? keyframes.composite : null;
-      for (i = 0; i < spans; i++) {
-        var k2 = {};
-        for (prop in keyframes) {
-          if (!Object.prototype.hasOwnProperty.call(keyframes, prop)) continue;
-          if (prop === 'offset' || prop === 'easing' || prop === 'composite') continue;
-          if (!_zwIsAnimatableProp(prop)) continue;
-          var v = keyframes[prop];
-          if (Array.isArray(v)) {
-            var item = v[Math.min(i, v.length - 1)];
-            if (item === null || (typeof item !== 'string' && typeof item !== 'number')) {
-              pendingError = pendingError || new TypeError('keyframe property values must be strings or numbers');
-              item = '';
-            }
-            k2[prop] = String(item);
+      if (spans === 0) {
+        if (pendingError) throw pendingError;
+        return out;
+      }
+      var hasExplicitOffsets = false;
+      var offsets = null;
+      if (Array.isArray(keyframes.offset)) {
+        if (keyframes.offset.length > 0) hasExplicitOffsets = true;
+        offsets = keyframes.offset;
+      } else if (keyframes.offset !== undefined && keyframes.offset !== null) {
+        hasExplicitOffsets = true;
+        offsets = [keyframes.offset];
+      }
+      for (var fi = 0; fi < spans; fi++) out.push({ offset: null, easing: 'linear', composite: 'auto' });
+      function _applyPropFrame(frame, propName, chosen) {
+        if (chosen === null || chosen === undefined) return;
+        if (!_zwKfValueValid(propName, chosen)) return;
+        frame[propName] = _zwKfSerializeValue(propName, chosen);
+      }
+      for (var prop2 in keyframes) {
+        if (!Object.prototype.hasOwnProperty.call(keyframes, prop2)) continue;
+        if (prop2 === 'offset' || prop2 === 'easing' || prop2 === 'composite') continue;
+        if (!_zwIsAnimatableProp(prop2)) continue;
+        var pv = _zwPropVals[prop2];
+        if (Array.isArray(pv)) {
+          var mlen = pv.length;
+          if (mlen === 0) continue;
+          if (hasExplicitOffsets) {
+            for (var ai = 0; ai < spans && ai < mlen; ai++) _applyPropFrame(out[ai], prop2, pv[ai]);
+          } else if (mlen === spans) {
+            for (var aj = 0; aj < spans; aj++) _applyPropFrame(out[aj], prop2, pv[aj]);
+          } else if (mlen === 1) {
+            for (var ak = 0; ak < spans; ak++) _applyPropFrame(out[ak], prop2, pv[0]);
           } else {
-            if (v === null || (typeof v !== 'string' && typeof v !== 'number')) {
-              pendingError = pendingError || new TypeError('keyframe property values must be strings or numbers');
-              v = '';
+            for (var al = 0; al < mlen; al++) {
+              var targetIdx = (spans === 1) ? 0 : Math.round(al * (spans - 1) / (mlen - 1));
+              if (targetIdx < 0) targetIdx = 0;
+              if (targetIdx >= spans) targetIdx = spans - 1;
+              _applyPropFrame(out[targetIdx], prop2, pv[al]);
             }
-            k2[prop] = String(v);
           }
+        } else {
+          if (hasExplicitOffsets) _applyPropFrame(out[0], prop2, pv);
+          else for (var am = 0; am < spans; am++) _applyPropFrame(out[am], prop2, pv);
         }
-        var off = offsets ? offsets[i] : null;
-        if (off === undefined) off = null;
-        k2.offset = (off == null) ? null : Number(off);
-        if (k2.offset != null && (isNaN(k2.offset) || k2.offset < 0 || k2.offset > 1)) {
+      }
+      var lastOff2 = -1;
+      for (var fj = 0; fj < spans; fj++) {
+        var k2 = out[fj];
+        var off2 = null;
+        if (offsets && fj < offsets.length) off2 = _zwParseOffsetValue(offsets[fj]);
+        if (off2 !== null && (isNaN(off2) || off2 < 0 || off2 > 1)) {
           pendingError = pendingError || new TypeError('offset must be in the range [0, 1]');
+          off2 = null;
+        } else if (off2 !== null) {
+          if (off2 < lastOff2) pendingError = pendingError || new TypeError('Keyframes are not loosely sorted by offset');
+          else lastOff2 = off2;
         }
-        k2.computedOffset = (k2.offset == null || isNaN(k2.offset)) ? null : k2.offset;
-        var ea = easings ? easings[i] : undefined;
-        if (ea === undefined || ea === null) ea = 'linear';
-        k2.easing = String(ea);
-        if (!_zwIsValidEasing(k2.easing)) {
-          pendingError = pendingError || new TypeError("easing '" + k2.easing + "' is not a valid easing function");
-        }
-        var cp = composites ? composites[i] : undefined;
-        k2.composite = (cp === undefined || cp === null) ? 'auto' : String(cp);
-        if (!_zwIsValidComposite(k2.composite, true)) {
-          pendingError = pendingError || new TypeError("composite '" + k2.composite + "' is not valid");
-        }
-        out.push(k2);
+        k2.offset = off2;
+        if (easyList && easyList.length) k2.easing = easyList[fj % easyList.length];
+        else k2.easing = scalarEasing !== null ? scalarEasing : 'linear';
+        if (compList && compList.length) k2.composite = compList[fj % compList.length];
+        else k2.composite = scalarComp !== null ? scalarComp : 'auto';
       }
-      // property-indexed 顶层 easing/composite 单值形态同样校验（processing-002：
-      // { easing: invalid } 与 { easing: invalid } + animatable 属性全读后抛）。
-      if (!pendingError && keyframes.easing != null && !Array.isArray(keyframes.easing)) {
-        if (!_zwIsValidEasing(String(keyframes.easing))) {
-          pendingError = new TypeError("easing '" + keyframes.easing + "' is not a valid easing function");
-        }
-      }
-      if (!pendingError && keyframes.composite != null && !Array.isArray(keyframes.composite)) {
-        if (!_zwIsValidComposite(String(keyframes.composite), false)) {
-          pendingError = new TypeError("composite '" + keyframes.composite + "' is not valid");
-        }
-      }
-    }
-    if (pendingError) {
-      out.length = 0;
-      throw pendingError;
-    }
-    // computedOffset 均分补齐（spec §5.4.15：null offset 区间均分，末帧恒 1）。
-    var n = out.length;
-    if (n > 0) {
-      var lastAnchor = -1;
-      var gap;
-      for (i = 0; i < n; i++) {
-        if (out[i].computedOffset != null) {
-          gap = i - lastAnchor;
-          for (j = lastAnchor + 1; j < i; j++) {
-            out[j].computedOffset = (lastAnchor < 0 || out[lastAnchor].computedOffset == null)
-              ? 0
-              : out[lastAnchor].computedOffset + (out[i].computedOffset - out[lastAnchor].computedOffset) * (j - lastAnchor) / gap;
-          }
-          lastAnchor = i;
-        }
-      }
-      if (lastAnchor === -1) {
-        for (i = 0; i < n; i++) out[i].computedOffset = (n === 1) ? 1 : i / (n - 1);
-      } else {
-        gap = n - 1 - lastAnchor;
-        for (j = lastAnchor + 1; j < n; j++) {
-          out[j].computedOffset = (out[lastAnchor].computedOffset == null)
-            ? 1
-            : out[lastAnchor].computedOffset + (1 - out[lastAnchor].computedOffset) * (j - lastAnchor) / Math.max(gap, 1);
-        }
-      }
-      if (out[0].computedOffset == null) out[0].computedOffset = 0;
+      if (pendingError) { out.length = 0; throw pendingError; }
+      _zwKfComputedOffsets(out);
+      return out;
     }
     return out;
   }
@@ -26332,9 +26782,40 @@
     if (!(this instanceof KeyframeEffect)) {
       throw new TypeError("Constructor KeyframeEffect requires 'new'");
     }
+    if (target instanceof KeyframeEffect) {
+      var src = target;
+      var st = src._timing || {};
+      var nt = _zwEffBaseTiming();
+      var fields = ['delay', 'endDelay', 'fill', 'iterationStart', 'iterations',
+        'duration', 'direction', 'easing', 'composite', 'iterationComposite',
+        'target', 'pseudoElement'];
+      for (var fi = 0; fi < fields.length; fi++) {
+        if (st[fields[fi]] !== undefined) nt[fields[fi]] = st[fields[fi]];
+      }
+      this._timing = nt;
+      var kfs = [];
+      var srcKfs = src._keyframes || [];
+      for (var ki = 0; ki < srcKfs.length; ki++) {
+        var kfCopy = {};
+        for (var kp in srcKfs[ki]) {
+          if (Object.prototype.hasOwnProperty.call(srcKfs[ki], kp)) kfCopy[kp] = srcKfs[ki][kp];
+        }
+        kfs.push(kfCopy);
+      }
+      this._keyframes = kfs;
+      var endCopy = null;
+      if (src._endState && typeof src._endState === 'object') {
+        endCopy = {};
+        for (var ep in src._endState) {
+          if (Object.prototype.hasOwnProperty.call(src._endState, ep)) endCopy[ep] = src._endState[ep];
+        }
+      }
+      this._endState = endCopy;
+      return;
+    }
     this._timing = _zwEffParseOptions(options, (target === undefined) ? null : target);
     this._keyframes = _zwKfNormalize((keyframes === undefined) ? null : keyframes);
-    this._endState = _endStateFromKeyframes(keyframes);
+    this._endState = _zwEndStateFromNormalized(this._keyframes);
   }
   KeyframeEffect.prototype.getTarget = function () { return this._timing.target || null; };
   KeyframeEffect.prototype.getTiming = function () {
@@ -26374,7 +26855,7 @@
   };
   KeyframeEffect.prototype.setKeyframes = function (keyframes) {
     this._keyframes = _zwKfNormalize((keyframes === undefined) ? null : keyframes);
-    this._endState = _endStateFromKeyframes(keyframes);
+    this._endState = _zwEndStateFromNormalized(this._keyframes);
     // 刀k321（wptfyi-css，2026-12-06）R6911：setKeyframes 换帧重登记——引擎
     // clock 面活跃实例 keyframes 克隆同步替换（web-animations-1
     // §dom-keyframeeffect-setkeyframes：进行中动画按新帧插值）。此前仅 JS 面
@@ -26412,73 +26893,110 @@
     }
   };
   KeyframeEffect.prototype.updateTiming = function (options) {
-    if (options != null && typeof options === 'object') {
-      // 数值校验（gBadDelayValues / gBadIterationStart / gBadIterations 簇）：
-      // delay/endDelay 须有限；iterationStart/iterations 须有限且 >= 0（NaN/±Infinity
-      // /负值 → TypeError）；duration 负值 → TypeError。
-      var nv;
-      if (options.delay != null) {
-        nv = Number(options.delay);
-        if (isNaN(nv) || nv === Infinity || nv === -Infinity) {
-          throw new TypeError('delay must be a finite number');
-        }
+    if (options == null || typeof options !== 'object') return this.getTiming();
+    var t = this._timing;
+    var updates = {};
+    function _finite(name, v) {
+      var n = Number(v);
+      if (isNaN(n) || n === Infinity || n === -Infinity) throw new TypeError(name + ' must be a finite number');
+      return n;
+    }
+    if (options.delay !== undefined) updates.delay = _finite('delay', options.delay);
+    if (options.endDelay !== undefined) updates.endDelay = _finite('endDelay', options.endDelay);
+    if (options.iterationStart !== undefined) {
+      var isv = _finite('iterationStart', options.iterationStart);
+      if (isv < 0) throw new TypeError('iterationStart must be >= 0');
+      updates.iterationStart = isv;
+    }
+    if (options.iterations !== undefined) {
+      var iv = Number(options.iterations);
+      if (isNaN(iv) || iv < 0 || iv === -Infinity) throw new TypeError('iterations must be non-negative');
+      updates.iterations = iv;
+    }
+    if (options.duration !== undefined) {
+      if (typeof options.duration === 'string') {
+        if (options.duration !== 'auto') throw new TypeError('Invalid duration');
+        updates.duration = 'auto';
+      } else {
+        var dv = Number(options.duration);
+        if (isNaN(dv) || dv < 0 || dv === -Infinity) throw new TypeError('duration must be non-negative');
+        updates.duration = dv;
       }
-      if (options.endDelay != null) {
-        nv = Number(options.endDelay);
-        if (isNaN(nv) || nv === Infinity || nv === -Infinity) {
-          throw new TypeError('endDelay must be a finite number');
-        }
-      }
-      if (options.iterationStart != null) {
-        nv = Number(options.iterationStart);
-        if (isNaN(nv) || nv === Infinity || nv === -Infinity || nv < 0) {
-          throw new TypeError('iterationStart must be a finite number >= 0');
-        }
-      }
-      if (options.iterations != null) {
-        nv = Number(options.iterations);
-        if (isNaN(nv) || nv === Infinity || nv === -Infinity || nv < 0) {
-          throw new TypeError('iterations must be a finite number >= 0');
-        }
-      }
-      if (options.duration != null && options.duration !== 'auto') {
-        nv = Number(options.duration);
-        if (isNaN(nv) || nv < 0) {
-          throw new TypeError('duration must be a non-negative number');
-        }
-      }
-      // css-animations-2 §updateTiming：显式设置过的字段不再与 animation-* 属性
-      // 同步（错误抛出在全部赋值之前——上抛调用零字段落 _zwOvr）。
-      var ovr = this._timing._zwOvr || (this._timing._zwOvr = {});
-      if (options.delay != null) { this._timing.delay = Number(options.delay); ovr.delay = 1; }
-      if (options.endDelay != null) { this._timing.endDelay = Number(options.endDelay); ovr.endDelay = 1; }
-      if (options.fill != null) { this._timing.fill = String(options.fill); ovr.fill = 1; }
-      if (options.iterationStart != null) { this._timing.iterationStart = Number(options.iterationStart); ovr.iterationStart = 1; }
-      if (options.iterations != null) { this._timing.iterations = Number(options.iterations); ovr.iterations = 1; }
-      if (options.duration != null) { this._timing.duration = (options.duration === 'auto') ? 'auto' : Number(options.duration); ovr.duration = 1; }
-      if (options.direction != null) { this._timing.direction = String(options.direction); ovr.direction = 1; }
-      if (options.easing != null) { this._timing.easing = String(options.easing); ovr.easing = 1; }
+    }
+    if (options.fill !== undefined) {
+      var fv = String(options.fill);
+      if (['none', 'forwards', 'backwards', 'both', 'auto'].indexOf(fv) < 0) throw new TypeError('Invalid fill');
+      updates.fill = fv;
+    }
+    if (options.direction !== undefined) {
+      var dirv = String(options.direction);
+      if (['normal', 'reverse', 'alternate', 'alternate-reverse'].indexOf(dirv) < 0) throw new TypeError('Invalid direction');
+      updates.direction = dirv;
+    }
+    if (options.easing !== undefined) {
+      var ev = _zwCanonicalEasing(String(options.easing));
+      if (ev === null) throw new TypeError('Invalid easing');
+      updates.easing = ev;
+    }
+    if (options.playbackRate !== undefined) {
+      updates.playbackRate = _finite('playbackRate', options.playbackRate);
+    }
+    var ovr = t._zwOvr || (t._zwOvr = {});
+    var animT = t._animation || null;
+    var prevStateT = null;
+    if (animT && typeof animT.playState === 'string') prevStateT = animT.playState;
+    for (var k in updates) {
+      if (!Object.prototype.hasOwnProperty.call(updates, k)) continue;
+      t[k] = updates[k];
+      ovr[k] = 1;
+    }
+    if (animT && prevStateT !== null && typeof animT._zwSyncTimeState === 'function') {
+      animT._zwSyncTimeState(prevStateT);
     }
     return this.getTiming();
   };
   Object.defineProperty(KeyframeEffect.prototype, 'target', {
     get: function () { return this._timing.target || null; },
-    set: function (v) { this._timing.target = (v === undefined) ? null : v; },
+    set: function (v) {
+      this._timing.target = (v === undefined) ? null : v;
+      var anim = this._timing._animation;
+      if (anim && anim._effect === this && typeof _zwAnimSyncEngine === 'function') {
+        _zwAnimSyncEngine(anim);
+      }
+    },
     configurable: true,
   });
   Object.defineProperty(KeyframeEffect.prototype, 'composite', {
     get: function () { return this._timing.composite || 'replace'; },
-    set: function (v) { this._timing.composite = String(v); },
+    set: function (v) {
+      this._timing.composite = String(v);
+      var anim = this._timing._animation;
+      if (anim && anim._effect === this && typeof _zwAnimResyncComposite === 'function') {
+        try { _zwAnimResyncComposite(anim); } catch (_eCompSync) {}
+      }
+    },
     configurable: true,
   });
   Object.defineProperty(KeyframeEffect.prototype, 'iterationComposite', {
     get: function () { return this._timing.iterationComposite || 'replace'; },
-    set: function (v) { this._timing.iterationComposite = String(v); },
+    set: function (v) {
+      this._timing.iterationComposite = String(v);
+      var anim = this._timing._animation;
+      if (anim && anim._effect === this && typeof _zwAnimResyncComposite === 'function') {
+        try { _zwAnimResyncComposite(anim); } catch (_eIcSync) {}
+      }
+    },
     configurable: true,
   });
   Object.defineProperty(KeyframeEffect.prototype, 'pseudoElement', {
     get: function () { return this._timing.pseudoElement || null; },
-    set: function (v) { this._timing.pseudoElement = (v == null) ? null : String(v); },
+    set: function (v) {
+      this._timing.pseudoElement = _zwNormalizePseudoElement(v);
+      var anim = this._timing._animation;
+      if (anim && anim._effect === this && typeof _zwAnimSyncEngine === 'function') {
+        _zwAnimSyncEngine(anim);
+      }
+    },
     configurable: true,
   });
   try { KeyframeEffect.prototype[Symbol.toStringTag] = 'KeyframeEffect'; } catch (_e) {}
@@ -26486,6 +27004,14 @@
 
   // DocumentTimeline（§6.2）——currentTime = now() − originTime；document.timeline
   // 默认实例（originTime 0）。raf-coarsened-time（hr-time）同依赖。
+  var _zwDocTlSharedNow = null;
+  function _zwDocTlSampleNow() {
+    if (_zwDocTlSharedNow === null) {
+      _zwDocTlSharedNow = (typeof _perfNow === 'function') ? _perfNow() : 0;
+      _defer(function () { _zwDocTlSharedNow = null; });
+    }
+    return _zwDocTlSharedNow;
+  }
   function DocumentTimeline(options) {
     if (!(this instanceof DocumentTimeline)) {
       throw new TypeError("Constructor DocumentTimeline requires 'new'");
@@ -26494,7 +27020,7 @@
       ? Number(options.originTime) : 0;
   }
   DocumentTimeline.prototype.getCurrentTime = function () {
-    return (typeof _perfNow === 'function' ? _perfNow() : 0) - this._originTime;
+    return _zwDocTlSampleNow() - this._originTime;
   };
   Object.defineProperty(DocumentTimeline.prototype, 'currentTime', {
     get: function () { return this.getCurrentTime(); },
@@ -26506,17 +27032,552 @@
   // Animation（§5）——可构造接口。headless 瞬间完成状态机（R2965 语义迁移）：
   // play()/animate 创建 → running → defer finished + 末态持久化（fill forwards/both）。
   var _zwDefaultTimeline = null;
+  var _zwAllAnimations = [];
   function _zwGetDocumentTimeline() {
     if (_zwDefaultTimeline === null) _zwDefaultTimeline = new DocumentTimeline({ originTime: 0 });
     return _zwDefaultTimeline;
   }
+  try { globalThis.__zwGetDocumentTimeline = _zwGetDocumentTimeline; } catch (_eGdt) {}
 
+  function _zwAnimNewReady(anim) {
+    var resolveReady = null, rejectReady = null;
+    var p = new Promise(function (res, rej) { resolveReady = res; rejectReady = rej; });
+    try { p.catch(function () {}); } catch (_eCatchR) {}
+    anim._readyP = p;
+    anim._resolveReady = resolveReady;
+    anim._rejectReady = rejectReady;
+    anim._readySettled = false;
+    anim._readyResolved = false;
+    return p;
+  }
+  function _zwAnimResolveReady(anim) {
+    if (anim._readySettled) return;
+    anim._readySettled = true;
+    anim._readyResolved = true;
+    try { if (typeof anim._resolveReady === 'function') anim._resolveReady(anim); } catch (_eResR) {}
+  }
+  function _zwAnimRejectReady(anim, err) {
+    if (anim._readySettled) return;
+    anim._readySettled = true;
+    anim._readyResolved = true;
+    try { if (typeof anim._rejectReady === 'function') anim._rejectReady(err); } catch (_eRejR) {}
+  }
+  function _zwAnimNewFinished(anim) {
+    var resolveFn = null, rejectFn = null;
+    var p = new Promise(function (res, rej) { resolveFn = res; rejectFn = rej; });
+    try { p.catch(function () {}); } catch (_eCatchF) {}
+    anim._finishedP = p;
+    anim._resolveFinish = resolveFn;
+    anim._rejectFinish = rejectFn;
+    anim._finishSettled = false;
+    return p;
+  }
+  function _zwAnimResolveFinished(anim) {
+    if (anim._finishSettled) return;
+    anim._finishSettled = true;
+    try { if (typeof anim._resolveFinish === 'function') anim._resolveFinish(anim); } catch (_eResF) {}
+  }
+  function _zwAnimRejectFinished(anim, err) {
+    if (anim._finishSettled) return;
+    anim._finishSettled = true;
+    try { if (typeof anim._rejectFinish === 'function') anim._rejectFinish(err); } catch (_eRejF) {}
+  }
+  function _zwAnimPlayStateNow(anim) {
+    if (anim._zwTlSec || anim._zwAutoPlay) return anim._playState;
+    return _zwAnimComputePlayState(anim);
+  }
+  function _zwAnimDispatchPlaybackEvent(anim, type, ct, tl, propName) {
+    var ev = null;
+    try {
+      if (typeof globalThis.AnimationPlaybackEvent === 'function') {
+        ev = new globalThis.AnimationPlaybackEvent(type, { currentTime: ct, timelineTime: tl });
+      }
+    } catch (_eApb) { ev = null; }
+    if (!ev) {
+      try { ev = new (globalThis.Event || Event)(type); } catch (_eEv2) { ev = {}; }
+      try {
+        Object.defineProperty(ev, 'currentTime', { value: ct, writable: true, enumerable: true, configurable: true });
+        Object.defineProperty(ev, 'timelineTime', { value: tl, writable: true, enumerable: true, configurable: true });
+      } catch (_eEv3) {}
+      try { ev.type = type; } catch (_eEv4) {}
+    }
+    try {
+      if (typeof anim.dispatchEvent === 'function') {
+        anim.dispatchEvent(ev);
+      } else {
+        var handler = anim[propName];
+        if (typeof handler === 'function') handler.call(anim, ev);
+      }
+    } catch (_eDisp) {
+      var handler2 = anim[propName];
+      if (typeof handler2 === 'function') {
+        try { handler2.call(anim, ev); } catch (_eHnd) {}
+      }
+    }
+  }
+  function _zwAnimScheduleOnfinish(anim, ctOverride) {
+    if (anim._zwTlSec || anim._zwOnfinishScheduled) return;
+    anim._zwOnfinishScheduled = true;
+    var evCt = ctOverride;
+    if (evCt === undefined) {
+      evCt = anim._zwOnfinishCt;
+      if (evCt === undefined) evCt = anim._currentTime;
+    }
+    _defer(function () {
+      anim._zwOnfinishScheduled = false;
+      if (_zwAnimPlayStateNow(anim) !== 'finished') return;
+      var tlOf = null;
+      try { tlOf = anim._timeline ? anim._timeline.currentTime : null; } catch (_eOfTl) { tlOf = null; }
+      _zwAnimDispatchPlaybackEvent(anim, 'finish', evCt, tlOf, 'onfinish');
+    });
+  }
+  function _zwAnimScheduleOncancel(anim) {
+    if (anim._zwTlSec || anim._zwOncancelScheduled) return;
+    anim._zwOncancelScheduled = true;
+    _defer(function () {
+      _defer(function () {
+        anim._zwOncancelScheduled = false;
+        var tlOc = null;
+        try { tlOc = anim._timeline ? anim._timeline.currentTime : null; } catch (_eOcTl) { tlOc = null; }
+        _zwAnimDispatchPlaybackEvent(anim, 'cancel', null, tlOc, 'oncancel');
+      });
+    });
+  }
+  function _zwAnimScheduleOnremove(anim) {
+    if (anim._zwTlSec || anim._zwOnremoveScheduled) return;
+    anim._zwOnremoveScheduled = true;
+    var evCt = null;
+    try {
+      evCt = (anim._currentTime !== undefined && anim._currentTime !== null)
+        ? anim._currentTime : anim.currentTime;
+    } catch (_eRmCt) { evCt = anim._currentTime; }
+    _defer(function () {
+      anim._zwOnremoveScheduled = false;
+      if (!anim._zwReplaced) return;
+      var tl = null;
+      try { tl = anim._timeline ? anim._timeline.currentTime : null; } catch (_eRmTl) { tl = null; }
+      _zwAnimDispatchPlaybackEvent(anim, 'remove', evCt, tl, 'onremove');
+    });
+  }
+  function _zwAnimOverlap(a, b) {
+    if (!a || !b) return false;
+    if ((a._sel || null) !== (b._sel || null)) return false;
+    if ((a._handle || null) !== (b._handle || null)) return false;
+    var ta = a._effect && a._effect._timing, tb = b._effect && b._effect._timing;
+    if (!ta || !tb) return false;
+    if ((ta.pseudoElement || null) !== (tb.pseudoElement || null)) return false;
+    var kfa = a._effect._keyframes || [], kfb = b._effect._keyframes || [];
+    var pa = {}, pb = {};
+    function collect(kfs, out) {
+      for (var i = 0; i < kfs.length; i++) {
+        var fr = kfs[i] || {};
+        for (var k in fr) {
+          if (!Object.prototype.hasOwnProperty.call(fr, k)) continue;
+          if (k === 'offset' || k === 'computedOffset' || k === 'easing' || k === 'composite') continue;
+          out[k] = true;
+        }
+      }
+    }
+    collect(kfa, pa); collect(kfb, pb);
+    for (var k1 in pa) if (pb[k1]) return true;
+    // Animations with empty keyframes (e.g. null effect keyframes) overlap.
+    return Object.keys(pa).length === 0 && Object.keys(pb).length === 0;
+  }
+  function _zwAnimReplaceOlder(anim) {
+    if (!anim || anim._zwTlSec || !anim._effect || !anim._effect._timing) return;
+    var fill = anim._effect._timing.fill;
+    if (fill !== 'forwards' && fill !== 'both') return;
+    var key = _elKey(anim._sel, anim._handle);
+    if (!key || typeof _elementAnimations === 'undefined') return;
+    var arr = _elementAnimations[key] || [];
+    for (var i = 0; i < arr.length; i++) {
+      var other = arr[i];
+      if (!other || other === anim || !other._effect || !other._effect._timing) continue;
+      if (other._zwReplaced || other._zwPersisted) continue;
+      if ((other._zwSeq || 0) >= (anim._zwSeq || 0)) continue;
+      var ofill = other._effect._timing.fill;
+      if (ofill !== 'forwards' && ofill !== 'both') continue;
+      var ops = other._playState;
+      try { if (other.playState === 'finished') ops = 'finished'; } catch (_eRpPs) {}
+      if (ops !== 'finished') continue;
+      if (!_zwAnimOverlap(anim, other)) continue;
+      other._zwReplaced = true;
+      _zwAnimUnregisterEngine(other);
+      _zwAnimScheduleOnremove(other);
+    }
+  }
+  function _zwAnimTargetIds(target) {
+    if (!target || typeof target !== 'object' || target.nodeType !== 1) {
+      return { sel: null, hnd: null };
+    }
+    var sel = null, hnd = null;
+    try { sel = target.__zwSelector || null; hnd = target.__zwHandle || null; } catch (_eTgT) {}
+    if (!sel && hnd && typeof __zw_selector_for_handle === 'function') {
+      try { sel = String(__zw_selector_for_handle(hnd) || '') || null; } catch (_eTgS) {}
+    }
+    return { sel: sel, hnd: hnd };
+  }
+  function _zwAnimBuildEngineSpec(anim) {
+    var eff = anim && anim._effect;
+    if (!eff || !eff._timing || typeof _zwWaapiSpecKeyframes !== 'function') return null;
+    var t = eff._timing;
+    var srcKfs = eff._keyframes || [];
+    var kfs = [];
+    for (var i = 0; i < srcKfs.length; i++) {
+      var src = srcKfs[i] || {}, dst = {};
+      for (var k in src) {
+        if (!Object.prototype.hasOwnProperty.call(src, k)) continue;
+        if (k === 'computedOffset' || k === 'offsets') continue;
+        dst[k] = src[k];
+      }
+      kfs.push(dst);
+    }
+    if (!kfs.length) return null;
+    var spec = {
+      kf: _zwWaapiSpecKeyframes(kfs, false),
+      dur: (typeof t.duration === 'number') ? (isFinite(t.duration) ? t.duration : 'Infinity') : 0,
+      delay: Number(t.delay) || 0,
+      easing: t.easing || 'linear',
+      fill: (t.fill && t.fill !== 'auto') ? String(t.fill) : 'none',
+      iter: (t.iterations != null) ? t.iterations : 1,
+      dir: t.direction || 'normal',
+    };
+    if (t.composite === 'add' || t.composite === 'accumulate') spec.comp = String(t.composite);
+    if (t.iterationComposite === 'accumulate') spec.ic = 'accumulate';
+    try { return JSON.stringify(spec); } catch (_eSpec) { return null; }
+  }
+  // KeyframeEffect.composite 动态修改后重建引擎注册：保留帧级 composite，
+  // 未声明帧回落新的动画级 composite，并按当前 gCS 重读 underlying。
+  function _zwAnimResyncComposite(anim) {
+    if (!anim || anim._zwTlSec || typeof __zw_js_anim_register !== 'function') return false;
+    var eff = anim._effect, t = eff && eff._timing;
+    if (!t || typeof _zwWaapiSpecKeyframes !== 'function') return false;
+    var target = t.target || null;
+    var ids = _zwAnimTargetIds(target);
+    if (!ids.sel) ids.sel = anim._zwRegSel || anim._sel || null;
+    if (!ids.hnd) ids.hnd = anim._zwRegHnd || anim._handle || null;
+    if (!ids.sel && !ids.hnd) return false;
+    var srcKfs = eff._keyframes || [];
+    var kfs = [];
+    var props = [];
+    for (var i = 0; i < srcKfs.length; i++) {
+      var src = srcKfs[i] || {}, dst = {};
+      for (var k in src) {
+        if (!Object.prototype.hasOwnProperty.call(src, k)) continue;
+        if (k === 'computedOffset' || k === 'offsets') continue;
+        dst[k] = src[k];
+        if (k !== 'offset' && k !== 'computedOffset' && k !== 'easing' && k !== 'composite') {
+          var pk = _zwWaapiPropKebab(k);
+          if (props.indexOf(pk) < 0) props.push(pk);
+        }
+      }
+      kfs.push(dst);
+    }
+    if (!kfs.length) return false;
+    _zwAnimResolveTransformFrames(kfs, target);
+    var oldId = anim._zwRegId;
+    if (oldId != null && typeof __zw_js_anim_cancel === 'function') {
+      try { __zw_js_anim_cancel(oldId); } catch (_eCompCancel) {}
+    }
+    anim._zwRegId = null;
+    var optComp = (t.composite === 'add' || t.composite === 'accumulate') ? String(t.composite) : '';
+    var und = {};
+    for (var pi = 0; pi < props.length; pi++) {
+      var prop = props[pi];
+      if (prop === 'opacity') { und[prop] = ''; continue; }
+      var cascade = (prop === 'width' || prop === 'height' || prop === 'max-width' ||
+        prop === 'max-height' || prop === 'min-width' || prop === 'min-height' ||
+        prop === 'flex-basis' || prop === 'offset-distance' ||
+        prop === 'filter' || prop === 'backdrop-filter' ||
+        prop === 'transform' || prop === 'rotate' || prop === 'scale' ||
+        prop === 'translate' || prop === 'perspective' || prop === 'perspective-origin' ||
+        prop === 'text-indent' ||
+        prop === 'border-image-slice' || prop === 'border-image-width' ||
+        prop === 'border-image-outset' || prop === 'border-top-left-radius' ||
+        prop === 'border-top-right-radius' || prop === 'border-bottom-left-radius' ||
+        prop === 'border-bottom-right-radius' || prop === 'background-position' ||
+        prop === 'background-size') ? 'cascade' : null;
+      try {
+        und[prop] = (ids.sel ? __zw_get_computed_style(String(ids.sel), prop, cascade)
+          : (typeof __zw_get_computed_style_by_handle === 'function'
+            ? __zw_get_computed_style_by_handle(String(ids.hnd), prop, cascade) : '')) || '';
+      } catch (_eUnd) { und[prop] = ''; }
+    }
+    var spec = {
+      kf: _zwWaapiSpecKeyframes(kfs, true),
+      dur: (typeof t.duration === 'number') ? (isFinite(t.duration) ? t.duration : 'Infinity') : 0,
+      delay: Number(t.delay) || 0,
+      easing: t.easing || 'linear',
+      fill: (t.fill && t.fill !== 'auto') ? String(t.fill) : 'none',
+      iter: (t.iterations != null) ? t.iterations : 1,
+      dir: t.direction || 'normal',
+      ord: (typeof anim._zwSeq === 'number' && isFinite(anim._zwSeq)) ? anim._zwSeq : undefined,
+      und: und,
+    };
+    if (optComp) spec.comp = optComp;
+    if (t.iterationComposite === 'accumulate') spec.ic = 'accumulate';
+    var json = JSON.stringify(spec);
+    var nid = Number(__zw_js_anim_register(String(ids.sel || ''), String(ids.hnd || ''), json) || 0) || null;
+    if (!nid) return false;
+    anim._zwRegId = nid;
+    anim._zwRegSpec = json;
+    anim._zwRegKey = (ids.sel || '') + '|' + (ids.hnd || '') + '|' + (t.pseudoElement ? String(t.pseudoElement) : '');
+    anim._zwRegSel = String(ids.sel || '');
+    anim._zwRegHnd = String(ids.hnd || '');
+    anim._sel = ids.sel;
+    anim._handle = ids.hnd;
+    var ct = anim._currentTime;
+    if (ct !== undefined && ct !== null && typeof __zw_js_anim_seek === 'function') {
+      try { __zw_js_anim_seek(String(nid), String(ct)); } catch (_eCompSeek) {}
+    }
+    return true;
+  }
+  function _zwAnimSyncEngine(anim, ct) {
+    if (!anim || anim._zwTlSec) return false;
+    var eff = anim._effect, timing = eff && eff._timing;
+    if (!timing) return false;
+    var target = timing.target || null;
+    var pseudo = timing.pseudoElement ? String(timing.pseudoElement) : '';
+    if (!target) {
+      var hadReg = anim._zwRegId != null;
+      if (hadReg && typeof __zw_js_anim_cancel === 'function') {
+        try { __zw_js_anim_cancel(anim._zwRegId); } catch (_eCxT) {}
+      }
+      anim._zwRegId = null;
+      anim._zwRegKey = null;
+      anim._sel = null;
+      anim._handle = null;
+      return hadReg;
+    }
+    var ids = _zwAnimTargetIds(target);
+    if (!ids.sel && !ids.hnd) return false;
+    var key = (ids.sel || '') + '|' + (ids.hnd || '') + '|' + pseudo;
+    if (anim._zwRegId != null && anim._zwRegKey === key) {
+      anim._sel = ids.sel;
+      anim._handle = ids.hnd;
+      return false;
+    }
+    var json = anim._zwRegSpec;
+    if (!json) {
+      json = _zwAnimBuildEngineSpec(anim);
+      if (!json) return false;
+      anim._zwRegSpec = json;
+    }
+    if (anim._zwRegId != null && typeof __zw_js_anim_cancel === 'function') {
+      try { __zw_js_anim_cancel(anim._zwRegId); } catch (_eCxO) {}
+    }
+    anim._zwRegId = null;
+    if (typeof __zw_js_anim_register !== 'function') return false;
+    var nid = Number(__zw_js_anim_register(String(ids.sel || ''), String(ids.hnd || ''), json) || 0) || null;
+    if (!nid) { anim._zwRegKey = null; anim._sel = ids.sel; anim._handle = ids.hnd; return false; }
+    anim._zwRegId = nid;
+    anim._zwRegKey = key;
+    anim._zwRegSel = String(ids.sel || '');
+    anim._zwRegHnd = String(ids.hnd || '');
+    anim._sel = ids.sel;
+    anim._handle = ids.hnd;
+    var useCt = (ct !== undefined) ? ct : anim._currentTime;
+    if (useCt !== undefined && useCt !== null && typeof __zw_js_anim_seek === 'function') {
+      try { __zw_js_anim_seek(String(nid), String(useCt)); } catch (_eSkT) {}
+    }
+    return true;
+  }
+  function _zwPseudoAnimCamel(prop) {
+    var s = String(prop);
+    if (s.indexOf('-') < 0) return s;
+    return s.replace(/-([a-z])/g, function (_m, ch) { return ch.toUpperCase(); });
+  }
+  globalThis.__zwPseudoAnimQuery = function (elt, sel, hdl, pseudo, prop) {
+    if (!pseudo) return null;
+    var wantPseudo = '::' + String(pseudo).toLowerCase();
+    var ids = _zwAnimTargetIds(elt);
+    if (!ids.sel && !ids.hnd) ids = { sel: sel || null, hnd: hdl || null };
+    if (!ids.sel && !ids.hnd) return null;
+    var wantCamel = _zwPseudoAnimCamel(prop);
+    for (var i = _zwAllAnimations.length - 1; i >= 0; i--) {
+      var a = _zwAllAnimations[i];
+      if (!a || !a._effect || !a._effect._timing) continue;
+      var t = a._effect._timing;
+      if (String(t.pseudoElement || '').toLowerCase() !== wantPseudo) continue;
+      if (a._zwRegId == null) continue;
+      var tids = _zwAnimTargetIds(t.target);
+      if (!tids.sel && !tids.hnd) continue;
+      var match = (tids.hnd && ids.hnd && tids.hnd === ids.hnd)
+        || (tids.sel && ids.sel && tids.sel === ids.sel);
+      if (!match) continue;
+      try { if (a.playState === 'idle') continue; } catch (_ePqPs) { continue; }
+      var kfs = a._effect._keyframes || [];
+      var covers = false;
+      for (var fi = 0; fi < kfs.length && !covers; fi++) {
+        var fr = kfs[fi] || {};
+        for (var k in fr) {
+          if (!Object.prototype.hasOwnProperty.call(fr, k)) continue;
+          if (k === 'offset' || k === 'computedOffset' || k === 'easing' || k === 'composite') continue;
+          if (k === wantCamel || k === String(prop)) { covers = true; break; }
+        }
+      }
+      if (!covers) continue;
+      var val = '';
+      try {
+        if (sel && typeof __zw_get_computed_style === 'function') {
+          val = String(__zw_get_computed_style(String(sel), prop) || '');
+        } else if (hdl && typeof __zw_get_computed_style_by_handle === 'function') {
+          val = String(__zw_get_computed_style_by_handle(String(hdl), prop) || '');
+        }
+      } catch (_ePqVal) { val = ''; }
+      if (val) return val;
+    }
+    return null;
+  };
+  function _zwAnimReattachEngine(anim, ct) {
+    if (!anim || !anim._zwRegSpec || typeof __zw_js_anim_register !== 'function') return false;
+    try {
+      var nid = Number(__zw_js_anim_register(String(anim._zwRegSel || ''), String(anim._zwRegHnd || ''), anim._zwRegSpec) || 0) || null;
+      if (!nid) return false;
+      anim._zwRegId = nid;
+      if (ct !== undefined && ct !== null && typeof __zw_js_anim_seek === 'function') {
+        try { __zw_js_anim_seek(String(nid), String(ct)); } catch (_eRSk) {}
+      }
+      return true;
+    } catch (_eRAtt) { return false; }
+  }
+  function _zwAnimUnregisterEngine(anim) {
+    if (!anim) return;
+    if (anim._zwRegId != null && typeof __zw_js_anim_cancel === 'function') {
+      try { __zw_js_anim_cancel(anim._zwRegId); } catch (_eUnreg) {}
+    }
+    anim._zwRegId = null;
+  }
+  // Natural wall-clock finish scheduler: an auto-played animation finishes
+  // when the timeline reaches its effect end, not on the next microtask.
+  // Reschedule after pause/seek/playbackRate changes; clear on cancel/finish.
+  function _zwAnimClearAutoFinish(anim) {
+    if (anim && anim._zwAutoFinishTimer != null) {
+      try {
+        if (typeof globalThis.clearTimeout === 'function') globalThis.clearTimeout(anim._zwAutoFinishTimer);
+      } catch (_eClearAf) {}
+      anim._zwAutoFinishTimer = null;
+    }
+  }
+  function _zwAnimScheduleAutoFinish(anim) {
+    _zwAnimClearAutoFinish(anim);
+    if (!anim || anim._zwTlSec || anim._cancelled) return;
+    if (anim._pendingPause || anim._pendingPlay || anim._pendingPlaybackRate != null) return;
+    if (_zwAnimPlayStateNow(anim) !== 'running') return;
+    var ct = null;
+    try { ct = anim.currentTime; } catch (_eAfCt) { ct = anim._currentTime; }
+    if (ct === null || ct === undefined) return;
+    var rate = _zwAnimEffectiveRate(anim);
+    if (!rate || !isFinite(rate)) return;
+    var end = _zwAnimEffectEndTime(anim);
+    if (!isFinite(end)) return;
+    var remaining = rate > 0 ? (end - Number(ct)) / rate : (Number(ct) - 0) / (-rate);
+    if (!isFinite(remaining)) return;
+    if (remaining <= 0 || (end <= 2 && end >= 0)) {
+      _defer(function () { _zwAnimFlushDueAutoFinishes(); });
+      return;
+    }
+    if (typeof globalThis.setTimeout !== 'function') return;
+    anim._zwAutoFinishTimer = globalThis.setTimeout(function () {
+      anim._zwAutoFinishTimer = null;
+      _zwAnimFlushDueAutoFinishes();
+    }, Math.max(0, remaining));
+  }
+  function _zwAnimFlushDueAutoFinishes() {
+    var list = (typeof _zwAllAnimations !== 'undefined' && _zwAllAnimations) ? _zwAllAnimations.slice() : [];
+    for (var i = 0; i < list.length; i++) {
+      var a = list[i];
+      if (!a || a._zwTlSec || a._cancelled || a._pendingPause || a._pendingPlay) continue;
+      if (_zwAnimPlayStateNow(a) !== 'running') continue;
+      var ct = null;
+      try { ct = a.currentTime; } catch (_eAfCt2) { ct = a._currentTime; }
+      if (ct === null || ct === undefined) continue;
+      var rate = _zwAnimEffectiveRate(a);
+      if (!rate || !isFinite(rate)) continue;
+      var end = _zwAnimEffectEndTime(a);
+      if (!isFinite(end)) continue;
+      var nct = Number(ct);
+      var due = false;
+      if (rate > 0) {
+        due = (end <= 2 && end >= 0) || (nct >= end - 0.01);
+      } else {
+        due = nct <= 0.01;
+      }
+      if (due) {
+        _zwAnimClearAutoFinish(a);
+        a._finishNow(rate > 0 ? end : 0);
+      } else {
+        _zwAnimScheduleAutoFinish(a);
+      }
+    }
+  }
+  function _zwAnimScheduleFinishUpdate(anim) {
+    if (anim._zwTlSec || anim._zwFinishUpdScheduled) return;
+    anim._zwFinishUpdScheduled = true;
+    _defer(function () {
+      anim._zwFinishUpdScheduled = false;
+      if (anim._zwTlSec) return;
+      var st = _zwAnimPlayStateNow(anim);
+      if (st === 'finished') {
+        if (!anim._finishSettled) _zwAnimResolveFinished(anim);
+        _zwAnimScheduleOnfinish(anim);
+      }
+    });
+  }
+  Animation.prototype._zwSyncTimeState = function (prevState) {
+    if (this._zwTlSec) return;
+    if (this._zwAutoPlay) {
+      var ct = null;
+      try { ct = this.currentTime; } catch (_eStCt) { ct = this._currentTime; }
+      if (ct === null || ct === undefined) {
+        if (this._pendingPause) this._playState = 'paused';
+        else if ((this._startTime !== undefined && this._startTime !== null) || this._pendingPlay) {
+          this._playState = 'running';
+        } else {
+          this._playState = 'idle';
+        }
+      } else if (this._pendingPause || this._playState === 'paused') {
+        this._playState = 'paused';
+      } else {
+        var rate = _zwAnimEffectiveRate(this);
+        var end = _zwAnimEffectEndTime(this);
+        if (!rate) this._playState = 'running';
+        else if (rate > 0) this._playState = (ct >= end) ? 'finished' : 'running';
+        else this._playState = (ct <= 0) ? 'finished' : 'running';
+      }
+    }
+    var now = _zwAnimPlayStateNow(this);
+    if (now === 'finished') {
+      if (prevState !== 'finished' && !this._pendingPause) {
+        this._zwOnfinishCt = this._currentTime;
+        _zwAnimScheduleFinishUpdate(this);
+      }
+    } else if (prevState === 'finished') {
+      if (this._finishSettled) _zwAnimNewFinished(this);
+      this._zwOnfinishScheduled = false;
+    }
+    if (prevState === 'finished' && now === 'running' && this._holdActive
+        && !this._cancelled && !this._pendingPlay && !this._pendingPause && this._pendingPlaybackRate == null) {
+      var rW = _zwAnimEffectiveRate(this);
+      var tlW = null;
+      try { tlW = this._timeline ? this._timeline.currentTime : null; } catch (_eWakeTl) { tlW = null; }
+      var cW = this._currentTime;
+      if (cW !== null && cW !== undefined && tlW !== null && tlW !== undefined && rW !== 0 && isFinite(rW)) {
+        this._startTime = Number(tlW) - Number(cW) / rW;
+        this._holdActive = false;
+      }
+    }
+    _zwAnimScheduleAutoFinish(this);
+  };
+  Animation.prototype._zwResolveReadyNow = function () {
+    if (!this._zwTlSec) _zwAnimResolveReady(this);
+  };
   function Animation(effect, timeline) {
     if (!(this instanceof Animation)) {
       throw new TypeError("Constructor Animation requires 'new'");
     }
     this._effect = (effect === undefined) ? null : effect;
-    this._timeline = (timeline === undefined) ? null : timeline;
+    this._timeline = (timeline === undefined) ? _zwGetDocumentTimeline() : timeline;
     // M3-S2：effect 的 timing 反向持有 animation——getComputedTiming 的 localTime 依赖
     //（_zwEffComputedTiming(t) 读 t._animation）。
     if (this._effect && typeof this._effect === 'object' && this._effect._timing) {
@@ -26528,19 +27589,24 @@
     this.playbackRate = 1;
     this._playState = 'idle';
     this._pending = false;
+    this._pendingPlay = false;
+    this._pendingPause = false;
+    this._pendingPlaybackRate = null;
+    this._holdActive = false;
+    this._zwExplicitSeek = false;
+    this._zwOnfinishScheduled = false;
+    this._zwOncancelScheduled = false;
+    this._zwAutoPlay = false;
     this._cancelled = false;
     this._committed = false;
     this.onfinish = null;
     this.oncancel = null;
     this.onremove = null;
     this._appliedProps = null;
-    var self = this;
-    var resolveReady;
-    this._readyP = new Promise(function (r) { resolveReady = r; });
-    this._resolveReady = resolveReady;
-    var resolveFinish;
-    this._finishedP = new Promise(function (r) { resolveFinish = r; });
-    this._resolveFinish = resolveFinish;
+    try { _zwAllAnimations.push(this); } catch (_eAllA) {}
+    _zwAnimNewReady(this);
+    _zwAnimResolveReady(this);
+    _zwAnimNewFinished(this);
   }
   // k173（wptfyi-dom，2026-12-04）：Animation.prototype id 真 accessor——WPT webidl
   // setter-argument「String attribute setter」4F 根因：gOPD(Animation.prototype,'id')
@@ -26563,7 +27629,61 @@
   try { Object.defineProperty(_zwAnimIdGet, 'name', { value: 'get id', configurable: true }); } catch (_eK173gn) {}
   try { Object.defineProperty(_zwAnimIdSet, 'name', { value: 'set id', configurable: true }); } catch (_eK173sn) {}
   Object.defineProperty(Animation.prototype, 'id', { get: _zwAnimIdGet, set: _zwAnimIdSet, enumerable: true, configurable: true });
+  function _zwAnimCoerceTime(v) {
+    if (v === undefined || v === null) return null;
+    if (typeof v === 'object' && typeof v._zwOmKind === 'function') {
+      if (v._zwOmKind() !== 'unit') throw new TypeError('Invalid CSSNumericValue for animation time');
+      var unit = String(v.unit || '');
+      if (unit === 's') return Number(v.value) * 1000;
+      if (unit === 'ms' || unit === 'number') return Number(v.value);
+      throw new TypeError('Invalid unit for animation time: ' + unit);
+    }
+    var n = Number(v);
+    if (n !== n) throw new TypeError('Invalid animation time');
+    return n;
+  }
+  function _zwAnimEffectEndTime(anim) {
+    var eff = anim && anim._effect;
+    if (!eff || !eff._timing) return 0;
+    try {
+      if (typeof eff._timing._animation === 'object' && eff._timing._animation
+          && typeof eff._timing._animation._zwTimingRefresh === 'function') {
+        eff._timing._animation._zwTimingRefresh();
+      }
+      var ct = _zwEffComputedTiming(eff._timing);
+      var et = ct && ct.endTime;
+      return (typeof et === 'number' && !isNaN(et)) ? et : 0;
+    } catch (_eEnd) { return 0; }
+  }
+  function _zwAnimEffectiveRate(anim) {
+    if (anim._pendingPlaybackRate != null) return Number(anim._pendingPlaybackRate);
+    var r = anim._playbackRate;
+    return (r === undefined || r === null) ? 1 : Number(r);
+  }
+  function _zwAnimComputePlayState(anim) {
+    if (anim._zwTlSec) return anim._playState;
+    var ct = null;
+    try { ct = anim.currentTime; } catch (_eCt) { ct = anim._currentTime; }
+    var hasStart = anim._startTime !== undefined && anim._startTime !== null;
+    if (anim._cancelled && ct == null && !hasStart && !anim._pendingPlay && !anim._pendingPause) return 'idle';
+    if (anim._pendingPause) return 'paused';
+    if (!anim._pendingPlay) {
+      if (!hasStart) {
+        if (ct === null || ct === undefined) return 'idle';
+        return 'paused';
+      }
+    }
+    if (ct === null || ct === undefined) {
+      return (hasStart || anim._pendingPlay) ? 'running' : 'idle';
+    }
+    var rate = _zwAnimEffectiveRate(anim);
+    if (!rate) return 'running';
+    var end = _zwAnimEffectEndTime(anim);
+    if (rate > 0) return ct >= end ? 'finished' : 'running';
+    return ct <= 0 ? 'finished' : 'running';
+  }
   Animation.prototype._applyEndState = function (force) {
+    if (!force && this._zwRegId != null) return;
     var eff = this._effect;
     var end = eff && eff._endState;
     if (!end || this._committed) return;
@@ -26583,122 +27703,673 @@
       this._committed = true;
     }
   };
-  Animation.prototype._finishNow = function () {
+  Animation.prototype._finishNow = function (atTime) {
     var self = this;
+    _zwAnimClearAutoFinish(self);
     self._playState = 'finished';
+    if (!self._zwTlSec) {
+      self._pendingPlay = false;
+      self._pendingPause = false;
+      self._pending = false;
+      _zwAnimResolveReady(self);
+      if (self._pendingPlaybackRate != null) {
+        self._playbackRate = Number(self._pendingPlaybackRate);
+        self._pendingPlaybackRate = null;
+      }
+    }
     var dur = 0;
-    if (self._effect && self._effect._timing) {
-      var d = self._effect._timing.duration;
-      dur = (d === 'auto' || d === undefined) ? 0 : d;
+    if (atTime !== undefined && atTime !== null) {
+      dur = Number(atTime);
+    } else {
+      var fcRate = _zwAnimEffectiveRate(self);
+      if (fcRate < 0) {
+        dur = 0;
+      } else {
+        dur = _zwAnimEffectEndTime(self);
+        if (!isFinite(dur)) dur = 0;
+      }
+    }
+    if (!self._zwTlSec) {
+      var tlFn = null;
+      try { tlFn = self._timeline ? self._timeline.currentTime : null; } catch (_eFnTl) { tlFn = null; }
+      var rateFn = (self._playbackRate === undefined ? 1 : Number(self._playbackRate));
+      if (tlFn !== null && tlFn !== undefined && rateFn !== 0 && isFinite(rateFn)) {
+        self._startTime = Number(tlFn) - dur / rateFn;
+      }
     }
     self.currentTime = dur;
-    self._applyEndState(false);
-    self._resolveFinish(self);
-    if (typeof self.onfinish === 'function') {
-      try { self.onfinish({ type: 'finish', target: self, currentTime: self.currentTime }); } catch (_e) {}
+    if (!self._zwTlSec) {
+      self._currentTime = dur;
+      self._holdActive = true;
     }
+    self._applyEndState(false);
+    _zwAnimResolveFinished(self);
+    self._zwOnfinishCt = dur;
+    _zwAnimScheduleOnfinish(self, dur);
+    _zwAnimReplaceOlder(self);
   };
   Animation.prototype.play = function () {
     var self = this;
-    if (self._playState === 'finished') {
-      // spec：重播重置 finished promise——headless 直接再走瞬间完成。
-      self._finishedP = new Promise(function (r) { self._resolveFinish = r; });
-      self._committed = false;
+    var prevState = _zwAnimPlayStateNow(self);
+    var rate = _zwAnimEffectiveRate(self);
+    var effEnd = _zwAnimEffectEndTime(self);
+    var ct = null;
+    try { ct = self.currentTime; } catch (_ePlCt) { ct = self._currentTime; }
+    var abortedPause = !!self._pendingPause;
+    var prePauseStart = (abortedPause && self._zwPrePauseStart !== undefined) ? self._zwPrePauseStart : null;
+    // Web Animations §4.5.8 playing an animation（auto-rewind 分支）：
+    // effective playback rate >= 0 时 unresolved/<0/>=end 回到 0；< 0 时
+    // unresolved/<=0/>end 回到 effect end，正无穷 end 抛 InvalidStateError。
+    // https://drafts.csswg.org/web-animations-1/#playing-an-animation-section
+    var didSeek = false;
+    if (rate >= 0) {
+      if (ct === null || ct === undefined || ct < 0 || ct >= effEnd) { ct = 0; didSeek = true; }
+    } else if (ct === null || ct === undefined || ct <= 0 || ct > effEnd) {
+      if (!isFinite(effEnd)) {
+        throw new (globalThis.DOMException || DOMException || Error)(
+          'Cannot play an animation with a negative playbackRate and an infinite effect end',
+          'InvalidStateError');
+      }
+      ct = effEnd;
+      didSeek = true;
+    }
+    var hasResolvedStart = self._startTime !== undefined && self._startTime !== null;
+    var keepStart = !didSeek && rate !== 0 && self._pendingPlaybackRate == null
+      && (hasResolvedStart || prePauseStart !== null);
+    if (keepStart) self._holdActive = false;
+    self._zwExplicitSeek = false;
+    if (!self._zwTlSec) {
+      var hadPending = !!(self._pendingPlay || self._pendingPause || self._pending);
+      var redundantPlay = (prevState === 'running' && !hadPending);
+      var needNewReady = ((self._readyResolved || self._readySettled) || self._cancelled)
+        && !redundantPlay && !hadPending && !self._pendingPause;
+      if (needNewReady) _zwAnimNewReady(self);
     }
     self._cancelled = false;
     self._playState = 'running';
-    self._pending = false;
-    // startTime 保持 unresolved（spec：play-pending 未 resolve）——computed 侧按 0
-    // 处理；hold time：fresh play / finished 重播 → currentTime 0（updateTiming
-    // 「animation in progress」族依赖同步 hold time 0 + 局部 delay 推进）。
-    if (self.currentTime == null || self._playState === 'finished') self.currentTime = 0;
-    if (self._playState !== 'running') self._playState = 'running';
-    self._resolveReady(self);
-    // 动画值进 gCS 刀：play 重锚引擎注册表墙钟（running 求值 = now − anchor）。
-    if (self._zwRegId != null && typeof __zw_js_anim_playpause === 'function') {
+    self._pendingPause = false;
+    self._pendingPlay = true;
+    self._pending = true;
+    if (keepStart) {
+      if (!hasResolvedStart && prePauseStart !== null) self._startTime = prePauseStart;
+    } else {
+      self._startTime = null;
+      self._holdActive = (rate === 0);
+      self._currentTime = ct;
+    }
+    self._zwPrePauseStart = null;
+    if (self._zwAutoPlay) {
+      if (!rate) self._playState = 'running';
+      else if (rate > 0) self._playState = (ct >= effEnd) ? 'finished' : 'running';
+      else self._playState = (ct <= 0) ? 'finished' : 'running';
+    }
+    self._zwSyncTimeState(prevState);
+    var reattachedNow = false;
+    if (!self._zwAutoPlay || self._zwRegSpec) {
+      reattachedNow = _zwAnimSyncEngine(self, ct);
+    }
+    if (self._zwRegId != null && typeof __zw_js_anim_seek === 'function') {
+      try { __zw_js_anim_seek(self._zwRegId, String(ct)); } catch (_ePlSk) {}
+    }
+    if (self._zwRegId != null && !reattachedNow && typeof __zw_js_anim_playpause === 'function') {
       try { __zw_js_anim_playpause(self._zwRegId, '0', String(Date.now())); } catch (_eJsPlay) {}
     }
-    // headless 瞬间完成：microtask 后 finished + onfinish + 末态持久化。
     _defer(function () {
-      if (!self._cancelled && self._playState === 'running') self._finishNow();
+      if (self._zwTlSec) return;
+      if (self._pendingPlay) {
+        var tl = null;
+        if (self._timeline) { try { tl = self._timeline.currentTime; } catch (_eTlp) { tl = null; } }
+        if (tl === null || tl === undefined) return;
+        self._pendingPlay = false;
+        self._pending = false;
+        if (self._pendingPlaybackRate != null) {
+          self._playbackRate = Number(self._pendingPlaybackRate);
+          self._pendingPlaybackRate = null;
+        }
+        if (self._startTime === undefined || self._startTime === null) {
+          var r2 = (self._playbackRate === undefined ? 1 : Number(self._playbackRate));
+          var c2 = (self._currentTime === undefined || self._currentTime === null) ? 0 : Number(self._currentTime);
+          if (r2 !== 0 && isFinite(r2)) self._startTime = Number(tl) - c2 / r2;
+          else self._startTime = Number(tl);
+        }
+        _zwAnimResolveReady(self);
+        _zwAnimScheduleAutoFinish(self);
+      }
     });
   };
   Animation.prototype.pause = function () {
-    this._playState = 'paused';
-    // 动画值进 gCS 刀：pause 冻结引擎注册表求值点（fresh pause 冻结于当前相位，
-    // seek 后 hold 优先——harness「先 pause 后 seek」形态值域主通道）。
-    if (this._zwRegId != null && typeof __zw_js_anim_playpause === 'function') {
-      try { __zw_js_anim_playpause(this._zwRegId, '1', String(Date.now())); } catch (_eJsPz) {}
+    var self = this;
+    _zwAnimClearAutoFinish(self);
+    if (!self._zwTlSec) {
+      var prevState = _zwAnimPlayStateNow(self);
+      var ct = null;
+      try { ct = self.currentTime; } catch (_ePzCt) { ct = self._currentTime; }
+      var rate0 = _zwAnimEffectiveRate(self);
+      var end0 = _zwAnimEffectEndTime(self);
+      if (ct === null || ct === undefined) {
+        if (rate0 < 0 && !isFinite(end0)) {
+          throw new (globalThis.DOMException || DOMException || Error)('Cannot pause an infinite animation with negative playbackRate', 'InvalidStateError');
+        }
+        ct = rate0 < 0 ? end0 : 0;
+      }
+      self._zwPrePauseStart = (self._startTime !== undefined && self._startTime !== null) ? self._startTime : null;
+      self._currentTime = ct;
+      self._holdActive = true;
+      var hadPending = !!(self._pendingPlay || self._pendingPause || self._pending);
+      if (!hadPending && !self._pendingPlay && !self._pendingPause
+          && (self._readyResolved || self._readySettled)) {
+        _zwAnimNewReady(self);
+      }
+      self._pendingPause = true;
+      self._pendingPlay = false;
+      self._pending = true;
+      self._playState = 'paused';
+      self._zwSyncTimeState(prevState);
+      _defer(function () {
+        if (self._pendingPause) {
+          var tl = null;
+          if (self._timeline) { try { tl = self._timeline.currentTime; } catch (_ePzTl) { tl = null; } }
+          if (tl === null || tl === undefined) return;
+          self._pendingPause = false;
+          self._pending = false;
+          self._startTime = null;
+          self._holdActive = true;
+          self._zwPrePauseStart = null;
+          _zwAnimResolveReady(self);
+        }
+      });
+    } else {
+      self._playState = 'paused';
+    }
+    if (self._zwRegId != null && typeof __zw_js_anim_playpause === 'function') {
+      try { __zw_js_anim_playpause(self._zwRegId, '1', String(Date.now())); } catch (_eJsPz) {}
     }
   };
   Animation.prototype.cancel = function () {
+    _zwAnimClearAutoFinish(this);
+    var err = null;
+    try { err = new (globalThis.DOMException || DOMException || Error)('The animation was canceled', 'AbortError'); }
+    catch (_eCnlErr) { err = new Error('The animation was canceled'); }
+    var prevPS = _zwAnimPlayStateNow(this);
+    var hadPendingReady = !this._readySettled;
+    if (!this._zwTlSec) {
+      if (hadPendingReady) {
+        _zwAnimRejectReady(this, err);
+        _zwAnimNewReady(this);
+        _zwAnimResolveReady(this);
+      }
+      if (prevPS !== 'idle') _zwAnimRejectFinished(this, err);
+      _zwAnimNewFinished(this);
+    }
     this._cancelled = true;
     this._playState = 'idle';
-    this.currentTime = null;
-    // 动画值进 gCS 刀：cancel 移除引擎注册表条目（gCS 咨询即回落 underlying）。
+    this._pending = false;
+    this._pendingPlay = false;
+    this._pendingPause = false;
+    this._pendingPlaybackRate = null;
+    if (!this._zwTlSec) {
+      this._startTime = null;
+      this._currentTime = null;
+    } else {
+      this.currentTime = null;
+    }
     if (this._zwRegId != null && typeof __zw_js_anim_cancel === 'function') {
       try { __zw_js_anim_cancel(this._zwRegId); } catch (_eJsCxl) {}
     }
     this._zwRegId = null;
-    if (typeof this.oncancel === 'function') {
-      try { this.oncancel({ type: 'cancel', target: this }); } catch (_e) {}
+    if (!this._zwTlSec) {
+      this._zwExplicitSeek = false;
+      if (prevPS !== 'idle') _zwAnimScheduleOncancel(this);
     }
-  };
-  Animation.prototype.finish = function () {
-    if (this.playbackRate < 0) {
-      throw new (globalThis.DOMException || DOMException || Error)('Cannot finish Animation with a negative playbackRate', 'InvalidStateError');
-    }
-    this._finishNow();
-  };
-  Animation.prototype.reverse = function () {
-    this.playbackRate = -this.playbackRate;
-    this.play();
-    return this;
   };
   Animation.prototype.updatePlaybackRate = function (rate) {
-    this.playbackRate = Number(rate);
+    if (arguments.length < 1) throw new TypeError("Failed to execute 'updatePlaybackRate' on 'Animation': 1 argument required, but only 0 present.");
+    var n = Number(rate);
+    if (n !== n || !isFinite(n)) n = 0;
+    var prevState = _zwAnimPlayStateNow(this);
+    this._pendingPlaybackRate = n;
+    if (this._zwTlSec) { this._pending = true; return; }
+    if (this._pendingPlay || this._pendingPause) {
+      this._pending = true;
+      return;
+    }
+    var ct = null;
+    try { ct = this.currentTime; } catch (_eUprCt) { ct = null; }
+    if (prevState === 'idle' || prevState === 'paused' || ct === null || ct === undefined) {
+      this._playbackRate = n;
+      this._pendingPlaybackRate = null;
+      return;
+    }
+    if (prevState === 'finished') {
+      var tl = null;
+      try { tl = this._timeline ? this._timeline.currentTime : null; } catch (_eUprTl) { tl = null; }
+      var oldRate = (this._playbackRate === undefined ? 1 : Number(this._playbackRate));
+      if (tl !== null && tl !== undefined
+          && this._startTime !== null && this._startTime !== undefined) {
+        if (oldRate !== 0 && isFinite(oldRate)) {
+          var unconstrained = (Number(tl) - Number(this._startTime)) * oldRate;
+          this._startTime = (n !== 0 && isFinite(n))
+            ? Number(tl) - unconstrained / n : Number(tl);
+        } else {
+          this._startTime = (n !== 0 && isFinite(n))
+            ? Number(tl) - Number(ct) / n : Number(tl);
+        }
+      }
+      this._playbackRate = n;
+      this._pendingPlaybackRate = null;
+      if (!this._holdActive) { this._currentTime = ct; this._holdActive = true; }
+      return;
+    }
+    // Running with resolved current time: play(auto-rewind=false) semantics,
+    // schedule a pending play task that applies the new rate preserving current time.
+    var self = this;
+    _zwAnimNewReady(self);
+    self._playState = 'running';
+    self._pendingPause = false;
+    self._pendingPlay = true;
+    self._pending = true;
+    self._zwExplicitSeek = false;
+    _defer(function () {
+      if (self._zwTlSec || !self._pendingPlay) return;
+      self._pendingPlay = false;
+      self._pending = false;
+      var tl2 = null;
+      try { tl2 = self._timeline ? self._timeline.currentTime : null; } catch (_eUprTl2) { tl2 = null; }
+      var pending = self._pendingPlaybackRate;
+      if (tl2 !== null && tl2 !== undefined) {
+        var readyTime = Number(tl2);
+        if (pending !== null && pending !== undefined) {
+          var oldR = (self._playbackRate === undefined ? 1 : Number(self._playbackRate));
+          if (self._holdActive) {
+            self._playbackRate = Number(pending);
+            self._pendingPlaybackRate = null;
+            var nrH = Number(self._playbackRate);
+            var holdCt = (self._currentTime === null || self._currentTime === undefined) ? 0 : Number(self._currentTime);
+            self._startTime = (nrH !== 0 && isFinite(nrH)) ? readyTime - holdCt / nrH : readyTime;
+          } else if (self._startTime !== null && self._startTime !== undefined) {
+            var matchCt = (oldR !== 0 && isFinite(oldR))
+              ? (readyTime - Number(self._startTime)) * oldR
+              : Number(self._currentTime) || 0;
+            self._playbackRate = Number(pending);
+            self._pendingPlaybackRate = null;
+            var nr = Number(self._playbackRate);
+            if (nr !== 0 && isFinite(nr)) {
+              self._startTime = readyTime - matchCt / nr;
+            } else {
+              self._startTime = readyTime;
+              self._currentTime = matchCt;
+              self._holdActive = true;
+            }
+          } else {
+            self._playbackRate = Number(pending);
+            self._pendingPlaybackRate = null;
+          }
+        }
+        _zwAnimResolveReady(self);
+      }
+    });
+  };
+  Animation.prototype.finish = function () {
+    var effRate = _zwAnimEffectiveRate(this);
+    if (!effRate) {
+      throw new (globalThis.DOMException || DOMException || Error)('Cannot finish Animation with a zero playbackRate', 'InvalidStateError');
+    }
+    var timing = (this._effect && this._effect._timing) || null;
+    var endTime = 0;
+    if (timing) {
+      var ct = _zwEffComputedTiming(timing);
+      endTime = ct.endTime;
+    }
+    var targetTime;
+    if (effRate < 0) {
+      targetTime = 0;
+    } else {
+      if (!isFinite(endTime)) {
+        throw new (globalThis.DOMException || DOMException || Error)('Cannot finish Animation with an infinite endTime', 'InvalidStateError');
+      }
+      targetTime = endTime;
+    }
+    this._finishNow(targetTime);
+  };
+  Animation.prototype.reverse = function () {
+    // Web Animations §4.5.16 reversing an animation。
+    // https://drafts.csswg.org/web-animations-1/#reversing-an-animation-section
+    if (!this._timeline) {
+      throw new (globalThis.DOMException || DOMException || Error)(
+        'Cannot reverse an animation with no associated timeline', 'InvalidStateError');
+    }
+    var tlNow = null;
+    try { tlNow = this._timeline.currentTime; } catch (_eRevTl) { tlNow = null; }
+    if (tlNow === null || tlNow === undefined) {
+      throw new (globalThis.DOMException || DOMException || Error)(
+        'Cannot reverse an animation with an inactive timeline', 'InvalidStateError');
+    }
+    var originalPending = this._pendingPlaybackRate;
+    var inverse = -_zwAnimEffectiveRate(this);
+    if (inverse === 0) inverse = 0;
+    this._pendingPlaybackRate = inverse;
+    try {
+      this.play();
+    } catch (_eRevPlay) {
+      this._pendingPlaybackRate = originalPending;
+      throw _eRevPlay;
+    }
+    return this;
   };
   Animation.prototype.commitStyles = function () {
-    // spec：commitStyles 需要关联 target 且（finished 时）fill forwards/both，否则
-    // InvalidStateError（commitStyles.html assert_throws_dom 簇）。
-    var fill = (this._effect && this._effect._timing) ? this._effect._timing.fill : 'auto';
-    var hasTarget = !!((this._effect && this._effect._timing && this._effect._timing.target)
-      || this._sel != null || this._handle != null);
-    if (this._playState === 'finished' && !(fill === 'forwards' || fill === 'both')) {
-      throw new (globalThis.DOMException || DOMException || Error)('commitStyles: animation is finished with a fill mode that is not forwards or both', 'InvalidStateError');
+    if (!this || typeof this !== 'object' || !Object.prototype.hasOwnProperty.call(this, '_playState')) {
+      throw new TypeError('Illegal invocation');
     }
-    if (!hasTarget) {
-      throw new (globalThis.DOMException || DOMException || Error)('commitStyles: animation has no target element', 'InvalidStateError');
+    function _domFail(name, msg) {
+      var C = globalThis.DOMException || DOMException || Error;
+      return new C(msg, name);
     }
-    // 刀215：commitStyles 亦 CEReactions——_applyEndState 经 __zw_set_style_handle
-    // 声明通道写 style 内容属性（属性串已同步）但仅 MO notify，无 attributeChanged
-    // 反应。capture 形同 setAttribute 面：apply 前捕 entry/old，apply 后读回新值
-    // 派发（WPT reactions/Animation commitStyles 两面）。值恒等不豁免（spec「set an
-    // attribute value」变更步无条件；gate 只吞 absent→absent，未写属性时 old/new
-    // 双 null 自吞）。
-    var _csEntry215 = (typeof _ceEntryFor === 'function' && typeof _elKey === 'function')
-      ? _ceEntryFor(_elKey(this._sel, this._handle), this._sel, this._handle) : null;
-    var _csOld215 = _csEntry215 ? _ce_attrValue(this._sel, this._handle, 'style') : null;
-    this._applyEndState(true);
+    var eff = this._effect;
+    var timing = (eff && eff._timing) || null;
+    var target = timing && timing.target;
+    if (!target && this._sel != null && typeof _wrapSelector === 'function') {
+      try { target = _wrapSelector(String(this._sel)); } catch (_eT1) {}
+    }
+    if (!target && this._handle != null && typeof _wrapHandle === 'function') {
+      try { target = _wrapHandle(String(this._handle)); } catch (_eT2) {}
+    }
+    if (!target) throw _domFail('InvalidStateError', 'commitStyles: animation has no target element');
+    var ns = '';
+    try { ns = String(target.namespaceURI || ''); } catch (_eNs) {}
+    if (ns && ns !== 'http://www.w3.org/1999/xhtml' && ns !== 'http://www.w3.org/2000/svg') {
+      throw _domFail('NoModificationAllowedError', 'commitStyles: target element does not support style');
+    }
+    if (timing && timing.pseudoElement != null && String(timing.pseudoElement) !== '') {
+      throw _domFail('NoModificationAllowedError', 'commitStyles: target effect is a pseudo-element');
+    }
+    var connected = false;
+    try {
+      if (typeof target.isConnected === 'boolean') connected = target.isConnected;
+      else {
+        var pn = target;
+        while (pn) { if (pn === globalThis.document) { connected = true; break; } pn = pn.parentNode || null; }
+      }
+    } catch (_eConn) { connected = false; }
+    if (!connected) throw _domFail('InvalidStateError', 'commitStyles: target element is not connected');
+    function _notRendered(el) {
+      if (!el || el.nodeType !== 1) return false;
+      var d = '';
+      try { d = String(globalThis.getComputedStyle(el).getPropertyValue('display') || ''); } catch (_eDisp) {}
+      if (!d) { try { d = String(el.style && el.style.display || ''); } catch (_eDisp2) {} }
+      return d === 'none';
+    }
+    var walk = target;
+    while (walk && walk.nodeType === 1) {
+      if (_notRendered(walk)) throw _domFail('InvalidStateError', 'commitStyles: target element is not rendered');
+      walk = walk.parentElement || walk.parentNode || null;
+    }
+    var ctCommit = null;
+    try { ctCommit = this.currentTime; } catch (_eCtc) { ctCommit = this._currentTime; }
+    if (timing && ctCommit !== null && ctCommit !== undefined && isFinite(Number(ctCommit))) {
+      var delayC = Number(timing.delay) || 0;
+      var durC = (typeof timing.duration === 'number') ? timing.duration : 0;
+      var iterC = (timing.iterations === undefined || timing.iterations === null) ? 0 : Number(timing.iterations);
+      if (!isFinite(iterC)) iterC = Infinity;
+      var activeEndC = delayC + durC * iterC;
+      var fillC = String(timing.fill || 'none');
+      var ctN = Number(ctCommit);
+      if ((ctN < delayC && fillC !== 'backwards' && fillC !== 'both') ||
+          (isFinite(activeEndC) && ctN > activeEndC + 1e-6 && fillC !== 'forwards' && fillC !== 'both')) {
+        this._committed = true;
+        return;
+      }
+    }
+    var frames = (eff && Array.isArray(eff._keyframes)) ? eff._keyframes : [];
+    var props = [];
+    for (var fi = 0; fi < frames.length; fi++) {
+      var fr = frames[fi] || {};
+      for (var fp in fr) {
+        if (!Object.prototype.hasOwnProperty.call(fr, fp)) continue;
+        if (fp === 'offset' || fp === 'computedOffset' || fp === 'easing' || fp === 'composite') continue;
+        if (props.indexOf(fp) < 0) props.push(fp);
+      }
+    }
+    if (!props.length) { this._committed = true; return; }
+    function _rawFrame(useEnd) {
+      if (!frames.length) return {};
+      var best = null, bestOff = useEnd ? -Infinity : Infinity;
+      for (var i = 0; i < frames.length; i++) {
+        var ff = frames[i] || {};
+        var off = (ff.computedOffset !== undefined && ff.computedOffset !== null) ? Number(ff.computedOffset)
+          : ((ff.offset !== undefined && ff.offset !== null) ? Number(ff.offset) : null);
+        if (off === null || !isFinite(off)) continue;
+        if (useEnd ? off >= bestOff : off <= bestOff) { bestOff = off; best = ff; }
+      }
+      if (!best) best = useEnd ? frames[frames.length - 1] : frames[0];
+      var o = {};
+      for (var k in best) {
+        if (!Object.prototype.hasOwnProperty.call(best, k)) continue;
+        if (k === 'offset' || k === 'computedOffset' || k === 'easing' || k === 'composite') continue;
+        o[k] = best[k];
+      }
+      return o;
+    }
+    function _cssPropName(prop) {
+      try { if (typeof _styleDeclName === 'function') return _styleDeclName(prop); } catch (_eCssN) {}
+      return String(prop).replace(/[A-Z]/g, function (m) { return '-' + m.toLowerCase(); });
+    }
+    var logicalMap = {
+      marginInlineStart: 'marginLeft', marginInlineEnd: 'marginRight',
+      marginBlockStart: 'marginTop', marginBlockEnd: 'marginBottom',
+      paddingInlineStart: 'paddingLeft', paddingInlineEnd: 'paddingRight',
+      paddingBlockStart: 'paddingTop', paddingBlockEnd: 'paddingBottom',
+      insetInlineStart: 'left', insetInlineEnd: 'right',
+      insetBlockStart: 'top', insetBlockEnd: 'bottom',
+      inlineSize: 'width', blockSize: 'height',
+      minInlineSize: 'minWidth', maxInlineSize: 'maxWidth',
+      minBlockSize: 'minHeight', maxBlockSize: 'maxHeight',
+    };
+    var applyProps = {};
+    var useEndFrame = this.playbackRate >= 0;
+    var rawProps = _rawFrame(useEndFrame);
+    var cs = null;
+    var clone = null;
+    var akey = _elKey(this._sel, this._handle);
+    try {
+      var isFinished = (this._playState === 'finished');
+      if (isFinished) {
+        var sampleTime = this._currentTime;
+        if (sampleTime === null || sampleTime === undefined || !isFinite(Number(sampleTime))) sampleTime = 0;
+        var sel2 = (target && target.__zwSelector) || this._sel || null;
+        var hnd2 = (target && target.__zwHandle) || this._handle || null;
+        var cOpts = {
+          duration: timing.duration, delay: timing.delay || 0, endDelay: timing.endDelay || 0,
+          fill: 'forwards', iterationStart: timing.iterationStart || 0, iterations: timing.iterations,
+          direction: timing.direction || 'normal', easing: timing.easing || 'linear',
+          composite: timing.composite || 'replace', iterationComposite: timing.iterationComposite || 'replace'
+        };
+        nde: {
+          try {
+            clone = _makeAnimation(frames, cOpts, sel2, hnd2, target);
+            if (clone) {
+              clone.pause();
+              clone.currentTime = Number(sampleTime);
+            }
+          } catch (_eClone) { clone = null; }
+        }
+      }
+      try { cs = globalThis.getComputedStyle(target); } catch (_eCs) { cs = null; }
+      var _resolveCssVars = function (rawText) {
+        var sV = String(rawText), guardV = 0;
+        if (sV.indexOf('var(') < 0) return sV;
+        while (guardV++ < 5 && sV.indexOf('var(') >= 0) {
+          var nextV = sV.replace(/var\(\s*(--[\w-]+)\s*(?:,\s*((?:[^()]|\([^()]*\))*?))?\)/g,
+            function (_mV, nmV, fbV) {
+              var rvV = '';
+              try { if (cs) rvV = String(cs.getPropertyValue(nmV) || ''); } catch (_eVar1) {}
+              if (!rvV && target && target.style) {
+                try { rvV = String(target.style.getPropertyValue(nmV) || ''); } catch (_eVar2) {}
+              }
+              if (rvV !== '') return rvV;
+              return fbV != null ? fbV.trim() : '';
+            });
+          if (nextV === sV) break;
+          sV = nextV;
+        }
+        return sV;
+      };
+      for (var pi = 0; pi < props.length; pi++) {
+        var prop = props[pi];
+        var mapped = logicalMap[prop] || prop;
+        var cssName = _cssPropName(mapped);
+        var raw = rawProps[prop];
+        var rawStr = (raw !== undefined && raw !== null) ? String(raw) : '';
+        var rawResolved = rawStr ? _resolveCssVars(rawStr) : '';
+        var val = '';
+        if (prop === 'transform' && isFinished) {
+          val = rawResolved;
+        } else if (prop === 'lineHeight' || prop === 'line-height') {
+          if (rawStr && /^[+-]?(?:\d+\.?\d*|\.\d+)(?:e)?$/i.test(rawStr.trim())) val = rawStr.trim();
+        }
+        if (!val && prop.indexOf('--') === 0) {
+          if (cs) { try { val = String(cs.getPropertyValue(String(prop)) || ''); } catch (_eCv) { val = ''; } }
+          if (!val && rawResolved) val = rawResolved;
+        }
+        if (!val && mapped !== prop && rawResolved) val = rawResolved;
+        if (!val && rawStr.indexOf('var(') >= 0 && rawResolved) val = rawResolved;
+        if (!val && cs) {
+          try { val = String(cs.getPropertyValue(cssName) || ''); } catch (_eCv2) { val = ''; }
+        }
+        if (!val && rawResolved) val = rawResolved;
+        if (!val) continue;
+        if ((prop === 'margin' || prop === 'padding') && cs) {
+          var sides = ['Top', 'Right', 'Bottom', 'Left'];
+          var expanded = false;
+          for (var si = 0; si < sides.length; si++) {
+            var sub = '';
+            try { sub = String(cs.getPropertyValue(prop + '-' + sides[si].toLowerCase()) || ''); } catch (_eSub) {}
+            if (sub) { applyProps[prop + sides[si]] = sub; expanded = true; }
+          }
+          if (expanded) continue;
+        }
+        applyProps[mapped] = val;
+      }
+    } finally {
+      if (clone) {
+        try { clone.cancel(); } catch (_eCc) {}
+        var ea = _elementAnimations[akey];
+        if (ea) {
+          var ci = ea.indexOf(clone);
+          if (ci >= 0) ea.splice(ci, 1);
+        }
+      }
+    }
+    // Trigger a style update only if at least one committed value differs.
+    var changed = false;
+    try {
+      var st = target.style;
+      for (var ap in applyProps) {
+        if (!Object.prototype.hasOwnProperty.call(applyProps, ap)) continue;
+        var pv = applyProps[ap];
+        var cur = '';
+        try { cur = String(st.getPropertyValue ? st.getPropertyValue(_cssPropName(ap)) : st[ap] || ''); } catch (_eCur) {}
+        if (cur === '' && st && st[ap] !== undefined && st[ap] !== null) cur = String(st[ap]);
+        if (String(cur).trim() !== String(pv).trim()) { changed = true; break; }
+      }
+    } catch (_eChk) { changed = true; }
+    if (changed) {
+      var selC = this._sel, hndC = this._handle;
+      if (target) {
+        if (target.__zwSelector) selC = target.__zwSelector;
+        if (target.__zwHandle) hndC = target.__zwHandle;
+      }
+      _applyKeyframeProps(applyProps, selC, hndC);
+    }
     this._committed = true;
-    if (_csEntry215) {
-      try {
-        var _csNew215 = _ce_attrValue(this._sel, this._handle, 'style');
-        _ce_dispatchAttrChange(_csEntry215, _makeProxy(this._sel, this._handle), 'style', _csOld215, _csNew215, null, false);
-      } catch (_e215cs) {}
+  };
+  Animation.prototype.persist = function () {
+    var wasRemoved = !!this._zwReplaced;
+    this._zwPersisted = true;
+    this._zwReplaced = false;
+    if (wasRemoved && !this._zwTlSec && this._zwRegId == null && this._zwRegSpec) {
+      try { _zwAnimReattachEngine(this, this._currentTime); } catch (_ePersist) {}
     }
   };
-  Animation.prototype.persist = function () {};
   // 动画值进 gCS 刀：currentTime 改原型访问器——set 通知引擎注册表 seek（hold
   // 冻结点，ms；Web Animations §5.1 currentTime）；get 返回 held 值（含 null）。
   // 构造器/_finishNow/cancel 的 `this.currentTime = ...` 赋值经此路由，读面零漂移
   //（enumerable:true 同原 own enumerable 属性 for...in 可见性）。
   Object.defineProperty(Animation.prototype, 'currentTime', {
-    get: function () { return this._currentTime; },
+    get: function () {
+      // Web Animations §4.5.1：无 hold time 且 start time/timeline 已解析时按
+      // (timeline current time − start time) × playbackRate 计算。
+      if (!this._holdActive && this._startTime !== undefined && this._startTime !== null && this._timeline) {
+        var tl = null;
+        try { tl = this._timeline.currentTime; } catch (_eTl) { tl = null; }
+        if (tl !== null && tl !== undefined) {
+          var rate = (this._playbackRate === undefined ? 1 : Number(this._playbackRate));
+          if (isFinite(rate)) {
+            var tv = (Number(tl) - Number(this._startTime)) * rate;
+            return tv === 0 ? 0 : tv;
+          }
+        }
+      }
+      if (!this._holdActive && this._startTime !== undefined && this._startTime !== null && !this._timeline) {
+        return null;
+      }
+      return this._currentTime;
+    },
     set: function (v) {
-      this._currentTime = v == null ? null : Number(v);
+      var nv = _zwAnimCoerceTime(v);
+      var prevState = (this._readyP && !this._zwTlSec) ? _zwAnimPlayStateNow(this) : null;
+      if (nv === null) {
+        var hasHold = this._currentTime !== null && this._currentTime !== undefined;
+        var hasStart = this._startTime !== undefined && this._startTime !== null && this._timeline;
+        if (!this._zwTlSec && (hasHold || hasStart)) {
+          throw new TypeError('Cannot set currentTime to unresolved while current time is resolved');
+        }
+      }
+      if (!this._zwTlSec && this._pendingPlaybackRate != null) {
+        this._playbackRate = Number(this._pendingPlaybackRate);
+        this._pendingPlaybackRate = null;
+      }
+      if (nv !== null) {
+        var rate2 = (this._playbackRate === undefined ? 1 : Number(this._playbackRate));
+        if (this._startTime !== undefined && this._startTime !== null && this._timeline
+            && !this._zwTlSec && rate2 !== 0 && isFinite(rate2)) {
+          var tl2 = null;
+          try { tl2 = this._timeline.currentTime; } catch (_eTl2) { tl2 = null; }
+          if (tl2 !== null && tl2 !== undefined && isFinite(Number(tl2))) {
+            this._startTime = Number(tl2) - nv / rate2;
+            this._holdActive = false;
+          }
+        } else if (!this._zwTlSec && (rate2 === 0 || this._startTime === null || this._startTime === undefined)) {
+          this._holdActive = true;
+        }
+      }
+      if (!this._zwTlSec) {
+        if (this._pendingPause) {
+          this._pendingPause = false;
+          this._pending = false;
+          this._zwPrePauseStart = null;
+          if (typeof this._zwResolveReadyNow === 'function') this._zwResolveReadyNow();
+        }
+      }
+      this._currentTime = nv;
+      if (this._readyP && !this._zwTlSec) this._zwExplicitSeek = true;
+      if (this._readyP && !this._zwTlSec && typeof this._zwSyncTimeState === 'function') {
+        this._zwSyncTimeState(prevState);
+      }
+      if (this._zwRegId == null && this._cancelled && this._zwRegSpec && nv != null) {
+        _zwAnimReattachEngine(this, nv);
+      } else if (!this._zwTlSec && this._zwRegId == null && nv != null && !this._zwAutoPlay) {
+        _zwAnimSyncEngine(this, nv);
+      }
       if (this._zwRegId != null && this._currentTime != null && typeof __zw_js_anim_seek === 'function') {
         try { __zw_js_anim_seek(this._zwRegId, String(this._currentTime)); } catch (_eSeekCt) {}
+      }
+      if (!this._zwTlSec && nv !== null && nv !== undefined) {
+        var rSet = _zwAnimEffectiveRate(this);
+        var endSet = _zwAnimEffectEndTime(this);
+        if ((rSet > 0 && isFinite(endSet) && Number(nv) >= endSet) || (rSet < 0 && Number(nv) <= 0)) {
+          this._currentTime = nv;
+          this._holdActive = true;
+        }
       }
     },
     enumerable: true, configurable: true,
@@ -26707,27 +28378,75 @@
   Object.defineProperty(Animation.prototype, 'effect', {
     get: function () { return this._effect; },
     set: function (v) {
-      if (this._effect && typeof this._effect === 'object' && this._effect._timing) {
-        this._effect._timing._animation = null;
+      var newEffect = (v === undefined) ? null : v;
+      var oldEffect = this._effect;
+      if (newEffect === oldEffect) return;
+      if (this._zwTlSec) {
+        if (oldEffect && typeof oldEffect === 'object' && oldEffect._timing) {
+          oldEffect._timing._animation = null;
+        }
+        this._effect = newEffect;
+        if (newEffect && typeof newEffect === 'object' && newEffect._timing) {
+          newEffect._timing._animation = this;
+        }
+        return;
       }
-      this._effect = (v === undefined) ? null : v;
-      if (this._effect && typeof this._effect === 'object' && this._effect._timing) {
-        this._effect._timing._animation = this;
+      // Web Animations §4.5.3 setting the associated effect。
+      // https://drafts.csswg.org/web-animations-1/#setting-the-associated-effect
+      if (newEffect && typeof newEffect === 'object' && newEffect._timing
+          && newEffect._timing._animation && newEffect._timing._animation !== this) {
+        try { newEffect._timing._animation.effect = null; } catch (_ePrevOwner) {}
+      }
+      var prevState = this._readyP ? _zwAnimPlayStateNow(this) : null;
+      if (oldEffect && typeof oldEffect === 'object' && oldEffect._timing
+          && oldEffect._timing._animation === this) {
+        oldEffect._timing._animation = null;
+      }
+      this._effect = newEffect;
+      if (newEffect && typeof newEffect === 'object' && newEffect._timing) {
+        newEffect._timing._animation = this;
+      }
+      if (this._zwRegId != null && typeof __zw_js_anim_cancel === 'function') {
+        try { __zw_js_anim_cancel(this._zwRegId); } catch (_eEffCancel) {}
+      }
+      this._zwRegId = null;
+      this._zwRegSpec = null;
+      this._zwRegKey = null;
+      if (newEffect && typeof _zwAnimSyncEngine === 'function') {
+        try { _zwAnimSyncEngine(this); } catch (_eEffSync) {}
+      }
+      if (prevState !== null && typeof this._zwSyncTimeState === 'function') {
+        this._zwSyncTimeState(prevState);
       }
     },
     configurable: true,
   });
   Object.defineProperty(Animation.prototype, 'timeline', {
-    get: function () { return this._timeline || _zwGetDocumentTimeline(); },
-    set: function (v) { this._timeline = v; },
+    get: function () { return this._timeline === undefined ? _zwGetDocumentTimeline() : this._timeline; },
+    set: function (v) {
+      var nt = (v === undefined) ? null : v;
+      if (nt === this._timeline) return;
+      if (this._zwTlSec) { this._timeline = nt; return; }
+      var prevState = _zwAnimPlayStateNow(this);
+      this._timeline = nt;
+      // Web Animations §4.5.2 setting the timeline：若 start time 已解析，清除 hold time。
+      if (this._startTime !== undefined && this._startTime !== null) this._holdActive = false;
+      if (typeof this._zwSyncTimeState === 'function') this._zwSyncTimeState(prevState);
+    },
     configurable: true,
   });
   Object.defineProperty(Animation.prototype, 'playState', {
-    get: function () { return this._playState; },
+    get: function () {
+      return _zwAnimPlayStateNow(this);
+    },
     configurable: true,
   });
   Object.defineProperty(Animation.prototype, 'pending', {
-    get: function () { return this._pending; },
+    get: function () {
+      if (this._zwTlSec) return this._pending;
+      return !!(this._pending || this._pendingPlay || this._pendingPause
+        || this._pendingPlaybackRate != null);
+    },
     configurable: true,
   });
   // duration：非 spec 属性（spec 走 effect.getTiming().duration）——R2965 旧形态与
@@ -26747,11 +28466,84 @@
     get: function () { return this._finishedP; },
     configurable: true,
   });
+  ['_zwSyncTimeState', '_zwResolveReadyNow', '_applyEndState', '_finishNow', 'getEffect'].forEach(function (k) {
+    try { Object.defineProperty(Animation.prototype, k, { enumerable: false }); } catch (_eNe) {}
+  });
+  Object.defineProperty(Animation.prototype, 'rangeStart', {
+    get: function () { return this._zwRangeStart === undefined ? 'normal' : this._zwRangeStart; },
+    set: function (v) { this._zwRangeStart = v; },
+    enumerable: true, configurable: true,
+  });
+  Object.defineProperty(Animation.prototype, 'rangeEnd', {
+    get: function () { return this._zwRangeEnd === undefined ? 'normal' : this._zwRangeEnd; },
+    set: function (v) { this._zwRangeEnd = v; },
+    enumerable: true, configurable: true,
+  });
   try { Animation.prototype[Symbol.toStringTag] = 'Animation'; } catch (_e) {}
   globalThis.Animation = Animation;
 
   // el.animate 入口（R2965/R3067 消费签名不变）：真 Animation + KeyframeEffect，
-  // 创建即 play（瞬间完成），注册表供 Element/Document.getAnimations()。
+  var _zwJsaSeq = 0;
+  // Resolve percentage translate() components against the target's computed
+  // border-box size for engine interpolation (which has no layout context).
+  function _zwAnimResolveTransformPctVal(raw, target) {
+    if (!raw || String(raw).indexOf('%') < 0) return raw;
+    var w = NaN, h = NaN;
+    try {
+      if (target && typeof globalThis.getComputedStyle === 'function') {
+        var cs = globalThis.getComputedStyle(target);
+        if (cs && typeof cs.getPropertyValue === 'function') {
+          var ws = String(cs.getPropertyValue('width') || '').trim();
+          var hs = String(cs.getPropertyValue('height') || '').trim();
+          if (/^-?(?:\d+(?:\.\d+)?|\.\d+)px$/.test(ws)) w = parseFloat(ws);
+          if (/^-?(?:\d+(?:\.\d+)?|\.\d+)px$/.test(hs)) h = parseFloat(hs);
+        }
+      }
+    } catch (_eTpCtx) {}
+    function fmtPct(pct, ref) {
+      if (pct === 0) return '0px';
+      if (!isFinite(ref) || ref < 0) return null;
+      var px = pct * ref / 100;
+      var s = (typeof _zwAnimFmtAddNum === 'function') ? _zwAnimFmtAddNum(px) : String(px);
+      return s === null ? null : (s + 'px');
+    }
+    return String(raw).replace(/\b(translate3d|translateX|translateY|translate)\(([^()]*)\)/gi, function (_full, fn, inner) {
+      var low = fn.toLowerCase();
+      var parts = inner.indexOf(',') >= 0 ? inner.split(',') : inner.trim().split(/\s+/);
+      for (var i = 0; i < parts.length; i++) {
+        var rawTok = String(parts[i]);
+        var m = /^([+-]?(?:\d+(?:\.\d+)?|\.\d+))%$/.exec(rawTok.trim());
+        if (!m) continue;
+        var pct = parseFloat(m[1]);
+        var ref = NaN;
+        if (low === 'translatex') ref = w;
+        else if (low === 'translatey') ref = h;
+        else if (low === 'translate3d') ref = (i === 0 ? w : (i === 1 ? h : NaN));
+        else ref = (i === 0 ? w : (i === 1 ? h : NaN));
+        var conv = fmtPct(pct, ref);
+        if (conv !== null) {
+          var lead = rawTok.match(/^\s*/)[0];
+          var trail = rawTok.match(/\s*$/)[0];
+          parts[i] = lead + conv + trail;
+        }
+      }
+      return fn + '(' + parts.join(', ') + ')';
+    });
+  }
+  function _zwAnimResolveTransformFrames(kfs, target) {
+    if (!Array.isArray(kfs) || !target) return kfs;
+    for (var i = 0; i < kfs.length; i++) {
+      var f = kfs[i];
+      if (!f || typeof f !== 'object') continue;
+      for (var k in f) {
+        if (!Object.prototype.hasOwnProperty.call(f, k)) continue;
+        if (typeof f[k] === 'string' && _zwWaapiPropKebab(k) === 'transform') {
+          f[k] = _zwAnimResolveTransformPctVal(f[k], target);
+        }
+      }
+    }
+    return kfs;
+  }
   function _makeAnimation(keyframes, options, sel, handle, targetEl) {
     var effectOptions = (options != null && typeof options === 'object') ? options
       : (typeof options === 'number' ? { duration: options } : undefined);
@@ -26769,9 +28561,11 @@
     if (effectOptions && effectOptions.id != null) anim.id = String(effectOptions.id);
     anim._sel = sel;
     anim._handle = handle;
+    anim._zwAutoPlay = true;
     anim.play();
     var _akey = _elKey(sel, handle);
     (_elementAnimations[_akey] || (_elementAnimations[_akey] = [])).push(anim);
+    anim._zwSeq = ++_zwJsaSeq;
     // wptfyi-css 动画值进 gCS 刀（2026-11-15）：JS 动画引擎侧登记——harness
     // Web Animations 方法 `animate(...)→pause()→currentTime=t` 后同步 gCS 读值
     //（interpolation-testcommon 三方法值域主通道）。finished+fill forwards 终态
@@ -26806,58 +28600,26 @@
     // border-*-width 族 B0 伪通过池（双侧空串恒等）由此保位。逐动画
     // all-or-nothing：任一 add 帧任一属性不可预合成 → 整动画维持不登记（B0 回落）。
     var _zwOptComp = (effectOptions && effectOptions.composite != null) ? String(effectOptions.composite) : '';
-    var _zwKf = keyframes;
-    // https://drafts.csswg.org/web-animations-1/#processing-a-property-indexed-keyframes-argument
-    // Expand property-indexed keyframes (including optional scalar/array offset,
-    // easing, composite) into an array of keyframes BEFORE composite/add analysis
-    // so both interpolation and add/accumulate registration paths consume array frames.
-    if (_zwKf && typeof _zwKf === 'object' && !Array.isArray(_zwKf)) {
-      var _zwPiArr = false;
-      for (var _zwPik in _zwKf) {
-        if (_zwPik === 'offset' || _zwPik === 'easing' || _zwPik === 'composite') continue;
-        if (Array.isArray(_zwKf[_zwPik])) { _zwPiArr = true; break; }
+    // Normalize via the canonical KeyframeEffect normalizer so engine registration
+    // observes the same offsets/easing/composite/value filtering as getKeyframes().
+    var _zwKfNorm0 = _zwKfNormalize(keyframes);
+    var _zwKf = _zwKfNorm0.map(function (f) {
+      var o = { offset: (f.computedOffset != null ? f.computedOffset : f.offset) };
+      for (var k in f) {
+        if (!Object.prototype.hasOwnProperty.call(f, k)) continue;
+        if (k === 'offset' || k === 'computedOffset' || k === 'easing' || k === 'composite') continue;
+        o[k] = f[k];
       }
-      if (_zwPiArr) {
-        var _zwPiSpans = 1;
-        for (var _zwPik2 in _zwKf) {
-          if (_zwPik2 === 'offset' || _zwPik2 === 'easing' || _zwPik2 === 'composite') continue;
-          if (Array.isArray(_zwKf[_zwPik2]) && _zwKf[_zwPik2].length > _zwPiSpans) _zwPiSpans = _zwKf[_zwPik2].length;
-        }
-        var _zwPiOffsets = Array.isArray(_zwKf.offset) ? _zwKf.offset : (_zwKf.offset != null ? [_zwKf.offset] : null);
-        var _zwPiEasings = Array.isArray(_zwKf.easing) ? _zwKf.easing : (_zwKf.easing != null ? [_zwKf.easing] : null);
-        var _zwPiComps = Array.isArray(_zwKf.composite) ? _zwKf.composite : (_zwKf.composite != null ? [_zwKf.composite] : null);
-        var _zwPiKf = [];
-        for (var _zwPii = 0; _zwPii < _zwPiSpans; _zwPii++) {
-          var _zwPiOff = (_zwPiOffsets && _zwPiOffsets[_zwPii] != null) ? Number(_zwPiOffsets[_zwPii])
-            : ((_zwPiSpans > 1) ? _zwPii / (_zwPiSpans - 1) : 1);
-          var _zwPiF = { offset: _zwPiOff };
-          if (_zwPiEasings && _zwPiEasings.length > 0) {
-            var _zwPiEa = _zwPiEasings[_zwPii % _zwPiEasings.length];
-            if (_zwPiEa != null) _zwPiF.easing = String(_zwPiEa);
-          }
-          if (_zwPiComps && _zwPiComps.length > 0) {
-            var _zwPiCp = _zwPiComps[_zwPii % _zwPiComps.length];
-            if (_zwPiCp != null) _zwPiF.composite = String(_zwPiCp);
-          }
-          for (var _zwPik3 in _zwKf) {
-            if (_zwPik3 === 'offset' || _zwPik3 === 'easing' || _zwPik3 === 'composite') continue;
-            var _zwPiv = _zwKf[_zwPik3];
-            var _zwPis = Array.isArray(_zwPiv) ? _zwPiv[Math.min(_zwPii, _zwPiv.length - 1)] : _zwPiv;
-            if (_zwPis === null || (typeof _zwPis !== 'string' && typeof _zwPis !== 'number')) continue;
-            _zwPiF[_zwPik3] = String(_zwPis);
-          }
-          _zwPiKf.push(_zwPiF);
-        }
-        if (_zwPiKf.length > 0) _zwKf = _zwPiKf;
-      }
-    }
-    var _zwKfArr = Array.isArray(_zwKf) ? _zwKf
-      : ((_zwKf && typeof _zwKf === 'object') ? [_zwKf] : null);
+      if (f.easing && f.easing !== 'linear') o.easing = f.easing;
+      if (f.composite && f.composite !== 'auto') o.composite = f.composite;
+      return o;
+    });
+    var _zwKfArr = Array.isArray(_zwKf) ? _zwKf : null;
     var _zwHasAdd = false;
     if (_zwKfArr) {
       for (var _aci = 0; _aci < _zwKfArr.length; _aci++) {
         var _acf = _zwKfArr[_aci] || {};
-        var _acc = (_acf.composite != null) ? String(_acf.composite) : _zwOptComp;
+        var _acc = (_acf.composite != null && _acf.composite !== 'auto') ? String(_acf.composite) : _zwOptComp;
         if (_acc === 'add' || _acc === 'accumulate') { _zwHasAdd = true; break; }
       }
     }
@@ -26875,7 +28637,7 @@
       var _zwPropOps = {};
       for (var _zi = 0; _zi < _zwKfArr.length; _zi++) {
         var _zf = _zwKfArr[_zi] || {};
-        var _zc = (_zf.composite != null) ? String(_zf.composite) : (_zwOptComp || 'replace');
+        var _zc = (_zf.composite != null && _zf.composite !== 'auto') ? String(_zf.composite) : (_zwOptComp || 'replace');
         for (var _zk in _zf) {
           if (_zk === 'offset' || _zk === 'composite' || _zk === 'easing') continue;
           (_zwPropOps[_zwWaapiPropKebab(_zk)] || (_zwPropOps[_zwWaapiPropKebab(_zk)] = [])).push(_zc);
@@ -26912,7 +28674,10 @@
         // 分类面（web-animations-1 §5.4.4）同影族一致；混合 op 帧级 composite
         // 保形透传（_zwMbMixed 同语义，引擎 ② 混合臂端点预合成消费）。
         var _zwIsLp = _zp === 'width' || _zp === 'height' || _zp === 'max-width' ||
-          _zp === 'max-height' || _zp === 'min-width' || _zp === 'min-height';
+          _zp === 'max-height' || _zp === 'min-width' || _zp === 'min-height' ||
+          _zp === 'flex-basis' || _zp === 'offset-distance' ||
+          _zp === 'margin-left' || _zp === 'margin-right' ||
+          _zp === 'margin-top' || _zp === 'margin-bottom';
         // 刀 k179（wptfyi-css，2026-11-30）：grid-template-columns/rows 入引擎合成
         // 分类——引擎域门已收（animation.rs :4451 名单）＋加法走 post-compose 泳道
         //（compose_animation_value add_track_lists 臂，**不在** :4495 预合成名单——
@@ -26974,6 +28739,8 @@
         // 混合 op 帧族（composition 页 chain replace↔add）走 _zwMbMixed 帧级
         // composite 保形透传（k283 同形），引擎 ② 混合臂端点预合成消费。
         var _zwIsOp = _zp === 'offset-path';
+        // opacity 加法/composite 在引擎查询层按动画栈动态合成（raw 不先钳制）。
+        var _zwIsOpa = _zp === 'opacity';
         // 刀 k38362（wptfyi-css，2026-12-21）：transform 六属性入引擎合成分类——
         // css-transforms-2 §15 逐属性加法（transform 列表拼接/accumulate 逐位、
         // rotate 轴角、scale 逐轴乘、translate 逐槽、perspective m34 和+none=∞、
@@ -26997,6 +28764,9 @@
         // 保形透传（k283 同形），引擎 ② 混合臂端点预合成消费。
         // https://drafts.csswg.org/css-text-3/#text-indent-property
         var _zwIsSp = _zp === 'text-indent' || _zp === 'letter-spacing' || _zp === 'word-spacing';
+        var _zwIsClip = _zp === 'clip';
+        var _zwIsFilter = _zp === 'filter' || _zp === 'backdrop-filter';
+        var _zwIsRuleColor = _zp === 'column-rule-color' || _zp === 'row-rule-color';
         // 刀k38411（wptfyi-css，2026-12-23）：css-backgrounds composition 九长手
         // 入引擎合成分类——border-image 三长手与 mask-border 三长手同文法同解析器
         //（逐槽同型求和，animation.rs 域门＋compose 三臂＋换道名单已备）、
@@ -27012,18 +28782,23 @@
           _zp === 'border-top-right-radius' || _zp === 'border-bottom-left-radius' ||
           _zp === 'border-bottom-right-radius' || _zp === 'background-position' ||
           _zp === 'background-size';
-        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && !_zwIsTo && !_zwIsFsa && !_zwIsFvs && !_zwIsPal && !_zwIsOp && !_zwIsTx && !_zwIsSp && !_zwIsBg && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
+        if (!_zwIsCp && !_zwIsMb && !_zwIsLp && !_zwIsAr && !_zwIsTl && !_zwIsTo && !_zwIsFsa && !_zwIsFvs && !_zwIsPal && !_zwIsOp && !_zwIsOpa && !_zwIsTx && !_zwIsSp && !_zwIsClip && !_zwIsFilter && !_zwIsRuleColor && !_zwIsBg && _zp !== 'text-shadow' && _zp !== 'box-shadow') { _zwEngOk = false; break; }
         var _u = _ops[0];
         for (var _oi = 1; _oi < _ops.length; _oi++) { if (_ops[_oi] !== _u) { _u = ''; break; } }
-        if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl || _zwIsTo || _zwIsFsa || _zwIsFvs || _zwIsPal || _zwIsOp || _zwIsTx || _zwIsSp || _zwIsBg) && _u === '') { _zwMbMixed = true; continue; }
+        if ((_zwIsMb || _zwIsLp || _zwIsAr || _zwIsTl || _zwIsTo || _zwIsFsa || _zwIsFvs || _zwIsPal || _zwIsOp || _zwIsTx || _zwIsSp || _zwIsClip || _zwIsFilter || _zwIsRuleColor || _zwIsBg) && _u === '') { _zwMbMixed = true; continue; }
         if (_u !== 'add' && _u !== 'accumulate') { _zwEngOk = false; break; }
         if (_zwUniOp === '') { _zwUniOp = _u; }
         else if (_zwUniOp !== _u) { _zwEngOk = false; break; }
       }
       if (_zwEngOk && (_zwUniOp !== '' || _zwMbMixed)) {
-        _zwEngComp = _zwMbMixed ? '' : _zwUniOp;
+        // 混合 op 帧族仍需把动画级 composite 传给引擎：未声明显式 composite 的
+        // 关键帧（auto）应回落到 effect.composite，而不是默认 replace。
+        _zwEngComp = _zwMbMixed
+          ? ((_zwOptComp === 'add' || _zwOptComp === 'accumulate') ? _zwOptComp : 'replace')
+          : _zwUniOp;
         _zwEngUnd = {};
         for (var _zp2 in _zwPropOps) {
+          if (_zp2 === 'opacity') { _zwEngUnd[_zp2] = ''; continue; }
           try {
             // k377：sizing 六属性 und 预读走 'cascade' 口径（gCS 第三参）——
             // used echo 折叠把 `height:10%` 折成布局 px、auto/min-content 折成
@@ -27034,6 +28809,8 @@
             var _zwUndCascade = (_zp2 === 'width' || _zp2 === 'height' ||
               _zp2 === 'max-width' || _zp2 === 'max-height' ||
               _zp2 === 'min-width' || _zp2 === 'min-height' ||
+              _zp2 === 'flex-basis' || _zp2 === 'offset-distance' ||
+              _zp2 === 'filter' || _zp2 === 'backdrop-filter' ||
               // k38362：transform 六属性 und 预读同走 cascade 口径——gCS 默认
               // 口径把函数列表压成 resolved matrix（k239 读面），accumulate 同型
               // 快速路径（translate 分量和/scale 一基和）退化为矩阵分解加法
@@ -27230,7 +29007,7 @@
           // 委托表含 text-justify＋canonicalize 串化（枚举五值全）。
           // https://drafts.csswg.org/css-text-4/#propdef-text-justify
           if ((/^(auto|fit-content|min-content|max-content|stretch|normal|neutral)$/.test(_zgvT) &&
-               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings|font-palette|offset-position|position-anchor|position-try-order|fit-tolerance|flow-tolerance|text-align-last|letter-spacing|word-spacing|text-justify)$/.test(_zwWaapiPropKebab(_zgk)) ||
+               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings|font-palette|offset-position|position-anchor|position-try-order|fit-tolerance|flow-tolerance|text-align-last|letter-spacing|word-spacing|text-justify|font-style|line-height|flex-basis|clip|column-gap|row-gap|align-content)$/.test(_zwWaapiPropKebab(_zgk)) ||
                  (/^(width|height|min-width|max-width|min-height|max-height)$/.test(_zwWaapiPropKebab(_zgk)) &&
                   /^(auto|fit-content|min-content|max-content|stretch|none)$/.test(_zgvT))))) {
             _zwUnsafe = true; break;
@@ -27273,6 +29050,12 @@
           // css-sizing-4 §8 简写轴数归一为 spec 行为非噪声回落。
           var _zwMixable = _zwIsRuleInsetLonghand(_zup) || _zup.indexOf('contain-intrinsic-') === 0 ||
             _zwIsSizingLp(_zup) ||
+            // filter list functions canonicalize angle units (rad/grad/turn→deg) and
+            // clip rect components may omit units (auto); unit-multiset mismatch is
+            // interpolable by the engine parsers.
+            _zup === 'filter' || _zup === 'backdrop-filter' || _zup === 'clip' ||
+            _zup === 'text-shadow' || _zup === 'box-shadow' ||
+            _zup === 'transform' ||
             // k264（wptfyi-css，2026-12-04）：custom property 单位 multiset 门豁免
             //——注册 custom property 端点按 syntax 分型插值（css-properties-
             // values-api-1 §animation），帧间单位串不约束插值性（'100deg' ↔
@@ -27293,6 +29076,8 @@
             // WAAPI 登记放行（css-values-4 §10.5 calc 混合形插值、web-animations-1
             // §5.5 animate keyframe 处理）。
             _zup === 'text-indent' ||
+            _zup === 'letter-spacing' || _zup === 'word-spacing' ||
+            _zup === 'offset-distance' || _zup === 'flex-basis' ||
             // 刀 k179（wptfyi-css，2026-11-30）：grid-template-columns/rows
             // 轨道列表 multiset 误杀（'10px 20px 30px' px×3 ≠ '20% 30% 40px'
             // %×2px×1；轨数失配 px×3≠px×2 同拦）——该族引擎逐轨混合插值域
@@ -27414,9 +29199,11 @@
     // https://drafts.csswg.org/web-animations-1/
     if ((sel || handle) && !_zwUnsafe && typeof __zw_js_anim_register === 'function') {
       try {
+        var _zwKfReg = _zwAnimResolveTransformFrames(_zwKf, _targetObj);
         var _zwSpec = {
-          kf: _zwWaapiSpecKeyframes(_zwKf, _zwEngComp !== '' || _zwMbMixed === true),
-          dur: (effectOptions && typeof effectOptions.duration === 'number') ? effectOptions.duration : 0,
+          kf: _zwWaapiSpecKeyframes(_zwKfReg, _zwEngComp !== '' || _zwMbMixed === true),
+          dur: (effectOptions && typeof effectOptions.duration === 'number')
+            ? (isFinite(effectOptions.duration) ? effectOptions.duration : 'Infinity') : 0,
           delay: (effectOptions && effectOptions.delay != null) ? Number(effectOptions.delay) || 0 : 0,
           easing: (effectOptions && effectOptions.easing) || 'linear',
           fill: (effectOptions && effectOptions.fill && effectOptions.fill !== 'auto') ? String(effectOptions.fill) : 'none',
@@ -27426,6 +29213,7 @@
           // JSON 序列化丢弃 undefined（rs 侧缺省 replace，刀前行为恒等）。
           comp: _zwEngComp || undefined,
           und: _zwEngUnd || undefined,
+          ord: (typeof anim._zwSeq === 'number' && isFinite(anim._zwSeq)) ? anim._zwSeq : undefined,
           // 刀 k265b：iterationComposite accumulate 透传（web-animations-2 §3.4
           // iteration composite——第 i 迭代端点 V ⊕ (i×T) 累加，Rust AnimationConfig
           // iteration_composite 门承载 tick 期变体插值）。undefined 由 JSON 序列化
@@ -27552,6 +29340,36 @@
             }
           }
         } catch (_zwRemE) {}
+        // Resolve em/rem tokens (plain or inside calc()) for letter-spacing /
+        // word-spacing endpoints against the target's own font-size and root
+        // font-size so the Rust LP interpolator sees canonical px/% terms.
+        try {
+          var _zwSpProps = { 'letter-spacing': true, 'word-spacing': true, 'offset-distance': true, 'flex-basis': true, 'perspective-origin': true, 'perspective': true, 'outline-offset': true };
+          var _zwSpCtx0 = null;
+          var _zwSpUnitRe = /(-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)(rem|em)/gi;
+          for (var _zsi = 0; _zsi < _zwSpec.kf.length; _zsi++) {
+            var _zsp = _zwSpec.kf[_zsi] && _zwSpec.kf[_zsi].p;
+            if (!_zsp) continue;
+            for (var _zsProp in _zsp) {
+              if (!_zwSpProps[_zwWaapiPropKebab(_zsProp)]) continue;
+              var _zsRaw = String(_zsp[_zsProp] || '').replace(/^\s+|\s+$/g, '');
+              if (!_zsRaw || _zsRaw.toLowerCase() === 'normal') continue;
+              if (_zwSpCtx0 === null) {
+                var _zsc = _zwFsPxContext(sel, handle);
+                var _zsOwn = (_zsc.o != null) ? _zsc.o : ((_zsc.p != null) ? _zsc.p : _zsc.r);
+                var _zsRoot = (_zsc.r != null) ? _zsc.r : _zsOwn;
+                _zwSpCtx0 = { own: _zsOwn, root: _zsRoot };
+              }
+              if (!(_zwSpCtx0.own > 0) || !(_zwSpCtx0.root > 0)) continue;
+              var _zsResolved = _zsRaw.replace(_zwSpUnitRe, function (_m, _num, _unit) {
+                var _fs = (_unit.toLowerCase() === 'rem') ? _zwSpCtx0.root : _zwSpCtx0.own;
+                var _px = _zwAnimFmtAddNum(parseFloat(_num) * _fs);
+                return _px !== null ? (_px + 'px') : _m;
+              });
+              if (_zsResolved !== _zsRaw) _zsp[_zsProp] = _zsResolved;
+            }
+          }
+        } catch (_zwSpE) {}
         // 端点合成（v3，2026-11-15 A/B 定谳）：neutral 单帧臂——interpolation
         // harness（isNeutralKeyframe）跳过中性端点，spec kf 只剩 o=1 帧；时钟
         // missing-endpoint 填 initial 值而非 underlying，at(0)/at(-0.3) 臂返回
@@ -27564,6 +29382,7 @@
         // https://drafts.csswg.org/web-animations-1/#keyframe-effect-computed-keyframes
         try {
           var _zwMs = { 0: true, 1: true };
+          var _zwImpSides = [];
           var _zmi;
           for (_zmi = 0; _zmi < _zwSpec.kf.length; _zmi++) {
             if (_zwSpec.kf[_zmi].o === 0) _zwMs[0] = false;
@@ -27603,11 +29422,15 @@
               }
               var _zmHas = false;
               for (var _zmK in _zmFrame.p) { _zmHas = true; break; }
-              if (_zmHas) _zwSpec.kf.push(_zmFrame);
+              if (_zmHas) { _zwSpec.kf.push(_zmFrame); _zwImpSides.push(_zmSide); }
             }
           }
+          if (_zwImpSides.length) _zwSpec.imp = _zwImpSides;
         } catch (_zwSynE) { /* 合成失败按缺端点原样登记（v2 行为） */ }
-        anim._zwRegId = Number(__zw_js_anim_register(String(sel || ''), String(handle || ''), JSON.stringify(_zwSpec)) || 0) || null;
+        anim._zwRegSpec = JSON.stringify(_zwSpec);
+        anim._zwRegSel = String(sel || '');
+        anim._zwRegHnd = String(handle || '');
+        anim._zwRegId = Number(__zw_js_anim_register(String(sel || ''), String(handle || ''), anim._zwRegSpec) || 0) || null;
         // 刀k321 守卫面：引擎合成模式暂存（add/accumulate 端点预合成/合成分类
         // 是 start 期快照——setKeyframes 换帧不随帧重算，该形跳过重登记
         // FIXME(setkf-composite)；undefined 由 JS 序列化面恒 falsy 直通）。
@@ -27963,11 +29786,32 @@
     else { a = parts[0]; b = parts[1]; c = parts[2]; d = parts[3]; }
     return [{ p: box[0], v: a }, { p: box[1], v: b }, { p: box[2], v: c }, { p: box[3], v: d }];
   }
+  function _zwCssAnimRuleSheets() {
+    var out = [];
+    try {
+      var sheets = globalThis.document && globalThis.document.styleSheets;
+      if (sheets) {
+        for (var i = 0; i < sheets.length; i++) {
+          if (sheets[i] && out.indexOf(sheets[i]) < 0) out.push(sheets[i]);
+        }
+      }
+    } catch (_eSh1) {}
+    try {
+      var doc = globalThis.document;
+      var styles = (doc && typeof doc.querySelectorAll === 'function') ? doc.querySelectorAll('style') : null;
+      if (styles) {
+        for (var j = 0; j < styles.length; j++) {
+          var sh = styles[j] && styles[j].sheet;
+          if (sh && out.indexOf(sh) < 0) out.push(sh);
+        }
+      }
+    } catch (_eSh2) {}
+    return out;
+  }
   // @keyframes 规则按名查找（document.styleSheets cssRules——刀 KF 物化面）。
   function _zwCssAnimKeyframesRule(name) {
-    var sheets = null;
-    try { sheets = globalThis.document && globalThis.document.styleSheets; } catch (_eS) { return null; }
-    if (!sheets) return null;
+    var sheets = _zwCssAnimRuleSheets();
+    if (!sheets || !sheets.length) return null;
     var low = String(name).toLowerCase();
     for (var si = 0; si < sheets.length; si++) {
       var rules = null;
@@ -28165,18 +30009,116 @@
   }
   // CSS animation 对象面主入口：返本元素（sel/handle 身份）当前 CSS 动画
   // Animation 对象数组。槽位注册表保身份；timing/frames 每调用刷新。
-  function _zwCssAnimationsForElement(sel, handle) {
+  function _zwCssAnimationsForElement(sel, handle, pseudo) {
     var key = _elKey(sel, handle);
     if (!key) return [];
+    if (pseudo) key += '::' + pseudo;
+    var pseudoArg = pseudo || '';
     var gcs = function (prop) {
       if (sel != null && sel !== '' && typeof __zw_get_computed_style === 'function') {
-        try { return String(__zw_get_computed_style(String(sel), prop) || ''); } catch (_eG) {}
+        try {
+          return String((pseudoArg ? __zw_get_computed_style(String(sel), prop, pseudoArg)
+            : __zw_get_computed_style(String(sel), prop)) || '');
+        } catch (_eG) {}
       }
       if (handle != null && handle !== '' && typeof __zw_get_computed_style_by_handle === 'function') {
-        try { return String(__zw_get_computed_style_by_handle(String(handle), prop) || ''); } catch (_eG2) {}
+        try {
+          return String((pseudoArg ? __zw_get_computed_style_by_handle(String(handle), prop, pseudoArg)
+            : __zw_get_computed_style_by_handle(String(handle), prop)) || '');
+        } catch (_eG2) {}
       }
       return '';
     };
+    if (pseudoArg.indexOf('part(') === 0) {
+      var partName = pseudoArg.slice(5, -1).trim().toLowerCase();
+      var partEl = null;
+      try {
+        if (sel != null && sel !== '' && typeof _wrapSelector === 'function') partEl = _wrapSelector(String(sel));
+        else if (handle != null && handle !== '' && typeof _wrapHandle === 'function') partEl = _wrapHandle(String(handle));
+      } catch (_ePartEl) { partEl = null; }
+      var partRuleTexts = [];
+      if (partEl && partName) {
+        var partSheets = _zwCssAnimRuleSheets();
+        for (var psi = 0; psi < partSheets.length; psi++) {
+          var partRules = null;
+          try { partRules = partSheets[psi].cssRules; } catch (_ePrs) { continue; }
+          if (!partRules) continue;
+          for (var pri = 0; pri < partRules.length; pri++) {
+            var ruleO = partRules[pri];
+            var selTextO = null;
+            try { selTextO = ruleO && ruleO.selectorText; } catch (_ePst) { selTextO = null; }
+            if (!selTextO) continue;
+            var selsO = String(selTextO).split(',');
+            for (var pso = 0; pso < selsO.length; pso++) {
+              var sp = selsO[pso].trim();
+              var pmO = /^(.*?)::part\(([^)]+)\)$/.exec(sp);
+              if (!pmO || pmO[2].trim().toLowerCase() !== partName) continue;
+              var prefixO = pmO[1].trim();
+              var hitO = !prefixO;
+              if (!hitO) {
+                try { hitO = !!(partEl.matches && partEl.matches(prefixO)); } catch (_ePm) { hitO = false; }
+              }
+              if (hitO) {
+                var cssTxtO = '';
+                try { cssTxtO = String((ruleO.style && ruleO.style.cssText) || ruleO.cssText || ''); } catch (_ePct) {}
+                if (cssTxtO) partRuleTexts.push(cssTxtO);
+              }
+            }
+          }
+        }
+      }
+      if (partRuleTexts.length) {
+        var partNames = [], partDurs = [], partDelays = [], partFills = [], partIters = [], partDirs = [], partPss = [], partEas = [];
+        var easeWords = {linear: 1, ease: 1, 'ease-in': 1, 'ease-out': 1, 'ease-in-out': 1};
+        for (var pti = 0; pti < partRuleTexts.length; pti++) {
+          var chunksO = String(partRuleTexts[pti]).split(';');
+          for (var pci = 0; pci < chunksO.length; pci++) {
+            var chunkO = chunksO[pci];
+            var colonO = chunkO.indexOf(':');
+            if (colonO <= 0) continue;
+            var propO = chunkO.slice(0, colonO).replace(/^\s+|\s+$/g, '').toLowerCase();
+            var valO = chunkO.slice(colonO + 1).replace(/^\s+|\s+$/g, '');
+            if (propO !== 'animation') continue;
+            var toksO = valO.split(/\s+/), nmO = '', durO = '', delayO = '', iterO = '1', dirO = 'normal', fillO = 'none', psO = 'running', easeO = 'ease';
+            for (var pti2 = 0; pti2 < toksO.length; pti2++) {
+              var tokO = toksO[pti2];
+              var lcO = tokO.toLowerCase();
+              if (/^-?(?:\d+\.?\d*|\.\d+)(?:ms|s)$/i.test(tokO)) {
+                if (!durO) durO = tokO; else if (!delayO) delayO = tokO;
+              } else if (lcO === 'infinite') { iterO = 'infinite'; }
+              else if (lcO === 'normal' || lcO === 'reverse' || lcO === 'alternate' || lcO === 'alternate-reverse') { dirO = lcO; }
+              else if (lcO === 'none' || lcO === 'forwards' || lcO === 'backwards' || lcO === 'both') { fillO = lcO; }
+              else if (lcO === 'running' || lcO === 'paused') { psO = lcO; }
+              else if (easeWords[lcO] || /^(?:cubic-bezier|steps|linear)\(/.test(lcO)) { easeO = tokO; }
+              else if (/^\d+(?:\.\d+)?$/.test(tokO)) { iterO = tokO; }
+              else if (!nmO) { nmO = tokO.replace(/^['"]|['"]$/g, ''); }
+            }
+            if (nmO && nmO.toLowerCase() !== 'none') {
+              partNames.push(nmO); partDurs.push(durO || '0s'); partDelays.push(delayO || '0s');
+              partFills.push(fillO); partIters.push(iterO); partDirs.push(dirO);
+              partPss.push(psO); partEas.push(easeO);
+            }
+          }
+        }
+        if (partNames.length) {
+          var partGcs = {
+            'animation-name': partNames.join(', '),
+            'animation-duration': partDurs.join(', '),
+            'animation-delay': partDelays.join(', '),
+            'animation-fill-mode': partFills.join(', '),
+            'animation-iteration-count': partIters.join(', '),
+            'animation-direction': partDirs.join(', '),
+            'animation-play-state': partPss.join(', '),
+            'animation-timing-function': partEas.join(', '),
+          };
+          var baseGcsPart = gcs;
+          gcs = function (prop) {
+            if (Object.prototype.hasOwnProperty.call(partGcs, prop)) return partGcs[prop];
+            return baseGcsPart(prop);
+          };
+        }
+      }
+    }
     var namesRaw = gcs('animation-name');
     var names = (namesRaw && namesRaw !== 'none') ? _zwCssSplitList(namesRaw) : [];
     names = names.filter(function (n) { return n !== 'none' && n.replace(/^['"]|['"]$/g, '') !== 'none'; });
@@ -28288,6 +30230,7 @@
         if (!anim) {
           var eff = new KeyframeEffect(targetWrap, [], timing);
           eff._keyframes = frames;
+          if (pseudoArg) eff._timing.pseudoElement = '::' + pseudoArg;
           anim = new Animation(eff, timeline);
           slot.anim = anim;
           // startTime 为 timeline 秒（_zwTlSec：getComputedTiming localTime 毫秒口径换算）。
@@ -28649,12 +30592,18 @@
     var out = [];
     for (var i = 0; i < n; i++) {
       var src = arr[i] || {};
-      var frame = { o: (src.offset != null ? Number(src.offset) : (n > 1 ? i / (n - 1) : 0)), p: {} };
+      var _kfOff = (src.offset != null) ? Number(src.offset)
+        : ((src.computedOffset != null) ? Number(src.computedOffset) : (n > 1 ? i / (n - 1) : 1));
+      var frame = { o: _kfOff, p: {} };
       // 刀 WAC：引擎合成模式保形透传帧级 composite（`c` 字段，mask-border 混合
       // op 面；Rust 合成 animation-composition 帧内声明）。其余模式维持剥除。
       for (var k in src) {
         if (k === 'offset' || k === 'composite' || k === 'easing') {
           if (k === 'composite' && keepComp && src[k] != null) { frame.c = String(src[k]); }
+          if (k === 'easing' && src[k] != null) {
+            var _zwKfEase = String(src[k]);
+            if (_zwKfEase !== '' && _zwKfEase !== 'linear') frame.e = _zwKfEase;
+          }
           continue;
         }
         if (Array.isArray(src[k]) || typeof src[k] === 'function') continue; // 属性索引形跳过该属性
@@ -28671,7 +30620,7 @@
   // calc / 关键字 / 函数列表（transform 等 MULTI 形）拒 → null。
   function _zwAnimParseAddVal(s) {
     var t = String(s).replace(/^\s+|\s+$/g, '');
-    var m = t.match(/^(-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)(px|deg|grad|rad|turn)?$/);
+    var m = t.match(/^(-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)(px|%|deg|grad|rad|turn)?$/);
     if (m) return { n: parseFloat(m[1]), u: m[2] || '', mt: null };
     m = t.match(/^(ex-height|cap-height|ch-width|ic-width|ic-height) (-?(?:\d+(?:\.\d+)?|\.\d+))$/);
     if (m) return { n: parseFloat(m[2]), u: '', mt: m[1] };
@@ -28827,11 +30776,15 @@
   // 读父 font-size；根走 documentElement.__zwSelector 直读（rem 端点基准，
   // css-fonts-4 #font-size-prop；两路皆断 → ctx.r=null fail-closed）。
   function _zwFsPxContext(sel, handle) {
-    var ctx = { p: null, r: null };
+    var ctx = { p: null, r: null, o: null };
     var PX_RE = /^(-?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?)px$/;
     try {
       if (sel) {
         var cur = String(sel);
+        try {
+          var mo0 = String(__zw_get_computed_style(cur, 'font-size') || '').match(PX_RE);
+          if (mo0) ctx.o = parseFloat(mo0[1]);
+        } catch (_eFso) {}
         var top = cur;
         var hops = 0;
         while (hops < 32) {
@@ -28849,6 +30802,12 @@
         var mr = String(__zw_get_computed_style(top, 'font-size') || '').match(PX_RE);
         if (mr) ctx.r = parseFloat(mr[1]);
       } else if (handle && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
+        try {
+          var ov0 = (typeof __zw_get_computed_style_by_handle === 'function')
+            ? String(__zw_get_computed_style_by_handle(String(handle), 'font-size') || '') : '';
+          var mo0h = ov0.match(PX_RE);
+          if (mo0h) ctx.o = parseFloat(mo0h[1]);
+        } catch (_eFsoh) {}
         var link = null;
         try { link = _zwNodeParent[String(handle)] || null; } catch (_eFsL) { link = null; }
         if (link && typeof link === 'object') {
@@ -28961,8 +30920,9 @@
           }
           if (/rem$/i.test(v) && !_zwFsCtxDone) { _zwFsCtxDone = true; _zwFsCtx = _zwFsPxContext(sel, handle); }
           var c = _zwAnimAddValues(_zwUc[pk], v, (_zwFsCtx && _zwFsCtx.r) || 0);
-          if (c === null) return null;
-          dst[k] = c;
+          // Web Animations §5.4.4: if addition is undefined for the value type,
+          // the composite operation falls back to replace for that property.
+          dst[k] = (c === null) ? v : c;
         } else {
           // 刀 k330：font-size replace 帧端点 px 化——同动画含 font-size add/accumulate
           // 帧（_zwOps 域）才触发（混合 op 连续插值需要同域端点形）；纯 replace
@@ -29009,12 +30969,162 @@
       },
       writable: true, enumerable: false, configurable: true,
     });
+    function _zwJsaRelevant(a) {
+      if (!a || a.playState === 'idle') return false;
+      if (a._zwReplaced) return false;
+      var eff = a._effect, timing = eff && eff._timing;
+      if (!timing) return true;
+      var ct = _zwEffComputedTiming(timing);
+      var local = ct.localTime;
+      if (local === null) return false;
+      var fill = ct.fill;
+      var bwd = (fill === 'backwards' || fill === 'both');
+      var fwd = (fill === 'forwards' || fill === 'both');
+      var delay = Number(ct.delay) || 0;
+      var actDur = Number(ct.activeDuration) || 0;
+      var phase = (local < delay) ? 'before' : ((local < delay + actDur) ? 'active' : 'after');
+      var inEffect = (phase === 'active') || (phase === 'before' && bwd) || (phase === 'after' && fwd);
+      if (ct.endTime <= local && !(phase === 'after' && fwd) && !(phase === 'before' && bwd)) inEffect = false;
+      var rate = Number(a.playbackRate);
+      if (rate < 0) return local <= 0 ? bwd : true;
+      if (rate === 0) return inEffect;
+      if (a.playState === 'finished') return inEffect;
+      if (inEffect) return true;
+      return local < ct.endTime;
+    }
+    function _zwJsaProps(a) {
+      var out = {};
+      var kfs = a && a._effect && a._effect._keyframes || [];
+      for (var i = 0; i < kfs.length; i++) {
+        var fr = kfs[i] || {};
+        for (var k in fr) {
+          if (!Object.prototype.hasOwnProperty.call(fr, k)) continue;
+          if (k === 'offset' || k === 'computedOffset' || k === 'easing' || k === 'composite') continue;
+          out[k] = true;
+        }
+      }
+      return out;
+    }
+    function _zwJsaOverlap(a, b) {
+      if (!a || !b) return false;
+      if (a._sel != null && b._sel != null && a._sel !== b._sel) return false;
+      if (a._handle != null && b._handle != null && a._handle !== b._handle) return false;
+      if ((a._sel == null && a._handle == null) || (b._sel == null && b._handle == null)) return false;
+      var pa = _zwJsaProps(a), pb = _zwJsaProps(b);
+      for (var k in pa) if (pb[k]) return true;
+      return false;
+    }
+    function _zwJsaParsePseudo(raw) {
+      var s = String(raw == null ? '' : raw).trim();
+      var m = /^(::?)([a-zA-Z-][\w-]*)(?:\(([^)]*)\))?$/.exec(s);
+      if (!m) throw new (globalThis.DOMException || DOMException || Error)("Invalid pseudo-element selector '" + s + "'", 'SyntaxError');
+      var name = m[2].toLowerCase();
+      var arg = m[3];
+      var known = {
+        before: 1, after: 1, marker: 1, placeholder: 1, 'first-line': 1,
+        'first-letter': 1, selection: 1, backdrop: 1, 'file-selector-button': 1,
+        'details-content': 1, 'target-text': 1, 'grammar-error': 1,
+        'spelling-error': 1, 'search-text': 1,
+      };
+      if (name === 'part' || name === 'highlight' || name === 'slotted' || name === 'cue') {
+        if (arg === undefined || arg.trim() === '') {
+          throw new (globalThis.DOMException || DOMException || Error)("Invalid pseudo-element selector '" + s + "'", 'SyntaxError');
+        }
+        return name + '(' + arg.trim() + ')';
+      }
+      if (arg !== undefined || !known[name]) {
+        throw new (globalThis.DOMException || DOMException || Error)("Invalid pseudo-element selector '" + s + "'", 'SyntaxError');
+      }
+      return name;
+    }
+    function _zwJsaGetAnimations(target, _sel, _hnd, options, key) {
+      _sel = _sel || null;
+      _hnd = _hnd || null;
+      var opts = (options && typeof options === 'object') ? options : {};
+      var pseudoReq = null;
+      if (opts.pseudoElement !== undefined && opts.pseudoElement !== null) {
+        pseudoReq = _zwJsaParsePseudo(opts.pseudoElement);
+        var pAnims = [];
+        if (pseudoReq.indexOf('highlight(') !== 0 && typeof _zwCssAnimationsForElement === 'function') {
+          pAnims = _zwCssAnimationsForElement(_sel, _hnd, pseudoReq) || [];
+        }
+        return pAnims;
+      }
+      var ownKey = key || _elKey(_sel, _hnd);
+      var keys = [ownKey];
+      var items = [{ sel: _sel, hnd: _hnd, key: ownKey }];
+      if (opts.subtree === true) {
+        try {
+          var desc = (target && typeof target.querySelectorAll === 'function') ? target.querySelectorAll('*') : null;
+          if (desc && desc.length) {
+            for (var di = 0; di < desc.length; di++) {
+              var de = desc[di];
+              if (!de || de.nodeType !== 1) continue;
+              var dsel = de.__zwSelector || null;
+              var dhnd = de.__zwHandle || null;
+              var dk = _elKey(dsel, dhnd);
+              if (dk && keys.indexOf(dk) < 0) {
+                keys.push(dk);
+                items.push({ sel: dsel, hnd: dhnd, key: dk });
+              }
+            }
+          }
+        } catch (_eSub) {}
+      }
+      var seen = [], out = [];
+      for (var ki = 0; ki < items.length; ki++) {
+        var arr = _elementAnimations[items[ki].key] || [];
+        for (var ai = 0; ai < arr.length; ai++) {
+          var a = arr[ai];
+          if (!a || seen.indexOf(a) >= 0) continue;
+          seen.push(a);
+          if (_zwJsaRelevant(a)) out.push(a);
+        }
+      }
+      if (opts.subtree === true && typeof _zwCssAnimationsForElement === 'function') {
+        var pseudoNames = ['before', 'after', 'marker', 'placeholder', 'file-selector-button'];
+        for (var pi = 0; pi < items.length; pi++) {
+          for (var pj = 0; pj < pseudoNames.length; pj++) {
+            try {
+              var pa = _zwCssAnimationsForElement(items[pi].sel, items[pi].hnd, pseudoNames[pj]) || [];
+              for (var pk = 0; pk < pa.length; pk++) {
+                if (seen.indexOf(pa[pk]) < 0) { seen.push(pa[pk]); out.push(pa[pk]); }
+              }
+            } catch (_ePa) {}
+          }
+        }
+      }
+      var out2 = [];
+      for (var oi = 0; oi < out.length; oi++) {
+        var cur = out[oi];
+        var replaced = false;
+        if (cur.playState === 'finished' && !cur._zwPersisted) {
+          var ct = cur._effect && cur._effect._timing ? _zwEffComputedTiming(cur._effect._timing) : null;
+          if (ct && (ct.fill === 'forwards' || ct.fill === 'both')) {
+            for (var oj = 0; oj < out.length; oj++) {
+              var later = out[oj];
+              if (later === cur) continue;
+              if ((later._zwSeq || 0) <= (cur._zwSeq || 0)) continue;
+              if ((later.playState === 'finished' || later.playState === 'running' || later.playState === 'paused') && _zwJsaOverlap(cur, later)) {
+                replaced = true;
+                break;
+              }
+            }
+          }
+        }
+        if (replaced) cur._zwReplaced = true;
+        else out2.push(cur);
+      }
+      out2.sort(function (x, y) { return (x._zwSeq || 0) - (y._zwSeq || 0); });
+      return out2;
+    }
+    globalThis.__zwJsaGetAnimations = _zwJsaGetAnimations;
     Object.defineProperty(globalThis.Element.prototype, 'getAnimations', {
-      value: function () {
+      value: function (options) {
         var _sel = (this && this.__zwSelector) || null;
         var _hnd = (this && this.__zwHandle) || null;
-        var _anims = _elementAnimations[_elKey(_sel, _hnd)] || [];
-        return _anims.filter(function (a) { return a && a.playState !== 'idle'; }).slice();
+        var _key = _elKey(_sel, _hnd);
+        return _zwJsaGetAnimations(this, _sel, _hnd, options, _key);
       },
       writable: true, enumerable: false, configurable: true,
     });
@@ -29041,6 +31151,27 @@
     var v = (handle ? __zw_get_attr_handle(handle, 'class') : __zw_get_attr(sel, 'class')) || '';
     _classCache[key] = v;
     return v;
+  }
+  // S-A.2'（perf-mem bilibili 装载轮，7M 读 census 同款前置）：className 值臂解析器
+  //——深臂与前置臂共享体（SVG ns SameObject 门 + _readClass 缓存读）。前置臂见
+  // _zwTrapGetBodyRef 值属性块（namespaceURI 后），深臂已删（同函数同语义）。
+  function _zwClassNameResolve(key, sel, handle, proxy) {
+    if (_zwIsSvgNsEl(sel, handle)) {
+      var _svCls = _zwSvgClsCache[key];
+      if (!_svCls) {
+        _svCls = new _zwSvgAnimatedStringCtor();
+        var _svRead = function () { return _readClass(key, sel, handle); };
+        Object.defineProperty(_svCls, 'baseVal', {
+          get: _svRead,
+          set: function (v) { proxy.setAttribute('class', String(v)); },
+          configurable: true
+        });
+        Object.defineProperty(_svCls, 'animVal', { get: _svRead, configurable: true });
+        _zwSvgClsCache[key] = _svCls;
+      }
+      return _svCls;
+    }
+    return _readClass(key, sel, handle);
   }
   // js-dom M4 R46：class attribute 是否缺失（_readClass 对缺失返 ''——与 present-empty 不可分）。
   // remove 到空集且原缺失时不写不 notify（remove 不得创建空属性）。
@@ -30820,6 +32951,27 @@
       }
     } catch (_eRt23g) { inner = null; }
     return (inner && typeof inner === 'object') ? inner : null;
+  }
+  // 刀k545：RT form owner 链端解析（shadow-dom/reference-target/tentative/form.html
+  // 8 子测试语义定谳）——entry（步3 控件所在树内树序首个 id 匹配，任意标签）沿 RT
+  // 链下行：cur 为 shadow host 且 referenceTarget 非空 → shadow 树内树序首个 id 命中
+  // 续链；RT 未设/空串/未命中 → 链停在 cur。返回链终元素（未走任何一跳即 entry）。
+  // owner/getter 不对称：form owner＝链终（elements 收集与 reset 目标），.form IDL
+  // getter＝entry 本身（test6「resetButton.form==fancyForm」/test8
+  // 「input.form==outerFancyForm」双钉面）——调用方以 localName==='form' 判链存活。
+  // 语义源＝WPT 期望＋WICG explainer（RT 未 spec 化：HTML/DOM spec 无 reference
+  // target 语言，k545 勘形定谳）。hop 上限 8（循环 RT 病态输入防护）。
+  // FIXME: spec 迭代期无环检测语言，上限截断后按断链处理。
+  // https://github.com/WICG/webcomponents/blob/main/proposals/reference-target-explainer.md
+  function _zwRtFormChainEnd545(entry) {
+    var cur = entry;
+    for (var hop545 = 0; cur && typeof cur === 'object' && hop545 < 8; hop545++) {
+      var nxt545 = null;
+      try { nxt545 = _zwRtResolveTarget(cur); } catch (_e545h) { nxt545 = null; }
+      if (!nxt545 || typeof nxt545 !== 'object') return cur;
+      cur = nxt545;
+    }
+    return cur;
   }
   function _zwLabeledControl(lSel, lHnd) {
     var fRaw = lHnd ? __zw_get_attr_handle(lHnd, 'for')
@@ -34570,7 +36722,9 @@
       var _ePnPending = null;
       var _ePnEx = _expando[key];
       if (_ePnEx && _ePnEx._zwSelPendingParent) _ePnPending = _ePnEx._zwSelPendingParent;
-      if (_ePnPending && _ePnPending.parentSel
+      // 刀k546（wptfyi-html）：parentHandle 臂同门（part04 trap parentNode getter
+      // s325 对称注全案）——removed 标记中节点先落 `_parentNodeFor` 头部短路。
+      if (_ePnPending && (_ePnPending.parentSel || _ePnPending.parentHandle)
           && typeof _zwIsRemoved === 'function' && _zwIsRemoved(sel)) {
         _ePnPending = null;
       }
@@ -38670,6 +40824,24 @@
       if (!k502Conn) {
         try { k502Shadow = !!(root && root.nodeType === 11 && root.host); } catch (_eK502sh) { k502Shadow = false; }
       }
+      // 刀k545：shadow 域 host 连接门——host 链到文档才步3 id 域成立，host 断连
+      // 即 spec disconnected → 落步4 祖先臂（test6 L190/L198 断连 shadow 内
+      // input.form null 钉面；与 _zwCeFormOwner117 _srHostIn502 门同形）。
+      // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#reset-the-form-owner
+      var k502HostIn545 = false;
+      if (k502Shadow) {
+        try {
+          for (var k545Hc = root.host; k545Hc; ) {
+            var k545Hn = 0;
+            try { k545Hn = k545Hc.nodeType; } catch (_e545Hn) { break; }
+            if (k545Hn === 9 || k545Hc === globalThis.document) { k502HostIn545 = true; break; }
+            var k545Hp = null;
+            try { k545Hp = k545Hc.parentNode; } catch (_e545Hp) { break; }
+            if (!k545Hp) break;
+            k545Hc = k545Hp;
+          }
+        } catch (_e545Hsh) { k502HostIn545 = false; }
+      }
       // 刀k502：自身链墓碑门——pending 移除不清 parentNode 槽，上判 connected
       // 沿 stale 链升至 document 误走步3；链上命中墓碑即 spec disconnected
       //（removing steps 同步生效），跳过步3 id 域落步4 祖先臂（radio reset 页
@@ -38678,7 +40850,7 @@
       if (typeof _zwK502SameLiveTree === 'function') {
         try { k502Detached502 = !_zwK502SameLiveTree(node, node); } catch (_eK502dt) { k502Detached502 = false; }
       }
-      if ((k502Conn || k502Shadow) && !k502Detached502) {
+      if ((k502Conn || (k502Shadow && k502HostIn545)) && !k502Detached502) {
         // r6 定谳：单一文档域 childNodes 走查即正道——plain 局部槽（container
         // childNodes 移除即同步，zz-k502-diag r4 len=6 实证）与 proxy canonical
         // 物化（HEAD findForm 同通道，form_attribute 93P 钉面）都走 childNodes；
@@ -38687,7 +40859,19 @@
         // 匹配（步3 全局树序语义），已撤。
         // 旧 FIXME（pending 移除 stale 链误走步3）已由上方墓碑门修复。
         var k502Hit = _k502FirstIdAnyTag(root, formId);
-        return k502Hit && k502Hit.localName === 'form' ? k502Hit : null;
+        if (k502Hit && k502Hit.localName === 'form') return k502Hit;
+        // 刀k545：RT 链——entry 非 form 时沿 RT 链下行，链终 form 才存活；
+        // getter 返 **entry 本身**（owner/getter 不对称：owner＝链终由
+        // _zwCeFormOwner117 承载，test6 resetButton.form==fancyForm、test8
+        // input.form==outerFancyForm 双钉面）。链死（RT 未设/未命中/链终非
+        // form）→ null。
+        // https://github.com/WICG/webcomponents/blob/main/proposals/reference-target-explainer.md
+        if (k502Hit) {
+          var _k545Chain = null;
+          try { _k545Chain = _zwRtFormChainEnd545(k502Hit); } catch (_e545kc) { _k545Chain = null; }
+          if (_k545Chain && _k545Chain.localName === 'form') return k502Hit;
+        }
+        return null;
       }
     }
     // 刀k502（r10）：指针臂前移到祖先爬升之前——form owner 是存储槽，祖先携带
@@ -38765,6 +40949,18 @@
     try { parent = node.parentNode; } catch (_eOhP) { parent = null; }
     if (!parent || typeof parent !== 'object') return;
     var added = _zwFragmentAdded(markup == null ? '' : String(markup));
+    // 刀k547（wptfyi-html）：declarative partial updates plain outerHTML 面——
+    // 解析片段内 template[for] 即席补丁（html-setters 工厂容器 outerHTML 语料形
+    // ——R174 补 set 后经本 setter 落位）。scope=解析片段伪根；docOverride 跟随
+    // 目标文档。regex 预门零成本快路径。
+    // spec: https://github.com/WICG/declarative-partial-updates
+    if (added && added.length && /<template[^>]*\sfor\s*=/i.test(String(markup == null ? '' : markup))
+        && typeof globalThis.__zwDpuApplyScoped === 'function') {
+      try {
+        globalThis.__zwDpuApplyScoped({ nodeType: 11, childNodes: added },
+          node.ownerDocument || undefined);
+      } catch (_eK547Oh) {}
+    }
     if (typeof _ceApplyConn === 'function') {
       try { _ceApplyConn(node, false); } catch (_eOhD) {}
     }
@@ -45216,17 +47412,32 @@ return e;
             && typeof _zwCeRegEntries.size === 'number' && _zwCeRegEntries.size > 0) _k212HasReg = true;
         if (!_k212HasReg && typeof globalThis.__zwCeRealmRegCount === 'number'
             && globalThis.__zwCeRealmRegCount > 0) _k212HasReg = true;
+        var _vs547 = v == null ? '' : String(v);
+        // 刀k547（wptfyi-html）：declarative partial updates body 视图 setter 面——
+        // 存串惰性树对 template[for] 永不补挂（html-setters iframe body.innerHTML
+        // 语料形）。regex 门内 ensureTree 后 scoped 应用（scope=本树根——
+        // replace-all 插入内容即全树；docOverride=本 doc 工厂跟随语义）。
+        // spec: https://github.com/WICG/declarative-partial-updates
+        var _dpu547 = _vs547.length > 0 && /<template[^>]*\sfor\s*=/i.test(_vs547)
+          && typeof globalThis.__zwDpuApplyScoped === 'function';
         if (_k212HasReg && typeof _ceApplyConn === 'function') {
           // 替换前旧树 disconnect walk（was 记账门内逐元素派 disconnected——spec
           // replace-all 移除步）。
           try { if (_tree) _ceApplyConn(_tree, false, doc); } catch (_eK212bo) {}
-          bodyHtml = v == null ? '' : String(v); _tree = null; _zwQWrapGen++; _zwQWrapCache.clear(); _zwNodeBridgeMap.clear();
+          bodyHtml = _vs547; _tree = null; _zwQWrapGen++; _zwQWrapCache.clear(); _zwNodeBridgeMap.clear();
           // 新树 construct+connect：synthetic=true 放行 k117i 连接面升级门（iframe
           // per-realm registry 域；主/零 registry 域 entry 缺失自然零派发）。
-          try { ensureTree(); _ceApplyConn(_tree, true, doc, false, true); } catch (_eK212bn) {}
+          try {
+            ensureTree();
+            if (_dpu547) { try { globalThis.__zwDpuApplyScoped(_tree, doc); } catch (_eK547DpuB) {} }
+            _ceApplyConn(_tree, true, doc, false, true);
+          } catch (_eK212bn) {}
           return;
         }
-        bodyHtml = v == null ? '' : String(v); _tree = null; _zwQWrapGen++; _zwQWrapCache.clear(); _zwNodeBridgeMap.clear();
+        bodyHtml = _vs547; _tree = null; _zwQWrapGen++; _zwQWrapCache.clear(); _zwNodeBridgeMap.clear();
+        if (_dpu547) {
+          try { ensureTree(); globalThis.__zwDpuApplyScoped(_tree, doc); } catch (_eK547DpuB2) {}
+        }
       },
       get textContent() { ensureTree(); return _tree.textContent || ''; },
       set textContent(v) { bodyHtml = v == null ? '' : String(v); _tree = null; _zwQWrapGen++; _zwQWrapCache.clear(); _zwNodeBridgeMap.clear(); },
@@ -53949,11 +56160,20 @@ return e;
     'ariaDetailsElements', 'ariaErrorMessageElements', 'ariaFlowToElements', 'ariaLabelledByElements',
     'ariaOwnsElements', 'anchorElement', 'commandForElement', 'popoverTargetElement'];
   var _zwInNamesCbi = _zwInNamesBase.concat(['interestForElement']);
-  var _zwInNamesLabel = _zwInNamesCbi.concat(['htmlFor', 'control', 'form']);
-  var _zwInNamesTemplate = _zwInNamesCbi.concat(['htmlFor']);
-  var _zwInNamesOutput = _zwInNamesCbi.concat(['htmlFor', 'form']);
-  var _zwInNamesForm = _zwInNamesCbi.concat(['form']);
-  var _zwInNamesInput = _zwInNamesCbi.concat(['form', 'list']);
+  // 刀k542（wptfyi-html）：组合面 base 自 Cbi 收回 Base——k208 只收窄默认门，这五个
+  // 组合仍以 Cbi（含 interestForElement）为底，把 label/template/output/legend/
+  // option/fieldset/input/object/select/textarea/rangegroup 的 `in` 续泄成 true。
+  // chrome @pin interestForElement IDL 归属 A/AREA/BUTTON（interestfor-input-invalid
+  // 「interestForElement should not be available on input」6/6 钉 input 无此反射）；
+  // property-reflection 助手注册门 `reflected_property in createElement(type)`
+  // （守卫在 test() 之前，skip 不产结果）与 input-invalid 同读这一真值。其余成员
+  // （htmlFor/control/form/list）维持 DC-2 口径不动。
+  var _zwInNamesLabel = _zwInNamesBase.concat(['htmlFor', 'control', 'form']);
+  var _zwInNamesTemplate = _zwInNamesBase.concat(['htmlFor']);
+  var _zwInNamesOutput = _zwInNamesBase.concat(['htmlFor', 'form']);
+  var _zwInNamesForm = _zwInNamesBase.concat(['form']);
+  var _zwInNamesInput = _zwInNamesBase.concat(['form', 'list']);
+  var _zwInNamesCbiForm = _zwInNamesCbi.concat(['form']);
   // T79 F1 返修（2026-11-18，PR #310 双首轮 F1/DF-01）：get trap memo 动态面禁缓存
   // 标记栈——载体（原 trap 体）内可变 function 面（on* handler 重指派/R3042 expando
   // 覆盖与删除/R93 原型走查含 CE 方法猴子补丁/R95 constructor/ShadowRoot accessor）
@@ -54041,14 +56261,19 @@ return e;
     // 三接口；input-invalid「interestForElement should not be available on input」钉面
     // ——原 DC-2 全元素预置把 input 的 `in` 泄成 true）。getter/setter trap 臂同轴
     // 收窄（part04 同刀注）。
-    if (_inTag === 'A' || _inTag === 'AREA' || _inTag === 'BUTTON' || _inTag === 'MENUITEM') _inNames = _zwInNamesCbi; // 刀k209：menuitem 同门
+    // 刀k542：BUTTON 单列 CbiForm——k469 form 臂撤出 BUTTON 后由本门同供
+    // interestForElement＋form（button.form 反射面不回退，净面与修前恒等）。
+    if (_inTag === 'BUTTON') { _inNames = _zwInNamesCbiForm; }
+    else if (_inTag === 'A' || _inTag === 'AREA' || _inTag === 'MENUITEM') _inNames = _zwInNamesCbi; // 刀k209：menuitem 同门
     if (_inTag === 'LABEL') { _inNames = _zwInNamesLabel; }
     else if (_inTag === 'TEMPLATE') { _inNames = _zwInNamesTemplate; }
     else if (_inTag === 'OUTPUT') { _inNames = _zwInNamesOutput; }
     else if (_inTag === 'LEGEND' || _inTag === 'OPTION') { _inNames = _zwInNamesForm; }
     // 刀k469（wptfyi-html）：RANGEGROUP 入 form 反射 `in` 门（listed form-associated；
     // rangegroup-element 语料 `'form' in group` 钉面，FIELDSET 同款）。
-    else if (_inTag === 'BUTTON' || _inTag === 'FIELDSET' || _inTag === 'INPUT' || _inTag === 'OBJECT'
+    // 刀k542：BUTTON 撤出本臂（原 Cbi 底复供 interestForElement 泄面；button 面改由
+    // 上方 CbiForm 门同供 interestForElement＋form）。
+    else if (_inTag === 'FIELDSET' || _inTag === 'INPUT' || _inTag === 'OBJECT'
           || _inTag === 'SELECT' || _inTag === 'TEXTAREA' || _inTag === 'RANGEGROUP') { _inNames = _zwInNamesForm; }
     if (_inTag === 'INPUT') { _inNames = _zwInNamesInput; }
     for (var _ini = 0; _ini < _inNames.length; _ini++) {
@@ -54449,6 +56674,47 @@ return e;
           var _r5000nsg = _zwSelNs(sel, handle);
           if (_r5000nsg) return _r5000nsg;
           return 'http://www.w3.org/1999/xhtml';
+        }
+        // className 值臂前置（S-A.2'，census 前置刀同款——7M 读中 className 为框架
+        // 密集读且深臂原在 2600+ 行分支链尾）。语义与原深臂逐位一致（_zwClassNameResolve
+        // 共享体：SVG ns SameObject 门 + _readClass 缓存读）。
+        // S-C.3 flip 重评（§5.2 否证后的条件修正重评）：_classCache **miss** 时经原
+        // 生 accessor consult（attr-fresh 视图 + accessor memo，S-B.0 通道）替代 wire
+        // 往返——命中臂不动零影响；SVG SameObject 排除（回落深臂）；CE accessor 已在
+        // R98 门派发不受影响；route OFF 时 flip 条件假、直落下方原臂零变化。
+        if (prop === 'className' && globalThis.__ZW_NATIVE_ROUTE === 1 && !_zwIsSvgNsEl(sel, handle) && globalThis.__zwNativeElFor) {
+          var _sc3nel = (sel && sel.length) ? globalThis.__zwNativeElFor(sel) : null;
+          if (_sc3nel) return _sc3nel.className;
+        }
+        if (prop === 'className') return _zwClassNameResolve(key, sel, handle, proxy);
+        // S-A.2' getAttribute 路由 flip（native-dom-routing-rfc §5.2——通用 API 面，
+        // 无 shim 级缓存竞争=原生 consult 赢面）：`__ZW_NATIVE_ROUTE` 门控下经原生
+        // 对象 getAttribute（attr-fresh consult，S-B 通道，零 marshaling）。expando
+        // own 遮蔽守卫（页面重定义 el.getAttribute 回落原链）；CE accessor 已在 R98
+        // 门派发不受影响；wrapper 经 _zwMemo 缓存身份稳定（function 值 memo 面不变）。
+        if (prop === 'getAttribute' && globalThis.__ZW_NATIVE_ROUTE === 1 && globalThis.__zwNativeElFor) {
+          var _gaExp = _expando[key];
+          if (!(_gaExp && Object.prototype.hasOwnProperty.call(_gaExp, 'getAttribute'))) {
+            var _gaNel = (sel && sel.length) ? globalThis.__zwNativeElFor(sel) : null;
+            if (_gaNel) {
+              // 刀r2929-fix：身份属性（id/name）不路由 native——RFC §5.1 B-0：id/name
+              // 是身份属性（shim 补偿链权威，attr-fresh 视图排除 id/name 重放；native
+              // id accessor 快照读在 pending/换代窗回落快照前值）。s81 k257 交叉核对
+              // 把 proxy getAttribute('id') 当页面权威真值——路由 native 后换代窗快照
+              // 失真即误杀 base 命中（renderer_js_worker_range_mutation_ops_r2929
+              // getElementById null 根因）。wrapper 内身份属性回落 wire 直读（与 .id
+              // 属性臂同链——shim 权威 latest-wins）；其余属性照走 native。
+              return function (name) {
+                var ln = String(name).toLowerCase();
+                if (ln === 'id' || ln === 'name') {
+                  return handle
+                    ? __zw_get_attr_handle(handle, ln)
+                    : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, ln) : __zw_get_attr(sel, ln));
+                }
+                return _gaNel.getAttribute(name);
+              };
+            }
+          }
         }
         if (prop === 'ownerDocument') {
           if (handle && globalThis.__zwAdoptDocByHandle && Object.prototype.hasOwnProperty.call(globalThis.__zwAdoptDocByHandle, String(handle))) {
@@ -56285,10 +58551,29 @@ return e;
                   if (!fRootIsDoc) {
                     try { fRootIsShadow502 = !!(fRoot && fRoot.nodeType === 11 && fRoot.host); } catch (_e502sr) { fRootIsShadow502 = false; }
                   }
+                  // 刀k545：shadow 域 host 连接门——host 链到文档才步3 id 域成立，
+                  // host 断连即 spec disconnected → 落步4 祖先臂（test6 L190/L198
+                  // 断连 shadow 内 input.form null 钉面；与 _zwCeFormOwner117
+                  // _srHostIn502 门同形）。
+                  // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#reset-the-form-owner
+                  var _fHostIn545 = false;
+                  if (fRootIsShadow502) {
+                    try {
+                      for (var _fh545 = fRoot.host; _fh545; ) {
+                        var _fhn545 = 0;
+                        try { _fhn545 = _fh545.nodeType; } catch (_eFhn545) { break; }
+                        if (_fhn545 === 9 || _fh545 === globalThis.document) { _fHostIn545 = true; break; }
+                        var _fhp545 = null;
+                        try { _fhp545 = _fh545.parentNode; } catch (_eFhp545) { break; }
+                        if (!_fhp545) break;
+                        _fh545 = _fhp545;
+                      }
+                    } catch (_eFsh545) { _fHostIn545 = false; }
+                  }
                   if (fRootIsDoc) {
                     fHit = (typeof globalThis.__zwFormFirstIdAnyTag502 === 'function')
                       ? globalThis.__zwFormFirstIdAnyTag502(formAttr) : null;
-                  } else if (fRootIsShadow502) {
+                  } else if (fRootIsShadow502 && _fHostIn545) {
                     // 刀k502：shadow 域步3 经 shadow root qSA 解析（canonical wrap
                     // 通道与 root.querySelector 同源——shadow childNodes 物化 wrap
                     // 异身份，r2「expected form but got form」定谳）；[id=…] 任意
@@ -56306,15 +58591,19 @@ return e;
                     try { if (!_zwK502SameLiveTree(fHit, proxy)) fHit = null; } catch (_e502lt) {}
                   }
                   if (fHit && String(fHit.tagName || '').toUpperCase() === 'FORM') return fHit;
-                  // DC-2 切片 2（矩阵 form 行，ReflectsHostReadOnly / IsNull 二态）：@form
-                  // 指向 shadow host 且 RT 目标为 form 元素 → 返 host 元素本身；RT 目标非
-                  // form 或 RT 无效 → null（矩阵 IsNull 行与 invalid-id 变体同径）。
-                  var _fRtT = null;
-                  try { _fRtT = _zwRtResolveTarget(fHit); } catch (_eFrRt) { _fRtT = null; }
-                  if (_fRtT && String(_fRtT.tagName || '').toUpperCase() === 'FORM') return fHit;
-                  // 刀k502：connected/shadow 步3 未中即 null（无祖先回落）；真
-                  // disconnected 落下方祖先臂（步4）。
-                  if (fRootIsDoc || fRootIsShadow502) return null;
+                  // 刀k545：RT 链（原 DC-2 切片 2 单跳臂收编扩展）——fHit 非 form
+                  // 时沿 RT 链下行，链终 form 才存活；getter 返 **entry（fHit）本身**
+                  //（test8「input.form==outerFancyForm」/test7 imageInput.form==
+                  // fancyForm 钉面；链终 form 是 owner，不在此返）。链死 → null。
+                  // https://github.com/WICG/webcomponents/blob/main/proposals/reference-target-explainer.md
+                  if (fHit) {
+                    var _fChain545 = null;
+                    try { _fChain545 = _zwRtFormChainEnd545(fHit); } catch (_e545fc) { _fChain545 = null; }
+                    if (_fChain545 && String(_fChain545.tagName || '').toUpperCase() === 'FORM') return fHit;
+                  }
+                  // 刀k502：connected/shadow 步3 未中即 null（无祖先回落）；刀k545 起
+                  // 断连 host 的 shadow 域不再视作 connected——落下方祖先臂（步4）。
+                  if (fRootIsDoc || (fRootIsShadow502 && _fHostIn545)) return null;
                 } else {
                   return null;
                 }
@@ -56870,43 +59159,8 @@ return e;
           return _styleProxy(sel, handle);
         }
         if (prop === 'classList') return _classListProxy(sel, handle);
-        if (prop === 'className') {
-          // SVG className IDL（spec SVG2
-          // https://svgwg.org/svg2-draft/types.html#InterfaceSVGAnimatedString
-          // https://svgwg.org/svg2-draft/types.html#__svg__SVGElement__className）：
-          // SVG ns 元素返 [SameObject] SVGAnimatedString（baseVal/animVal live reflect
-          // class 属性）；HTML 元素维持 string
-          //（https://html.spec.whatwg.org/multipage/dom.html#dom-classname）。
-          // ns 判定经 _zwIsSvgNsEl（handle 型 _nsHandles + sel 型 R5000 epoch memo）。
-          // SameObject 经 per-key 缓存（`el.className === el.className`，spec [SameObject]
-          // 扩展属性）。
-          if (_zwIsSvgNsEl(sel, handle)) {
-            var _svCls = _zwSvgClsCache[key];
-            if (!_svCls) {
-              _svCls = new _zwSvgAnimatedStringCtor();
-              var _svRead = function () { return _readClass(key, sel, handle); };
-              // 刀㊳（wptfyi-dom，trusted-types svg-script-set-href className 4F）：
-              // baseVal 补**反射写 setter**（旧仅 getter＝赋值 sloppy 静默落空——
-              // 语料 className.baseVal 串/TT 值断言读回＋class 内容属性；旧 FIXME
-              // 账）。写走元素自身 setAttribute('class') 全管线（_classCache 同步
-              // part04 setAttribute class 分支、R122 实例层、MO record、CE
-              // attributeChangedCallback）——TT 面无涉（class 非属性 sink，part14
-              // 表无 class 条目，TT 实例经 String 化入管线）。animVal 维持只读
-              //（spec SVGAnimatedString.animVal readonly——accessor 缺 setter 即
-              // sloppy 静默/strict TypeError 语义）。
-              // https://svgwg.org/svg2-draft/types.html#__svg__SVGAnimatedString__baseVal
-              Object.defineProperty(_svCls, 'baseVal', {
-                get: _svRead,
-                set: function (v) { proxy.setAttribute('class', String(v)); },
-                configurable: true
-              });
-              Object.defineProperty(_svCls, 'animVal', { get: _svRead, configurable: true });
-              _zwSvgClsCache[key] = _svCls;
-            }
-            return _svCls;
-          }
-          return _readClass(key, sel, handle);
-        }
+        // className 值臂已前移至 R98 门后值属性块（_zwClassNameResolve 共享体——
+        // 7M 读 census 前置刀同款；本处原深臂已删，同函数同语义零行为差）。
         // SVGAElement.target（spec SVG1.1 IDL InterfaceSVGAElement——[SameObject]
         // readonly SVGAnimatedString；svgstring-animation-1 面）。SVG ns a 专用
         //（HTML a/area 的 target 维持 reflected string）。get trap 中间分支直答

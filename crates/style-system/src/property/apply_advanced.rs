@@ -1133,8 +1133,58 @@ fn bg_image_value_to_computed(
             dark: dark_branch,
         } => bg_image_branch_to_computed((*if dark { dark_branch } else { light }).clone(), dark),
         // g45：image-set() 选项 AST 直通（computed 串化期归一——分辨率 dppx、
-        // url 引号化；选项图像文法 parse 期已限 url/字符串/渐变）。
-        zero_css_parser::values::BackgroundImageValue::ImageSet(is) => BackgroundImageComputedValue::ImageSet(is),
+        // url 引号化）。选项图像直通声明域，故 light-dark 支选支展开就地落声明
+        // AST（css-color-5 §funcdef-light-dark 图像上下文遍及 image-set 选项）。
+        zero_css_parser::values::BackgroundImageValue::ImageSet(mut is) => {
+            for opt in &mut is.options {
+                *opt.image = expand_image_branches_decl((*opt.image).clone(), dark);
+            }
+            BackgroundImageComputedValue::ImageSet(is)
+        }
+        // cross-fade(A, B, P)（css-images-4 §cross-fade-function）：双实参递归
+        // 展开（实参内 light-dark 按方案选支、嵌套 image-set/cross-fade 同达），
+        // 百分比原文保形（无像素混合计算面）。
+        zero_css_parser::values::BackgroundImageValue::CrossFade { first, second, pct } => {
+            BackgroundImageComputedValue::CrossFade {
+                first: Box::new(bg_image_value_to_computed(*first, dark)),
+                second: Box::new(bg_image_value_to_computed(*second, dark)),
+                pct,
+            }
+        }
+    }
+}
+
+/// light-dark() 支选支展开（声明 AST 域）：image-set 选项图像直通声明 AST，
+/// 选支结果仍落声明域——LightDark 按 dark 递归选支、CrossFade 双实参递归展开、
+/// ImageSet 选项图像/Filtered 内层图像递归（嵌套 image-set/cross-fade 同达）。
+/// 支内 None 无声明域透明图像表示，保留 None（串化 `none`——FIXME: 透明图像支
+/// #valdef-light-dark-none 在 image-set 选项内缺表示，语料未驱动）。
+fn expand_image_branches_decl(
+    v: zero_css_parser::values::BackgroundImageValue,
+    dark: bool,
+) -> zero_css_parser::values::BackgroundImageValue {
+    use zero_css_parser::values::BackgroundImageValue;
+    match v {
+        BackgroundImageValue::LightDark {
+            light,
+            dark: dark_branch,
+        } => expand_image_branches_decl((*if dark { dark_branch } else { light }).clone(), dark),
+        BackgroundImageValue::CrossFade { first, second, pct } => BackgroundImageValue::CrossFade {
+            first: Box::new(expand_image_branches_decl(*first, dark)),
+            second: Box::new(expand_image_branches_decl(*second, dark)),
+            pct,
+        },
+        BackgroundImageValue::ImageSet(mut is) => {
+            for opt in &mut is.options {
+                *opt.image = expand_image_branches_decl((*opt.image).clone(), dark);
+            }
+            BackgroundImageValue::ImageSet(is)
+        }
+        BackgroundImageValue::Filtered { image, filters } => BackgroundImageValue::Filtered {
+            image: Box::new(expand_image_branches_decl(*image, dark)),
+            filters,
+        },
+        other => other,
     }
 }
 
@@ -1156,7 +1206,7 @@ fn bg_image_branch_to_computed(
 
 /// css-parser content 值 → 计算值（filter() 图像函数内层递归用，R5022；parser 已限
 /// 内层为 url/gradient/filter，防御臂保持穷尽）。
-fn content_value_to_computed(v: zero_css_parser::values::ContentValue) -> ContentComputedValue {
+fn content_value_to_computed(v: zero_css_parser::values::ContentValue, dark: bool) -> ContentComputedValue {
     use zero_css_parser::values::ContentValue;
     match v {
         ContentValue::Normal => ContentComputedValue::Normal,
@@ -1171,9 +1221,30 @@ fn content_value_to_computed(v: zero_css_parser::values::ContentValue) -> Conten
         ContentValue::ImageSet(is) => ContentComputedValue::ImageSet(is),
         ContentValue::List(items) => ContentComputedValue::List(items),
         ContentValue::Filtered { image, filters } => ContentComputedValue::Filtered {
-            image: Box::new(content_value_to_computed(*image)),
+            image: Box::new(content_value_to_computed(*image, dark)),
             filters: filters.into_iter().map(filter_value_to_computed).collect(),
         },
+        // light-dark() 递归选支（css-color-5 §funcdef-light-dark；top-level 支由
+        // apply 臂先行剥壳，此处收 filter() 内层/嵌套支）。
+        ContentValue::LightDark {
+            light,
+            dark: dark_branch,
+        } => content_branch_to_computed((*if dark { dark_branch } else { light }).clone(), dark),
+    }
+}
+
+/// content light-dark 支选支展开（css-color-5 §funcdef-light-dark）：支内 none
+/// 计算为透明图像（#valdef-light-dark-none，同 bg_image_branch_to_computed 形），
+/// 嵌套 light-dark 递归选支保持支内语义。
+fn content_branch_to_computed(v: zero_css_parser::values::ContentValue, dark: bool) -> ContentComputedValue {
+    use zero_css_parser::values::ContentValue;
+    match v {
+        ContentValue::None => ContentComputedValue::TransparentImage,
+        ContentValue::LightDark {
+            light,
+            dark: dark_branch,
+        } => content_branch_to_computed((*if dark { dark_branch } else { light }).clone(), dark),
+        other => content_value_to_computed(other, dark),
     }
 }
 
@@ -1828,9 +1899,16 @@ pub fn apply_advanced_property_value(
                     ContentValue::List(items) => ContentComputedValue::List(items),
                     // R5022：filter() 图像函数——内层递归映射（parser 已限 \<image\> 语法域）。
                     ContentValue::Filtered { image, filters } => ContentComputedValue::Filtered {
-                        image: Box::new(content_value_to_computed(*image)),
+                        image: Box::new(content_value_to_computed(*image, style.color_scheme_dark)),
                         filters: filters.into_iter().map(filter_value_to_computed).collect(),
                     },
+                    // light-dark() 图像上下文选支展开（css-color-5 §funcdef-light-dark；
+                    // 支内 none 计算为透明图像 #valdef-light-dark-none，嵌套
+                    // light-dark 递归）。
+                    ContentValue::LightDark { light, dark } => content_branch_to_computed(
+                        (*if style.color_scheme_dark { dark } else { light }).clone(),
+                        style.color_scheme_dark,
+                    ),
                 };
                 return true;
             }
@@ -3706,10 +3784,8 @@ pub fn apply_advanced_property_value(
                             _ => return false,
                         }
                     }
-                    // url() 变体（CLIP-URL 刀起 parse 受理 clip-path
-                    // <clip-source>）域外拒收——shape-outside 文法 url()
-                    // <image> 形未建模（写面门同口径）。
-                    zero_css_parser::values::ClipPathValue::Url(_) => return false,
+                    // url() <image> form (css-shapes-1 §shape-outside).
+                    zero_css_parser::values::ClipPathValue::Url(_) => ShapeOutsideComputedValue::Shape(v),
                     v => ShapeOutsideComputedValue::Shape(v),
                 };
                 return true;

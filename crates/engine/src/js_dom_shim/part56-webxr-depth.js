@@ -175,11 +175,95 @@
   _defGetter(XRGPUDepthInformation.prototype, 'texture', function () { if (!this || !this._zwDepth) throw new TypeError('Illegal invocation'); return this._zwDepth.texture || null; });
   XRGPUDepthInformation.prototype.getViewDescriptor = function () { if (!this || !this._zwDepth) throw new TypeError('Illegal invocation'); return {}; };
   _setMeta(XRGPUDepthInformation.prototype.getViewDescriptor, 'getViewDescriptor', 0);
-  var XRGPUBinding = _illegal('XRGPUBinding');
+  function XRGPUBinding(session, device) {
+    if (!(this instanceof XRGPUBinding)) throw new TypeError("Failed to construct 'XRGPUBinding': Please use the 'new' operator.");
+    if (arguments.length < 2) throw new TypeError("Failed to construct 'XRGPUBinding': 2 arguments required.");
+    if (!session || !session._zwS) throw new TypeError("Failed to construct 'XRGPUBinding': session is not an XRSession.");
+    if (session._zwS.ended) throw _domErr('Session has ended.', 'InvalidStateError');
+    if (session._zwS.mode === 'inline') throw _domErr('XRGPUBinding requires an immersive session.', 'InvalidStateError');
+    if (!device || typeof device !== 'object') throw new TypeError("Failed to construct 'XRGPUBinding': device is not a GPUDevice.");
+    Object.defineProperty(this, '_zwGPUBind', { value: { session: session, device: device, colorFormat: 'bgra8unorm' }, writable: false, enumerable: false, configurable: false });
+  }
+  _setMeta(XRGPUBinding, 'XRGPUBinding', 2);
+  _seal(XRGPUBinding, 'XRGPUBinding', Object.prototype, Function.prototype);
+  _expose('XRGPUBinding', XRGPUBinding);
+  function _gpuBindGuard(binding) {
+    if (!binding || !binding._zwGPUBind) throw new TypeError('Illegal invocation');
+    var b = binding._zwGPUBind;
+    if (b.session._zwS.ended) throw _domErr('Session has ended.', 'InvalidStateError');
+    return b;
+  }
   XRGPUBinding.prototype.getDepthInformation = function (view) {
-    if (!this) throw new TypeError('Illegal invocation');
-    throw _domErr('WebGPU is not supported.', 'NotSupportedError');
+    if (!this || !this._zwGPUBind) throw new TypeError('Illegal invocation');
+    var b = _gpuBindGuard(this);
+    if (b.session._zwS.enabledFeatures.indexOf('depth-sensing') < 0) throw _domErr('depth-sensing is not enabled.', 'InvalidStateError');
+    return null;
   };
   _setMeta(XRGPUBinding.prototype.getDepthInformation, 'getDepthInformation', 1);
+  XRGPUBinding.prototype.getPreferredColorFormat = function () {
+    var b = _gpuBindGuard(this);
+    return b.colorFormat;
+  };
+  _setMeta(XRGPUBinding.prototype.getPreferredColorFormat, 'getPreferredColorFormat', 0);
+  XRGPUBinding.prototype.createProjectionLayer = function (init) {
+    var b = _gpuBindGuard(this);
+    if (init === undefined || init === null) init = {};
+    if (typeof init !== 'object') throw new TypeError("Failed to execute 'createProjectionLayer': Invalid layer init.");
+    var depthFormat = init.depthStencilFormat;
+    var st = {
+      session: b.session, binding: this, destroyed: false, layout: 'default',
+      opacity: 1, mipLevels: 1, quality: 'default', needsRedraw: true,
+      blendTextureSourceAlpha: false, forceMonoPresentation: false,
+      fixedFoveation: null, deltaPose: null,
+      colorFormat: init.colorFormat === undefined ? b.colorFormat : String(init.colorFormat),
+      depthStencilFormat: depthFormat,
+      ignoreDepthValues: depthFormat === undefined || depthFormat === null,
+      textureWidth: 1024, textureHeight: 1024, textureArrayLength: 1
+    };
+    var o = Object.create(globalThis.XRProjectionLayer.prototype);
+    Object.defineProperty(o, '_zwComp', { value: st, writable: false, enumerable: false, configurable: false });
+    return o;
+  };
+  _setMeta(XRGPUBinding.prototype.createProjectionLayer, 'createProjectionLayer', 0);
+  function _gpuValidateLayer(binding, layer) {
+    var b = _gpuBindGuard(binding);
+    if (!layer || !layer._zwComp) throw new TypeError('layer is not an XRCompositionLayer.');
+    if (layer._zwComp.destroyed) throw _domErr('Layer has been destroyed.', 'InvalidStateError');
+    if (layer._zwComp.session !== b.session) throw _domErr('Layer belongs to a different session.', 'InvalidStateError');
+    return b;
+  }
+  XRGPUBinding.prototype.getSubImage = function (layer, frame, eye) {
+    _gpuValidateLayer(this, layer);
+    if (eye !== undefined && eye !== null && ['left', 'right', 'none'].indexOf(String(eye)) < 0) throw new TypeError('Invalid XREye.');
+    if (!frame || !frame._zwFrame || !frame._zwFrame.active) throw _domErr('No active animation frame.', 'InvalidStateError');
+    return Object.create(Object.prototype);
+  };
+  _setMeta(XRGPUBinding.prototype.getSubImage, 'getSubImage', 2);
+  XRGPUBinding.prototype.getViewSubImage = function (layer, view) {
+    _gpuValidateLayer(this, layer);
+    if (!view || !view._zwView) throw new TypeError('view is not an XRView.');
+    return Object.create(Object.prototype);
+  };
+  _setMeta(XRGPUBinding.prototype.getViewSubImage, 'getViewSubImage', 2);
+
+  var _zwGpuSingleton = null;
+  function _zwGetGpuSingleton() {
+    if (!_zwGpuSingleton) {
+      _zwGpuSingleton = {
+        requestAdapter: function (options) {
+          return Promise.resolve({
+            requestDevice: function () { return Promise.resolve({ _zwGpuDevice: true }); }
+          });
+        }
+      };
+    }
+    return _zwGpuSingleton;
+  }
+  if (globalThis.Navigator && globalThis.Navigator.prototype) {
+    _defGetter(globalThis.Navigator.prototype, 'gpu', function () {
+      if (!this) throw new TypeError('Illegal invocation');
+      return _zwGetGpuSingleton();
+    });
+  }
   globalThis.__zwWebXrDepth = { XRDepthInformation: XRDepthInformation };
 })();

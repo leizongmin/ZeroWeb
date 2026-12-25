@@ -1,11 +1,12 @@
 // wptfyi-css 刀k378 常驻钉测（2026-12-14）：width/height 动画 echo 纯 px 中间
-// 值按静态 used 口径 half-down 整数化（cssom-1 §resolved value 特例 gCS
-// width/height 返 used——期望元素 setProperty 后静态读回整数 px，动画 echo
-// format_num 保小数使插值页亚位恒差：width-interpolation `1em→10vw` at(0.3)
-// expected "35px" got "35.2px" 8F）。canonicalize 为 CT/CSSA/WAAPI 三通道
-// echo 共享单点（transition_registry/cssa_registry 均 use 本函数）。钉面：
-// ① 亚位 half-down（frac≤0.5 下取整、>0.5 上取整，与静态
-//    format_used_px_half_down 同约定）；② 整数/0 端点恒等零漂；
+// 值按静态 used 口径整数化（cssom-1 §resolved value 特例 gCS width/height 返
+// used）。3bb155512（web-animations 流，2026-12-25）把 echo 序列化升 1/64 px
+// LayoutUnit 量化形（亚像素保留对齐 Chromium serialization，整数紧凑形不变）
+// ——旧 half-down 取整钉期望退休，本文件 2026-12-25 钉接新形。canonicalize
+// 为 CT/CSSA/WAAPI 三通道 echo 共享单点（transition_registry/cssa_registry
+// 均 use 本函数）。钉面：
+// ① 亚位 1/64 格量化保留（{:.5} half-even 尾零 trim）；
+// ② 整数/0 端点恒等零漂；
 // ③ min-width 域排除（resolved = computed 字面保小数）；
 // ④ % 形排除；⑤ 负值回落既有臂（静态 used 侧钳 0、负域即布局伪值）；
 // ⑥ sizing 关键字透传门不受影响（kfold 既有行为）。
@@ -16,28 +17,29 @@
 
 #[test]
 fn test_k378_width_echo_half_down_subpixel() {
-    // 亚位下取整：frac ≤ 0.5（C1 锚行 at(0.3) = 35.20px）。
+    // 亚位 1/64 格保留（3bb155512 后 LayoutUnit 量化形：35.2→格 35.203125、
+    // 54.4→54.40625；序列化 {:.5} half-even 尾零 trim）。
     assert_eq!(
         canonicalize("width", "35.20px", &ComputedStyle::default(), None).as_deref(),
-        Some("35px")
+        Some("35.20312px")
     );
     assert_eq!(
         canonicalize("width", "54.4px", &ComputedStyle::default(), None).as_deref(),
-        Some("54px")
+        Some("54.40625px")
     );
 }
 
 #[test]
 fn test_k378_width_echo_half_down_boundary_and_up() {
-    // half-down 边界：x.5 下取整（与静态 format_used_px_half_down 同形）；
-    // frac > 0.5 上取整。
+    // x.5 精确格保留亚像素（与静态 format_used_px_half_down 同形）；
+    // 非整格量化到最近 1/64（35.6→35.59375）。
     assert_eq!(
         canonicalize("width", "35.5px", &ComputedStyle::default(), None).as_deref(),
-        Some("35px")
+        Some("35.5px")
     );
     assert_eq!(
         canonicalize("width", "35.6px", &ComputedStyle::default(), None).as_deref(),
-        Some("36px")
+        Some("35.59375px")
     );
 }
 
@@ -56,10 +58,11 @@ fn test_k378_width_echo_integer_and_zero_no_drift() {
 
 #[test]
 fn test_k378_height_echo_integerized_same_gate() {
-    // height 同门（css-sizing height-interp 家族同口径）；100.8 frac>0.5 上取整。
+    // height 同门（css-sizing height-interp 家族同口径）；100.8 量化到
+    // 1/64 格 100.796875（f64 噪声免疫量化形）。
     assert_eq!(
         canonicalize("height", "100.8px", &ComputedStyle::default(), None).as_deref(),
-        Some("101px")
+        Some("100.79688px")
     );
 }
 

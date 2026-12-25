@@ -95,6 +95,11 @@ fn inherited_canonical_properties() -> &'static [&'static str] {
     .as_slice()
 }
 
+/// 继承属性级联取值入口（quirks/prefers-dark/scheme-dark/sibling/revert 旁表
+/// 全参数形态）：以 `parent_style` 为继承基线，对 `cascaded` 中命中继承表
+/// （`canonical_property_name` 原名 + `PropertyRegistry::is_inherited`）的
+/// 属性逐项求值，env 开关与树计数上下文随参数注入；revert 消费臂的
+/// UA 回退段与槽位豁免数据源由调用方按 k319 语义提供。
 #[allow(clippy::too_many_arguments)]
 pub fn compute_inherited_style_with_quirks(
     parent_style: Option<&ComputedStyle>,
@@ -742,6 +747,21 @@ pub fn compute_inherited_style_with_quirks(
         style.color = parent.color.clone();
     }
 
+    // css-color-4 §currentcolor：`color` 属性值**内嵌**的 currentColor（color-mix 分量/
+    // 相对色 origin/contrast-color 实参）computed 值同为继承色。上一臂只覆盖整值
+    // currentcolor；嵌套形此前在 gCS 经 element_color 自引用解析（元素自身 mix 值递归
+    // 当 currentcolor，父色变更后读到陈旧自身值——color-mix-variadic-invalidation
+    // three-colors 行 1/3 灰→4/9 灰）。其余属性（background-color 等）的嵌套
+    // currentColor 保留未解析（used 值期按元素解析，inherit 透传语义不动）。
+    // 根元素无父保持未解析（gCS 回落黑 = color 初值同语义）。
+    // driving: color-mix-currentcolor-parent-change / color-mix-variadic-invalidation。
+    if let Some(parent) = parent_style
+        && style.color != ColorValue::CurrentColor
+        && color_value_contains_currentcolor(&style.color)
+    {
+        style.color = substitute_currentcolor_in_color_property(style.color.clone(), &parent.color);
+    }
+
     // css-align-3 §5.2.2：bare `legacy` 的 computed value 依赖**父元素**的 legacy
     // 位置分量——父 computed justify-items 为 legacy left/center/right 时取同值，
     // 否则 = normal（`justify-items legacy depends on inherited value` 语料：
@@ -1177,6 +1197,41 @@ fn resolve_ua_length_px(value: &str, style: &ComputedStyle) -> Option<String> {
         return Some(format!("{px}px"));
     }
     None
+}
+
+/// 判定 [`ColorValue`] 内是否**嵌有** currentColor（color-mix 分量 / 相对色 origin /
+/// contrast-color 实参递归下行；顶层 CurrentColor 由调用方先于本判定处理）。
+fn color_value_contains_currentcolor(c: &ColorValue) -> bool {
+    match c {
+        ColorValue::CurrentColor => true,
+        ColorValue::Mix(spec) => spec.sides.iter().any(|s| color_value_contains_currentcolor(&s.color)),
+        ColorValue::RelativeColor(spec) => color_value_contains_currentcolor(&spec.origin),
+        ColorValue::ContrastColor(arg) => color_value_contains_currentcolor(arg),
+        _ => false,
+    }
+}
+
+/// `color` 属性嵌套 currentColor 替换为继承色（父元素计算色，css-color-4 §currentcolor）。
+/// 分量/origin 内 Mix/RelativeColor 递归下行；其余变体为叶子原样返回。RCS 通道为
+/// 引用/字面量不含 currentColor，不下行。
+fn substitute_currentcolor_in_color_property(c: ColorValue, inherited: &ColorValue) -> ColorValue {
+    match c {
+        ColorValue::CurrentColor => inherited.clone(),
+        ColorValue::Mix(mut spec) => {
+            for side in &mut spec.sides {
+                side.color = substitute_currentcolor_in_color_property(side.color.clone(), inherited);
+            }
+            ColorValue::Mix(spec)
+        }
+        ColorValue::RelativeColor(mut spec) => {
+            spec.origin = substitute_currentcolor_in_color_property(spec.origin.clone(), inherited);
+            ColorValue::RelativeColor(spec)
+        }
+        ColorValue::ContrastColor(arg) => ColorValue::ContrastColor(Box::new(
+            substitute_currentcolor_in_color_property((*arg).clone(), inherited),
+        )),
+        other => other,
+    }
 }
 
 #[cfg(test)]

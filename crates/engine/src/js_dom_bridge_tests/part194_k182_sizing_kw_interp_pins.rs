@@ -125,12 +125,12 @@ fn test_k182_non_intrinsic_basis_literal_resolution() {
         Some("75px"),
         "any 基字面解析放行"
     );
-    // px 基：`size` 字面表达式代入基值 lerp(200,37,.5)=118.5 → k186 half-down
-    // 整数化 118px（= expected 元素 inline setProperty 静态串通道同形）。
+    // px 基：`size` 字面表达式代入基值 lerp(200,37,.5)=118.5 → 3bb155512 后
+    // 亚像素保留 118.5px（= expected 元素 inline setProperty 静态串通道同形）。
     assert_eq!(
         fold("calc-size(37px, 200px)", "calc-size(37px, size)").as_deref(),
-        Some("118px"),
-        "px 基 size 字面代入（k186 half-down）"
+        Some("118.5px"),
+        "px 基 size 字面代入（LayoutUnit 量化亚像素保留）"
     );
     // any 基 + size 项：不解析 → None 回落级联（css-values-5 §8.2）。
     assert!(

@@ -3107,3 +3107,30 @@
       return null;
     }
   };
+
+// S-A.0（native-dom-routing-rfc §5 S-A）：`__ZW_NATIVE_ROUTE` 实验面——宿主置位后
+// 外布原生 document 单例引用（`__zw_native_get_document`，escape-hatch 注册面见
+// dom_bindings/mod.rs）。仅新增 `__zwNativeDoc` 只读引用，不改变任何生产读/写面
+//（document 全局仍为 shim proxy）；双臂 pin 测试与路由量测量消费。置于最后装载
+// 的 part01c 尾——保证 `document` 全局已定型。
+if (globalThis.__ZW_NATIVE_ROUTE === 1 && typeof __zw_native_get_document === 'function') {
+  globalThis.__zwNativeDoc = __zw_native_get_document();
+  // S-A.2'/S-C.1：sel → 原生元素对象（`__zw_native_query_selector` 文档级工厂，
+  // factories.rs 注册面）。
+  globalThis.__zwNativeElFor = function (sel) {
+    if (!sel || typeof __zw_native_query_selector !== 'function') return null;
+    try {
+      return __zw_native_query_selector(sel) || null;
+    } catch (_eNef) {
+      return null;
+    }
+  };
+  // S-A.1 混合分派骨架（RFC §3）：原生对象未迁移 API 的 wire 回落——经 `__zwShimSel`
+  // 身份桥（native accessor，unique_selector_for_node 派生）取 shim 身份，走既有
+  // `__zw_get_attr` selector 域字符串 wire。attr 读为首个迁移验证臂。
+  globalThis.__zwNativeWireGetAttr = function (nativeEl, attrName) {
+    var sel = nativeEl && nativeEl.__zwShimSel;
+    if (!sel) return '';
+    return (typeof __zw_get_attr === 'function') ? __zw_get_attr(sel, attrName) : '';
+  };
+}

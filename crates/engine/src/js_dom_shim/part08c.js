@@ -64,7 +64,7 @@
   // DEPTH_STENCIL）+ renderbuffer 内部格式（WebGL §5.14.14 core 五格式——值按
   // pin rev webgl1.idl：RGBA4=0x8056、DEPTH_COMPONENT16=0x81A5）。
   var _ZW_FB_ATTACHMENTS = { 0x8CE0: 1, 0x8D00: 1, 0x8D20: 1, 0x821A: 1 };
-  var _ZW_RB_FORMATS = { 0x8056: 1, 0x8057: 1, 0x8D62: 1, 0x81A5: 1, 0x8D48: 1 };
+  var _ZW_RB_FORMATS = { 0x8056: 1, 0x8057: 1, 0x8D62: 1, 0x81A5: 1, 0x8D48: 1, 0x84F9: 1 };
 
   // ── 共享助手（字节视图/像素字节数/纹理参数与上传校验/level 表）──
   function _zwGlIsBufferSource(v) {
@@ -412,7 +412,11 @@
     // _bindings 表（deleteFramebuffer/deleteRenderbuffer 的解除绑定机械免费生效）。
     bindFramebuffer: function (state, args) {
       var target = +args[0];
-      if (target !== 0x8D40) { _zwGlSetError(state, 0x0500); return; } // FRAMEBUFFER
+      var is2 = !!state._isWebGL2;
+      if (!(target === 0x8D40 || (is2 && (target === 0x8CA8 || target === 0x8CA9)))) {
+        _zwGlSetError(state, 0x0500);
+        return;
+      }
       var fbo = args[1];
       if (fbo !== null && fbo !== undefined) {
         if (!fbo._zwGlObj || fbo._zwGlIface !== 'WebGLFramebuffer') {
@@ -420,7 +424,14 @@
         }
         if (fbo._zwDeleted) { _zwGlSetError(state, 0x0502); return; }
       }
-      state._bindings[0x8D40] = fbo || null;
+      var val = fbo || null;
+      if (target === 0x8D40) {
+        state._bindings[0x8D40] = val;
+        state._bindings[0x8CA8] = val;
+        state._bindings[0x8CA9] = val;
+      } else {
+        state._bindings[target] = val;
+      }
     },
     framebufferTexture2D: function (state, args) {
       var target = +args[0];
@@ -429,6 +440,7 @@
       if (!_ZW_FB_ATTACHMENTS[attachment]) { _zwGlSetError(state, 0x0500); return; }
       var fbo = state._bindings[0x8D40];
       if (!fbo) { _zwGlSetError(state, 0x0502); return; }
+      if (fbo._zwXrFramebuffer) { _zwGlSetError(state, 0x0502); return; }
       var texture = args[3];
       if (texture !== null && texture !== undefined) {
         if (!texture._zwGlObj || texture._zwGlIface !== 'WebGLTexture') {
@@ -456,6 +468,7 @@
       if (+args[2] !== 0x8D41) { _zwGlSetError(state, 0x0500); return; } // RENDERBUFFER
       var fbo = state._bindings[0x8D40];
       if (!fbo) { _zwGlSetError(state, 0x0502); return; }
+      if (fbo._zwXrFramebuffer) { _zwGlSetError(state, 0x0502); return; }
       var rb = args[3];
       if (rb !== null && rb !== undefined) {
         if (!rb._zwGlObj || rb._zwGlIface !== 'WebGLRenderbuffer') {
@@ -473,6 +486,11 @@
       var fbo = state._bindings[0x8D40];
       // 默认 framebuffer 视为 complete（drawing buffer 恒在——GLES2 §4.4.5）。
       if (!fbo) return 0x8CD5; // FRAMEBUFFER_COMPLETE
+      if (fbo._zwXrFramebuffer) {
+        var xs = fbo._zwXrSession;
+        if (xs && xs._zwS && !xs._zwS.ended && xs._zwS.activeFrame) return 0x8CD5;
+        return 0x8CDD; // FRAMEBUFFER_UNSUPPORTED outside active XR frame / ended
+      }
       var atts = fbo._zwAttachments;
       var any = false, name;
       for (name in atts) { if (atts[name]) { any = true; break; } }
@@ -500,6 +518,7 @@
       if (!_ZW_FB_ATTACHMENTS[attachment]) { _zwGlSetError(state, 0x0500); return null; }
       var pname = +args[2];
       var fbo = state._bindings[0x8D40];
+      if (fbo && fbo._zwXrFramebuffer) { _zwGlSetError(state, 0x0502); return null; }
       if (!fbo) {
         // 默认 framebuffer：仅 OBJECT_TYPE 可查（GLES2 §6.1.13——返
         // FRAMEBUFFER_DEFAULT，其余 INVALID_OPERATION）。

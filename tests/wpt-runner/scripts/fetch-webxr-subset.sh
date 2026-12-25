@@ -42,6 +42,7 @@ SUPPORT_FILES=(
   "interfaces/html.idl"
   "interfaces/dom.idl"
   "interfaces/webidl.idl"
+  "page-visibility/resources/window_state_context.js"
 )
 
 copy_support_files() {

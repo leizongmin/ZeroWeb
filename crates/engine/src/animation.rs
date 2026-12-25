@@ -141,6 +141,12 @@ pub struct AnimationState {
     /// 合成与端点预合成的 U 侧。CSSA 通道 start 时从元素 computed 捕获；WAAPI
     /// 通道由 shim gCS 预读经 [`AnimationConfig::underlying_values`] 注入。
     pub underlying_values: HashMap<String, String>,
+    /// 端点合成前的原始关键帧快照（动态 underlying 变更时重算预合成端点）。
+    pub raw_keyframes: Vec<KeyframePoint>,
+    /// 上下文解析前模板（支持 em/rem/var() 随样式动态更新）。
+    pub template_keyframes: Vec<KeyframePoint>,
+    /// WAAPI shim 补齐的隐式 0%/100% 端点帧 offset（值随当前 underlying 更新）。
+    pub implicit_sides: Vec<f64>,
     /// 刀 k265b：iterationComposite accumulate（web-animations-2 §3.4）——活跃
     /// 相位 tick 第 `iteration` 迭代（0 基）端点按 `V ⊕ (iteration×T)` 累加后
     /// 插值（`interpolate_keyframes_accumulate` 变体；fill/finished 终态未做
@@ -289,11 +295,8 @@ pub fn apply_timing_function(t: f64, tf: &TimingFunctionValue) -> f64 {
         TimingFunctionValue::EaseOut => cubic_bezier(t, 0.0, 0.0, 0.58, 1.0),
         TimingFunctionValue::EaseInOut => cubic_bezier(t, 0.42, 0.0, 0.58, 1.0),
         TimingFunctionValue::StepStart => {
-            if t > 0.0 {
-                1.0
-            } else {
-                0.0
-            }
+            let r = t.floor() + 1.0;
+            if r > 1.0 { 1.0 } else { r }
         }
         TimingFunctionValue::StepEnd => {
             if t >= 1.0 {
@@ -312,11 +315,18 @@ pub fn apply_timing_function(t: f64, tf: &TimingFunctionValue) -> f64 {
             // transition_registry 本地 entry_eased 同语义清偿共享面。
             let n = (*n).max(1) as f64;
             match pos {
-                Some(StepPosition::Start) if t > 0.0 => ((t * n).ceil() / n).min(1.0),
-                Some(StepPosition::Start) => 0.0,
-                Some(StepPosition::Both) if t <= 0.0 => 0.0,
-                Some(StepPosition::Both) if t >= 1.0 => 1.0,
-                Some(StepPosition::Both) => ((t * n).ceil() / n).min(1.0),
+                Some(StepPosition::Start) => (((t * n).floor() + 1.0) / n).min(1.0),
+                Some(StepPosition::Both) => {
+                    let jumps = n + 1.0;
+                    let mut step = (t * n).floor() + 1.0;
+                    if t >= 0.0 && step < 0.0 {
+                        step = 0.0;
+                    }
+                    if t <= 1.0 && step > jumps {
+                        step = jumps;
+                    }
+                    step / jumps
+                }
                 Some(StepPosition::None) => {
                     let m = (n - 1.0).max(1.0);
                     ((t * m).round() / m).clamp(0.0, 1.0)
@@ -329,28 +339,55 @@ pub fn apply_timing_function(t: f64, tf: &TimingFunctionValue) -> f64 {
 }
 
 /// 三次贝塞尔曲线求值（Newton-Raphson 求解参数 t）。
-fn cubic_bezier(x: f64, x1: f64, _y1: f64, x2: f64, y2: f64) -> f64 {
-    // 简化实现：使用采样法近似
-    // 对于精确实现需要 Newton-Raphson 迭代
+fn cubic_bezier(x: f64, x1: f64, y1: f64, x2: f64, y2: f64) -> f64 {
+    // CSS Easing §2.1：输入进度位于 [0,1] 外时按端点切线线性外推。
+    if x < 0.0 && x1 != 0.0 {
+        return x * (y1 / x1);
+    }
+    if x > 1.0 && x2 != 1.0 {
+        return 1.0 + (x - 1.0) * ((1.0 - y2) / (1.0 - x2));
+    }
     let cx = 3.0 * x1;
     let bx = 3.0 * (x2 - x1) - cx;
     let ax = 1.0 - cx - bx;
 
-    let cy = 3.0 * _y1;
-    let by = 3.0 * (y2 - _y1) - cy;
+    let cy = 3.0 * y1;
+    let by = 3.0 * (y2 - y1) - cy;
     let ay = 1.0 - cy - by;
-
-    // 二分查找求解参数 t，使 bezier_x(t) ≈ x
-    let mut lo = 0.0_f64;
-    let mut hi = 1.0_f64;
-    let mut t = x; // 初始猜测
-
-    for _ in 0..20 {
+    let x_for_t = |t: f64| {
         let t2 = t * t;
         let t3 = t2 * t;
-        let sample_x = ax * t3 + bx * t2 + cx * t;
-
-        if (sample_x - x).abs() < 1e-6 {
+        ax * t3 + bx * t2 + cx * t
+    };
+    let y_for_t = |t: f64| {
+        let t2 = t * t;
+        let t3 = t2 * t;
+        ay * t3 + by * t2 + cy * t
+    };
+    // 端点切线退化（0/0，如 cubic-bezier(0,0,0,0) / (1,1,1,1)）时扩张搜索区间。
+    let mut lo = 0.0_f64;
+    let mut hi = 1.0_f64;
+    if x < 0.0 {
+        let mut guard = 0;
+        while x_for_t(lo) > x && guard < 24 {
+            lo *= 2.0;
+            if lo == 0.0 {
+                lo = -1.0;
+            }
+            guard += 1;
+        }
+    } else if x > 1.0 {
+        let mut guard = 0;
+        while x_for_t(hi) < x && guard < 24 {
+            hi *= 2.0;
+            guard += 1;
+        }
+    }
+    // 二分查找求解参数 t，使 bezier_x(t) ≈ x
+    let mut t = x.clamp(lo, hi);
+    for _ in 0..40 {
+        let sample_x = x_for_t(t);
+        if (sample_x - x).abs() < 1e-7 {
             break;
         }
         if sample_x < x {
@@ -360,10 +397,7 @@ fn cubic_bezier(x: f64, x1: f64, _y1: f64, x2: f64, y2: f64) -> f64 {
         }
         t = (lo + hi) / 2.0;
     }
-
-    let t2 = t * t;
-    let t3 = t2 * t;
-    ay * t3 + by * t2 + cy * t
+    y_for_t(t)
 }
 
 // ── 属性值插值 ────────────────────────────────────────────────────────
@@ -867,7 +901,24 @@ pub(crate) fn compose_animation_value(
             .unwrap_or_else(|| animated.to_string());
     }
     match name {
-        "text-shadow" | "box-shadow" => format!("{u}, {animated}"),
+        "text-shadow" | "box-shadow" => match op {
+            AnimationCompositionValue::Accumulate => {
+                compose_shadow_accumulate(name, u, animated).unwrap_or_else(|| format!("{u}, {animated}"))
+            }
+            _ => format!("{u}, {animated}"),
+        },
+        "filter" | "backdrop-filter" => compose_filter_composition(op, u, animated),
+        "fill-opacity" | "flood-opacity" | "stop-opacity" | "stroke-opacity" => {
+            match (parse_svg_opacity(u), parse_svg_opacity(animated)) {
+                (Some(up), Some(av)) => crate::js_dom_bridge::computed_style::format_num((up + av).clamp(0.0, 1.0), ""),
+                _ => animated.to_string(),
+            }
+        }
+        "stroke-miterlimit" => match (parse_f64(u), parse_f64(animated)) {
+            (Some(up), Some(av)) => crate::js_dom_bridge::computed_style::format_num((up + av).max(1.0), ""),
+            _ => animated.to_string(),
+        },
+        "stroke-dasharray" => animated.to_string(),
         // 刀 FAM-F：aspect-ratio 不可加（css-values-4 §combine-ratio not-additive）
         // → add/accumulate 合成无定义，有效关键帧值＝underlying（web-animations-1
         // §5.4.2/§5.5 composite-against-underlying 先于插值；WPT ANIMCOMP 期望
@@ -875,6 +926,34 @@ pub(crate) fn compose_animation_value(
         // 与 replace 端点插值；均匀 add 面合成结果恒 underlying＝动画无效应（规范
         // 语义）。caller 仅对 add 帧/登记属性调用本函数，replace 面不触本臂。
         "aspect-ratio" => u.to_string(),
+        // rule color list addition (css-gaps-1 §column-row-rule-color; Web
+        // Animations §5.4.4 color addition per list item). Support a single
+        // plain color item; multi-segment/repeat forms fall back to animated.
+        "column-rule-color" | "row-rule-color" => {
+            use zero_css_parser::values::{ColorValue, parse_rule_color_list, rule_color_list_single_color};
+            let parse_single = |x: &str| -> Option<ColorValue> {
+                let segs = parse_rule_color_list(x.trim())?;
+                rule_color_list_single_color(&segs).cloned()
+            };
+            let (Some(a), Some(b)) = (parse_single(u), parse_single(animated)) else {
+                return animated.to_string();
+            };
+            let ca = crate::resolve_color_current(&a, &ColorValue::CurrentColor);
+            let cb = crate::resolve_color_current(&b, &ColorValue::CurrentColor);
+            let (a1, a2) = (ca.a as f64 / 255.0, cb.a as f64 / 255.0);
+            let alpha = (a1 + a2).min(1.0);
+            if alpha <= 0.0 {
+                return "rgba(0, 0, 0, 0)".to_string();
+            }
+            let ch = |x: u8, y: u8| (x as f64 * a1 + y as f64 * a2) / alpha;
+            format!(
+                "rgba({}, {}, {}, {:.3})",
+                format_interp_num(ch(ca.r, cb.r)),
+                format_interp_num(ch(ca.g, cb.g)),
+                format_interp_num(ch(ca.b, cb.b)),
+                alpha
+            )
+        }
         "vertical-align" => match (parse_px_strict(u), parse_px_strict(animated)) {
             (Some(up), Some(vp)) => format!("{}px", format_interp_num(up + vp)),
             _ => animated.to_string(),
@@ -886,10 +965,30 @@ pub(crate) fn compose_animation_value(
         // §5.4.4 不可加回落动画值）。探测锚 letter/word-spacing-composition
         // CA 线 got=lerp(addFrom,addTo,t) 缺 underlying（add 被当 replace
         // 求值＝compose 臂缺失直证）。
-        "letter-spacing" | "word-spacing" => match (parse_px_strict(u), parse_px_strict(animated)) {
-            (Some(up), Some(vp)) => format!("{}px", format_interp_num(up + vp)),
-            _ => animated.to_string(),
-        },
+        "letter-spacing" | "word-spacing" => {
+            let parse = |x: &str| -> Option<(f64, f64)> {
+                if x.trim().eq_ignore_ascii_case("normal") {
+                    Some((0.0, 0.0))
+                } else {
+                    parse_lp_terms(x)
+                }
+            };
+            match (parse(u), parse(animated)) {
+                (Some((upx, upc)), Some((vpx, vpc))) => {
+                    let (px, pct) = (upx + vpx, upc + vpc);
+                    if px.abs() < 1e-9 && pct.abs() < 1e-9 {
+                        if name.eq_ignore_ascii_case("letter-spacing") {
+                            "normal".to_string()
+                        } else {
+                            format_px_num(0.0)
+                        }
+                    } else {
+                        render_lp_terms(px, pct)
+                    }
+                }
+                _ => animated.to_string(),
+            }
+        }
         // 刀 k38375：text-indent LP 逐 term 加法＋关键字槽匹配门（css-text-3
         // §text-indent-property；web-animations-1 §5.4.4 addition）——关键字集
         //（hanging/each-line）恒等才可加，不匹配回落 animated 原样（§5.4.4
@@ -899,6 +998,39 @@ pub(crate) fn compose_animation_value(
         // text-indent-composition 块 1（underlying 100% add 50px→150px）got
         // 恒缺 100% 项。均匀 add 域（全帧同 op）数学等价性：帧间 lerp 与
         // U⊕ 合成顺序无关（% /px 通道独立线性）。
+        "clip" => {
+            use zero_css_parser::values::{ClipRectValue, LengthValue, parse_clip};
+            let (Some(uc), Some(vc)) = (parse_clip(u), parse_clip(animated)) else {
+                return animated.to_string();
+            };
+            let add_len = |a: &LengthValue, b: &LengthValue| -> Option<LengthValue> {
+                match (a, b) {
+                    (LengthValue::Px(x), LengthValue::Px(y)) => Some(LengthValue::Px(x + y)),
+                    (LengthValue::Auto, LengthValue::Auto) => Some(LengthValue::Auto),
+                    _ => None,
+                }
+            };
+            let show = |lv: &LengthValue| match lv {
+                LengthValue::Px(v) => format!("{}px", format_interp_num(*v)),
+                LengthValue::Auto => "auto".to_string(),
+                _ => String::new(),
+            };
+            match (uc, vc) {
+                (ClipRectValue::Auto, ClipRectValue::Auto) => "auto".to_string(),
+                (ClipRectValue::Rect(ut, ur, ub, ul), ClipRectValue::Rect(vt, vr, vb, vl)) => match (
+                    add_len(&ut, &vt),
+                    add_len(&ur, &vr),
+                    add_len(&ub, &vb),
+                    add_len(&ul, &vl),
+                ) {
+                    (Some(t), Some(r), Some(b), Some(l)) => {
+                        format!("rect({}, {}, {}, {})", show(&t), show(&r), show(&b), show(&l))
+                    }
+                    _ => animated.to_string(),
+                },
+                _ => animated.to_string(),
+            }
+        }
         "text-indent" => {
             let Some((ucore, uh, uel)) = zero_style_system::property::apply::split_text_indent_keywords(u) else {
                 return animated.to_string();
@@ -937,7 +1069,8 @@ pub(crate) fn compose_animation_value(
         // 规范形串化（[`render_lp_terms`]）。任一侧不可解析（auto/none/min-content
         // 等关键字端点、em/嵌套 calc）→ animated 原样（§5.4.4 不可加回落动画值——
         // 不可加 underlying 的 fit-content 面与关键字端点面均由本回落实现）。
-        "width" | "height" | "max-width" | "max-height" | "min-width" | "min-height" => {
+        "width" | "height" | "max-width" | "max-height" | "min-width" | "min-height" | "flex-basis"
+        | "offset-distance" | "margin-left" | "margin-right" | "margin-top" | "margin-bottom" => {
             match (parse_lp_terms(u), parse_lp_terms(animated)) {
                 (Some((upx, upc)), Some((apx, apc))) => render_lp_terms(upx + apx, upc + apc),
                 _ => animated.to_string(),
@@ -1438,6 +1571,163 @@ pub(crate) fn compose_animation_value(
     }
 }
 
+fn is_font_unit_ident_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_' || c == '-'
+}
+
+fn replace_font_rel_units(s: &str, em_px: f64, rem_px: f64) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let n = chars.len();
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < n {
+        let c = chars[i];
+        let prev_ok = i == 0 || {
+            let p = chars[i - 1];
+            !(p.is_ascii_alphanumeric() || p == '_' || p == '.' || p == '%')
+        };
+        if prev_ok
+            && (c.is_ascii_digit()
+                || c == '.'
+                || ((c == '+' || c == '-') && i + 1 < n && chars[i + 1].is_ascii_digit()))
+        {
+            let start = i;
+            let mut j = i;
+            if chars[j] == '+' || chars[j] == '-' {
+                j += 1;
+            }
+            let mut has_digit = false;
+            while j < n && chars[j].is_ascii_digit() {
+                j += 1;
+                has_digit = true;
+            }
+            if j < n && chars[j] == '.' {
+                j += 1;
+                while j < n && chars[j].is_ascii_digit() {
+                    j += 1;
+                    has_digit = true;
+                }
+            }
+            if has_digit {
+                let num: String = chars[start..j].iter().collect();
+                if let Ok(v) = num.parse::<f64>() {
+                    let rem_ok = j + 3 <= n
+                        && chars[j] == 'r'
+                        && chars[j + 1] == 'e'
+                        && chars[j + 2] == 'm'
+                        && (j + 3 == n || !is_font_unit_ident_char(chars[j + 3]));
+                    let em_ok = j + 2 <= n
+                        && chars[j] == 'e'
+                        && chars[j + 1] == 'm'
+                        && (j + 2 == n || !is_font_unit_ident_char(chars[j + 2]));
+                    if rem_ok {
+                        out.push_str(&crate::js_dom_bridge::computed_style::format_num(v * rem_px, "px"));
+                        i = j + 3;
+                        continue;
+                    }
+                    if em_ok {
+                        out.push_str(&crate::js_dom_bridge::computed_style::format_num(v * em_px, "px"));
+                        i = j + 2;
+                        continue;
+                    }
+                }
+            }
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}
+
+fn resolve_anim_context_value(name: &str, raw: &str, base: &ComputedStyle, font_px: f64, root_px: f64) -> String {
+    let mut v = raw.to_string();
+    if v.contains("var(") {
+        v = zero_style_system::computed::resolve_var(&v, base.custom_properties.as_ref());
+    }
+    if name.eq_ignore_ascii_case("font-size") {
+        return v;
+    }
+    if v.contains("em") {
+        let t = v.trim();
+        if t.starts_with("calc(")
+            && t.ends_with(')')
+            && let Some(expr) = parse_math_function(t)
+        {
+            let (vw, vh) = crate::gcs_viewport_dims();
+            let ctx = zero_css_parser::values::CalcContext {
+                font_size: Some(font_px),
+                root_font_size: Some(root_px),
+                viewport_width: Some(vw),
+                viewport_height: Some(vh),
+                ..Default::default()
+            };
+            if let Some(px) = zero_css_parser::values::eval_calc_with_context(&expr, &ctx)
+                && px.is_finite()
+            {
+                return crate::js_dom_bridge::computed_style::format_num(px, "px");
+            }
+        }
+        v = replace_font_rel_units(&v, font_px, root_px);
+    }
+    v
+}
+
+/// Dynamic composite order: recompute endpoint-precomposed keyframes for `prop`
+/// from raw keyframes when the underlying value changes (implicit 0%/100%
+/// frames take the current underlying; add/accumulate frames are re-composed).
+fn recompose_dynamic_property(anim: &mut AnimationState, prop: &str, value: Option<&str>) {
+    if anim.raw_keyframes.is_empty() || anim.compose_result.contains_key(prop) {
+        return;
+    }
+    let anim_comp = anim.composition.clone();
+    let has_implicit = anim.implicit_sides.iter().any(|s| {
+        anim.raw_keyframes
+            .iter()
+            .any(|p| (p.offset - *s).abs() < 1e-6 && p.properties.contains_key(prop))
+    });
+    let has_add = anim.raw_keyframes.iter().any(|p| {
+        p.properties.contains_key(prop)
+            && matches!(
+                p.composition.clone().unwrap_or_else(|| anim_comp.clone()),
+                AnimationCompositionValue::Add | AnimationCompositionValue::Accumulate
+            )
+    });
+    if !has_implicit && !has_add {
+        return;
+    }
+    let sides = &anim.implicit_sides;
+    let raw = &anim.raw_keyframes;
+    let n = anim.keyframes.len().min(raw.len());
+    for i in 0..n {
+        let rp = &raw[i];
+        let Some(raw_val) = rp.properties.get(prop) else {
+            continue;
+        };
+        if !anim.keyframes[i].properties.contains_key(prop) {
+            continue;
+        }
+        let is_implicit = sides.iter().any(|s| (s - rp.offset).abs() < 1e-6);
+        let op = rp.composition.clone().unwrap_or_else(|| anim_comp.clone());
+        let new_val = if is_implicit {
+            match value {
+                Some(v) if !v.trim().is_empty() => v.to_string(),
+                _ => raw_val.clone(),
+            }
+        } else if matches!(
+            op,
+            AnimationCompositionValue::Add | AnimationCompositionValue::Accumulate
+        ) {
+            match value {
+                Some(v) if !v.trim().is_empty() => compose_animation_value(prop, &op, Some(v), raw_val.trim()),
+                _ => raw_val.clone(),
+            }
+        } else {
+            raw_val.clone()
+        };
+        anim.keyframes[i].properties.insert(prop.to_string(), new_val);
+    }
+}
+
 /// 刀 ANIMCOMP S2：tick 输出的结果合成——`compose_result` 名单（均匀 add/accumulate
 /// 且域内属性）逐属性与 underlying 合成；名单外属性原样（刀前行为恒等）。
 fn compose_tick_props(anim: &AnimationState, mut props: Vec<InterpolatedProperty>) -> Vec<InterpolatedProperty> {
@@ -1484,8 +1774,14 @@ pub fn interpolate_between_with_timing(
         return result;
     }
 
-    // 局部进度归一化到 [0,1]，再按段 timing 映射
-    let normalized = ((progress - from.offset) / span).clamp(0.0, 1.0);
+    // 局部进度归一化；显式帧级 easing 时保留区间外进度用于切线外推
+    //（CSS Easing §2.1；全局 effect easing 输出可越 [0,1]）。
+    let raw_normalized = (progress - from.offset) / span;
+    let normalized = if from.timing.is_some() {
+        raw_normalized
+    } else {
+        raw_normalized.clamp(0.0, 1.0)
+    };
     let timing = from.timing.as_ref().unwrap_or(global_timing);
     let local = apply_timing_function(normalized, timing);
 
@@ -1524,6 +1820,7 @@ fn interpolate_between_with_timing_accumulate(
     global_timing: &TimingFunctionValue,
     sibling: Option<(u64, u64)>,
     iteration: u64,
+    final_values: &HashMap<String, String>,
 ) -> Vec<InterpolatedProperty> {
     let mut result = Vec::new();
     let span = to.offset - from.offset;
@@ -1537,7 +1834,12 @@ fn interpolate_between_with_timing_accumulate(
         return result;
     }
 
-    let normalized = ((progress - from.offset) / span).clamp(0.0, 1.0);
+    let raw_normalized = (progress - from.offset) / span;
+    let normalized = if from.timing.is_some() {
+        raw_normalized
+    } else {
+        raw_normalized.clamp(0.0, 1.0)
+    };
     let timing = from.timing.as_ref().unwrap_or(global_timing);
     let local = apply_timing_function(normalized, timing);
 
@@ -1550,6 +1852,11 @@ fn interpolate_between_with_timing_accumulate(
         let interpolated = if name.starts_with("--") && iteration > 0 {
             crate::js_dom_bridge::registered_properties::compose_accum_value(name, &from_r, &to_r, local, iteration)
                 .unwrap_or_else(|| interpolate_property_value(name, &from_r, &to_r, local))
+        } else if iteration > 0 {
+            let final_val = final_values.get(name).map(String::as_str).unwrap_or(&to_r);
+            let from_acc = accumulate_iteration_value(name, final_val, &from_r, iteration);
+            let to_acc = accumulate_iteration_value(name, final_val, &to_r, iteration);
+            interpolate_property_value(name, &from_acc, &to_acc, local)
         } else {
             interpolate_property_value(name, &from_r, &to_r, local)
         };
@@ -1562,6 +1869,260 @@ fn interpolate_between_with_timing_accumulate(
     result
 }
 
+/// 单个属性单步 CSS Values 4 accumulation 操作（iterationComposite accumulate）。
+/// 返回 None 表示该类型不支持 accumulation（调用方保持当前关键帧值 Vb）。
+fn accumulate_iteration_atomic(name: &str, final_val: &str, cur_val: &str) -> Option<String> {
+    use zero_css_parser::values::{
+        BoxShadowValue, ClipRectValue, ColorValue, FilterValue as F, LengthValue, parse_box_shadow_list, parse_clip,
+        parse_filter_list,
+    };
+    let parse_opacity = |s: &str| -> Option<f64> {
+        let t = s.trim();
+        if let Some(p) = t.strip_suffix('%') {
+            p.trim().parse::<f64>().ok().map(|v| v / 100.0)
+        } else {
+            t.parse::<f64>().ok()
+        }
+    };
+    let add_lp = |a: &str, b: &str| -> Option<String> {
+        let (apx, apc) = parse_lp_terms(a)?;
+        let (bpx, bpc) = parse_lp_terms(b)?;
+        Some(render_lp_terms(apx + bpx, apc + bpc))
+    };
+    match name {
+        "transform" | "rotate" | "scale" | "translate" | "perspective" | "perspective-origin" => {
+            transform_compose::compose_transform_property(
+                name,
+                &AnimationCompositionValue::Accumulate,
+                final_val,
+                cur_val,
+            )
+        }
+        "opacity" => {
+            let a = parse_opacity(final_val)?;
+            let b = parse_opacity(cur_val)?;
+            Some(format_interp_num(a + b))
+        }
+        "flex-grow" | "flex-shrink" | "order" | "font-weight" => {
+            let a: f64 = final_val.trim().parse().ok()?;
+            let b: f64 = cur_val.trim().parse().ok()?;
+            Some(format_interp_num(a + b))
+        }
+        "color"
+        | "background-color"
+        | "border-top-color"
+        | "border-right-color"
+        | "border-bottom-color"
+        | "border-left-color"
+        | "caret-color"
+        | "stop-color"
+        | "flood-color"
+        | "lighting-color" => {
+            let (ar, ag, ab, aa) = parse_color(final_val);
+            let (br, bg, bb, ba) = parse_color(cur_val);
+            Some(format!(
+                "rgba({}, {}, {}, {:.3})",
+                format_interp_num(ar + br),
+                format_interp_num(ag + bg),
+                format_interp_num(ab + bb),
+                aa + ba - 1.0
+            ))
+        }
+        "width" | "height" | "min-width" | "max-width" | "min-height" | "max-height" | "margin-left"
+        | "margin-right" | "margin-top" | "margin-bottom" | "padding-left" | "padding-right" | "padding-top"
+        | "padding-bottom" | "top" | "right" | "bottom" | "left" | "line-height" | "letter-spacing"
+        | "word-spacing" => add_lp(final_val, cur_val),
+        "clip" => {
+            let add_len = |a: &LengthValue, b: &LengthValue| -> Option<LengthValue> {
+                match (a, b) {
+                    (LengthValue::Px(x), LengthValue::Px(y)) => Some(LengthValue::Px(x + y)),
+                    (LengthValue::Auto, LengthValue::Auto) => Some(LengthValue::Auto),
+                    _ => None,
+                }
+            };
+            let (f, c) = (parse_clip(final_val)?, parse_clip(cur_val)?);
+            match (f, c) {
+                (ClipRectValue::Rect(fx, fy, fz, fw), ClipRectValue::Rect(cx, cy, cz, cw)) => {
+                    let l = |lv: &LengthValue| -> String {
+                        match lv {
+                            LengthValue::Px(v) => format!("{}px", format_interp_num(*v)),
+                            LengthValue::Auto => "auto".to_string(),
+                            _ => String::new(),
+                        }
+                    };
+                    let x = add_len(&fx, &cx)?;
+                    let y = add_len(&fy, &cy)?;
+                    let z = add_len(&fz, &cz)?;
+                    let w = add_len(&fw, &cw)?;
+                    Some(format!("rect({}, {}, {}, {})", l(&x), l(&y), l(&z), l(&w)))
+                }
+                _ => None,
+            }
+        }
+        "box-shadow" => {
+            let fl = parse_box_shadow_list(final_val, false)?;
+            let cl = parse_box_shadow_list(cur_val, false)?;
+            if fl.len() != 1 || cl.len() != 1 {
+                return None;
+            }
+            let px = |lv: &LengthValue| -> Option<f64> {
+                match lv {
+                    LengthValue::Px(v) => Some(*v),
+                    LengthValue::Em(v) | LengthValue::Rem(v) => Some(*v * 16.0),
+                    _ => None,
+                }
+            };
+            let rgb = |c: &ColorValue| -> Option<(f64, f64, f64, f64)> {
+                match c {
+                    ColorValue::Rgba(r, g, b, a) => Some((*r as f64, *g as f64, *b as f64, *a as f64 / 255.0)),
+                    ColorValue::CurrentColor => Some((0.0, 0.0, 0.0, 1.0)),
+                    _ => None,
+                }
+            };
+            let (f, c): (&BoxShadowValue, &BoxShadowValue) = (&fl[0], &cl[0]);
+            if f.inset != c.inset {
+                return None;
+            }
+            let fc = rgb(&f.color)?;
+            let cc = rgb(&c.color)?;
+            let x = px(&f.offset_x)? + px(&c.offset_x)?;
+            let y = px(&f.offset_y)? + px(&c.offset_y)?;
+            let b = px(&f.blur_radius)? + px(&c.blur_radius)?;
+            let sp = px(&f.spread_radius)? + px(&c.spread_radius)?;
+            let color = format!(
+                "rgba({}, {}, {}, {:.3})",
+                format_interp_num(fc.0 + cc.0),
+                format_interp_num(fc.1 + cc.1),
+                format_interp_num(fc.2 + cc.2),
+                fc.3 + cc.3 - 1.0
+            );
+            Some(format!(
+                "{color} {}px {}px {}px {}px{}",
+                format_interp_num(x),
+                format_interp_num(y),
+                format_interp_num(b),
+                format_interp_num(sp),
+                if f.inset { " inset" } else { "" }
+            ))
+        }
+        "filter" | "backdrop-filter" => {
+            let fl = parse_filter_list(final_val)?;
+            let cl = parse_filter_list(cur_val)?;
+            if fl.is_empty() && cl.is_empty() {
+                return Some("none".to_string());
+            }
+            let n = fl.len().max(cl.len());
+            let mut fp = fl.clone();
+            let mut cp = cl.clone();
+            for i in fp.len()..n {
+                fp.push(filter_function_initial(&cp[i]));
+            }
+            for i in cp.len()..n {
+                cp.push(filter_function_initial(&fp[i]));
+            }
+            let mut out = Vec::with_capacity(n);
+            for (a, b) in fp.iter().zip(cp.iter()) {
+                if filter_function_name(a) != filter_function_name(b) {
+                    return None;
+                }
+                let res = match (a, b) {
+                    (F::DropShadow(ax, ay, abl, ac), F::DropShadow(bx, by, bbl, bc)) => {
+                        let ca = color_value_rgba(ac)?;
+                        let cb = color_value_rgba(bc)?;
+                        let (r, g, bl, al) = (ca.0 + cb.0, ca.1 + cb.1, ca.2 + cb.2, ca.3 + cb.3 - 1.0);
+                        F::DropShadow(
+                            ax + bx,
+                            ay + by,
+                            abl + bbl,
+                            ColorValue::Rgba(
+                                r.round().clamp(0.0, 255.0) as u8,
+                                g.round().clamp(0.0, 255.0) as u8,
+                                bl.round().clamp(0.0, 255.0) as u8,
+                                ((al.max(0.0).min(1.0)) * 255.0).round() as u8,
+                            ),
+                        )
+                    }
+                    _ => {
+                        let va = filter_function_param(a)? as f64;
+                        let vb = filter_function_param(b)? as f64;
+                        let mul_identity =
+                            matches!(a, F::Brightness(_) | F::Contrast(_) | F::Opacity(_) | F::Saturate(_));
+                        let sum = if mul_identity { va + vb - 1.0 } else { va + vb };
+                        let sum = match a {
+                            F::Grayscale(_) | F::Invert(_) | F::Opacity(_) | F::Sepia(_) => sum.clamp(0.0, 1.0),
+                            F::Brightness(_) | F::Contrast(_) | F::Saturate(_) | F::Blur(_) => sum.max(0.0),
+                            _ => sum,
+                        };
+                        match a {
+                            F::Blur(_) => F::Blur(sum as f32),
+                            F::HueRotate(_) => F::HueRotate(sum as f32),
+                            F::Brightness(_) => F::Brightness(sum as f32),
+                            F::Contrast(_) => F::Contrast(sum as f32),
+                            F::Grayscale(_) => F::Grayscale(sum as f32),
+                            F::Invert(_) => F::Invert(sum as f32),
+                            F::Opacity(_) => F::Opacity(sum as f32),
+                            F::Saturate(_) => F::Saturate(sum as f32),
+                            F::Sepia(_) => F::Sepia(sum as f32),
+                            _ => return None,
+                        }
+                    }
+                };
+                out.push(res);
+            }
+            let parts: Vec<String> = out
+                .iter()
+                .map(|f| match f {
+                    F::Blur(v) => format!("blur({}px)", format_interp_num(*v as f64)),
+                    F::HueRotate(v) => format!("hue-rotate({}deg)", format_interp_num(*v as f64)),
+                    F::Brightness(v) => format!("brightness({})", format_interp_num(*v as f64)),
+                    F::Contrast(v) => format!("contrast({})", format_interp_num(*v as f64)),
+                    F::Grayscale(v) => format!("grayscale({})", format_interp_num(*v as f64)),
+                    F::Invert(v) => format!("invert({})", format_interp_num(*v as f64)),
+                    F::Opacity(v) => format!("opacity({})", format_interp_num(*v as f64)),
+                    F::Saturate(v) => format!("saturate({})", format_interp_num(*v as f64)),
+                    F::Sepia(v) => format!("sepia({})", format_interp_num(*v as f64)),
+                    F::DropShadow(x, y, b, c) => {
+                        let (r, g, bl, a) = match c {
+                            ColorValue::Rgba(r, g, bl, a) => (*r, *g, *bl, *a as f64 / 255.0),
+                            _ => (0, 0, 0, 1.0),
+                        };
+                        format!(
+                            "drop-shadow({}px {}px {}px rgba({}, {}, {}, {:.2}))",
+                            format_interp_num(*x as f64),
+                            format_interp_num(*y as f64),
+                            format_interp_num(*b as f64),
+                            r,
+                            g,
+                            bl,
+                            a
+                        )
+                    }
+                    F::None => "none".to_string(),
+                    F::Url(u) => format!("url({u})"),
+                })
+                .collect();
+            Some(parts.join(" "))
+        }
+        _ => None,
+    }
+}
+
+/// 对当前关键帧值按 iterationComposite accumulate 重复 `iteration` 次
+/// 执行 accumulation(final, Vb)（web-animations-2 §3.2.1 step 12）。
+fn accumulate_iteration_value(name: &str, final_val: &str, cur_val: &str, iteration: u64) -> String {
+    let mut out = cur_val.to_string();
+    if iteration == 0 {
+        return out;
+    }
+    for _ in 0..iteration {
+        match accumulate_iteration_atomic(name, final_val, &out) {
+            Some(n) => out = n,
+            None => break,
+        }
+    }
+    out
+}
+
 /// content-visibility 插值值（刀 k169，css-contain-2 §4.1 Animating and
 /// Interpolating content-visibility）：hidden↔其他值（visible/auto）跨界对在
 /// 开区间 (0,1) 的进度恒取**非 hidden** 端点值，端点域（t≤0/t≥1）钳回对应端点
@@ -1569,6 +2130,26 @@ fn interpolate_between_with_timing_accumulate(
 /// css-values-4 §8.5.6 离散翻转（≥0.5 → to）。t 为 eased 进度（可为 overshoot
 /// bezier 外推出域，端点臂按 ≤0/≥1 截断）。
 /// <https://drafts.csswg.org/css-contain-2/#content-visibility-animation>
+/// CSS Transitions §animation-type-visibility：若任一端 visible，则 (0,1) 区间
+/// 输出 visible、边界取对应端值；否则离散翻转（≥0.5 → to）。
+pub fn visibility_interp_value(from: &str, to: &str, t: f64) -> String {
+    let f = from.trim();
+    let v = to.trim();
+    if f.eq_ignore_ascii_case(v) {
+        return f.to_string();
+    }
+    if f.eq_ignore_ascii_case("visible") || v.eq_ignore_ascii_case("visible") {
+        if t <= 0.0 {
+            return f.to_string();
+        }
+        if t >= 1.0 {
+            return v.to_string();
+        }
+        return "visible".to_string();
+    }
+    if t >= 0.5 { v.to_string() } else { f.to_string() }
+}
+
 pub fn content_visibility_interp_value(from: &str, to: &str, t: f64) -> String {
     let f = from.trim();
     let tval = to.trim();
@@ -1723,6 +2304,7 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         // driving: content-visibility-interpolation.html 42F 勘形（harness
         // easing 编码 at，eased(0.5)=at；四引擎上游 130/130 全绿锚定）。
         // <https://drafts.csswg.org/css-contain-2/#content-visibility-animation>
+        "visibility" => visibility_interp_value(from, to, t),
         "content-visibility" => content_visibility_interp_value(from, to, t),
         // 刀 k175：grid-template-columns/rows 动画车道（CSSA @keyframes 采样与
         // WAAPI sample 通道共用）——同构轨列表真插值（strict 臂委托），不可
@@ -1732,9 +2314,9 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
             None if t >= 0.5 => to.to_string(),
             None => from.to_string(),
         },
-        "opacity" => {
-            let from_f = parse_f64(from).unwrap_or(1.0);
-            let to_f = parse_f64(to).unwrap_or(1.0);
+        "opacity" | "fill-opacity" | "flood-opacity" | "stop-opacity" | "stroke-opacity" => {
+            let from_f = parse_svg_opacity(from).unwrap_or(1.0);
+            let to_f = parse_svg_opacity(to).unwrap_or(1.0);
             format!("{:.4}", lerp(from_f, to_f, t))
         }
         // R3882：`background` 简写常见于 @keyframes（如 `from { background: green }`），
@@ -1925,6 +2507,21 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         // `<length>` 值域，`normal` ≡ 0px 等价参与插值）——CA/WA 车道与
         // strict 臂（CT consult）同函数零漂移；em/%/calc 端点 None 回落
         // 既有离散翻转（css-values-4 §8.5.6 ≥0.5 → to）。
+        "stroke-dasharray" => match interpolate_dasharray(from, to, t) {
+            Some(v) => v,
+            None if t >= 0.5 => to.to_string(),
+            None => from.to_string(),
+        },
+        "stroke-miterlimit" => match (parse_f64(from), parse_f64(to)) {
+            (Some(f), Some(s)) => format!("{:.4}", lerp(f, s, t).max(1.0)),
+            _ if t >= 0.5 => to.to_string(),
+            _ => from.to_string(),
+        },
+        "clip" => match interpolate_clip_rect(from, to, t) {
+            Some(v) => v,
+            None if t >= 0.5 => to.to_string(),
+            None => from.to_string(),
+        },
         "letter-spacing" | "word-spacing" => match interpolate_spacing_lp(property, from, to, t) {
             Some(v) => v,
             None if t >= 0.5 => to.to_string(),
@@ -3525,11 +4122,18 @@ fn add_track_token(u: &str, a: &str) -> String {
 
 pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: &str, t: f64) -> Option<String> {
     match property {
-        "opacity" => {
-            let fa = parse_f64(from)?;
-            let ta = parse_f64(to)?;
+        "opacity" | "fill-opacity" | "flood-opacity" | "stop-opacity" | "stroke-opacity" => {
+            let fa = parse_svg_opacity(from)?;
+            let ta = parse_svg_opacity(to)?;
             Some(format!("{:.4}", lerp(fa, ta, t)))
         }
+        "stroke-dasharray" => interpolate_dasharray(from, to, t),
+        "stroke-miterlimit" => {
+            let fa = parse_f64(from)?;
+            let ta = parse_f64(to)?;
+            Some(format!("{:.4}", lerp(fa, ta, t).max(1.0)))
+        }
+        "clip" => interpolate_clip_rect(from, to, t),
         // r80 刀 R2：text-decoration-color 进色对臂（css-text-decor-3
         // §text-decoration-color-property <color> 值域可插值；generator 端点
         // rgba 对同 parse_color_strict 域）。
@@ -3944,13 +4548,16 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
                     0 => format!("{}px", js_trim_num(px)),
                     1 => format!("{}%", js_trim_num(pct)),
                     _ => {
-                        if pct.abs() < 1e-9 {
-                            format!("{}px", js_trim_num(px))
-                        } else if px.abs() < 1e-9 {
-                            format!("{}%", js_trim_num(pct))
-                        } else {
-                            render_lp_terms(px, pct)
-                        }
+                        // Mixed <length-percentage> slot: percentage term first
+                        // and retain the zero percentage term (e.g. interpolating
+                        // 0% -> 400px yields calc(0% + 200px)).
+                        let sign = if px < 0.0 { "-" } else { "+" };
+                        format!(
+                            "calc({}% {} {}px)",
+                            js_trim_num(pct),
+                            sign,
+                            js_trim_num(px.abs())
+                        )
                     }
                 }
             };
@@ -4773,31 +5380,28 @@ fn interpolate_border_color_list_lenient(from: &str, to: &str, t: f64) -> Option
 fn interpolate_filter_list(from: &str, to: &str, t: f64) -> Option<String> {
     let from_list = zero_css_parser::values::parse_filter_list(from)?;
     let to_list = zero_css_parser::values::parse_filter_list(to)?;
-    // none 展开：与另一侧同构的初始值列表。
-    let expand = |list: &[zero_css_parser::values::FilterValue],
-                  model: &[zero_css_parser::values::FilterValue]|
-     -> Vec<zero_css_parser::values::FilterValue> {
-        if list.is_empty() {
-            model.iter().map(filter_function_initial).collect()
-        } else {
-            list.to_vec()
-        }
-    };
     if from_list.is_empty() && to_list.is_empty() {
         return Some("none".to_string());
     }
-    let a = expand(&from_list, &to_list);
-    let b = expand(&to_list, &from_list);
-    if a.len() != b.len() {
-        return None;
-    }
-    let mut parts = Vec::with_capacity(a.len());
-    for (fa, fb) in a.iter().zip(b.iter()) {
-        if filter_function_name(fa) != filter_function_name(fb) {
-            // 同长但函数不同构（filter-effects-1 #animation：仅同名函数可插值）。
+    // CSS Filter Effects 1 §interpolation of filters: pad the shorter list at the
+    // end with the lacuna (initial) value of the missing filter function; `none`
+    // is the empty list, so the same rule expands it to the other side's initials.
+    let n = from_list.len().max(to_list.len());
+    let mut parts = Vec::with_capacity(n);
+    for i in 0..n {
+        let a = match from_list.get(i) {
+            Some(v) => v.clone(),
+            None => filter_function_initial(to_list.get(i)?),
+        };
+        let b = match to_list.get(i) {
+            Some(v) => v.clone(),
+            None => filter_function_initial(from_list.get(i)?),
+        };
+        if filter_function_name(&a) != filter_function_name(&b) {
+            // 同 index 函数不同构（filter-effects-1 #animation：仅同名函数可插值）。
             return None;
         }
-        parts.push(interpolate_filter_pair(fa, fb, t)?);
+        parts.push(interpolate_filter_pair(&a, &b, t)?);
     }
     Some(parts.join(" "))
 }
@@ -4914,6 +5518,204 @@ fn filter_function_initial(f: &zero_css_parser::values::FilterValue) -> zero_css
         F::Sepia(_) => F::Sepia(0.0),
         F::DropShadow(..) => F::DropShadow(0.0, 0.0, 0.0, ColorValue::Transparent),
         F::Url(_) | F::None => f.clone(),
+    }
+}
+
+/// Accumulate shadow lists pairwise (css-text-decor-3 §text-shadow /
+/// css-backgrounds-3 §box-shadow accumulation): colors are added in
+/// premultiplied space, lengths are summed; missing entries use transparent
+/// zero shadows. Returns None when endpoint parsing fails (caller falls back).
+fn compose_shadow_accumulate(name: &str, u: &str, v: &str) -> Option<String> {
+    use crate::js_dom_bridge::computed_style::format_num;
+    use zero_css_parser::values::{ColorValue, LengthValue};
+    #[derive(Clone)]
+    struct Sh {
+        x: f64,
+        y: f64,
+        blur: f64,
+        spread: f64,
+        color: ColorValue,
+        inset: bool,
+    }
+    let px = |lv: &LengthValue| -> Option<f64> {
+        match lv {
+            LengthValue::Px(v) => Some(*v),
+            LengthValue::Em(v) | LengthValue::Rem(v) => Some(*v * 16.0),
+            _ => None,
+        }
+    };
+    let mut a: Vec<Sh> = Vec::new();
+    let mut b: Vec<Sh> = Vec::new();
+    if name == "text-shadow" {
+        for sh in zero_css_parser::values::parse_text_shadow_list(u, false)? {
+            a.push(Sh {
+                x: px(&sh.offset_x)?,
+                y: px(&sh.offset_y)?,
+                blur: px(&sh.blur_radius)?,
+                spread: 0.0,
+                color: sh.color,
+                inset: false,
+            });
+        }
+        for sh in zero_css_parser::values::parse_text_shadow_list(v, false)? {
+            b.push(Sh {
+                x: px(&sh.offset_x)?,
+                y: px(&sh.offset_y)?,
+                blur: px(&sh.blur_radius)?,
+                spread: 0.0,
+                color: sh.color,
+                inset: false,
+            });
+        }
+    } else {
+        for sh in zero_css_parser::values::parse_box_shadow_list(u, false)? {
+            a.push(Sh {
+                x: px(&sh.offset_x)?,
+                y: px(&sh.offset_y)?,
+                blur: px(&sh.blur_radius)?,
+                spread: px(&sh.spread_radius)?,
+                color: sh.color,
+                inset: sh.inset,
+            });
+        }
+        for sh in zero_css_parser::values::parse_box_shadow_list(v, false)? {
+            b.push(Sh {
+                x: px(&sh.offset_x)?,
+                y: px(&sh.offset_y)?,
+                blur: px(&sh.blur_radius)?,
+                spread: px(&sh.spread_radius)?,
+                color: sh.color,
+                inset: sh.inset,
+            });
+        }
+    }
+    let zero = Sh {
+        x: 0.0,
+        y: 0.0,
+        blur: 0.0,
+        spread: 0.0,
+        color: ColorValue::Transparent,
+        inset: false,
+    };
+    let n = a.len().max(b.len());
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let sa = a.get(i).unwrap_or(&zero);
+        let sb = b.get(i).unwrap_or(&zero);
+        let ca = crate::resolve_color_current(&sa.color, &ColorValue::CurrentColor);
+        let cb = crate::resolve_color_current(&sb.color, &ColorValue::CurrentColor);
+        let a1 = ca.a as f64 / 255.0;
+        let a2 = cb.a as f64 / 255.0;
+        let alpha = (a1 + a2).min(1.0);
+        let (r, g, bl) = if alpha > 0.0 {
+            (
+                (ca.r as f64 * a1 + cb.r as f64 * a2) / alpha,
+                (ca.g as f64 * a1 + cb.g as f64 * a2) / alpha,
+                (ca.b as f64 * a1 + cb.b as f64 * a2) / alpha,
+            )
+        } else {
+            (0.0, 0.0, 0.0)
+        };
+        let cs = if (alpha - 1.0).abs() < 1e-6 {
+            format!("rgb({}, {}, {})", r.round() as u8, g.round() as u8, bl.round() as u8)
+        } else {
+            format!(
+                "rgba({}, {}, {}, {:.2})",
+                r.round() as u8,
+                g.round() as u8,
+                bl.round() as u8,
+                alpha
+            )
+        };
+        if name == "text-shadow" {
+            out.push(format!(
+                "{cs} {} {} {}",
+                format_num(sa.x + sb.x, "px"),
+                format_num(sa.y + sb.y, "px"),
+                format_num((sa.blur + sb.blur).max(0.0), "px"),
+            ));
+        } else {
+            out.push(format!(
+                "{cs} {} {} {} {}{}",
+                format_num(sa.x + sb.x, "px"),
+                format_num(sa.y + sb.y, "px"),
+                format_num((sa.blur + sb.blur).max(0.0), "px"),
+                format_num(sa.spread + sb.spread, "px"),
+                if sa.inset || sb.inset { " inset" } else { "" },
+            ));
+        }
+    }
+    Some(out.join(", "))
+}
+
+/// Filter list composition for composite add/accumulate (CSS Filter Effects 1
+/// §interpolation of filters + Web Animations §5.4.4). Add concatenates filter
+/// lists; accumulate combines same-ordered functions using their additive
+/// identity (identity=1 for brightness/contrast/opacity/saturate, 0 otherwise).
+fn compose_filter_composition(op: &AnimationCompositionValue, u: &str, animated: &str) -> String {
+    use zero_css_parser::values::{FilterValue as F, parse_filter_list};
+    let is_none = |s: &str| {
+        let t = s.trim();
+        t.is_empty() || t.eq_ignore_ascii_case("none")
+    };
+    match op {
+        AnimationCompositionValue::Add => {
+            if is_none(u) {
+                animated.trim().to_string()
+            } else if is_none(animated) {
+                u.trim().to_string()
+            } else {
+                format!("{} {}", u.trim(), animated.trim())
+            }
+        }
+        AnimationCompositionValue::Accumulate => {
+            let (Some(ua), Some(va)) = (parse_filter_list(u), parse_filter_list(animated)) else {
+                return animated.to_string();
+            };
+            if ua.is_empty() && va.is_empty() {
+                return "none".to_string();
+            }
+            if ua.len() != va.len() {
+                return animated.to_string();
+            }
+            let mut out = Vec::with_capacity(ua.len());
+            for (a, b) in ua.iter().zip(va.iter()) {
+                let s = match (a, b) {
+                    (F::Blur(x), F::Blur(y)) => format!("blur({}px)", format_interp_num((*x + *y) as f64)),
+                    (F::Brightness(x), F::Brightness(y)) => {
+                        format!("brightness({})", format_interp_num(((*x + *y) - 1.0).max(0.0) as f64))
+                    }
+                    (F::Contrast(x), F::Contrast(y)) => {
+                        format!("contrast({})", format_interp_num(((*x + *y) - 1.0).max(0.0) as f64))
+                    }
+                    (F::Saturate(x), F::Saturate(y)) => {
+                        format!("saturate({})", format_interp_num(((*x + *y) - 1.0).max(0.0) as f64))
+                    }
+                    (F::Opacity(x), F::Opacity(y)) => {
+                        format!(
+                            "opacity({})",
+                            format_interp_num(((*x + *y) - 1.0).clamp(0.0, 1.0) as f64)
+                        )
+                    }
+                    (F::Grayscale(x), F::Grayscale(y)) => {
+                        format!("grayscale({})", format_interp_num((*x + *y).clamp(0.0, 1.0) as f64))
+                    }
+                    (F::Invert(x), F::Invert(y)) => {
+                        format!("invert({})", format_interp_num((*x + *y).clamp(0.0, 1.0) as f64))
+                    }
+                    (F::Sepia(x), F::Sepia(y)) => {
+                        format!("sepia({})", format_interp_num((*x + *y).clamp(0.0, 1.0) as f64))
+                    }
+                    (F::HueRotate(x), F::HueRotate(y)) => {
+                        format!("hue-rotate({}deg)", format_interp_num((*x + *y) as f64))
+                    }
+                    _ => return animated.to_string(),
+                };
+                out.push(s);
+            }
+            out.join(" ")
+        }
+        _ => animated.to_string(),
     }
 }
 
@@ -5241,6 +6043,128 @@ fn interpolate_transform_origin_axes(from: &str, to: &str, t: f64) -> Option<Str
     Some(out)
 }
 
+/// SVG presentation properties whose computed declaration is stored in
+/// `svg_presentation_decl` (style-system k277 table) instead of a typed field.
+fn is_svg_presentation_prop(name: &str) -> bool {
+    matches!(
+        name,
+        "alignment-baseline"
+            | "baseline-shift"
+            | "color-interpolation-filters"
+            | "dominant-baseline"
+            | "fill-opacity"
+            | "fill-rule"
+            | "flood-color"
+            | "flood-opacity"
+            | "glyph-orientation-vertical"
+            | "kerning"
+            | "lighting-color"
+            | "stop-color"
+            | "stop-opacity"
+            | "stroke-dasharray"
+            | "stroke-dashoffset"
+            | "stroke-linecap"
+            | "stroke-linejoin"
+            | "stroke-miterlimit"
+            | "stroke-opacity"
+            | "text-anchor"
+    )
+}
+
+fn parse_svg_opacity(s: &str) -> Option<f64> {
+    let t = s.trim();
+    if let Some(p) = t.strip_suffix('%') {
+        p.trim().parse::<f64>().ok().map(|v| v / 100.0)
+    } else {
+        t.parse::<f64>().ok()
+    }
+}
+
+fn parse_dasharray_list(s: &str) -> Option<Vec<(f64, char)>> {
+    let t = s.trim();
+    if t.is_empty() || t.eq_ignore_ascii_case("none") {
+        return None;
+    }
+    let mut out = Vec::new();
+    for part in t.split(',') {
+        let p = part.trim();
+        if p.is_empty() {
+            return None;
+        }
+        if let Some(v) = p.strip_suffix('%') {
+            out.push((v.trim().parse::<f64>().ok()?, '%'));
+        } else if let Some(v) = p.strip_suffix("px") {
+            out.push((v.trim().parse::<f64>().ok()?, 'p'));
+        } else {
+            out.push((p.parse::<f64>().ok()?, 'p'));
+        }
+    }
+    (!out.is_empty()).then_some(out)
+}
+
+fn render_dasharray_value(v: f64, unit: char) -> String {
+    format!("{}{}", format_interp_num(v), if unit == '%' { "%" } else { "px" })
+}
+
+fn interpolate_dasharray(from: &str, to: &str, t: f64) -> Option<String> {
+    let fa = parse_dasharray_list(from)?;
+    let ta = parse_dasharray_list(to)?;
+    fn gcd(a: usize, b: usize) -> usize {
+        if b == 0 { a } else { gcd(b, a % b) }
+    }
+    let n = fa.len() * ta.len() / gcd(fa.len(), ta.len());
+    if n > 64 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(n);
+    for i in 0..n {
+        let (fv, fu) = fa[i % fa.len()];
+        let (tv, tu) = ta[i % ta.len()];
+        if fu != tu {
+            return None;
+        }
+        out.push(render_dasharray_value(lerp(fv, tv, t), fu));
+    }
+    Some(out.join(", "))
+}
+
+fn svg_presentation_anim_css(name: &str, value: &str) -> Option<String> {
+    use crate::js_dom_bridge::computed_style::{color_to_css, format_num};
+    match name {
+        "stop-color" | "flood-color" | "lighting-color" => {
+            let (r, g, b, a) = parse_color(value);
+            let c = zero_render_foundation::color::Color {
+                r: r.clamp(0.0, 255.0).round() as u8,
+                g: g.clamp(0.0, 255.0).round() as u8,
+                b: b.clamp(0.0, 255.0).round() as u8,
+                a: (a.clamp(0.0, 1.0) * 255.0).round() as u8,
+            };
+            Some(color_to_css(&c))
+        }
+        "fill-opacity" | "flood-opacity" | "stop-opacity" | "stroke-opacity" => {
+            parse_svg_opacity(value).map(|v| format_num(v.clamp(0.0, 1.0), ""))
+        }
+        "stroke-miterlimit" => parse_f64(value).map(|v| format_num(v.max(1.0), "")),
+        "stroke-dasharray" => {
+            if value.trim().eq_ignore_ascii_case("none") {
+                Some("none".to_string())
+            } else {
+                let list = parse_dasharray_list(value)?;
+                Some(
+                    list.iter()
+                        .map(|(v, u)| render_dasharray_value(*v, *u))
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                )
+            }
+        }
+        _ => {
+            let v = value.trim();
+            (!v.is_empty()).then_some(v.to_ascii_lowercase())
+        }
+    }
+}
+
 /// r80 刀 R2：LP 逐 token 严格插值共享体——1-2 token、token 数恒等 ∧ 全 token
 /// [`parse_lp_terms`] 解析才 Some（strict 门语义：非插值对 None = 不启动过渡，
 /// css-transitions-1 §starting-of-transitions）；纯 px token 对维持 `{:.2}px`
@@ -5256,22 +6180,60 @@ fn interpolate_transform_origin_axes(from: &str, to: &str, t: f64) -> Option<Str
 /// '0px'）——两属性零点串形异构，per-property 分形不得互串（P2F 防护）。
 /// em/%/calc 端点任一侧拒 → None 调用方回落（strict = CT 拒登记静态跳终值
 /// css-transitions-1 §starting-of-transitions；loose = 离散翻转）。
+/// clip: `auto | rect(top, right, bottom, left)` (css-masking-1 §clip-property).
+/// Rect components interpolate independently when both sides are the same kind
+/// (px↔px linear, auto↔auto stays auto); mixed rect/auto or component kinds
+/// fall back to discrete flip.
+fn interpolate_clip_rect(from: &str, to: &str, t: f64) -> Option<String> {
+    use zero_css_parser::values::{ClipRectValue, LengthValue, parse_clip};
+    let pair = (parse_clip(from)?, parse_clip(to)?);
+    match pair {
+        (ClipRectValue::Auto, ClipRectValue::Auto) => Some("auto".to_string()),
+        (ClipRectValue::Rect(ft, fr, fb, fl), ClipRectValue::Rect(tt, tr, tb, tl)) => {
+            let one = |a: &LengthValue, b: &LengthValue| -> Option<String> {
+                match (a, b) {
+                    (LengthValue::Px(x), LengthValue::Px(y)) => {
+                        Some(format!("{}px", format_interp_num(lerp(*x, *y, t))))
+                    }
+                    (LengthValue::Auto, LengthValue::Auto) => Some("auto".to_string()),
+                    _ => None,
+                }
+            };
+            Some(format!(
+                "rect({}, {}, {}, {})",
+                one(&ft, &tt)?,
+                one(&fr, &tr)?,
+                one(&fb, &tb)?,
+                one(&fl, &tl)?
+            ))
+        }
+        _ => None,
+    }
+}
+
 fn interpolate_spacing_lp(property: &str, from: &str, to: &str, t: f64) -> Option<String> {
-    let parse = |s: &str| -> Option<f64> {
-        if s.eq_ignore_ascii_case("normal") {
-            Some(0.0)
+    let parse = |s: &str| -> Option<(f64, f64)> {
+        if s.trim().eq_ignore_ascii_case("normal") {
+            Some((0.0, 0.0))
         } else {
-            parse_px_strict(s)
+            parse_lp_terms(s)
         }
     };
-    let f = parse(from)?;
-    let s = parse(to)?;
-    let v = lerp(f, s, t);
-    Some(if property.eq_ignore_ascii_case("letter-spacing") && v == 0.0 {
-        "normal".to_string()
-    } else {
-        format_px_num(v)
-    })
+    let (fpx, fpc) = parse(from)?;
+    let (tpx, tpc) = parse(to)?;
+    let px = lerp(fpx, tpx, t);
+    let pct = lerp(fpc, tpc, t);
+    Some(
+        if property.eq_ignore_ascii_case("letter-spacing") && px.abs() < 1e-9 && pct.abs() < 1e-9 {
+            "normal".to_string()
+        } else if pct.abs() < 1e-9 {
+            format_px_num(px)
+        } else if px.abs() < 1e-9 {
+            format!("{:.2}%", pct)
+        } else {
+            render_lp_terms(px, pct)
+        },
+    )
 }
 
 fn interpolate_lp_token_strict(from: &str, to: &str, t: f64) -> Option<String> {
@@ -5686,6 +6648,58 @@ fn interpolate_stretch_func(from: &str, to: &str, t: f64) -> Option<String> {
     Some(format!("stretch(calc({}%{}))", js_trim_num(pct), px_seg))
 }
 
+/// Multi-term linear `calc()` sum after JS relative-unit resolution, e.g.
+/// `calc(10px + 10px + 20%)` -> (20, 20). Only +/- of px/% (and bare 0);
+/// multiplication/nested functions return None and keep the legacy 2-term path.
+fn parse_lp_calc_sum(inner: &str) -> Option<(f64, f64)> {
+    let mut px = 0.0;
+    let mut pct = 0.0;
+    let mut sign = 1.0;
+    let mut expect_term = true;
+    for tok in inner.split_whitespace() {
+        if tok == "+" || tok == "-" {
+            if expect_term {
+                return None;
+            }
+            sign = if tok == "-" { -1.0 } else { 1.0 };
+            expect_term = true;
+            continue;
+        }
+        if !expect_term {
+            return None;
+        }
+        let mut t = tok;
+        let mut s = sign;
+        if let Some(rest) = t.strip_prefix('-') {
+            s = -s;
+            t = rest;
+        } else if let Some(rest) = t.strip_prefix('+') {
+            t = rest;
+        }
+        let (v, is_pct) = if let Some(v) = t.strip_suffix("px") {
+            (v.parse::<f64>().ok()?, false)
+        } else if let Some(v) = t.strip_suffix('%') {
+            (v.parse::<f64>().ok()?, true)
+        } else if let Some(v) = t.strip_suffix("rem") {
+            (v.parse::<f64>().ok()? * 16.0, false)
+        } else if let Some(v) = t.strip_suffix("em") {
+            (v.parse::<f64>().ok()? * 16.0, false)
+        } else if t == "0" {
+            (0.0, false)
+        } else {
+            return None;
+        };
+        if is_pct {
+            pct += s * v;
+        } else {
+            px += s * v;
+        }
+        sign = 1.0;
+        expect_term = false;
+    }
+    (!expect_term).then_some((px, pct))
+}
+
 /// 判「预合成已否受理」（与 start 泳道 [`compose_animation_value`] 同解析器同界）。
 pub(crate) fn parse_lp_terms(s: &str) -> Option<(f64, f64)> {
     let t = s.trim();
@@ -5726,6 +6740,9 @@ pub(crate) fn parse_lp_terms(s: &str) -> Option<(f64, f64)> {
         return Some((v * vh / 100.0, 0.0));
     }
     let inner = t.strip_prefix("calc(")?.strip_suffix(')')?.trim();
+    if let Some(v) = parse_lp_calc_sum(inner) {
+        return Some(v);
+    }
     // 顶层恰两 term `A <op> B`（op ∈ {+,-,*}；语料形无嵌套/min/max）。
     let mut terms = inner.split_whitespace();
     let a = terms.next()?;
@@ -7197,6 +8214,9 @@ impl AnimationClock {
         resolve_keyframe_keywords(&mut points, None, None);
         for state in states.iter_mut() {
             state.keyframes = points.clone();
+            state.raw_keyframes = points.clone();
+            state.template_keyframes = points.clone();
+            state.implicit_sides.clear();
         }
         self.keyframes_registry.insert(rule.name.clone(), points);
         true
@@ -7236,21 +8256,30 @@ impl AnimationClock {
             return;
         };
         for state in states.iter_mut() {
-            for point in state.keyframes.iter_mut() {
-                for (p_name, p_value) in point.properties.iter_mut() {
-                    if p_value.trim().eq_ignore_ascii_case("revert")
-                        && let Some(resolved) = zero_style_system::inheritance::ua_revert_endpoint_value(ua_ctx, p_name)
-                    {
-                        *p_value = resolved;
-                    } else if p_name.eq_ignore_ascii_case("box-shadow")
-                        && let Some(resolved) = serialize_box_shadow_resolved(p_value, ua_ctx)
-                    {
-                        // 刀 k38388：WAAPI 通道 box-shadow 端点同解析（css-backgrounds-3
-                        // §6.1 缺色 = currentColor / font-relative 字号定死；装载窗
-                        // underlying=None 不走 [`resolve_keyframe_keywords`] 预处理，
-                        // 首咨询补解析——revert 同合同先例，幂等：解析后端点全 Px
-                        // 显色，重读恒等）。
-                        *p_value = resolved;
+            for points in [&mut state.keyframes, &mut state.raw_keyframes] {
+                for point in points.iter_mut() {
+                    for (p_name, p_value) in point.properties.iter_mut() {
+                        if p_value.trim().eq_ignore_ascii_case("revert")
+                            && let Some(resolved) =
+                                zero_style_system::inheritance::ua_revert_endpoint_value(ua_ctx, p_name)
+                        {
+                            *p_value = resolved;
+                        } else if p_name.eq_ignore_ascii_case("text-shadow")
+                            && let Some(resolved) = serialize_text_shadow_resolved(p_value, ua_ctx)
+                        {
+                            // WAAPI text-shadow currentColor / font-relative endpoint
+                            // resolution (css-color-4 §5.4; loaded with underlying=None).
+                            *p_value = resolved;
+                        } else if p_name.eq_ignore_ascii_case("box-shadow")
+                            && let Some(resolved) = serialize_box_shadow_resolved(p_value, ua_ctx)
+                        {
+                            // 刀 k38388：WAAPI 通道 box-shadow 端点同解析（css-backgrounds-3
+                            // §6.1 缺色 = currentColor / font-relative 字号定死；装载窗
+                            // underlying=None 不走 [`resolve_keyframe_keywords`] 预处理，
+                            // 首咨询补解析——revert 同合同先例，幂等：解析后端点全 Px
+                            // 显色，重读恒等）。
+                            *p_value = resolved;
+                        }
                     }
                 }
             }
@@ -7273,24 +8302,70 @@ impl AnimationClock {
             return;
         };
         for state in states.iter_mut() {
-            for point in state.keyframes.iter_mut() {
-                for (p_name, p_value) in point.properties.iter_mut() {
-                    let v = p_value.trim();
-                    // start 通道已解析 initial/非继承 unset（无元素依赖），
-                    // 本解析只收 `inherit` / 继承属性 `unset` 两形残留。
-                    let inherited = zero_style_system::PropertyRegistry::is_inherited(p_name);
-                    let is_inherit =
-                        v.eq_ignore_ascii_case("inherit") || (v.eq_ignore_ascii_case("unset") && inherited);
-                    if is_inherit {
-                        let Some(src) = parent.or(Some(base)) else {
-                            continue;
-                        };
-                        let inh = crate::js_dom_bridge::computed_style::serialize_computed_property_with_sibling(
-                            src, p_name, None,
-                        );
-                        if !inh.is_empty() {
-                            *p_value = inh;
+            for points in [&mut state.keyframes, &mut state.raw_keyframes] {
+                for point in points.iter_mut() {
+                    for (p_name, p_value) in point.properties.iter_mut() {
+                        let v = p_value.trim();
+                        // start 通道已解析 initial/非继承 unset（无元素依赖），
+                        // 本解析只收 `inherit` / 继承属性 `unset` 两形残留。
+                        let inherited = zero_style_system::PropertyRegistry::is_inherited(p_name);
+                        let is_inherit =
+                            v.eq_ignore_ascii_case("inherit") || (v.eq_ignore_ascii_case("unset") && inherited);
+                        if is_inherit {
+                            let Some(src) = parent.or(Some(base)) else {
+                                continue;
+                            };
+                            let inh = crate::js_dom_bridge::computed_style::serialize_computed_property_with_sibling(
+                                src, p_name, None,
+                            );
+                            if !inh.is_empty() {
+                                *p_value = inh;
+                            }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    /// 动态上下文端点解析：每帧 gCS 咨询时从模板重建 var()/em/rem 端点值，
+    /// 使 font-size / CSS 变量 / reparenting 变化即时反映到动画值。
+    pub fn resolve_context_endpoints(&mut self, clock_id: u64, base: &ComputedStyle, _parent: Option<&ComputedStyle>) {
+        let Some(states) = self.active_animations.get_mut(&clock_id) else {
+            return;
+        };
+        for state in states.iter_mut() {
+            if state.template_keyframes.is_empty() {
+                continue;
+            }
+            let template = state.template_keyframes.clone();
+            let comp = state.composition.clone();
+            let compose_props: std::collections::HashSet<String> = state.compose_result.keys().cloned().collect();
+            let font_px = match &base.font_size {
+                LengthValue::Px(v) => f64::from(*v),
+                _ => 16.0,
+            };
+            let root_px = base.root_font_size.map(f64::from).unwrap_or(16.0);
+            let raw_kfs = &mut state.raw_keyframes;
+            let kfs = &mut state.keyframes;
+            let n = template.len().min(raw_kfs.len()).min(kfs.len());
+            for (idx, tmpl) in template.iter().enumerate().take(n) {
+                let op = tmpl.composition.clone().unwrap_or_else(|| comp.clone());
+                let is_add = matches!(
+                    op,
+                    AnimationCompositionValue::Add | AnimationCompositionValue::Accumulate
+                );
+                let mut updates: Vec<(String, String)> = Vec::with_capacity(tmpl.properties.len());
+                for (name, raw) in &tmpl.properties {
+                    let resolved = resolve_anim_context_value(name, raw, base, font_px, root_px);
+                    if raw_kfs[idx].properties.get(name) != Some(&resolved) {
+                        updates.push((name.clone(), resolved));
+                    }
+                }
+                for (name, val) in updates {
+                    raw_kfs[idx].properties.insert(name.clone(), val.clone());
+                    if !(is_add && !compose_props.contains(&name)) && kfs[idx].properties.contains_key(&name) {
+                        kfs[idx].properties.insert(name, val);
                     }
                 }
             }
@@ -7350,6 +8425,8 @@ impl AnimationClock {
         //（值 = underlying）与 add op 的合成语义未处理（corpus 全显式帧面）。
         let mut compose_result: HashMap<String, AnimationCompositionValue> = HashMap::new();
         let mut underlying_values = config.underlying_values.clone();
+        let raw_keyframes;
+        let template_keyframes;
         {
             let is_add = |op: &AnimationCompositionValue| {
                 matches!(
@@ -7386,6 +8463,9 @@ impl AnimationClock {
                 }
             }
             // 逐属性收集出现帧的 op 序列（帧内声明 ?? 动画级 ?? replace）。
+            // 先留存端点预合成前的原始帧供动态 underlying 变更时重算。
+            template_keyframes = keyframes.clone();
+            raw_keyframes = template_keyframes.clone();
             let mut prop_ops: HashMap<String, Vec<AnimationCompositionValue>> = HashMap::new();
             for point in &keyframes {
                 for pname in point.properties.keys() {
@@ -7434,6 +8514,13 @@ impl AnimationClock {
                             | "letter-spacing"
                             | "word-spacing"
                             | "text-indent"
+                            | "clip"
+                            | "flex-basis"
+                            | "offset-distance"
+                            | "filter"
+                            | "backdrop-filter"
+                            | "column-rule-color"
+                            | "row-rule-color"
                             | "mask-border-slice"
                             | "mask-border-width"
                             | "mask-border-outset"
@@ -7447,6 +8534,10 @@ impl AnimationClock {
                             | "max-height"
                             | "min-width"
                             | "min-height"
+                            | "margin-left"
+                            | "margin-right"
+                            | "margin-top"
+                            | "margin-bottom"
                             // 刀 k179：grid-template-* 轨道列表逐轨加法（css-grid-1
                             // #interpolation-of-grid-template-columns-and-rows addition；
                             // 异型轨 addend 回落由 [`compose_animation_value`] 臂承载）。
@@ -7693,6 +8784,9 @@ impl AnimationClock {
             composition: config.composition.clone(),
             compose_result,
             underlying_values,
+            raw_keyframes,
+            template_keyframes,
+            implicit_sides: Vec::new(),
             iteration_composite: config.iteration_composite,
         };
 
@@ -7761,6 +8855,33 @@ impl AnimationClock {
         if let Some(animations) = self.active_animations.get_mut(&element_id) {
             for anim in animations.iter_mut() {
                 anim.start_time = start;
+            }
+        }
+    }
+
+    /// WAAPI JS 动画注册表动态 underlying 注入（composite effect stack）：
+    /// 在每次 gCS 咨询的 tick 前，把当前叠加栈的已完成值作为该动画 underlying。
+    pub fn set_animation_underlying(&mut self, element_id: u64, prop: &str, value: Option<&str>) {
+        if let Some(animations) = self.active_animations.get_mut(&element_id) {
+            for anim in animations.iter_mut() {
+                match value {
+                    Some(v) if !v.trim().is_empty() => {
+                        anim.underlying_values.insert(prop.to_string(), v.to_string());
+                    }
+                    _ => {
+                        anim.underlying_values.remove(prop);
+                    }
+                }
+                recompose_dynamic_property(anim, prop, value);
+            }
+        }
+    }
+
+    /// WAAPI shim 标记隐式 0%/100% 端点帧所在侧（供动态 underlying 重算）。
+    pub fn set_implicit_sides(&mut self, clock_id: u64, sides: &[f64]) {
+        if let Some(animations) = self.active_animations.get_mut(&clock_id) {
+            for anim in animations.iter_mut() {
+                anim.implicit_sides = sides.to_vec();
             }
         }
     }
@@ -7892,7 +9013,12 @@ impl AnimationClock {
                 ) {
                     // 刀 ANIMCOMP S2：fill 终帧同走结果合成（fill forwards 保持的是
                     // 合成后值，css-animations-2 §animation-composition）
-                    let props = compose_tick_props(anim, interpolate_to_end(anim));
+                    let end_props = if anim.iteration_composite {
+                        final_iteration_props(anim, sibling)
+                    } else {
+                        interpolate_to_end(anim)
+                    };
+                    let props = compose_tick_props(anim, end_props);
                     all_props.extend(props);
                 }
                 continue;
@@ -7957,12 +9083,16 @@ impl AnimationClock {
                 });
                 // 计算最终帧进度（考虑方向）
                 let final_progress = final_animation_progress(anim);
-                // 刀 ANIMCOMP S2：终帧同走结果合成
-                let props = compose_tick_props(
-                    anim,
-                    interpolate_keyframes(&anim.keyframes, final_progress, &anim.timing_function, sibling),
+                // fill forwards/both 才在结束相位输出终帧；fill none/backwards 在
+                // active interval 结束后不应再影响 computed style。
+                let fills_after = matches!(
+                    anim.fill_mode,
+                    AnimationFillModeValue::Forwards | AnimationFillModeValue::Both
                 );
-                all_props.extend(props);
+                if fills_after {
+                    let props = compose_tick_props(anim, final_iteration_props(anim, sibling));
+                    all_props.extend(props);
+                }
                 continue;
             }
 
@@ -7984,9 +9114,17 @@ impl AnimationClock {
 
             // 单次迭代内的进度 [0,1)
             let iter_progress = iteration_progress.fract();
-            // 如果正好在整数迭代边界且不是 infinite，使用 1.0
+            // 迭代边界：iterationComposite=accumulate 时边界即下一迭代 0%；
+            // 其他动画保持上一迭代 1.0（容器边界显示末值）。
             let iter_progress = if iter_progress == 0.0 && iteration_progress > 0.0 {
-                1.0
+                let at_final = anim
+                    .iteration_count
+                    .is_some_and(|m| (iteration_progress - m).abs() < 1e-9);
+                if anim.iteration_composite && !at_final {
+                    0.0
+                } else {
+                    1.0
+                }
             } else {
                 iter_progress
             };
@@ -8076,11 +9214,17 @@ impl AnimationClock {
             if kfs.len() < 2 {
                 continue;
             }
+            let has_frame_timing = kfs.iter().any(|kf| kf.timing.is_some());
+            let selection = if has_frame_timing && !matches!(anim.timing_function, TimingFunctionValue::Linear) {
+                apply_timing_function(directed, &anim.timing_function)
+            } else {
+                directed
+            };
             let mut from_idx = 0;
             for (i, kf) in kfs.iter().enumerate() {
-                if kf.offset <= directed && i + 1 < kfs.len() {
+                if kf.offset <= selection && i + 1 < kfs.len() {
                     from_idx = i;
-                } else if kf.offset > directed {
+                } else if kf.offset > selection {
                     break;
                 }
             }
@@ -8090,8 +9234,14 @@ impl AnimationClock {
             if span.abs() < 1e-9 {
                 continue;
             }
-            let normalized = ((directed - from_kf.offset) / span).clamp(0.0, 1.0);
-            let timing = from_kf.timing.as_ref().unwrap_or(&anim.timing_function);
+            let normalized = ((selection - from_kf.offset) / span).clamp(0.0, 1.0);
+            let identity = TimingFunctionValue::Linear;
+            let fallback = if has_frame_timing {
+                &identity
+            } else {
+                &anim.timing_function
+            };
+            let timing = from_kf.timing.as_ref().unwrap_or(fallback);
             let eased = apply_timing_function(normalized, timing);
             // k180（css-easing-1 §easing-functions 输出超程）：bezier 输出可越
             // (0,1)（harness createEasing(at) 以 eased 编码目标进度——at∈(-0.25,
@@ -8552,15 +9702,21 @@ fn interpolate_keyframes(
     //——normalized=1.0 走端点 blend，产出经 canonicalize/apply 过 gCS 串化器与
     // WPT 期望（at(1) 混合公式形，如 rule-inset 跨单位对 `calc(0% + 1px)`）对齐；
     // apply 解析两形同值，渲染面零漂移（wptfyi-css 刀 E，2026-11-17）。
-    let (from_idx, to_idx) = select_keyframe_segment(keyframes, progress);
-
-    interpolate_between_with_timing(
-        &keyframes[from_idx],
-        &keyframes[to_idx],
-        progress,
-        global_timing,
-        sibling,
-    )
+    // Web Animations §4.7.7 + §5.3.4：存在帧级 easing 时 effect easing 作用于
+    // 整体 iteration progress（先变换再选段），帧 easing 在段内叠加应用。
+    let has_frame_timing = keyframes.iter().any(|kf| kf.timing.is_some());
+    let selection = if has_frame_timing && !matches!(global_timing, TimingFunctionValue::Linear) {
+        apply_timing_function(progress, global_timing)
+    } else {
+        progress
+    };
+    let (from_idx, to_idx) = select_keyframe_segment(keyframes, selection);
+    let fallback = if has_frame_timing {
+        &TimingFunctionValue::Linear
+    } else {
+        global_timing
+    };
+    interpolate_between_with_timing(&keyframes[from_idx], &keyframes[to_idx], selection, fallback, sibling)
 }
 
 /// 段选址（progress 所在区间 [i, i+1]；progress 落末帧不选末帧自身——语义注释
@@ -8605,14 +9761,32 @@ fn interpolate_keyframes_accumulate(
             })
             .collect();
     }
-    let (from_idx, to_idx) = select_keyframe_segment(keyframes, progress);
+    let has_frame_timing = keyframes.iter().any(|kf| kf.timing.is_some());
+    let selection = if has_frame_timing && !matches!(global_timing, TimingFunctionValue::Linear) {
+        apply_timing_function(progress, global_timing)
+    } else {
+        progress
+    };
+    let (from_idx, to_idx) = select_keyframe_segment(keyframes, selection);
+    let fallback = if has_frame_timing {
+        &TimingFunctionValue::Linear
+    } else {
+        global_timing
+    };
+    let mut final_values: HashMap<String, String> = HashMap::new();
+    for kf in keyframes.iter().rev() {
+        for (k, v) in &kf.properties {
+            final_values.entry(k.clone()).or_insert_with(|| v.clone());
+        }
+    }
     interpolate_between_with_timing_accumulate(
         &keyframes[from_idx],
         &keyframes[to_idx],
-        progress,
-        global_timing,
+        selection,
+        fallback,
         sibling,
         iteration,
+        &final_values,
     )
 }
 
@@ -8630,6 +9804,27 @@ fn interpolate_to_end(anim: &AnimationState) -> Vec<InterpolatedProperty> {
     } else {
         Vec::new()
     }
+}
+
+/// 终态/填充关键帧属性：iterationComposite accumulate 时按末次迭代累加端点。
+fn final_iteration_props(anim: &AnimationState, sibling: Option<(u64, u64)>) -> Vec<InterpolatedProperty> {
+    let final_progress = final_animation_progress(anim);
+    if anim.iteration_composite {
+        let last_iter = anim
+            .iteration_count
+            .and_then(|m| (m.is_finite() && m > 0.0).then(|| (m.ceil() as u64).saturating_sub(1)))
+            .unwrap_or_else(|| anim.iteration.saturating_sub(1));
+        if last_iter > 0 {
+            return interpolate_keyframes_accumulate(
+                &anim.keyframes,
+                final_progress,
+                &anim.timing_function,
+                sibling,
+                last_iter,
+            );
+        }
+    }
+    interpolate_keyframes(&anim.keyframes, final_progress, &anim.timing_function, sibling)
 }
 
 /// 计算动画完成时的最终关键帧进度（考虑方向）。
@@ -8668,6 +9863,13 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
     use zero_css_parser::values::ColorValue;
     use zero_css_parser::values::LengthValue;
     use zero_style_system::property::types::FlexBasisValue;
+
+    if is_svg_presentation_prop(name) {
+        if let Some(v) = svg_presentation_anim_css(name, value) {
+            std::sync::Arc::make_mut(&mut style.svg_presentation_decl).insert(name.to_string(), v);
+        }
+        return;
+    }
 
     match name {
         // k157（css-mixins shadow-animations × css-properties-values-api-1
@@ -8783,6 +9985,9 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
                 });
             }
         }
+        "clip" => {
+            zero_style_system::property::apply::apply_property_value(style, name, value);
+        }
         "opacity" => {
             if let Some(v) = parse_f64(value) {
                 style.opacity = v.clamp(0.0, 1.0);
@@ -8793,6 +9998,11 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         // ser1==ser0 恒 None 回落级联静态值；css-contain-2 §4.1 插值语义臂在
         // [`content_visibility_interp_value`]）。委托 style-system 既有解析
         //（apply.rs content-visibility 臂 parse_content_visibility）。
+        "visibility" => {
+            if let Some(v) = zero_css_parser::values::parse_visibility(value) {
+                style.visibility = v;
+            }
+        }
         "content-visibility" => {
             zero_style_system::property::apply::apply_property_value(style, name, value);
         }
@@ -8907,12 +10117,20 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
                 _ => style.border_left_color = c,
             }
         }
-        "caret-color" | "text-emphasis-color" | "fill" | "stroke" | "stop-color" => {
+        "caret-color" => {
+            let _ = zero_style_system::property::apply_advanced::apply_advanced_property_value(
+                style, name, value, None,
+            );
+        }
+        "text-emphasis-color" | "fill" | "stroke" => {
             if !zero_style_system::property::apply::apply_property_value(style, name, value) {
                 let _ = zero_style_system::property::apply_advanced::apply_advanced_property_value(
                     style, name, value, None,
                 );
             }
+        }
+        "text-decoration" => {
+            zero_style_system::property::apply::apply_property_value(style, name, value);
         }
         // ── r3 fame2b 委托臂·r69 R5 修复形（wptfyi-css，2026-11-23）：sizing 六长手
         // 动画回写委托 style-system apply_property_value（css-sizing-3 §width/height/
@@ -9218,6 +10436,13 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
             let _ =
                 zero_style_system::property::apply_advanced::apply_advanced_property_value(style, name, value, None);
         }
+        // mask shorthand: expand to longhands then write each slot (animation
+        // write path does not pass through cascade shorthand expansion).
+        "mask" => {
+            for (p, v) in zero_style_system::shorthand::expand_shorthand("mask", value) {
+                apply_single_property(&p, &v, style);
+            }
+        }
         // ── wptfyi-css css-ui OA 刀 applier 臂 ── outline-width/color/offset 委托
         // style-system apply_property_value（css-ui-4 §5.2/§5.3/§5.5 写值通道单点）；
         // accent-color 委托 apply_advanced（AccentColorValue 文法单点）。此前无臂致
@@ -9316,10 +10541,8 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
                             _ => None,
                         }
                     }
-                    // url() 变体（CLIP-URL 刀起 parse 受理 clip-path
-                    // <clip-source>）域外拒收——shape-outside 文法 url()
-                    // <image> 形未建模，不动样式回落。
-                    zero_css_parser::values::ClipPathValue::Url(_) => None,
+                    // url() <image> form (css-shapes-1 §shape-outside).
+                    zero_css_parser::values::ClipPathValue::Url(_) => Some(ShapeOutsideComputedValue::Shape(v)),
                     v => Some(ShapeOutsideComputedValue::Shape(v)),
                 };
                 if let Some(s) = next {
@@ -9779,30 +11002,20 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
                 style.font_optical_sizing = v;
             }
         }
-        "letter-spacing" => {
-            // 刀k38375（css-text-3 §letter-spacing）：`normal` 端点施值——canonicalize
-            // apply+串化往返的输入含 LP 臂零点输出 `"normal"`（R1），此前仅
-            // parse_px_strict 臂静默拒 → ser1==ser0 → None → 回落级联终值
-            //（letter-interp at(0) got 30px/20px 三通道同根因）。normal≡0px 布局
-            // 等价（gCS echo 面 [`letter_spacing_to_css`] 恒归一），旗标随静态
-            // decl 通道同语义置位。
-            // https://drafts.csswg.org/css-text-3/#letter-spacing-property
-            if value.eq_ignore_ascii_case("normal") {
-                style.letter_spacing = LengthValue::Px(0.0);
-                style.letter_spacing_normal = true;
-            } else if let Some(px) = parse_px_strict(value) {
-                style.letter_spacing = LengthValue::Px(px);
-                style.letter_spacing_normal = false;
-            }
-        }
-        "word-spacing" => {
-            // 刀k38375（css-text-3 §word-spacing）：`normal` 端点≡0px（word-spacing
-            // 计算值无 normal 形，echo 恒 length→"0px"）。
-            // https://drafts.csswg.org/css-text-3/#word-spacing-property
-            if value.eq_ignore_ascii_case("normal") {
-                style.word_spacing = LengthValue::Px(0.0);
-            } else if let Some(px) = parse_px_strict(value) {
-                style.word_spacing = LengthValue::Px(px);
+        "letter-spacing" | "word-spacing" => {
+            // css-text-3/4 letter-spacing/word-spacing: normal | <length-percentage>.
+            // Delegate to the canonical style-system parser (normal + px/%/calc);
+            // fall back to typed LP AST for calc forms the string parser rejects.
+            if !zero_style_system::property::apply::apply_property_value(style, name, value)
+                && let Some(v @ (LengthValue::Px(_) | LengthValue::Percentage(_) | LengthValue::Calc(_))) =
+                    parse_lp_anim_value(value)
+            {
+                if name == "letter-spacing" {
+                    style.letter_spacing = v;
+                    style.letter_spacing_normal = false;
+                } else {
+                    style.word_spacing = v;
+                }
             }
         }
         "text-indent" => {
@@ -9899,6 +11112,20 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         // （ligatures/numeric/…）走不上动画覆盖面，无需臂。
         "font-family" | "font-style" | "font-stretch" | "line-height" => {
             zero_style_system::apply_property_value(style, name, value);
+        }
+        // discrete animation write for align-content (css-align-3 §4.1)
+        "align-content" => {
+            let _ = zero_style_system::property::apply_advanced::apply_advanced_property_value(style, name, value, None);
+        }
+        // flex-flow discrete animation output (css-flexbox-1 §flex-flow): expand
+        // shorthand into direction/wrap slots (static declarations go through
+        // cascade shorthand expansion; the animation write path does not).
+        "flex-flow" => {
+            if let Some(parsed) = zero_css_parser::values::parse_flex_flow(value) {
+                style.flex_direction = parsed.direction;
+                style.flex_wrap = parsed.wrap.wrap;
+                style.flex_wrap_balanced = parsed.wrap.balance;
+            }
         }
         // 刀 ANCHOR-INTERP（wptfyi-css，2026-12-13）：css-anchor-position-1
         // anchor 族五长手动画写达臂——委托 style-system 单声明 apply（原文
@@ -11663,7 +12890,10 @@ mod tests {
 
     #[test]
     fn test_timing_function_step_start() {
-        assert_eq!(apply_timing_function(0.0, &TimingFunctionValue::StepStart), 0.0);
+        // t=0 起跳即第 1 步（jump-start：floor(0*n)+1=1）——3bb155512 步进包络
+        // 重写后的 spec 正形（css-easing-1 §step-easing-functions；Chromium
+        // StepsEasing::Evaluate jump_start 同式），旧形 t=0 恒 0 系 jump-end 混淆。
+        assert_eq!(apply_timing_function(0.0, &TimingFunctionValue::StepStart), 1.0);
         assert_eq!(apply_timing_function(0.01, &TimingFunctionValue::StepStart), 1.0);
         assert_eq!(apply_timing_function(0.5, &TimingFunctionValue::StepStart), 1.0);
     }
@@ -11673,7 +12903,8 @@ mod tests {
     /// steps(1,start) 误同 jump-end（at(1) 编码 y(0.5)=1 误落 0 → from）。
     #[test]
     fn test_timing_function_steps_position() {
-        // start：越点取步进上包络（ceil）；t=0 恒 0。
+        // start：越点取步进上包络（floor(t*n)+1，jump-start 起跳即第 1 步——
+        // 3bb155512 重写后 spec 正形，t=0 也输出 1/n 而非 0）。
         assert_eq!(
             apply_timing_function(0.5, &TimingFunctionValue::Steps(1, Some(StepPosition::Start))),
             1.0
@@ -11684,20 +12915,21 @@ mod tests {
         );
         assert_eq!(
             apply_timing_function(0.0, &TimingFunctionValue::Steps(1, Some(StepPosition::Start))),
-            0.0
+            1.0
         );
         assert_eq!(
             apply_timing_function(1.0, &TimingFunctionValue::Steps(1, Some(StepPosition::Start))),
             1.0
         );
-        // jump-both：两端钳 0/1，中段 ceil（n=2：t=0.25→0.5、t=0.5→0.5）。
+        // jump-both：floor(t*n)+1)/(n+1)（3bb155512 后 spec 正形——两端跳
+        // 格数 n+1，t=0.25→1/3、t=0.5→2/3；css-easing-1 §step-easing-functions）。
         assert_eq!(
             apply_timing_function(0.25, &TimingFunctionValue::Steps(2, Some(StepPosition::Both))),
-            0.5
+            1.0 / 3.0
         );
         assert_eq!(
             apply_timing_function(0.5, &TimingFunctionValue::Steps(2, Some(StepPosition::Both))),
-            0.5
+            2.0 / 3.0
         );
         // jump-none：内缩 round（n=3 → m=2：t=0.25→0.5）。
         assert_eq!(
@@ -17033,8 +18265,16 @@ mod tests {
             interpolate_spacing_lp("word-spacing", "-10px", "10px", 0.5),
             Some("0.00px".to_string())
         );
-        // em/%/calc 端点拒 → None（strict = CT 拒登记；loose = 离散翻转）。
-        assert_eq!(interpolate_spacing_lp("letter-spacing", "1em", "10px", 0.3), None);
+        // em/calc 端点 ae65ac79e 后解析插值（1em=16px：lerp(16,10,.3)=14.2、
+        // calc(1em+2px)=18px：lerp(18,10,.3)=15.6——LP 插值族 {:.2} 输出形同上）。
+        assert_eq!(
+            interpolate_spacing_lp("letter-spacing", "1em", "10px", 0.3),
+            Some("14.20px".to_string())
+        );
+        assert_eq!(
+            interpolate_spacing_lp("letter-spacing", "calc(1em + 2px)", "10px", 0.3),
+            Some("15.60px".to_string())
+        );
     }
 
     /// R3：compose add 臂——letter/word-spacing 纯 px 加法（underlying 项

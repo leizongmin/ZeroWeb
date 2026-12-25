@@ -5,16 +5,31 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（430）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（445）
 
+- 2026-12-24 [圆角矩形硬光栅会让 4px 芯片角看起来更方](bugs/2026-12/2026-12-24-rounded-rect-cpu-hard-edge-looks-square.md) — zero-render-foundation
+- 2026-12-24 [替换元素百分比 max-width 的 min-content 仍按固有宽，flex 右栏被二维码撑开](bugs/2026-12/2026-12-24-replaced-percent-max-width-flex-min-content.md) — crates/layout-engine,crates/taffy-local
+- 2026-12-24 [part28 accname 覆写层丢 k236 RT 消费子域——同名词覆写必须接住被覆写面的全部消费臂](bugs/2026-12/2026-12-24-part28-accname-override-loses-rt-consumer-domain.md) — engine
+- 2026-12-24 [part03 `in` 预置组合分支共享 base 名单——收窄默认门必须同步收窄 concat 链](bugs/2026-12/2026-12-24-part03-in-preset-combo-branch-shared-base-leak.md) — engine
+- 2026-12-24 [嵌套浮动后的空 cleared 兄弟没有把父级 auto 高度撑到浮动底](bugs/2026-12/2026-12-24-nested-float-clearfix-empty-clearance-height.md) — layout-engine
+- 2026-12-24 [iframe 文档 tag 查询零命中回落整页序列化，评论脚本赶不上默认超时](bugs/2026-12/2026-12-24-iframe-detached-query-miss-outerhtml-stall.md) — engine, tests/wpt-runner
+- 2026-12-24 [IFC 回填长高后，兄弟位移若只贴到前盒底边会吃掉已折叠的正 margin](bugs/2026-12/2026-12-24-ifc-grow-shift-eats-collapsed-margin.md) — zero-layout-engine
+- 2026-12-24 [doc.write 写入期构造节点被 close 全量重建丢弃——identity 敏感升级必须挂重建树](bugs/2026-12/2026-12-24-docwrite-close-rebuild-identity-split.md) — engine, html5ever-local
+- 2026-12-24 [detached 载荷文档动态 append 元素对所有查询面恒不可见——children 树游走是唯一可达扫描形](bugs/2026-12/2026-12-24-detached-payload-doc-query-invisible-dynamic-append.md) — engine
+- 2026-12-24 [compositor 滚动回退必须保留跨上沿字形和页面图片](bugs/2026-12/2026-12-24-compositor-scroll-fallback-keeps-page-images-and-edge-glyphs.md) — apps/browser, render-foundation
+- 2026-12-24 [collapse 表格的圆角外框要靠 overflow 圆角裁剪，不能只改写铺满裁剪窗的 fill](bugs/2026-12/2026-12-24-collapsed-table-overflow-hidden-must-round-clip.md) — zero-engine
+- 2026-12-23 [UA 声明注入会翻转下游 resolved-value 门](bugs/2026-12/2026-12-23-ua-decl-injection-flips-resolved-value-gates.md) — style-system, layout-engine
 - 2026-12-23 [Solo 门锚 PRE-knife census 对刀内净回退盲——须 P 地板＋F 上限双向门锚 best-so-far](bugs/2026-12/2026-12-23-solo-gate-census-anchor-blind-to-intrade-regression.md) — engine
 - 2026-12-23 [shim fetch scheme dispatch 对 data:/blob: 直解绕过 host CSP 检查门](bugs/2026-12/2026-12-23-shim-fetch-scheme-dispatch-bypasses-host-csp-gate.md) — engine,security,webview
 - 2026-12-23 [交付面 raw 扫描计数 script raw text 内的标签字面量，与 DOM 枚举错位一侧](bugs/2026-12/2026-12-23-raw-scan-tag-literals-inside-script-rawtext-shift-sidecar-alignment.md) — engine, webview
 - 2026-12-23 [shim 跨闭包段直引私有名被 catch 吞——修复静默退化为旧路径同形](bugs/2026-12/2026-12-23-js-dom-shim-cross-closure-silent-degradation.md) — engine
+- 2026-12-23 [单行 orphan inline 片段背景必须消费 border-radius](bugs/2026-12/2026-12-23-inline-fragment-bg-must-honor-border-radius.md) — zero-engine
 - 2026-12-23 [单行 inline 边框门必须与背景门共用 line-height 阈值](bugs/2026-12/2026-12-23-inline-border-gate-must-share-line-height-threshold.md) — zero-engine
 - 2026-12-23 [product-smoke 的 CJK 回退必须覆盖生产环境已有的系统字体](bugs/2026-12/2026-12-23-harness-cjk-fallback-must-match-production-paths.md) — tests/wpt-runner, render-foundation
+- 2026-12-23 [几何列表标记必须跟首行行高，不能固定在 0.3em](bugs/2026-12/2026-12-23-geometric-list-markers-must-follow-line-height.md) — zero-engine
 - 2026-12-23 [Gate 探针判据锚值必须锚 oracle 真值——锚被静默改成刀前坏值即假绿通道](bugs/2026-12/2026-12-23-gate-criteria-anchor-oracle-truth.md) — zero-webview, tests/wpt-runner
 - 2026-12-23 [电池腿继承 flock fd 臂死后台仍持锁](bugs/2026-12/2026-12-23-fd-inherited-flock-orphan-leg-lock.md) — scripts,tests/wpt-runner
+- 2026-12-23 [显式族名的 line-height:normal 要先落到 Chrome 实际字体](bugs/2026-12/2026-12-23-explicit-family-normal-line-height-needs-platform-alias.md) — layout-engine, render-foundation/font, engine, wpt-runner
 - 2026-12-23 [电池 judge 排除正则单侧施用产生幻 GONE——删页基线残留冒充治愈](bugs/2026-12/2026-12-23-battery-judge-exclusion-asymmetry-phantom-gone.md) — engine
 - 2026-12-22 [隔离环境归因双伪影——worktree 语料缺口假红与共享树快照 bin 烘焙他席在飞 WIP](bugs/2026-12/2026-12-22-worktree-battery-corpus-gap-and-sibling-wip-bin-contamination.md) — wpt-runner, engineering-process
 - 2026-12-22 [TT 违规 originalPolicy 必须传被查政策原文，空串 defeats sample 门](bugs/2026-12/2026-12-22-tt-violation-originalpolicy-carries-checked-policy.md) — engine
@@ -438,8 +453,9 @@
 - 2026-07-29 [reftest-upstream 大目录触发 test-guard OOM 杀进程（fail-list 捕获空致误判）](bugs/2026-07/2026-07-29-reftest-upstream-large-dir-testguard-oom.md) — tests/wpt-runner（cmd_reftest_upstream）, scripts/test-guard.rs（OOM 包裹器）
 - 2026-07-25 [product-smoke 输出 PNG 路径陷阱（stale 文件致假 bug 误判）](bugs/2026-07/2026-07-25-product-smoke-png-stale-trap.md) — tests/wpt-runner（cmd_product_smoke）, legacy/product smoke 诊断流程
 
-## Patterns — 可复用代码模式与最佳实践（72）
+## Patterns — 可复用代码模式与最佳实践（73）
 
+- 2026-12-24 [WPT 反射属性语料的 `in` 注册门前置守卫——skip 不产结果，两侧总数可不同](patterns/2026-12/2026-12-24-wpt-reflecting-property-in-guard-skips-before-registration.md) — engine, wpt-runner
 - 2026-12-23 [探针断言读变量绑定层可能假读：host trace 多层交叉定谳](patterns/2026-12/2026-12-23-probe-var-closure-false-reading-host-trace.md) — engine,webview
 - 2026-12-23 [电池 PRE bin 纯度 solo 锚验与落库组合态补盖](patterns/2026-12/2026-12-23-battery-pre-bin-purity-solo-anchor.md) — tests/wpt-runner
 - 2026-12-22 [census 页镜像结构：90s 截断前缀的 ×2 外推与 flaky 双向差排除](patterns/2026-12/2026-12-22-census-page-mirror-prefix-extrapolation.md) — wpt-runner
@@ -513,8 +529,11 @@
 - 2026-08-05 [回调闭包 Send+Sync 约束：不能缓存 Document](patterns/2026-08/2026-08-05-callback-closure-send-sync-no-document.md) — zero-engine（js_dom_bridge.rs）, zero-script-sandbox（register_callback）, zero-dom（Document）
 - 2026-07-20 [经验：reftest 布局诊断必须用 empirical ZW-output 验证，不能只靠 code-trace](patterns/2026-07/2026-07-20-reftest-layout-diagnosis-empirical-verification.md) — tests/wpt-runner（reftest harness）, crates/layout-engine（multicol 等）
 
-## Performance — 性能优化经验（51）
+## Performance — 性能优化经验（54）
 
+- 2026-12-24 [bilibili 图片位图链与 DOM 属性读热路径：尺寸解码延迟位图物化、共享 Proxy handler 与全量样式缓存](performance/2026-12/2026-12-24-bilibili-image-wire-lazy-dom-shim-fast-paths.md) — zero-engine, engine/js-dom-shim, engine/js-dom-bridge
+- 2026-12-23 [bilibili 前台页 30s 长任务定位：能力门缺项 + 每读探针 + form img 子树扫描](performance/2026-12/2026-12-23-bilibili-shim-hotpath-gates.md) — zero-engine, engine/js-dom-shim, renderer
+- 2026-12-23 [bilibili 收养身份错位与图片预取风暴：NodeId 跨文档复用、picture source MIME 过滤、同 URL fetch 合并](performance/2026-12/2026-12-23-bilibili-adopt-identity-image-fetch-coalesce.md) — zero-engine, engine/js-dom-shim, renderer
 - 2026-12-19 [Range 变异热路条目级键缓存＋祖先链 memo——三级鲸探针分解协议](performance/2026-12/2026-12-19-range-mutation-hotpath-keyed-cache-chain-memo.md) — zero-engine, tests/wpt-runner
 - 2026-12-07 [探针语境证伪 ≠ 真页语境无效——贴预算面判读需 ×N 真时长＋终字节复跑双证](performance/2026-12/2026-12-07-probe-context-falsification-and-budget-boundary-variance.md) — engine
 - 2026-11-04 [缓存键携带每次写都变的版本计数（mlen）——写读交织下缓存归零，每读全量重建](performance/2026-11/2026-11-04-rect-cache-key-mlen-full-rebuild-per-write-read.md) — engine

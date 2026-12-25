@@ -390,6 +390,34 @@ fn dom_error_exception(err: &DomError) -> (&'static str, String) {
 /// 对象；`Document::append_child` 移动（含 re-parent、cycle 检测）。成功返 child 对象（spec），
 /// Err（cycle/not-found）→ 抛 DOMException（HierarchyRequestError/NotFoundError，spec 合规）。
 /// R3132：DocumentFragment 参 → flatten（子节点移到 parent、fragment 清空，spec）。
+// S-C.1（native-dom-routing-rfc §6.2）：树写 mutation 记录——selector 域变体
+//（InsertAdjacentSelElement/Remove）。parent/child/ref 需文档锚定（唯一选择器
+// 可派生）；任一未锚定 → 不记录（createElement 产物 handle 域记录为 S-C.1 盘点
+// 项，限制入档）。removed=true 记 Remove（child 的 selector 须在移除前派生——
+// 调用方先取后记）。
+fn record_tree_mutation(parent: NodeId, child: NodeId, ref_child: Option<NodeId>, removed: bool) {
+    let p_sel = with_dom(|d| crate::js_dom_bridge::unique_selector_for_node(d, parent)).flatten();
+    let c_sel = with_dom(|d| crate::js_dom_bridge::unique_selector_for_node(d, child)).flatten();
+    if removed {
+        if let Some(c) = c_sel {
+            super::element::record_mutation(crate::js_dom_bridge::DomMutation::Remove { selector: c });
+        }
+        return;
+    }
+    if let (Some(p), Some(c)) = (p_sel, c_sel) {
+        let (sel, pos): (String, &str) = match ref_child
+            .and_then(|r| with_dom(|d| crate::js_dom_bridge::unique_selector_for_node(d, r)).flatten())
+        {
+            Some(rs) => (rs, "beforebegin"),
+            None => (p, "beforeend"),
+        };
+        super::element::record_mutation(crate::js_dom_bridge::DomMutation::InsertAdjacentSelElement {
+            selector: sel,
+            position: pos.to_string(),
+            child_selector: c,
+        });
+    }
+}
 pub(super) fn native_append_child_invoke(
     scope: &mut v8::PinScope,
     args: v8::FunctionCallbackArguments,
@@ -406,6 +434,8 @@ pub(super) fn native_append_child_invoke(
     let script_candidates = fragment_or_self_children(child);
     match with_dom_mut(|d| insert_with_fragment_flatten(d, parent, child, None)) {
         Some(Ok(())) => {
+            // S-C.1：树写记录（InsertAdjacentSelElement selector 域）。
+            record_tree_mutation(parent, child, None, false);
             // R3266 S5c：custom 元素连接态变化 → 桥接 JS 派发 connectedCallback/disconnectedCallback。
             super::custom_elements::notify_connect_after_insert(scope, parent, child);
             // M2-S4P：动态 classic 脚本执行（prepare the script element）。
@@ -442,6 +472,8 @@ pub(super) fn native_insert_before_invoke(
     let script_candidates = fragment_or_self_children(new_child);
     match with_dom_mut(|d| insert_with_fragment_flatten(d, parent, new_child, ref_child)) {
         Some(Ok(())) => {
+            // S-C.1：树写记录（ref 有 → beforebegin；无 → beforeend 追加语义）。
+            record_tree_mutation(parent, new_child, ref_child, false);
             // R3266 S5c：custom 元素连接态变化 → 桥接 JS 派发（同 appendChild）。
             super::custom_elements::notify_connect_after_insert(scope, parent, new_child);
             // M2-S4P：动态 classic 脚本执行（prepare the script element）。
@@ -492,8 +524,14 @@ pub(super) fn native_remove_child_invoke(
         );
         return;
     };
+    // S-C.1：child selector 须在移除前派生（移除后节点离场，唯一选择器不可派生）。
+    let child_sel = with_dom(|d| crate::js_dom_bridge::unique_selector_for_node(d, child)).flatten();
     match with_dom_mut(|d| d.remove_child(parent, child)) {
         Some(Ok(_removed)) => {
+            // S-C.1：树写记录（Remove selector 域变体）。
+            if let Some(cs) = child_sel {
+                super::element::record_mutation(crate::js_dom_bridge::DomMutation::Remove { selector: cs });
+            }
             // R3266 S5c：custom 元素断开 document → 桥接 JS 派发 disconnectedCallback（子树 DFS）。
             super::custom_elements::notify_disconnect_after_remove(scope, child);
             set_native_element(scope, child, &mut rv);

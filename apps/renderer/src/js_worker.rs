@@ -65,6 +65,24 @@ pub(crate) fn real_rect_enabled() -> bool {
     !matches!(std::env::var("ZW_REAL_RECT").as_deref(), Ok("0"))
 }
 
+/// IO rect 批量读 kill-switch：默认 on；`ZW_IO_RECT_BATCH=0` 不注册
+/// `__zw_getBoundingClientRect_batch`（shim `_io_rectFromSelBatch` 逐项回落单读，零回归）。
+pub(crate) fn io_rect_batch_enabled() -> bool {
+    !matches!(std::env::var("ZW_IO_RECT_BATCH").as_deref(), Ok("0"))
+}
+
+/// S-A.0 原生路由实验面开关（native-dom-routing-rfc §5.1 S-A）：`ZW_NATIVE_ROUTE=1`
+/// 时 shim 装载后置 `globalThis.__ZW_NATIVE_ROUTE = 1`——shim 引导臂据此外布原生
+/// document 单例引用（`__zwNativeDoc`），供 flip 臂（className/getAttribute）消费。
+/// **默认关（回退，652d155c9 → 本提交）**：默认 on 曾实测 bilibili 同批交错 A/B
+/// ~1.1s loadMs 收敛（§6.5），但 renderer_js_worker_range_mutation_ops_r2929
+/// 暴露 route ON + Range 变异 + 未 drain 快照换代流程下 getElementById/
+/// querySelector 对变异元素 miss（shim 查询层交互，native/wire 面已证健康，
+/// 根因待闭合——见学习文档同日条目）。回退 opt-in，flip 面保留可复测。
+pub(crate) fn native_route_enabled() -> bool {
+    std::env::var("ZW_NATIVE_ROUTE").as_deref() == Ok("1")
+}
+
 /// P1a 事件循环 slice 1（R2713b）：帧驱动 rAF 开关。默认 on（P9b 产品默认翻转：rAF 停摆
 /// 消除）——shim rAF 注册队列，render 后 `tick_observers` 调 `__zw_raf_tick` 派发；
 /// `ZW_RAF_FRAME_DRIVEN=0/false/off` 显式 opt-out 回落同步 stub，用于诊断与对照测量
@@ -1465,6 +1483,11 @@ impl RendererJsWorker {
         self.async_callbacks_ready.swap(false, Ordering::AcqRel)
     }
 
+    /// 异步回调是否已就绪。只读，不消费 drain 旗标。
+    pub fn has_pending_async_callbacks(&self) -> bool {
+        self.async_callbacks_ready.load(Ordering::Acquire)
+    }
+
     #[cfg(test)]
     pub fn execution_count_for_test(&self) -> u64 {
         self.execution_count.load(Ordering::Acquire)
@@ -1583,9 +1606,20 @@ fn refresh_worker_native_dom_source(
     html: &str,
     native_installed: &mut bool,
 ) {
+    // OPTIMIZATION（perf-mem bilibili 装载轮）：同代际刷新改**惰性**——只登记快照
+    // 文本（`defer_dom_source_refresh`），下一次原生 DOM 源访问（`gc::with_dom`/
+    // `with_dom_mut` 入口）才 parse 换入。装载期 ~10 次快照 × ~15ms 全量 parse 的
+    // 税只在「换代间确有原生绑定读」时支付，语义与 eager 逐位一致（读前必刷新）。
+    // kill-switch `ZW_DOM_LAZY_REFRESH=0` 回退 eager re-parse 旧行为（工厂单读）。
+    static LAZY_DOM_REFRESH: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var("ZW_DOM_LAZY_REFRESH").as_deref() != Ok("0"));
     #[cfg(feature = "v8")]
     {
         if *native_installed {
+            if *LAZY_DOM_REFRESH {
+                zero_engine::dom_bindings::defer_dom_source_refresh(html.to_string());
+                return;
+            }
             // 同代际：全局工厂/模板在位，仅刷新 DOM 源（re-parse 快照 → Rc 交换）。
             zero_engine::dom_bindings::refresh_dom_source_from_html(html);
             return;
@@ -1625,6 +1659,21 @@ fn survives_document_reset(cmd: &JsWorkerCommand, reset_seq: u64) -> bool {
         | JsWorkerCommand::ResetDocumentState { seq, .. } => *seq > reset_seq,
         JsWorkerCommand::ResolveAsyncCallback { .. } => false,
         _ => true,
+    }
+}
+
+/// 首次导航复用 bootstrap 上下文优化：判定命令是否真正脏化了文档/JS 上下文
+/// （执行过页面脚本或落地过文档快照）。仅空 Execute、无页面回调可解析的
+/// ResolveAsyncCallback 与宿主配置/生命周期命令不弄脏——bootstrap 装入的
+/// shim/原生绑定仍等价于 ResetDocumentState 重建后的 pristine 状态。
+fn command_dirties_document_context(cmd: &JsWorkerCommand) -> bool {
+    match cmd {
+        JsWorkerCommand::Execute { script, .. } => !script.trim().is_empty(),
+        JsWorkerCommand::ExecuteModule { .. }
+        | JsWorkerCommand::AutomationEval { .. }
+        | JsWorkerCommand::SetDomSnapshot { .. }
+        | JsWorkerCommand::DispatchIndexedDbConnectionEvent { .. } => true,
+        _ => false,
     }
 }
 
@@ -1722,6 +1771,19 @@ struct WorkerCensus {
 // 分段耗时（exec / 收尾），≥1s 落一行。30s 看门狗臂定位用（详见臂内 FIXME 注释）。
 static EXEC_TIMING_FILE: std::sync::LazyLock<std::sync::Mutex<Option<std::fs::File>>> =
     std::sync::LazyLock::new(|| match std::env::var("ZW_EXEC_TIMING") {
+        Ok(path) if path != "1" => {
+            std::sync::Mutex::new(std::fs::OpenOptions::new().create(true).append(true).open(path).ok())
+        }
+        _ => std::sync::Mutex::new(None),
+    });
+
+/// `ZW_MODULE_TIMING` 侧信道 sink（P105 `ZW_EXEC_TIMING` 同形制）：`ExecuteModule` 臂
+/// `execute_module_in_sandbox` 的三段耗时（prelude 构建 / import-map transform / V8
+/// 顶层执行）逐模块落一行。页面 JS 运行时归因（perf-mem bilibili 轮）：单模块
+/// ExecuteModule 臂 594ms，需要拆分定位 prelude/transform/V8 三段占比。env 未设/
+/// 值 `1` → `None`（关闭，热路径零开销——仅一次 `Mutex<Option<File>>` 读）。
+static MODULE_TIMING_FILE: std::sync::LazyLock<std::sync::Mutex<Option<std::fs::File>>> =
+    std::sync::LazyLock::new(|| match std::env::var("ZW_MODULE_TIMING") {
         Ok(path) if path != "1" => {
             std::sync::Mutex::new(std::fs::OpenOptions::new().create(true).append(true).open(path).ok())
         }
@@ -2395,6 +2457,26 @@ fn js_worker_main(
     canvas_registry: std::sync::Arc<std::sync::Mutex<zero_engine::js_dom_bridge::CanvasRegistry>>,
     #[cfg(test)] execution_count: Arc<AtomicU64>,
 ) {
+    // Stage 0 测量基建（perf-mem bilibili 装载轮）：`ZW_PROF_HIGH_RES_TIMER=1` 时把
+    // Windows 系统定时器分辨率提到 1ms——`--prof` 的 tick 采样器走 OS 定时器，默认
+    // 15.6ms 分辨率下实测 tick 间隔中位 15.7ms（p90 62ms）且 load 窗中段整段饿死
+    //（target/v8prof-attr.mjs 密度图；Chrome Profiler 同窗 500µs 采样 9,065 个对照）。
+    // 1ms 分辨率恢复采样密度后，函数级归因才有统计功效。进程级副作用（全局定时器
+    // 加速）：仅显式 env 门控的测量运行启用，生产零变化；进程生命周期内不归还
+    //（timeEndPeriod 省略——测量进程随退出销毁）。
+    #[cfg(windows)]
+    if std::env::var("ZW_PROF_HIGH_RES_TIMER").as_deref() == Ok("1") {
+        #[link(name = "winmm")]
+        unsafe extern "system" {
+            fn timeBeginPeriod(ms: u32) -> u32;
+        }
+        // SAFETY: winmm timeBeginPeriod 为进程级定时器分辨率请求，单线程启动期调用，
+        // 参数恒 1（合法范围 1-15）；无返回值消费面。
+        unsafe {
+            timeBeginPeriod(1);
+        }
+        tracing::info!("profiling high-res timer enabled (ZW_PROF_HIGH_RES_TIMER=1)");
+    }
     let js_config = SandboxConfig {
         persistent_context: true,
         timeout_ms: TAB_JS_EXEC_TIMEOUT_MS,
@@ -2410,6 +2492,10 @@ fn js_worker_main(
         Box::new(zero_script_sandbox::QuickJSSandbox::with_config(js_config).expect("QuickJS sandbox init"));
     let page_url: Arc<std::sync::Mutex<String>> = Arc::new(std::sync::Mutex::new(String::from("about:blank")));
     register_dom_callbacks(&mut *sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+    // handle→selector 正置表发布：renderer worker 的 handle 视图槽（gCS/gBCR pending
+    // 增量级联）经 `sel_handle_map_snapshot` 预解析既有 handle，与 webview 侧发布通道
+    // 同源；runtime apply 路径合并进同一 `handle_selector_map` Arc，worker 线程读到最新表。
+    zero_engine::js_dom_bridge::publish_forward_handle_map(Some(Arc::clone(&handle_selector_map)));
     // 缺陷2（M3）：发布本线程 mutation 历史收件箱——此后 handle 属性/text/tag 读回调在
     // 当前批 miss 时经 sync_mutation_history_inbox 收宿主已应用批（R100 宿主半边接线；
     // 未接线前 drain 后 handle 属性读恒落空，probe7 实证）。
@@ -2529,6 +2615,21 @@ fn js_worker_main(
     // re-parse（与 RectBridge handler 的确定性同源）。快照换代经 `SetDomSnapshot`/
     // `ResetDocumentState` 消费方刷新。
     install_worker_native_dom_bindings(&mut *sandbox, &dom_html);
+    // S-B.0（native-dom-routing-rfc §5.1 B-0）：pending-aware attr 读源注入——原生
+    // accessor（dom_bindings `read_reflected_attr` 非 id 面）经 `attr_fresh_attr_read`
+    // 消费（零 marshaling 保 R3030 读后写）。Arc 身份跨导航 reset 稳定，bootstrap
+    // 注入一次。
+    zero_engine::dom_bindings::set_pending_attr_read_source(
+        std::sync::Arc::clone(&dom_html),
+        std::sync::Arc::clone(&mutations),
+    );
+    // S-C.0（native-dom-routing-rfc §6.2）：原生写面 mutation 记录漏斗注入——原生
+    // setAttribute/removeAttribute 写经 `record_attr_write` 以 unique selector 域
+    // DomMutation 入队（renderer drain apply 消费契约同 shim 写面）。
+    zero_engine::dom_bindings::set_mutation_record_sink(std::sync::Arc::clone(&mutations));
+    // S-C.2（native-dom-routing-rfc §5.1）：身份桥 map 注入——原生 __zwHandle/
+    // __zwSelector getter 反查 shim 身份（handle_selector_map 同源 Arc）。
+    zero_engine::dom_bindings::set_identity_bridge_maps(std::sync::Arc::clone(&handle_selector_map));
     let indexed_db_bridge = zero_engine::IndexedDbBridge::new(indexed_db_handler);
     indexed_db_bridge.register(&mut *sandbox, &page_url);
     if let Some(client) = service_worker_client {
@@ -2541,6 +2642,13 @@ fn js_worker_main(
     if real_rect_enabled() {
         let rect_bridge = RectBridge::new();
         rect_bridge.register(&mut *sandbox);
+        // IO rect 批量读（perf-mem bilibili 装载轮）：`__zw_getBoundingClientRect_batch`
+        // 同步回调——IO 派发微任务内 N target 一次往返。同 turn 布局不可变（派发循环
+        // 无 DOM 变更），批量与逐项读恒等；shim 无此回调名时逐项回落零回归。
+        // kill-switch `ZW_IO_RECT_BATCH=0` 不注册（回落单读路径）。
+        if io_rect_batch_enabled() {
+            rect_bridge.register_batch(&mut *sandbox);
+        }
         // 缺陷1（M3）：pending 样式写下 worker 侧有效视图布局（CSSOM View update style and
         // layout steps——同任务 style.X= 后 gBCR 不再读渲染前旧 rect）；无 pending 时与旧纯
         // snapshot 路径逐字节一致。kill-switch `ZW_RECT_PENDING_LAYOUT=0` 整面回落旧 handler。
@@ -2624,6 +2732,12 @@ fn js_worker_main(
     // 的 context 重建会丢一次性 execute 的门面全局（native 回调表自动重挂，门面不会），
     // shim 重装后按此踪迹补挂（`video_bridge_facade_script`）。
     let mut video_bridge_armed = false;
+    // S-A.0（native-dom-routing-rfc §5 S-A）：原生路由实验面 flag——**shim 装载前置位**
+    //（part01c 尾引导臂在 shim 装载时读 `__ZW_NATIVE_ROUTE` 外布 `__zwNativeDoc`）。
+    // 默认关零变化；context 重建重装载处同款（下方 ResetDocumentState 臂）。
+    if native_route_enabled() {
+        let _ = sandbox.execute("globalThis.__ZW_NATIVE_ROUTE = 1;");
+    }
     let shim = generate_js_dom_shim();
     if let Err(e) = sandbox.execute(shim) {
         tracing::error!("JS DOM shim init failed: {e}");
@@ -2684,6 +2798,12 @@ fn js_worker_main(
     // 写、[`JsWorkerCommand::ProbeHeapSpaces`] 仪拍臂读，同线程命令边界顺序执行，
     // plain struct 足够。gate 关闭恒零值＝仪拍行不追加字段（与基线字节恒等）。
     let mut v8_release_account = V8ReleaseAccount::default();
+    // OPTIMIZATION：首次导航复用 bootstrap 已装入 shim 的 pristine 上下文——
+    // bootstrap 已完成原生绑定 install + shim/counter-plugin 装载 + 宿主旗标注入；
+    // 在无页面脚本/快照落地前 ResetDocumentState 重建 context 再重放 17MB shim 与
+    // 现有状态等价（实测 shim 重装 ~95ms/bilibili fresh profile 首载）。
+    // 任何脏化命令置 false；Reset 臂处理后恢复 true（新文档 pristine 起点）。
+    let mut document_context_pristine = true;
     loop {
         let next_cmd = 'dispatch: loop {
             // F1：复位臂存活的滞留命令按原序先于一切新到命令续派。
@@ -2772,6 +2892,9 @@ fn js_worker_main(
             }
         };
         let Some(cmd) = next_cmd else { break };
+        if document_context_pristine && command_dirties_document_context(&cmd) {
+            document_context_pristine = false;
+        }
         // t7 诊断基座：命令处理全程计时，Drop 入账（关闭时零开销跳过）。
         // P102 诊断：Execute 臂起始即落脚本标识（len+head），完成时落耗时——
         // 30s 看门狗臂归因到提交方；start 无配对 done = 卡在原生宿主回调。
@@ -3139,14 +3262,20 @@ fn js_worker_main(
                 if let Ok(mut inbox) = history_inbox.lock() {
                     inbox.clear();
                 }
-                sandbox.reset_context();
-                // WHATWG HTML navigate：cross-document navigation creates a new global
-                // object——新文档在页面 JS 设置前无 adopted 表，槽须清空；shim 闭包列表
-                // 随 context 销毁重建自然失效（下方重新 eval shim 后 `_zwDocAdoptedSheets`
-                // 全新为空），无须 `__zw_adopted_reset`。防回归：清空不得挂 SetDomSnapshot
-                // ——生产 tick_observers_with 每帧发快照（page_scripts.rs），挂那里
-                // adopted 最多存活一帧（首轮返修缺陷根因，qq.com 详情页级联回落）。
-                // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
+                // 首次导航（上下文 pristine）跳过 context 销毁/重建与 17MB shim 重装：
+                // bootstrap 已装入等价 shim/原生绑定/counter-plugin/宿主旗标，后续首次
+                // SetDomSnapshot 走同代 refresh 快路。任何页面脚本/快照已执行则照旧复位。
+                let reuse_bootstrap_context = document_context_pristine;
+                if !reuse_bootstrap_context {
+                    sandbox.reset_context();
+                    // WHATWG HTML navigate：cross-document navigation creates a new global
+                    // object——新文档在页面 JS 设置前无 adopted 表，槽须清空；shim 闭包列表
+                    // 随 context 销毁重建自然失效（下方重新 eval shim 后 `_zwDocAdoptedSheets`
+                    // 全新为空），无须 `__zw_adopted_reset`。防回归：清空不得挂 SetDomSnapshot
+                    // ——生产 tick_observers_with 每帧发快照（page_scripts.rs），挂那里
+                    // adopted 最多存活一帧（首轮返修缺陷根因，qq.com 详情页级联回落）。
+                    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
+                }
                 zero_engine::js_dom_bridge::set_active_adopted_css("");
                 // t8k 返修（defect-r1 D1）：WS 宿主状态以 worker 生命周期存活，而 shim 连接
                 // 计数器随上下文重建归零——不推进代际，新文档首个连接（同名 ws1）事件被旧代
@@ -3162,36 +3291,45 @@ fn js_worker_main(
                 // DC-2/M3：跨导航清 rAF 兴趣——旧文档挂起回调随 global object 销毁
                 // （同上方 mutations 清队语义）；不清则计数残留使泵对新文档空转 tick。
                 raf_interest.store(0, Ordering::Relaxed);
-                // js-dom R386：QuickJS context 丢弃即释放其对象——绑定线程局部
-                // （NODE_OBJECTS 等 Persistent）持已释放对象引用（webview Drop R3334/R74
-                // 同族悬垂），须随 context 重建清空；下一快照换代全量重 install。
-                #[cfg(all(feature = "quickjs", not(feature = "v8")))]
-                zero_engine::quickjs_dom_bindings::reset_quickjs_state();
-                // js-dom R386：context 重建后全局工厂丢失，标记失效——下一快照换代
-                // 全量重 install（V8 线程局部缓存仍属本 Isolate，复用安全）。
-                native_installed = false;
-                if raf_frame_driven_enabled() {
-                    let _ = sandbox.execute("globalThis.__ZW_RAF_FRAME_DRIVEN = true;");
+                if !reuse_bootstrap_context {
+                    // js-dom R386：QuickJS context 丢弃即释放其对象——绑定线程局部
+                    // （NODE_OBJECTS 等 Persistent）持已释放对象引用（webview Drop R3334/R74
+                    // 同族悬垂），须随 context 重建清空；下一快照换代全量重 install。
+                    #[cfg(all(feature = "quickjs", not(feature = "v8")))]
+                    zero_engine::quickjs_dom_bindings::reset_quickjs_state();
+                    // js-dom R386：context 重建后全局工厂丢失，标记失效——下一快照换代
+                    // 全量重 install（V8 线程局部缓存仍属本 Isolate，复用安全）。
+                    native_installed = false;
+                    if raf_frame_driven_enabled() {
+                        let _ = sandbox.execute("globalThis.__ZW_RAF_FRAME_DRIVEN = true;");
+                    }
+                    // S-A.0：原生路由实验面 flag **shim 重装载前置位**（引导臂装载时读）；
+                    // S-A.2 路由对象缓存随换代清（sel→原生对象映射随快照换代失效）。
+                    if native_route_enabled() {
+                        let _ = sandbox.execute("globalThis.__ZW_NATIVE_ROUTE = 1;");
+                    }
+                    let _ = sandbox.execute("globalThis.__zwNativeRouteReset && globalThis.__zwNativeRouteReset();");
+                    if let Err(e) = sandbox.execute(generate_js_dom_shim()) {
+                        tracing::error!("JS DOM shim reinit failed after document reset: {e}");
+                    }
+                    // ②C'：context 重建重新定义钩子全局，counter-plugin 须随每次 shim 装载
+                    // 再执行（同 bootstrap）。
+                    if !shim_test_mode_enabled()
+                        && let Err(e) = sandbox.execute(counter_plugin_script())
+                    {
+                        tracing::error!("JS DOM privilege counter-plugin reinit failed: {e}");
+                    }
+                    // t8n：门面补挂——context 重建丢弃一次性 execute 的 `__zwVideoBridge` 全局
+                    //（native 回调随回调表自动重挂，门面不会）；不补挂则新文档页面侧
+                    // feature-detect（play 真值路径 / MSE isTypeSupported）恒回落 headless
+                    // 近似。重复注册 native 回调会令回调表无界增长，故仅重执行门面脚本。
+                    if video_bridge_armed {
+                        let _ = sandbox.execute(&zero_webview::video_registry::video_bridge_facade_script());
+                    }
+                    // t2-pb1 fix#19：context 重建即重置宿主动态脚本旗标（见 bootstrap 处注释）。
+                    let _ = sandbox.execute("globalThis.__zwHostDynamicScripts = true;");
                 }
-                if let Err(e) = sandbox.execute(generate_js_dom_shim()) {
-                    tracing::error!("JS DOM shim reinit failed after document reset: {e}");
-                }
-                // ②C'：context 重建重新定义钩子全局，counter-plugin 须随每次 shim 装载
-                // 再执行（同 bootstrap）。
-                if !shim_test_mode_enabled()
-                    && let Err(e) = sandbox.execute(counter_plugin_script())
-                {
-                    tracing::error!("JS DOM privilege counter-plugin reinit failed: {e}");
-                }
-                // t8n：门面补挂——context 重建丢弃一次性 execute 的 `__zwVideoBridge` 全局
-                //（native 回调随回调表自动重挂，门面不会）；不补挂则新文档页面侧
-                // feature-detect（play 真值路径 / MSE isTypeSupported）恒回落 headless
-                // 近似。重复注册 native 回调会令回调表无界增长，故仅重执行门面脚本。
-                if video_bridge_armed {
-                    let _ = sandbox.execute(&zero_webview::video_registry::video_bridge_facade_script());
-                }
-                // t2-pb1 fix#19：context 重建即重置宿主动态脚本旗标（见 bootstrap 处注释）。
-                let _ = sandbox.execute("globalThis.__zwHostDynamicScripts = true;");
+                document_context_pristine = true;
                 async_callbacks_ready.store(false, Ordering::Release);
                 // T13 S4：worker 线程 thread_local 槽清空——rect gBCR Document 缓存与
                 // 查询视图文档缓存都活在执行 JS 的本线程，条目持上一文档整棵 DOM
@@ -3473,14 +3611,40 @@ fn execute_module_in_sandbox(
     }
     // R5182：入口（当前 script 元素的模块）不在 prelude 急切求值——由 transformed 体承担，
     // 模块体恰好执行一次；__moduleCache 挂 globalThis 跨元素共享、随 reset_context 按文档复位。
+    let t_all = std::time::Instant::now();
     let prelude = build_module_runtime_prelude(&registry, Some(url)).map_err(|e| e.to_string())?;
+    let t_prelude = t_all.elapsed();
     // s94 附带修复（DF2-1 返修）：`cache_key` 由发送方按模块记录语义计算——本函数每枚
     // module script 元素各执行一次，键不得复用 `url`（页面 URL）：同文档第二枚内联
     // module 会被首枚的记忆化命中短路、模块体零次求值（webview 路径 s94 定谳）。
     // https://html.spec.whatwg.org/multipage/webappapis.html#module-map
     let transformed = compile_module_script(source, url, cache_key, &registry).map_err(|e| e.to_string())?;
+    let t_transform = t_all.elapsed();
     let full = format!("{prelude}\n{transformed}");
-    sandbox.execute(&full).map(|r| r.value).map_err(|e| e.to_string())
+    let t_exec0 = std::time::Instant::now();
+    let result = sandbox.execute(&full).map(|r| r.value).map_err(|e| e.to_string());
+    let t_exec = t_exec0.elapsed();
+    if let Ok(mut guard) = MODULE_TIMING_FILE.lock()
+        && guard.is_some()
+    {
+        use std::io::Write as _;
+        if let Some(f) = guard.as_mut() {
+            let _ = writeln!(
+                f,
+                "[module-timing] url={url} len={} prelude_ms={:.1} transform_ms={:.1} exec_ms={:.1} total_ms={:.1} t={}",
+                source.len(),
+                t_prelude.as_secs_f64() * 1000.0,
+                (t_transform - t_prelude).as_secs_f64() * 1000.0,
+                t_exec.as_secs_f64() * 1000.0,
+                t_all.elapsed().as_secs_f64() * 1000.0,
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map(|d| d.as_millis())
+                    .unwrap_or(0),
+            );
+        }
+    }
+    result
 }
 
 /// 模块体仅对 2xx 有效：404 等错误响应的 HTML 错误页若被当 JS 编译，会以难定位的

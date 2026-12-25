@@ -2977,6 +2977,10 @@ impl Painter {
                 // ImagePrimitive，canvas 同款两段式通路）
                 self.paint_svg_element(box_node, abs_x, abs_y, doc, styles);
 
+                // iframe 子文档：live HTML / srcdoc → 栅格 → canvas_images。
+                // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-iframe-element
+                self.paint_iframe_element(box_node, abs_x, abs_y, doc);
+
                 // 4b0b. <video> 当前帧绘制（media-playback M1b——解码像素 →
                 // ImagePrimitive → 渲染侧 ImageCache，canvas/img 同款通路）
                 self.paint_video_element(box_node, abs_x, abs_y, style, doc);

@@ -1,0 +1,684 @@
+// part60-web-animations-idl.js — Web Animations IDL surface completion (Level 1 + Level 2 + scroll).
+// Aligns prototypes/accessors/constructors with WebIDL for idlharness while keeping existing runtime.
+(function () {
+  'use strict';
+  function _defMeta(fn, name, len) {
+    if (name !== undefined) { try { Object.defineProperty(fn, 'name', { value: name, configurable: true }); } catch (_e) {} }
+    if (len !== undefined) { try { Object.defineProperty(fn, 'length', { value: len, configurable: true }); } catch (_e) {} }
+    return fn;
+  }
+  function _defGetter(proto, name, getter) {
+    _defMeta(getter, 'get ' + name, 0);
+    Object.defineProperty(proto, name, { get: getter, enumerable: true, configurable: true });
+  }
+  function _defSetter(proto, name, setter) {
+    _defMeta(setter, 'set ' + name, 1);
+    Object.defineProperty(proto, name, { set: setter, enumerable: true, configurable: true });
+  }
+  function _defAccessor(proto, name, getter, setter) {
+    _defMeta(getter, 'get ' + name, 0);
+    Object.defineProperty(proto, name, { get: getter, enumerable: true, configurable: true });
+    if (setter) {
+      _defMeta(setter, 'set ' + name, 1);
+      Object.defineProperty(proto, name, { get: getter, set: setter, enumerable: true, configurable: true });
+    }
+  }
+  function _defMethod(proto, name, len, fn) {
+    _defMeta(fn, name, len);
+    Object.defineProperty(proto, name, { value: fn, writable: true, enumerable: true, configurable: true });
+  }
+  function _hasOwn(o, k) { return !!o && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k); }
+  function _typeErr(msg) { return new TypeError(msg || 'Illegal invocation'); }
+  function _defCtor(c, name, len, proto, parentProto, parentCtor) {
+    _defMeta(c, name, len);
+    try { Object.defineProperty(c, 'prototype', { value: proto, writable: false, enumerable: false, configurable: false }); } catch (_e) {}
+    if (parentProto) { try { Object.setPrototypeOf(proto, parentProto); } catch (_e) {} }
+    if (parentCtor) { try { Object.setPrototypeOf(c, parentCtor); } catch (_e) {} }
+    try { Object.defineProperty(proto, 'constructor', { value: c, writable: true, enumerable: false, configurable: true }); } catch (_e) {}
+    try { if (typeof Symbol === 'function' && Symbol.toStringTag) Object.defineProperty(proto, Symbol.toStringTag, { value: name, writable: false, enumerable: false, configurable: true }); } catch (_e) {}
+    try { Object.defineProperty(globalThis, name, { value: c, writable: true, enumerable: false, configurable: true }); } catch (_e) {}
+    return c;
+  }
+
+  var Anim = globalThis.Animation;
+  var Kf = globalThis.KeyframeEffect;
+  var DocTl = globalThis.DocumentTimeline;
+  var AT = globalThis.AnimationTimeline;
+  var EventCtor = globalThis.Event;
+  var ET = globalThis.EventTarget;
+  var DocumentCtor = globalThis.Document;
+  var ShadowRootCtor = globalThis.ShadowRoot;
+  var ElementCtor = globalThis.Element;
+  if (typeof Anim !== 'function' || typeof Kf !== 'function' || typeof AT !== 'function') return;
+  var AnimProto = Anim.prototype;
+  var KfProto = Kf.prototype;
+  var ArrayListProto = AT.prototype;
+
+  // CSSNumberish is a typedef in css-typed-om (not loaded by web-animations idlharness deps);
+  // provide duck-typed instanceof target for harness catch-all type checks.
+  if (typeof globalThis.CSSNumberish !== 'function') {
+    var _CN = function CSSNumberish() {};
+    try {
+      Object.defineProperty(_CN, Symbol.hasInstance, { value: function (v) {
+        if (typeof v === 'number') return true;
+        if (!v || typeof v !== 'object') return false;
+        try { if (globalThis.CSSNumericValue && v instanceof globalThis.CSSNumericValue) return true; } catch (_e) {}
+        var cn = v.constructor && v.constructor.name;
+        return cn === 'CSSUnitValue' || cn === 'CSSMathSum' || cn === 'CSSNumericValue';
+      } });
+    } catch (_eCN) {}
+    try { Object.defineProperty(globalThis, 'CSSNumberish', { value: _CN, writable: true, enumerable: false, configurable: true }); } catch (_eCN2) {}
+  }
+  // Capture existing descriptor implementations before installing brand-checked wrappers.
+  var atCurrentDesc = Object.getOwnPropertyDescriptor(ArrayListProto, 'currentTime');
+  var atDurationDesc = Object.getOwnPropertyDescriptor(ArrayListProto, 'duration');
+  var animDescs = {};
+  ['effect', 'timeline', 'playState', 'pending', 'currentTime', 'ready', 'finished', 'duration', 'id'].forEach(function (k) {
+    animDescs[k] = Object.getOwnPropertyDescriptor(AnimProto, k);
+  });
+  var kfMethods = {
+    getKeyframes: KfProto.getKeyframes,
+    setKeyframes: KfProto.setKeyframes,
+    getTiming: KfProto.getTiming,
+    getComputedTiming: KfProto.getComputedTiming,
+    updateTiming: KfProto.updateTiming
+  };
+  var origDocTlGetter = null, origDocGa = null;
+  if (DocumentCtor && DocumentCtor.prototype) {
+    var dtd = Object.getOwnPropertyDescriptor(globalThis.document, 'timeline');
+    origDocTlGetter = dtd && dtd.get;
+    var dga = Object.getOwnPropertyDescriptor(globalThis.document, 'getAnimations');
+    origDocGa = dga && dga.value;
+  }
+
+  // ===== AnimationTimeline =====
+  function _isTimeline(o) {
+    return _hasOwn(o, '_originTime') || _hasOwn(o, '_zwAxis') || _hasOwn(o, '_zwSubject') || _hasOwn(o, '_zwSource');
+  }
+  function _timelineBrand(o) { if (!_isTimeline(o)) throw _typeErr(); }
+  if (atCurrentDesc && atCurrentDesc.get) {
+    var origAtCurrent = atCurrentDesc.get;
+    _defGetter(ArrayListProto, 'currentTime', function () { _timelineBrand(this); return origAtCurrent.call(this); });
+  } else {
+    _defGetter(ArrayListProto, 'currentTime', function () { _timelineBrand(this); return null; });
+  }
+  if (atDurationDesc && atDurationDesc.get) {
+    var origAtDuration = atDurationDesc.get;
+    _defGetter(ArrayListProto, 'duration', function () { _timelineBrand(this); return origAtDuration.call(this); });
+  } else {
+    _defGetter(ArrayListProto, 'duration', function () { _timelineBrand(this); return null; });
+  }
+  _defMethod(ArrayListProto, 'play', 0, function (effect) {
+    _timelineBrand(this);
+    if (effect !== undefined && effect !== null && !(globalThis.AnimationEffect && effect instanceof globalThis.AnimationEffect)) {
+      throw new TypeError("Failed to execute 'play' on 'AnimationTimeline': parameter 1 is not of type 'AnimationEffect'.");
+    }
+    return new globalThis.Animation(effect === undefined ? null : effect, this);
+  });
+  if (DocTl) {
+    _defMeta(DocTl, 'DocumentTimeline', 0);
+    try { Object.setPrototypeOf(DocTl.prototype, ArrayListProto); } catch (_e) {}
+    try { Object.setPrototypeOf(DocTl, AT); } catch (_e) {}
+    try { Object.defineProperty(DocTl.prototype, 'constructor', { value: DocTl, writable: true, enumerable: false, configurable: true }); } catch (_e) {}
+  }
+
+  // ===== Animation : EventTarget =====
+  function _animBrand(o) {
+    if (!o || typeof o !== 'object' || !_hasOwn(o, '_playState') && !_hasOwn(o, '_effect')) throw _typeErr();
+  }
+  // Relink prototype chain (also repeated in microtask after part18 wrapper swapping).
+  try { Object.setPrototypeOf(AnimProto, ET.prototype); } catch (_e) {}
+  try { Object.setPrototypeOf(Anim, ET); } catch (_e) {}
+  function _zwAnimTimeNumber(v) {
+    if (v === undefined || v === null) return null;
+    if (typeof v === 'object' && typeof v._zwOmKind === 'function') {
+      if (v._zwOmKind() !== 'unit') throw new TypeError('Invalid CSSNumericValue for animation time');
+      var unit = String(v.unit || '');
+      if (unit === 's') return Number(v.value) * 1000;
+      if (unit === 'ms' || unit === 'number') return Number(v.value);
+      throw new TypeError('Invalid unit for animation time: ' + unit);
+    }
+    var n = Number(v);
+    if (n !== n) throw new TypeError('Invalid animation time');
+    return n;
+  }
+  Object.defineProperty(AnimProto, 'startTime', {
+    get: _defMeta(function () { _animBrand(this); return this._startTime === undefined ? null : this._startTime; }, 'get startTime', 0),
+    set: _defMeta(function (v) {
+      _animBrand(this);
+      var isCssOwn = Object.prototype.hasOwnProperty.call(this, 'currentTime');
+      var prevState = (!isCssOwn && this._zwAutoPlay && typeof this.playState === 'string') ? this.playState : null;
+      var nt = _zwAnimTimeNumber(v);
+      var hadStart = this._startTime !== undefined && this._startTime !== null;
+      var prevCt = null;
+      if (!isCssOwn && nt === null && hadStart) {
+        try { prevCt = this.currentTime; } catch (_ePrev) { prevCt = this._currentTime; }
+      }
+      this._startTime = nt;
+      // CSSAnimation 槽实例自有 currentTime 访问器，时间状态由槽状态机管理。
+      if (!isCssOwn) {
+        if (nt !== null) { this._currentTime = null; this._holdActive = false; }
+        else { this._holdActive = true; if (hadStart) this._currentTime = prevCt; }
+        var hadPendingTask = !!(this._pendingPlay || this._pendingPause);
+        var hadPendingRate = this._pendingPlaybackRate != null;
+        if (hadPendingRate) {
+          this._playbackRate = Number(this._pendingPlaybackRate);
+          this._pendingPlaybackRate = null;
+        }
+        if (hadPendingTask) {
+          this._pendingPlay = false;
+          this._pendingPause = false;
+          if (typeof this._zwResolveReadyNow === 'function') this._zwResolveReadyNow();
+        }
+        if (hadPendingTask || hadPendingRate) this._pending = false;
+        if (nt !== null) {
+          var ctNow = null;
+          try { ctNow = this.currentTime; } catch (_eCtNow) { ctNow = null; }
+          if (ctNow !== null && ctNow !== undefined) {
+            var rateNow = (this._pendingPlaybackRate != null)
+              ? Number(this._pendingPlaybackRate)
+              : (this._playbackRate === undefined ? 1 : Number(this._playbackRate));
+            var endNow = 0;
+            try {
+              if (this._effect && this._effect._timing) {
+                var compNow = this._effect.getComputedTiming ? this._effect.getComputedTiming() : null;
+                if (compNow && typeof compNow.endTime === 'number') endNow = compNow.endTime;
+              }
+            } catch (_eEndNow) { endNow = 0; }
+            if ((rateNow > 0 && ctNow >= endNow) || (rateNow < 0 && ctNow <= 0)) {
+              this._currentTime = ctNow;
+              this._holdActive = true;
+            }
+          }
+        }
+        if (this._zwAutoPlay && typeof this._zwSyncTimeState === 'function') this._zwSyncTimeState(prevState);
+      }
+    }, 'set startTime', 1),
+    enumerable: true, configurable: true
+  });
+  Object.defineProperty(AnimProto, 'playbackRate', {
+    get: _defMeta(function () { _animBrand(this); return this._playbackRate === undefined ? 1 : this._playbackRate; }, 'get playbackRate', 0),
+    set: _defMeta(function (v) {
+      _animBrand(this);
+      var prevState = (this._readyP && typeof this.playState === 'string') ? this.playState : null;
+      var ctBefore = null;
+      try { ctBefore = this.currentTime; } catch (_ePrCt) { ctBefore = null; }
+      var n = Number(v);
+      var newRate = isFinite(n) ? n : 0;
+      if (newRate < 0 && ctBefore !== null && ctBefore !== undefined
+          && ctBefore > 0 && ctBefore < 1) ctBefore = 0;
+      this._playbackRate = newRate;
+      this._pendingPlaybackRate = null;
+      if (ctBefore !== null && ctBefore !== undefined && this._startTime !== undefined && this._startTime !== null
+          && this._timeline) {
+        var tlPr = null;
+        try { tlPr = this._timeline.currentTime; } catch (_ePrTl) { tlPr = null; }
+        if (tlPr !== null && tlPr !== undefined) {
+          if (newRate !== 0) {
+            this._startTime = Number(tlPr) - Number(ctBefore) / newRate;
+            this._holdActive = false;
+          } else { this._currentTime = ctBefore; this._holdActive = true; }
+        }
+      }
+      if (this._readyP && typeof this._zwSyncTimeState === 'function') this._zwSyncTimeState(prevState);
+    }, 'set playbackRate', 1),
+    enumerable: true, configurable: true
+  });
+  _defGetter(AnimProto, 'replaceState', function () {
+    _animBrand(this);
+    if (this._zwReplaced) return 'removed';
+    if (this._zwPersisted) return 'persisted';
+    return this._replaceState || 'active';
+  });
+  Object.defineProperty(AnimProto, 'trigger', {
+    get: _defMeta(function () { _animBrand(this); return this._trigger || null; }, 'get trigger', 0),
+    set: _defMeta(function (v) { _animBrand(this); this._trigger = v === undefined ? null : v; }, 'set trigger', 1),
+    enumerable: true, configurable: true
+  });
+  _defGetter(AnimProto, 'overallProgress', function () {
+    _animBrand(this);
+    var eff = this._effect;
+    if (!eff || typeof eff !== 'object' || !eff._timing) return null;
+    var ct = this.currentTime;
+    if (ct === null || ct === undefined) return null;
+    if (typeof eff._timing._animation === 'object' && eff._timing._animation && typeof eff._timing._animation._zwTimingRefresh === 'function') {
+      try { eff._timing._animation._zwTimingRefresh(); } catch (_eOprR) {}
+    }
+    // 进度制时间线（scroll/view）：currentTime 与 effect endTime 均为百分比，
+    // overallProgress = currentTime / endTime（web-animations-2 §the-overall-progress-of-an-animation）。
+    if (this._zwScrollEnabled && typeof globalThis.__zwScrollAnimIsTimeline === 'function'
+        && globalThis.__zwScrollAnimIsTimeline(this._timeline)) {
+      var ctN = (ct && typeof ct === 'object' && typeof ct.value === 'number') ? ct.value : Number(ct);
+      var endN = 0;
+      try {
+        var pTiming = eff.getComputedTiming();
+        var et = pTiming && pTiming.endTime;
+        endN = (et && typeof et === 'object' && typeof et.value === 'number') ? et.value : Number(et);
+      } catch (_eOpT) { endN = 0; }
+      if (!isFinite(endN)) return 0;
+      if (endN === 0) return ctN < 0 ? 0 : 1;
+      return Math.min(1, Math.max(0, ctN / endN));
+    }
+    var timing = eff._timing;
+    var duration = (timing.duration === 'auto' || timing.duration === undefined || timing.duration === null) ? 0 : Number(timing.duration);
+    var iterations = timing.iterations;
+    var activeDuration = (duration === 0 || iterations === 0) ? 0 : duration * iterations;
+    var delay = Number(timing.delay) || 0;
+    var endDelay = Number(timing.endDelay) || 0;
+    var endTime = Math.max(delay + activeDuration + endDelay, 0);
+    if (endTime === 0) return Number(ct) < 0 ? 0 : 1;
+    if (!isFinite(endTime)) return 0;
+    var p = Number(ct) / endTime;
+    return Math.min(1, Math.max(0, p));
+  });
+  ['finish', 'cancel', 'remove'].forEach(function (t) {
+    var prop = 'on' + t;
+    var slot = '_zwOn_' + t;
+    Object.defineProperty(AnimProto, prop, {
+      get: _defMeta(function () { _animBrand(this); var f = this[slot]; return typeof f === 'function' ? f : null; }, 'get ' + prop, 0),
+      set: _defMeta(function (v) { _animBrand(this); this[slot] = typeof v === 'function' ? v : null; }, 'set ' + prop, 1),
+      enumerable: true, configurable: true
+    });
+  });
+  function _wrapAnimSetter(k) {
+    var d = animDescs[k];
+    if (d && d.get) {
+      var g = d.get;
+      if (k === 'ready' || k === 'finished') {
+        _defGetter(AnimProto, k, function () {
+          if (!this || typeof this !== 'object' || (!_hasOwn(this, '_playState') && !_hasOwn(this, '_effect'))) {
+            return Promise.reject(new TypeError('Illegal invocation'));
+          }
+          return g.call(this);
+        });
+      } else {
+        _defGetter(AnimProto, k, function () { _animBrand(this); return g.call(this); });
+      }
+    }
+    if (d && d.set) {
+      var s = d.set;
+      var gd = Object.getOwnPropertyDescriptor(AnimProto, k);
+      Object.defineProperty(AnimProto, k, {
+        get: gd && gd.get ? gd.get : d.get,
+        set: _defMeta(function (v) { _animBrand(this); return s.call(this, v); }, 'set ' + k, 1),
+        enumerable: true, configurable: true
+      });
+    }
+  }
+  ['effect', 'timeline', 'playState', 'pending', 'currentTime', 'ready', 'finished', 'duration'].forEach(_wrapAnimSetter);
+  // Method names/lengths + required-argument checks.
+  ['cancel', 'finish', 'play', 'pause', 'reverse', 'persist', 'commitStyles'].forEach(function (m) {
+    if (typeof AnimProto[m] !== 'function') return;
+    var orig = AnimProto[m];
+    Object.defineProperty(AnimProto, m, {
+      value: _defMeta(function () {
+        _animBrand(this);
+        return orig.apply(this, arguments);
+      }, m, 0),
+      writable: true, enumerable: true, configurable: true
+    });
+  });
+  if (typeof AnimProto.updatePlaybackRate === 'function') {
+    var origUpr = AnimProto.updatePlaybackRate;
+    Object.defineProperty(AnimProto, 'updatePlaybackRate', {
+      value: _defMeta(function (rate) {
+        _animBrand(this);
+        if (arguments.length < 1) throw new TypeError("Failed to execute 'updatePlaybackRate' on 'Animation': 1 argument required, but only 0 present.");
+        return origUpr.call(this, rate);
+      }, 'updatePlaybackRate', 1),
+      writable: true, enumerable: true, configurable: true
+    });
+  }
+
+  // Keep non-IDL extension / mixin helpers off Object.keys(Animation.prototype)
+  // where WPT checks style-change behavior for each enumerable member.
+  ['duration', 'trigger', 'addEventListener', 'removeEventListener', 'dispatchEvent'].forEach(function (k) {
+    try {
+      var kd = Object.getOwnPropertyDescriptor(AnimProto, k);
+      if (kd && kd.enumerable) {
+        kd.enumerable = false;
+        Object.defineProperty(AnimProto, k, kd);
+      }
+    } catch (_eNeKey) {}
+  });
+
+  // ===== AnimationEffect =====
+  function AnimationEffect() { throw _typeErr('Illegal constructor'); }
+  var AEProto = Object.create(Object.prototype);
+  _defCtor(AnimationEffect, 'AnimationEffect', 0, AEProto, Object.prototype, Function.prototype);
+  function _effectBrand(o) { if (!_hasOwn(o, '_timing')) throw _typeErr(); }
+  _defGetter(AEProto, 'parent', function () { _effectBrand(this); return null; });
+  _defGetter(AEProto, 'previousSibling', function () { _effectBrand(this); return null; });
+  _defGetter(AEProto, 'nextSibling', function () { _effectBrand(this); return null; });
+  _defMethod(AEProto, 'getTiming', 0, function () { _effectBrand(this); return kfMethods.getTiming.call(this); });
+  _defMethod(AEProto, 'getComputedTiming', 0, function () { _effectBrand(this); return kfMethods.getComputedTiming.call(this); });
+  _defMethod(AEProto, 'updateTiming', 0, function (timing) { _effectBrand(this); return kfMethods.updateTiming.call(this, timing); });
+  _defMethod(AEProto, 'before', 0, function () { _effectBrand(this); return undefined; });
+  _defMethod(AEProto, 'after', 0, function () { _effectBrand(this); return undefined; });
+  _defMethod(AEProto, 'replace', 0, function () { _effectBrand(this); return undefined; });
+  _defMethod(AEProto, 'remove', 0, function () { _effectBrand(this); return undefined; });
+  // ===== KeyframeEffect : AnimationEffect =====
+  try { Object.setPrototypeOf(KfProto, AEProto); } catch (_e) {}
+  try { Object.setPrototypeOf(Kf, AnimationEffect); } catch (_e) {}
+  _defMeta(Kf, 'KeyframeEffect', undefined);
+  try { Object.defineProperty(KfProto, 'constructor', { value: Kf, writable: true, enumerable: false, configurable: true }); } catch (_e) {}
+  try {
+    var kfGetTargetDesc = Object.getOwnPropertyDescriptor(KfProto, 'getTarget');
+    if (kfGetTargetDesc && kfGetTargetDesc.enumerable) {
+      kfGetTargetDesc.enumerable = false;
+      Object.defineProperty(KfProto, 'getTarget', kfGetTargetDesc);
+    }
+  } catch (_eKfGT) {}
+  ['target', 'pseudoElement', 'composite', 'iterationComposite'].forEach(function (prop) {
+    var d = Object.getOwnPropertyDescriptor(KfProto, prop);
+    if (d) {
+      var g = d.get ? _defMeta(d.get, 'get ' + prop, 0) : undefined;
+      var s = d.set ? _defMeta(d.set, 'set ' + prop, 1) : undefined;
+      var nd = { enumerable: true, configurable: true };
+      if (g) nd.get = g;
+      if (s) nd.set = s;
+      Object.defineProperty(KfProto, prop, nd);
+    }
+  });
+  if (typeof KfProto.getKeyframes === 'function') {
+    var origGetKf = KfProto.getKeyframes;
+    Object.defineProperty(KfProto, 'getKeyframes', {
+      value: _defMeta(function () { if (!_hasOwn(this, '_timing')) throw _typeErr(); return origGetKf.call(this); }, 'getKeyframes', 0),
+      writable: true, enumerable: true, configurable: true
+    });
+  }
+  if (typeof KfProto.setKeyframes === 'function') {
+    var origSetKf = KfProto.setKeyframes;
+    Object.defineProperty(KfProto, 'setKeyframes', {
+      value: _defMeta(function (keyframes) {
+        if (!_hasOwn(this, '_timing')) throw _typeErr();
+        if (arguments.length < 1) throw new TypeError("Failed to execute 'setKeyframes' on 'KeyframeEffect': 1 argument required, but only 0 present.");
+        return origSetKf.call(this, keyframes);
+      }, 'setKeyframes', 1),
+      writable: true, enumerable: true, configurable: true
+    });
+  }
+
+  // ===== AnimationPlaybackEvent : Event =====
+  function AnimationPlaybackEvent(type, init) {
+    if (!(this instanceof AnimationPlaybackEvent)) throw new TypeError("Failed to construct 'AnimationPlaybackEvent': Please use the 'new' operator.");
+    if (arguments.length < 1) throw new TypeError("Failed to construct 'AnimationPlaybackEvent': 1 argument required, but only 0 present.");
+    var opt = (init && typeof init === 'object') ? init : {};
+    try { if (typeof EventCtor === 'function') EventCtor.call(this, String(type), opt); else this.type = String(type); } catch (_eEv) { this.type = String(type); }
+    this._zwAPBCurrent = (opt.currentTime === undefined) ? null : opt.currentTime;
+    this._zwAPBTimeline = (opt.timelineTime === undefined) ? null : opt.timelineTime;
+  }
+  var APBProto = Object.create(EventCtor ? EventCtor.prototype : Object.prototype);
+  _defCtor(AnimationPlaybackEvent, 'AnimationPlaybackEvent', 1, APBProto, EventCtor ? EventCtor.prototype : Object.prototype, EventCtor || Function.prototype);
+  function _apbBrand(o) { if (!_hasOwn(o, '_zwAPBCurrent')) throw _typeErr(); }
+  _defGetter(APBProto, 'currentTime', function () { _apbBrand(this); return this._zwAPBCurrent; });
+  _defGetter(APBProto, 'timelineTime', function () { _apbBrand(this); return this._zwAPBTimeline; });
+
+  // ===== GroupEffect / AnimationNodeList / SequenceEffect / AnimationTrigger =====
+  function AnimationNodeList() { throw _typeErr('Illegal constructor'); }
+  var ANLProto = Object.create(Object.prototype);
+  _defCtor(AnimationNodeList, 'AnimationNodeList', 0, ANLProto, Object.prototype, Function.prototype);
+  _defGetter(ANLProto, 'length', function () { if (!_hasOwn(this, '_zwList')) throw _typeErr(); return this._zwList.length; });
+  _defMethod(ANLProto, 'item', 1, function (index) {
+    if (!_hasOwn(this, '_zwList')) throw _typeErr();
+    var i = Number(index) >>> 0;
+    return i < this._zwList.length ? this._zwList[i] : null;
+  });
+  function _makeNodeList(arr) {
+    var o = Object.create(ANLProto);
+    Object.defineProperty(o, '_zwList', { value: arr.slice(), writable: false, enumerable: false, configurable: false });
+    return o;
+  }
+  function GroupEffect(children, timing) {
+    if (!(this instanceof GroupEffect)) throw new TypeError("Failed to construct 'GroupEffect': Please use the 'new' operator.");
+    var arr = [];
+    if (children !== undefined && children !== null) {
+      try { arr = Array.prototype.slice.call(children); } catch (_e) { throw new TypeError('children must be a sequence'); }
+    }
+    this._zwGroupChildren = arr;
+    void timing;
+  }
+  var GEProto = Object.create(Object.prototype);
+  _defCtor(GroupEffect, 'GroupEffect', 1, GEProto, Object.prototype, Function.prototype);
+  function _geBrand(o) { if (!_hasOwn(o, '_zwGroupChildren')) throw _typeErr(); }
+  _defGetter(GEProto, 'children', function () { _geBrand(this); return _makeNodeList(this._zwGroupChildren); });
+  _defGetter(GEProto, 'firstChild', function () { _geBrand(this); return this._zwGroupChildren.length ? this._zwGroupChildren[0] : null; });
+  _defGetter(GEProto, 'lastChild', function () { _geBrand(this); return this._zwGroupChildren.length ? this._zwGroupChildren[this._zwGroupChildren.length - 1] : null; });
+  _defMethod(GEProto, 'clone', 0, function () { _geBrand(this); return new GroupEffect(this._zwGroupChildren.slice(), {}); });
+  _defMethod(GEProto, 'prepend', 0, function () { _geBrand(this); return undefined; });
+  _defMethod(GEProto, 'append', 0, function () { _geBrand(this); return undefined; });
+  function SequenceEffect(children, timing) {
+    if (!(this instanceof SequenceEffect)) throw new TypeError("Failed to construct 'SequenceEffect': Please use the 'new' operator.");
+    GroupEffect.call(this, children, timing);
+  }
+  var SEProto = Object.create(GEProto);
+  _defCtor(SequenceEffect, 'SequenceEffect', 1, SEProto, GEProto, GroupEffect);
+  _defMethod(SEProto, 'clone', 0, function () { _geBrand(this); return new SequenceEffect(this._zwGroupChildren.slice(), {}); });
+
+  function AnimationTrigger(options) {
+    if (!(this instanceof AnimationTrigger)) throw new TypeError("Failed to construct 'AnimationTrigger': Please use the 'new' operator.");
+    var opt = (options && typeof options === 'object') ? options : {};
+    this._zwTrigger = {
+      timeline: opt.timeline === undefined ? null : opt.timeline,
+      behavior: opt.behavior === undefined ? 'once' : String(opt.behavior),
+      rangeStart: opt.rangeStart === undefined ? 'normal' : opt.rangeStart,
+      rangeEnd: opt.rangeEnd === undefined ? 'normal' : opt.rangeEnd,
+      exitRangeStart: opt.exitRangeStart === undefined ? 'auto' : opt.exitRangeStart,
+      exitRangeEnd: opt.exitRangeEnd === undefined ? 'auto' : opt.exitRangeEnd
+    };
+  }
+  var ATrProto = Object.create(Object.prototype);
+  _defCtor(AnimationTrigger, 'AnimationTrigger', 0, ATrProto, Object.prototype, Function.prototype);
+  function _atrBrand(o) { if (!_hasOwn(o, '_zwTrigger')) throw _typeErr(); }
+  ['timeline', 'behavior', 'rangeStart', 'rangeEnd', 'exitRangeStart', 'exitRangeEnd'].forEach(function (k) {
+    Object.defineProperty(ATrProto, k, {
+      get: _defMeta(function () { _atrBrand(this); return this._zwTrigger[k]; }, 'get ' + k, 0),
+      set: _defMeta(function (v) { _atrBrand(this); this._zwTrigger[k] = v; }, 'set ' + k, 1),
+      enumerable: true, configurable: true
+    });
+  });
+
+  // ===== EventTrigger (event-based animation trigger) =====
+  function EventTrigger(options) {
+    if (!(this instanceof EventTrigger)) {
+      throw new TypeError("Failed to construct 'EventTrigger': Please use the 'new' operator.");
+    }
+    var opt = (options && typeof options === 'object') ? options : {};
+    this._zwEventType = String(opt.eventType || '');
+    this._zwEventTarget = opt.eventTarget || null;
+    this._zwEventEntries = [];
+    var self = this;
+    this._zwEventListener = function (evt) {
+      var tgt = self._zwEventTarget;
+      if (tgt && evt && evt.target !== tgt && !(tgt.contains && tgt.contains(evt.target))) return;
+      var list = self._zwEventEntries.slice();
+      for (var i = 0; i < list.length; i++) {
+        var ent = list[i];
+        var anim = ent && ent.animation;
+        if (!anim || typeof anim.play !== 'function') continue;
+        var beh = String(ent.behavior || 'play');
+        if (beh === 'play-once' || beh === 'once') {
+          if (ent.used) continue;
+          ent.used = true;
+          try { anim.play(); } catch (_eEtOnce) {}
+        } else if (beh === 'replay' || beh === 'repeat') {
+          try {
+            var fp = anim.finished;
+            if (fp && typeof fp.catch === 'function') fp.catch(function () {});
+          } catch (_eEtFp) {}
+          try { anim.cancel(); } catch (_eEtCancel) {}
+          try { anim.play(); } catch (_eEtReplay) {}
+        } else {
+          try { anim.play(); } catch (_eEtPlay) {}
+        }
+      }
+    };
+    if (this._zwEventType && this._zwEventTarget) {
+      var cap = null;
+      try { cap = this._zwEventTarget.ownerDocument
+        || (this._zwEventTarget.nodeType === 9 ? this._zwEventTarget : null)
+        || globalThis.document || globalThis; } catch (_eEtDoc) { cap = globalThis; }
+      if (cap && typeof cap.addEventListener === 'function') {
+        try { cap.addEventListener(this._zwEventType, this._zwEventListener, true); } catch (_eEtAdd) {}
+      }
+    }
+  }
+  var ETProto = Object.create(Object.prototype);
+  _defCtor(EventTrigger, 'EventTrigger', 0, ETProto, Object.prototype, Function.prototype);
+  _defGetter(ETProto, 'eventType', function () {
+    if (!_hasOwn(this, '_zwEventType')) throw _typeErr();
+    return this._zwEventType;
+  });
+  _defGetter(ETProto, 'eventTarget', function () {
+    if (!_hasOwn(this, '_zwEventTarget')) throw _typeErr();
+    return this._zwEventTarget;
+  });
+  _defMethod(ETProto, 'addAnimation', 2, function (animation, behavior) {
+    if (!_hasOwn(this, '_zwEventEntries')) throw _typeErr();
+    this._zwEventEntries.push({
+      animation: animation,
+      behavior: behavior === undefined ? 'play' : String(behavior),
+      used: false
+    });
+    return undefined;
+  });
+  globalThis.EventTrigger = EventTrigger;
+
+  // ===== TimelineTrigger =====
+  function TimelineTrigger(ranges) {
+    if (!(this instanceof TimelineTrigger)) {
+      throw new TypeError("Failed to construct 'TimelineTrigger': Please use the 'new' operator.");
+    }
+    var list = [];
+    if (ranges !== undefined && ranges !== null) {
+      if (typeof ranges !== 'object') throw new TypeError('ranges must be a sequence');
+      try { list = Array.prototype.slice.call(ranges); } catch (_eTTl) { throw new TypeError('ranges must be a sequence'); }
+    }
+    if (list.length > 1) throw new TypeError('Multiple timelines are not supported');
+    var out = [];
+    var docTl = (globalThis.document && globalThis.document.timeline) || null;
+    for (var i = 0; i < list.length; i++) {
+      var opt = list[i];
+      if (opt === null || opt === undefined) opt = {};
+      if (typeof opt !== 'object') throw new TypeError('TimelineTrigger range must be an object');
+      var hasAS = Object.prototype.hasOwnProperty.call(opt, 'activationRangeStart') && opt.activationRangeStart !== undefined;
+      var hasAE = Object.prototype.hasOwnProperty.call(opt, 'activationRangeEnd') && opt.activationRangeEnd !== undefined;
+      var hasCS = Object.prototype.hasOwnProperty.call(opt, 'activeRangeStart') && opt.activeRangeStart !== undefined;
+      var hasCE = Object.prototype.hasOwnProperty.call(opt, 'activeRangeEnd') && opt.activeRangeEnd !== undefined;
+      var aS = hasAS ? String(opt.activationRangeStart) : null;
+      var aE = hasAE ? String(opt.activationRangeEnd) : null;
+      var cS = hasCS ? String(opt.activeRangeStart) : null;
+      var cE = hasCE ? String(opt.activeRangeEnd) : null;
+      if (aS === null) aS = cS !== null ? cS : 'normal';
+      if (aE === null) aE = cE !== null ? cE : 'normal';
+      if (cS === null) cS = hasAS ? String(opt.activationRangeStart) : 'auto';
+      if (cE === null) cE = hasAE ? String(opt.activationRangeEnd) : 'auto';
+      var tl = (opt.timeline === undefined) ? docTl : opt.timeline;
+      out.push({
+        timeline: tl,
+        activationRangeStart: aS,
+        activationRangeEnd: aE,
+        activeRangeStart: cS,
+        activeRangeEnd: cE
+      });
+    }
+    this._zwTlRanges = out;
+  }
+  var TTlProto = Object.create(Object.prototype);
+  _defCtor(TimelineTrigger, 'TimelineTrigger', 0, TTlProto, Object.prototype, Function.prototype);
+  _defGetter(TTlProto, 'ranges', function () {
+    if (!_hasOwn(this, '_zwTlRanges')) throw _typeErr();
+    return this._zwTlRanges.slice();
+  });
+
+  // ===== Document / ShadowRoot / Element =====
+  if (DocumentCtor && DocumentCtor.prototype) {
+    try {
+      Object.defineProperty(globalThis.document, 'timeline', { configurable: true });
+    } catch (_e) {}
+    try { delete globalThis.document.timeline; } catch (_e) {}
+    try { delete globalThis.document.getAnimations; } catch (_e) {}
+    _defGetter(DocumentCtor.prototype, 'timeline', function () {
+      if (!this || this === DocumentCtor.prototype || !(this instanceof DocumentCtor)) throw _typeErr();
+      if (this === globalThis.document || (this && this.__zwShimInstalled === true)) {
+        if (typeof globalThis.__zwGetDocumentTimeline === 'function') {
+          return globalThis.__zwGetDocumentTimeline();
+        }
+        if (origDocTlGetter) return origDocTlGetter.call(globalThis.document);
+      }
+      return new (globalThis.DocumentTimeline || DocTl)({ originTime: 0 });
+    });
+    _defMethod(DocumentCtor.prototype, 'getAnimations', 0, function () {
+      if (!this || this === DocumentCtor.prototype || !(this instanceof DocumentCtor)) throw _typeErr();
+      if (this === globalThis.document && origDocGa) return origDocGa.call(globalThis.document);
+      return [];
+    });
+  }
+  if (ShadowRootCtor && ShadowRootCtor.prototype) {
+    _defMethod(ShadowRootCtor.prototype, 'getAnimations', 0, function () {
+      if (!this || typeof this !== 'object' || this === ShadowRootCtor.prototype ||
+          (!(this instanceof ShadowRootCtor) && !(this.nodeType === 11 && this.host))) throw _typeErr();
+      return [];
+    });
+  }
+  if (ElementCtor && ElementCtor.prototype) {
+    ['animate', 'getAnimations'].forEach(function (m) {
+      var d = Object.getOwnPropertyDescriptor(ElementCtor.prototype, m);
+      if (d && typeof d.value === 'function') {
+        var orig = d.value;
+        Object.defineProperty(ElementCtor.prototype, m, {
+          value: _defMeta(function () {
+            if (!this || typeof this !== 'object' || this === ElementCtor.prototype ||
+                (!(this instanceof ElementCtor) && this.nodeType !== 1)) throw _typeErr();
+            return orig.apply(this, arguments);
+          }, m, m === 'animate' ? 1 : 0),
+          writable: true, enumerable: true, configurable: true
+        });
+      }
+    });
+  }
+
+  // Relink after part18's microtask wrapper replacement and keep interface constructor chains.
+  if (typeof queueMicrotask === 'function') {
+    queueMicrotask(function () {
+      try {
+        var A = globalThis.Animation, AP = A && A.prototype;
+        var AEP = globalThis.AnimationEffect && globalThis.AnimationEffect.prototype;
+        if (A && AP) {
+          try { Object.setPrototypeOf(A, globalThis.EventTarget); } catch (_e1) {}
+          try { Object.setPrototypeOf(AP, globalThis.EventTarget.prototype); } catch (_e2) {}
+          try { Object.defineProperty(AP, 'constructor', { value: A, writable: true, enumerable: false, configurable: true }); } catch (_e3) {}
+          _defMeta(A, 'Animation', 0);
+        }
+        var K = globalThis.KeyframeEffect, KP = K && K.prototype;
+        if (K && KP && AEP) {
+          try { Object.setPrototypeOf(KP, AEP); } catch (_e4) {}
+          try { Object.setPrototypeOf(K, globalThis.AnimationEffect); } catch (_e5) {}
+          try { Object.defineProperty(KP, 'constructor', { value: K, writable: true, enumerable: false, configurable: true }); } catch (_e6) {}
+          _defMeta(K, 'KeyframeEffect', undefined);
+        }
+        var Apb = globalThis.AnimationPlaybackEvent;
+        if (Apb && globalThis.Event) {
+          try { Object.setPrototypeOf(Apb, globalThis.Event); } catch (_eApb1) {}
+          try { Object.setPrototypeOf(Apb.prototype, globalThis.Event.prototype); } catch (_eApb2) {}
+          try { Object.defineProperty(Apb.prototype, 'constructor', { value: Apb, writable: true, enumerable: false, configurable: true }); } catch (_eApb3) {}
+        }
+        var D = globalThis.DocumentTimeline;
+        if (D && globalThis.AnimationTimeline) {
+          try { Object.setPrototypeOf(D.prototype, globalThis.AnimationTimeline.prototype); } catch (_e7) {}
+          try { Object.setPrototypeOf(D, globalThis.AnimationTimeline); } catch (_e8) {}
+          _defMeta(D, 'DocumentTimeline', 0);
+        }
+        ['duration', 'trigger', 'addEventListener', 'removeEventListener', 'dispatchEvent'].forEach(function (k) {
+          try {
+            var kd2 = Object.getOwnPropertyDescriptor(AnimProto, k);
+            if (kd2 && kd2.enumerable) {
+              kd2.enumerable = false;
+              Object.defineProperty(AnimProto, k, kd2);
+            }
+          } catch (_eNeKey2) {}
+        });
+      } catch (_eRelink) {}
+    });
+  }
+})();

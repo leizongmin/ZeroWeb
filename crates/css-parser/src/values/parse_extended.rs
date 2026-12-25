@@ -706,6 +706,18 @@ pub enum ContentValue {
         /// 空格分隔的滤镜函数列表（filter 属性同一语法，可为空）。
         filters: Vec<crate::values::FilterValue>,
     },
+    /// light-dark(L, D) — CSS Color 5 图像上下文分支函数（content-list 接受
+    /// \<image\>；https://drafts.csswg.org/css-color-5/#funcdef-light-dark）。恰两参，
+    /// 各支为 \<image\> 语法域（url/gradient/image-set/filter/嵌套 light-dark；支内
+    /// none 合法——https://drafts.csswg.org/css-color-5/#valdef-light-dark-none，
+    /// computed 期展开为 image(transparent)）；字符串/counter/attr/色值支经分域门
+    /// 自然拒绝。声明期暂存双支 AST，computed 期按 used color-scheme 选支展开。
+    LightDark {
+        /// light 支图像（按 used scheme 为 light 时选中）。
+        light: Box<ContentValue>,
+        /// dark 支图像（按 used scheme 为 dark 时选中）。
+        dark: Box<ContentValue>,
+    },
     /// 多 item 混合内容序列（如 `content: "Chapter " counter(c) ": "`）。
     /// CSS Content §content-property：content 值可是多个 component value 串联，
     /// 字符串与 counter() 交替（counter() 真实用法）。仅 string + counter() item；
@@ -881,7 +893,39 @@ pub fn parse_content(input: &str) -> Option<ContentValue> {
     if let Some(is) = super::parse_extended_visual::parse_image_set_value(input) {
         return Some(ContentValue::ImageSet(is));
     }
+    // light-dark(L, D)（css-color-5 §funcdef-light-dark 图像上下文）：恰两参顶层
+    // 逗号，各支 <image> 语法域递归（支内 none 合法，[#valdef-light-dark-none]）。
+    // 色值/字符串/counter 支经分域门自然拒绝。
+    if let Some(inner) = extract_single_function_inner(input, "light-dark(") {
+        let (light_part, dark_part) = super::parse_extended_visual::split_top_level_comma(inner)?;
+        // 三参及以上：首个顶层逗号右侧仍有顶层逗号 → 非法（arity 判定）。
+        if super::parse_extended_visual::split_top_level_comma(dark_part).is_some() {
+            return None;
+        }
+        let light = parse_content_light_dark_branch(light_part.trim())?;
+        let dark = parse_content_light_dark_branch(dark_part.trim())?;
+        return Some(ContentValue::LightDark {
+            light: Box::new(light),
+            dark: Box::new(dark),
+        });
+    }
     None
+}
+
+/// 解析 content light-dark 支的 \<image\> 语法域（css-color-5 §funcdef-light-dark
+/// 图像上下文）：url/gradient/image-set/filter/嵌套 light-dark + none
+///（#valdef-light-dark-none 支内语义——computed 期展开透明图像）；
+/// string/counter/attr/list/normal 非图像拒收。
+fn parse_content_light_dark_branch(input: &str) -> Option<ContentValue> {
+    match parse_content(input)? {
+        v @ ContentValue::None
+        | v @ ContentValue::Url(_)
+        | v @ ContentValue::Gradient(_)
+        | v @ ContentValue::ImageSet(_)
+        | v @ ContentValue::Filtered { .. }
+        | v @ ContentValue::LightDark { .. } => Some(v),
+        _ => None,
+    }
 }
 
 /// 解析 content 的 \<image\> 语法域（filter() 图像函数内层递归用）：仅 url/gradient/

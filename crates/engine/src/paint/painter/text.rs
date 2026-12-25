@@ -247,6 +247,8 @@ pub(super) fn bg_clip_text_solid_color(
             BackgroundImageComputedValue::Filtered { .. } => continue,
             // g45：image-set() 无单一纯色可提取（选源图像集，同 url 形跳过）。
             BackgroundImageComputedValue::ImageSet(_) => continue,
+            // cross-fade() 无单一纯色可提取（像素混合面，同 image-set 跳过）。
+            BackgroundImageComputedValue::CrossFade { .. } => continue,
         };
         layers.push((i, c));
     }

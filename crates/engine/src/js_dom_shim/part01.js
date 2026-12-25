@@ -7080,6 +7080,30 @@
       // 父容器；_zwMakeIframeWin 的帧 eval 门解析消费；空串缺席零触碰，srcdoc/
       // about: 等本地 scheme 不落网络交付通道故恒空）。
       try { if (_zwFrameCspRaw) entry.doc._zwCSPHttpRaw = _zwFrameCspRaw; } catch (_eFrameCsp) {}
+      // 刀jsnav3（wptfyi-network unsafe-hashes javascript: 导航族）：帧 meta CSP
+      // 原文落帧 doc 槽——帧政策容器的 meta 交付腿（刀evframe `_zwCSPHttpRaw` 只
+      // 收响应头；child_window_location_navigate 等语料以 meta 交付子窗政策）。
+      // 提取＝head 内首个 `http-equiv=Content-Security-Policy` 的 content 原文
+      //（CSP3 meta 元素语义：仅 head-scoped 首个生效；body 前截断近似 head 域）。
+      // 后续 javascript: 导航（帧 location.href = javascript:）继承本政策容器
+      //（spec navigate policy container 同源继承），门按本槽判定。空缺席零触碰。
+      // https://w3c.github.io/webappsec-csp/#meta-element
+      if (!_zwFrameCspRaw && body) {
+        try {
+          var _zwMetaHead = String(body).split(/<body[\s>]/i)[0];
+          var _zwMetaM = _zwMetaHead.match(/<meta[^>]*http-equiv\s*=\s*["']?content-security-policy["']?[^>]*>/i);
+          if (_zwMetaM) {
+            // 刀jsnav3 补：按属性引号对提取（`"..."` 优先、缺省 `'...'`）——旧形
+            // `["']([^"']*)["']` 的 `[^"']*` 在政策值内首个引号即提前终止
+            //（`content="script-src 'unsafe-hashes' ..."` → 槽只剩 `script-src `
+            // 空源列表 → 判定恒阻）。wpt 语料 meta 政策 token 全带 `'`，此截断
+            // 波及全部 meta 交付的帧政策面。
+            var _zwMetaC = String(_zwMetaM[0]).match(/content\s*=\s*"([^"]*)"/i)
+              || String(_zwMetaM[0]).match(/content\s*=\s*'([^']*)'/i);
+            if (_zwMetaC && (_zwMetaC[1] != null && _zwMetaC[1] !== '')) entry.doc._zwCSPMetaRaw = _zwMetaC[1];
+          }
+        } catch (_eMetaCsp) {}
+      }
       // https://html.spec.whatwg.org/multipage/dom.html#dom-document-referrer
       // s431（html-semantics M2 切片 431）：aux 上下文（form target=_blank 提交）
       // flags.referrer 预置——noreferrer 导航致 ''（form-submission-target reltester
@@ -8942,6 +8966,116 @@
           _zwFrameSrcDispatchViolation(_fsRoChk.split('\u001f'), 'report');
         }
       }
+    }
+    // 刀spvsmp（script-sample 族 iframe javascript: 腿）：javascript: src CSP 门——
+    // frame-src 导航检查臂上方显式排除 javascript:（导航型 inline 判定归
+    // script-src-elem 链，非 frame-src）。spec：navigate 到 javascript: URL 前跑
+    // 「Should inline behavior be blocked by Content Security Policy?」（CSP3
+    // §should-block-inline——hash 输入＝整条 URL 串含 scheme 前缀，与锚导航面
+    // `__zwCspJsUrlAllowed` 同桥；_r115Src＝src 内容属性原文，IDL setter 反射写
+    // raw 值）。阻止 → 不装载不执行（帧保持既有文档，同 frame-src 阻止臂 cache
+    // 恢复形；load 不派——同臂防护性省略近似）＋violation 元素站派发（target =
+    // iframe 元素——reload 路径 flags.__zwFrameEl 刀fa3 章直取；插入路径
+    // contentWindow getter 首建无章，按 frameKey 反解（`_elKey` handle 形 '@<h>'
+    // 前缀；plain 帧合成键无章 → 缺省 document 站回落）；sample = URL 串原文前
+    // 40 字，宿主按 'report-sample' 预裁——script-sample 腿 3 断言 e.sample =
+    // 完整 src 串、no-opt-in 断言 ''）。放行/无政策恒 '1' → 落既有 no-src 静默
+    // 近似零变化（javascript: 体执行面另族挂账——iframe_javascript_url_* 语料）。
+    // https://w3c.github.io/webappsec-csp/#should-block-inline
+    // https://html.spec.whatwg.org/multipage/browsing-the-web.html#javascript-protocol
+    if (_r115Src && _r115Src.indexOf('javascript:') === 0
+        && typeof globalThis.__zwCspJsUrlAllowed === 'function') {
+      var _jsUrlChk = '1';
+      // 刀jsnav3：门语境＝导航发起文档的政策容器（spec navigate 到 javascript:
+      // URL 继承发起者 policy container）——既有帧的 meta/响应头政策槽优先
+      //（window_location 族子窗 meta 政策），缺省旧形＝主窗政策（桥零参旧形）。
+      var _jsFramePol = '';
+      try {
+        _jsFramePol = (_fsPrev && _fsPrev.doc)
+          ? String(_fsPrev.doc._zwCSPMetaRaw || _fsPrev.doc._zwCSPHttpRaw || '')
+          : '';
+      } catch (_eJsPol) { _jsFramePol = ''; }
+      try {
+        _jsUrlChk = _jsFramePol
+          ? String(globalThis.__zwCspJsUrlAllowed(_r115Src, _jsFramePol))
+          : String(globalThis.__zwCspJsUrlAllowed(_r115Src));
+      } catch (_eJsUrlChk) { _jsUrlChk = '1'; }
+      if (_jsUrlChk !== '1') {
+        if (_fsPrev) {
+          _iframeDocCache[frameKey] = _fsPrev;
+        } else {
+          delete _iframeDocCache[frameKey];
+        }
+        var _jsFrameEl = (flags && flags.__zwFrameEl) || null;
+        var _jsElSel = null, _jsElHdl = null;
+        try { _jsElSel = (_jsFrameEl && _jsFrameEl.__zwSelector) || null; } catch (_eJsSel) { _jsElSel = null; }
+        try { _jsElHdl = (_jsFrameEl && _jsFrameEl.__zwHandle) || null; } catch (_eJsHdl) { _jsElHdl = null; }
+        if (!_jsElSel && !_jsElHdl && String(frameKey).indexOf('@') === 0) {
+          _jsElHdl = String(frameKey).slice(1);
+        }
+        // 刀jsnav3：帧语境 violation target = 被导航 navigable 的活动文档
+        // global（aux 弹窗 listener 挂子窗 window；主文档 doc 站不可达）——
+        // **无元素站**（aux 弹窗语境，reload/首载无 frameEl/'@' key）且既有帧
+        // 窗在场走帧窗站；元素站可达（iframe src=javascript: 語料——e.target
+        // = iframe 元素，listener 挂主窗）维持 AttrSpvFromPacked 元素站旧形
+        // 优先（script-sample 腿钉面回归防线）。
+        if (!_jsElSel && !_jsElHdl && _fsPrev && _fsPrev.win
+            && typeof globalThis.__zw_dispatch_securitypolicyviolation === 'function') {
+          var _jsPk = String(_jsUrlChk).split('\u001f');
+          globalThis.__zw_dispatch_securitypolicyviolation({
+            effectiveDirective: _jsPk[1] || '',
+            originalPolicy: _jsPk[2] || '',
+            blockedURI: _jsPk[3] || '',
+            sample: _jsPk[4] || '',
+            documentURI: (_fsPrev.doc && _fsPrev.doc._zwURL)
+              || (globalThis.location && globalThis.location.href) || '',
+            frameWin: _fsPrev.win,
+            disposition: 'enforce',
+          });
+        } else if (typeof globalThis.__zwAttrSpvFromPacked === 'function') {
+          globalThis.__zwAttrSpvFromPacked(_jsUrlChk, _jsElSel, _jsElHdl);
+        }
+        return _r115Entry;
+      }
+      // 刀jsnav3：javascript: src 放行体执行臂——spec navigate javascript:
+      // protocol：在目标 navigable 活动文档全局求值脚本体；完成值字符串 → 以
+      // 该串为 HTML 源继续导航（文档 URL 保持——s404 object 嵌套核同判读）；
+      // 非字符串/抛错 → 导航静默中止（帧保持既有文档，不派 load）。求值通道 =
+      // R206 形参遮蔽（s404 同形＋opener 参——弹窗体 opener.postMessage/
+      // navigated 回投链；flags.opener = open/锚通道发起窗，reload 子窗通道走
+      // previous.win.opener finish 预置）＋percent-decode（href setter 先经 URL
+      // 解析百分号编码 path，s404 同判）。此前放行落 no-src 静默近似零变化
+      //（window_open/location_href/href_blank javascript: 导航族永挂根因）。
+      // https://html.spec.whatwg.org/multipage/browsing-the-web.html#javascript-protocol
+      var _jsBody3 = _r115Src.replace(/^javascript:/i, '');
+      try { _jsBody3 = decodeURIComponent(_jsBody3); } catch (_eJsDec3) {}
+      var _jsCtx3 = (_fsPrev && _fsPrev.win) ? _fsPrev.win
+        : { opener: (flags && flags.opener != null) ? flags.opener
+            : (globalThis.opener != null ? globalThis.opener : null) };
+      var _jsDoc3 = (_jsCtx3 && _jsCtx3.document) ? _jsCtx3.document
+        : ((_fsPrev && _fsPrev.doc) ? _fsPrev.doc : null);
+      var _jsOpener3 = (flags && flags.opener != null) ? flags.opener
+        : ((_jsCtx3 && _jsCtx3.opener != null) ? _jsCtx3.opener
+          : (globalThis.opener != null ? globalThis.opener : null));
+      var _jsRes3;
+      try {
+        var _jsFn3 = new __zwNativeFunction('window', 'self', 'parent', 'top', 'document',
+          'location', 'navigator', 'history', 'opener',
+          'var eval=globalThis.__zwNativeEval;return eval(' + JSON.stringify(_jsBody3) + ');');
+        _jsRes3 = _jsFn3(_jsCtx3, _jsCtx3, _jsCtx3, _jsCtx3, _jsDoc3,
+          (_jsCtx3 && _jsCtx3.location)
+            || { href: (_fsPrev && _fsPrev.url) || _r115Src },
+          (_jsCtx3 && _jsCtx3.navigator) || globalThis.navigator,
+          (_jsCtx3 && _jsCtx3.history) || globalThis.history,
+          _jsOpener3);
+      } catch (_eJsEv3) { return _r115Entry; }
+      if (typeof _jsRes3 !== 'string') return _r115Entry;
+      // 完成值字符串 → 以该串为 HTML 源 finish 直通（srcdoc 臂同构 wire；
+      // URL 槽保持导航前 URL——previous.url 或 about:blank 初载近似）。
+      var _jsNavUrl3 = (_fsPrev && _fsPrev.url) ? _fsPrev.url : 'about:blank';
+      _zwFinishIframeEntry(_r115Entry, frameKey, _jsNavUrl3,
+        '200\x1fOK\x1fcontent-type\x1etext/html\x1e\x1f' + _jsRes3);
+      return _r115Entry;
     }
     // 刀㊸（wptfyi-dom s10k43）face B：data:/blob: src 先截臂——host `__zw_fetch`
     // 是 http(s) 桥：data:/blob: 落 fetch 分支无 wire 永挂 pending（data 帧
@@ -14778,6 +14912,60 @@
     Object.defineProperty(globalThis.Request, 'length', { value: 1, configurable: true });
     Object.defineProperty(globalThis, 'Request', { writable: true, enumerable: false, configurable: true });
   })();
+  // wptfyi-network idl 刀（2026-12-24）：FetchLaterResult 接口对象形面（idlharness
+  // fetch api ×10）。接口无 [Constructor]：接口对象须过 IsConstructor（普通函数形，
+  // idlharness「must pass IsConstructor check」面）而调用/构造皆同步 TypeError
+  //（「didn't throw TypeError when called as a function/constructor」双面）。
+  //   https://fetch.spec.whatwg.org/#fetchlaterresult
+  // prototype 槽 {w:false,e:false,c:false}（WebIDL 接口原型对象槽形，对称 Headers
+  // 形面刀）；自动 prototype 自带 constructor 回链（{w:true,e:false,c:true}）与
+  // Object.prototype 续接，无需重赋/回填；无 [Unscopable] 成员 → @@unscopables
+  // 必须缺席（idlharness else 臂 assert undefined 面）。
+  globalThis.FetchLaterResult = function FetchLaterResult() {
+    throw new TypeError('Illegal constructor');
+  };
+  Object.defineProperty(globalThis.FetchLaterResult, 'prototype', { writable: false, enumerable: false, configurable: false });
+  Object.defineProperty(globalThis.FetchLaterResult, 'length', { value: 0, configurable: true });
+  Object.defineProperty(globalThis, 'FetchLaterResult', { writable: true, enumerable: false, configurable: true });
+  (function () {
+    var proto = globalThis.FetchLaterResult.prototype;
+    // activated readonly attribute——getter 具名 "get activated"（WebIDL
+    // SetFunctionName 面，对称 Request._zwNamedGet 形）＋品牌门（非 Promise 型
+    // 访问器 wrong this 同步 TypeError，get.call({}) 面；Request.signal 形对称）。
+    var _zwActivatedGetter = function activated() {
+      if (!(this instanceof globalThis.FetchLaterResult)) {
+        throw new TypeError("Failed to get 'activated' on 'FetchLaterResult': receiver is not a FetchLaterResult object");
+      }
+      return this._zwActivated === true;
+    };
+    Object.defineProperty(_zwActivatedGetter, 'name', { value: 'get activated', configurable: true });
+    Object.defineProperty(proto, 'activated', { get: _zwActivatedGetter, enumerable: true, configurable: true });
+    if (typeof Symbol !== 'undefined' && Symbol.toStringTag) {
+      Object.defineProperty(proto, Symbol.toStringTag, { value: 'FetchLaterResult', configurable: true });
+    }
+  })();
+  // window.fetchLater——延后请求注册（spec 核心承诺：注册即返回 FetchLaterResult、
+  // 不立即发起网络）。参数规范化复用 Request 构造器校验面（spec「construct a
+  // Request from input and init」；DeferredRequestInit 未识别成员由 Request 构造器
+  // 忽略）；非 Promise 返回型操作：零参同步 TypeError（idlharness throwOrReject 非
+  // Promise 臂）、wrong this 同步 TypeError（fetch 已拒 Promise 形不适用）。
+  // FIXME(fetch-later-dispatch)：延后记录的激活/销毁派发钩子未实现——引擎文档生命
+  // 周期无激活点，corpus 仅 idlharness 形面无行为判据页。
+  // FIXME(SecureContext)：fetchLater 为 [SecureContext] 成员，非安全上下文应缺席
+  //（runner 语料页恒 https，不设门）。
+  globalThis.fetchLater = function fetchLater(input, init) {
+    if (this !== globalThis && this != null) {
+      throw new TypeError('Illegal invocation');
+    }
+    if (arguments.length === 0) {
+      throw new TypeError("Failed to execute 'fetchLater' on 'Window': 1 argument required, but only 0 present.");
+    }
+    new Request(input, init);
+    return Object.create(globalThis.FetchLaterResult.prototype, { _zwActivated: { value: false } });
+  };
+  // length 1（input 必选、init 可选——签名无默认值形自然 length 2，须强制
+  // minOverloadLength 面；对称 fetch defineProperty 形）。
+  Object.defineProperty(globalThis.fetchLater, 'length', { value: 1, configurable: true });
   // wptfyi-network idl 刀（2026-12-19）：Body mixin 原型方法（对称 Response 块）——
   // 此前实例 own 闭包形随构造器迁出（R2982 语义不变），具名函数形满足 idlharness op
   // name/length 断言；promise 型操作 receiver 品牌门直返已拒 Promise。
@@ -16981,6 +17169,35 @@
     }
     return { x: 0, y: 0, w: 0, h: 0 };
   }
+  // OPTIMIZATION（bilibili 装载轮，tick 采样 `_io_rectFromSel` ~13% 为执行期最大
+  // 浏览器侧切片）：IO 一次派发的全部 target rect 一次 host 往返读——派发微任务内
+  // 无 DOM 变更（entries 在循环后统一投递 callback），同 turn 布局不可变，批量与
+  // 逐项读恒等。宿主缺批量回调（进程内 webview / mock 单读）或批量调用抛错时逐项
+  // 回落（语义同旧行为零回归）。
+  function _io_rectFromSelBatch(identities) {
+    var n = identities.length;
+    var out = new Array(n);
+    var batchFn = globalThis.__zw_getBoundingClientRect_batch;
+    if (typeof batchFn !== 'function') {
+      for (var i = 0; i < n; i++) out[i] = _io_rectFromSel(identities[i]);
+      return out;
+    }
+    try {
+      var parts = String(batchFn(identities.join('\u001f'))).split('\u001f');
+      for (var j = 0; j < n; j++) {
+        var s = parts[j] || '';
+        if (s.indexOf(',') >= 0) {
+          var q = s.split(',');
+          out[j] = { x: +q[0], y: +q[1], w: +q[2], h: +q[3] };
+        } else {
+          out[j] = { x: 0, y: 0, w: 0, h: 0 };
+        }
+      }
+    } catch (_e) {
+      for (var k = 0; k < n; k++) out[k] = _io_rectFromSel(identities[k]);
+    }
+    return out;
+  }
   function _io_intersect(a, b) {
     var x0 = Math.max(a.x, b.x), y0 = Math.max(a.y, b.y);
     var x1 = Math.min(a.x + a.w, b.x + b.w), y1 = Math.min(a.y + a.h, b.y + b.h);
@@ -17084,11 +17301,17 @@
       return this._rootMargins.map(function(m) { return m.val + (m.pct ? '%' : 'px'); }).join(' ');
     }, enumerable: true, configurable: true });
   // 计算单个 target 的 intersection 数据（rect / ratio / isIntersecting）。
-  globalThis.IntersectionObserver.prototype._compute = function(id) {
+  // OPTIMIZATION：`_rootBase` 由 `_schedule` 每次派发预读一次传入——旧实现每 target
+  // 重读 root rect（rootSel 时逐 target 付一次 gBCR host 往返；默认 root 时逐元素
+  // innerWidth/innerHeight 读）。同一派发微任务内 DOM/布局不可变，root rect 恒同值。
+  // `_targetBase` 同款（bilibili 装载轮）：`_schedule` 批量预读全部 target rect 传入
+  //（`_io_rectFromSelBatch`，见 `_schedule` 注），undefined 时回落单读（直调兼容面）。
+  globalThis.IntersectionObserver.prototype._compute = function(id, _rootBase, _targetBase) {
     var t = this._targets[id];
     if (!t) return null;
     var sel = t.proxy.__zwSelector;
-    var rootRect = this._rootSel
+    var rootRect = _rootBase !== undefined ? _rootBase
+      : this._rootSel
       ? _io_rectFromSel(this._rootSel)
       : { x: 0, y: 0, w: globalThis.innerWidth | 0, h: globalThis.innerHeight | 0 };
     // root == target（event-loop-spec M1 切片 3c）：spec skip-to-step-11 臂——intersection
@@ -17102,7 +17325,8 @@
     // R2966：rootMargin 展开/收缩 root rect（% 按 root 自身维度）。零 margin（默认）原样。
     rootRect = _io_applyRootMargin(rootRect, this._rootMargins);
     // path A：sel 空（createElement 元素）时用 handle，host 查 handle→selector map 解析。
-    var targetRect = _io_rectFromSel(sel || t.proxy.__zwHandle);
+    // `_targetBase` 预读 rect 传入时直用（批量读产物，同 turn 恒等）；undefined 单读。
+    var targetRect = _targetBase !== undefined ? _targetBase : _io_rectFromSel(sel || t.proxy.__zwHandle);
     var inter = _io_intersect(targetRect, rootRect);
     var targetArea = targetRect.w * targetRect.h;
     var ratio = targetArea > 0 ? (inter.w * inter.h) / targetArea : 0;
@@ -17137,7 +17361,17 @@
     var self = this;
     _defer(function() {
       self._scheduled = false;
-      var entries = [];
+      // OPTIMIZATION：root rect 每派发预读一次（同微任务内 DOM/布局不可变），逐
+      // target 传入 `_compute`——旧实现每 target 一次 gBCR/innerWidth 读。
+      var _ioRootBase = self._rootSel
+        ? _io_rectFromSel(self._rootSel)
+        : { x: 0, y: 0, w: globalThis.innerWidth | 0, h: globalThis.innerHeight | 0 };
+      // OPTIMIZATION（bilibili 装载轮）：target rect 批量预读——第一相收集通过文档
+      // 门的目标身份（与 `_compute` 内 `sel || handle` 同式），一次 host 往返取全部
+      // rect（`_io_rectFromSelBatch`，宿主缺批量回调自动逐项回落）；第二相按预读
+      // rect 计算。同微任务内 DOM/布局不可变 → 批量与逐项读恒等。
+      var _ioIds = [];
+      var _ioIdsValid = [];
       for (var id in self._targets) {
         var _t = self._targets[id];
         // 非主文档 target 跳过（event-loop-spec M1 切片 3 收尾）：spec 无渲染更新的
@@ -17147,10 +17381,17 @@
         var _od = null;
         try { _od = _t.proxy.ownerDocument; } catch (_eOd) {}
         if (_od && _od !== globalThis.document) continue;
-        var c = self._compute(id);
+        _ioIds.push(_t.proxy.__zwSelector || _t.proxy.__zwHandle);
+        _ioIdsValid.push(id);
+      }
+      var _ioRects = _io_rectFromSelBatch(_ioIds);
+      var entries = [];
+      for (var _vi = 0; _vi < _ioIdsValid.length; _vi++) {
+        var _id2 = _ioIdsValid[_vi];
+        var c = self._compute(_id2, _ioRootBase, _ioRects[_vi]);
         if (!c) continue;
         var index = self._thresholdIndex(c.ratio, c.isIntersecting);
-        if (self._crossed(id, index, c.isIntersecting)) {
+        if (self._crossed(_id2, index, c.isIntersecting)) {
           entries.push({
             time: 0,
             target: c.target,
@@ -17161,7 +17402,7 @@
             isIntersecting: c.isIntersecting,
             toJSON: function() { return this; }
           });
-          self._lastState[id] = { index: index, intersecting: c.isIntersecting };
+          self._lastState[_id2] = { index: index, intersecting: c.isIntersecting };
         }
       }
       if (entries.length > 0) {
@@ -23709,6 +23950,11 @@
     var hdl = !sel && elt && elt.__zwHandle;
     var hasHost = sel && typeof __zw_get_computed_style === 'function';
     var query = function(prop) {
+      if (pseudoElt && typeof globalThis.__zwPseudoAnimQuery === 'function') {
+        var _zwPav = null;
+        try { _zwPav = globalThis.__zwPseudoAnimQuery(elt, sel, hdl, pseudoElt, prop); } catch (_ePav) { _zwPav = null; }
+        if (_zwPav !== null && _zwPav !== undefined && _zwPav !== '') return _zwPav;
+      }
       // s377：::backdrop 伪元素的 overlay 恒 'none'（UA 不授予 backdrop top layer
       // 资格，dialog-overlay 两子测 ::backdrop 断言钉面）。
       if (isBackdropPseudo && prop === 'overlay') return 'none';

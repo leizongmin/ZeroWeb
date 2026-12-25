@@ -1132,6 +1132,15 @@ pub fn render_via_webview_to_framebuffer_with_base(
     // R-t2qq 返修 F2：adopted 线程局部 case 覆盖尾清（webview 路径与 engine-direct 同
     // 口径——load_html 在调用线程同步渲染，本案值已消费）。
     zero_engine::js_dom_bridge::set_active_adopted_css_render_override(None);
+    // canvas / SVG / iframe 栅格像素不在 HTML 图片表里，须从 WebView 暂存注入。
+    {
+        let mut cache = image_cache.lock().unwrap_or_else(|e| e.into_inner());
+        for (key, width, height, rgba, _) in webview.pending_canvas_images() {
+            if let Ok(data) = ImageData::from_rgba(rgba.clone(), *width, *height) {
+                cache.insert_with_key(ImageKey::new(*key), data);
+            }
+        }
+    }
 
     let mut glyph_cache = GlyphCache::new(1024);
     render_full_scene(

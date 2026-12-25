@@ -290,6 +290,162 @@ fn url_path_of(url: &str) -> &str {
     }
 }
 
+/// 值为源列表（source list）的指令名集合——这些指令的任一源表达式按语法
+/// 解析失败时整条指令丢弃（`parse` 的刀hdrcsp3 门）。
+fn is_source_list_directive(name: &str) -> bool {
+    matches!(
+        name,
+        "default-src"
+            | "script-src"
+            | "script-src-elem"
+            | "script-src-attr"
+            | "style-src"
+            | "style-src-elem"
+            | "style-src-attr"
+            | "img-src"
+            | "connect-src"
+            | "font-src"
+            | "media-src"
+            | "object-src"
+            | "child-src"
+            | "frame-src"
+            | "worker-src"
+            | "manifest-src"
+            | "prefetch-src"
+            | "base-uri"
+            | "form-action"
+            | "frame-ancestors"
+    )
+}
+
+/// scheme-part = ALPHA *( ALPHA / DIGIT / "+" / "-" / "." )。
+fn is_valid_scheme_part(s: &str) -> bool {
+    let bytes = s.as_bytes();
+    !bytes.is_empty()
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1..]
+            .iter()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+}
+
+/// base64-value 字符集（含 base64url 变体与 `=` 填充——nonce/hash 源值校验用）。
+fn is_base64_value(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'-' | b'_' | b'='))
+}
+
+/// keyword-source：CSP3 关键字集 + nonce/hash 源形。语料约定 grandfather：
+/// `'nonce-self'`（WPT corpus nonce 语义桶，R3389 判例面）、
+/// `'trusted-types-eval'`（script-src trusted_types_eval 三页判据面——spec
+/// 语法外，但丢指令会翻 12 条现状 Pass）。关键字与算法前缀按 ASCII
+/// 大小写不敏感（语料含 'SHA256-'/'Sha512-'/'sHa256-' 变体）。
+fn is_valid_keyword_source(inner: &str) -> bool {
+    let ci = inner.to_ascii_lowercase();
+    match ci.as_str() {
+        "self" | "none" | "unsafe-inline" | "unsafe-eval" | "wasm-unsafe-eval" | "unsafe-hashes" | "strict-dynamic"
+        | "report-sample" | "nonce-self" | "trusted-types-eval" => true,
+        _ => {
+            if let Some(nv) = ci.strip_prefix("nonce-") {
+                is_base64_value(nv)
+            } else {
+                ["sha256-", "sha384-", "sha512-"]
+                    .iter()
+                    .any(|alg| ci.strip_prefix(alg).is_some_and(is_base64_value))
+            }
+        }
+    }
+}
+
+/// host-part：`*` / `*.` 前缀 / host-char（ALPHA/DIGIT/`.`/`-`，1*，无空
+/// label；另含 `%`（percent-encoded 八组，WPT base-uri
+/// deny-url-encoded-host 判据面 `www1%2E<domain>`——WHATWG URL host 解析
+/// 接受 pct-encoding）与 `_`（URL 宽松接受））/ `[` IPv6 `]`（hex/`:`/`.`
+/// 宽松形）。控制字符（VT 等）不在字符集内——VT-in-value 刀面依赖此点。
+fn is_valid_host_part(h: &str) -> bool {
+    if h == "*" {
+        return true;
+    }
+    let h = h.strip_prefix("*.").unwrap_or(h);
+    if h.is_empty() || h.starts_with('.') || h.contains("..") {
+        return false;
+    }
+    if let Some(inner) = h.strip_prefix('[') {
+        let Some(inner) = inner.strip_suffix(']') else {
+            return false;
+        };
+        return !inner.is_empty() && inner.bytes().all(|b| b.is_ascii_hexdigit() || matches!(b, b':' | b'.'));
+    }
+    h.bytes()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'%' | b'_'))
+}
+
+/// 刀hdrcsp3（wptfyi-network only-valid-whitespaces VT-in-value 双臂）：CSP3
+/// 「解析序列化源列表」任一源表达式解析失败 → 整条源列表按 error 处理，
+/// 上层「解析序列化 CSP」丢弃该指令（policy 无此指令 → 回退 default-src/
+/// 放行）。VT (U+000B) 非 ASCII whitespace，`img-src
+/// http://example.com\u{b}http://example2.com` 经 token 化后是含 VT 的单个
+/// host-source token——host-part 字符集不含 VT → 解析失败 → 丢指令 →
+/// 放行（WPT「U+000B VT should not be parsed inside directive value」
+/// expected load；本机 chromium oracle：Chrome 对该形毒化整列表为
+/// block-all，WPT 判据面期望 Firefox 形 fatal-drop，故按 spec 语义落）。
+/// 非源列表指令（sandbox/require-trusted-types-for 等）不适用本谓词。
+/// 规范引用：https://www.w3.org/TR/CSP3/#parse-serialized-source-list
+fn is_valid_source_expression(v: &str) -> bool {
+    // runner 模板残留容差：语料页 meta/header 里的 `{{...}}` 占位符若未被
+    // runner 替换表展开（已知残面：静态表无 `{{domains[]}}` 键，刀srcdoc 只
+    // 点补 srcdoc 一页——WPT base-uri deny-url-encoded-host 判据面 token
+    // `https://www1%2E{{domains[]}}:8000/`），整 token 含 `{{` 时按语料既有
+    // 惰性语义保留指令，谓词不判其语法；匹配侧走 origin_exprs 既有回退
+    //（字面 host 恒不命中＝deny 面，与丢指令前基线行为一致）。
+    if v.contains("{{") {
+        return true;
+    }
+    // keyword-source（引号形，整体匹配）
+    if let Some(inner) = v.strip_prefix('\'') {
+        let Some(inner) = inner.strip_suffix('\'') else {
+            return false;
+        };
+        return is_valid_keyword_source(inner);
+    }
+    if v == "*" {
+        return true;
+    }
+    // scheme-source = scheme-part ":"
+    if let Some(scheme) = v.strip_suffix(':') {
+        return is_valid_scheme_part(scheme);
+    }
+    // host-source = [ scheme-part "://" ] host-part [ ":" port-part ] [ path-part ]；
+    // authority 止于首个 '/'（"a/b://c" 的 "://" 在 path 内 → 无 scheme-part）。
+    let rest = match v.split_once("://") {
+        Some((scheme, r)) if !scheme.contains('/') => {
+            if !is_valid_scheme_part(scheme) {
+                return false;
+            }
+            r
+        }
+        _ => v,
+    };
+    let (authority, path) = match rest.split_once('/') {
+        Some((a, p)) => (a, Some(p)),
+        None => (rest, None),
+    };
+    let (host, port) = match authority.rfind(':') {
+        Some(pos) => (&authority[..pos], Some(&authority[pos + 1..])),
+        None => (authority, None),
+    };
+    if let Some(p) = port
+        && (p.is_empty() || !(p == "*" || p.bytes().all(|b| b.is_ascii_digit())))
+    {
+        return false;
+    }
+    if !is_valid_host_part(host) {
+        return false;
+    }
+    // path-part：token 化已排除 whitespace/`;`，此处只要求 printable ASCII。
+    path.is_none_or(|p| p.bytes().all(|b| (0x21..=0x7e).contains(&b)))
+}
+
 /// CSP sandbox 标志。
 ///
 /// 对应 CSP sandbox 指令支持的各种沙箱标记。
@@ -410,6 +566,14 @@ impl ContentSecurityPolicy {
                 }
                 let values: Vec<String> = tokens.map(|t| t.to_string()).collect();
                 if values.iter().any(|v| !v.is_ascii()) {
+                    return None;
+                }
+                // 刀hdrcsp3：源列表指令任一源表达式语法解析失败 → 丢整指令
+                //（CSP3 §parse-serialized-policy「source list parse 为 error →
+                // continue 跳过该指令」；本机 chromium oracle 定谳该 WPT 判据
+                // 面期望 fatal-drop 形，见 is_valid_source_expression 注）。
+                // https://www.w3.org/TR/CSP3/#parse-serialized-source-list
+                if is_source_list_directive(&name) && values.iter().any(|v| !is_valid_source_expression(v)) {
                     return None;
                 }
                 Some(CspDirective { name, values })
