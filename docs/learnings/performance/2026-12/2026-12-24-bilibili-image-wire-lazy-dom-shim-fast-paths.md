@@ -649,3 +649,8 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **段形状**：seg0 [47-2068ms] 146 ticks/96% rust（renderer bootstrap + shim 装载，轻忙 7%）→ seg1 [2068-4088ms] **仅 5 ticks（连接/网络空窗 ~2s）** → seg2 [4088-6108ms] 274 ticks/81% native（导航开始 + 网络 + HTML parse）→ **seg3 [6108-8128ms] 838 ticks 峰值 + seg4 [8128-10149ms] 873 ticks 峰值（bundle 执行主段，43% 忙度：页面 JS baseline IC 密集 + rust wire 处理）** → seg5 [10149-12169ms] 336 ticks（`_zwDecodeBytesPrefix`/`_zw_utf8_decode_state` settle 资源 decode）→ seg6/7 递减 settle 尾。
 - **load 关键路径钉段**：load 事件 ≈ 导航（seg2 起点 ~4100ms epoch）+ ~4000ms ≈ seg3/4 边界——**bundle 执行段（seg3+seg4，1711 ticks）确认为 load 窗主体**，构成 = 页面 JS 执行（IC 密集 baseline）+ rust wire 处理。bootstrap 段（seg0）轻忙非大头；网络空窗 seg1 ~2s 与既有「网络 0.5s + 连接 setup」一致（renderer isolate 先于导航创建）。
 - **决策含义**：三块结构性构成中，**bundle 执行（页面 JS + GC + wire）主导 load 窗**；io_rect/query 域（settle 窗更重）不在 load 关键路径前列——结构性投资优先级应为 ①bundle/GC 域 ②解析器 ③布局读域（settle/交互收益为主）。段级证据入档供路径定夺。
+## 追加：JHD P2 收口——bilibili 真页影子等价抽样 PASS（2026-12-25）
+
+- **抽样**（真页 ZW_JHD=1 影子并存形态，bench_cdp 11s 协议 + CDP evaluate 三面对比）：**elements JHD 2262 = shim 2262（0% 差）**；id 身份抽样 **14/14 全命中**（shim `[id]` 枚举前 30 → JHD getElementById 对位）；title 文本匹配 ✓（25/25 字符）。loadMs 4237（影子并存零行为影响确认——页面完整渲染，snapshots elements=2260 与影子计数同源量级）。
+- **域状态**：D0 内核/D1 树写（双树物化）/D2 attributes/D3 查询（本地走查）/D4 text+HTML（双 parse 物化）五域落地，钉测 8/8；dom-bench 直字段读 0.6ms（RFC §8 <20ms 标尺达成，~300x 收敛）。
+- **P3 前瞻**：events/CE/MO 域（D5-D7）——页面事件派发面是 flip 前最大缺口；ZW_JHD 视角 flip 评估仍需 D5+ 域覆盖与多窗 A/B（RFC §6.1 P5）。
