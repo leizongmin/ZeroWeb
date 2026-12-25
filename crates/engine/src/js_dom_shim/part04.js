@@ -9081,10 +9081,11 @@
                   var _sivER = _sivSelf.getBoundingClientRect ? _sivSelf.getBoundingClientRect() : null;
                   if (_sivSR && _sivER) {
                     var _sivVH = Number(_sivP.clientHeight) || Number(_sivSR.height) || vh;
-                    var _sivBase = Number(_sivP.scrollTop) || 0;
-                    var _sivTop = _sivBase + (_sivER.top - _sivSR.top);
-                    if (block === 'end') _sivTop = _sivBase + (_sivER.bottom - _sivSR.bottom);
-                    else if (block === 'center') _sivTop = _sivBase + (_sivER.top - _sivSR.top) - _sivVH / 2 + (_sivER.height || 0) / 2;
+                    // shim 的 getBoundingClientRect 为未叠加 scrollTop 的静态布局坐标，
+                    // 直接以内容坐标换算目标 scrollTop，不再叠加当前滚动量。
+                    var _sivTop = (_sivER.top - _sivSR.top);
+                    if (block === 'end') _sivTop = (_sivER.bottom - _sivSR.bottom);
+                    else if (block === 'center') _sivTop = (_sivER.top - _sivSR.top) - _sivVH / 2 + (_sivER.height || 0) / 2;
                     if (_sivTop < 0) _sivTop = 0;
                     _sivP.scrollTop = _sivTop;
                     _sivScrolled = true;
