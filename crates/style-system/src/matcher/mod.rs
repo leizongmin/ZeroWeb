@@ -4534,24 +4534,37 @@ fn uh_census_hit(key: (u8, u64)) {
     }
 }
 
-/// impl-010 键级跳过：本代探测闭包（key → 是否收集候选）。compute_styles
-/// 入口安装、作用域结束自动拆除（Guard Drop）；未安装 = 全探测（旧行为）。
+/// impl-010 keyed skip probe data for this generation: (skip-set, observed-key)
+/// snapshot. Installed at compute_styles entry (Rc shared), dropped at scope
+/// end; absent = full probing (old behavior). Direct HashSet contains lookup --
+/// no dynamic Fn dispatch on the probe hot path.
+type UhProbeData = (std::collections::HashSet<(u8, u64)>, Option<(u8, u64)>);
 thread_local! {
-    static UH_PROBE: std::cell::RefCell<Option<std::rc::Rc<dyn Fn((u8, u64)) -> bool>>> =
+    static UH_PROBE: std::cell::RefCell<Option<std::rc::Rc<UhProbeData>>> =
         const { std::cell::RefCell::new(None) };
 }
 
 pub(crate) struct UhProbeGuard;
 
-pub(crate) fn install_uh_probe(f: std::rc::Rc<dyn Fn((u8, u64)) -> bool>) -> UhProbeGuard {
-    UH_PROBE.with(|c| *c.borrow_mut() = Some(std::rc::Rc::clone(&f)));
+pub(crate) fn install_uh_probe(
+    skipped: std::rc::Rc<std::collections::HashSet<(u8, u64)>>,
+    obs: std::rc::Rc<Option<(u8, u64)>>,
+) -> UhProbeGuard {
+    UH_PROBE.with(|c| {
+        *c.borrow_mut() = Some(std::rc::Rc::new(((*skipped).clone(), (*obs).clone())));
+    });
     UhProbeGuard
 }
 
 fn uh_probing(key: (u8, u64)) -> bool {
-    UH_PROBE.with(|c| c.borrow().as_ref().map(|f| f(key)).unwrap_or(true))
+    UH_PROBE.with(|c| {
+        if let Some(data) = c.borrow().as_ref() {
+            !data.0.contains(&key) || data.1 == Some(key)
+        } else {
+            true
+        }
+    })
 }
-
 fn push_selector_bucket(b: &mut RuleListBuckets, selector: &Selector, pair: (usize, usize)) -> u8 {
     if selector_never_matches(selector) {
         return B_OTHER;

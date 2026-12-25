@@ -1011,11 +1011,7 @@ impl StyleSystem {
         // impl-010 键级跳过：处理上一代 UH_CENSUS 并安装本代探测闭包（skipped
         // 键不采集候选，观察键放回）——walk 判定量按白费键压缩。
         let (uh_skipped, uh_obs) = self.uh_process_and_rotate();
-        let uh_skipped = std::rc::Rc::new(uh_skipped);
-        let uh_obs = uh_obs;
-        let _uh_guard = matcher::install_uh_probe(std::rc::Rc::new(move |key| {
-            !uh_skipped.contains(&key) || uh_obs == Some(key)
-        }));
+        let _uh_guard = matcher::install_uh_probe(std::rc::Rc::new(uh_skipped), std::rc::Rc::new(uh_obs));
         self.container_context_active = stylesheets_require_container_context(stylesheets)
             || shadow_scopes
                 .iter()
