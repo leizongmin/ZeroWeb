@@ -56697,7 +56697,22 @@ return e;
           if (!(_gaExp && Object.prototype.hasOwnProperty.call(_gaExp, 'getAttribute'))) {
             var _gaNel = (sel && sel.length) ? globalThis.__zwNativeElFor(sel) : null;
             if (_gaNel) {
-              return function (name) { return _gaNel.getAttribute(name); };
+              // 刀r2929-fix：身份属性（id/name）不路由 native——RFC §5.1 B-0：id/name
+              // 是身份属性（shim 补偿链权威，attr-fresh 视图排除 id/name 重放；native
+              // id accessor 快照读在 pending/换代窗回落快照前值）。s81 k257 交叉核对
+              // 把 proxy getAttribute('id') 当页面权威真值——路由 native 后换代窗快照
+              // 失真即误杀 base 命中（renderer_js_worker_range_mutation_ops_r2929
+              // getElementById null 根因）。wrapper 内身份属性回落 wire 直读（与 .id
+              // 属性臂同链——shim 权威 latest-wins）；其余属性照走 native。
+              return function (name) {
+                var ln = String(name).toLowerCase();
+                if (ln === 'id' || ln === 'name') {
+                  return handle
+                    ? __zw_get_attr_handle(handle, ln)
+                    : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, ln) : __zw_get_attr(sel, ln));
+                }
+                return _gaNel.getAttribute(name);
+              };
             }
           }
         }

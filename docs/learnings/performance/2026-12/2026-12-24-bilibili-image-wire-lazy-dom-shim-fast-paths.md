@@ -629,3 +629,10 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **实验陷阱**：首脚本前挂 hook 被 context 生命周期清空（`__flipLog`=undefined；T9 首文档快照免等待 + bootstrap 异步窗），实验需锚点在快照 apply 稳定后。
 - **决策**：按「行为回归不带病交付」回退默认关（opt-in 复原）。flip 面（S-C.3 className 臂 + S-A.2' getAttribute 臂）保留，`ZW_NATIVE_ROUTE=1` 可复测。重 land 前置：闭合 shim 查询层与 route 装载的交互根因（怀疑 queryBody/attr 表 cache 在 route ON 装载期的失效时序；或 pending world 未 drain 队列与 flip 臂的元素记账冲突）。
 - **生产影响评估**：回归流程（未 drain 手工 apply + 同 context 快照换代）是测试形态；生产 renderer 每 batch drain + 逐帧 publish。bilibili 真页 A/B 6 样本 route ON 无功能性破坏迹象（渲染/674 elements/pinia 有效）——但真页粗粒度校验不能证明无隐性查询 miss，重 land 需先闭合根因。
+## 追加：r2929 根因闭合 + 修复落地 + route ON A/B 复测否定（2026-12-25）
+
+- **根因链闭合**（门级插桩 part06 getElementById + part05 s81 + part03 flip arm）：gEBI 主查 `__zw_query_match('[id="dc"]')` host 命中（M=true）→ s81 门 `_zwIdConViolated`：`_zwIdCurOfSel` lw 原始读 = "dc"（host 真值正常），但 k257 交叉核对取 **proxy getAttribute('id')（经 S-A.2' flip arm → native accessor）= null** → k257 以 proxy 读覆写 cur=null → `null !== 'dc'` violated → base 命中误杀。native accessor 此刻返 null 的机制：快照换代（SetDomSnapshot → defer_dom_source_refresh 惰性）+ 未 drain pending 队列窗内，native id 读（快照语义）与 shim 补偿链权威（k257 设计假设 proxy 读=页面可见真值=shim latest-wins）打架——flip arm 让 proxy 读变成 native 快照读，超出了 RFC §5.1 B-0「id/name 身份属性由 shim 补偿链权威」边界。
+- **修复**（flip arm wrapper，part03）：身份属性（id/name）不路由 native——wrapper 内回落 wire 直读（与 .id 属性臂同链：handle → `__zw_get_attr_handle`，sel → `__zw_get_attr_lw`）；其余属性照走 native。route OFF 时 flip 条件假零影响（结构保证）。className 臂不动（k257 只交叉核对 id）。
+- **验证**：r2929 route ON 通过；renderer 双态（ON/OFF）各 15F 与漂移基线逐项一致（零新回归）；engine native_route 钉测 6/6；engine 全量 106F（animation 系 8F 双态完全一致=远端 web-animations 提交漂移，与本刀无关）。
+- **A/B 复测否定**：修复后两批交错 A/B（4+4 对，fresh profile）**-1.1s 不可复现**——批1 OFF 中位 4500ms / ON 4430ms（-70ms），批2 OFF 4048ms / ON 4177ms（+129ms），ON 无优势。**§6.5 首轮 -1106ms 判定为单窗环境伪效应**（上轮 ON 样本异常集中 ±17ms + 两态窗位相关；交错设计不能对抗整窗同步漂移）。教训：单窗 A/B 的「远超散布带」结论必须跨窗复测才能采信。
+- **定谳**：route ON 保持 opt-in（=1），flip 面功能可用（r2929 已修）；默认 on 的重 land 无 A/B 论据支撑。className flip 每读 ~220ns 的微观节省在真页 loadMs 不可见——读税份额低于散布带，与 §5.2/§5.3 synthetic 否证结论一致（生产真页 A/B 亦然）。

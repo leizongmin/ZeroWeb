@@ -185,6 +185,8 @@ page: el.someUnmigratedProp
 
 **回退（2026-12-25 后续）**：默认 on flip（652d155c9）被 renderer_js_worker_range_mutation_ops_r2929 回归否决——route ON + Range 变异 + 未 drain 快照换代下 getElementById/querySelector 对变异元素 miss（native/wire 面已证健康，shim 查询层交互根因待闭合，全量证据见学习文档同日条目）。已回退 opt-in；§6.5 的 A/B 收敛数据仍有效，重 land 前置为该根因修复。
 
+**复测否定（2026-12-25 再后续，根因修复后）**：根因闭合（s81/k257 门见 §6.5a）并修复后，同批交错 A/B 复测 **-1.1s 不可复现**——批1 4 对 OFF 中位 4500ms / ON 4430ms（-70ms），批2 4 对 OFF 4048ms / ON 4177ms（+129ms），均在散布带内且 ON 略慢。§6.5 首轮 -1106ms 判定为**单窗环境伪效应**（ON 样本异常集中 ±17ms + OFF/ON 窗位相关，不可对抗整窗同步漂移）。className flip 臂的每读 ~220ns 微观节省在真页 loadMs 上不可见（读税占装载窗份额低于散布带）。**重 land 默认 on 的 A/B 前置不成立**——route ON 保持 opt-in（=1），修复让 flip 面功能可用；未来若重评需多窗（≥3 个不同时段）× 交错设计。
+
 **限制**：仅 className 读走 flip（getAttribute 泛化面由本地属性表服务无增益）。id 读仍走 wire。text 域未接入。
 
 
