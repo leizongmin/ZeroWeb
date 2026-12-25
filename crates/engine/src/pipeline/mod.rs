@@ -2440,6 +2440,23 @@ impl RenderPipeline {
         Vec<(u64, u32, u32, Vec<u8>)>,
         Vec<PaintAnimationScope>,
     )> {
+        self.incremental_paint_inner(doc, stylesheets, dirty_rect, false)
+    }
+
+    /// `paint_full_document`：缓存视口重绘要发布完整文档图元，不能只画当前视口。
+    /// 浏览器滚动和 compositor 都按文档坐标消费这份快照。
+    /// https://drafts.csswg.org/cssom-view/#scrolling
+    fn incremental_paint_inner(
+        &mut self,
+        doc: &Document,
+        stylesheets: &[Stylesheet],
+        dirty_rect: Rect,
+        paint_full_document: bool,
+    ) -> Option<(
+        RenderPrimitives,
+        Vec<(u64, u32, u32, Vec<u8>)>,
+        Vec<PaintAnimationScope>,
+    )> {
         // 计算样式（全量——本路径无变更节点上下文；存 cached_styles 供 mutation
         // 增量路径作 base）
         self.style_system
@@ -2470,7 +2487,7 @@ impl RenderPipeline {
         });
         self.invalidate_hit_test_cache();
 
-        // 仅绘制脏区域内的节点
+        // 默认只绘制脏区域内的节点；缓存视口重绘走完整文档绘制。
         let mut painter = Painter::new();
         painter.skip_indicators = self.skip_indicators;
         painter.image_sizes.clone_from(&self.image_sizes);
@@ -2505,13 +2522,29 @@ impl RenderPipeline {
         {
             painter.set_compositor_animation_channels(ExportedAnimationSet::channels_from_declarations(declarations));
         }
-        painter.paint_in_rect(&layout_result.root, &styles, &dirty_rect, Some(doc));
-        let canvas_images = painter.canvas_images.clone();
-        let animation_scopes = painter.take_animation_scopes();
-        Some((painter.into_primitives(), canvas_images, animation_scopes))
+        if paint_full_document {
+            // 与 render_html 相同：剔除矩形高度扩到完整文档，滚动后仍能画到视口外内容。
+            let viewport = paint_cull_viewport(self.viewport_width, self.viewport_height, &layout_result.root);
+            painter.paint(&layout_result.root, &styles, Some(doc));
+            let canvas_images = painter.canvas_images.clone();
+            let mut animation_scopes = painter.take_animation_scopes();
+            let mut primitives = painter.into_primitives();
+            let _ = primitives
+                .cull_invisible_with_scopes(viewport, self.compositor_animations.then_some(&mut animation_scopes));
+            Some((primitives, canvas_images, animation_scopes))
+        } else {
+            painter.paint_in_rect(&layout_result.root, &styles, &dirty_rect, Some(doc));
+            let canvas_images = painter.canvas_images.clone();
+            let animation_scopes = painter.take_animation_scopes();
+            Some((painter.into_primitives(), canvas_images, animation_scopes))
+        }
     }
 
-    /// 在已有 DOM 缓存上重绘整个视口（resize 等场景，走 `incremental_paint`）。
+    /// 在已有 DOM 缓存上重绘（resize、iframe 落定、运行时图片补表等）。
+    ///
+    /// 发布完整文档图元，不只当前视口。浏览器滚动与 compositor 按文档坐标平移
+    /// 这份快照；只画视口会在滚动中变成空白，停下后再一次全量绘制才恢复。
+    /// https://drafts.csswg.org/cssom-view/#scrolling
     pub fn repaint_cached_viewport(&mut self, css: &str) -> Option<RenderResult> {
         let total_start = Instant::now();
         let doc_rc = self.cached_doc.take()?;
@@ -2538,7 +2571,7 @@ impl RenderPipeline {
         self.layout_engine.set_print_horizontal_margins(m_left, m_right);
         let (primitives, canvas_images, animation_scopes) = {
             let doc = doc_rc.borrow();
-            self.incremental_paint(&doc, &stylesheets, dirty)?
+            self.incremental_paint_inner(&doc, &stylesheets, dirty, true)?
         };
         self.cached_stylesheets = stylesheets;
         self.cached_doc = Some(doc_rc);
