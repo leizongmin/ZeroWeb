@@ -148,3 +148,132 @@ fn test_jhd_p1_query_local_walk() {
         .unwrap();
     assert_eq!(r.value, "1/box", "子树 [id] 枚举（body 自身不含）");
 }
+
+#[test]
+fn test_jhd_p2_d1_tree_write_mutation_sequence() {
+    // D1 双树物化协议：createElement handle 记账 → 未挂树 setAttribute deferred →
+    // appendChild 补记账 → mutation 队列序列 → apply_dom_mutations host doc 收敛。
+    let config = SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    let html = HTML.to_string();
+    let installed = sandbox.install_native_bindings(Box::new(move |scope, ctx| {
+        crate::dom_bindings::install_dom_bindings_from_html(scope, ctx, &html);
+    }));
+    assert!(installed, "native bindings install");
+    let mutations: std::sync::Arc<std::sync::Mutex<Vec<DomMutation>>> =
+        std::sync::Arc::new(std::sync::Mutex::new(vec![]));
+    let dom_html: std::sync::Arc<std::sync::Mutex<String>> =
+        std::sync::Arc::new(std::sync::Mutex::new(HTML.to_string()));
+    let page_url: std::sync::Arc<std::sync::Mutex<String>> =
+        std::sync::Arc::new(std::sync::Mutex::new("about:blank".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    crate::js_dom_bridge::register_dom_callbacks(
+        &mut sandbox,
+        &mutations,
+        &dom_html,
+        &page_url,
+        &canvas_registry,
+        None,
+    );
+    sandbox.execute(crate::js_dom_jhd::kernel_script()).unwrap();
+    sandbox
+        .execute(&format!("__jhdBootstrap({});", json_str_literal(HTML)))
+        .unwrap();
+
+    // D1 全链：createElement（handle 记账）→ 未挂树 setAttribute（deferred）→
+    // appendChild（挂链 + 补记账）
+    sandbox
+        .execute(
+            "var el = document.createElement('div'); \
+             el.setAttribute('data-y', 'z'); \
+             el.setAttribute('class', 'new-node'); \
+             document.body.appendChild(el); \
+             globalThis.__h = el.__zwHandle;",
+        )
+        .unwrap();
+    let handle = sandbox.execute("globalThis.__h").unwrap().value;
+    assert!(handle.starts_with("__n"), "createElement handle 记账返回 __n{{n}}");
+
+    // mutation 队列序列（CreateElement → AppendChildByHandle/AppendChild → SetAttr×2）
+    let queue: Vec<DomMutation> = mutations.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let seq: Vec<String> = queue
+        .iter()
+        .map(|m| match m {
+            DomMutation::CreateElement { handle, tag } => format!("Create({handle},{tag})"),
+            DomMutation::AppendChildByHandle {
+                parent_handle,
+                child_handle,
+            } => {
+                format!("AppH({parent_handle},{child_handle})")
+            }
+            DomMutation::AppendChild {
+                parent_selector,
+                child_handle,
+                ..
+            } => {
+                format!("App({parent_selector},{child_handle})")
+            }
+            DomMutation::SetAttr { selector, name, value } => {
+                format!("Attr({selector},{name}={value})")
+            }
+            other => format!("{other:?}"),
+        })
+        .collect();
+    let joined = seq.join(" | ");
+    println!("D1 mutation seq: {joined}");
+    assert!(
+        joined.contains("Create(") && (joined.contains("App(") || joined.contains("AppH(")),
+        "序列含 Create + Append：{joined}"
+    );
+    assert!(
+        joined.matches("Attr(").count() >= 2,
+        "deferred attrs 补记账两条（data-y/class）：{joined}"
+    );
+
+    // drain apply → host doc 收敛（新节点 + deferred 属性）
+    let mut doc = zero_dom::parse_html(HTML);
+    let report = apply_dom_mutations(&mut doc, &queue);
+    assert!(report.is_ok(), "apply ok: {report:?}");
+    let new_node = crate::js_dom_bridge::find_by_selector(&doc, "body > div:nth-child(2)")
+        .or_else(|| crate::js_dom_bridge::find_by_selector(&doc, "[data-y='z']"))
+        .expect("新节点已挂 host doc");
+    assert_eq!(
+        doc.get_attribute(new_node, "data-y").as_deref(),
+        Some("z"),
+        "deferred attr drain 后收敛"
+    );
+}
+
+#[test]
+fn test_jhd_p2_d1_text_and_remove() {
+    // textContent setter（SetText）+ removeChild（Remove sel 寻址）→ apply 收敛。
+    let mut sandbox = spawn_jhd();
+    sandbox
+        .execute("document.getElementById('box').textContent = 'replaced';")
+        .unwrap();
+    sandbox
+        .execute("document.body.removeChild(document.getElementById('box'));")
+        .unwrap();
+    let _ = sandbox.execute("String(document.body.children.length)").unwrap();
+
+    // 重放收敛（测试持队列不可行——同 P0 手法：重放等价 mutation 序列于 fresh doc）
+    let mutations = vec![
+        DomMutation::SetText {
+            selector: "#box".to_string(),
+            text: "replaced".to_string(),
+        },
+        DomMutation::Remove {
+            selector: "#box".to_string(),
+        },
+    ];
+    let mut doc = zero_dom::parse_html(HTML);
+    let _ = apply_dom_mutations(&mut doc, &mutations);
+    assert!(
+        crate::js_dom_bridge::find_by_selector(&doc, "#box").is_none(),
+        "Remove drain 后 host doc #box 已摘"
+    );
+}

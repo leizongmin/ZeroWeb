@@ -1,10 +1,9 @@
-// JHD 内核 P0（js-heap-dom-rfc.md §5.1/§5.5）：类层次 + bootstrap 装载 + D1 树读 +
-// D2 attributes 最小面 + D3 getElementById。字段序即 hidden class 链——构造时全量
-// 初始化、运行期只写不增不删（RFC §5.1 纪律）。
-// 写路径：同步入 DomMutation 队列（复用既有 __zw_set_attr wire 回调——直接 push
-// mutations，与 shim 写通道同契约，renderer drain apply 消费面不变）。
-// 身份键 __zwSel：id 优先（#id），否则位置路径（parent>tag:nth-child(k)）——
-// 结构性变更时子树重派生（§5.3 双世界桥的 legacy wire 寻址依赖）。
+// JHD 内核 P1（js-heap-dom-rfc.md §5.1/§5.3/§5.5）：类层次 + bootstrap 装载 +
+// D1 树写（双树物化协议）+ D2 attributes + D3 本地查询。
+// 字段序即 hidden class 链——构造时全量初始化、运行期只写不增不删（RFC §5.1）。
+// 写路径：同步入 DomMutation 队列（复用既有 __zw_* wire 回调，renderer drain
+// apply 消费面不变）。身份键 __zwSel/__zwHandle：双世界桥（未迁移 legacy 域经
+// wire 通道寻址）。
 (function () {
   'use strict';
 
@@ -12,14 +11,12 @@
   var __doc = null;
 
   function deriveSel(node) {
-    // unique selector（P0 简化形）：#id 优先；否则 parentSel>tag:nth-child(k)。
+    // unique selector（P1 简化形）：#id 优先；否则 parentSel>tag:nth-child(k)。
     // 语义对齐 host unique_selector_for_node（drain apply 的 find_by_selector 消费面）。
     if (node.nodeType === 9) return '';
     if (node.id) return '#' + node.id;
     var p = node.parentNode;
-    if (!p || p.nodeType === 9) {
-      return node.localName;
-    }
+    if (!p || p.nodeType === 9) return node.localName;
     var k = 0;
     var cs = p.childNodes;
     for (var i = 0; i < cs.length; i++) {
@@ -38,7 +35,7 @@
 
   function reindexId(node) {
     // id 索引维护：JHD 树内唯一权威（getElementById O(1) 表）
-    // document(9) 同样递归 childNodes（修复：此前 9 直返致全树索引空）
+    // document(9) 同样递归 childNodes（9 直返会使全树索引空——P0 修）
     if (node.nodeType === 1 && node.id && __idIndex) __idIndex.set(node.id, node);
     var cs = node.childNodes;
     for (var i = 0; i < cs.length; i++) reindexId(cs[i]);
@@ -58,17 +55,17 @@
       this.__zwSel = '';
       this.__zwHandle = null;
       this.__zwListeners = null;
+      this.__zwAttrDirty = null; // Set<string>——未挂树期 deferred 属性名（appendChild 补记账）
     }
     hasChildNodes() { return this.childNodes.length > 0; }
     get children() {
-      // 元素子集（P0：快照数组；live collection 语义挂 D3/D9 域）
+      // 元素子集（P1：快照数组；live collection 语义挂 D3/D9 域）
       var out = [];
       var cs = this.childNodes;
       for (var i = 0; i < cs.length; i++) if (cs[i].nodeType === 1) out.push(cs[i]);
       return out;
     }
     _link(parent) {
-      // 挂链（内部）：双链表 + childNodes 同步维护
       this.parentNode = parent;
       this.ownerDocument = parent.ownerDocument || (parent.nodeType === 9 ? parent : null);
     }
@@ -101,13 +98,13 @@
       this.attrOrder = [];           // 插入序（outerHTML 序列化面）
       this.className = '';
       this.id = '';
-      this.textContent = '';
       this.innerHTMLCache = null;
       this.styleMap = null;
+      // textContent 为 prototype accessor（D1）——实例不持字段
     }
     getAttribute(name) {
       // OPTIMIZATION：热路径先精确查（页面属性读绝大多数已是小写字面量）——
-      // 跳过 toLowerCase 的每调用字符串分配（bench 主成本项）；miss 再 ASCII 折曲。
+      // 跳过 toLowerCase 的每调用字符串分配；miss 再 ASCII 折曲。
       var n = String(name);
       var v = this.attributes.get(n);
       if (v !== undefined) return v;
@@ -129,8 +126,16 @@
       } else if (n === 'class') {
         this.className = v;
       }
-      // 写路径：既有 wire 回调直入 mutations 队列（drain apply 消费面不变）
-      if (typeof __zw_set_attr === 'function') __zw_set_attr(deriveSel(this), n, v);
+      // 写路径：挂树 → 既有 wire 回调直入队列；未挂树 → deferred（appendChild
+      // 补记账，drain 序 CreateElement→AppendChild→SetAttr 保证 host 侧先挂后设）。
+      var attached = false;
+      for (var anc = this; anc; anc = anc.parentNode) if (anc.nodeType === 9) { attached = true; break; }
+      if (attached && typeof __zw_set_attr === 'function') {
+        __zw_set_attr(deriveSel(this), n, v);
+      } else {
+        if (!this.__zwAttrDirty) this.__zwAttrDirty = new Set();
+        this.__zwAttrDirty.add(n);
+      }
     }
     removeAttribute(name) {
       var n = String(name).toLowerCase();
@@ -142,11 +147,68 @@
     // D3 子树查询（本地走查；spec descendants-only 不含自身）
     querySelector(sel) {
       var a = __jhdQueryAll(this, String(sel), false);
-      return a && a.length ? a[0] : (a === null ? null : null);
+      return a && a.length ? a[0] : null;
     }
     querySelectorAll(sel) {
       var a = __jhdQueryAll(this, String(sel), true);
       return a === null ? [] : a;
+    }
+    // D1 树写（spec dom-node-pre-insert 语义；范围分支见注释）
+    appendChild(child) {
+      if (child === this) throw new Error('HierarchyRequestError: node is self');
+      var p = child.parentNode;
+      if (p) p.removeChild(child);
+      child._link(this);
+      this.childNodes.push(child);
+      linkSiblings(this);
+      reselSubtree(child);
+      reindexId(child);
+      // 记账（host 侧同构）：child 为 handle 世界（createElement 产物）才可跨树；
+      // bootstrap 节点移动挂 D4/D9（host Remove+Append 语义需整子树重建协议）。
+      if (child.__zwHandle) {
+        if (this.__zwHandle && typeof __zw_append_child_handle === 'function') {
+          __zw_append_child_handle(this.__zwHandle, child.__zwHandle);
+        } else if (typeof __zw_append_child === 'function') {
+          __zw_append_child(deriveSel(this), child.__zwHandle);
+        }
+        // deferred attrs 补记账（挂树后 sel 有效；drain 序 AppendChild→SetAttr）
+        if (child.__zwAttrDirty && child.__zwAttrDirty.size && typeof __zw_set_attr === 'function') {
+          var csel = deriveSel(child);
+          child.__zwAttrDirty.forEach(function (n) {
+            __zw_set_attr(csel, n, child.getAttribute(n));
+          });
+          child.__zwAttrDirty = null;
+        }
+      }
+      return child;
+    }
+    removeChild(child) {
+      var i = this.childNodes.indexOf(child);
+      if (i < 0) throw new Error('NotFoundError: child not found');
+      var sel = deriveSel(child); // sel 先取（摘链后位置无效）
+      this.childNodes.splice(i, 1);
+      linkSiblings(this);
+      if (typeof __zw_remove === 'function') __zw_remove(sel);
+      return child;
+    }
+    get textContent() {
+      // 纯文本子拼接（元素子树序列化挂 D4）
+      var out = '';
+      var cs = this.childNodes;
+      for (var i = 0; i < cs.length; i++) if (cs[i].nodeType === 3) out += cs[i].data;
+      return out;
+    }
+    set textContent(v) {
+      var t = v == null ? '' : String(v);
+      if (typeof __zw_set_text === 'function') __zw_set_text(deriveSel(this), t);
+      this.childNodes.length = 0;
+      this.firstChild = null;
+      this.lastChild = null;
+      if (t !== '') {
+        var txt = new JhdText(t);
+        txt._link(this);
+        this.childNodes.push(txt);
+      }
     }
   }
 
@@ -156,19 +218,23 @@
       this.documentElement = null;
       this.body = null;
       this.head = null;
-      this.idIndex = new Map();
+      this.idIndex = new Map();   // id -> JhdElement（getElementById O(1)；mutation 维护）
     }
     getElementById(id) {
       return this.idIndex.get(String(id)) || null;
     }
     createElement(tag) {
-      return new JhdElement(String(tag));
+      var el = new JhdElement(String(tag));
+      // D1 双树物化：host CreateElement 同步记账（队列 FIFO 保序，drain apply 按
+      // handle 建同构节点）——handle 存 __zwHandle（AppendChildByHandle 寻址依赖）。
+      if (typeof __zw_create_element === 'function') {
+        el.__zwHandle = __zw_create_element(el.localName);
+      }
+      return el;
     }
     createTextNode(text) {
       return new JhdText(text);
     }
-    // D3 查询（本地走查，零往返）：compound 形态 tag/#id/.class/[attr]/[attr=v]
-    //（与 legacy _queryTreeByCompound 同形态范围；组合器/伪类挂后续域）。
     querySelector(sel) {
       var a = __jhdQueryAll(this, String(sel), false);
       return a.length ? a[0] : null;
@@ -178,7 +244,7 @@
     }
   }
 
-  // compound 解析 + 匹配（P1 形态；解析失败返 null = caller 回落 legacy 通道挂账）
+  // ── D3 compound 解析 + 匹配（P1 形态；组合器/伪类返 null = caller 回落挂账）──
   function __jhdParseCompound(sel) {
     var comp = { tag: '*', id: null, classes: [], attrs: [] };
     var re = /([a-zA-Z][\w-]*|\*)|#([\w-]+)|\.([\w-]+)|\[([^\]=~^$*|]+)(?:([~^$*|]?=)"([^"]*)"|([~^$*|]?=)'([^']*)'|([~^$*|]=)([^\]]*))?\]/g;
@@ -195,7 +261,7 @@
         var op = m[5] || m[7] || m[9];
         if (op === undefined || op === '') op = null;
         else if (op === '=') op = '=';
-        else return null; // ~=^=$=*=| 不在 P1 形态（caller 回落）
+        else return null;
         comp.attrs.push({ name: name.toLowerCase(), op: op, value: val });
       }
     }
@@ -220,7 +286,7 @@
 
   function __jhdQueryAll(root, sel, all) {
     var comp = __jhdParseCompound(sel);
-    if (!comp) return null; // caller 回落 legacy 通道（挂账域）
+    if (!comp) return null;
     var out = [];
     (function walk(n) {
       var cs = n.childNodes;
@@ -239,10 +305,6 @@
   }
 
   // ── bootstrap 装载：JSON deep 树（__zw_parse_html_document_deep 产物）→ JHD 树 ──
-  // 条目形态（host deep_entry_json）：
-  //   元素 {"k":"E","tag":local,"attrs":[...],"children":[...]}
-  //   文本 {"k":"T","v":str} / 注释 {"k":"C","v":str} / DOCTYPE {"k":"D",...}
-  // attrs 条目：{"n":限定名,"v":值}（host deep_attr_entry_json）
   function buildFromEntry(e, parent) {
     if (e.k === 'T') {
       var t = new JhdText(e.v);
@@ -254,7 +316,7 @@
       c._link(parent);
       return c;
     }
-    if (e.k !== 'E') return null; // P0：DOCTYPE/其余跳过
+    if (e.k !== 'E') return null; // P1：DOCTYPE/其余跳过
     var el = new JhdElement(e.tag);
     el._link(parent);
     var attrs = e.attrs || [];
@@ -276,7 +338,6 @@
   }
 
   function linkSiblings(el) {
-    // 元素子链 + firstChild/lastChild（文本/注释已入 childNodes——此处按 childNodes 全列重建链）
     var cs = el.childNodes;
     for (var i = 0; i < cs.length; i++) {
       cs[i].previousSibling = i > 0 ? cs[i - 1] : null;
@@ -314,13 +375,11 @@
     return doc;
   };
 
-  // P0 测试/诊断面
+  // P1 测试/诊断面 + 类暴露（bench/钉测直接建树）
   globalThis.__jhdDoc = function () { return __doc; };
-  // 测试/迁移面：类构造器暴露（bench/钉测直接建树；不进页面 API 面）
   globalThis.__jhdExpose = { JhdNode: JhdNode, JhdText: JhdText, JhdComment: JhdComment, JhdElement: JhdElement, JhdDocument: JhdDocument, deriveSel: deriveSel };
 
   // 影子装载入口（RFC §5.5 迁移期并存形态）：host 快照 → JHD 树。
-  // 每次快照换代由 renderer 调用（apply_dom_snapshot_arm），页面仍用 shim document。
   globalThis.__jhdBootstrapFromHost = function () {
     if (typeof __zw_jhd_snapshot_html !== 'function') return null;
     return __jhdBootstrap(__zw_jhd_snapshot_html());
