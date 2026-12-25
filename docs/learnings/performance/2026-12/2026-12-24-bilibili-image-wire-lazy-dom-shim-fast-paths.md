@@ -700,3 +700,11 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **A 路线（wire 减负）最终判定**：①纯读类（12 万次）——JHD flip 已覆盖（本地字段）；②parse_url 缓存——同批判别回退（无收益略负）；③canvas_op——必要负载（降级）。**wire 面无可低成本削减的冗余**——三窗定谳（rust 管线成本为必要处理成本）得到攻击面普查的独立印证。
 - **loadMs 收敛的最终路径判定（session 级定谳）**：差距 ~3.3s 的本体 = ①页面 bundle 执行（3MB JS——段级分解 1.6s）②网络（抓取 0.5s+连接空窗 ~2s）③Rust 管线必要成本（html5ever 12%/布局/渲染）。DOM 层与 wire 层均已系统性排除（JHD 三窗 + wire 普查）。**剩余收敛 = 管线级工程（阶段 3：渲染/网络）或产品级接受**——均为用户级决策，非单轮可推进项。
 - **Session 遗产清单（可复用资产）**：测量基建（prof 段级/gc-share/pipeline-share/wire-census/同批还原对照法）、JHD 架构基座（D0-D8+CE/MO，opt-in 可演进）、钉测 15 枚、wire census 攻击面清单、三窗 A/B 纪律模板。
+## 追加：flip 分离后真形态 A/B 窗 2——真 JHD document 劣化 +457ms（远超散布带，初判负收益）（2026-12-25）
+
+- **形态澄清（关键）**：旧三窗「JHD 组」实测为 shim document + JHD 影子开销的**混合形态**（分离前 ZW_JHD=1 时 kernel 先设 document→shim 后装覆盖→页面实际用 shim document 概率高）——**旧三窗数据作废**。分离修复（f3f3c826d）后 `ZW_JHD=1+ZW_JHD_FLIP=1` 才是真 flip 形态（页面 document = JhdDocument）。
+- **分离后窗 2 A/B**（同批交错 4 SHIM + 4 FLIP）：SHIM 中位 **4798ms**（4750-4833）vs FLIP 中位 **5255ms**（4782-5506，8456 离群剔除后）——**Δ+457ms 显著劣化**（远超 ±150ms 散布带）。当前时段整体较三窗基线慢 ~500ms（环境漂移，SHIM 组同步印证——判别有效）。
+- **劣化机理**：真 JHD document 下 bilibili 页面运行于精简行为面——布局读 stub（gBCR 零矩形）触发页面懒加载/布局观察的 fallback 链、D9 长尾 API 缺口的异常开销、行为差异降级链——**JHD 精简面在真实重页上的运行成本超过 wire 消除的节省**（wire 消除省 JS 调用开销 ~几十 ms，行为面缺口成本 ~500ms 量级）。
+- **flip 效应定谳修订**：真 flip 形态**负收益 -457ms**（初判，窗 3 复测待不同时段）。flip 生产决策从「缓行」升级为「否定（有定量负收益）」。
+- **JHD 价值最终重定位（二次修正）**：JHD 微观红利（300x）仅存在于**纯读密集微场景**；真实重页（bilibili 2260 元素+框架）上行为面缺口的运行成本反超。**JHD 作为生产 DOM 的路线在 bilibili 场景定谳为不经济**——保留 opt-in 架构基座（轻页/嵌入式场景资产）。
+- **loadMs 收敛结论维持**：B 归因（rust 管线 70%）+ 本轮（真 flip 负收益）——收敛路径确认 = 阶段 3 管线深化（渲染/网络）或接受现状。用户级决策仍开放。
