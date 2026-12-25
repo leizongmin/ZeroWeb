@@ -171,6 +171,14 @@ impl Document {
             .collect()
     }
 
+    /// 刀k553：(host, shadow root) 配对清单——`shadow_roots` 映射全量（插入序，
+    /// HashMap 迭代序不保证稳定；调用方按 selector 化输出，顺序无关）。供 engine
+    /// DPU 收集面 `__zw_shadow_root_host_sels`：shadow 树内 template[for] 的
+    /// light 收集域盲、walk 下探面依赖惰性镜像触发时序，改由 host 选择器直取。
+    pub fn shadow_root_host_pairs(&self) -> Vec<(NodeId, NodeId)> {
+        self.shadow_roots.iter().map(|(h, s)| (*h, *s)).collect()
+    }
+
     /// s168：shadow 包含的选择器查询——light 域先查（复用封装版 [`Self::query_selector`]），
     /// miss 后逐 shadow root 子树查询（rooting 在 shadow root 上，封装门不剪根自身）。
     /// 嵌套 shadow（shadow 树内再 attach）不在本遍历面（FIXME 级联切片）。

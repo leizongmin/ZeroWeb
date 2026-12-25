@@ -232,12 +232,27 @@
         return _state;
       }
       if (_dpuTplFast !== '1') {
+        var _dpuQallMiss = false;
         try {
-          if (!String(__zw_query_all('template') || '')) {
+          _dpuQallMiss = !String(__zw_query_all('template') || '');
+        } catch (_eDpuFastTpl) { _dpuQallMiss = false; }
+        // 刀k553（wptfyi-html）：light 视图查询对 shadow 树内 template[for]
+        // 盲（R2928 封装面）——qall 空≠无模板，问原生 shadow 包含存在性兜底
+        //（__zw_has_template_shadow 三值）；'0' 才短路，'1'/native 缺席落完整
+        // walk（shadowMode='all' 下探面可达 shadow 内模板）。
+        // https://github.com/WICG/declarative-partial-updates
+        if (_dpuQallMiss) {
+          var _dpuSRTpl = '';
+          try {
+            if (typeof __zw_has_template_shadow === 'function') {
+              _dpuSRTpl = String(__zw_has_template_shadow() || '');
+            }
+          } catch (_eDpuSrTpl) { _dpuSRTpl = ''; }
+          if (_dpuSRTpl === '0') {
             _state = { collected: true, list: [] };
             return _state;
           }
-        } catch (_eDpuFastTpl) {}
+        }
       }
     }
     // 快速路径：无任何 <template> 元素时不存在可应用的 declarative partial
@@ -250,8 +265,19 @@
       templates = null;
     }
     if (templates && templates.length === 0) {
-      _state = { collected: true, list: [] };
-      return _state;
+      // 刀k553（wptfyi-html）：light gETB 空≠无模板——shadow 树内 template[for]
+      // 不入 light 收集域，问原生 shadow 包含存在性（三值）后再裁决短路。
+      // https://github.com/WICG/declarative-partial-updates
+      var _dpuSrTpl2 = '';
+      try {
+        if (typeof __zw_has_template_shadow === 'function') {
+          _dpuSrTpl2 = String(__zw_has_template_shadow() || '');
+        }
+      } catch (_eDpuSrTpl2) { _dpuSrTpl2 = ''; }
+      if (_dpuSrTpl2 !== '1') {
+        _state = { collected: true, list: [] };
+        return _state;
+      }
     }
     var counter = 0;
     var list = [];
@@ -283,6 +309,65 @@
       if (!conn) return;
       list.push(nd);
     }, 'all', null);
+    // 刀k553（wptfyi-html）：shadow 树内 template[for] 直取补列——light 收集域
+    //（gETB + walk 'all' 下探）对 shadow 树盲/依赖 R2928 惰性镜像触发时序
+    //（zz-k553-probe5/6 半镜像两态皆漏；scoped 臂全链可达 probe7 实证）。问引擎
+    // shadow root 登记面取宿主唯一选择器，页面查询域拿 host → shadowRoot →
+    // querySelector('template[for]') 补列（过滤门同 walk cb：for 非空、无
+    // sanitize 属性、未消费、connected——shadow 内模板 isConnected=true 探针2
+    // 实证；indexOf 去重防 walk 触发面偶达双计）。FIXME: shadow 模板补列在
+    // light 之后，light+shadow 混排页的 doc 序与 spec 解析序可能错位（语料
+    // 无混排钉面）。
+    // https://github.com/WICG/declarative-partial-updates
+    var _dpuSrs = '';
+    try {
+      if (typeof __zw_shadow_root_host_sels === 'function') {
+        _dpuSrs = String(__zw_shadow_root_host_sels() || '');
+      }
+    } catch (_eDpuSrs) { _dpuSrs = ''; }
+    if (_dpuSrs) {
+      var _dpuSra = _dpuSrs.split('\x1f');
+      for (var _dpuSri = 0; _dpuSri < _dpuSra.length; _dpuSri++) {
+        var _dpuSel = _dpuSra[_dpuSri];
+        if (!_dpuSel) continue;
+        var _dpuHost = null;
+        try { _dpuHost = doc.querySelector(_dpuSel); } catch (_eDpuHq) { _dpuHost = null; }
+        if (!_dpuHost) continue;
+        var _dpuR = null;
+        try { _dpuR = _dpuHost.shadowRoot; } catch (_eDpuRg) { _dpuR = null; }
+        if (!_dpuR) continue;
+        // 镜像触发先行（k303 收集面同款 '*' 全查——R2928 惰性构建填直读面；
+        // 后续 _dpuApplyOne 的 _dpuScopeRoot/_dpuFindTarget walk 直读
+        // sr.childNodes，查询面供位不回填——zz-k553-probe8 tq=1 而 walk 直读
+        // 0 的分裂面）。
+        try { _dpuR.querySelectorAll('*'); } catch (_eDpuMir2) {}
+        var _dpuTl = null;
+        try { _dpuTl = _dpuR.querySelectorAll('template[for]'); } catch (_eDpuTq) { _dpuTl = null; }
+        if (!_dpuTl || !_dpuTl.length) continue;
+        for (var _dpuTli = 0; _dpuTli < _dpuTl.length; _dpuTli++) {
+          var _dpuTpl = _dpuTl[_dpuTli];
+          var _dpuDup = false;
+          for (var _dpuDli = 0; _dpuDli < list.length; _dpuDli++) {
+            if (list[_dpuDli] === _dpuTpl) { _dpuDup = true; break; }
+          }
+          if (_dpuDup) continue;
+          try { _dpuTpl.__zwDpuOrd = counter++; } catch (_eDpuOrd2) {}
+          var _dpuTf = null;
+          try { _dpuTf = _dpuTpl.getAttribute('for'); } catch (_eDpuTf2) { _dpuTf = null; }
+          if (_dpuTf == null || _dpuTf === '') continue;
+          var _dpuTsan = null;
+          try { _dpuTsan = _dpuTpl.getAttribute('sanitize'); } catch (_eDpuTsan2) { _dpuTsan = null; }
+          if (_dpuTsan != null) continue;
+          var _dpuTdone = false;
+          try { _dpuTdone = _dpuTpl.__zwDpuConsumed === true; } catch (_eDpuTdone2) {}
+          if (_dpuTdone) continue;
+          var _dpuTconn = true;
+          try { _dpuTconn = _dpuTpl.isConnected !== false; } catch (_eDpuTconn2) {}
+          if (!_dpuTconn) continue;
+          list.push(_dpuTpl);
+        }
+      }
+    }
     return _state;
   }
 
