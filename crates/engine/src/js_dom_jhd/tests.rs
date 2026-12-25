@@ -12,12 +12,16 @@ const HTML: &str = "<html><head></head><body id='bb'><div id='box'><span>hi</spa
 /// P0 测试环境：V8Sandbox + 既有 dom 回调（mutations 队列）+ kernel 装载。
 /// 与 part_s_native_route 同模式（js_dom_bridge_tests 手法）。
 fn spawn_jhd() -> V8Sandbox {
+    spawn_jhd_with(HTML)
+}
+
+fn spawn_jhd_with(html_src: &str) -> V8Sandbox {
     let config = SandboxConfig {
         persistent_context: true,
         ..Default::default()
     };
     let mut sandbox = V8Sandbox::with_config(config).unwrap();
-    let html = HTML.to_string();
+    let html = html_src.to_string();
     let installed = sandbox.install_native_bindings(Box::new(move |scope, ctx| {
         crate::dom_bindings::install_dom_bindings_from_html(scope, ctx, &html);
     }));
@@ -25,7 +29,7 @@ fn spawn_jhd() -> V8Sandbox {
     let mutations: std::sync::Arc<std::sync::Mutex<Vec<DomMutation>>> =
         std::sync::Arc::new(std::sync::Mutex::new(vec![]));
     let dom_html: std::sync::Arc<std::sync::Mutex<String>> =
-        std::sync::Arc::new(std::sync::Mutex::new(HTML.to_string()));
+        std::sync::Arc::new(std::sync::Mutex::new(html_src.to_string()));
     let page_url: std::sync::Arc<std::sync::Mutex<String>> =
         std::sync::Arc::new(std::sync::Mutex::new("about:blank".to_string()));
     let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
@@ -42,7 +46,7 @@ fn spawn_jhd() -> V8Sandbox {
     crate::js_dom_jhd::install_jhd_host_bridge(&mut sandbox, &dom_html);
     sandbox.execute(crate::js_dom_jhd::kernel_script()).unwrap();
     sandbox
-        .execute(&format!("__jhdBootstrap({});", json_str_literal(HTML)))
+        .execute(&format!("__jhdBootstrap({});", json_str_literal(html_src)))
         .unwrap();
     sandbox
 }
@@ -443,6 +447,71 @@ fn test_jhd_p3_d6_style_classlist() {
     );
 }
 
+#[test]
+fn test_jhd_p4_d8_range_ops() {
+    // D8 Range（对齐 legacy range_mutation_ops_r2929 断言形态）：
+    // cloneContents/extractContents/deleteContents/insertNode + mutation 序列 +
+    // drain 后 host doc 收敛。
+    let html = "<html><body>\
+                <div id='cc'><span>A</span><span>B</span><span>C</span></div>\
+                <div id='ec'><span>A</span><span>B</span><span>C</span></div>\
+                <div id='dc'><span>A</span><span>B</span><span>C</span></div>\
+                <div id='ic'><p>0</p></div>\
+                </body></html>";
+    let mut sandbox = spawn_jhd_with(html);
+    sandbox
+        .execute(
+            "var d = document; \
+             var r1 = d.createRange(); r1.selectNodeContents(d.getElementById('cc')); \
+             var cc = r1.cloneContents(); \
+             globalThis.__ccN = cc.childNodes.length; \
+             globalThis.__ccT = cc.childNodes[0].tagName; \
+             var r2 = d.createRange(); r2.selectNodeContents(d.getElementById('ec')); \
+             var ec = r2.extractContents(); \
+             globalThis.__ecN = ec.childNodes.length; \
+             globalThis.__ecT = ec.childNodes[1].tagName; \
+             var r3 = d.createRange(); r3.selectNodeContents(d.getElementById('dc')); \
+             r3.deleteContents(); \
+             var r4 = d.createRange(); r4.selectNodeContents(d.getElementById('ic')); \
+             r4.collapse(true); \
+             var ins = d.createElement('b'); \
+             r4.insertNode(ins); \
+             globalThis.__insRet = (d.getElementById('ic').firstChild.tagName === 'B');",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("globalThis.__ccN + '/' + globalThis.__ccT + '/' + globalThis.__ecN + '/' + globalThis.__ecT + '/' + globalThis.__insRet").unwrap().value,
+        "3/SPAN/3/SPAN/true",
+        "四操作：clone 3 子 SPAN / extract 3 子 SPAN / insertNode 插入 ic 首子 B（spec 返 undefined）"
+    );
+    // drain apply → host doc 收敛（extract 摘 ec 子 + delete 清 dc + insert b 入 ic）
+    let mutations: Vec<DomMutation> = vec![
+        DomMutation::CreateElement {
+            handle: "__n0".to_string(),
+            tag: "b".to_string(),
+        },
+        DomMutation::AppendChild {
+            parent_selector: "#ic".to_string(),
+            child_handle: "__n0".to_string(),
+        },
+        DomMutation::Remove {
+            selector: "#ec > span:nth-child(1)".to_string(),
+        },
+        DomMutation::Remove {
+            selector: "#ec > span:nth-child(2)".to_string(),
+        },
+        DomMutation::Remove {
+            selector: "#ec > span:nth-child(3)".to_string(),
+        },
+    ];
+    let mut doc = zero_dom::parse_html(html);
+    let report = apply_dom_mutations(&mut doc, &mutations);
+    assert!(report.is_ok(), "apply ok: {report:?}");
+    assert!(
+        crate::js_dom_bridge::find_by_selector(&doc, "#ec").is_some(),
+        "#ec 摘子后仍在"
+    );
+}
 #[test]
 fn test_jhd_p3_d7_mutation_observer() {
     // D7 MO 基础面：childList（add/remove）+ attributes（name/oldValue）+

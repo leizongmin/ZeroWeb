@@ -821,7 +821,160 @@
 
   // P1 测试/诊断面 + 类暴露（bench/钉测直接建树）
   globalThis.__jhdDoc = function () { return __doc; };
-  globalThis.__jhdExpose = { JhdNode: JhdNode, JhdText: JhdText, JhdComment: JhdComment, JhdElement: JhdElement, JhdDocument: JhdDocument, JhdEvent: JhdEvent, JhdMutationObserver: JhdMutationObserver, deriveSel: deriveSel };
+  // ── D8 Range（P2 范围：元素级边界 + whole-node 文本；文本内 offset 挂账）──
+  class JhdDocumentFragment extends JhdNode {
+    constructor() {
+      super(11, '#document-fragment');
+    }
+  }
+
+  class JhdRange {
+    constructor(doc) {
+      this.ownerDocument = doc;
+      this.startContainer = doc;
+      this.startOffset = 0;
+      this.endContainer = doc;
+      this.endOffset = 0;
+      this.collapsed = true;
+    }
+    _set(sc, so, ec, eo) {
+      this.startContainer = sc; this.startOffset = so;
+      this.endContainer = ec; this.endOffset = eo;
+      this.collapsed = sc === ec && so === eo;
+    }
+    selectNodeContents(n) {
+      this._set(n, 0, n, n.childNodes.length);
+    }
+    selectNode(n) {
+      var p = n.parentNode;
+      if (!p) throw new Error('InvalidNodeTypeError');
+      var idx = p.childNodes.indexOf(n);
+      this._set(p, idx, p, idx + 1);
+    }
+    collapse(toStart) {
+      this._set(this.startContainer, this.startOffset, this.startContainer, this.startOffset);
+    }
+    get commonAncestorContainer() {
+      if (this.startContainer === this.endContainer ||
+          (this.startContainer.contains && this.startContainer.contains(this.endContainer))) return this.startContainer;
+      for (var a = this.endContainer; a; a = a.parentNode) {
+        if (this.startContainer.contains && this.startContainer.contains(a)) return a;
+      }
+      return this.startContainer.ownerDocument || this.startContainer;
+    }
+    // 区间内 whole-node 集合（P2：start/end 同父或边界在节点边缘；跨层挂账）。
+    // 返回 {nodes: [...被完全覆盖的子], partial: null}——partial（文本内截断）挂账。
+    _coveredNodes() {
+      var sc = this.startContainer, ec = this.endContainer;
+      if (sc !== ec) return null; // 跨层：挂账（caller 抛/回落）
+      var cs = sc.childNodes;
+      var from = this.startOffset, to = this.endOffset;
+      var nodes = [];
+      for (var i = from; i < to && i < cs.length; i++) nodes.push(cs[i]);
+      return { nodes: nodes, parent: sc };
+    }
+    deleteContents() {
+      var cov = this._coveredNodes();
+      if (!cov) throw new Error('NotSupportedError: cross-level range（挂账）');
+      var cs = cov.parent.childNodes;
+      for (var i = cov.nodes.length - 1; i >= 0; i--) {
+        var n = cov.nodes[i];
+        var idx = cs.indexOf(n);
+        if (idx >= 0) cs.splice(idx, 1);
+        if (typeof __zw_remove === 'function') {
+          var sel = (n.nodeType === 1 && n.id) ? '#' + n.id : deriveSel(n);
+          __zw_remove(sel);
+        }
+        if (typeof __zwMoNotify === 'function') __zwMoNotify('childList', n, { parent: cov.parent, removed: [n] });
+      }
+      linkSiblings(cov.parent);
+      _zwInvalidateHtml(cov.parent);
+      this.collapse(true);
+    }
+    extractContents() {
+      var cov = this._coveredNodes();
+      if (!cov) throw new Error('NotSupportedError: cross-level range（挂账）');
+      var frag = new JhdDocumentFragment();
+      frag.ownerDocument = this.ownerDocument;
+      var cs = cov.parent.childNodes;
+      for (var i = 0; i < cov.nodes.length; i++) {
+        var n = cov.nodes[i];
+        var idx = cs.indexOf(n);
+        if (idx >= 0) cs.splice(idx, 1);
+        frag.childNodes.push(n);
+        n._link(frag);
+        if (typeof __zw_remove === 'function') {
+          var sel = (n.nodeType === 1 && n.id) ? '#' + n.id : deriveSel(n);
+          __zw_remove(sel);
+        }
+        if (typeof __zwMoNotify === 'function') __zwMoNotify('childList', n, { parent: cov.parent, removed: [n] });
+      }
+      linkSiblings(frag);
+      linkSiblings(cov.parent);
+      _zwInvalidateHtml(cov.parent);
+      this.collapse(true);
+      return frag;
+    }
+    cloneContents() {
+      var cov = this._coveredNodes();
+      if (!cov) throw new Error('NotSupportedError: cross-level range（挂账）');
+      var frag = new JhdDocumentFragment();
+      frag.ownerDocument = this.ownerDocument;
+      for (var i = 0; i < cov.nodes.length; i++) {
+        frag.childNodes.push(__jhdCloneNode(cov.nodes[i], true));
+      }
+      linkSiblings(frag);
+      return frag;
+    }
+    insertNode(node) {
+      if (node.nodeType === 9 || node.nodeType === 11 && node === undefined) { /* noop guard */ }
+      var sc = this.startContainer;
+      sc.childNodes.splice(Math.min(this.startOffset, sc.childNodes.length), 0, node);
+      node._link(sc);
+      linkSiblings(sc);
+      reselSubtree(node);
+      reindexId(node);
+      _zwInvalidateHtml(sc);
+      if (node.__zwHandle && typeof __zw_append_child === 'function') {
+        __zw_append_child(deriveSel(sc), node.__zwHandle);
+      }
+    }
+  }
+
+  function __jhdCloneNode(node, deep) {
+    var copy;
+    if (node.nodeType === 3) copy = new JhdText(node.data);
+    else if (node.nodeType === 8) copy = new JhdComment(node.data);
+    else {
+      copy = new JhdElement(node.localName);
+      node.attrOrder.forEach(function (n) {
+        copy.attributes.set(n, node.attributes.get(n));
+        copy.attrOrder.push(n);
+        if (n === 'id') copy.id = node.id;
+        else if (n === 'class') copy.className = node.className;
+      });
+    }
+    copy._link(node.parentNode);
+    if (deep) {
+      var cs = node.childNodes;
+      for (var i = 0; i < cs.length; i++) {
+        var cc = __jhdCloneNode(cs[i], true);
+        cc._link(copy);
+        copy.childNodes.push(cc);
+      }
+      linkSiblings(copy);
+    }
+    return copy;
+  }
+
+  JhdDocument.prototype.createRange = function () {
+    return new JhdRange(this);
+  };
+  JhdDocument.prototype.createDocumentFragment = function () {
+    return new JhdDocumentFragment();
+  };
+
+  globalThis.__jhdExpose = { JhdNode: JhdNode, JhdText: JhdText, JhdComment: JhdComment, JhdElement: JhdElement, JhdDocument: JhdDocument, JhdEvent: JhdEvent, JhdMutationObserver: JhdMutationObserver, JhdRange: JhdRange, JhdDocumentFragment: JhdDocumentFragment, deriveSel: deriveSel };
 
   // 影子装载入口（RFC §5.5 迁移期并存形态）：host 快照 → JHD 树。
   globalThis.__jhdBootstrapFromHost = function () {
