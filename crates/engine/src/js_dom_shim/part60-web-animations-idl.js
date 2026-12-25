@@ -679,7 +679,10 @@
         e.tripped = tripped;
         try {
           if (tripped) {
-            e.animation.play();
+            var _fwdBeh = String(e.forwardBehavior || '');
+            if (!(e.animation.playState === 'finished' && _fwdBeh.indexOf('replay') < 0 && _fwdBeh.indexOf('repeat') < 0)) {
+              e.animation.play();
+            }
           } else if (!(e.range && e.range.zwNoTrigger) && String(e.backwardBehavior || '').indexOf('backwards') >= 0) {
             e.animation.playbackRate = -1;
             e.animation.play();

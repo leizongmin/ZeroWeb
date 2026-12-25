@@ -29802,7 +29802,9 @@
           if (slotF.pendingPlay) {
             slotF.pendingPlay = false;
             slotF.hold = false;
-            slotF.anchorCt = 0;
+            if (slotF._zwPendingHold != null) slotF.anchorCt = slotF._zwPendingHold;
+            else slotF.anchorCt = 0;
+            slotF._zwPendingHold = null;
             slotF.anchorAt = nSF;
           }
           if (slotF.skipCompare) {
@@ -30411,19 +30413,27 @@
           anim.play = function () {
             slot.api = true;
             var nSl = (typeof _perfNow === 'function') ? _perfNow() : 0;
-            if (slot.canceled || slot.finishedX || slot.anchorAt == null) {
-              // cancel 复活 / finished 重播 / 未锚定：fresh anchor（web-animations-1
-              // §5.5 play 步骤 seek-to-start；FIXME: finished 重播相位近似——
-              // rewind 后按表派发，真浏览器域静默至推进，见 _zwCssAnim 块注记）。
+            if (slot.canceled || slot.finishedX) {
+              // cancel 复活 / finished 重播：fresh anchor（web-animations-1 §5.5
+              // play 步骤 seek-to-start）。
               slot.anchorCt = 0;
               slot.anchorAt = nSl;
               slot.hold = false;
               slot.pendingPlay = true;
+              slot._zwPendingHold = null;
             } else if (slot.hold) {
-              // hold 恢复：anchorCt 保持（暂停点续播），仅解冻。
+              // hold 恢复：anchorCt 保持（暂停点/seek 后续播），仅解冻；
+              // 注意 paused seek 时 anchorAt 为 null，不能误判为未锚定。
               slot.anchorAt = nSl;
               slot.hold = false;
               slot.pendingPlay = true;
+              slot._zwPendingHold = slot.anchorCt;
+            } else if (slot.anchorAt == null) {
+              slot.anchorCt = 0;
+              slot.anchorAt = nSl;
+              slot.hold = false;
+              slot.pendingPlay = true;
+              slot._zwPendingHold = null;
             }
             slot.paused = false;
             slot.finishedX = false;
