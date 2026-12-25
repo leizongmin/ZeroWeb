@@ -3094,6 +3094,14 @@ fetch-wpt-webmcp:
 testharness-webmcp: target-disk-guard fetch-wpt-webmcp target/test-guard zero-wpt-runner-release
 	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-webmcp $(if $(FILTER),$(FILTER),)
 
+
+# W3C 身份凭证家族（webauthn / credential-management / digital-credentials / fedcm）。
+fetch-wpt-credentials:
+	bash tests/wpt-runner/scripts/fetch-credentials-subset.sh
+
+testharness-credentials: target-disk-guard fetch-wpt-credentials target/test-guard zero-wpt-runner-release
+	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),1800) -- ./target/release/zero-wpt-runner testharness-credentials $(if $(FILTER),$(FILTER),)
+
 # W3C WebVTT（webvtt/ API/解析测试 + VTTRegion/VTTCue）。
 fetch-wpt-webvtt:
 	bash tests/wpt-runner/scripts/fetch-webvtt-subset.sh

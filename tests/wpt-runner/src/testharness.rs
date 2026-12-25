@@ -5852,6 +5852,23 @@ fn webmcp_case_uses_ported_origin(case_name: &str) -> bool {
     case_name.starts_with("webmcp/")
 }
 
+/// 身份凭证家族（webauthn/credential-management/digital-credentials/fedcm）页锚
+/// wpt.test:8444——与 get_host_info().HTTPS_ORIGIN / HTTPS_REMOTE_ORIGIN 的
+/// `{{ports[https][0]}}` 替换值（8444）同口；`.http.` / 非安全上下文页走 :8000。
+fn credentials_case_uses_ported_origin(case_name: &str) -> bool {
+    case_name.starts_with("webauthn/")
+        || case_name.starts_with("credential-management/")
+        || case_name.starts_with("digital-credentials/")
+        || case_name.starts_with("fedcm/")
+}
+
+fn credentials_case_uses_http_page(case_name: &str) -> bool {
+    credentials_case_uses_ported_origin(case_name)
+        && (case_name.ends_with(".http.html")
+            || case_name.ends_with("require_securecontext.html")
+            || case_name.ends_with("historical.any.html"))
+}
+
 /// 刀105（wptfyi-html Origin.from）：html/browsers/origin/api 页锚 http :8000——
 /// 上游 wptserve 形态下页面 origin 与 get_host_info().ORIGIN（http://{{host}}:
 /// {{ports[http][0]}} 替换值 http://wpt.test:8000）全等；runner 默认锚
@@ -7874,6 +7891,7 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
         || self_origin_case_uses_http_page(case_name)
         || timing_case_uses_http_page(case_name)
         || domparsing_case_uses_http_ported_page(case_name)
+        || credentials_case_uses_http_page(case_name)
     {
         "http"
     } else {
@@ -7884,8 +7902,15 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
     // wptfyi-network DC-2 分片一：gen 生成簇页锚端口化 wpt.test:8444（谓词注释见
     // security_gen_case_uses_ported_origin——'self' 策略与 same-origin 子资源
     // {{ports[https][0]}} 替换值同口）。
-    let page_authority = if worklets_case_uses_ported_origin(case_name) || webmcp_case_uses_ported_origin(case_name) {
-        "wpt.test:8444"
+    let page_authority = if worklets_case_uses_ported_origin(case_name)
+        || webmcp_case_uses_ported_origin(case_name)
+        || credentials_case_uses_ported_origin(case_name)
+    {
+        if credentials_case_uses_http_page(case_name) {
+            "wpt.test:8000"
+        } else {
+            "wpt.test:8444"
+        }
     } else if navigation_case_uses_ported_origin(case_name) {
         "wpt.test:9443"
     } else if navigator_protocol_case_uses_ported_origin(case_name) {
@@ -15451,6 +15476,21 @@ fn unsupported_testdriver_dependencies(source: &str) -> Vec<String> {
             && name != "create_virtual_pressure_source"
             && name != "update_virtual_pressure_source"
             && name != "remove_virtual_pressure_source"
+            && name != "set_virtual_wallet_behavior"
+            && name != "add_virtual_authenticator"
+            && name != "remove_virtual_authenticator"
+            && name != "add_credential"
+            && name != "get_credentials"
+            && name != "set_test_context"
+            && name != "select_fedcm_account"
+            && name != "click_fedcm_dialog_button"
+            && name != "cancel_fedcm_dialog"
+            && name != "set_fedcm_delay_enabled"
+            && name != "reset_fedcm_cooldown"
+            && name != "get_fedcm_dialog_title"
+            && name != "get_fedcm_account_list"
+            && name != "get_fedcm_dialog_type"
+            && name != "fedcm_cancel_dialog"
             && !dependencies.contains(&name)
         {
             dependencies.push(name);
@@ -17984,6 +18024,64 @@ const TESTDRIVER_STUB: &str = r#"<script>
       } catch (e) {
         return Promise.reject(e);
       }
+    },
+    // Identity credentials automation hooks (WebAuthn virtual authenticator,
+    // Digital Credentials virtual wallet, and FedCM dialogs).
+    set_virtual_wallet_behavior: function() {
+      if (globalThis.__zwVirtualWallet) return globalThis.__zwVirtualWallet.behavior.apply(globalThis.__zwVirtualWallet, arguments);
+      return Promise.reject(new Error('virtual wallet unsupported'));
+    },
+    add_virtual_authenticator: function(config) {
+      if (globalThis.__zwVirtualAuthenticator) return globalThis.__zwVirtualAuthenticator.add(config);
+      return Promise.reject(new Error('error: Action add_virtual_authenticator not implemented'));
+    },
+    remove_virtual_authenticator: function(id) {
+      if (globalThis.__zwVirtualAuthenticator) return globalThis.__zwVirtualAuthenticator.remove(id);
+      return Promise.reject(new Error('error: Action remove_virtual_authenticator not implemented'));
+    },
+    add_credential: function(id, credential) {
+      if (globalThis.__zwVirtualAuthenticator) return globalThis.__zwVirtualAuthenticator.addCredential(id, credential);
+      return Promise.reject(new Error('error: Action add_credential not implemented'));
+    },
+    get_credentials: function(id) {
+      if (globalThis.__zwVirtualAuthenticator) return globalThis.__zwVirtualAuthenticator.getCredentials(id);
+      return Promise.reject(new Error('error: Action get_credentials not implemented'));
+    },
+    select_fedcm_account: function(index) {
+      if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.selectAccount(index);
+      return Promise.resolve();
+    },
+    click_fedcm_dialog_button: function(button) {
+      if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.clickButton(button);
+      return Promise.resolve();
+    },
+    cancel_fedcm_dialog: function() {
+      if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.cancelDialog();
+      return Promise.resolve();
+    },
+    fedcm_cancel_dialog: function() {
+      if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.cancelDialog();
+      return Promise.resolve();
+    },
+    set_fedcm_delay_enabled: function(flag) {
+      if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.setDelayEnabled(flag);
+      return Promise.resolve();
+    },
+    reset_fedcm_cooldown: function() {
+      if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.resetCooldown();
+      return Promise.resolve();
+    },
+    get_fedcm_dialog_title: function() {
+      if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.getDialogTitle();
+      return Promise.resolve('');
+    },
+    get_fedcm_dialog_type: function() {
+      if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.getDialogType();
+      return Promise.resolve('');
+    },
+    get_fedcm_account_list: function() {
+      if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.getAccountList();
+      return Promise.resolve([]);
     },
     // W3C Compute Pressure testdriver hooks (https://w3c.github.io/compute-pressure/#automation)
     create_virtual_pressure_source: function(sourceType, metadata) {
