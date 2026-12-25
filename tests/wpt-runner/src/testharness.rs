@@ -8044,6 +8044,11 @@ pub(crate) fn apply_wpt_substitutions(source: &str) -> String {
         // 跨源（host 段不同）。此前字面残留令 target 解析 Invalid URL（页内
         // generateCrossOriginRedirectFrame 即抛，三案全 pending 页级 Timeout）。
         .replace("{{domains[天気の良い日]}}", "xn--n8j6ds53lwwkrqhv28a.wpt.test")
+        // 刀initdisp（wptfyi-network inheritance-from-initiator 簇）：IDN host
+        // token élève（wptserve hosts 常量集同族——target policy 臂 iframe meta
+        // 与 payload img 源共用），此前字面残留令 meta 政策串与 payload
+        // `img.src` 含裸 token（URL 解析失效＝payload Promise reject 面）。
+        .replace("{{hosts[][élève]}}", "xn--lve-6lad.wpt.test")
         .replace("{{hosts[alt][]}}", "alt.wpt.test")
         .replace("{{hosts[alt][www]}}", "www1.alt.wpt.test")
         .replace("{{hosts[alt][www2]}}", "www2.alt.wpt.test")
@@ -11659,11 +11664,22 @@ fn wpt_data_fetch_handler_with_stash(
         std::sync::Arc::new(move |req: &zero_engine::fetch_bridge::FetchRequest| {
             crate::testharness_py_routes::dispatch(&route_ctx, req)
         });
+    // 刀initdisp（wptfyi-network inheritance-from-initiator 簇）：dispatcher
+    // eventqueue 案级 stash（uuid → FIFO 消息队列）——Executor/RemoteContext
+    // 跨窗脚本会话共享同一 handler 闭包＝同队列可见（per-case 构建、案内键
+    // 自清、跨案零泄漏，同 beacon_stash 先例）。
+    let dispatcher_stash: std::sync::Arc<Mutex<HashMap<String, Vec<String>>>> = std::sync::Arc::default();
     // http-cache goal M1-b：cache.py 端点的案级缓存包裹（零回归门控——包裹器按
     // 精确端点路径分派，非 cache.py 请求原样直通 base）；trickle.py POST 臂
     // 内层直通（keepalive-quota 通道，见 wpt_trickle_py_wrapped_handler）。
     Some(wpt_cookie_jar_wrapped_handler(
-        wpt_cache_py_wrapped_handler(wpt_trickle_py_wrapped_handler(base), case_cache),
+        wpt_cache_py_wrapped_handler(
+            // 刀initdisp：dispatcher 包裹复原——二分轮1 暂摘后归因定谳
+            //（frame-src/child-src 回归根因＝shim blocked 臂缺元素 load 派发，
+            // 刀fsload，与 dispatcher 无涉）。
+            wpt_dispatcher_wrapped_handler(wpt_trickle_py_wrapped_handler(base), dispatcher_stash),
+            case_cache,
+        ),
         case_jar,
     ))
 }
@@ -11825,6 +11841,78 @@ pub(crate) fn wpt_cache_py_fixture(
 /// - 响应臂：逐响应 Set-Cookie 落 jar（redirect 逐跳经 shim 重发起，每跳独立
 ///   过本包裹器——cors-cookies-redirect 跨源跳后目标臂按目标 host 取 jar）。
 /// - 用户显式 `Cookie` 头不覆盖（fetch forbidden header，shim 不产生；防御保留）。
+/// 刀initdisp（wptfyi-network inheritance-from-initiator 簇）：`/common/dispatcher/
+/// dispatcher.py` eventqueue 端点仿真——上游 wptserve dispatcher.py 1:1 移植
+///（web-platform-tests master common/dispatcher/dispatcher.py）：
+/// - `POST ?uuid=X`（body = 消息原文）→ 该 uuid 队列尾插，回 "done"（客户端
+///   sendItem 重试循环以此确认成功）；
+/// - `GET ?uuid=X` → 该 uuid 队列首出队回消息体；空队回 "not ready"（客户端
+///   receive 轮询 randomDelay 重试直至取到）；per-uuid FIFO 独立队列；
+/// - `&show-headers` → 回请求头 JSON（`&cacheable` 变体同面——上游语义差仅在
+///   Cache-Control 响应头，eventqueue 面无差）。
+/// 该通道激活 Executor/RemoteContext 跨窗脚本会话（dispatcher.js 语料依赖面
+/// ——inheritance-from-initiator 三 variant、bfcache 通道外的 execute_script 族）。
+/// executor 轮询与结果回传同栈：Executor `receive(uuid)` 取任务→eval→
+/// `send(receiver, response)`，RemoteContext `send(context_id)`/`receive(receiver)`。
+fn wpt_dispatcher_wrapped_handler(
+    base: zero_engine::fetch_bridge::FetchHandler,
+    dispatcher_stash: std::sync::Arc<Mutex<HashMap<String, Vec<String>>>>,
+) -> zero_engine::fetch_bridge::FetchHandler {
+    std::sync::Arc::new(move |req: &zero_engine::fetch_bridge::FetchRequest| {
+        if !req.url.contains("/common/dispatcher/dispatcher.py") {
+            return base(req);
+        }
+        let path_q = req.url.split_once('?').map(|(_, q)| q).unwrap_or("");
+        let uuid = wpt_query_value(path_q, "uuid").unwrap_or_default();
+        let is_get = req.method.eq_ignore_ascii_case("GET");
+        let mut stash = dispatcher_stash.lock().expect("dispatcher stash lock");
+        if !is_get {
+            // POST：消息入队，回 "done" 确认（客户端重试环终止条件）。
+            if let Some(message) = req
+                .body
+                .as_deref()
+                .or_else(|| req.body_bytes.as_deref().and_then(|b| std::str::from_utf8(b).ok()))
+            {
+                stash.entry(uuid).or_default().push(message.to_string());
+            }
+            return Ok(zero_engine::fetch_bridge::FetchResponse {
+                status: 200,
+                status_text: "OK".to_string(),
+                headers: vec![("Content-Type".into(), "text/plain".into())],
+                body: "done".to_string(),
+                body_bytes: Some(b"done".to_vec()),
+            });
+        }
+        if wpt_query_value(path_q, "show-headers").is_some() {
+            // 请求头回显（JSON 对象形——上游 dispatcher.py show-headers 臂）。
+            let mut shown = serde_json::Map::new();
+            for (name, value) in &req.headers {
+                shown.insert(name.clone(), serde_json::Value::String(value.clone()));
+            }
+            let body = serde_json::Value::Object(shown).to_string();
+            return Ok(zero_engine::fetch_bridge::FetchResponse {
+                status: 200,
+                status_text: "OK".to_string(),
+                headers: vec![("Content-Type".into(), "application/json".into())],
+                body: body.clone(),
+                body_bytes: Some(body.into_bytes()),
+            });
+        }
+        // GET：队首出队；空队回 "not ready"（客户端轮询重试语义）。
+        let next = stash
+            .get_mut(&uuid)
+            .and_then(|q| if q.is_empty() { None } else { Some(q.remove(0)) });
+        let body = next.unwrap_or_else(|| "not ready".to_string());
+        Ok(zero_engine::fetch_bridge::FetchResponse {
+            status: 200,
+            status_text: "OK".to_string(),
+            headers: vec![("Content-Type".into(), "text/plain".into())],
+            body: body.clone(),
+            body_bytes: Some(body.into_bytes()),
+        })
+    })
+}
+
 fn wpt_cookie_jar_wrapped_handler(
     base: zero_engine::fetch_bridge::FetchHandler,
     case_jar: std::sync::Arc<std::sync::Mutex<zero_net::CookieStore>>,
@@ -13900,7 +13988,16 @@ pub(crate) fn apply_harness_completion_patch(harness_source: String) -> String {
          if (tests.all_done()) tests.complete();\n\
          };\n\
          global_scope.__zw_harness_state = function() {\n\
-         return {tests:tests.tests.length,pending:tests.num_pending,loaded:test_environment.all_loaded,phase:tests.phase};\n\
+         var _st = {tests:tests.tests.length,pending:tests.num_pending,loaded:test_environment.all_loaded,phase:tests.phase};\n\
+         try {\n\
+         _st.st = tests.status.status;\n\
+         if (tests.status.message) _st.msg = String(tests.status.message).slice(0,220);\n\
+         if (tests.status.stack) _st.stack = String(tests.status.stack).slice(0,220);\n\
+         } catch (_e) {}\n\
+         try {\n\
+         if (globalThis.__zwDiagSink && globalThis.__zwDiagSink.length) _st.sink = globalThis.__zwDiagSink.join('|').slice(0,600);\n\
+         } catch (_e2) {}\n\
+         return _st;\n\
          };\n})(self);",
         1,
     )
