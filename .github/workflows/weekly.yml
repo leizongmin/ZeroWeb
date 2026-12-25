@@ -921,7 +921,8 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
-  # 上游 WPT reftest 渲染面分片：与 testharness 分片并行执行，产出
+  # 上游 WPT reftest 渲染面分片：与 testharness 分片并行执行，拉取锁定到
+  # wpt.fyi revision 的稀疏上游 reftest 语料（wpt-data-reftest-pinned），产出
   # reftest-upstream.json 供 wptfyi-coverage-aggregate 纳入文件级覆盖与
   # 独立 Reftest 渲染面汇总（不改变 testharness 子测试分母与通过率）。
   wptfyi-coverage-reftest:
@@ -929,7 +930,7 @@ jobs:
       github.event_name == 'schedule'
       || (github.event_name == 'workflow_dispatch' && inputs.run_wptfyi_coverage)
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v7
         with:
@@ -964,8 +965,8 @@ jobs:
         shell: bash
         run: bash scripts/download-rusty-v8.sh
 
-      - name: Fetch wpt-data
-        run: make fetch-wpt-data
+      - name: Fetch pinned upstream reftest corpus
+        run: make fetch-wpt-reftest-pinned
 
       - name: Build zero-wpt-runner and test-guard
         run: |
@@ -976,8 +977,9 @@ jobs:
         shell: bash
         run: |
           mkdir -p /tmp/zw-results
-          ./target/test-guard --per-proc-mem 6 --total-mem 8 --time-limit 1800 -- \
-            ./target/release/zero-wpt-runner reftest-upstream --json \
+          ./target/test-guard --per-proc-mem 6 --total-mem 8 --time-limit 3600 -- \
+            ./target/release/zero-wpt-runner reftest-upstream \
+              --wpt-data tests/wpt-runner/wpt-data-reftest-pinned --json \
             > /tmp/zw-results/reftest-upstream.json \
             2> /tmp/reftest-upstream.stderr \
             || echo "::warning::reftest-upstream 退出码非 0（存在失败用例属预期）"

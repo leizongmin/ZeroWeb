@@ -96,6 +96,8 @@ docs/goal/rendering-compat/evidence/product-static/*
 
 # WPT reftest 数据（上游 web-platform-tests/wpt 子集，~19952 文件，按需 make fetch-wpt-data 拉取）
 tests/wpt-runner/wpt-data
+# 按 pinned revision 稀疏拉取的上游 WPT reftest 语料（供 wptfyi-coverage-reftest 全量对账）
+tests/wpt-runner/wpt-data-reftest-pinned
 
 # wpt.fyi 差距分析缓存（三浏览器 summary 快照，tests/wpt-runner/scripts/wptfyi_gap.py 按需拉取）
 tests/wpt-runner/wptfyi-cache
