@@ -2086,8 +2086,17 @@
       }
       if (!ok) continue;
       if (m[3]) {
-        // :link/:visited 同域近似（语料 reset.css 双伪类同声明 blue；:visited
-        // 历史不可查——与 UA a[href] 臂同口径）。
+        // :link/:visited 有界域近似（语料 reset.css 双伪类同声明 blue；:visited
+        // 历史不可查）。刀k38442d：:visited 臂按**永不匹配**收口——Selectors
+        // L4 §18 privacy 要求 computed 值面按未访问语义回值；旧「同域近似」
+        // 让 a:visited 声明参与级联并可按文档序压过 a:link，经
+        // __zwPlainComputed qvMode 作者臂 → RCS currentcolor 链把 visited 色
+        // 漏进 gCS（css-color-5 relative/color-mix-currentcolor-visited-
+        // getcomputedstyle ✗ 双案锚）。:link 臂维持 a[href] 全匹配（未访问
+        // 语义）；本 matcher 消费方（__zwPlainComputed qvMode /
+        // __zwPlainAuthorDecl）皆 computed 值面，paint 面走原生管线不经此。
+        // https://drafts.csswg.org/selectors-4/#privacy
+        if (m[3] === ':visited') continue;
         if (tag !== 'a') continue;
         try {
           if (!el.getAttribute || el.getAttribute('href') == null) continue;

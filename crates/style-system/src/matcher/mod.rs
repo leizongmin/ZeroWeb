@@ -1111,7 +1111,11 @@ fn is_hyperlink(doc: &Document, element: NodeId) -> bool {
 /// （管线外直接 compute_styles 的测试/嵌入语境）→ 不匹配（维持 R3281 全当
 /// 未访问，既有断言不翻转）。
 fn is_same_document_visited(doc: &Document, element: NodeId) -> bool {
-    doc.url().is_some()
+    // gCS 隐私通道生效期同文档 visited 一律按未访问回值——:visited 臂相应置
+    // false，:link 臂经取反自动恢复全匹配（两臂公式共用本 helper，单点门）。
+    // paint 管线不置位，a:visited 真匹配维持 R5382 reftest 面。
+    !gcs_privacy_pass()
+        && doc.url().is_some()
         && doc
             .get_attribute_str(element, "href")
             .is_some_and(|href| href.is_empty() || href.starts_with('#'))
@@ -1123,6 +1127,38 @@ fn is_same_document_visited(doc: &Document, element: NodeId) -> bool {
 fn visited_self_match_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| std::env::var("ZW_VISITED_SELF_MATCH").as_deref() != Ok("0"))
+}
+
+// gCS 隐私谎报通道深度（刀k38442d）：Selectors L4 §18 privacy——getComputedStyle
+// 须按未访问语义回值，禁止 visited 色经继承 currentcolor 泄漏进 gCS（css-color-5
+// relative-currentcolor-visited-getcomputedstyle /
+// color-mix-currentcolor-visited-getcomputedstyle ✗ 双案锚）。深度计数支持嵌套
+// consult（gCS 咨询回调内再进同通道），归零即复位；每线程独立，同 computed.rs
+// ACTIVE_VIEWPORT 口径。spec: https://drafts.csswg.org/selectors-4/#privacy
+thread_local! {
+    static GCS_PRIVACY_PASS_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// 进入 gCS 隐私谎报通道：作用域内 `:visited` 同文档臂按未访问回值（永不匹配）。
+/// RAII 守卫 drop 即退栈，panic 安全；由 gCS 桥代际缓存入口（engine
+/// `with_cached_document_styles`）包裹整个 compute+consult 作用域。
+pub fn gcs_privacy_pass_enter() -> GcsPrivacyPassGuard {
+    GCS_PRIVACY_PASS_DEPTH.with(|d| d.set(d.get().saturating_add(1)));
+    GcsPrivacyPassGuard
+}
+
+/// [`gcs_privacy_pass_enter`] 的 RAII 守卫。
+pub struct GcsPrivacyPassGuard;
+
+impl Drop for GcsPrivacyPassGuard {
+    fn drop(&mut self) {
+        GCS_PRIVACY_PASS_DEPTH.with(|d| d.set(d.get().saturating_sub(1)));
+    }
+}
+
+/// gCS 隐私通道是否生效（深度 > 0）。伪类臂逐元素读取，Cell 直读不经 env。
+fn gcs_privacy_pass() -> bool {
+    GCS_PRIVACY_PASS_DEPTH.with(|d| d.get() != 0)
 }
 
 /// 检查元素是否是同类型中的第一个。

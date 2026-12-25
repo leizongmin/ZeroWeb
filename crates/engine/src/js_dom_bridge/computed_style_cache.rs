@@ -2088,6 +2088,12 @@ fn ensure_handle_view_slot_from(
     applied: usize,
     mut pending_from: impl FnMut(usize) -> Vec<DomMutation>,
 ) {
+    // 刀k38442d：handle 视图槽同进隐私谎报作用域——本槽由 handle/selector gCS 与
+    // pending gBCR 共享（皆 JS 面咨询通道），槽内 compute（增量/全量）期
+    // `:visited` 同文档臂按未访问回值；paint 不经本槽。深度计数守卫嵌套安全，
+    // 同 [`with_cached_document_styles`] 口径。
+    // https://drafts.csswg.org/selectors-4/#privacy
+    let _gcs_privacy = zero_style_system::gcs_privacy_pass_enter();
     let css = active_external_css();
     let adopted = active_adopted_css();
     let entries = active_external_css_entries();
@@ -7148,6 +7154,14 @@ pub fn with_cached_document_styles<T>(
     mutations: &[DomMutation],
     f: impl FnOnce(&Document, &HashMap<NodeId, ComputedStyle>) -> T,
 ) -> T {
+    // 刀k38442d：代际缓存通道（gCS + rect 桥）整体进隐私谎报作用域——槽内
+    // compute（全量/增量/shadow）与 f 咨询期 `:visited` 同文档臂按未访问回值，
+    // 防 visited 色经继承 currentcolor 漏进 gCS 回值（css-color-5
+    // relative/color-mix-currentcolor-visited-getcomputedstyle ✗ 双案锚）。
+    // paint 管线走自有 `StyleSystem::compute_styles` 入口不经本函数，a:visited
+    // 真匹配维持 R5382 reftest 面。RAII 守卫 panic 安全、嵌套计数归零复位。
+    // https://drafts.csswg.org/selectors-4/#privacy
+    let _gcs_privacy = zero_style_system::gcs_privacy_pass_enter();
     GENERATION_CACHE.with(|cell| {
         // P9-9：当前代外部 CSS（快照臂装填）作键分量——css 变化即换代（走下方
         // html 同分支，finish_generation_update 经 css 对比判 sheets 脏重收集）。
