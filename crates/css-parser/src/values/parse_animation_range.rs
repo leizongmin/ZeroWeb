@@ -613,14 +613,172 @@ pub fn parse_trigger_range_segments(v: &str, side: AnimationRangeSide, allow_aut
             None
         };
     }
-    animation_range_segments(t, side)
+    let items = parse_animation_range_side(t, side)?;
+    Some(
+        items
+            .iter()
+            .map(|it| strip_trigger_calc_elision(&item_to_css(&it.shape, side), side))
+            .collect(),
+    )
+}
+
+fn strip_trigger_calc_elision(seg: &str, side: AnimationRangeSide) -> String {
+    let suffix = match side {
+        AnimationRangeSide::Start => " calc(0%)",
+        AnimationRangeSide::End => " calc(100%)",
+    };
+    seg.strip_suffix(suffix).unwrap_or(seg).to_string()
 }
 
 /// timeline-trigger range 长手 canonical 指定串化。
 pub fn fold_trigger_range_specified(v: &str, side: AnimationRangeSide, allow_auto: bool) -> Option<String> {
-    let t = v.trim();
-    if t.eq_ignore_ascii_case("auto") {
-        return if allow_auto { Some("auto".to_string()) } else { None };
+    let segs = parse_trigger_range_segments(v, side, allow_auto)?;
+    Some(segs.join(", "))
+}
+
+/// timeline-trigger-*-range shorthand 半切分（allow_auto 时 auto 作独占半，同 normal）。
+fn split_trigger_halves<'a>(toks: &'a [&'a str], allow_auto: bool) -> Option<Vec<Vec<&'a str>>> {
+    let is_range_name = |t: &str| -> bool { AnimationRangeName::parse(&t.to_ascii_lowercase()).is_some() };
+    let mut halves: Vec<Vec<&str>> = Vec::new();
+    let mut cur: Vec<&str> = Vec::new();
+    let mut state = HalfState::Empty;
+    for t in toks {
+        let lower = t.to_ascii_lowercase();
+        let kind = if lower == "normal" || (allow_auto && lower == "auto") {
+            0u8
+        } else if is_range_name(t) {
+            1
+        } else if canonical_offset(&lower).is_some() {
+            2
+        } else {
+            return None;
+        };
+        match (kind, state) {
+            (0, _) => {
+                if state != HalfState::Empty {
+                    halves.push(std::mem::take(&mut cur));
+                }
+                halves.push(vec![t]);
+                state = HalfState::Empty;
+            }
+            (1, HalfState::Empty) => {
+                cur.push(t);
+                state = HalfState::NameOnly;
+            }
+            (1, _) => {
+                halves.push(std::mem::take(&mut cur));
+                cur.push(t);
+                state = HalfState::NameOnly;
+            }
+            (2, HalfState::WithOffset) => {
+                halves.push(std::mem::take(&mut cur));
+                cur.push(t);
+                state = HalfState::WithOffset;
+            }
+            (2, _) => {
+                cur.push(t);
+                state = HalfState::WithOffset;
+            }
+            _ => return None,
+        }
     }
-    fold_animation_range_specified(t, side)
+    if state != HalfState::Empty {
+        halves.push(cur);
+    }
+    if halves.is_empty() || halves.len() > 2 {
+        return None;
+    }
+    Some(halves)
+}
+
+fn canonical_trigger_half(half: &[&str], side: AnimationRangeSide, allow_auto: bool) -> Option<String> {
+    if half.len() == 1 && allow_auto && half[0].eq_ignore_ascii_case("auto") {
+        return Some("auto".to_string());
+    }
+    let seg = canonical_half(half, side)?;
+    Some(strip_trigger_calc_elision(&seg, side))
+}
+
+fn trigger_shorthand_single_end(half: &[&str], default_end: &str) -> Option<String> {
+    match half.len() {
+        1 => {
+            let lower = half[0].to_ascii_lowercase();
+            if let Some(name) = AnimationRangeName::parse(&lower) {
+                return Some(name.as_str().to_string());
+            }
+            Some(default_end.to_string())
+        }
+        2 => {
+            let lower = half[0].to_ascii_lowercase();
+            Some(AnimationRangeName::parse(&lower)?.as_str().to_string())
+        }
+        _ => None,
+    }
+}
+
+/// timeline-trigger-active-range / timeline-trigger-activation-range shorthand。
+pub fn parse_trigger_range_shorthand(v: &str, allow_auto: bool) -> Option<(Vec<String>, Vec<String>)> {
+    let segs = split_top_level_commas(v.trim())?;
+    let default_end = if allow_auto { "auto" } else { "normal" };
+    let mut starts = Vec::with_capacity(segs.len());
+    let mut ends = Vec::with_capacity(segs.len());
+    for seg in segs {
+        let toks = split_ws_outside_parens(seg.trim());
+        if toks.is_empty() {
+            return None;
+        }
+        let halves = split_trigger_halves(&toks, allow_auto)?;
+        match halves.len() {
+            1 => {
+                starts.push(canonical_trigger_half(
+                    &halves[0],
+                    AnimationRangeSide::Start,
+                    allow_auto,
+                )?);
+                ends.push(trigger_shorthand_single_end(&halves[0], default_end)?);
+            }
+            2 => {
+                starts.push(canonical_trigger_half(
+                    &halves[0],
+                    AnimationRangeSide::Start,
+                    allow_auto,
+                )?);
+                ends.push(canonical_trigger_half(&halves[1], AnimationRangeSide::End, allow_auto)?);
+            }
+            _ => return None,
+        }
+    }
+    Some((starts, ends))
+}
+
+fn trigger_single_end_for_start(start: &str, allow_auto: bool) -> String {
+    let default_end = if allow_auto { "auto" } else { "normal" };
+    let toks = split_ws_outside_parens(start);
+    if let Some(first) = toks.first() {
+        let lower = first.to_ascii_lowercase();
+        if let Some(name) = AnimationRangeName::parse(&lower) {
+            return name.as_str().to_string();
+        }
+    }
+    default_end.to_string()
+}
+
+/// timeline-trigger range shorthand 重组串化。
+pub fn serialize_trigger_range_shorthand(starts: &[String], ends: &[String], allow_auto: bool) -> String {
+    if starts.is_empty() && ends.is_empty() {
+        return String::new();
+    }
+    let default_value = if allow_auto { "auto" } else { "normal" };
+    let n = starts.len().max(ends.len());
+    let mut parts = Vec::with_capacity(n);
+    for i in 0..n {
+        let s = starts.get(i).map(String::as_str).unwrap_or(default_value);
+        let e = ends.get(i).map(String::as_str).unwrap_or(default_value);
+        if e == trigger_single_end_for_start(s, allow_auto) {
+            parts.push(s.to_string());
+        } else {
+            parts.push(format!("{} {}", s, e));
+        }
+    }
+    parts.join(", ")
 }

@@ -755,6 +755,12 @@ pub(crate) fn gap_rule_shorthand_expand_json(prop: &str, value: &str) -> String 
     if prop.eq_ignore_ascii_case("animation-range") {
         return animation_range_shorthand_expand_json(value);
     }
+    if prop.eq_ignore_ascii_case("timeline-trigger-active-range") {
+        return trigger_range_shorthand_expand_json(value, true);
+    }
+    if prop.eq_ignore_ascii_case("timeline-trigger-activation-range") {
+        return trigger_range_shorthand_expand_json(value, false);
+    }
     // 刀 CS-1：corner 家族共用本站（css-borders-4 §corner-shaping——transition/
     // mask/animation-range 臂同型；家族名判定/展开/自清兜底见本函数域块）。
     if let Some(json) = corner_family_expand_json(prop, value) {
@@ -999,6 +1005,12 @@ pub(crate) fn gap_rule_shorthand_reconstruct_from_style(raw: &str, prop: &str) -
     // 原文）与展开存储形（CSSOM 写面展开落库）双兼容。
     if prop.eq_ignore_ascii_case("animation-range") {
         return animation_range_shorthand_reconstruct(raw);
+    }
+    if prop.eq_ignore_ascii_case("timeline-trigger-active-range") {
+        return trigger_range_shorthand_reconstruct(raw, true);
+    }
+    if prop.eq_ignore_ascii_case("timeline-trigger-activation-range") {
+        return trigger_range_shorthand_reconstruct(raw, false);
     }
     // 刀 k38365：white-space 简写读重组（写面展开臂对偶——shim readProp 本名
     // miss 后从三长手声明重组 canonical 简写串；css-text-4 shorthand 页
@@ -1484,6 +1496,92 @@ fn place_family_value(decls: &[StyleDecl], prop: &str) -> Option<String> {
     } else {
         Some(j)
     }
+}
+
+fn trigger_range_shorthand_names(allow_auto: bool) -> (&'static str, &'static str, &'static str) {
+    if allow_auto {
+        (
+            "timeline-trigger-active-range",
+            "timeline-trigger-active-range-start",
+            "timeline-trigger-active-range-end",
+        )
+    } else {
+        (
+            "timeline-trigger-activation-range",
+            "timeline-trigger-activation-range-start",
+            "timeline-trigger-activation-range-end",
+        )
+    }
+}
+
+fn trigger_range_shorthand_expand_json(value: &str, allow_auto: bool) -> String {
+    let value = value.trim();
+    let (_sh, start_prop, end_prop) = trigger_range_shorthand_names(allow_auto);
+    if matches!(
+        value.to_ascii_lowercase().as_str(),
+        "initial" | "inherit" | "unset" | "revert" | "revert-layer"
+    ) {
+        return serde_json::to_string(&[
+            (start_prop.to_string(), value.to_string()),
+            (end_prop.to_string(), value.to_string()),
+        ])
+        .unwrap_or_default();
+    }
+    if value.is_empty() {
+        return serde_json::to_string(&[
+            (start_prop.to_string(), String::new()),
+            (end_prop.to_string(), String::new()),
+        ])
+        .unwrap_or_default();
+    }
+    let Some((starts, ends)) = zero_css_parser::values::parse_trigger_range_shorthand(value, allow_auto) else {
+        return String::new();
+    };
+    serde_json::to_string(&[
+        (start_prop.to_string(), starts.join(", ")),
+        (end_prop.to_string(), ends.join(", ")),
+    ])
+    .unwrap_or_default()
+}
+
+fn trigger_range_shorthand_reconstruct(raw: &str, allow_auto: bool) -> String {
+    let (_sh, start_prop, end_prop) = trigger_range_shorthand_names(allow_auto);
+    let mut starts: Vec<String> = Vec::new();
+    let mut ends: Vec<String> = Vec::new();
+    let mut raw_shorthand: Option<String> = None;
+    for d in style_attr_decls(raw) {
+        match d.prop.as_str() {
+            p if p == start_prop => {
+                starts = zero_css_parser::values::split_top_level_commas(&d.value)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+            }
+            p if p == end_prop => {
+                ends = zero_css_parser::values::split_top_level_commas(&d.value)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+            }
+            p if p == trigger_range_shorthand_names(allow_auto).0 => raw_shorthand = Some(d.value),
+            _ => {}
+        }
+    }
+    if starts.is_empty()
+        && ends.is_empty()
+        && let Some(v) = raw_shorthand
+        && let Some((s, e)) = zero_css_parser::values::parse_trigger_range_shorthand(&v, allow_auto)
+    {
+        return zero_css_parser::values::serialize_trigger_range_shorthand(&s, &e, allow_auto);
+    }
+    if starts.is_empty() && ends.is_empty() {
+        return String::new();
+    }
+    zero_css_parser::values::serialize_trigger_range_shorthand(&starts, &ends, allow_auto)
 }
 
 /// 刀 AR：animation-range 简写展开（css-scroll-animations-1 §animation-range

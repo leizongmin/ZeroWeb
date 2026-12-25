@@ -3899,7 +3899,7 @@ static K382_ALL_WRITEGATE_FACE: [u8; 28] = *b"ZW-K382-ALL-WRITEGATE-ARM-01";
 /// （Cascading 4 §7.3 上下文无关）同样放行——例外：`all` 简写文法单关键字独占
 ///（css-cascade-4 §all），白名单内单源裁决。空值 = 声明移除，恒真。
 pub fn validate_decl_value(property: &str, value: &str) -> bool {
-    const VALIDATED_PROPERTIES: [&str; 167] = [
+    const VALIDATED_PROPERTIES: [&str; 169] = [
         "transform",
         "rotate",
         "scale",
@@ -3996,6 +3996,8 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         "timeline-trigger-active-range-end",
         "timeline-trigger-activation-range-start",
         "timeline-trigger-activation-range-end",
+        "timeline-trigger-active-range",
+        "timeline-trigger-activation-range",
         // animation-range 简写写面文法门（css-scroll-animations-1
         // §animation-range）：整体单源 [`values::parse_animation_range_shorthand`]
         // 裁决（逗号段列表 + 单段至多两半；start/end longhand 臂同源文法，
@@ -5462,6 +5464,16 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         };
         let allow_auto = prop.starts_with("timeline-trigger-active");
         return values::parse_trigger_range_segments(v, side, allow_auto).is_some();
+    }
+    if matches!(
+        prop.as_str(),
+        "timeline-trigger-active-range" | "timeline-trigger-activation-range"
+    ) {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        let allow_auto = prop == "timeline-trigger-active-range";
+        return values::parse_trigger_range_shorthand(v, allow_auto).is_some();
     }
     // animation-range 简写写面文法门（css-scroll-animations-1
     // §animation-range）：单源 [`values::parse_animation_range_shorthand`]
