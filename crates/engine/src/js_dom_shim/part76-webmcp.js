@@ -7,6 +7,7 @@
   if (globalThis.__zwWebMcpInternal) return;
   var _MAIN_ROOT = {};
   var _docContexts = new WeakMap();
+  var _legacyContexts = new WeakMap();
   var _contextList = [];
   var _tools = [];
   var _nextToolId = 1;
@@ -258,6 +259,19 @@
       } catch (_eMcRelink) {}
     });
   }
+  function LegacyToolManager() {
+    throw _typeErr("Failed to construct 'ToolManager': Illegal constructor.");
+  }
+  LegacyToolManager.prototype = Object.create(ModelContext.prototype);
+  _setProtoCtor(LegacyToolManager.prototype, LegacyToolManager);
+  _sealInterface(LegacyToolManager, 'ToolManager', ModelContext.prototype, ModelContext);
+  if (typeof queueMicrotask === 'function') {
+    queueMicrotask(function () {
+      try {
+        if (globalThis.EventTarget) Object.setPrototypeOf(LegacyToolManager, ModelContext);
+      } catch (_eLtmRel) {}
+    });
+  }
   _defAccessor(ModelContext.prototype, 'ontoolchange',
     function () { _ctxBrand(this); var h = this._zwOnToolchange; return (typeof h === 'function') ? h : null; },
     function (fn) { _ctxBrand(this); this._zwOnToolchange = (typeof fn === 'function') ? fn : null; });
@@ -296,18 +310,37 @@
     // Expose toolManager alias on frame/aux windows for legacy ToolSource tests.
     try {
       var win = _winOfDoc(doc);
+      if (win && win !== globalThis && !('ToolSource' in win)) win.ToolSource = ToolSource;
+    } catch (_eTm) {}
+    _startPolling();
+    return ctx;
+  }
+  function _legacyContextForDoc(doc) {
+    if (!doc) return null;
+    var existing = _legacyContexts.get(doc);
+    if (existing) return existing;
+    var ctx = Object.create(LegacyToolManager.prototype);
+    ctx._et_listeners = {};
+    _putSlot(ctx, '_zwContextState', {
+      doc: doc, root: _treeRootOfDoc(doc), legacy: true,
+      pendingWait: null
+    });
+    ctx._zwOnToolchange = null; ctx._zwOnToolactivated = null; ctx._zwOnToolcancel = null;
+    _legacyContexts.set(doc, ctx);
+    _contextList.push({ doc: doc, ctx: ctx, root: _treeRootOfDoc(doc) });
+    _startPolling();
+    try {
+      var win = _winOfDoc(doc);
       if (win && win !== globalThis) {
-        if (!('toolManager' in win)) {
+        try {
           Object.defineProperty(win, 'toolManager', {
             configurable: true, enumerable: true,
             get: function () { return ctx; }
           });
-        }
-        try { if (!('ToolSource' in win)) win.ToolSource = ToolSource; } catch (_eTs) {}
-        try { if (!('ToolManager' in win)) win.ToolManager = ModelContext; } catch (_eTmc) {}
+        } catch (_eLtDef) {}
+        try { if (!('ToolManager' in win)) win.ToolManager = LegacyToolManager; } catch (_eLtCtor) {}
       }
-    } catch (_eTm) {}
-    _startPolling();
+    } catch (_eLtWin) {}
     return ctx;
   }
   function _docOfContext(ctx) {
@@ -408,31 +441,54 @@
       debugging: !!raw.debugging
     };
   }
-  function _normalizeToolDictionary(tool) {
+  function _normalizeToolDictionary(tool, legacy) {
     if (!_isObj(tool)) throw _typeErr('tool must be an object');
-    var src = tool;
-    var nlp = (tool.naturalLanguageProperties && _isObj(tool.naturalLanguageProperties))
-      ? tool.naturalLanguageProperties : null;
+    var nlpRaw = tool.naturalLanguageProperties;
+    var nlp = null;
+    if (nlpRaw !== undefined) {
+      if (!_isObj(nlpRaw)) throw _typeErr('naturalLanguageProperties must be an object');
+      nlp = nlpRaw;
+      if (!Object.prototype.hasOwnProperty.call(nlp, 'description') || nlp.description === undefined ||
+          !Object.prototype.hasOwnProperty.call(nlp, 'inputSchema') || nlp.inputSchema === undefined ||
+          !Object.prototype.hasOwnProperty.call(nlp, 'outputSchema') || nlp.outputSchema === undefined) {
+        throw _typeErr('naturalLanguageProperties requires description, inputSchema and outputSchema');
+      }
+    }
     var name = tool.name === undefined ? undefined : String(tool.name);
     if (name === undefined) throw _typeErr('ModelContextTool.name is required');
     var descRaw = tool.description;
-    if (descRaw === undefined && nlp && nlp.description !== undefined) descRaw = nlp.description;
-    if (descRaw === undefined) throw _typeErr('ModelContextTool.description is required');
+    if (descRaw === undefined && nlp) descRaw = nlp.description;
+    if (descRaw === undefined) {
+      if (legacy) descRaw = '';
+      else throw _typeErr('ModelContextTool.description is required');
+    }
     var desc = String(descRaw);
     var execute = tool.execute;
     if (typeof execute !== 'function') throw _typeErr('ModelContextTool.execute is required and must be a function');
-    var title = tool.title === undefined ? '' : _toUSVString(tool.title);
+    var titleRaw = tool.title;
+    if (titleRaw === undefined && nlp && nlp.title !== undefined) titleRaw = nlp.title;
+    var title = titleRaw === undefined ? '' : _toUSVString(titleRaw);
     var inSchemaRaw = tool.inputSchema;
-    if (inSchemaRaw === undefined && nlp && nlp.inputSchema !== undefined) inSchemaRaw = nlp.inputSchema;
-    if (inSchemaRaw !== undefined && !_isObj(inSchemaRaw)) throw _typeErr('inputSchema must be an object');
+    if (inSchemaRaw === undefined && nlp) inSchemaRaw = nlp.inputSchema;
+    if (inSchemaRaw !== undefined && inSchemaRaw !== null && !_isObj(inSchemaRaw)) throw _typeErr('inputSchema must be an object');
     var outSchemaRaw = tool.outputSchema;
-    if (outSchemaRaw === undefined && nlp && nlp.outputSchema !== undefined) outSchemaRaw = nlp.outputSchema;
-    if (outSchemaRaw !== undefined && !_isObj(outSchemaRaw)) throw _typeErr('outputSchema must be an object');
-    // WebIDL dictionary conversion order: name/description validity then schema
-    // serialization (tests expect schema TypeError before aborted signal).
-    var inputSchema = inSchemaRaw === undefined ? null : _serializeJsonObject(inSchemaRaw, 'inputSchema');
-    var outputSchema = outSchemaRaw === undefined ? null : _serializeJsonObject(outSchemaRaw, 'outputSchema');
-    var annotations = _normalizeAnnotations(tool.annotations);
+    if (outSchemaRaw === undefined && nlp) outSchemaRaw = nlp.outputSchema;
+    if (outSchemaRaw !== undefined && outSchemaRaw !== null && !_isObj(outSchemaRaw)) throw _typeErr('outputSchema must be an object');
+    var inputSchema = null;
+    if (inSchemaRaw !== undefined && inSchemaRaw !== null) {
+      inputSchema = _serializeJsonObject(inSchemaRaw, 'inputSchema');
+      if (!Object.prototype.hasOwnProperty.call(inputSchema, 'type') ||
+          typeof inputSchema.type !== 'string' || inputSchema.type !== 'object') {
+        throw _typeErr('inputSchema root type must be object');
+      }
+    }
+    var outputSchema = null;
+    if (outSchemaRaw !== undefined && outSchemaRaw !== null) {
+      outputSchema = _serializeJsonObject(outSchemaRaw, 'outputSchema');
+    }
+    var annRaw = tool.annotations;
+    if (annRaw === undefined && nlp && nlp.annotations !== undefined) annRaw = nlp.annotations;
+    var annotations = _normalizeAnnotations(annRaw);
     return {
       name: name, description: desc, title: title,
       inputSchema: inputSchema, outputSchema: outputSchema,
@@ -506,7 +562,7 @@
     var doc = st.doc;
     // Dictionary/argument conversions run synchronously; errors are returned as
     // rejected promises by the public method wrapper.
-    var norm = _normalizeToolDictionary(tool);
+    var norm = _normalizeToolDictionary(tool, !!st.legacy);
     var opts = (options === undefined || options === null) ? {} : Object(options);
     if (typeof opts !== 'object') throw _typeErr('options must be an object');
     var signal = opts.signal;
@@ -514,7 +570,7 @@
       throw _typeErr('options.signal must be an AbortSignal');
     }
     _validateToolName(norm.name);
-    _validateToolDescription(norm.description);
+    if (!st.legacy) _validateToolDescription(norm.description);
     if (signal && signal.aborted) return { rejectWith: signal.reason };
     var exposedTo = _validateExposedTo(opts.exposedTo);
     if (_findDuplicateTool(st.root, norm.name)) {
@@ -1451,7 +1507,7 @@
     _expose('ToolActivatedEvent', ToolActivatedEvent);
     _expose('ToolCancelEvent', ToolCancelEvent);
     _expose('ToolSource', ToolSource);
-    _expose('ToolManager', ModelContext);
+    _expose('ToolManager', LegacyToolManager);
   }
   // Legacy window.toolManager alias to the current document's ModelContext.
   try {
@@ -1460,12 +1516,15 @@
         configurable: true, enumerable: true,
         get: function () {
           var d = _activeDocForCtx();
-          return d ? _contextForDoc(d) : null;
+          return d ? _legacyContextForDoc(d) : null;
         }
       });
     }
   } catch (_eTmGlobal) {}
 
+  globalThis.__zwWebMcpToolManagerForDoc = function (doc) {
+    return doc ? _legacyContextForDoc(doc) : null;
+  };
   globalThis.__zwWebMcpInternal = {
     contextForDoc: _contextForDoc,
     makeToolView: _makeToolView,

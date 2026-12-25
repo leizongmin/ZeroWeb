@@ -12176,6 +12176,22 @@
       var _zwWinCtor399 = function Window() {};
       _zwWinCtor399.prototype = _zwChildWinProto37;
       win.Window = _zwWinCtor399;
+      // WebMCP legacy frame-window facade: every frame Window gets its own
+      // ToolManager interface slot and a cached document ToolManager getter.
+      try {
+        if (globalThis.ToolManager && !('ToolManager' in win)) win.ToolManager = globalThis.ToolManager;
+        if (!('toolManager' in win)) {
+          Object.defineProperty(win, 'toolManager', {
+            configurable: true, enumerable: true,
+            get: function () {
+              if (typeof globalThis.__zwWebMcpToolManagerForDoc === 'function') {
+                return globalThis.__zwWebMcpToolManagerForDoc(doc);
+              }
+              return null;
+            }
+          });
+        }
+      } catch (_eWebMcpTmFrame) {}
       // 子窗原型的 constructor 不能停在 Object。Immer 等库用
       // `prototype.constructor === Object` 判断普通对象；iframe window 的
       // `window.self === window`，一旦被当成普通对象草稿，finalize 会沿
