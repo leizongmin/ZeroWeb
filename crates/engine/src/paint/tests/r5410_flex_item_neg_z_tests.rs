@@ -66,3 +66,73 @@ body { margin: 0; }
         red
     );
 }
+
+/// CSS Grid 1 §4.4：display: inline-grid 中静态 grid item 的正/负/auto z-index 分层序
+/// （blue z:-1 < yellow z:auto < green z:1，与 grid-inline-z-axis-ordering-overlapped-items-001 同构）。
+#[test]
+fn static_inline_grid_items_paint_in_z_index_order() {
+    let html = r#"<!DOCTYPE html><style>
+body { margin: 0; }
+#g { display: inline-grid; grid-template-columns: 100px; grid-template-rows: 100px; }
+#g > div { grid-area: 1 / 1; width: 100px; height: 100px; }
+#green { background: green; z-index: 1; }
+#yellow { background: yellow; }
+#blue { background: blue; z-index: -1; }
+</style>
+<div id="g">
+  <div id="green"></div>
+  <div id="yellow"></div>
+  <div id="blue"></div>
+</div>"#;
+    let result = RenderPipeline::new(200.0, 200.0).render_html(html, "");
+    let blue = fill_index(&result, [0, 0, 255]).expect("blue fill");
+    let yellow = fill_index(&result, [255, 255, 0]).expect("yellow fill");
+    let green = fill_index(&result, [0, 128, 0]).expect("green fill");
+    assert!(
+        blue < yellow && yellow < green,
+        "inline-grid 静态项应按 z-index 绘制：blue({blue}) < yellow({yellow}) < green({green})"
+    );
+}
+
+/// CSS Flexbox 1 §5.4：静态 flex item 显式 z-index: 0 建堆叠上下文并晚于 z-index: auto 绘制。
+#[test]
+fn static_flex_item_zero_z_index_paints_above_auto_sibling() {
+    let html = r#"<!DOCTYPE html><style>
+body { margin: 0; }
+#f { display: flex; width: 100px; height: 100px; }
+#f > div { width: 0; height: 0; }
+#f > div > div { width: 100px; height: 100px; }
+</style>
+<div id="f">
+  <div style="z-index: 0"><div style="background: green"></div></div>
+  <div><div style="background: red"></div></div>
+</div>"#;
+    let result = RenderPipeline::new(200.0, 200.0).render_html(html, "");
+    let red = fill_index(&result, [255, 0, 0]).expect("red fill");
+    let green = fill_index(&result, [0, 128, 0]).expect("green fill");
+    assert!(
+        red < green,
+        "z-index:0 flex item 应晚于 z-index:auto 常规流绘制：red({red}) < green({green})"
+    );
+}
+
+/// CSS Overflow 5 §scroll-buttons + CSS Flexbox 1 §5.4：flex 容器下 `::scroll-button`
+/// 合成伪盒共享属主 `node_id`，但应采用自身伪样式 `z-index: 2` 晚于属主 `z-index: 1` 绘制
+/// （与 `scroll-buttons-layout-parent.html` 同构）。
+#[test]
+fn scroll_button_pseudo_box_uses_own_z_index_above_flex_originator() {
+    let html = r#"<!DOCTYPE html><style>
+body { margin: 0; }
+#sc { z-index: 1; overflow: hidden; width: 100px; height: 100px; background: red; }
+#sc::scroll-button(left) { content: ""; border: none; margin-left: -100px; z-index: 2; width: 50px; height: 100px; background: green; }
+#sc::scroll-button(right) { content: ""; border: none; z-index: 2; width: 50px; height: 100px; background: green; }
+</style>
+<div style="display:flex;"><div id="sc"></div></div>"#;
+    let result = RenderPipeline::new(200.0, 200.0).render_html(html, "");
+    let red = fill_index(&result, [255, 0, 0]).expect("red fill");
+    let green = fill_index(&result, [0, 128, 0]).expect("green fill");
+    assert!(
+        red < green,
+        "z-index:2 ::scroll-button 应晚于 z-index:1 属主绘制：red({red}) < green({green})"
+    );
+}

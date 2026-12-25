@@ -3482,7 +3482,35 @@ impl LayoutEngine {
         // (3) isolation: isolate（CSS Compositing §3）：显式建立堆叠上下文，隔离后代
         //     与祖先背景的混合（mix-blend-mode 不应穿透到 isolate 元素之外）。R2302 补——
         //     旧 impl 仅 parse/store isolation 字段不触发 SC（spec 缺口，类 contain R2299）。
-        let creates_stacking_context = computed.is_some_and(|s| Self::style_creates_stacking_context(is_positioned, s));
+        // CSS Flexbox 1 §5.4 (https://www.w3.org/TR/css-flexbox-1/#painting) &
+        // CSS Grid 1 §4.4 (https://www.w3.org/TR/css-grid-1/#z-order):
+        // flex / grid item 显式声明整数 z-index（非 auto）时，即使 position: static 也建立堆叠上下文。
+        let is_flex_or_grid_item = !is_absolute
+            && !is_fixed
+            && dom_id
+                .and_then(|id| {
+                    let mut p = doc.get(id)?.parent;
+                    while let Some(pid) = p {
+                        if let Some(ps) = styles.get(&pid) {
+                            if matches!(ps.display, DisplayValue::Contents) {
+                                p = doc.get(pid)?.parent;
+                                continue;
+                            }
+                            return Some(matches!(
+                                ps.display,
+                                DisplayValue::Flex
+                                    | DisplayValue::InlineFlex
+                                    | DisplayValue::Grid
+                                    | DisplayValue::InlineGrid
+                            ));
+                        }
+                        p = doc.get(pid)?.parent;
+                    }
+                    None
+                })
+                .unwrap_or(false);
+        let creates_stacking_context =
+            computed.is_some_and(|s| Self::style_creates_stacking_context(is_positioned || is_flex_or_grid_item, s));
 
         // 从 taffy 提取原始值
         let mut x = layout.location.x;
@@ -4377,6 +4405,19 @@ impl LayoutEngine {
                         zero_style_system::property::types::ScrollMarkerGroupComputedValue::Before
                     );
                     let group_outer_main = if flex_row { outer_w } else { outer_h };
+                    let group_z_index = match gs.z_index {
+                        zero_style_system::property::types::ZIndexValue::Integer(z) => z,
+                        zero_style_system::property::types::ZIndexValue::Auto => 0,
+                    };
+                    let group_is_positioned = matches!(
+                        gs.position,
+                        PositionValue::Relative
+                            | PositionValue::Absolute
+                            | PositionValue::Fixed
+                            | PositionValue::Sticky
+                    );
+                    let group_creates_sc =
+                        Self::style_creates_stacking_context(group_is_positioned || self_display_flex, gs);
                     planned.push(PlannedBox {
                         before_child: before,
                         rel_x: 0.0,
@@ -4402,6 +4443,8 @@ impl LayoutEngine {
                             padding_left: pl,
                             declared_width_px: Some(outer_w),
                             declared_height_auto: false,
+                            z_index: group_z_index,
+                            creates_stacking_context: group_creates_sc,
                             children: markers,
                             is_scroll_marker_group: true,
                             is_block_level: true,
@@ -4429,6 +4472,19 @@ impl LayoutEngine {
                         };
                         let outer = if flex_row { ml + w + mr } else { mt + h + mb };
                         cursor += outer;
+                        let btn_z_index = match style.z_index {
+                            zero_style_system::property::types::ZIndexValue::Integer(z) => z,
+                            zero_style_system::property::types::ZIndexValue::Auto => 0,
+                        };
+                        let btn_is_positioned = matches!(
+                            style.position,
+                            PositionValue::Relative
+                                | PositionValue::Absolute
+                                | PositionValue::Fixed
+                                | PositionValue::Sticky
+                        );
+                        let btn_creates_sc =
+                            Self::style_creates_stacking_context(btn_is_positioned || self_display_flex, style);
                         planned.push(PlannedBox {
                             before_child: false,
                             rel_x,
@@ -4446,6 +4502,8 @@ impl LayoutEngine {
                                 content_height: h,
                                 declared_width_px: Some(w),
                                 declared_height_auto: false,
+                                z_index: btn_z_index,
+                                creates_stacking_context: btn_creates_sc,
                                 // 作者 position 参与（reattachment-position：按钮 position:fixed
                                 // 后与 fixed 源同层叠段绘序）。坐标已烘焙 = 静态流位（无 inset）。
                                 is_absolute: matches!(style.position, PositionValue::Absolute),
