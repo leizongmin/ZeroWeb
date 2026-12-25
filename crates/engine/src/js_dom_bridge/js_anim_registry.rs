@@ -143,8 +143,9 @@ pub fn register(sel: Option<&str>, hnd: Option<&str>, spec_json: &str) -> u64 {
     let duration_s = spec.get("dur").and_then(json_f64).unwrap_or(0.0) / 1000.0;
     let delay_s = spec.get("delay").and_then(json_f64).unwrap_or(0.0) / 1000.0;
     let easing = spec.get("easing").and_then(Json::as_str).unwrap_or("linear");
-    let timing_function =
-        zero_css_parser::values::parse_transform::parse_timing_function(easing).unwrap_or(TimingFunctionValue::Linear);
+    let timing_function = zero_css_parser::values::parse_transform::parse_timing_function(easing)
+        .or_else(|| zero_css_parser::values::parse_transform::parse_linear_timing_function(easing))
+        .unwrap_or(TimingFunctionValue::Linear);
     // 条目侧留存（AnimationConfig 构造 move 走原值——登记闭包借用序先 clone）。
     let entry_timing = timing_function.clone();
     // iterations：null（JS Infinity）/<=0 → None（infinite）；其余 Some(n)。
@@ -957,7 +958,7 @@ pub(crate) fn canonicalize(prop: &str, raw: &str, base: &ComputedStyle, sibling:
         && let Some(v) = raw.trim().strip_suffix('%').and_then(|n| n.trim().parse::<f64>().ok())
     {
         let fs = match &base.font_size {
-            zero_css_parser::values::LengthValue::Px(v) => f64::from(*v),
+            zero_css_parser::values::LengthValue::Px(v) => *v,
             _ => 16.0,
         };
         return Some(super::computed_style::format_num(fs * v / 100.0, "px"));

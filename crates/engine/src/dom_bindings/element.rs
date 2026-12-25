@@ -122,10 +122,10 @@ pub(super) fn native_identity_handle_getter(
                     .map(|(h, _)| h.clone())
             })
     });
-    if let Some(h) = handle {
-        if let Some(s) = v8::String::new(scope, &h) {
-            rv.set(s.into());
-        }
+    if let Some(h) = handle
+        && let Some(s) = v8::String::new(scope, &h)
+    {
+        rv.set(s.into());
     }
     // 未命中 → undefined（留 ReturnValue 默认）。
 }

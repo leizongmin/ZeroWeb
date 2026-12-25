@@ -725,6 +725,34 @@ shards:
     fetch: "fetch-wpt-webusb"
     fetch_scripts: ""
     time_limit: 1800
+  # 2026-12-25：W3C WebHID API（webhid/ 语料；navigator.hid + WorkerNavigator.hid +
+  # HID 接口族）。
+  - name: webhid
+    suites: "webhid"
+    fetch: "fetch-wpt-webhid"
+    fetch_scripts: ""
+    time_limit: 900
+  # 2026-12-25：W3C Web Serial API（serial/ 语料；navigator.serial +
+  # WorkerNavigator.serial + Serial/SerialPort 接口族）。
+  - name: serial
+    suites: "serial"
+    fetch: "fetch-wpt-serial"
+    fetch_scripts: ""
+    time_limit: 900
+  # 2026-12-25：Web MIDI API（webmidi/ 语料；navigator.requestMIDIAccess 与
+  # MIDIAccess/MIDIPort/MIDIInput/MIDIOutput/MIDI*Event 接口族）。
+  - name: webmidi
+    suites: "webmidi"
+    fetch: "fetch-wpt-webmidi"
+    fetch_scripts: ""
+    time_limit: 900
+  # 2026-12-25：Web NFC API（web-nfc/ 语料；NDEFMessage/NDEFRecord/NDEFReader/
+  # NDEFReadingEvent + WebNFCTest mock）。
+  - name: web-nfc
+    suites: "web-nfc"
+    fetch: "fetch-wpt-web-nfc"
+    fetch_scripts: ""
+    time_limit: 900
   # 2026-12-24：W3C WebVTT（webvtt/ API/解析 74 测试页，251 子测分母）。
   - name: webvtt
     suites: "webvtt"

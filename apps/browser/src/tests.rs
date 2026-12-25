@@ -3196,6 +3196,40 @@ fn welcome_page_fits_800px_webview_viewport() {
     );
 }
 
+/// 欢迎页移动端媒体查询（≤600px）：411px CSS 视口（Medium Phone 420dpi）下页面
+/// 无水平溢出（收窄 padding + 固定 288px 搜索框共同保证），且不触发 ≤800px 桌面
+/// 规则变化（桌面 oracle 仍以 800px 断言覆盖）。
+#[test]
+fn welcome_page_mobile_media_query_fits_411px_viewport() {
+    let viewport_w = 411.0;
+    let viewport_h = 1200.0;
+    let mut pipeline = zero_engine::RenderPipeline::new(viewport_w, viewport_h);
+    let result = pipeline.render_html(pages::WELCOME_HTML, "");
+
+    let mut page_h = 0.0f32;
+    for fill in &result.primitives().fills {
+        let right = fill.rect.origin.x + fill.rect.size.width;
+        assert!(
+            right <= viewport_w + 0.5,
+            "welcome page element overflows mobile viewport: right={right} > {viewport_w}"
+        );
+        page_h = page_h.max(fill.rect.origin.y + fill.rect.size.height);
+    }
+    for glyph in &result.primitives().glyphs {
+        let right = glyph.x + glyph.font_size;
+        assert!(
+            right <= viewport_w + 0.5,
+            "welcome page text overflows mobile viewport: right={right} > {viewport_w}"
+        );
+        page_h = page_h.max(glyph.y + glyph.font_size);
+    }
+    assert!(
+        page_h <= viewport_h,
+        "welcome page height {page_h}px exceeds {viewport_h}px mobile viewport"
+    );
+}
+
+
 /// zero:// 协议应保留不被搜索引擎改写。
 #[test]
 fn normalize_url_preserves_zero_scheme() {
