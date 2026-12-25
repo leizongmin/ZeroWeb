@@ -688,3 +688,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **GC 份额修正**：gc-share.mjs 全量 code 归属 GC 仅 **0.5%**（17/3168 ticks）——此前 native-top 代表性样本的 ~25% GC 印象为偏差，GC 假设正式否定。
 - **攻击面清单（靶点① wire 减负，按性价比排序）**：①`__zw_parent`/`__zw_get_ns`/`__zw_has_attr` 纯读类（~12 万次）——legacy shim 每次走 wire，**JHD flip 下 D1/D9 本地字段已全部覆盖**（flip 的既有红利面）；②`__zw_parse_url` 15k 次（shim URL face 无缓存——**本地缓存/解析 JS 化候选，legacy 形态亦可做**）；③`__zw_canvas_op` 4MB 序列化（批量组包/二进制候选——canvas 动画帧面）；④`__zw_adopt_*` 1.1 万（adopt 面语义审查）。
 - **注**：纯读类（①）的 rust 侧处理成本需单独量化（每次 ~2-5µs 推算 12 万次 ≈ 0.3-0.6s——量级与 rust 70% 的 wire 处理部分吻合，flip 已覆盖）；②③④为 legacy 形态可直接优化的新增面（无需 flip）。
+## 追加：靶点②判读定谳——parse_url 缓存回退（同批判别法）（2026-12-25）
+
+- **回退提交**：`54f90bbdb`（revert 1452f6a10）。**同批判别**（当前时段 n=4+4，含两次 release 重建）：NO-CACHE 中位 4648ms vs CACHE 4782ms——**Δ+134ms 无正向收益略负**；两组同慢 ~500ms vs 三窗基线 = 时段环境漂移（对两态对称，判别有效）。
+- **机理**：rust 侧 LRU 键构造（两次 String clone）+ Mutex 锁 + 命中 JSON clone 的成本 ≈ 或 > url crate 解析本身（解析极快）——缓存开销反超。
+- **方法论沉淀（可复用）**：**同批还原对照法**——优化面无法同批交错时（二进制级变更），临时还原 → 同时段对照跑 → 恢复。环境漂移对两态对称，判别有效；比跨批对照（±1.1s 漂移带）判别力强一个量级。m3s1 等 3 失败判别亦用此法（callbacks.rs 还原对照——与缓存无关实证）。
+- **靶点清单更新**：②关闭（回退）；③canvas_op 4MB 批量组包为下一候选（字节大户）；①纯读类维持 JHD flip 已覆盖结论。
