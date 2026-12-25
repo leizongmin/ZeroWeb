@@ -750,7 +750,7 @@
     var p = node;
     for (var guard = 0; p && guard < 2048; guard++) {
       if (p === root) return true;
-      p = p.parentElement || p.parentNode || null;
+      p = p.parentNode || p.parentElement || null;
       if (p && p.nodeType !== 1 && p.nodeType !== 9 && p.nodeType !== 11) break;
     }
     return false;
@@ -797,10 +797,10 @@
       if (_zwCssTrigScopeOk(target, matches[j], name, all)) candidates.push(matches[j]);
     }
     if (!candidates.length) return null;
-    var p = target.parentElement || null;
+    var p = target.parentNode || null;
     for (var guard = 0; p && guard < 2048; guard++) {
       if (candidates.indexOf(p) >= 0) return p;
-      p = p.parentElement || null;
+      p = p.parentNode || null;
     }
     return candidates[candidates.length - 1];
   }
@@ -837,8 +837,6 @@
     if (!tl) return;
     var actStart = _zwCssTrigFirstToken(_zwCssTrigStyle(source, 'timeline-trigger-activation-range-start'), 'normal');
     var actEnd = _zwCssTrigFirstToken(_zwCssTrigStyle(source, 'timeline-trigger-activation-range-end'), 'normal');
-    var prev = _zwCssTrigTargets ? _zwCssTrigTargets.get(target) : null;
-    if (prev && prev.source === source && prev.name === name && prev.actStart === actStart && prev.actEnd === actEnd) return;
     _zwCssTrigDeactivate(target);
     var newTriggers = [];
     for (var i = 0; i < animations.length; i++) {

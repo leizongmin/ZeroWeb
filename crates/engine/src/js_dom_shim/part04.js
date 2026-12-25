@@ -9072,7 +9072,7 @@
             var _sivScrolled = false;
             try {
               var _sivSelf = this;
-              var _sivP = _sivSelf && (_sivSelf.parentElement || _sivSelf.parentNode);
+              var _sivP = _sivSelf && (_sivSelf.parentNode || _sivSelf.parentElement);
               for (var _sivG = 0; _sivP && _sivP.nodeType === 1 && _sivG < 64; _sivG++) {
                 var _sivCS = (typeof globalThis.getComputedStyle === 'function') ? globalThis.getComputedStyle(_sivP) : null;
                 var _sivOy = _sivCS ? String(_sivCS.getPropertyValue('overflow-y') || _sivCS.overflowY || '') : '';
@@ -9091,7 +9091,7 @@
                     _sivScrolled = true;
                   }
                 }
-                _sivP = _sivP.parentElement || _sivP.parentNode;
+                _sivP = _sivP.parentNode || _sivP.parentElement;
               }
             } catch (_eSivScr) {}
             if (!_sivScrolled) globalThis.scrollTo(0, newTop); // behavior: instant（smooth 无动画，headless documented）
