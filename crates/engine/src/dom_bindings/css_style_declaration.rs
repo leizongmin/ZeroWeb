@@ -2784,6 +2784,76 @@ fn flex_shorthand_expand_json(value: &str) -> String {
     serde_json::to_string(&pairs).unwrap_or_default()
 }
 
+/// flex-basis 写面文法门＋canonical（k38444，shim `__zw_flex_basis_normalize_decl`
+/// 委托宿主——grid `__zw_grid_normalize_decl` 臂同型）：css-flexbox-1 §7.2
+/// `<'flex-basis'> = content | <'width'>` 文法单源
+/// [`zero_style_system::parse_flex_basis`]（含 css-sizing-4 §5.2 `stretch(<lp>)`
+/// 函数式）。返回约定（shim 臂消费）：非法 → `"null"`（赋值忽略保留原值，
+/// T47 DF-3 同语义——flex-basis-invalid `none`/`-1px`/`3px 4%` 5 钉 +
+/// stretch/fit-content 函数式非法内参 3+3 钉）；合法 → canonical 文本——裸零
+/// 数字面 → `"0px"`（css-values-4 §serializing-lengths，k38443 原臂语义收编
+/// 单源）、CSS-wide keyword 小写回显（shim `_zwNormalizeDeclValue` ① 同口径）、
+/// var() 保形（声明值替换在级联期，写面不裁内参文法）、其余保形 echo。
+/// 纯函数，无 DOM 状态。
+/// https://drafts.csswg.org/css-flexbox-1/#flex-basis-property
+pub(crate) fn flex_basis_normalize_decl(value: &str) -> String {
+    let t = value.trim();
+    let lower = t.to_ascii_lowercase();
+    // CSS-wide keyword 全属性合法（ASCII 小写回显）。
+    if matches!(
+        lower.as_str(),
+        "inherit" | "initial" | "unset" | "revert" | "revert-layer"
+    ) {
+        return lower;
+    }
+    // var() 替换函数原文保形。
+    if lower.starts_with("var(") {
+        return t.to_string();
+    }
+    // 裸零数字面 canonical "0px"（k38443 原臂语义：十进制数字面且数值 0——
+    // '0'/'0.0'/'-0'/'+0'/'0e2' 归一；hex 字面 CSS 非法不误归）。
+    // https://drafts.csswg.org/css-values-4/#serializing-lengths
+    if is_unitless_zero_number_literal(t) {
+        return "0px".to_string();
+    }
+    if zero_style_system::parse_flex_basis(t).is_none() {
+        return "null".to_string();
+    }
+    t.to_string()
+}
+
+/// 十进制数字面判定（k38443 shim 臂正则 `/^[+-]?[0-9.]*[0-9]([eE][+-]?[0-9]+)?$/`
+/// 的 Rust 侧镜像——尾数字、指数带符可选、全串数字/点/符）：供
+/// [`flex_basis_normalize_decl`] 裸零归一接受面用，`f64` 解析在调用方补
+///（排除 char 类内假阳性已由 parse 精确判零收口）。
+fn is_unitless_zero_number_literal(s: &str) -> bool {
+    let b = s.as_bytes();
+    let mut i = usize::from(matches!(b.first(), Some(b'+') | Some(b'-')));
+    let mut last_was_digit = false;
+    while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'.') {
+        last_was_digit = b[i].is_ascii_digit();
+        i += 1;
+    }
+    if !last_was_digit {
+        return false;
+    }
+    if i < b.len() && (b[i] == b'e' || b[i] == b'E') {
+        i += 1;
+        if matches!(b.get(i), Some(b'+') | Some(b'-')) {
+            i += 1;
+        }
+        let mut exp_digit = false;
+        while i < b.len() && b[i].is_ascii_digit() {
+            exp_digit = true;
+            i += 1;
+        }
+        if !exp_digit {
+            return false;
+        }
+    }
+    i == b.len() && s.parse::<f64>() == Ok(0.0)
+}
+
 /// flex-flow 简写 inline 通道展开（[`flex_shorthand_expand_json`] 同型＋
 /// [`text_wrap_shorthand_expand_json`] css-wide/var() gate 同门）：§5.3
 /// `<'flex-direction'> || <'flex-wrap'>` 展开落双长手 JSON 对（wrap 分量
@@ -4594,6 +4664,40 @@ mod knife_k212_flex_cssom_tests {
     /// basis 非文法）→ `[["flex",""]]` 清键不走 shim 兜底原文落库。
     #[test]
     fn knife_k212_flex_expand_json_verdicts() {
+        // k38444 前置钉：flex-basis 写面文法门 canonical 矩阵（shim
+        // `__zw_flex_basis_normalize_decl` 委托宿主——非法 'null' 拒 / 裸零
+        // '0px' canonical / CSS-wide 小写 / var() 保形 / stretch() 函数式过门）。
+        {
+            use super::flex_basis_normalize_decl;
+            // flex-basis-invalid 5 钉（拒收面——k38443 期原文回显缺口）。
+            for bad in ["none", "auto content", "-1px", "-2%", "3px 4%"] {
+                assert_eq!(flex_basis_normalize_decl(bad), "null", "bad={bad}");
+            }
+            // stretch() 函数式：合法过门保形 / 非法内参拒。
+            assert_eq!(flex_basis_normalize_decl("stretch(10px)"), "stretch(10px)");
+            assert_eq!(
+                flex_basis_normalize_decl("stretch(calc(10% - 0.5em))"),
+                "stretch(calc(10% - 0.5em))"
+            );
+            assert_eq!(flex_basis_normalize_decl("stretch(-10px)"), "null");
+            assert_eq!(flex_basis_normalize_decl("stretch(auto)"), "null");
+            assert_eq!(flex_basis_normalize_decl("stretch()"), "null");
+            // fit-content 函数式非法内参拒（负/auto/空）。
+            assert_eq!(flex_basis_normalize_decl("fit-content(-10px)"), "null");
+            assert_eq!(flex_basis_normalize_decl("fit-content(auto)"), "null");
+            assert_eq!(flex_basis_normalize_decl("fit-content()"), "null");
+            // 裸零数字面 canonical "0px"（k38443 原臂语义收编）。
+            for zero in ["0", "0.0", "-0", "+0", "0e2"] {
+                assert_eq!(flex_basis_normalize_decl(zero), "0px", "zero={zero}");
+            }
+            // CSS-wide 小写回显 / var() 保形 / 合法值保形。
+            assert_eq!(flex_basis_normalize_decl("INHERIT"), "inherit");
+            assert_eq!(flex_basis_normalize_decl("var(--b)"), "var(--b)");
+            assert_eq!(flex_basis_normalize_decl("10px"), "10px");
+            assert_eq!(flex_basis_normalize_decl("fit-content"), "fit-content");
+            // 引擎腿空串入参防护（shim `_fbCore !== ''` 先剥，直调兜底）。
+            assert_eq!(flex_basis_normalize_decl(""), "null");
+        }
         // 目标形：`1 0 stretch`（stretch/parsing.html :33 原样）。
         let j = flex_shorthand_expand_json("1 0 stretch");
         let pairs: Vec<(String, String)> = serde_json::from_str(&j).expect("json");

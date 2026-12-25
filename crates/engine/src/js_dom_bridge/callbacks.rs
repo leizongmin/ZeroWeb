@@ -6851,6 +6851,30 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    // 刀k38444（css-flexbox-1 §7.2 `<'flex-basis'> = content | <'width'>`）：
+    // flex-basis 写面文法门＋canonical——shim setProperty/IDL 双通道单源（grid
+    // `__zw_grid_normalize_decl` 臂同型）。'null' 哨兵=拒（赋值忽略保留原值，
+    // T47 DF-3 同语义）；CSS-wide 小写 / var() 保形 / 裸零 '0px' canonical /
+    // 其余保形 echo 在 [`dom_bindings::css_style_declaration::flex_basis_normalize_decl`]
+    // 收口（k38443 shim 裸零归一臂语义收编单源）。回调返空串 = 引擎腿缺席
+    //（shim 判空回落原文零漂移）。纯函数，无 DOM 状态。
+    // https://drafts.csswg.org/css-flexbox-1/#flex-basis-property
+    sandbox.register_callback(
+        "__zw_flex_basis_normalize_decl",
+        Box::new(|args: &[String]| -> String {
+            let value = args.first().map(String::as_str).unwrap_or("");
+            #[cfg(feature = "v8")]
+            {
+                crate::dom_bindings::css_style_declaration::flex_basis_normalize_decl(value)
+            }
+            #[cfg(not(feature = "v8"))]
+            {
+                let _ = value;
+                String::new()
+            }
+        }),
+    );
+
     // S194（html-semantics M2）：`input type=email` 值清洗的域部 IDN 转换臂
     //（HTML §4.10.5.5 E-mail state；WPT forms/the-input-element/email-value-idn.html
     // 钉态）。入参为 email 值最后一个 '@' 之后的域部原串；合成 http:// 前缀

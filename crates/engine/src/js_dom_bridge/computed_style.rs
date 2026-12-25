@@ -5113,7 +5113,35 @@ fn flex_basis_str(b: &FlexBasisValue, font_size_px: f64) -> String {
     match b {
         FlexBasisValue::Auto => "auto".to_string(),
         FlexBasisValue::Content => "content".to_string(),
-        FlexBasisValue::Length(lv) => length_to_css(lv, font_size_px),
+        FlexBasisValue::Length(lv) => {
+            // css-flexbox-1 §7.2：flex-basis 负值非法——literal 形 parse 期拒
+            //（flex_basis_length_is_valid `v >= 0`），calc 静态负值 parse 期
+            // 不可裁决 → computed 钳 0（Chromium oracle：WPT flex-basis-computed
+            // `calc(10px - 0.5em)` → `0px`、flex-computed `calc(-10em)` → `0px`
+            // 钉面）。% 形无解析基准不钳（负 % used 面在 layout 钳）。
+            // k38444 rebase 修复：37b6313fa（他流 perf 笔）曾塌缩本臂为裸
+            // length_to_css 丢 k38443 钳 0 面（census 既有 P 回归险），冲突解
+            // 保 k38443 语义全集。
+            let mut s = length_to_css(lv, font_size_px);
+            // R5508 裸 fit-content（apply 层 FitContent(100%) 别名存储，k203
+            // 镜像）gCS 回显裸关键字（css-sizing-3 §5.2；Chrome 同形——
+            // sizing_computed_with_slot 同款塌缩；真 `fit-content(100%)` 拼写
+            // 与裸关键字收敛同存储，回显同形）。
+            if s == "fit-content(100%)" {
+                s = "fit-content".to_string();
+            }
+            if s.starts_with('-') && s.ends_with("px") {
+                "0px".to_string()
+            } else {
+                s
+            }
+        }
+        // k38444（css-sizing-4 §funcdef-width-stretch）：stretch(<lp>) 函数式
+        // computed 保留函数壳、内参绝对化（resolve 阶段 calc/相对单位已 px 化
+        // ——WPT flex-basis-stretch-function `stretch(10px)` → `stretch(10px)`、
+        // `stretch(20%)` → `stretch(20%)`、`stretch(calc(10px + 0.5em))`
+        // font 20px → `stretch(20px)` 钉面）。
+        FlexBasisValue::StretchFn(lv) => format!("stretch({})", length_to_css(lv, font_size_px)),
     }
 }
 

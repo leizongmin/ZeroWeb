@@ -1326,6 +1326,13 @@ fn convert_flex_basis(value: &FlexBasisValue, vw: f32, vh: f32) -> taffy::style:
         // FIXME(css-sizing-4): grow>0 或 shrink:0 且带 margin 时 percent 基不扣
         // margin，会溢出容器（stretch-fit 基应扣 margin），需 basis 解析期定值。
         FlexBasisValue::Length(LengthValue::Stretch) => taffy::style::Dimension::percent(1.0),
+        // k38444（css-sizing-4 §funcdef-width-stretch）：stretch(<lp>) 函数式
+        // basis——主轴 stretch-fit 语义同裸关键字（R-k206 percent(1.0) 承）。
+        // 内参 = stretch 不可适用时的 fallback（indefinite 主轴），taffy 无
+        // basis-stretch 解析暂同 percent(1.0) 面。
+        // FIXME(stretch-fn-layout): indefinite 主轴 fallback 内参定值挂账
+        //（现回落 content 面，与裸关键字同）。
+        FlexBasisValue::StretchFn(_) => taffy::style::Dimension::percent(1.0),
         FlexBasisValue::Length(lv) => convert_length_to_dimension(lv, vw, vh),
     }
 }

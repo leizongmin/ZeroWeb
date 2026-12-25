@@ -1141,6 +1141,44 @@ fn test_parse_flex_basis_content() {
 }
 
 #[test]
+fn test_parse_flex_basis_stretch_function_k38444() {
+    // k38444（css-sizing-4 §funcdef-width-stretch）：stretch(<length-percentage
+    // [0,∞]>) 函数式入长手文法（WPT flex-basis-stretch-function 钉面——合法
+    // 3 形入 StretchFn 载体；非法内参恒拒：负值/auto/空参）。
+    assert!(matches!(
+        parse_flex_basis("stretch(10px)"),
+        Some(FlexBasisValue::StretchFn(LengthValue::Px(v))) if v == 10.0
+    ));
+    assert!(matches!(
+        parse_flex_basis("stretch(10%)"),
+        Some(FlexBasisValue::StretchFn(LengthValue::Percentage(v))) if v == 10.0
+    ));
+    assert!(matches!(
+        parse_flex_basis("stretch(calc(10% - 0.5em))"),
+        Some(FlexBasisValue::StretchFn(LengthValue::Calc(_)))
+    ));
+    // 非法内参（css-sizing-4 文法 <length-percentage [0,∞]>）。
+    assert!(parse_flex_basis("stretch(-10px)").is_none());
+    assert!(parse_flex_basis("stretch(auto)").is_none());
+    assert!(parse_flex_basis("stretch()").is_none());
+    // 截断 math 形（片段括号不平衡）恒拒。
+    assert!(parse_flex_basis("stretch(calc(10px)").is_none());
+    // 裸 stretch 关键字维持 Length(Stretch)（R4086/R-k206 零漂移）。
+    assert!(matches!(
+        parse_flex_basis("stretch"),
+        Some(FlexBasisValue::Length(LengthValue::Stretch))
+    ));
+    // flex-basis-invalid 钉面（none/负长度/双词元本刀收口前的既有拒收回归护栏）。
+    assert!(parse_flex_basis("none").is_none());
+    assert!(parse_flex_basis("-1px").is_none());
+    assert!(parse_flex_basis("3px 4%").is_none());
+    assert!(parse_flex_basis("auto content").is_none());
+    // 裸 fit-content 裁文法接受（apply 层 R5508 别名映射在 apply 臂，parse 单源
+    // 塌 MaxContent 为 R1018 既有行为）。
+    assert!(parse_flex_basis("fit-content").is_some());
+}
+
+#[test]
 fn test_parse_z_index_integer() {
     assert!(matches!(parse_z_index("5"), Some(ZIndexValue::Integer(5))));
     assert!(matches!(parse_z_index("-3"), Some(ZIndexValue::Integer(-3))));

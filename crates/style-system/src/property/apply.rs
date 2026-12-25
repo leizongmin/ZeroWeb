@@ -2216,7 +2216,7 @@ pub fn apply_property_value_with_quirks(
             // 文法拒（css-flexbox-1 §7.1 <number [0,∞)>；WPT getcomputedstyle
             // flexbox_computedstyle_flex-shrink-invalid 字面负值声明整体无效、
             // computed 回落初值钉面）；+∞ literal 维持旧臂 `v >= 0.0` 放行形。
-            if let Some(v) = value.parse::<f64>().ok() {
+            if let Ok(v) = value.parse::<f64>() {
                 if v >= 0.0 {
                     style.flex_grow = v;
                     return true;
@@ -2247,7 +2247,7 @@ pub fn apply_property_value_with_quirks(
             // k38443：literal 负值/NaN/∞ 拒（旧臂 is_finite && >= 0 形不动）；
             // math 负值/NaN computed 钳 0（同 grow 臂 flex-computed 钉面），
             // ∞ 维持拒（taffy shrink 分配臂 scaled factor ∞/∞ NaN 债，见上挂账）。
-            if let Some(v) = value.parse::<f64>().ok() {
+            if let Ok(v) = value.parse::<f64>() {
                 if v.is_finite() && v >= 0.0 {
                     style.flex_shrink = v;
                     return true;
@@ -2264,6 +2264,16 @@ pub fn apply_property_value_with_quirks(
         }
         "flex-basis" => {
             if let Some(v) = parse_flex_basis(value) {
+                // k203/R5508 镜像（css-sizing-3 §5.2）：裸 `fit-content` parser 塌
+                // MaxContent（R1018），与真 max-content 同存储致 gCS 串化无法
+                // 消歧（flex-basis-computed 'fit-content' 钉面 got=max-content）
+                // ——width 臂同构映射 FitContent(100%) 别名（gCS 裸关键字回显
+                // 见 computed_style flex_basis_str 塌缩臂；布局消费走 k230 承载
+                // 槽原文臂，typed 载体不动 = 零布局漂移）。
+                let v = match v {
+                    FlexBasisValue::Length(lv) => FlexBasisValue::Length(map_bare_fit_content_avail(value, lv)),
+                    other => other,
+                };
                 style.flex_basis = v;
                 // k230（css-flexbox-1 §7.1.1）：裸 intrinsic 关键字 flex-basis
                 // 捕获承载槽（converter 关键字塌 length(0) 零布局信息，S2b

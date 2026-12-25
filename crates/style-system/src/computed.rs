@@ -1408,7 +1408,10 @@ pub(crate) fn resolve_computed_style_with_container_owned(
     // flex-basis 的 em/rem/ch 需解析为 Px（与 width/height 等同一 chokepoint）。
     // FlexBasisValue 包装 LengthValue，此前未入 resolve 列表 → `flex:0 0 4em` 的
     // flex-basis em 在 converter 当裸数字（4em→4px 而非 64），flex base size 错误。
-    if let FlexBasisValue::Length(ref mut lv) = resolved.flex_basis {
+    // k38444：StretchFn 内参同径（WPT flex-basis-stretch-function computed
+    // `stretch(calc(10px + 0.5em))` font 20px → `stretch(20px)` 钉面——函数壳
+    // 保留、内参 computed 期绝对化）。
+    if let FlexBasisValue::Length(ref mut lv) | FlexBasisValue::StretchFn(ref mut lv) = resolved.flex_basis {
         resolve_field(lv);
     }
 
