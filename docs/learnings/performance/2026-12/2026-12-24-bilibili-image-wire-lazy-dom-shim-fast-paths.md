@@ -785,3 +785,10 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **flip 无效应机理闭合（调用级）**：parent 调用 75,875→46,354（flip 本地字段红利 -30k）但 `gBCR_batch` **837→1165ms 反增**（flip 布局簿记成本反超）——净持平。与三窗 A/B null 定谳互证；flip 优化面与 load 窗成本结构错位（读字段红利 vs 布局读成本）。
 - **仪器改进（随本轮提交）**：①trace_frame 加进程相对时间戳（ZW_IPC_TRACE 窗分布分析）；②`ZW_WIRE_TIMING=<path>` 逐回调类型聚合计时（count+累计 ns，5000 次落盘）——env 门控零成本路径不变。
 - **阶段 3 攻击序列（按本轮数据）**：①布局读路径——双布局统一（worker pending 视图并入渲染管线布局）/ RECT_LAYOUT_CACHE 失效策略收敛 / batch 内单次布局；②wire 调用面 parent/query 批量化；③flip 布局簿记反增面修复后重测。预估杠杆：①≈1.5s 级。
+
+## 追加：阶段 3 攻击①落地——gBCR pending miss 单节点提取（hitfill 262ms→singlerect 0.024ms）（2026-12-26）
+
+- **ZW_RECT_TIMING 分段归因**（ZW_WIRE_TIMING 之上新仪器，事件级聚合）：gBCR handler 1695-1820 次调用内——`view_ensure`（视图槽增量重放）665-816ms/369-441 次 = 最大头；`hitfill`（全量 HitTestCache 填表）2 次 = 233-262ms（130ms/次）；`h_resolve` 67-77ms；`h_clone`（160KB html 克隆/次）9-11ms；`compute`（全量布局）2 次 49-57ms。**布局本体（compute+hitfill）非主成本——视图槽每调用常数成本才是**。
+- **修复①（`379e7037e`）**：pending miss 路径单节点 rect 提取（`find_layout_rect_for_node`，坐标语义与 fill_rect_from_layout_box 同源：inline_reported_rect 消费/匿名块片段盒跳过/child_origin 累计）替代 O(doc) 全量填表；svg 形状子元素（退化布局盒+viewBox 合成，M2-S201）祖先链检测保真回退全量路径。实测 miss 路径 130-262ms → **0.024ms**，h_total 1895→1190ms。loadMs 5711（基线带内，无回归；~260ms 量级收益在 ±300ms 散布带内，多窗确认待后续窗口）。
+- **测试判定**：rect 过滤器 OLD（改动回退）/NEW（修复）失败集完全一致（147 passed/4 failed）——4 项失败为协作者 WIP 脏文件（paint/painter+layout-engine+font）所致，与本次改动无关。
+- **下一靶点（按剩余数据）**：①`view_ensure` 增量重放 665ms——hydration 写读抖动下 mlen 每推进即重放+级联（~1.8ms/次），需增量级联或重放成本削减（深水区）；②gCS handle 路径 370-570ms/19 次（同视图槽，ensure 重放同源）；③h_view 内部未归因 ~305ms（键校验字符串比较等）。
