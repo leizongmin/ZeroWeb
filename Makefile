@@ -3019,6 +3019,13 @@ fetch-wpt-shape-detection:
 testharness-shape-detection: target-disk-guard fetch-wpt-shape-detection target/test-guard zero-wpt-runner-release
 	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-shape-detection $(if $(FILTER),$(FILTER),)
 
+# W3C Compute Pressure Level 1（compute-pressure/ 语料，PressureObserver 与测试虚拟压力源）。
+fetch-wpt-compute-pressure:
+	bash tests/wpt-runner/scripts/fetch-compute-pressure-subset.sh
+
+testharness-compute-pressure: target-disk-guard fetch-wpt-compute-pressure target/test-guard zero-wpt-runner-release
+	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-compute-pressure $(if $(FILTER),$(FILTER),)
+
 # W3C WebVTT（webvtt/ API/解析测试 + VTTRegion/VTTCue）。
 fetch-wpt-webvtt:
 	bash tests/wpt-runner/scripts/fetch-webvtt-subset.sh

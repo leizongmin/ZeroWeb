@@ -9368,6 +9368,10 @@ pub fn generate_js_dom_shim() -> &'static str {
         // BarcodeDetector / TextDetector 与 Shape Detection 测试 mock）。
         // https://wicg.github.io/shape-detection-api/
         s.push_str(include_str!("js_dom_shim/part65-shape-detection.js"));
+        // part66（2026-12-25）：W3C Compute Pressure Level 1（PressureObserver /
+        // PressureRecord / 虚拟压力源 testdriver 后端）。
+        // https://w3c.github.io/compute-pressure/
+        s.push_str(include_str!("js_dom_shim/part66-compute-pressure.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

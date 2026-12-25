@@ -10898,6 +10898,24 @@
       CharacterData: globalThis.CharacterData,
       Event: globalThis.Event,
       DOMException: globalThis.DOMException,
+      // W3C Compute Pressure（part66）：iframe realm 面 PressureObserver 仅在
+      // attached/fully active 帧暴露；detached 帧读回 undefined（WPT
+      // compute_pressure_detached_iframe 断言），构造函数绑定帧活性以拒绝对
+      // detached frame 的 observe（NotSupportedError）。
+      get PressureObserver() {
+        var _cpEntryW = frameKey ? _iframeDocCache[frameKey] : null;
+        if (!_cpEntryW || _cpEntryW._zwSwDestroyed) return undefined;
+        if (!_cpEntryW._zwPressureObserverCtor) {
+          var _cpApiW = globalThis.__zwComputePressureInternal;
+          if (!_cpApiW || typeof _cpApiW.makeFrameConstructor !== 'function') return undefined;
+          var _cpFk = frameKey;
+          _cpEntryW._zwPressureObserverCtor = _cpApiW.makeFrameConstructor(function () {
+            var _cpNow = _cpFk ? _iframeDocCache[_cpFk] : null;
+            return !!(_cpNow && !_cpNow._zwSwDestroyed && (!_cpNow.win || _cpNow.win === win));
+          });
+        }
+        return _cpEntryW._zwPressureObserverCtor;
+      },
       // R373（js-dom M4/DC-3）：AbortSignal/AbortController 转发（fetch 中止域的 realm
       // 面——WPT dom/abort 的 `iframe.contentWindow.AbortSignal.abort()/.timeout()`
       // 旧 undefined：iframe win 字面量无此名）。AbortSignal 用 **per-realm 包装**：
@@ -34956,6 +34974,10 @@
     // TextDetector 与测试 mock。
     if (globalThis.__zwShapeDetectionInternal && typeof globalThis.__zwShapeDetectionInternal.attachWorkerContext === 'function') {
       try { globalThis.__zwShapeDetectionInternal.attachWorkerContext(wctx); } catch (_eZwShapeDetectionW) {}
+    }
+    // W3C Compute Pressure（part66）：worker 面 PressureObserver / PressureRecord。
+    if (globalThis.__zwComputePressureInternal && typeof globalThis.__zwComputePressureInternal.attachWorkerContext === 'function') {
+      try { globalThis.__zwComputePressureInternal.attachWorkerContext(wctx); } catch (_eZwComputePressureW) {}
     }
     // WICG Prioritized Task Scheduling（https://wicg.github.io/scheduling-apis/）：
     // worker 独立 [Replaceable] scheduler 实例。

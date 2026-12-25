@@ -6405,6 +6405,9 @@ pub(crate) struct CorpusRunOptions {
     pub(crate) inject_sidecar: Option<fn(&Path, &str, &str) -> String>,
     /// 可选 `.any.js` / `.window.js` JS 源前置脚本（HTML 走 inject_sidecar）。
     pub(crate) inject_js_prelude: Option<&'static str>,
+    /// 可选变体过滤谓词（如 compute-pressure 仅跑 window variant，跳过依赖
+    /// RemoteContext HTTP dispatcher 的 dedicated_worker 变体）。
+    pub(crate) variant_skipped: Option<fn(&str) -> bool>,
 }
 
 pub(crate) fn run_any_js_corpus_subdirs_with_helpers_variants(
@@ -6476,6 +6479,9 @@ pub(crate) fn run_any_js_corpus_subdirs_with_helpers_variants(
             // navigation-compat S4K：variant-meta 展开（expand_variants 且 html 形态）。
             let variants = if options.expand_variants && is_html {
                 case_variants(&source)
+                    .into_iter()
+                    .filter(|variant| !options.variant_skipped.is_some_and(|skip| skip(variant)))
+                    .collect()
             } else {
                 Vec::new()
             };
@@ -6496,6 +6502,9 @@ pub(crate) fn run_any_js_corpus_subdirs_with_helpers_variants(
                         == crate::testharness_workers::AnyJsLane::Window;
                 let any_variants = if options.any_js_variants {
                     case_meta_variants(&source)
+                        .into_iter()
+                        .filter(|variant| !options.variant_skipped.is_some_and(|skip| skip(variant)))
+                        .collect()
                 } else {
                     Vec::new()
                 };
@@ -15297,6 +15306,9 @@ fn unsupported_testdriver_dependencies(source: &str) -> Vec<String> {
             && name != "update_virtual_sensor"
             && name != "remove_virtual_sensor"
             && name != "get_virtual_sensor_information"
+            && name != "create_virtual_pressure_source"
+            && name != "update_virtual_pressure_source"
+            && name != "remove_virtual_pressure_source"
             && !dependencies.contains(&name)
         {
             dependencies.push(name);
@@ -17830,6 +17842,19 @@ const TESTDRIVER_STUB: &str = r#"<script>
       } catch (e) {
         return Promise.reject(e);
       }
+    },
+    // W3C Compute Pressure testdriver hooks (https://w3c.github.io/compute-pressure/#automation)
+    create_virtual_pressure_source: function(sourceType, metadata) {
+      if (!globalThis.__zwVirtualPressure) return Promise.reject(new Error('virtual pressure unsupported'));
+      return globalThis.__zwVirtualPressure.create(sourceType, metadata);
+    },
+    update_virtual_pressure_source: function(sourceType, sample, ownContributionEstimate) {
+      if (!globalThis.__zwVirtualPressure) return Promise.reject(new Error('virtual pressure unsupported'));
+      return globalThis.__zwVirtualPressure.update(sourceType, sample, ownContributionEstimate);
+    },
+    remove_virtual_pressure_source: function(sourceType) {
+      if (!globalThis.__zwVirtualPressure) return Promise.reject(new Error('virtual pressure unsupported'));
+      return globalThis.__zwVirtualPressure.remove(sourceType);
     },
     // W3C Generic Sensor API virtual sensor driver hooks (https://w3c.github.io/sensors/#automation)
     create_virtual_sensor: function(sensorType, sensorParams) {

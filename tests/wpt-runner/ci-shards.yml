@@ -760,6 +760,13 @@ shards:
     fetch: "fetch-wpt-shape-detection"
     fetch_scripts: ""
     time_limit: 900
+  # 2026-12-25：W3C Compute Pressure Level 1（compute-pressure/ 语料；
+  # PressureObserver / PressureRecord + testdriver 虚拟压力源）。
+  - name: compute-pressure
+    suites: "compute-pressure"
+    fetch: "fetch-wpt-compute-pressure"
+    fetch_scripts: ""
+    time_limit: 900
   # 2026-12-24：W3C WebVTT（webvtt/ API/解析 74 测试页，251 子测分母）。
   - name: webvtt
     suites: "webvtt"

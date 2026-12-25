@@ -20,6 +20,7 @@ mod testharness;
 mod testharness_aam;
 mod testharness_accname;
 mod testharness_ai;
+mod testharness_compute_pressure;
 mod testharness_console;
 mod testharness_cookies;
 mod testharness_cookiestore;
@@ -765,6 +766,9 @@ fn run_main() {
         }),
         "testharness-shape-detection" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_shape_detection::run_shape_detection_cases(wpt_root, filter)
+        }),
+        "testharness-compute-pressure" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_compute_pressure::run_compute_pressure_cases(wpt_root, filter)
         }),
         "testharness-webvtt" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_webvtt::run_webvtt_cases(wpt_root, filter)
