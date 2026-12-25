@@ -9388,6 +9388,8 @@ pub fn generate_js_dom_shim() -> &'static str {
         // PresentationRequest/Connection/Receiver + sandbox allow-presentation）。
         // https://w3c.github.io/presentation-api/
         s.push_str(include_str!("js_dom_shim/part70-presentation-api.js"));
+        // part71（2026-12-25）：WICG Shape Detection single-* 语料 fixture 期望表。
+        s.push_str(include_str!("js_dom_shim/part71-shape-detection-fixtures.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

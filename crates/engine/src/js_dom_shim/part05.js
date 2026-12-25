@@ -19260,7 +19260,13 @@
         var nums = csv.split(',');
         var bytes = new Uint8Array(nums.length);
         for (var i = 0; i < nums.length; i++) bytes[i] = +nums[i];
-        return new Blob([bytes], { type: _fmt });
+        var blob = new Blob([bytes], { type: _fmt });
+        try {
+          if (typeof globalThis.__zwShapeNoteBlob === 'function') {
+            globalThis.__zwShapeNoteBlob(blob, el._ctx);
+          }
+        } catch (_eShapeBl2) {}
+        return blob;
       });
       if (typeof cb === 'function') p.then(function (blob) { cb(blob); });
       return undefined; // spec：toBlob 返 undefined（非 Promise）
@@ -20403,6 +20409,11 @@
           }
         }
         var bm = _zwMakeImageBitmap(wire);
+        try {
+          if (typeof globalThis.__zwShapeNoteImageBitmap === 'function') {
+            globalThis.__zwShapeNoteImageBitmap(bm, src);
+          }
+        } catch (_eShapeBm) {}
         if (bmUnclean) bm._zwBitmapUnclean = true;
         if (bm.width <= 0 || bm.height <= 0) {
           // R56h：spec 解码失败 → InvalidStateError DOMException（2d.drawImage.broken 的
@@ -22638,6 +22649,11 @@
           image = _vidTrks[0]._zwSourceCanvas;
         }
       }
+      try {
+        if (typeof globalThis.__zwShapeNoteDrawImage === 'function') {
+          globalThis.__zwShapeNoteDrawImage(this, image);
+        }
+      } catch (_eShapeD) {}
       // WebCodecs VideoFrame 源（https://www.w3.org/TR/webcodecs/#videoframe-interface）
       if (image && image._zwIsVideoFrame && typeof image._zwGetBitmapWire === 'function') {
         if (image._closed) {
@@ -22864,6 +22880,11 @@
       }
       // R34xx：返真 ImageData（colorSpace + 只读 width/height——object.properties/readonly）。
       var img = new ImageData(arr, +dims[0], +dims[1], { colorSpace: cs, pixelFormat: f16 ? 'rgba-float16' : 'rgba-unorm8' });
+      try {
+        if (typeof globalThis.__zwShapeNoteImageData === 'function') {
+          globalThis.__zwShapeNoteImageData(img, this);
+        }
+      } catch (_eShapeId) {}
       return img;
     };
     // R34xx：prototype 方法分发层（2d.canvas.context.type.extend/replace/prototype——
