@@ -2879,7 +2879,7 @@ impl RenderPipeline {
                             hit = Some(id);
                         }
                     }
-                    if hit.is_none() {
+                    if hit.is_none() && !s.trim().is_empty() {
                         hit = doc.query_selector(doc.root(), s.trim());
                     }
                     if let Some(id) = hit {
@@ -3024,11 +3024,13 @@ impl RenderPipeline {
     /// 脚本批量边界（`defer_render` 置位期间累积的 DOM 变更）的统一渲染出口。
     ///
     /// 与 [`Self::render_with_dom_mutations_persistent`] 全量臂的尾段同语义：
-    /// `render_html` 全量重建 + handle→selector 重锚 + 表单 live value 保留 +
-    /// 动画实例按唯一选择器抢救重锚（刀71）——
+    /// 全量重建 + handle 重锚 + 表单 live value 保留 +
+    /// 动画实例按唯一选择器抢救重锚（刀71）。
     /// `render_html` 重解析使 slotmap 换代，批量期间 apply 建立的 handle NodeId
-    /// 全灭，按 `reanchor`（批量期间各次 apply 产出的 handle→唯一选择器累积）
-    /// 在新 doc 上重新锚定。
+    /// 全灭。重锚不能只看本批 `reanchor`：更早创建、且本批 apply 没再算出唯一
+    /// 选择器的 handle 仍可能被页面脚本继续写。这里按换代前仍存活的持久
+    /// 元素 handle 打身份标记，再回落到调用方给出的 selector。
+    /// https://dom.spec.whatwg.org/#mutation-algorithms
     pub fn render_after_deferred_batch(
         &mut self,
         html: &str,
@@ -3059,20 +3061,52 @@ impl RenderPipeline {
             }
             None => Vec::new(),
         };
-        let result = self.render_html(html, css);
+        // 身份重锚覆盖换代前仍在册的元素 handle；selector 只作标记未命中时的回落。
+        let mut rescued: Vec<(String, String)> = Vec::new();
+        if let Some(doc_rc) = self.cached_doc.as_ref() {
+            let doc = doc_rc.borrow();
+            for (handle, id) in &self.persistent_handle_nodes {
+                if doc
+                    .get(*id)
+                    .is_some_and(|node| matches!(node.kind, NodeKind::Element(_)))
+                {
+                    rescued.push((handle.clone(), String::new()));
+                }
+            }
+        }
+        for (handle, selector) in reanchor {
+            if let Some(existing) = rescued.iter_mut().find(|(known, _)| known == handle) {
+                existing.1 = selector.clone();
+            } else {
+                rescued.push((handle.clone(), selector.clone()));
+            }
+        }
+        let result = if let Some(old_doc) = self.cached_doc.clone() {
+            let (result, _fresh) = self.render_html_with_handle_reanchor(old_doc, html, css, &rescued);
+            result
+        } else {
+            let result = self.render_html(html, css);
+            if let Some(doc) = self.cached_doc.as_ref() {
+                let doc = doc.borrow();
+                let mut reanchored: Vec<(String, String, Option<zero_dom::NodeId>)> =
+                    Vec::with_capacity(reanchor.len());
+                for (h, s) in reanchor {
+                    let hit = if s.trim().is_empty() {
+                        None
+                    } else {
+                        doc.query_selector(doc.root(), s.trim())
+                    };
+                    if let Some(id) = hit {
+                        self.persistent_handle_nodes.insert(h.clone(), id);
+                    }
+                    reanchored.push((h.clone(), s.clone(), hit));
+                }
+                crate::js_dom_bridge::adopt_reanchor_after_reparse(doc.instance_id(), &reanchored);
+            }
+            result
+        };
         if let Some(doc) = self.cached_doc.as_ref() {
             let doc = doc.borrow();
-            let mut reanchored: Vec<(String, String, Option<zero_dom::NodeId>)> = Vec::with_capacity(reanchor.len());
-            for (h, s) in reanchor {
-                let hit = doc.query_selector(doc.root(), s.trim());
-                if let Some(id) = hit {
-                    self.persistent_handle_nodes.insert(h.clone(), id);
-                }
-                reanchored.push((h.clone(), s.clone(), hit));
-            }
-            // 刀k233：收养表随 slotmap 换代重锚（批量窗内 adopt_after_apply 产出的
-            // 反查表键是旧代 NodeId，换代后全灭）；消费上方已解析命中，零额外走查。
-            crate::js_dom_bridge::adopt_reanchor_after_reparse(doc.instance_id(), &reanchored);
             Self::restore_animations_after_reparse(&mut self.animation_clock, &doc, rescued_anims);
         }
         self.restore_form_control_values(retained);

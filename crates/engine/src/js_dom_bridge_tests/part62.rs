@@ -435,3 +435,109 @@ fn m3s1_child_location_href_navigates_frame() {
         logged.iter().take(4).collect::<Vec<_>>()
     );
 }
+
+/// Disqus 先写 `src` 再 `insertBefore`。一次插入只能导航一次、派一次 load。
+/// 第二次取回会让父页再次进入 LOADED，把评论 iframe 高度打回 0。
+/// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-iframe-element
+#[test]
+fn dynamic_iframe_src_then_insert_before_navigates_once() {
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::Sandbox;
+    let mut sandbox = m3s1_sandbox(
+        "https://example.test/article.html",
+        "<html><body><div id=\"host\"></div></body></html>",
+    );
+    let fetches: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let fetch_log = fetches.clone();
+    sandbox.register_callback(
+        "__zw_fetch",
+        Box::new(move |args| {
+            let url = args.get(2).cloned().unwrap_or_default();
+            fetch_log.lock().unwrap().push(url);
+            "__zwfr:200\x1fOK\x1fcontent-type\x1etext/html\x1f<!doctype html><p id=\"m\">ok</p>"
+                .to_string()
+        }),
+    );
+    sandbox
+        .execute(
+            "var f = document.createElement('iframe');\
+             f.setAttribute('src', 'https://example.test/comments');\
+             var loads = 0;\
+             f.addEventListener('load', function () { loads += 1; });\
+             document.getElementById('host').insertBefore(f, null);\
+             globalThis.__zwLoads = function () { return loads; };",
+        )
+        .unwrap();
+    for _ in 0..8 {
+        sandbox.execute("0").unwrap();
+    }
+    let loads = sandbox
+        .execute("String(globalThis.__zwLoads())")
+        .unwrap()
+        .value;
+    let logged = fetches.lock().unwrap().clone();
+    let comments = logged
+        .iter()
+        .filter(|url| url.contains("example.test/comments"))
+        .count();
+    assert_eq!(
+        comments, 1,
+        "insertBefore 后评论 iframe 只能取回一次，实得 {logged:?} loads={loads}"
+    );
+    assert_eq!(
+        loads, "1",
+        "insertBefore 后评论 iframe 只能派一次 load，实得 fetches={logged:?} loads={loads}"
+    );
+}
+
+/// 创建时的 handle 键和插入后的 id 选择器必须指向同一份子文档。
+/// 第二次 contentWindow 读若按新键重载，父页会再收一次 load。
+/// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#dom-iframe-contentwindow
+#[test]
+fn iframe_content_window_survives_handle_to_id_selector_rebind() {
+    use std::sync::{Arc, Mutex};
+    use zero_script_sandbox::Sandbox;
+    let mut sandbox = m3s1_sandbox(
+        "https://example.test/article.html",
+        "<html><body><div id=\"host\"></div></body></html>",
+    );
+    let fetches: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let fetch_log = fetches.clone();
+    sandbox.register_callback(
+        "__zw_fetch",
+        Box::new(move |args| {
+            let url = args.get(2).cloned().unwrap_or_default();
+            fetch_log.lock().unwrap().push(url);
+            "__zwfr:200\x1fOK\x1fcontent-type\x1etext/html\x1f<!doctype html><p id=\"m\">ok</p>"
+                .to_string()
+        }),
+    );
+    sandbox
+        .execute(
+            "var f = document.createElement('iframe');\
+             f.id = 'dsq-app';\
+             f.setAttribute('src', 'https://example.test/comments');\
+             document.getElementById('host').appendChild(f);\
+             var first = f.contentWindow;\
+             var again = document.getElementById('dsq-app').contentWindow;\
+             globalThis.__zwSameWin = first && again && first === again ? '1' : '0';",
+        )
+        .unwrap();
+    for _ in 0..8 {
+        sandbox.execute("0").unwrap();
+    }
+    let same = sandbox
+        .execute("String(globalThis.__zwSameWin)")
+        .unwrap()
+        .value;
+    let logged = fetches.lock().unwrap().clone();
+    let comments = logged
+        .iter()
+        .filter(|url| url.contains("example.test/comments"))
+        .count();
+    assert_eq!(
+        comments, 1,
+        "id 选择器再读 contentWindow 不能重新导航，实得 {logged:?} same={same}"
+    );
+    assert_eq!(same, "1", "handle 与 id 选择器必须拿到同一个 contentWindow");
+}

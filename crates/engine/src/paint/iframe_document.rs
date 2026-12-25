@@ -8,6 +8,7 @@
 //! https://html.spec.whatwg.org/multipage/iframe-embed-object.html#attr-iframe-srcdoc
 
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
@@ -22,6 +23,10 @@ use super::painter::Painter;
 const MAX_HTML_BYTES: usize = 4_000_000;
 const MAX_EDGE: u32 = 2048;
 const MAX_DEPTH: u32 = 3;
+const MAX_IMAGES: usize = 32;
+const MAX_IMAGE_BYTES: usize = 2_000_000;
+const MAX_FONTS: usize = 8;
+const MAX_FONT_BYTES: usize = 2_000_000;
 const IFRAME_KEY_BASE: u64 = 0x1F2A_4D0C_0000_0000;
 
 /// 一帧里按文档序排列的 iframe 子文档。
@@ -73,6 +78,8 @@ thread_local! {
     static DOC_STACK: RefCell<Vec<Vec<IframePaintDocument>>> = const { RefCell::new(Vec::new()) };
     static DEPTH: RefCell<u32> = const { RefCell::new(0) };
     static FONT_LOADER: RefCell<Option<FontLoader>> = const { RefCell::new(None) };
+    static IMAGE_BYTES: RefCell<HashMap<String, Option<Vec<u8>>>> = RefCell::new(HashMap::new());
+    static FONT_BYTES: RefCell<HashMap<String, Option<Vec<u8>>>> = RefCell::new(HashMap::new());
 }
 
 /// 宿主在脚本执行后收集 live iframe 文档的脚本。返回 JSON 数组。
@@ -205,20 +212,203 @@ fn linked_css(html: &str, base: &str) -> String {
     }
 }
 
+fn inline_style_css(html: &str) -> String {
+    let lower = html.to_ascii_lowercase();
+    let mut css = String::new();
+    let mut search_from = 0usize;
+    while let Some(rel) = lower[search_from..].find("<style") {
+        let start = search_from + rel;
+        let Some(tag_end_rel) = lower[start..].find('>') else {
+            break;
+        };
+        let content_start = start + tag_end_rel + 1;
+        let Some(close_rel) = lower[content_start..].find("</style") else {
+            break;
+        };
+        css.push_str(&html[content_start..content_start + close_rel]);
+        css.push('\n');
+        search_from = content_start + close_rel + 7;
+    }
+    css
+}
+
+fn resolve_image_url(base: &str, src: &str) -> Option<String> {
+    let src = src.trim();
+    if src.is_empty() {
+        return None;
+    }
+    if src.starts_with("data:") {
+        return Some(src.to_string());
+    }
+    let joined = if let Ok(absolute) = url::Url::parse(src) {
+        absolute
+    } else if base.is_empty() {
+        return None;
+    } else {
+        url::Url::parse(base).ok()?.join(src).ok()?
+    };
+    match joined.scheme() {
+        "http" | "https" => Some(joined.to_string()),
+        _ => None,
+    }
+}
+
+fn fetch_cached_bytes(
+    cache: &'static std::thread::LocalKey<RefCell<HashMap<String, Option<Vec<u8>>>>>,
+    url: &str,
+    max_bytes: usize,
+) -> Option<Vec<u8>> {
+    if let Some(cached) = cache.with(|slot| slot.borrow().get(url).cloned()) {
+        return cached;
+    }
+    let fetched = (|| {
+        let client = zero_net::HttpClient::new();
+        let response = client.get(url).ok()?;
+        if !response.is_success() || response.body.len() > max_bytes {
+            return None;
+        }
+        Some(response.body)
+    })();
+    cache.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if slot.len() > 64 {
+            slot.clear();
+        }
+        slot.insert(url.to_string(), fetched.clone());
+    });
+    fetched
+}
+
+fn fetch_image_bytes(url: &str) -> Option<Vec<u8>> {
+    fetch_cached_bytes(&IMAGE_BYTES, url, MAX_IMAGE_BYTES)
+}
+
+fn resource_bytes(url: &str, max_bytes: usize, font: bool) -> Option<Vec<u8>> {
+    if url.starts_with("data:") {
+        let bytes = zero_render_foundation::image_cache::decode_data_uri_bytes(url).ok()?;
+        if bytes.len() > max_bytes {
+            return None;
+        }
+        return Some(bytes);
+    }
+    if font {
+        fetch_cached_bytes(&FONT_BYTES, url, max_bytes)
+    } else {
+        fetch_image_bytes(url)
+    }
+}
+
+fn pick_font_source(sources: &[String]) -> Option<&String> {
+    sources
+        .iter()
+        .find(|src| {
+            src.to_ascii_lowercase()
+                .split('?')
+                .next()
+                .is_some_and(|url| url.ends_with(".ttf") || url.ends_with(".otf"))
+        })
+        .or_else(|| {
+            sources.iter().find(|src| {
+                src.to_ascii_lowercase()
+                    .split('?')
+                    .next()
+                    .is_some_and(|url| url.ends_with(".woff"))
+            })
+        })
+        .or_else(|| sources.first())
+}
+
+/// 把子文档 `@font-face` 装进本次栅格用的 FontLoader。
+///
+/// 父页只装自己的 face。iframe 里 Disqus 图标是 `font-family: icons` 的
+/// `:before` 字形，不装子文档字体会画成缺字方块。
+/// https://drafts.csswg.org/css-fonts-4/#font-face-rule
+fn load_iframe_fonts(loader: &mut FontLoader, css: &str, base: &str) {
+    let faces = crate::pipeline::extract_font_faces(css);
+    for (family, sources, weight, is_italic, stretch, size_adjust, features, variations, unicode_ranges) in
+        faces.into_iter().take(MAX_FONTS)
+    {
+        let Some(src) = pick_font_source(&sources) else {
+            continue;
+        };
+        let Some(url) = resolve_image_url(base, src) else {
+            continue;
+        };
+        let Some(bytes) = resource_bytes(&url, MAX_FONT_BYTES, true) else {
+            continue;
+        };
+        let Ok(id) = loader.load_font(&bytes) else {
+            continue;
+        };
+        loader.register_font_features(id, crate::pipeline::font_feature_settings_to_opentype(&features));
+        if crate::font_variations_enabled() {
+            loader.register_font_variations(id, crate::pipeline::font_variation_settings_to_opentype(&variations));
+        }
+        loader.register_unicode_ranges(id, unicode_ranges);
+        if let Some(scale) = size_adjust {
+            loader.register_font_size_adjust(id, scale);
+        }
+        let alias_family = if zero_render_foundation::font::is_generic_family_keyword(&family) {
+            format!("\"{family}\"")
+        } else {
+            family
+        };
+        for alias in zero_render_foundation::font::font_face_aliases(&alias_family, weight, is_italic, stretch) {
+            loader.register_family_alias(&alias, id);
+        }
+    }
+}
+
+/// 抓取子文档 `<img>` 与 CSS `url()` 图片，键与 painter 的 `image_resource_key` 一致。
+///
+/// 父页图片由宿主抓取；iframe 栅格发生在父页 paint 内，宿主缓存不会自动带上子文档图。
+/// https://html.spec.whatwg.org/multipage/embedded-content.html#the-img-element
+fn load_iframe_images(html: &str, css: &str, base: &str) -> (HashMap<u64, (f32, f32)>, Vec<(u64, ImageData)>) {
+    let mut srcs = crate::pipeline::extract_img_srcs(html);
+    srcs.extend(crate::pipeline::extract_css_image_urls(css));
+    srcs.extend(crate::pipeline::extract_html_css_image_urls(html));
+    srcs.sort();
+    srcs.dedup();
+    let doc_url = if base.is_empty() { None } else { Some(base) };
+    let mut sizes = HashMap::new();
+    let mut decoded = Vec::new();
+    for src in srcs.into_iter().take(MAX_IMAGES) {
+        let Some(url) = resolve_image_url(base, &src) else {
+            continue;
+        };
+        let image = if url.starts_with("data:") {
+            zero_render_foundation::image_cache::decode_data_uri(&url).ok()
+        } else {
+            fetch_image_bytes(&url)
+                .and_then(|bytes| zero_render_foundation::image_cache::decode_image_bytes(&bytes).ok())
+        };
+        let Some(image) = image else {
+            continue;
+        };
+        let key = crate::paint::image_resource_key(&src, doc_url);
+        sizes.insert(key, (image.width as f32, image.height as f32));
+        decoded.push((key, image));
+    }
+    (sizes, decoded)
+}
+
 fn raster_iframe_html(html: &str, base: &str, width: u32, height: u32) -> Option<(u32, u32, Vec<u8>)> {
     if html.is_empty() || html.len() > MAX_HTML_BYTES || width == 0 || height == 0 {
         return None;
     }
     let width = width.min(MAX_EDGE);
     let height = height.min(MAX_EDGE);
-    let loader = FONT_LOADER.with(|slot| {
+    let mut loader = FONT_LOADER.with(|slot| {
         let mut slot = slot.borrow_mut();
         if slot.is_none() {
             *slot = Some(zero_render_foundation::font::system::load_platform_fonts().loader);
         }
         slot.as_ref().map(FontLoader::duplicate)
     })?;
-    let css = linked_css(html, base);
+    let mut css = linked_css(html, base);
+    css.push_str(&inline_style_css(html));
+    load_iframe_fonts(&mut loader, &css, base);
+    let (image_sizes, decoded_images) = load_iframe_images(html, &css, base);
     let mut pipeline = crate::pipeline::RenderPipeline::new(width as f32, height as f32);
     pipeline.set_font_resolver(loader.build_font_resolver());
     pipeline.set_font_metric_map(loader.build_line_metric_map());
@@ -226,8 +416,12 @@ fn raster_iframe_html(html: &str, base: &str, width: u32, height: u32) -> Option
     if !base.is_empty() {
         pipeline.set_document_url(Some(base));
     }
+    pipeline.set_image_sizes(image_sizes);
     let result = pipeline.render_html(html, &css);
     let mut image_cache = ImageCache::new(64, 32 * 1024 * 1024);
+    for (key, image) in decoded_images {
+        image_cache.insert_with_key(ImageKey::new(key), image);
+    }
     for (key, img_w, img_h, rgba) in &result.canvas_images {
         if let Ok(data) = ImageData::from_rgba(rgba.clone(), *img_w, *img_h) {
             image_cache.insert_with_key(ImageKey::new(*key), data);
@@ -254,7 +448,7 @@ impl Painter {
     /// 把 iframe 子文档栅格化后画进内容盒。
     ///
     /// HTML 优先用脚本后收集的 live 文档；没有 live 文档时用 `srcdoc`。
-    /// 子文档里的图片本切片不抓取。嵌套 iframe 最多画 [`MAX_DEPTH`] 层。
+    /// 子文档 `<img>`、CSS 图片和 `@font-face` 在栅格前抓取。嵌套 iframe 最多画 [`MAX_DEPTH`] 层。
     pub(crate) fn paint_iframe_element(&mut self, box_node: &LayoutBox, abs_x: f32, abs_y: f32, doc: &Document) {
         let Some(node_id) = box_node.node_id else {
             return;
