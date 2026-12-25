@@ -828,3 +828,11 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **复用结果探针定谳**（bilibili 装载窗）：`reuse_attempt` 6 = `reuse_byte_ok` 1 + `reuse_byte_fail` 5——**复用机制本身工作正常（1 次命中走增量成功）**；5 次失败根因 = **视图滞后**（写后未读 mutation 未进视图 doc → 字节等价验证败 → 全量兜底）。
 - **完整收敛路径闭合**：滞后消除 = drain-site 同步（施工图已入档）→ 视图 doc 在 drain 时补齐 → 次读字节等价 → 增量重放+增量级联（重放基已修正）→ 97ms×6 全量重建消除。本轮重放基修正为该路径铺平最后一颗语义钉（append-only 形态正确性）。
 - **本轮 loadMs 5455ms**（基线带内下沿，单窗）。全程改动经全量 lib 116 失败集对比零回归 + guard PASS。
+
+## 追加：drain-site 视图同步实装尝试——真页功能回归，已回退（2026-12-26）
+
+- **实装方案**（未推送，已回退）：`sync_view_slot_at_drain`（重放 [slot_v..recorded.len()] + collect/apply/增量级联/伪元素重注入 + 槽键换代 g→new_gen/v→0/ap→0）+ 主循环线程 stash 移交（drain 站点 page_scripts 在主循环线程，HANDLE_VIEW_CACHE 为 worker 线程 thread_local 直调空槽——首版直调 drainsync 零计数实证）+ ensure 头部单咽喉点弹出 + 槽代邻接防御（*g+1==new_gen）。
+- **结构指标半成功**：drainsync_ok 4/4 命中（24ms/次）；ens_cascade_full 7→4、reuse_byte_fail 7→2——全量重建频次确降。
+- **功能性回归（回退根因）**：真实页 elements **1797-1882 → 1214/1233（2/2 连续）**，loadMs 5853-6030 上升——跨 drain chain 服务了不一致视图（增量级联跨 drain 的样式/几何正确性破缺），页面渲染分支中断。回退后 elements 恢复 1797、loadMs 5685（基线带）。
+- **关键教训**：①**全量 lib 失败集（116 项）未能捕获该回归**——lib 测试不覆盖真页跨 drain 交互模式，**真页 elements 快照必须纳入常驻验收面**（bilibili 装载 elements ~1800 为稳定带）；②baidu3 gen-guard 的存在理由（跨 drain 视图延续语义险恶）获真页实证——gen 换代断链是防御性设计而非可优化冗余。
+- **drain 滞后问题的剩余路径**：①compute_styles_for_doc_full 增量化（97ms/次本体削减，不跨 drain 语义——风险面最小，下会话首选）；②sync 方案需以 per-node 样式校验（不再信任构造等价）重设计——成本高；③接受现状（全量重建为 drain 语义的防御性成本）。
