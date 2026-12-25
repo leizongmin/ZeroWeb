@@ -99,6 +99,14 @@
     if (!doc) return null;
     try {
       if (doc === globalThis.document) return globalThis;
+      if (doc.__zwFrameWin439) {
+        var fw = doc.__zwFrameWin439;
+        return fw === globalThis ? globalThis : fw;
+      }
+      if (globalThis.__zwWebMcpFrameWinFor) {
+        var fw2 = globalThis.__zwWebMcpFrameWinFor(doc);
+        if (fw2) return fw2 === globalThis ? globalThis : fw2;
+      }
       var dv = doc.defaultView;
       if (dv) return dv === globalThis ? globalThis : dv;
     } catch (_eW) {}
@@ -154,6 +162,13 @@
         }
       }
     } catch (_eAboutOrig) {}
+    try {
+      var flH = null;
+      try { if (globalThis.__zwWebMcpFrameFlagsFor) flH = globalThis.__zwWebMcpFrameFlagsFor(doc); } catch (_eFlH) {}
+      if (flH && flH.sandboxed && !flH.allowSameOrigin) return 'null';
+      var hH = _docHref(doc);
+      if (hH && /^https?:/i.test(hH)) return new URL(hH, 'https://wpt.test/').origin;
+    } catch (_eHttpO) {}
     try {
       var win = _winOfDoc(doc);
       if (win && win !== globalThis) {
@@ -384,7 +399,6 @@
   }
   function _notifyToolChange(ctx, record) {
     var st = _ctxBrand(ctx);
-    var ev = new globalThis.Event('toolchange', { __zwTrusted: true });
     var list = _ctxsInRoot(st.root);
     if (list.indexOf(ctx) < 0) list.unshift(ctx);
     for (var i = 0; i < list.length; i++) {
@@ -398,7 +412,7 @@
         }
       }
       if (!visible) continue;
-      try { c.dispatchEvent(ev); } catch (_eD) {}
+      try { c.dispatchEvent(new globalThis.Event('toolchange', { __zwTrusted: true })); } catch (_eD) {}
     }
   }
   function _originAllowedAsExposed(origin, registeringOrigin) {
@@ -760,37 +774,71 @@
       var ret = record.execute.call(undefined, inputObj, { signal: targetSignal });
       resultFn = Promise.resolve(ret);
     } catch (e) {
-      try { _dispatchToolEvent(targetCtx, 'toolactivated', record.name); } catch (_eEv) {}
+      try { if (_isActiveDoc(record.ownerDoc)) _dispatchToolEvent(targetCtx, 'toolactivated', record.name); } catch (_eEv) {}
       return Promise.reject(_domErr('Tool execution failed.', 'OperationError'));
+    }
+    if (!_isActiveDoc(record.ownerDoc)) {
+      try { if (execCtrl) execCtrl.abort(); } catch (_eAb0) {}
+      return Promise.reject(_domErr('Tool target document is not active.', 'AbortError'));
     }
     try { _dispatchToolEvent(targetCtx, 'toolactivated', record.name); } catch (_eEv2) {}
     return new Promise(function (resolve, reject) {
       var settled = false;
-      function onAbort() {
-        if (settled) return;
-        settled = true;
-        reject(signal.reason);
+      var watchId = null;
+      function cleanup() {
+        if (signal) { try { signal.removeEventListener('abort', onAbort); } catch (_eR) {} }
+        if (watchId !== null) {
+          try { if (typeof globalThis.clearInterval === 'function') globalThis.clearInterval(watchId); } catch (_eCi) {}
+          watchId = null;
+        }
+      }
+      function scheduleAbortEvents() {
         try {
           globalThis.setTimeout(function () {
             try { if (execCtrl) execCtrl.abort(); } catch (_eAb) {}
-            try { _dispatchToolEvent(targetCtx, 'toolcancel', record.name); } catch (_eC) {}
+            try {
+              if (_isActiveDoc(record.ownerDoc)) _dispatchToolEvent(targetCtx, 'toolcancel', record.name);
+            } catch (_eC) {}
           }, 0);
         } catch (_eTo) {}
       }
+      function onAbort() {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(signal.reason);
+        scheduleAbortEvents();
+      }
+      function onDetached() {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(_domErr('Tool target document is not active.', 'AbortError'));
+        scheduleAbortEvents();
+      }
       if (signal) {
-        try { signal.addEventListener('abort', onAbort, { once: true }); } catch (_eL) {}
+        if (signal.aborted) onAbort();
+        else { try { signal.addEventListener('abort', onAbort, { once: true }); } catch (_eL) {} }
+      }
+      if (typeof globalThis.setInterval === 'function') {
+        try {
+          watchId = globalThis.setInterval(function () {
+            if (!settled && !_isActiveDoc(record.ownerDoc)) onDetached();
+          }, 5);
+        } catch (_eWi) {}
       }
       function onResolve(value) {
         if (settled) return;
+        if (!_isActiveDoc(record.ownerDoc)) { onDetached(); return; }
         settled = true;
-        if (signal) { try { signal.removeEventListener('abort', onAbort); } catch (_eR) {} }
+        cleanup();
         try { resolve(_serializeToolResult(value)); }
         catch (e) { reject(e); }
       }
       function onReject(_err) {
         if (settled) return;
         settled = true;
-        if (signal) { try { signal.removeEventListener('abort', onAbort); } catch (_eR2) {} }
+        cleanup();
         reject(_domErr('Tool execution failed.', 'OperationError'));
       }
       resultFn.then(onResolve, onReject);
@@ -1293,8 +1341,13 @@
       var pending = null;
       var submitListenersAdded = false;
       var resetListener = null;
+      var watchId = null;
       function cleanup() {
         if (signal) { try { signal.removeEventListener('abort', onAbort); } catch (_eC1) {} }
+        if (watchId !== null) {
+          try { if (typeof globalThis.clearInterval === 'function') globalThis.clearInterval(watchId); } catch (_eCw) {}
+          watchId = null;
+        }
         if (pending) {
           pending.active = false;
           var idx = _pendingDecl.indexOf(pending);
@@ -1341,6 +1394,13 @@
       if (signal) {
         if (signal.aborted) { settled = true; cleanup(); reject(signal.reason); return; }
         try { signal.addEventListener('abort', onAbort, { once: true }); } catch (_eL) {}
+      }
+      if (typeof globalThis.setInterval === 'function') {
+        try {
+          watchId = globalThis.setInterval(function () {
+            if (!settled && !_isActiveDoc(record.ownerDoc)) fail(_domErr('Tool target document is not active.', 'AbortError'));
+          }, 5);
+        } catch (_eWaw) {}
       }
       try {
         _applyDeclarativeInput(form, inputObj);

@@ -7609,6 +7609,20 @@
     } catch (_eMcpFd) {}
     return out;
   };
+  globalThis.__zwWebMcpFrameWinFor = function (doc) {
+    try {
+      if (!doc) return null;
+      if (doc.__zwFrameWin439) return doc.__zwFrameWin439;
+      var fk = doc.__zwFrameKey439 || null;
+      if (fk && _iframeDocCache[fk] && _iframeDocCache[fk].win) return _iframeDocCache[fk].win;
+      var keys = Object.keys(_iframeDocCache);
+      for (var i = 0; i < keys.length; i++) {
+        var e = _iframeDocCache[keys[i]];
+        if (e && e.doc === doc && e.win) return e.win;
+      }
+    } catch (_eMcpFw) {}
+    return null;
+  };
   globalThis.__zwWebMcpFrameFlagsFor = function (doc) {
     try {
       var list = globalThis.__zwWebMcpFrameDocs();
