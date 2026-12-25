@@ -12204,7 +12204,11 @@
       // `event.source === iframe.contentWindow` 身份门）须绑发起帧 win；宿主语境
       // 章空回 globalThis（既有形零漂移）。
       // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-window-postmessage
-      var _zwPmSrcRptag2 = (globalThis.__zwActiveIframeWin != null) ? globalThis.__zwActiveIframeWin : globalThis;
+      var _zwPmSrcRptag2 = (globalThis.__zwActiveIframeWin != null)
+        ? globalThis.__zwActiveIframeWin
+        : (function () {
+            try { return (win && win.parent) || globalThis; } catch (_ePmParent43) { return globalThis; }
+          })();
       // 刀initdisp face3：source = 调用帧 WindowProxy 壳——active 帧 win 反查
       // iframe entry 惰性建壳（blocked-path-matching test1 悬挂定谳：主窗道
       // part06 source 恒 inner win 与壳化 contentWindow 恒失配＝页级 Timeout；

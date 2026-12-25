@@ -9303,6 +9303,60 @@
       _fsFrameEl && _fsFrameEl.__zwSelector
     ) || _iframeDocCache[frameKey] || null;
     flags = _zwIframeSandboxFlags(frameKey, flags);
+    // Nested frames created from a frame document inherit that host frame's
+    // browsing context as parent and its active sandboxing/CSP sandbox flags.
+    try {
+      if (_fsFrameEl && _fsFrameEl.ownerDocument) {
+        var _fsHostDoc = _fsFrameEl.ownerDocument;
+        var _fsHostWin = _fsHostDoc.__zwFrameWin439 || null;
+        if (!flags.__zwParentWin) {
+          if (_fsHostWin) flags.__zwParentWin = _fsHostWin;
+          else if (globalThis.__zwActiveIframeWin) flags.__zwParentWin = globalThis.__zwActiveIframeWin;
+        }
+        var _fsParentSandboxed = false;
+        var _fsParentAllowSame = true;
+        var _fsParentAllowScripts = true;
+        var _pfl = _fsHostDoc.__zwFrameFlags44b || null;
+        if (_pfl && _pfl.sandboxed) {
+          _fsParentSandboxed = true;
+          _fsParentAllowSame = _pfl.allowSameOrigin === true;
+          _fsParentAllowScripts = _pfl.allowScripts === true;
+        } else {
+          var _fpRaw = String(_fsHostDoc._zwCSPMetaRaw || _fsHostDoc._zwCSPHttpRaw || '');
+          if (!_fpRaw && _fsHostDoc === globalThis.document) {
+            try {
+              if (typeof globalThis.__zwCspSandboxed === 'function' && globalThis.__zwCspSandboxed()) {
+                _fsParentSandboxed = true;
+                _fsParentAllowSame = !(typeof globalThis.__zwCspSandboxNoSameOrigin === 'function' && globalThis.__zwCspSandboxNoSameOrigin());
+                _fsParentAllowScripts = true;
+              }
+            } catch (_eFsCspTop) {}
+          }
+          if (_fpRaw) {
+            var _fpDirs = _fpRaw.split(';');
+            for (var _fpD = 0; _fpD < _fpDirs.length; _fpD++) {
+              var _fpToks = String(_fpDirs[_fpD]).trim().split(/\s+/);
+              if (!_fpToks.length || _fpToks[0].toLowerCase() !== 'sandbox') continue;
+              _fsParentSandboxed = true;
+              _fsParentAllowSame = false;
+              _fsParentAllowScripts = false;
+              for (var _fpT = 1; _fpT < _fpToks.length; _fpT++) {
+                var _fpTok = String(_fpToks[_fpT]).toLowerCase();
+                if (_fpTok === 'allow-same-origin') _fsParentAllowSame = true;
+                if (_fpTok === 'allow-scripts') _fsParentAllowScripts = true;
+              }
+            }
+          }
+        }
+        if (_fsParentSandboxed) {
+          var _fsOwnSame = flags.sandboxed ? flags.allowSameOrigin === true : true;
+          var _fsOwnScripts = flags.sandboxed ? flags.allowScripts === true : true;
+          flags.sandboxed = true;
+          flags.allowSameOrigin = _fsOwnSame && _fsParentAllowSame;
+          flags.allowScripts = _fsOwnScripts && _fsParentAllowScripts;
+        }
+      }
+    } catch (_eFsInherit) {}
     var _r115Entry = { doc: null, win: null, state: 'loading', history: [], flags: flags };
     _zwRetargetIframeEntry(
       _fsPrev,

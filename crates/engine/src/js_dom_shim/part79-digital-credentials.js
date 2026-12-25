@@ -156,6 +156,58 @@
       }
     }
   }
+  function _framePolicyAllows(doc, feature) {
+    if (!doc || doc === globalThis.document) {
+      return true;
+    }
+    var frameOrigin = '';
+    var topOrigin = '';
+    try { frameOrigin = String(core.docOrigin(doc) || ''); } catch (_eDcFo) { frameOrigin = ''; }
+    try { topOrigin = String(globalThis.location && globalThis.location.origin || ''); } catch (_eDcTo) { topOrigin = ''; }
+    var sameOrigin = !frameOrigin || !topOrigin || frameOrigin === topOrigin;
+    var allow = '';
+    try {
+      if (typeof globalThis.__zwWebMcpFrameAllowFor === 'function') {
+        allow = String(globalThis.__zwWebMcpFrameAllowFor(doc) || '');
+      }
+    } catch (_eDcAllow) { allow = ''; }
+    var hasDirective = false;
+    var allowAll = false;
+    var allowSelf = false;
+    var origins = [];
+    if (allow) {
+      var dirs = allow.split(';');
+      for (var di = 0; di < dirs.length; di++) {
+        var dir = String(dirs[di]).replace(/^\s+|\s+$/g, '');
+        if (!dir) continue;
+        var toks = dir.split(/\s+/);
+        if (!toks.length || toks[0].toLowerCase() !== feature) continue;
+        hasDirective = true;
+        if (toks.length === 1) allowAll = true;
+        for (var ti = 1; ti < toks.length; ti++) {
+          var rawTok = String(toks[ti]);
+          var tok = rawTok.toLowerCase();
+          if (tok === '*') allowAll = true;
+          else if (tok === "'self'") allowSelf = true;
+          else if (tok === "'none'") { /* explicit empty allow list */ }
+          else {
+            var q = rawTok.replace(/^['"]|['"]$/g, '');
+            try {
+              if (typeof globalThis.URL === 'function') q = new globalThis.URL(q, topOrigin).origin;
+            } catch (_eDcUrl) {}
+            if (q) origins.push(String(q));
+          }
+        }
+      }
+    }
+    if (!hasDirective) return sameOrigin;
+    if (allowAll) return true;
+    if (allowSelf && sameOrigin) return true;
+    for (var oi = 0; oi < origins.length; oi++) {
+      if (origins[oi] === frameOrigin) return true;
+    }
+    return false;
+  }
   function _hasActivation() {
     try {
       if (typeof globalThis.__zwUserActivationIsActive === 'function') {
@@ -288,6 +340,10 @@
   function _digitalFlow(options, signal, doc, isCreate) {
     if (core.docIsOpaque(doc)) return Promise.reject(_domErr('Opaque origin is not allowed.', 'SecurityError'));
     if (signal && signal.aborted) return Promise.reject(_abortValue(signal));
+    var _policyFeature = isCreate ? 'digital-credentials-create' : 'digital-credentials-get';
+    if (!_framePolicyAllows(doc, _policyFeature)) {
+      return Promise.reject(_domErr('The feature is not allowed in this document.', 'NotAllowedError'));
+    }
     var reqs;
     try { reqs = _parseDigitalRequests(options, isCreate); } catch (eParse) { return Promise.reject(eParse); }
     if (!_hasActivation()) return Promise.reject(_domErr('User activation is required.', 'NotAllowedError'));
