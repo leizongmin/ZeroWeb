@@ -703,6 +703,7 @@ fn query_core(
                     if !matches {
                         continue;
                     }
+                    clock.resolve_context_endpoints(e.clock_id, base, parent);
                     clock.resolve_revert_keyframes(e.clock_id, base);
                     let dyn_u = super::computed_style::serialize_computed_property_with_sibling(base, prop, sibling);
                     clock.set_animation_underlying(e.clock_id, prop, if dyn_u.trim().is_empty() { None } else { Some(dyn_u.as_str()) });
@@ -756,6 +757,7 @@ fn query_core(
                 // k320/R6910：关键帧 `revert` / shadow currentColor 端点 WAAPI
                 // 通道补解析——start 时无元素样式（underlying=None），首咨询持
                 // base 时对活跃动画实例 keyframes 克隆就地解析（幂等）。
+                clock.resolve_context_endpoints(e.clock_id, base, parent);
                 clock.resolve_revert_keyframes(e.clock_id, base);
                 // 刀 k38434：`inherit`/继承属性 `unset` 端点 start 期 parent=None
                 // 保持原文（k320 同合同）——咨询持父 computed 补解析（css-cascade-4

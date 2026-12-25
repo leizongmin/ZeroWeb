@@ -143,6 +143,8 @@ pub struct AnimationState {
     pub underlying_values: HashMap<String, String>,
     /// 端点合成前的原始关键帧快照（动态 underlying 变更时重算预合成端点）。
     pub raw_keyframes: Vec<KeyframePoint>,
+    /// 上下文解析前模板（支持 em/rem/var() 随样式动态更新）。
+    pub template_keyframes: Vec<KeyframePoint>,
     /// WAAPI shim 补齐的隐式 0%/100% 端点帧 offset（值随当前 underlying 更新）。
     pub implicit_sides: Vec<f64>,
     /// 刀 k265b：iterationComposite accumulate（web-animations-2 §3.4）——活跃
@@ -1567,6 +1569,107 @@ pub(crate) fn compose_animation_value(
         }
         _ => animated.to_string(),
     }
+}
+
+fn is_font_unit_ident_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_' || c == '-'
+}
+
+fn replace_font_rel_units(s: &str, em_px: f64, rem_px: f64) -> String {
+    let chars: Vec<char> = s.chars().collect();
+    let n = chars.len();
+    let mut out = String::with_capacity(s.len());
+    let mut i = 0;
+    while i < n {
+        let c = chars[i];
+        let prev_ok = i == 0 || {
+            let p = chars[i - 1];
+            !(p.is_ascii_alphanumeric() || p == '_' || p == '.' || p == '%')
+        };
+        if prev_ok
+            && (c.is_ascii_digit()
+                || c == '.'
+                || ((c == '+' || c == '-') && i + 1 < n && chars[i + 1].is_ascii_digit()))
+        {
+            let start = i;
+            let mut j = i;
+            if chars[j] == '+' || chars[j] == '-' {
+                j += 1;
+            }
+            let mut has_digit = false;
+            while j < n && chars[j].is_ascii_digit() {
+                j += 1;
+                has_digit = true;
+            }
+            if j < n && chars[j] == '.' {
+                j += 1;
+                while j < n && chars[j].is_ascii_digit() {
+                    j += 1;
+                    has_digit = true;
+                }
+            }
+            if has_digit {
+                let num: String = chars[start..j].iter().collect();
+                if let Ok(v) = num.parse::<f64>() {
+                    let rem_ok = j + 3 <= n
+                        && chars[j] == 'r'
+                        && chars[j + 1] == 'e'
+                        && chars[j + 2] == 'm'
+                        && (j + 3 == n || !is_font_unit_ident_char(chars[j + 3]));
+                    let em_ok = j + 2 <= n
+                        && chars[j] == 'e'
+                        && chars[j + 1] == 'm'
+                        && (j + 2 == n || !is_font_unit_ident_char(chars[j + 2]));
+                    if rem_ok {
+                        out.push_str(&crate::js_dom_bridge::computed_style::format_num(v * rem_px, "px"));
+                        i = j + 3;
+                        continue;
+                    }
+                    if em_ok {
+                        out.push_str(&crate::js_dom_bridge::computed_style::format_num(v * em_px, "px"));
+                        i = j + 2;
+                        continue;
+                    }
+                }
+            }
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}
+
+fn resolve_anim_context_value(name: &str, raw: &str, base: &ComputedStyle, font_px: f64, root_px: f64) -> String {
+    let mut v = raw.to_string();
+    if v.contains("var(") {
+        v = zero_style_system::computed::resolve_var(&v, base.custom_properties.as_ref());
+    }
+    if name.eq_ignore_ascii_case("font-size") {
+        return v;
+    }
+    if v.contains("em") {
+        let t = v.trim();
+        if t.starts_with("calc(")
+            && t.ends_with(')')
+            && let Some(expr) = parse_math_function(t)
+        {
+            let (vw, vh) = crate::gcs_viewport_dims();
+            let ctx = zero_css_parser::values::CalcContext {
+                font_size: Some(font_px),
+                root_font_size: Some(root_px),
+                viewport_width: Some(vw),
+                viewport_height: Some(vh),
+                ..Default::default()
+            };
+            if let Some(px) = zero_css_parser::values::eval_calc_with_context(&expr, &ctx)
+                && px.is_finite()
+            {
+                return crate::js_dom_bridge::computed_style::format_num(px, "px");
+            }
+        }
+        v = replace_font_rel_units(&v, font_px, root_px);
+    }
+    v
 }
 
 /// Dynamic composite order: recompute endpoint-precomposed keyframes for `prop`
@@ -8112,6 +8215,7 @@ impl AnimationClock {
         for state in states.iter_mut() {
             state.keyframes = points.clone();
             state.raw_keyframes = points.clone();
+            state.template_keyframes = points.clone();
             state.implicit_sides.clear();
         }
         self.keyframes_registry.insert(rule.name.clone(), points);
@@ -8224,6 +8328,50 @@ impl AnimationClock {
         }
     }
 
+    /// 动态上下文端点解析：每帧 gCS 咨询时从模板重建 var()/em/rem 端点值，
+    /// 使 font-size / CSS 变量 / reparenting 变化即时反映到动画值。
+    pub fn resolve_context_endpoints(&mut self, clock_id: u64, base: &ComputedStyle, _parent: Option<&ComputedStyle>) {
+        let Some(states) = self.active_animations.get_mut(&clock_id) else {
+            return;
+        };
+        for state in states.iter_mut() {
+            if state.template_keyframes.is_empty() {
+                continue;
+            }
+            let template = state.template_keyframes.clone();
+            let comp = state.composition.clone();
+            let compose_props: std::collections::HashSet<String> = state.compose_result.keys().cloned().collect();
+            let font_px = match &base.font_size {
+                LengthValue::Px(v) => f64::from(*v),
+                _ => 16.0,
+            };
+            let root_px = base.root_font_size.map(f64::from).unwrap_or(16.0);
+            let raw_kfs = &mut state.raw_keyframes;
+            let kfs = &mut state.keyframes;
+            let n = template.len().min(raw_kfs.len()).min(kfs.len());
+            for (idx, tmpl) in template.iter().enumerate().take(n) {
+                let op = tmpl.composition.clone().unwrap_or_else(|| comp.clone());
+                let is_add = matches!(
+                    op,
+                    AnimationCompositionValue::Add | AnimationCompositionValue::Accumulate
+                );
+                let mut updates: Vec<(String, String)> = Vec::with_capacity(tmpl.properties.len());
+                for (name, raw) in &tmpl.properties {
+                    let resolved = resolve_anim_context_value(name, raw, base, font_px, root_px);
+                    if raw_kfs[idx].properties.get(name) != Some(&resolved) {
+                        updates.push((name.clone(), resolved));
+                    }
+                }
+                for (name, val) in updates {
+                    raw_kfs[idx].properties.insert(name.clone(), val.clone());
+                    if !(is_add && !compose_props.contains(&name)) && kfs[idx].properties.contains_key(&name) {
+                        kfs[idx].properties.insert(name, val);
+                    }
+                }
+            }
+        }
+    }
+
     /// R5018（css-animations §keyframes，implicit keyframes）：带 underlying value 的
     /// 启动——0%/100% 合成边界帧（`register_keyframes` 补齐的空 properties 帧）缺失的
     /// 属性以**元素当前 computed 值**为该侧插值端点。registry 全局、基值逐元素，故
@@ -8278,6 +8426,7 @@ impl AnimationClock {
         let mut compose_result: HashMap<String, AnimationCompositionValue> = HashMap::new();
         let mut underlying_values = config.underlying_values.clone();
         let raw_keyframes;
+        let template_keyframes;
         {
             let is_add = |op: &AnimationCompositionValue| {
                 matches!(
@@ -8315,7 +8464,8 @@ impl AnimationClock {
             }
             // 逐属性收集出现帧的 op 序列（帧内声明 ?? 动画级 ?? replace）。
             // 先留存端点预合成前的原始帧供动态 underlying 变更时重算。
-            raw_keyframes = keyframes.clone();
+            template_keyframes = keyframes.clone();
+            raw_keyframes = template_keyframes.clone();
             let mut prop_ops: HashMap<String, Vec<AnimationCompositionValue>> = HashMap::new();
             for point in &keyframes {
                 for pname in point.properties.keys() {
@@ -8635,6 +8785,7 @@ impl AnimationClock {
             compose_result,
             underlying_values,
             raw_keyframes,
+            template_keyframes,
             implicit_sides: Vec::new(),
             iteration_composite: config.iteration_composite,
         };
@@ -8862,7 +9013,12 @@ impl AnimationClock {
                 ) {
                     // 刀 ANIMCOMP S2：fill 终帧同走结果合成（fill forwards 保持的是
                     // 合成后值，css-animations-2 §animation-composition）
-                    let props = compose_tick_props(anim, interpolate_to_end(anim));
+                    let end_props = if anim.iteration_composite {
+                        final_iteration_props(anim, sibling)
+                    } else {
+                        interpolate_to_end(anim)
+                    };
+                    let props = compose_tick_props(anim, end_props);
                     all_props.extend(props);
                 }
                 continue;
@@ -8934,10 +9090,7 @@ impl AnimationClock {
                     AnimationFillModeValue::Forwards | AnimationFillModeValue::Both
                 );
                 if fills_after {
-                    let props = compose_tick_props(
-                        anim,
-                        interpolate_keyframes(&anim.keyframes, final_progress, &anim.timing_function, sibling),
-                    );
+                    let props = compose_tick_props(anim, final_iteration_props(anim, sibling));
                     all_props.extend(props);
                 }
                 continue;
@@ -9651,6 +9804,27 @@ fn interpolate_to_end(anim: &AnimationState) -> Vec<InterpolatedProperty> {
     } else {
         Vec::new()
     }
+}
+
+/// 终态/填充关键帧属性：iterationComposite accumulate 时按末次迭代累加端点。
+fn final_iteration_props(anim: &AnimationState, sibling: Option<(u64, u64)>) -> Vec<InterpolatedProperty> {
+    let final_progress = final_animation_progress(anim);
+    if anim.iteration_composite {
+        let last_iter = anim
+            .iteration_count
+            .and_then(|m| (m.is_finite() && m > 0.0).then(|| (m.ceil() as u64).saturating_sub(1)))
+            .unwrap_or_else(|| anim.iteration.saturating_sub(1));
+        if last_iter > 0 {
+            return interpolate_keyframes_accumulate(
+                &anim.keyframes,
+                final_progress,
+                &anim.timing_function,
+                sibling,
+                last_iter,
+            );
+        }
+    }
+    interpolate_keyframes(&anim.keyframes, final_progress, &anim.timing_function, sibling)
 }
 
 /// 计算动画完成时的最终关键帧进度（考虑方向）。
