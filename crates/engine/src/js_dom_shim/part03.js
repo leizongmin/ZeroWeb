@@ -29603,6 +29603,12 @@
   // FIXME(css-animations-2): 伪元素动画浮出与 animation-timeline 槽位。
   // https://drafts.csswg.org/css-animations-2/#cssanimation
   var _zwCssAnimSlots = {};
+  globalThis.__zwCssAnimInvalidateForElement = function (sel, handle) {
+    try {
+      var _inK = (typeof _elKey === 'function') ? _elKey(sel, handle) : null;
+      if (_inK && _zwCssAnimSlots[_inK]) delete _zwCssAnimSlots[_inK];
+    } catch (_eCssInv) {}
+  };
   var _zwCssAnimProbe = null;
   // 刀78（css-animations-2 §disassociation）：free 动画注册表——槽产物被样式
   // 解除关联（animation-name 列表收缩/清空 → 槽回写丢弃）后 play() 重启即转
@@ -29811,7 +29817,7 @@
             // 突变点已直排该轮事件（finished 置负 rate 的 start(iE)）——本轮相位
             // 比较跳过一次（锚 ct 仍在端点，照常比较会误派 after→spurious end）。
             slotF.skipCompare = false;
-          } else if (slotF.phase != null) _zwCssAnimQueueTransition(slotF);
+          } else if (!slotF.paused && slotF.phase != null) _zwCssAnimQueueTransition(slotF);
           while (slotF.q.length) _zwCssAnimEmit(slotF, slotF.q.shift());
         }
       }
@@ -30400,6 +30406,7 @@
             slot.api = true;
             if (!slot.hold) {
               var nSp = (typeof _perfNow === 'function') ? _perfNow() : 0;
+              _zwCssAnimArmPhase(slot, nSp);
               slot.anchorCt = _zwCssAnimCtMs(slot, nSp);
               slot.anchorAt = nSp;
               slot.hold = true;
@@ -55748,6 +55755,13 @@ return e;
       // b 组/g 组）：setProperty/gPV/removeProperty 名参 ASCII case-insensitive kebab。
       // https://www.w3.org/TR/cssom-1/#camel-cased-attribute-to-css-attribute
       var prop = _styleDeclName(name);
+      if ((prop === 'animation-name' || prop === 'animation') && sel !== undefined) {
+        try {
+          if (typeof globalThis.__zwCssAnimInvalidateForElement === 'function') {
+            globalThis.__zwCssAnimInvalidateForElement(sel, handle);
+          }
+        } catch (_eCssInvP) {}
+      }
       // T49：声明值接 T48 属性上下文归一管线（_zwNormalizeDeclValue，part06）——与声明表
       //（规则样式）路径同语义：CSS-wide keyword 全属性 ASCII lowercase（CSS Cascading 4
       // §7.1-7.4）、<color> 上下文 hex/命名/系统色/legacy 函数文本归一（CSS Color 4 §16.2/
