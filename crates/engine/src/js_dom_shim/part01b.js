@@ -1684,6 +1684,45 @@
         if (_zwNoopener) return null;
         if (_zwReg.win != null) return _zwReg.win;
       }
+      // 刀jsself（wptfyi-network inheritance javascript-url-open-in-main-window
+      // 族）：window.open(url, '_self') ＝当前 browsing context 自导航（spec
+      // window open steps 的 chosen navigable＝调用窗自身——旧形落下方通用臂
+      // 开新 aux 窗，弹窗自身不动＝payload 永不装载页级 Timeout）。帧窗/aux
+      // 弹窗语境（k439 frameKey 印在场）经 _zwLoadIframeEntry 原地导航：javascript:
+      // 形经装载臂 CSP 门（门语境＝发起者政策槽，继承发起者 policy container）
+      // ＋体执行＋完成值 finish 直通；http(s) 形传解析后绝对 URL 走 fetch 通道
+      //（javascript: 形传原串——CSP hash 对赋值原串算，URL 规范化变形即失配，
+      // 刀jsnav3 判例同源）。about:blank 与主窗（无印）维持旧形零漂移。
+      // https://html.spec.whatwg.org/multipage/nav-history-apis.html#window-opening-steps
+      if (_zwTargetName === '_self' && _zwOpenHref !== 'about:blank'
+          && typeof _zwLoadIframeEntry === 'function') {
+        var _zwSelfKey = '';
+        try {
+          // 调用者 incumbent 章（_zwCurExecFrameWin＝runInlineScripts 置位、finally
+          // 复位，part05 同作用域 var）——页脚本经 with(win) 作用域执行，共享 realm
+          // 的 globalThis.document 是主文档（无印），帧窗语境必须走 incumbent 章；
+          // 非 runInlineScripts 语境（无章）回落既有印读零漂移。
+          var _zwSelfWin = (typeof _zwCurExecFrameWin !== 'undefined' && _zwCurExecFrameWin)
+            ? _zwCurExecFrameWin : null;
+          _zwSelfKey = String((_zwSelfWin && _zwSelfWin.__zwFrameKey439)
+            || (globalThis.document && globalThis.document.__zwFrameKey439)
+            || globalThis.__zwFrameKey439 || '');
+        } catch (_eSelfK) { _zwSelfKey = ''; }
+        if (_zwSelfKey) {
+          var _zwSelfRaw = String(arguments.length >= 1 ? arguments[0] : '');
+          if (_zwSelfRaw.replace(/^[\t\n\f\r ]+/, '').slice(0, 11).toLowerCase() !== 'javascript:') {
+            _zwSelfRaw = _zwOpenHref;
+          }
+          try {
+            _zwLoadIframeEntry(_zwSelfKey, _zwSelfRaw,
+              { viaNavigation: true, __zwChildNav: true });
+          } catch (_eSelfNav) {}
+          if (_zwNoopener) return null;
+          var _zwSelfEntry = null;
+          try { _zwSelfEntry = _iframeDocCache[_zwSelfKey] || null; } catch (_eSelfE) { _zwSelfEntry = null; }
+          return (_zwSelfEntry && _zwSelfEntry.win) ? _zwSelfEntry.win : globalThis;
+        }
+      }
       if (_zwOpenHref !== 'about:blank' && typeof _zwLoadIframeEntry === 'function') {
         try {
           globalThis.__zwAuxOpenSeq = (globalThis.__zwAuxOpenSeq | 0) + 1;

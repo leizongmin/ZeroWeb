@@ -2303,8 +2303,25 @@
                     var _sw43 = globalThis.__zwActiveIframeWin, _sd43 = globalThis.__zwActiveIframeDoc;
                     try { if (_wInh != null) { globalThis.__zwActiveIframeWin = _wInh; globalThis.__zwActiveIframeDoc = _dInh; } } catch (_e43sw) {}
                     try {
-                      var _fInh = new Function('event', 'with(document){with(this){\n' + _hInh + '\n}}');
-                      _fInh.call(_imInh, { type: _tInh });
+                      // 刀jsself（wptfyi-network inheritance javascript-url-open-in-main-window
+                      // 族）：帧域 attr handler 升级 _xoAttrExec 同构（with(window) 层＋
+                      // window/document/opener 形参遮蔽，part05 刀xo-auxblankdoc 先例）
+                      // ——旧编译形裸 opener 落共享 bundle global（主窗语境 null）＝
+                      // payload onerror opener.postMessage 静默 ReferenceError 直因。
+                      // 主窗面（无帧印）维持旧编译形零漂移。真语义 handler global＝窗
+                      //（bare opener 解析窗 own opener）。
+                      // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-content-attributes
+                      var _isFr43 = _wInh && _wInh.__zwFrameKey439;
+                      var _fInh = _isFr43
+                        ? new Function('event', 'window', 'document', 'opener',
+                            'with(window){with(document){with(this){\n' + _hInh + '\n}}}')
+                        : new Function('event', 'with(document){with(this){\n' + _hInh + '\n}}');
+                      if (_isFr43) {
+                        _fInh.call(_imInh, { type: _tInh }, _wInh, _dInh,
+                          _wInh.opener != null ? _wInh.opener : null);
+                      } else {
+                        _fInh.call(_imInh, { type: _tInh });
+                      }
                     } catch (_eInhRun) {}
                     try { globalThis.__zwActiveIframeWin = _sw43; globalThis.__zwActiveIframeDoc = _sd43; } catch (_e43rw) {}
                   };
