@@ -836,3 +836,10 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **功能性回归（回退根因）**：真实页 elements **1797-1882 → 1214/1233（2/2 连续）**，loadMs 5853-6030 上升——跨 drain chain 服务了不一致视图（增量级联跨 drain 的样式/几何正确性破缺），页面渲染分支中断。回退后 elements 恢复 1797、loadMs 5685（基线带）。
 - **关键教训**：①**全量 lib 失败集（116 项）未能捕获该回归**——lib 测试不覆盖真页跨 drain 交互模式，**真页 elements 快照必须纳入常驻验收面**（bilibili 装载 elements ~1800 为稳定带）；②baidu3 gen-guard 的存在理由（跨 drain 视图延续语义险恶）获真页实证——gen 换代断链是防御性设计而非可优化冗余。
 - **drain 滞后问题的剩余路径**：①compute_styles_for_doc_full 增量化（97ms/次本体削减，不跨 drain 语义——风险面最小，下会话首选）；②sync 方案需以 per-node 样式校验（不再信任构造等价）重设计——成本高；③接受现状（全量重建为 drain 语义的防御性成本）。
+
+## 追加：目标③定谳——全量级联 97ms = StyleSystem match 残差（既有优化层后）（2026-12-26）
+
+- **级联细分定谳**（新仪器 `ZW_INNERTEXT_STAGE_FILE`，`37b6313fa`；原 stderr 面不转发 browser stderr 实证）：7 次全量级联 = `match_ms` **72-85ms（主体 ~93%）** + `memo_ms` 3-25ms（首代解析+后续克隆，已记忆化）+ `collect_ms` 0——**sheet 解析与收集已优化归零，97ms = persisted StyleSystem 全量级联（选择器匹配+级联）的既有优化层后残差**。
+- **StyleSystem 既有优化层盘点**（style-system/src/lib.rs）：CascadeCache（哈希桶+完整序列比对，容量 8192）、候选提示桶（universal/id/class/tagged/hinted+univ_hinted/univ_attr 普查静态量）、S11 元素样式键缓存三态（perf-mem bilibili 装载轮）、impl-010 压缩方向注释（walk=匹配收集 76%/rest=24%，候选数×单候选判定成本模型）——72-85ms 为这些层之后的残差，进一步削减 = style-system 研究级工程（impl-010 候选压缩方向），非快手术。
+- **目标③结论**：「全量级联增量化」在本仓语境下不成立——级联已带 CascadeCache 与增量变体，97ms 为残差。load 窗 ~3.9s 的 match 段削减移交 style-system RFC 流程（impl-010 候选压缩）。
+- **协作区事故说明**：本轮 `32d4f80ad` 推送将协作者 computed_style.rs 工作树中间态（timeline-trigger 序列化臂删除——其重构进行中）一并带上 main（`git add` 整文件 + cargo fmt 全文件重排所致）。验证：编译自洽、全量 lib 失败集与 116 基线完全一致（timeline-trigger 相应测试基线即失败）。**教训：多会话同仓下 `git add <整文件>` 会连带协作者 WIP——待协作者重构完成后此中间态自然补齐；后续整文件 add 前须 diff 审查非本工位改动。**
