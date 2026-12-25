@@ -673,3 +673,10 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **生产决策（定谳）**：**flip 缓行**——JHD 保留 opt-in 架构基座（`ZW_JHD=1`），不作为生产默认。理由：无 loadMs 收敛论据 + 行为面长尾风险（D9 长尾域/布局读 stub）。
 - **JHD 价值重定位（最终）**：架构收敛性验证 ✓（JS 堆 DOM 可行/等价/可维护——六面等价+钉测 15/15）；微观性能 ✓（读密集场景 300x）；**load 窗收敛 ✗**（三窗定谳）。红利兑现场景 = 交互期/读密集应用（IO observer/框架轮询/SPA 路由）——值得单独验证（窗内交互指标），不属 loadMs 目标。
 - **loadMs 收敛路径剩余（定谳后）**：段级分解的主导块 = bundle 执行（页面 JS+GC）+ 网络 + 渲染帧。对应深化方向：①渲染/网络管线（阶段 3——GPU 管线/连接复用）②交互期指标（INP/帧率）另立目标 ③接受当前水平。**DOM 层架构改造（JHD）对 load 窗无进一步红利**——loadMs 收敛的本体在 bundle 与管线，不在 DOM 读面。
+## 追加：B 归因定谳——引擎税否定/GC 否定/Rust 管线 70%（窗 1 之谜闭合）（2026-12-25）
+
+- **纯计算基准**（node V8 vs renderer V8 同脚本无 DOM——引擎执行税隔离）：JSON parse 2.8/2.4ms、sort 8/9ms、str 5/3ms、regex 2/1ms、obj 3/1ms、fib 5/10ms（单样本波动）——**引擎执行税不存在**（0.3-2x 同量级）。「我们 V8 执行慢」假设否定。
+- **GC 份额**（gc-share.mjs code 归属，3168 ticks）：GC family 仅 **17 ticks（0.5%）**（Weak/Ephemeron 16 + StringTable 1）——GC 压力假设否定（此前 native-top 代表性样本 ~25% 为偏差；全量 code 归属占比极小）。
+- **修正归因**：code 归属 717 ticks（V8 exec 22.1%）+ **shared-lib 2451 ticks（77.4%）**——其中 zero-renderer rust ≈70%（wire 序列化处理/html5ever 解析 12%/布局/渲染）、ntdll 16.8%、vcruntime 6.1%。**load 窗主体 = Rust 管线成本**。
+- **窗 1 之谜闭合**：JHD flip 消灭的是 JS 侧 trap→wire 调用开销（V8 exec 22% 内的一部分），但 **Rust 侧 wire 处理/布局/渲染照旧**（写路径序列化保留、快照管线不变）——rust 70% 是 load 窗主体 → flip 无收敛的机理定谳。
+- **loadMs 收敛的量化靶点更新**（按份额排序）：①rust wire 序列化处理（批量组包/二进制协议替代逐条字符串）②html5ever 逐次 parse（12%——增量解析/复用）③布局/渲染管线（taffy/CPU 软渲——阶段 3 主体）④网络空窗（seg1 ~2s 连接建立）。**全部为管线级工程（阶段 3 范畴）——DOM 层已无红利（三窗定谳）**。拍板输入就绪：任一靶点均为周-月级管线工程。
