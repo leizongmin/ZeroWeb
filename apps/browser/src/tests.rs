@@ -7,6 +7,7 @@ use super::*;
 use app::append_webview_primitives;
 
 mod html_scenario;
+mod zoom;
 use html_scenario::{BrowserScenarioHost, HtmlScenario, StateExpectation};
 
 /// R3254：多进程 GUI 测试串行化——并行 spawn 多个 renderer 子进程（每个约 582MB 二进制

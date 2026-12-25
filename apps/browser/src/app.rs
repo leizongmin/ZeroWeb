@@ -1795,17 +1795,27 @@ impl BrowserApp {
     }
 
     /// T24：把当前活动页的缩放按 origin 记入设置（Chrome per-site zoom）。
-    /// 非 http(s)/file 页面（zero:// 内部页等）无站点语义，不记录。
+    /// 非 http(s)/file 页面（zero:// 内部页等）无站点语义，不记录；但恢复到
+    /// 100% 时同步把 default_zoom 复位为 1.0——否则菜单「100%」只改当前站点，
+    /// 下次启动未记录站点/新站点仍回落到旧的 default_zoom（设置页也一直显示旧值）。
     fn record_zoom_override_for_active_page(&mut self) {
-        let Some(url) = self.shell.active_tab().and_then(|tab| tab.url().map(str::to_string)) else {
-            return;
-        };
-        let Some(origin) = zoom_origin_key(&url) else {
-            return;
-        };
         let zoom = self.shell.zoom();
+        let origin = self
+            .shell
+            .active_tab()
+            .and_then(|tab| tab.url().map(str::to_string))
+            .and_then(|url| zoom_origin_key(&url));
+        let reset_to_100 = (zoom - 1.0).abs() <= 1e-6;
+        if origin.is_none() && !reset_to_100 {
+            return;
+        }
         self.shell.apply_settings(|settings| {
-            settings.zoom_by_origin.insert(origin, zoom);
+            if let Some(origin) = origin {
+                settings.zoom_by_origin.insert(origin, zoom);
+            }
+            if reset_to_100 {
+                settings.default_zoom = 1.0;
+            }
         });
     }
 
