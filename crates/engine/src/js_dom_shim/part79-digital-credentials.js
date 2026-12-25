@@ -156,15 +156,82 @@
       }
     }
   }
-  function _framePolicyAllows(doc, feature) {
-    if (!doc || doc === globalThis.document) {
-      return true;
+  function _parsePolicyAllowList(raw, topOrigin) {
+    var out = { allowAll: false, allowSelf: false, origins: [] };
+    var v = String(raw || '').replace(/^\s+|\s+$/g, '');
+    if (v === '*') { out.allowAll = true; return out; }
+    if (!v) return out;
+    if (v.charAt(0) === '(' && v.charAt(v.length - 1) === ')') {
+      v = v.slice(1, -1).replace(/^\s+|\s+$/g, '');
     }
+    var toks = v ? v.split(/\s+/) : [];
+    for (var i = 0; i < toks.length; i++) {
+      var rawTok = String(toks[i]);
+      var low = rawTok.toLowerCase();
+      if (low === '*') out.allowAll = true;
+      else if (low === 'self') out.allowSelf = true;
+      else if (low === 'none') { /* empty */ }
+      else {
+        var q = rawTok.replace(/^['"]|['"]$/g, '');
+        try { if (typeof globalThis.URL === 'function') q = new globalThis.URL(q, topOrigin).origin; } catch (_eDcPolUrl) {}
+        if (q) out.origins.push(String(q));
+      }
+    }
+    return out;
+  }
+  function _topPolicyDirective(feature) {
+    try {
+      var doc = globalThis.document;
+      if (!doc || typeof doc.getElementsByTagName !== 'function') return null;
+      var topOrigin = '';
+      try { topOrigin = String(globalThis.location && globalThis.location.origin || ''); } catch (_eDcTopO) {}
+      var metas = doc.getElementsByTagName('meta');
+      for (var i = 0; i < metas.length; i++) {
+        var he = '';
+        try { he = String(metas[i].getAttribute('http-equiv') || '').toLowerCase(); } catch (_eDcHe) {}
+        if (he !== 'permissions-policy') continue;
+        var content = '';
+        try { content = String(metas[i].getAttribute('content') || ''); } catch (_eDcCt) {}
+        if (!content) continue;
+        var parts = content.split(',');
+        for (var p = 0; p < parts.length; p++) {
+          var part = String(parts[p]).replace(/^\s+|\s+$/g, '');
+          if (!part) continue;
+          var eq = part.indexOf('=');
+          if (eq < 0) {
+            if (part.toLowerCase() === feature) return { allowAll: false, allowSelf: true, origins: [] };
+            continue;
+          }
+          if (part.slice(0, eq).trim().toLowerCase() !== feature) continue;
+          return _parsePolicyAllowList(part.slice(eq + 1).trim(), topOrigin);
+        }
+      }
+    } catch (_eDcTopPolicy) {}
+    return null;
+  }
+  function _policyAllowsOrigin(pol, frameOrigin, sameOrigin) {
+    if (!pol) return false;
+    if (pol.allowAll) return true;
+    if (pol.allowSelf && sameOrigin) return true;
+    for (var i = 0; i < pol.origins.length; i++) {
+      if (pol.origins[i] === frameOrigin) return true;
+    }
+    return false;
+  }
+  function _framePolicyAllows(doc, feature) {
     var frameOrigin = '';
     var topOrigin = '';
     try { frameOrigin = String(core.docOrigin(doc) || ''); } catch (_eDcFo) { frameOrigin = ''; }
     try { topOrigin = String(globalThis.location && globalThis.location.origin || ''); } catch (_eDcTo) { topOrigin = ''; }
     var sameOrigin = !frameOrigin || !topOrigin || frameOrigin === topOrigin;
+    var topPol = _topPolicyDirective(feature);
+    if (!doc || doc === globalThis.document) {
+      if (!topPol) return true;
+      return _policyAllowsOrigin(topPol, topOrigin, true);
+    }
+    if (topPol) {
+      return _policyAllowsOrigin(topPol, frameOrigin, sameOrigin);
+    }
     var allow = '';
     try {
       if (typeof globalThis.__zwWebMcpFrameAllowFor === 'function') {
