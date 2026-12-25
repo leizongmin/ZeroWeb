@@ -9139,6 +9139,34 @@
       } catch (_eFsSpv) {}
     }, 0);
   }
+  // 刀fsload（wptfyi-network frame-src-cross-origin-load/child-src-cross-origin-load
+  // blocked 臂）：frame-src 阻止臂对 iframe **元素**补派 load——chromium oracle
+  // 实测（2026-12-24，见刀fscheck FIXME）blocked 帧仍向元素派 load（对 JS 而言
+  // 呈现普通跨源装载，不泄漏 block 状态）。此前防护性省略（装载环断根后 settle
+  // 收口永不触发＝无 load）→ 语料 blocked 臂 `f.onload` 永挂页级超时。补派走
+  // setTimeout(0) 任务（spec load 异步排队；SPV 任务先入队先派——violation 先于
+  // load，同 chromium 顺序）。事件用 __zwMakeTrustedEvent（同刀121 插入路径
+  // 元素 load 派发形——非 trusted 事件元素站 handler 不触发）。元素源优先
+  // flags.__zwFrameEl（reload 章）；插入路径门先于装载返回无章，按 frameKey
+  // handle 形（'@<h>' 前缀）反查 _proxyCache 元素代理（刀spvsmp 同形反解）。
+  // 元素直派不经 entry settle 管线＝零装载重入（环不复活：blocked 臂本身不
+  // 创建文档，load 无 second 装载可触发）。
+  // https://www.w3.org/TR/CSP3/#directive-frame-src
+  function _zwBlockedFrameLoad(frameEl, frameKey) {
+    var el = frameEl || null;
+    if (!el && frameKey && String(frameKey).indexOf('@') === 0) {
+      try { el = _proxyCache[String(frameKey)] || null; } catch (_eBfK) { el = null; }
+    }
+    setTimeout(function () {
+      try {
+        if (el && typeof el.dispatchEvent === 'function') {
+          el.dispatchEvent(typeof globalThis.__zwMakeTrustedEvent === 'function'
+            ? globalThis.__zwMakeTrustedEvent('load')
+            : new globalThis.Event('load', { __zwTrusted: true }));
+        }
+      } catch (_eBfL) {}
+    }, 0);
+  }
   // 刀fsredirect：重定向终跳 frame-src 重判（CSP3 导航响应检查——重定向后按
   // **最终 URL** 重新过导航检查；首跳已判 request 阶段，无重定向时 final==首跳
   // 幂等零产出）。enforce 阻止臂：帧保持既有文档（cache previous 恢复同首跳
@@ -9146,7 +9174,7 @@
   //（state='loading' 永不 settle＝调用方以非空返回值提前收口）。RO 臂：照常
   // 装载，只派 disposition='report' violation（返回 null）。返回 null＝放行。
   // https://www.w3.org/TR/CSP3/#should-block-navigation-response
-  function _zwFrameSrcFinalCheck(frameKey, prev, finalUrl, fsPolicies) {
+  function _zwFrameSrcFinalCheck(frameKey, prev, finalUrl, fsPolicies, frameEl) {
     if (!finalUrl || typeof globalThis.__zwCspFrameSrcCheck !== 'function') return null;
     var _fsfMetas = fsPolicies[0], _fsfRos = fsPolicies[1];
     // RO 上报先于 enforce 判定——两政面独立并行（frame-src-redirect 案 2：终跳
@@ -9167,6 +9195,8 @@
       } else {
         delete _iframeDocCache[frameKey];
       }
+      // 刀fsload：终跳阻止臂同补元素 load（chromium 对齐，见 _zwBlockedFrameLoad）。
+      _zwBlockedFrameLoad(frameEl, frameKey);
       return { blocked: true };
     }
     return null;
@@ -9256,8 +9286,9 @@
         _zwFrameSrcDispatchViolation(_fsChk.split('\u001f'), 'enforce');
         // 帧保持既有文档：cache 恢复 previous（无 previous＝首载阻止，键回删——
         // contentWindow/contentDocument null 近似 initial about:blank 空窗）。
-        // 返回弃用的本装载 entry（cache 外孤儿、永不 settle）——调用方 settle
-        // 收口钩挂其上不触发＝无 load 派发（环断根，FIXME 见门头注）。
+        // 返回弃用的本装载 entry（cache 外孤儿、永不 settle）。刀fsload：元素
+        // load 补派（chromium 对齐，见 _zwBlockedFrameLoad）——装载环断根由
+        // 「不创建文档」保证，非由省略 load 保证。
         if (_fsPrev) {
           _zwRetargetIframeEntry(
             _r115Entry,
@@ -9272,6 +9303,7 @@
             if (_iframeDocCache[_fsDropKeys[_fsDi]] === _r115Entry) delete _iframeDocCache[_fsDropKeys[_fsDi]];
           }
         }
+        _zwBlockedFrameLoad(_fsFrameEl, frameKey);
         return _r115Entry;
       }
       if (_fsRos && typeof globalThis.__zwCspFrameSrcCheckReportOnly === 'function') {
@@ -9612,7 +9644,7 @@
           // URL；enforce 阻止臂恢复 cache 后提前收口＝entry 不 finish 无 load）。
           // 政策面复用检查臂扫描（var 函数作用域；门未跑时补扫）。
           var _fsfPol = _fsPol || _zwFrameSrcScanPolicies();
-          if (_zwFrameSrcFinalCheck(frameKey, _fsPrev, _r115Followed[0], _fsfPol)) return _r115Entry;
+          if (_zwFrameSrcFinalCheck(frameKey, _fsPrev, _r115Followed[0], _fsfPol, _fsFrameEl)) return _r115Entry;
           _zwFinishIframeEntry(_r115Entry, frameKey, _r115Followed[0], _r115Followed[1]);
         } else {
           // Async host path: WebView/browser will resolve this key via __zwResolveCallback.
@@ -9629,7 +9661,7 @@
             // 刀fsredirect：异步臂同型终跳重判（browser 异步宿主路径；blocked 臂
             // 恢复 cache 后不 finish＝entry 永不 settle，callback 无返回值消费）。
             var _fsfPol2 = _fsPol || _zwFrameSrcScanPolicies();
-            if (!_zwFrameSrcFinalCheck(frameKey, _fsPrev, _r115FW[0], _fsfPol2)) {
+            if (!_zwFrameSrcFinalCheck(frameKey, _fsPrev, _r115FW[0], _fsfPol2, _fsFrameEl)) {
               _zwFinishIframeEntry(_r115Entry, frameKey, _r115FW[0], _r115FW[1]);
             }
           };
