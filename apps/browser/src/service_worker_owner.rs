@@ -339,6 +339,32 @@ impl ServiceWorkerRuntimeHost for IpcServiceWorkerHost {
         Ok(())
     }
 
+    /// FIXME: 跨进程 push / background-fetch 派发未接 wire 协议——SW push 与
+    /// Background Fetch 事件目前仅进程内路径（`LocalServiceWorkerHost`，见
+    /// page-runtime `dispatch_push` / `dispatch_background_fetch`）支持；wire 命令
+    /// （ServiceWorkerHostCommand）缺对应变体，与 dispatch_worker_message 同属
+    /// 跨进程未实现面。先以显式错误保持 IPC host 编译可通过。
+    fn dispatch_push(
+        &mut self,
+        _registration_id: u64,
+        _data: Option<Vec<u8>>,
+    ) -> Result<(), ServiceWorkerManagerError> {
+        Err(ServiceWorkerManagerError::Runtime(
+            "cross-process ServiceWorker push dispatch is not implemented".into(),
+        ))
+    }
+
+    fn dispatch_background_fetch(
+        &mut self,
+        _registration_id: u64,
+        _event_type: &str,
+        _payload_json: &str,
+    ) -> Result<(), ServiceWorkerManagerError> {
+        Err(ServiceWorkerManagerError::Runtime(
+            "cross-process ServiceWorker background-fetch dispatch is not implemented".into(),
+        ))
+    }
+
     fn complete_import_scripts(
         &mut self,
         registration_id: u64,
