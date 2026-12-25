@@ -3487,6 +3487,26 @@ fn run_corpus_subdirs(
 /// 只取 enforce 面 `Content-Security-Policy:`（RO 面引擎无 violation 事件
 /// 通道，挂账不动）；键精确全键匹配（大小写不敏感，不吞 `-Report-Only`
 /// 前缀碰撞）；无 sidecar / 无 enforce 政策 → 原文零变化。
+/// Credentials corpus sidecar injector: CSP sidecar plus `.headers`
+/// `Permissions-Policy` header as an inert meta carrier consumed by the
+/// credentials shim (testharness has no HTTP response-header injection).
+pub(crate) fn inject_credentials_sidecar_meta(root: &Path, page_relative: &str, source: &str) -> String {
+    let with_csp = inject_csp_sidecar_meta(root, page_relative, source);
+    let mut metas = String::new();
+    for (key, value) in wpt_sidecar_headers(root, page_relative) {
+        if key.eq_ignore_ascii_case("permissions-policy") && !value.is_empty() {
+            let escaped = value.replace('"', "&quot;");
+            metas.push_str(&format!(
+                "<meta http-equiv=\"Permissions-Policy\" content=\"{escaped}\">\n"
+            ));
+        }
+    }
+    if metas.is_empty() {
+        return with_csp;
+    }
+    insert_after_head_open(&with_csp, &metas)
+}
+
 pub(crate) fn inject_csp_sidecar_meta(root: &Path, page_relative: &str, source: &str) -> String {
     // 刀㊻（wptfyi-dom s10k47）：`.sub.headers` 变体回退——reporting-check-report
     // Window 两页上游 sidecar 命名 `{page}.sub.headers`（`{page}.headers` 无

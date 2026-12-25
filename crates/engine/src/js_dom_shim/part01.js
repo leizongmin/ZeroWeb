@@ -8117,6 +8117,131 @@
   }
   globalThis._zwIframeScriptAttrsExecutable = _zwIframeScriptAttrsExecutable;
 
+  // Synchronous static-import support for module <script> elements inside
+  // iframe documents (parent iframe script runner merges scripts into one
+  // classic Function). Dependencies are fetched via __zw_fetch_script and
+  // wrapped as synchronous module factories; this preserves pre-load execution
+  // for iframe modules such as /digital-credentials/permissions-policy/*.html.
+  // https://html.spec.whatwg.org/multipage/webappapis.html#module-script
+  function _zwIframeSyncModuleSource(source, pageUrl) {
+    if (typeof __zw_fetch_script !== 'function') return null;
+    var _ids = {};
+    var _seq = 0;
+    var _built = {};
+    var _building = {};
+    function _resolve(spec) {
+      try { return new globalThis.URL(String(spec), String(pageUrl)).href; } catch (_eModRes) { return String(spec); }
+    }
+    function _idFor(url) {
+      if (!Object.prototype.hasOwnProperty.call(_ids, url)) _ids[url] = '__zwIfMod' + (_seq++);
+      return _ids[url];
+    }
+    function _transform(src, url) {
+      var code = String(src);
+      var deps = [];
+      var exportsList = [];
+      var ok = true;
+      function addDep(spec) {
+        var u = _resolve(spec);
+        var id = _idFor(u);
+        deps.push({ url: u, id: id });
+        return id;
+      }
+      code = code.replace(/^[ \t]*import\s+(["'])([^"']+)\1\s*;?[ \t]*$/gm, function (_m, _q, spec) {
+        addDep(spec);
+        return '';
+      });
+      code = code.replace(/^[ \t]*import\s+([^;\n]+?)\s+from\s+(["'])([^"']+)\2\s*;?[ \t]*$/gm, function (_m, clause, _q, spec) {
+        var id = addDep(spec);
+        var c = String(clause).trim();
+        if (c.charAt(0) === '{') {
+          var inner = c.slice(1, -1).trim();
+          var parts = inner ? inner.split(',') : [];
+          var binds = [];
+          for (var i = 0; i < parts.length; i++) {
+            var p = parts[i].trim();
+            if (!p) continue;
+            var am = /^([A-Za-z_$][0-9A-Za-z_$]*)\s+as\s+([A-Za-z_$][0-9A-Za-z_$]*)$/.exec(p);
+            binds.push(am ? am[1] + ': ' + am[2] : p);
+          }
+          return 'const { ' + binds.join(', ') + ' } = ' + id + ';';
+        }
+        var dm = /^([A-Za-z_$][0-9A-Za-z_$]*)\s*,\s*\{([\s\S]*)\}$/.exec(c);
+        if (dm) {
+          var inner2 = dm[2].trim();
+          var parts2 = inner2 ? inner2.split(',') : [];
+          var binds2 = [];
+          for (var j = 0; j < parts2.length; j++) {
+            var p2 = parts2[j].trim();
+            if (!p2) continue;
+            var am2 = /^([A-Za-z_$][0-9A-Za-z_$]*)\s+as\s+([A-Za-z_$][0-9A-Za-z_$]*)$/.exec(p2);
+            binds2.push(am2 ? am2[1] + ': ' + am2[2] : p2);
+          }
+          return 'const ' + dm[1] + ' = ((' + id + ' && Object.prototype.hasOwnProperty.call(' + id + ',"default")) ? ' + id + '.default : ' + id + ');\n' +
+            'const { ' + binds2.join(', ') + ' } = ' + id + ';';
+        }
+        var ns = /^\*\s+as\s+([A-Za-z_$][0-9A-Za-z_$]*)$/.exec(c);
+        if (ns) return 'const ' + ns[1] + ' = ' + id + ';';
+        return 'const ' + c + ' = ((' + id + ' && Object.prototype.hasOwnProperty.call(' + id + ',"default")) ? ' + id + '.default : ' + id + ');';
+      });
+      code = code.replace(/^([ \t]*)export\s+(async\s+)?function\s+([A-Za-z_$][0-9A-Za-z_$]*)/gm, function (_m, ind, asyncKw, name) {
+        exportsList.push([name, name]);
+        return ind + (asyncKw ? 'async ' : '') + 'function ' + name;
+      });
+      code = code.replace(/^([ \t]*)export\s+class\s+([A-Za-z_$][0-9A-Za-z_$]*)/gm, function (_m, ind, name) {
+        exportsList.push([name, name]);
+        return ind + 'class ' + name;
+      });
+      code = code.replace(/^([ \t]*)export\s+(const|let|var)\s+([A-Za-z_$][0-9A-Za-z_$]*)/gm, function (_m, ind, kw, name) {
+        exportsList.push([name, name]);
+        return ind + kw + ' ' + name;
+      });
+      code = code.replace(/^[ \t]*export\s*\{([^}]*)\}\s*;?[ \t]*$/gm, function (_m, inner) {
+        var parts = inner.split(',');
+        for (var i = 0; i < parts.length; i++) {
+          var p = parts[i].trim();
+          if (!p) continue;
+          var mm = /^([A-Za-z_$][0-9A-Za-z_$]*)(?:\s+as\s+([A-Za-z_$][0-9A-Za-z_$]*))?$/.exec(p);
+          if (mm) exportsList.push([mm[2] || mm[1], mm[1]]);
+        }
+        return '';
+      });
+      if (/^[ \t]*export\s/m.test(code)) ok = false;
+      return { ok: ok, code: code, deps: deps, exports: exportsList };
+    }
+    function build(url, source) {
+      if (Object.prototype.hasOwnProperty.call(_built, url)) return _built[url];
+      if (_building[url]) return '';
+      _building[url] = true;
+      var tr = _transform(source, url);
+      if (!tr.ok) { delete _building[url]; return null; }
+      var pre = '';
+      for (var i = 0; i < tr.deps.length; i++) {
+        var dep = tr.deps[i];
+        if (Object.prototype.hasOwnProperty.call(_built, dep.url)) continue;
+        var depSrc = null;
+        try { depSrc = String(__zw_fetch_script(pageUrl, dep.url) || ''); } catch (_eDepFetch) { depSrc = null; }
+        if (depSrc === null) { delete _building[url]; return null; }
+        var depBody = build(dep.url, depSrc);
+        if (depBody === null) { delete _building[url]; return null; }
+        pre += 'var ' + dep.id + ' = (function(){\n' + depBody + '\n})();\n';
+      }
+      var entries = [];
+      for (var k = 0; k < tr.exports.length; k++) {
+        entries.push(JSON.stringify(tr.exports[k][0]) + ': ' + tr.exports[k][1]);
+      }
+      var body = pre + '"use strict";\n' + tr.code + '\nreturn { ' + entries.join(', ') + ' };';
+      _built[url] = body;
+      delete _building[url];
+      return body;
+    }
+    var rootUrl = String(pageUrl || '');
+    try { rootUrl = new globalThis.URL(String(source ? pageUrl : pageUrl)).href; } catch (_eRootUrl) {}
+    var rootBody = build(rootUrl, String(source));
+    if (rootBody === null) return null;
+    return ';(function(){\n' + rootBody + '\n})();';
+  }
+
   function _zwRunIframeScripts(win, doc, body, pageUrl, flags, opts44b) {
     try {
       // 刀㊹b（wptfyi-dom s10k44b）：force 臂——write-into-finished-doc 执行链
@@ -8290,10 +8415,19 @@
         // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
         if (!_zwIframeScriptAttrsExecutable(attrs)) continue;
         var src = srcM[2] != null ? srcM[2] : (srcM[3] != null ? srcM[3] : (srcM[4] || ''));
+        var _extIsModule = /\btype\s*=\s*(?:"module"|'module'|module(?:\s|$))/i.test(attrs);
         if (src && typeof __zw_fetch_script === 'function') {
           try {
             var ext = String(__zw_fetch_script(pageUrl, src) || '');
-            if (ext) { parts.push(ext); partSrcs.push(src); partCreds.push(_zwCredFromAttrs206(attrs)); partRaws.push(String(m[0])); }
+            if (ext) {
+              if (_extIsModule) {
+                var _modAbs = src;
+                try { _modAbs = new globalThis.URL(src, String(pageUrl)).href; } catch (_eModAbsE) {}
+                var _modExt = _zwIframeSyncModuleSource(ext, _modAbs);
+                ext = _modExt === null ? '' : _modExt;
+              }
+              if (ext) { parts.push(ext); partSrcs.push(src); partCreds.push(_zwCredFromAttrs206(attrs)); partRaws.push(String(m[0])); }
+            }
           } catch (_eR206f) {}
         }
       } else if (code.trim()) {
@@ -8323,7 +8457,14 @@
             continue;
           }
         }
-        parts.push(code); partSrcs.push(isrc); partCreds.push(_zwCredFromAttrs206(attrs)); partRaws.push(String(m[0]));
+        var _inlIsModule = /\btype\s*=\s*(?:"module"|'module'|module(?:\s|$))/i.test(attrs);
+        if (_inlIsModule) {
+          var _modInl = _zwIframeSyncModuleSource(code, pageUrl);
+          code = _modInl === null ? '' : _modInl;
+        }
+        if (code) {
+          parts.push(code); partSrcs.push(isrc); partCreds.push(_zwCredFromAttrs206(attrs)); partRaws.push(String(m[0]));
+        }
       }
     }
     // s339（iframe 域动态 import 模块体 window 身份桥）——子文档 harness 段后注入
