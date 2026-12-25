@@ -2,10 +2,14 @@ package com.leizm.zeroweb.ui.screens
 
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -23,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -302,10 +307,15 @@ private fun BrowsePane(
             // 当前 URL，不推重复历史条目——桌面 refresh 同语义）。
             val frame: @Composable () -> Unit = {
                 val canPull = pageScrollY <= 0f
+                val scrollYState = rememberUpdatedState(pageScrollY)
                 val currentReload = rememberUpdatedState(onReloadPage)
                 val currentScroll = rememberUpdatedState(onPageScroll)
+                val inputScope = rememberCoroutineScope()
+                var flingJob by remember { mutableStateOf<Job?>(null) }
                 rendererPreview?.let { preview ->
                     var totalDragY = 0f
+                    var velocityY = 0f
+                    var lastSampleMs = 0L
                     var previewSize by remember { mutableStateOf(IntSize.Zero) }
                     Image(
                         bitmap = preview.asImageBitmap(),
@@ -316,18 +326,61 @@ private fun BrowsePane(
                             .onSizeChanged { previewSize = it }
                             .pointerInput(canPull) {
                                 detectVerticalDragGestures(
-                                    onVerticalDrag = { _, amount -> totalDragY += amount },
+                                    onDragStart = {
+                                        flingJob?.cancel()
+                                        flingJob = null
+                                        totalDragY = 0f
+                                        velocityY = 0f
+                                        lastSampleMs = 0L
+                                    },
+                                    onVerticalDrag = { change, amount ->
+                                        // 连续滚动：每笔拖拽增量实时下发（不再累积到松手才滚）。
+                                        // 速度采样用于松手后的惯性衰减。
+                                        val now = change.uptimeMillis
+                                        if (lastSampleMs > 0L) {
+                                            val dt = (now - lastSampleMs).coerceAtLeast(1L)
+                                            val instant = amount / (dt / 1000f)
+                                            velocityY = velocityY * 0.75f + instant * 0.25f
+                                        }
+                                        lastSampleMs = now
+                                        val atTop = scrollYState.value <= 0f
+                                        if (atTop && amount > 0f) {
+                                            // 页首下拉：累积刷新手势（松手超阈值触发 reload），不滚页。
+                                            totalDragY += amount
+                                        } else {
+                                            totalDragY = 0f
+                                            currentScroll.value(-amount)
+                                        }
+                                    },
                                     onDragEnd = {
-                                        // 页首向下拖超阈值 = 刷新手势（PullToRefreshBox 的
-                                        // nested-scroll 手势被本 handler 消费收不到，触发
-                                        // 就地判定）；非页首/上拖 = 页面滚动。
-                                        if (canPull && totalDragY > 240f) {
+                                        val atTop = scrollYState.value <= 0f
+                                        if (atTop && totalDragY > 240f) {
                                             android.util.Log.i("ZeroWebRole", "pull-refresh gesture: dragY=$totalDragY")
                                             currentReload.value()
-                                        } else {
-                                            currentScroll.value(-totalDragY)
+                                        } else if (kotlin.math.abs(velocityY) > 120f) {
+                                            // 松手惯性：exponentialDecay 逐帧下发滚动增量（桌面滚动平滑感）。
+                                            val startVelocity = -velocityY
+                                            flingJob = inputScope.launch {
+                                                val fling = Animatable(0f)
+                                                var previous = 0f
+                                                fling.animateDecay(
+                                                    initialVelocity = startVelocity,
+                                                    animationSpec = exponentialDecay(frictionMultiplier = 1.2f),
+                                                ) {
+                                                    val delta = value - previous
+                                                    previous = value
+                                                    currentScroll.value(delta)
+                                                }
+                                            }
                                         }
                                         totalDragY = 0f
+                                        velocityY = 0f
+                                        lastSampleMs = 0L
+                                    },
+                                    onDragCancel = {
+                                        totalDragY = 0f
+                                        velocityY = 0f
+                                        lastSampleMs = 0L
                                     },
                                 )
                             }

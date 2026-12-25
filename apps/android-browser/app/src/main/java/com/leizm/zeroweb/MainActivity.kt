@@ -64,7 +64,13 @@ class MainActivity : ComponentActivity() {
     private val serviceConnections = mutableListOf<ServiceConnection>()
     private var rendererSocket: ParcelFileDescriptor? = null
     private var rendererConnection: ServiceConnection? = null
-    private var readyServiceCount by mutableStateOf(0)
+    /** 已连接的隔离角色集合（按服务类去重）：rebind/断线都正确移除，避免计数漂移卡在 starting。 */
+    private var connectedRoles by mutableStateOf<Set<Class<out Service>>>(emptySet())
+    private val readyServiceCount: Int
+        get() = connectedRoles.size
+    private var rendererConnectionRole: Class<out Service>? = null
+    /** 滚动预览帧更新节流（毫秒）：拖动增量逐帧（按 vsync 合并）而非每次事件都解码 10MB 位图。 */
+    private var lastPreviewUpdateMs = 0L
 
     /** 待补导航的 URL：槽重绑 attach 完成后消费（断连/换槽恢复）。 */
     private var pendingRestoreUrl: String? = null
@@ -384,7 +390,7 @@ class MainActivity : ComponentActivity() {
     private fun bindRole(roleService: Class<out Service>) {
         val connection = object : ServiceConnection {
             override fun onServiceConnected(name: ComponentName, service: IBinder) {
-                readyServiceCount += 1
+                connectedRoles = connectedRoles + roleService
                 if (roleService in rendererServiceClasses) {
                     pendingRendererBindSlot = null
                 }
@@ -421,7 +427,7 @@ class MainActivity : ComponentActivity() {
             }
 
             override fun onServiceDisconnected(name: ComponentName) {
-                readyServiceCount = (readyServiceCount - 1).coerceAtLeast(0)
+                connectedRoles = connectedRoles - roleService
                 if (roleService == CompositorService::class.java) {
                     // compositor 进程死亡（renderer/compositor death 处理，RFC M3，
                     // 对称于 renderer 断连恢复）：作废本地附着标记并清除 native 僵尸
@@ -437,6 +443,7 @@ class MainActivity : ComponentActivity() {
         val rendererSlotIndex = rendererServiceClasses.indexOf(roleService)
         if (rendererSlotIndex >= 0) {
             rendererConnection = connection
+            rendererConnectionRole = roleService
             pendingRendererBindSlot = rendererSlotIndex
         }
         bindService(Intent(this, roleService), connection, Context.BIND_AUTO_CREATE)
@@ -456,6 +463,8 @@ class MainActivity : ComponentActivity() {
             unbindService(connection)
             serviceConnections.remove(connection)
         }
+        rendererConnectionRole?.let { role -> connectedRoles = connectedRoles - role }
+        rendererConnectionRole = null
         rendererConnection = null
         bindRole(rendererServiceClasses[slot])
     }
@@ -524,9 +533,20 @@ class MainActivity : ComponentActivity() {
     private fun scrollPage(deltaY: Float) {
         if (NativeBridge.nativeScroll(deltaY)) {
             syncPageScrollY()
-            refreshRendererPreview()
+            // 滚动帧同步可取：nativeScroll 的 compositor_scroll 已把移位后的帧写入
+            // android_page_frame（lib.rs），立即抓帧上屏即可（旧路径 postDelayed 1s 才取），
+            // 按 ~vsync 节流合并多次拖动增量，避免每个 pointer 事件都解码 10MB 位图。
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - lastPreviewUpdateMs >= 12L) {
+                lastPreviewUpdateMs = now
+                val slot = browserState?.activeRendererSlot
+                if (slot != null) {
+                    NativeBridge.nativeLatestPageFrame(slot)?.toPageBitmap()?.let { rendererPreview = it }
+                }
+            }
         }
     }
+
 
     /** 预览点击 → 活动标签渲染槽的 DOM click（坐标按预览显示区归一化）。 */
     private fun pageTap(normX: Float, normY: Float) {

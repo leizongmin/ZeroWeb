@@ -148,7 +148,7 @@ fun MenuSheetContent(
         }
         Text(
             text = stringResource(
-                if (readyServiceCount == 3) R.string.bootstrap_ready else R.string.bootstrap_starting,
+                if (readyServiceCount >= 3) R.string.bootstrap_ready else R.string.bootstrap_starting,
             ),
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

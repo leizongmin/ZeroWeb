@@ -83,7 +83,7 @@ fun SettingsScreen(
         SettingsRow(
             label = stringResource(R.string.row_service_status),
             value = stringResource(
-                if (readyServiceCount == 3) R.string.bootstrap_ready else R.string.bootstrap_starting,
+                if (readyServiceCount >= 3) R.string.bootstrap_ready else R.string.bootstrap_starting,
             ),
         )
         HorizontalDivider(
