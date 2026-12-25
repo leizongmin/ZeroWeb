@@ -7693,6 +7693,7 @@ dependencies = [
  "libc",
  "serde_json",
  "tracing",
+ "tracing-subscriber",
  "zero-browser-shell",
  "zero-compositor",
  "zero-image-decoder",

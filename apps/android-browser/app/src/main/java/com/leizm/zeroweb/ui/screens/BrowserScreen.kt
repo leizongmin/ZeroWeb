@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -299,7 +300,9 @@ private fun BrowsePane(
                 isRefreshing = isLoading,
                 onRefresh = onReloadPage,
                 modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
+                // 页帧位图按宽铺满、顶部对齐：帧尺寸 = 视口 CSS×密度（宽高比与
+                // 页面一致），顶部对齐保证页首（问候/搜索框）不被居中裁掉。
+                contentAlignment = Alignment.TopCenter,
             ) {
                 rendererPreview?.let { preview ->
                     var totalDragY = 0f
@@ -307,7 +310,9 @@ private fun BrowsePane(
                     Image(
                         bitmap = preview.asImageBitmap(),
                         contentDescription = stringResource(R.string.preview_page_frame_content),
+                        contentScale = ContentScale.FillWidth,
                         modifier = Modifier
+                            .fillMaxWidth()
                             .onSizeChanged { previewSize = it }
                             .pointerInput(Unit) {
                                 detectVerticalDragGestures(

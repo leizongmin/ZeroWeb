@@ -151,6 +151,11 @@ val buildRustNative by tasks.registering(Exec::class) {
                     generatedJniLibs.get().asFile.absolutePath,
                     "build",
                     "--release",
+                    // R1：renderer 随默认 gradle 出包（QuickJS 后端，绕开 rusty_v8
+                    // android 无预编译的源码交叉四件套）；lib.rs 的
+                    // nativeRendererLinked 据此报告 true
+                    "--features",
+                    "android-renderer",
                     "-p",
                     "zero-android-browser",
                 ),

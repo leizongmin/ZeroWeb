@@ -205,9 +205,13 @@ pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeNavigate(
         .map_err(|error| error.to_string())
         .and_then(|url| {
             let url = url.to_str().map_err(|error| error.to_string())?;
-            facade::navigate(url)?;
+            // 地址栏输入经 facade 归一（裸词→搜索 URL 等）；renderer 装载必须用
+            // 归一值——原始输入可能是裸词/相对串，渲染端网络栈无法抓取。
+            let normalized = facade::navigate(url)?;
             #[cfg(target_os = "android")]
-            navigate_renderer(url)?;
+            navigate_renderer(&normalized)?;
+            #[cfg(not(target_os = "android"))]
+            let _ = normalized;
             Ok(())
         })
         .map_or(JNI_FALSE, |_| JNI_TRUE)
@@ -597,9 +601,12 @@ pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeAttachRenderer(
                         // 渲染端转交的导航（zero:// 内部页 GET，如欢迎页瓦片）：
                         // 走地址栏同款管线（facade 记账 + renderer 装载），作用于活动标签。
                         // facade 失败静默忽略（页面停留原状）；带 body 的请求渲染端不会
-                        // 转交，防御性跳过。
-                        if params.body.is_none() && facade::navigate(&params.url).is_ok() {
-                            if let Err(error) = navigate_renderer(&params.url) {
+                        // 转交，防御性跳过。装载用归一后 URL（facade 返回值）。
+                        tracing::info!(url = %params.url, "android renderer tab navigate request");
+                        if params.body.is_none()
+                            && let Ok(normalized) = facade::navigate(&params.url)
+                        {
+                            if let Err(error) = navigate_renderer(&normalized) {
                                 tracing::warn!("android tab navigate request failed: {error}");
                             }
                         }
@@ -705,7 +712,7 @@ pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeLatestPageFrame
 
 #[cfg(target_os = "android")]
 fn navigate_renderer(url: &str) -> Result<(), String> {
-    let epoch = ANDROID_NAVIGATION_EPOCH
+    tracing::info!(url, "android navigate_renderer dispatch");    let epoch = ANDROID_NAVIGATION_EPOCH
         .fetch_add(1, Ordering::Relaxed)
         .saturating_add(1);
     android_security()
@@ -1174,7 +1181,10 @@ fn proxy_renderer_fetch(slot: usize, params: FetchParams) -> Result<(), String> 
             Vec::new(),
             b"resource exceeds Android IPC frame limit".to_vec(),
         ),
-        Err(error) => send_fetch_response(slot, params.request_id, 0, Vec::new(), error.to_string().into_bytes()),
+        Err(error) => {
+            tracing::warn!(%error, url = %request_url, "android fetch failed");
+            send_fetch_response(slot, params.request_id, 0, Vec::new(), error.to_string().into_bytes())
+        }
     }
 }
 

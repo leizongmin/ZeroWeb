@@ -206,6 +206,14 @@ fn deduplicate_paths(candidates: Vec<(PathBuf, u32)>) -> Vec<(PathBuf, u32)> {
 }
 
 fn primary_font_paths() -> &'static [&'static str] {
+    #[cfg(target_os = "android")]
+    {
+        &[
+            "/system/fonts/Roboto-Regular.ttf",
+            "/system/fonts/RobotoFlex-Regular.ttf",
+            "/system/fonts/RobotoStatic-Regular.ttf",
+        ]
+    }
     #[cfg(target_os = "macos")]
     {
         &[
@@ -220,7 +228,11 @@ fn primary_font_paths() -> &'static [&'static str] {
     {
         &["C:\\Windows\\Fonts\\segoeui.ttf", "C:\\Windows\\Fonts\\arial.ttf"]
     }
-    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    #[cfg(all(
+        not(target_os = "macos"),
+        not(target_os = "windows"),
+        not(target_os = "android")
+    ))]
     {
         &[
             "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
@@ -235,6 +247,16 @@ fn primary_font_paths() -> &'static [&'static str] {
 }
 
 fn bold_font_paths() -> &'static [&'static str] {
+    #[cfg(target_os = "android")]
+    {
+        // API 36 无独立 Roboto-Bold：可变字体 RobotoFlex 兜底（FontLoader 具备
+        // VF 装载能力，见 loader shaping 测试）；DroidSans-Bold 为末位回退。
+        &[
+            "/system/fonts/Roboto-Bold.ttf",
+            "/system/fonts/RobotoFlex-Regular.ttf",
+            "/system/fonts/DroidSans-Bold.ttf",
+        ]
+    }
     #[cfg(target_os = "macos")]
     {
         &[
@@ -246,7 +268,11 @@ fn bold_font_paths() -> &'static [&'static str] {
     {
         &["C:\\Windows\\Fonts\\arialbd.ttf", "C:\\Windows\\Fonts\\segoeuib.ttf"]
     }
-    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    #[cfg(all(
+        not(target_os = "macos"),
+        not(target_os = "windows"),
+        not(target_os = "android")
+    ))]
     {
         &[
             "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -262,6 +288,12 @@ fn bold_font_paths() -> &'static [&'static str] {
 /// family_map 序为 [Bold, Regular]，resolver["Arial"] 仍取 Bold。FIXME: 各平台
 /// 族谱成对加载待清单核对后统一（对齐 harness reftest_fonts 的成对加载口径）。
 fn bold_regular_font_paths() -> &'static [&'static str] {
+    #[cfg(target_os = "android")]
+    {
+        // P9-D2 成对加载（Regular 先于 Bold 进 family_map）：android 无独立
+        // Roboto-Bold，Bold 角色由 RobotoFlex 兜底，Regular 对即 Roboto-Regular。
+        &["/system/fonts/Roboto-Regular.ttf"]
+    }
     #[cfg(target_os = "macos")]
     {
         &[] as &[&str]
@@ -270,7 +302,11 @@ fn bold_regular_font_paths() -> &'static [&'static str] {
     {
         &[] as &[&str]
     }
-    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    #[cfg(all(
+        not(target_os = "macos"),
+        not(target_os = "windows"),
+        not(target_os = "android")
+    ))]
     {
         &[
             "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -286,6 +322,15 @@ fn bold_regular_font_paths() -> &'static [&'static str] {
 /// 同病 FIXME：各平台族谱成对加载待清单核对后统一（对齐 harness reftest_fonts
 /// 的成对加载口径）。
 fn primary_bold_font_paths() -> &'static [&'static str] {
+    #[cfg(target_os = "android")]
+    {
+        // primary 族（Roboto-Regular）的同族 Bold face：android 无独立
+        // Roboto-Bold，RobotoFlex VF 兜底（w700 精确度以 VF 实例化为准）。
+        &[
+            "/system/fonts/Roboto-Bold.ttf",
+            "/system/fonts/RobotoFlex-Regular.ttf",
+        ]
+    }
     #[cfg(target_os = "macos")]
     {
         &[] as &[&str]
@@ -294,7 +339,11 @@ fn primary_bold_font_paths() -> &'static [&'static str] {
     {
         &[] as &[&str]
     }
-    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    #[cfg(all(
+        not(target_os = "macos"),
+        not(target_os = "windows"),
+        not(target_os = "android")
+    ))]
     {
         &[
             "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
@@ -304,6 +353,12 @@ fn primary_bold_font_paths() -> &'static [&'static str] {
 }
 
 fn platform_fallback_font_paths() -> &'static [&'static str] {
+    #[cfg(target_os = "android")]
+    {
+        // 中文主通路（welcome 页问候语/日期行）：API 36 模拟器自带
+        // NotoSansCJK-Regular.ttc（含 SC face）；emoji 随 API 36 内建。
+        &["/system/fonts/NotoSansCJK-Regular.ttc"]
+    }
     #[cfg(target_os = "macos")]
     {
         &[
@@ -316,7 +371,11 @@ fn platform_fallback_font_paths() -> &'static [&'static str] {
     {
         &["C:\\Windows\\Fonts\\msyh.ttc", "C:\\Windows\\Fonts\\seguiemj.ttf"]
     }
-    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    #[cfg(all(
+        not(target_os = "macos"),
+        not(target_os = "windows"),
+        not(target_os = "android")
+    ))]
     {
         &[
             "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
@@ -334,7 +393,18 @@ fn platform_fallback_font_paths() -> &'static [&'static str] {
 /// default。清单与 reftest harness（reftest_fonts.rs）chromium 对齐口径一致。
 /// macOS/Windows 待各自字体清单核对后补（Linux 先行，与 harness Bold 加载同范围）。
 fn generic_family_font_paths() -> &'static [&'static str] {
-    #[cfg(all(not(target_os = "macos"), not(target_os = "windows")))]
+    #[cfg(target_os = "android")]
+    {
+        // android 无 Liberation/Noto Serif 谱系文件名约定；通用族（serif 等）
+        // 经 build_font_resolver 缺 face 落 default（primary Roboto）——welcome
+        // 页 `font-family: sans-serif` 即 primary，零清单亦可。
+        &[] as &[&str]
+    }
+    #[cfg(all(
+        not(target_os = "macos"),
+        not(target_os = "windows"),
+        not(target_os = "android")
+    ))]
     {
         &[
             "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",

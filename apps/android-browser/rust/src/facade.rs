@@ -38,12 +38,42 @@ fn browser() -> &'static Mutex<Option<AndroidBrowser>> {
     BROWSER.get_or_init(|| Mutex::new(None))
 }
 
+/// 宿主进程文件级 tracing（诊断面）：Android app 进程 stdout 不进 logcat，
+/// host 侧（fetch 代理/槽位管理）日志写 `<profile>/zw-host-log.txt` 供 adb pull。
+/// 仅 android cfg；desktop 用例环境不触达。
+#[cfg(target_os = "android")]
+fn init_file_tracing(root: &std::path::Path) {
+    static INIT: OnceLock<()> = OnceLock::new();
+    INIT.get_or_init(|| {
+        // load_profile 时点 profile 目录可能尚未建立（首启 ProfilePaths 惰性创建），
+        // 显式兜底。
+        if std::fs::create_dir_all(root).is_err() {
+            return;
+        }
+        let Ok(file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(root.join("zw-host-log.txt"))
+        else {
+            return;
+        };
+        let _ = tracing_subscriber::fmt()
+            .with_max_level(tracing::Level::DEBUG)
+            .with_ansi(false)
+            .with_writer(std::sync::Mutex::new(file))
+            .try_init();
+        tracing::info!("android host tracing initialized (file writer)");
+    });
+}
+
 pub(crate) fn load_profile(root: &str) -> Result<String, String> {
     if root.is_empty() {
         return Err("Android profile path is empty".to_string());
     }
     let root = PathBuf::from(root);
     let paths = ProfilePaths::new(root.clone());
+    #[cfg(target_os = "android")]
+    init_file_tracing(&root);
     let mut shell = BrowserShell::load_profile(&paths);
     // 启动空标签装载欢迎页（R3，桌面 init_default_tab 同语义）：活动标签无 URL 时
     // 补记 zero://newtab 初始导航（会话恢复的标签有 URL，不受影响）。
@@ -75,11 +105,16 @@ pub(crate) fn snapshot() -> Result<String, String> {
     snapshot_locked(&state)
 }
 
-pub(crate) fn navigate(url: &str) -> Result<(), String> {
+pub(crate) fn navigate(url: &str) -> Result<String, String> {
     // 地址栏输入管线（R2）：裸词/裸域名经 normalize_url 归一为 URL 或搜索 URL，
-    // 对齐桌面 apps/browser 的 navigate_to 链；仅空输入与超长输入报错。
+    // 对齐桌面 apps/browser 的 navigate_to 链；仅空输入与超长输入报错。返回归一
+    // 后的 URL——renderer 装载必须用归一值（原始输入可能是裸词，reqwest 无法
+    // 抓取非绝对 URL）。
     let url = normalized_url_input(url)?;
-    mutate(|browser| browser.shell.navigate(&url))
+    #[cfg(target_os = "android")]
+    tracing::info!(url = %url, "android facade navigate (normalized)");
+    mutate(|browser| browser.shell.navigate(&url))?;
+    Ok(url)
 }
 
 pub(crate) fn new_tab() -> Result<(), String> {

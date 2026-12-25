@@ -25,4 +25,8 @@ zero-compositor = { path = "../../compositor" }
 zero-protocol = { workspace = true }
 zero-net = { path = "../../../crates/net" }
 zero-security = { path = "../../../crates/security" }
-zero-renderer = { path = "../../renderer", optional = true }
+tracing-subscriber = { workspace = true }
+# android-renderer 走 QuickJS 后端（default-features 关闭 v8——v8 需 rusty_v8
+# 源码交叉编译四件套，android 无预编译归档；quickjs 为仓库一等配置，CI 矩阵
+# 覆盖 zero-renderer --features quickjs，rquickjs 0.7 纯 C 经 NDK clang 编译）
+zero-renderer = { path = "../../renderer", optional = true, default-features = false, features = ["quickjs"] }
