@@ -99,7 +99,9 @@
       this.className = '';
       this.id = '';
       this.innerHTMLCache = null;
-      this.styleMap = null;
+      this.styleMap = null;             // style 声明 Map 缓存（parseStyleDecls 产物）
+      this.styleFace = null;            // style Proxy face 实例（spec 身份缓存）
+      this.classListObj = null;    // classList 身份缓存（spec el.classList === el.classList）
       // textContent 为 prototype accessor（D1）——实例不持字段
     }
     getAttribute(name) {
@@ -298,6 +300,173 @@
       return __jhdQueryAll(this, String(sel), true);
     }
   }
+
+  // ── D6 style-classList（CSSOM face + DOMTokenList）──
+  // style 写统一走 setAttribute('style', 串)（D2 记账通道复用——单通道零双记账，
+  // host SetStyle 粒度记账由 drain 语义等价覆盖）。classList 写走 setAttribute
+  // ('class', joined)（className 反射 + idIndex 同步全复用）。
+  function parseStyleDecls(str) {
+    var m = new Map();
+    var parts = String(str).split(';');
+    for (var i = 0; i < parts.length; i++) {
+      var seg = parts[i];
+      var ci = seg.indexOf(':');
+      if (ci > 0) {
+        var name = seg.slice(0, ci).trim().toLowerCase();
+        var val = seg.slice(ci + 1).trim();
+        if (name && val) m.set(name, val);
+      }
+    }
+    return m;
+  }
+
+  function serializeStyleDecls(m) {
+    var out = '';
+    m.forEach(function (v, k) {
+      if (v !== '') out += k + ': ' + v + '; ';
+    });
+    return out;
+  }
+
+  function styleDeclsOf(el) {
+    if (!el.styleMap) el.styleMap = parseStyleDecls(el.getAttribute('style') || '');
+    return el.styleMap;
+  }
+
+  function camelToKebab(name) {
+    // cssFloat/cssFloat→float 特例（RFC D6 语义面：vendor prefix 挂账）
+    if (name === 'cssFloat' || name === 'styleFloat') return 'float';
+    return String(name).replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
+  }
+
+  function buildStyleFace(el) {
+    // 局部 Proxy（RFC R1：少数对象局部 Proxy——style face 理想候选；身份缓存
+    // 在 el.styleMap 实例字段，spec el.style === el.style）
+    var face = {
+      getPropertyValue: function (name) {
+        return styleDeclsOf(el).get(String(name).toLowerCase()) || '';
+      },
+      setProperty: function (name, value) {
+        var m = styleDeclsOf(el);
+        var n = String(name).toLowerCase();
+        var v = value == null ? '' : String(value);
+        if (v === '') m.delete(n); else m.set(n, v);
+        el.styleMap = m;
+        el.setAttribute('style', serializeStyleDecls(m));
+      },
+      removeProperty: function (name) {
+        var m = styleDeclsOf(el);
+        var n = String(name).toLowerCase();
+        var old = m.get(n) || '';
+        m.delete(n);
+        el.setAttribute('style', serializeStyleDecls(m));
+        return old;
+      },
+      item: function (i) {
+        var keys = [...styleDeclsOf(el).keys()];
+        return keys[i] || '';
+      },
+      get length() {
+        return styleDeclsOf(el).size;
+      },
+      get cssText() {
+        return serializeStyleDecls(styleDeclsOf(el));
+      },
+      set cssText(v) {
+        el.setAttribute('style', v == null ? '' : String(v));
+      },
+    };
+    return new Proxy(face, {
+      get: function (t, prop) {
+        if (prop in t) return t[prop];
+        var n = String(prop);
+        if (n === 'cssFloat' || n === 'styleFloat') n = 'float';
+        // camelCase 直读 face 方法名之外的属性名 → kebab 查询
+        var kebab = n.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
+        return styleDeclsOf(el).get(kebab) || '';
+      },
+      set: function (t, prop, value) {
+        var n = String(prop);
+        if (n === 'cssFloat' || n === 'styleFloat') n = 'float';
+        var kebab = n.replace(/[A-Z]/g, function (c) { return '-' + c.toLowerCase(); });
+        var m = styleDeclsOf(el);
+        var v = value == null ? '' : String(value);
+        if (v === '') m.delete(kebab); else m.set(kebab, v);
+        el.setAttribute('style', serializeStyleDecls(m));
+        return true;
+      },
+    });
+  }
+
+  function classTokensOf(el) {
+    var c = el.className || '';
+    return c.trim() ? c.trim().split(/\s+/) : [];
+  }
+
+  function buildClassList(el) {
+    var tokens = classTokensOf(el);
+    var obj = {
+      contains: function (t) { return classTokensOf(el).indexOf(String(t)) >= 0; },
+      item: function (i) { var t = classTokensOf(el); return t[i] || null; },
+      add: function () {
+        var t = classTokensOf(el);
+        for (var i = 0; i < arguments.length; i++) {
+          var tok = String(arguments[i]);
+          if (tok === '') throw new Error('SyntaxError: empty token');
+          if (t.indexOf(tok) < 0) t.push(tok);
+        }
+        el.setAttribute('class', t.join(' '));
+      },
+      remove: function () {
+        var t = classTokensOf(el);
+        for (var i = 0; i < arguments.length; i++) {
+          var tok = String(arguments[i]);
+          var idx = t.indexOf(tok);
+          while (idx >= 0) { t.splice(idx, 1); idx = t.indexOf(tok); }
+        }
+        el.setAttribute('class', t.join(' '));
+      },
+      toggle: function (t, force) {
+        var toks = classTokensOf(el);
+        var name = String(t);
+        var has = toks.indexOf(name) >= 0;
+        var want = force === undefined ? !has : Boolean(force);
+        if (want && !has) toks.push(name);
+        else if (!want && has) { var idx = toks.indexOf(name); while (idx >= 0) { toks.splice(idx, 1); idx = toks.indexOf(name); } }
+        el.setAttribute('class', toks.join(' '));
+        return want;
+      },
+      replace: function (oldT, newT) {
+        var toks = classTokensOf(el);
+        var idx = toks.indexOf(String(oldT));
+        if (idx < 0) return false;
+        toks[idx] = String(newT);
+        el.setAttribute('class', toks.join(' '));
+        return true;
+      },
+      toString: function () { return el.className || ''; },
+      // live 语义：length/item/value 每次 classTokensOf 派生
+    };
+    Object.defineProperty(obj, 'length', { get: function () { return classTokensOf(el).length; } });
+    Object.defineProperty(obj, 'value', { get: function () { return el.className || ''; }, set: function (v) { el.setAttribute('class', v == null ? '' : String(v)); } });
+    return obj;
+  }
+
+  // Element face getters（身份缓存——spec el.style === el.style / el.classList === el.classList）
+  Object.defineProperty(JhdElement.prototype, 'style', {
+    get: function () {
+      if (!this.styleFace) this.styleFace = buildStyleFace(this);
+      return this.styleFace;
+    },
+    configurable: true,
+  });
+  Object.defineProperty(JhdElement.prototype, 'classList', {
+    get: function () {
+      if (!this.classListObj) this.classListObj = buildClassList(this);
+      return this.classListObj;
+    },
+    configurable: true,
+  });
 
   // ── D5 events（Event 基类 + EventTarget 三方法；合成事件手动派发全链）──
   // UI 事件子类（MouseEvent/KeyboardEvent 等）与真实输入源挂 D5 后期（本轮：

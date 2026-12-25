@@ -390,6 +390,60 @@ fn test_jhd_p3_d5_events_semantics() {
 }
 
 #[test]
+fn test_jhd_p3_d6_style_classlist() {
+    // D6：style face（身份缓存/camelCase 直写/getPropertyValue/setProperty/
+    // removeProperty/cssText→SetAttr 记账）+ classList 全操作（live 派生/去重/
+    // toggle 返回值/replace）→ drain 收敛。
+    let mut sandbox = spawn_jhd();
+    sandbox
+        .execute(
+            "var el = document.getElementById('box'); \
+             var st = el.style; \
+             globalThis.__idSt = (el.style === el.style); \
+             globalThis.__idCl = (el.classList === el.classList); \
+             st.backgroundColor = 'red'; \
+             globalThis.__bgRead = el.style.backgroundColor; \
+             globalThis.__gpv = el.style.getPropertyValue('background-color'); \
+             el.style.setProperty('margin-top', '10px'); \
+             globalThis.__mt = el.style.getPropertyValue('margin-top'); \
+             globalThis.__cssText = el.style.cssText; \
+             el.style.removeProperty('background-color'); \
+             globalThis.__bgAfter = el.style.backgroundColor; \
+             var cl = el.classList; \
+             cl.add('a', 'b'); \
+             globalThis.__clHas = cl.contains('a'); \
+             globalThis.__clLen1 = cl.length; \
+             cl.add('a'); \
+             globalThis.__clLen2 = cl.length; \
+             globalThis.__clToggle = cl.toggle('c') + '/' + cl.toggle('c') + '/' + cl.toggle('c', true); \
+             globalThis.__clReplace = cl.replace('a', 'r'); \
+             globalThis.__clValue = cl.value; \
+             globalThis.__elClass = el.className;",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox
+            .execute(
+                "globalThis.__idSt + '/' + globalThis.__idCl + '/' + globalThis.__bgRead + '/' + globalThis.__gpv + '/' + \
+                 globalThis.__mt + '/' + globalThis.__bgAfter + '/' + \
+                 globalThis.__clHas + '/' + globalThis.__clLen1 + '/' + globalThis.__clLen2 + '/' + \
+                 globalThis.__clToggle + '/' + globalThis.__clReplace + '/' + globalThis.__clValue + '/' + globalThis.__elClass"
+            )
+            .unwrap()
+            .value,
+        "true/true/red/red/10px//true/2/2/true/false/true/true/r b c/r b c",
+        "D6：style 身份/读写/删除 + classList live/去重/toggle 三态/replace/value 反射"
+    );
+    // 记账面：style 写经 setAttribute('style') → SetAttr 'style' 变体（D2 通道）
+    // cssText 含完整声明（本地面单源真值）
+    let css = sandbox.execute("globalThis.__cssText").unwrap().value;
+    assert!(
+        css.contains("margin-top") && css.contains("10px"),
+        "cssText 面含 margin-top: 10px：{css}"
+    );
+}
+
+#[test]
 fn test_jhd_p2_d1_text_and_remove() {
     // textContent setter（SetText）+ removeChild（Remove sel 寻址）→ apply 收敛。
     let mut sandbox = spawn_jhd();
