@@ -92,6 +92,9 @@ fn trace_frame(dir: &str, data: &[u8]) {
     use std::io::Write as _;
     use std::sync::OnceLock;
     static TRACE_FILE: OnceLock<Option<std::fs::File>> = OnceLock::new();
+    // 进程相对时间戳（ms）——wire 调用窗分布分析（load 窗归因）用
+    static TRACE_T0: OnceLock<std::time::Instant> = OnceLock::new();
+    let t0 = TRACE_T0.get_or_init(std::time::Instant::now);
     let file = TRACE_FILE.get_or_init(|| {
         let path = std::env::var("ZW_IPC_TRACE").ok()?;
         std::fs::OpenOptions::new().create(true).append(true).open(path).ok()
@@ -99,10 +102,11 @@ fn trace_frame(dir: &str, data: &[u8]) {
     let Some(file) = file else { return };
     let mut file = file; // &mut via &Option<File> -> need clone-free: use reborrow trick below
     let mut line = format!(
-        "{} {} tid={} len={}",
+        "{} {} tid={} t={} len={}",
         dir,
         std::process::id(),
         std::thread::current().name().unwrap_or("?"),
+        t0.elapsed().as_millis(),
         data.len()
     );
     // 只记录首 48 字节（id/variant/长度前缀区——S315 victim 签名所在），降低追踪开销

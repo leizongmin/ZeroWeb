@@ -108,10 +108,41 @@ static HOST_CALL_TRACE_MS: std::sync::LazyLock<u128> = std::sync::LazyLock::new(
         .unwrap_or(100)
 });
 
+// 阶段 3 wire 成本归因仪器：ZW_WIRE_TIMING=<path> 门控——逐回调类型聚合
+// （调用数 + 累计 ns），每 5000 次调用整体重写 dump（renderer 无干净 exit hook，
+// taskkill 后取最后一次快照）。与 HOST_CALL_TRACE 独立门控：仅设本仪器时
+// Guard 同样装载（arm 返回 Some），但只聚合不落慢调用行。
+pub(crate) static WIRE_TIMING: std::sync::LazyLock<Option<std::path::PathBuf>> = std::sync::LazyLock::new(|| {
+    std::env::var("ZW_WIRE_TIMING")
+        .ok()
+        .map(std::path::PathBuf::from)
+        .filter(|p| p.as_os_str() != "1")
+});
+
+pub(crate) static WIRE_TIMING_AGGR: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<String, (u64, u64)>>,
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
+static WIRE_TIMING_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn wire_timing_dump(aggr: &mut std::collections::HashMap<String, (u64, u64)>) {
+    let Some(path) = WIRE_TIMING.as_ref() else { return };
+    let mut rows: Vec<_> = aggr.iter().map(|(k, (c, ns))| (k.clone(), *c, *ns)).collect();
+    rows.sort_by(|a, b| b.2.cmp(&a.2));
+    let mut body = String::from("# name count total_ms\n");
+    for (k, c, ns) in rows {
+        body.push_str(&format!("{k} {c} {:.3}\n", ns as f64 / 1e6));
+    }
+    if let Ok(mut f) = std::fs::File::create(path) {
+        use std::io::Write;
+        let _ = f.write_all(body.as_bytes());
+    }
+}
+
 impl HostCallTraceGuard {
-    /// 装载：ZW_HOST_CALL_TRACE 未设时返回 None（零开销路径）。
+    /// 装载：ZW_HOST_CALL_TRACE 与 ZW_WIRE_TIMING 均未设时返回 None（零开销路径）。
     pub(crate) fn arm(name: &str, args: &[String]) -> Option<Self> {
-        if !*HOST_CALL_TRACE {
+        if !*HOST_CALL_TRACE && WIRE_TIMING.is_none() {
             return None;
         }
         Some(Self {
@@ -124,6 +155,19 @@ impl HostCallTraceGuard {
 
 impl Drop for HostCallTraceGuard {
     fn drop(&mut self) {
+        // wire 成本聚合（ZW_WIRE_TIMING 门控）：逐类型累计 count/ns，5000 次落盘
+        if WIRE_TIMING.is_some() {
+            let ns = self.started.elapsed().as_nanos() as u64;
+            if let Ok(mut aggr) = WIRE_TIMING_AGGR.lock() {
+                let e = aggr.entry(self.name.clone()).or_insert((0, 0));
+                e.0 += 1;
+                e.1 += ns;
+                let n = WIRE_TIMING_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                if n % 5000 == 0 {
+                    wire_timing_dump(&mut aggr);
+                }
+            }
+        }
         let ms = self.started.elapsed().as_millis();
         if ms < *HOST_CALL_TRACE_MS {
             return;

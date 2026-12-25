@@ -764,8 +764,9 @@ fn host_callback_invoke(scope: &mut v8::PinScope, args: v8::FunctionCallbackArgu
             .collect();
         &vec_buf
     };
-    // P105 诊断：慢宿主调用归因（crate::HOST_CALL_TRACE 注释）。
-    let _trace = if *crate::HOST_CALL_TRACE {
+    // P105 诊断：慢宿主调用归因（crate::HOST_CALL_TRACE 注释）；
+    // 阶段 3 wire 成本归因：ZW_WIRE_TIMING 聚合仪器同走本守卫（任一门控装载）。
+    let _trace = if *crate::HOST_CALL_TRACE || crate::WIRE_TIMING.is_some() {
         let nm = HOST_CALLBACK_NAMES.with(|names| names.borrow().get(idx as usize).and_then(|slot| slot.clone()));
         crate::HostCallTraceGuard::arm(nm.as_deref().unwrap_or("__zw_idx_unknown"), strs)
     } else {

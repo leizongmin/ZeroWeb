@@ -776,3 +776,12 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **同口径复测**（navigation timing loadEventEnd，与 ZW flip A/B 完全同一 bench_cdp.mjs）：Chrome headless 6 跑 = 685/1191/666/674/699/676，**中位 680ms**（5 跑紧聚 666-699，1 离群 1191）。elements=1488 稳定——页面完整渲染。历史 537-648ms 为旧口径，量级一致。
 - **公平对照终值**：ZW SHIM 中位 ~4645ms vs Chrome 680ms → **差距 ~3.97s**（生产形态，IPC 修复后干净数据）。
 - **决策包终态**：①IPC P0 已修（24 跑 A/B 零断连实证）；②flip A/B 三窗无显著效应（生产维持 SHIM）；③差距本体 = 阶段 3 管线工程（渲染帧 730ms + 连接空窗 ~2s + 线程外成本，四靶点对照表已定稿）或接受现状 ~4.6s——**月级投入，用户级决策**。
+
+## 追加：阶段 3 开工——网络定谳反转 + 布局读路径头号靶点定谳（2026-12-26）
+
+- **网络定谳反转（靶点④关闭）**：fetch_scheduler INFO 日志解析（f3ab 8 跑）——临界路径仅 ~600ms（doc +206ms/160KB、CSS +383ms、6 JS 并行批 ~+600ms 完成、7.0MB/79 请求）。「seg1 ~2s 网络空窗」实为 **renderer 执行窗（零网络活动）**。+4512ms 起的批次 = 视频封面图（bundle 执行完成后懒加载触发）；load 后图片按 ~1.3s 节拍分批。网络传输不是瓶颈。
+- **无绘制窗定谳（新仪器 ZW_WIRE_TIMING）**：compositor 首帧 t=4056ms（shim）/4121ms（flip）——0-4s 零绘制零图片零 IPC。逐回调聚合计时（SHIM loadMs 5944）：**225k 调用 / 3064ms wire 服务时间 ≈ 无绘制窗主体**。
+- **头号靶点 = 布局读路径（~1512ms，窗口近半）**：`__zw_getBoundingClientRect_batch` x52=837ms、`__zw_getBoundingClientRect` x460=189ms、`__zw_get_computed_style` x15=261ms、`__zw_get_computed_style_by_handle` x10=225ms——gBCR/gCS 每次强制 style+layout 重算；与既有「双布局」结构肥肉（worker pending 视图 × 渲染管线 mutationrender 各算一遍）吻合。次席：parent 229ms/75.9k、query_all* ~430ms、child_nodes 176ms。
+- **flip 无效应机理闭合（调用级）**：parent 调用 75,875→46,354（flip 本地字段红利 -30k）但 `gBCR_batch` **837→1165ms 反增**（flip 布局簿记成本反超）——净持平。与三窗 A/B null 定谳互证；flip 优化面与 load 窗成本结构错位（读字段红利 vs 布局读成本）。
+- **仪器改进（随本轮提交）**：①trace_frame 加进程相对时间戳（ZW_IPC_TRACE 窗分布分析）；②`ZW_WIRE_TIMING=<path>` 逐回调类型聚合计时（count+累计 ns，5000 次落盘）——env 门控零成本路径不变。
+- **阶段 3 攻击序列（按本轮数据）**：①布局读路径——双布局统一（worker pending 视图并入渲染管线布局）/ RECT_LAYOUT_CACHE 失效策略收敛 / batch 内单次布局；②wire 调用面 parent/query 批量化；③flip 布局簿记反增面修复后重测。预估杠杆：①≈1.5s 级。
