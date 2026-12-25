@@ -164,6 +164,17 @@ pub(super) fn compute_styles_for_doc_full(
     // impl-005：持久实例（暖 CascadeCache 跨代命中）替代每代冷启动。
     let mut sys = take_persisted_style_system();
     sys.set_viewport(vw, vh);
+    // impl-010 keyed skip: css fingerprint epoch note -- external css text change
+    // (folded with sheet count) clears the skip table (rule-set epoch).
+    let uh_fp = {
+        let mut h: u64 = 0xcbf2_1b31_9936_2625;
+        for b in css.as_bytes() {
+            h ^= u64::from(*b);
+            h = h.wrapping_mul(0x100_0000_01b3);
+        }
+        h ^ (sheets.len() as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+    };
+    sys.uh_note_css_epoch(uh_fp);
     // s168（html-semantics M2）：shadow 作用域在场 → per-scope 全量级联（CSS
     // Scoping：shadow 表只作用本树）。k131：scopes 全集 = 外链条目 + 文档 shadow
     // 树内联 `<style>`（[`collect_all_shadow_scopes`]）——此前只接外链条目，

@@ -1552,7 +1552,10 @@ fn _hv_rebuild_from_base(
         Some((base.styles.clone(), base.sheets.clone()))
     })?;
     let scopes = Vec::new();
-    let mut doc = parse_html(html);
+    let mut doc = {
+        let _t = crate::rect_bridge::rect_timing::RTimer::start("htmlparse");
+        parse_html(html)
+    };
     let mut nodes: HashMap<String, NodeId> = HashMap::new();
     let m = pending_from(0);
     let end = style_version.min(m.len());
@@ -2195,7 +2198,10 @@ fn ensure_handle_view_slot_from(
                     super::apply_dom_mutations_view(&mut doc, slice, &mut nodes, None);
                     chained = true;
                 } else {
-                    doc = parse_html(html);
+                    doc = {
+                        let _t = crate::rect_bridge::rect_timing::RTimer::start("htmlparse");
+                        parse_html(html)
+                    };
                     nodes = HashMap::new();
                 }
             } else if let Some(prev_slot) = slot.take() {
@@ -2290,7 +2296,10 @@ fn ensure_handle_view_slot_from(
                     incremental_ready = same_html_ready;
                     chained = true;
                 } else if same_html_state == 2 {
-                    doc = parse_html(html);
+                    doc = {
+                        let _t = crate::rect_bridge::rect_timing::RTimer::start("htmlparse");
+                        parse_html(html)
+                    };
                     nodes = HashMap::new();
                 } else if let Some((mut pd, mut pn, mut ps, psh, psc)) = prev_parts.take() {
                     let mut synced = None;
@@ -2318,15 +2327,24 @@ fn ensure_handle_view_slot_from(
                         incremental_ready = Some((changed, removed));
                         chained = true;
                     } else {
-                        doc = parse_html(html);
+                        doc = {
+                            let _t = crate::rect_bridge::rect_timing::RTimer::start("htmlparse");
+                            parse_html(html)
+                        };
                         nodes = HashMap::new();
                     }
                 } else {
-                    doc = parse_html(html);
+                    doc = {
+                        let _t = crate::rect_bridge::rect_timing::RTimer::start("htmlparse");
+                        parse_html(html)
+                    };
                     nodes = HashMap::new();
                 }
             } else {
-                doc = parse_html(html);
+                doc = {
+                    let _t = crate::rect_bridge::rect_timing::RTimer::start("htmlparse");
+                    parse_html(html)
+                };
                 nodes = HashMap::new();
             }
             if !chained {
@@ -2357,7 +2375,10 @@ fn ensure_handle_view_slot_from(
                     // 滞后；重放窗口 [applied..count) 照旧续放 pending 尾。
                     // https://dom.spec.whatwg.org/#dom-element-attachshadow
                     let forest = super::shadow_forest_mutations(&m, start);
-                    doc = parse_html(&super::strip_declarative_shadow_templates(html));
+                    doc = {
+                        let _t = crate::rect_bridge::rect_timing::RTimer::start("htmlparse_decl");
+                        parse_html(&super::strip_declarative_shadow_templates(html))
+                    };
                     // 权威全量 applier：Err = 批内失配（已 apply 前缀保留）——视图近似，
                     // 同批失配面与 drain 路径一致，不掩盖 applier 真 bug（warn 通道在
                     // applier 内部）。两段调用共用 nodes 持久表：切片注册的 handle 供
@@ -7854,7 +7875,10 @@ mod mid_insert_remove_incremental_tests {
         initial_handles: &[(&str, &str)],
     ) {
         clear_generation_cache();
-        let mut doc = parse_html(html);
+        let mut doc = {
+            let _t = crate::rect_bridge::rect_timing::RTimer::start("htmlparse");
+            parse_html(html)
+        };
         let (mut styles, sheets, _scopes) = compute_styles_for_doc_full(&doc, "");
         let mut nodes = HashMap::new();
         for &(h, sel) in initial_handles {
