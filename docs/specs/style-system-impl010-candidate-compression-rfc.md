@@ -19,6 +19,8 @@ bilibili 装载窗每次全量级联 `compute_styles`（persisted StyleSystem）
   | univ_attr | 156 | 1.0% |
   | ids | 1 | ~0% |
 
+- **per-bucket hit 率普查（第①步完成二，BHITS 探针）**：universal ~100%（候选≈命中，不可压）、classes 71.2%、tagged 68.9%、hinted 43.2%、ids 0%、**univ_hinted 9.8%**（5,686 候选仅 555 命中）、univ_attr 4.6%——**univ_hinted 桶 90% 判定为白费**，压缩方向定量确认。
+- **收益估算精化**：univ_hinted 桶精化（更强祖先提示键：后代链指纹/多级键）砍 90% 白费候选 → walk 判定量 -46% → match 段估 **-35~-50ms/次 × 6-7 代 ≈ -250~-350ms/load 窗**（原估 -200~-300ms，上修）。
 - **普查结论（第①步完成）**：`univ_hinted` 桶占候选 **58.9% 绝对主体**——右端 universal 选择器（如 `.x *`、`body *` 族）的祖先提示判定为每元素 5+ 候选的主源。定向压缩收益排序修正：**univ_hinted 精化 ≫ universal 分槽 > 右端过滤**。univ_hinted 判定若命中比例显著低于 31.3% 均值（待 per-bucket hit 细分），压缩杠杆上限 ~9.4k 判定/代。
 
 既有优化层（CascadeCache 哈希桶、候选提示桶、S11 元素键缓存）后的残差——增量削减须动候选生成本体。

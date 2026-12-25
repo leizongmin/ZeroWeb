@@ -966,6 +966,9 @@ impl StyleSystem {
             DFS_DIAG_SRC_IDS.store(0, std::sync::atomic::Ordering::Relaxed);
             DFS_DIAG_SRC_CLASSES.store(0, std::sync::atomic::Ordering::Relaxed);
             DFS_DIAG_SRC_TAGGED.store(0, std::sync::atomic::Ordering::Relaxed);
+            for slot in DFS_DIAG_BHITS.iter() {
+                slot.store(0, std::sync::atomic::Ordering::Relaxed);
+            }
             DFS_DIAG_SRC_HINTED.store(0, std::sync::atomic::Ordering::Relaxed);
             DFS_DIAG_SRC_UNIV_HINTED.store(0, std::sync::atomic::Ordering::Relaxed);
             DFS_DIAG_SRC_UNIV_ATTR.store(0, std::sync::atomic::Ordering::Relaxed);
@@ -1229,6 +1232,15 @@ impl StyleSystem {
                         sh,
                         suh,
                         sua
+                    );
+                    let bh: Vec<u64> = DFS_DIAG_BHITS
+                        .iter()
+                        .map(|a| a.load(std::sync::atomic::Ordering::Relaxed))
+                        .collect();
+                    let _ = writeln!(
+                        f,
+                        "[style-dfs-bhits] b_ids={} b_classes={} b_tagged={} b_hinted={} b_univ_hinted={} b_univ_attr={} b_universal={} b_other={}",
+                        bh[1], bh[2], bh[3], bh[4], bh[5], bh[6], bh[7], bh[0]
                     );
                 }
             }
@@ -9686,6 +9698,11 @@ pub(crate) static DFS_DIAG_SRC_TAGGED: std::sync::atomic::AtomicU64 = std::sync:
 pub(crate) static DFS_DIAG_SRC_HINTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// t-g2b impl-010 刀 5：univ_hinted 桶增量（右端 universal 的祖先提示桶）。
 pub(crate) static DFS_DIAG_SRC_UNIV_HINTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+const DFS_DIAG_BHITS_ZERO: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// per-bucket 命中普查（impl-010 RFC：桶 × 命中 → 压缩收益排序）。下标 =
+/// matcher B_* 桶常量（0=其他/root_only）。
+pub(crate) static DFS_DIAG_BHITS: [std::sync::atomic::AtomicU64; 8] = [DFS_DIAG_BHITS_ZERO; 8];
+
 pub(crate) static DFS_DIAG_SRC_UNIV_ATTR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// 组合数上限：超过即清空（防长会话多页累积无界）。真实页面组合数为十级，
