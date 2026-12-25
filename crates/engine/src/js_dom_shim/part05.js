@@ -8663,6 +8663,11 @@
   function _zwDocOriginFA(docObj, urlStr, containerEl, flags, depth) {
     var s = String(urlStr || '');
     var fl = flags || null;
+    try {
+      if ((!docObj || docObj === globalThis.document)
+          && typeof globalThis.__zwCspSandboxNoSameOrigin === 'function'
+          && globalThis.__zwCspSandboxNoSameOrigin()) return 'null';
+    } catch (_eInhCspTop) {}
     if (!fl && docObj) {
       try {
         var _inhK = docObj.__zwFrameKey439 || docObj._zwOwnerFrameKey;
@@ -9703,6 +9708,13 @@
       // https://webidl.spec.whatwg.org/#Replaceable
       get origin() {
         if (_zwWinOriginSlotFA !== undefined) return _zwWinOriginSlotFA;
+        try {
+          var _flOrig = null;
+          if (typeof _zwIframeSandboxFlags === 'function') {
+            _flOrig = _zwIframeSandboxFlags(frameKey, flags);
+          }
+          if (_flOrig && _flOrig.sandboxed && !_flOrig.allowSameOrigin) return 'null';
+        } catch (_eOrgFl) {}
         try { return iframeLocation().origin; } catch (_eFaOr) { return 'null'; }
       },
       set origin(v) { _zwWinOriginSlotFA = v; },
@@ -11886,6 +11898,14 @@
       } catch (_eK175f) {}
     };
     win.blur = function () { 'use strict'; _zwK175Recv(this); };
+    try {
+      if (typeof globalThis.open === 'function') {
+        win.open = function () {
+          _zwK175Recv(this);
+          return globalThis.open.apply(globalThis, arguments);
+        };
+      }
+    } catch (_eWinOpenF) {}
     // 帧 onX accessor 家族（主窗 R2932/k174 同装置；per-frame 表——dispatchEvent
     // 既有 win['on'+type] 直读自动收编）。onmessage/onpopstate 保留字面量数据槽
     //（navigation-compat M3-S6 with-scope 预置面：裸赋值须落既有槽）。

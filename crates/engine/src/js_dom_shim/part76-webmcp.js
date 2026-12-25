@@ -239,6 +239,60 @@
       return false;
     } catch (_ePol) { return true; }
   }
+  var _docOpaqueIds = (typeof WeakMap === 'function') ? new WeakMap() : null;
+  var _docOpaqueSeq = 0;
+  function _docOpaqueId(doc) {
+    if (!doc) return 'o0';
+    var got = null;
+    try { if (_docOpaqueIds) got = _docOpaqueIds.get(doc); } catch (_eOid0) {}
+    if (got) return got;
+    var selfFl = null;
+    try { if (globalThis.__zwWebMcpFrameFlagsFor) selfFl = globalThis.__zwWebMcpFrameFlagsFor(doc); } catch (_eOidF) {}
+    var id = null;
+    if (selfFl && selfFl.sandboxed && !selfFl.allowSameOrigin) {
+      id = 'o' + (++_docOpaqueSeq);
+    }
+    var parentDoc = null;
+    if (!id) {
+      try {
+        var owin = _winOfDoc(doc);
+        if (owin && owin !== globalThis) {
+          var fe = null;
+          try { fe = owin.frameElement || null; } catch (_eOidFe) {}
+          if (fe) {
+            try { parentDoc = fe.ownerDocument || null; } catch (_eOidOd) {}
+          }
+          if (!parentDoc) {
+            var pwin = null;
+            try { pwin = owin.__zwParentWin || null; } catch (_eOidP0) {}
+            if (!pwin) { try { var ppx = owin.parent; if (ppx && ppx !== owin) pwin = ppx; } catch (_eOidP1) {} }
+            if (!pwin) { try { if (owin.opener && owin.opener !== owin) pwin = owin.opener; } catch (_eOidP2) {} }
+            if (pwin) {
+              try { parentDoc = pwin.document || null; } catch (_eOidPd) {}
+            }
+          }
+        }
+      } catch (_eOidW) {}
+      if (parentDoc === doc) parentDoc = null;
+      var parentCspOpaque = false;
+      try {
+        if (parentDoc && parentDoc === globalThis.document
+            && typeof globalThis.__zwCspSandboxNoSameOrigin === 'function'
+            && globalThis.__zwCspSandboxNoSameOrigin()) parentCspOpaque = true;
+      } catch (_eOidCsp) {}
+      if (!parentCspOpaque && parentDoc && _docOrigin(parentDoc) === 'null') {
+        id = _docOpaqueId(parentDoc);
+      }
+    }
+    if (!id) id = 'o' + (++_docOpaqueSeq);
+    try { if (_docOpaqueIds) _docOpaqueIds.set(doc, id); } catch (_eOidS) {}
+    return id;
+  }
+  function _docOriginKey(doc) {
+    var o = _docOrigin(doc);
+    if (o !== 'null') return o;
+    return 'opaque:' + _docOpaqueId(doc);
+  }
   function _treeRootOfDoc(doc) {
     var win = _winOfDoc(doc);
     if (!win || win === globalThis) return _MAIN_ROOT;
@@ -463,7 +517,8 @@
         var cDoc = _ctxBrand(c).doc;
         if (_isActiveDoc(cDoc) && _docToolsPolicyAllowed(cDoc)) {
           var cOrigin = _docOrigin(cDoc);
-          visible = (record.origin === cOrigin) || (record.exposedTo && record.exposedTo.indexOf(cOrigin) >= 0);
+          var cOriginKey = _docOriginKey(cDoc);
+          visible = (record.originKey === cOriginKey) || (record.exposedTo && record.exposedTo.indexOf(cOrigin) >= 0);
         }
       }
       if (!visible) continue;
@@ -678,7 +733,7 @@
       inputSchema: norm.inputSchema, outputSchema: norm.outputSchema,
       annotations: norm.annotations, execute: norm.execute,
       exposedTo: exposedTo, root: st.root, ownerDoc: doc, ownerCtx: ctx,
-      ownerWin: win, origin: docOrigin, active: true, declarative: false,
+      ownerWin: win, origin: docOrigin, originKey: _docOriginKey(doc), active: true, declarative: false,
       form: null, signal: signal || null, abortHandler: null
     };
     _tools.push(record);
@@ -726,7 +781,8 @@
     if (record.root !== st.root) return false;
     if (!_isActiveDoc(record.ownerDoc)) return false;
     var callerOrigin = _docOrigin(st.doc);
-    if (record.origin === callerOrigin) return true;
+    var callerOriginKey = _docOriginKey(st.doc);
+    if (record.originKey === callerOriginKey) return true;
     if (record.exposedTo.indexOf(callerOrigin) < 0) return false;
     for (var i = 0; i < fromOrigins.length; i++) {
       if (fromOrigins[i] === record.origin) return true;
@@ -1149,7 +1205,7 @@
           inputSchema: _formSchema(form), outputSchema: null,
           annotations: null, execute: null, exposedTo: [],
           root: st.root, ownerDoc: doc, ownerCtx: ctx, ownerWin: _winOfDoc(doc),
-          origin: _docOrigin(doc), active: true, declarative: true, form: form,
+          origin: _docOrigin(doc), originKey: _docOriginKey(doc), active: true, declarative: true, form: form,
           signal: null, abortHandler: null
         };
         _tools.push(newRecord);

@@ -1841,6 +1841,26 @@
           get: function () { return _zwCompanionDoc283(); }
         });
       } catch (_e283dg) {}
+      try {
+        Object.defineProperty(_zwOpenWin, 'origin', {
+          configurable: true, enumerable: true,
+          get: function () {
+            try {
+              if (typeof globalThis.__zwCspSandboxNoSameOrigin === 'function'
+                  && globalThis.__zwCspSandboxNoSameOrigin()) return 'null';
+              var _locO = _zwOpenWin.location;
+              if (_locO && typeof _locO.href === 'string' && _locO.href !== 'about:blank') {
+                return typeof _locO.origin === 'string' ? _locO.origin : 'null';
+              }
+              if (globalThis.opener) {
+                try { if (typeof globalThis.opener.origin === 'string') return globalThis.opener.origin; } catch (_ePopO1) {}
+              }
+              if (typeof globalThis.origin === 'string') return globalThis.origin;
+            } catch (_ePopO) {}
+            return 'null';
+          }
+        });
+      } catch (_ePopOd) {}
       // 刀auxwin（wptfyi-network window.html 簇）：keyless about:blank 伴生 doc
       // 升级 browse-context 戳——素 createHTMLDocument 产物零工厂印（probe6 定谳：
       // 无 r115/markup/439/owner-key/URL、defaultView 缺席）＝img settle 驱动面

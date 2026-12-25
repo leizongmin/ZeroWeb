@@ -34749,8 +34749,12 @@
     try {
       var _k174oGet = function () {
         _zwK174WinRecv(this);
-        return _zwK174OriginSlot !== undefined ? _zwK174OriginSlot
-          : ((globalThis.location && globalThis.location.origin) || 'null');
+        if (_zwK174OriginSlot !== undefined) return _zwK174OriginSlot;
+        try {
+          if (typeof globalThis.__zwCspSandboxNoSameOrigin === 'function'
+              && globalThis.__zwCspSandboxNoSameOrigin()) return 'null';
+        } catch (_eK174csp) {}
+        return (globalThis.location && globalThis.location.origin) || 'null';
       };
       var _k174oSet = function (v) {
         _zwK174WinRecv(this);
