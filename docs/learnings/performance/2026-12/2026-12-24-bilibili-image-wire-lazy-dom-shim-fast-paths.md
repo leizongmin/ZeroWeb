@@ -800,3 +800,10 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **gCS handle 路径定谳**：19 次 = 474-600ms，其中 ensure 全量重建分摊 ~300-450ms（与 gBCR 同源），自身 tail（consult 链 + 串化）~150-200ms；`gcs_echo` = 0（width/height used-value echo 未在装载窗触发——原假设否定）。
 - **伪元素面缺席快路径**（`ec0899ef2`）：inject_pseudo_text_nodes 谓词 O(styles) 判定无 ::before/::after 条目即 no-op——bilibili 有真伪元素面不触发（零收益零回归），对无伪元素页 ~10ms/次红利。pseudo 过滤器 32/32 通过。
 - **下一大项（结构性，高风险需 WPT 背书）**：drain 后首读全量重建的削减——chain/sync 条件深化（same_html_state 复用门的 can_sync 放宽为序列化等价验证已具雏形 2230-2257 行）或 compute_styles_for_doc_full 增量化。该函数为 s168/s402/刀75 正确性雷区，改动须附常驻 WPT/reftest。
+
+## 追加：same_html 复用门放宽实验——等价面零回归，bilibili 结构性不触发（2026-12-26）
+
+- **改动**（`bfeeee7c3`）：①same_html 复用门与 drain-sync 门分治——`css_sources_match`（CSS 源 ptr_eq + scopes 空）取代 `can_sync`（prev_ap==0 && applied==0 过严约束）进入序列化等价检查；②移除外层 `prev_html == html` 字符串相等检查（drain 后基座字符串必然已变——正是 chain 断因，该检查 categorically 阻断 drain 场景；真等价门 = 内层 `pdoc.outer_html(pdoc.root()) == html` 逐字节验证，验证失败回落全量重建兜底不变）。
+- **等价面证明**：全量 engine lib（4993 tests）OLD/NEW/V2 三态失败集完全一致（116 failed/4875 passed——116 项为协作者 WIP 脏文件 + 环境面基线，与本改动无关）。
+- **结构性结论（诚实）**：bilibili 实测 `ens_cascade_full` 放宽前后均 6 次/535-557ms——**复用在 bilibili 结构性不触发**。根因：字节等价复用要求视图 doc 在 drain 时刻已重放全部 pending；bilibili hydration 写读交错下视图总是滞后（写后未读的 mutation 未进视图 doc）→ outer_html 等价验证恒失败 → 全量兜底。放宽门对「读后即写尽」纪律的页面（视图常新鲜）有效，对 bilibili 无效。
+- **500-700ms 杠杆的真实现路径**（下一阶段，均需 WPT 背书）：①drain 时同步视图——drain 通知携带增量，视图 doc 补齐滞后 mutation 后即满足等价（跨线程消息面）；②语义 diff 替代字节等价（DOM 结构 hash 比对，容忍序列化伪差）；③compute_styles_for_doc_full 增量化（全量级联 97ms/次本体削减）。
