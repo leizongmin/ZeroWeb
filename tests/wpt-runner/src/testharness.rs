@@ -12957,6 +12957,10 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
     pointer_injection: PointerStepInjection,
 ) -> Vec<HarnessSubtestResult> {
     let _adopted_scope = RunnerAdoptedScope::enter();
+    // 泵量子刀补（dir20-seg 判例）：几何读旗页边界复位——sticky 旗跨页残留令前序
+    // 读几何页（history/blob 族）把本轮全部后续页退回逐拍重绘（sw_poll med 57ms/拍
+    // vs solo ~10ms，页悬崖复现）。每页入口清零＝门状态与页生命期同界。
+    zero_engine::js_dom_bridge::reset_geom_read_pending();
     let mut case_timer = HarnessCaseTimer::new(case_name);
     let unsupported = unsupported_testdriver_dependencies(source);
     if !unsupported.is_empty() {

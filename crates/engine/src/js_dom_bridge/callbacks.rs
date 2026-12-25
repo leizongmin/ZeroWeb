@@ -796,6 +796,13 @@ pub fn geom_read_pending() -> bool {
     GEOM_READ_PENDING.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// 几何读旗复位——页边界调用（runner 每页入口）。sticky 旗跨页残留会以
+/// 「前序页读几何→本页门恒开」形态把整轮后续页退回逐拍重绘（dir20-seg 判例：
+/// from-initiator 前序 history 族读几何后本页 sw_poll med 57ms/拍 vs solo ~10ms）。
+pub fn reset_geom_read_pending() {
+    GEOM_READ_PENDING.store(false, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// t-p126 S1c：worker 热查询回调的物化 memo 上下文——html `Arc` 指针 + 变更数 +
 /// drain/view 两代计数 + 文档节点数指纹（S1d，见 [`UniqSelCtx`] 文档），与
 /// TAGGED_ALL_CACHE 键同模式（同 token ⇒ `with_query_view_doc` 单条目视图缓存服务
