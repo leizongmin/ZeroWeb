@@ -240,12 +240,32 @@
     } catch (_ePol) { return true; }
   }
   var _docOpaqueIds = (typeof WeakMap === 'function') ? new WeakMap() : null;
+  var _docOpaqueByKey = {};
   var _docOpaqueSeq = 0;
+  function _docOpaqueStableKey(doc) {
+    try {
+      if (!doc) return '';
+      var fk = doc.__zwFrameKey439 || doc._zwOwnerFrameKey || '';
+      if (fk) return 'fk:' + String(fk);
+      var w439 = doc.__zwFrameWin439 || null;
+      if (w439) {
+        if (w439 === globalThis) return 'main';
+        if (w439.__zwFrameKey439) return 'fk:' + String(w439.__zwFrameKey439);
+      }
+      if (doc === globalThis.document) return 'main';
+    } catch (_eOsk) {}
+    return '';
+  }
   function _docOpaqueId(doc) {
     if (!doc) return 'o0';
-    var got = null;
-    try { if (_docOpaqueIds) got = _docOpaqueIds.get(doc); } catch (_eOid0) {}
-    if (got) return got;
+    var sk = _docOpaqueStableKey(doc);
+    if (sk) {
+      if (Object.prototype.hasOwnProperty.call(_docOpaqueByKey, sk)) return _docOpaqueByKey[sk];
+    } else {
+      var got = null;
+      try { if (_docOpaqueIds) got = _docOpaqueIds.get(doc); } catch (_eOid0) {}
+      if (got) return got;
+    }
     var selfFl = null;
     try { if (globalThis.__zwWebMcpFrameFlagsFor) selfFl = globalThis.__zwWebMcpFrameFlagsFor(doc); } catch (_eOidF) {}
     var id = null;
@@ -285,7 +305,8 @@
       }
     }
     if (!id) id = 'o' + (++_docOpaqueSeq);
-    try { if (_docOpaqueIds) _docOpaqueIds.set(doc, id); } catch (_eOidS) {}
+    if (sk) _docOpaqueByKey[sk] = id;
+    else { try { if (_docOpaqueIds) _docOpaqueIds.set(doc, id); } catch (_eOidS) {} }
     return id;
   }
   function _docOriginKey(doc) {
@@ -293,7 +314,7 @@
     if (o !== 'null') return o;
     return 'opaque:' + _docOpaqueId(doc);
   }
-  function _treeRootOfDoc(doc) {
+  function _treeRootOfDoc(doc, depth) {
     var win = _winOfDoc(doc);
     if (!win || win === globalThis) return _MAIN_ROOT;
     var opener = null;
@@ -302,6 +323,15 @@
       // Auxiliary popup: its own browsing context tree root (opener boundary).
       return win;
     }
+    try {
+      if ((depth || 0) < 8 && win.frameElement) {
+        var hostDoc = win.frameElement.ownerDocument || null;
+        if (hostDoc && hostDoc !== doc) {
+          var hostRoot = _treeRootOfDoc(hostDoc, (depth || 0) + 1);
+          if (hostRoot) return hostRoot;
+        }
+      }
+    } catch (_eTreeHost) {}
     return _MAIN_ROOT;
   }
   function _activeDocForCtx() {

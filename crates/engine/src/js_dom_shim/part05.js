@@ -12384,6 +12384,22 @@
     //（[[GetOwnProperty]] 任意键 undefined）未实现；sandboxed/data: 帧的
     // opaque origin 未并入判式（about:blank/srcdoc 经 origin 'null' 守卫回落
     // 同源 face）；跨代嵌套的孙帧父 origin 比较走 referrer 槽近似。
+    // Window.closed reflects browsing context discard / navigation supersession.
+    try {
+      Object.defineProperty(win, 'closed', {
+        enumerable: true, configurable: true,
+        get: function () {
+          try {
+            var eClosed = _iframeDocCache[String(win.__zwFrameKey439 || frameKey || '')] || null;
+            if (!eClosed) return false;
+            if (eClosed._zwSwDestroyed === true) return true;
+            if (win.__zwSuperseded439 === true) return true;
+            if (eClosed.win && eClosed.win !== win) return true;
+          } catch (_eClosedG) {}
+          return false;
+        }
+      });
+    } catch (_eClosedD) {}
     var _zwK311ParentHref = '';
     try {
       _zwK311ParentHref = (doc && doc._zwReferrer != null && String(doc._zwReferrer) !== '')
@@ -12537,12 +12553,12 @@
         try { cur = cur.parentNode; } catch (_eK194p) { break; }
       }
       if (!ins) return undefined;
-      e7 = { doc: null, win: null, state: 'no-src', history: [], flags: {} };
+      e7 = { doc: null, win: null, state: 'no-src', history: [], flags: { __zwFrameEl: el } };
       try { e7.doc = _zwMakeIframeDoc('html', ''); } catch (_eK194d) {}
       try {
         var k194Key = '_zwPlainFrame::p' + (++_zwPlainFrameSeq);
         _iframeDocCache[k194Key] = e7;
-        e7.win = _zwMakeIframeWin(e7.doc, k194Key, {});
+        e7.win = _zwMakeIframeWin(e7.doc, k194Key, e7.flags);
         try { if (e7.doc.__r115SetWin) e7.doc.__r115SetWin(e7.win); } catch (_eK194w) {}
         try { if (e7.win && e7.win.customElements) e7.doc._zwCERegistry = e7.win.customElements; } catch (_eK194r) {}
       } catch (_eK194win) {}

@@ -42845,6 +42845,12 @@
           configurable: true,
           get: function () {
             var e7 = node.__zwNestedEntry;
+            if (!e7 && typeof globalThis.__zwK194MaterializeFrame === 'function') {
+              try {
+                var _k549cd = globalThis.__zwK194MaterializeFrame(node);
+                if (_k549cd !== undefined) e7 = node.__zwNestedEntry;
+              } catch (_eK549cd) {}
+            }
             if (!e7) return null;
             if (e7.flags && e7.flags.sandboxed && !e7.flags.allowSameOrigin) return null;
             if (typeof e7.url === 'string' && e7.url.indexOf('data:') === 0) return null;

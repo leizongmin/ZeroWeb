@@ -1955,6 +1955,11 @@
                 _zwLoadIframeEntry(_zwSetKey, _zwSetHref,
                   { aux: true, opener: globalThis, auxPopup: _zwPopup, auxGeom: _zwGeom188,
                     targetName: _zwTargetName !== '' ? _zwTargetName : undefined });
+                try {
+                  if (typeof _iframeDocCache !== 'undefined' && _iframeDocCache[_zwSetKey]) {
+                    _iframeDocCache[_zwSetKey].auxStubWin = _zwOpenWin;
+                  }
+                } catch (_eSetStub) {}
                 try { _zwOUrl = new URL(_zwSetHref); } catch (_eK188ou) {}
               }
             } catch (_eK188sh) {}
