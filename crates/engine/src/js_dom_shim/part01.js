@@ -7522,25 +7522,29 @@
   // target shares one cached proxy (top-level iframes have parent === top).
   // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-window-postmessage
   var _zwFrameWinProxies = typeof WeakMap === 'function' ? new WeakMap() : null;
-  globalThis.__zwFrameWinProxyFor = function (win, topMost) {
+  globalThis.__zwFrameWinProxyFor = function (win, topMost, explicitTarget) {
     if (!win || win === globalThis) return globalThis;
     var target = globalThis;
     try {
-      var pw = win.__zwParentWin || null;
-      if (pw) {
-        target = pw;
-        if (topMost) {
-          var guard = 0;
-          while (pw && guard++ < 32) {
-            var up = null;
-            try { up = pw.__zwParentWin || null; } catch (_ePxUp) {}
-            if (!up || up === pw) break;
-            pw = up;
+      if (explicitTarget !== undefined && explicitTarget !== null) {
+        target = explicitTarget;
+      } else {
+        var pw = win.__zwParentWin || null;
+        if (pw) {
+          target = pw;
+          if (topMost) {
+            var guard = 0;
+            while (pw && guard++ < 32) {
+              var up = null;
+              try { up = pw.__zwParentWin || null; } catch (_ePxUp) {}
+              if (!up || up === pw) break;
+              pw = up;
+            }
+            target = pw || globalThis;
           }
-          target = pw || globalThis;
         }
       }
-    } catch (_ePxT) { target = globalThis; }
+    } catch (_ePxT) { target = explicitTarget || globalThis; }
     var list = [];
     try { if (_zwFrameWinProxies) list = _zwFrameWinProxies.get(win) || []; } catch (_ePxL) { list = []; }
     for (var i = 0; i < list.length; i++) {
@@ -8305,7 +8309,18 @@
         _zwNdlPre206 = 'globalThis.__zwActiveWriteNeedle='
           + (partRaws[pi206] == null ? 'null' : JSON.stringify(String(partRaws[pi206]))) + ';';
       } catch (_eK338np) {}
-      partsWrapped206.push(_zwCredPre206 + _zwNdlPre206 + 'try{' + parts[pi206] + '\n}catch(_zwE206p){window.unexpectedException=window.unexpectedException||_zwE206p;}');
+      var _zwAsyncExp206 = '';
+      try {
+        var _zwARe206 = /\basync\s+function\s+([A-Za-z_$][\w$]*)\s*\(/g;
+        var _zwAM206;
+        while ((_zwAM206 = _zwARe206.exec(parts[pi206]))) {
+          var _zwAN206 = _zwAM206[1];
+          _zwAsyncExp206 += ';try{if(typeof ' + _zwAN206 + '!=="undefined"){window[' + JSON.stringify(_zwAN206) + ']=' + _zwAN206 +
+            ';' + _zwAN206 + '._zwRealmWin=window;if(!globalThis.__zwRealmOf)globalThis.__zwRealmOf=new globalThis.Map();' +
+            'globalThis.__zwRealmOf.set(' + _zwAN206 + ',window);}}catch(_zwAExp){}';
+        }
+      } catch (_eAExp) {}
+      partsWrapped206.push(_zwCredPre206 + _zwNdlPre206 + 'try{' + parts[pi206] + '\n' + _zwAsyncExp206 + '\n}catch(_zwE206p){window.unexpectedException=window.unexpectedException||_zwE206p;}');
     }
     var combined206 = partsWrapped206.join('\n;\n');
     var names206 = {};
@@ -8317,6 +8332,9 @@
       if ((rest206 = String(line206).trim()).startsWith('function ')) {
         nm206 = rest206.slice(9).replace(/^([A-Za-z_$][\w$]*)[\s\S]*$/, '$1');
         if (nm206 === rest206.slice(9)) nm206 = null;
+      } else if (rest206.startsWith('async function ')) {
+        nm206 = rest206.slice(15).replace(/^([A-Za-z_$][\w$]*)[\s\S]*$/, '$1');
+        if (nm206 === rest206.slice(15)) nm206 = null;
       } else {
         var kw206 = null;
         if (rest206.startsWith('var ')) kw206 = 4;
@@ -8450,7 +8468,13 @@
       // 节不变。
       // https://html.spec.whatwg.org/multipage/nav-history-apis.html#the-window-object
       var _zwAuxNames206 = (flags && flags.aux) ? ['opener', 'close'] : [];
-      var _zwAuxVals206 = _zwAuxNames206.length ? [win.opener, win.close] : [];
+      var _zwAuxVals206 = [];
+      if (_zwAuxNames206.length) {
+        var _zwAuxOp206 = win.opener != null
+          ? (globalThis.__zwFrameWinProxyFor ? globalThis.__zwFrameWinProxyFor(win, false, win.opener) : win.opener)
+          : null;
+        _zwAuxVals206 = [_zwAuxOp206, win.close];
+      }
       var fn = new __zwNativeFunction(
         ['window', 'self', 'parent', 'top', 'document', 'location',
          'navigator', 'XMLHttpRequest', 'fetch', 'Headers', 'Request', 'Response', 'URL', 'caches', 'history',

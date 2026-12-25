@@ -6624,7 +6624,13 @@
           win.location, win.navigator,
           function (msg, to) { win.postMessage(msg, to || '*'); }];
         for (var aiXo = 0; aiXo < auxNamesXo.length; aiXo++) {
-          argsXo.push(win.opener != null ? win.opener : null);
+          if (auxNamesXo[aiXo] === 'opener') {
+            argsXo.push(win.opener != null
+              ? (globalThis.__zwFrameWinProxyFor ? globalThis.__zwFrameWinProxyFor(win, false, win.opener) : win.opener)
+              : null);
+          } else {
+            argsXo.push(win.opener != null ? win.opener : null);
+          }
         }
         // 刀auxwin（wptfyi-network window.html 簇）：postMessage source 章槽置位
         //（刀frimg save/set/finally 恢复同形）——wire source 与 eventOrigin 戳读

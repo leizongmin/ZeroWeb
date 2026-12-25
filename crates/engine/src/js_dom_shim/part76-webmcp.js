@@ -449,6 +449,38 @@
     ctx._zwOnToolcancel = null;
     return ctx;
   }
+  function _installFrameToolSourceWin(win, doc) {
+    if (!win || win === globalThis) return;
+    try {
+      if (!_hasOwn(win, 'Tool') && typeof Tool === 'function') win.Tool = Tool;
+      if (!_hasOwn(win, 'ModelContext') && typeof ModelContext === 'function') win.ModelContext = ModelContext;
+      if (!_hasOwn(win, 'ToolActivatedEvent') && typeof ToolActivatedEvent === 'function') win.ToolActivatedEvent = ToolActivatedEvent;
+      if (!_hasOwn(win, 'ToolCancelEvent') && typeof ToolCancelEvent === 'function') win.ToolCancelEvent = ToolCancelEvent;
+    } catch (_eFtsGlobals) {}
+    if (_hasOwn(win, 'ToolSource')) return;
+    try {
+      var FrameToolSource = function () {
+        var _dead = false;
+        try {
+          if (win.closed === true) _dead = true;
+          if (typeof globalThis.__zwFrameInactive === 'function' && globalThis.__zwFrameInactive(win)) _dead = true;
+        } catch (_eFtsDead) { _dead = true; }
+        if (!_dead && !win) { try { if (!_isActiveDoc(doc)) _dead = true; } catch (_eFtsAct) { _dead = true; } }
+        if (_dead) throw _domErr('The constructor document is not active.', 'InvalidStateError');
+        if (!(this instanceof FrameToolSource)) {
+          throw _typeErr("Failed to construct 'ToolSource': Please use the 'new' operator.");
+        }
+        return Reflect.construct(ToolSource, arguments, FrameToolSource);
+      };
+      FrameToolSource.prototype = ToolSource.prototype;
+      try { Object.setPrototypeOf(FrameToolSource, ToolSource); } catch (_eFtsProto) {}
+      Object.defineProperty(win, 'ToolSource', {
+        value: FrameToolSource, writable: true, enumerable: false, configurable: true
+      });
+    } catch (_eFtsWin) {
+      try { win.ToolSource = ToolSource; } catch (_eFtsWin2) {}
+    }
+  }
   function _contextForDoc(doc) {
     if (!doc) return null;
     var existing = _docContexts.get(doc);
@@ -459,7 +491,7 @@
     // Expose toolManager alias on frame/aux windows for legacy ToolSource tests.
     try {
       var win = _winOfDoc(doc);
-      if (win && win !== globalThis && !('ToolSource' in win)) win.ToolSource = ToolSource;
+      _installFrameToolSourceWin(win, doc);
     } catch (_eTm) {}
     _startPolling();
     return ctx;
@@ -481,6 +513,7 @@
     try {
       var win = _winOfDoc(doc);
       if (win && win !== globalThis) {
+        _installFrameToolSourceWin(win, doc);
         try {
           Object.defineProperty(win, 'toolManager', {
             configurable: true, enumerable: true,
@@ -647,7 +680,10 @@
   function _findDuplicateTool(root, name) {
     for (var i = 0; i < _tools.length; i++) {
       var r = _tools[i];
-      if (r.active && r.root === root && r.name === name) return r;
+      if (r.active && r.root === root && r.name === name) {
+        if (_isActiveDoc(r.ownerDoc)) return r;
+        try { _unregisterRecord(r, false); } catch (_eDupStale) {}
+      }
     }
     return null;
   }
@@ -753,9 +789,11 @@
         return { promise: Promise.reject(signal.reason) };
       }
     }
-    try { _notifyToolChange(ctx, record); } catch (_eNt) {}
-    // Resolve asynchronously after the toolchange event dispatch.
+    // Resolve asynchronously after the toolchange event dispatch. Dispatch in
+    // the microtask so a peer that began getTools() just before registerTool()
+    // observes the toolchange listener race deterministically.
     Promise.resolve().then(function () {
+      try { if (record.active) _notifyToolChange(ctx, record); } catch (_eNt) {}
       if (!settled) { settled = true; resolvePromise(undefined); }
     });
     return { promise: promise };
@@ -794,9 +832,9 @@
     var st = tool._zwToolState;
     return st ? st.record : null;
   }
-  function _makeToolView(record) {
+  function _makeToolView(record, realmDoc) {
     var tool = Object.create(Tool.prototype);
-    _putSlot(tool, '_zwToolState', { record: record });
+    _putSlot(tool, '_zwToolState', { record: record, realmDoc: realmDoc || null });
     return tool;
   }
   function _collectTools(ctx, options) {
@@ -811,7 +849,7 @@
     }
     list.sort(function (a, b) { return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0); });
     var out = [];
-    for (var j = 0; j < list.length; j++) out.push(_makeToolView(list[j]));
+    for (var j = 0; j < list.length; j++) out.push(_makeToolView(list[j], st.doc));
     return out;
   }
   _defMethod(ModelContext.prototype, 'getTools', function getTools(options) {
@@ -875,8 +913,9 @@
   function _executeRecord(ctx, record, inputObj, options, isModelExecute, callerRoot) {
     var st = _ctxBrand(ctx);
     var callerDoc = st.doc;
-    if (!record || !record.active) return Promise.reject(_domErr('Tool is not registered.', 'NotFoundError'));
+    if (!record) return Promise.reject(_domErr('Tool is not registered.', 'NotFoundError'));
     if (!_isActiveDoc(record.ownerDoc)) return Promise.reject(_domErr('Tool target document is not active.', 'InvalidStateError'));
+    if (!record.active) return Promise.reject(_domErr('Tool is not registered.', 'NotFoundError'));
     if (isModelExecute && record.root !== callerRoot) {
       return Promise.reject(_domErr('Tool is not in the same frame tree.', 'InvalidStateError'));
     }
@@ -1031,8 +1070,14 @@
     .forEach(function (n) { _defGetter(Tool.prototype, n, _toolField(n)); });
   _defMethod(Tool.prototype, 'execute', function execute(inputObject, options) {
     var record;
-    try { record = _recordForTool(this); } catch (e) { return Promise.reject(e); }
+    var toolState = null;
+    try { record = _recordForTool(this); toolState = this._zwToolState || null; } catch (e) { return Promise.reject(e); }
     if (!record) return _typeErrP('tool must be a Tool');
+    try {
+      if (toolState && toolState.realmDoc && !_isActiveDoc(toolState.realmDoc)) {
+        return Promise.reject(_domErr('The Tool realm document is not active.', 'InvalidStateError'));
+      }
+    } catch (_eToolRealm) {}
     var input;
     try {
       input = (arguments.length < 1 || inputObject === undefined) ? {} : _jsonSerializeInput(inputObject);
@@ -1262,7 +1307,7 @@
     }
     for (var t = 0; t < _tools.length; t++) {
       var r = _tools[t];
-      if (!r || !r.active || !r.declarative) continue;
+      if (!r || !r.active) continue;
       if (_isActiveDoc(r.ownerDoc)) continue;
       try { _unregisterRecord(r, true); } catch (_eInact) {}
     }
