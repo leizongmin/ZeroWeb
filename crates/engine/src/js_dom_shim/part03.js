@@ -26332,6 +26332,17 @@
     'word-spacing': 1, 'z-index': 1,
   };
 
+  // The `all` shorthand in a keyframe expands to all non-custom, non-direction
+  // longhand properties. Restrict expansion to properties whose initial values
+  // are handled by the animation engine's context/keyword resolvers.
+  // https://drafts.csswg.org/web-animations-1/#keyframes
+  var _zwAllShorthandProps = [
+    'opacity', 'transform', 'translate', 'rotate', 'scale',
+    'color', 'background-color',
+    'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+    'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
+  ];
+
   function _zwIsAnimatableProp(prop) {
     if (typeof prop === 'string' && prop.slice(0, 2) === '--') return true;
     var v = _zwAnimatableProps[prop];
@@ -26661,6 +26672,16 @@
         otherKeys.sort();
         for (var ki2 = 0; ki2 < otherKeys.length; ki2++) {
           var prop = otherKeys[ki2];
+          if (prop === 'all') {
+            var allRaw = src[prop];
+            if (allRaw === null || allRaw === undefined) continue;
+            if (typeof allRaw === 'object' || typeof allRaw === 'function' || typeof allRaw === 'symbol') continue;
+            for (var allIdx = 0; allIdx < _zwAllShorthandProps.length; allIdx++) {
+              var allProp = _zwAllShorthandProps[allIdx];
+              kf[allProp] = _zwKfSerializeValue(allProp, allRaw);
+            }
+            continue;
+          }
           if (!_zwIsAnimatableProp(prop)) continue;
           var val = src[prop];
           if (val === null || val === undefined) continue;
@@ -26679,7 +26700,7 @@
       for (var p in keyframes) {
         if (!Object.prototype.hasOwnProperty.call(keyframes, p)) continue;
         if (p === 'offset' || p === 'easing' || p === 'composite') continue;
-        if (!_zwIsAnimatableProp(p)) continue;
+        if (p !== 'all' && !_zwIsAnimatableProp(p)) continue;
         var v = keyframes[p];
         _zwPropVals[p] = v;
         if (Array.isArray(v)) { if (v.length > spans) spans = v.length; }
@@ -26725,11 +26746,23 @@
         if (!_zwKfValueValid(propName, chosen)) return;
         frame[propName] = _zwKfSerializeValue(propName, chosen);
       }
+      var _objPropList = [];
       for (var prop2 in keyframes) {
         if (!Object.prototype.hasOwnProperty.call(keyframes, prop2)) continue;
         if (prop2 === 'offset' || prop2 === 'easing' || prop2 === 'composite') continue;
+        if (prop2 === 'all') {
+          var allValObj = keyframes[prop2];
+          for (var allOi = 0; allOi < _zwAllShorthandProps.length; allOi++) {
+            _objPropList.push({ p: _zwAllShorthandProps[allOi], v: allValObj });
+          }
+          continue;
+        }
         if (!_zwIsAnimatableProp(prop2)) continue;
-        var pv = _zwPropVals[prop2];
+        _objPropList.push({ p: prop2, v: _zwPropVals[prop2] });
+      }
+      for (var pli = 0; pli < _objPropList.length; pli++) {
+        var prop2 = _objPropList[pli].p;
+        var pv = _objPropList[pli].v;
         if (Array.isArray(pv)) {
           var mlen = pv.length;
           if (mlen === 0) continue;
@@ -27024,6 +27057,7 @@
       ? Number(options.originTime) : 0;
   }
   DocumentTimeline.prototype.getCurrentTime = function () {
+    if (this._zwInactive) return null;
     return _zwDocTlSampleNow() - this._originTime;
   };
   Object.defineProperty(DocumentTimeline.prototype, 'currentTime', {
@@ -27210,6 +27244,51 @@
       _zwAnimScheduleOnremove(other);
     }
   }
+  // XHR/inert documents have no browsing context: animations targeting their
+  // elements stay pending until the target is adopted into a rendered document
+  // (https://drafts.csswg.org/web-animations-1/#ready-animation).
+  function _zwAnimTargetNotReady(anim) {
+    var eff = anim && anim._effect;
+    var target = eff && eff._timing && eff._timing.target;
+    if (!target) return false;
+    try {
+      var od = target.ownerDocument;
+      if (od && od.__zwNoBrowsingContext && !target.__zwSelector && !target.__zwHandle) return true;
+    } catch (_eZwANR) {}
+    return false;
+  }
+  function _zwAnimDeferredSyncAdd(anim) {
+    if (!anim) return;
+    try {
+      if (!Array.isArray(globalThis._zwAnimDeferredSync)) globalThis._zwAnimDeferredSync = [];
+      if (globalThis._zwAnimDeferredSync.indexOf(anim) < 0) globalThis._zwAnimDeferredSync.push(anim);
+    } catch (_eZwADS) {}
+  }
+  globalThis.__zwSyncAnimationsForElement = function (elt) {
+    var list = globalThis._zwAnimDeferredSync;
+    if (!list || !list.length || !elt) return;
+    var remain = [], toSync = [];
+    for (var i = 0; i < list.length; i++) {
+      var a = list[i];
+      var eff = a && a._effect;
+      var target = eff && eff._timing && eff._timing.target;
+      if (a && target === elt && !a._zwSyncing) {
+        a._zwSyncing = true;
+        toSync.push(a);
+      } else if (a) {
+        remain.push(a);
+      }
+    }
+    globalThis._zwAnimDeferredSync = remain;
+    for (var j = 0; j < toSync.length; j++) {
+      var b = toSync[j];
+      var ok = false;
+      try { ok = _zwAnimSyncEngine(b); } catch (_eZwSAE) { ok = false; }
+      b._zwSyncing = false;
+      if (!ok) remain.push(b);
+    }
+    globalThis._zwAnimDeferredSync = remain;
+  };
   function _zwAnimTargetIds(target) {
     if (!target || typeof target !== 'object' || target.nodeType !== 1) {
       return { sel: null, hnd: null };
@@ -27358,7 +27437,7 @@
       return hadReg;
     }
     var ids = _zwAnimTargetIds(target);
-    if (!ids.sel && !ids.hnd) return false;
+    if (!ids.sel && !ids.hnd) { _zwAnimDeferredSyncAdd(anim); return false; }
     var key = (ids.sel || '') + '|' + (ids.hnd || '') + '|' + pseudo;
     if (anim._zwRegId != null && anim._zwRegKey === key) {
       anim._sel = ids.sel;
@@ -27828,6 +27907,7 @@
         var tl = null;
         if (self._timeline) { try { tl = self._timeline.currentTime; } catch (_eTlp) { tl = null; } }
         if (tl === null || tl === undefined) return;
+        if (_zwAnimTargetNotReady(self)) return;
         self._pendingPlay = false;
         self._pending = false;
         if (self._pendingPlaybackRate != null) {
@@ -28572,11 +28652,20 @@
       } catch (_eTgA) {}
     }
     var effect = new KeyframeEffect(_targetObj, keyframes, effectOptions);
-    var anim = new Animation(effect, _zwGetDocumentTimeline());
+    var _zwAnimTl = null;
+    try {
+      var _zwTgtDoc = _targetObj && _targetObj.ownerDocument;
+      if (_zwTgtDoc && _zwTgtDoc.timeline) _zwAnimTl = _zwTgtDoc.timeline;
+    } catch (_eZwTlDoc) { _zwAnimTl = null; }
+    var anim = new Animation(effect, _zwAnimTl || _zwGetDocumentTimeline());
     if (effectOptions && effectOptions.id != null) anim.id = String(effectOptions.id);
     anim._sel = sel;
     anim._handle = handle;
     anim._zwAutoPlay = true;
+    if (_targetObj) {
+      var _zwTgtIds0 = _zwAnimTargetIds(_targetObj);
+      if (!_zwTgtIds0.sel && !_zwTgtIds0.hnd) _zwAnimDeferredSyncAdd(anim);
+    }
     anim.play();
     var _akey = _elKey(sel, handle);
     (_elementAnimations[_akey] || (_elementAnimations[_akey] = [])).push(anim);
@@ -29092,6 +29181,8 @@
             // §5.5 animate keyframe 处理）。
             _zup === 'text-indent' ||
             _zup === 'letter-spacing' || _zup === 'word-spacing' ||
+            _zup === 'margin-left' || _zup === 'margin-right' ||
+            _zup === 'margin-top' || _zup === 'margin-bottom' ||
             _zup === 'offset-distance' || _zup === 'flex-basis' ||
             // 刀 k179（wptfyi-css，2026-11-30）：grid-template-columns/rows
             // 轨道列表 multiset 误杀（'10px 20px 30px' px×3 ≠ '20% 30% 40px'

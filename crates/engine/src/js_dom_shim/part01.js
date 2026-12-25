@@ -23989,6 +23989,7 @@
   // `_camelToKebab` 归一后查询。host 未注册（polyfill/WebView）或未覆盖属性 → ''（fallback，
   // 不抛，同旧 stub 行为）；handle-only（无 sel）→ ''。
   globalThis.getComputedStyle = function(elt, _pseudo) {
+    try { if (typeof globalThis.__zwSyncAnimationsForElement === 'function') globalThis.__zwSyncAnimationsForElement(elt); } catch (_eAnimSyncGcs) {}
     var sel = elt && elt.__zwSelector;
     // 刀k436（wptfyi-html，2026-12-18）：id 突变 fresh-id 重锚（k429 同药换应用点）
     // ——章为 `#单段` 形且元素现 id ≠ 章值时，槽 doc canonical sel 已随 SetAttr(id)
