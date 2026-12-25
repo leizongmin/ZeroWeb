@@ -100,7 +100,7 @@
     try {
       if (doc === globalThis.document) return globalThis;
       var dv = doc.defaultView;
-      if (dv) return dv;
+      if (dv) return dv === globalThis ? globalThis : dv;
     } catch (_eW) {}
     return null;
   }
@@ -127,8 +127,11 @@
   }
   function _docOrigin(doc) {
     try {
-      if (doc === globalThis.document && typeof globalThis.origin === 'string') return globalThis.origin;
+      if (_winOfDoc(doc) === globalThis && typeof globalThis.origin === 'string') return globalThis.origin;
     } catch (_eGO) {}
+    try {
+      if (doc === globalThis.document && typeof globalThis.origin === 'string') return globalThis.origin;
+    } catch (_eGO2) {}
     try {
       var win = _winOfDoc(doc);
       if (win && win !== globalThis) {
@@ -1285,32 +1288,31 @@
       }
       if (_attr(form, 'toolautosubmit') !== null) {
         var nativeSubmitted = false;
-        var nativeSubmitWrapped = false;
-        try {
-          origSubmit = form.submit;
-          var wrappedSubmit = function () {
-            nativeSubmitted = true;
-            try { return origSubmit.apply(this, arguments); } catch (e) { throw e; }
-          };
-          try {
-            Object.defineProperty(form, 'submit', {
-              value: wrappedSubmit, writable: true, enumerable: false, configurable: true
-            });
-            nativeSubmitWrapped = true;
-          } catch (_eDpSub) {
-            form.submit = wrappedSubmit;
-            nativeSubmitWrapped = form.submit === wrappedSubmit;
+        var submitHook = {
+          form: form, called: false,
+          fn: function (fEl) {
+            if (submitHook.called) return;
+            try {
+              if (fEl === submitHook.form ||
+                  (fEl && submitHook.form && typeof fEl.isSameNode === 'function' && fEl.isSameNode(submitHook.form))) {
+                submitHook.called = true;
+                nativeSubmitted = true;
+              }
+            } catch (_eHk) {}
           }
-        } catch (_eSub) {}
+        };
+        if (!Array.isArray(globalThis.__zwWebMcpFormSubmitHooks)) globalThis.__zwWebMcpFormSubmitHooks = [];
+        globalThis.__zwWebMcpFormSubmitHooks.push(submitHook.fn);
         var sub;
         try { sub = _dispatchSubmitEvent(form); }
         catch (e) {
-          if (nativeSubmitWrapped) { try { Object.defineProperty(form, 'submit', { value: origSubmit, writable: true, enumerable: false, configurable: true }); } catch (_eR0) {} }
+          var hi0 = globalThis.__zwWebMcpFormSubmitHooks.indexOf(submitHook.fn);
+          if (hi0 >= 0) globalThis.__zwWebMcpFormSubmitHooks.splice(hi0, 1);
           fail(e); return;
         }
-        if (nativeSubmitWrapped) {
-          try { Object.defineProperty(form, 'submit', { value: origSubmit, writable: true, enumerable: false, configurable: true }); } catch (_eR2) {}
-        }
+        var hi1 = globalThis.__zwWebMcpFormSubmitHooks.indexOf(submitHook.fn);
+        if (hi1 >= 0) globalThis.__zwWebMcpFormSubmitHooks.splice(hi1, 1);
+        if (submitHook.called) nativeSubmitted = true;
         if (sub.state.responsePromise) {
           Promise.resolve(sub.state.responsePromise).then(function (val) {
             succeedSerialized(val);

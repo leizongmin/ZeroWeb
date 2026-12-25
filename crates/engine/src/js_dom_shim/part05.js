@@ -5790,7 +5790,11 @@
         try { delete globalThis.__zwActiveWriteNeedle; } catch (_eK338dn) {}
         var fn206b = new __zwNativeFunction('window', 'self', 'parent', 'top', 'document', 'location', String(text));
         try {
-          fn206b.call(self, self, self, globalThis, globalThis, doc, loc);
+          var _zwP206par = (self && self !== globalThis && globalThis.__zwFrameWinProxyFor)
+            ? globalThis.__zwFrameWinProxyFor(self, false) : globalThis;
+          var _zwP206top = (self && self !== globalThis && globalThis.__zwFrameWinProxyFor)
+            ? globalThis.__zwFrameWinProxyFor(self, true) : globalThis;
+          fn206b.call(self, self, self, _zwP206par, _zwP206top, doc, loc);
         } finally {
           if (_zwNdlDyn338 === undefined) { try { delete globalThis.__zwActiveWriteNeedle; } catch (_eK338dn2) {} }
           else { try { globalThis.__zwActiveWriteNeedle = _zwNdlDyn338; } catch (_eK338dn3) {} }
@@ -6479,7 +6483,9 @@
               globalThis.__zwActiveIframeDoc = doc;
               try { _zwCurExecFrameWin = win; } catch (_eRt3fw) {}
               try {
-                fn.call(win, win, win, (win.__zwParentWin || globalThis), globalThis,
+                fn.call(win, win, win,
+                  (globalThis.__zwFrameWinProxyFor ? __zwFrameWinProxyFor(win, false) : (win.__zwParentWin || globalThis)),
+                  (globalThis.__zwFrameWinProxyFor ? __zwFrameWinProxyFor(win, true) : globalThis),
                   doc, win.location, win.navigator,
                   function (msg, to) { win.postMessage(msg, to || '*'); });
                 ok = true;
@@ -6569,7 +6575,9 @@
           'navigator', 'postMessage'].concat(auxNamesXo);
         var fn206Xo = new globalThis.Function(formalXo.join(','),
           'with(window){' + codeXo + exposeXo + varExportXo + '\n}');
-        var argsXo = [win, win, (win.__zwParentWin || globalThis), globalThis, doc,
+        var argsXo = [win, win,
+          (globalThis.__zwFrameWinProxyFor ? __zwFrameWinProxyFor(win, false) : (win.__zwParentWin || globalThis)),
+          (globalThis.__zwFrameWinProxyFor ? __zwFrameWinProxyFor(win, true) : globalThis), doc,
           win.location, win.navigator,
           function (msg, to) { win.postMessage(msg, to || '*'); }];
         for (var aiXo = 0; aiXo < auxNamesXo.length; aiXo++) {
@@ -9670,8 +9678,16 @@
         }
         return false;
       },
-      parent: globalThis,
-      top: globalThis.top || globalThis,
+      // Frame-realm parent/top proxies bind MessageEvent.source to this frame
+      // for async callbacks (see __zwFrameWinProxyFor in part01).
+      get parent() {
+        return globalThis.__zwFrameWinProxyFor
+          ? globalThis.__zwFrameWinProxyFor(win, false) : globalThis;
+      },
+      get top() {
+        return globalThis.__zwFrameWinProxyFor
+          ? globalThis.__zwFrameWinProxyFor(win, true) : (globalThis.top || globalThis);
+      },
       // 刀83（wptfyi-dom）：per-frame `frames`——帧域枚举自身 document 的 iframe
       //（spec window.frames === window 别名；R177 顶层代理的帧域对应物，经
       // _zwMakeFramesProxy getDoc 闭包）。lazy 单例保 identity 稳定

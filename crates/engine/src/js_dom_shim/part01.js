@@ -7514,6 +7514,71 @@
   // 创建域印（`_zwRealmWin`，k117h/k206/k439 wrapper 家族）。返回失活帧 win
   // （门应跳）或 null（不设门——主文档元素/文档与主 realm ET 均无印零扰动）。
   // https://dom.spec.whatwg.org/#concept-event-listener-inner-invoke
+  // Frame-realm postMessage source tracking: async callbacks defined in an
+  // iframe still resolve `parent`/`top` from the frame script closure, but the
+  // synchronous __zwActiveIframeWin execution slot is cleared by then. Pass a
+  // per-frame window proxy whose postMessage temporarily binds the active
+  // frame so MessageEvent.source/origin reflect the calling frame. The same
+  // target shares one cached proxy (top-level iframes have parent === top).
+  // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-window-postmessage
+  var _zwFrameWinProxies = typeof WeakMap === 'function' ? new WeakMap() : null;
+  globalThis.__zwFrameWinProxyFor = function (win, topMost) {
+    if (!win || win === globalThis) return globalThis;
+    var target = globalThis;
+    try {
+      var pw = win.__zwParentWin || null;
+      if (pw) {
+        target = pw;
+        if (topMost) {
+          var guard = 0;
+          while (pw && guard++ < 32) {
+            var up = null;
+            try { up = pw.__zwParentWin || null; } catch (_ePxUp) {}
+            if (!up || up === pw) break;
+            pw = up;
+          }
+          target = pw || globalThis;
+        }
+      }
+    } catch (_ePxT) { target = globalThis; }
+    var list = [];
+    try { if (_zwFrameWinProxies) list = _zwFrameWinProxies.get(win) || []; } catch (_ePxL) { list = []; }
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].target === target) return list[i].proxy;
+    }
+    try {
+      var srcDoc = null;
+      try { srcDoc = win.document || null; } catch (_ePxDoc) {}
+      var proxy = new Proxy(target, {
+        get: function (t, prop) {
+          if (prop === 'postMessage') {
+            return function () {
+              var prevW = '__zwActiveIframeWin' in globalThis ? globalThis.__zwActiveIframeWin : undefined;
+              var prevD = '__zwActiveIframeDoc' in globalThis ? globalThis.__zwActiveIframeDoc : undefined;
+              globalThis.__zwActiveIframeWin = win;
+              if (srcDoc) globalThis.__zwActiveIframeDoc = srcDoc;
+              try {
+                var fn = t.postMessage;
+                if (typeof fn !== 'function') return undefined;
+                return fn.apply(t, arguments);
+              } finally {
+                if (prevW === undefined) { try { delete globalThis.__zwActiveIframeWin; } catch (_ePxRw) {} }
+                else globalThis.__zwActiveIframeWin = prevW;
+                if (prevD === undefined) { try { delete globalThis.__zwActiveIframeDoc; } catch (_ePxRd) {} }
+                else globalThis.__zwActiveIframeDoc = prevD;
+              }
+            };
+          }
+          return Reflect.get(t, prop);
+        }
+      });
+      list.push({ target: target, proxy: proxy });
+      try { if (_zwFrameWinProxies) _zwFrameWinProxies.set(win, list); } catch (_ePxSet) {}
+      return proxy;
+    } catch (_ePx) {
+      try { return win.__zwParentWin || globalThis; } catch (_ePx2) { return globalThis; }
+    }
+  };
   globalThis.__zwFrameInactiveTarget = function (t) {
     try {
       if (!t || typeof t !== 'object') return null;
@@ -8315,7 +8380,9 @@
       try {
         fn.apply(
           win,
-          [win, win, (win.__zwParentWin || globalThis), globalThis, doc, loc,
+          [win, win,
+           (globalThis.__zwFrameWinProxyFor ? globalThis.__zwFrameWinProxyFor(win, false) : (win.__zwParentWin || globalThis)),
+           (globalThis.__zwFrameWinProxyFor ? globalThis.__zwFrameWinProxyFor(win, true) : globalThis), doc, loc,
            win.navigator, win.XMLHttpRequest, win.fetch, win.Headers, win.Request,
            win.Response, win.URL, win.caches, win.history,
            // 刀83：本帧 frames（win.frames own getter，lazy 单例代理）。

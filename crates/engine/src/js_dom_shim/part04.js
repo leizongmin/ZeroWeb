@@ -21222,6 +21222,16 @@
             //（ActionTargetState::Generic，无 submit effect）不入此窗口。留待 runtime
             // 侧同 URL 去重收口。
             return function () {
+              try {
+                var _zwWmHooks = globalThis.__zwWebMcpFormSubmitHooks;
+                if (Array.isArray(_zwWmHooks) && _zwWmHooks.length) {
+                  var _zwWmEl = null;
+                  try { _zwWmEl = _makeProxy(sel, handle); } catch (_eWmP) {}
+                  for (var _zwWmI = 0; _zwWmI < _zwWmHooks.length; _zwWmI++) {
+                    try { _zwWmHooks[_zwWmI](_zwWmEl); } catch (_eWmH) {}
+                  }
+                }
+              } catch (_eWmAll) {}
               _zwFormSubmitNavigate(sel, handle, null);
             };
           }
