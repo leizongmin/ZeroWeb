@@ -466,6 +466,72 @@
   });
   _sealInterface(FederatedCredential, 'FederatedCredential', Credential.prototype, Credential);
 
+  // ===== OTPCredential (WebOTP) =====
+  // https://github.com/WICG/WebOTP
+  function OTPCredential(token, state) {
+    if (token !== _BRAND || !(this instanceof OTPCredential)) {
+      throw _typeErr("Failed to construct 'OTPCredential': Illegal constructor.");
+    }
+    _putSlot(this, '_zwCredState', state);
+  }
+  _setFnMeta(OTPCredential, 'OTPCredential', 0);
+  OTPCredential.prototype = Object.create(Credential.prototype);
+  try { Object.defineProperty(OTPCredential.prototype, 'constructor', { value: OTPCredential, writable: true, enumerable: false, configurable: true }); } catch (_eOtpC) {}
+  _defGetter(OTPCredential.prototype, 'code', function () {
+    return _credentialState(this).code;
+  });
+  _sealInterface(OTPCredential, 'OTPCredential', Credential.prototype, Credential);
+
+  function _otpGet(options, signal, doc) {
+    if (!_isObject(options.otp)) {
+      return Promise.reject(_typeErr("Failed to read the 'otp' property from 'CredentialRequestOptions': The provided value is not of type 'OTPCredentialRequestOptions'."));
+    }
+    var transport = options.otp.transport;
+    if (transport !== undefined) {
+      if (!Array.isArray(transport)) {
+        return Promise.reject(_typeErr("Failed to read the 'transport' property from 'OTPCredentialRequestOptions': The provided value is not of type 'sequence<OTPTransport>'."));
+      }
+      for (var ti = 0; ti < transport.length; ti++) {
+        if (String(transport[ti]) !== 'sms') {
+          return Promise.reject(_typeErr("Failed to read the 'transport' property from 'OTPCredentialRequestOptions': The provided value '" + String(transport[ti]) + "' is not a valid enum value of type OTPTransport."));
+        }
+      }
+    }
+    if (_docIsOpaque(doc)) return Promise.reject(_domErr('Opaque origin is not allowed.', 'SecurityError'));
+    var policyOk = true;
+    if (typeof globalThis.__zwFramePolicyAllows === 'function') {
+      try { policyOk = globalThis.__zwFramePolicyAllows(doc, 'otp-credentials') !== false; } catch (_eOtpPol) { policyOk = true; }
+    } else if (doc && doc !== globalThis.document) {
+      try {
+        policyOk = _docOrigin(doc) === String(globalThis.location && globalThis.location.origin || '');
+      } catch (_eOtpPol2) { policyOk = false; }
+    }
+    if (!policyOk) {
+      return Promise.reject(_domErr('The feature is not allowed in this document.', 'NotAllowedError'));
+    }
+    var receivers = globalThis.__zwOtpMockReceivers;
+    var mock = receivers && receivers.length ? receivers[receivers.length - 1] : null;
+    if (!mock || typeof mock.receive !== 'function') {
+      return Promise.reject(_domErr('OTP Credential is not supported.', 'NotSupportedError'));
+    }
+    return _runWithAbort(signal, function () {
+      return mock.receive();
+    }).then(function (resp) {
+      if (signal && signal.aborted) throw _abortSignalValue(signal);
+      var status = resp && resp.status;
+      if (status === 0) {
+        return new OTPCredential(_BRAND, {
+          id: '', type: 'otp',
+          code: resp.otp === undefined || resp.otp === null ? '' : String(resp.otp)
+        });
+      }
+      if (status === 2 || status === 3) {
+        throw _domErr('The OTP request was cancelled.', 'AbortError');
+      }
+      throw _domErr('No OTP was provided.', 'NotAllowedError');
+    });
+  }
+
   // ===== CredentialsContainer =====
   function CredentialsContainer(token, state) {
     if (token !== _BRAND) {
@@ -658,7 +724,7 @@
       if (typeof globalThis.__zwOtpCredentialGet === 'function') {
         return globalThis.__zwOtpCredentialGet(opts, signal, doc);
       }
-      return Promise.reject(_domErr('OTP Credential is not supported.', 'NotSupportedError'));
+      return _otpGet(opts, signal, doc);
     }
     return Promise.reject(_domErr('No matching credential type found.', 'NotSupportedError'));
   }, 0);
@@ -786,13 +852,16 @@
   _expose('Credential', Credential);
   _expose('PasswordCredential', PasswordCredential);
   _expose('FederatedCredential', FederatedCredential);
+  _expose('OTPCredential', OTPCredential);
   _expose('CredentialsContainer', CredentialsContainer);
+  globalThis.__zwOtpCredentialGet = _otpGet;
 
   globalThis.__zwCredentialsCore = {
     brand: _BRAND,
     Credential: Credential,
     PasswordCredential: PasswordCredential,
     FederatedCredential: FederatedCredential,
+    OTPCredential: OTPCredential,
     CredentialsContainer: CredentialsContainer,
     makeCredentialObject: _makeCredentialObject,
     docOrigin: _docOrigin,

@@ -8810,6 +8810,35 @@ fn wpt_data_script_fetcher_with_stash(
             return decode_data_url_script(src)
                 .ok_or_else(|| format!("failed to decode data: module URL: {}", src.get(..72).unwrap_or(src)));
         }
+        // WebOTP WPT support: otpcredential-helper.js expects Chromium's
+        // MojoJS test API (test-only-api.m.js + /gen/.../webotp_service.mojom.m.js).
+        // Supply a minimal synthetic mock service for credential-management pages.
+        // https://github.com/WICG/WebOTP
+        if page_url.contains("/credential-management/") && src.contains("test-only-api.m.js") {
+            return Ok("export const isChromiumBased = true;\nexport const isWebKitBased = false;\n".to_string());
+        }
+        if src.contains("webotp_service.mojom.m.js") {
+            return Ok(
+                r#"globalThis.MojoInterfaceInterceptor = class MojoInterfaceInterceptor {
+  constructor(name) { this.interfaceName = name; this.oninterfacerequest = null; }
+  start() {}
+  reset() {}
+};
+const WebOTPService = { $interfaceName: 'blink.mojom.WebOTPService' };
+const SmsStatus = { kSuccess: 0, kUnhandledRequest: 1, kCancelled: 2, kAborted: 3 };
+class WebOTPServiceReceiver {
+  constructor(impl) {
+    this.impl_ = impl;
+    this.$ = { bindHandle: function () {} };
+    globalThis.__zwOtpMockReceivers = globalThis.__zwOtpMockReceivers || [];
+    globalThis.__zwOtpMockReceivers.push(impl);
+  }
+}
+export { SmsStatus, WebOTPService, WebOTPServiceReceiver };
+"#
+                .to_string(),
+            );
+        }
         // s338：check-cookie.py 端点仿真（上游 wptserve handler 不在语料——动态
         // import credentials mode 判据面回体 `window.<id> = '<result>';`，result ∈
         // found / not found / "different value: <v>"，逐字镜像上游；id/cookieName

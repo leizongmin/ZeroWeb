@@ -277,6 +277,7 @@
     }
     return false;
   }
+  globalThis.__zwFramePolicyAllows = _framePolicyAllows;
   function _hasActivation() {
     try {
       if (typeof globalThis.__zwUserActivationIsActive === 'function') {
