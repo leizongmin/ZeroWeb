@@ -792,3 +792,11 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **修复①（`379e7037e`）**：pending miss 路径单节点 rect 提取（`find_layout_rect_for_node`，坐标语义与 fill_rect_from_layout_box 同源：inline_reported_rect 消费/匿名块片段盒跳过/child_origin 累计）替代 O(doc) 全量填表；svg 形状子元素（退化布局盒+viewBox 合成，M2-S201）祖先链检测保真回退全量路径。实测 miss 路径 130-262ms → **0.024ms**，h_total 1895→1190ms。loadMs 5711（基线带内，无回归；~260ms 量级收益在 ±300ms 散布带内，多窗确认待后续窗口）。
 - **测试判定**：rect 过滤器 OLD（改动回退）/NEW（修复）失败集完全一致（147 passed/4 failed）——4 项失败为协作者 WIP 脏文件（paint/painter+layout-engine+font）所致，与本次改动无关。
 - **下一靶点（按剩余数据）**：①`view_ensure` 增量重放 665ms——hydration 写读抖动下 mlen 每推进即重放+级联（~1.8ms/次），需增量级联或重放成本削减（深水区）；②gCS handle 路径 370-570ms/19 次（同视图槽，ensure 重放同源）；③h_view 内部未归因 ~305ms（键校验字符串比较等）。
+
+## 追加：阶段 3 攻击②定谳——view_ensure 成本结构拆解，换代全量级联为主体（2026-12-26）
+
+- **ensure 内部细分**（ZW_RECT_TIMING ens_* 探针，`ec0899ef2`）：`ens_cascade_full` **6-7 次 = 514-681ms（86-97ms/次全文档级联）= 视图槽成本主体**；`ens_cascade_inc` 6-7 次 = 278-349ms（增量级联 47-58ms/次）；`ens_pseudo` 16 次 = 154-166ms（伪元素注入 10ms/次——bilibili 有真伪元素面，快路径不触发）；`ens_replay`（mutation 重放）仅 43-54ms——**重放本身便宜，级联才是成本**。
+- **换代全量级联触发机理**：drain 后基座换代使 `chain_prev_v` 条件断（prev_v < applied）→ `can_sync` 门（prev_ap==0 && applied==0）生产恒 false → `same_html_state` 复用检查跳过 → parse_html 全量重建 + compute_styles_for_doc_full（97ms/次）。bilibili hydration 期间每脚本轮 drain → 每轮首读全量重建。
+- **gCS handle 路径定谳**：19 次 = 474-600ms，其中 ensure 全量重建分摊 ~300-450ms（与 gBCR 同源），自身 tail（consult 链 + 串化）~150-200ms；`gcs_echo` = 0（width/height used-value echo 未在装载窗触发——原假设否定）。
+- **伪元素面缺席快路径**（`ec0899ef2`）：inject_pseudo_text_nodes 谓词 O(styles) 判定无 ::before/::after 条目即 no-op——bilibili 有真伪元素面不触发（零收益零回归），对无伪元素页 ~10ms/次红利。pseudo 过滤器 32/32 通过。
+- **下一大项（结构性，高风险需 WPT 背书）**：drain 后首读全量重建的削减——chain/sync 条件深化（same_html_state 复用门的 can_sync 放宽为序列化等价验证已具雏形 2230-2257 行）或 compute_styles_for_doc_full 增量化。该函数为 s168/s402/刀75 正确性雷区，改动须附常驻 WPT/reftest。
