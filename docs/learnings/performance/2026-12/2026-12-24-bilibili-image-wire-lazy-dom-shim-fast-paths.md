@@ -680,3 +680,11 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **修正归因**：code 归属 717 ticks（V8 exec 22.1%）+ **shared-lib 2451 ticks（77.4%）**——其中 zero-renderer rust ≈70%（wire 序列化处理/html5ever 解析 12%/布局/渲染）、ntdll 16.8%、vcruntime 6.1%。**load 窗主体 = Rust 管线成本**。
 - **窗 1 之谜闭合**：JHD flip 消灭的是 JS 侧 trap→wire 调用开销（V8 exec 22% 内的一部分），但 **Rust 侧 wire 处理/布局/渲染照旧**（写路径序列化保留、快照管线不变）——rust 70% 是 load 窗主体 → flip 无收敛的机理定谳。
 - **loadMs 收敛的量化靶点更新**（按份额排序）：①rust wire 序列化处理（批量组包/二进制协议替代逐条字符串）②html5ever 逐次 parse（12%——增量解析/复用）③布局/渲染管线（taffy/CPU 软渲——阶段 3 主体）④网络空窗（seg1 ~2s 连接建立）。**全部为管线级工程（阶段 3 范畴）——DOM 层已无红利（三窗定谳）**。拍板输入就绪：任一靶点均为周-月级管线工程。
+## 追加：A 靶点①量化前置——wire 全量普查 304,511 次 + 攻击面清单（2026-12-25）
+
+- **全量普查**（生产 shim 形态，bilibili 11s 装载窗，276 回调全拦截）：总调用 **304,511 次**（此前 attr-only census 73.5k 为子集）。
+- **按调用数 top**：`__zw_parent` **71,325（23.4%）**/`__zw_get_attr_handle`+`__zw_get_attr_lw` 合计 ~58k/`__zw_get_ns` **24,914**/`__zw_has_attr_handle`+`_lw` ~27.6k/`__zw_get_style_lw_handle` 15,174/`__zw_parse_url` **15,115**/`__zw_set_attr_handle` 10,051/`__zw_set_style_handle` 7,735/`__zw_contains` 7,732/`__zw_adopt_*` ~11k。
+- **按序列化字节 top**：`__zw_canvas_op` **4.08MB**（canvas 帧序列化——字节大户）/`__zw_parse_url` 2.69MB/`__zw_parent` 1.92MB/`__zw_set_attr_handle` 1.58MB/`__zw_get_attr_lw` 1.32MB。
+- **GC 份额修正**：gc-share.mjs 全量 code 归属 GC 仅 **0.5%**（17/3168 ticks）——此前 native-top 代表性样本的 ~25% GC 印象为偏差，GC 假设正式否定。
+- **攻击面清单（靶点① wire 减负，按性价比排序）**：①`__zw_parent`/`__zw_get_ns`/`__zw_has_attr` 纯读类（~12 万次）——legacy shim 每次走 wire，**JHD flip 下 D1/D9 本地字段已全部覆盖**（flip 的既有红利面）；②`__zw_parse_url` 15k 次（shim URL face 无缓存——**本地缓存/解析 JS 化候选，legacy 形态亦可做**）；③`__zw_canvas_op` 4MB 序列化（批量组包/二进制候选——canvas 动画帧面）；④`__zw_adopt_*` 1.1 万（adopt 面语义审查）。
+- **注**：纯读类（①）的 rust 侧处理成本需单独量化（每次 ~2-5µs 推算 12 万次 ≈ 0.3-0.6s——量级与 rust 70% 的 wire 处理部分吻合，flip 已覆盖）；②③④为 legacy 形态可直接优化的新增面（无需 flip）。
