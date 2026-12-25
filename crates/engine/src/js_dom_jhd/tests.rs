@@ -569,6 +569,51 @@ fn test_jhd_p4_d9_document_element_faces() {
     );
 }
 #[test]
+fn test_jhd_p4_d9_iface_layer() {
+    // D9 接口层：tag → interface class（instanceof HTMLDivElement 等）+ IDL
+    // 反射（字符串/boolean/数字）+ CE 共存。
+    let mut sandbox = spawn_jhd();
+    sandbox
+        .execute(
+            "var d = document; \
+             var div = d.createElement('div'); \
+             var img = d.createElement('img'); \
+             var input = d.createElement('input'); \
+             var a = d.createElement('a'); \
+             globalThis.__isDiv = div instanceof HTMLDivElement; \
+             globalThis.__isImg = img instanceof HTMLImageElement; \
+             globalThis.__isHE = div instanceof HTMLElement; \
+             img.setAttribute('src', 'x.png'); \
+             img.setAttribute('width', '120'); \
+             globalThis.__imgSrc = img.src; \
+             globalThis.__imgWidth = String(img.width); \
+             input.setAttribute('value', 'typed'); \
+             input.setAttribute('disabled', ''); \
+             globalThis.__inVal = input.value; \
+             globalThis.__inDis = input.disabled; \
+             input.disabled = false; \
+             globalThis.__inDisAfter = input.disabled; \
+             var meta = d.createElement('meta'); \
+             meta.setAttribute('http-equiv', 'refresh'); \
+             globalThis.__metaHE = meta.httpEquiv; \
+             globalThis.__toString = Object.prototype.toString.call(div);",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox
+            .execute(
+                "globalThis.__isDiv + '/' + globalThis.__isImg + '/' + globalThis.__isHE + '/' + \
+                 globalThis.__imgSrc + '/' + globalThis.__imgWidth + '/' + globalThis.__inVal + '/' + \
+                 globalThis.__inDis + '/' + globalThis.__inDisAfter + '/' + globalThis.__metaHE + '/' + \
+                 globalThis.__toString"
+            )
+            .unwrap()
+            .value,
+        "true/true/true/x.png/120/typed/true/false/refresh/[object HTMLDivElement]",
+        "D9 接口层：instanceof 面 + IDL 反射（string src/number width/value/boolean disabled）+ toStringTag"
+    );
+}
+#[test]
 fn test_jhd_p3_d7_ce_upgrade_lifecycle() {
     // D7 CE：define → createElement upgrade（instanceof 语义）→ connected →
     // observed attributeChanged → disconnected 全链。

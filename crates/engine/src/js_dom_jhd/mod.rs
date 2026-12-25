@@ -16,10 +16,10 @@ pub fn jhd_enabled() -> bool {
     std::env::var("ZW_JHD").as_deref() == Ok("1")
 }
 
-/// JHD 内核脚本（类层次 + bootstrap 装载 + P0 域面）。
+/// JHD 内核脚本（类层次 + bootstrap 装载 + P0 域面 + D9 接口层）。
 /// 由宿主在 `jhd_enabled()` 时 execute 进持久 Context（替代 shim 装载）。
 pub fn kernel_script() -> &'static str {
-    include_str!("kernel.js")
+    concat!(include_str!("kernel.js"), include_str!("interfaces.js"))
 }
 
 /// 注册 JHD host 桥回调：`__zw_jhd_snapshot_html()` 返回当前 DOM 快照文本

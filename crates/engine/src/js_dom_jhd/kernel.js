@@ -344,7 +344,9 @@
         el.tagName = name.toUpperCase();
         el.localName = name;
       } else {
-        el = new JhdElement(name);
+        // D9 接口层：tag → 具体 interface class（instanceof HTMLDivElement 等语义）
+        var IfaceCtor = (typeof __jhdIfaceCtor === 'function') ? __jhdIfaceCtor(name) : null;
+        el = IfaceCtor ? new IfaceCtor(name) : new JhdElement(name);
       }
       // D1 双树物化：host CreateElement 同步记账（队列 FIFO 保序，drain apply 按
       // handle 建同构节点）——handle 存 __zwHandle（AppendChildByHandle 寻址依赖）。
