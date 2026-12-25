@@ -45,6 +45,7 @@ mod testharness_pointerlock;
 mod testharness_py_routes;
 mod testharness_scheduler;
 mod testharness_scroll_animations;
+mod testharness_serial;
 mod testharness_speech_api;
 mod testharness_svg;
 mod testharness_test262;
@@ -749,6 +750,9 @@ fn run_main() {
         }),
         "testharness-webhid" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_webhid::run_webhid_cases(wpt_root, filter)
+        }),
+        "testharness-serial" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_serial::run_serial_cases(wpt_root, filter)
         }),
         "testharness-webvtt" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_webvtt::run_webvtt_cases(wpt_root, filter)

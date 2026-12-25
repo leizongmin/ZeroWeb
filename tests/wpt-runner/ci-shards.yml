@@ -732,6 +732,13 @@ shards:
     fetch: "fetch-wpt-webhid"
     fetch_scripts: ""
     time_limit: 900
+  # 2026-12-25：W3C Web Serial API（serial/ 语料；navigator.serial +
+  # WorkerNavigator.serial + Serial/SerialPort 接口族）。
+  - name: serial
+    suites: "serial"
+    fetch: "fetch-wpt-serial"
+    fetch_scripts: ""
+    time_limit: 900
   # 2026-12-24：W3C WebVTT（webvtt/ API/解析 74 测试页，251 子测分母）。
   - name: webvtt
     suites: "webvtt"

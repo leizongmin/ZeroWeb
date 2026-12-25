@@ -9352,6 +9352,10 @@ pub fn generate_js_dom_shim() -> &'static str {
         // HIDInputReportEvent；navigator.hid 与 WorkerNavigator.hid）。
         // https://hid.spec.whatwg.org/
         s.push_str(include_str!("js_dom_shim/part61-webhid.js"));
+        // part62（2026-12-25）：W3C Web Serial API（Serial / SerialPort；
+        // navigator.serial 与 WorkerNavigator.serial）。
+        // https://serial.spec.whatwg.org/
+        s.push_str(include_str!("js_dom_shim/part62-serial.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }
