@@ -1049,7 +1049,27 @@ pub fn register_dom_callbacks(
         Box::new(|args: &[String]| -> String {
             let input = args.first().map(String::as_str).unwrap_or("");
             let base = args.get(1).map(String::as_str);
-            parse_url_to_json(input, base)
+            // 靶点②缓存（perf learnings 2026-12-25 wire census）：parse_url_to_json
+            // 为纯函数（url crate 确定性解析）——bilibili 装载窗 15,115 次调用/2.69MB
+            // 序列化，同 URL+base 重复解析占比高。LRU 上限 1024 条（超限全清——
+            // 简化策略，命中率靠页面 URL 高重复性）。
+            static CACHE: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<(String, String), String>>> =
+                std::sync::OnceLock::new();
+            let cache = CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+            let key = (input.to_string(), base.unwrap_or("").to_string());
+            if let Ok(guard) = cache.lock() {
+                if let Some(hit) = guard.get(&key) {
+                    return hit.clone();
+                }
+            }
+            let parsed = parse_url_to_json(input, base);
+            if let Ok(mut guard) = cache.lock() {
+                if guard.len() >= 1024 {
+                    guard.clear();
+                }
+                guard.insert(key, parsed.clone());
+            }
+            parsed
         }),
     );
 

@@ -9420,3 +9420,9 @@ pub fn generate_js_dom_shim() -> &'static str {
 #[cfg(feature = "v8")]
 #[path = "js_dom_bridge_tests.rs"]
 mod tests;
+
+// 靶点②缓存等价性钉测（perf learnings 2026-12-25 wire census 攻击面②）
+#[cfg(test)]
+#[cfg(feature = "v8")]
+#[path = "js_dom_bridge/tests_parse_url_cache.rs"]
+mod tests_parse_url_cache;
