@@ -949,15 +949,29 @@
         }
       }
     } catch (_eDpuAa) {}
+    // 刀k552（wptfyi-html）：template 重建槽路由——parsed 模板源内容驻 content
+    // 槽（light childNodes 恒空，zz-k552-tpl-probe 实证 contentKids=1/lightKids=0）
+    // ＝源侧读光子级恒空、嵌套模板补内容零丢失面；重建壳 el.appendChild 落光子级
+    //（rebContentKids=0/rebInnerHTML='' 实证），落位改 content 槽 appendChild
+    //（getter 读面同槽——zz-k552-tpl-probe afterTransplant 实证）。
+    // 非模板路径（源读光子级、落位 appendChild）零变化。
+    // https://github.com/WICG/declarative-partial-updates
     var kids = null;
     try { kids = nd.childNodes; } catch (_eDpuNk) { kids = null; }
-    if (kids && kids.length) {
-      for (var j = 0; j < kids.length; j++) {
+    var slotT552 = null, srcK552 = kids;
+    if (tag === 'template') {
+      try { slotT552 = el.content || null; } catch (_eDpuSl) { slotT552 = null; }
+      var ckT552 = null;
+      try { ckT552 = nd.content ? nd.content.childNodes : null; } catch (_eDpuCk) { ckT552 = null; }
+      if (ckT552 && ckT552.length) srcK552 = ckT552;
+    }
+    if (srcK552 && srcK552.length) {
+      for (var j = 0; j < srcK552.length; j++) {
         if (budget.count <= 0) break;
         var cn = null;
-        try { cn = _dpuNativeNode(kids[j], budget, docOverride); } catch (_eDpuNr) { cn = null; }
+        try { cn = _dpuNativeNode(srcK552[j], budget, docOverride); } catch (_eDpuNr) { cn = null; }
         if (cn) {
-          try { el.appendChild(cn); } catch (_eDpuNc2) {}
+          try { (slotT552 || el).appendChild(cn); } catch (_eDpuNc2) {}
         }
       }
     }
@@ -1121,6 +1135,62 @@
         if (segScripts.length) _dpuRunScripts(segScripts);
       }
     }
+    // 刀k552（wptfyi-html）：嵌套 template[for] 插入后即席递归——spec parser
+    // 逢 `<template for>` start tag 即席 prepare，嵌套形（补内容内 template[for]
+    // 随补内容落树）在本臂落位后须即席处理（nested-patch 语料三法共断言面：
+    // 内层 marker 随补内容落区、内层模板落树零处理＝PI 残留根因）。收集域＝
+    // moving 落位产物（_dpuNativeNode 重建树），scope＝本臂 scope（共享 target
+    // 形——内层 marker 在 scope 子树内可及）。收集门与 __zwDpuApplyScoped 同形
+    //（for 非空、无 sanitize 属性、未消费）；registered is 值禁补由 _dpuApplyOne
+    // k533 自带。深度由树界（内层补内容再含模板＝递归自行展开）。
+    // https://github.com/WICG/declarative-partial-updates
+    (function _k552NestedApply(roots) {
+      var _k552List = [];
+      function _k552Collect(root) {
+        var tg0 = '';
+        try { tg0 = String(root.tagName || '').toUpperCase(); } catch (_e552tg0) { tg0 = ''; }
+        if (tg0 === 'TEMPLATE') {
+          var fv0 = null, sv0 = null, dn0 = false;
+          try { fv0 = root.getAttribute('for'); } catch (_e552gf0) { fv0 = null; }
+          try { sv0 = root.getAttribute('sanitize'); } catch (_e552gs0) { sv0 = null; }
+          try { dn0 = root.__zwDpuConsumed === true; } catch (_e552dc0) {}
+          if (fv0 != null && fv0 !== '' && sv0 == null && !dn0) {
+            _k552List.push(root);
+            return;
+          }
+        }
+        var kids = null;
+        try { kids = root.childNodes; } catch (_e552kc) { kids = null; }
+        if (!kids || !kids.length) return;
+        for (var kc = 0; kc < kids.length; kc++) {
+          var nd = kids[kc];
+          if (!nd || nd.nodeType !== 1) continue;
+          _k552Collect(nd);
+        }
+      }
+      for (var _k552r = 0; _k552r < roots.length; _k552r++) _k552Collect(roots[_k552r]);
+      for (var _k552i = 0; _k552i < _k552List.length; _k552i++) {
+        // 重建壳内容转植：_dpuNativeNode 重建的 template 子驻 light childNodes
+        //（mock 模板 appendChild 无 contents 路由），_dpuApplyOne 补内容源
+        // `tmp.innerHTML = tpl.innerHTML` 读 contents 槽恒空＝零内容补、marker
+        // 仍摘（nested-patch got "beforeafter" 形）。contents 槽可写时把 light
+        // 子移入（appendChild 移动语义），getter 读面即恢复。
+        var _k552Tpl = _k552List[_k552i];
+        try {
+          var _k552Lk = _k552Tpl.childNodes;
+          var _k552Empty = false;
+          try { _k552Empty = String(_k552Tpl.innerHTML || '') === ''; } catch (_e552ih) { _k552Empty = false; }
+          if (_k552Lk && _k552Lk.length && _k552Empty && _k552Tpl.content
+              && typeof _k552Tpl.content.appendChild === 'function') {
+            var _k552Guard = 0;
+            while (_k552Lk.length && _k552Guard++ < 1000) {
+              _k552Tpl.content.appendChild(_k552Lk[0]);
+            }
+          }
+        } catch (_e552tr) {}
+        try { _dpuApplyOne(_k552Tpl, null, scope, docOverride); } catch (_e552ap) {}
+      }
+    })(moving);
     // finalize（全段落位毕）：摘 PI——region 摘 start+end（end 可能被脚本搬走，
     // 现父存在才摘）；point 摘 marker（k329b 复用臂保原 PI 作续轮游标——树形
     // 恒等见上注）。终态与 bulk 形同构（区域内容在 start 位、PI 不残留）。

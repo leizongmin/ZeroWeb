@@ -15340,6 +15340,38 @@
               _zwMoveParsedPiView(newNode, sel, refNode || null);
               return newNode;
             }
+            // 刀k552（wptfyi-html）：handle 父 PI 视图 newNode 臂——k328 sel 父臂
+            // （:15224）的 handle 域对偶。流式 DPU region 内容 op（marker PI
+            // nodeType 7 视图包装，无 handle 无 sel）经 streamTgt 改道 insertBefore
+            // 进 handle 容器（createElement 产物宿主）：k328 门 `sel && !handle`
+            // 漏 handle 父 → R87 臂按 `__zwIsText` 把其 data（`name="inner"`）注册
+            // 为宿主整内容种子（textContent 前插毒染——nested-patch stream got
+            // `aftername="inner"beforePATCHED` 实证）＋带位臂 append_child_handle
+            // (undefined) 空转。本臂在其前拦截：纯 registry splice（ref 位次、
+            // ref 缺席尾附）+ parentNode 反链 + childList record，零 host wire
+            //（PI 视图 JS-only 形——region start/end 锚同源同域）。
+            // https://wicg.github.io/declarative-partial-updates/
+            if (newNode && !newNode.__zwHandle && !newNode.__zwSelector
+                && newNode.nodeType === 7 && handle) {
+              ceAdded = [newNode];
+              if (!_handleChildren[handle]) _handleChildren[handle] = [];
+              var _k552PiKids = _handleChildren[handle];
+              var _k552PiAt = refNode ? _k552PiKids.indexOf(refNode) : -1;
+              if (_k552PiAt >= 0) _k552PiKids.splice(_k552PiAt, 0, newNode);
+              else _k552PiKids.push(newNode);
+              try {
+                if (typeof _zwForceParentLink === 'function' && typeof _makeProxy === 'function') {
+                  _zwForceParentLink(newNode, _makeProxy(sel, handle));
+                }
+              } catch (_eK552pl) {}
+              try {
+                if (typeof _mo_notify === 'function') {
+                  _mo_notify(sel, handle, { type: 'childList', addedNodes: [newNode], removedNodes: [], previousSibling: null, nextSibling: refNode || null });
+                }
+              } catch (_eK552mo) {}
+              try { if (globalThis._zwSiblingBaseInvalidateAll) globalThis._zwSiblingBaseInvalidateAll(); } catch (_eK552sb) {}
+              return newNode;
+            }
             // R87：注册文本子恢复（removeChild 注销后 oldParent.insertBefore(node,
             // oldSibling) 重新入树——WPT NodeIterator-removal 恢复段；旧无 handle
             // 直接静默 no-op → firstChild 恒 null、后续子测试 setup 全断）。重注册

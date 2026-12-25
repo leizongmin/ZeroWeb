@@ -4584,6 +4584,49 @@
           if (!closed406) {
             closed406 = true;
             doc.__zwFacadeReplaceAll(buf406, safeFlag === false);
+            // 刀k552（wptfyi-html）：facade 流面 template[for] close 终局——
+            // __zwFacadeReplaceAll 全量替换后 scoped 应用（收集/搜索/清扫域
+            // ＝documentElement 子树；F3 钉面：写入流含 head 内 marker ＋body
+            // 内 template[for]，替换后 head/body 均在 documentElement 子树内
+            // 可及）。regex 预门零成本（非 DPU 流零扰动）；unmatched 模板
+            // _dpuApplyOne 无目标返 false 不摘＝「template inserted into
+            // body」语义保持。
+            // spec: https://github.com/WICG/declarative-partial-updates
+            if (/<template[^>]*\sfor\s*=/i.test(buf406)
+                && typeof globalThis.__zwDpuApplyScoped === 'function') {
+              try { globalThis.__zwDpuApplyScoped(docEl); } catch (_eK552F406) {}
+              // 刀k552（wptfyi-html）：doc 级查询通道旧视图 resync——detached/iframe
+              // doc 查询面（_queryTreeByCompound headEl 优先 + bodyHtml 懒树 +
+              // detHtml 包装层，part03 R164/R165）走工厂 headEl/body 视图，而
+              // __zwFacadeReplaceAll 对旧视图的重灌持 raw 段（PI/模板未消费）且
+              // DPU 应用只落 docEl 新树——F3 钉面：getElementById('in-head') 经
+              // headEl 命中 pre-DPU div（textContent "Old head"），docEl 新树同
+              // id 已 "New head"（zz-k552-f3b-probe 双读分裂定谳）。以 post-DPU
+              // 新树序列化重灌旧视图：headEl innerHTML setter（刀k299 rebuild
+              // 面——子树 + _r179HeadHtml + 查询缓存代际三同步）+ body 视图
+              // setter（bodyHtml 重建；post-DPU 内容无 template[for] → k547
+              // regex 门恒 false 幂等零双重消费）。非 DPU 流不进本块零变化。
+              try {
+                if (oldH406 && oldH406 !== doc.head) {
+                  var _k552Hs = '';
+                  var _k552Hk = ((doc.head && doc.head.childNodes) || []).slice();
+                  for (var _k552Hi = 0; _k552Hi < _k552Hk.length; _k552Hi++) {
+                    try { _k552Hs += _zwMSerialize(_k552Hk[_k552Hi]); } catch (_eK552Hs) {}
+                  }
+                  oldH406.innerHTML = _k552Hs;
+                }
+              } catch (_eK552Hr) {}
+              try {
+                if (oldB406 && oldB406 !== doc.body) {
+                  var _k552Bs = '';
+                  var _k552Bk = ((doc.body && doc.body.childNodes) || []).slice();
+                  for (var _k552Bi = 0; _k552Bi < _k552Bk.length; _k552Bi++) {
+                    try { _k552Bs += _zwMSerialize(_k552Bk[_k552Bi]); } catch (_eK552Bs) {}
+                  }
+                  oldB406.innerHTML = _k552Bs;
+                }
+              } catch (_eK552Br) {}
+            }
           }
           return Promise.resolve(undefined);
         },

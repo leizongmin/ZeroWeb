@@ -1571,9 +1571,35 @@
     } else if (pos === 'prepend') {
       var ppFirstS = null;
       try { ppFirstS = containerS.firstChild || null; } catch (_eAbP) { ppFirstS = null; }
+      // 刀k552（wptfyi-html）：k377 同款视图成员基线门——跨族身份失配根修。
+      // 同一树节点在 mock 世界并存双族稳定 JS 包装（body getter 臂与 parentNode
+      // trap 臂各自物化，无 `__zwSelector`/`__zwHandle` 章），旧形
+      // `ppFirstS.parentNode !== containerS` 跨族比较恒真 → 恒判锚死 → write
+      // 拒 HRE（stream-head-scope 前置拒绝 2F 根因）。视图成员身份扫描
+      //（ppFirstS 恒出自 containerS.firstChild，与 containerS.childNodes 同族
+      // 自洽）不依赖章键；基线门保形：创建时首子不在视图＝扫描不可信面，回落
+      // 旧 pn 检零变化。活锚基线在视图 → 扫描零误伤（首子流中被移除＝成员
+      // 离席真信号，写拒族既有绿面语义保持）。
+      // https://html.spec.whatwg.org/#html-streaming-methods
+      var anchorInVBaseP = (function () {
+        try {
+          var kidsP = containerS.childNodes;
+          var nP = kidsP ? kidsP.length : 0;
+          for (var viP = 0; viP < nP; viP++) { if (kidsP[viP] === ppFirstS) return true; }
+        } catch (_eVvP) {}
+        return false;
+      })();
       _p15AnchorDead = function () {
         if (!ppFirstS) return false;
-        try { return ppFirstS.parentNode !== containerS; } catch (_eAbP2) { return true; }
+        try {
+          if (anchorInVBaseP) {
+            var kidsK = containerS.childNodes;
+            var nK = kidsK ? kidsK.length : 0;
+            for (var viK = 0; viK < nK; viK++) { if (kidsK[viK] === ppFirstS) return false; }
+            return true;
+          }
+          return ppFirstS.parentNode !== containerS;
+        } catch (_eAbP2) { return true; }
       };
     } else if (pos === 'after') {
       // 同 before 模板路由同态（containerS = content 视图 vs self.parentNode =
