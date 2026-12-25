@@ -117,6 +117,7 @@
     setAttribute(name, value) {
       var n = String(name).toLowerCase();
       var v = value == null ? '' : String(value);
+      var oldVal = this.attributes.has(n) ? this.attributes.get(n) : null; // 变更前抓取（miss=null，spec oldValue））
       if (!this.attributes.has(n)) this.attrOrder.push(n);
       this.attributes.set(n, v);
       if (n === 'id') {
@@ -130,7 +131,6 @@
       }
       // 写路径：挂树 → 既有 wire 回调直入队列；未挂树 → deferred（appendChild
       // 补记账，drain 序 CreateElement→AppendChild→SetAttr 保证 host 侧先挂后设）。
-      var oldVal = this.attributes.get(n);
       var attached = false;
       for (var anc = this; anc; anc = anc.parentNode) if (anc.nodeType === 9) { attached = true; break; }
       if (attached && typeof __zw_set_attr === 'function') {
@@ -140,6 +140,12 @@
         this.__zwAttrDirty.add(n);
       }
       if (typeof __zwMoNotify === 'function') __zwMoNotify('attributes', this, { name: n, oldValue: oldVal });
+      if (__zwCeIsCustom && __zwCeIsCustom(this)) {
+        var oa = __zwCeObserved(this.constructor);
+        if (oa && oa.indexOf(n) >= 0 && this.attributeChangedCallback) {
+          try { this.attributeChangedCallback(n, oldVal, v); } catch (_eAc) { /* 页面回调异常不中断 */ }
+        }
+      }
     }
     removeAttribute(name) {
       var n = String(name).toLowerCase();
@@ -186,6 +192,7 @@
           child.__zwAttrDirty = null;
         }
       }
+      if (__zwCeIsCustom && __zwCeIsCustom(child) && child.connectedCallback) __zwCeLifecycle(child, 'connectedCallback');
       if (typeof __zwMoNotify === 'function') __zwMoNotify('childList', child, { parent: this, added: [child] });
       return child;
     }
@@ -197,6 +204,7 @@
       linkSiblings(this);
       _zwInvalidateHtml(this);
       if (typeof __zw_remove === 'function') __zw_remove(sel);
+      if (__zwCeIsCustom && __zwCeIsCustom(child) && child.disconnectedCallback) __zwCeLifecycle(child, 'disconnectedCallback');
       if (typeof __zwMoNotify === 'function') __zwMoNotify('childList', child, { parent: this, removed: [child] });
       return child;
     }
@@ -290,7 +298,21 @@
       return this.idIndex.get(String(id)) || null;
     }
     createElement(tag) {
-      var el = new JhdElement(String(tag));
+      var name = String(tag).toLowerCase();
+      var ctor = __zwCeLookup(name);
+      var el;
+      if (ctor) {
+        // CE upgrade（D7）：Reflect.construct(ctor, [], JhdElement)——页面 ctor 的
+        // super()（spec 要求必调）落 JhdElement 基座（无参 → 缺省 tag），实例
+        // prototype 链 = ctor.prototype（instanceof HTMLElement/X 语义 ✓）；随后
+        // 重赋 tag 三字段（值赋不换 shape——hidden class 纪律保持）。
+        el = Reflect.construct(ctor, []);
+        el.nodeName = name.toUpperCase();
+        el.tagName = name.toUpperCase();
+        el.localName = name;
+      } else {
+        el = new JhdElement(name);
+      }
       // D1 双树物化：host CreateElement 同步记账（队列 FIFO 保序，drain apply 按
       // handle 建同构节点）——handle 存 __zwHandle（AppendChildByHandle 寻址依赖）。
       if (typeof __zw_create_element === 'function') {
@@ -973,6 +995,56 @@
   JhdDocument.prototype.createDocumentFragment = function () {
     return new JhdDocumentFragment();
   };
+
+  // ── D7 CE registry（customElements）+ D9 HTMLElement 接口层基座 ──
+  // HTMLElement = JhdElement（页面 class X extends HTMLElement 可 extends；
+  // instanceof HTMLElement 语义 ✓；具体接口 instanceof（HTMLDivElement 等）
+  // 挂 D9 接口表）。observedAttributes 经 ctor 静态读。
+  var __zwCeRegistry = new Map(); // name -> ctor
+
+  function __zwCeLookup(name) {
+    var c = __zwCeRegistry.get(String(name).toLowerCase());
+    return c || null;
+  }
+
+  function __zwCeIsCustom(el) {
+    return el.localName && __zwCeRegistry.has(el.localName);
+  }
+
+  function __zwCeObserved(ctor) {
+    try {
+      var oa = ctor.observedAttributes;
+      return oa ? oa.map(function (x) { return String(x).toLowerCase(); }) : null;
+    } catch (_eOa) { return null; }
+  }
+
+  function __zwCeLifecycle(el, method, arg) {
+    // 生命周期派发：方法存在性检查（页面未实现即跳过）
+    try {
+      if (el[method]) el[method](arg === undefined ? undefined : arg);
+    } catch (_eLc) { /* 页面回调异常不中断树操作（spec：报告后继续） */ }
+  }
+
+  globalThis.customElements = {
+    define: function (name, ctor) {
+      var n = String(name).toLowerCase();
+      if (__zwCeRegistry.has(n)) throw new Error('NotSupportedError: name already defined');
+      __zwCeRegistry.set(n, ctor);
+      // 定义后升级已存在（未升级标记）的同名元素——P2 记账：当前树内扫描升级
+      // 挂 D4 物化升级（ createElement 路径已覆盖主场景）
+    },
+    get: function (name) { return __zwCeRegistry.get(String(name).toLowerCase()) || undefined; },
+    getName: function (ctor) {
+      var found = null;
+      __zwCeRegistry.forEach(function (c, n) { if (c === ctor && found === null) found = n; });
+      return found;
+    },
+  };
+
+  globalThis.HTMLElement = JhdElement;
+
+  // 生命周期派发挂点（D1 树写方法内经 __zwCeIsCustom 检查调用——见 appendChild/
+  // removeChild 补丁；setAttribute 经 observedAttributes 交集）
 
   globalThis.__jhdExpose = { JhdNode: JhdNode, JhdText: JhdText, JhdComment: JhdComment, JhdElement: JhdElement, JhdDocument: JhdDocument, JhdEvent: JhdEvent, JhdMutationObserver: JhdMutationObserver, JhdRange: JhdRange, JhdDocumentFragment: JhdDocumentFragment, deriveSel: deriveSel };
 

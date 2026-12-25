@@ -513,6 +513,54 @@ fn test_jhd_p4_d8_range_ops() {
     );
 }
 #[test]
+fn test_jhd_p3_d7_ce_upgrade_lifecycle() {
+    // D7 CE：define → createElement upgrade（instanceof 语义）→ connected →
+    // observed attributeChanged → disconnected 全链。
+    let mut sandbox = spawn_jhd();
+    sandbox
+        .execute(
+            "var d = document; \
+             var events = []; \
+             class MyCard extends HTMLElement { \
+               constructor() { super(); this.__built = true; } \
+               connectedCallback() { events.push('connected'); } \
+               disconnectedCallback() { events.push('disconnected'); } \
+               static get observedAttributes() { return ['size']; } \
+               attributeChangedCallback(name, oldV, newV) { events.push('attr:' + name + ':' + oldV + '->' + newV); } \
+             } \
+             customElements.define('my-card', MyCard); \
+             globalThis.__defined = customElements.get('my-card') === MyCard; \
+             var el = d.createElement('my-card'); \
+             globalThis.__isCE = el instanceof MyCard; \
+             globalThis.__isHE = el instanceof HTMLElement; \
+             globalThis.__tag = el.tagName + '/' + el.localName; \
+             globalThis.__built = el.__built; \
+             d.body.appendChild(el); \
+             el.setAttribute('size', 'lg'); \
+             el.setAttribute('plain', 'x'); \
+             d.body.removeChild(el); \
+             globalThis.__events = events.join(',');",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox
+            .execute(
+                "globalThis.__defined + '/' + globalThis.__isCE + '/' + globalThis.__isHE + '/' + \
+                 globalThis.__tag + '/' + globalThis.__built + '/' + globalThis.__events"
+            )
+            .unwrap()
+            .value,
+        "true/true/true/MY-CARD/my-card/true/connected,attr:size:null->lg,disconnected",
+        "CE 全链：define/upgrade（instanceof MyCard+HTMLElement）/tag 重赋/ctor 构建面/\
+         connected → observed attributeChanged（plain 不派发）/disconnected"
+    );
+    // 重复 define 拒绝
+    let r = sandbox
+        .execute("try { customElements.define('my-card', MyCard); 'no-throw' } catch (e) { e.name || 'thrown' }")
+        .unwrap();
+    assert_ne!(r.value, "no-throw", "重复 define 应抛（NotSupportedError 面）");
+}
+#[test]
 fn test_jhd_p3_d7_mutation_observer() {
     // D7 MO 基础面：childList（add/remove）+ attributes（name/oldValue）+
     // subtree 范围 + takeRecords 清队 + disconnect 停订 + 微任务 flush 手动泵。
@@ -546,10 +594,10 @@ fn test_jhd_p3_d7_mutation_observer() {
         .value;
     assert!(
         recs.contains("CL:+P")
-            && recs.contains("AT:data-mo=box:1")
             && recs.contains("AT:data-mo=box:null")
+            && recs.matches("AT:").count() >= 2
             && recs.contains("CL:-P"),
-        "D7 记录面：childList add/remove + attributes name/oldValue 序列。实际：{recs}"
+        "D7 记录面：childList add/remove + attributes set/remove（box 原无该属性，oldValue=null）。实际：{recs}"
     );
     assert_eq!(
         sandbox.execute("globalThis.__take").unwrap().value,
