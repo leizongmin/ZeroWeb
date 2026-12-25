@@ -5,6 +5,11 @@
 // ── BrowserApp GPU/CPU 渲染 impl ──────────────────────────────────
 
 impl BrowserApp {
+    /// 注入 GPU 崩溃守卫（main 在渲染模式决策后调用；测试构造不注入，守卫整体旁路）。
+    pub fn set_gpu_crash_guard(&mut self, guard: crate::gpu_crash_guard::GpuCrashGuard) {
+        self.gpu_crash_guard = Some(guard);
+    }
+
     /// Browser 场景在 `build_scene` 和 WebView 拼装阶段已转换为物理像素。
     /// GPU 光栅化不得再次应用窗口 DPI，否则高分屏会产生二次缩放。
     pub(crate) fn browser_scene_gpu_scale_factor() -> f32 {
@@ -29,14 +34,27 @@ impl BrowserApp {
             return;
         }
 
+        // GPU 崩溃守卫（#342 后续防护）：初始化前落 attempting 标记。缺陷驱动在
+        // 枚举/设备创建阶段段错误击穿进程时，Err 降级路径执行不到，残留标记由
+        // 下次启动的 startup_adjust 读到并强制 CPU（详见 gpu_crash_guard 模块文档）。
+        if let Some(guard) = self.gpu_crash_guard.as_mut() {
+            guard.note_gpu_attempt();
+        }
         match GpuRenderer::new_for_window(std::sync::Arc::clone(window)) {
             Ok(renderer) => {
                 tracing::info!("GPU renderer initialized (format: {:?})", renderer.surface_format());
+                if let Some(guard) = self.gpu_crash_guard.as_mut() {
+                    guard.note_gpu_init_ok();
+                }
                 self.gpu_renderer = Some(renderer);
                 self.surface_configured = false;
                 self.needs_redraw = true;
             }
             Err(e) => {
+                // 优雅失败（Err 可捕获）不算崩溃：清掉预记标记，降级行为与既往一致。
+                if let Some(guard) = self.gpu_crash_guard.as_mut() {
+                    guard.note_gpu_init_err();
+                }
                 if matches!(self.render_mode, RenderMode::Gpu) {
                     tracing::error!("GPU renderer init failed: {e}");
                 } else {
