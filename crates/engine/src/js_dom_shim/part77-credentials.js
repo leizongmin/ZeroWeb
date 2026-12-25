@@ -341,6 +341,7 @@
   }
   function _passwordFromForm(form) {
     var id = '', password = '', iconURL = '', name = '';
+    var hasPassword = false;
     var controls = null;
     try { controls = form.querySelectorAll('input,select,textarea'); } catch (_eQ) { controls = null; }
     if (!controls) {
@@ -353,7 +354,8 @@
       try { ac = String(el.getAttribute('autocomplete') || '').toLowerCase(); } catch (_eAc) {}
       var toks = ac.split(/\s+/);
       if (!id && toks.indexOf('username') >= 0) id = _formFieldValue(el);
-      else if (!password && (toks.indexOf('current-password') >= 0 || toks.indexOf('new-password') >= 0)) {
+      else if (!hasPassword && (toks.indexOf('current-password') >= 0 || toks.indexOf('new-password') >= 0)) {
+        hasPassword = true;
         password = _formFieldValue(el);
       } else if (!iconURL && toks.indexOf('photo') >= 0) {
         iconURL = _formFieldValue(el);
@@ -361,7 +363,7 @@
         name = _formFieldValue(el);
       }
     }
-    return { id: id, password: password, iconURL: iconURL, name: name };
+    return { id: id, password: password, iconURL: iconURL, name: name, hasPassword: hasPassword };
   }
   function _passwordCredentialFromInit(init) {
     if (init === null || init === undefined || (typeof init !== 'object' && typeof init !== 'function')) {
@@ -369,6 +371,9 @@
     }
     if (init.nodeType === 1 && String(init.tagName || '').toUpperCase() === 'FORM') {
       var fv = _passwordFromForm(init);
+      if (!fv.hasPassword) {
+        throw _typeErr("Failed to construct 'PasswordCredential': The provided HTMLFormElement does not contain a password field.");
+      }
       return { id: fv.id, type: 'password', password: fv.password, name: fv.name, iconURL: fv.iconURL, origin: _originKey(globalThis.document) };
     }
     var orig = init.origin;
