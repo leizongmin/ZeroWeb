@@ -128,7 +128,7 @@ static WIRE_TIMING_CALLS: std::sync::atomic::AtomicU64 = std::sync::atomic::Atom
 fn wire_timing_dump(aggr: &mut std::collections::HashMap<String, (u64, u64)>) {
     let Some(path) = WIRE_TIMING.as_ref() else { return };
     let mut rows: Vec<_> = aggr.iter().map(|(k, (c, ns))| (k.clone(), *c, *ns)).collect();
-    rows.sort_by(|a, b| b.2.cmp(&a.2));
+    rows.sort_by_key(|r| std::cmp::Reverse(r.2));
     let mut body = String::from("# name count total_ms\n");
     for (k, c, ns) in rows {
         body.push_str(&format!("{k} {c} {:.3}\n", ns as f64 / 1e6));
@@ -163,7 +163,7 @@ impl Drop for HostCallTraceGuard {
                 e.0 += 1;
                 e.1 += ns;
                 let n = WIRE_TIMING_CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
-                if n % 5000 == 0 {
+                if n.is_multiple_of(5000) {
                     wire_timing_dump(&mut aggr);
                 }
             }
