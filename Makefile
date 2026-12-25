@@ -3047,6 +3047,13 @@ fetch-wpt-file-system-access:
 testharness-file-system-access: target-disk-guard fetch-wpt-file-system-access target/test-guard zero-wpt-runner-release
 	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-file-system-access $(if $(FILTER),$(FILTER),)
 
+# W3C Presentation API（presentation-api/ 语料，controlling-ua 校验/idlharness/sandboxing）。
+fetch-wpt-presentation-api:
+	bash tests/wpt-runner/scripts/fetch-presentation-api-subset.sh
+
+testharness-presentation-api: target-disk-guard fetch-wpt-presentation-api target/test-guard zero-wpt-runner-release
+	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-presentation-api $(if $(FILTER),$(FILTER),)
+
 # W3C WebVTT（webvtt/ API/解析测试 + VTTRegion/VTTCue）。
 fetch-wpt-webvtt:
 	bash tests/wpt-runner/scripts/fetch-webvtt-subset.sh

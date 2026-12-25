@@ -788,6 +788,13 @@ shards:
     fetch: "fetch-wpt-file-system-access"
     fetch_scripts: ""
     time_limit: 900
+  # 2026-12-25：W3C Presentation API（presentation-api/ 语料；
+  # PresentationRequest 校验 + Navigator.presentation + sandbox allow-presentation）。
+  - name: presentation-api
+    suites: "presentation-api"
+    fetch: "fetch-wpt-presentation-api"
+    fetch_scripts: ""
+    time_limit: 900
   # 2026-12-24：W3C WebVTT（webvtt/ API/解析 74 测试页，251 子测分母）。
   - name: webvtt
     suites: "webvtt"

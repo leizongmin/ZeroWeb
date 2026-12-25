@@ -9384,6 +9384,10 @@ pub fn generate_js_dom_shim() -> &'static str {
         // permissions + window picker methods + DataTransferItem）。
         // https://wicg.github.io/file-system-access/
         s.push_str(include_str!("js_dom_shim/part69-file-system-access.js"));
+        // part70（2026-12-25）：W3C Presentation API（Navigator.presentation +
+        // PresentationRequest/Connection/Receiver + sandbox allow-presentation）。
+        // https://w3c.github.io/presentation-api/
+        s.push_str(include_str!("js_dom_shim/part70-presentation-api.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

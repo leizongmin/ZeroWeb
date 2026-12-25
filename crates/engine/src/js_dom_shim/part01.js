@@ -7658,6 +7658,7 @@
       });
       out.allowSameOrigin = /(^|[\t\n\f\r ])allow-same-origin(?=$|[\t\n\f\r ])/.test(sbLower);
       out.allowScripts = /(^|[\t\n\f\r ])allow-scripts(?=$|[\t\n\f\r ])/.test(sbLower);
+      out.allowPresentation = /(^|[\t\n\f\r ])allow-presentation(?=$|[\t\n\f\r ])/.test(sbLower);
     }
     return out;
   }

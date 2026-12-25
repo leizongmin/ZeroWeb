@@ -46,6 +46,7 @@ mod testharness_orientation_event;
 mod testharness_page_state;
 mod testharness_permissions;
 mod testharness_pointerlock;
+mod testharness_presentation_api;
 mod testharness_py_routes;
 mod testharness_scheduler;
 mod testharness_scroll_animations;
@@ -781,6 +782,9 @@ fn run_main() {
         }),
         "testharness-file-system-access" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_file_system_access::run_file_system_access_cases(wpt_root, filter)
+        }),
+        "testharness-presentation-api" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_presentation_api::run_presentation_api_cases(wpt_root, filter)
         }),
         "testharness-webvtt" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_webvtt::run_webvtt_cases(wpt_root, filter)

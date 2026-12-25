@@ -10928,6 +10928,43 @@
       showDirectoryPicker: (globalThis.__zwFileSystemAccessInternal &&
         typeof globalThis.__zwFileSystemAccessInternal.showDirectoryPicker === 'function')
         ? globalThis.__zwFileSystemAccessInternal.showDirectoryPicker : globalThis.showDirectoryPicker,
+      // W3C Presentation API（part70）：sandboxed iframe 无 allow-presentation 时
+      // PresentationRequest 构造抛 SecurityError（WPT presentation-api
+      // PresentationRequest_sandboxing_error/success）。有指令则转发主构造器。
+      PresentationRequest: (function () {
+        var _prMainW = globalThis.PresentationRequest;
+        if (typeof _prMainW !== 'function') return undefined;
+        function IframePresentationRequest() {
+          var _prSb = flags || null;
+          try {
+            if (typeof _zwIframeSandboxFlags === 'function') {
+              var _prParsedSb = _zwIframeSandboxFlags(frameKey);
+              if (_prParsedSb && _prParsedSb.sandboxed) _prSb = _prParsedSb;
+            }
+          } catch (_ePrSb) {}
+          if (_prSb && _prSb.sandboxed && !_prSb.allowPresentation) {
+            var _prDomEx = globalThis.DOMException;
+            if (typeof _prDomEx === 'function') {
+              throw new _prDomEx(
+                "Failed to construct 'PresentationRequest': The frame is sandboxed and the 'allow-presentation' permission is not granted.",
+                'SecurityError');
+            }
+            var _prErr = new Error('SecurityError');
+            _prErr.name = 'SecurityError';
+            throw _prErr;
+          }
+          return Reflect.construct(_prMainW, arguments, _prMainW);
+        }
+        try {
+          IframePresentationRequest.prototype = _prMainW.prototype;
+          Object.defineProperty(IframePresentationRequest, 'prototype', {
+            value: _prMainW.prototype, writable: false, enumerable: false, configurable: false
+          });
+          Object.defineProperty(IframePresentationRequest, 'name', { value: 'PresentationRequest', configurable: true });
+          Object.defineProperty(IframePresentationRequest, 'length', { value: 1, configurable: true });
+        } catch (_ePrWrap) {}
+        return IframePresentationRequest;
+      })(),
       // W3C Compute Pressure（part66）：iframe realm 面 PressureObserver 仅在
       // attached/fully active 帧暴露；detached 帧读回 undefined（WPT
       // compute_pressure_detached_iframe 断言），构造函数绑定帧活性以拒绝对
