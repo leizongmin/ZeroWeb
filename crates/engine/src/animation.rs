@@ -1854,6 +1854,13 @@ fn interpolate_between_with_timing_accumulate(
                 .unwrap_or_else(|| interpolate_property_value(name, &from_r, &to_r, local))
         } else if iteration > 0 {
             let final_val = final_values.get(name).map(String::as_str).unwrap_or(&to_r);
+            if let Some(v) = accumulate_iteration_shadow(name, &from_r, &to_r, final_val, local, iteration) {
+                result.push(InterpolatedProperty {
+                    name: name.clone(),
+                    value: v,
+                });
+                continue;
+            }
             let from_acc = accumulate_iteration_value(name, final_val, &from_r, iteration);
             let to_acc = accumulate_iteration_value(name, final_val, &to_r, iteration);
             interpolate_property_value(name, &from_acc, &to_acc, local)
@@ -1867,6 +1874,154 @@ fn interpolate_between_with_timing_accumulate(
     }
 
     result
+}
+
+/// 盒阴影/滤镜阴影迭代累计的浮点直算通道：避免累积中间值经 u8 颜色钳制后
+/// 再插值造成的通道误差（如 240→360 应在中点得到 255 而非 248）。
+fn accumulate_iteration_shadow(
+    name: &str,
+    from: &str,
+    to: &str,
+    final_val: &str,
+    t: f64,
+    iteration: u64,
+) -> Option<String> {
+    use zero_css_parser::values::ColorValue;
+    let it = iteration as f64;
+    let blend = |a: f64, b: f64| a + (b - a) * t;
+    let color_rgba = |c: &ColorValue| -> Option<(f64, f64, f64, f64)> {
+        match c {
+            ColorValue::Rgba(r, g, b, a) => Some((f64::from(*r), f64::from(*g), f64::from(*b), f64::from(*a) / 255.0)),
+            ColorValue::Transparent => Some((0.0, 0.0, 0.0, 0.0)),
+            ColorValue::CurrentColor => Some((0.0, 0.0, 0.0, 1.0)),
+            _ => None,
+        }
+    };
+    let fmt_color = |(r, g, b, a): (f64, f64, f64, f64)| -> String {
+        let (r, g, b) = (
+            r.round().clamp(0.0, 255.0) as u8,
+            g.round().clamp(0.0, 255.0) as u8,
+            b.round().clamp(0.0, 255.0) as u8,
+        );
+        let a = a.clamp(0.0, 1.0);
+        if (a - 1.0).abs() < 1e-6 {
+            format!("rgb({r}, {g}, {b})")
+        } else {
+            format!("rgba({r}, {g}, {b}, {a:.2})")
+        }
+    };
+    if name == "box-shadow" {
+        let fl = zero_css_parser::values::parse_box_shadow_list(from, false)?;
+        let tl = zero_css_parser::values::parse_box_shadow_list(to, false)?;
+        let nl = zero_css_parser::values::parse_box_shadow_list(final_val, false)?;
+        if fl.len() != 1 || tl.len() != 1 || nl.len() != 1 {
+            return None;
+        }
+        let px = |lv: &LengthValue| -> Option<f64> {
+            match lv {
+                LengthValue::Px(v) => Some(*v),
+                LengthValue::Em(v) | LengthValue::Rem(v) => Some(*v * 16.0),
+                _ => None,
+            }
+        };
+        let (f, tt, fin) = (&fl[0], &tl[0], &nl[0]);
+        if f.inset != tt.inset || f.inset != fin.inset {
+            return None;
+        }
+        let fc = color_rgba(&f.color)?;
+        let tc = color_rgba(&tt.color)?;
+        let nc = color_rgba(&fin.color)?;
+        let acc_color = |c: (f64, f64, f64, f64)| -> (f64, f64, f64, f64) {
+            (
+                c.0 + it * nc.0,
+                c.1 + it * nc.1,
+                c.2 + it * nc.2,
+                c.3 + it * (nc.3 - 1.0),
+            )
+        };
+        let caf = acc_color(fc);
+        let cat = acc_color(tc);
+        let c = (
+            blend(caf.0, cat.0),
+            blend(caf.1, cat.1),
+            blend(caf.2, cat.2),
+            blend(caf.3, cat.3),
+        );
+        let ax = |a: Option<f64>, b: Option<f64>, c: Option<f64>| -> Option<f64> {
+            let a = a?;
+            let b = b?;
+            let c = c?;
+            Some(blend(a + it * c, b + it * c))
+        };
+        let ox = ax(px(&f.offset_x), px(&tt.offset_x), px(&fin.offset_x))?;
+        let oy = ax(px(&f.offset_y), px(&tt.offset_y), px(&fin.offset_y))?;
+        let br = ax(px(&f.blur_radius), px(&tt.blur_radius), px(&fin.blur_radius))?;
+        let sp = ax(px(&f.spread_radius), px(&tt.spread_radius), px(&fin.spread_radius))?;
+        let fmt = crate::js_dom_bridge::computed_style::format_num;
+        return Some(format!(
+            "{} {} {} {} {}{}",
+            fmt_color(c),
+            fmt(ox, "px"),
+            fmt(oy, "px"),
+            fmt(br, "px"),
+            fmt(sp, "px"),
+            if f.inset { " inset" } else { "" }
+        ));
+    }
+    if name == "filter" || name == "backdrop-filter" {
+        use zero_css_parser::values::FilterValue as F;
+        let fl = zero_css_parser::values::parse_filter_list(from)?;
+        let tl = zero_css_parser::values::parse_filter_list(to)?;
+        let nl = zero_css_parser::values::parse_filter_list(final_val)?;
+        if fl.len() != 1 || tl.len() != 1 || nl.len() != 1 {
+            return None;
+        }
+        let (F::DropShadow(fx, fy, fb, fcol), F::DropShadow(tx, ty, tb, tcol), F::DropShadow(nx, ny, nb, ncol)) =
+            (&fl[0], &tl[0], &nl[0])
+        else {
+            return None;
+        };
+        let fc = color_rgba(fcol)?;
+        let tc = color_rgba(tcol)?;
+        let nc = color_rgba(ncol)?;
+        let acc_color = |c: (f64, f64, f64, f64)| -> (f64, f64, f64, f64) {
+            (
+                c.0 + it * nc.0,
+                c.1 + it * nc.1,
+                c.2 + it * nc.2,
+                c.3 + it * (nc.3 - 1.0),
+            )
+        };
+        let caf = acc_color(fc);
+        let cat = acc_color(tc);
+        let c = (
+            blend(caf.0, cat.0),
+            blend(caf.1, cat.1),
+            blend(caf.2, cat.2),
+            blend(caf.3, cat.3),
+        );
+        let x = blend(
+            f64::from(*fx) + it * f64::from(*nx),
+            f64::from(*tx) + it * f64::from(*nx),
+        );
+        let y = blend(
+            f64::from(*fy) + it * f64::from(*ny),
+            f64::from(*ty) + it * f64::from(*ny),
+        );
+        let b = blend(
+            f64::from(*fb) + it * f64::from(*nb),
+            f64::from(*tb) + it * f64::from(*nb),
+        );
+        let fmt = crate::js_dom_bridge::computed_style::format_num;
+        return Some(format!(
+            "drop-shadow({} {} {} {})",
+            fmt_color(c),
+            fmt(x, "px"),
+            fmt(y, "px"),
+            fmt(b, "px")
+        ));
+    }
+    None
 }
 
 /// 单个属性单步 CSS Values 4 accumulation 操作（iterationComposite accumulate）。

@@ -951,6 +951,17 @@ pub(crate) fn canonicalize(prop: &str, raw: &str, base: &ComputedStyle, sibling:
     if matches!(prop, "width" | "height") && super::computed_style_cache::is_foldable_sizing_keyword(raw) {
         return Some(raw.trim().to_ascii_lowercase());
     }
+    // line-height 百分比按字体大小折算为 px（gCS used-value 串化；WPT 迭代累计页
+    // lineHeight() 读取 px 或单位数，不再以百分比数值放大）。
+    if prop.eq_ignore_ascii_case("line-height")
+        && let Some(v) = raw.trim().strip_suffix('%').and_then(|n| n.trim().parse::<f64>().ok())
+    {
+        let fs = match &base.font_size {
+            zero_css_parser::values::LengthValue::Px(v) => f64::from(*v),
+            _ => 16.0,
+        };
+        return Some(super::computed_style::format_num(fs * v / 100.0, "px"));
+    }
     if prop == "align-content" {
         return Some(raw.trim().to_ascii_lowercase());
     }
