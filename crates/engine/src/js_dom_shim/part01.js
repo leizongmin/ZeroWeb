@@ -12772,14 +12772,21 @@
                 _refUrl = _refParsed.href;
               } catch (_eRefUrl) {}
             }
-            var _tgtCross = _zwUrlOrigin(url) !== _zwUrlOrigin(_zwFrameSrc36 || _zwClientHref);
+            // Worklets 模块图 descendant 请求：referrer 源是导入方模块 URL
+            //（init.referrer 已解析到 _refUrl），same-origin 跨源判定与 origin
+            // 序列化须以该源为准，而非文档 client href。普通 fetch 维持旧源。
+            // https://w3c.github.io/webappsec-referrer-policy/#determine-request's-referrer
+            var _zwRefPolicyBase = (init && init.__zwWorkletFetch)
+              ? (_refUrl || _zwFrameSrc36 || _zwClientHref)
+              : (_zwFrameSrc36 || _zwClientHref);
+            var _tgtCross = _zwUrlOrigin(url) !== _zwUrlOrigin(_zwRefPolicyBase);
             // origin-only 用真实 scheme origin（spec 序列化 referrerOrigin =
             // location.origin + '/'，header-referrer-origin.html 等 https 断言面
             // page-state-compat M2 beacon 先行同形；刀⑤残面勘根 2026-12-10 统一
             // fetch 通道——M4-S25 lenient 宽化在 net-api M2-S3b http 页锚下本为
             // no-op，referrer gen https 页锚（wpt.test 无端口）断言 `self.origin
             // + '/'` 即真值本身）。
-            var _originOnly = _zwUrlOrigin(_zwFrameSrc36 || _zwClientHref) + '/';
+            var _originOnly = _zwUrlOrigin(_zwRefPolicyBase) + '/';
             _zwRefOut = _zwReferrerPolicyOut(_refPolicy, _refUrl, _tgtCross, _originOnly,
               _zwRefIsDowngrade, _zwBeaconPolicy != null);
             if (_zwRefOut && !_zwHasHeader(headersWire, 'referer')) {

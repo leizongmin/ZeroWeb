@@ -3075,6 +3075,13 @@ fetch-wpt-background-fetch:
 testharness-background-fetch: target-disk-guard fetch-wpt-background-fetch target/test-guard zero-wpt-runner-release
 	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-background-fetch $(if $(FILTER),$(FILTER),)
 
+# W3C Worklets（worklets/ 语料，CSS.animationWorklet/layoutWorklet/paintWorklet 与 audioWorklet）。
+fetch-wpt-worklets:
+	bash tests/wpt-runner/scripts/fetch-worklets-subset.sh
+
+testharness-worklets: target-disk-guard fetch-wpt-worklets target/test-guard zero-wpt-runner-release
+	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-worklets $(if $(FILTER),$(FILTER),)
+
 # W3C WebVTT（webvtt/ API/解析测试 + VTTRegion/VTTCue）。
 fetch-wpt-webvtt:
 	bash tests/wpt-runner/scripts/fetch-webvtt-subset.sh

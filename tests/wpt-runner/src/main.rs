@@ -72,6 +72,7 @@ mod testharness_webusb;
 mod testharness_webvtt;
 mod testharness_webxr;
 mod testharness_workers;
+mod testharness_worklets;
 mod testharness_xhtml_syntax;
 mod wpt_file_loader;
 mod ws_fixture;
@@ -794,6 +795,9 @@ fn run_main() {
         }),
         "testharness-background-fetch" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_background_fetch::run_background_fetch_cases(wpt_root, filter)
+        }),
+        "testharness-worklets" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_worklets::run_worklets_cases(wpt_root, filter)
         }),
         "testharness-web-based-payment-handler" => {
             run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {

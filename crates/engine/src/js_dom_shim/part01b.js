@@ -1792,7 +1792,23 @@
         opener: globalThis,
         closed: false,
         name: _zwTargetName,
-        close: function () { this.closed = true; },
+        close: function () {
+          this.closed = true;
+          // Close 解除伴生窗口的 Service Worker client 观察（Worklets SW 拦截
+          // 测试连续注册同 scope 时，残留 controlled client 使旧 active 滞留
+          // unregistered_active，后续安装冲突变 redundant）。
+          try {
+            var _zwCloseK = _zwAuxKey;
+            if (_zwCloseK == null && _zwIsNamed && globalThis.__zwAuxOpenByName
+                && Object.prototype.hasOwnProperty.call(globalThis.__zwAuxOpenByName, _zwTargetName)
+                && globalThis.__zwAuxOpenByName[_zwTargetName]) {
+              _zwCloseK = globalThis.__zwAuxOpenByName[_zwTargetName].key;
+            }
+            if (_zwCloseK != null && typeof _zwRemoveIframeWindowClient === 'function') {
+              _zwRemoveIframeWindowClient(_zwCloseK);
+            }
+          } catch (_eCloseRm) {}
+        },
         // 刀xo-auxstub（wptfyi-network auxiliary-blank-document 簇）：stop() 中止
         // 在途 aux entry 装载——transient about:blank 面（案 2/3：open(url) 后
         // stop，documentURI 恒 about:blank）。置 entry.stopped → finish 管线早退
@@ -1937,7 +1953,50 @@
             });
           } catch (_eK188g) {}
         });
+      var _zwOpenEntryAux = function () {
+        try {
+          var _auxK = _zwAuxKey;
+          if (_auxK == null && _zwIsNamed && globalThis.__zwAuxOpenByName
+              && Object.prototype.hasOwnProperty.call(globalThis.__zwAuxOpenByName, _zwTargetName)
+              && globalThis.__zwAuxOpenByName[_zwTargetName]) {
+            _auxK = globalThis.__zwAuxOpenByName[_zwTargetName].key;
+          }
+          if (_auxK != null && typeof _iframeDocCache !== 'undefined' && _iframeDocCache[_auxK]) {
+            return _iframeDocCache[_auxK];
+          }
+        } catch (_eAuxEnt) {}
+        return null;
+      };
       try { _zwOpenDoc.defaultView = _zwOpenWin; } catch (_eOpenDv) {}
+      // Companion window forwarding面（Worklets CSP/referrer/SW 测试的 opener 侧
+      // win.postMessage 与 win.navigator 访问）：装载 entry 的帧窗已就绪时把
+      // postMessage 转发到该帧窗（触发帧页 handler），navigator 读帧窗对象；
+      // 未装载回落自身/主窗。
+      // https://html.spec.whatwg.org/multipage/window-object.html#window-open-steps
+      try {
+        var _zwCompanionPost = function postMessage(message, targetOrigin, transfer) {
+          var entry = _zwOpenEntryAux();
+          if (entry && entry.win && typeof entry.win.postMessage === 'function') {
+            return entry.win.postMessage.apply(entry.win, arguments);
+          }
+          return undefined;
+        };
+        try {
+          Object.defineProperty(_zwCompanionPost, 'name', { value: 'postMessage', configurable: true });
+          Object.defineProperty(_zwCompanionPost, 'length', { value: 1, configurable: true });
+        } catch (_eCpMeta) {}
+        _zwOpenWin.postMessage = _zwCompanionPost;
+      } catch (_eCompanionPm) {}
+      try {
+        Object.defineProperty(_zwOpenWin, 'navigator', {
+          configurable: true, enumerable: true,
+          get: function () {
+            var entry = _zwOpenEntryAux();
+            if (entry && entry.win && entry.win.navigator) return entry.win.navigator;
+            return globalThis.navigator;
+          }
+        });
+      } catch (_eCompanionNav) {}
       // 刀xo-auxstub（wptfyi-network auxiliary-blank-document 簇）：stub doc 印
       //（part03 body 站 img settle 臂唯一门——普通 inert/detached doc 零触碰）
       // ＋companion fetch 委托（_zwFrameImgSrcLoad 工厂管线 win.fetch 面——

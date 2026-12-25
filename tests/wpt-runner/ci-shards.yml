@@ -816,6 +816,13 @@ shards:
     fetch: "fetch-wpt-background-fetch"
     fetch_scripts: ""
     time_limit: 900
+  # 2026-12-25：W3C Worklets（worklets/ 22 文件；CSS.animation/layout/paintWorklet +
+  # OfflineAudioContext.audioWorklet 的 addModule/credentials/CSP/referrer/SW 拦截）。
+  - name: worklets
+    suites: "worklets"
+    fetch: "fetch-wpt-worklets"
+    fetch_scripts: ""
+    time_limit: 900
   # 2026-12-24：W3C WebVTT（webvtt/ API/解析 74 测试页，251 子测分母）。
   - name: webvtt
     suites: "webvtt"

@@ -41,6 +41,7 @@ mod misc;
 mod range_endpoints;
 mod security_features;
 mod site;
+mod worklets;
 mod xhr;
 mod xhr_endpoints;
 use cookies_net::*;
@@ -58,6 +59,7 @@ use misc::*;
 use range_endpoints::*;
 use security_features::*;
 use site::*;
+use worklets::*;
 use xhr::*;
 use xhr_endpoints::*;
 // 刀nosniff-corp：script 分表 js.py/worker.py 臂共用的 body 派生与图片解码
@@ -1119,6 +1121,20 @@ fn py_routes() -> &'static [PyRoute] {
                 "html/browsers/browsing-the-web/navigating-across-documents/refresh/resources/refresh-with-svg.py",
             ]),
             handle: route_refresh_subresource_py,
+        },
+        // Worklets 端点族（worklets/resources/*.py；addModule 模块 fetch 的
+        // 凭据/CORS/referrer 判据面）。
+        PyRoute {
+            matches: PyRouteMatch::Exact("worklets/resources/set-cookie.py"),
+            handle: route_worklets_set_cookie_py,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("worklets/resources/credentials.py"),
+            handle: route_worklets_credentials_py,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("worklets/resources/referrer-checker.py"),
+            handle: route_worklets_referrer_checker_py,
         },
     ]
 }

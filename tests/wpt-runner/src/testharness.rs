@@ -5838,6 +5838,13 @@ fn metadata_case_uses_ported_origin(case_name: &str) -> bool {
     case_name.starts_with("fetch/metadata/") && case_name.contains(".https.")
 }
 
+/// Worklets `.https.` 页锚端口化 wpt.test:8444——页 origin 与 get_host_info
+/// HTTPS_ORIGIN / HTTPS_REMOTE_ORIGIN 的 {{ports[https][0]}} 替换值（8444）同口，
+/// 同源 credentials → cookie 附加与 cross-origin CORS 判据才成立。
+fn worklets_case_uses_ported_origin(case_name: &str) -> bool {
+    case_name.starts_with("worklets/")
+}
+
 /// 刀105（wptfyi-html Origin.from）：html/browsers/origin/api 页锚 http :8000——
 /// 上游 wptserve 形态下页面 origin 与 get_host_info().ORIGIN（http://{{host}}:
 /// {{ports[http][0]}} 替换值 http://wpt.test:8000）全等；runner 默认锚
@@ -7870,7 +7877,9 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
     // wptfyi-network DC-2 分片一：gen 生成簇页锚端口化 wpt.test:8444（谓词注释见
     // security_gen_case_uses_ported_origin——'self' 策略与 same-origin 子资源
     // {{ports[https][0]}} 替换值同口）。
-    let page_authority = if navigation_case_uses_ported_origin(case_name) {
+    let page_authority = if worklets_case_uses_ported_origin(case_name) {
+        "wpt.test:8444"
+    } else if navigation_case_uses_ported_origin(case_name) {
         "wpt.test:9443"
     } else if navigator_protocol_case_uses_ported_origin(case_name) {
         // 刀k294：protocol.https.html 端口化（谓词注释见
@@ -10459,7 +10468,12 @@ fn service_worker_fixture_path(src: &str) -> Result<(&str, &str), String> {
             .find('/')
             .ok_or_else(|| format!("Service Worker script URL has no path: {src}"))?;
         let authority = &after_scheme[..path_index];
-        if scheme != "https" || !matches!(authority, "wpt.test" | "www1.wpt.test" | "www1.wpt.test:8444") {
+        if scheme != "https"
+            || !matches!(
+                authority,
+                "wpt.test" | "wpt.test:8444" | "www1.wpt.test" | "www1.wpt.test:8444"
+            )
+        {
             return Err(format!(
                 "external Service Worker fixture origin is not available: {src}"
             ));
