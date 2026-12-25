@@ -883,7 +883,9 @@ shards:
     suites: "scroll-animations"
     fetch: "fetch-wpt-scroll-animations"
     fetch_scripts: ""
-    filter: "scroll-timelines/|view-timelines/"
+    # animation-trigger/（55 文件/980 子测）现有 shim 已可过 224 子测（2026-12-26 本地实跑），
+    # 与既有 timelines 过滤同 shard 纳账；css/ 其余文件耗时过长暂不放开。
+    filter: "scroll-timelines/|view-timelines/|animation-trigger/"
     result_tag: timelines
     time_limit: 1800
   # 2026-12-24：W3C WebXR Device API（webxr/ 184 文件，1,371 子测分母；navigator.xr +
