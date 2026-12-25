@@ -26,6 +26,8 @@ pub enum TimingFunctionValue {
     StepEnd,
     /// steps(n, position)。
     Steps(i32, Option<StepPosition>),
+    /// linear() easing function stops as normalized (input, output) pairs.
+    LinearEasing(Vec<(f64, f64)>),
 }
 
 /// steps() 的位置参数。
@@ -353,6 +355,79 @@ pub fn parse_timing_function(value: &str) -> Option<TimingFunctionValue> {
         }
         _ => None,
     }
+}
+
+/// Parse a CSS Easing 2 `linear(...)` timing function. Stops are output
+/// numbers with an optional input percentage; missing inputs are distributed
+/// evenly between surrounding explicit positions (defaults 0% and 100%).
+pub fn parse_linear_timing_function(value: &str) -> Option<TimingFunctionValue> {
+    let lower = value.trim().to_ascii_lowercase();
+    let inner = extract_parens_content(&lower, "linear")?;
+    let parts = split_top_level_comma_args(inner)?;
+    if parts.len() < 2 {
+        return None;
+    }
+    let mut raw: Vec<(f64, Option<f64>)> = Vec::with_capacity(parts.len());
+    for part in parts {
+        let toks: Vec<&str> = part.split_whitespace().collect();
+        if toks.is_empty() || toks.len() > 2 {
+            return None;
+        }
+        let out = parse_finite_number_math(toks[0], None, None)?;
+        if !out.is_finite() {
+            return None;
+        }
+        let mut inp: Option<f64> = None;
+        if toks.len() == 2 {
+            let pct = toks[1].strip_suffix('%')?;
+            let pv = parse_finite_number_math(pct, None, None)?;
+            if !pv.is_finite() || !(0.0..=100.0).contains(&pv) {
+                return None;
+            }
+            inp = Some(pv / 100.0);
+        }
+        raw.push((out, inp));
+    }
+    let n = raw.len();
+    let mut stops: Vec<(f64, f64)> = raw.iter().map(|(o, p)| (*o, p.unwrap_or(f64::NAN))).collect();
+    if stops[0].1.is_nan() {
+        stops[0].1 = 0.0;
+    }
+    if stops[n - 1].1.is_nan() {
+        stops[n - 1].1 = 1.0;
+    }
+    let mut i = 1;
+    while i < n - 1 {
+        if !stops[i].1.is_nan() {
+            i += 1;
+            continue;
+        }
+        let start_i = i - 1;
+        let mut j = i;
+        while j < n && stops[j].1.is_nan() {
+            j += 1;
+        }
+        let p0 = stops[start_i].1;
+        let p1 = stops[j].1;
+        if p1 + 1e-12 < p0 {
+            return None;
+        }
+        let count = (j - start_i) as f64;
+        for (k, stop) in stops.iter_mut().enumerate().take(j).skip(i) {
+            stop.1 = p0 + (p1 - p0) * ((k - start_i) as f64) / count;
+        }
+        i = j;
+    }
+    for (idx, (out, inp)) in stops.iter().enumerate() {
+        if !out.is_finite() || !inp.is_finite() {
+            return None;
+        }
+        if idx > 0 && stops[idx].1 + 1e-12 < stops[idx - 1].1 {
+            return None;
+        }
+    }
+    let stops: Vec<(f64, f64)> = stops.into_iter().map(|(out, inp)| (inp, out)).collect();
+    Some(TimingFunctionValue::LinearEasing(stops))
 }
 
 /// 解析 steps() 位置参数。

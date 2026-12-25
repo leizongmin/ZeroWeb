@@ -306,6 +306,30 @@ pub fn apply_timing_function(t: f64, tf: &TimingFunctionValue) -> f64 {
             }
         }
         TimingFunctionValue::CubicBezier(x1, y1, x2, y2) => cubic_bezier(t, *x1, *y1, *x2, *y2),
+        TimingFunctionValue::LinearEasing(stops) => {
+            if stops.is_empty() {
+                return t;
+            }
+            let first = stops[0];
+            if t <= first.0 {
+                return first.1;
+            }
+            let last = *stops.last().unwrap();
+            if t >= last.0 {
+                return last.1;
+            }
+            for pair in stops.windows(2) {
+                let (x0, y0) = pair[0];
+                let (x1, y1) = pair[1];
+                if t >= x0 && t <= x1 {
+                    if (x1 - x0).abs() < 1e-12 {
+                        return y1;
+                    }
+                    return y0 + (y1 - y0) * (t - x0) / (x1 - x0);
+                }
+            }
+            last.1
+        }
         TimingFunctionValue::Steps(n, pos) => {
             // css-easing-1 §step-easing-functions：start/jump-start 越点取步进
             // 上包络（ceil），end/jump-end 下包络（floor，缺省语义不变）；
