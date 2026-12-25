@@ -807,3 +807,17 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **等价面证明**：全量 engine lib（4993 tests）OLD/NEW/V2 三态失败集完全一致（116 failed/4875 passed——116 项为协作者 WIP 脏文件 + 环境面基线，与本改动无关）。
 - **结构性结论（诚实）**：bilibili 实测 `ens_cascade_full` 放宽前后均 6 次/535-557ms——**复用在 bilibili 结构性不触发**。根因：字节等价复用要求视图 doc 在 drain 时刻已重放全部 pending；bilibili hydration 写读交错下视图总是滞后（写后未读的 mutation 未进视图 doc）→ outer_html 等价验证恒失败 → 全量兜底。放宽门对「读后即写尽」纪律的页面（视图常新鲜）有效，对 bilibili 无效。
 - **500-700ms 杠杆的真实现路径**（下一阶段，均需 WPT 背书）：①drain 时同步视图——drain 通知携带增量，视图 doc 补齐滞后 mutation 后即满足等价（跨线程消息面）；②语义 diff 替代字节等价（DOM 结构 hash 比对，容忍序列化伪差）；③compute_styles_for_doc_full 增量化（全量级联 97ms/次本体削减）。
+
+## 追加：fix① loadMs 同批回退对照 A/B——仪器级 260ms 节省不可分辨（2026-12-26）
+
+- **方法**：二进制级回退对照（同批交错，fix① 三文件 checkout 到 `379e7037e~1` 态重建 vs HEAD 态重建，各 3 窗，同机同时段）。
+- **结果**：OLD（pre-fix①）5871/5794/5447 中位 5794ms；NEW（fix①）5818/5753/5384 中位 5753ms——delta **-41ms，远小于仪器级 260ms 节省，散布带内不可分辨**。
+- **预期校准（重要方法论结论）**：worker CPU 份额节省 ≠ loadMs wall-clock 收敛。hitfill 260ms 节省发生在 2 次 miss 的 worker 处理时间，不在 load 关键路径 wall-clock 上——**load 窗 ~3.9s 的主体是页面 JS 串行执行链上的 wire 调用延迟累积（225k 次 round-trip latency），非 CPU 吞吐**。后续优化以「降低串行链单调用延迟」为准绳（per-call latency vs 批量吞吐），CPU 份额指标仅作次要参考。
+- **推论**：view_ensure/gCS/query 的 per-call 延迟削减（如 view_ensure 2.2ms/次的级联延迟）比总量份额更贴近 loadMs 收敛；批量组包/流水线化（ amortize round-trip ）是结构方向。
+
+## 追加：drain-site 视图同步设计分析（下一大项施工图，未实施）（2026-12-26）
+
+- **drain 架构事实**（callbacks.rs 711-759）：队列 append-only 全史 + `MUT_APPLIED_CURSOR` 脚本间推进（发布点=run_page_scripts/execute_script_with_dom/dispatch_dom_event_inner 等）+ `bump_mut_drain_gen` drain 站点递增（渲染进程 js_worker/user_actions/apply_recorded_mutations）。**drain 与视图槽同线程**（worker）——同步无需跨线程消息（原设想修正）。
+- **同步可行性**：drain 站点时视图槽若活跃，重放 `queue[slot_v..applied]`（已 drain 未进视图的滞后段）+ 增量级联 + 槽键更新（v→applied, g→新 drain_gen）→ 视图 doc == renderer DOM → 次读 same_html 字节等价通过 → 增量重放+增量级联（97ms 全量重建消除）。
+- **复杂度雷区（本会话不施工的原因）**：①drain 后快照 html **异步发布**（re-render 后 SetDomSnapshot）——发布窗内读见旧 html + 新 drain_gen，全量重建路径 parse(旧 html)+重放 [applied..len) 的窗簿记与同步后的槽键交互需重验；②队列 clear+regrow 形态（load_html/脚本边界）与 append-only 形态的分支语义；③s168/s402/刀75/baidu3 既有修复面密集——baidu3 两测试在当前脏树基线即失败（协作者 WIP），须干净树+WPT 循环验证。
+- **施工清单（下会话）**：①干净树采 baidu3/drain 域测试基线；②`sync_view_slot_at_drain` 实装于 bump_mut_drain_gen 权威站点清单；③发布窗语义验证（同批回退对照）；④bilibili 探针复测 ens_cascade_full 归零 + loadMs 多窗。
