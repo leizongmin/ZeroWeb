@@ -59,6 +59,19 @@ fn test_scale_rect_scales_origin_and_size() {
     assert_eq!(rect.size.height, 40.0);
 }
 
+/// #342：平台默认后端 — Windows 收敛到 DX12（缺陷 Vulkan 驱动枚举即崩，见
+/// `default_backends` 文档），其余平台保持 `all()`。
+#[serial]
+#[test]
+fn test_default_backends_platform_default() {
+    let expected = if cfg!(target_os = "windows") {
+        wgpu::Backends::DX12
+    } else {
+        wgpu::Backends::all()
+    };
+    assert_eq!(default_backends(), expected);
+}
+
 /// 测试无头模式 GPU 渲染器创建
 #[serial]
 #[test]
