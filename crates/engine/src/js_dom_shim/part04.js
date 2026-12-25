@@ -2539,15 +2539,41 @@
           if (!_r115Entry) {
             var _r115Src = '';
             try { _r115Src = handle ? __zw_get_attr_handle(handle, 'src') : (sel ? __zw_get_attr(sel, 'src') : ''); } catch (_e115s) {}
-            // 刀rptag4：懒建 entry nav flags——动态插入 iframe 的真取回触发点
-            //（_zwStartConnectedIframe _defer 读 contentWindow 经本 getter 首建；
-            // gen top.*/req.* iframe-tag 语料 append 前设 src、插入臂不重载——
-            // probe1 实证空 flags 臂 document.referrer 恒全父 URL）。非网络目标
-            // helper 返 null → `{}` 保既有语义零漂移。
-            _r115Entry = _zwLoadIframeEntry(key, _r115Src,
-              (typeof globalThis.__zwMainNavFlags === 'function' && globalThis.__zwMainNavFlags(sel, handle, null)) || {});
-            _zwRememberIframeEntry(key, handle, sel, _r115Entry);
-            if (_r115Entry.url) _r115Entry.history = [_r115Entry.url];
+            // A lazy iframe stays on its initial about:blank document until it is
+            // loaded; dynamic insertion likewise exposes the initial document
+            // before the deferred navigation starts.
+            // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#attr-iframe-loading
+            var _r115Lazy = false;
+            try {
+              var _r115LoadAttr = handle
+                ? __zw_get_attr_handle(handle, 'loading')
+                : ((typeof __zw_get_attr_lw === 'function' && sel) ? __zw_get_attr_lw(sel, 'loading')
+                  : (sel && typeof __zw_get_attr === 'function' ? __zw_get_attr(sel, 'loading') : ''));
+              _r115Lazy = String(_r115LoadAttr || '').toLowerCase() === 'lazy';
+            } catch (_e115Lz) { _r115Lazy = false; }
+            var _r115ElProxy = null;
+            try { _r115ElProxy = _proxyCache[key] || null; } catch (_e115Px) {}
+            var _r115PendingInit = false;
+            try { _r115PendingInit = !!(_r115ElProxy && _r115ElProxy.__zwInitialBlankPending) || (_r115Lazy && !!_r115Src); } catch (_e115Pi) {}
+            if (_r115PendingInit) {
+              var _r115InitFlags = {};
+              try {
+                _r115InitFlags = (typeof globalThis.__zwMainNavFlags === 'function'
+                  && globalThis.__zwMainNavFlags(sel, handle, null)) || {};
+              } catch (_e115If) { _r115InitFlags = {}; }
+              try { _r115InitFlags.__zwFrameEl = _r115ElProxy; } catch (_e115Ife) {}
+              _r115Entry = _zwMakeInitialIframeEntry(key, handle, sel, _r115InitFlags);
+            } else {
+              // 刀rptag4：懒建 entry nav flags——动态插入 iframe 的真取回触发点
+              //（_zwStartConnectedIframe _defer 读 contentWindow 经本 getter 首建；
+              // gen top.*/req.* iframe-tag 语料 append 前设 src、插入臂不重载——
+              // probe1 实证空 flags 臂 document.referrer 恒全父 URL）。非网络目标
+              // helper 返 null → `{}` 保既有语义零漂移。
+              _r115Entry = _zwLoadIframeEntry(key, _r115Src,
+                (typeof globalThis.__zwMainNavFlags === 'function' && globalThis.__zwMainNavFlags(sel, handle, null)) || {});
+              _zwRememberIframeEntry(key, handle, sel, _r115Entry);
+              if (_r115Entry.url) _r115Entry.history = [_r115Entry.url];
+            }
           }
           if (_r115Entry && _r115Entry.state === 'loading' && _r115Entry.pendingId &&
               typeof __zw_drain_async_iframe === 'function') {

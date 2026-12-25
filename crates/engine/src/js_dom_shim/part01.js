@@ -9679,6 +9679,28 @@
     }
     entry.doc = _zwMakeIframeDoc('html', '');
   }
+  // HTML initial about:blank document for a newly inserted iframe before its
+  // asynchronous navigation starts. It is the active document until the
+  // deferred navigation replaces it (and marks the initial window superseded).
+  // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#process-the-iframe-attributes
+  // https://html.spec.whatwg.org/multipage/document-lifecycle.html#is-initial-about:blank
+  function _zwMakeInitialIframeEntry(frameKey, handle, sel, flags) {
+    var entry = {
+      doc: null, win: null, state: 'loading', history: ['about:blank'],
+      flags: _zwIframeSandboxFlags(frameKey, flags || {}), url: 'about:blank',
+      _zwInitialPending: true
+    };
+    _zwRememberIframeEntry(frameKey, handle, sel, entry);
+    var doc = _zwMakeIframeDoc('html', '');
+    try { doc._zwURL = 'about:blank'; } catch (_eIabU) {}
+    try { doc._zwOwnerFrameKey = String(frameKey || ''); } catch (_eIabOk) {}
+    var win = _zwMakeIframeWin(doc, frameKey, entry.flags || {});
+    try { if (doc.__r115SetWin) doc.__r115SetWin(win); } catch (_eIabW) {}
+    try { if (win.customElements) doc._zwCERegistry = win.customElements; } catch (_eIabCe) {}
+    entry.doc = doc;
+    entry.win = win;
+    return entry;
+  }
   // navigation-compat M3-S7：嵌套 iframe src 按**所在文档** URL 解析（spec
   // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#process-the-iframe-attributes
   // ——parse a url against the iframe element's node document；主文档版
@@ -9911,7 +9933,10 @@
     // Document（content_document_changes_only_after_load_matures 的同步断言面
     // ——成熟翻转与元素 load 派发同批次延后，见下 settle）。
     var _zwPrevServed = previous && previous !== entry;
-    if (_zwPrevServed && previous.doc) entry.servedDoc = previous.doc;
+    // An initial about:blank document is not a committed document; navigating
+    // an iframe away from it exposes the new document immediately.
+    // https://html.spec.whatwg.org/multipage/document-lifecycle.html#is-initial-about:blank
+    if (_zwPrevServed && previous.doc && !previous._zwInitialPending) entry.servedDoc = previous.doc;
     entry.history = previous && previous.history ? previous.history.slice() : [];
     // navigation-compat M3-S4：replace-before-load（spec
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigate
@@ -9999,12 +10024,41 @@
     // frame insertion steps——插入已连接树即建 navigable + process the frame
     // attributes，about:blank 初始插入派 load）。
     if (_stTagUp !== 'IFRAME' && _stTagUp !== 'FRAME') return;
+    // The document starts as the initial about:blank until the deferred
+    // navigation below starts.
+    // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#process-the-iframe-attributes
+    try {
+      var _zwIcHasNav = !!(frame.getAttribute('src') || (frame.hasAttribute && frame.hasAttribute('srcdoc')));
+      if (_zwIcHasNav) frame.__zwInitialBlankPending = true;
+    } catch (_eIcNav) {}
     // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-iframe-element
     // Dynamic insertion of a connected iframe starts navigation asynchronously.
     _defer(function() {
       var frameKey = frame.__zwHandle ? _elKey(null, frame.__zwHandle) : _elKey(frame.__zwSelector || null, null);
       try { frame.contentWindow; } catch (_eIframeStart) {}
       var entry = frameKey ? _zwLookupIframeEntry(frameKey, frame.__zwHandle, frame.__zwSelector) : null;
+      if (entry && entry._zwInitialPending) {
+        try { frame.__zwInitialBlankPending = false; } catch (_eIcClr) {}
+        var _zwIcSrc = '';
+        try {
+          _zwIcSrc = frame.__zwHandle
+            ? __zw_get_attr_handle(frame.__zwHandle, 'src')
+            : ((typeof __zw_get_attr_lw === 'function' && frame.__zwSelector)
+              ? __zw_get_attr_lw(frame.__zwSelector, 'src')
+              : String(frame.getAttribute('src') || ''));
+        } catch (_eIcSrc) { _zwIcSrc = ''; }
+        var _zwIcFlags = {};
+        try {
+          _zwIcFlags = (typeof globalThis.__zwMainNavFlags === 'function'
+            && globalThis.__zwMainNavFlags(frame.__zwSelector || null, frame.__zwHandle || null, null)) || {};
+        } catch (_eIcFl) { _zwIcFlags = {}; }
+        try { _zwIcFlags.__zwFrameEl = frame; } catch (_eIcFe) {}
+        try {
+          entry = _zwLoadIframeEntry(frameKey, _zwIcSrc, _zwIcFlags);
+          try { entry._zwFrameEl = frame; } catch (_eIcEl) {}
+          try { if (!frame.__zwHandle && !frame.__zwSelector) frame.__zwNestedEntry = entry; } catch (_eIcPl) {}
+        } catch (_eIcLd) {}
+      }
       if (entry && entry._zwFrameElementLoadQueued) return;
       if (entry) entry._zwFrameElementLoadQueued = true;
       _zwWhenIframeEntrySettled(frameKey, entry, function() {
