@@ -1261,6 +1261,20 @@ pub(crate) fn dispatch(
         }
     }
 
+    // WPT `web-animations/resources/xhr-doc.py` 是 wptserve 动态 HTML 端点：
+    // 静态文件内容是 Python handler 源码，不能作为 XHR document 响应；按 handler
+    // 语义返回固定 HTML 文档。
+    if clean == "web-animations/resources/xhr-doc.py" {
+        let body = "<!doctype html><div id=test></div>";
+        return Ok(zero_engine::fetch_bridge::FetchResponse {
+            status: 200,
+            status_text: "OK".to_string(),
+            headers: vec![("content-type".into(), "text/html;charset=utf-8".into())],
+            body: body.to_string(),
+            body_bytes: Some(body.as_bytes().to_vec()),
+        });
+    }
+
     match std::fs::read(root.join(clean)) {
         Ok(bytes) => {
             // 刀fsmall：`.asis` 裸响应（wptserve 原样回读裸 HTTP 字节）→ H1 解析

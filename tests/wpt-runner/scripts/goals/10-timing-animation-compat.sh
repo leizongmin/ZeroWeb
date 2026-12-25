@@ -92,6 +92,7 @@ ANY_JS=(
   "performance-timeline/idlharness.any.js"
   "user-timing/idlharness.any.js"
   "web-animations/idlharness.window.js"
+  "web-animations/resources/xhr-doc.py"
 )
 echo "== fetch .any.js window 变体 + /resources/ 依赖（${#ANY_JS[@]} 文件）=="
 for f in "${ANY_JS[@]}"; do
