@@ -2,6 +2,7 @@
 // 反射面：字符串（flag8）/boolean（flag16）/数字（flag32 简化字符串存取挂账）；
 // mode 2 只读（getter only）；复杂成员（mode 0/2 collections）跳过挂账。
 // 基座取 __jhdExpose.JhdElement（kernel 先装载）。
+globalThis.__jhdIfacesStart = 1;
 (function () {
   'use strict';
   var E = globalThis.__jhdExpose && globalThis.__jhdExpose.JhdElement;
@@ -43,10 +44,21 @@
     var ifn2 = IFACE_DEFS[tag2].iface;
     __ct.set(tag2, __ctorByName.get(ifn2) || E);
   }
-  globalThis.__jhdIfaceCtor = function (tag) {
+  // 全局暴露门控（RFC §5.5）：flip 形态才覆盖 shim 接口全局（装载顺序竞争——
+  // kernel 先于 shim 装载，无门控时 shim 后装覆盖 JHD 接口类 → instanceof 全
+  // miss）；影子模式经 __jhdExpose.IfaceCtor/ifaces 访问（对照面）。
+  if (globalThis.__ZW_JHD_FLIP === 1) {
+    globalThis.__jhdIfaceCtor = function (tag) {
+      return __ct.get(String(tag).toLowerCase()) || E;
+    };
+    ["HTMLDivElement","HTMLSpanElement","HTMLImageElement","HTMLInputElement","HTMLAnchorElement","HTMLBodyElement","HTMLCanvasElement","HTMLFormElement","HTMLTableElement","HTMLScriptElement"].forEach(function (n) {
+      globalThis[n] = __ctorByName.get(n) || E;
+    });
+  }
+  // 两模式统一 expose 面（kernel create 路径 / 影子对照均经此访问）
+  globalThis.__jhdExpose.IfaceCtor = function (tag) {
     return __ct.get(String(tag).toLowerCase()) || E;
   };
-  ["HTMLDivElement","HTMLSpanElement","HTMLImageElement","HTMLInputElement","HTMLAnchorElement","HTMLBodyElement","HTMLCanvasElement","HTMLFormElement","HTMLTableElement","HTMLScriptElement"].forEach(function (n) {
-    globalThis[n] = __ctorByName.get(n) || E;
-  });
+  globalThis.__jhdExpose.ifaces = __ct;
+globalThis.__jhdIfacesDone = 1;
 })();

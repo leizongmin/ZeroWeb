@@ -345,7 +345,7 @@
         el.localName = name;
       } else {
         // D9 接口层：tag → 具体 interface class（instanceof HTMLDivElement 等语义）
-        var IfaceCtor = (typeof __jhdIfaceCtor === 'function') ? __jhdIfaceCtor(name) : null;
+        var IfaceCtor = (typeof globalThis.__jhdExpose !== 'undefined' && globalThis.__jhdExpose.IfaceCtor) ? globalThis.__jhdExpose.IfaceCtor(name) : null;
         el = IfaceCtor ? new IfaceCtor(name) : new JhdElement(name);
       }
       // D1 双树物化：host CreateElement 同步记账（队列 FIFO 保序，drain apply 按
@@ -813,7 +813,10 @@
       return c;
     }
     if (e.k !== 'E') return null; // P1：DOCTYPE/其余跳过
-    var el = new JhdElement(e.tag);
+    var el;
+    // D9 接口层：bootstrap 物化同 createElement——tag 映射实例化（instanceof 面）
+    var IfaceCtor = (typeof globalThis.__jhdExpose !== 'undefined' && globalThis.__jhdExpose.IfaceCtor) ? globalThis.__jhdExpose.IfaceCtor(e.tag) : null;
+    el = IfaceCtor ? new IfaceCtor(e.tag) : new JhdElement(e.tag);
     el._link(parent);
     var attrs = e.attrs || [];
     for (var i = 0; i < attrs.length; i++) {
@@ -849,7 +852,7 @@
     el.lastChild = cs.length ? cs[cs.length - 1] : null;
   }
 
-  globalThis.__jhdBootstrap = function (htmlText) {
+  globalThis.__jhdBootstrap = function (htmlText, exposeDoc) {
     var deep = JSON.parse(__zw_parse_html_document_deep(htmlText, '1'));
     var doc = new JhdDocument();
     doc.ownerDocument = doc;
@@ -868,7 +871,10 @@
     }
     reselSubtree(doc);
     reindexId(doc);
-    globalThis.document = doc;
+    // RFC §5.5 影子并存 vs flip：exposeDoc=false（真页影子模式，shim document
+    // 照常——kernel/shim 全局竞争根因修复，影子对照经 __jhdDoc() 访问器）不覆
+    // 盖页面 document；钉测默认暴露；flip 形态（__ZW_JHD_FLIP=1）必暴露。
+    if (exposeDoc !== false || globalThis.__ZW_JHD_FLIP === 1) globalThis.document = doc;
     return doc;
   };
 
@@ -1443,6 +1449,8 @@
   // 影子装载入口（RFC §5.5 迁移期并存形态）：host 快照 → JHD 树。
   globalThis.__jhdBootstrapFromHost = function () {
     if (typeof __zw_jhd_snapshot_html !== 'function') return null;
-    return __jhdBootstrap(__zw_jhd_snapshot_html());
+    // 影子模式（真页并存）：exposeDoc=false——shim document 照常，JHD 影子对照
+    return __jhdBootstrap(__zw_jhd_snapshot_html(), false);
   };
+globalThis.__jhdKernelDone = 1;
 })();

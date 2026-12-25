@@ -580,8 +580,11 @@ fn test_jhd_p4_d9_iface_layer() {
              var img = d.createElement('img'); \
              var input = d.createElement('input'); \
              var a = d.createElement('a'); \
-             globalThis.__isDiv = div instanceof HTMLDivElement; \
-             globalThis.__isImg = img instanceof HTMLImageElement; \
+             var IDiv = __jhdExpose.IfaceCtor('div'); \
+             var IImg = __jhdExpose.IfaceCtor('img'); \
+             var IInput = __jhdExpose.IfaceCtor('input'); \
+             globalThis.__isDiv = div instanceof IDiv; \
+             globalThis.__isImg = img instanceof IImg; \
              globalThis.__isHE = div instanceof HTMLElement; \
              img.setAttribute('src', 'x.png'); \
              img.setAttribute('width', '120'); \
@@ -596,7 +599,8 @@ fn test_jhd_p4_d9_iface_layer() {
              var meta = d.createElement('meta'); \
              meta.setAttribute('http-equiv', 'refresh'); \
              globalThis.__metaHE = meta.httpEquiv; \
-             globalThis.__toString = Object.prototype.toString.call(div);",
+             globalThis.__toString = Object.prototype.toString.call(div); \
+             globalThis.__diag = 'isDiv=' + globalThis.__isDiv + ',isImg=' + globalThis.__isImg + ',isHE=' + globalThis.__isHE + ',src=' + globalThis.__imgSrc + ',w=' + globalThis.__imgWidth + ',val=' + globalThis.__inVal + ',dis=' + globalThis.__inDis + ',disAfter=' + globalThis.__inDisAfter + ',metaHE=' + globalThis.__metaHE + ',ts=' + globalThis.__toString;",
         )
         .unwrap();
     assert_eq!(
