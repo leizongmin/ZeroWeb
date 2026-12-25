@@ -12700,7 +12700,24 @@
               //（detached 本地语义零变化）。
               try {
                 var _r4004Add = child.addEventListener, _r4004Rem = child.removeEventListener,
-                    _r4004Dis = child.dispatchEvent, _r4004Clk = child.click;
+                    _r4004Dis = child.dispatchEvent, _r4004Clk = child.click,
+                    _r4004SetA = child.setAttribute, _r4004RmA = child.removeAttribute,
+                    _r4004Rm = child.remove;
+                child.setAttribute = function (name, value) {
+                  var _h = child.__zwHandle;
+                  if (_h) { var _p = _makeProxy(null, _h); if (_p) return _p.setAttribute(name, value); }
+                  return _r4004SetA && _r4004SetA.call(child, name, value);
+                };
+                child.removeAttribute = function (name) {
+                  var _h = child.__zwHandle;
+                  if (_h) { var _p = _makeProxy(null, _h); if (_p) return _p.removeAttribute(name); }
+                  return _r4004RmA && _r4004RmA.call(child, name);
+                };
+                child.remove = function () {
+                  var _h = child.__zwHandle;
+                  if (_h) { var _p = _makeProxy(null, _h); if (_p) return _p.remove(); }
+                  return _r4004Rm && _r4004Rm.call(child);
+                };
                 child.addEventListener = function (type, fn, opts) {
                   var _h = child.__zwHandle;
                   if (_h) { var _p = _makeProxy(null, _h); if (_p) return _p.addEventListener(type, fn, opts); }
