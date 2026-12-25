@@ -3229,7 +3229,6 @@ fn welcome_page_mobile_media_query_fits_411px_viewport() {
     );
 }
 
-
 /// zero:// 协议应保留不被搜索引擎改写。
 #[test]
 fn normalize_url_preserves_zero_scheme() {
