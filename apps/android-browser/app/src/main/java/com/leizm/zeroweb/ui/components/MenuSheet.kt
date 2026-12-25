@@ -22,20 +22,22 @@ import androidx.compose.ui.unit.sp
 import com.leizm.zeroweb.R
 
 /**
- * ⋮ 菜单 sheet 内容（ModalBottomSheet 主体，默认拖拽把手）：新标签页 / 书签 / 历史记录 /
- * 下载内容 / 页面键盘 / 设置（版本号尾注，设计稿 v0.1.0）+ 尾部服务状态行（bootstrap
- * 状态保留可见）。每行命中 ≥48dp（NFR-007）。
+ * ⋮ 菜单 sheet 内容（ModalBottomSheet 主体，默认拖拽把手）：新标签页 / 前进 / 书签 /
+ * 历史记录 / 下载内容 / 页面键盘 / 设置（版本号尾注，设计稿 v0.1.0）+ 尾部服务状态行
+ * （bootstrap 状态保留可见）。每行命中 ≥48dp（NFR-007）。
  */
 @Composable
 fun MenuSheetContent(
     readyServiceCount: Int,
     nativeVersion: String,
     keyboardRequested: Boolean,
+    onGoForward: () -> Unit,
     onNewTab: () -> Unit,
     onOpenBookmarks: () -> Unit,
     onOpenHistory: () -> Unit,
     onOpenDownloads: () -> Unit,
     onToggleKeyboard: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
         MenuRow(
@@ -49,6 +51,20 @@ fun MenuSheetContent(
             },
             label = stringResource(R.string.action_new_tab),
             onClick = onNewTab,
+        )
+        // 前进：桥上无 nativeCanGoForward（无法判可前进态做禁用），恒可点；
+        // 无前进历史时 nativeGoForward 返回 false，无副作用
+        MenuRow(
+            icon = {
+                Icon(
+                    painter = painterResource(R.drawable.ic_arrow_forward),
+                    contentDescription = null, // 装饰性：行文字已含语义
+                    modifier = Modifier.size(22.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            },
+            label = stringResource(R.string.action_forward),
+            onClick = onGoForward,
         )
         MenuRow(
             icon = {
@@ -100,11 +116,12 @@ fun MenuSheetContent(
             ),
             onClick = onToggleKeyboard,
         )
-        // 设置：预留入口（本期无设置页），非交互行，行尾版本号（设计稿尾注）
+        // 设置：进入设置页，行尾版本号（设计稿尾注）
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 48.dp)
+                .clickable(onClick = onOpenSettings)
                 .padding(horizontal = 20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

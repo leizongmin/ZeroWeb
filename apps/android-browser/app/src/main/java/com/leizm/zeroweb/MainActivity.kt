@@ -131,7 +131,9 @@ class MainActivity : ComponentActivity() {
                     keyboardRequested = keyboardRequested,
                     tabThumbnails = tabThumbnails,
                     onNavigate = ::navigate,
+                    onGoForward = ::goForward,
                     onNewTab = ::newTab,
+                    onRestoreClosedTab = ::restoreClosedTab,
                     onSelectTab = ::selectTab,
                     onCloseTab = ::closeTab,
                     onToggleBookmark = ::toggleBookmark,
@@ -255,6 +257,14 @@ class MainActivity : ComponentActivity() {
 
     private fun newTab() {
         if (NativeBridge.nativeNewTab()) refreshBrowserSnapshot()
+    }
+
+    /** 概览「撤销关闭」恢复：以原 URL 新建标签并恢复渲染（不恢复历史栈）。 */
+    private fun restoreClosedTab(url: String) {
+        if (NativeBridge.nativeNewTabWithUrl(url)) {
+            refreshBrowserSnapshot()
+            restoreActiveTabRenderer()
+        }
     }
 
     private fun selectTab(id: Long) {

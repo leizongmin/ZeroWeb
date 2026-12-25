@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -46,14 +47,14 @@ import com.leizm.zeroweb.ui.components.MenuSheetContent
 import com.leizm.zeroweb.ui.components.QuietBottomBar
 import com.leizm.zeroweb.ui.components.UrlInputOverlay
 
-/** 顶层页面状态（FR-007 返回层次：临时层 → 概览/资料页 → 页面后退 → 退出）。 */
-enum class BrowserPage { BROWSE, OVERVIEW, BOOKMARKS, HISTORY, DOWNLOADS }
+/** 顶层页面状态（FR-007 返回层次：临时层 → 概览/资料/设置页 → 页面后退 → 退出）。 */
+enum class BrowserPage { BROWSE, OVERVIEW, BOOKMARKS, HISTORY, DOWNLOADS, SETTINGS }
 
 /**
- * 浏览器主屏（RFC IF-001 方向 A）：浏览页（顶地址药丸 + 内容视口 + 底部条）、标签概览、
- * 书签/历史/下载三页，以及 UrlInputOverlay / MenuSheet 两层临时界面。
- * 系统返回由单个 BackHandler 按「地址输入 > 概览/资料页」优先级处理；MenuSheet 为
- * 独立弹窗窗口，自身消费返回键（onDismissRequest）。
+ * 浏览器主屏（RFC IF-001 方向 A）：浏览页（顶地址药丸 + 内容视口 + 底部条）、标签概览
+ * （内联搜索 + 关闭撤销）、书签/历史/下载三页、设置页，以及 UrlInputOverlay / MenuSheet
+ * 两层临时界面。系统返回由单个 BackHandler 按「地址输入 > 概览/资料/设置页」优先级处理
+ * （概览搜索框在其屏内 handler 先收起）；MenuSheet 为独立弹窗窗口，自身消费返回键。
  */
 @OptIn(ExperimentalMaterial3Api::class) // ModalBottomSheet 在当前 material3 标记实验性，签名自 1.0 起稳定
 @Composable
@@ -67,7 +68,9 @@ internal fun BrowserScreen(
     keyboardRequested: Boolean,
     tabThumbnails: Map<Long, ImageBitmap>,
     onNavigate: (String) -> Unit,
+    onGoForward: () -> Unit,
     onNewTab: () -> Unit,
+    onRestoreClosedTab: (String) -> Unit,
     onSelectTab: (Long) -> Unit,
     onCloseTab: (Long) -> Unit,
     onToggleBookmark: () -> Unit,
@@ -135,6 +138,16 @@ internal fun BrowserScreen(
                     page = BrowserPage.BROWSE
                 },
                 onOpenMenu = { showMenu = true },
+                onRestoreClosedTab = { url ->
+                    onRestoreClosedTab(url)
+                    page = BrowserPage.BROWSE
+                },
+            )
+            BrowserPage.SETTINGS -> SettingsScreen(
+                nativeVersion = nativeVersion,
+                readyServiceCount = readyServiceCount,
+                error = error,
+                onBack = { page = BrowserPage.BROWSE },
             )
             BrowserPage.BOOKMARKS -> LibraryPage(
                 section = LibrarySection.BOOKMARKS,
@@ -196,6 +209,10 @@ internal fun BrowserScreen(
                 readyServiceCount = readyServiceCount,
                 nativeVersion = nativeVersion,
                 keyboardRequested = keyboardRequested,
+                onGoForward = {
+                    showMenu = false
+                    onGoForward()
+                },
                 onNewTab = {
                     showMenu = false
                     onNewTab()
@@ -216,6 +233,10 @@ internal fun BrowserScreen(
                 onToggleKeyboard = {
                     showMenu = false
                     onToggleKeyboard()
+                },
+                onOpenSettings = {
+                    showMenu = false
+                    page = BrowserPage.SETTINGS
                 },
             )
         }
@@ -266,45 +287,55 @@ private fun BrowsePane(
                 .padding(horizontal = 8.dp)
                 .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest),
-            contentAlignment = Alignment.Center,
         ) {
-            rendererPreview?.let { preview ->
-                var totalDragY = 0f
-                var previewSize by remember { mutableStateOf(IntSize.Zero) }
-                Image(
-                    bitmap = preview.asImageBitmap(),
-                    contentDescription = stringResource(R.string.preview_page_frame_content),
-                    modifier = Modifier
-                        .onSizeChanged { previewSize = it }
-                        .pointerInput(Unit) {
-                            detectVerticalDragGestures(
-                                onVerticalDrag = { _, amount -> totalDragY += amount },
-                                onDragEnd = {
-                                    onPageScroll(-totalDragY)
-                                    totalDragY = 0f
-                                },
-                            )
-                        }
-                        .pointerInput(Unit) {
-                            // 点击坐标按显示区归一化，native 侧映射回页面视口（RFC M3 触摸）
-                            detectTapGestures { offset ->
-                                if (previewSize.width > 0 && previewSize.height > 0) {
-                                    onPageTap(
-                                        (offset.x / previewSize.width).coerceIn(0f, 1f),
-                                        (offset.y / previewSize.height).coerceIn(0f, 1f),
-                                    )
+            // 下拉刷新（material3 PullToRefreshBox，BOM 2025.12.01 含 1.3+ 稳定 API）。
+            // FIXME(桥上无 nativeReload / 无页首滚动位置 API)：刷新复用「重导航当前 URL」
+            // 通路（与地址药丸刷新一致）；且预览帧上的页面拖拽手势优先消费，刷新手势
+            // 仅在视口无预览帧时可触发，待 nativeReload + 滚动位置接口接入后完善门控。
+            PullToRefreshBox(
+                isRefreshing = isLoading,
+                onRefresh = onRefreshPage,
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                rendererPreview?.let { preview ->
+                    var totalDragY = 0f
+                    var previewSize by remember { mutableStateOf(IntSize.Zero) }
+                    Image(
+                        bitmap = preview.asImageBitmap(),
+                        contentDescription = stringResource(R.string.preview_page_frame_content),
+                        modifier = Modifier
+                            .onSizeChanged { previewSize = it }
+                            .pointerInput(Unit) {
+                                detectVerticalDragGestures(
+                                    onVerticalDrag = { _, amount -> totalDragY += amount },
+                                    onDragEnd = {
+                                        onPageScroll(-totalDragY)
+                                        totalDragY = 0f
+                                    },
+                                )
+                            }
+                            .pointerInput(Unit) {
+                                // 点击坐标按显示区归一化，native 侧映射回页面视口（RFC M3 触摸）
+                                detectTapGestures { offset ->
+                                    if (previewSize.width > 0 && previewSize.height > 0) {
+                                        onPageTap(
+                                            (offset.x / previewSize.width).coerceIn(0f, 1f),
+                                            (offset.y / previewSize.height).coerceIn(0f, 1f),
+                                        )
+                                    }
                                 }
                             }
-                        }
-                        .testTag("rendererPreview"),
-                )
-                // 页面 IME 托管视图：1dp 隐形槽承载软键盘连接，输入经 native 落到焦点元素
-                AndroidView(
-                    factory = { context -> PageInputView(context).also(onPageInputViewCreated) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(1.dp),
-                )
+                            .testTag("rendererPreview"),
+                    )
+                    // 页面 IME 托管视图：1dp 隐形槽承载软键盘连接，输入经 native 落到焦点元素
+                    AndroidView(
+                        factory = { context -> PageInputView(context).also(onPageInputViewCreated) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(1.dp),
+                    )
+                }
             }
         }
         QuietBottomBar(

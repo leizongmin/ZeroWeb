@@ -10,6 +10,7 @@
     <string name="page_downloads">下载</string>
     <string name="overview_title">标签页 · %1$d</string>
     <string name="action_back">后退</string>
+    <string name="action_forward">前进</string>
     <string name="action_new_tab">新建标签</string>
     <string name="action_bookmark">收藏</string>
     <string name="action_bookmarked">已收藏</string>
@@ -18,9 +19,15 @@
     <string name="action_clear_all">清除全部</string>
     <string name="action_keyboard">页面键盘</string>
     <string name="action_hide_keyboard">收起页面键盘</string>
+    <string name="action_undo">撤销</string>
     <string name="menu_settings">设置</string>
     <string name="url_input_hint">搜索或输入网址</string>
     <string name="url_input_hint_footer">输入网址、搜索词或书签匹配</string>
+    <string name="filter_tabs_hint">过滤标签页</string>
+    <string name="no_matching_tabs">无匹配标签</string>
+    <string name="row_version">版本</string>
+    <string name="row_service_status">服务状态</string>
+    <string name="settings_empty">暂无可配置项——原生桥未暴露设置接口</string>
     <string name="tab_untitled">新标签</string>
     <string name="tab_closed_snackbar">标签页已关闭</string>
     <string name="empty_bookmarks">暂无书签</string>

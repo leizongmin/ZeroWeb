@@ -10,6 +10,7 @@
     <string name="page_downloads">Downloads</string>
     <string name="overview_title">Tabs · %1$d</string>
     <string name="action_back">Back</string>
+    <string name="action_forward">Forward</string>
     <string name="action_new_tab">New tab</string>
     <string name="action_bookmark">Bookmark</string>
     <string name="action_bookmarked">Bookmarked</string>
@@ -18,9 +19,15 @@
     <string name="action_clear_all">Clear all</string>
     <string name="action_keyboard">Page keyboard</string>
     <string name="action_hide_keyboard">Hide page keyboard</string>
+    <string name="action_undo">Undo</string>
     <string name="menu_settings">Settings</string>
     <string name="url_input_hint">Search or type URL</string>
     <string name="url_input_hint_footer">Type a web address, search terms, or a bookmark match</string>
+    <string name="filter_tabs_hint">Filter tabs</string>
+    <string name="no_matching_tabs">No matching tabs</string>
+    <string name="row_version">Version</string>
+    <string name="row_service_status">Service status</string>
+    <string name="settings_empty">No configurable settings yet — the native bridge does not expose settings APIs</string>
     <string name="tab_untitled">New tab</string>
     <string name="tab_closed_snackbar">Tab closed</string>
     <string name="empty_bookmarks">No bookmarks yet</string>
