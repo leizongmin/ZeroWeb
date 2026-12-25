@@ -5035,7 +5035,7 @@ pub fn parse_html_element_json(html: &str, selector: &str, all: bool) -> String 
 //（zero_dom 侧实现），使 `|div`/`|*`（NsKind::EmptyNs）在 re-parse 后可命中。
 // 见 selectors-4 §6.1 type selector 的 empty namespace 语义。
 pub fn parse_html_element_json_with_url(html: &str, selector: &str, all: bool, url: Option<&str>) -> String {
-    parse_html_element_json_full(html, selector, all, url, false)
+    parse_html_element_json_full(html, selector, all, url, false, None)
 }
 
 /// R161（js-dom M4）：全参变体——`filter_synthetic` 剔除**合成容器**命中
@@ -5050,8 +5050,9 @@ pub fn parse_html_element_json_full(
     all: bool,
     url: Option<&str>,
     filter_synthetic: bool,
+    mat_override: Option<bool>,
 ) -> String {
-    parse_html_element_json_impl(html, selector, all, url, filter_synthetic, false)
+    parse_html_element_json_impl(html, selector, all, url, filter_synthetic, false, mat_override)
 }
 
 /// 刀k402（wptfyi-dom XML mime face）：qualified-name 拆分变体——查询匹配期间
@@ -5066,7 +5067,7 @@ pub fn parse_html_element_json_qualified(
     url: Option<&str>,
     filter_synthetic: bool,
 ) -> String {
-    parse_html_element_json_impl(html, selector, all, url, filter_synthetic, true)
+    parse_html_element_json_impl(html, selector, all, url, filter_synthetic, true, None)
 }
 
 /// [`parse_html_element_json_full`]／[`parse_html_element_json_qualified`] 共同体。
@@ -5077,6 +5078,7 @@ fn parse_html_element_json_impl(
     url: Option<&str>,
     filter_synthetic: bool,
     qualified_split: bool,
+    mat_override: Option<bool>,
 ) -> String {
     // R5001 M3 片 a：DOMParser 产物为 inert 文档（scripting disabled——noscript 按
     // markup 解析、序列化走转义分支，html-syntax-compat escaping 面）。
@@ -5084,7 +5086,12 @@ fn parse_html_element_json_impl(
     // responseXML/detached doc）**不物化**声明式根——`<template shadowrootmode>`
     // 以普通 template 存活（opt-in 页 assert_dsd(doc.body, false) 断言面）；URL
     // 变体（iframe 子文档，R160）按真实文档语义维持物化。
-    let mut doc = if url.is_some() {
+    // 刀k554：`mat_override` 显式档位覆盖——queryBody JSON 回落臂与元素级 k165
+    // funnel 按源树物化态传旗（arg[5]）：物化树（parseHTMLUnsafe/iframe doc）
+    // detHtml 序列化回吐 serializable SR 模板，重解析须物化档消费才与活树一致；
+    // inert 树 authored template 存活，物化档视图≠树。
+    let materialize = mat_override.unwrap_or(url.is_some());
+    let mut doc = if materialize {
         parse_html_with_scripting(html, false)
     } else {
         zero_dom::parse_html_with_scripting_unmaterialized(html, false)

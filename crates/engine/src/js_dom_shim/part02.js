@@ -7398,6 +7398,12 @@
     }
     return this;
   };
+  // 刀k554（wptfyi-html）：close 最小面——thin doc（responseXML/DOMParser 产物）
+  // 的 write 逐 call 即时落位（probe9 C 实证 close 前内容已在），close 无缓冲
+  // 收口语义＝零操作；缺面使 opt-in 页 XHR 案 `doc.close()` TypeError
+  //（step_func_done 内抛＝测试 Fail）。
+  // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-close
+  _zwParsedDoc.prototype.close = function () {};
   // 刀110' 撤桥记录：_zwParsedDoc.prototype → Document.prototype 原型桥两演实证
   // 净负——solo1（模块期桥空转）55F；构造期触发 solo2 64F＝零断言翻绿＋9 新红
   //（html tag-soup localName undefined、parsererror contentType-preserved ×4、

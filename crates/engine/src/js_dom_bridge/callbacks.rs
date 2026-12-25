@@ -1734,9 +1734,15 @@ pub fn register_dom_callbacks(
             let all = args.get(2).map(|s| s == "1").unwrap_or(false);
             // R160：arg[3] 可选 URL（iframe 子文档的 `:target` fragment 判定）。
             // R161：arg[4] 可选 filter_synthetic（元素子树查询剔合成 html/body 容器）。
-            let url = args.get(3).map(String::as_str);
+            // 刀k554：shim 无缺省参形态，url 缺省位传 `''` 曾被翻成 Some("") 改走
+            // 物化分支（k402 XML face 同款翻转坑）——inert 树（DOMParser/
+            // createHTMLDocument）查询视图把 `<template shadowrootmode>` 吃掉
+            //（opt-in 页 DP/CH/CW 断言面）。空串归 None；arg[5] 可选物化档位覆盖
+            //（"1"=物化/"0"=不物化/缺省按 url 有无）。
+            let url = args.get(3).map(String::as_str).filter(|s| !s.is_empty());
             let filter_syn = args.get(4).map(|s| s == "1").unwrap_or(false);
-            parse_html_element_json_full(html, sel, all, url, filter_syn)
+            let mat_override = args.get(5).map(|s| s == "1");
+            parse_html_element_json_full(html, sel, all, url, filter_syn, mat_override)
         }),
     );
 

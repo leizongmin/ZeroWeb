@@ -2843,15 +2843,15 @@ fn diag_bridge_query_all_chain_sibling() {
 #[test]
 fn diag_parse_html_json_chain_sibling() {
     let frag = "<dl><dt>a</dt></dl><dl><dt>b</dt></dl>";
-    let all = parse_html_element_json_full(frag, "dl + dl > dt", true, None, true);
+    let all = parse_html_element_json_full(frag, "dl + dl > dt", true, None, true, None);
     println!("json hits: {all:?}");
     assert!(!all.is_empty(), "filter_synthetic=1 全量应命中");
 
     let frag2 = "<p><b>x</b></p><p><b>y</b></p>";
-    let all2 = parse_html_element_json_full(frag2, "p + p > b", true, None, true);
+    let all2 = parse_html_element_json_full(frag2, "p + p > b", true, None, true, None);
     println!("json2 hits: {all2:?}");
     assert!(!all2.is_empty(), "p + p > b 应命中");
-    let all2u = parse_html_element_json_full(frag2, "P + p > b", true, None, true);
+    let all2u = parse_html_element_json_full(frag2, "P + p > b", true, None, true, None);
     println!("json2 upper hits: {all2u:?}");
     assert!(!all2u.is_empty(), "大写 P 链应命中");
 }

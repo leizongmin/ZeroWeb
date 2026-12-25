@@ -16762,7 +16762,16 @@
         // "Element.querySelector(All) null/undefined" 8F；k176 帧子文档
         // contentType 真值化使 iframe fixture 查询首次进入本 funnel 暴露潜伏面；
         // matches funnel part04 先 `String(selector)` 再入 k165＝本修同形）。
-        var arr = JSON.parse(__zw_parse_html_query(src173, _zwK165SelAttrCi(s173, n), '1', url173, '1')); // R161: filter_synthetic（R173：url173 = :target 的 fragment 上下文；R188：head 同滤——host 侧）；k165 表属性值 ci 归一
+        // 刀k554：档位旗参（arg[5]）跟随源树物化态——n 所在树物化（parseHTMLUnsafe
+        // /iframe doc）时序列化回吐 serializable SR 模板，重解析须物化档消费才与
+        // 活树一致；inert 树 authored template 存活（旧版 url='' 翻物化档视图把
+        // 活树 template 吃掉，opt-in 页 CH/CW 断言面）。
+        var fmat173 = '0';
+        try {
+          var odM173 = n.ownerDocument;
+          if (odM173 && (odM173.__zwUnsafeMaterialize === true || odM173.__zwDocMaterialize === true)) fmat173 = '1';
+        } catch (_eK554fm) {}
+        var arr = JSON.parse(__zw_parse_html_query(src173, _zwK165SelAttrCi(s173, n), '1', url173, '1', fmat173)); // R161: filter_synthetic（R173：url173 = :target 的 fragment 上下文；R188：head 同滤——host 侧）；k165 表属性值 ci 归一；k554 档位旗
         // R188（js-dom M4）：子树查询不含根自身——outerHTML 重解析把根元素自身放进
         // 查询面（spec `dom-parentnode-queryselectorall` 只查后代；WPT
         // ParentNode-querySelector-All "tree order" 断言 result[0] 是根的首子而非
@@ -46955,7 +46964,10 @@ return e;
         // 刀123（wptfyi-dom s10k148）：`doc.__zwUnsafeMaterialize` flag 消费——
         // setHTMLUnsafe 落印后懒解析按物化档重建（declarative shadow root 随解析
         // 物化；s180 document.write 同款 flag 形）。
-        _tree = _zwMBuildBodyTree(bodyHtml, '', false, doc.__zwUnsafeMaterialize === true);
+        // 刀k554：`doc.__zwDocMaterialize`（iframe 子文档章，part05 工厂置位）同门
+        // ——iframe 文档＝完整文档解析语义（whatwg/dom#831：full document parse
+        // 物化），声明式根随懒解析物化。
+        _tree = _zwMBuildBodyTree(bodyHtml, '', false, doc.__zwUnsafeMaterialize === true || doc.__zwDocMaterialize === true);
         // 刀k467-r5（wptfyi-dom）：iframe 窗文档 body 视图懒解析树窗域原型 bake——
         // r4 刀面（part05 R181 工厂 setter）只覆盖工厂元素 innerHTML 通道；本视图
         //（_makeDetachedDocument body 惰性树，own setter 只存 bodyHtml 置空 _tree）
@@ -47230,8 +47242,16 @@ return e;
         // fragment 判定，host 侧 set_url → is_target_element；无槽零变化）。
         var furl = '';
         try { furl = doc._zwFragmentUrl ? String(doc._zwFragmentUrl) : ''; } catch (_e160u) {}
+        // 刀k554：档位旗参（arg[5]）跟随源树物化态——detHtml 树优先序列化
+        //（`_tree ? _tree.innerHTML : bodyHtml`）下重解析档位须与建树档位一致：
+        // 物化树（parseHTMLUnsafe/iframe doc）serializable SR 回吐
+        // `<template shadowrootmode>`，物化档消费回吐模板＝视图与活树同；inert
+        // 树（DOMParser/createHTMLDocument）authored template 存活，物化档会吃掉
+        //（视图≠树，opt-in 页 CH/CW 断言面）。filter_syn 显式 '0' 占位保 fmat
+        // 落 arg[5]（宿主桥 filter_map 序列化无跳槽形态）。
+        var fmat = (doc.__zwUnsafeMaterialize === true || doc.__zwDocMaterialize === true) ? '1' : '0';
         var _zwJHtml = detHtml();
-        var _zwJRaw = __zw_parse_html_query(_zwJHtml, String(sel), all ? '1' : '0', furl);
+        var _zwJRaw = __zw_parse_html_query(_zwJHtml, String(sel), all ? '1' : '0', furl, '0', fmat);
         return JSON.parse(_zwJRaw);
       } catch (_e) { return []; }
     }
@@ -49833,16 +49853,24 @@ return e;
         // open steps——与 write 隐式 open 臂同一残面，p8 探针验证形；槽位消费
         // 见 readyState getter）。旧 body 断连、doc.body getter 走 docEl 子
         // 回落新 body、后续 write 物化仍走 _tree/bodyHtml 镜像不受影响。
+        // 刀k554：body swap 门控对齐 write 隐式 open 臂（:49400 `__r115SetWin`
+        // 同门）——detached 文档 doc.body 是 `_tree` 背书的 body 视图对象
+        //（ensureTree R167 印章注），swap 入 plain createElement body 后
+        // doc.body 返新 body 而 write 仍落 _tree（旧视图）＝写读错位恒空
+        //（zz-k554-probe8 A/C 定谳：opt-in 页 parseHTMLUnsafe→open→write→close
+        // 断言 face body=""）；iframe 文档 body 是 docEl 子真元素维持 swap。
         // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-open-steps
-        try {
-          var _deK463o = doc.documentElement;
-          var _obK463o = doc.body;
-          if (_deK463o && _obK463o && typeof _deK463o.removeChild === 'function') {
-            var _nbK463o = doc.createElement('body');
-            _deK463o.removeChild(_obK463o);
-            _deK463o.appendChild(_nbK463o);
-          }
-        } catch (_eK463bso) {}
+        if (doc.__r115SetWin) {
+          try {
+            var _deK463o = doc.documentElement;
+            var _obK463o = doc.body;
+            if (_deK463o && _obK463o && typeof _deK463o.removeChild === 'function') {
+              var _nbK463o = doc.createElement('body');
+              _deK463o.removeChild(_obK463o);
+              _deK463o.appendChild(_nbK463o);
+            }
+          } catch (_eK463bso) {}
+        }
         try { doc.__zwRsK463 = 'loading'; } catch (_eK463rso) {}
         // 刀121：iframe 浏览上下文文档 open 即新流起点（清空累积槽，close 收口
         // 只重建本次 open 后写入的内容）。

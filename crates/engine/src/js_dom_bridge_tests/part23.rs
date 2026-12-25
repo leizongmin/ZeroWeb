@@ -1422,9 +1422,9 @@ fn test_cache_api_storage_buckets_namespace_and_delete() {
 #[test]
 fn zz_r175_frag_body_filter() {
     let src = r#"<div id="root"><div id="universal"><p id="universal-p1">x</p></div></div>"#;
-    let out = super::parse_html_element_json_full(src, "body", true, None, true);
+    let out = super::parse_html_element_json_full(src, "body", true, None, true, None);
     assert_eq!(out, "[]", "synthetic body must be filtered: {out}");
-    let out2 = super::parse_html_element_json_full(src, "div", true, None, true);
+    let out2 = super::parse_html_element_json_full(src, "div", true, None, true, None);
     assert!(out2.contains("root"), "div should match: {out2}");
 }
 

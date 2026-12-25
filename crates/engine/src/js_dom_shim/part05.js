@@ -3583,6 +3583,12 @@
     // 树提升路径序列化——docEl innerHTML 双 title 即此根因）。doc.title 读面不
     // 变（headEl 无 title 后全树走查同落空，getter 恒 ''）。
     var doc = _makeDetachedDocument(undefined);
+    // 刀k554（wptfyi-html）：iframe 子文档＝完整文档解析语义（whatwg/dom#831
+    // 收敛：full document parse 物化、inert doc 创建不物化）——srcdoc 源经 body
+    // innerHTML setter 存串，懒解析物化门在 part03 ensureTree 读此章。仅置章不
+    // 触 write face（iframe 文档流不走 doc.write 装载）。
+    // https://github.com/whatwg/dom/issues/831
+    try { doc.__zwDocMaterialize = true; } catch (_eK554Mat) {}
     // 刀ckfunnel（wptfyi-network DC-2 cookies iframe 漏斗刀，2026-12-23）：帧文档
     // 带 browsing context＝活 cookie 文档（HTML spec cookie-averse 文档是
     // implementation-createHTMLDocument/doctype 等无上下文档；iframe/object/embed
@@ -19253,6 +19259,14 @@
     try {
       Object.defineProperty(el, 'innerHTML', {
         get: function () { return _makeProxy(null, _handle).innerHTML; },
+        // k554（wptfyi-html）：setter 补臂——R5005 只装 getter，非严格模式对
+        // accessor-only 属性赋值静默 no-op，canvas.innerHTML 任意 markup 零落位
+        //（zz-k554-probe7 P1 plain 串 kids=0 定谳＝非 DSR 面）。委托同 handle
+        // trap 代理 setter（s180 子节点操作面同款桥——解析/声明式根物化/mutation
+        // 记账/childNodes 读同视图全继承）。outerHTML 同 face 缺 setter（既有缺口，
+        // 本刀不动）。
+        // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-innerhtml
+        set: function (v) { _makeProxy(null, _handle).innerHTML = v; },
         configurable: true, enumerable: true,
       });
       Object.defineProperty(el, 'outerHTML', {

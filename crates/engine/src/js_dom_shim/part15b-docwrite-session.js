@@ -248,12 +248,116 @@
     return false;
   };
 
+  // k554（wptfyi-html）：DSR template mock → attachSrView sr 条目（op-form 深条
+  // 目形——stream_session.rs doc_entry_deep 同构最小实现；_zwMBuildDeepTreeNode
+  // nodes 消费面）。属性 {name}/{n} 双形读（mockHasDsr 同式）、值 {value}/{v}
+  // 双形。mode 小写化后精确门（s173 预变换喂入 Open/Close 形——attachSrView 的
+  // m 门为全小写比较，大写 Close 形直传会误映射 open）。
+  // https://dom.spec.whatwg.org/#dom-element-attachshadow
+  var _zwSessSrEntryFromMock = function (mk) {
+    var am = {};
+    var ats = (mk && mk.attributes) || [];
+    for (var i = 0; i < ats.length; i++) {
+      var a = ats[i];
+      var nm = a ? (a.name != null ? a.name : a.n) : null;
+      if (nm != null) am[String(nm).toLowerCase()] = String(a.value != null ? a.value : (a.v == null ? '' : a.v));
+    }
+    var modeRaw = String(am['shadowrootmode'] == null ? '' : am['shadowrootmode']).toLowerCase();
+    if (modeRaw !== 'open' && modeRaw !== 'closed') return null;
+    return {
+      m: modeRaw,
+      d: am['shadowrootdelegatesfocus'] != null,
+      c: am['shadowrootclonable'] != null,
+      s: am['shadowrootserializable'] != null,
+      sa: String(am['shadowrootslotassignment'] == null ? '' : am['shadowrootslotassignment']).toLowerCase() === 'manual' ? 'manual' : 'named',
+      rt: am['shadowrootreferencetarget'] != null ? am['shadowrootreferencetarget'] : null,
+      asas: am['shadowrootadoptedstylesheets'] != null ? am['shadowrootadoptedstylesheets'] : null,
+      r: am['shadowrootcustomelementregistry'] != null,
+      nodes: _zwSessMockKidsToOp(mk)
+    };
+  };
+  // 内容 mock → op-form 深条目数组（T/C/E 三形；无 token 序 meta——close
+  // authoritative 面重挂覆盖）。元素子内嵌 DSR 平铺为普通 template（引擎 deep
+  // walk 的 child entry 内联 sr 形未镜像——close SR op 覆盖补齐）。
+  // FIXME: 镜像 doc_entry_deep 内联 sr 字段（嵌套 DSR 同步窗口可见性）。
+  var _zwSessMockKidsToOp = function (mn) {
+    var out = [];
+    var kids = null;
+    try { kids = (mn.childNodes && mn.childNodes.length) ? mn.childNodes : (mn._zwTplContentKids || null); } catch (_eK554Kd) { kids = null; }
+    if (!kids) return out;
+    for (var i = 0; i < kids.length; i++) {
+      var k = kids[i];
+      if (!k) continue;
+      var nt = 0;
+      try { nt = k.nodeType; } catch (_eK554nt) { continue; }
+      if (nt === 3) {
+        var tv = '';
+        try { tv = String(k.data != null ? k.data : (k.textContent || '')); } catch (_eK554tv) { tv = ''; }
+        out.push({ k: 'T', v: tv });
+      } else if (nt === 8) {
+        var cv = '';
+        try { cv = String(k.data != null ? k.data : ''); } catch (_eK554cv) { cv = ''; }
+        out.push({ k: 'C', v: cv });
+      } else if (nt === 1) {
+        var ats2 = [];
+        try {
+          var mas = (k.attributes && k.attributes.length) ? k.attributes : [];
+          for (var ai = 0; ai < mas.length; ai++) {
+            var ma = mas[ai];
+            var mn2 = ma ? (ma.name != null ? ma.name : ma.n) : null;
+            if (mn2 != null) ats2.push({ n: String(mn2), v: String(ma.value != null ? ma.value : (ma.v == null ? '' : ma.v)) });
+          }
+        } catch (_eK554at) {}
+        var ln2 = '';
+        try { ln2 = String(k.localName || k.tagName || 'div'); } catch (_eK554ln) { ln2 = 'div'; }
+        var ent2 = { k: 'E', tag: ln2, attrs: ats2, children: _zwSessMockKidsToOp(k) };
+        try {
+          if (k.namespaceURI != null && k.namespaceURI !== 'http://www.w3.org/1999/xhtml') ent2.ns = String(k.namespaceURI);
+        } catch (_eK554ns) {}
+        out.push(ent2);
+      }
+    }
+    return out;
+  };
+
   var flushStash = function (st, body, roots, fid) {
     var rec = st.stash[fid] || null;
     if (!rec || rec.root !== true) return;
     if (st.popEof && st.popEof[fid]) { stashDropPh(rec); stashClear(st, fid); return; }
     var plc = rec.plc || {};
     if (mockHasDsr(rec.mock) && (plc.parent || plc.foster)) {
+      // k554（wptfyi-html）：flush 时点立即挂 SR 视图——真实页
+      // declarative-shadow-dom-opt-in.html MW 案 document.write 后**同步**
+      // assert_dsd(host,true)（probe5 D 定谳同步窗口 template/SR 双空；close
+      // SR op 在全部同步脚本之后才到，defer 语义只满足 close 后读面）。镜像
+      // engine 物化门（crates/dom/src/document/shadow.rs
+      // materialize_declarative_shadow_roots）：mode 合法＋宿主 valid shadow
+      // host 名单（attachShadow safelist 同式——part03 :3276/part05 _attachShadow
+      // 镜像形）；不过门回落既有丢弃臂（引擎树模板保持普通形，close 不补发
+      // SR op，两态一致）。视图走 close SR op 同一消费面（attachSrView＋
+      // transferDeclarativeSR——procOp SR 臂同款）；sr 条目由 template mock
+      // 构建（_zwSessSrEntryFromMock）。close SR op 随后重挂覆盖（attachSrView
+      // defineProperty 重定义＝引擎树 authoritative 内容重置，含嵌套内联 sr）。
+      // https://dom.spec.whatwg.org/#valid-shadow-host-name
+      var _dsrHostK = plc.foster ? (plc.foster.parentNode || plc.parent) : plc.parent;
+      var _dsrEntryK = null;
+      try { _dsrEntryK = _zwSessSrEntryFromMock(rec.mock); } catch (_eK554Se) { _dsrEntryK = null; }
+      if (_dsrHostK && _dsrEntryK && globalThis.__zwSanBridge
+          && typeof globalThis.__zwSanBridge.attachSrView === 'function') {
+        var _dsrLnK = '';
+        try { _dsrLnK = String(_dsrHostK.localName || _dsrHostK.nodeName || '').toLowerCase(); } catch (_eK554Ln) {}
+        var _dsrOkK = !!_dsrLnK
+          && (/^(article|aside|blockquote|body|div|footer|h1|h2|h3|h4|h5|h6|header|main|nav|p|section|span)$/.test(_dsrLnK)
+            || (_dsrLnK.indexOf('-') >= 0 && /^[a-z][a-z0-9._-]*$/.test(_dsrLnK)));
+        if (_dsrOkK) {
+          try { globalThis.__zwSanBridge.attachSrView(_dsrHostK, _dsrEntryK, false); } catch (_eK554At) {}
+          try {
+            if (typeof globalThis.__zwSanBridge.transferDeclarativeSR === 'function') {
+              globalThis.__zwSanBridge.transferDeclarativeSR(_dsrHostK, _dsrHostK);
+            }
+          } catch (_eK554Td) {}
+        }
+      }
       stashDropPh(rec);
       stashClear(st, fid);
       return;
