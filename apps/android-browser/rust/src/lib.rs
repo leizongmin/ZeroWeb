@@ -1048,6 +1048,23 @@ fn encode_page_frame(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
     payload
 }
 
+/// Reports the active tab slot's current scroll offset (host-driven page scroll,
+/// compositor `CompositorSetScroll` 同源状态)。页首（≤0）时宿主才允许下拉刷新。
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativePageScrollY(
+    _env: JNIEnv,
+    _class: JClass,
+) -> jfloat {
+    facade::active_tab_slot()
+        .ok()
+        .flatten()
+        .and_then(|slot| android_page_meta(slot))
+        .and_then(|meta_lock| meta_lock.lock().ok())
+        .and_then(|meta| meta.as_ref().map(|(_, _, _, scroll_y)| *scroll_y))
+        .unwrap_or(0.0)
+}
+
 #[cfg(target_os = "android")]
 fn compositor_scroll(slot: usize, delta_y: f32) -> Result<(), String> {
     let Some(meta_lock) = android_page_meta(slot) else {

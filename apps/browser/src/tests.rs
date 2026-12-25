@@ -3277,6 +3277,79 @@ fn normalize_url_preserves_zero_scheme() {
     assert_eq!(crate::app::normalize_url("zero://settings", &shell), "zero://settings");
 }
 
+/// 机器本地探针（#[ignore]）：以 android 真机字体（ZW_PROBE_ROBOTO /
+/// ZW_PROBE_NOTO 指向从设备拉取的字体文件）渲染 example.com 同款 HTML，
+/// 打印拉丁 glyph 的 x 序列诊断断字/空隙。未设 env 则跳过。
+#[test]
+#[ignore]
+fn android_fonts_example_html_probe() {
+    use std::sync::Arc;
+    use zero_render_foundation::font::loader::FontLoader;
+    let Some(roboto_path) = std::env::var("ZW_PROBE_ROBOTO").ok() else {
+        return;
+    };
+    let Some(noto_path) = std::env::var("ZW_PROBE_NOTO").ok() else {
+        return;
+    };
+    let mut loader = FontLoader::new();
+    let roboto = std::fs::read(&roboto_path).expect("read roboto");
+    let roboto_id = loader
+        .load_font_source_at_index(Arc::new(
+            zero_render_foundation::font::loader::FontSource::Owned(roboto),
+        ), 0)
+        .expect("load roboto");
+    let noto = std::fs::read(&noto_path).expect("read noto");
+    if let Ok(noto_id) = loader.load_font_source_at_index(Arc::new(
+        zero_render_foundation::font::loader::FontSource::Owned(noto),
+    ), 0) {
+        loader.set_fallback_chain(vec![noto_id]);
+    }
+    let resolver = loader.build_font_resolver();
+    println!(
+        "resolver: system-ui={:?} sans-serif={:?} Roboto={:?} Roboto:700={:?}",
+        resolver.get("system-ui"),
+        resolver.get("sans-serif"),
+        resolver.get("Roboto"),
+        resolver.get("Roboto:700"),
+    );
+    let sans_id = resolver.get("sans-serif").copied();
+    if let Some(fid) = sans_id {
+        let shaper = zero_render_foundation::font::shaper::TextShaper::new(
+            &loader,
+            Some(zero_render_foundation::primitive::FontId(fid)),
+        );
+        for glyph in shaper.shape_single_line("This domain", 16.0) {
+            println!(
+                "shaper c={:?} font={} x_adv={:.2}",
+                glyph.code_point,
+                glyph.font_id.0,
+                glyph.advance_x
+            );
+        }
+    }
+
+    let mut pipeline = zero_engine::RenderPipeline::new(411.0, 913.0);
+    pipeline.set_font_loader(Some(Arc::new(loader)));
+    pipeline.set_font_resolver(resolver);
+    let html = "<!doctype html><html><head><style>html{color-scheme:light dark;background:light-dark(#eee,#222)}body{font:16px/1.6 system-ui,sans-serif;max-width:26em;margin:auto;padding:2em 2em 2em;text-align:center}</style></head><body><p>This domain is for use in documentation examples without needing permission.</p></body></html>";
+    let result = pipeline.render_html(html, "");
+    let mut prev_x: Option<f32> = None;
+    for glyph in result.primitives().glyphs.iter() {
+        let gap = prev_x.map(|prev| glyph.x - prev);
+        println!(
+            "glyph c={:?} x={:.2} font={} gap={:?}",
+            char::from_u32(glyph.glyph_id),
+            glyph.x,
+            glyph.font_id.0,
+            gap
+        );
+        prev_x = Some(glyph.x);
+        if result.primitives().glyphs.iter().position(|g| std::ptr::eq(g, glyph)).unwrap() > 40 {
+            break;
+        }
+    }
+}
+
 /// I5：无 scheme 输入的 scheme 启发式表格用例。
 #[test]
 fn normalize_url_scheme_heuristics_table() {

@@ -440,6 +440,65 @@ mod tests {
         assert_eq!(candidates, [(PathBuf::from("a.ttc"), 2), (PathBuf::from("b.ttf"), 0)]);
     }
 
+    /// 机器本地探针（#[ignore]）：以 android 真机字体文件跑 FontLoader 装载 +
+    /// 拉丁/CJK 字形选择，诊断 android 文字渲染。ZW_PROBE_ROBOTO /
+    /// ZW_PROBE_NOTO 指向从设备拉取的字体文件；未设置则跳过。
+    #[test]
+    #[ignore = "machine-local: requires ZW_PROBE_ROBOTO / ZW_PROBE_NOTO"]
+    fn android_font_probe() {
+        let Ok(roboto_path) = std::env::var("ZW_PROBE_ROBOTO") else {
+            return;
+        };
+        let Ok(noto_path) = std::env::var("ZW_PROBE_NOTO") else {
+            return;
+        };
+        let mut loader = crate::font::loader::FontLoader::new();
+        let Some(roboto_source) = read_font_file(Path::new(&roboto_path)) else {
+            panic!("read roboto failed");
+        };
+        let roboto_id = loader
+            .load_font_source_at_index(std::sync::Arc::clone(&roboto_source), 0)
+            .expect("load roboto");
+        let Some(noto_source) = read_font_file(Path::new(&noto_path)) else {
+            panic!("read noto failed");
+        };
+        for face_index in 0..4u32 {
+            match loader.load_font_source_at_index(std::sync::Arc::clone(&noto_source), face_index) {
+                Ok(id) => {
+                    let family = loader
+                        .get_font_data(id)
+                        .and_then(|data| crate::font::loader::parse_font_family_name_at(data, loader.face_index(id)));
+                    println!("noto face {face_index} -> id {id} family {family:?}");
+                }
+                Err(error) => println!("noto face {face_index} load failed: {error}"),
+            }
+        }
+        let family = loader
+            .get_font_data(roboto_id)
+            .and_then(|data| crate::font::loader::parse_font_family_name_at(data, loader.face_index(roboto_id)));
+        println!("roboto -> id {roboto_id} family {family:?}");
+        for ch in ['T', 'h', 'i', 's', 'a', 'x', 'e', 'n', '晚'] {
+            let resolve = loader.resolve_font_for_code_point_in_chain(&[roboto_id], ch);
+            println!("char {ch:?}: resolve_in_chain=[roboto]={resolve:?} (Some=roboto has glyph, None=missing)");
+        }
+
+        // shaping 层 advance 探针：逐 glyph 打印 x_advance/位置，验证 VF Roboto 在
+        // rustybuzz/fontdue 下的 advance 是否损坏（"Thi s"/"doma i n" 空隙 + 重叠）。
+        let shaper = crate::font::shaper::TextShaper::new(&loader, Some(crate::primitive::FontId(roboto_id)));
+        for glyph in shaper.shape_single_line("This domain is", 16.0) {
+            println!(
+                "shaped c={:?} gid={} font={} x_adv={:.2} unshaped={:.2} x_off={:.2} cluster={}",
+                glyph.code_point,
+                glyph.glyph_id,
+                glyph.font_id.0,
+                glyph.advance_x,
+                glyph.unshaped_advance_x,
+                glyph.x_offset,
+                glyph.cluster
+            );
+        }
+    }
+
     #[test]
     fn platform_has_primary_candidates() {
         assert!(!primary_font_paths().is_empty());

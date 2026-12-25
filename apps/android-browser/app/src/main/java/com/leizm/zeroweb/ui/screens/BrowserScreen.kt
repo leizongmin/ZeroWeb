@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +73,8 @@ internal fun BrowserScreen(
     onGoForward: () -> Unit,
     onReload: () -> Unit,
     onNewTab: () -> Unit,
+    /** 活动标签滚动偏移（≤0 = 页首）：下拉刷新手势门控（项 3）。 */
+    pageScrollY: Float,
     onRestoreClosedTab: (String) -> Unit,
     onSelectTab: (Long) -> Unit,
     onCloseTab: (Long) -> Unit,
@@ -111,6 +114,7 @@ internal fun BrowserScreen(
                 rendererPreview = rendererPreview,
                 tabThumbnails = tabThumbnails,
                 activeTabUrl = activeTab?.url,
+                pageScrollY = pageScrollY,
                 onOpenUrlInput = { showUrlInput = true },
                 onOpenMenu = { showMenu = true },
                 onOpenOverview = { page = BrowserPage.OVERVIEW },
@@ -261,6 +265,7 @@ private fun BrowsePane(
     onNewTab: () -> Unit,
     onToggleBookmark: () -> Unit,
     onReloadPage: () -> Unit,
+    pageScrollY: Float,
     onPageScroll: (Float) -> Unit,
     onPageTap: (Float, Float) -> Unit,
     onPageInputViewCreated: (PageInputView) -> Unit,
@@ -291,19 +296,14 @@ private fun BrowsePane(
                 .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
                 .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         ) {
-            // 下拉刷新（material3 PullToRefreshBox，BOM 2025.12.01 含 1.3+ 稳定 API）。
-            // 刷新走恢复装载口 nativeLoadActiveTab（重发当前 URL，不推重复历史条目
-            // ——桌面 refresh 同语义）。FIXME(无页首滚动位置 API)：预览帧上的页面拖拽
-            // 手势优先消费，刷新手势仅在视口无预览帧时可触发，待滚动位置接口接入后
-            // 完善门控。
-            PullToRefreshBox(
-                isRefreshing = isLoading,
-                onRefresh = onReloadPage,
-                modifier = Modifier.fillMaxSize(),
-                // 页帧位图按宽铺满、顶部对齐：帧尺寸 = 视口 CSS×密度（宽高比与
-                // 页面一致），顶部对齐保证页首（问候/搜索框）不被居中裁掉。
-                contentAlignment = Alignment.TopCenter,
-            ) {
+            // 下拉刷新手势门控（项 3）：仅页首（scrollY ≤ 0）包裹 PullToRefreshBox
+            // 启用下拉刷新；页中滚动状态改用普通 Box（帧上的垂直拖拽手势已消费滚动，
+            // 双手势竞争时以滚动优先）。刷新走恢复装载口 nativeLoadActiveTab（重发
+            // 当前 URL，不推重复历史条目——桌面 refresh 同语义）。
+            val frame: @Composable () -> Unit = {
+                val canPull = pageScrollY <= 0f
+                val currentReload = rememberUpdatedState(onReloadPage)
+                val currentScroll = rememberUpdatedState(onPageScroll)
                 rendererPreview?.let { preview ->
                     var totalDragY = 0f
                     var previewSize by remember { mutableStateOf(IntSize.Zero) }
@@ -314,11 +314,19 @@ private fun BrowsePane(
                         modifier = Modifier
                             .fillMaxWidth()
                             .onSizeChanged { previewSize = it }
-                            .pointerInput(Unit) {
+                            .pointerInput(canPull) {
                                 detectVerticalDragGestures(
                                     onVerticalDrag = { _, amount -> totalDragY += amount },
                                     onDragEnd = {
-                                        onPageScroll(-totalDragY)
+                                        // 页首向下拖超阈值 = 刷新手势（PullToRefreshBox 的
+                                        // nested-scroll 手势被本 handler 消费收不到，触发
+                                        // 就地判定）；非页首/上拖 = 页面滚动。
+                                        if (canPull && totalDragY > 240f) {
+                                            android.util.Log.i("ZeroWebRole", "pull-refresh gesture: dragY=$totalDragY")
+                                            currentReload.value()
+                                        } else {
+                                            currentScroll.value(-totalDragY)
+                                        }
                                         totalDragY = 0f
                                     },
                                 )
@@ -343,6 +351,25 @@ private fun BrowsePane(
                             .fillMaxWidth()
                             .height(1.dp),
                     )
+                }
+            }
+            if (pageScrollY <= 0f) {
+                PullToRefreshBox(
+                    isRefreshing = isLoading,
+                    onRefresh = onReloadPage,
+                    modifier = Modifier.fillMaxSize(),
+                    // 页帧位图按宽铺满、顶部对齐：帧尺寸 = 视口 CSS×密度（宽高比与
+                    // 页面一致），顶部对齐保证页首（问候/搜索框）不被居中裁掉。
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    frame()
+                }
+            } else {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    frame()
                 }
             }
         }

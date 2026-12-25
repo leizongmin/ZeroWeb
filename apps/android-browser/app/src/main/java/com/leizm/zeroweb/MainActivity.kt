@@ -90,6 +90,8 @@ class MainActivity : ComponentActivity() {
     private var keyboardRequested by mutableStateOf(false)
     /** 页面加载指示（UI 瞬态）：navigate 成功置位，页面帧取回后清除；驱动地址药丸 2dp 进度条。 */
     private var pageLoading by mutableStateOf(false)
+    /** 活动标签滚动偏移（native 同步；页首 ≤0 时才允许下拉刷新——项 3 手势门控）。 */
+    private var pageScrollY by mutableStateOf(0f)
     /** 非活动标签缩略图缓存（tabId → 缩放后小图；活动标签走大预览，被逐标签无帧）。 */
     private val tabThumbnails = mutableStateMapOf<Long, ImageBitmap>()
     /** 已通知/见过的最大下载 id 水位线（0 = 尚未立基线，首次快照只立线不通知）。 */
@@ -135,6 +137,7 @@ class MainActivity : ComponentActivity() {
                     onGoForward = ::goForward,
                     onReload = ::reloadActiveTab,
                     onNewTab = ::newTab,
+                    pageScrollY = pageScrollY,
                     onRestoreClosedTab = ::restoreClosedTab,
                     onSelectTab = ::selectTab,
                     onCloseTab = ::closeTab,
@@ -218,6 +221,7 @@ class MainActivity : ComponentActivity() {
             restoreAttempts = 0
             pendingRestoreUrl = null
             refreshBrowserSnapshot()
+            syncPageScrollY()
             refreshRendererPreview()
         } else {
             refreshBrowserSnapshot()
@@ -302,6 +306,7 @@ class MainActivity : ComponentActivity() {
             restoreAttempts = 0
             refreshBrowserSnapshot()
             restoreActiveTabRenderer()
+            syncPageScrollY()
         }
     }
 
@@ -312,6 +317,11 @@ class MainActivity : ComponentActivity() {
             refreshRendererPreview()
         }
         refreshBrowserSnapshot()
+    }
+
+    /** 同步活动标签滚动偏移（导航/切标签/滚动后调用；驱动下拉刷新门控）。 */
+    private fun syncPageScrollY() {
+        pageScrollY = if (NativeBridge.nativeRendererLinked()) NativeBridge.nativePageScrollY() else 0f
     }
 
     private fun closeTab(id: Long) {
@@ -452,8 +462,11 @@ class MainActivity : ComponentActivity() {
 
     /**
      * 页面视口（CSS 宽、高、密度）：按真实 display 推算（M3 切片 5）——CSS 宽取物理宽
-     * /density 并夹在移动端典型区间，高按屏幕纵横比推算；帧像素 = css × density，
-     * 单边上限 1280 防 RGBA 帧 IPC 内存放大（密度随之下调，待真机调优）。
+     * /density 并夹在移动端典型区间，高按屏幕纵横比推算；帧像素 = css × density。
+     * 单边上限 2560：1080×2400@2.625 下长边 2397 < 2560，不再降密度（文字锐度 =
+     * 1:1 物理像素；2026-12-25 起，此前 1280 钳制致帧上屏放大插值发虚）。协议/合成
+     * 帧硬上界 4096（lib.rs MAX_COMPOSITOR_SURFACE_DIMENSION）、IPC 帧 64MB——
+     * 1079×2397×4 ≈ 10.3MB RGBA/帧（峰值含 compositor 缓存/序列化约 2-3 份）。
      */
     private fun computePageViewport(): Triple<Int, Int, Float> {
         val metrics = resources.displayMetrics
@@ -461,7 +474,7 @@ class MainActivity : ComponentActivity() {
         val heightPx = metrics.heightPixels.coerceAtLeast(1)
         val cssWidth = (widthPx / metrics.density).coerceIn(320f, 480f)
         val cssHeight = (cssWidth * heightPx / widthPx).coerceIn(320f, 1024f)
-        val density = minOf(metrics.density, 1280f / cssWidth, 1280f / cssHeight).coerceIn(1f, 3f)
+        val density = minOf(metrics.density, 2560f / cssWidth, 2560f / cssHeight).coerceIn(1f, 3f)
         return Triple(cssWidth.toInt(), cssHeight.toInt(), density)
     }
 
@@ -509,7 +522,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun scrollPage(deltaY: Float) {
-        if (NativeBridge.nativeScroll(deltaY)) refreshRendererPreview()
+        if (NativeBridge.nativeScroll(deltaY)) {
+            syncPageScrollY()
+            refreshRendererPreview()
+        }
     }
 
     /** 预览点击 → 活动标签渲染槽的 DOM click（坐标按预览显示区归一化）。 */

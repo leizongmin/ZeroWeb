@@ -90,6 +90,10 @@ object NativeBridge {
     @JvmStatic
     external fun nativeLatestPageFrame(slot: Int): ByteArray?
 
+    /** 活动标签当前滚动偏移（宿主驱动滚动状态；页首 ≤0 允许下拉刷新）。 */
+    @JvmStatic
+    external fun nativePageScrollY(): Float
+
     @JvmStatic
     external fun nativeScroll(deltaY: Float): Boolean
 
