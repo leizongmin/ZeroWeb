@@ -506,9 +506,13 @@
             var fp = anim.finished;
             if (fp && typeof fp.catch === 'function') fp.catch(function () {});
           } catch (_eEtFp) {}
-          try { anim.cancel(); } catch (_eEtCancel) {}
-          try { anim.currentTime = 0; } catch (_eEtReset) {}
-          try { anim.play(); } catch (_eEtReplay) {}
+          if (anim.playState === 'idle') {
+            try { anim.play(); } catch (_eEtReplayFirst) {}
+          } else {
+            try { anim.cancel(); } catch (_eEtCancel) {}
+            try { anim.currentTime = 0; } catch (_eEtReset) {}
+            try { anim.play(); } catch (_eEtReplay) {}
+          }
         } else {
           try { anim.play(); } catch (_eEtPlay) {}
         }
