@@ -749,3 +749,10 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **构成定谳（合并前序排除）**：load 窗 7.7s = tid21528 主执行（页面 JS bundle+wire JS 侧——纯计算基准已证引擎无税，即为**页面 bundle 自身执行+JS 侧 DOM glue**）+ tid17668 第二线程 ~0.9s（html5ever 解析 12%/布局承载——具体角色需线程内采样定谳）+ GC 0.5% + wire rust 0.2%。**rust 管线 70% 的线程级修正**：tick 归属的 rust 70% 含 V8 内嵌 rust 面与 isolate 线程上执行的 rust 函数——线程级看 renderer 确实双线程超订，但**第二线程仅 0.9s**——管线大头的精确落位需 tid 内采样（挂阶段 3 前置）。
 - **协作线移交包（IPC P0 bug）**：症状（tag=2 invalid，330-478KB 帧，renderer ipc reader terminated→页面僵尸+load 后快照死）；触发（bilibili canvas 动画页，SHIM 默认形态也崩——生产 P0）；证据（browser stderr hex dump 256B：浮点 RGBA 模式帧）；嫌疑提交域（orientation-event da2174317/shape-detection eba0bc4b9/payment-handler 88788705d/docwfr 2ebffef5c/webmcp ca5f32e64）；判别记录（一级/二级判别，kernel/影子/flip 全排除）。**移交归引入提交会话修复**（帧变体语义在协作线；我方暂停避免撞车）。
 - **A/B 纪律修订**：bug 修复前所有 bilibili A/B 数据含断连污染（多窗基线 4040-4118 也受染）——**bug 修复前的 loadMs 对照全部降级为参考值**。后续 A/B 恢复条件：协作线修复合并后复跑。
+## 追加：IPC 崩溃最终定位——帧撕裂假说（latest-wins 批帧交错）+ 修复归属定稿（2026-12-25）
+
+- **帧身份破译**：330-478KB 崩溃帧 hex 头 `13 00 00 00 00 00 00 00` = bincode u64 tag **19 = ViewPainted(Box<PaintSnapshotParams>)**——renderer 发布的**渲染帧快照**（330-478KB ≈ 页面 HTML/图元集合量级 ✓）。载荷内浮点 RGBA 模式（00803f=1.0f/80894400=1136.0f）为 IpcFill/IpcShadow 浮点字段。
+- **错误层级**：外层 tag 19 合法 → 失败在 **PaintSnapshotParams 内部字段反序列化**——「tag for enum is not valid, found 2」= 某嵌套枚举/Option 字段读到 tag=2 越界。**帧撕裂假说**（最强）：renderer publish 的 latest-wins + ImagePayloadBatch「**先于帧发送**」批帧交错——**半帧+新帧拼接错位** → 嵌套枚举 tag 读到错位字节。旁证：崩溃帧大小不稳定（330192/335394/478547）、非确定性触发（canvas 动画页）、S78 历史同病注释「流内混入异质字节」。
+- **触发条件确认（二级判别链）**：ZW_JHD=1（kernel 装载、影子重建跳过）与纯 SHIM 均崩——**与 JHD 无关**；分水岭 = 远端 12 提交潮 rebase（orientation/shape-detection/payment/docwfr/webmcp 等新帧写入面）——**生产 P0，归协作线修复**（帧变体语义在引入会话；我方移交定位包：hex dump/tag 19 ViewPainted/撕裂假说/嫌疑提交清单）。
+- **A 路线（wire 减负）收口（最终）**：①wire 批量——关闭（直击 0.2%）；②parse_url——回退（同批判别）；③canvas_op 4MB——**必要图片字节传输**（decode/toDataURL base64；减负需二进制协议改造，性价比低）。**wire 面无可低成本削减冗余**定谳不变。
+- **loadMs 收敛最终路径（拍板包定稿）**：差距 ~3.3s 本体 = ①页面 bundle 执行（tid21528 主执行线程，load 窗 +3.5s CPU——页面 3MB JS 自身+JS glue）②渲染/合成管线（线程外）③网络连接空窗（线程外 ~2s）。可推进项 = 阶段 3 管线深化（月级）。**JHD 架构基座保留 opt-in**（等价性已证、flip 阻塞于协作线 IPC bug 修复）。
