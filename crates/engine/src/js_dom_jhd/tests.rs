@@ -444,6 +444,72 @@ fn test_jhd_p3_d6_style_classlist() {
 }
 
 #[test]
+fn test_jhd_p3_d7_mutation_observer() {
+    // D7 MO 基础面：childList（add/remove）+ attributes（name/oldValue）+
+    // subtree 范围 + takeRecords 清队 + disconnect 停订 + 微任务 flush 手动泵。
+    let mut sandbox = spawn_jhd();
+    sandbox
+        .execute(
+            "var d = document; \
+             var box = d.getElementById('box'); \
+             var recs = []; \
+             var mo = new globalThis.__jhdExpose.JhdMutationObserver(function (batch) { \
+               for (var i = 0; i < batch.length; i++) { \
+                 var m = batch[i]; \
+                 if (m.type === 'childList') recs.push('CL:' + (m.addedNodes.length ? '+' + m.addedNodes[0].tagName : '-' + (m.removedNodes[0] && m.removedNodes[0].tagName))); \
+                 else if (m.type === 'attributes') recs.push('AT:' + m.attributeName + '=' + m.target.id + ':' + m.oldValue); \
+               } \
+             }); \
+             mo.observe(d.body, { childList: true, subtree: true, attributes: true, attributeOldValue: true }); \
+             var newEl = d.createElement('p'); \
+             box.appendChild(newEl); \
+             box.setAttribute('data-mo', '1'); \
+             box.removeAttribute('data-mo'); \
+             box.removeChild(newEl); \
+             __zwMoFlushNow(); \
+             globalThis.__recs = recs.join(','); \
+             globalThis.__take = mo.takeRecords().length;"
+        )
+        .unwrap();
+    let recs = sandbox
+        .execute("globalThis.__recs + '/' + globalThis.__take")
+        .unwrap()
+        .value;
+    assert!(
+        recs.contains("CL:+P")
+            && recs.contains("AT:data-mo=box:1")
+            && recs.contains("AT:data-mo=box:null")
+            && recs.contains("CL:-P"),
+        "D7 记录面：childList add/remove + attributes name/oldValue 序列。实际：{recs}"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__take").unwrap().value,
+        "0",
+        "flush 后 takeRecords 空"
+    );
+
+    // disconnect 停订 + 微任务 flush 泵（Promise 队列写后自动 flush 一次）
+    sandbox
+        .execute(
+            "var recs2 = []; \
+             var mo2 = new globalThis.__jhdExpose.JhdMutationObserver(function (batch) { recs2.push(batch.length); }); \
+             mo2.observe(d.body, { childList: true, subtree: true }); \
+             d.createElement('q'); \
+             box.appendChild(d.lastChild || d.createElement('q')); \
+             mo2.disconnect(); \
+             var el3 = d.createElement('r'); \
+             box.appendChild(el3); \
+             __zwMoFlushNow(); \
+             globalThis.__recs2 = recs2.join(',');",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("globalThis.__recs2").unwrap().value,
+        "",
+        "disconnect 后写不产生回调（未订阅不再记录）"
+    );
+}
+#[test]
 fn test_jhd_p2_d1_text_and_remove() {
     // textContent setter（SetText）+ removeChild（Remove sel 寻址）→ apply 收敛。
     let mut sandbox = spawn_jhd();

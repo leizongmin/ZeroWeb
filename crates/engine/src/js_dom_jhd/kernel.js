@@ -130,6 +130,7 @@
       }
       // 写路径：挂树 → 既有 wire 回调直入队列；未挂树 → deferred（appendChild
       // 补记账，drain 序 CreateElement→AppendChild→SetAttr 保证 host 侧先挂后设）。
+      var oldVal = this.attributes.get(n);
       var attached = false;
       for (var anc = this; anc; anc = anc.parentNode) if (anc.nodeType === 9) { attached = true; break; }
       if (attached && typeof __zw_set_attr === 'function') {
@@ -138,6 +139,7 @@
         if (!this.__zwAttrDirty) this.__zwAttrDirty = new Set();
         this.__zwAttrDirty.add(n);
       }
+      if (typeof __zwMoNotify === 'function') __zwMoNotify('attributes', this, { name: n, oldValue: oldVal });
     }
     removeAttribute(name) {
       var n = String(name).toLowerCase();
@@ -145,6 +147,7 @@
       var oi = this.attrOrder.indexOf(n);
       if (oi >= 0) this.attrOrder.splice(oi, 1);
       if (typeof __zw_remove_attr === 'function') __zw_remove_attr(deriveSel(this), n);
+      if (typeof __zwMoNotify === 'function') __zwMoNotify('attributes', this, { name: n, oldValue: null });
     }
     // D3 子树查询（本地走查；spec descendants-only 不含自身）
     querySelector(sel) {
@@ -183,6 +186,7 @@
           child.__zwAttrDirty = null;
         }
       }
+      if (typeof __zwMoNotify === 'function') __zwMoNotify('childList', child, { parent: this, added: [child] });
       return child;
     }
     removeChild(child) {
@@ -193,6 +197,7 @@
       linkSiblings(this);
       _zwInvalidateHtml(this);
       if (typeof __zw_remove === 'function') __zw_remove(sel);
+      if (typeof __zwMoNotify === 'function') __zwMoNotify('childList', child, { parent: this, removed: [child] });
       return child;
     }
     get textContent() {
@@ -214,6 +219,10 @@
         this.childNodes.push(txt);
       }
       _zwInvalidateHtml(this);
+      if (typeof __zwMoNotify === 'function') {
+        if (this.nodeType === 3) __zwMoNotify('characterData', this, { oldValue: null });
+        else __zwMoNotify('childList', this, { parent: this });
+      }
     }
     // D4 text/HTML（innerHTML 双 parse 物化：host SetInnerHtml drain parse 与
     // JHD `__zw_jhd_parse_fragment` 同源同引擎 → 两侧子树同构）
@@ -298,6 +307,100 @@
     }
     querySelectorAll(sel) {
       return __jhdQueryAll(this, String(sel), true);
+    }
+  }
+
+  // ── D7 MutationObserver 基础面（childList/attributes/characterData 记录 +
+  // subtree/attributeOldValue 过滤 + 微任务 flush/takeRecords/disconnect）──
+  // CE（customElements registry + 升级链）挂 D7 后期（本轮 MO 先行——bilibili
+  // 框架懒加载/布局观察的常用面）。flush 生产接线（事件循环泵）挂 P3 后期，
+  // 当前经 __zwMoFlushNow 手动 flush（钉测/影子对照面）。
+  var __zwMoRegistry = []; // {callback, target, options, records:[]}
+
+  function __zwMoCovering(observer, node) {
+    // 订阅范围：target === node 或 subtree 且 node 在 target 子树内
+    if (observer.target === node) return true;
+    if (!observer.options.subtree) return false;
+    for (var anc = node.parentNode; anc; anc = anc.parentNode) {
+      if (anc === observer.target) return true;
+    }
+    return false;
+  }
+
+  function __zwMoNotify(kind, node, detail) {
+    // kind: 'childList' | 'attributes' | 'characterData'
+    if (!__zwMoRegistry.length) return;
+    for (var i = 0; i < __zwMoRegistry.length; i++) {
+      var ob = __zwMoRegistry[i];
+      var opt = ob.options;
+      if (!__zwMoCovering(ob, node)) continue;
+      var rec = null;
+      if (kind === 'childList' && opt.childList) {
+        rec = { type: 'childList', target: detail.parent, addedNodes: detail.added || [], removedNodes: detail.removed || [] };
+      } else if (kind === 'attributes' && opt.attributes) {
+        rec = {
+          type: 'attributes',
+          target: node,
+          attributeName: detail.name,
+          oldValue: opt.attributeOldValue && detail.oldValue !== undefined ? detail.oldValue : null,
+        };
+      } else if (kind === 'characterData' && opt.characterData) {
+        rec = { type: 'characterData', target: node, oldValue: opt.characterDataOldValue && detail.oldValue !== undefined ? detail.oldValue : null };
+      }
+      if (rec) {
+        ob.records.push(rec);
+        __zwMoScheduleFlush();
+      }
+    }
+  }
+
+  var __zwMoFlushQueued = false;
+  function __zwMoScheduleFlush() {
+    // 生产 flush 挂事件循环泵（P3 后期）；当前微任务可用的环境走 Promise 队列
+    if (__zwMoFlushQueued) return;
+    __zwMoFlushQueued = true;
+    if (typeof Promise === 'function') {
+      Promise.resolve().then(function () { __zwMoFlushQueued = false; __zwMoFlushNow(); });
+    } else {
+      __zwMoFlushQueued = false;
+    }
+  }
+
+  globalThis.__zwMoFlushNow = function () {
+    for (var i = 0; i < __zwMoRegistry.length; i++) {
+      var ob = __zwMoRegistry[i];
+      if (!ob.records.length) continue;
+      var batch = ob.records;
+      ob.records = [];
+      try { ob.callback(batch, ob); } catch (_eMo) { /* observer 异常不中断其余（spec 语义近似） */ }
+    }
+  };
+
+  class JhdMutationObserver {
+    constructor(callback) {
+      this.callback = callback;
+      this.__zwReg = null;
+    }
+    observe(target, options) {
+      // 同 observer 重复 observe 同 target：spec 为替换 options + 保留 records
+      if (this.__zwReg) {
+        this.__zwReg.options = options || {};
+        return;
+      }
+      var reg = { callback: this.callback, target: target, options: options || {}, records: [], observer: this };
+      this.__zwReg = reg;
+      __zwMoRegistry.push(reg);
+    }
+    disconnect() {
+      var i = __zwMoRegistry.indexOf(this.__zwReg);
+      if (i >= 0) __zwMoRegistry.splice(i, 1);
+      this.__zwReg = null;
+    }
+    takeRecords() {
+      if (!this.__zwReg) return [];
+      var batch = this.__zwReg.records;
+      this.__zwReg.records = [];
+      return batch;
     }
   }
 
@@ -718,7 +821,7 @@
 
   // P1 测试/诊断面 + 类暴露（bench/钉测直接建树）
   globalThis.__jhdDoc = function () { return __doc; };
-  globalThis.__jhdExpose = { JhdNode: JhdNode, JhdText: JhdText, JhdComment: JhdComment, JhdElement: JhdElement, JhdDocument: JhdDocument, JhdEvent: JhdEvent, deriveSel: deriveSel };
+  globalThis.__jhdExpose = { JhdNode: JhdNode, JhdText: JhdText, JhdComment: JhdComment, JhdElement: JhdElement, JhdDocument: JhdDocument, JhdEvent: JhdEvent, JhdMutationObserver: JhdMutationObserver, deriveSel: deriveSel };
 
   // 影子装载入口（RFC §5.5 迁移期并存形态）：host 快照 → JHD 树。
   globalThis.__jhdBootstrapFromHost = function () {
