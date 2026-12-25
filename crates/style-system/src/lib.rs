@@ -1200,6 +1200,36 @@ impl StyleSystem {
                 suh,
                 sua
             );
+            // 阶段 3：renderer stderr 由宿主管道消费不转发——同 engine 级联文件面
+            // （ZW_INNERTEXT_STAGE_FILE）供真页装载窗候选普查采集（impl-010 RFC 数据）。
+            if let Ok(path) = std::env::var("ZW_INNERTEXT_STAGE_FILE") {
+                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                    use std::io::Write;
+                    let w = DFS_DIAG_WALK_US.load(std::sync::atomic::Ordering::Relaxed);
+                    let n = DFS_DIAG_ELEMS.load(std::sync::atomic::Ordering::Relaxed);
+                    let c = DFS_DIAG_WALK_CANDS.load(std::sync::atomic::Ordering::Relaxed);
+                    let h = DFS_DIAG_WALK_HITS.load(std::sync::atomic::Ordering::Relaxed);
+                    let su = DFS_DIAG_SRC_UNIVERSAL.load(std::sync::atomic::Ordering::Relaxed);
+                    let si = DFS_DIAG_SRC_IDS.load(std::sync::atomic::Ordering::Relaxed);
+                    let sc = DFS_DIAG_SRC_CLASSES.load(std::sync::atomic::Ordering::Relaxed);
+                    let st = DFS_DIAG_SRC_TAGGED.load(std::sync::atomic::Ordering::Relaxed);
+                    let sh = DFS_DIAG_SRC_HINTED.load(std::sync::atomic::Ordering::Relaxed);
+                    let _ = writeln!(
+                        f,
+                        "[style-dfs] elems={} walk_us={} cand_total={} cand_per_elem={} hit_pct={:.1} src_universal={} src_ids={} src_classes={} src_tagged={} src_hinted={}",
+                        n,
+                        w,
+                        c,
+                        c.checked_div(n).unwrap_or(0),
+                        if c > 0 { h as f64 * 100.0 / c as f64 } else { 0.0 },
+                        su,
+                        si,
+                        sc,
+                        st,
+                        sh
+                    );
+                }
+            }
         }
         // K3 探针（T105）：compute 出口 flush——分相账 + DOM/样式表指纹逐带落盘。
         probe::flush(doc, stylesheets);
