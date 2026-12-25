@@ -118,3 +118,33 @@ fn test_jhd_killswitch_default_off() {
     // （测试进程 env 无法安全清 ZW_JHD 的并发场景——守卫读默认态即可。）
     assert!(!crate::js_dom_jhd::jhd_enabled(), "ZW_JHD 未设时默认关");
 }
+
+#[test]
+fn test_jhd_p1_query_local_walk() {
+    // D3 本地走查：#id / tag / [attr=v] / .class compound（零 wire——纯 JS 树遍历）。
+    let mut sandbox = spawn_jhd();
+    sandbox
+        .execute(
+            "var d = document; \
+             globalThis.__q1 = d.querySelector('#box').tagName; \
+             globalThis.__q2 = d.querySelectorAll('div').length; \
+             globalThis.__q3 = d.querySelectorAll('span').length; \
+             globalThis.__q4 = d.body.querySelector('div#box').id; \
+             globalThis.__q5 = d.querySelectorAll('[id=\"box\"]').length; \
+             globalThis.__q6 = d.querySelectorAll('div').length;",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox
+            .execute("globalThis.__q1 + '/' + globalThis.__q2 + '/' + globalThis.__q3 + '/' + globalThis.__q4 + '/' + globalThis.__q5 + '/' + globalThis.__q6")
+            .unwrap()
+            .value,
+        "DIV/1/1/box/1/1",
+        "D3 本地走查：#id/tag/[attr=v]/子树域/[attr] 形态/子树 tag 计数"
+    );
+    // Element 子树域查询（descendants-only 不含自身——bb 是 body 本身不计）
+    let r = sandbox
+        .execute("var sub = document.body.querySelectorAll('[id]'); sub.length + '/' + sub[0].id")
+        .unwrap();
+    assert_eq!(r.value, "1/box", "子树 [id] 枚举（body 自身不含）");
+}

@@ -106,8 +106,14 @@
       this.styleMap = null;
     }
     getAttribute(name) {
-      var n = String(name).toLowerCase();
-      return this.attributes.has(n) ? this.attributes.get(n) : null;
+      // OPTIMIZATION：热路径先精确查（页面属性读绝大多数已是小写字面量）——
+      // 跳过 toLowerCase 的每调用字符串分配（bench 主成本项）；miss 再 ASCII 折曲。
+      var n = String(name);
+      var v = this.attributes.get(n);
+      if (v !== undefined) return v;
+      n = n.toLowerCase();
+      v = this.attributes.get(n);
+      return v !== undefined ? v : null;
     }
     setAttribute(name, value) {
       var n = String(name).toLowerCase();
@@ -133,6 +139,15 @@
       if (oi >= 0) this.attrOrder.splice(oi, 1);
       if (typeof __zw_remove_attr === 'function') __zw_remove_attr(deriveSel(this), n);
     }
+    // D3 子树查询（本地走查；spec descendants-only 不含自身）
+    querySelector(sel) {
+      var a = __jhdQueryAll(this, String(sel), false);
+      return a && a.length ? a[0] : (a === null ? null : null);
+    }
+    querySelectorAll(sel) {
+      var a = __jhdQueryAll(this, String(sel), true);
+      return a === null ? [] : a;
+    }
   }
 
   class JhdDocument extends JhdNode {
@@ -152,6 +167,75 @@
     createTextNode(text) {
       return new JhdText(text);
     }
+    // D3 查询（本地走查，零往返）：compound 形态 tag/#id/.class/[attr]/[attr=v]
+    //（与 legacy _queryTreeByCompound 同形态范围；组合器/伪类挂后续域）。
+    querySelector(sel) {
+      var a = __jhdQueryAll(this, String(sel), false);
+      return a.length ? a[0] : null;
+    }
+    querySelectorAll(sel) {
+      return __jhdQueryAll(this, String(sel), true);
+    }
+  }
+
+  // compound 解析 + 匹配（P1 形态；解析失败返 null = caller 回落 legacy 通道挂账）
+  function __jhdParseCompound(sel) {
+    var comp = { tag: '*', id: null, classes: [], attrs: [] };
+    var re = /([a-zA-Z][\w-]*|\*)|#([\w-]+)|\.([\w-]+)|\[([^\]=~^$*|]+)(?:([~^$*|]?=)"([^"]*)"|([~^$*|]?=)'([^']*)'|([~^$*|]=)([^\]]*))?\]/g;
+    var m;
+    var matched = false;
+    while ((m = re.exec(sel)) !== null) {
+      matched = true;
+      if (m[1] !== undefined) comp.tag = m[1];
+      else if (m[2] !== undefined) comp.id = m[2];
+      else if (m[3] !== undefined) comp.classes.push(m[3]);
+      else if (m[4] !== undefined) {
+        var name = m[4].trim();
+        var val = m[6] !== undefined ? m[6] : (m[8] !== undefined ? m[8] : (m[10] !== undefined ? m[10] : null));
+        var op = m[5] || m[7] || m[9];
+        if (op === undefined || op === '') op = null;
+        else if (op === '=') op = '=';
+        else return null; // ~=^=$=*=| 不在 P1 形态（caller 回落）
+        comp.attrs.push({ name: name.toLowerCase(), op: op, value: val });
+      }
+    }
+    return matched ? comp : null;
+  }
+
+  function __jhdCompoundMatch(el, comp) {
+    if (comp.tag !== '*' && el.localName !== comp.tag.toLowerCase()) return false;
+    if (comp.id !== null && el.id !== comp.id) return false;
+    for (var ci = 0; ci < comp.classes.length; ci++) {
+      var have = ' ' + el.className.replace(/\s+/g, ' ').trim() + ' ';
+      if (have.indexOf(' ' + comp.classes[ci] + ' ') < 0) return false;
+    }
+    for (var ai = 0; ai < comp.attrs.length; ai++) {
+      var a = comp.attrs[ai];
+      var v = el.attributes.get(a.name);
+      if (v === undefined) return false;
+      if (a.op === '=') { if (v !== a.value) return false; }
+    }
+    return true;
+  }
+
+  function __jhdQueryAll(root, sel, all) {
+    var comp = __jhdParseCompound(sel);
+    if (!comp) return null; // caller 回落 legacy 通道（挂账域）
+    var out = [];
+    (function walk(n) {
+      var cs = n.childNodes;
+      for (var i = 0; i < cs.length; i++) {
+        var c = cs[i];
+        if (c.nodeType !== 1) continue;
+        if (__jhdCompoundMatch(c, comp)) {
+          out.push(c);
+          if (!all) return;
+        }
+        walk(c);
+        if (!all && out.length) return;
+      }
+    })(root);
+    return out;
   }
 
   // ── bootstrap 装载：JSON deep 树（__zw_parse_html_document_deep 产物）→ JHD 树 ──
@@ -232,6 +316,8 @@
 
   // P0 测试/诊断面
   globalThis.__jhdDoc = function () { return __doc; };
+  // 测试/迁移面：类构造器暴露（bench/钉测直接建树；不进页面 API 面）
+  globalThis.__jhdExpose = { JhdNode: JhdNode, JhdText: JhdText, JhdComment: JhdComment, JhdElement: JhdElement, JhdDocument: JhdDocument, deriveSel: deriveSel };
 
   // 影子装载入口（RFC §5.5 迁移期并存形态）：host 快照 → JHD 树。
   // 每次快照换代由 renderer 调用（apply_dom_snapshot_arm），页面仍用 shim document。
