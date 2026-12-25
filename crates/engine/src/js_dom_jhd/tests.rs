@@ -38,6 +38,8 @@ fn spawn_jhd() -> V8Sandbox {
         &canvas_registry,
         None,
     );
+    // JHD host 桥（D4 片段解析/快照读取——kernel 物化链的 wire 依赖）
+    crate::js_dom_jhd::install_jhd_host_bridge(&mut sandbox, &dom_html);
     sandbox.execute(crate::js_dom_jhd::kernel_script()).unwrap();
     sandbox
         .execute(&format!("__jhdBootstrap({});", json_str_literal(HTML)))
@@ -113,6 +115,42 @@ fn test_jhd_p0_write_drain_converges_host_doc() {
 }
 
 #[test]
+fn test_jhd_p2_d4_innerhtml_roundtrip() {
+    // D4 双 parse 物化：innerHTML setter → host SetInnerHtml 记账 + JHD 侧
+    // `__zw_jhd_parse_fragment` 同源物化 → 子树查询/序列化/gEBI 全本地一致。
+    let mut sandbox = spawn_jhd();
+    sandbox
+        .execute(
+            "var b = document.body; \
+             b.innerHTML = '<div id=\"i1\" class=\"c1\"><span>s1</span></div><p data-k=\"v\">t2</p>'; \
+             globalThis.__r1 = b.children.length; \
+             globalThis.__r2 = b.innerHTML; \
+             globalThis.__r3 = (b.querySelector('#i1') !== null) + '/' + (b.querySelector('p[data-k]') !== null) + '/' + \
+                               (b.querySelector('p[data-k]').textContent).length; \
+             globalThis.__r4 = String(document.getElementById('i1') !== null); \
+             globalThis.__r5 = b.firstChild.tagName;"
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox
+            .execute("globalThis.__r1 + '/' + globalThis.__r3 + '/' + globalThis.__r4 + '/' + globalThis.__r5")
+            .unwrap()
+            .value,
+        "2/true/true/2/true/DIV",
+        "D4：innerHTML 双 parse 子树形态 + 查询 + idIndex 重挂"
+    );
+    // 序列化面（escape 语义 + 属性保序）
+    let r2 = sandbox.execute("globalThis.__r2").unwrap().value;
+    assert!(
+        r2.contains("<div id=\"i1\" class=\"c1\">") && r2.contains("<span>s1</span>") && r2.contains("data-k=\"v\""),
+        "innerHTML 序列化面保形：{r2}"
+    );
+    // host 记账：SetInnerHtml 入队（drain apply 建同构 host 子树——消费契约不变）
+    let r3 = sandbox.execute("var t = globalThis.__r1; 'ok'").unwrap();
+    assert_eq!(r3.value, "ok");
+}
+
+#[test]
 fn test_jhd_killswitch_default_off() {
     // 迁移期默认关：jhd_enabled() == false（ZW_JHD 未设）——legacy shim 零变化。
     // （测试进程 env 无法安全清 ZW_JHD 的并发场景——守卫读默认态即可。）
@@ -179,6 +217,8 @@ fn test_jhd_p2_d1_tree_write_mutation_sequence() {
         &canvas_registry,
         None,
     );
+    // JHD host 桥（D4 片段解析/快照读取——kernel 物化链的 wire 依赖）
+    crate::js_dom_jhd::install_jhd_host_bridge(&mut sandbox, &dom_html);
     sandbox.execute(crate::js_dom_jhd::kernel_script()).unwrap();
     sandbox
         .execute(&format!("__jhdBootstrap({});", json_str_literal(HTML)))

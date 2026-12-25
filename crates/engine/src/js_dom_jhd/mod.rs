@@ -34,6 +34,17 @@ pub fn install_jhd_host_bridge(
         "__zw_jhd_snapshot_html",
         Box::new(move |_args| html.lock().unwrap_or_else(|e| e.into_inner()).clone()),
     );
+    // D4 片段解析桥：innerHTML 双 parse 物化的 JHD 侧数据源（host parse_html_
+    // subtree_deep_json 的 context 片段路径——与 SetInnerHtml drain 的 host parse
+    // 同源同引擎，两侧子树同构）。
+    sandbox.register_callback(
+        "__zw_jhd_parse_fragment",
+        Box::new(|args: &[String]| -> String {
+            let html = args.first().map(String::as_str).unwrap_or("");
+            let ctx = args.get(1).map(String::as_str).unwrap_or("div");
+            crate::js_dom_bridge::parse_html_subtree_deep_json(html, "", None, true, Some(ctx), false)
+        }),
+    );
 }
 
 #[cfg(test)]

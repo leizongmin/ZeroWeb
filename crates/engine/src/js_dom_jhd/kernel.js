@@ -163,6 +163,7 @@
       linkSiblings(this);
       reselSubtree(child);
       reindexId(child);
+      _zwInvalidateHtml(this);
       // 记账（host 侧同构）：child 为 handle 世界（createElement 产物）才可跨树；
       // bootstrap 节点移动挂 D4/D9（host Remove+Append 语义需整子树重建协议）。
       if (child.__zwHandle) {
@@ -188,6 +189,7 @@
       var sel = deriveSel(child); // sel 先取（摘链后位置无效）
       this.childNodes.splice(i, 1);
       linkSiblings(this);
+      _zwInvalidateHtml(this);
       if (typeof __zw_remove === 'function') __zw_remove(sel);
       return child;
     }
@@ -209,7 +211,60 @@
         txt._link(this);
         this.childNodes.push(txt);
       }
+      _zwInvalidateHtml(this);
     }
+    // D4 text/HTML（innerHTML 双 parse 物化：host SetInnerHtml drain parse 与
+    // JHD `__zw_jhd_parse_fragment` 同源同引擎 → 两侧子树同构）
+    get innerHTML() {
+      if (this.innerHTMLCache !== null) return this.innerHTMLCache;
+      var out = '';
+      var cs = this.childNodes;
+      for (var i = 0; i < cs.length; i++) out += __jhdSerialize(cs[i]);
+      this.innerHTMLCache = out;
+      return out;
+    }
+    set innerHTML(v) {
+      var html = v == null ? '' : String(v);
+      // 记账（host SetInnerHtml drain 自 parse 建同构子树）
+      if (typeof __zw_set_inner_html === 'function') __zw_set_inner_html(deriveSel(this), html);
+      // JHD 侧物化：host fragment deep parse → JSON deep → JHD 子树
+      this.childNodes.length = 0;
+      this.firstChild = null;
+      this.lastChild = null;
+      this.innerHTMLCache = html;
+      if (html !== '' && typeof __zw_jhd_parse_fragment === 'function') {
+        var deep = JSON.parse(__zw_jhd_parse_fragment(html, this.localName));
+        for (var i = 0; i < deep.length; i++) {
+          var c = buildFromEntry(deep[i], this);
+          if (c) this.childNodes.push(c);
+        }
+        linkSiblings(this);
+        reselSubtree(this);
+        reindexId(this);
+      }
+    }
+  }
+
+  function __jhdSerialize(node) {
+    // P2 序列化（元素/文本/注释；DOCTYPE/PI 挂 D8 域）
+    if (node.nodeType === 3) {
+      // spec：文本序列化转义 & < >（textContent 数据面 → markup 面）
+      return node.data.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+    if (node.nodeType === 8) return '<!--' + node.data + '-->';
+    if (node.nodeType !== 1) return '';
+    var out = '<' + node.localName;
+    var order = node.attrOrder;
+    for (var i = 0; i < order.length; i++) {
+      var n = order[i];
+      var v = node.attributes.get(n);
+      out += ' ' + n + '="' + String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '"';
+    }
+    out += '>';
+    var cs = node.childNodes;
+    for (var j = 0; j < cs.length; j++) out += __jhdSerialize(cs[j]);
+    out += '</' + node.localName + '>';
+    return out;
   }
 
   class JhdDocument extends JhdNode {
@@ -246,6 +301,9 @@
 
   // ── D3 compound 解析 + 匹配（P1 形态；组合器/伪类返 null = caller 回落挂账）──
   function __jhdParseCompound(sel) {
+    // P1 形态边界：含空白（组合器）或伪类记号的 sel 返 null——caller 回落 legacy
+    // 通道挂账（complex/伪类域与 legacy _queryTreeByCompound 同范围边界）。
+    if (/\s|:/.test(sel)) return null;
     var comp = { tag: '*', id: null, classes: [], attrs: [] };
     var re = /([a-zA-Z][\w-]*|\*)|#([\w-]+)|\.([\w-]+)|\[([^\]=~^$*|]+)(?:([~^$*|]?=)"([^"]*)"|([~^$*|]?=)'([^']*)'|([~^$*|]=)([^\]]*))?\]/g;
     var m;
@@ -335,6 +393,11 @@
     }
     linkSiblings(el);
     return el;
+  }
+
+  function _zwInvalidateHtml(node) {
+    // 子树写 → 本节点及祖先链 innerHTMLCache 失效（序列化面一致性）
+    for (var n = node; n; n = n.parentNode) n.innerHTMLCache = null;
   }
 
   function linkSiblings(el) {
