@@ -292,10 +292,7 @@ pub(crate) fn can_go_forward() -> Result<bool, String> {
     let browser = state
         .as_ref()
         .ok_or_else(|| "Android browser profile is not initialized".to_string())?;
-    Ok(browser
-        .shell
-        .active_tab()
-        .is_some_and(|tab| tab.can_go_forward()))
+    Ok(browser.shell.active_tab().is_some_and(|tab| tab.can_go_forward()))
 }
 
 /// 活动标签当前 URL（恢复渲染装载口的输入）：JNI 层据此向 renderer 重发导航，
@@ -307,11 +304,7 @@ pub(crate) fn active_tab_url() -> Result<Option<String>, String> {
     let browser = state
         .as_ref()
         .ok_or_else(|| "Android browser profile is not initialized".to_string())?;
-    Ok(browser
-        .shell
-        .active_tab()
-        .and_then(|tab| tab.url())
-        .map(str::to_string))
+    Ok(browser.shell.active_tab().and_then(|tab| tab.url()).map(str::to_string))
 }
 
 /// zero:// 内部页 HTML（R3）：Android 桥上唯一的内部页是欢迎页——任意 `zero://`
@@ -530,9 +523,7 @@ fn bracketed_authority_wellformed(authority: &str) -> bool {
         return false;
     };
     match rest.split_once(']') {
-        Some((_, tail)) => {
-            tail.is_empty() || tail.strip_prefix(':').is_some_and(|port| port.parse::<u16>().is_ok())
-        }
+        Some((_, tail)) => tail.is_empty() || tail.strip_prefix(':').is_some_and(|port| port.parse::<u16>().is_ok()),
         None => false,
     }
 }
@@ -760,10 +751,7 @@ fn local_days_and_hour(secs: i64) -> (i64, u32) {
 
 #[cfg(not(target_os = "android"))]
 fn local_days_and_hour(secs: i64) -> (i64, u32) {
-    (
-        secs.div_euclid(86_400),
-        secs.rem_euclid(86_400).div_euclid(3600) as u32,
-    )
+    (secs.div_euclid(86_400), secs.rem_euclid(86_400).div_euclid(3600) as u32)
 }
 
 /// 欢迎页问候语 + 日期行（桌面 pages.rs `welcome_greeting_and_date` 移植副本）。
@@ -780,12 +768,11 @@ fn welcome_greeting_and_date() -> (&'static str, String) {
     (greeting, format!("{month} 月 {day} 日 {weekday}"))
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::{
-        MAX_URL_BYTES, active_tab_url, can_go_back, can_go_forward, generate_welcome_html,
-        internal_page_html, load_profile, navigate, new_tab, new_tab_with_url, normalize_url, snapshot,
+        MAX_URL_BYTES, active_tab_url, can_go_back, can_go_forward, generate_welcome_html, internal_page_html,
+        load_profile, navigate, new_tab, new_tab_with_url, normalize_url, snapshot,
     };
     use serde_json::Value;
     use std::sync::atomic::{AtomicU64, Ordering};
@@ -849,7 +836,11 @@ mod tests {
             "裸公网域名补 https scheme"
         );
         navigate("zero://newtab").unwrap();
-        assert_eq!(active_tab_url().unwrap().as_deref(), Some("zero://newtab"), "zero:// 原样保留");
+        assert_eq!(
+            active_tab_url().unwrap().as_deref(),
+            Some("zero://newtab"),
+            "zero:// 原样保留"
+        );
         navigate("localhost:18080").unwrap();
         assert_eq!(
             active_tab_url().unwrap().as_deref(),
@@ -955,7 +946,10 @@ mod tests {
             ("[::1junk", "https://www.google.com/search?q=[::1junk"),
             // 搜索回退维持现状
             ("hello world", "https://www.google.com/search?q=hello+world"),
-            ("rust lang tutorial", "https://www.google.com/search?q=rust+lang+tutorial"),
+            (
+                "rust lang tutorial",
+                "https://www.google.com/search?q=rust+lang+tutorial",
+            ),
         ];
         for (input, expected) in cases {
             assert_eq!(normalize_url(input, &shell), expected, "input: {input}");
@@ -982,7 +976,10 @@ mod tests {
         // 同 host 去重：a.example 只出现一次；zero:// 历史不注入瓦片
         //（模板自带的 zero://settings 默认快捷方式不在此列）
         assert_eq!(html.matches(r#"href="https://a.example"#).count(), 1);
-        assert!(!html.contains(r#"href="zero://newtab""#), "zero:// 历史不入瓦片：{html}");
+        assert!(
+            !html.contains(r#"href="zero://newtab""#),
+            "zero:// 历史不入瓦片：{html}"
+        );
         // 模板占位符全部替换完成
         assert!(!html.contains("<!-- greeting -->"));
         assert!(!html.contains("<!-- greeting-date -->"));
@@ -990,15 +987,23 @@ mod tests {
         assert!(!html.contains("<!-- recent-sites -->"));
         // 问候语为四时段文案之一
         assert!(
-            ["早上好", "中午好", "下午好", "晚上好"].iter().any(|greeting| html.contains(greeting)),
+            ["早上好", "中午好", "下午好", "晚上好"]
+                .iter()
+                .any(|greeting| html.contains(greeting)),
             "缺少时段问候：{html}"
         );
         // 超过 5 个 host 时注入区截断到 5 个瓦片（模板默认快捷方式不计入）
         for i in 0..8 {
-            shell.history_mut().record(&format!("https://site{i}.example/"), &format!("站点{i}"));
+            shell
+                .history_mut()
+                .record(&format!("https://site{i}.example/"), &format!("站点{i}"));
         }
         let html = generate_welcome_html(shell.history(), shell.settings().search_engine);
-        assert_eq!(html.matches(r#"<span class="link-sub">site"#).count(), 5, "瓦片按 host 去重后截断到 5 个");
+        assert_eq!(
+            html.matches(r#"<span class="link-sub">site"#).count(),
+            5,
+            "瓦片按 host 去重后截断到 5 个"
+        );
         // 最新在前：site7..site3 入选，更早的 site2 及以前被截断
         assert!(html.contains("site7.example"));
         assert!(!html.contains("site2.example"), "第 6 个起截断");
