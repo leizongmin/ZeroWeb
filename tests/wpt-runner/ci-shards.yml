@@ -781,6 +781,13 @@ shards:
     fetch: "fetch-wpt-content-index"
     fetch_scripts: ""
     time_limit: 900
+  # 2026-12-25：WICG File System Access API（file-system-access/ 语料；
+  # show*Picker 参数校验 + FileSystemHandle 权限查询扩展）。
+  - name: file-system-access
+    suites: "file-system-access"
+    fetch: "fetch-wpt-file-system-access"
+    fetch_scripts: ""
+    time_limit: 900
   # 2026-12-24：W3C WebVTT（webvtt/ API/解析 74 测试页，251 子测分母）。
   - name: webvtt
     suites: "webvtt"

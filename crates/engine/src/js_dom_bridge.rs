@@ -9380,6 +9380,10 @@ pub fn generate_js_dom_shim() -> &'static str {
         // ServiceWorkerRegistration.index）。
         // https://wicg.github.io/content-index/spec/
         s.push_str(include_str!("js_dom_shim/part68-content-index.js"));
+        // part69（2026-12-25）：WICG File System Access API（FileSystemHandle
+        // permissions + window picker methods + DataTransferItem）。
+        // https://wicg.github.io/file-system-access/
+        s.push_str(include_str!("js_dom_shim/part69-file-system-access.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

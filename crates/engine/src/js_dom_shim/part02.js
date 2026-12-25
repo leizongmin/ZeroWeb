@@ -14710,6 +14710,75 @@
                 return undefined;
               });
             };
+            h.move = function (arg1, arg2) {
+              var self = this;
+              var argc = arguments.length;
+              return Promise.resolve().then(function () {
+                if (argc === 0 || arg1 === undefined) {
+                  throw new TypeError('move requires destination');
+                }
+                var targetDirPath, newName;
+                if (typeof arg1 === 'string') {
+                  targetDirPath = self.path.slice(0, -1);
+                  newName = arg1;
+                } else if (arg1 && arg1 instanceof globalThis.FileSystemDirectoryHandle && Array.isArray(arg1.path)) {
+                  targetDirPath = arg1.path.slice();
+                  newName = (arg2 === undefined) ? self._name : String(arg2);
+                } else {
+                  throw new TypeError('Invalid move destination');
+                }
+                if (!_zwFsValidName(newName)) throw new TypeError('Invalid directory name');
+                var oldPath = self.path.slice();
+                var newPath = targetDirPath.concat([newName]);
+                // Moving a directory into itself or one of its descendants.
+                if (targetDirPath.length >= oldPath.length) {
+                  var descendant = true;
+                  for (var di = 0; di < oldPath.length; di++) {
+                    if (targetDirPath[di] !== oldPath[di]) { descendant = false; break; }
+                  }
+                  if (descendant) {
+                    throw new globalThis.DOMException('Cannot move a directory into itself.', 'InvalidModificationError');
+                  }
+                }
+                if (JSON.stringify(oldPath) === JSON.stringify(newPath)) return undefined;
+                if (_zwFsPathHasActiveLock(oldPath) || _zwFsPathHasActiveLock(newPath)) {
+                  throw new globalThis.DOMException('Directory is locked', 'NoModificationAllowedError');
+                }
+                function copyTree(srcPath, dstPath) {
+                  var listing = hostCall({ op: 'listEntries', dir: srcPath });
+                  var entries = listing && listing.entries ? listing.entries : [];
+                  for (var i = 0; i < entries.length; i++) {
+                    var entry = entries[i];
+                    var childSrc = srcPath.concat([entry.name]);
+                    if (entry.kind === 'directory') {
+                      hostCall({ op: 'getDirectoryHandle', parent: dstPath, name: entry.name, create: true });
+                      copyTree(childSrc, dstPath.concat([entry.name]));
+                    } else {
+                      var f = hostCall({ op: 'getFile', path: childSrc });
+                      var createdFile = hostCall({ op: 'getFileHandle', parent: dstPath, name: entry.name, create: true });
+                      var wr = hostCall({ op: 'createWritable', path: createdFile.path, keepExistingData: false });
+                      try {
+                        hostCall({
+                          op: 'streamWrite',
+                          streamId: wr.streamId,
+                          command: { type: 'write', position: 0, data: f.data || [] }
+                        });
+                        hostCall({ op: 'streamClose', streamId: wr.streamId });
+                      } catch (e) {
+                        try { hostCall({ op: 'streamAbort', streamId: wr.streamId }); } catch (_ea) {}
+                        throw e;
+                      }
+                    }
+                  }
+                }
+                var created = hostCall({ op: 'getDirectoryHandle', parent: targetDirPath, name: newName, create: true });
+                copyTree(oldPath, created.path);
+                hostCall({ op: 'remove', path: oldPath, recursive: true });
+                self.path = created.path;
+                self._name = newName;
+                return undefined;
+              });
+            };
             h.resolve = function (child) {
               var self = this;
               return Promise.resolve().then(function () {

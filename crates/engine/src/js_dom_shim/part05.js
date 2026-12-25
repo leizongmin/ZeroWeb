@@ -10919,6 +10919,15 @@
           return !!(_oeE && !_oeE._zwSwDestroyed && (!_oeE.win || _oeE.win === win));
         }, 'orientation');
       })(),
+      showOpenFilePicker: (globalThis.__zwFileSystemAccessInternal &&
+        typeof globalThis.__zwFileSystemAccessInternal.showOpenFilePicker === 'function')
+        ? globalThis.__zwFileSystemAccessInternal.showOpenFilePicker : globalThis.showOpenFilePicker,
+      showSaveFilePicker: (globalThis.__zwFileSystemAccessInternal &&
+        typeof globalThis.__zwFileSystemAccessInternal.showSaveFilePicker === 'function')
+        ? globalThis.__zwFileSystemAccessInternal.showSaveFilePicker : globalThis.showSaveFilePicker,
+      showDirectoryPicker: (globalThis.__zwFileSystemAccessInternal &&
+        typeof globalThis.__zwFileSystemAccessInternal.showDirectoryPicker === 'function')
+        ? globalThis.__zwFileSystemAccessInternal.showDirectoryPicker : globalThis.showDirectoryPicker,
       // W3C Compute Pressure（part66）：iframe realm 面 PressureObserver 仅在
       // attached/fully active 帧暴露；detached 帧读回 undefined（WPT
       // compute_pressure_detached_iframe 断言），构造函数绑定帧活性以拒绝对
@@ -35003,6 +35012,10 @@
     // WICG Content Index（part68）：worker 面 ContentIndex。
     if (globalThis.__zwContentIndexInternal && typeof globalThis.__zwContentIndexInternal.attachWorkerContext === 'function') {
       try { globalThis.__zwContentIndexInternal.attachWorkerContext(wctx); } catch (_eZwContentIndexW) {}
+    }
+    // WICG File System Access（part69）：worker 面 FileSystemHandle 权限扩展。
+    if (globalThis.__zwFileSystemAccessInternal && typeof globalThis.__zwFileSystemAccessInternal.attachWorkerContext === 'function') {
+      try { globalThis.__zwFileSystemAccessInternal.attachWorkerContext(wctx); } catch (_eZwFileSystemAccessW) {}
     }
     // WICG Prioritized Task Scheduling（https://wicg.github.io/scheduling-apis/）：
     // worker 独立 [Replaceable] scheduler 实例。

@@ -3040,6 +3040,13 @@ fetch-wpt-content-index:
 testharness-content-index: target-disk-guard fetch-wpt-content-index target/test-guard zero-wpt-runner-release
 	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-content-index $(if $(FILTER),$(FILTER),)
 
+# WICG File System Access API（file-system-access/ 语料，picker 校验 + handle 权限扩展）。
+fetch-wpt-file-system-access:
+	bash tests/wpt-runner/scripts/fetch-file-system-access-subset.sh
+
+testharness-file-system-access: target-disk-guard fetch-wpt-file-system-access target/test-guard zero-wpt-runner-release
+	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-file-system-access $(if $(FILTER),$(FILTER),)
+
 # W3C WebVTT（webvtt/ API/解析测试 + VTTRegion/VTTCue）。
 fetch-wpt-webvtt:
 	bash tests/wpt-runner/scripts/fetch-webvtt-subset.sh

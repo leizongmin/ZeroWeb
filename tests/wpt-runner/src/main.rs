@@ -30,6 +30,7 @@ mod testharness_device_apis;
 mod testharness_dnd;
 mod testharness_editing_corpus;
 mod testharness_encrypted_media;
+mod testharness_file_system_access;
 mod testharness_fileapi;
 mod testharness_gamepad;
 mod testharness_html_infra;
@@ -777,6 +778,9 @@ fn run_main() {
         }),
         "testharness-content-index" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_content_index::run_content_index_cases(wpt_root, filter)
+        }),
+        "testharness-file-system-access" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_file_system_access::run_file_system_access_cases(wpt_root, filter)
         }),
         "testharness-webvtt" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_webvtt::run_webvtt_cases(wpt_root, filter)
