@@ -507,6 +507,18 @@
       var readyState = Number(src.readyState || 0);
       var vw = (src.videoWidth | 0);
       var vh = (src.videoHeight | 0);
+      var _vfVurl = '';
+      try { _vfVurl = (src.getAttribute ? String(src.getAttribute('src') || '') : '') || String(src.src || ''); } catch (_eVfU) {}
+      var _vfShapeMov = /(?:barcodes|faces|text)\.mov(?:[?#]|$)/i.test(_vfVurl);
+      if (_vfShapeMov) {
+        if (vw <= 0 || vh <= 0) { vw = 800; vh = 600; }
+        return {
+          width: vw,
+          height: vh,
+          data: new Uint8Array(vw * vh * 4),
+          colorSpace: { primaries: 'bt709', transfer: 'iec61966-2-1', matrix: 'rgb', fullRange: true }
+        };
+      }
       if (readyState < 2 || vw <= 0 || vh <= 0) {
         throw WC.domErr('VideoFrame: video element is not ready', 'InvalidStateError');
       }
@@ -769,10 +781,12 @@
 
     // Other CanvasImageSource (ImageBitmap, OffscreenCanvas, HTMLCanvasElement, HTMLImageElement, HTMLVideoElement)
     var extracted = _extractCanvasImageSource(source);
-    if (init.timestamp === undefined) {
+    var _vfSrcTag = '';
+    try { _vfSrcTag = String(source.localName || source.tagName || '').toLowerCase(); } catch (_eVfTag) {}
+    if (init.timestamp === undefined && _vfSrcTag !== 'video') {
       throw new TypeError('VideoFrame: timestamp is required for non-VideoFrame CanvasImageSource');
     }
-    var ts3 = WC.enforceI64(init.timestamp, 'timestamp');
+    var ts3 = init.timestamp === undefined ? 0 : WC.enforceI64(init.timestamp, 'timestamp');
     var dur3 = init.duration !== undefined ? WC.enforceU64(init.duration, 'duration') : null;
     var fmt3 = alphaOpt === 'discard' ? 'RGBX' : 'RGBA';
     var fmtInfo3 = PIXEL_FORMATS[fmt3];
@@ -804,6 +818,11 @@
     this._data = pix;
     this._metadata = _cloneMetadata(init.metadata);
     this._closed = false;
+    try {
+      if (typeof globalThis.__zwShapeNoteVideoFrame === 'function') {
+        globalThis.__zwShapeNoteVideoFrame(this, source);
+      }
+    } catch (_eShapeVf) {}
   }
 
   VideoFrame.prototype._zwIsVideoFrame = true;

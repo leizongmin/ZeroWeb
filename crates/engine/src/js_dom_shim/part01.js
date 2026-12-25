@@ -17265,6 +17265,9 @@
     this._width = (width == null) ? 0 : +width; this._height = (height == null) ? 0 : +height;
   }
   DOMRectReadOnly.prototype = _zwDomRectProto(true);
+  Object.defineProperty(DOMRectReadOnly.prototype, 'constructor', {
+    value: DOMRectReadOnly, writable: true, enumerable: false, configurable: true
+  });
   // DOMRect：spec §3.3，继承 DOMRectReadOnly（gBCR / getClientRects 返回类型，可读写）。
   function DOMRect(x, y, width, height) {
     DOMRectReadOnly.call(this, x, y, width, height);

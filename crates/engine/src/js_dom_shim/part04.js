@@ -1515,7 +1515,13 @@
                 var nums = csv.split(',');
                 var bytes = new Uint8Array(nums.length);
                 for (var i = 0; i < nums.length; i++) bytes[i] = +nums[i];
-                return new Blob([bytes], { type: _fmt });
+                var blob = new Blob([bytes], { type: _fmt });
+                try {
+                  if (typeof globalThis.__zwShapeNoteBlob === 'function') {
+                    globalThis.__zwShapeNoteBlob(blob, ctx);
+                  }
+                } catch (_eShapeBl) {}
+                return blob;
               });
               if (typeof callback === 'function') p.then(function (blob) { callback(blob); });
               return undefined;
