@@ -834,6 +834,65 @@
     }
   }
 
+  // ── 刀k549 流式 prepare（write face 流式模板接入——prepare content patching
+  // 的移除半段；内容插入/PI 摘除由调用方承载）────────────────────────────
+  // scopeRoot 内 findTarget（复用 k511 栈式 end 界定；tpl 为解析产物虚元素，
+  // 恒不在活树 → k533 跨树补面首中 marker 即补）。point 形零移除零 counter
+  //（spec start is end 提前返回真）；region 形先双文档 counter 置位
+  //（scopeDocument＝region 父 node document——跨文档移动后 scope 跟随移入文
+  // 档；parserDocument 不同再抬）再 _dpuClearRegion（pagehide 先派后摘），
+  // finally 逆序递减。miss / region 无 endRef 返 null（模板按普通模板处理）。
+  // https://html.spec.whatwg.org/multipage/scripting.html#prepare-content-patching
+  globalThis.__zwDpuK549Prepare = function (scopeRoot, tpl, name, parserDoc) {
+    // 刀k549 门序对齐 apply face（part15c:955 臂同源）——隔离臂
+    // zz-k549-arm 复现 P2F 定谳：helper 直调 _dpuFindTarget 绕过两道门致
+    // MathML annotation-xml 禁补面与 customized built-in is 门失守
+    //（template-for-namespace/-customized-builtin 2F）。
+    // ① k533 is 门：有效 is= 定制内建（registry 有 ctor）不 patch。
+    var _k549Is = null;
+    try { _k549Is = tpl.getAttribute('is'); } catch (_eK549IsG) { _k549Is = null; }
+    if (_k549Is && typeof globalThis.__zwCeResolveRegistryOf === 'function') {
+      var _k549IsReg = null;
+      try { _k549IsReg = globalThis.__zwCeResolveRegistryOf(tpl); } catch (_eK549IsR) { _k549IsReg = null; }
+      var _k549IsCtor = null;
+      try { _k549IsCtor = _k549IsReg ? _k549IsReg.get(_k549Is) : null; } catch (_eK549IsC) { _k549IsCtor = null; }
+      if (typeof _k549IsCtor === 'function') return null;
+    }
+    var tgt = null;
+    try { tgt = _dpuFindTarget(scopeRoot, tpl, name); } catch (_eK549Ft) { tgt = null; }
+    if (!tgt) return null;
+    // ② k533 补靶 namespace 分诊：disallowed（MathML annotation-xml/文本集成
+    // 点）禁补；foreign（SVG/MathML 普通元素）须 namespace 化解析通道——本面
+    // 内容路由为 HTML 解析产物，直插毁 ns 断言 → prepare miss 留给 close 面
+    // legacy 通道（模板+content 入树，k121 重建后 bulk 走 _dpuBuildForeignNodes）。
+    var _k549Pc = null;
+    try { _k549Pc = _dpuPatchCtx(tgt.parent); } catch (_eK549PcE) { _k549Pc = null; }
+    if (_k549Pc && (_k549Pc.kind === 'disallowed' || _k549Pc.kind === 'foreign')) return null;
+    if (tgt.kind === 'point') return tgt;
+    if (tgt.kind !== 'region' || !tgt.endRef) return null;
+    var scopeDoc = null;
+    try { scopeDoc = tgt.parent && tgt.parent.ownerDocument; } catch (_eK549Od) { scopeDoc = null; }
+    var bump549 = function (d) {
+      if (!d) return;
+      try { d._zwThrowOnDynK118 = (Number(d._zwThrowOnDynK118) || 0) + 1; } catch (_eK549Bi) {}
+    };
+    var drop549 = function (d) {
+      if (!d) return;
+      try { d._zwThrowOnDynK118 = (Number(d._zwThrowOnDynK118) || 0) - 1; } catch (_eK549Bd) {}
+    };
+    var _k549Diff = false;
+    try { _k549Diff = !!(parserDoc && scopeDoc && parserDoc !== scopeDoc); } catch (_eK549Df) { _k549Diff = false; }
+    bump549(scopeDoc);
+    if (_k549Diff) bump549(parserDoc);
+    try {
+      _dpuClearRegion(tgt);
+    } finally {
+      if (_k549Diff) drop549(parserDoc);
+      drop549(scopeDoc);
+    }
+    return tgt;
+  };
+
   // ── 外来节点 → 原生节点重建（o/p 矩阵：原生节点全通道落位不伤 PI）────
   // text/comment → createTextNode/createComment；元素 → createElement shell +
   // attributes 逐项 setAttribute（p2 实证集合可迭代）+ 子树递归重建（p5 深树

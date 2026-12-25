@@ -7096,6 +7096,16 @@
           if (cur.nodeType === 9) return true;
           try { cur = cur.parentNode; } catch (_eIcB1) { return false; }
         }
+        // 刀k549（wptfyi-html template-for cross-document 22F）：爬升死路回落
+        // 117f 章门判定——iframe 文档 write 面内容落 `_tree` 懒解析树（k212 S/D
+        // 双章根，parentNode 链顶 null，探针 zz-k549-probe6 Q7
+        // `IFRAME→BODY(SD)→END` 实证），爬升至 nodeType 9 永不命中 → isConnected
+        // 恒 false → contentWindow getter（k56 discard 面）弃用返 null →
+        // onpagehide 注册前置失败。回落走 `_k117fPlainConnected` 裸链顶臂
+        //（tag body/html/head ＋ cod===d ＋ `__zwK212DocStruct` 章；detached
+        // createElement('body') 产物无章不误判，k212 刀已证）。
+        // https://html.spec.whatwg.org/multipage/dom.html#connected
+        if (typeof _k117fPlainConnected === 'function' && _k117fPlainConnected(el)) return true;
         return false;
       },
       // R179（js-dom M4）：`attachShadow` 轻量实现（spec `dom-element-attachshadow`
