@@ -21,6 +21,8 @@ bilibili 装载窗每次全量级联 `compute_styles`（persisted StyleSystem）
 
 - **per-bucket hit 率普查（第①步完成二，BHITS 探针）**：universal ~100%（候选≈命中，不可压）、classes 71.2%、tagged 68.9%、hinted 43.2%、ids 0%、**univ_hinted 9.8%**（5,686 候选仅 555 命中）、univ_attr 4.6%——**univ_hinted 桶 90% 判定为白费**，压缩方向定量确认。
 - **per-hint-key 细分（第①步完成三，UH_CENSUS 探针）**：univ_hinted 内部按祖先提示键聚合——**Top-2 class 提示键（0x5ec9dd1948951d39 / 0x7214997f83f34938）合计 8,364 候选/代、命中 0（0.0%）**，占全 walk 判定 ~53%；第 3 键（0xe4f9f7547fdacd73）540 候选 100% 命中（真有效）。白费判定集中度极高——**键级跳过（per-key 负缓存 + 信用制恢复观察窗）可无损覆盖 8.4k 判定/代**。
+- **键名归因（UH_CENSUS 名字捕获，2026-12-26）**：Top-2 零命中键 = **`.win`（5,265 候选 0 命中）与 `.container`（2,780 候选 0 命中）**——bilibili 页面外壳容器的祖先提示族 = **死选择器族**（CSS 中以 .win/.container 为祖先提示的规则从不匹配任何元素）。对照组 `.bili-header` 540 候选 100% 命中（提示机制有效）。其余零命中面：channel-items/header-channel 系容器 class。
+- **语义升级**：per-generation hit=0 的 univ_hinted 键 ≈ **死规则检出**（而非自适应风险跳过）——跳过误差 = CSS 变更复活死规则的迟来首命中（低概率 + 信用制恢复窗覆盖）。impl-010 实装风险较原判进一步下调。
 - **压缩设计具体化（impl-010 主体）**：per-key 信用制——hit=0 持续 K 代 → 该 hint key 移入代际跳过表；每 M 代放 1 个 key 回观察窗（正确性恢复有界）。跳过误差 = 错过迟来首命中（有界恢复覆盖）。工期 ~1 周（状态机 + 观察窗 + 回归面）。
 - **收益估算精化**：univ_hinted 桶精化（更强祖先提示键：后代链指纹/多级键）砍 90% 白费候选 → walk 判定量 -46% → match 段估 **-35~-50ms/次 × 6-7 代 ≈ -250~-350ms/load 窗**（原估 -200~-300ms，上修）。
 - **普查结论（第①步完成）**：`univ_hinted` 桶占候选 **58.9% 绝对主体**——右端 universal 选择器（如 `.x *`、`body *` 族）的祖先提示判定为每元素 5+ 候选的主源。定向压缩收益排序修正：**univ_hinted 精化 ≫ universal 分槽 > 右端过滤**。univ_hinted 判定若命中比例显著低于 31.3% 均值（待 per-bucket hit 细分），压缩杠杆上限 ~9.4k 判定/代。

@@ -4511,14 +4511,18 @@ pub(crate) const B_UNIVERSAL: u8 = 7;
 /// univ_hinted 桶 per-hint-key 普查（impl-010 RFC 第①步细分）：键 = (提示类型,
 /// fnv64)，值 = (候选数, 命中数)。per-generation 快照（compute 入口清零）。
 pub(crate) static DFS_DIAG_UH_CENSUS: std::sync::LazyLock<
-    std::sync::Mutex<std::collections::HashMap<(u8, u64), (u64, u64)>>,
+    std::sync::Mutex<std::collections::HashMap<(u8, u64), (u64, u64, Option<String>)>>,
 > = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
 
-fn uh_census_cand(key: (u8, u64), n: usize) {
+fn uh_census_cand(key: (u8, u64), n: usize, name: Option<&str>) {
     if crate::DFS_DIAG_ON.get().copied() == Some(true)
         && let Ok(mut m) = crate::DFS_DIAG_UH_CENSUS.lock()
     {
-        m.entry(key).or_insert((0, 0)).0 += n as u64;
+        let e = m.entry(key).or_insert((0, 0, None));
+        e.0 += n as u64;
+        if e.2.is_none() {
+            e.2 = name.map(str::to_string);
+        }
     }
 }
 
@@ -4526,7 +4530,7 @@ fn uh_census_hit(key: (u8, u64)) {
     if crate::DFS_DIAG_ON.get().copied() == Some(true)
         && let Ok(mut m) = crate::DFS_DIAG_UH_CENSUS.lock()
     {
-        m.entry(key).or_insert((0, 0)).1 += 1;
+        m.entry(key).or_insert((0, 0, None)).1 += 1;
     }
 }
 
@@ -4971,7 +4975,7 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
                 }
                 if cand_diag {
                     univ_added += candidates.len() - pre_univ;
-                    uh_census_cand(tag_hint, candidates.len() - pre_univ);
+                    uh_census_cand(tag_hint, candidates.len() - pre_univ, Some(anc.local_name()));
                 }
                 for cls in &anc.class_list {
                     if let Some(inner) = buckets.hinted.get(&(b'c', fnv1a64(cls.as_bytes()))) {
@@ -4983,7 +4987,7 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
                     }
                     if cand_diag {
                         univ_added += candidates.len() - pre_univ;
-                        uh_census_cand((b'c', fnv1a64(cls.as_bytes())), candidates.len() - pre_univ);
+                        uh_census_cand((b'c', fnv1a64(cls.as_bytes())), candidates.len() - pre_univ, Some(cls));
                     }
                 }
             }

@@ -1249,7 +1249,7 @@ impl StyleSystem {
                     if let Ok(mut m) = DFS_DIAG_UH_CENSUS.lock() {
                         let mut rows: Vec<_> = m.iter().collect();
                         rows.sort_by(|x, y| (y.1).0.cmp(&(x.1).0));
-                        for ((tb, hsh), (cand, hit)) in rows.iter().take(12) {
+                        for ((tb, hsh), (cand, hit, name)) in rows.iter().take(12) {
                             let tag = match *tb {
                                 b't' => "tag",
                                 b'c' => "class",
@@ -1262,8 +1262,13 @@ impl StyleSystem {
                             };
                             let _ = writeln!(
                                 f,
-                                "[style-dfs-uh] {} hint=0x{:016x} cand={} hit={} hit_pct={:.1}",
-                                tag, hsh, cand, hit, pct
+                                "[style-dfs-uh] {} hint=0x{:016x} name={:?} cand={} hit={} hit_pct={:.1}",
+                                tag,
+                                hsh,
+                                name.as_deref().unwrap_or("?"),
+                                cand,
+                                hit,
+                                pct
                             );
                         }
                     }
