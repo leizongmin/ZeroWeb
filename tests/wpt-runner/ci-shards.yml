@@ -802,6 +802,13 @@ shards:
     fetch: "fetch-wpt-web-based-payment-handler"
     fetch_scripts: ""
     time_limit: 900
+  # 2026-12-25：W3C Push API（push-api/ 语料，18 文件；PushManager / PushSubscription /
+  # Service Worker PushEvent 与通知权限面）。
+  - name: push-api
+    suites: "push-api"
+    fetch: "fetch-wpt-push-api"
+    fetch_scripts: ""
+    time_limit: 900
   # 2026-12-24：W3C WebVTT（webvtt/ API/解析 74 测试页，251 子测分母）。
   - name: webvtt
     suites: "webvtt"

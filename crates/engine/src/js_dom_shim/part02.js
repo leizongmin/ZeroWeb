@@ -15897,6 +15897,39 @@
         worker._onerror = null;
         return initSWMessageBridge(worker);
       }
+      function reviveSWCloneValue(value) {
+        if (value === null || typeof value !== 'object') return value;
+        if (Array.isArray(value)) return value.map(reviveSWCloneValue);
+        if (value.__zwSWCloneType === 'ArrayBuffer') {
+          var abBytes = Array.isArray(value.bytes) ? value.bytes : [];
+          var ab = new ArrayBuffer(abBytes.length);
+          var abView = new Uint8Array(ab);
+          for (var abi = 0; abi < abBytes.length; abi++) abView[abi] = abBytes[abi];
+          return ab;
+        }
+        if (value.__zwSWCloneType === 'TypedArray') {
+          var taBytes = Array.isArray(value.bytes) ? value.bytes : [];
+          var ctor = globalThis[value.ctor] || Uint8Array;
+          var ta = new Uint8Array(taBytes.length);
+          for (var tai = 0; tai < taBytes.length; tai++) ta[tai] = taBytes[tai];
+          try { return new ctor(ta.buffer); } catch (_eTa) { return ta; }
+        }
+        if (value.__zwSWCloneType === 'Blob') {
+          var blBytes = Array.isArray(value.bytes) ? value.bytes : [];
+          var bl = new Uint8Array(blBytes.length);
+          for (var bli = 0; bli < blBytes.length; bli++) bl[bli] = blBytes[bli];
+          try {
+            if (typeof globalThis.Blob === 'function') {
+              return new globalThis.Blob([bl], {type: value.type || ''});
+            }
+          } catch (_eBlob) {}
+          return bl;
+        }
+        var out = {};
+        var keys = Object.keys(value);
+        for (var ri = 0; ri < keys.length; ri++) out[keys[ri]] = reviveSWCloneValue(value[keys[ri]]);
+        return out;
+      }
       function pollClientMessages(worker) {
         if (typeof __zw_sw_client_messages !== 'function') {
           worker._messagePollPending = false;
@@ -15929,7 +15962,7 @@
               transferred.push(port);
             }
             var data = messageWire.dataPortIndex === null ?
-              messageWire.data : transferred[Number(messageWire.dataPortIndex)];
+              reviveSWCloneValue(messageWire.data) : transferred[Number(messageWire.dataPortIndex)];
             var event = new globalThis.MessageEvent('message', {
               data: data,
               origin: '',

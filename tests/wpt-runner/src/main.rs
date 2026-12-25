@@ -47,6 +47,7 @@ mod testharness_page_state;
 mod testharness_permissions;
 mod testharness_pointerlock;
 mod testharness_presentation_api;
+mod testharness_push_api;
 mod testharness_py_routes;
 mod testharness_scheduler;
 mod testharness_scroll_animations;
@@ -786,6 +787,9 @@ fn run_main() {
         }),
         "testharness-presentation-api" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_presentation_api::run_presentation_api_cases(wpt_root, filter)
+        }),
+        "testharness-push-api" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_push_api::run_push_api_cases(wpt_root, filter)
         }),
         "testharness-web-based-payment-handler" => {
             run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {

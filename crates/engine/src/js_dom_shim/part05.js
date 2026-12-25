@@ -34671,6 +34671,16 @@
         }
       },
     };
+    // worker 全局 `globalThis` 指向 worker 自身（而非页面主 globalThis）——
+    // 经典 worker 体经 _zwWorkerExposeBareGlobalCode 的 var 影子绑定，模块 worker
+    // 的严格 factory 经 with(self) 外层对象环境解析；permission-worker 等以
+    // globalThis.WorkerGlobalScope/postMessage 判别 worker 形态。
+    // https://html.spec.whatwg.org/multipage/webappapis.html#the-globalthis-object
+    try {
+      Object.defineProperty(wctx, 'globalThis', {
+        value: wctx, writable: true, enumerable: false, configurable: true
+      });
+    } catch (_eZwWctxGlobalThis) {}
     // 刀133：DWGS [Global] 成员 self own 形——idlharness is_global 分支断言
     // 成员挂 self own（assert_own_property(self,...)）＋原型不得有＋accessor
     // getter 形（data 槽无 get 翻「must have a getter」）＋getter.call(undefined)
@@ -35085,6 +35095,11 @@
     // Web-based Payment Handler（part72）：ServiceWorkerGlobalScope 支付事件构造器。
     if (globalThis.__zwWebPaymentHandlerInternal && typeof globalThis.__zwWebPaymentHandlerInternal.attachWorkerContext === 'function') {
       try { globalThis.__zwWebPaymentHandlerInternal.attachWorkerContext(wctx); } catch (_eZwWebPaymentHandlerW) {}
+    }
+    // W3C Push API（part73）：worker 面 PushManager / PushSubscriptionOptions /
+    // PushSubscription 构造器镜像。
+    if (globalThis.__zwPushApiInternal && typeof globalThis.__zwPushApiInternal.attachWorkerContext === 'function') {
+      try { globalThis.__zwPushApiInternal.attachWorkerContext(wctx); } catch (_eZwPushApiW) {}
     }
     // WICG Prioritized Task Scheduling（https://wicg.github.io/scheduling-apis/）：
     // worker 独立 [Replaceable] scheduler 实例。
@@ -36238,32 +36253,119 @@
         scriptSrc = null;
       }
     }
-    // 刀rfworker：module worker 主脚本裸 import 仿真——shim 无模块管线（源以经典
-    // 体执行）；上游 scope/worker.py module 通道仅裸 `import "url";` 形
-    // （importScripts 缺席），剥语句并按依赖先求值序前置内联取回源（common.sub.js
-    // 顶层 self.* 显式赋值——模块作用域亦落全局，经典内联同可观察面）。依赖取回
-    // 失败 = module fetch 失败语义（落无脚本 error 事件路径）。
-    // FIXME(worker 管道批) 命名/绑定 import（`import x from`/`import {}`）与
-    // 模块图续解析未建模——语料 module worker 主脚本仅裸 import 形。
-    if (scriptSrc && main._zwModuleType) {
-      var _zwModImports = [];
-      scriptSrc = String(scriptSrc).replace(
-        /^[ \t]*import\s+["']([^"']+)["'][ \t]*;?[ \t]*(?=\r?\n|$)/gm,
-        function (_m, dep) { _zwModImports.push(dep); return ''; });
-      for (var _zwMi = 0; _zwMi < _zwModImports.length; _zwMi++) {
-        var _zwDepSrc = null;
-        try {
-          _zwDepSrc = (typeof __zw_fetch_script === 'function')
-            ? (__zw_fetch_script(parentHref, _zwModImports[_zwMi]) || null) : null;
-        } catch (_eModDep) {
-          _zwDepSrc = null;
-        }
-        if (_zwDepSrc === null) {
-          scriptSrc = null;
-          break;
-        }
-        scriptSrc = _zwDepSrc + '\n;' + scriptSrc;
+    function _zwModuleResolveUrl(spec, base) {
+      try { return new globalThis.URL(String(spec), String(base)).href; } catch (_e) { return null; }
+    }
+    function _zwModuleTransformSource(source, moduleUrl, deps) {
+      var code = String(source);
+      var exportsList = [];
+      var ok = true;
+      function addDep(spec) {
+        var resolved = _zwModuleResolveUrl(spec, moduleUrl);
+        if (!resolved) { ok = false; return null; }
+        deps.push(resolved);
+        return resolved;
       }
+      code = code.replace(/\bimport\.meta\.url\b/g, JSON.stringify(moduleUrl));
+      code = code.replace(/^[ \t]*import\s+(["'])([^"']+)\1\s*;?[ \t]*$/gm, function (_m, _q, spec) {
+        var dep = addDep(spec);
+        if (!dep) return _m;
+        return 'await __zwImport(' + JSON.stringify(dep) + ');';
+      });
+      code = code.replace(/^[ \t]*import\s+([^;\n]+?)\s+from\s+(["'])([^"']+)\2\s*;?[ \t]*$/gm, function (_m, clause, _q, spec) {
+        var dep = addDep(spec);
+        if (!dep) return _m;
+        var call = '__zwImport(' + JSON.stringify(dep) + ')';
+        var c = clause.trim();
+        if (c.charAt(0) === '{') {
+          var inner = c.slice(1, -1).trim();
+          var parts = inner ? inner.split(',') : [];
+          var binds = [];
+          for (var i = 0; i < parts.length; i++) {
+            var p = parts[i].trim();
+            if (!p) continue;
+            var am = /^([A-Za-z_$][0-9A-Za-z_$]*)\s+as\s+([A-Za-z_$][0-9A-Za-z_$]*)$/.exec(p);
+            binds.push(am ? am[1] + ': ' + am[2] : p);
+          }
+          return 'const { ' + binds.join(', ') + ' } = await ' + call + ';';
+        }
+        var ns = /^\*\s+as\s+([A-Za-z_$][0-9A-Za-z_$]*)$/.exec(c);
+        if (ns) return 'const ' + ns[1] + ' = await ' + call + ';';
+        return 'const ' + c + ' = (await ' + call + ').default;';
+      });
+      code = code.replace(/^([ \t]*)export\s+(async\s+)?function\s+([A-Za-z_$][0-9A-Za-z_$]*)/gm, function (_m, indent, asyncKw, name) {
+        exportsList.push([name, name]);
+        return indent + (asyncKw ? 'async ' : '') + 'function ' + name;
+      });
+      code = code.replace(/^([ \t]*)export\s+class\s+([A-Za-z_$][0-9A-Za-z_$]*)/gm, function (_m, indent, name) {
+        exportsList.push([name, name]);
+        return indent + 'class ' + name;
+      });
+      code = code.replace(/^([ \t]*)export\s+(const|let|var)\s+([A-Za-z_$][0-9A-Za-z_$]*)/gm, function (_m, indent, kw, name) {
+        exportsList.push([name, name]);
+        return indent + kw + ' ' + name;
+      });
+      code = code.replace(/^[ \t]*export\s*\{([^}]*)\}\s*;?[ \t]*$/gm, function (_m, inner) {
+        var parts = inner.split(',');
+        for (var i = 0; i < parts.length; i++) {
+          var p = parts[i].trim();
+          if (!p) continue;
+          var mm = /^([A-Za-z_$][0-9A-Za-z_$]*)(?:\s+as\s+([A-Za-z_$][0-9A-Za-z_$]*))?$/.exec(p);
+          if (mm) exportsList.push([mm[2] || mm[1], mm[1]]);
+        }
+        return '';
+      });
+      var entries = [];
+      for (var k = 0; k < exportsList.length; k++) {
+        entries.push(JSON.stringify(exportsList[k][0]) + ': ' + exportsList[k][1]);
+      }
+      return { ok: ok, code: code, exports: '{ ' + entries.join(', ') + ' }' };
+    }
+    function _zwBuildModuleWorkerSource(rootUrl, rootSource) {
+      var graph = Object.create(null);
+      var missing = false;
+      function load(url, source) {
+        if (Object.prototype.hasOwnProperty.call(graph, url)) return;
+        graph[url] = null;
+        var deps = [];
+        var transformed = _zwModuleTransformSource(source, url, deps);
+        if (!transformed.ok) { missing = true; return; }
+        for (var i = 0; i < deps.length; i++) {
+          var dep = deps[i];
+          if (Object.prototype.hasOwnProperty.call(graph, dep)) continue;
+          var depSource = _zwWorkerImportSource(url, dep, dep);
+          if (depSource === null) { missing = true; return; }
+          load(dep, depSource);
+        }
+        graph[url] = 'async function(){\n"use strict";\n' + transformed.code
+          + '\nreturn ' + transformed.exports + ';\n}';
+      }
+      load(rootUrl, rootSource);
+      if (missing) return null;
+      var out = '(function(){\n'
+        + 'var __zwModules = Object.create(null);\n'
+        + 'var __zwModuleCache = Object.create(null);\n'
+        + 'function __zwImport(url) {\n'
+        + '  if (Object.prototype.hasOwnProperty.call(__zwModuleCache, url)) return __zwModuleCache[url];\n'
+        + '  var factory = __zwModules[url];\n'
+        + '  if (!factory) return Promise.reject(new TypeError("Failed to fetch module: " + url));\n'
+        + '  var promise = Promise.resolve().then(factory);\n'
+        + '  __zwModuleCache[url] = promise;\n'
+        + '  return promise;\n'
+        + '}\n';
+      for (var u in graph) {
+        if (!Object.prototype.hasOwnProperty.call(graph, u)) continue;
+        out += '__zwModules[' + JSON.stringify(u) + '] = ' + graph[u] + ';\n';
+      }
+      out += '__zwImport(' + JSON.stringify(rootUrl) + ').catch(function(error) { setTimeout(function() { throw error; }, 0); });\n})();';
+      return out;
+    }
+    // 刀rfworker：module worker 主脚本——轻量 ES 模块图变换（命名/默认/命名空间
+    // import、export 声明、import.meta.url、top-level await），图按依赖顺序取回后
+    // 在 worker with(self) 环境内以 async factory 执行。
+    // https://html.spec.whatwg.org/multipage/webappapis.html#module-type-map
+    if (scriptSrc && main._zwModuleType) {
+      scriptSrc = _zwBuildModuleWorkerSource(String(main._resolvedScriptUrl || url), scriptSrc);
     }
     if (scriptSrc) {
       // M3-S1a（compositor-animation-continuity RFC §2.1）：真线程 worker 分流——

@@ -51,6 +51,9 @@ enum ServiceWorkerCommand {
         phase: ServiceWorkerLifecyclePhase,
         clients_claim_allowed: bool,
     },
+    DispatchPush {
+        data: Option<String>,
+    },
     DispatchMessage {
         event_id: u64,
         data_json: String,
@@ -332,8 +335,28 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
     }
     return out;
   }
+  function cloneSWMessageValue(value) {
+    if (value instanceof ArrayBuffer) {
+      return {__zwSWCloneType: 'ArrayBuffer', bytes: Array.from(new Uint8Array(value))};
+    }
+    if (ArrayBuffer.isView(value)) {
+      return {
+        __zwSWCloneType: 'TypedArray',
+        ctor: value.constructor && value.constructor.name || 'Uint8Array',
+        bytes: Array.from(new Uint8Array(value.buffer, value.byteOffset, value.byteLength))
+      };
+    }
+    if (value instanceof Blob) {
+      return {__zwSWCloneType: 'Blob', type: value.type || '', bytes: Array.from(blobBytes(value))};
+    }
+    if (value === null || typeof value !== 'object') return value;
+    if (Array.isArray(value)) return value.map(cloneSWMessageValue);
+    const out = {};
+    for (const key of Object.keys(value)) out[key] = cloneSWMessageValue(value[key]);
+    return out;
+  }
   function cloneMessage(data) {
-    const dataJSON = JSON.stringify(data);
+    const dataJSON = JSON.stringify(cloneSWMessageValue(data));
     if (dataJSON === undefined) throw new DOMException('message could not be cloned', 'DataCloneError');
     return dataJSON;
   }
@@ -771,37 +794,68 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
     }
     return new Uint8Array(bytes);
   }
+  // https://encoding.spec.whatwg.org/#utf-8-decoder — WHATWG decoder with
+  // replacement-character error handling (maximal subpart replacement; callers compare
+  // against the platform TextDecoder output).
   function utf8Decode(bytes) {
     let text = '';
-    for (let i = 0; i < bytes.length;) {
-      const b = bytes[i];
-      if (b < 0x80) {
-        text += String.fromCharCode(b);
-        i += 1;
-      } else if (b < 0xc2 || i + 1 >= bytes.length) {
-        text += '\uFFFD';
-        i += 1;
-      } else if (b < 0xe0) {
-        text += String.fromCharCode(((b & 0x1f) << 6) | (bytes[i + 1] & 0x3f));
-        i += 2;
-      } else if (b < 0xf0) {
-        if (i + 2 >= bytes.length) {
-          text += '\uFFFD';
-          i += 1;
-        } else {
-          text += String.fromCharCode(((b & 0x0f) << 12) | ((bytes[i + 1] & 0x3f) << 6) | (bytes[i + 2] & 0x3f));
-          i += 3;
-        }
-      } else if (i + 3 >= bytes.length) {
-        text += '\uFFFD';
-        i += 1;
+    let codePoint = 0;
+    let bytesSeen = 0;
+    let bytesNeeded = 0;
+    let lowerBoundary = 0x80;
+    let upperBoundary = 0xbf;
+    function emit(cp) {
+      if (cp <= 0xffff) {
+        text += String.fromCharCode(cp);
       } else {
-        let cp = ((b & 0x07) << 18) | ((bytes[i + 1] & 0x3f) << 12) | ((bytes[i + 2] & 0x3f) << 6) | (bytes[i + 3] & 0x3f);
         cp -= 0x10000;
         text += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
-        i += 4;
       }
     }
+    for (let i = 0; i < bytes.length; i++) {
+      const byte = bytes[i] & 0xff;
+      if (bytesNeeded === 0) {
+        if (byte <= 0x7f) {
+          emit(byte);
+        } else if (byte >= 0xc2 && byte <= 0xdf) {
+          bytesNeeded = 1;
+          codePoint = byte & 0x1f;
+        } else if (byte >= 0xe0 && byte <= 0xef) {
+          if (byte === 0xe0) lowerBoundary = 0xa0;
+          if (byte === 0xed) upperBoundary = 0x9f;
+          bytesNeeded = 2;
+          codePoint = byte & 0x0f;
+        } else if (byte >= 0xf0 && byte <= 0xf4) {
+          if (byte === 0xf0) lowerBoundary = 0x90;
+          if (byte === 0xf4) upperBoundary = 0x8f;
+          bytesNeeded = 3;
+          codePoint = byte & 0x07;
+        } else {
+          emit(0xfffd);
+        }
+        continue;
+      }
+      if (byte < lowerBoundary || byte > upperBoundary) {
+        codePoint = 0;
+        bytesSeen = 0;
+        bytesNeeded = 0;
+        lowerBoundary = 0x80;
+        upperBoundary = 0xbf;
+        emit(0xfffd);
+        i -= 1;
+        continue;
+      }
+      lowerBoundary = 0x80;
+      upperBoundary = 0xbf;
+      codePoint = (codePoint << 6) | (byte & 0x3f);
+      bytesSeen += 1;
+      if (bytesSeen !== bytesNeeded) continue;
+      emit(codePoint);
+      codePoint = 0;
+      bytesSeen = 0;
+      bytesNeeded = 0;
+    }
+    if (bytesNeeded !== 0) emit(0xfffd);
     return text;
   }
   // https://encoding.spec.whatwg.org/#interface-textencoder
@@ -2217,6 +2271,98 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
   }
   Object.defineProperty(FetchEvent.prototype, Symbol.toStringTag, {value: 'FetchEvent'});
 
+  // https://w3c.github.io/push-api/#pushmessagedata-interface
+  const pushMessageDataToken = {};
+  class PushMessageData {
+    constructor(token, bytes) {
+      if (token !== pushMessageDataToken) {
+        throw new TypeError('Illegal constructor');
+      }
+      this._bytes = bytes;
+    }
+    arrayBuffer() {
+      const out = new ArrayBuffer(this._bytes.length);
+      new Uint8Array(out).set(this._bytes);
+      return out;
+    }
+    blob() {
+      return new Blob([this._bytes], {type: 'application/octet-stream'});
+    }
+    bytes() {
+      const out = new Uint8Array(this._bytes.length);
+      out.set(this._bytes);
+      return out;
+    }
+    json() {
+      return JSON.parse(utf8Decode(this._bytes));
+    }
+    text() {
+      return utf8Decode(this._bytes);
+    }
+  }
+  Object.defineProperty(PushMessageData.prototype, Symbol.toStringTag, {value: 'PushMessageData'});
+  Object.defineProperty(PushMessageData, 'length', {value: 0, writable: false, enumerable: false, configurable: true});
+
+  // https://w3c.github.io/push-api/#pushevent-interface
+  class PushEvent extends ExtendableEvent {
+    constructor(type, init) {
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to construct 'PushEvent': 1 argument required, but only 0 present.");
+      }
+      init = eventInit(init);
+      super(String(type), init);
+      this._pushData = null;
+      if (init.data !== undefined && init.data !== null) {
+        let bytes;
+        if (typeof init.data === 'string') {
+          bytes = utf8Encode(init.data);
+        } else if (init.data instanceof PushMessageData) {
+          bytes = init.data._bytes;
+        } else if (init.data instanceof ArrayBuffer) {
+          bytes = new Uint8Array(init.data.slice(0));
+        } else if (ArrayBuffer.isView(init.data)) {
+          bytes = new Uint8Array(init.data.byteLength);
+          bytes.set(new Uint8Array(init.data.buffer, init.data.byteOffset, init.data.byteLength));
+        } else {
+          bytes = utf8Encode(String(init.data));
+        }
+        this._pushData = new PushMessageData(pushMessageDataToken, bytes);
+      }
+      this._pushNotification = init.notification === undefined ? null : init.notification;
+    }
+    get data() {
+      if (!(this instanceof PushEvent)) throw new TypeError('Illegal invocation');
+      return this._pushData;
+    }
+    get notification() {
+      if (!(this instanceof PushEvent)) throw new TypeError('Illegal invocation');
+      return this._pushNotification;
+    }
+  }
+  Object.defineProperty(PushEvent.prototype, Symbol.toStringTag, {value: 'PushEvent'});
+
+  // https://w3c.github.io/push-api/#pushsubscriptionchangeevent-interface
+  class PushSubscriptionChangeEvent extends ExtendableEvent {
+    constructor(type, init) {
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to construct 'PushSubscriptionChangeEvent': 1 argument required, but only 0 present.");
+      }
+      init = eventInit(init);
+      super(String(type), init);
+      this._newSubscription = init.newSubscription === undefined ? null : init.newSubscription;
+      this._oldSubscription = init.oldSubscription === undefined ? null : init.oldSubscription;
+    }
+    get newSubscription() {
+      if (!(this instanceof PushSubscriptionChangeEvent)) throw new TypeError('Illegal invocation');
+      return this._newSubscription;
+    }
+    get oldSubscription() {
+      if (!(this instanceof PushSubscriptionChangeEvent)) throw new TypeError('Illegal invocation');
+      return this._oldSubscription;
+    }
+  }
+  Object.defineProperty(PushSubscriptionChangeEvent.prototype, Symbol.toStringTag, {value: 'PushSubscriptionChangeEvent'});
+
   function parseURLSearchParams(input) {
     const pairs = [];
     let source = String(input);
@@ -2506,6 +2652,9 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
     globalThis.navigator.storageBuckets = new StorageBucketManager();
   }
   globalThis.FetchEvent = FetchEvent;
+  globalThis.PushMessageData = PushMessageData;
+  globalThis.PushEvent = PushEvent;
+  globalThis.PushSubscriptionChangeEvent = PushSubscriptionChangeEvent;
   globalThis.CanMakePaymentEvent = CanMakePaymentEvent;
   globalThis.PaymentRequestEvent = PaymentRequestEvent;
   globalThis.DOMException = globalThis.DOMException || DOMException;
@@ -2520,6 +2669,8 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
   globalThis.onmessage = null;
   globalThis.onmessageerror = null;
   globalThis.onfetch = null;
+  globalThis.onpush = null;
+  globalThis.onpushsubscriptionchange = null;
   globalThis.oncanmakepayment = null;
   globalThis.onpaymentrequest = null;
   globalThis.setTimeout = function(callback, delay) {
@@ -2927,6 +3078,41 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
     }
     for (let i = 0; i < response.sources.length; i++) {
       (0, eval)(rewriteServiceWorkerDynamicImport(response.sources[i]));
+    }
+  };
+  globalThis.__zwDispatchPush = function(dataCsv) {
+    outboundMessages.splice(0, outboundMessages.length);
+    let data = null;
+    if (dataCsv !== null && dataCsv !== undefined) {
+      let bytes;
+      if (dataCsv === '') {
+        bytes = new Uint8Array(0);
+      } else {
+        const parts = String(dataCsv).split(',');
+        bytes = new Uint8Array(parts.length);
+        for (let i = 0; i < parts.length; i++) {
+          const n = Number(parts[i]);
+          if (!Number.isInteger(n) || n < 0 || n > 255) {
+            throw new TypeError('invalid push data');
+          }
+          bytes[i] = n;
+        }
+      }
+      data = new PushMessageData(pushMessageDataToken, bytes);
+    }
+    const event = new PushEvent('push');
+    event._pushData = data;
+    event.isTrusted = true;
+    const waitUntilState = createExtendableEventState(event);
+    try {
+      const callbacks = (listeners.push || []).slice();
+      for (let i = 0; i < callbacks.length; i++) dispatchWorkerCallback(callbacks[i], event);
+      if (typeof globalThis.onpush === 'function') dispatchWorkerCallback(globalThis.onpush, event);
+      closeExtendableEventDispatchAtCheckpoint(waitUntilState);
+      return 'push';
+    } catch (error) {
+      waitUntilState.settled.catch(function() {});
+      throw error;
     }
   };
   globalThis.__zwDispatchLifecycle = function(type, eventId) {
@@ -4423,6 +4609,20 @@ impl ServiceWorkerRuntime {
                                 }
                             }
                         }
+                        ServiceWorkerCommand::DispatchPush { data } => {
+                            let data_json = match data {
+                                Some(csv) => serde_json::to_string(&csv).unwrap_or_else(|_| "\"\"".to_string()),
+                                None => "null".to_string(),
+                            };
+                            let dispatch = format!("globalThis.__zwDispatchPush({}); 'pushed';", data_json);
+                            let _ = sandbox.execute(&dispatch);
+                            let _ = sandbox.execute(
+                                "globalThis.__zwCloseExtendableEventDispatchCheckpoints && globalThis.__zwCloseExtendableEventDispatchCheckpoints();",
+                            );
+                            let _ = sandbox.execute("globalThis.__zwRunOneTask && globalThis.__zwRunOneTask();");
+                            emit_queued_messages(sandbox.as_mut(), &event_sender);
+                            emit_clients_claim_requested(sandbox.as_mut(), &event_sender);
+                        }
                         ServiceWorkerCommand::DispatchMessage {
                             event_id,
                             data_json,
@@ -4836,6 +5036,25 @@ impl ServiceWorkerRuntime {
                 ports: ports.clone(),
                 clients_claim_allowed,
             })
+            .map_err(|_| ScriptError::RuntimeError("Service Worker runtime disconnected".into()))
+    }
+
+    /// Dispatch one push event into the Service Worker global.
+    pub fn dispatch_push(&mut self, data: Option<String>) -> Result<(), ScriptError> {
+        if self.core.is_terminated() {
+            return Err(ScriptError::InvalidInput(
+                "Cannot dispatch push on terminated Service Worker runtime".into(),
+            ));
+        }
+        if let Some(csv) = data.as_ref()
+            && csv.len() > MAX_FETCH_BODY_BYTES * 4
+        {
+            return Err(ScriptError::InvalidInput(
+                "Service Worker push data exceeds the size limit".into(),
+            ));
+        }
+        self.core
+            .send(ServiceWorkerCommand::DispatchPush { data })
             .map_err(|_| ScriptError::RuntimeError("Service Worker runtime disconnected".into()))
     }
 

@@ -123,7 +123,10 @@ pub(crate) fn workers_any_js_lane(source: &str) -> AnyJsLane {
     if globals.is_empty() {
         return AnyJsLane::Window;
     }
-    if globals.iter().any(|global| global == "window") {
+    if globals
+        .iter()
+        .any(|global| global == "window" || global == "window-module")
+    {
         return AnyJsLane::Window;
     }
     if globals

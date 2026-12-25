@@ -44,6 +44,20 @@ pub fn validate_service_worker_registration(
     scope: Option<&str>,
     document: &Url,
 ) -> Result<(Url, Url, String), ServiceWorkerRegistrationError> {
+    validate_service_worker_registration_with_allowed_scope(script_url, scope, document, None)
+}
+
+/// Validate registration URLs with an optional `Service-Worker-Allowed` header value.
+///
+/// https://w3c.github.io/ServiceWorker/#dom-serviceworkercontainer-register — when the main script
+/// response carries `Service-Worker-Allowed`, that URL replaces the default script-directory max
+/// scope. A missing/invalid/cross-origin header falls back to the script directory.
+pub fn validate_service_worker_registration_with_allowed_scope(
+    script_url: &str,
+    scope: Option<&str>,
+    document: &Url,
+    service_worker_allowed: Option<&str>,
+) -> Result<(Url, Url, String), ServiceWorkerRegistrationError> {
     let secure = document.scheme() == "https"
         || (document.scheme() == "http"
             && document.host_str().is_some_and(|host| {
@@ -93,7 +107,15 @@ pub fn validate_service_worker_registration(
     let script_directory = script
         .join("./")
         .map_err(|_| type_error("invalid Service Worker script directory"))?;
-    if !scope.path().starts_with(script_directory.path()) {
+    let mut max_scope_path = script_directory.path().to_string();
+    if let Some(header) = service_worker_allowed.map(str::trim).filter(|value| !value.is_empty())
+        && let Ok(allowed) = script.join(header)
+        && allowed.origin() == script.origin()
+        && !has_encoded_path_separator(&allowed)
+    {
+        max_scope_path = allowed.path().to_string();
+    }
+    if !scope.path().starts_with(&max_scope_path) {
         return Err(security_error("Service Worker scope exceeds the script directory"));
     }
 
@@ -106,8 +128,19 @@ pub fn validate_service_worker_registration_for_document(
     scope: Option<&str>,
     document_url: &str,
 ) -> Result<(Url, Url, String), ServiceWorkerRegistrationError> {
+    validate_service_worker_registration_for_document_with_allowed_scope(script_url, scope, document_url, None)
+}
+
+/// Parse a document URL, then validate registration URLs with an optional
+/// `Service-Worker-Allowed` header value.
+pub fn validate_service_worker_registration_for_document_with_allowed_scope(
+    script_url: &str,
+    scope: Option<&str>,
+    document_url: &str,
+    service_worker_allowed: Option<&str>,
+) -> Result<(Url, Url, String), ServiceWorkerRegistrationError> {
     let document = Url::parse(document_url).map_err(|_| type_error("invalid Service Worker document URL"))?;
-    validate_service_worker_registration(script_url, scope, &document)
+    validate_service_worker_registration_with_allowed_scope(script_url, scope, &document, service_worker_allowed)
 }
 
 fn has_encoded_path_separator(url: &Url) -> bool {
@@ -169,6 +202,26 @@ mod tests {
     #[test]
     fn scope_outside_script_directory_is_security_error() {
         let error = validate_service_worker_registration("resources/sw.js", Some("null"), &document()).unwrap_err();
+        assert_eq!(error.kind, ServiceWorkerRegistrationErrorKind::Security);
+    }
+
+    #[test]
+    fn service_worker_allowed_header_expands_scope_limit() {
+        let (_, scope, _) = validate_service_worker_registration_with_allowed_scope(
+            "resources/sw.js",
+            Some("/"),
+            &document(),
+            Some("/"),
+        )
+        .unwrap();
+        assert_eq!(scope.as_str(), "https://example.test/");
+        let error = validate_service_worker_registration_with_allowed_scope(
+            "resources/sw.js",
+            Some("/"),
+            &document(),
+            Some("/other/"),
+        )
+        .unwrap_err();
         assert_eq!(error.kind, ServiceWorkerRegistrationErrorKind::Security);
     }
 }

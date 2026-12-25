@@ -5909,6 +5909,7 @@ fn navigator_secure_context_case_uses_http_page(case_name: &str) -> bool {
         || case_name == "notifications/permissions-non-secure.html"
         || case_name == "notifications/constructor-non-secure.html"
         || case_name == "speech-api/SpeechRecognition-non-secure-context.http.html"
+        || case_name == "push-api/window-pushManager-non-secure-context.http.html"
         || case_name == "web-nfc/nfc_insecure_context.html"
 }
 
@@ -7694,7 +7695,19 @@ pub(crate) fn any_js_window_wrapper(path: &str, support: &[(&str, &str)], case_s
         ""
     };
     let case_escaped = case_source.replace("</script", "<\\/script");
-    script_tags.push_str(&format!("<script>// source: {path}\n{case_escaped}</script>"));
+    // WPT `// META: global=window-module`（push-api 等）——模块脚本页，正文须以
+    // `<script type="module">` 执行才支持 import/export（相对 import 按页面 URL 解析）。
+    let module_attr = if crate::testharness_workers::wpt_meta_globals(&case_source)
+        .iter()
+        .any(|global| global == "window-module")
+    {
+        " type=\"module\""
+    } else {
+        ""
+    };
+    script_tags.push_str(&format!(
+        "<script{module_attr}>// source: {path}\n{case_escaped}</script>"
+    ));
     format!(
         "<!doctype html><meta charset=\"utf-8\">{timeout_meta}\
          <script src=\"/resources/testharness.js\"></script>\
@@ -11328,6 +11341,17 @@ fn wpt_data_service_worker_script_fetcher(
         }
         let body = {
             headers.push(("Content-Type".into(), "application/javascript".into()));
+            if let Ok(header_source) = std::fs::read_to_string(root.join(format!("{clean}.headers"))) {
+                for line in header_source.lines() {
+                    let trimmed = line.trim();
+                    if trimmed.is_empty() || trimmed.starts_with('#') {
+                        continue;
+                    }
+                    if let Some((name, value)) = trimmed.split_once(':') {
+                        headers.push((name.trim().to_string(), apply_wpt_substitutions(value.trim())));
+                    }
+                }
+            }
             let bytes = std::fs::read(root.join(clean))
                 .map_err(|error| format!("Service Worker fixture fetch failed: {clean} ({error})"))?;
             let source = String::from_utf8(bytes)

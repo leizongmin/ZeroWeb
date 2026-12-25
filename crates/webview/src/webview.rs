@@ -33,8 +33,9 @@ use zero_render_foundation::image_cache::{AnimationData, ImageCache, ImageData, 
 
 use crate::image_decoder::{decode_data_uri_animation, decode_image_with_animation, insert_image_decoded};
 use zero_page_runtime::{
-    ServiceWorkerImportedScript, ServiceWorkerManager, ServiceWorkerManagerEvent, ServiceWorkerRegistrationKey,
-    ServiceWorkerVersionSlots, validate_service_worker_registration_for_document,
+    ServiceWorkerImportedScript, ServiceWorkerManager, ServiceWorkerManagerEvent, ServiceWorkerRegistrationErrorKind,
+    ServiceWorkerRegistrationKey, ServiceWorkerVersionSlots, validate_service_worker_registration_for_document,
+    validate_service_worker_registration_for_document_with_allowed_scope,
 };
 use zero_render_foundation::primitive::{PaintAnimationScope, RenderPrimitives};
 use zero_script_sandbox::{
@@ -9222,9 +9223,32 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                         requested_document_url.to_string()
                     }
                 };
-                let (script_url, scope, origin) =
+                let (script_url, scope, origin, needs_allowed_scope) =
                     match validate_service_worker_registration_for_document(script_input, scope_input, &document_url) {
-                        Ok(validated) => validated,
+                        Ok((script_url, scope, origin)) => (script_url, scope, origin, false),
+                        Err(error)
+                            if error.kind == ServiceWorkerRegistrationErrorKind::Security
+                                && error.message == "Service Worker scope exceeds the script directory" =>
+                        {
+                            // Service-Worker-Allowed header 可在主脚本响应里放宽 scope 上限；
+                            // 先以允许根路径的宽松上限解析 URL，取回响应头后再按实际响应复核。
+                            match validate_service_worker_registration_for_document_with_allowed_scope(
+                                script_input,
+                                scope_input,
+                                &document_url,
+                                Some("/"),
+                            ) {
+                                Ok((script_url, scope, origin)) => (script_url, scope, origin, true),
+                                Err(error) => {
+                                    return serde_json::json!({
+                                        "ok": false,
+                                        "error": error.message,
+                                        "errorName": error.kind.exception_name(),
+                                    })
+                                    .to_string();
+                                }
+                            }
+                        }
                         Err(error) => {
                             return serde_json::json!({
                                 "ok": false,
@@ -9260,7 +9284,7 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                             return Ok((registration_id, true));
                         }
                     }
-                    let source = Self::fetch_service_worker_main_script(
+                    let (source, allowed_scope_header) = Self::fetch_service_worker_main_script_with_headers(
                         script_url.as_str(),
                         &document_url,
                         register_response_fetcher.as_ref(),
@@ -9268,6 +9292,19 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                         timeout_secs,
                         true,
                     )?;
+                    if needs_allowed_scope
+                        && let Err(error) = validate_service_worker_registration_for_document_with_allowed_scope(
+                            script_input,
+                            scope_input,
+                            &document_url,
+                            allowed_scope_header.as_deref(),
+                        )
+                    {
+                        return Err(ServiceWorkerMainScriptFetchError {
+                            message: error.message.to_string(),
+                            exception_name: error.kind.exception_name(),
+                        });
+                    }
                     let mut manager = register_manager
                         .lock()
                         .map_err(|_| "Service Worker manager lock poisoned".to_string())?;
@@ -9309,6 +9346,55 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                         "ok": false,
                         "error": error.message,
                         "errorName": error.exception_name,
+                    })
+                    .to_string(),
+                }
+            }),
+        );
+
+        let push_manager = manager.clone();
+        sandbox.register_callback(
+            "__zw_sw_push",
+            Box::new(move |args| {
+                let scope = args.first().map(String::as_str).unwrap_or("");
+                let data_arg = args.get(1).map(String::as_str).unwrap_or("__zw_null__");
+                let data = if data_arg == "__zw_null__" {
+                    None
+                } else if data_arg.is_empty() {
+                    Some(Vec::new())
+                } else {
+                    let mut bytes = Vec::new();
+                    for part in data_arg.split(',') {
+                        match part.parse::<u8>() {
+                            Ok(byte) => bytes.push(byte),
+                            Err(_) => {
+                                return serde_json::json!({
+                                    "ok": false,
+                                    "error": "invalid push data byte",
+                                })
+                                .to_string();
+                            }
+                        }
+                    }
+                    Some(bytes)
+                };
+                match push_manager.lock() {
+                    Ok(mut manager) => match manager.dispatch_push(scope, data) {
+                        Ok(Some(id)) => serde_json::json!({"ok": true, "id": id}).to_string(),
+                        Ok(None) => serde_json::json!({
+                            "ok": false,
+                            "error": "no active Service Worker for scope",
+                        })
+                        .to_string(),
+                        Err(error) => serde_json::json!({
+                            "ok": false,
+                            "error": error.to_string(),
+                        })
+                        .to_string(),
+                    },
+                    Err(_) => serde_json::json!({
+                        "ok": false,
+                        "error": "Service Worker manager lock poisoned",
                     })
                     .to_string(),
                 }
@@ -10204,12 +10290,33 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
         timeout_secs: u64,
         bypass_cache: bool,
     ) -> Result<String, ServiceWorkerMainScriptFetchError> {
+        Self::fetch_service_worker_main_script_with_headers(
+            url,
+            document_url,
+            response_fetcher,
+            source_fetcher,
+            timeout_secs,
+            bypass_cache,
+        )
+        .map(|(source, _)| source)
+    }
+
+    fn fetch_service_worker_main_script_with_headers(
+        url: &str,
+        document_url: &str,
+        response_fetcher: Option<&ServiceWorkerScriptFetcher>,
+        source_fetcher: Option<&ScriptSourceFetcher>,
+        timeout_secs: u64,
+        bypass_cache: bool,
+    ) -> Result<(String, Option<String>), ServiceWorkerMainScriptFetchError> {
         if let Some(fetcher) = response_fetcher {
             let response = fetcher(document_url, url).map_err(ServiceWorkerMainScriptFetchError::type_error)?;
             return Self::validate_service_worker_main_script_response(url, response);
         }
         if let Some(fetcher) = source_fetcher {
-            return fetcher(document_url, url).map_err(ServiceWorkerMainScriptFetchError::type_error);
+            return fetcher(document_url, url)
+                .map(|source| (source, None))
+                .map_err(ServiceWorkerMainScriptFetchError::type_error);
         }
         let response = Self::fetch_service_worker_script(url, timeout_secs, bypass_cache)
             .map_err(ServiceWorkerMainScriptFetchError::type_error)?;
@@ -10239,7 +10346,7 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
     fn validate_service_worker_main_script_response(
         requested_url: &str,
         response: HttpResponse,
-    ) -> Result<String, ServiceWorkerMainScriptFetchError> {
+    ) -> Result<(String, Option<String>), ServiceWorkerMainScriptFetchError> {
         if !response.is_success() {
             return Err(ServiceWorkerMainScriptFetchError::type_error(format!(
                 "Service Worker script fetch returned HTTP {}",
@@ -10271,8 +10378,14 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                 "Service Worker script exceeds the size limit",
             ));
         }
-        String::from_utf8(response.body)
-            .map_err(|_| ServiceWorkerMainScriptFetchError::type_error("Service Worker script is not valid UTF-8"))
+        let allowed_scope = response
+            .headers
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("service-worker-allowed"))
+            .map(|(_, value)| value.clone());
+        let source = String::from_utf8(response.body)
+            .map_err(|_| ServiceWorkerMainScriptFetchError::type_error("Service Worker script is not valid UTF-8"))?;
+        Ok((source, allowed_scope))
     }
 
     fn fetch_service_worker_imported_script(

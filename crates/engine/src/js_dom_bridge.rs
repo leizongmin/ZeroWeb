@@ -9394,6 +9394,10 @@ pub fn generate_js_dom_shim() -> &'static str {
         // ServiceWorkerGlobalScope 支付事件 / CanMakePaymentEvent / PaymentRequestEvent）。
         // https://w3c.github.io/web-based-payment-handler/
         s.push_str(include_str!("js_dom_shim/part72-web-based-payment-handler.js"));
+        // part73（2026-12-25）：W3C Push API（PushManager / PushSubscription /
+        // Window.pushManager / ServiceWorkerRegistration.pushManager 与推送投递）。
+        // https://w3c.github.io/push-api/
+        s.push_str(include_str!("js_dom_shim/part73-push-api.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }
