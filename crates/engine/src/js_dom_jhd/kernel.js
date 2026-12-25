@@ -299,6 +299,115 @@
     }
   }
 
+  // ── D5 events（Event 基类 + EventTarget 三方法；合成事件手动派发全链）──
+  // UI 事件子类（MouseEvent/KeyboardEvent 等）与真实输入源挂 D5 后期（本轮：
+  // Event 基类语义面 + dispatchEvent 捕获/冒泡两相——spec dom-event-dispatch 核心序）。
+  class JhdEvent {
+    constructor(type, opts) {
+      var o = opts || {};
+      this.type = String(type);
+      this.bubbles = o.bubbles === true;
+      this.cancelable = o.cancelable === true;
+      this.composed = o.composed === true;
+      this.target = null;
+      this.currentTarget = null;
+      this.eventPhase = 0; // 0 none / 1 CAPTURE / 2 AT_TARGET / 3 BUBBLE
+      this.defaultPrevented = false;
+      this.isTrusted = false;
+      this.timeStamp = Date.now();
+      this.__zwStopProp = false;
+      this.__zwStopImm = false;
+    }
+    preventDefault() {
+      if (this.cancelable) this.defaultPrevented = true;
+    }
+    stopPropagation() { this.__zwStopProp = true; }
+    stopImmediatePropagation() { this.__zwStopProp = true; this.__zwStopImm = true; }
+  }
+
+  function __zwListenersOf(node) {
+    if (!node.__zwListeners) node.__zwListeners = new Map();
+    return node.__zwListeners;
+  }
+
+  function __zwAddEventListener(type, fn, opts) {
+    var t = String(type);
+    var o = typeof opts === 'boolean' ? { capture: opts } : (opts || {});
+    var capture = o.capture === true;
+    var list = __zwListenersOf(this).get(t) || [];
+    // 去重（spec event-target-addEventListener：同 type/fn/capture 重复注册幂等）
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].fn === fn && list[i].capture === capture) return;
+    }
+    list.push({ fn: fn, capture: capture, once: o.once === true, passive: o.passive === true, removed: false });
+    __zwListenersOf(this).set(t, list);
+  }
+
+  function __zwRemoveEventListener(type, fn, opts) {
+    var t = String(type);
+    var o = typeof opts === 'boolean' ? { capture: opts } : (opts || {});
+    var capture = o.capture === true;
+    var list = __zwListenersOf(this).get(t);
+    if (!list) return;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].fn === fn && list[i].capture === capture) {
+        list.splice(i, 1);
+        if (!list.length) __zwListenersOf(this).delete(t);
+        return;
+      }
+    }
+  }
+
+  function __zwDispatchEvent(ev) {
+    var node = this;
+    ev.target = node;
+    // 祖先链（target 自身不含——capture 相倒序、bubble 相正序）
+    var chain = [];
+    for (var anc = node.parentNode; anc; anc = anc.parentNode) chain.push(anc);
+    var invoke = function (n, phase, captureOnly) {
+      var list = n.__zwListeners && n.__zwListeners.get(ev.type);
+      if (!list || !list.length) return;
+      var isTarget = n === node;
+      // target 阶段：capture/非 capture 均按注册序（spec dispatch 两相在 target 合并）
+      var run = list.filter(function (l) { return isTarget || l.capture === captureOnly; });
+      ev.eventPhase = isTarget ? 2 : (captureOnly ? 1 : 3);
+      for (var i = 0; i < run.length; i++) {
+        if (ev.__zwStopImm) return;
+        var l = run[i];
+        if (l.removed) continue;
+        if (l.once) __zwRemoveEventListener.call(n, ev.type, l.fn, l.capture);
+        ev.currentTarget = n;
+        try { l.fn.call(n, ev); } catch (_eL) { /* listener 异常不中断派发（spec：报告后继续）——错误面挂 D5 后期 */ }
+        if (ev.__zwStopProp && !isTarget) { /* 剪枝由外层循环判 */ }
+      }
+    };
+    // capture 相：root → parent（倒序 chain）
+    for (var ci = chain.length - 1; ci >= 0; ci--) {
+      if (ev.__zwStopProp) break;
+      invoke(chain[ci], 1, true);
+    }
+    // target 相（capture 与非 capture 合并按注册序——重排序：同节点两列表序保持）
+    if (!ev.__zwStopProp) {
+      invoke(node, 2, false);
+      ev.currentTarget = node;
+    }
+    // bubble 相：parent → root（仅非 capture；bubbles 才冒泡）
+    if (ev.bubbles && !ev.__zwStopProp) {
+      for (var bi = 0; bi < chain.length; bi++) {
+        if (ev.__zwStopProp) break;
+        invoke(chain[bi], 3, false);
+      }
+    }
+    ev.currentTarget = null;
+    ev.eventPhase = 0;
+    return !ev.defaultPrevented;
+  }
+
+  // EventTarget 面挂 JhdNode prototype（全部 JHD 节点可注册/派发）
+  JhdNode.prototype.addEventListener = __zwAddEventListener;
+  JhdNode.prototype.removeEventListener = __zwRemoveEventListener;
+  JhdNode.prototype.dispatchEvent = __zwDispatchEvent;
+
   // ── D3 compound 解析 + 匹配（P1 形态；组合器/伪类返 null = caller 回落挂账）──
   function __jhdParseCompound(sel) {
     // P1 形态边界：含空白（组合器）或伪类记号的 sel 返 null——caller 回落 legacy
@@ -440,7 +549,7 @@
 
   // P1 测试/诊断面 + 类暴露（bench/钉测直接建树）
   globalThis.__jhdDoc = function () { return __doc; };
-  globalThis.__jhdExpose = { JhdNode: JhdNode, JhdText: JhdText, JhdComment: JhdComment, JhdElement: JhdElement, JhdDocument: JhdDocument, deriveSel: deriveSel };
+  globalThis.__jhdExpose = { JhdNode: JhdNode, JhdText: JhdText, JhdComment: JhdComment, JhdElement: JhdElement, JhdDocument: JhdDocument, JhdEvent: JhdEvent, deriveSel: deriveSel };
 
   // 影子装载入口（RFC §5.5 迁移期并存形态）：host 快照 → JHD 树。
   globalThis.__jhdBootstrapFromHost = function () {

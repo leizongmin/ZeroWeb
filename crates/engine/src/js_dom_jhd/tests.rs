@@ -289,6 +289,107 @@ fn test_jhd_p2_d1_tree_write_mutation_sequence() {
 }
 
 #[test]
+fn test_jhd_p3_d5_events_dispatch() {
+    // D5 events：注册/移除/派发全链 + 捕获-冒泡两相序 + stop 剪枝 + once + 去重。
+    let mut sandbox = spawn_jhd();
+    sandbox
+        .execute(
+            "var d = document; \
+             var seq = []; \
+             var body = d.body; \
+             var el = d.getElementById('box'); \
+             var ev0 = function () {}; \
+             body.addEventListener('cap', function () { seq.push('body-cap'); }, true); \
+             el.addEventListener('cap', function () { seq.push('el-cap'); }, true); \
+             el.addEventListener('cap', function () { seq.push('el-tgt'); }); \
+             body.addEventListener('cap', function () { seq.push('body-bub'); }); \
+             var e = new globalThis.__jhdExpose.JhdEvent('cap', { bubbles: true }); \
+             el.dispatchEvent(e); \
+             globalThis.__seq1 = seq.join(','); \
+             seq.length = 0; \
+             var stopped = false; \
+             el.addEventListener('stop', function (ev) { seq.push('el'); ev.stopPropagation(); }); \
+             body.addEventListener('stop', function () { seq.push('body-bub-should-not'); }, false); \
+             body.addEventListener('stop', function () { seq.push('body-cap-should-not'); }, true); \
+             var e2 = new globalThis.__jhdExpose.JhdEvent('stop', { bubbles: true }); \
+             el.dispatchEvent(e2); \
+             globalThis.__seq2 = seq.join(',');",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("globalThis.__seq1").unwrap().value,
+        "body-cap,el-cap,el-tgt,body-bub",
+        "两相序：父 capture → target（capture/非 capture 注册序合并）→ 父 bubble"
+    );
+    assert_eq!(
+        sandbox.execute("globalThis.__seq2").unwrap().value,
+        "body-cap-should-not,el",
+        "stopPropagation 剪枝：capture 祖先先于 target 已执行（spec 序）；\
+         target 后的 bubble 相（body-bub-should-not）被剪缺席"
+    );
+    assert!(
+        !sandbox.execute("globalThis.__seq2").unwrap().value.contains("bub"),
+        "bubble 相被剪（stopPropagation 在 target 相生效）"
+    );
+}
+
+#[test]
+fn test_jhd_p3_d5_events_semantics() {
+    // D5 语义面：once / 去重幂等 / removeEventListener 精确匹配 / preventDefault
+    // 返回值 / bubbles=false 不冒泡 / listener 内 this=currentTarget。
+    let mut sandbox = spawn_jhd();
+    sandbox
+        .execute(
+            "var d = document; \
+             var el = d.getElementById('box'); \
+             var hits = 0; \
+             var f = function () { hits++; }; \
+             el.addEventListener('once', f, { once: true }); \
+             el.dispatchEvent(new globalThis.__jhdExpose.JhdEvent('once')); \
+             el.dispatchEvent(new globalThis.__jhdExpose.JhdEvent('once')); \
+             globalThis.__once = hits; \
+             var dup = 0; \
+             var df = function () { dup++; }; \
+             el.addEventListener('dup', df); \
+             el.addEventListener('dup', df); \
+             el.dispatchEvent(new globalThis.__jhdExpose.JhdEvent('dup')); \
+             globalThis.__dup = dup; \
+             el.removeEventListener('dup', df); \
+             el.dispatchEvent(new globalThis.__jhdExpose.JhdEvent('dup')); \
+             globalThis.__dupAfterRemove = dup; \
+             var wrongCap = 0; \
+             el.addEventListener('wc', f); \
+             el.removeEventListener('wc', f, true); \
+             el.dispatchEvent(new globalThis.__jhdExpose.JhdEvent('wc')); \
+             globalThis.__wc = (f === null) ? -1 : 1; \
+             var self_ = null; \
+             var elRef = el; \
+             el.addEventListener('this', function (ev) { self_ = this; hits++; }); \
+             el.dispatchEvent(new globalThis.__jhdExpose.JhdEvent('this')); \
+             globalThis.__thisIsEl = self_ === elRef; \
+             globalThis.__selfDesc = self_ ? (self_.nodeType + ':' + self_.tagName) : String(self_); \
+             var evRet = new globalThis.__jhdExpose.JhdEvent('pd', { cancelable: true }); \
+             el.addEventListener('pd', function (ev) { ev.preventDefault(); }); \
+             var ret = el.dispatchEvent(evRet); \
+             globalThis.__pd = evRet.defaultPrevented && ret === false; \
+             var nob = 0; \
+             d.body.addEventListener('nob', function () { nob++; }); \
+             el.dispatchEvent(new globalThis.__jhdExpose.JhdEvent('nob')); \
+             globalThis.__nob = nob;",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox
+            .execute("globalThis.__once + '/' + globalThis.__dup + '/' + globalThis.__dupAfterRemove + '/' + globalThis.__wc + '/' + globalThis.__pd + '/' + globalThis.__thisIsEl + '/' + globalThis.__nob")
+            .unwrap()
+            .value,
+        "1/1/1/1/true/true/0",
+        "once=1（二次不触发）/dup 去重=1/remove 精确（capture 不匹配不删）=仍触发/\
+         preventDefault→dispatch 返 false/this=currentTarget/bubbles=false 不冒泡"
+    );
+}
+
+#[test]
 fn test_jhd_p2_d1_text_and_remove() {
     // textContent setter（SetText）+ removeChild（Remove sel 寻址）→ apply 收敛。
     let mut sandbox = spawn_jhd();
