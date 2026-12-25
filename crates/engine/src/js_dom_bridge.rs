@@ -9356,6 +9356,10 @@ pub fn generate_js_dom_shim() -> &'static str {
         // navigator.serial 与 WorkerNavigator.serial）。
         // https://serial.spec.whatwg.org/
         s.push_str(include_str!("js_dom_shim/part62-serial.js"));
+        // part63（2026-12-25）：Web MIDI API（MIDIAccess / MIDIPort / MIDIInput /
+        // MIDIOutput / MIDIMessageEvent / MIDIConnectionEvent / MIDI*Map）。
+        // https://webaudio.github.io/web-midi-api/
+        s.push_str(include_str!("js_dom_shim/part63-webmidi.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

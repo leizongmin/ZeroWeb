@@ -2998,6 +2998,13 @@ fetch-wpt-serial:
 testharness-serial: target-disk-guard fetch-wpt-serial target/test-guard zero-wpt-runner-release
 	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-serial $(if $(FILTER),$(FILTER),)
 
+# Web MIDI API（webmidi/ 语料，navigator.requestMIDIAccess 与 MIDI 接口族）。
+fetch-wpt-webmidi:
+	bash tests/wpt-runner/scripts/fetch-webmidi-subset.sh
+
+testharness-webmidi: target-disk-guard fetch-wpt-webmidi target/test-guard zero-wpt-runner-release
+	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-webmidi $(if $(FILTER),$(FILTER),)
+
 # W3C WebVTT（webvtt/ API/解析测试 + VTTRegion/VTTCue）。
 fetch-wpt-webvtt:
 	bash tests/wpt-runner/scripts/fetch-webvtt-subset.sh
