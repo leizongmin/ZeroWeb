@@ -821,3 +821,10 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **同步可行性**：drain 站点时视图槽若活跃，重放 `queue[slot_v..applied]`（已 drain 未进视图的滞后段）+ 增量级联 + 槽键更新（v→applied, g→新 drain_gen）→ 视图 doc == renderer DOM → 次读 same_html 字节等价通过 → 增量重放+增量级联（97ms 全量重建消除）。
 - **复杂度雷区（本会话不施工的原因）**：①drain 后快照 html **异步发布**（re-render 后 SetDomSnapshot）——发布窗内读见旧 html + 新 drain_gen，全量重建路径 parse(旧 html)+重放 [applied..len) 的窗簿记与同步后的槽键交互需重验；②队列 clear+regrow 形态（load_html/脚本边界）与 append-only 形态的分支语义；③s168/s402/刀75/baidu3 既有修复面密集——baidu3 两测试在当前脏树基线即失败（协作者 WIP），须干净树+WPT 循环验证。
 - **施工清单（下会话）**：①干净树采 baidu3/drain 域测试基线；②`sync_view_slot_at_drain` 实装于 bump_mut_drain_gen 权威站点清单；③发布窗语义验证（同批回退对照）；④bilibili 探针复测 ens_cascade_full 归零 + loadMs 多窗。
+
+## 追加：same_html 复用机制首次命中——重放基 applied 化 + 滞后定谳（`bf07e71be`）（2026-12-26）
+
+- **正确性修复**：重放基 `pending_from(0)` → `pending_from(applied)`——修 V2 门放宽引入的 append-only 队列形态双重应用隐患（doc 已含 [0..applied) 效果时从 0 重放会重放全史；clear+regrow 形态 applied==0 行为逐字节不变）。全量 lib 失败集与 116 基线零差异。
+- **复用结果探针定谳**（bilibili 装载窗）：`reuse_attempt` 6 = `reuse_byte_ok` 1 + `reuse_byte_fail` 5——**复用机制本身工作正常（1 次命中走增量成功）**；5 次失败根因 = **视图滞后**（写后未读 mutation 未进视图 doc → 字节等价验证败 → 全量兜底）。
+- **完整收敛路径闭合**：滞后消除 = drain-site 同步（施工图已入档）→ 视图 doc 在 drain 时补齐 → 次读字节等价 → 增量重放+增量级联（重放基已修正）→ 97ms×6 全量重建消除。本轮重放基修正为该路径铺平最后一颗语义钉（append-only 形态正确性）。
+- **本轮 loadMs 5455ms**（基线带内下沿，单窗）。全程改动经全量 lib 116 失败集对比零回归 + guard PASS。
