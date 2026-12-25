@@ -7629,7 +7629,7 @@
             while (pw && guard++ < 32) {
               var up = null;
               try { up = pw.__zwParentWin || null; } catch (_ePxUp) {}
-              if (!up || up === pw) break;
+              if (!up || up === pw) { pw = globalThis; break; }
               pw = up;
             }
             target = pw || globalThis;
@@ -7991,6 +7991,8 @@
       out.allowSameOrigin = /(^|[\t\n\f\r ])allow-same-origin(?=$|[\t\n\f\r ])/.test(sbLower);
       out.allowScripts = /(^|[\t\n\f\r ])allow-scripts(?=$|[\t\n\f\r ])/.test(sbLower);
       out.allowPresentation = /(^|[\t\n\f\r ])allow-presentation(?=$|[\t\n\f\r ])/.test(sbLower);
+      if (out.__zwInheritedNoSameOrigin) out.allowSameOrigin = false;
+      if (out.__zwInheritedNoScripts) out.allowScripts = false;
     }
     return out;
   }
@@ -9458,12 +9460,33 @@
         var _fsParentAllowSame = true;
         var _fsParentAllowScripts = true;
         var _pfl = _fsHostDoc.__zwFrameFlags44b || null;
+        if (!_pfl && flags.__zwParentWin) {
+          try {
+            var _pdocWin = flags.__zwParentWin.document;
+            if (_pdocWin && _pdocWin.__zwFrameFlags44b) _pfl = _pdocWin.__zwFrameFlags44b;
+          } catch (_ePflPDoc) {}
+        }
+        if (!_pfl && flags.__zwParentWin) {
+          try {
+            var _pwinKey = flags.__zwParentWin.__zwFrameKey439;
+            var _pentry = _pwinKey && _iframeDocCache[String(_pwinKey)];
+            if (_pentry && _pentry.flags) {
+              _pfl = _zwIframeSandboxFlags(String(_pwinKey), _pentry.flags);
+            }
+          } catch (_ePflParentWin) {}
+        }
         if (_pfl && _pfl.sandboxed) {
           _fsParentSandboxed = true;
           _fsParentAllowSame = _pfl.allowSameOrigin === true;
           _fsParentAllowScripts = _pfl.allowScripts === true;
         } else {
           var _fpRaw = String(_fsHostDoc._zwCSPMetaRaw || _fsHostDoc._zwCSPHttpRaw || '');
+          if (!_fpRaw && flags.__zwParentWin) {
+            try {
+              var _fpPDoc = flags.__zwParentWin.document;
+              if (_fpPDoc) _fpRaw = String(_fpPDoc._zwCSPMetaRaw || _fpPDoc._zwCSPHttpRaw || '');
+            } catch (_eFpPDoc) {}
+          }
           if (!_fpRaw && _fsHostDoc === globalThis.document) {
             try {
               if (typeof globalThis.__zwCspSandboxed === 'function' && globalThis.__zwCspSandboxed()) {
@@ -9495,6 +9518,8 @@
           flags.sandboxed = true;
           flags.allowSameOrigin = _fsOwnSame && _fsParentAllowSame;
           flags.allowScripts = _fsOwnScripts && _fsParentAllowScripts;
+          if (!_fsParentAllowSame) flags.__zwInheritedNoSameOrigin = true;
+          if (!_fsParentAllowScripts) flags.__zwInheritedNoScripts = true;
         }
       }
     } catch (_eFsInherit) {}

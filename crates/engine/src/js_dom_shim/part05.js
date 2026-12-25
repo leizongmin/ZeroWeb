@@ -8800,6 +8800,20 @@
     } catch (_ePmTopOrigin) {}
     return '';
   }
+  globalThis.__zwDocIsSecureContext = function (doc) {
+    try {
+      if (!doc) return false;
+      var href = String(doc._zwURL || '');
+      if (doc !== globalThis.document && /^(blob|data):/i.test(href)) {
+        var fl = doc.__zwFrameFlags44b || null;
+        if (!fl && typeof globalThis.__zwWebMcpFrameFlagsFor === 'function') {
+          try { fl = globalThis.__zwWebMcpFrameFlagsFor(doc); } catch (_eDocSecFl) { fl = null; }
+        }
+        if (fl && fl.sandboxed && !fl.allowSameOrigin) return false;
+      }
+      return globalThis.isSecureContext === true;
+    } catch (_eDocSec) { return false; }
+  };
   function _zwMakeIframeWin(doc, frameKey, flags, previousWin) {
     flags = flags || {};
     // 刀㊹b（wptfyi-dom s10k44b）face W：sandbox 旗标落 doc 槽——document.write
@@ -11388,6 +11402,19 @@
     // clone.constructor 回指 wrapper（spec per-realm constructor 语义）。工厂侧配套
     // 路由＝本文件 _zwIframeCreateElement R181 接线臂（known tag 窗表；unknown tag
     // 保持主 HTMLElement.prototype——newtarget assert_equals 面依赖）。
+    try {
+      Object.defineProperty(win, 'isSecureContext', {
+        enumerable: true, configurable: true,
+        get: function () {
+          try {
+            var fl = (flags && flags.sandboxed) ? flags : (doc && doc.__zwFrameFlags44b);
+            var href = String(doc && doc._zwURL || '');
+            if (fl && fl.sandboxed && !fl.allowSameOrigin && /^(blob|data):/i.test(href)) return false;
+          } catch (_eWinSec1) {}
+          try { return globalThis.isSecureContext === true; } catch (_eWinSec2) { return false; }
+        }
+      });
+    } catch (_eWinSecProp) {}
     var _k467WrapCache = {};
     var _k467WinIface = function (ifaceName) {
       if (typeof _k467WrapCache[ifaceName] === 'function') return _k467WrapCache[ifaceName];

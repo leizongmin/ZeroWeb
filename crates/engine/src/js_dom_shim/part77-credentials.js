@@ -755,6 +755,10 @@
   if (typeof globalThis.Navigator === 'function' && globalThis.Navigator.prototype) {
     _defGetter(globalThis.Navigator.prototype, 'credentials', function () {
       if (!(this instanceof globalThis.Navigator)) throw _typeErr('Illegal invocation');
+      var _nDoc = null;
+      try { _nDoc = this.__zwOwnerDoc || null; } catch (_eNavDoc) { _nDoc = null; }
+      if (_nDoc && typeof globalThis.__zwDocIsSecureContext === 'function' &&
+          !globalThis.__zwDocIsSecureContext(_nDoc)) return undefined;
       return _containerForNavigator(this);
     });
   }
