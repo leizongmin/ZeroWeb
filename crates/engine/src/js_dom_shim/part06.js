@@ -3824,6 +3824,19 @@
       if (_gnd === 'null') return null;
       return _gnd;
     }
+    // 刀k38443（css-values-4 §serializing-lengths）：flex-basis 裸零单位形
+    // canonical "0px"——`style.flexBasis = "0"` 读回 "0px"
+    //（css-flexbox parsing flex-serialization-from-longhands 'A unitless zero
+    // flex-basis serializes as 0px' 钉面；shim 写面单源——setProperty/IDL 双
+    // 通道同臂，与写面展开臂 basis_canon（k38443）及读重组 join 消费同一存储
+    // 形）。接受面镜像 parse_length `"" if num == 0.0`（十进制数字面且数值
+    // 0——'0'/'0.0'/'-0'/'+0'/'0e2' 归一；var()/非零/非数字保形零漂移，hex
+    // 字面 CSS 非法不误归）。T53 契约：writeDecl important 已先剥再入本臂。
+    // https://drafts.csswg.org/css-values-4/#serializing-lengths
+    if (propName === 'flex-basis' && /^[+-]?[0-9.]*[0-9]([eE][+-]?[0-9]+)?$/.test(raw)
+        && Number(raw) === 0) {
+      return '0px';
+    }
     // wptfyi-css 组F（css-anchor-position position-area 语法面）：decl 校验 +
     // canonical 序列化整值委托——grid_cssom G1 单实现双通道同型（组F 撞车仲裁
     // 定案：文法/序列化矩阵单点在 dom_bindings::position_area，Rust 侧单测以

@@ -384,17 +384,17 @@ fn k212_flex_three_values_stretch_basis() {
 }
 
 #[test]
-/// k212：三值文法门拒收非法形——`<'flex-grow'>`/`<'flex-shrink'>` 位非
-/// <number>、`<'flex-basis'>` 位非文法，整条简写展开返回空（supports 门
-/// 判伪真的堵口）。
+/// k212：三值文法门拒收非法形——basis 槽非文法、超分量，整条简写展开返回空
+///（supports 门判伪真的堵口）。k38443 注：`||` 文法下 `stretch` 是合法 basis
+/// 分量（`stretch 1 2` ≡ `1 2 stretch`，原「grow 位非 number」判读随逐位式
+/// 实现作废；basis-first 复合后置形由 test_expand_flex_reorder_and_basis_zero_
+/// k38443 钉）。
 fn k212_flex_three_values_rejects_invalid_components() {
-    // grow 位非 number。
-    assert!(expand_one("flex", "stretch 1 2", false, (0, 0, 1)).is_empty());
-    // shrink 位非 number。
+    // basis 位非文法（首槽 number、次槽 keyword——复合被 basis 拆分，非法）。
     assert!(expand_one("flex", "1 bogus auto", false, (0, 0, 1)).is_empty());
     // basis 位非文法。
     assert!(expand_one("flex", "1 0 bogus", false, (0, 0, 1)).is_empty());
-    // 超分量仍拒（文法只有三槽）。
+    // 超分量仍拒（文法只有三槽；第四 number 槽横跨 basis 拆复合）。
     assert!(expand_one("flex", "1 0 auto 9", false, (0, 0, 1)).is_empty());
     // 对照：合法三值形与数字/关键字基不误伤。
     assert_eq!(expand_one("flex", "1 auto", false, (0, 0, 1)).len(), 3);
@@ -566,15 +566,16 @@ fn test_expand_flex_single_number_is_grow() {
 
 #[test]
 fn test_expand_flex_single_width_is_basis() {
-    // 非数字单值 → basis（纠正旧位置式把宽度当 grow 的 bug）
-    assert_eq!(flex_parts("50%"), ("0".to_string(), "1".to_string(), "50%".to_string()));
+    // 非数字单值 → basis，grow/shrink 省略补 "1"（§7.1.1；k38443 纠正旧实现
+    // grow=0，Chromium oracle `flex:100px` → `1 1 100px`）
+    assert_eq!(flex_parts("50%"), ("1".to_string(), "1".to_string(), "50%".to_string()));
     assert_eq!(
         flex_parts("100px"),
-        ("0".to_string(), "1".to_string(), "100px".to_string())
+        ("1".to_string(), "1".to_string(), "100px".to_string())
     );
     assert_eq!(
         flex_parts("10em"),
-        ("0".to_string(), "1".to_string(), "10em".to_string())
+        ("1".to_string(), "1".to_string(), "10em".to_string())
     );
 }
 
@@ -634,14 +635,74 @@ fn test_expand_flex_math_number_slots_r5562() {
         flex_parts("calc(infinity)"),
         ("calc(infinity)".to_string(), "1".to_string(), "0%".to_string())
     );
-    // 非 <number> 型 math：三值臂整条无效；单值臂落 basis（<width> 语境）
+    // 非 <number> 型 math：双 basis 槽整条无效；单值臂落 basis（<width> 语境）
     assert_eq!(
         flex_parts("calc(1px) 1 0px"),
         ("".to_string(), "".to_string(), "".to_string())
     );
     assert_eq!(
         flex_parts("calc(100px)"),
-        ("0".to_string(), "1".to_string(), "calc(100px)".to_string())
+        ("1".to_string(), "1".to_string(), "calc(100px)".to_string())
+    );
+}
+
+/// k38443（css-flexbox-1 §7.1 `||` 组合文法）：`<'flex-grow'> <'flex-shrink'>?`
+/// 原子复合位于 basis 前或后——number 槽按出现序 → grow、shrink，非 number 槽
+/// 唯一 → basis；复合横跨 basis（`1 3px 2`，flex-invalid 钉面）/ 第三 number
+/// 槽（`1 2 3`）/ 双 basis 槽整条无效；裸负数拒（`<number [0,∞)>`）；basis 裸
+/// 零 canonical "0px"。
+#[test]
+fn test_expand_flex_reorder_and_basis_zero_k38443() {
+    // reorder：basis 先出（WPT flex-valid `'7% 8'` → `'8 1 7%'`）
+    assert_eq!(flex_parts("7% 8"), ("8".to_string(), "1".to_string(), "7%".to_string()));
+    // 三值 reorder：basis-first 复合后置（WPT flex-valid `'6px 4 5'` → `'4 5 6px'`）
+    assert_eq!(
+        flex_parts("6px 4 5"),
+        ("4".to_string(), "5".to_string(), "6px".to_string())
+    );
+    // basis keyword-first 同形（原 k212 逐位判读作废）
+    assert_eq!(
+        flex_parts("stretch 1 2"),
+        ("1".to_string(), "2".to_string(), "stretch".to_string())
+    );
+    // basis 裸零 canonical（WPT flex-valid `'1 2 0'` → `'1 2 0px'`）
+    assert_eq!(
+        flex_parts("1 2 0"),
+        ("1".to_string(), "2".to_string(), "0px".to_string())
+    );
+    // 双 basis 槽 → 整条无效（`||` 只允许一个 basis 分量）
+    assert_eq!(
+        flex_parts("100px auto"),
+        ("".to_string(), "".to_string(), "".to_string())
+    );
+    // 第三 number 槽 → 整条无效
+    assert_eq!(flex_parts("1 2 3"), ("".to_string(), "".to_string(), "".to_string()));
+    // 复合横跨 basis → 整条无效（WPT flex-invalid `'1 3px 2'`/`'0 0px 0'` 钉面）
+    assert_eq!(flex_parts("1 3px 2"), ("".to_string(), "".to_string(), "".to_string()));
+    assert_eq!(flex_parts("0 0px 0"), ("".to_string(), "".to_string(), "".to_string()));
+    // 裸负数拒（`<number [0,∞)>`；WPT flex-invalid `'-2'`/`'1 -1'` 钉面）
+    assert_eq!(flex_parts("-2"), ("".to_string(), "".to_string(), "".to_string()));
+    assert_eq!(flex_parts("1 -1"), ("".to_string(), "".to_string(), "".to_string()));
+    // stretch() 函数形（css-sizing-4 §5.2 `<'width'>` 生产，k38443 文法门
+    // is_flex_basis_token 臂；WPT flex-basis-stretch-function `flex: 1
+    // stretch(10px)` → `'1 1 stretch(10px)'`／`stretch(10%) 2 3` reorder 形钉面；
+    // 落库 raw token，FIXME(stretch-fn) 长手通道同构补臂挂账）。
+    assert_eq!(
+        flex_parts("1 stretch(10px)"),
+        ("1".to_string(), "1".to_string(), "stretch(10px)".to_string())
+    );
+    assert_eq!(
+        flex_parts("stretch(10%) 2 3"),
+        ("2".to_string(), "3".to_string(), "stretch(10%)".to_string())
+    );
+    // 函数形负内参 / 非长度内参仍拒（文法门 flex_basis_length_is_valid 同门）。
+    assert_eq!(
+        flex_parts("1 stretch(-10px)"),
+        ("".to_string(), "".to_string(), "".to_string())
+    );
+    assert_eq!(
+        flex_parts("1 stretch(auto)"),
+        ("".to_string(), "".to_string(), "".to_string())
     );
 }
 

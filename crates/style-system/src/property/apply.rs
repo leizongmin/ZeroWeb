@@ -2212,36 +2212,54 @@ pub fn apply_property_value_with_quirks(
             // 12em) * 30)` 应 30（旧 `eval_calc(&e, None)` 无基准整条拒收）。
             // https://drafts.csswg.org/css-values-4/#font-relative-lengths
             let font = super::apply_advanced::own_font_size_px(style);
-            let v = value.parse::<f64>().ok().or_else(|| {
-                zero_css_parser::values::parse_math_function(value).and_then(|e| {
-                    zero_css_parser::values::eval_number_with_font_metrics(
-                        &e,
-                        Some(font),
-                        style.root_font_size.map(f64::from),
-                        super::apply_advanced::math_slot_line_height_px(style, font),
-                        sibling,
-                    )
-                })
-            });
-            // `v >= 0.0` 同时拒负值、-∞ 与 NaN；+∞ 是值域合法上界
-            if let Some(v) = v
-                && v >= 0.0
-            {
-                style.flex_grow = v;
-                return true;
+            // k38443：literal <number> 与 math 分治——字面值静态可裁，负值/NaN
+            // 文法拒（css-flexbox-1 §7.1 <number [0,∞)>；WPT getcomputedstyle
+            // flexbox_computedstyle_flex-shrink-invalid 字面负值声明整体无效、
+            // computed 回落初值钉面）；+∞ literal 维持旧臂 `v >= 0.0` 放行形。
+            if let Some(v) = value.parse::<f64>().ok() {
+                if v >= 0.0 {
+                    style.flex_grow = v;
+                    return true;
+                }
+            } else if let Some(e) = zero_css_parser::values::parse_math_function(value) {
+                // k312：math 求值随元素真值（sibling/font/root/lh）。
+                // https://drafts.csswg.org/css-values-4/#font-relative-lengths
+                let v = zero_css_parser::values::eval_number_with_font_metrics(
+                    &e,
+                    Some(font),
+                    style.root_font_size.map(f64::from),
+                    super::apply_advanced::math_slot_line_height_px(style, font),
+                    sibling,
+                );
+                // math 静态不可裁决 → computed 钳 0（Chromium 口径，WPT
+                // flex-computed `calc(-1) calc(-1) 0` → `0 0 0px` 钉面；旧
+                // reject→initial 形 diverge——grow 初值 0 同形，shrink 初值 1 异）。
+                // +∞ 是值域合法上界放行（taffy R5333 分配臂）；-∞/NaN 拒。
+                if let Some(v) = v
+                    && (v.is_finite() || v == f64::INFINITY)
+                {
+                    style.flex_grow = v.max(0.0);
+                    return true;
+                }
             }
         }
         "flex-shrink" => {
-            let v = value.parse::<f64>().ok().or_else(|| {
-                zero_css_parser::values::parse_math_function(value)
-                    .and_then(|e| zero_css_parser::values::eval_calc(&e, None))
-            });
-            if let Some(v) = v
-                && v.is_finite()
-                && v >= 0.0
-            {
-                style.flex_shrink = v;
-                return true;
+            // k38443：literal 负值/NaN/∞ 拒（旧臂 is_finite && >= 0 形不动）；
+            // math 负值/NaN computed 钳 0（同 grow 臂 flex-computed 钉面），
+            // ∞ 维持拒（taffy shrink 分配臂 scaled factor ∞/∞ NaN 债，见上挂账）。
+            if let Some(v) = value.parse::<f64>().ok() {
+                if v.is_finite() && v >= 0.0 {
+                    style.flex_shrink = v;
+                    return true;
+                }
+            } else if let Some(e) = zero_css_parser::values::parse_math_function(value) {
+                let v = zero_css_parser::values::eval_calc(&e, None);
+                if let Some(v) = v
+                    && v.is_finite()
+                {
+                    style.flex_shrink = v.max(0.0);
+                    return true;
+                }
             }
         }
         "flex-basis" => {

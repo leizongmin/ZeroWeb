@@ -4975,7 +4975,19 @@ fn flex_basis_str(b: &FlexBasisValue, font_size_px: f64) -> String {
     match b {
         FlexBasisValue::Auto => "auto".to_string(),
         FlexBasisValue::Content => "content".to_string(),
-        FlexBasisValue::Length(lv) => length_to_css(lv, font_size_px),
+        FlexBasisValue::Length(lv) => {
+            // css-flexbox-1 §7.2：flex-basis 负值非法——literal 形 parse 期拒
+            //（flex_basis_length_is_valid `v >= 0`），calc 静态负值 parse 期
+            // 不可裁决 → computed 钳 0（Chromium oracle：WPT flex-basis-computed
+            // `calc(10px - 0.5em)` → `0px`、flex-computed `calc(-10em)` → `0px`
+            // 钉面）。% 形无解析基准不钳（负 % used 面在 layout 钳）。
+            let s = length_to_css(lv, font_size_px);
+            if s.starts_with('-') && s.ends_with("px") {
+                "0px".to_string()
+            } else {
+                s
+            }
+        }
     }
 }
 

@@ -1021,6 +1021,14 @@ pub(crate) fn gap_rule_shorthand_reconstruct_from_style(raw: &str, prop: &str) -
     if prop.eq_ignore_ascii_case("flex-flow") {
         return flex_flow_shorthand_reconstruct(raw);
     }
+    // 刀 k38443：flex 简写读重组（写面展开臂对偶——shim readProp 本名 miss
+    // 通用兜底回调直达；css-flexbox-1 §7.1 parsing flex-valid 页
+    // test_valid_value 与 flex-serialization-from-longhands 页 specified 面
+    // 断言通道）。
+    // https://drafts.csswg.org/css-flexbox-1/#flex-property
+    if prop.eq_ignore_ascii_case("flex") {
+        return flex_shorthand_reconstruct(raw);
+    }
     // 刀 CS-1：corner 家族读重组共用本站（写面展开臂对偶——简写 getter 串化）。
     if let Some(v) = corner_family_reconstruct(raw, prop) {
         return v;
@@ -1247,6 +1255,70 @@ fn flex_flow_shorthand_reconstruct(raw: &str) -> String {
         shortest
     } else {
         format!("{} {}", dir.as_token(), shortest)
+    }
+}
+
+/// 刀 k38443：flex 简写读重组（shim readProp 本名 miss 通用兜底回调的 flex 臂
+/// ——raw attr 域解析与 flex-flow 臂同源）。cssom-1 §serialize-a-css-shorthand：
+/// specified 串 = 当前三长手声明值 canonical join——缺任一长手 → 空串
+///（flex-serialization-from-longhands `{ }`/grow-only 钉形，无初值补全——补全
+/// 面是 computed 通道 `flex_shorthand_to_css` 单源）；basis 裸零直读存储形
+/// "0px"（写面 expand/normalize 双臂已 canonical，k38443）。无塌缩：`flex:none`
+/// 后改 grow=1.5 → `"1.5 0 auto"`（同页钉形，auto/none 不回叠——Chromium
+/// specified 面按长手现值重组）。css-wide 关键字三槽全等 → 小写单关键字透传
+///（简写展开存储形 roundtrip）；混合 css-wide / 重组串展开失效（长手值非
+/// `||` 文法合法形，如 var() 残留）→ 空串不重组。
+/// https://drafts.csswg.org/cssom-1/#serialize-a-css-shorthand
+fn flex_shorthand_reconstruct(raw: &str) -> String {
+    let decls = style_attr_decls(raw);
+    let get = |name: &str| -> Option<String> {
+        let mut found = None;
+        for d in &decls {
+            if d.prop.eq_ignore_ascii_case(name) {
+                if d.value.is_empty() {
+                    return None;
+                }
+                found = Some(d.value.clone());
+            }
+        }
+        found
+    };
+    let (Some(g), Some(s), Some(b)) = (get("flex-grow"), get("flex-shrink"), get("flex-basis")) else {
+        return String::new();
+    };
+    // css-wide 关键字：三槽全等（case-insensitive）→ 小写单关键字透传；混合
+    // 态不可简写串化 → 空串。
+    let css_wide = |v: &str| {
+        matches!(
+            v.to_ascii_lowercase().as_str(),
+            "inherit" | "initial" | "unset" | "revert" | "revert-layer"
+        )
+    };
+    if css_wide(&g) || css_wide(&s) || css_wide(&b) {
+        return if g.eq_ignore_ascii_case(&s) && s.eq_ignore_ascii_case(&b) {
+            g.to_ascii_lowercase()
+        } else {
+            String::new()
+        };
+    }
+    // 形态单源门：重组串经展开器（expand_flex `||` 文法，k38443）roundtrip 回
+    // 三长手相等 → canonical；展开失效（文法非法/槽型错位/var() 残留）→ 空串。
+    let joined = format!("{} {} {}", g, s, b);
+    let expanded = zero_style_system::expand_shorthands(&[("flex".to_string(), joined.clone(), false, (0, 0, 0))]);
+    let find = |name: &str, list: &[(String, String, bool, (u32, u32, u32))]| -> Option<String> {
+        list.iter().find(|(p, _, _, _)| p == name).map(|(_, v, _, _)| v.clone())
+    };
+    let (Some(eg), Some(es), Some(eb)) = (
+        find("flex-grow", &expanded),
+        find("flex-shrink", &expanded),
+        find("flex-basis", &expanded),
+    ) else {
+        return String::new();
+    };
+    if eg == g && es == s && eb == b {
+        joined
+    } else {
+        String::new()
     }
 }
 
@@ -4317,9 +4389,20 @@ mod knife_k212_flex_cssom_tests {
                 ("flex-basis".to_string(), "".to_string())
             ]
         );
-        // 非法形：grow 位非 number / shrink 位非 number / basis 非文法
+        // 非法形：basis 位非文法 / 复合被 basis 拆分
         // → `[["flex",""]]` 清键（expand 返回空，不落原文垃圾声明）。
-        assert_eq!(flex_shorthand_expand_json("stretch 1 2"), r#"[["flex",""]]"#);
+        // k38443：`stretch 1 2` 在 `||` 文法下是合法 basis-first 形（stretch 为
+        // basis 分量，number 复合后置），原「grow 位非 number」判读随逐位式实现作废。
+        let js = flex_shorthand_expand_json("stretch 1 2");
+        let ps: Vec<(String, String)> = serde_json::from_str(&js).expect("json-stretch");
+        assert_eq!(
+            ps,
+            vec![
+                ("flex-grow".to_string(), "1".to_string()),
+                ("flex-shrink".to_string(), "2".to_string()),
+                ("flex-basis".to_string(), "stretch".to_string())
+            ]
+        );
         assert_eq!(flex_shorthand_expand_json("1 bogus auto"), r#"[["flex",""]]"#);
         assert_eq!(flex_shorthand_expand_json("1 0 bogus"), r#"[["flex",""]]"#);
     }

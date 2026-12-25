@@ -2421,6 +2421,32 @@ fn flex_basis_length_is_valid(raw: &str, value: &LengthValue) -> bool {
     }
 }
 
+/// flex 简写 basis 槽文法门（k38443）：[`parse_flex_basis`] 全集＋css-sizing-4
+/// §5.2 `stretch(<length-percentage>)` 函数形（`<'width'>` 生产，WPT
+/// flex-basis-stretch-function `flex: 1 stretch(10px)` / `stretch(10%) 2 3`
+/// 钉面——Chromium shorthand 接受形）。函数形 [`FlexBasisValue`] 暂无载体
+///（LengthValue 新变体波及 150+ 处 match），本门只裁文法，落库 raw token；
+/// FIXME(stretch-fn): 长手 apply/computed 通道尚不识别 stretch() 函数形
+///（样式表级声明拒收、CSS.supports('flex-basis', 'stretch(10px)') 判伪）——
+/// corpus 无钉面，扩面后同构补臂。
+/// https://drafts.csswg.org/css-sizing-4/#funcdef-width-stretch
+pub fn is_flex_basis_token(value: &str) -> bool {
+    if parse_flex_basis(value).is_some() {
+        return true;
+    }
+    let t = value.trim();
+    if !(t.len() > 9 && t.as_bytes()[..8].eq_ignore_ascii_case(b"stretch(") && t.ends_with(')')) {
+        return false;
+    }
+    let inner = &t[8..t.len() - 1];
+    if let Some(l) = values::parse_length(inner) {
+        return flex_basis_length_is_valid(inner, &l);
+    }
+    values::parse_math_function(inner)
+        .map(|e| LengthValue::Calc(Box::new(e)))
+        .is_some_and(|l| flex_basis_length_is_valid(inner, &l))
+}
+
 /// <integer> 文法位数学形求值（CSS Values 4 §10.5：math function 可用于对应
 /// 类型文法位）：parse + 整体 <number> 型别门 + 求值四舍五入取整。`sibling`
 /// 为 `Some((序, 总))` 时 sibling-index()/sibling-count() 树随注入值求值，
