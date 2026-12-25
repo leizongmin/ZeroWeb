@@ -2996,7 +2996,7 @@ fn is_property_supported(property: &str, value: &str) -> bool {
         "outline-color" => parse_color(trimmed).is_some(),
         "outline-offset" => supports_outline_offset_value(trimmed),
         "content-visibility" => parse_content_visibility(trimmed).is_some(),
-        "opacity" => parse_opacity(trimmed).is_some(),
+        "opacity" => trimmed.eq_ignore_ascii_case("auto") || parse_opacity(trimmed).is_some(),
         "cursor" => parse_cursor(trimmed).is_some(),
         "text-decoration" => crate::property::parse_text_decoration(trimmed).is_some(),
         "text-decoration-line" => crate::property::parse_text_decoration_line(trimmed).is_some(),

@@ -1514,6 +1514,13 @@ pub fn apply_property_value_with_quirks(
             return true;
         }
         "opacity" => {
+            // css-animations-2 §opacity-auto：'auto' 关键字 computed 为 one
+            //（普通元素 opacity-auto-computed 语料 expected '1'）。
+            // https://drafts.csswg.org/css-animations-2/#opacity-auto
+            if value.trim().eq_ignore_ascii_case("auto") {
+                style.opacity = 1.0;
+                return true;
+            }
             // k312：math 求值随元素真值（sibling/font/root/lh——progress-computed
             // 六链 `calc(progress(sign(1001em - 10lh * …) * 10em, 2rem, 12em) / 2)`
             // 应 0.4；旧径无基准求值 0 入库）。
@@ -5623,10 +5630,16 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
     // ——parse_opacity 单源；math 形须整值单函数——`calc(2 / 4) * 1px` 尾积
     // 拒（calc-numbers 语料置值即拒保持前值 sentinel 0.9；现存 math 通过键
     // census 全单函数形，零翻转）。替换函数形放行 store 原文（computed 期
-    // 替换重裁——counter 臂同口径）。
+    // 替换重裁——counter 臂同口径）。`auto` 关键字合法（css-animations-2：
+    // 普通元素 computed one；仅裸关键字形——'auto 0.5'/'auto auto' 组合形
+    // parse 不认、'calc(auto)' math 臂 number 槽位型别门拒）。
     // https://drafts.csswg.org/css-color-3/#opacity
+    // https://drafts.csswg.org/css-animations-2/#opacity-auto
     if prop == "opacity" {
         if value_has_substitution_function(v) {
+            return true;
+        }
+        if v.eq_ignore_ascii_case("auto") {
             return true;
         }
         // math 形：型别/槽族已由通用 math 门裁（progress(50%, 0px, 100px)

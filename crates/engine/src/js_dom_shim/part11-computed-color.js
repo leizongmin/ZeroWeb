@@ -2487,10 +2487,13 @@
     } catch (_eCV) { return false; }
   };
 
-  // opacity computed：number/%/calc()/min()/max()/clamp() → clamp [0,1]。
+  // opacity computed：number/%/calc()/min()/max()/clamp() → clamp [0,1]；
+  // 'auto' 关键字 → one（css-animations-2 §opacity-auto，普通元素 computed one）。
+  // https://drafts.csswg.org/css-animations-2/#opacity-auto
   globalThis.__zwOpacityComputed = function (raw, elt) {
     var t = _zwCCStripComments(raw).trim();
     if (!t) return '';
+    if (t.toLowerCase() === 'auto') return '1';
     var r = _zwCCEval(t);
     if (r !== r) {
       // k312b：JS 求值 NaN（progress()/lh/rex 等本管线无元素语境的形——

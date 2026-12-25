@@ -29126,8 +29126,15 @@
           // 离散翻转臂（css-values-4 §8.5.6 ≥0.5→to）＋apply 写达臂 k38351
           // 委托表含 text-justify＋canonicalize 串化（枚举五值全）。
           // https://drafts.csswg.org/css-text-4/#propdef-text-justify
+          // 刀k38441（css-animations-2 §opacity-auto）：opacity 裸 'auto' 端点豁免
+          // ——③ 门对 auto↔numeric 端点对置 unsafe 不注册（opacity-auto-keyframe
+          // 页 got 恒 underlying '0.4'＝门独病法证形，ZW-ANIM-BUILD-ENTRY 缺席
+          // 直证；引擎链在位：插值臂 parse_svg_opacity 'auto'→numeric one
+          //（css-animations-2：auto 端点按 numeric one 插值非离散）＋apply 写臂
+          // k38441 auto→one＋gCS 串化整数无小数点）。
+          // https://drafts.csswg.org/css-animations-2/#opacity-auto
           if ((/^(auto|fit-content|min-content|max-content|stretch|normal|neutral)$/.test(_zgvT) &&
-               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings|font-palette|offset-position|position-anchor|position-try-order|fit-tolerance|flow-tolerance|text-align-last|letter-spacing|word-spacing|text-justify|font-style|line-height|flex-basis|clip|column-gap|row-gap|align-content)$/.test(_zwWaapiPropKebab(_zgk)) ||
+               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings|font-palette|offset-position|position-anchor|position-try-order|fit-tolerance|flow-tolerance|text-align-last|letter-spacing|word-spacing|text-justify|font-style|line-height|flex-basis|clip|column-gap|row-gap|align-content|opacity)$/.test(_zwWaapiPropKebab(_zgk)) ||
                  (/^(width|height|min-width|max-width|min-height|max-height)$/.test(_zwWaapiPropKebab(_zgk)) &&
                   /^(auto|fit-content|min-content|max-content|stretch|none)$/.test(_zgvT))))) {
             _zwUnsafe = true; break;
