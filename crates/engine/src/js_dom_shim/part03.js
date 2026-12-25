@@ -49707,6 +49707,18 @@ return e;
           }
         } catch (_eK118Walk) {}
         for (var j = 0; j < _uSnapW12.length; j++) if (_uSnapW12[j]) _tree.appendChild(_uSnapW12[j]);
+        // 刀auxwin（wptfyi-network window.html 簇）：keyless aux 伴生 doc（素
+        // createHTMLDocument 产物＋part01b 工厂戳，无 `__r115SetWin`）写入体 img
+        // 零 settle 驱动——逐 call 解析直入内部镜像树（不过公共 appendChild face，
+        // probe6 `done=false` 定谳），帧 finish/close 收口臂均不覆盖本形。owner
+        // key 印（`__zwAuxBlank:` 前缀＝工厂注册 aux entry）写入尾按 doc 扫描
+        // settle（`_zwInhImgDone` 幂等印防重驱）；detached/主文档域零触碰。
+        try {
+          if (!doc.__r115SetWin && typeof globalThis.__zwInhImgSettleDoc === 'function'
+              && String(doc._zwOwnerFrameKey || '').indexOf('__zwAuxBlank:') === 0) {
+            globalThis.__zwInhImgSettleDoc(doc);
+          }
+        } catch (_eAux46Ws) {}
         // 刀㊹b（wptfyi-dom s10k44b）face W：write-into-finished-doc 执行链——
         // 浏览上下文文档（iframe 族：`__r115SetWin` 印＋defaultView 物化）的写入体
         // `<script>` 按 R206 通道执行（spec dynamic-markup-insertion：open 后
@@ -49871,6 +49883,12 @@ return e;
                 // clientId/frame flags/R365 realm registry 槽。
                 try { if (_k121Entry.win && _k121NewDoc.__r115SetWin) _k121NewDoc.__r115SetWin(_k121Entry.win); } catch (_eK121W) {}
                 try { if (_k121Entry.url && !_k121NewDoc._zwURL) _k121NewDoc._zwURL = _k121Entry.url; } catch (_eK121U) {}
+                // 刀auxwin（wptfyi-network window.html 簇）：owner frame key 传播
+                // ——重建体是新工厂产物，`_zwOwnerFrameKey` 仅在 finish（part01
+                // :7026）盖原 doc；缺印＝settle 臂 aux 门（part04 `_isFr43` 反查
+                // entry flags.aux）与 aux 插入面（part05 xoAux 门）对新树恒失明
+                // ＝写流载荷 attr handler 落非帧编译形（裸 window 落主窗语境）。
+                try { if (doc._zwOwnerFrameKey && !_k121NewDoc._zwOwnerFrameKey) _k121NewDoc._zwOwnerFrameKey = doc._zwOwnerFrameKey; } catch (_eK121Owk) {}
                 try { if (_k121Entry._zwSwClientId && !_k121NewDoc._zwSwClientId) _k121NewDoc._zwSwClientId = _k121Entry._zwSwClientId; } catch (_eK121Sw) {}
                 try { if (_k121Entry.win && _k121Entry.win.customElements) _k121NewDoc._zwCERegistry = _k121Entry.win.customElements; } catch (_eK121Ce) {}
                 try { if (doc._zwFrameFlags44b && !_k121NewDoc._zwFrameFlags44b) _k121NewDoc._zwFrameFlags44b = doc._zwFrameFlags44b; } catch (_eK121Fl) {}

@@ -2405,7 +2405,18 @@
                       // 主窗面（无帧印）维持旧编译形零漂移。真语义 handler global＝窗
                       //（bare opener 解析窗 own opener）。
                       // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-content-attributes
-                      var _isFr43 = _wInh && _wInh.__zwFrameKey439;
+                      // 刀auxwin（wptfyi-network window.html 簇）：aux 窗
+                      //（window.open 通道，entry flags.aux）同享帧域编译形——
+                      // 非帧形裸 window/opener 落共享 bundle global（主窗语境）
+                      // ＝payload window.opener.postMessage 静默 TypeError 直因。
+                      // doc `_zwOwnerFrameKey` 反查 entry aux 印（iframe 帧走 439
+                      // 键臂零触碰；主窗/帧/detached 域零漂移）。
+                      var _isFr43 = _wInh && (_wInh.__zwFrameKey439 || (function () {
+                        try {
+                          var _auxE46 = _iframeDocCache[String((doc && doc._zwOwnerFrameKey) || '')] || null;
+                          return !!(_auxE46 && _auxE46.flags && _auxE46.flags.aux);
+                        } catch (_eAux46) { return false; }
+                      })());
                       var _fInh = _isFr43
                         ? new Function('event', 'window', 'document', 'opener',
                             'with(window){with(document){with(this){\n' + _hInh + '\n}}}')

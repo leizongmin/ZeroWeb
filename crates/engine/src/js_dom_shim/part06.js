@@ -18309,8 +18309,26 @@
       // k188（wptfyi-html）：aux 上下文 postToOpener 的 source 槽位——aux 脚本
       // 执行期 `__zwActiveIframeWin` 置位（part01 脚本包裹桥），e.source = 开窗侧
       // win（companion 消费 e.source.close() 清理语义）；主窗自投递无槽位回 self。
+      // 刀auxwin（wptfyi-network window.html 簇）：装载 entry 的帧窗
+      //（`__zwFrameKey439` 印）与开窗侧 companion stub 两对象——aux entry 背书
+      //（part01b `auxStubWin`）在场时 source 回落 stub，过开窗侧
+      // `e.source === window.open()` identity 门（blob/javascript: 弹窗形；
+      // keyless blank 首开槽位即 stub，零解析零漂移）。
       // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-window-postmessage
-      source: (globalThis.__zwActiveIframeWin != null ? globalThis.__zwActiveIframeWin : self)
+      source: (function () {
+        var _w46 = globalThis.__zwActiveIframeWin;
+        if (_w46 != null) {
+          try {
+            var _k46 = String(_w46.__zwFrameKey439 || '');
+            if (_k46 && typeof _iframeDocCache !== 'undefined' && _iframeDocCache[_k46]) {
+              var _e46 = _iframeDocCache[_k46];
+              if (_e46.flags && _e46.flags.aux && _e46.auxStubWin != null) return _e46.auxStubWin;
+            }
+          } catch (_e46s) {}
+          return _w46;
+        }
+        return self;
+      })()
     }, payload);
     setTimeout(function () {
       // 投递任务跑在接收窗。iframe 调 parent.postMessage 时，注册期子文档章会被

@@ -6575,7 +6575,18 @@
         for (var aiXo = 0; aiXo < auxNamesXo.length; aiXo++) {
           argsXo.push(win.opener != null ? win.opener : null);
         }
-        fn206Xo.apply(win, argsXo);
+        // 刀auxwin（wptfyi-network window.html 簇）：postMessage source 章槽置位
+        //（刀frimg save/set/finally 恢复同形）——wire source 与 eventOrigin 戳读
+        // `__zwActiveIframeWin` 调用期值，无置位＝blob/about:blank 弹窗 payload
+        // `opener.postMessage` 的 e.source 落主窗（window.html#blob 形
+        // `msg.source != w` 门吞消息直因）。
+        var _swXo46 = globalThis.__zwActiveIframeWin, _sdXo46 = globalThis.__zwActiveIframeDoc;
+        try { globalThis.__zwActiveIframeWin = win; globalThis.__zwActiveIframeDoc = doc; } catch (_eXo46Sw) {}
+        try {
+          fn206Xo.apply(win, argsXo);
+        } finally {
+          try { globalThis.__zwActiveIframeWin = _swXo46; globalThis.__zwActiveIframeDoc = _sdXo46; } catch (_eXo46Rs) {}
+        }
         okXo2 = true;
       } catch (_eXoEv) {
         try { win.__zwLastIframeScriptError = String(_eXoEv && _eXoEv.message || _eXoEv); } catch (_eXoEvX) {}
