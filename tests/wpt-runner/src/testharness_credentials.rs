@@ -39,6 +39,7 @@ pub fn run_credentials_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(Stri
             extra_forms: true,
             worker_variants: true,
             window_lane_by_meta: true,
+            inject_sidecar: Some(crate::testharness::inject_csp_sidecar_meta),
             ..CorpusRunOptions::default()
         },
     );

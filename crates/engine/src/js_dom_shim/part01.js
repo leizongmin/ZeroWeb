@@ -6770,6 +6770,23 @@
     } catch (_e43fw) {}
     return null;
   }
+  // WebMCP source identity: resolve the stable WindowProxy shell for an inner
+  // frame window (creating it lazily like iframe.contentWindow does).
+  globalThis.__zwIframeProxyForWin43 = function (win) {
+    if (!win) return null;
+    try {
+      var keysW = Object.keys(_iframeDocCache);
+      for (var iW = 0; iW < keysW.length; iW++) {
+        var eW = _iframeDocCache[keysW[iW]];
+        if (!eW) continue;
+        if (eW.shell43 === win) return win;
+        if (eW.win === win) return _zwIframeProxy43(eW);
+      }
+      var kW = win.__zwFrameKey439;
+      if (kW && _iframeDocCache[kW]) return _zwIframeProxy43(_iframeDocCache[kW]);
+    } catch (_eOn43) {}
+    return null;
+  };
   // navigation-compat M3-S4：iframe 导航序号（父窗 back 的 frame 局部回退目标选取
   // ——最近活动 frame 优先；_zwJointFrameBackTarget 消费）。
   var _zwIframeNavSeq = 0;
@@ -7577,7 +7594,8 @@
       var _k439entry = _iframeDocCache[_k439key];
       if (!_k439entry) return false;
       if (_k439entry._zwSwDestroyed === true) return true;
-      if (_k439entry.win && _k439entry.win !== win) return true;
+      if (_k439entry.win && _k439entry.win !== win &&
+          !(_k439entry.shell43 && _k439entry.shell43 === win)) return true;
       return false;
     } catch (_eK439fi) { return false; }
   };

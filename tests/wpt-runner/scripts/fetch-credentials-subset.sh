@@ -56,6 +56,12 @@ copy_support_files() {
   if [[ ! -s "${WPT_DATA}/resources/WebIDLParser.js" && -s "${WPT_DATA}/resources/webidl2/lib/webidl2.js" ]]; then
     cp "${WPT_DATA}/resources/webidl2/lib/webidl2.js" "${WPT_DATA}/resources/WebIDLParser.js"
   fi
+  # A few WebAuthn window.js tests reference /resources/utils.js (the helper
+  # functions live in helpers.js and webauthn/resources/utils.js).
+  if [[ -s "${src_root}/webauthn/resources/utils.js" ]]; then
+    mkdir -p "${WPT_DATA}/resources"
+    cp "${src_root}/webauthn/resources/utils.js" "${WPT_DATA}/resources/utils.js"
+  fi
 }
 
 copy_dirs() {

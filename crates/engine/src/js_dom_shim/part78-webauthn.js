@@ -291,6 +291,9 @@
     if (!_isObject(pk.user)) throw _typeErr("Failed to read the 'user' property: The provided value is not of type 'PublicKeyCredentialUserEntity'.");
     var userIdBytes;
     try { userIdBytes = _bufferSourceBytes(pk.user.id); } catch (_eUid) { throw _typeErr("Failed to read the 'id' property from 'PublicKeyCredentialUserEntity': The provided value is not of type 'BufferSource'."); }
+    if (userIdBytes.length < 1 || userIdBytes.length > 64) {
+      throw _typeErr("The user id must be between 1 and 64 bytes long.");
+    }
     if (pk.user.name === undefined) throw _typeErr("Failed to read the 'name' property from 'PublicKeyCredentialUserEntity': Required member is undefined.");
     if (pk.user.displayName === undefined) throw _typeErr("Failed to read the 'displayName' property from 'PublicKeyCredentialUserEntity': Required member is undefined.");
     String(pk.user.name); String(pk.user.displayName);
@@ -298,17 +301,24 @@
     var challenge = _bufferSourceBytes(pk.challenge);
     if (pk.pubKeyCredParams === undefined) throw _typeErr("Failed to read the 'pubKeyCredParams' property from 'PublicKeyCredentialCreationOptions': Required member is undefined.");
     if (!Array.isArray(pk.pubKeyCredParams)) {
-      try {
-        if (typeof pk.pubKeyCredParams.length !== 'number') throw _typeErr('pubKeyCredParams is not a sequence.');
-      } catch (_eSeq) { throw _typeErr("Failed to read the 'pubKeyCredParams' property from 'PublicKeyCredentialCreationOptions': The provided value is not of type 'sequence<PublicKeyCredentialParameters>'."); }
+      throw _typeErr("Failed to read the 'pubKeyCredParams' property from 'PublicKeyCredentialCreationOptions': The provided value is not of type 'sequence<PublicKeyCredentialParameters>'.");
     }
     var params = pk.pubKeyCredParams;
+    var normParams = [];
+    var hasPubKeyType = params.length === 0;
+    var hasSupportedAlg = params.length === 0;
     for (var i = 0; i < params.length; i++) {
       var p = params[i];
       if (!_isObject(p)) throw _typeErr("Failed to read the 'pubKeyCredParams' property: element is not a dictionary.");
       if (p.type === undefined || p.alg === undefined) throw _typeErr("Failed to read 'PublicKeyCredentialParameters': Required member is undefined.");
-      String(p.type);
-      Number(p.alg);
+      var ptype = String(p.type);
+      var palg = Number(p.alg);
+      if (!isFinite(palg)) palg = 0;
+      normParams.push({ type: ptype, alg: palg });
+      if (ptype === 'public-key') {
+        hasPubKeyType = true;
+        if (palg === -7 || palg === -35 || palg === -36 || palg === -257) hasSupportedAlg = true;
+      }
     }
     var excl = [];
     if (pk.excludeCredentials !== undefined) {
@@ -331,7 +341,6 @@
         userVerification: pk.authenticatorSelection.userVerification === undefined || pk.authenticatorSelection.userVerification === null ? null : String(pk.authenticatorSelection.userVerification)
       };
     }
-    if (pk.authenticatorSelection === null) throw _typeErr("Failed to read the 'authenticatorSelection' property: The provided value is not of type 'AuthenticatorSelectionCriteria'.");
     var timeout;
     if (pk.timeout !== undefined) {
       timeout = Number(pk.timeout);
@@ -346,17 +355,25 @@
       if (!Array.isArray(pk.hints)) throw _typeErr("Failed to read 'hints' property.");
       for (var h = 0; h < pk.hints.length; h++) hints.push(String(pk.hints[h]));
     }
+    var ext;
+    if (pk.extensions === undefined || pk.extensions === null) ext = {};
+    else {
+      if (!_isObject(pk.extensions)) throw _typeErr("The provided value is not of type 'AuthenticationExtensionsClientInputs'.");
+      ext = pk.extensions;
+    }
     return {
       rp: { id: rpId, name: String(pk.rp.name) },
       user: { id: userIdBytes, name: String(pk.user.name), displayName: String(pk.user.displayName) },
       challenge: challenge,
-      pubKeyCredParams: params,
+      pubKeyCredParams: normParams,
+      hasPubKeyType: hasPubKeyType,
+      hasSupportedAlg: hasSupportedAlg,
       excludeCredentials: excl,
       authenticatorSelection: sel,
       timeout: timeout,
       attestation: attestation,
       hints: hints,
-      extensions: _isObject(pk.extensions) ? pk.extensions : {}
+      extensions: ext
     };
   }
   function _validatePublicKeyGetOptions(pk, doc) {
@@ -387,10 +404,16 @@
       if (!Array.isArray(pk.hints)) throw _typeErr("Failed to read 'hints' property.");
       for (var h = 0; h < pk.hints.length; h++) hints.push(String(pk.hints[h]));
     }
+    var ext;
+    if (pk.extensions === undefined || pk.extensions === null) ext = {};
+    else {
+      if (!_isObject(pk.extensions)) throw _typeErr("The provided value is not of type 'AuthenticationExtensionsClientInputs'.");
+      ext = pk.extensions;
+    }
     return {
       challenge: challenge, rpId: rpId, allowCredentials: allow,
       userVerification: uv, timeout: timeout, hints: hints,
-      extensions: _isObject(pk.extensions) ? pk.extensions : {}
+      extensions: ext
     };
   }
 
@@ -613,6 +636,8 @@
         if (v.read !== undefined) lb.read = Boolean(v.read);
         if (v.write !== undefined) lb.write = _extractJsonBytes(v.write, 'write');
         out.largeBlob = lb;
+      } else if (k === 'credBlob' && v !== undefined) {
+        out.credBlob = _extractJsonBytes(v, 'credBlob');
       } else if (k === 'prf' && _isObject(v)) {
         var prf = {};
         if (v.eval !== undefined) prf.eval = _convertPrfValuesJson(v.eval);
@@ -894,64 +919,237 @@
     } catch (_eO) {}
     return { type: type, challenge: _base64urlEncode(challengeBytes), origin: origin, crossOrigin: false };
   }
-  function _extensionOutputs(pk, cfg) {
+  function _extDictionary(value, label) {
+    if (value === undefined || value === null) return {};
+    if (!_isObject(value)) throw _typeErr("The provided value is not of type '" + label + "'.");
+    return value;
+  }
+  function _supportsExtension(cfg, name) {
+    try { return !!(cfg && Array.isArray(cfg.extensions) && cfg.extensions.indexOf(name) >= 0); } catch (_eExtSup) { return false; }
+  }
+  function _prfOutputBytes(input) {
+    var bytes = _bufferSourceBytes(input);
+    var out = new Uint8Array(32);
+    var h = 2166136261 >>> 0;
+    for (var i = 0; i < bytes.length; i++) { h ^= bytes[i]; h = Math.imul(h, 16777619) >>> 0; }
+    for (var j = 0; j < 32; j++) {
+      out[j] = (h >>> ((j % 4) * 8)) & 255;
+      h = Math.imul(h ^ (j + 1), 16777619) >>> 0;
+    }
+    return _copyBuffer(out);
+  }
+  function _prfResultsFromInput(ev) {
+    var e = _extDictionary(ev, 'AuthenticationExtensionsPRFValues');
     var out = {};
-    var ext = pk && pk.extensions;
-    if (_isObject(ext)) {
-      if (ext.credProps === true) out.credProps = { rk: Boolean(cfg && cfg.hasResidentKey) };
-      if (ext.appid !== undefined) out.appid = false;
-      if (ext.appidExclude !== undefined) out.appidExclude = false;
+    if (e.first !== undefined) out.first = _prfOutputBytes(e.first);
+    if (e.second !== undefined) out.second = _prfOutputBytes(e.second);
+    return out;
+  }
+  function _processCreateExtensions(ext, cfg, ctx) {
+    ext = _extDictionary(ext, 'AuthenticationExtensionsClientInputs');
+    var out = {};
+    if (ext.appid !== undefined || ext.appidExclude !== undefined) {
+      throw _domErr('The appid extension is not supported.', 'NotSupportedError');
+    }
+    if (ext.remoteDesktopClientOverride !== undefined) {
+      throw _domErr('The remoteDesktopClientOverride extension is not authorized.', 'NotAllowedError');
+    }
+    if (ext.credProps === true) {
+      var sel = ctx.authenticatorSelection || {};
+      var proto = String((cfg && cfg.protocol) || '');
+      var hasRes = !!(cfg && cfg.hasResidentKey);
+      var hasRk = true, rkVal = false;
+      if (hasRes && proto.indexOf('ctap2') === 0) {
+        if (sel.requireResidentKey === true || sel.residentKey === 'required' || sel.residentKey === 'preferred') rkVal = true;
+        else if (proto !== 'ctap2_1' && sel.residentKey === 'discouraged') hasRk = false;
+      }
+      out.credProps = hasRk ? { rk: rkVal } : {};
+      ctx._credPropsRk = hasRk && rkVal;
+    }
+    if (ext.largeBlob !== undefined) {
+      var lb = _extDictionary(ext.largeBlob, 'AuthenticationExtensionsLargeBlobInputs');
+      var supportsLb = _supportsExtension(cfg, 'largeBlob');
+      if (!supportsLb) {
+        if (lb.read === true || lb.write !== undefined) throw _domErr('largeBlob write/read are not supported by the authenticator.', 'NotSupportedError');
+        if (lb.support === 'required') throw _domErr('largeBlob support is required but not available.', 'NotAllowedError');
+        out.largeBlob = { supported: false };
+      } else {
+        out.largeBlob = { supported: true };
+        if (lb.write !== undefined) {
+          ctx._largeBlob = _bufferSourceBytes(lb.write);
+          out.largeBlob.written = true;
+        }
+      }
+    }
+    if (ext.prf !== undefined) {
+      var prf = _extDictionary(ext.prf, 'AuthenticationExtensionsPRFInputs');
+      if (prf.evalByCredential !== undefined) {
+        throw _domErr('evalByCredential is not supported at registration.', 'NotSupportedError');
+      }
+      var supportsPrf = _supportsExtension(cfg, 'prf');
+      var prfOut = { enabled: supportsPrf };
+      if (supportsPrf && prf.eval !== undefined) {
+        prfOut.results = _prfResultsFromInput(prf.eval);
+      }
+      out.prf = prfOut;
+    }
+    if (ext.credBlob !== undefined) {
+      var credBlob = _bufferSourceBytes(ext.credBlob);
+      var supportsCredBlob = _supportsExtension(cfg, 'credBlob');
+      out.credBlob = supportsCredBlob;
+      if (supportsCredBlob) ctx._credBlob = credBlob;
+    }
+    if (ext.minPinLength === true && _supportsExtension(cfg, 'minPinLength')) {
+      ctx._minPinLength = true;
+    }
+    return out;
+  }
+  function _validateGetExtensions(ext, cfg, ctx) {
+    ext = _extDictionary(ext, 'AuthenticationExtensionsClientInputs');
+    if (ext.credProps !== undefined) throw _domErr('credProps is only supported at registration.', 'NotSupportedError');
+    if (ext.payment !== undefined) throw _domErr('payment is only supported at registration.', 'NotAllowedError');
+    if (ext.remoteDesktopClientOverride !== undefined) throw _domErr('The remoteDesktopClientOverride extension is not authorized.', 'NotAllowedError');
+    if (ext.prf !== undefined) {
+      var prf = _extDictionary(ext.prf, 'AuthenticationExtensionsPRFInputs');
+      if (prf.eval !== undefined) {
+        var ev = _extDictionary(prf.eval, 'AuthenticationExtensionsPRFValues');
+        if (ev.first !== undefined) _bufferSourceBytes(ev.first);
+        if (ev.second !== undefined) _bufferSourceBytes(ev.second);
+      }
+      if (prf.evalByCredential !== undefined) {
+        if (!ctx.allowCredentials.length) throw _domErr('evalByCredential requires allowCredentials.', 'NotSupportedError');
+        var map = _extDictionary(prf.evalByCredential, 'record<DOMString, AuthenticationExtensionsPRFValues>');
+        for (var key in map) {
+          if (!_hasOwn(map, key)) continue;
+          var rawKey;
+          try { rawKey = _base64urlDecode(key, 'DOMException', 'SyntaxError'); } catch (_eKey) { throw _domErr('Invalid base64url credential ID in evalByCredential.', 'SyntaxError'); }
+          var allowMatch = false;
+          for (var i = 0; i < ctx.allowCredentials.length; i++) {
+            if (ctx.allowCredentials[i].type === 'public-key' && _equalBytes(ctx.allowCredentials[i].id, rawKey)) { allowMatch = true; break; }
+          }
+          if (!allowMatch) throw _domErr('evalByCredential entry does not match allowCredentials.', 'SyntaxError');
+          var pev = _extDictionary(map[key], 'AuthenticationExtensionsPRFValues');
+          if (pev.first !== undefined) _bufferSourceBytes(pev.first);
+          if (pev.second !== undefined) _bufferSourceBytes(pev.second);
+        }
+      }
+    }
+    if (ext.largeBlob !== undefined) {
+      var lb = _extDictionary(ext.largeBlob, 'AuthenticationExtensionsLargeBlobInputs');
+      if (lb.write !== undefined) _bufferSourceBytes(lb.write);
+      var supportsLb = _supportsExtension(cfg, 'largeBlob');
+      if (!supportsLb) {
+        if (lb.support !== undefined) throw _domErr('largeBlob support is not available.', 'NotSupportedError');
+        if (lb.read === true && lb.write !== undefined) throw _domErr('largeBlob read/write are not supported by the authenticator.', 'NotSupportedError');
+      }
+    }
+  }
+  function _buildGetExtensions(ext, cfg, ctx, chosen) {
+    ext = _extDictionary(ext, 'AuthenticationExtensionsClientInputs');
+    var out = {};
+    if (ext.prf !== undefined) {
+      var prf = _extDictionary(ext.prf, 'AuthenticationExtensionsPRFInputs');
+      var supportsPrf = _supportsExtension(cfg, 'prf');
+      var prfOut = { enabled: supportsPrf };
+      if (supportsPrf) {
+        var results = null;
+        if (prf.eval !== undefined) results = _prfResultsFromInput(prf.eval);
+        if (prf.evalByCredential !== undefined) {
+          var map = prf.evalByCredential;
+          var match = null;
+          for (var key in map) {
+            if (!_hasOwn(map, key)) continue;
+            var rawKey = _base64urlDecode(key, 'DOMException', 'SyntaxError');
+            if (_equalBytes(chosen.rawId, rawKey)) { match = map[key]; break; }
+          }
+          if (match !== null && match !== undefined) results = _prfResultsFromInput(match);
+        }
+        if (results !== null) prfOut.results = results;
+      }
+      out.prf = prfOut;
+    }
+    if (ext.largeBlob !== undefined) {
+      var lb = _extDictionary(ext.largeBlob, 'AuthenticationExtensionsLargeBlobInputs');
+      var supportsLb = _supportsExtension(cfg, 'largeBlob');
+      if (!supportsLb) {
+        if (lb.write !== undefined) out.largeBlob = { written: false };
+        else out.largeBlob = {};
+      } else if (lb.write !== undefined) {
+        chosen.largeBlob = _bufferSourceBytes(lb.write);
+        out.largeBlob = { written: true };
+      } else if (lb.read === true) {
+        out.largeBlob = {};
+        if (chosen.largeBlob) out.largeBlob.blob = _copyBuffer(chosen.largeBlob);
+      } else {
+        out.largeBlob = {};
+      }
+    }
+    if (ext.getCredBlob === true) {
+      var supportsCredBlob = _supportsExtension(cfg, 'credBlob');
+      if (supportsCredBlob) out.getCredBlob = chosen.credBlob ? _copyBuffer(chosen.credBlob) : new ArrayBuffer(0);
+      else out.getCredBlob = false;
     }
     return out;
   }
 
   function _createPublicKey(options, signal, doc) {
-    if (signal && signal.aborted) return Promise.reject(core.abortSignalValue(signal));
     var ctx;
     try {
       if (core.docIsOpaque(doc)) throw _domErr('Opaque origin is not allowed.', 'SecurityError');
       ctx = _validatePublicKeyCreateOptions(options.publicKey, doc);
     } catch (eVal) { return Promise.reject(eVal); }
-    var selected = _configFor(ctx.authenticatorSelection);
-    if (!selected) return Promise.reject(_domErr('No authenticator is available for the requested options.', 'NotAllowedError'));
-    if (selected.config && selected.config.isUserConsenting === false) {
-      return Promise.reject(_domErr('User declined the request.', 'NotAllowedError'));
-    }
-    for (var e = 0; e < ctx.excludeCredentials.length; e++) {
-      var creds = selected.credentials || [];
-      for (var j = 0; j < creds.length; j++) {
-        if (_equalBytes(creds[j].rawId, ctx.excludeCredentials[e].id)) {
-          return Promise.reject(_domErr('The credential is already registered.', 'InvalidStateError'));
+    return core.runWithAbort(signal, function () {
+      if (!ctx.hasPubKeyType) throw _domErr('No supported public-key credential type was requested.', 'NotSupportedError');
+      if (!ctx.hasSupportedAlg) throw _domErr('No supported public-key algorithm was requested.', 'NotAllowedError');
+      var selected = _configFor(ctx.authenticatorSelection);
+      if (!selected) throw _domErr('No authenticator is available for the requested options.', 'NotAllowedError');
+      if (selected.config && selected.config.isUserConsenting === false) {
+        throw _domErr('User declined the request.', 'NotAllowedError');
+      }
+      var extOut = _processCreateExtensions(ctx.extensions, selected.config, ctx);
+      for (var e = 0; e < ctx.excludeCredentials.length; e++) {
+        var creds = selected.credentials || [];
+        for (var j = 0; j < creds.length; j++) {
+          if (_equalBytes(creds[j].rawId, ctx.excludeCredentials[e].id)) {
+            throw _domErr('The credential is already registered.', 'InvalidStateError');
+          }
         }
       }
-    }
-    var credId = _randomBytes(16);
-    var flags = _makeResultFlags(selected.config, ctx.authenticatorSelection);
-    return _generateKeyMaterial().then(function (keyMat) {
-      if (signal && signal.aborted) throw core.abortSignalValue(signal);
-      return _makeAttAuthData(ctx.rp.id, flags, 0, credId, keyMat).then(function (authData) {
-        var clientDataBytes = _utf8Bytes(JSON.stringify(_clientDataObject('webauthn.create', ctx.challenge, doc)));
-        var attObj = _cborMap([
-          [_cborText('fmt'), _cborText('none')],
-          [_cborText('attStmt'), _cborMap([])],
-          [_cborText('authData'), _cborBytes(authData.bytes)]
-        ]);
-        var transports = []; if (selected.config && selected.config.transport) transports.push(String(selected.config.transport));
-        var publicKey = keyMat.spki || _spkiFromCoordinates(keyMat.x, keyMat.y);
-        var response = _makeAttestationResponse(clientDataBytes, attObj, authData.bytes, publicKey, -7, transports);
-        var extent = _extensionOutputs(options.publicKey, selected.config);
-        var attachment = _transportAttachment(selected.config);
-        var credRecord = {
-          rawId: credId.slice(), rpId: ctx.rp.id, privateKey: keyMat.privateKey,
-          signCount: 0, userHandle: ctx.user.id.slice(),
-          userName: ctx.user.name, userDisplayName: ctx.user.displayName,
-          isResidentCredential: Boolean(selected.config && selected.config.hasResidentKey) &&
-            Boolean(ctx.authenticatorSelection && (ctx.authenticatorSelection.residentKey === 'required' || ctx.authenticatorSelection.requireResidentKey === true)),
-          transports: transports.slice(), attachment: attachment, extensions: extent
-        };
-        selected.credentials = selected.credentials || [];
-        selected.credentials.push(credRecord);
-        return _makePublicKeyCredential(credId, response, attachment, extent);
+      var credId = _randomBytes(16);
+      var flags = _makeResultFlags(selected.config, ctx.authenticatorSelection);
+      return _generateKeyMaterial().then(function (keyMat) {
+        if (signal && signal.aborted) throw core.abortSignalValue(signal);
+        return _makeAttAuthData(ctx.rp.id, flags, 0, credId, keyMat).then(function (authData) {
+          var authBytes = authData.bytes;
+          if (ctx._minPinLength) authBytes = _concatBytes([authBytes, _utf8Bytes('minPinLength')]);
+          var clientDataBytes = _utf8Bytes(JSON.stringify(_clientDataObject('webauthn.create', ctx.challenge, doc)));
+          var attObj = _cborMap([
+            [_cborText('fmt'), _cborText('none')],
+            [_cborText('attStmt'), _cborMap([])],
+            [_cborText('authData'), _cborBytes(authBytes)]
+          ]);
+          var transports = [];
+          if (selected.config && selected.config.transport) transports.push(String(selected.config.transport));
+          var publicKey = keyMat.spki || _spkiFromCoordinates(keyMat.x, keyMat.y);
+          var response = _makeAttestationResponse(clientDataBytes, attObj, authBytes, publicKey, -7, transports);
+          var attachment = _transportAttachment(selected.config);
+          var resident = Boolean(selected.config && selected.config.hasResidentKey) &&
+            Boolean(ctx.authenticatorSelection &&
+              (ctx.authenticatorSelection.residentKey === 'required' || ctx.authenticatorSelection.requireResidentKey === true));
+          if (ctx._credPropsRk) resident = true;
+          var credRecord = {
+            rawId: credId.slice(), rpId: ctx.rp.id, privateKey: keyMat.privateKey,
+            signCount: 0, userHandle: ctx.user.id.slice(),
+            userName: ctx.user.name, userDisplayName: ctx.user.displayName,
+            isResidentCredential: resident,
+            transports: transports.slice(), attachment: attachment, extensions: extOut,
+            credBlob: ctx._credBlob ? ctx._credBlob.slice() : null,
+            largeBlob: ctx._largeBlob ? ctx._largeBlob.slice() : null
+          };
+          selected.credentials = selected.credentials || [];
+          selected.credentials.push(credRecord);
+          return _makePublicKeyCredential(credId, response, attachment, extOut);
+        });
       });
     });
   }
@@ -967,65 +1165,63 @@
     return Promise.resolve(_randomBytes(72));
   }
   function _getPublicKey(options, signal, doc) {
-    if (signal && signal.aborted) return Promise.reject(core.abortSignalValue(signal));
     var ctx;
     try {
       if (core.docIsOpaque(doc)) throw _domErr('Opaque origin is not allowed.', 'SecurityError');
       ctx = _validatePublicKeyGetOptions(options.publicKey, doc);
     } catch (eVal) { return Promise.reject(eVal); }
-    var selected = null;
-    for (var ai = _virtualAuthenticators.length - 1; ai >= 0; ai--) {
-      var a = _virtualAuthenticators[ai];
-      if (!a) continue;
-      var cfg = a.config || {};
-      if (cfg.isUserConsenting === false) continue;
-      if (ctx.userVerification === 'required' && !cfg.hasUserVerification) continue;
-      selected = a;
-      break;
-    }
-    if (!selected) return Promise.reject(_domErr('No authenticator is available.', 'NotAllowedError'));
-    var creds = selected.credentials || [];
-    var chosen = null;
-    if (ctx.allowCredentials.length) {
-      for (var i = 0; i < ctx.allowCredentials.length && !chosen; i++) {
-        var allow = ctx.allowCredentials[i];
-        for (var j = 0; j < creds.length; j++) {
-          if (creds[j].rpId === ctx.rpId && _equalBytes(creds[j].rawId, allow.id)) { chosen = creds[j]; break; }
+    return core.runWithAbort(signal, function () {
+      var selected = null;
+      for (var ai = _virtualAuthenticators.length - 1; ai >= 0; ai--) {
+        var a = _virtualAuthenticators[ai];
+        if (!a) continue;
+        var cfg = a.config || {};
+        if (cfg.isUserConsenting === false) continue;
+        if (ctx.userVerification === 'required' && !cfg.hasUserVerification) continue;
+        selected = a;
+        break;
+      }
+      if (!selected) throw _domErr('No authenticator is available.', 'NotAllowedError');
+      _validateGetExtensions(ctx.extensions, selected.config, ctx);
+      var creds = selected.credentials || [];
+      var chosen = null;
+      if (ctx.allowCredentials.length) {
+        for (var i = 0; i < ctx.allowCredentials.length && !chosen; i++) {
+          var allow = ctx.allowCredentials[i];
+          if (allow.type !== 'public-key') continue;
+          for (var j = 0; j < creds.length; j++) {
+            if (creds[j].rpId === ctx.rpId && _equalBytes(creds[j].rawId, allow.id)) { chosen = creds[j]; break; }
+          }
+        }
+      } else {
+        for (var k = creds.length - 1; k >= 0; k--) {
+          if (creds[k].rpId === ctx.rpId && creds[k].isResidentCredential) { chosen = creds[k]; break; }
         }
       }
-    } else {
-      for (var k = creds.length - 1; k >= 0; k--) {
-        if (creds[k].rpId === ctx.rpId && creds[k].isResidentCredential) { chosen = creds[k]; break; }
-      }
-      if (!chosen) {
-        for (var k2 = creds.length - 1; k2 >= 0; k2--) {
-          if (creds[k2].rpId === ctx.rpId) { chosen = creds[k2]; break; }
-        }
-      }
-    }
-    if (!chosen) return Promise.reject(_domErr('No matching credential found.', 'NotAllowedError'));
-    var flags = 0x01 | (chosen && chosen.privateKey ? 0x04 : 0);
-    try {
-      if (!(selected.config && selected.config.hasUserVerification && selected.config.isUserVerified !== false)) flags = 0x01;
-    } catch (_eFl) { flags = 0x01; }
-    var nextCount = (chosen.signCount || 0) + 1;
-    chosen.signCount = nextCount;
-    return _sha256(_utf8Bytes(ctx.rpId)).then(function (rpHash) {
-      if (!rpHash) rpHash = new Uint8Array(32);
-      var count = new Uint8Array(4);
-      count[0] = (nextCount >>> 24) & 255; count[1] = (nextCount >>> 16) & 255;
-      count[2] = (nextCount >>> 8) & 255; count[3] = nextCount & 255;
-      var authData = _concatBytes([rpHash, new Uint8Array([flags]), count]);
-      var clientDataBytes = _utf8Bytes(JSON.stringify(_clientDataObject('webauthn.get', ctx.challenge, doc)));
-      return _sha256(clientDataBytes).then(function (cdHash) {
-        if (!cdHash) cdHash = new Uint8Array(32);
-        return _signWithKey(chosen, _concatBytes([authData, cdHash]));
-      }).then(function (sig) {
-        var userHandle = chosen.isResidentCredential && chosen.userHandle ? chosen.userHandle.slice() : null;
-        var response = _makeAssertionResponse(clientDataBytes, authData, sig, userHandle);
-        var attachment = _transportAttachment(selected.config);
-        var extent = _extensionOutputs(options.publicKey, selected.config);
-        return _makePublicKeyCredential(chosen.rawId, response, attachment, extent);
+      if (!chosen) throw _domErr('No matching credential found.', 'NotAllowedError');
+      var extent = _buildGetExtensions(ctx.extensions, selected.config, ctx, chosen);
+      var flags = 0x01;
+      try {
+        if (selected.config && selected.config.hasUserVerification && selected.config.isUserVerified !== false) flags |= 0x04;
+      } catch (_eFl) { flags = 0x01; }
+      var nextCount = (chosen.signCount || 0) + 1;
+      chosen.signCount = nextCount;
+      return _sha256(_utf8Bytes(ctx.rpId)).then(function (rpHash) {
+        if (!rpHash) rpHash = new Uint8Array(32);
+        var count = new Uint8Array(4);
+        count[0] = (nextCount >>> 24) & 255; count[1] = (nextCount >>> 16) & 255;
+        count[2] = (nextCount >>> 8) & 255; count[3] = nextCount & 255;
+        var authData = _concatBytes([rpHash, new Uint8Array([flags]), count]);
+        var clientDataBytes = _utf8Bytes(JSON.stringify(_clientDataObject('webauthn.get', ctx.challenge, doc)));
+        return _sha256(clientDataBytes).then(function (cdHash) {
+          if (!cdHash) cdHash = new Uint8Array(32);
+          return _signWithKey(chosen, _concatBytes([authData, cdHash]));
+        }).then(function (sig) {
+          var userHandle = chosen.isResidentCredential && chosen.userHandle ? chosen.userHandle.slice() : null;
+          var response = _makeAssertionResponse(clientDataBytes, authData, sig, userHandle);
+          var attachment = _transportAttachment(selected.config);
+          return _makePublicKeyCredential(chosen.rawId, response, attachment, extent);
+        });
       });
     });
   }

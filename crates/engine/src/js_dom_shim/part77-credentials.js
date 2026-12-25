@@ -204,12 +204,11 @@
   function _userActivationActive() {
     try {
       if (globalThis.navigator && globalThis.navigator.userActivation &&
-          chartype(globalThis.navigator.userActivation.isActive)) return true;
+          globalThis.navigator.userActivation.isActive === true) return true;
     } catch (_eUa) {}
     try { if (globalThis.__zwUserActivated === true) return true; } catch (_eUa2) {}
     return false;
   }
-  function chartype(v) { return v === true; }
   function _originKey(doc) {
     try { return _docOrigin(doc) || 'null'; } catch (_e) { return 'null'; }
   }
@@ -530,6 +529,23 @@
       });
     }
     if (count > 1) {
+      // The legacy password+federated combination is a valid request shape;
+      // it reaches the fetch stage and requires user activation there.
+      if (count === 2 && opts.password === true && opts.federated !== undefined) {
+        if (_docIsOpaque(doc)) return Promise.reject(_domErr('Opaque origin is not allowed.', 'SecurityError'));
+        if (!_topOriginMatches(doc)) return Promise.reject(_domErr('Cross-origin frame cannot access credentials.', 'NotAllowedError'));
+        return _runWithAbort(signal, function () {
+          if (!_userActivationActive()) throw _domErr('User activation is required.', 'NotAllowedError');
+          var origin = _originKey(doc);
+          for (var i = _storedCredentials.length - 1; i >= 0; i--) {
+            var rec = _storedCredentials[i];
+            if (!rec || rec.origin !== origin) continue;
+            var ty = rec.credential && rec.credential.type;
+            if (ty === 'password' || ty === 'federated') return rec.credential;
+          }
+          return null;
+        });
+      }
       return _runWithAbort(signal, function () {
         throw _domErr('Multiple credential types are not supported.', 'NotSupportedError');
       });

@@ -1099,6 +1099,13 @@
         var cur = _winOfDoc(r.ownerDoc);
         if (cur && r.ownerWin && cur !== r.ownerWin) return null;
         var srcWin = r.ownerWin || null;
+        if (srcWin && srcWin !== globalThis &&
+            typeof globalThis.__zwIframeProxyForWin43 === 'function') {
+          try {
+            var shellSrc = globalThis.__zwIframeProxyForWin43(srcWin);
+            if (shellSrc) srcWin = shellSrc;
+          } catch (_eShellSrc) {}
+        }
         try {
           if (globalThis.__zwWebMcpAuxProxyFor) {
             var auxWin = globalThis.__zwWebMcpAuxProxyFor(r.ownerDoc);
