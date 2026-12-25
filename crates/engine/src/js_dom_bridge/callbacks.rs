@@ -778,6 +778,24 @@ pub fn bump_dom_view_gen() {
     DOM_VIEW_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
 }
 
+/// 泵量子刀（wptfyi-network，2026-12-26）：几何读旗——runner 探测泵按需渲染门。
+/// `__zw_getBoundingClientRect` 宿主回调置位（shim gBCR/gCR/offset*/命中回退/
+/// IO schedule/focus scroll 的共同几何汇点），webview `drain_async_callbacks`
+/// 的逐拍 iframe 收集+全量重绘按本旗门控。sticky 不清零：首个几何读后恢复
+/// 旧行为（读几何页面零变化），不读几何页面（CSP 纯 async 断言页）拍内零渲染。
+/// 仅 webview 探测泵消费（浏览器 tab_worker / renderer 事件循环不走该入口）。
+static GEOM_READ_PENDING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// 几何读旗置位（`__zw_getBoundingClientRect` 回调入口调用）。
+pub fn mark_geom_read_pending() {
+    GEOM_READ_PENDING.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// 几何读旗读取（webview 探测泵 drain 门控侧调用）。
+pub fn geom_read_pending() -> bool {
+    GEOM_READ_PENDING.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// t-p126 S1c：worker 热查询回调的物化 memo 上下文——html `Arc` 指针 + 变更数 +
 /// drain/view 两代计数 + 文档节点数指纹（S1d，见 [`UniqSelCtx`] 文档），与
 /// TAGGED_ALL_CACHE 键同模式（同 token ⇒ `with_query_view_doc` 单条目视图缓存服务
@@ -1108,6 +1126,9 @@ pub fn register_dom_callbacks(
     sandbox.register_callback(
         "__zw_getBoundingClientRect",
         Box::new(move |args: &[String]| -> String {
+            // 泵量子刀：几何读旗（见 [`GEOM_READ_PENDING`]——runner 探测泵按需渲染
+            // 门的置位点，sticky 不清零）。
+            mark_geom_read_pending();
             let sel = args.first().map(String::as_str).unwrap_or("");
             if sel.is_empty() {
                 return String::new();
