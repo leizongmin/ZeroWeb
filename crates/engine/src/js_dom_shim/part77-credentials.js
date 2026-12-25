@@ -121,11 +121,19 @@
     } catch (_eH) {}
     return '';
   }
-  function _docOrigin(doc) {
+  function _docOrigin(doc, _odDepth) {
+    _odDepth = _odDepth || 0;
     try {
       if (!doc) return 'null';
-      if (doc === globalThis.document && globalThis.location) return String(globalThis.location.origin || '');
-      if (doc.__zwFrameFlags44b && doc.__zwFrameFlags44b.sandboxed && !doc.__zwFrameFlags44b.allowSameOrigin) {
+      if (doc === globalThis.document && typeof globalThis.__zwCspSandboxNoSameOrigin === 'function' &&
+          globalThis.__zwCspSandboxNoSameOrigin()) {
+        return 'null';
+      }
+      var _odFlags = doc.__zwFrameFlags44b || null;
+      if (!_odFlags && typeof globalThis.__zwWebMcpFrameFlagsFor === 'function') {
+        try { _odFlags = globalThis.__zwWebMcpFrameFlagsFor(doc) || null; } catch (_eOdFl) { _odFlags = null; }
+      }
+      if (_odFlags && _odFlags.sandboxed && !_odFlags.allowSameOrigin) {
         return 'null';
       }
       var raw = String(doc._zwCSPMetaRaw || doc._zwCSPHttpRaw || '');
@@ -142,17 +150,43 @@
           }
         }
       }
+      if (_odDepth < 8) {
+        var _odHref = _docHref(doc);
+        if (!_odHref || _odHref === 'about:blank' || _odHref === 'about:srcdoc' ||
+            _odHref.indexOf('javascript:') === 0) {
+          var _odW = _docWindow(doc);
+          if (_odW) {
+            try {
+              var _odPw = _odW.parent;
+              if (_odPw && _odPw !== _odW) {
+                var _odPdoc = _odPw.document;
+                if (_odPdoc && _odPdoc !== doc) {
+                  var _odParentOrigin = _docOrigin(_odPdoc, _odDepth + 1);
+                  if (_odParentOrigin) return _odParentOrigin;
+                }
+              }
+            } catch (_eOdParent) {}
+          }
+        }
+      }
+      if (doc === globalThis.document && globalThis.location) return String(globalThis.location.origin || '');
       var w = _docWindow(doc);
-      if (w && w.location && w.location.origin != null) {
-        var wo = String(w.location.origin);
-        if (wo) return wo;
-      }
-      if (doc.location && doc.location.origin != null) {
-        var lo = String(doc.location.origin);
-        if (lo) return lo;
-      }
+      try {
+        if (w && w.location && w.location.origin != null) {
+          var wo = String(w.location.origin);
+          if (wo) return wo;
+        }
+      } catch (_eWLoc) {}
+      try {
+        if (doc.location && doc.location.origin != null) {
+          var lo = String(doc.location.origin);
+          if (lo) return lo;
+        }
+      } catch (_eDLoc) {}
       var href = _docHref(doc);
-      if (href && typeof globalThis.URL === 'function') return new globalThis.URL(href).origin;
+      try {
+        if (href && typeof globalThis.URL === 'function') return new globalThis.URL(href).origin;
+      } catch (_eHrefO) {}
     } catch (_eO) {}
     return 'null';
   }
@@ -203,10 +237,23 @@
   }
   function _userActivationActive() {
     try {
+      if (typeof globalThis.__zwUserActivationIsActive === 'function') {
+        return globalThis.__zwUserActivationIsActive() === true;
+      }
+    } catch (_eUa0) {}
+    try {
       if (globalThis.navigator && globalThis.navigator.userActivation &&
           globalThis.navigator.userActivation.isActive === true) return true;
     } catch (_eUa) {}
     try { if (globalThis.__zwUserActivated === true) return true; } catch (_eUa2) {}
+    return false;
+  }
+  function _consumeUserActivation() {
+    try {
+      if (typeof globalThis.__zwConsumeUserActivation === 'function') {
+        return globalThis.__zwConsumeUserActivation() === true;
+      }
+    } catch (_eUaC) {}
     return false;
   }
   function _originKey(doc) {
@@ -520,9 +567,14 @@
     var opts = _normalizeGetOptions(options);
     var signal;
     try { signal = _signalOf(opts); } catch (eSig) { return Promise.reject(eSig); }
-    if (signal && signal.aborted) return Promise.reject(_abortSignalValue(signal));
     var count = 0;
     try { count = _validateRequestMembers(opts); } catch (eReq) { return Promise.reject(eReq); }
+    // WebIDL argument conversion of PublicKeyCredentialRequestOptions precedes
+    // the signal-aborted step (SharedArrayBuffer badargs tests pass an aborted
+    // signal while expecting TypeError). Other types keep abort precedence.
+    if (signal && signal.aborted && !(count === 1 && opts.publicKey !== undefined)) {
+      return Promise.reject(_abortSignalValue(signal));
+    }
     if (count === 0) {
       return _runWithAbort(signal, function () {
         throw _domErr('No matching credential type found.', 'NotSupportedError');
@@ -600,9 +652,11 @@
     var opts = _normalizeCreateOptions(options);
     var signal;
     try { signal = _signalOf(opts); } catch (eSig) { return Promise.reject(eSig); }
-    if (signal && signal.aborted) return Promise.reject(_abortSignalValue(signal));
     var types = [];
     try { types = _validateCreateMembers(opts); } catch (eReq) { return Promise.reject(eReq); }
+    if (signal && signal.aborted && !(types.length === 1 && types[0] === 'publicKey')) {
+      return Promise.reject(_abortSignalValue(signal));
+    }
     if (types.length === 0) {
       return _runWithAbort(signal, function () {
         throw _domErr('No matching credential type found.', 'NotSupportedError');

@@ -959,6 +959,45 @@
       _zwActiveEver = true;
     };
   }
+  if (typeof globalThis.__zwUserActivationIsActive !== 'function') {
+    globalThis.__zwUserActivationIsActive = function () {
+      return _zwTransientActive === true;
+    };
+  }
+  if (typeof globalThis.__zwConsumeUserActivation !== 'function') {
+    globalThis.__zwConsumeUserActivation = function () {
+      var _was = _zwTransientActive === true;
+      _zwTransientActive = false;
+      return _was;
+    };
+  }
+  var _zwFrameActivationSet = null;
+  try { _zwFrameActivationSet = new WeakSet(); } catch (_eFrameActWs) {}
+  if (typeof globalThis.__zwUserActivateForWin !== 'function') {
+    globalThis.__zwUserActivateForWin = function (win) {
+      try {
+        if (_zwFrameActivationSet && win && (typeof win === 'object' || typeof win === 'function')) {
+          _zwFrameActivationSet.add(win);
+        }
+      } catch (_eFrameActAdd) {}
+    };
+  }
+  if (typeof globalThis.__zwFrameUserActivationActive !== 'function') {
+    globalThis.__zwFrameUserActivationActive = function (win) {
+      try { return !!(win && _zwFrameActivationSet && _zwFrameActivationSet.has(win)); } catch (_eFrameActHas) { return false; }
+    };
+  }
+  if (typeof globalThis.__zwConsumeFrameUserActivation !== 'function') {
+    globalThis.__zwConsumeFrameUserActivation = function (win) {
+      try {
+        if (win && _zwFrameActivationSet && _zwFrameActivationSet.has(win)) {
+          _zwFrameActivationSet.delete(win);
+          return true;
+        }
+      } catch (_eFrameActDel) {}
+      return false;
+    };
+  }
 
   // slice46：R161 pending-tag 回退 dedup 的身份键提取（原调用点引用未定义符号——
   // ReferenceError 被 catch 吞 → seen161 恒空 → dedup 恒死：apply 后 tag 形查询重复

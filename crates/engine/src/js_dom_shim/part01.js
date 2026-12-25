@@ -8479,10 +8479,10 @@
           var _k117hDot = k206.indexOf('.');
           var _k117hObj = k206.slice(0, _k117hDot);
           var _k117hName = k206.slice(_k117hDot + 1);
-          exportSuffix206 += ';try{if(' + _k117hObj + '["' + _k117hName + '"]!==undefined&&' + _k117hObj + '["' + _k117hName + '"]!==null){' +
-            _k117hObj + '["' + _k117hName + '"]._zwRealmWin=window;' +
+          exportSuffix206 += ';try{var _zwRv206=' + _k117hObj + '["' + _k117hName + '"];if(_zwRv206!==undefined&&_zwRv206!==null){' +
+            'try{Object.defineProperty(_zwRv206,"_zwRealmWin",{value:window,writable:true,configurable:true,enumerable:false});}catch(_zwRw206){_zwRv206._zwRealmWin=window;}' +
             'if(!globalThis.__zwRealmOf)globalThis.__zwRealmOf=new globalThis.Map();' +
-            'globalThis.__zwRealmOf.set(' + _k117hObj + '["' + _k117hName + '"],window);}}catch(_zwE206m){}';
+            'globalThis.__zwRealmOf.set(_zwRv206,window);}}catch(_zwE206m){}';
           continue;
         }
         // 刀70：导出值 realm 印记——srcdoc 顶层 function/隐式赋值产物的 callback
@@ -8493,7 +8493,7 @@
         // 静默跳过，不写 win 属性）；原始值（var x=5）打印记 TypeError 落 catch，
         // 属性已在首句写出不回撤。函数/对象印记供 report 定向；undefined/null 同跳。
         exportSuffix206 += ';try{if(typeof ' + k206 + '!=="undefined"){window["' + k206 + '"]=' + k206 + ';' +
-          k206 + '._zwRealmWin=window;' +
+          'try{Object.defineProperty(' + k206 + ',"_zwRealmWin",{value:window,writable:true,configurable:true,enumerable:false});}catch(_zwRwN206){' + k206 + '._zwRealmWin=window;}' +
           'if(!globalThis.__zwRealmOf)globalThis.__zwRealmOf=new globalThis.Map();' +
           'globalThis.__zwRealmOf.set(' + k206 + ',window);}}catch(_zwE206){}';
       }
@@ -9303,6 +9303,60 @@
       _fsFrameEl && _fsFrameEl.__zwSelector
     ) || _iframeDocCache[frameKey] || null;
     flags = _zwIframeSandboxFlags(frameKey, flags);
+    // Nested frames created from a frame document inherit that host frame's
+    // browsing context as parent and its active sandboxing/CSP sandbox flags.
+    try {
+      if (_fsFrameEl && _fsFrameEl.ownerDocument) {
+        var _fsHostDoc = _fsFrameEl.ownerDocument;
+        var _fsHostWin = _fsHostDoc.__zwFrameWin439 || null;
+        if (!flags.__zwParentWin) {
+          if (_fsHostWin) flags.__zwParentWin = _fsHostWin;
+          else if (globalThis.__zwActiveIframeWin) flags.__zwParentWin = globalThis.__zwActiveIframeWin;
+        }
+        var _fsParentSandboxed = false;
+        var _fsParentAllowSame = true;
+        var _fsParentAllowScripts = true;
+        var _pfl = _fsHostDoc.__zwFrameFlags44b || null;
+        if (_pfl && _pfl.sandboxed) {
+          _fsParentSandboxed = true;
+          _fsParentAllowSame = _pfl.allowSameOrigin === true;
+          _fsParentAllowScripts = _pfl.allowScripts === true;
+        } else {
+          var _fpRaw = String(_fsHostDoc._zwCSPMetaRaw || _fsHostDoc._zwCSPHttpRaw || '');
+          if (!_fpRaw && _fsHostDoc === globalThis.document) {
+            try {
+              if (typeof globalThis.__zwCspSandboxed === 'function' && globalThis.__zwCspSandboxed()) {
+                _fsParentSandboxed = true;
+                _fsParentAllowSame = !(typeof globalThis.__zwCspSandboxNoSameOrigin === 'function' && globalThis.__zwCspSandboxNoSameOrigin());
+                _fsParentAllowScripts = true;
+              }
+            } catch (_eFsCspTop) {}
+          }
+          if (_fpRaw) {
+            var _fpDirs = _fpRaw.split(';');
+            for (var _fpD = 0; _fpD < _fpDirs.length; _fpD++) {
+              var _fpToks = String(_fpDirs[_fpD]).trim().split(/\s+/);
+              if (!_fpToks.length || _fpToks[0].toLowerCase() !== 'sandbox') continue;
+              _fsParentSandboxed = true;
+              _fsParentAllowSame = false;
+              _fsParentAllowScripts = false;
+              for (var _fpT = 1; _fpT < _fpToks.length; _fpT++) {
+                var _fpTok = String(_fpToks[_fpT]).toLowerCase();
+                if (_fpTok === 'allow-same-origin') _fsParentAllowSame = true;
+                if (_fpTok === 'allow-scripts') _fsParentAllowScripts = true;
+              }
+            }
+          }
+        }
+        if (_fsParentSandboxed) {
+          var _fsOwnSame = flags.sandboxed ? flags.allowSameOrigin === true : true;
+          var _fsOwnScripts = flags.sandboxed ? flags.allowScripts === true : true;
+          flags.sandboxed = true;
+          flags.allowSameOrigin = _fsOwnSame && _fsParentAllowSame;
+          flags.allowScripts = _fsOwnScripts && _fsParentAllowScripts;
+        }
+      }
+    } catch (_eFsInherit) {}
     var _r115Entry = { doc: null, win: null, state: 'loading', history: [], flags: flags };
     _zwRetargetIframeEntry(
       _fsPrev,

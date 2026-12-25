@@ -627,11 +627,40 @@ const FRESH_LOADER_CACHE_MAX: usize = 32;
 // 单元测试）不装填 → 恒 None → 文档 URL 不注入（维持旧行为）。
 thread_local! {
     static CURRENT_CASE_DOC_URL: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    static CURRENT_WPT_ROOT: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
 }
 
 /// 装填当前 worker 线程的用例文档 URL（见 [`CURRENT_CASE_DOC_URL`]）。
 pub fn set_current_case_doc_url(url: Option<String>) {
     CURRENT_CASE_DOC_URL.with(|slot| *slot.borrow_mut() = url);
+}
+
+/// 当前渲染上下文有效的 WPT 站点根（用于解析以 `/` 开头的样式表、字体与图片路径）。
+///
+/// 优先取 [`ReftestConfig::wpt_root`]（`--wpt-data <dir>` 场景）；未配置时回落默认
+/// `tests/wpt-runner/wpt-data`，与既有行为保持一致。
+pub(super) fn effective_wpt_root() -> std::path::PathBuf {
+    CURRENT_WPT_ROOT.with(|slot| {
+        slot.borrow()
+            .clone()
+            .unwrap_or_else(|| std::path::PathBuf::from("tests/wpt-runner/wpt-data"))
+    })
+}
+
+/// RAII 守卫：在单次渲染期间绑定 [`CURRENT_WPT_ROOT`]，退出时恢复原值。
+struct WptRootGuard(Option<std::path::PathBuf>);
+
+impl WptRootGuard {
+    fn enter(root: Option<&Path>) -> Self {
+        let prev = CURRENT_WPT_ROOT.with(|slot| slot.replace(root.map(Path::to_path_buf)));
+        Self(prev)
+    }
+}
+
+impl Drop for WptRootGuard {
+    fn drop(&mut self) {
+        CURRENT_WPT_ROOT.with(|slot| *slot.borrow_mut() = self.0.take());
+    }
 }
 
 fn render_with_layout_inner(
@@ -648,8 +677,10 @@ fn render_with_layout_inner(
     zero_engine::PipelineTimings,
 ) {
     let _zw_t0 = std::time::Instant::now();
+    let _wpt_root_guard = WptRootGuard::enter(config.wpt_root.as_deref());
     // R3268 canvas 显示链路：registry 在 script 执行与渲染间共享（getContext 写入的
     // canvas 像素经 painter 桥接为图元 + canvas_images 注入 image_cache）。
+    let _wpt_root_guard = WptRootGuard::enter(config.wpt_root.as_deref());
     let canvas_registry: std::sync::Arc<std::sync::Mutex<zero_engine::js_dom_bridge::CanvasRegistry>> =
         std::sync::Arc::new(std::sync::Mutex::new(zero_engine::js_dom_bridge::CanvasRegistry::new()));
     // R57（M3）：canvas 文本真字体光栅需要字体加载器——registry 默认空 loader 使
@@ -1053,6 +1084,7 @@ pub fn render_via_webview_to_framebuffer_with_base(
     config: &ReftestConfig,
     base_dir: Option<&Path>,
 ) -> FrameBuffer {
+    let _wpt_root_guard = WptRootGuard::enter(config.wpt_root.as_deref());
     let canvas_registry: std::sync::Arc<std::sync::Mutex<zero_engine::js_dom_bridge::CanvasRegistry>> =
         std::sync::Arc::new(std::sync::Mutex::new(zero_engine::js_dom_bridge::CanvasRegistry::new()));
     {

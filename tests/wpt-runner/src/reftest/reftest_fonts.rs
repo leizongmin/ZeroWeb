@@ -367,7 +367,7 @@ pub(super) fn extract_inline_style_css(html: &str) -> String {
 
 /// 解析 `@font-face` 的 src URL 到本地文件路径（与 `load_linked_stylesheets` 同约定）。
 ///
-/// - `/abs` → `tests/wpt-runner/wpt-data/<abs>`
+/// - `/abs` → `<effective_wpt_root>/<abs>`
 /// - 相对路径 → `base_dir.join(rel)`
 /// - `data:`/`http(s):` → None（本地不可读）
 pub(super) fn resolve_font_src(href: &str, base_dir: Option<&Path>) -> Option<std::path::PathBuf> {
@@ -375,11 +375,137 @@ pub(super) fn resolve_font_src(href: &str, base_dir: Option<&Path>) -> Option<st
         return None;
     }
     let path = if href.starts_with('/') {
-        Path::new("tests/wpt-runner/wpt-data").join(href.trim_start_matches('/'))
+        crate::reftest::effective_wpt_root().join(href.trim_start_matches('/'))
     } else {
         base_dir?.join(href)
     };
     Some(path)
+}
+
+/// 将被 `@import` / `<link>` 展平进父样式表的 CSS 中的相对 `url(...)` 按源表目录前缀改写。
+///
+/// 规范：https://drafts.csswg.org/css-values-4/#relative-urls
+/// 相对 URL 必须相对其声明所在的样式表解析，而不是宿主 HTML 文档；将子目录样式表
+/// （如 `support/test-fonts.css`）文本内联到文档 `<style>` 后，必须把其中的相对
+/// `url("foo.ttf")` 改写为 `url("support/foo.ttf")`。跳过注释、普通字符串以及以
+/// `/`、`#`、协议头开头的非相对 URL。
+pub(super) fn rebase_css_urls(css: &str, dir_prefix: &str) -> String {
+    if dir_prefix.is_empty() {
+        return css.to_string();
+    }
+    let bytes = css.as_bytes();
+    let n = bytes.len();
+    let mut out = String::with_capacity(css.len() + 32);
+    let mut i = 0;
+    while i < n {
+        let c = bytes[i];
+        // 跳过块注释
+        if c == b'/' && i + 1 < n && bytes[i + 1] == b'*' {
+            let start = i;
+            i += 2;
+            while i + 1 < n && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(n);
+            out.push_str(&css[start..i]);
+            continue;
+        }
+        // 跳过普通字符串字面量（避免改写 content: "url(foo)"）
+        if c == b'"' || c == b'\'' {
+            let q = c;
+            let start = i;
+            i += 1;
+            while i < n {
+                if bytes[i] == b'\\' && i + 1 < n {
+                    i += 2;
+                } else if bytes[i] == q {
+                    i += 1;
+                    break;
+                } else {
+                    i += 1;
+                }
+            }
+            out.push_str(&css[start..i]);
+            continue;
+        }
+        // 匹配独立的 `url(`（大小写不敏感）
+        if (c == b'u' || c == b'U')
+            && i + 4 <= n
+            && css[i..i + 4].eq_ignore_ascii_case("url(")
+            && (i == 0 || !(bytes[i - 1].is_ascii_alphanumeric() || bytes[i - 1] == b'-' || bytes[i - 1] == b'_'))
+        {
+            let url_fn_start = i;
+            let mut j = i + 4;
+            while j < n && bytes[j].is_ascii_whitespace() {
+                j += 1;
+            }
+            let (val_start, val_end, after_close) = if j < n && (bytes[j] == b'"' || bytes[j] == b'\'') {
+                let q = bytes[j];
+                let vs = j + 1;
+                let mut k = vs;
+                while k < n {
+                    if bytes[k] == b'\\' && k + 1 < n {
+                        k += 2;
+                    } else if bytes[k] == q {
+                        break;
+                    } else {
+                        k += 1;
+                    }
+                }
+                let ve = k;
+                if k < n && bytes[k] == q {
+                    k += 1;
+                }
+                while k < n && bytes[k].is_ascii_whitespace() {
+                    k += 1;
+                }
+                if k < n && bytes[k] == b')' {
+                    (vs, ve, k + 1)
+                } else {
+                    (vs, ve, k)
+                }
+            } else {
+                let vs = j;
+                let mut k = vs;
+                while k < n && bytes[k] != b')' {
+                    if bytes[k] == b'\\' && k + 1 < n {
+                        k += 2;
+                    } else {
+                        k += 1;
+                    }
+                }
+                let mut ve = k;
+                while ve > vs && bytes[ve - 1].is_ascii_whitespace() {
+                    ve -= 1;
+                }
+                let ac = if k < n && bytes[k] == b')' { k + 1 } else { k };
+                (vs, ve, ac)
+            };
+            let val = &css[val_start..val_end];
+            let lower = val.to_ascii_lowercase();
+            let is_relative = !val.is_empty()
+                && !val.starts_with('/')
+                && !val.starts_with('#')
+                && !lower.starts_with("http://")
+                && !lower.starts_with("https://")
+                && !lower.starts_with("data:")
+                && !lower.starts_with("blob:")
+                && !lower.starts_with("about:");
+            if is_relative {
+                out.push_str(&css[url_fn_start..val_start]);
+                out.push_str(dir_prefix);
+                out.push_str(&css[val_start..after_close]);
+            } else {
+                out.push_str(&css[url_fn_start..after_close]);
+            }
+            i = after_close;
+            continue;
+        }
+        let ch = css[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
 }
 
 fn read_font_src(href: &str, base_dir: Option<&Path>) -> Option<Vec<u8>> {
@@ -442,6 +568,42 @@ pub(super) fn load_font_faces_into(loader: &mut FontLoader, base_dir: Option<&Pa
 mod feature_tests {
     use super::*;
     use zero_render_foundation::font::{FontSizeAdjustMetric, FontSizeAdjustment, TextDirection};
+
+    #[test]
+    fn rebase_css_urls_rewrites_relative_and_preserves_abs_and_strings() {
+        let css = r#"/* url("ignored.ttf") */
+@font-face { src: url("SFNT-TTF-Reference.ttf") format("truetype"), url('/fonts/Ahem.ttf'), url(data:font/ttf;base64,AA==); }
+.a { background: url(img.png); content: "url(not-a-url.png)"; }"#;
+        let out = rebase_css_urls(css, "support/");
+        assert!(out.contains(r#"url("support/SFNT-TTF-Reference.ttf")"#), "{out}");
+        assert!(out.contains("url('/fonts/Ahem.ttf')"), "{out}");
+        assert!(out.contains("url(data:font/ttf;base64,AA==)"), "{out}");
+        assert!(out.contains("url(support/img.png)"), "{out}");
+        assert!(out.contains(r#"content: "url(not-a-url.png)""#), "{out}");
+        assert!(out.contains(r#"/* url("ignored.ttf") */"#), "{out}");
+    }
+
+    #[test]
+    fn expand_style_imports_handles_xhtml_cdata_leading_comment_and_url_rebase() {
+        let tmp = std::env::temp_dir().join(format!("zw-r3-cdata-import-{}", std::process::id()));
+        let sub = tmp.join("support");
+        let _ = std::fs::create_dir_all(&sub);
+        std::fs::write(
+            sub.join("test-fonts.css"),
+            r#"@font-face { font-family: "Ref"; src: url("ref.ttf") format("truetype"); }"#,
+        )
+        .unwrap();
+        let html = r#"<html><head><style type="text/css"><![CDATA[
+            /* leading comment before import */
+            @import url("support/test-fonts.css");
+            .test { font-family: "Ref"; }
+        ]]></style></head><body></body></html>"#;
+        let media = zero_css_parser::media_query::MediaContext::new(800.0, 600.0);
+        let expanded = crate::reftest::resources::expand_style_imports(html, &tmp, &media);
+        let _ = std::fs::remove_dir_all(&tmp);
+        assert!(expanded.contains(r#"url("support/ref.ttf")"#), "{expanded}");
+        assert!(!expanded.contains("@import"), "{expanded}");
+    }
 
     #[test]
     fn font_face_feature_settings_register_on_loaded_face() {

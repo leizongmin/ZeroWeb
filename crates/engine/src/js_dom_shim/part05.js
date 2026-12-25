@@ -8729,6 +8729,22 @@
       } catch (_eInh0) {}
     }
     if (fl && fl.sandboxed && !fl.allowSameOrigin) return 'null';
+    if (docObj) {
+      var _zwFaRaw = String(docObj._zwCSPMetaRaw || docObj._zwCSPHttpRaw || '');
+      if (_zwFaRaw) {
+        var _zwFaDirs = _zwFaRaw.split(';');
+        for (var _zwFaDi = 0; _zwFaDi < _zwFaDirs.length; _zwFaDi++) {
+          var _zwFaToks = String(_zwFaDirs[_zwFaDi]).trim().split(/\s+/);
+          if (_zwFaToks.length && _zwFaToks[0].toLowerCase() === 'sandbox') {
+            var _zwFaAllowSame = false;
+            for (var _zwFaTj = 1; _zwFaTj < _zwFaToks.length; _zwFaTj++) {
+              if (String(_zwFaToks[_zwFaTj]).toLowerCase() === 'allow-same-origin') _zwFaAllowSame = true;
+            }
+            if (!_zwFaAllowSame) return 'null';
+          }
+        }
+      }
+    }
     if (s.indexOf('about:blank') === 0 || s === 'about:srcdoc') {
       if (!containerEl && fl && fl.__zwFrameEl) containerEl = fl.__zwFrameEl;
       var hostDoc = null;
@@ -11336,6 +11352,26 @@
       _zwScriptsRan: false,
       __zwRunInlineScripts: runInlineScripts,
     };
+    try {
+      if (win.crypto === undefined && globalThis.crypto !== undefined) {
+        win.crypto = globalThis.crypto;
+      }
+    } catch (_eWinCrypto) {}
+    // Credential APIs are exposed on every Window realm (CredentialsContainer,
+    // PasswordCredential, FederatedCredential, WebAuthn responses). Reuse the
+    // main-realm interface objects for iframe scripts.
+    try {
+      var _zwCredIfaces = ['Credential', 'PasswordCredential', 'FederatedCredential',
+        'CredentialsContainer', 'PublicKeyCredential', 'AuthenticatorResponse',
+        'AuthenticatorAttestationResponse', 'AuthenticatorAssertionResponse',
+        'DigitalCredential'];
+      for (var _zwCi = 0; _zwCi < _zwCredIfaces.length; _zwCi++) {
+        var _zwCn = _zwCredIfaces[_zwCi];
+        if (win[_zwCn] === undefined && typeof globalThis[_zwCn] === 'function') {
+          win[_zwCn] = globalThis[_zwCn];
+        }
+      }
+    } catch (_eCredIfWin) {}
     // 刀k467（wptfyi-dom）：per-window 接口原型分裂——spec 每 Realm 一套接口对象
     //（https://html.spec.whatwg.org/multipage/dom.html#html-element-constructors：
     // new.target.prototype 非对象时 fallback 取 NewTarget 的 GetFunctionRealm 域接口
@@ -12132,6 +12168,16 @@
       return !event.defaultPrevented;
     };
     win.postMessage = function (message, targetOrigin, transfer) {
+      // HTML spec Window.postMessage overload: postMessage(message, options)
+      // (WindowPostMessageOptions: targetOrigin + transfer). WPT WebAuthn
+      // cross-origin iframe cases pass {targetOrigin: ...} as second argument.
+      if (targetOrigin !== null && typeof targetOrigin === 'object') {
+        var _zwPmOpts = targetOrigin;
+        var _zwPmTo = _zwPmOpts.targetOrigin;
+        var _zwPmTr = _zwPmOpts.transfer;
+        targetOrigin = _zwPmTo === undefined ? '/' : _zwPmTo;
+        transfer = _zwPmTr;
+      }
       // 刀fa：targetOrigin 校验的 origin 读走 doc URL 解析——win.location.origin
       // 标量门对跨源读者抛（postMessage 本身是跨源白名单面，内部 origin 读不落门）。
       var origin = '';
@@ -12158,7 +12204,11 @@
       // `event.source === iframe.contentWindow` 身份门）须绑发起帧 win；宿主语境
       // 章空回 globalThis（既有形零漂移）。
       // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-window-postmessage
-      var _zwPmSrcRptag2 = (globalThis.__zwActiveIframeWin != null) ? globalThis.__zwActiveIframeWin : globalThis;
+      var _zwPmSrcRptag2 = (globalThis.__zwActiveIframeWin != null)
+        ? globalThis.__zwActiveIframeWin
+        : (function () {
+            try { return (win && win.parent) || globalThis; } catch (_ePmParent43) { return globalThis; }
+          })();
       // 刀initdisp face3：source = 调用帧 WindowProxy 壳——active 帧 win 反查
       // iframe entry 惰性建壳（blocked-path-matching test1 悬挂定谳：主窗道
       // part06 source 恒 inner win 与壳化 contentWindow 恒失配＝页级 Timeout；

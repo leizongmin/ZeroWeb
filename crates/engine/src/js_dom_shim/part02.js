@@ -11131,8 +11131,10 @@
       var _ec = _eArgs.length === 0 ? new _eCtor()
         : _eArgs.length === 1 ? new _eCtor(_eArgs[0])
         : new _eCtor(_eArgs[0], _eArgs[1]);
-      if (val.hasOwnProperty('name') && typeof val.name === 'string') {
-        try { Object.defineProperty(_ec, 'name', { value: val.name, writable: true, enumerable: false, configurable: true }); } catch (_eEn) {}
+      var _eNameVal = '';
+      try { _eNameVal = String(val.name === undefined ? '' : val.name); } catch (_eNameRead) { _eNameVal = ''; }
+      if (_eNameVal) {
+        try { Object.defineProperty(_ec, 'name', { value: _eNameVal, writable: true, enumerable: false, configurable: true }); } catch (_eEn) {}
       }
       seen.set(val, _ec); return _ec;
     }
@@ -14031,7 +14033,11 @@
       _zwPermSetState = globalThis.__zwSetPermission;
       if (typeof globalThis.__zwPermissionState !== 'function') {
         globalThis.__zwPermissionState = function (name) {
-          return _permStates[String(name)] || 'prompt';
+          var _n = String(name);
+          if (Object.prototype.hasOwnProperty.call(_permStates, _n)) return _permStates[_n];
+          // WebAuthn remoteClientDataJSON extension permission defaults to denied.
+          if (_n === 'publickey-credentials-remote-client-data-json') return 'denied';
+          return 'prompt';
         };
       }
       // denied → NotAllowedError（spec：权限检查未通过即 reject，promise-returning 不同步抛）。
