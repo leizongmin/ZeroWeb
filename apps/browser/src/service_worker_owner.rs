@@ -339,6 +339,44 @@ impl ServiceWorkerRuntimeHost for IpcServiceWorkerHost {
         Ok(())
     }
 
+    fn dispatch_push(&mut self, registration_id: u64, data: Option<Vec<u8>>) -> Result<(), ServiceWorkerManagerError> {
+        let Some(tab_id) = self.channels.take_owned_tab(registration_id) else {
+            return Err(ServiceWorkerManagerError::UnknownRegistration(registration_id));
+        };
+        self.channels.record_owned(registration_id, tab_id);
+        self.channels.push_outgoing(ServiceWorkerHostOutgoing {
+            tab_id,
+            params: ServiceWorkerHostCommandParams {
+                registration_id,
+                command: ServiceWorkerHostCommand::DispatchPush { data },
+            },
+        });
+        Ok(())
+    }
+
+    fn dispatch_background_fetch(
+        &mut self,
+        registration_id: u64,
+        event_type: &str,
+        payload_json: &str,
+    ) -> Result<(), ServiceWorkerManagerError> {
+        let Some(tab_id) = self.channels.take_owned_tab(registration_id) else {
+            return Err(ServiceWorkerManagerError::UnknownRegistration(registration_id));
+        };
+        self.channels.record_owned(registration_id, tab_id);
+        self.channels.push_outgoing(ServiceWorkerHostOutgoing {
+            tab_id,
+            params: ServiceWorkerHostCommandParams {
+                registration_id,
+                command: ServiceWorkerHostCommand::DispatchBackgroundFetch {
+                    event_type: event_type.to_string(),
+                    payload_json: payload_json.to_string(),
+                },
+            },
+        });
+        Ok(())
+    }
+
     fn complete_import_scripts(
         &mut self,
         registration_id: u64,

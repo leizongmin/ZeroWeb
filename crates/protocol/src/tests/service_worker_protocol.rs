@@ -557,6 +557,62 @@ fn service_worker_host_fetch_command_and_event_round_trip() {
     };
     assert_eq!(decoded_command, command);
 
+    let push_command = ServiceWorkerHostCommandParams {
+        registration_id: 8,
+        command: ServiceWorkerHostCommand::DispatchPush {
+            data: Some(b"push-ok".to_vec()),
+        },
+    };
+    assert!(push_command.validate().is_ok());
+    let decoded = roundtrip(IpcMessage {
+        id: 54,
+        kind: IpcMessageKind::ServiceWorkerHostCommand(push_command.clone()),
+    });
+    let IpcMessageKind::ServiceWorkerHostCommand(decoded_command) = decoded.kind else {
+        panic!("expected ServiceWorkerHostCommand");
+    };
+    assert_eq!(decoded_command, push_command);
+
+    let empty_push = ServiceWorkerHostCommandParams {
+        registration_id: 8,
+        command: ServiceWorkerHostCommand::DispatchPush { data: None },
+    };
+    assert!(empty_push.validate().is_ok());
+
+    let oversized_push = ServiceWorkerHostCommandParams {
+        registration_id: 8,
+        command: ServiceWorkerHostCommand::DispatchPush {
+            data: Some(vec![0; 16 * 1024 * 1024 + 1]),
+        },
+    };
+    assert!(oversized_push.validate().is_err());
+
+    let background_fetch_command = ServiceWorkerHostCommandParams {
+        registration_id: 8,
+        command: ServiceWorkerHostCommand::DispatchBackgroundFetch {
+            event_type: "backgroundfetchsuccess".into(),
+            payload_json: r#"{"registration":{"id":"job-1"},"records":[]}"#.into(),
+        },
+    };
+    assert!(background_fetch_command.validate().is_ok());
+    let decoded = roundtrip(IpcMessage {
+        id: 55,
+        kind: IpcMessageKind::ServiceWorkerHostCommand(background_fetch_command.clone()),
+    });
+    let IpcMessageKind::ServiceWorkerHostCommand(decoded_command) = decoded.kind else {
+        panic!("expected ServiceWorkerHostCommand");
+    };
+    assert_eq!(decoded_command, background_fetch_command);
+
+    let missing_event_type = ServiceWorkerHostCommandParams {
+        registration_id: 8,
+        command: ServiceWorkerHostCommand::DispatchBackgroundFetch {
+            event_type: String::new(),
+            payload_json: "{}".into(),
+        },
+    };
+    assert!(missing_event_type.validate().is_err());
+
     let event = ServiceWorkerHostEventParams {
         registration_id: 8,
         event: ServiceWorkerHostEvent::FetchSettled {

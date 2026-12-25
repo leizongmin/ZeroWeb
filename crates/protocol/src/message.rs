@@ -1459,6 +1459,29 @@ impl ServiceWorkerHostCommandParams {
                 Ok(())
             }
             ServiceWorkerHostCommand::DispatchFetch { request, .. } => validate_service_worker_fetch_request(request),
+            ServiceWorkerHostCommand::DispatchPush { data } => {
+                const MAX_PUSH_DATA_BYTES: usize = 16 * 1024 * 1024;
+                if data.as_ref().is_some_and(|bytes| bytes.len() > MAX_PUSH_DATA_BYTES) {
+                    return Err("Service Worker host push data exceeds the size limit");
+                }
+                Ok(())
+            }
+            ServiceWorkerHostCommand::DispatchBackgroundFetch {
+                event_type,
+                payload_json,
+            } => {
+                const MAX_EVENT_TYPE_BYTES: usize = 64;
+                if event_type.is_empty() {
+                    return Err("Service Worker host Background Fetch event type is required");
+                }
+                if event_type.len() > MAX_EVENT_TYPE_BYTES {
+                    return Err("Service Worker host Background Fetch event type exceeds the length limit");
+                }
+                if payload_json.len() > MAX_SCRIPT_BYTES {
+                    return Err("Service Worker host Background Fetch payload exceeds the size limit");
+                }
+                Ok(())
+            }
             ServiceWorkerHostCommand::CompleteImportScripts { request_id, result } => {
                 if *request_id == 0 {
                     return Err("Service Worker import request id is required");
@@ -1895,6 +1918,18 @@ pub enum ServiceWorkerHostCommand {
         request: ServiceWorkerFetchRequestWire,
         /// Whether `clients.claim()` is allowed for this dispatched event.
         clients_claim_allowed: bool,
+    },
+    /// Dispatch a push event into the worker global.
+    DispatchPush {
+        /// Optional push payload bytes. `None` means the event has no data.
+        data: Option<Vec<u8>>,
+    },
+    /// Dispatch a Background Fetch event into the worker global.
+    DispatchBackgroundFetch {
+        /// Event type such as `backgroundfetchsuccess`.
+        event_type: String,
+        /// JSON payload describing the Background Fetch registration and records.
+        payload_json: String,
     },
     /// 停止并回收 runtime。
     Shutdown,

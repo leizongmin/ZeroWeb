@@ -170,6 +170,15 @@ impl HostThread {
                     clients_claim_allowed,
                 );
             }
+            ServiceWorkerHostCommand::DispatchPush { data } => {
+                self.dispatch_push(params.registration_id, data);
+            }
+            ServiceWorkerHostCommand::DispatchBackgroundFetch {
+                event_type,
+                payload_json,
+            } => {
+                self.dispatch_background_fetch(params.registration_id, &event_type, &payload_json);
+            }
             ServiceWorkerHostCommand::CompleteImportScripts { request_id, result } => {
                 self.complete_import_scripts(params.registration_id, request_id, result);
             }
@@ -347,6 +356,28 @@ impl HostThread {
         };
         if let Err(error) = runtime.dispatch_fetch_with_claim_allowed(event_id, request, clients_claim_allowed) {
             tracing::warn!("Service Worker fetch dispatch failed: {error}");
+        }
+    }
+
+    fn dispatch_push(&mut self, registration_id: u64, data: Option<Vec<u8>>) {
+        let Some(runtime) = self.runtimes.get_mut(&registration_id) else {
+            tracing::warn!("Service Worker push for unknown registration {registration_id}");
+            return;
+        };
+        // Same decimal-byte encoding as `LocalServiceWorkerHost::dispatch_push`.
+        let encoded = data.map(|bytes| bytes.iter().map(u8::to_string).collect::<Vec<_>>().join(","));
+        if let Err(error) = runtime.dispatch_push(encoded) {
+            tracing::warn!("Service Worker push dispatch failed: {error}");
+        }
+    }
+
+    fn dispatch_background_fetch(&mut self, registration_id: u64, event_type: &str, payload_json: &str) {
+        let Some(runtime) = self.runtimes.get_mut(&registration_id) else {
+            tracing::warn!("Service Worker Background Fetch for unknown registration {registration_id}");
+            return;
+        };
+        if let Err(error) = runtime.dispatch_background_fetch(event_type, payload_json) {
+            tracing::warn!("Service Worker Background Fetch dispatch failed: {error}");
         }
     }
 
@@ -1738,6 +1769,70 @@ mod tests {
                 assert_eq!(response.body, "from-network");
             }
             other => panic!("expected FetchSettled response, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn push_command_dispatches_into_worker_global() {
+        let (host, mut transport) = spawn_host();
+        host.handle_command(evaluate_command(
+            21,
+            "addEventListener('push', event => {
+               const id = event.data ? event.data.text() : 'none';
+               clients.get(id);
+             });",
+        ));
+        let evaluated = wait_for_event(&mut transport);
+        assert!(
+            matches!(evaluated.event, ServiceWorkerHostEvent::Evaluated { .. }),
+            "{:?}",
+            evaluated.event
+        );
+
+        host.handle_command(ServiceWorkerHostCommandParams {
+            registration_id: 21,
+            command: ServiceWorkerHostCommand::DispatchPush {
+                data: Some(b"push-ok".to_vec()),
+            },
+        });
+        let dispatched = wait_for_event(&mut transport);
+        match dispatched.event {
+            ServiceWorkerHostEvent::ClientsGetRequested { client_id, .. } => {
+                assert_eq!(client_id, "push-ok");
+            }
+            other => panic!("expected ClientsGetRequested after push, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn background_fetch_command_dispatches_into_worker_global() {
+        let (host, mut transport) = spawn_host();
+        host.handle_command(evaluate_command(
+            22,
+            "addEventListener('backgroundfetchsuccess', event => {
+               clients.get(event.registration.id);
+             });",
+        ));
+        let evaluated = wait_for_event(&mut transport);
+        assert!(
+            matches!(evaluated.event, ServiceWorkerHostEvent::Evaluated { .. }),
+            "{:?}",
+            evaluated.event
+        );
+
+        host.handle_command(ServiceWorkerHostCommandParams {
+            registration_id: 22,
+            command: ServiceWorkerHostCommand::DispatchBackgroundFetch {
+                event_type: "backgroundfetchsuccess".into(),
+                payload_json: r#"{"registration":{"id":"job-1"},"records":[]}"#.into(),
+            },
+        });
+        let dispatched = wait_for_event(&mut transport);
+        match dispatched.event {
+            ServiceWorkerHostEvent::ClientsGetRequested { client_id, .. } => {
+                assert_eq!(client_id, "job-1");
+            }
+            other => panic!("expected ClientsGetRequested after Background Fetch, got {other:?}"),
         }
     }
 
