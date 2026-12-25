@@ -11523,6 +11523,16 @@
       try {
         win.__zwFrameKey439 = String(frameKey || '');
         doc.__zwFrameWin439 = win;
+        if (win.navigator) {
+          try {
+            Object.defineProperty(win.navigator, '__zwOwnerDoc', {
+              value: doc, writable: false, enumerable: false, configurable: true
+            });
+            Object.defineProperty(win.navigator, '__zwOwnerWin', {
+              value: win, writable: false, enumerable: false, configurable: true
+            });
+          } catch (_eNavOwner) {}
+        }
       } catch (_eK439wk) {}
       var _k439RealET = globalThis.EventTarget;
       if (typeof _k439RealET === 'function' && win.EventTarget === _k439RealET) {

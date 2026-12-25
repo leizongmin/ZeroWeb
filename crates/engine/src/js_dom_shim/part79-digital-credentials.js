@@ -186,7 +186,12 @@
       if (r.protocol === undefined) throw _typeErr("Failed to read the 'protocol' property: Required member is undefined.");
       if (r.data === undefined) throw _typeErr("Failed to read the 'data' property: Required member is undefined.");
       if (!_isObject(r.data)) throw _typeErr("Failed to read the 'data' property: The provided value is not of type 'object'.");
-      out.push({ protocol: String(r.protocol), rawData: r.data, data: null });
+      var protocol = String(r.protocol);
+      if (!Object.prototype.hasOwnProperty.call(_supportedProtocols, protocol)) continue;
+      out.push({ protocol: protocol, rawData: r.data, data: null });
+    }
+    if (out.length === 0) {
+      throw _typeErr('No supported digital credential protocol was requested.');
     }
     return out;
   }
@@ -269,6 +274,7 @@
     });
   }
   function _digitalFlow(options, signal, doc, isCreate) {
+    if (core.docIsOpaque(doc)) return Promise.reject(_domErr('Opaque origin is not allowed.', 'SecurityError'));
     if (signal && signal.aborted) return Promise.reject(_abortValue(signal));
     var reqs;
     try { reqs = _parseDigitalRequests(options, isCreate); } catch (eParse) { return Promise.reject(eParse); }
