@@ -942,19 +942,24 @@ impl StyleSystem {
 
     /// impl-010：处理上一代 UH_CENSUS → 更新连续零命中 streak / 跳过表 /
     /// 观察窗轮转。返回 (本代跳过键集, 本代观察键)——探测闭包据此门控。
-    fn uh_process_and_rotate(&mut self) -> (std::collections::HashSet<(u8, u64)>, Option<(u8, u64)>) {
+    fn uh_process_and_rotate(
+        &mut self,
+    ) -> (
+        std::collections::HashSet<(u8, u64)>,
+        std::collections::HashSet<(u8, u64)>,
+    ) {
         if !*UH_SKIP_ENABLED {
             matcher::DFS_DIAG_UH_CENSUS.lock().ok().map(|mut m| m.clear());
-            return (std::collections::HashSet::new(), None);
+            return (std::collections::HashSet::new(), std::collections::HashSet::new());
         }
         if self.uh_skip.css_changed {
             self.uh_skip.css_changed = false;
-            self.uh_skip.streaks.clear();
-            self.uh_skip.skipped.clear();
-            self.uh_skip.obs_probe = None;
-            self.uh_skip.obs_pos = 0;
+            // 规则集换代：不清跳过表——全量跳过键放入本代观察集重验证一代
+            //（新规则下命中 → 康复出表；仍零命中 → 留在跳过表，无需 K 代重学习）。
+            let obs_keys: std::collections::HashSet<(u8, u64)> = self.uh_skip.skipped.keys().copied().collect();
+            self.uh_skip.obs_probe = obs_keys.clone();
             matcher::DFS_DIAG_UH_CENSUS.lock().ok().map(|mut m| m.clear());
-            return (std::collections::HashSet::new(), None);
+            return (std::collections::HashSet::new(), obs_keys);
         }
         let census = matcher::DFS_DIAG_UH_CENSUS
             .lock()
@@ -968,8 +973,8 @@ impl StyleSystem {
             if *hit > 0 {
                 self.uh_skip.streaks.insert(*key, 0);
                 self.uh_skip.skipped.remove(key);
-                if self.uh_skip.obs_probe == Some(*key) {
-                    self.uh_skip.obs_probe = None;
+                if self.uh_skip.obs_probe.contains(key) {
+                    self.uh_skip.obs_probe.remove(key);
                 }
             } else {
                 let st = self.uh_skip.streaks.entry(*key).or_insert(0);
@@ -980,16 +985,15 @@ impl StyleSystem {
             }
         }
         self.uh_skip.generation = self.uh_skip.generation.wrapping_add(1);
-        let obs = if self.uh_skip.generation % UH_SKIP_M == 0 && !self.uh_skip.skipped.is_empty() {
+        let mut obs_keys: std::collections::HashSet<(u8, u64)> = std::collections::HashSet::new();
+        if self.uh_skip.generation % UH_SKIP_M == 0 && !self.uh_skip.skipped.is_empty() {
             let keys: Vec<_> = self.uh_skip.skipped.keys().copied().collect();
             let k = keys[self.uh_skip.obs_pos % keys.len()];
             self.uh_skip.obs_pos = self.uh_skip.obs_pos.wrapping_add(1);
-            Some(k)
-        } else {
-            None
-        };
-        self.uh_skip.obs_probe = obs;
-        (self.uh_skip.skipped.keys().copied().collect(), obs)
+            obs_keys.insert(k);
+        }
+        self.uh_skip.obs_probe = obs_keys.clone();
+        (self.uh_skip.skipped.keys().copied().collect(), obs_keys)
     }
     pub fn compute_styles(&mut self, doc: &Document, stylesheets: &[Stylesheet]) -> HashMap<NodeId, ComputedStyle> {
         self.compute_styles_with_shadow(doc, stylesheets, &[])
@@ -9819,7 +9823,7 @@ const UH_SKIP_M: u32 = 3;
 struct UHSkipState {
     streaks: HashMap<(u8, u64), u32>,
     skipped: HashMap<(u8, u64), ()>,
-    obs_probe: Option<(u8, u64)>,
+    obs_probe: std::collections::HashSet<(u8, u64)>,
     obs_pos: usize,
     generation: u32,
     last_css: Option<u64>,
@@ -9831,7 +9835,7 @@ impl Default for UHSkipState {
         Self {
             streaks: HashMap::new(),
             skipped: HashMap::new(),
-            obs_probe: None,
+            obs_probe: std::collections::HashSet::new(),
             obs_pos: 0,
             generation: 0,
             last_css: None,

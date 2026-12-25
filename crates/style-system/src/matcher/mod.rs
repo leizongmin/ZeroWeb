@@ -4538,7 +4538,10 @@ fn uh_census_hit(key: (u8, u64)) {
 /// snapshot. Installed at compute_styles entry (Rc shared), dropped at scope
 /// end; absent = full probing (old behavior). Direct HashSet contains lookup --
 /// no dynamic Fn dispatch on the probe hot path.
-type UhProbeData = (std::collections::HashSet<(u8, u64)>, Option<(u8, u64)>);
+type UhProbeData = (
+    std::collections::HashSet<(u8, u64)>,
+    std::collections::HashSet<(u8, u64)>,
+);
 thread_local! {
     static UH_PROBE: std::cell::RefCell<Option<std::rc::Rc<UhProbeData>>> =
         const { std::cell::RefCell::new(None) };
@@ -4548,7 +4551,7 @@ pub(crate) struct UhProbeGuard;
 
 pub(crate) fn install_uh_probe(
     skipped: std::rc::Rc<std::collections::HashSet<(u8, u64)>>,
-    obs: std::rc::Rc<Option<(u8, u64)>>,
+    obs: std::rc::Rc<std::collections::HashSet<(u8, u64)>>,
 ) -> UhProbeGuard {
     UH_PROBE.with(|c| {
         *c.borrow_mut() = Some(std::rc::Rc::new(((*skipped).clone(), (*obs).clone())));
@@ -4559,7 +4562,7 @@ pub(crate) fn install_uh_probe(
 fn uh_probing(key: (u8, u64)) -> bool {
     UH_PROBE.with(|c| {
         if let Some(data) = c.borrow().as_ref() {
-            !data.0.contains(&key) || data.1 == Some(key)
+            !data.0.contains(&key) || data.1.contains(&key)
         } else {
             true
         }
