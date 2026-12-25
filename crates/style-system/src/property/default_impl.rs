@@ -334,6 +334,10 @@ impl Default for ComputedStyle {
             animation_composition: vec![],
             animation_range_start: vec![],
             animation_range_end: vec![],
+            timeline_trigger_active_range_start: vec![],
+            timeline_trigger_active_range_end: vec![],
+            timeline_trigger_activation_range_start: vec![],
+            timeline_trigger_activation_range_end: vec![],
 
             // Scroll Snap
             scroll_snap_type: ScrollSnapType {

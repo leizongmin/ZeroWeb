@@ -52,8 +52,8 @@ pub use dashed_function::dashed_function_value_valid;
 pub use named_colors::*;
 pub use parse_animation_range::{
     AnimationRangeItem, AnimationRangeName, AnimationRangeShape, AnimationRangeSide, animation_range_segments,
-    fold_animation_range_specified, parse_animation_range_shorthand, parse_animation_range_side, range_offset_elides,
-    serialize_animation_range_shorthand,
+    fold_animation_range_specified, fold_trigger_range_specified, parse_animation_range_shorthand,
+    parse_animation_range_side, parse_trigger_range_segments, range_offset_elides, serialize_animation_range_shorthand,
 };
 pub use parse_extended::*;
 pub use parse_extended_border::*;

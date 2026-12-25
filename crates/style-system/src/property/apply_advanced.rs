@@ -1763,6 +1763,27 @@ pub fn apply_advanced_property_value(
             }
             return true;
         }
+        "timeline-trigger-active-range-start"
+        | "timeline-trigger-active-range-end"
+        | "timeline-trigger-activation-range-start"
+        | "timeline-trigger-activation-range-end" => {
+            let side = if property.ends_with("-start") {
+                values::AnimationRangeSide::Start
+            } else {
+                values::AnimationRangeSide::End
+            };
+            let allow_auto = property.starts_with("timeline-trigger-active");
+            let Some(segs) = values::parse_trigger_range_segments(value, side, allow_auto) else {
+                return false;
+            };
+            match property {
+                "timeline-trigger-active-range-start" => style.timeline_trigger_active_range_start = segs,
+                "timeline-trigger-active-range-end" => style.timeline_trigger_active_range_end = segs,
+                "timeline-trigger-activation-range-start" => style.timeline_trigger_activation_range_start = segs,
+                _ => style.timeline_trigger_activation_range_end = segs,
+            }
+            return true;
+        }
         // ── Scroll Snap 属性 ──
         "scroll-snap-type" => {
             if let Some(v) = parse_scroll_snap_type_computed(value) {

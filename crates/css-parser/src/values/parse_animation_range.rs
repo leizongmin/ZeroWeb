@@ -601,3 +601,26 @@ pub fn serialize_animation_range_shorthand(start_segs: &[String], end_segs: &[St
     }
     parts.join(", ")
 }
+
+/// timeline-trigger 系列 range 长手解析（css-animations-2 §animation-trigger）：
+/// 与 animation-range 侧同源，active-range 额外允许独占 `auto`。
+pub fn parse_trigger_range_segments(v: &str, side: AnimationRangeSide, allow_auto: bool) -> Option<Vec<String>> {
+    let t = v.trim();
+    if t.eq_ignore_ascii_case("auto") {
+        return if allow_auto {
+            Some(vec!["auto".to_string()])
+        } else {
+            None
+        };
+    }
+    animation_range_segments(t, side)
+}
+
+/// timeline-trigger range 长手 canonical 指定串化。
+pub fn fold_trigger_range_specified(v: &str, side: AnimationRangeSide, allow_auto: bool) -> Option<String> {
+    let t = v.trim();
+    if t.eq_ignore_ascii_case("auto") {
+        return if allow_auto { Some("auto".to_string()) } else { None };
+    }
+    fold_animation_range_specified(t, side)
+}

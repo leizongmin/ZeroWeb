@@ -3899,7 +3899,7 @@ static K382_ALL_WRITEGATE_FACE: [u8; 28] = *b"ZW-K382-ALL-WRITEGATE-ARM-01";
 /// （Cascading 4 §7.3 上下文无关）同样放行——例外：`all` 简写文法单关键字独占
 ///（css-cascade-4 §all），白名单内单源裁决。空值 = 声明移除，恒真。
 pub fn validate_decl_value(property: &str, value: &str) -> bool {
-    const VALIDATED_PROPERTIES: [&str; 163] = [
+    const VALIDATED_PROPERTIES: [&str; 167] = [
         "transform",
         "rotate",
         "scale",
@@ -3992,6 +3992,10 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         // [`validate_decl_value`] 中段（animation-duration 臂邻域）。
         "animation-range-start",
         "animation-range-end",
+        "timeline-trigger-active-range-start",
+        "timeline-trigger-active-range-end",
+        "timeline-trigger-activation-range-start",
+        "timeline-trigger-activation-range-end",
         // animation-range 简写写面文法门（css-scroll-animations-1
         // §animation-range）：整体单源 [`values::parse_animation_range_shorthand`]
         // 裁决（逗号段列表 + 单段至多两半；start/end longhand 臂同源文法，
@@ -5440,6 +5444,24 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
             values::AnimationRangeSide::End
         };
         return values::parse_animation_range_side(v, side).is_some();
+    }
+    if matches!(
+        prop.as_str(),
+        "timeline-trigger-active-range-start"
+            | "timeline-trigger-active-range-end"
+            | "timeline-trigger-activation-range-start"
+            | "timeline-trigger-activation-range-end"
+    ) {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        let side = if prop.ends_with("-start") {
+            values::AnimationRangeSide::Start
+        } else {
+            values::AnimationRangeSide::End
+        };
+        let allow_auto = prop.starts_with("timeline-trigger-active");
+        return values::parse_trigger_range_segments(v, side, allow_auto).is_some();
     }
     // animation-range 简写写面文法门（css-scroll-animations-1
     // §animation-range）：单源 [`values::parse_animation_range_shorthand`]

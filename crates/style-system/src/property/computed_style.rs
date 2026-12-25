@@ -630,6 +630,14 @@ pub struct ComputedStyle {
     /// animation-range-end 槽（存储与 computed 变换同 [`Self::animation_range_start`]，
     /// 省略阈值为 100%）。
     pub animation_range_end: Vec<String>,
+    /// timeline-trigger-active-range-start 槽（css-animations-2 §timeline-trigger）。
+    pub timeline_trigger_active_range_start: Vec<String>,
+    /// timeline-trigger-active-range-end 槽。
+    pub timeline_trigger_active_range_end: Vec<String>,
+    /// timeline-trigger-activation-range-start 槽。
+    pub timeline_trigger_activation_range_start: Vec<String>,
+    /// timeline-trigger-activation-range-end 槽。
+    pub timeline_trigger_activation_range_end: Vec<String>,
 
     // ── Scroll Snap ──
     /// scroll-snap-type 属性。
@@ -1357,7 +1365,11 @@ impl ComputedStyle {
             .saturating_add(vec_cap(&self.animation_play_state))
             .saturating_add(vec_cap(&self.animation_composition))
             .saturating_add(vec_strings(&self.animation_range_start))
-            .saturating_add(vec_strings(&self.animation_range_end));
+            .saturating_add(vec_strings(&self.animation_range_end))
+            .saturating_add(vec_strings(&self.timeline_trigger_active_range_start))
+            .saturating_add(vec_strings(&self.timeline_trigger_active_range_end))
+            .saturating_add(vec_strings(&self.timeline_trigger_activation_range_start))
+            .saturating_add(vec_strings(&self.timeline_trigger_activation_range_end));
         total = total.saturating_add(str_opt(&self.container_name));
         total = total
             .saturating_add(vec_cap(&self.counter_reset))

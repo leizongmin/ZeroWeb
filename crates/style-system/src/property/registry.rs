@@ -286,6 +286,10 @@ impl PropertyRegistry {
             // normal（列表空 ⇒ computed 臂回落 "normal"，同上约定）
             // https://drafts.csswg.org/css-scroll-animations-1/#view-timelines-ranges
             "animation-range-start" | "animation-range-end" => Some(StringList(vec![])),
+            "timeline-trigger-active-range-start"
+            | "timeline-trigger-active-range-end"
+            | "timeline-trigger-activation-range-start"
+            | "timeline-trigger-activation-range-end" => Some(StringList(vec![])),
 
             // Grid
             "grid-template-columns" | "grid-template-rows" => Some(OptionalString(None)),
@@ -1030,6 +1034,10 @@ impl PropertyRegistry {
             "animation-composition",
             "animation-range-start",
             "animation-range-end",
+            "timeline-trigger-active-range-start",
+            "timeline-trigger-active-range-end",
+            "timeline-trigger-activation-range-start",
+            "timeline-trigger-activation-range-end",
             "grid-column-start",
             "grid-column-end",
             "grid-row-start",

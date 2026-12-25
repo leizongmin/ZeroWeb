@@ -1290,6 +1290,26 @@ pub fn fold_decl_specified(prop: &str, value: &str) -> Option<String> {
             };
             super::parse_animation_range::fold_animation_range_specified(v, side)
         }
+        "timeline-trigger-active-range-start" => super::parse_animation_range::fold_trigger_range_specified(
+            v,
+            super::parse_animation_range::AnimationRangeSide::Start,
+            true,
+        ),
+        "timeline-trigger-active-range-end" => super::parse_animation_range::fold_trigger_range_specified(
+            v,
+            super::parse_animation_range::AnimationRangeSide::End,
+            true,
+        ),
+        "timeline-trigger-activation-range-start" => super::parse_animation_range::fold_trigger_range_specified(
+            v,
+            super::parse_animation_range::AnimationRangeSide::Start,
+            false,
+        ),
+        "timeline-trigger-activation-range-end" => super::parse_animation_range::fold_trigger_range_specified(
+            v,
+            super::parse_animation_range::AnimationRangeSide::End,
+            false,
+        ),
         // css-transitions-1 transition 族声明值 canonical（刀 U：timing 步进
         // 缺省省略 + step-* 关键字展开、property 关键字归一小写——css-transitions
         // parsing valid 语料钉面）；identity/invalid 形 None 保留原文零漂移。
