@@ -24,7 +24,7 @@ ctx.__jhdBuildBenchTree = function () {
   const body = new JhdElement('body');
   body._link(html);
   html.childNodes.push(body);
-  doc.body = body;
+  // body 经 prototype getter 动态派生（documentElement 子树）
   const target = new JhdElement('div');
   target._link(body);
   body.childNodes.push(target);

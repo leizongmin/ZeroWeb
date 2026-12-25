@@ -513,6 +513,62 @@ fn test_jhd_p4_d8_range_ops() {
     );
 }
 #[test]
+fn test_jhd_p4_d9_document_element_faces() {
+    // D9 高危批次：document 简单面（title/readyState/URL/visibilityState 等）+
+    // element 面（hasAttribute/insertBefore/replaceChild/remove/parentElement/
+    // siblings/dataset/closest/matches/toggleAttribute）+ node 面（contains/
+    // isConnected/getRootNode/cloneNode/isEqualNode/normalize）。
+    let mut sandbox = spawn_jhd();
+    sandbox
+        .execute(
+            "var d = document; \
+             globalThis.__title = d.title; \
+             globalThis.__ready = d.readyState; \
+             globalThis.__vis = d.visibilityState + '/' + d.hidden + '/' + d.compatMode + '/' + d.contentType; \
+             globalThis.__url = (d.URL || '').indexOf('about:blank') === 0; \
+             d.title = 'JHD Title'; \
+             globalThis.__titleAfter = d.title; \
+             var box = d.getElementById('box'); \
+             globalThis.__hasAttr = box.hasAttribute('id'); \
+             globalThis.__attrNames = box.getAttributeNames().join(','); \
+             var nb = d.createElement('p'); \
+             box.insertBefore(nb, box.firstChild); \
+             globalThis.__ibFirst = box.firstElementChild === nb; \
+             var rp = d.createElement('i'); \
+             box.replaceChild(rp, nb); \
+             globalThis.__rc = box.firstElementChild === rp; \
+             globalThis.__pe = box.parentElement.tagName; \
+             globalThis.__nes = box.nextElementSibling === null; \
+             globalThis.__cont = d.body.contains(box); \
+             globalThis.__conn = box.isConnected; \
+             globalThis.__root = box.getRootNode() === d; \
+             var cl = box.cloneNode(true); \
+             globalThis.__clone = cl.tagName + '/' + (cl.attributes.get('id') === 'box'); \
+             globalThis.__eqSelf = box.isEqualNode(box.cloneNode(true)); \
+             globalThis.__matches = box.matches('div#box'); \
+             globalThis.__closest = (box.closest('body') === d.body); \
+             box.setAttribute('data-z', 'w'); \
+             globalThis.__ds = box.dataset.z; \
+             globalThis.__tga = box.toggleAttribute('hidden-x');",
+        )
+        .unwrap();
+    assert_eq!(
+        sandbox
+            .execute(
+                "globalThis.__title + '/' + globalThis.__ready + '/' + globalThis.__vis + '/' + globalThis.__url + '/' + \
+                 globalThis.__titleAfter + '/' + globalThis.__hasAttr + '/' + globalThis.__attrNames + '/' + \
+                 globalThis.__ibFirst + '/' + globalThis.__rc + '/' + globalThis.__pe + '/' + globalThis.__nes + '/' + \
+                 globalThis.__cont + '/' + globalThis.__conn + '/' + globalThis.__root + '/' + globalThis.__clone + '/' + \
+                 globalThis.__eqSelf + '/' + globalThis.__matches + '/' + globalThis.__closest + '/' + \
+                 globalThis.__ds + '/' + globalThis.__tga"
+            )
+            .unwrap()
+            .value,
+        "/complete/visible/false/CSS1Compat/text/html/true/JHD Title/true/id/true/true/BODY/true/true/true/true/DIV/true/true/true/true/w/true",
+        "D9：document 简单面 + element 树写/siblings/dataset/closest/matches/toggleAttribute + node 面全链"
+    );
+}
+#[test]
 fn test_jhd_p3_d7_ce_upgrade_lifecycle() {
     // D7 CE：define → createElement upgrade（instanceof 语义）→ connected →
     // observed attributeChanged → disconnected 全链。

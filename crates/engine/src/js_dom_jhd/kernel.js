@@ -175,6 +175,30 @@
       return a === null ? [] : a;
     }
     // D1 树写（spec dom-node-pre-insert 语义；范围分支见注释）
+    insertBefore(node, refChild) {
+      if (refChild == null) return this.appendChild(node);
+      if (refChild.parentNode !== this) throw new Error('NotFoundError: refChild not a child');
+      if (node === this) throw new Error('HierarchyRequestError: node is self');
+      var p = node.parentNode;
+      if (p) p.removeChild(node);
+      node._link(this);
+      var idx = this.childNodes.indexOf(refChild);
+      this.childNodes.splice(idx, 0, node);
+      linkSiblings(this);
+      reselSubtree(node);
+      reindexId(node);
+      _zwInvalidateHtml(this);
+      if (node.__zwHandle && typeof __zw_append_child === 'function') {
+        __zw_append_child(deriveSel(this), node.__zwHandle);
+      }
+      if (typeof __zwMoNotify === 'function') __zwMoNotify('childList', node, { parent: this, added: [node] });
+      return node;
+    }
+    replaceChild(newChild, oldChild) {
+      if (oldChild.parentNode !== this) throw new Error('NotFoundError: oldChild not a child');
+      this.insertBefore(newChild, oldChild);
+      return this.removeChild(oldChild);
+    }
     appendChild(child) {
       if (child === this) throw new Error('HierarchyRequestError: node is self');
       var p = child.parentNode;
@@ -300,9 +324,8 @@
     constructor() {
       super(9, '#document');
       this.documentElement = null;
-      this.body = null;
-      this.head = null;
-      this.idIndex = new Map();   // id -> JhdElement（getElementById O(1)；mutation 维护）
+      this.idIndex = new Map();
+      // body/head 为 prototype live getter（D9）——实例不持字段   // id -> JhdElement（getElementById O(1)；mutation 维护）
     }
     getElementById(id) {
       return this.idIndex.get(String(id)) || null;
@@ -838,11 +861,7 @@
       doc.childNodes.push(el);
       if (el.localName === 'html') {
         doc.documentElement = el;
-        for (var j = 0; j < el.childNodes.length; j++) {
-          var c = el.childNodes[j];
-          if (c.localName === 'head') doc.head = c;
-          if (c.localName === 'body') doc.body = c;
-        }
+        // body/head 经 prototype live getter 动态派生（D9——getter-only，不可赋）
       }
     }
     reselSubtree(doc);
@@ -1055,6 +1074,367 @@
 
   // 生命周期派发挂点（D1 树写方法内经 __zwCeIsCustom 检查调用——见 appendChild/
   // removeChild 补丁；setAttribute 经 observedAttributes 交集）
+
+  // ── D9 高危批次（flip 前置：document/element/node 面缺口补齐——API census
+  // 97 missing 的非布局部分；布局读（gBCR/offset/elementFromPoint）stub 零矩形
+  // + 真接线挂账（RFC 布局读域））──
+
+  // ── document 面 ──
+  var __zwPageUrl = function () {
+    try { return __zw_get_page_url() || 'about:blank'; } catch (_eU) { return 'about:blank'; }
+  };
+  var __zwHeadTitleText = function (doc) {
+    var t = doc.head && doc.head.querySelector('title');
+    return t ? t.textContent : '';
+  };
+  Object.defineProperty(JhdDocument.prototype, 'title', {
+    get: function () { return __zwHeadTitleText(this); },
+    set: function (v) {
+      var t = this.head && (this.head.querySelector('title') || (function () {
+        var te = this.createElement('title');
+        this.head.appendChild(te);
+        return te;
+      }).call(this));
+      if (t) t.textContent = v == null ? '' : String(v);
+    },
+    configurable: true,
+  });
+  JhdDocument.prototype.readyState = 'complete';
+  Object.defineProperty(JhdDocument.prototype, 'URL', { get: function () { return __zwPageUrl(); }, configurable: true });
+  Object.defineProperty(JhdDocument.prototype, 'documentURI', { get: function () { return __zwPageUrl(); }, configurable: true });
+  Object.defineProperty(JhdDocument.prototype, 'baseURI', { get: function () { return __zwPageUrl(); }, configurable: true });
+  Object.defineProperty(JhdDocument.prototype, 'referrer', { get: function () { return ''; }, configurable: true });
+  Object.defineProperty(JhdDocument.prototype, 'characterSet', { get: function () { return 'UTF-8'; }, configurable: true });
+  Object.defineProperty(JhdDocument.prototype, 'charset', { get: function () { return 'UTF-8'; }, configurable: true });
+  Object.defineProperty(JhdDocument.prototype, 'inputEncoding', { get: function () { return 'UTF-8'; }, configurable: true });
+  Object.defineProperty(JhdDocument.prototype, 'contentType', { get: function () { return 'text/html'; }, configurable: true });
+  Object.defineProperty(JhdDocument.prototype, 'compatMode', { get: function () { return 'CSS1Compat'; }, configurable: true });
+  Object.defineProperty(JhdDocument.prototype, 'hidden', { get: function () { return false; }, configurable: true });
+  Object.defineProperty(JhdDocument.prototype, 'visibilityState', { get: function () { return 'visible'; }, configurable: true });
+  Object.defineProperty(JhdDocument.prototype, 'domain', { get: function () { try { return __zwPageUrl().replace(/^https?:\/\//, '').split('/')[0]; } catch (_eD) { return ''; } }, configurable: true });
+  Object.defineProperty(JhdDocument.prototype, 'cookie', {
+    get: function () { return ''; }, // P2 简化（cookie jar 挂 D9 后期——host cookie wire 面既有，接线挂账）
+    set: function () {},
+    configurable: true,
+  });
+  Object.defineProperty(JhdDocument.prototype, 'defaultView', { get: function () { return globalThis; }, configurable: true });
+  Object.defineProperty(JhdDocument.prototype, 'currentScript', { get: function () { return null; }, configurable: true });
+  Object.defineProperty(JhdDocument.prototype, 'fullscreenElement', { get: function () { return null; }, configurable: true });
+  Object.defineProperty(JhdDocument.prototype, 'fullscreenEnabled', { get: function () { return false; }, configurable: true });
+  JhdDocument.prototype.hasFocus = function () { return true; };
+  JhdDocument.prototype.createEvent = function (type) {
+    // 事件初始化面（initXxx 挂账）——type 字符串直通 JhdEvent 基类
+    var t = String(type).replace(/^\s+|\s+$/g, '').toLowerCase();
+    var bubbles = t !== 'event' && t !== 'message';
+    return new JhdEvent(t, { bubbles: bubbles, cancelable: true });
+  };
+  JhdDocument.prototype.importNode = function (node, deep) { return __jhdCloneNode(node, deep !== false); };
+  JhdDocument.prototype.adoptNode = function (node) {
+    if (node.parentNode) node.parentNode.removeChild(node);
+    return node;
+  };
+  JhdDocument.prototype.getElementsByClassName = function (names) {
+    var want = String(names).trim().split(/\s+/);
+    var out = [];
+    (function walk(n) {
+      var cs = n.childNodes;
+      for (var i = 0; i < cs.length; i++) {
+        var c = cs[i];
+        if (c.nodeType !== 1) continue;
+        var have = ' ' + (c.className || '').replace(/\s+/g, ' ').trim() + ' ';
+        var ok = true;
+        for (var w = 0; w < want.length; w++) if (have.indexOf(' ' + want[w] + ' ') < 0) { ok = false; break; }
+        if (ok) out.push(c);
+        walk(c);
+      }
+    })(this);
+    return out;
+  };
+  JhdDocument.prototype.getElementsByTagName = function (name) {
+    var want = String(name).toLowerCase();
+    var out = [];
+    (function walk(n) {
+      var cs = n.childNodes;
+      for (var i = 0; i < cs.length; i++) {
+        var c = cs[i];
+        if (c.nodeType !== 1) continue;
+        if (want === '*' || c.localName === want || c.nodeName === String(name).toUpperCase()) out.push(c);
+        walk(c);
+      }
+    })(this);
+    return out;
+  };
+  // document.write/open/close：流式解析挂账（noop 防崩——真实写面挂 D4 后期）
+  JhdDocument.prototype.write = function () {};
+  JhdDocument.prototype.writeln = function () {};
+  JhdDocument.prototype.open = function () { return this; };
+  JhdDocument.prototype.close = function () {};
+  JhdDocument.prototype.scroll = function () {};
+  JhdDocument.prototype.scrollTo = function () {};
+  JhdDocument.prototype.scrollBy = function () {};
+  JhdDocument.prototype.exitFullscreen = function () { return Promise.resolve(); };
+  JhdDocument.prototype.elementFromPoint = function () { return null; }; // 布局读挂账
+  Object.defineProperty(JhdDocument.prototype, 'body', {
+    get: function () {
+      // live 派生（子树重建后 body 引用保真）：documentElement 下找 body
+      if (this.body_el && this.body_el.parentNode === this.documentElement) return this.body_el;
+      var de = this.documentElement;
+      if (!de) return null;
+      var cs = de.childNodes;
+      for (var i = 0; i < cs.length; i++) if (cs[i].localName === 'body') { this.body_el = cs[i]; return cs[i]; }
+      return null;
+    },
+    configurable: true,
+  });
+  Object.defineProperty(JhdDocument.prototype, 'head', {
+    get: function () {
+      if (this.head_el && this.head_el.parentNode === this.documentElement) return this.head_el;
+      var de = this.documentElement;
+      if (!de) return null;
+      var cs = de.childNodes;
+      for (var i = 0; i < cs.length; i++) if (cs[i].localName === 'head') { this.head_el = cs[i]; return cs[i]; }
+      return null;
+    },
+    configurable: true,
+  });
+  // 集合派生（快照数组——live 面挂 D9 后期）
+  ['forms', 'images', 'links', 'scripts', 'embeds', 'plugins'].forEach(function (prop, idx) {
+    var sel = ['form', 'img', 'a[href],area[href]', 'script', 'embed', 'object,embed'][idx];
+    Object.defineProperty(JhdDocument.prototype, prop, {
+      get: function () {
+        var a = __jhdQueryAll(this, sel, true);
+        return a === null ? [] : a;
+      },
+      configurable: true,
+    });
+  });
+  Object.defineProperty(JhdDocument.prototype, 'styleSheets', { get: function () { return []; }, configurable: true });
+  Object.defineProperty(JhdDocument.prototype, 'activeElement', { get: function () { return this.body; }, configurable: true });
+
+  // ── element/node 面 ──
+  JhdElement.prototype.hasAttribute = function (name) {
+    var n = String(name).toLowerCase();
+    return this.attributes.has(n);
+  };
+  JhdElement.prototype.hasAttributes = function () { return this.attributes.size > 0; };
+  JhdElement.prototype.getAttributeNames = function () { return this.attrOrder.slice(); };
+  JhdElement.prototype.toggleAttribute = function (name, force) {
+    var n = String(name).toLowerCase();
+    var has = this.attributes.has(n);
+    var want = force === undefined ? !has : Boolean(force);
+    if (want && !has) this.setAttribute(n, '');
+    else if (!want && has) this.removeAttribute(n);
+    return want;
+  };
+  JhdElement.prototype.parentElement = {
+    get: undefined,
+  };
+  Object.defineProperty(JhdElement.prototype, 'parentElement', {
+    get: function () {
+      var p = this.parentNode;
+      return p && p.nodeType === 1 ? p : null;
+    },
+    configurable: true,
+  });
+  Object.defineProperty(JhdElement.prototype, 'nextElementSibling', {
+    get: function () {
+      var s = this.nextSibling;
+      while (s && s.nodeType !== 1) s = s.nextSibling;
+      return s || null;
+    },
+    configurable: true,
+  });
+  Object.defineProperty(JhdElement.prototype, 'previousElementSibling', {
+    get: function () {
+      var s = this.previousSibling;
+      while (s && s.nodeType !== 1) s = s.previousSibling;
+      return s || null;
+    },
+    configurable: true,
+  });
+  JhdElement.prototype.contains = function (other) {
+    for (var n = other; n; n = n.parentNode) if (n === this) return true;
+    return false;
+  };
+  JhdNode.prototype.contains = JhdElement.prototype.contains;
+  Object.defineProperty(JhdNode.prototype, 'isConnected', {
+    get: function () {
+      for (var n = this; n.parentNode; n = n.parentNode) { /* 上行 */ }
+      return n.nodeType === 9;
+    },
+    configurable: true,
+  });
+  JhdNode.prototype.getRootNode = function () {
+    var n = this;
+    while (n.parentNode) n = n.parentNode;
+    return n;
+  };
+  JhdNode.prototype.cloneNode = function (deep) {
+    return __jhdCloneNode(this, deep !== false);
+  };
+  JhdNode.prototype.normalize = function () {
+    // 相邻 Text 合并 + 空文本移除（spec node-normalize 简化面）
+    var cs = this.childNodes;
+    for (var i = 0; i < cs.length; i++) {
+      if (cs[i].nodeType === 3 && i > 0 && cs[i - 1].nodeType === 3) {
+        cs[i - 1].data += cs[i].data;
+        cs.splice(i, 1);
+        i--;
+      } else if (cs[i].nodeType === 3 && cs[i].data === '') {
+        cs.splice(i, 1);
+        i--;
+      }
+    }
+    linkSiblings(this);
+  };
+  JhdNode.prototype.isEqualNode = function (other) {
+    if (!other || this.nodeType !== other.nodeType) return false;
+    if (this.nodeType === 1) {
+      if (this.localName !== other.localName) return false;
+      if (this.attributes.size !== other.attributes.size) return false;
+      var it = this.attributes.entries();
+      var e;
+      while (!(e = it.next()).done) {
+        if (other.attributes.get(e.value[0]) !== e.value[1]) return false;
+      }
+    } else if (this.data !== other.data) return false;
+    if (this.childNodes.length !== other.childNodes.length) return false;
+    for (var i = 0; i < this.childNodes.length; i++) {
+      if (!this.childNodes[i].isEqualNode(other.childNodes[i])) return false;
+    }
+    return true;
+  };
+  JhdElement.prototype.matches = function (sel) {
+    var comp = __jhdParseCompound(String(sel));
+    if (!comp) throw new Error('SyntaxError: unsupported selector（挂账域）');
+    return __jhdCompoundMatch(this, comp);
+  };
+  JhdElement.prototype.webkitMatchesSelector = JhdElement.prototype.matches;
+  JhdElement.prototype.closest = function (sel) {
+    var comp = __jhdParseCompound(String(sel));
+    if (!comp) throw new Error('SyntaxError: unsupported selector（挂账域）');
+    for (var n = this; n; n = n.parentNode) {
+      if (n.nodeType === 1 && __jhdCompoundMatch(n, comp)) return n;
+    }
+    return null;
+  };
+  JhdElement.prototype.getElementsByClassName = function (names) {
+    var want = String(names).trim().split(/\s+/);
+    var out = [];
+    (function walk(n) {
+      var cs = n.childNodes;
+      for (var i = 0; i < cs.length; i++) {
+        var c = cs[i];
+        if (c.nodeType !== 1) continue;
+        var have = ' ' + (c.className || '').replace(/\s+/g, ' ').trim() + ' ';
+        var ok = true;
+        for (var w = 0; w < want.length; w++) if (have.indexOf(' ' + want[w] + ' ') < 0) { ok = false; break; }
+        if (ok) out.push(c);
+        walk(c);
+      }
+    })(this);
+    return out;
+  };
+  JhdElement.prototype.getElementsByTagName = function (name) {
+    var want = String(name).toLowerCase();
+    var out = [];
+    (function walk(n) {
+      var cs = n.childNodes;
+      for (var i = 0; i < cs.length; i++) {
+        var c = cs[i];
+        if (c.nodeType !== 1) continue;
+        if (want === '*' || c.localName === want) out.push(c);
+        walk(c);
+      }
+    })(this);
+    return out;
+  };
+  // 布局读 stub（零矩形——真 wire 接线挂账 RFC 布局读域）
+  JhdElement.prototype.getBoundingClientRect = function () {
+    return { x: 0, y: 0, top: 0, right: 0, bottom: 0, left: 0, width: 0, height: 0, toJSON: function () { return this; } };
+  };
+  JhdElement.prototype.getClientRects = function () { return []; };
+  ['offsetWidth', 'offsetHeight', 'clientWidth', 'clientHeight', 'scrollWidth', 'scrollHeight', 'offsetLeft', 'offsetTop', 'scrollLeft', 'scrollTop'].forEach(function (prop) {
+    Object.defineProperty(JhdElement.prototype, prop, { get: function () { return 0; }, configurable: true });
+  });
+  JhdElement.prototype.scrollIntoView = function () {};
+  JhdElement.prototype.blur = function () {};
+  JhdElement.prototype.focus = function () {};
+  JhdElement.prototype.click = function () {
+    var ev = new JhdEvent('click', { bubbles: true, cancelable: true });
+    this.dispatchEvent(ev);
+  };
+  Object.defineProperty(JhdElement.prototype, 'dataset', {
+    get: function () {
+      // Map-backed live 对象（data-* ↔ camelCase；P2 简化：无 proxy——读写方法化面缺失挂账）
+      var el = this;
+      var obj = {};
+      el.attrOrder.forEach(function (n) {
+        if (n.indexOf('data-') === 0) {
+          var camel = n.slice(5).replace(/-([a-z])/g, function (_, c) { return c.toUpperCase(); });
+          obj[camel] = el.attributes.get(n);
+        }
+      });
+      return obj;
+    },
+    configurable: true,
+  });
+  // ChildNode 面（before/after/prepend/append/replaceWith——记账经既有链）
+  function _zwSiblingInsert(node, refParent, refNode, prependMode) {
+    if (refNode && refNode.parentNode !== refParent) throw new Error('NotFoundError: ref node');
+    node._link(refParent);
+    var idx = refNode ? refParent.childNodes.indexOf(refNode) : (prependMode ? 0 : refParent.childNodes.length);
+    refParent.childNodes.splice(idx, 0, node);
+    linkSiblings(refParent);
+    reselSubtree(node);
+    reindexId(node);
+    _zwInvalidateHtml(refParent);
+    if (node.__zwHandle && typeof __zw_append_child === 'function') {
+      __zw_append_child(deriveSel(refParent), node.__zwHandle);
+    }
+  }
+  ['before', 'after'].forEach(function (method, i) {
+    JhdElement.prototype[method] = function () {
+      var p = this.parentNode;
+      if (!p) return;
+      var args = Array.prototype.slice.call(arguments);
+      var ref = this;
+      // 倒序处理（每项插 ref 前/后）
+      for (var k = 0; k < args.length; k++) {
+        var item = args[k];
+        var node = item.nodeType ? item : (function () { var t = new JhdText(String(item)); return t; })();
+        _zwSiblingInsert(node, p, ref, i === 0);
+        if (i === 1) ref = node;
+      }
+    };
+  });
+  ['prepend', 'append'].forEach(function (method, i) {
+    JhdElement.prototype[method] = function () {
+      var args = Array.prototype.slice.call(arguments);
+      for (var k = 0; k < args.length; k++) {
+        var item = args[k];
+        var node = item.nodeType ? item : (function () { var t = new JhdText(String(item)); return t; })();
+        if (i === 0) _zwSiblingInsert(node, this, this.firstChild, true);
+        else this.appendChild(node);
+      }
+    };
+  });
+  JhdElement.prototype.replaceWith = function () {
+    var p = this.parentNode;
+    if (!p) return;
+    var args = Array.prototype.slice.call(arguments);
+    var ref = this;
+    for (var k = 0; k < args.length; k++) {
+      var item = args[k];
+      var node = item.nodeType ? item : new JhdText(String(item));
+      _zwSiblingInsert(node, p, ref, false);
+      ref = node;
+    }
+    p.removeChild(this);
+  };
+  JhdElement.prototype.remove = function () {
+    if (this.parentNode) this.parentNode.removeChild(this);
+  };
 
   globalThis.__jhdExpose = { JhdNode: JhdNode, JhdText: JhdText, JhdComment: JhdComment, JhdElement: JhdElement, JhdDocument: JhdDocument, JhdEvent: JhdEvent, JhdMutationObserver: JhdMutationObserver, JhdRange: JhdRange, JhdDocumentFragment: JhdDocumentFragment, deriveSel: deriveSel };
 
