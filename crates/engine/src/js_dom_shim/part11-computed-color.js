@@ -3299,13 +3299,27 @@
       else if (ch === ')') depth--;
       else if (ch === '/' && depth === 0) { si = i; break; }
     }
-    if (si < 0) return null; // 缺 alpha（'alpha(from red)'）
+    if (si < 0) {
+      // 缺省 alpha-part 合法（css-color-5 §relative-alpha：<alpha> 可省略＝
+      // origin alpha 原样拷贝——corpus 'alpha(from red)'/'alpha(from
+      // currentcolor)'/'alpha(from rgba(255, 0, 0, 0.3))' valid 三锚）。origin
+      // 校验与带 alpha 形同构；透传基座 raw echo（valid 页恒等回显锚）。
+      // <https://drafts.csswg.org/css-color-5/#relative-alpha>
+      var originO = body.trim();
+      if (!originO) return null;
+      if (/^alpha\(\s*from\s+/i.test(originO)) {
+        if (_zwCCDeclAlpha(originO) == null) return null;
+      } else {
+        if (/^none$/i.test(originO)) return null;
+        try { if (_zwCCParseColorValue(originO) == null) return null; } catch (_eAO) { return null; }
+      }
+      return _zwCCPrevNormalizeDecl == null ? undefined : _zwCCPrevNormalizeDecl('color', core);
+    }
     var origin = body.slice(0, si).trim();
     var apart = body.slice(si + 1).trim();
     if (!origin || !apart) return null; // 缺 origin / 缺 alpha 值
     if (/^alpha\(\s*from\s+/i.test(origin)) {
-      // 嵌套 alpha 递归校验（'alpha(from alpha(from currentcolor) / 0.5)' 内
-      // 层缺 alpha-part 拒）。
+      // 嵌套 alpha 递归校验（内层缺省 alpha-part 同规合法）。
       if (_zwCCDeclAlpha(origin) == null) return null;
     } else {
       if (/^none$/i.test(origin)) return null;
