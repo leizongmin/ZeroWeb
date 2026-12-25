@@ -4534,6 +4534,24 @@ fn uh_census_hit(key: (u8, u64)) {
     }
 }
 
+/// impl-010 键级跳过：本代探测闭包（key → 是否收集候选）。compute_styles
+/// 入口安装、作用域结束自动拆除（Guard Drop）；未安装 = 全探测（旧行为）。
+thread_local! {
+    static UH_PROBE: std::cell::RefCell<Option<std::rc::Rc<dyn Fn((u8, u64)) -> bool>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+pub(crate) struct UhProbeGuard;
+
+pub(crate) fn install_uh_probe(f: std::rc::Rc<dyn Fn((u8, u64)) -> bool>) -> UhProbeGuard {
+    UH_PROBE.with(|c| *c.borrow_mut() = Some(std::rc::Rc::clone(&f)));
+    UhProbeGuard
+}
+
+fn uh_probing(key: (u8, u64)) -> bool {
+    UH_PROBE.with(|c| c.borrow().as_ref().map(|f| f(key)).unwrap_or(true))
+}
+
 fn push_selector_bucket(b: &mut RuleListBuckets, selector: &Selector, pair: (usize, usize)) -> u8 {
     if selector_never_matches(selector) {
         return B_OTHER;
@@ -4970,7 +4988,9 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
                     probe_hinted_inner(inner, &rkeys, &mut candidates);
                 }
                 let pre_univ = candidates.len();
-                if let Some(b) = buckets.univ_hinted.get(&tag_hint) {
+                if uh_probing(tag_hint)
+                    && let Some(b) = buckets.univ_hinted.get(&tag_hint)
+                {
                     candidates.extend_from_slice(b);
                 }
                 if cand_diag {
@@ -4982,7 +5002,9 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
                         probe_hinted_inner(inner, &rkeys, &mut candidates);
                     }
                     let pre_univ = candidates.len();
-                    if let Some(b) = buckets.univ_hinted.get(&(b'c', fnv1a64(cls.as_bytes()))) {
+                    if uh_probing((b'c', fnv1a64(cls.as_bytes())))
+                        && let Some(b) = buckets.univ_hinted.get(&(b'c', fnv1a64(cls.as_bytes())))
+                    {
                         candidates.extend_from_slice(b);
                     }
                     if cand_diag {
