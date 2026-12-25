@@ -106,19 +106,21 @@ jobs:
           echo "LIBCLANG_PATH=/usr/lib/llvm-20/lib" >> "$GITHUB_ENV"
           ls -l /usr/lib/llvm-20/lib/libclang.so*
 
-      - name: Download V8 crate source and apply Android patch
+      - name: Clone recursive rusty_v8 source and apply Android patch
         shell: bash
         run: |
           set -euo pipefail
           WORK="$RUNNER_TEMP/v8-android"
           mkdir -p "$WORK"
-          curl -fsSL -o "$WORK/v8.crate" \
-            "https://static.crates.io/crates/v8/v8-${V8_VERSION}.crate"
-          tar xzf "$WORK/v8.crate" -C "$WORK"
-          mv "$WORK/v8-${V8_VERSION}" "$WORK/v8-src"
+          # 必须是递归 rusty_v8 checkout（v8 / build / third_party 等子模块齐全）：
+          # crates.io 的 v8 包缺 build/android/pylib/... 文件，gn gen 会失败。
+          git clone --depth 1 --branch "v${V8_VERSION}" \
+            --recurse-submodules --shallow-submodules \
+            https://github.com/denoland/rusty_v8.git "$WORK/v8-src"
           cd "$WORK/v8-src"
           test -f build.rs
           test -d v8/src
+          test -f build/android/pylib/results/presentation/test_results_presentation.pydeps
           patch -p1 --forward \
             < "$GITHUB_WORKSPACE/scripts/android/patches/rusty-v8-android-bindgen.patch"
           echo "V8_SRC=$WORK/v8-src" >> "$GITHUB_ENV"
