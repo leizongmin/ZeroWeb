@@ -2253,12 +2253,21 @@ fn ensure_handle_view_slot_from(
                     && !showing_active_now
                     && let Some((pdoc, pnodes, pstyles, psheets, _)) = prev_parts.as_mut()
                 {
+                    crate::rect_bridge::rect_timing::count("reuse_attempt");
                     strip_synthetic_pseudo_nodes(pdoc, pstyles);
-                    if pdoc.outer_html(pdoc.root()) == html {
+                    let byte_eq = pdoc.outer_html(pdoc.root()) == html;
+                    crate::rect_bridge::rect_timing::count(if byte_eq { "reuse_byte_ok" } else { "reuse_byte_fail" });
+                    if byte_eq {
                         same_html_state = 2;
-                        let m = pending_from(0);
-                        let end = style_version.min(m.len());
-                        if end >= style_version {
+                        // 重放基 = applied 游标（队列两形态统一）：clear+regrow 形态
+                        // applied==0 → [0..style_version) 与既有行为逐字节一致；
+                        // append-only 全史形态 applied>0 → [applied..style_version)
+                        // 只重放换代尾段——doc 已含 [0..applied) 效果（上方字节等价
+                        // 验证保证），从 0 重放会双重应用。
+                        let base = applied.min(style_version);
+                        let m = pending_from(base);
+                        let end = style_version - base;
+                        if m.len() >= end {
                             let mut chg = Vec::new();
                             let mut rem = Vec::new();
                             if _hv_apply_drain_slice(pdoc, pnodes, psheets, &m[..end], &mut chg, &mut rem).is_some() {
