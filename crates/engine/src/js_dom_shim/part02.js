@@ -6221,6 +6221,19 @@
             } catch (_e114ns) {}
             continue;
           }
+          if (_114dn === 'shadowRoot') {
+            // 刀k548：shadowRoot 特例——spec 无 shadow attach → null（k105
+            // Element 原型 getter 同语义）。undefined 初值＝薄文档（DOMParser
+            // parseFromString 产物）查询面 shadowRoot 断言形（shadowrootmode-
+            // not-attached T4「expected null got undefined」实证）。可写数据槽
+            // 语义保持：attachShadow 工厂 own defineProperty 遮蔽不受扰。
+            // https://dom.spec.whatwg.org/#dom-element-shadowroot
+            try {
+              Object.defineProperty(br, 'shadowRoot',
+                { value: null, writable: true, enumerable: false, configurable: true });
+            } catch (_e114sr) {}
+            continue;
+          }
           if (!_114Have[_114dn]) {
             try {
               Object.defineProperty(br, _114dn,

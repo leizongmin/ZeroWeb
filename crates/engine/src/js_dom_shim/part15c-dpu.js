@@ -1244,4 +1244,55 @@
       }
     }
   };
+
+  // ── 刀k548：片段顶层合成 fragment 父应用（part13 string-face 面 T7 形）────
+  // scope=合成 fragment 父（childNodes 即传入数组＋splice 实方法），顶层面
+  // marker PI 的插入/摘除直接落数组——朴素伪根（无实方法）插入静默失败
+  //（_dpuCursorInsert 走 parent 方法，probe part13 分域实证）。临时重挂顶层
+  // 集合 parentNode→合成父、遍毕按 identity 对账恢复（DPU 新插 payload 不在
+  // 原集＝保合成父）——part05 _zwSetHtmlUnsafeImpl 的 _k547Fr 同机械抽用形。
+  // spec: https://github.com/WICG/declarative-partial-updates
+  globalThis.__zwDpuApplySyntheticKids = function (added) {
+    if (!added || !added.length
+        || typeof globalThis.__zwDpuApplyScoped !== 'function') return;
+    var fr = { nodeType: 11, childNodes: added };
+    fr.insertBefore = function (n, ref) {
+      var ix = added.indexOf(ref);
+      if (ix < 0) ix = added.length;
+      added.splice(ix, 0, n);
+      try { n.parentNode = fr; } catch (_eK548Ib) {}
+      return n;
+    };
+    fr.appendChild = function (n) {
+      added.push(n);
+      try { n.parentNode = fr; } catch (_eK548Ab) {}
+      return n;
+    };
+    fr.removeChild = function (n) {
+      var ix = added.indexOf(n);
+      if (ix >= 0) added.splice(ix, 1);
+      try { n.parentNode = null; } catch (_eK548Rc) {}
+      return n;
+    };
+    var _k548OrN = [];
+    var _k548OrP = [];
+    for (var _k548i = 0; _k548i < added.length; _k548i++) {
+      var _k548nd = added[_k548i];
+      _k548OrN.push(_k548nd);
+      var _k548op = null;
+      try { _k548op = _k548nd.parentNode || null; } catch (_eK548op2) { _k548op = null; }
+      _k548OrP.push(_k548op);
+      try { _k548nd.parentNode = fr; } catch (_eK548hg) {}
+    }
+    try {
+      globalThis.__zwDpuApplyScoped(fr);
+    } catch (_eK548Ap) {}
+    for (var _k548j = 0; _k548j < added.length; _k548j++) {
+      var _k548nd2 = added[_k548j];
+      var _k548oi = _k548OrN.indexOf(_k548nd2);
+      if (_k548oi >= 0) {
+        try { _k548nd2.parentNode = _k548OrP[_k548oi]; } catch (_eK548rs) {}
+      }
+    }
+  };
 })();
