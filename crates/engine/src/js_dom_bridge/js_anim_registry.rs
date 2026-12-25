@@ -1111,7 +1111,7 @@ fn json_f64(v: &Json) -> Option<f64> {
 
 /// offset 百分比文本：整数无小数点，小数去尾零（0.5 → "50"，0.123 → "12.3"）。
 fn trim_float(v: f64) -> String {
-    let s = format!("{v:.3}");
+    let s = format!("{v:.6}");
     let s = s.trim_end_matches('0').trim_end_matches('.');
     if s == "-0" || s.is_empty() {
         "0".to_string()

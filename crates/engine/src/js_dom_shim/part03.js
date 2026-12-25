@@ -26950,6 +26950,10 @@
       t[k] = updates[k];
       ovr[k] = 1;
     }
+    if (animT && animT._effect === this && !animT._zwTlSec
+        && typeof _zwAnimResyncComposite === 'function') {
+      try { _zwAnimResyncComposite(animT); } catch (_eTimingSync) {}
+    }
     if (animT && prevStateT !== null && typeof animT._zwSyncTimeState === 'function') {
       animT._zwSyncTimeState(prevStateT);
     }
@@ -27327,6 +27331,10 @@
     anim._sel = ids.sel;
     anim._handle = ids.hnd;
     var ct = anim._currentTime;
+    try {
+      var ctNow = anim.currentTime;
+      if (ctNow !== undefined && ctNow !== null) ct = ctNow;
+    } catch (_eCompCtNow) {}
     if (ct !== undefined && ct !== null && typeof __zw_js_anim_seek === 'function') {
       try { __zw_js_anim_seek(String(nid), String(ct)); } catch (_eCompSeek) {}
     }
@@ -28316,6 +28324,7 @@
     },
     set: function (v) {
       var nv = _zwAnimCoerceTime(v);
+      var wasPaused = this._playState === 'paused' || this._pendingPause === true;
       var prevState = (this._readyP && !this._zwTlSec) ? _zwAnimPlayStateNow(this) : null;
       if (nv === null) {
         var hasHold = this._currentTime !== null && this._currentTime !== undefined;
@@ -28330,7 +28339,7 @@
       }
       if (nv !== null) {
         var rate2 = (this._playbackRate === undefined ? 1 : Number(this._playbackRate));
-        if (this._startTime !== undefined && this._startTime !== null && this._timeline
+        if (!wasPaused && this._startTime !== undefined && this._startTime !== null && this._timeline
             && !this._zwTlSec && rate2 !== 0 && isFinite(rate2)) {
           var tl2 = null;
           try { tl2 = this._timeline.currentTime; } catch (_eTl2) { tl2 = null; }
@@ -28338,8 +28347,9 @@
             this._startTime = Number(tl2) - nv / rate2;
             this._holdActive = false;
           }
-        } else if (!this._zwTlSec && (rate2 === 0 || this._startTime === null || this._startTime === undefined)) {
+        } else if (!this._zwTlSec && (wasPaused || rate2 === 0 || this._startTime === null || this._startTime === undefined)) {
           this._holdActive = true;
+          if (wasPaused) this._startTime = null;
         }
       }
       if (!this._zwTlSec) {
