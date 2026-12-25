@@ -2688,7 +2688,12 @@
         if (op === '+') kws.push({ text: txt, compound: compound });
         else kws.push({ text: txt, compound: compound, neg: true });
       }
-      if (peek()) return null; // 尾部残token（未闭括号等）
+      // 残 token 终界：')' 为 parseFactor paren 臂递归界（消费权在调用方），
+      // 其余（未闭括号/尾 ',' 等）拒。k38442 修 paren 臂死码——此前
+      // `if (peek())` 恒拒使任何括号组 canon null（anchor
+      // `calc(1 + (sign(20cqw - 10px) * 0.5))` 原文透传）；顶层完整消费校验
+      // 移至 parseExpr 调用尾（p !== toks.length）。
+      if (peek() && peek().t !== ')') return null;
       var hasNumPart = hasNum && (sum !== 0 || kws.length === 0);
       var multi = kws.length + (hasNumPart ? 1 : 0) > 1; // 多项时乘式项括号化
       var outParts = [];
@@ -2707,6 +2712,7 @@
       return head + tr.kws.join(' * ');
     }
     var res = parseExpr();
+    if (res == null || p !== toks.length) return null; // 顶层残 token（未闭括号/尾 ')'）
     return res;
   }
 
@@ -3422,6 +3428,20 @@
         out = _zwCCDeclMix(t);
       } else if (fnL === 'contrast-color') {
         out = _zwCCDeclContrast(t);
+        // 刀k38442：合法形接 calc 槽声明面规范形（_zwCCDeclCalcCanon 单源——
+        // `calc(1 + 1 / 1)` 常数折叠 `calc(2)`、乘法 §10.9 canonical 数前重排
+        // `(sign(...) * 0.5)` → `(0.5 * sign(...))`、α 前导点补 0）。
+        // contrast-color-function-calc-container / color-valid-contrast-color
+        // 语料锚；此前 overlay 仅校验保原串、canon 只挂 Typed-OM
+        // _zwCCDeclColorCanonic 面。canon null（嵌套参/非 color() 严格形/none
+        // α 等未建模面）保基座透传原文 echo——与 _zwCCDeclColorCanonic raw
+        // 口径同形；拒收面（空参/双参/数值参）在 _zwCCDeclContrast null 先行
+        // 返回，不受本臂影响。
+        // https://drafts.csswg.org/css-values-4/#serialize-a-math-function
+        if (out === undefined) {
+          var _ctC = _zwCCDeclContrastCanon(t);
+          if (_ctC != null) out = _ctC;
+        }
       } else if (fnL === 'alpha') {
         out = _zwCCDeclAlpha(t);
       } else if (fnL === 'color-layers') {
