@@ -505,7 +505,6 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 验证面：S11 现有钉测 + 新增 WithVars 6 项（谓词域含 :root/:hover/:focus/:visited 白名单、模式门、`:root{--c}` 解析、`data-t` 覆写分键、内联 `style='--c'` 祖先分键、兄弟位次伪类页 first-child 不串色 + sibling_pos 命中）；bilibili K3 probe `style_cache_hit` 预期 55 → 数千（首个 bilibili On 判定）；bench_batch 3 + A/B 文件交换。
 - 补丁方法教训（本轮反复失败根因）：PS 内联 `node -e` 多行模板字符串含反引号/中文/`&` 均脆弱——大块 Rust 代码改动写 `.cjs` 补丁脚本文件（文本 → 字节 → 字符集 → 拼接），或直接用 edit 工具逐 edit 块走；避免 PS 内联多行 JS。
 
-
 ## 追加：WithVars 模式（var() 页键化）——bilibili 仍 Off 的第二门定谳（:hover/兄弟位次伪类）
 
 - 实施：`StyleKeyCacheMode::WithVars`——在 WithAttrs 键域（引用属性名 ∪ style ∪ presentational 入键 + 父键链）上放开声明域（`--*` 声明与 `var()` 值）。正确性论证入档：声明匹配 = f(元素身份键)，custom props 求值 = f(自身匹配声明 + 祖先求值态)——祖先求值态随祖先键递归携带，键链闭合全部输入。启用门 = tree-counting/random/scope_fn 排除 + **注册表双空**（CSS `@property` 构建集 + JS `CSS.registerProperty` k285 镜像快照均空——注册属性引入键外初始值/继承语义）；`attr()` 函数值保守排除。谓词 `rules_var_key_safe`：选择器域同 attr 门（逻辑伪类参数递归）+ 命名伪类白名单（仅 `:root`——位置/状态无关；:hover 态、:first-child/:nth-* 兄弟位次、:lang 键外均排除）。
@@ -527,17 +526,11 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 预期收益：bilibili 装载期 style 40-105ms/帧 → 增量 cascade 变更子树 5-15ms/帧，节约 300-600ms；稳态帧（懒加载/轮播）同型收益。
 - 实施量评估：AsyncPageLoad 状态机 + BudgetedRenderSession Parse/Style 步改造 + drain record 管线接线 + 回退兜底 + WPT 全量回归，约 2-3 天多文件架构刀。
 
-
-
-
 ## 追加：S11 元素样式键缓存键域放宽（WithAttrs）——bilibili 判 Off 的量化定谳
 
 - 动机：装载期/稳态帧 style 40-105ms/帧，cascade 缓存已 100% 命中（k3 `ch≈1704 cm=0`）而元素样式键缓存 `style_cache_hit=0`——`stylesheet_cache_safe` 因属性选择器整表禁用。实施 `StyleKeyCacheMode` 三态（Off/Base/WithAttrs）：Base 不安全但放宽谓词（属性选择器 + `:not/:is/:where` 参数内 attr 门）安全时启用 WithAttrs——StyleKey 增 `attrs: Vec<(name,value)>` 字段（键域属性名 = 样式表属性选择器引用名 ∪ `style` ∪ presentational 17 属性集，排除 class/id 独立字段；排序后入键，Base 模式恒空与历史键逐位一致）。父链经 `parent_key` 递归携带祖先属性值；兄弟组合器/伪类（态+兄弟位次）/伪元素/`--*`/`var()`/cq/@container 排除域逐位维持。kill-switch `ZW_STYLE_KEY_ATTR=0`。
 - 验证：`zero-style-system --lib attr_style_key` 3 项（谓词域/模式判定/同构异属性值分键不串色 + 同值跨子树复用 + 伪类页 Off 兜底不串位次）；全量 3229 passed / 5 failed（既有基线同数）；engine `computed_style` 183 项通过；fmt --check 通过；release 重建通过。
 - **bilibili 判 Off 定谳**：`ZW_K3_STYLE_PROBE` 实测 style_cache_hit 仅 55（UA 兜底量级）——根因是 bilibili 主 CSS 含 **1039 处 var() 与 248 条 `--*` 自定义属性声明**，`rules_attr_key_safe` 声明域排除（var 解析依赖继承 custom props，键链不闭合）→ 全表 Off，属性放宽对 bilibili 无效（bench 3 样本 3961-4484 同噪声带，预期内）。attr 放宽对无 var 的属性选择器页（WPT attr 族等）是真实解锁。**后续大刀挂账**：var() 页键化需把「祖先 custom props 求值态」入键（如祖先链 custom-props 哈希随 StyleKey 链累积）——`@property` 注册/JS inline `--x` 写改链面正确性评估量大，非本轮范围。
-
-
-
 
 ## 追加：ExecuteModule 三段侧信道与代理载体体量化（浏览器侧可优化空间定谳）
 
@@ -769,3 +762,17 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **修复提交**：`914dd0e15`（transport.rs + shadow_roundtrip 回环钉测 2/2）。protocol 323 测试全绿。
 - **JHD flip 效应重测开放**：旧三窗/分离后窗 2 数据含断连污染已降级——修复后 flip 形态的干净 loadMs 数据待多窗（≥3 时段）重测（本轮 flip 形态页面完整渲染 elements=1068/pinia=object，功能正常）。
 - **遗留**：bench_cdp.mjs 精简重建版 loadMs 轮询缺陷（本轮 loadMs=0——页面 load 事件轮询时序，快照面有效）——后续补齐完整指标面（byCat/slowest）。
+
+## 追加：JHD flip 三窗 A/B 定谳——干净数据无显著效应，flip 生产决策终局确认（2026-12-26）
+
+- **方法**：IPC P0 修复后首组干净数据。三窗独立批次（新进程+新 profile），每窗 SHIM（无 env）/FLIP（ZW_JHD=1+ZW_JHD_FLIP=1）交错 4+4 共 8 跑，同口径 navigation timing loadEventEnd（含 load handler——绝对值高于旧口径 ~4s 基线，组内对照公平）。24 跑零断连——IPC 修复在 A/B 负载下再确认。
+- **结果**：窗 1 SHIM 4648 / FLIP 4517（delta -130ms）；窗 2 SHIM 4688 / FLIP 4646（delta -42ms）；窗 3 SHIM 4588 / FLIP 4810（delta +221ms）。三窗 delta 符号翻转，合并中位 SHIM ~4645 / FLIP ~4684（+38ms）——全在 ±300ms 散布带内。
+- **定谳**：JHD flip 对 bilibili loadMs **无显著效应**。旧三窗「+457ms 劣化」确认为断连污染伪效应（降级处置正确）。flip 生产决策终局：**维持 opt-in（ZW_JHD_FLIP=1），不作为生产默认**——重页上无收益，此前 RFC §6.3 的缓行判断获干净数据支持。
+- **离群注记**：3 跑 loadMs>5s 与 elements~1130 相关（页面懒加载未完成形态），SHIM/FLIP 两组均有（窗 3 run 3 为 SHIM）——非 flip 特有，为页面/网络波动。
+- **基线注记**：同口径生产 loadMs ~4.6s（navigation timing loadEventEnd）。与 Chrome 的公平对照需同口径复测 Chrome（历史 537-648ms 为旧口径），进行中。
+
+## 追加：Chrome 同口径基线定谳——差距 ~3.97s 终值（2026-12-26）
+
+- **同口径复测**（navigation timing loadEventEnd，与 ZW flip A/B 完全同一 bench_cdp.mjs）：Chrome headless 6 跑 = 685/1191/666/674/699/676，**中位 680ms**（5 跑紧聚 666-699，1 离群 1191）。elements=1488 稳定——页面完整渲染。历史 537-648ms 为旧口径，量级一致。
+- **公平对照终值**：ZW SHIM 中位 ~4645ms vs Chrome 680ms → **差距 ~3.97s**（生产形态，IPC 修复后干净数据）。
+- **决策包终态**：①IPC P0 已修（24 跑 A/B 零断连实证）；②flip A/B 三窗无显著效应（生产维持 SHIM）；③差距本体 = 阶段 3 管线工程（渲染帧 730ms + 连接空窗 ~2s + 线程外成本，四靶点对照表已定稿）或接受现状 ~4.6s——**月级投入，用户级决策**。
