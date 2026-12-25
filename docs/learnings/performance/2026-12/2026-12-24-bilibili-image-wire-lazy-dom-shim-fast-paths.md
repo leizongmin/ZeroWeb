@@ -730,3 +730,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **帧来源推断**：330KB 帧（JHD flip 形态、bilibili canvas 动画页）——候选：①canvas op 响应帧（toDataURL/decodeImageBitmap 图片数据 ~330KB 量级吻合）②mutation 批次帧。`DomMutation`（engine）**无 serde derive**（renderer 进程内 Arc 共享不经 IPC）——mutation 帧假设弱化；canvas/图片数据帧假设强化（tag=2 = protocol 侧 enum 序 2 无效——需查 zero-protocol 帧枚举对齐）。
 - **修复方向（下一轮 P0）**：zero-protocol 帧枚举与发送侧序列化对齐（found 2 = 接收端枚举无此变体——**发送/接收两侧 enum 定义漂移**）；复现形态 = ZW_JHD=1+ZW_JHD_FLIP=1 + bilibili（canvas 页）。普通形态（SHIM/影子）无此崩溃（三窗等正常跑）——**flip 专属协议 bug**。
 - **窗 2 数据修订**：FLIP 劣化 +457ms 的主成分 = 断连后页面僵尸态（非 JHD 行为面固有成本）——**JHD 行为面成本的真实量级需在 IPC bug 修复后重测**（当前 -457ms 判定降级为「含断连异常混合态」）。
+## 追加：IPC 崩溃协议定位——bincode 枚举反序列化失败（渲染帧快照内联）+ flip 触发路径（2026-12-25）
+
+- **错误源定位**：`tag for enum is not valid, found 2` = **bincode 枚举反序列化错误**（protocol 基于 bincode 1.x；`IpcMessageKind`/paint snapshot 族枚举）。`frame_shm.rs` 注：**Linux 默认 frame_shm 旁路避免 PipeTransport bincode 内联巨大 rgba Vec——Windows 无旁路**（rgba Vec 内联进 bincode 帧）→ **330KB ≈ 渲染帧快照 RGBA 内联帧**（视口子区域/压缩后量级）。
+- **tag=2 语义**：接收端枚举变体缺失/漂移——发送侧（renderer）产生了 tag=2 的新变体帧，接收侧（browser）枚举无对应。**flip 专属**：SHIM/影子形态三窗无此崩溃——JHD 影子/flip 树触发的新 paint/compositor 帧路径产生该变体（如 JHD 无布局支撑的 fallback paint 帧）。
+- **修复方向**：paint_snapshot/compositor 协议链深挖（renderer→browser 帧枚举两侧对齐；frame_shm Windows 旁路引入为大修候选）——**协议链跨 renderer compositor/browser，需独立轮次**。
+- **JHD 路线影响**：flip 形态（ZW_JHD_FLIP=1）在 canvas/动画重页触发此崩溃——flip 生产化阻塞于此协议 bug；影子形态（ZW_JHD=1 不设 FLIP）**不受影响**（等价抽样六面 PASS 的跑为影子形态）。
