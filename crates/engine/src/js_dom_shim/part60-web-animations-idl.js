@@ -601,6 +601,18 @@
     if (!_hasOwn(this, '_zwTlRanges')) throw _typeErr();
     return this._zwTlRanges.slice();
   });
+  function _zwCssTrigScrollSource(el) {
+    var p = el && (el.parentNode || el.parentElement);
+    for (var g = 0; p && g < 64; g++) {
+      try {
+        var cs = globalThis.getComputedStyle ? globalThis.getComputedStyle(p) : null;
+        var oy = cs ? String(cs.getPropertyValue('overflow-y') || cs.getPropertyValue('overflow') || '') : '';
+        if (oy === 'scroll' || oy === 'auto') return p;
+      } catch (_eTrigScr) {}
+      p = p.parentNode || p.parentElement;
+    }
+    return el;
+  }
   function _zwCssTrigRefreshRange(range) {
     if (!range || !range.zwSourceEl) return;
     if (range.zwTriggerName) {
@@ -626,7 +638,7 @@
     } else if (/^scroll\(/i.test(spec) && globalThis.ScrollTimeline) {
       range.zwNoTrigger = false;
       range._zwCssSourceSpec = spec;
-      range.timeline = new globalThis.ScrollTimeline({ source: range.zwSourceEl });
+      range.timeline = new globalThis.ScrollTimeline({ source: _zwCssTrigScrollSource(range.zwSourceEl) });
     }
   }
   function _ttrAlwaysTripped(range) {
@@ -644,17 +656,21 @@
     var geom = globalThis.__zwScrollKfGeom;
     if (!geom || typeof geom.viewLayout !== 'function' || typeof geom.parseRange !== 'function'
         || typeof geom.animRange !== 'function') return false;
+    var isView = !!(globalThis.ViewTimeline && tl instanceof globalThis.ViewTimeline);
     var lay = null;
-    try { lay = geom.viewLayout(tl); } catch (_eTtrL) { lay = null; }
-    if (!lay) return false;
+    if (isView) {
+      try { lay = geom.viewLayout(tl); } catch (_eTtrL) { lay = null; }
+      if (!lay) return false;
+    }
     var curObj = null;
     try { curObj = tl.currentTime; } catch (_eTtrC) { curObj = null; }
     if (curObj === null || curObj === undefined) return false;
     var cur = (typeof curObj === 'object' && curObj.value !== undefined) ? Number(curObj.value) : Number(curObj);
     if (!isFinite(cur)) return false;
+    var _trigVp = lay ? lay.viewport : 0;
     try {
-      var ps = geom.parseRange(range.activationRangeStart || 'normal', lay.viewport);
-      var pe = geom.parseRange(range.activationRangeEnd || 'normal', lay.viewport);
+      var ps = geom.parseRange(range.activationRangeStart || 'normal', _trigVp);
+      var pe = geom.parseRange(range.activationRangeEnd || 'normal', _trigVp);
       var coords = geom.animRange({ _timeline: tl, _zwRangeStart: ps, _zwRangeEnd: pe });
       var lo = Math.min(coords.start, coords.end);
       var hi = Math.max(coords.start, coords.end);
@@ -690,7 +706,15 @@
         } catch (_eTtrP) {}
       }
       try {
-        if (!e.zwFinishSettled && e.animation.playState === 'finished') {
+        var _trigDone = e.animation.playState === 'finished';
+        if (!_trigDone) {
+          var _trigCt = Number(e.animation.currentTime);
+          var _trigEff = e.animation.effect;
+          var _trigCtTiming = _trigEff && _trigEff.getComputedTiming ? _trigEff.getComputedTiming() : null;
+          var _trigEnd = _trigCtTiming ? Number(_trigCtTiming.endTime) : NaN;
+          if (isFinite(_trigCt) && isFinite(_trigEnd) && _trigCt >= _trigEnd - 0.01) _trigDone = true;
+        }
+        if (!e.zwFinishSettled && _trigDone) {
           e.zwFinishSettled = true;
           e.animation.finish();
         }
@@ -901,7 +925,7 @@
       } else if (globalThis.ViewTimeline && !/^scroll\(/i.test(srcSpec)) {
         tl = new globalThis.ViewTimeline({ subject: source });
       } else if (globalThis.ScrollTimeline && /^scroll\(/i.test(srcSpec)) {
-        tl = new globalThis.ScrollTimeline({ source: source });
+        tl = new globalThis.ScrollTimeline({ source: _zwCssTrigScrollSource(source) });
       }
     } catch (_eCssTl) { tl = null; }
     if (!tl && srcSpec !== 'none') return;
