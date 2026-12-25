@@ -686,6 +686,7 @@
       if (e.animation.playState === 'idle') {
         entries.splice(i, 1);
         i--;
+        if (e.animation._zwTlOwner === trigger) e.animation._zwTlOwner = null;
         var ai = trigger._zwTlAnims ? trigger._zwTlAnims.indexOf(e.animation) : -1;
         if (ai >= 0) trigger._zwTlAnims.splice(ai, 1);
         continue;
@@ -700,6 +701,8 @@
               e.zwFinishSettled = false;
               e.animation.play();
             }
+          } else if (!(e.range && e.range.zwNoTrigger) && String(e.backwardBehavior || '').indexOf('reset') >= 0) {
+            try { e.animation.pause(); e.animation.currentTime = 0; } catch (_eTtrRst) {}
           } else if (!(e.range && e.range.zwNoTrigger) && String(e.backwardBehavior || '').indexOf('pause') >= 0) {
             e.animation.pause();
           } else if (!(e.range && e.range.zwNoTrigger) && String(e.backwardBehavior || '').indexOf('backwards') >= 0) {
@@ -737,6 +740,10 @@
   _defMethod(TTlProto, 'addAnimation', 2, function (animation, forwardBehavior, backwardBehavior) {
     if (!_hasOwn(this, '_zwTlRanges')) throw _typeErr();
     if (!animation || typeof animation.play !== 'function') throw _typeErr();
+    if (animation._zwTlOwner && animation._zwTlOwner !== this) {
+      throw new (globalThis.DOMException || DOMException || Error)('Animation is already attached to another trigger.', 'NotSupportedError');
+    }
+    animation._zwTlOwner = this;
     if (!this._zwTlAnims) this._zwTlAnims = [];
     if (!this._zwTlEntries) this._zwTlEntries = [];
     this._zwTlAnims.push(animation);
@@ -812,7 +819,16 @@
     if (!old) return;
     var list = old.triggers || old;
     for (var ti = 0; ti < list.length; ti++) {
-      try { list[ti]._zwTlEntries = []; list[ti]._zwTlAnims = []; } catch (_eCssDeact) {}
+      try {
+        var ents = list[ti]._zwTlEntries || [];
+        for (var ei = 0; ei < ents.length; ei++) {
+          if (ents[ei] && ents[ei].animation && ents[ei].animation._zwTlOwner === list[ti]) {
+            ents[ei].animation._zwTlOwner = null;
+          }
+        }
+        list[ti]._zwTlEntries = [];
+        list[ti]._zwTlAnims = [];
+      } catch (_eCssDeact) {}
     }
     try { _zwCssTrigTargets.delete(target); } catch (_eCssDel) {}
   }
