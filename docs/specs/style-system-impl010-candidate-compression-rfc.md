@@ -8,7 +8,18 @@ bilibili 装载窗每次全量级联 `compute_styles`（persisted StyleSystem）
 
 - 元素 1861-1925/代；**候选 15,983/代（8.3/元素）**；walk（匹配收集）48-72ms
 - **候选命中率仅 31.3%**——69%（~11k 次/代）候选判定为白费
-- 来源桶（末代）：hinted 3,350（21%）、universal 1,960（12%）、tagged 730、classes 433、ids 1；其余 ~9.5k 落 univ_hinted/univ_attr 桶（本轮未展开）
+- **来源桶全景（普查展开完成，2026-12-26 补）**：
+  | 桶 | 计数/代 | 占比 |
+  |---|---|---|
+  | **univ_hinted（右端 universal 祖先提示）** | **9,423** | **58.9%** |
+  | hinted | 3,350 | 21.0% |
+  | universal | 1,960 | 12.3% |
+  | tagged | 730 | 4.6% |
+  | classes | 433 | 2.7% |
+  | univ_attr | 156 | 1.0% |
+  | ids | 1 | ~0% |
+
+- **普查结论（第①步完成）**：`univ_hinted` 桶占候选 **58.9% 绝对主体**——右端 universal 选择器（如 `.x *`、`body *` 族）的祖先提示判定为每元素 5+ 候选的主源。定向压缩收益排序修正：**univ_hinted 精化 ≫ universal 分槽 > 右端过滤**。univ_hinted 判定若命中比例显著低于 31.3% 均值（待 per-bucket hit 细分），压缩杠杆上限 ~9.4k 判定/代。
 
 既有优化层（CascadeCache 哈希桶、候选提示桶、S11 元素键缓存）后的残差——增量削减须动候选生成本体。
 

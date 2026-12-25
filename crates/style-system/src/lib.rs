@@ -1216,7 +1216,7 @@ impl StyleSystem {
                     let sh = DFS_DIAG_SRC_HINTED.load(std::sync::atomic::Ordering::Relaxed);
                     let _ = writeln!(
                         f,
-                        "[style-dfs] elems={} walk_us={} cand_total={} cand_per_elem={} hit_pct={:.1} src_universal={} src_ids={} src_classes={} src_tagged={} src_hinted={}",
+                        "[style-dfs] elems={} walk_us={} cand_total={} cand_per_elem={} hit_pct={:.1} src_universal={} src_ids={} src_classes={} src_tagged={} src_hinted={} src_univ_hinted={} src_univ_attr={}",
                         n,
                         w,
                         c,
@@ -1226,7 +1226,9 @@ impl StyleSystem {
                         si,
                         sc,
                         st,
-                        sh
+                        sh,
+                        suh,
+                        sua
                     );
                 }
             }
