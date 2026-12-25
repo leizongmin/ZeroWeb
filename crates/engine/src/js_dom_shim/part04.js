@@ -2351,7 +2351,11 @@
             var _inhType = null;
             var _mspChk = '';
             if (_inhMetaPacked && typeof globalThis.__zwCspImgCheckMeta === 'function') {
-              try { _mspChk = String(globalThis.__zwCspImgCheckMeta(_inhAbs, _inhMetaPacked) || ''); } catch (_eMsc) {}
+              // 刀jspoltgt：第 3 参 own 容器旗——非本地容器帧（网络交付/js: 完成
+              // 值保留 target 容器）跳过宿主 enforced_csp 前置判（CSP3 策略容器
+              // 语义：顶页政策不外溢自有容器帧——js: payload 't' 期望面 el 图被
+              // 顶页 img-src 误拦直因）。本地容器帧维持宿主判（容器继承替身）。
+              try { _mspChk = String(globalThis.__zwCspImgCheckMeta(_inhAbs, _inhMetaPacked, _inhIsLocal ? '' : '1') || ''); } catch (_eMsc) {}
             }
             if (_mspChk.indexOf('1') === 0) {
               _inhType = 'error';

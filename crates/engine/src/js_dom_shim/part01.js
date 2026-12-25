@@ -7213,7 +7213,7 @@
       // write/close 落初始文档＝继承容器页政策）。旗标使窗内 img settle 走
       // 容器继承并集（part04 settle 臂 `_zwPreLoadTransient` 门），load 派发
       // 三站（9593/9675/9732 loadedOnce 翻转）清除。
-      try { entry.doc._zwPreLoadTransient = true; } catch (_e115tr) {}
+      try { if (!entry._zwJsCompletion48) entry.doc._zwPreLoadTransient = true; } catch (_e115tr) {}
       // 刀rpframe：帧响应 Referrer-Policy 原文落帧 doc 槽（http-rp 交付——
       // _zwRunIframeScripts gen 帧政策门解析消费；空串缺席零触碰）。
       try { if (_zwFrameRpRaw) entry.doc._zwRPHttpRaw = _zwFrameRpRaw; } catch (_eFrameRp) {}
@@ -9475,7 +9475,13 @@
         }
         if (!flags.__zwParentWin) {
           if (_fsHostWin) flags.__zwParentWin = _fsHostWin;
-          else if (globalThis.__zwActiveIframeWin) flags.__zwParentWin = globalThis.__zwActiveIframeWin;
+          // 刀cred-parent2（wptfyi-network credentials 回归收口）：兜底臂按宿主
+          // doc defaultView 章槽——`__zwActiveIframeWin` 是"当前执行帧"全局章，
+          // reload/回航装载路径（非 rptag2 面）读到的是旧化身死帧窗（history-
+          // iframe 家族 8P→0P 回归直因）；宿主 doc defaultView 恒指向装载时
+          // 真父窗（主文档=主窗、活帧=帧 win、死帧=null 不章）。
+          // https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-document-bc
+          else if (_fsHostDoc.defaultView) flags.__zwParentWin = _fsHostDoc.defaultView;
         }
         var _fsParentSandboxed = false;
         var _fsParentAllowSame = true;
@@ -9765,6 +9771,22 @@
       // 剥离）＋消息丢失假象；defer 保留取 spec 异步语义。
       // https://html.spec.whatwg.org/multipage/browsing-the-web.html#javascript-protocol
       var _jsNavUrl3 = (_fsPrev && _fsPrev.url) ? _fsPrev.url : 'about:blank';
+      // 刀jspoltgt（wptfyi-network inheritance-from-initiator javascript:
+      // variant）：spec javascript: 完成值文档保留 target 政策容器——槽须先于
+      // finish 落（finish 内 `_zwLocalCspSnap` 消费在子脚本执行前；原延迟块在
+      // finish 之后置位＝脚本期 img settle 读空槽、transient 容器继承并集落
+      // 顶页政策＝'p' 伪值直因）。来源同原延迟块：prev doc 槽（target 帧自身
+      // 旧文档＝keep-target 语义）。`_zwJsCompletion48` 印章使 finish 跳过
+      // transient 旗标（完成值 doc URL=target URL 非容器页，容器继承并集按
+      // 自有槽判——settle 链 parent 并集/host 兜底不再外溢顶页政策）。
+      // https://w3c.github.io/webappsec-csp/#policy-containers
+      try {
+        if (_fsPrev && _fsPrev.doc) {
+          var _jsPolPre3 = String(_fsPrev.doc._zwCSPMetaRaw || _fsPrev.doc._zwCSPHttpRaw || '');
+          if (_jsPolPre3) _r115Entry._zwLocalCspSnap = _jsPolPre3;
+          _r115Entry._zwJsCompletion48 = true;
+        }
+      } catch (_eJsPolPre3) {}
       setTimeout(function () {
         _zwFinishIframeEntry(_r115Entry, frameKey, _jsNavUrl3,
           '200\x1fOK\x1fcontent-type\x1etext/html\x1e\x1f' + _jsRes3);
@@ -9875,8 +9897,23 @@
               && Object.prototype.hasOwnProperty.call(globalThis._zwBlobPolicyStore, _r115Src)) {
             _zwInhSnap43 = String(globalThis._zwBlobPolicyStore[_r115Src] || '');
           }
-          if (!_zwInhSnap43 && _fsPrev && _fsPrev.doc) {
-            _zwInhSnap43 = String(_fsPrev.doc._zwCSPMetaRaw || _fsPrev.doc._zwCSPHttpRaw || '');
+          // 刀locsnap2（wptfyi-network inheritance-from-initiator data:/blob:
+          // variant）：chain②（换装语境 prev doc 槽）撤除——spec blob:/data:
+          // 载荷容器继承 creator/initiator，prev doc 是 target 帧自身旧文档
+          //（javascript: keep-target 语义误植到 blob/data 面＝src 臂 payload
+          // 槽落 target meta 政策、与 parent 容器并集后全拦＝REJECT 直因）。
+          // blob: 面由 chain① store 快照供给（刀blobcreator meta 扫描兜底）；
+          // data: 面按刀inhinit 发起者印章（location.href 写侧执行语境章）读
+          // initiator 政策，缺印回落 chain③ host 槽＋part04 settle parent 容器
+          // 并集；src 属性写侧不经 location setter＝天然 parent 容器（test1
+          // 'p' 期望面）。window.open/anchor/form 发起者印章与 dispatcher
+          // Executor 轮询链同批挂账。
+          // https://w3c.github.io/webappsec-csp/#policy-containers
+          if (!_zwInhSnap43 && flags && flags.__zwNavInitiatorDoc) {
+            try {
+              _zwInhSnap43 = String(flags.__zwNavInitiatorDoc._zwCSPMetaRaw
+                || flags.__zwNavInitiatorDoc._zwCSPHttpRaw || '');
+            } catch (_eInhInit43) {}
           }
           if (!_zwInhSnap43) {
             var _inhHost43 = (flags && flags.__zwParentWin && flags.__zwParentWin.document)

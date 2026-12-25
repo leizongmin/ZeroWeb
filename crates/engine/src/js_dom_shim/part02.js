@@ -10796,6 +10796,28 @@
           && _zwCurExecFrameWin.document) || globalThis.document || null;
         var _zwBlSnap = _zwBlSnapDoc
           ? String(_zwBlSnapDoc._zwCSPMetaRaw || _zwBlSnapDoc._zwCSPHttpRaw || '') : '';
+        // 刀blobcreator（wptfyi-network inheritance-from-initiator blob variant）：
+        // 主文档 meta 政策不落 `_zwCSPMetaRaw` 槽（宿主原生解析，槽仅 shim 解析
+        // 帧文档落）——槽空时扫 creator doc meta 元素补快照（CSP3 policy
+        // container：blob URL 载荷容器继承 creator 完整政策清单，缺读即 chain②
+        // prev doc 误补＝src 臂 'p' 期望面 REJECT 直因）。多 meta \u001e packed，
+        // 与帧槽并集链 `__zwCspImgCheckMeta` 同契约。
+        // https://w3c.github.io/webappsec-csp/#policy-containers
+        if (!_zwBlSnap && _zwBlSnapDoc
+            && typeof _zwBlSnapDoc.getElementsByTagName === 'function') {
+          try {
+            var _zwBlMetas = _zwBlSnapDoc.getElementsByTagName('meta');
+            for (var _zwBlMi = 0; _zwBlMetas && _zwBlMi < _zwBlMetas.length; _zwBlMi++) {
+              var _zwBlM = _zwBlMetas[_zwBlMi];
+              var _zwBlHe = String((_zwBlM.getAttribute
+                && _zwBlM.getAttribute('http-equiv')) || '').toLowerCase();
+              if (_zwBlHe !== 'content-security-policy') continue;
+              var _zwBlCt = String((_zwBlM.getAttribute
+                && _zwBlM.getAttribute('content')) || '').trim();
+              if (_zwBlCt) _zwBlSnap += (_zwBlSnap ? '\u001e' : '') + _zwBlCt;
+            }
+          } catch (_eBlScan) {}
+        }
         if (_zwBlSnap) globalThis._zwBlobPolicyStore[url] = _zwBlSnap;
       } catch (_eBlPol) {}
       return url;

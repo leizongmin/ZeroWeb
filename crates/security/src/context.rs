@@ -287,9 +287,20 @@ impl SecurityContext {
     /// shim settle 臂扫描现行帧 meta 政策随回调传入，此处逐条 parse 并入并集判
     ///（任一阻止即阻止；快照政策照判——并集语义同
     /// [`Self::check_frame_with_meta_policies`]）。
+    ///
+    /// `own_only`（刀jspoltgt，wptfyi-network inheritance-from-initiator）：
+    /// 自有容器帧（网络交付/javascript: 完成值保留 target 政策容器）置 true
+    /// 跳过宿主 `enforced_csp` 前置判——CSP3 策略容器语义：非本地 scheme 帧
+    /// 容器自带，顶页政策不外溢（CSP3 §policy-containers；shim 刀docwfr
+    /// 「顶页政策不得外溢到网络帧」同一意图的宿主侧收口）。
     /// https://www.w3.org/TR/CSP3/#meta-element
-    pub fn check_image_with_meta_policies(&self, resolved_url: &str, meta_policies: &[String]) -> Option<CspViolation> {
-        if let Some(v) = self.check_image(resolved_url) {
+    pub fn check_image_with_meta_policies(
+        &self,
+        resolved_url: &str,
+        meta_policies: &[String],
+        own_only: bool,
+    ) -> Option<CspViolation> {
+        if !own_only && let Some(v) = self.check_image(resolved_url) {
             return Some(v);
         }
         let origin = self.page_origin.as_ref();

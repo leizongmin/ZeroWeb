@@ -9394,8 +9394,16 @@
               || _rlRaw3.slice(0, 5).toLowerCase() === 'data:')
               && typeof _zwLoadIframeEntry === 'function') {
             try {
+              // 刀inhinit（wptfyi-network inheritance-from-initiator data:
+              // variant test2）：location.href 写侧发起者印章——spec data:
+              // 载荷容器继承「who changed it」（执行语境现行帧文档章）。
+              // 章槽在子帧脚本期由执行机置位（execute_script 消息循环＝
+              // 该帧语境）；主窗脚本期章槽空（initiator 缺省＝容器页）。
+              // https://html.spec.whatwg.org/multipage/nav-history-apis.html#placing-projects-in-a-session-history
               _zwLoadIframeEntry(frameKey, String(v),
-                { viaNavigation: true, __zwChildNav: true });
+                { viaNavigation: true, __zwChildNav: true,
+                  __zwNavInitiatorDoc: (typeof globalThis.__zwActiveIframeDoc !== 'undefined'
+                    && globalThis.__zwActiveIframeDoc) || null });
             } catch (_eLocBlobNav) {}
             return;
           }

@@ -5382,9 +5382,13 @@ impl WebView {
                             .collect()
                     })
                     .unwrap_or_default();
+                // 刀jspoltgt：第 3 参 '1'＝自有容器帧（网络交付/js: 完成值保留
+                // target 容器）——跳过宿主 `enforced_csp` 前置判，仅并集判 shim
+                // 传入 meta/槽政策（CSP3 策略容器：顶页政策不外溢自有容器帧）。
+                let own_only = args.get(2).is_some_and(|value| value == "1");
                 let page = img_meta_page_url.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 let abs = zero_engine::resolve_document_url(&page, &src);
-                match ctx.check_image_with_meta_policies(&abs, &meta_policies) {
+                match ctx.check_image_with_meta_policies(&abs, &meta_policies, own_only) {
                     Some(violation) => format!(
                         "1\u{1f}{}\u{1f}{}\u{1f}{}",
                         violation.effective_directive, violation.original_policy, violation.blocked_uri
