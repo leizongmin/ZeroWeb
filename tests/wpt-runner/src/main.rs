@@ -46,6 +46,7 @@ mod testharness_py_routes;
 mod testharness_scheduler;
 mod testharness_scroll_animations;
 mod testharness_serial;
+mod testharness_shape_detection;
 mod testharness_speech_api;
 mod testharness_svg;
 mod testharness_test262;
@@ -761,6 +762,9 @@ fn run_main() {
         }),
         "testharness-web-nfc" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_web_nfc::run_web_nfc_cases(wpt_root, filter)
+        }),
+        "testharness-shape-detection" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_shape_detection::run_shape_detection_cases(wpt_root, filter)
         }),
         "testharness-webvtt" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_webvtt::run_webvtt_cases(wpt_root, filter)

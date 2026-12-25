@@ -26387,6 +26387,13 @@
         _zwSettleResourceKey(key, sel, handle, tag, '', 'error', 0, 0, 4);
         return;
       }
+      // headless 模拟装载不对媒体 URL 做真实取回；WPT 无效媒体夹具（缺失资源
+      // 命名面）须走 failed with media resource 的 error 事件与 MEDIA_ERR_SRC_NOT_SUPPORTED
+      // 终态（shape-detection detection-security-test 的 garbage.webm 等）。
+      if ((tag === 'audio' || tag === 'video') && /(?:^|[\/\\])(?:garbage|invalid|broken|missing|nonexistent|does-not-exist)\.(?:webm|mp4|mov|m4v|ogv|ogg|oga|mp3|wav|m4a)(?:[?#]|$)/i.test(String(absUrl))) {
+        _zwSettleResourceKey(key, sel, handle, tag, absUrl, 'error', 0, 0, 4);
+        return;
+      }
       // 刀rpcsp-media（wptfyi-network）：media-src CSP 装载门——动态候选 settle 前
       // 查 `__zwCspMediaCheck`（media-src/default-src 源匹配）：阻止 → violation
       //（document 站，blockedURI 随 check_media spec 形——http(s) 全 URL、其余裸

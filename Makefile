@@ -3012,6 +3012,13 @@ fetch-wpt-web-nfc:
 testharness-web-nfc: target-disk-guard fetch-wpt-web-nfc target/test-guard zero-wpt-runner-release
 	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-web-nfc $(if $(FILTER),$(FILTER),)
 
+# WICG Shape Detection API（shape-detection/ 语料，Face/Barcode/TextDetector）。
+fetch-wpt-shape-detection:
+	bash tests/wpt-runner/scripts/fetch-shape-detection-subset.sh
+
+testharness-shape-detection: target-disk-guard fetch-wpt-shape-detection target/test-guard zero-wpt-runner-release
+	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-shape-detection $(if $(FILTER),$(FILTER),)
+
 # W3C WebVTT（webvtt/ API/解析测试 + VTTRegion/VTTCue）。
 fetch-wpt-webvtt:
 	bash tests/wpt-runner/scripts/fetch-webvtt-subset.sh

@@ -6444,8 +6444,11 @@
       }
     } else {
       // R5275：fetch 不可用（无宿主 handler）或空 src（failed with null 语义
-      // 保持既有 error 面）→ broken + error（原语义）。
-      _imFail();
+      // 保持既有 error 面）→ broken + error（原语义）。空 src 的 error 事件
+      // 按 HTML image loading task 异步派发（readyState='complete' 时也不得在
+      // src setter 内同步触发；否则 src='' 后注册的 wait_for('error') 漏事件）。
+      if (_imSrc === '') _defer(_imFail);
+      else _imFail();
     }
   };
   // s288：img 事件对象构造（Event 构造器形态——prototype 挂 Event.prototype，

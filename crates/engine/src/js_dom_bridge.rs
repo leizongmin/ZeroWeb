@@ -9364,6 +9364,10 @@ pub fn generate_js_dom_shim() -> &'static str {
         // NDEFReadingEvent 与 WebNFCTest mock）。
         // https://w3c.github.io/web-nfc/
         s.push_str(include_str!("js_dom_shim/part64-web-nfc.js"));
+        // part65（2026-12-25）：WICG Accelerated Shape Detection API（FaceDetector /
+        // BarcodeDetector / TextDetector 与 Shape Detection 测试 mock）。
+        // https://wicg.github.io/shape-detection-api/
+        s.push_str(include_str!("js_dom_shim/part65-shape-detection.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

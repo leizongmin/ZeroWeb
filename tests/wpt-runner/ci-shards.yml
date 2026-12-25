@@ -753,6 +753,13 @@ shards:
     fetch: "fetch-wpt-web-nfc"
     fetch_scripts: ""
     time_limit: 900
+  # 2026-12-25：WICG Accelerated Shape Detection API（shape-detection/ 语料；
+  # FaceDetector / BarcodeDetector / TextDetector + Shape Detection test mocks）。
+  - name: shape-detection
+    suites: "shape-detection"
+    fetch: "fetch-wpt-shape-detection"
+    fetch_scripts: ""
+    time_limit: 900
   # 2026-12-24：W3C WebVTT（webvtt/ API/解析 74 测试页，251 子测分母）。
   - name: webvtt
     suites: "webvtt"
