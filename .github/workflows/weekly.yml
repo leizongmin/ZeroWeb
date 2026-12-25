@@ -921,10 +921,83 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  # 上游 WPT reftest 渲染面分片：与 testharness 分片并行执行，产出
+  # reftest-upstream.json 供 wptfyi-coverage-aggregate 纳入文件级覆盖与
+  # 独立 Reftest 渲染面汇总（不改变 testharness 子测试分母与通过率）。
+  wptfyi-coverage-reftest:
+    if: >
+      github.event_name == 'schedule'
+      || (github.event_name == 'workflow_dispatch' && inputs.run_wptfyi_coverage)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.100.0
+
+      - name: Determine rusty_v8 version
+        shell: bash
+        run: |
+          echo "RUSTY_V8_VERSION=$(sed -n '/name = \"v8\"/{n;s/^version = \"//;s/\"$//;p;q;}' Cargo.lock)" >> "$GITHUB_ENV"
+
+      - name: Cache rusty_v8
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/zero-web/rusty_v8
+          key: rusty_v8-${{ env.RUSTY_V8_VERSION }}-x86_64-unknown-linux-gnu
+
+      - name: Cache cargo registry
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-cargo-
+
+      - name: Download rusty_v8 archive
+        shell: bash
+        run: bash scripts/download-rusty-v8.sh
+
+      - name: Fetch wpt-data
+        run: make fetch-wpt-data
+
+      - name: Build zero-wpt-runner and test-guard
+        run: |
+          cargo build --release --bin zero-wpt-runner
+          make target/test-guard
+
+      - name: Run reftest-upstream (test-guard wrapped, JSON captured)
+        shell: bash
+        run: |
+          mkdir -p /tmp/zw-results
+          ./target/test-guard --per-proc-mem 6 --total-mem 8 --time-limit 1800 -- \
+            ./target/release/zero-wpt-runner reftest-upstream --json \
+            > /tmp/zw-results/reftest-upstream.json \
+            2> /tmp/reftest-upstream.stderr \
+            || echo "::warning::reftest-upstream 退出码非 0（存在失败用例属预期）"
+          tail -n 60 /tmp/reftest-upstream.stderr || true
+          test -s /tmp/zw-results/reftest-upstream.json \
+            || { echo "::error::reftest-upstream 无 JSON 输出"; exit 1; }
+
+      - name: Upload reftest results shard
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zw-results-reftest
+          path: /tmp/zw-results
+          if-no-files-found: error
+          retention-days: 3
+
   # 合并各分片结果 → 拉 wpt.fyi 三家 aligned stable 清单 → 生成全量对账快照
   # → 提交回 main。纯 Python 标准库，无需构建环境。
   wptfyi-coverage-aggregate:
-    needs: wptfyi-coverage
+    needs: [wptfyi-coverage, wptfyi-coverage-reftest]
     # 个别分片红（如某 catch-all 套件语料依赖链断裂）不吞快照：未跑的面按
     # 分母设计记 0（与未跑同态）；分片红态在矩阵 job 结论上保持可见。
     # 取消仍跳过（success/failure 均不覆盖 cancelled）。

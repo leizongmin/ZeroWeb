@@ -5014,19 +5014,43 @@ fn format_reftest_report_json(
     duration: std::time::Duration,
 ) -> String {
     let total = pass_count + fail_count;
+    let mut strict_credible = 0usize;
+    let mut strict_suspicious = 0usize;
+    let strict_flags: Vec<bool> = results
+        .iter()
+        .map(|r| {
+            let cat = reftest::ReftestCategory::from_path(&r.id);
+            let is_strict = r.passed
+                && r.diff_ratio <= cat.strict_max_diff_ratio()
+                && r.max_channel_diff <= cat.strict_max_channel_diff();
+            if is_strict {
+                if r.test_near_solid {
+                    strict_suspicious += 1;
+                } else {
+                    strict_credible += 1;
+                }
+            }
+            is_strict
+        })
+        .collect();
 
     let mut json = String::from("{\n");
+    json.push_str("  \"kind\": \"reftest\",\n");
     json.push_str(&format!("  \"total\": {total},\n"));
     json.push_str(&format!("  \"passed\": {pass_count},\n"));
     json.push_str(&format!("  \"failed\": {fail_count},\n"));
+    json.push_str(&format!("  \"strict_credible\": {strict_credible},\n"));
+    json.push_str(&format!("  \"strict_suspicious\": {strict_suspicious},\n"));
     json.push_str(&format!("  \"pass_rate\": {pass_rate:.1},\n"));
     json.push_str(&format!("  \"duration_ms\": {},\n", duration.as_millis()));
     json.push_str("  \"results\": [\n");
 
-    for (i, r) in results.iter().enumerate() {
+    for (i, (r, &strict_passed)) in results.iter().zip(strict_flags.iter()).enumerate() {
         json.push_str("    {\n");
         json.push_str(&format!("      \"id\": \"{}\",\n", report::escape_json_string(&r.id)));
         json.push_str(&format!("      \"passed\": {},\n", r.passed));
+        json.push_str(&format!("      \"strict_passed\": {strict_passed},\n"));
+        json.push_str(&format!("      \"test_near_solid\": {},\n", r.test_near_solid));
         json.push_str(&format!("      \"diff_ratio\": {:.6},\n", r.diff_ratio));
         json.push_str(&format!("      \"diff_pixels\": {},\n", r.diff_pixels));
         json.push_str(&format!("      \"total_pixels\": {},\n", r.total_pixels));
