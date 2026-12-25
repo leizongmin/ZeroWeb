@@ -27119,7 +27119,7 @@
       }
     }
   }
-  function _zwAnimScheduleOnfinish(anim, ctOverride) {
+  function _zwAnimScheduleOnfinish(anim, ctOverride, force) {
     if (anim._zwTlSec || anim._zwOnfinishScheduled) return;
     anim._zwOnfinishScheduled = true;
     var evCt = ctOverride;
@@ -27129,7 +27129,7 @@
     }
     _defer(function () {
       anim._zwOnfinishScheduled = false;
-      if (_zwAnimPlayStateNow(anim) !== 'finished') return;
+      if (!force && _zwAnimPlayStateNow(anim) !== 'finished') return;
       var tlOf = null;
       try { tlOf = anim._timeline ? anim._timeline.currentTime : null; } catch (_eOfTl) { tlOf = null; }
       _zwAnimDispatchPlaybackEvent(anim, 'finish', evCt, tlOf, 'onfinish');
@@ -27753,7 +27753,7 @@
     self._applyEndState(false);
     _zwAnimResolveFinished(self);
     self._zwOnfinishCt = dur;
-    _zwAnimScheduleOnfinish(self, dur);
+    _zwAnimScheduleOnfinish(self, dur, true);
     _zwAnimReplaceOlder(self);
   };
   Animation.prototype.play = function () {
