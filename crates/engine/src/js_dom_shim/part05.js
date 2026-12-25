@@ -11950,7 +11950,14 @@
     });
     Object.defineProperty(win, 'parent', {
       enumerable: true, configurable: true,
-      get: function () { 'use strict'; _zwK175Recv(this); return _k175Parent; },
+      get: function () {
+        'use strict';
+        _zwK175Recv(this);
+        try {
+          if (globalThis.__zwFrameWinProxyFor) return globalThis.__zwFrameWinProxyFor(win, false);
+        } catch (_eParDyn) {}
+        return _k175Parent;
+      },
       set: function (v) {
         'use strict';
         var _r = _zwK175Recv(this);

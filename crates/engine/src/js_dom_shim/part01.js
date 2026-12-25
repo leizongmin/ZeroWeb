@@ -7648,6 +7648,12 @@
       var proxy = new Proxy(target, {
         get: function (t, prop) {
           if (prop === 'postMessage') {
+            var _pdesc = null;
+            try { _pdesc = Object.getOwnPropertyDescriptor(t, 'postMessage'); } catch (_ePxDesc) {}
+            if (_pdesc && _pdesc.configurable === false && _pdesc.writable === false &&
+                'value' in _pdesc && typeof _pdesc.value === 'function') {
+              return _pdesc.value;
+            }
             return function () {
               var prevW = '__zwActiveIframeWin' in globalThis ? globalThis.__zwActiveIframeWin : undefined;
               var prevD = '__zwActiveIframeDoc' in globalThis ? globalThis.__zwActiveIframeDoc : undefined;
@@ -7668,6 +7674,12 @@
           return Reflect.get(t, prop);
         }
       });
+      try {
+        if (typeof WeakMap === 'function') {
+          if (!globalThis.__zwFrameWinProxyOwner) globalThis.__zwFrameWinProxyOwner = new WeakMap();
+          globalThis.__zwFrameWinProxyOwner.set(proxy, win);
+        }
+      } catch (_ePxOwner) {}
       list.push({ target: target, proxy: proxy });
       try { if (_zwFrameWinProxies) _zwFrameWinProxies.set(win, list); } catch (_ePxSet) {}
       return proxy;
@@ -9449,9 +9461,18 @@
     // Nested frames created from a frame document inherit that host frame's
     // browsing context as parent and its active sandboxing/CSP sandbox flags.
     try {
-      if (_fsFrameEl && _fsFrameEl.ownerDocument) {
-        var _fsHostDoc = _fsFrameEl.ownerDocument;
+      if (_fsFrameEl && (_fsFrameEl._zwCreatorDoc || _fsFrameEl.ownerDocument)) {
+        var _fsHostDoc = _fsFrameEl._zwCreatorDoc || _fsFrameEl.ownerDocument;
         var _fsHostWin = _fsHostDoc.__zwFrameWin439 || null;
+        if (!_fsHostWin && _fsHostDoc) {
+          try {
+            var _fsFdKeys = Object.keys(_iframeDocCache);
+            for (var _fsFdI = 0; _fsFdI < _fsFdKeys.length; _fsFdI++) {
+              var _fsFdE = _iframeDocCache[_fsFdKeys[_fsFdI]];
+              if (_fsFdE && _fsFdE.doc === _fsHostDoc && _fsFdE.win) { _fsHostWin = _fsFdE.win; break; }
+            }
+          } catch (_eFsFdScan) {}
+        }
         if (!flags.__zwParentWin) {
           if (_fsHostWin) flags.__zwParentWin = _fsHostWin;
           else if (globalThis.__zwActiveIframeWin) flags.__zwParentWin = globalThis.__zwActiveIframeWin;

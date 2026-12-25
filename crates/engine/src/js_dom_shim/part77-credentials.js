@@ -212,6 +212,23 @@
       if (doc === globalThis.document) return true;
       var w = _docWindow(doc);
       if (!w) return false;
+      // Credential Management "same-origin with its ancestors": every ancestor
+      // document must share this document's origin, not just the top-level one.
+      var anc = null;
+      try { anc = w.__zwParentWin || null; } catch (_eAnc0) { anc = null; }
+      var ancGuard = 0;
+      while (anc && anc !== w && anc !== globalThis && ancGuard++ < 32) {
+        var ancDoc = null;
+        try { ancDoc = anc.document || null; } catch (_eAncDoc) { ancDoc = null; }
+        if (ancDoc && _docOrigin(ancDoc) !== origin) return false;
+        var ancNext = null;
+        try { ancNext = anc.__zwParentWin || null; } catch (_eAncN) { ancNext = null; }
+        if (!ancNext || ancNext === anc) {
+          try { ancNext = anc.parent || null; } catch (_eAncP) { ancNext = null; }
+        }
+        if (!ancNext || ancNext === anc) break;
+        anc = ancNext;
+      }
       var topWin = w;
       var guard = 0;
       while (topWin && guard++ < 32) {
