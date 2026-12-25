@@ -41215,6 +41215,9 @@
         }
       } catch (_e310od) {}
     }
+    // 刀k555：R307 查询索引失效——replace-all 与 innerHTML 同为 bulk 整替
+    //（同 `_zwInnerHTMLSet` 刀k555 注；写后旧索引键恒 miss → wrapper 回落）。
+    _zwMElQIdxInvalidate(node);
   }
   function _zwInnerHTMLGet() {
     // 刀176：own 访问器身份臂（attribute-getter step 1.1.2.1——M 家族 own 面
@@ -41316,6 +41319,14 @@
         }
       } catch (_e181od) {}
     }
+    // 刀k555（wptfyi-html）：R307 查询索引失效——bulk 整替与 append/remove 同为
+    // 结构变更，写后不失效则旧索引（键含 outer）对重建树键恒 miss，`_zwMWrapCached`
+    // 回落重建 wrapper；wrapper 的 info.outer 来自查询源序列化（`_zwMOuterHtml`
+    // WC-M3 切片 3——template 恒空元素形态），contents 不达 → `tmpl.content`
+    // 视图恒空。XHR responseXML R5262 graft body 的 document.write 面实证：
+    // 写前 assert 建索引、write 后查询恒 wrapper（opt-in 页 XHR face 恒 F）。
+    // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-write
+    _zwMElQIdxInvalidate(node);
     // 刀k467-r4b（wptfyi-dom）：plain 臂解析子窗域 bake——iframe 文档 body 等
     // 普通元素 innerHTML 走本 setter（R181 工厂 defineProperty 只装 iframe 工厂
     // 元素；ShadowRoot 臂 3577 独立），工厂/ShadowRoot 两站 k467-r4 bake 均不
