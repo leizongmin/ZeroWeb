@@ -177,11 +177,16 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
   let nextTimerId = 1;
 
   class Event {
-    constructor(type) {
-      this.type = type;
+    constructor(type, init) {
+      init = eventInit(init);
+      this.type = type === undefined ? undefined : String(type);
       // https://dom.spec.whatwg.org/#concept-event-initialize
-      this.bubbles = false;
-      this.cancelable = false;
+      this.bubbles = Boolean(init.bubbles);
+      this.cancelable = Boolean(init.cancelable);
+      this.composed = Boolean(init.composed);
+      this.isTrusted = false;
+      this.target = null;
+      this.currentTarget = null;
       this.defaultPrevented = false;
       this._propagationStopped = false;
       this._immediateStopped = false;
@@ -210,8 +215,8 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
     }
   }
   class ExtendableEvent extends Event {
-    constructor(type) {
-      super(type);
+    constructor(type, init) {
+      super(type, init);
       this._waitUntilState = null;
     }
     waitUntil(value) {
@@ -224,6 +229,86 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
     }
   }
   class InstallEvent extends ExtendableEvent {}
+  // https://w3c.github.io/web-based-payment-handler/#dom-canmakepaymentevent
+  class CanMakePaymentEvent extends ExtendableEvent {
+    constructor(type, init) {
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to construct 'CanMakePaymentEvent': 1 argument required, but only 0 present.");
+      }
+      init = eventInit(init);
+      super(String(type), init);
+    }
+    respondWith(canMakePaymentResponse) {
+      if (!this.isTrusted) {
+        throw new DOMException('The event is not trusted.', 'InvalidStateError');
+      }
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'respondWith' on 'CanMakePaymentEvent': 1 argument required, but only 0 present.");
+      }
+      return undefined;
+    }
+  }
+  // https://w3c.github.io/web-based-payment-handler/#the-paymentrequestevent
+  class PaymentRequestEvent extends ExtendableEvent {
+    constructor(type, init) {
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to construct 'PaymentRequestEvent': 1 argument required, but only 0 present.");
+      }
+      init = eventInit(init);
+      super(String(type), init);
+      this.topOrigin = init.topOrigin === undefined ? '' : String(init.topOrigin);
+      this.paymentRequestOrigin = init.paymentRequestOrigin === undefined ? '' : String(init.paymentRequestOrigin);
+      this.paymentRequestId = init.paymentRequestId === undefined ? '' : String(init.paymentRequestId);
+      this.methodData = Object.freeze(Array.isArray(init.methodData) ? init.methodData.slice() : []);
+      this.total = init.total === undefined ? null : init.total;
+      this.modifiers = Object.freeze(Array.isArray(init.modifiers) ? init.modifiers.slice() : []);
+      this.paymentOptions = init.paymentOptions === undefined ? null : init.paymentOptions;
+      this.shippingOptions = init.shippingOptions === undefined || init.shippingOptions === null
+        ? null : Object.freeze(Array.isArray(init.shippingOptions) ? init.shippingOptions.slice() : []);
+    }
+    respondWith(handlerResponsePromise) {
+      if (!this.isTrusted) {
+        throw new DOMException('The event is not trusted.', 'InvalidStateError');
+      }
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'respondWith' on 'PaymentRequestEvent': 1 argument required, but only 0 present.");
+      }
+      return undefined;
+    }
+    openWindow(url) {
+      if (arguments.length < 1) {
+        return Promise.reject(new TypeError("Failed to execute 'openWindow' on 'PaymentRequestEvent': 1 argument required, but only 0 present."));
+      }
+      if (!this.isTrusted) {
+        return Promise.reject(new DOMException('The event is not trusted.', 'InvalidStateError'));
+      }
+      return Promise.resolve(null);
+    }
+    changePaymentMethod(methodName, methodDetails) {
+      if (arguments.length < 1) {
+        return Promise.reject(new TypeError("Failed to execute 'changePaymentMethod' on 'PaymentRequestEvent': 1 argument required, but only 0 present."));
+      }
+      if (!this.isTrusted) {
+        return Promise.reject(new DOMException('The event is not trusted.', 'InvalidStateError'));
+      }
+      return Promise.resolve(null);
+    }
+    changeShippingAddress(shippingAddress) {
+      if (!this.isTrusted) {
+        return Promise.reject(new DOMException('The event is not trusted.', 'InvalidStateError'));
+      }
+      return Promise.resolve(null);
+    }
+    changeShippingOption(shippingOption) {
+      if (arguments.length < 1) {
+        return Promise.reject(new TypeError("Failed to execute 'changeShippingOption' on 'PaymentRequestEvent': 1 argument required, but only 0 present."));
+      }
+      if (!this.isTrusted) {
+        return Promise.reject(new DOMException('The event is not trusted.', 'InvalidStateError'));
+      }
+      return Promise.resolve(null);
+    }
+  }
   const outboundMessages = [];
   const workerMessages = [];
   const portEndpoints = Object.create(null);
@@ -2421,6 +2506,8 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
     globalThis.navigator.storageBuckets = new StorageBucketManager();
   }
   globalThis.FetchEvent = FetchEvent;
+  globalThis.CanMakePaymentEvent = CanMakePaymentEvent;
+  globalThis.PaymentRequestEvent = PaymentRequestEvent;
   globalThis.DOMException = globalThis.DOMException || DOMException;
   globalThis.AbortController = globalThis.AbortController || AbortController;
   globalThis.AbortSignal = globalThis.AbortSignal || AbortSignal;
@@ -2433,6 +2520,8 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
   globalThis.onmessage = null;
   globalThis.onmessageerror = null;
   globalThis.onfetch = null;
+  globalThis.oncanmakepayment = null;
+  globalThis.onpaymentrequest = null;
   globalThis.setTimeout = function(callback, delay) {
     if (typeof callback !== 'function') {
       throw new TypeError('setTimeout callback must be a function');

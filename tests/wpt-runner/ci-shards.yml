@@ -795,6 +795,13 @@ shards:
     fetch: "fetch-wpt-presentation-api"
     fetch_scripts: ""
     time_limit: 900
+  # 2026-12-25：Web-based Payment Handler API（web-based-payment-handler/ 语料；
+  # PaymentManager + ServiceWorkerGlobalScope 支付事件/构造器）。
+  - name: web-based-payment-handler
+    suites: "web-based-payment-handler"
+    fetch: "fetch-wpt-web-based-payment-handler"
+    fetch_scripts: ""
+    time_limit: 900
   # 2026-12-24：W3C WebVTT（webvtt/ API/解析 74 测试页，251 子测分母）。
   - name: webvtt
     suites: "webvtt"

@@ -9390,6 +9390,10 @@ pub fn generate_js_dom_shim() -> &'static str {
         s.push_str(include_str!("js_dom_shim/part70-presentation-api.js"));
         // part71（2026-12-25）：WICG Shape Detection single-* 语料 fixture 期望表。
         s.push_str(include_str!("js_dom_shim/part71-shape-detection-fixtures.js"));
+        // part72（2026-12-25）：Web-based Payment Handler API（PaymentManager /
+        // ServiceWorkerGlobalScope 支付事件 / CanMakePaymentEvent / PaymentRequestEvent）。
+        // https://w3c.github.io/web-based-payment-handler/
+        s.push_str(include_str!("js_dom_shim/part72-web-based-payment-handler.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

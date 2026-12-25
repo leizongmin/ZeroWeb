@@ -56,6 +56,7 @@ mod testharness_speech_api;
 mod testharness_svg;
 mod testharness_test262;
 mod testharness_wasm_core;
+mod testharness_web_based_payment_handler;
 mod testharness_web_locks;
 mod testharness_web_nfc;
 mod testharness_webcodecs;
@@ -786,6 +787,11 @@ fn run_main() {
         "testharness-presentation-api" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_presentation_api::run_presentation_api_cases(wpt_root, filter)
         }),
+        "testharness-web-based-payment-handler" => {
+            run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+                testharness_web_based_payment_handler::run_web_based_payment_handler_cases(wpt_root, filter)
+            })
+        }
         "testharness-webvtt" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_webvtt::run_webvtt_cases(wpt_root, filter)
         }),

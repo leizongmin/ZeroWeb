@@ -3054,6 +3054,13 @@ fetch-wpt-presentation-api:
 testharness-presentation-api: target-disk-guard fetch-wpt-presentation-api target/test-guard zero-wpt-runner-release
 	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-presentation-api $(if $(FILTER),$(FILTER),)
 
+# Web-based Payment Handler API（web-based-payment-handler/ 语料，PaymentManager + SW 支付事件）。
+fetch-wpt-web-based-payment-handler:
+	bash tests/wpt-runner/scripts/fetch-web-based-payment-handler-subset.sh
+
+testharness-web-based-payment-handler: target-disk-guard fetch-wpt-web-based-payment-handler target/test-guard zero-wpt-runner-release
+	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-web-based-payment-handler $(if $(FILTER),$(FILTER),)
+
 # W3C WebVTT（webvtt/ API/解析测试 + VTTRegion/VTTCue）。
 fetch-wpt-webvtt:
 	bash tests/wpt-runner/scripts/fetch-webvtt-subset.sh

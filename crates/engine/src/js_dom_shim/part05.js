@@ -35075,6 +35075,10 @@
     if (globalThis.__zwFileSystemAccessInternal && typeof globalThis.__zwFileSystemAccessInternal.attachWorkerContext === 'function') {
       try { globalThis.__zwFileSystemAccessInternal.attachWorkerContext(wctx); } catch (_eZwFileSystemAccessW) {}
     }
+    // Web-based Payment Handler（part72）：ServiceWorkerGlobalScope 支付事件构造器。
+    if (globalThis.__zwWebPaymentHandlerInternal && typeof globalThis.__zwWebPaymentHandlerInternal.attachWorkerContext === 'function') {
+      try { globalThis.__zwWebPaymentHandlerInternal.attachWorkerContext(wctx); } catch (_eZwWebPaymentHandlerW) {}
+    }
     // WICG Prioritized Task Scheduling（https://wicg.github.io/scheduling-apis/）：
     // worker 独立 [Replaceable] scheduler 实例。
     if (typeof globalThis.__zwCreateScheduler === 'function') {
