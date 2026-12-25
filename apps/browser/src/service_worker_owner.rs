@@ -252,22 +252,6 @@ impl ServiceWorkerRuntimeHost for IpcServiceWorkerHost {
         Ok(())
     }
 
-    // rider（渲染流 k38442）：83bc7ed53 给 [`ServiceWorkerRuntimeHost`] 新增
-    // `dispatch_push` trait 方法但漏更新本 impl——zero-browser bin 编译断，
-    // 共享门禁（make test / product-smoke）全流阻塞。协议面
-    // `ServiceWorkerHostCommand` 尚无 DispatchPush 变体（IPC 管线在途），
-    // 本 stub 按trait `cancel_fetch_body` 默认臂同哲学 no-op 静默丢（宿主
-    // 通道暂不可达 push 运行时）；真实 IPC 转发臂归 push-api 流收编。
-    // FIXME(push-api): 补 ServiceWorkerHostCommand::DispatchPush 变体与
-    // renderer 侧处理后替换本臂。
-    fn dispatch_push(
-        &mut self,
-        _registration_id: u64,
-        _data: Option<Vec<u8>>,
-    ) -> Result<(), ServiceWorkerManagerError> {
-        Ok(())
-    }
-
     fn dispatch_client_message(
         &mut self,
         registration_id: u64,
