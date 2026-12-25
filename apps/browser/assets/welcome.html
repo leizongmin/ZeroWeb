@@ -140,6 +140,37 @@ body {
   .link-title { color: #eceae6; }
   .link-sub { color: #969289; }
 }
+
+  /* 移动端适配（视口 ≤600px）：桌面 oracle（800×600）不匹配本块，桌面规则零改动。 */
+  @media (max-width: 600px) {
+    .page {
+      /* 收窄自 88px 32px 16px；底部保留桌面 16px 不变 */
+      padding: 40px 20px 16px;
+    }
+
+    .greet {
+      font-size: 26px;
+    }
+
+    .date {
+      font-size: 11px;
+    }
+
+    .search-input {
+      /* 固定 px 宽（引擎对百分宽输入框渲染异常，禁 percent/calc）；
+         288px + 20px 页边距在 Medium Phone 411px CSS 视口内不溢出 */
+      width: 288px;
+    }
+
+    .links {
+      gap: 6px;
+    }
+
+    .link-tile {
+      /* 移动触摸目标：行最小高度 48dp */
+      min-height: 48px;
+    }
+  }
   </style>
 </head>
 <body>
