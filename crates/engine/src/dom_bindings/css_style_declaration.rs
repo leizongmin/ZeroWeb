@@ -761,6 +761,9 @@ pub(crate) fn gap_rule_shorthand_expand_json(prop: &str, value: &str) -> String 
     if prop.eq_ignore_ascii_case("timeline-trigger-activation-range") {
         return trigger_range_shorthand_expand_json(value, false);
     }
+    if prop.eq_ignore_ascii_case("timeline-trigger") {
+        return timeline_trigger_shorthand_expand_json(value);
+    }
     // 刀 CS-1：corner 家族共用本站（css-borders-4 §corner-shaping——transition/
     // mask/animation-range 臂同型；家族名判定/展开/自清兜底见本函数域块）。
     if let Some(json) = corner_family_expand_json(prop, value) {
@@ -1011,6 +1014,9 @@ pub(crate) fn gap_rule_shorthand_reconstruct_from_style(raw: &str, prop: &str) -
     }
     if prop.eq_ignore_ascii_case("timeline-trigger-activation-range") {
         return trigger_range_shorthand_reconstruct(raw, false);
+    }
+    if prop.eq_ignore_ascii_case("timeline-trigger") {
+        return timeline_trigger_shorthand_reconstruct(raw);
     }
     // 刀 k38365：white-space 简写读重组（写面展开臂对偶——shim readProp 本名
     // miss 后从三长手声明重组 canonical 简写串；css-text-4 shorthand 页
@@ -1582,6 +1588,147 @@ fn trigger_range_shorthand_reconstruct(raw: &str, allow_auto: bool) -> String {
         return String::new();
     }
     zero_css_parser::values::serialize_trigger_range_shorthand(&starts, &ends, allow_auto)
+}
+
+const TIMELINE_TRIGGER_LONGHANDS: [&str; 6] = [
+    "timeline-trigger-name",
+    "timeline-trigger-source",
+    "timeline-trigger-activation-range-start",
+    "timeline-trigger-activation-range-end",
+    "timeline-trigger-active-range-start",
+    "timeline-trigger-active-range-end",
+];
+
+fn timeline_trigger_shorthand_expand_json(value: &str) -> String {
+    let value = value.trim();
+    if matches!(
+        value.to_ascii_lowercase().as_str(),
+        "initial" | "inherit" | "unset" | "revert" | "revert-layer"
+    ) || value.is_empty()
+    {
+        let pairs: Vec<(String, String)> = TIMELINE_TRIGGER_LONGHANDS
+            .iter()
+            .map(|n| ((*n).to_string(), value.to_string()))
+            .collect();
+        return serde_json::to_string(&pairs).unwrap_or_default();
+    }
+    let Some(sh) = zero_css_parser::values::parse_timeline_trigger_shorthand(value) else {
+        return String::new();
+    };
+    let pairs = [
+        (TIMELINE_TRIGGER_LONGHANDS[0].to_string(), sh.names.join(", ")),
+        (TIMELINE_TRIGGER_LONGHANDS[1].to_string(), sh.sources.join(", ")),
+        (
+            TIMELINE_TRIGGER_LONGHANDS[2].to_string(),
+            sh.activation_starts.join(", "),
+        ),
+        (TIMELINE_TRIGGER_LONGHANDS[3].to_string(), sh.activation_ends.join(", ")),
+        (TIMELINE_TRIGGER_LONGHANDS[4].to_string(), sh.active_starts.join(", ")),
+        (TIMELINE_TRIGGER_LONGHANDS[5].to_string(), sh.active_ends.join(", ")),
+    ];
+    serde_json::to_string(&pairs).unwrap_or_default()
+}
+
+fn timeline_trigger_range_longhand_list(
+    value: &str,
+    side: zero_css_parser::values::AnimationRangeSide,
+    allow_auto: bool,
+) -> Option<Vec<String>> {
+    let parts = zero_css_parser::values::split_top_level_commas(value.trim())?;
+    if parts.is_empty() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(parts.len());
+    for part in parts {
+        let part = part.trim();
+        if part.is_empty() {
+            return None;
+        }
+        let segs = zero_css_parser::values::parse_trigger_range_segments(part, side, allow_auto)?;
+        if segs.len() != 1 {
+            return None;
+        }
+        out.push(segs[0].clone());
+    }
+    Some(out)
+}
+
+fn timeline_trigger_from_longhands(raw: &str) -> Option<String> {
+    let mut names = None;
+    let mut sources = None;
+    let mut act_starts = None;
+    let mut act_ends = None;
+    let mut active_starts = None;
+    let mut active_ends = None;
+    for d in style_attr_decls(raw) {
+        match d.prop.as_str() {
+            "timeline-trigger-name" => {
+                names = Some(zero_css_parser::values::parse_timeline_trigger_name_list(&d.value)?);
+            }
+            "timeline-trigger-source" => {
+                sources = Some(zero_css_parser::values::parse_timeline_trigger_source_list(&d.value)?);
+            }
+            "timeline-trigger-activation-range-start" => {
+                act_starts = Some(timeline_trigger_range_longhand_list(
+                    &d.value,
+                    zero_css_parser::values::AnimationRangeSide::Start,
+                    false,
+                )?);
+            }
+            "timeline-trigger-activation-range-end" => {
+                act_ends = Some(timeline_trigger_range_longhand_list(
+                    &d.value,
+                    zero_css_parser::values::AnimationRangeSide::End,
+                    false,
+                )?);
+            }
+            "timeline-trigger-active-range-start" => {
+                active_starts = Some(timeline_trigger_range_longhand_list(
+                    &d.value,
+                    zero_css_parser::values::AnimationRangeSide::Start,
+                    true,
+                )?);
+            }
+            "timeline-trigger-active-range-end" => {
+                active_ends = Some(timeline_trigger_range_longhand_list(
+                    &d.value,
+                    zero_css_parser::values::AnimationRangeSide::End,
+                    true,
+                )?);
+            }
+            _ => {}
+        }
+    }
+    zero_css_parser::values::serialize_timeline_trigger_shorthand(
+        &names?,
+        &sources?,
+        &act_starts?,
+        &act_ends?,
+        &active_starts?,
+        &active_ends?,
+    )
+}
+
+fn timeline_trigger_shorthand_reconstruct(raw: &str) -> String {
+    if let Some(s) = timeline_trigger_from_longhands(raw) {
+        return s;
+    }
+    for d in style_attr_decls(raw) {
+        if d.prop == "timeline-trigger"
+            && let Some(sh) = zero_css_parser::values::parse_timeline_trigger_shorthand(&d.value)
+            && let Some(s) = zero_css_parser::values::serialize_timeline_trigger_shorthand(
+                &sh.names,
+                &sh.sources,
+                &sh.activation_starts,
+                &sh.activation_ends,
+                &sh.active_starts,
+                &sh.active_ends,
+            )
+        {
+            return s;
+        }
+    }
+    String::new()
 }
 
 /// 刀 AR：animation-range 简写展开（css-scroll-animations-1 §animation-range

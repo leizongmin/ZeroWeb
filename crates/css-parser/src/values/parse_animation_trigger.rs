@@ -251,3 +251,191 @@ pub fn parse_animation_trigger_list(v: &str) -> Option<Vec<String>> {
     }
     Some(out)
 }
+
+use super::parse_animation_range::{parse_trigger_range_shorthand, serialize_trigger_range_shorthand};
+
+/// `timeline-trigger` 简写展开后的六个长手列表（逐项协调等长）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct TimelineTriggerShorthand {
+    /// timeline-trigger-name 列表。
+    pub names: Vec<String>,
+    /// timeline-trigger-source 列表。
+    pub sources: Vec<String>,
+    /// timeline-trigger-activation-range-start 列表。
+    pub activation_starts: Vec<String>,
+    /// timeline-trigger-activation-range-end 列表。
+    pub activation_ends: Vec<String>,
+    /// timeline-trigger-active-range-start 列表。
+    pub active_starts: Vec<String>,
+    /// timeline-trigger-active-range-end 列表。
+    pub active_ends: Vec<String>,
+}
+
+/// 顶层 `/` 切分（括号感知）：至多一个，返回 (前半, 可选后半)。
+fn split_top_level_slash(s: &str) -> Option<(&str, Option<&str>)> {
+    let mut depth = 0i32;
+    let mut slash = None;
+    for (i, ch) in s.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            '/' if depth == 0 => {
+                if slash.is_some() {
+                    return None;
+                }
+                slash = Some(i);
+            }
+            _ => {}
+        }
+    }
+    if depth != 0 {
+        return None;
+    }
+    Some(match slash {
+        Some(i) => (&s[..i], Some(&s[i + 1..])),
+        None => (s, None),
+    })
+}
+
+fn parse_timeline_trigger_range_tokens(
+    tokens: &[&str],
+    allow_auto: bool,
+    default_start: &str,
+    default_end: &str,
+) -> Option<(String, String)> {
+    if tokens.is_empty() {
+        return Some((default_start.to_string(), default_end.to_string()));
+    }
+    let joined = tokens.join(" ");
+    let (starts, ends) = parse_trigger_range_shorthand(&joined, allow_auto)?;
+    if starts.len() != 1 || ends.len() != 1 {
+        return None;
+    }
+    Some((starts[0].clone(), ends[0].clone()))
+}
+
+/// `timeline-trigger` 简写解析（css-animations-2/animation-triggers-1）：
+/// 每顶层逗号段 `<name>? <source>? <activation-range>? [ / <active-range> ]?`。
+pub fn parse_timeline_trigger_shorthand(v: &str) -> Option<TimelineTriggerShorthand> {
+    let parts = split_commas_trimmed(v)?;
+    let mut out = TimelineTriggerShorthand {
+        names: Vec::with_capacity(parts.len()),
+        sources: Vec::with_capacity(parts.len()),
+        activation_starts: Vec::with_capacity(parts.len()),
+        activation_ends: Vec::with_capacity(parts.len()),
+        active_starts: Vec::with_capacity(parts.len()),
+        active_ends: Vec::with_capacity(parts.len()),
+    };
+    for part in parts {
+        let (left, right) = split_top_level_slash(part)?;
+        let left = left.trim();
+        if left.is_empty() {
+            return None;
+        }
+        let toks = split_ws_outside_parens(left);
+        if toks.is_empty() {
+            return None;
+        }
+        let mut idx = 0usize;
+        let mut name = "none".to_string();
+        let mut source = "auto".to_string();
+        if is_dashed_ident(toks[idx]) {
+            name = toks[idx].to_string();
+            idx += 1;
+        }
+        if idx < toks.len()
+            && let Some(src) = canonical_trigger_source_item(toks[idx])
+        {
+            source = src;
+            idx += 1;
+        }
+        let (act_start, act_end) = parse_timeline_trigger_range_tokens(&toks[idx..], false, "normal", "normal")?;
+        let (active_start, active_end) = match right {
+            None => ("auto".to_string(), "auto".to_string()),
+            Some(r) => {
+                let r = r.trim();
+                if r.is_empty() {
+                    return None;
+                }
+                let rtoks = split_ws_outside_parens(r);
+                if rtoks.is_empty() {
+                    return None;
+                }
+                parse_timeline_trigger_range_tokens(&rtoks, true, "auto", "auto")?
+            }
+        };
+        out.names.push(name);
+        out.sources.push(source);
+        out.activation_starts.push(act_start);
+        out.activation_ends.push(act_end);
+        out.active_starts.push(active_start);
+        out.active_ends.push(active_end);
+    }
+    Some(out)
+}
+
+/// `timeline-trigger` 简写 canonical 串化（从六个已协调列表）：
+/// 逐项省略默认 name=`none` / source=`auto` / activation=`normal normal` /
+/// active=`auto auto`，激活范围以 `/` 连接；各列表长度不一致返回 `None`。
+pub fn serialize_timeline_trigger_shorthand(
+    names: &[String],
+    sources: &[String],
+    activation_starts: &[String],
+    activation_ends: &[String],
+    active_starts: &[String],
+    active_ends: &[String],
+) -> Option<String> {
+    let n = names.len();
+    if n == 0
+        || sources.len() != n
+        || activation_starts.len() != n
+        || activation_ends.len() != n
+        || active_starts.len() != n
+        || active_ends.len() != n
+    {
+        return None;
+    }
+    let mut items = Vec::with_capacity(n);
+    for i in 0..n {
+        let name = names[i].trim();
+        let source = sources[i].trim();
+        let act_s = activation_starts[i].trim();
+        let act_e = activation_ends[i].trim();
+        let active_s = active_starts[i].trim();
+        let active_e = active_ends[i].trim();
+        let mut components = Vec::new();
+        if !name.is_empty() && !name.eq_ignore_ascii_case("none") {
+            components.push(name.to_string());
+        }
+        if !source.is_empty() && !source.eq_ignore_ascii_case("auto") {
+            components.push(source.to_string());
+        }
+        if !(act_s.eq_ignore_ascii_case("normal") && act_e.eq_ignore_ascii_case("normal")) {
+            let seg = serialize_trigger_range_shorthand(&[act_s.to_string()], &[act_e.to_string()], false);
+            if seg.is_empty() {
+                return None;
+            }
+            components.push(seg);
+        }
+        let mut item = components.join(" ");
+        if !(active_s.is_empty() && active_e.is_empty())
+            && !(active_s.eq_ignore_ascii_case("auto") && active_e.eq_ignore_ascii_case("auto"))
+        {
+            let seg = serialize_trigger_range_shorthand(&[active_s.to_string()], &[active_e.to_string()], true);
+            if seg.is_empty() {
+                return None;
+            }
+            if item.is_empty() {
+                item = format!("/ {seg}");
+            } else {
+                item.push_str(" / ");
+                item.push_str(&seg);
+            }
+        }
+        if item.is_empty() {
+            item = "auto".to_string();
+        }
+        items.push(item);
+    }
+    Some(items.join(", "))
+}

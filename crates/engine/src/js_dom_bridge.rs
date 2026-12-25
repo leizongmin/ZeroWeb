@@ -8517,6 +8517,9 @@ fn decl_supported(style: &mut zero_style_system::ComputedStyle, prop: &str, val:
     if prop.eq_ignore_ascii_case("timeline-trigger-activation-range") {
         return zero_css_parser::values::parse_trigger_range_shorthand(val, false).is_some();
     }
+    if prop.eq_ignore_ascii_case("timeline-trigger") {
+        return zero_css_parser::values::parse_timeline_trigger_shorthand(val).is_some();
+    }
     // 刀 CS-1（css-borders-4 §corner-shaping）：corner 族（corner-shape 简写+
     // 8 角/逻辑 longhand、corner-*-shape 边简写 8、corner-*-radius+corner-*-shape
     // 组简写 16、corner 全组简写）文法面由 [`corner_prop_validate`] 裁决

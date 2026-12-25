@@ -605,21 +605,30 @@ pub fn serialize_animation_range_shorthand(start_segs: &[String], end_segs: &[St
 /// timeline-trigger 系列 range 长手解析（css-animations-2 §animation-trigger）：
 /// 与 animation-range 侧同源，active-range 额外允许独占 `auto`。
 pub fn parse_trigger_range_segments(v: &str, side: AnimationRangeSide, allow_auto: bool) -> Option<Vec<String>> {
-    let t = v.trim();
-    if t.eq_ignore_ascii_case("auto") {
-        return if allow_auto {
-            Some(vec!["auto".to_string()])
-        } else {
-            None
-        };
+    let segs = split_top_level_commas(v.trim())?;
+    if segs.is_empty() {
+        return None;
     }
-    let items = parse_animation_range_side(t, side)?;
-    Some(
-        items
-            .iter()
-            .map(|it| strip_trigger_calc_elision(&item_to_css(&it.shape, side), side))
-            .collect(),
-    )
+    let mut out = Vec::with_capacity(segs.len());
+    for seg in segs {
+        let seg = seg.trim();
+        if seg.is_empty() {
+            return None;
+        }
+        if seg.eq_ignore_ascii_case("auto") {
+            if !allow_auto {
+                return None;
+            }
+            out.push("auto".to_string());
+            continue;
+        }
+        let items = parse_animation_range_side(seg, side)?;
+        if items.len() != 1 {
+            return None;
+        }
+        out.push(strip_trigger_calc_elision(&item_to_css(&items[0].shape, side), side));
+    }
+    Some(out)
 }
 
 fn strip_trigger_calc_elision(seg: &str, side: AnimationRangeSide) -> String {

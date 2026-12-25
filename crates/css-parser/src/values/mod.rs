@@ -58,8 +58,9 @@ pub use parse_animation_range::{
     serialize_animation_range_shorthand, serialize_trigger_range_shorthand,
 };
 pub use parse_animation_trigger::{
-    parse_animation_trigger_list, parse_timeline_trigger_name_list, parse_timeline_trigger_source_list,
-    parse_trigger_scope_list,
+    TimelineTriggerShorthand, parse_animation_trigger_list, parse_timeline_trigger_name_list,
+    parse_timeline_trigger_shorthand, parse_timeline_trigger_source_list, parse_trigger_scope_list,
+    serialize_timeline_trigger_shorthand,
 };
 pub use parse_extended::*;
 pub use parse_extended_border::*;

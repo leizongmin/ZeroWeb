@@ -3899,7 +3899,7 @@ static K382_ALL_WRITEGATE_FACE: [u8; 28] = *b"ZW-K382-ALL-WRITEGATE-ARM-01";
 /// （Cascading 4 §7.3 上下文无关）同样放行——例外：`all` 简写文法单关键字独占
 ///（css-cascade-4 §all），白名单内单源裁决。空值 = 声明移除，恒真。
 pub fn validate_decl_value(property: &str, value: &str) -> bool {
-    const VALIDATED_PROPERTIES: [&str; 173] = [
+    const VALIDATED_PROPERTIES: [&str; 174] = [
         "transform",
         "rotate",
         "scale",
@@ -3998,6 +3998,7 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         "timeline-trigger-activation-range-end",
         "timeline-trigger-active-range",
         "timeline-trigger-activation-range",
+        "timeline-trigger",
         "timeline-trigger-name",
         "timeline-trigger-source",
         "trigger-scope",
@@ -5412,6 +5413,12 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
     // 置于未实现函数放行臂之前（rgb()/scroll()/view() 等函数名不在
     // IMPLEMENTED_VALUE_FUNCTIONS 名单，放行臂会先行误放 invalid 形）。
     // https://drafts.csswg.org/css-animations-2/#animation-trigger
+    if prop == "timeline-trigger" {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        return values::parse_timeline_trigger_shorthand(v).is_some();
+    }
     if matches!(
         prop.as_str(),
         "timeline-trigger-name" | "timeline-trigger-source" | "trigger-scope" | "animation-trigger"
