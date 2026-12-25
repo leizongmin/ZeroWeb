@@ -832,6 +832,16 @@ shards:
     fetch_scripts: ""
     time_limit: 900
     case_timeout: 40
+  # 2026-12-25：W3C 身份凭证家族（webauthn / credential-management /
+  # digital-credentials / fedcm，982 子测分母；PublicKeyCredential/CredentialsContainer/
+  # IdentityCredential 与 virtual authenticator 桥）。
+  - name: credentials
+    suites: "credentials"
+    fetch: "fetch-wpt-credentials"
+    fetch_scripts: ""
+    time_limit: 1800
+    job_timeout: 300
+    case_timeout: 30
   # 2026-12-24：W3C WebVTT（webvtt/ API/解析 74 测试页，251 子测分母）。
   - name: webvtt
     suites: "webvtt"

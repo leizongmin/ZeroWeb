@@ -26,6 +26,7 @@ mod testharness_console;
 mod testharness_content_index;
 mod testharness_cookies;
 mod testharness_cookiestore;
+mod testharness_credentials;
 mod testharness_css_corpus;
 mod testharness_device_apis;
 mod testharness_dnd;
@@ -802,6 +803,9 @@ fn run_main() {
         }),
         "testharness-webmcp" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_webmcp::run_webmcp_cases(wpt_root, filter)
+        }),
+        "testharness-credentials" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_credentials::run_credentials_cases(wpt_root, filter)
         }),
         "testharness-web-based-payment-handler" => {
             run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {

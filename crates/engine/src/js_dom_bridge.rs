@@ -9409,6 +9409,19 @@ pub fn generate_js_dom_shim() -> &'static str {
         // part76（2026-12-25）：W3C WebMCP（ModelContext/Tool/事件/ToolSource 与 declarative 表单工具）。
         // https://webmachinelearning.github.io/webmcp/
         s.push_str(include_str!("js_dom_shim/part76-webmcp.js"));
+        // part77（2026-12-25）：Credential Management Level 1（Credential /
+        // PasswordCredential / FederatedCredential / CredentialsContainer +
+        // navigator.credentials，WebAuthn / Digital Credentials / FedCM 分派）。
+        // https://w3c.github.io/webappsec-credential-management/
+        s.push_str(include_str!("js_dom_shim/part77-credentials.js"));
+        // part78（2026-12-25）：Web Authentication Level 3（PublicKeyCredential /
+        // AuthenticatorResponse* / create·get 校验与虚拟 authenticator）。
+        // https://w3c.github.io/webauthn/
+        s.push_str(include_str!("js_dom_shim/part78-webauthn.js"));
+        // part79（2026-12-25）：Digital Credentials API（DigitalCredential /
+        // navigator.credentials.get·create digital 请求校验与虚拟钱包自动化）。
+        // https://w3c-fedid.github.io/digital-credentials/
+        s.push_str(include_str!("js_dom_shim/part79-digital-credentials.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }
