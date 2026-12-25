@@ -2222,6 +2222,20 @@ fn ensure_handle_view_slot_from(
                     && Arc::ptr_eq(&prev_entries, &entries)
                     && Arc::ptr_eq(&prev_se, &shadow_entries)
                     && prev_scopes.is_empty();
+                // 阶段 3（视图槽换代全量重建削减）：same_html 序列化等价复用门与
+                // drain-sync 门分治——复用路径的真实安全门 = 旧 doc 剥离合成伪元
+                // 素后 outer_html 与当前基座逐字节等价（等价即当前代基座的同构
+                // doc）+ CSS 源指针同源 + scopes 空 + showing 态双空。prev_ap==0
+                // && applied==0 的既有约束只为 sync_handle_view_drain 游标差分语
+                // 义而设，不阻断「序列化等价 ⇒ 结构等价」复用判定；drain 后首读
+                // （生产 prev_ap>0）由此从 parse_html+全量级联（实测 86-97ms/次）
+                // 降为序列化验证+增量重放+增量级联。风控：等价验证失败即回落全
+                // 量重建（same_html_state=2 既有兜底不变，增量零回归面）。
+                let css_sources_match = Arc::ptr_eq(&prev_css, &css)
+                    && Arc::ptr_eq(&prev_adopted, &adopted)
+                    && Arc::ptr_eq(&prev_entries, &entries)
+                    && Arc::ptr_eq(&prev_se, &shadow_entries)
+                    && prev_scopes.is_empty();
                 let mut prev_parts = Some((prev_doc, prev_nodes, prev_styles, prev_sheets, prev_scopes));
                 // OPTIMIZATION：html 快照字符串未变而代际/版本键已变（典型：主线程
                 // drain 并重放旧 pending 后快照序列化结果不变、脚本边界清队，style_version
@@ -2231,8 +2245,7 @@ fn ensure_handle_view_slot_from(
                 // 时把幻影变更带进视图；showing 态不参与（两侧均为空才启用）。
                 let mut same_html_state = 0u8; // 0=不适用 1=已验证并成功复用 2=已验证但失败需全量兜底
                 let mut same_html_ready: Option<(Vec<NodeId>, Vec<NodeId>)> = None;
-                if prev_html == html
-                    && can_sync
+                if css_sources_match
                     && runner_select_closed
                     && prev_parts
                         .as_ref()
