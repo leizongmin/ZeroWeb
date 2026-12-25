@@ -1723,6 +1723,50 @@
           return (_zwSelfEntry && _zwSelfEntry.win) ? _zwSelfEntry.win : globalThis;
         }
       }
+      // 刀wopentgt（wptfyi-network inheritance-from-initiator test4 面）：具名
+      // target 命中现有 iframe——spec rules for choosing a navigable existing
+      // 分支按当前顶层可遍历文档树名匹配嵌套 navigable（iframe[name]），导航
+      // 该帧并返其 WindowProxy。原形只查 aux 注册表（__zwAuxOpenByName）＝
+      // iframe 具名 target 落新开 aux 窗、测试帧永不被导航（inheritance test4
+      // window.open() caller 案挂起直因）。发起者＝调用者 incumbent 章（spec
+      // inheriting from caller——execute_script 语境章/帧脚本 incumbent 章）；
+      // javascript: 形传原串（刀jsnav3 判例同源——URL 规范化变形即失配）。
+      // https://html.spec.whatwg.org/multipage/document-sequences.html#the-rules-for-choosing-a-navigable
+      if (_zwIsNamed && _zwOpenHref !== 'about:blank'
+          && typeof globalThis.__zw_reload_iframe === 'function') {
+        var _zwFrameTgt = null;
+        try {
+          var _zwFramesT = globalThis.document.querySelectorAll('iframe');
+          for (var _zwFiT = 0; _zwFramesT && _zwFiT < _zwFramesT.length; _zwFiT++) {
+            if (_zwFramesT[_zwFiT].getAttribute('name') === _zwTargetName) {
+              _zwFrameTgt = _zwFramesT[_zwFiT];
+              break;
+            }
+          }
+        } catch (_eTgtQ) {}
+        if (_zwFrameTgt) {
+          var _zwInitDocT = null;
+          try {
+            _zwInitDocT = (typeof globalThis.__zwActiveIframeDoc !== 'undefined'
+              && globalThis.__zwActiveIframeDoc)
+              || ((typeof _zwCurExecFrameWin !== 'undefined' && _zwCurExecFrameWin)
+                ? _zwCurExecFrameWin.document : null) || null;
+          } catch (_eTgtDoc) {}
+          var _zwTgtRaw = String(arguments.length >= 1 ? arguments[0] : '');
+          if (_zwTgtRaw.replace(/^[\t\n\f\r ]+/, '').slice(0, 11).toLowerCase() !== 'javascript:') {
+            _zwTgtRaw = _zwOpenHref;
+          }
+          var _zwTgtFlags = { viaNavigation: true, __zwChildNav: true };
+          if (_zwInitDocT) _zwTgtFlags.__zwNavInitiatorDoc = _zwInitDocT;
+          var _zwTgtEntry = null;
+          try {
+            _zwTgtEntry = globalThis.__zw_reload_iframe(_zwFrameTgt, _zwTgtRaw, _zwTgtFlags);
+          } catch (_eTgtNav) {}
+          if (_zwNoopener) return null;
+          return (_zwTgtEntry && _zwTgtEntry.win)
+            ? _zwTgtEntry.win : (_zwFrameTgt.contentWindow || globalThis);
+        }
+      }
       if (_zwOpenHref !== 'about:blank' && typeof _zwLoadIframeEntry === 'function') {
         try {
           globalThis.__zwAuxOpenSeq = (globalThis.__zwAuxOpenSeq | 0) + 1;

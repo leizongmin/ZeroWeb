@@ -7255,6 +7255,12 @@
         if (!entry.doc._zwCSPHttpRaw && entry._zwLocalCspSnap) {
           entry.doc._zwCSPHttpRaw = String(entry._zwLocalCspSnap);
         }
+        // 刀wopentgt 定谳容器门印（wptfyi-network inheritance-from-initiator）：
+        // chain① blob store／chain② 发起者印章（含 meta 元素扫描）命中＝spec
+        // 载荷自有政策容器（blob: creator 冻结／data: initiator），part04 settle
+        // parent 并集与宿主臂跳过（union 掩盖＝'p'/'a' 判谳缺口直因）；chain③
+        // host 回落（about:blank/srcdoc 容器继承）不印，settle 语义不变。
+        if (entry._zwLocalCspOwn) entry.doc._zwPolicyContainerOwn = true;
       } catch (_eLocCsp) {}
       // https://html.spec.whatwg.org/multipage/dom.html#dom-document-referrer
       // s431（html-semantics M2 切片 431）：aux 上下文（form target=_blank 提交）
@@ -9892,10 +9898,16 @@
         // https://w3c.github.io/webappsec-csp/#policy-container
         try {
           var _zwInhSnap43 = '';
+          // 刀wopentgt 定谳容器门印：chain①/② 命中＝载荷容器自有（blob store＝
+          // creator 冻结容器／发起者印章＝initiator 容器，spec 本地 scheme 导航
+          // 继承语义）→ part04 settle 跳过 parent 并集与宿主臂（union 掩盖判谳
+          // 缺口）；chain③ host 回落＝about:blank/srcdoc 容器继承语义，不印。
+          var _zwInhLocalOwn43 = false;
           if (_zwIsBlob43 && typeof globalThis._zwBlobPolicyStore === 'object'
               && globalThis._zwBlobPolicyStore
               && Object.prototype.hasOwnProperty.call(globalThis._zwBlobPolicyStore, _r115Src)) {
             _zwInhSnap43 = String(globalThis._zwBlobPolicyStore[_r115Src] || '');
+            if (_zwInhSnap43) _zwInhLocalOwn43 = true;
           }
           // 刀locsnap2（wptfyi-network inheritance-from-initiator data:/blob:
           // variant）：chain②（换装语境 prev doc 槽）撤除——spec blob:/data:
@@ -9906,23 +9918,56 @@
           // data: 面按刀inhinit 发起者印章（location.href 写侧执行语境章）读
           // initiator 政策，缺印回落 chain③ host 槽＋part04 settle parent 容器
           // 并集；src 属性写侧不经 location setter＝天然 parent 容器（test1
-          // 'p' 期望面）。window.open/anchor/form 发起者印章与 dispatcher
-          // Executor 轮询链同批挂账。
+          // 'p' 期望面）。window.open/anchor/form 发起者印章（刀wopentgt）与
+          // dispatcher Executor 轮询链同批挂账。
           // https://w3c.github.io/webappsec-csp/#policy-containers
           if (!_zwInhSnap43 && flags && flags.__zwNavInitiatorDoc) {
             try {
               _zwInhSnap43 = String(flags.__zwNavInitiatorDoc._zwCSPMetaRaw
                 || flags.__zwNavInitiatorDoc._zwCSPHttpRaw || '');
             } catch (_eInhInit43) {}
+            // 刀wopentgt 补（inheritance-from-initiator 全 variant）：发起者槽
+            // 空扫 meta 元素兜底——网络交付帧政策只在 DOM meta 元素
+            //（iframe-do.sub.html 形），`_zwCSPMetaRaw/_zwCSPHttpRaw` 槽恒空
+            //（槽只落 blob/data/js 完成臂印与响应头刀hdrcsp）。多 meta \u001e
+            // packed 与 `__zwCspImgCheckMeta` 并集链同契约（刀blobcreator
+            // creator doc 扫描同形）。
+            if (!_zwInhSnap43 && typeof flags.__zwNavInitiatorDoc.getElementsByTagName === 'function') {
+              try {
+                var _inhMetas43 = flags.__zwNavInitiatorDoc.getElementsByTagName('meta');
+                for (var _inhMi43 = 0; _inhMetas43 && _inhMi43 < _inhMetas43.length; _inhMi43++) {
+                  var _inhM43 = _inhMetas43[_inhMi43];
+                  var _inhHe43 = String((_inhM43.getAttribute
+                    && _inhM43.getAttribute('http-equiv')) || '').toLowerCase();
+                  if (_inhHe43 !== 'content-security-policy') continue;
+                  var _inhCt43 = String((_inhM43.getAttribute
+                    && _inhM43.getAttribute('content')) || '').trim();
+                  if (_inhCt43) _zwInhSnap43 += (_zwInhSnap43 ? '\u001e' : '') + _inhCt43;
+                }
+              } catch (_eInhMeta43) {}
+            }
+            if (_zwInhSnap43) _zwInhLocalOwn43 = true;
           }
           if (!_zwInhSnap43) {
-            var _inhHost43 = (flags && flags.__zwParentWin && flags.__zwParentWin.document)
-              || (typeof globalThis.document !== 'undefined' ? globalThis.document : null);
+            // 刀wopentgt 门：__zwParentWin 作继承 host 仅限导航形装载
+            //（viaNavigation/__zwChildNav——location.href 写侧／window.open/
+            // 具名帧导航臂）。src 属性面（setAttribute 钩 reload，rptag2 对
+            // 所有 reload 灌 __zwParentWin＝活跃 executor 帧窗——v2 章槽放大后
+            // 把 iframe src=data: 的继承 host 误配成活跃帧文档＝test1 'p'
+            // 期望面 multi 判直因；spec src 属性装载 initiator＝iframe 元素
+            // node document＝容器页）回落主文档。
+            // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#process-the-iframe-attributes
+            var _inhHost43 = ((flags && (flags.viaNavigation || flags.__zwChildNav)
+                && flags.__zwParentWin && flags.__zwParentWin.document)
+              || (typeof globalThis.document !== 'undefined' ? globalThis.document : null));
             if (_inhHost43) {
               _zwInhSnap43 = String(_inhHost43._zwCSPMetaRaw || _inhHost43._zwCSPHttpRaw || '');
             }
           }
-          if (_zwInhSnap43) _r115Entry._zwLocalCspSnap = _zwInhSnap43;
+          if (_zwInhSnap43) {
+            _r115Entry._zwLocalCspSnap = _zwInhSnap43;
+            if (_zwInhLocalOwn43) _r115Entry._zwLocalCspOwn = true;
+          }
         } catch (_eInhSnap43) {}
         // 刀㊺d Face B 印章（wptfyi-dom，DOMParser-parseFromString-regression）：载荷
         // 文档已被本臂**同步 finish**——真浏览器语义里动态插入 iframe 的导航异步

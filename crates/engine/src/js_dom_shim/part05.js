@@ -8313,6 +8313,20 @@
           set: function (v) { el.setAttribute('rel', v == null ? '' : String(v)); },
         });
       } catch (_e283rel) {}
+      // 刀wopentgt 补4（wptfyi-network inheritance-from-initiator test5 帧工厂
+      // 锚面）：帧工厂 a/area 的 target 反射——K122 IDL proto stub 吞 `.target =`
+      //（probe92 判例：帧工厂 FORM action/method/target attr 全 null），target
+      // attr 缺失 → `__zwAnchorNamedFrameNav` 门（href && target 非空）恒 false
+      // ＝帧内锚 click 落顶层 no-op、test5 挂起直因。plain 反射（href/rel 同形
+      // ——getter 缺省 ''，setter 落 attr）。
+      // https://html.spec.whatwg.org/multipage/semantics.html#dom-a-target
+      try {
+        Object.defineProperty(el, 'target', {
+          configurable: true,
+          get: function () { var v = el.getAttribute('target'); return v == null ? '' : String(v); },
+          set: function (v) { el.setAttribute('target', v == null ? '' : String(v)); },
+        });
+      } catch (_e283tgt) {}
     }
     // k283（wptfyi-html）：帧工厂元素 EventTarget own 注册面——本原型链上
     // addEventListener 解析到 Element.prototype stub（part03 全局桶 _listenerStore
@@ -8406,6 +8420,47 @@
         };
       }
     } catch (_eRptag3gc) {}
+    // 刀wopentgt 补3（wptfyi-network inheritance-from-initiator test6/7 帧工厂
+    // form 面）：帧工厂 FORM 产物 own submit——原型链是 K122 IDL proto stub
+    //（probe53/54 判例：submit-src=`_k122OpBody` stub 静默返 undefined、main-doc
+    // form own face DIFF），`form.submit()` no-op＝test6/7 挂起根因面。own 直落
+    // 遮蔽 stub，桥接 part03 s120 共享面（`__zwFormSubmitPlainFace`，contains/
+    // base/印章与主工厂 own face 同一实现）。reset 面 K122 stub 语义维持（本刀
+    // 需求面只有 submit；既有帧内 reset no-op 账零漂移）。
+    // https://html.spec.whatwg.org/multipage/forms.html#dom-form-submit
+    try {
+      if (local === 'form' && typeof globalThis.__zwFormSubmitPlainFace === 'function') {
+        el.submit = function () {
+          globalThis.__zwFormSubmitPlainFace(el);
+        };
+      }
+    } catch (_eWopenFsf) {}
+    // 刀wopentgt 补4（wptfyi-network inheritance-from-initiator test6/7 帧工厂
+    // form 面）：帧工厂 FORM 的 action/method/target 反射——K122 IDL proto stub
+    // 吞 IDL setter（probe92 判例：`.action=`/`.method=`/`.target=` 后 attr 全
+    // null），s120 面 `getAttribute('target')` 空 → named-frame 扫描门恒 false
+    // ＝submit() 静默 no-op、test6/7 挂起直因。plain 反射（帧工厂 href/rel 同形
+    // ——s120 面 attr 读侧自做 method lower 归一与 action base 解析）。
+    // https://html.spec.whatwg.org/multipage/forms.html#dom-form-action
+    try {
+      if (local === 'form') {
+        Object.defineProperty(el, 'action', {
+          configurable: true,
+          get: function () { var v = el.getAttribute('action'); return v == null ? '' : String(v); },
+          set: function (v) { el.setAttribute('action', v == null ? '' : String(v)); },
+        });
+        Object.defineProperty(el, 'method', {
+          configurable: true,
+          get: function () { var v = el.getAttribute('method'); return v == null ? '' : String(v); },
+          set: function (v) { el.setAttribute('method', v == null ? '' : String(v)); },
+        });
+        Object.defineProperty(el, 'target', {
+          configurable: true,
+          get: function () { var v = el.getAttribute('target'); return v == null ? '' : String(v); },
+          set: function (v) { el.setAttribute('target', v == null ? '' : String(v)); },
+        });
+      }
+    } catch (_eWopenFsf2) {}
     // R207（js-dom M4）：ParentNode 变异族 **append/prepend/replaceChildren**——
     // iframe 工厂元素旧只有 appendChild（WPT Range mega-case 经 R206 子文档脚本
     // 通道执行 common.js 的 setupRangeTests：`paras[5].append('9012')` 直接

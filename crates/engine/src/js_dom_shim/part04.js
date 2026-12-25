@@ -2317,6 +2317,16 @@
             // 'none' 误拦＝document-write-iframe#non-network-scheme 直因）。
             // https://www.w3.org/TR/CSP3/#policy-containers
             var _inhIsLocal = false;
+            // 刀wopentgt 定谳容器门（wptfyi-network inheritance-from-initiator
+            // test2/4-7 面）：blob store／发起者印章链（part01 finish
+            // `_zwLocalCspOwn`）命中＝载荷自有政策容器（blob: creator 冻结／
+            // data: initiator 容器，CSP3 policy container 继承语义）——parent
+            // 并集与宿主两臂按 union 掩盖语义跳过（原形把容器页政策也并进本帧
+            // 判定＝发起者政策被容器页政策掩盖、'a'/'b' 期望判 'p' 直因）；
+            // about:blank/srcdoc/写流等无印帧维持继承替身语义零漂移。
+            // https://www.w3.org/TR/CSP3/#policy-containers
+            var _inhCtnOwn = false;
+            try { if (doc && doc._zwPolicyContainerOwn) _inhCtnOwn = true; } catch (_eInhCtn) {}
             try {
               var _inhDUrl = 'about:blank';
               try {
@@ -2329,7 +2339,7 @@
               // 政策容器（document.write-iframe#non-network-scheme 形不变）。
               try { if (doc && doc._zwPreLoadTransient) _inhIsLocal = true; } catch (_eInhTr) {}
             } catch (_eInhLd) {}
-            if (_inhIsLocal) {
+            if (_inhIsLocal && !_inhCtnOwn) {
               try {
                 var _inhPw = null;
                 try { _inhPw = (doc && doc.defaultView && doc.defaultView.parent) || null; } catch (_eInhPw) {}
@@ -2355,7 +2365,7 @@
               // 值保留 target 容器）跳过宿主 enforced_csp 前置判（CSP3 策略容器
               // 语义：顶页政策不外溢自有容器帧——js: payload 't' 期望面 el 图被
               // 顶页 img-src 误拦直因）。本地容器帧维持宿主判（容器继承替身）。
-              try { _mspChk = String(globalThis.__zwCspImgCheckMeta(_inhAbs, _inhMetaPacked, _inhIsLocal ? '' : '1') || ''); } catch (_eMsc) {}
+              try { _mspChk = String(globalThis.__zwCspImgCheckMeta(_inhAbs, _inhMetaPacked, (_inhIsLocal && !_inhCtnOwn) ? '' : '1') || ''); } catch (_eMsc) {}
             }
             if (_mspChk.indexOf('1') === 0) {
               _inhType = 'error';
@@ -2378,7 +2388,7 @@
             // 容器＝自身 meta/头槽已在上序并集，顶页政策不得外溢到网络帧——
             // document-write-iframe#non-network-scheme：父 img-src 'none' 帧内
             // pass.png 须 load。网络帧无自有政策时落 available-images/fetch 臂）。
-            } else if (_inhIsLocal && typeof __zwCspImgCheck === 'function' && __zwCspImgCheck(_inhAbs, '', '') === '1') {
+            } else if (_inhIsLocal && !_inhCtnOwn && typeof __zwCspImgCheck === 'function' && __zwCspImgCheck(_inhAbs, '', '') === '1') {
               _inhType = 'error';
             } else {
               var _inhAv = (globalThis._zwAvailableImages || {})[_inhAbs];

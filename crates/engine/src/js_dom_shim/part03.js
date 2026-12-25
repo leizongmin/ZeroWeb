@@ -38007,10 +38007,16 @@
       formEl.__zwFormDataConstructing = false;
     }
     // spec 步 9 cannot navigate（formdata handler 内 form.remove() → 中止）。
+    // 刀wopentgt：connected 判定按 form 自身 ownerDocument（帧内表单
+    // `globalThis.document.contains` 恒 false＝帧内 form.submit() 静默 no-op
+    // ＝inheritance-from-initiator test6/7 挂起直因；主文档表单两 doc 同一
+    // → 零漂移）。
     var conn120 = true;
     try {
-      if (globalThis.document && typeof globalThis.document.contains === 'function') {
-        conn120 = !!globalThis.document.contains(formEl);
+      var _fOwnDoc120 = (formEl.ownerDocument && typeof formEl.ownerDocument.contains === 'function')
+        ? formEl.ownerDocument : globalThis.document;
+      if (_fOwnDoc120 && typeof _fOwnDoc120.contains === 'function') {
+        conn120 = !!_fOwnDoc120.contains(formEl);
       }
     } catch (_eNv120) {}
     if (!conn120) return;
@@ -38019,8 +38025,14 @@
     // dialog 页挂账）。
     if (method === 'dialog') return;
     // ④ action：form action 属性 > 文档地址（spec 无 action 属性 → 文档地址）。
-    var base120 = (typeof globalThis._zwDocBaseURL === 'function') ? globalThis._zwDocBaseURL()
-      : String(globalThis.location.href || 'about:blank');
+    // 刀wopentgt：base 取 form ownerDocument（帧内表单相对 action 按帧文档基
+    // 解析——spec form submission URL = action 解析于 submitter 文档 base）。
+    var base120 = '';
+    try { base120 = String((formEl.ownerDocument && formEl.ownerDocument.baseURI) || ''); } catch (_eB120o) {}
+    if (!base120) {
+      base120 = (typeof globalThis._zwDocBaseURL === 'function') ? globalThis._zwDocBaseURL()
+        : String(globalThis.location.href || 'about:blank');
+    }
     var action120 = null;
     try { action120 = formEl.getAttribute('action'); } catch (_eA120) {}
     var u120 = null;
@@ -38105,6 +38117,15 @@
     // GET 突变后无 '?' → 追加（spec parse-driven query set 保留空 query 的 '?'）。
     if (!isPost && String(abs120).indexOf('?') < 0) abs120 += '?';
     if (frame120) {
+      // 刀wopentgt（wptfyi-network inheritance-from-initiator test6/7 面）：
+      // 发起者印章——form submission 的 form submission source document＝form
+      // 元素 ownerDocument（inheriting from the document case）。blob:URL 创建
+      // store／data: 发起者快照按该文档政策容器生效（anchor r154 臂同形）。
+      // https://html.spec.whatwg.org/multipage/browsers.html#determine-the-creation-url
+      try {
+        var _f120InitDoc = formEl.ownerDocument;
+        if (_f120InitDoc) flags120.__zwNavInitiatorDoc = _f120InitDoc;
+      } catch (_eF120Init) {}
       try { globalThis.__zw_reload_iframe(frame120, abs120, flags120); } catch (_eR120) {}
       return;
     }
@@ -39979,10 +40000,36 @@
     if (!(href && tgt && tgt.charAt(0) !== '_')) return false;
     var doc = null;
     try { doc = node.ownerDocument || null; } catch (eop) { doc = null; }
+    // 刀wopentgt（wptfyi-network inheritance-from-initiator test5 面）：named
+    // target 解析域提升到顶层 traversable——spec the rules for choosing a
+    // navigable 先沿祖先链到 top-level traversable 再按 name 搜其文档树
+    //（帧内锚 target 命中容器页命名帧＝iframe-do 语料帧内 a[href target]
+    // 直因；原形只扫锚自身 doc，跨文档命名帧恒 miss＝no-op 挂起）。顶层
+    // 不可达回落自身 doc（既有单文档语料零漂移）。
+    // https://html.spec.whatwg.org/multipage/document-sequences.html#the-rules-for-choosing-a-navigable
+    var topDoc = null;
+    try {
+      topDoc = (doc && doc.defaultView && doc.defaultView.top && doc.defaultView.top.document) || null;
+    } catch (etop) { topDoc = null; }
+    var scanDocs = [];
+    if (topDoc && topDoc !== doc) scanDocs.push(topDoc);
+    // 刀wopentgt 补2（inheritance-from-initiator test5 帧 doc 锚面）：帧 doc
+    // `defaultView.top` 断链／自指（帧 win top 未接线，probe56 判例 manual 直调
+    // 钩 no-op、main-doc 锚对照臂可导航）→ topDoc 回落自身 doc＝扫描域缩到帧内
+    // ＝主文档命名帧恒 miss。单 realm 引擎 top＝主窗＝globalThis——主文档恒可
+    // 达，补主文档扫描域；主文档锚 topDoc===doc 臂零触碰（无重复域）。
+    // https://html.spec.whatwg.org/multipage/document-sequences.html#the-rules-for-choosing-a-navigable
+    if ((!topDoc || topDoc === doc) && globalThis.document
+        && globalThis.document !== doc) {
+      scanDocs.push(globalThis.document);
+    }
+    if (doc) scanDocs.push(doc);
     var frame = null;
-    if (doc && typeof doc.querySelectorAll === 'function') {
+    for (var sdi = 0; !frame && sdi < scanDocs.length; sdi++) {
+      var sd = scanDocs[sdi];
+      if (!sd || typeof sd.querySelectorAll !== 'function') continue;
       try {
-        var frames = doc.querySelectorAll('iframe');
+        var frames = sd.querySelectorAll('iframe');
         for (var fi = 0; fi < frames.length; fi++) {
           if (frames[fi].getAttribute('name') === tgt) { frame = frames[fi]; break; }
         }
@@ -39998,6 +40045,13 @@
       var flags = (typeof globalThis.__zwFrameNavFlags === 'function')
         ? globalThis.__zwFrameNavFlags(node, doc, docURL, base, abs)
         : { referrer: '', headersWire: '' };
+      // 刀wopentgt 补：发起者印章——following hyperlinks source document＝
+      // 锚 ownerDocument（blob: creator store／data: 发起者快照按该文档政策
+      // 容器生效；rptag3 激活钩 plain 世界面，与 part03 r154 proxy 臂同语义）。
+      try {
+        var _initDocA = (node.ownerDocument || doc);
+        if (_initDocA) flags.__zwNavInitiatorDoc = _initDocA;
+      } catch (einita) {}
       globalThis.__zw_reload_iframe(frame, abs, flags);
       return true;
     } catch (enp) {
@@ -40175,7 +40229,19 @@
               try { _k226cvok = form152.checkValidity() !== false; } catch (_e226cv) { _k226cvok = true; }
               if (!_k226cvok) _k226fire = false;
             }
-            if (_k226fire) form152.dispatchEvent(_makeEvent('submit', { bubbles: true, cancelable: true }));
+            // 刀wopentgt 补4（wptfyi-network inheritance-from-initiator test7 帧工厂
+            // 按钮面）：submit 未取消 → 默认动作＝提交导航（spec 步 5.9 后续——
+            // entry list 构造 + mutate action + 导航，经 s120 共享面）。此前只派
+            // submit 事件无默认动作＝帧内按钮 click 派事件后零导航（trap 世界
+            // _zwRunFormSubmit 尾 _zwFormSubmitNavigate 同位；本 plain 世界此前
+            // 缺位）。s120 面只做事件后段（不重派 submit、不重跑校验——与 trap
+            // 世界分工同形），帧工厂 form.submit() 补3 面同一实现。
+            if (_k226fire) {
+              var _npsub152 = form152.dispatchEvent(_makeEvent('submit', { bubbles: true, cancelable: true }));
+              if (_npsub152 && typeof globalThis.__zwFormSubmitPlainFace === 'function') {
+                try { globalThis.__zwFormSubmitPlainFace(form152); } catch (_e152ps) {}
+              }
+            }
           }
         }
       }
@@ -40295,7 +40361,13 @@
     // fragment 导航 = location.hash 更新 + hashchange；test 的 window.onhashchange
     // 读 e.newURL 断言导航达成）。
     if ((tag152 === 'a' || tag152 === 'area')) {
-      var href152 = node.getAttribute && node.getAttribute('href');
+      // 刀wopentgt：命名 target 锚跳过顶层面（named-frame 激活钩已在 dispatch
+      // 内单点导航——本尾臂再走即双副作用（navigate 事件＋顶史 push）；命名
+      // miss 语义＝新开窗口（引擎无此面），no-op 优于误顶导航）。
+      var _tgt152 = '';
+      try { _tgt152 = String((node.getAttribute && node.getAttribute('target')) || ''); } catch (_e152tg) {}
+      var _tgtNamed152 = _tgt152 !== '' && _tgt152.charAt(0) !== '_';
+      var href152 = !_tgtNamed152 && (node.getAttribute && node.getAttribute('href'));
       if (href152 && globalThis.location) {
         // M2-S4H（navigation-compat）：锚激活线程 sourceElement/downloadRequest（与 part04
         // 代理侧分支同面——test_driver 合成 click 走本 plain-node 路径）；非 hash href 走
@@ -40322,6 +40394,12 @@
   // _zwIframeCreateElement 帧工厂产物经此桥接本函数（this=元素；帧工厂 plain 字面量
   // 的 attribute/childNodes/dispatchEvent 面已足其消费）。
   globalThis.__zwMElClickFace = globalThis.__zwMElClickFace || _zwMElClick;
+  // 刀wopentgt 补3（inheritance-from-initiator test6/7 帧工厂 form 面）：submit
+  // 共享面出口——帧工厂 FORM 产物无 own submit（K122 IDL proto stub 吞调用，
+  // probe53/54 判例 submit-src=_k122OpBody stub、main-doc own face DIFF），帧内
+  // form.submit() 静默 no-op＝test6/7 挂起根因面。part05 帧工厂 FORM 臂经此桥
+  // 接本文件 s120 面（this=form；contains/base/印章与主工厂 own face 同一实现）。
+  globalThis.__zwFormSubmitPlainFace = globalThis.__zwFormSubmitPlainFace || _zwFormSubmitPlain120;
 
   function _zwMElDispatchEvent(ev) {
     var node = this;
@@ -56355,6 +56433,18 @@ return e;
                 }
               }
             } catch (_e154rnRef) {}
+            // 刀wopentgt（wptfyi-network inheritance-from-initiator test5 面）：
+            // 发起者印章——following hyperlinks 的 source document＝锚元素节点，
+            // spec navigable target 来源取其 ownerDocument 容器（inheriting from
+            // the document case，非 caller 全局）。blob:URL 创建者 store／data:
+            // 发起者快照按该文档政策容器生效；_r154Se 在本臂后才构造，此处现建。
+            // https://html.spec.whatwg.org/multipage/browsers.html#determine-the-creation-url
+            try {
+              var _r154SeEarly = _makeProxy(sel, handle);
+              if (_r154SeEarly && _r154SeEarly.ownerDocument) {
+                _r154NavFlags.__zwNavInitiatorDoc = _r154SeEarly.ownerDocument;
+              }
+            } catch (_e154rnInit) {}
             globalThis.__zw_reload_iframe(_r154Frame, _r154AbsN, _r154NavFlags);
           } catch (_e154rn) {}
           globalThis.__zwNavDownloadRequest = null;
