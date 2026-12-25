@@ -65,6 +65,16 @@
       for (var i = 0; i < cs.length; i++) if (cs[i].nodeType === 1) out.push(cs[i]);
       return out;
     }
+    get firstElementChild() {
+      var cs = this.childNodes;
+      for (var i = 0; i < cs.length; i++) if (cs[i].nodeType === 1) return cs[i];
+      return null;
+    }
+    get lastElementChild() {
+      var cs = this.childNodes;
+      for (var i = cs.length - 1; i >= 0; i--) if (cs[i].nodeType === 1) return cs[i];
+      return null;
+    }
     _link(parent) {
       this.parentNode = parent;
       this.ownerDocument = parent.ownerDocument || (parent.nodeType === 9 ? parent : null);

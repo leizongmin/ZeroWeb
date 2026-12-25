@@ -654,3 +654,8 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **抽样**（真页 ZW_JHD=1 影子并存形态，bench_cdp 11s 协议 + CDP evaluate 三面对比）：**elements JHD 2262 = shim 2262（0% 差）**；id 身份抽样 **14/14 全命中**（shim `[id]` 枚举前 30 → JHD getElementById 对位）；title 文本匹配 ✓（25/25 字符）。loadMs 4237（影子并存零行为影响确认——页面完整渲染，snapshots elements=2260 与影子计数同源量级）。
 - **域状态**：D0 内核/D1 树写（双树物化）/D2 attributes/D3 查询（本地走查）/D4 text+HTML（双 parse 物化）五域落地，钉测 8/8；dom-bench 直字段读 0.6ms（RFC §8 <20ms 标尺达成，~300x 收敛）。
 - **P3 前瞻**：events/CE/MO 域（D5-D7）——页面事件派发面是 flip 前最大缺口；ZW_JHD 视角 flip 评估仍需 D5+ 域覆盖与多窗 A/B（RFC §6.1 P5）。
+## 追加：JHD 影子等价抽样扩展到 classList/style/事件面——六面全 PASS（flip 评估前置达成）（2026-12-25）
+
+- **扩展抽样**（真页 ZW_JHD=1 影子并存 + 影子对象上 round-trip 操作——页面无感）：基础三面（elements 1657=1657/0% 差、id 11/11、title ✓）+ **classList round-trip PASS**（add/contains/remove/className 反射/还原）+ **style face PASS**（setProperty/getPropertyValue/attr 串反射/removeProperty）+ **事件面 PASS**（两相序 body-cap→target 合并→body-bub + this/target 语义）。
+- **行为面缺口清单（flip 评估输入）首项实锤即修**：`firstElementChild`/`lastElementChild` getter 缺失（影子抽样 no-el 暴露）——D1 面补齐。事件面判据修正一处：target 阶段 capture listener 合并触发为 spec 正确行为（初版误标 wrong）。
+- **flip 评估状态**：六面等价 PASS 后，D0-D8+D7CE 域覆盖的 JHD kernel 在真页影子形态下功能等价确认。flip 前剩余缺口：D9 接口表（具体接口 instanceof）/forms/tables 长尾域——flip 试点风险评估的输入（RFC §6.1 P5）。
