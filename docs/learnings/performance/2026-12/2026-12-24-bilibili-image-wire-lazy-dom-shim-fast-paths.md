@@ -743,3 +743,9 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **影响面（升级）**：SHIM 默认形态生产路径也崩（bilibili canvas 动画页）——生产级 P0。现象链：330KB 帧（渲染帧快照 RGBA 内联/canvas 数据）反序列化失败 → renderer 断连 → 页面僵尸 + load 后快照死。
 - **前序判读修订**：窗 2 FLIP「-457ms 劣化」判定作废（断连僵尸态混入两态——数据污染）；JHD flip「负收益」结论撤回待修后重测；**JHD 路线的三窗数据（分离前混合形态）同样污染**——JHD 效应待 bug 修复后全量重测。
 - **修复归属**：协议帧 bug 为远端协作线的 P0——建议由引入提交的会话修复（协作者活跃）；我方可协助定位（tag=2 变体对照表可提供）。
+## 追加：线程级 CPU 差分定谳——load 窗 renderer 7.7s 双线程超订 + 协作线移交包（2026-12-25）
+
+- **线程差分**（threads-samples.jsonl，4s 快拍；renderer 在 snap3 后因 IPC 崩溃消失，崩溃前窗为有效数据）：**load 主窗（snap1→2，~4s 墙钟）renderer CPU +7687ms（双线程超订 ~2x）**——tid 21528（主执行线程：V8/JS+wire）+3469ms、tid 17668（第二线程：解析/布局 worker）+921ms，其余碎片 <150ms；browser 侧全程 +109ms（轻）。bootstrap 窗 +1922ms（shim 装载/解析 21528+672/17668+422）。
+- **构成定谳（合并前序排除）**：load 窗 7.7s = tid21528 主执行（页面 JS bundle+wire JS 侧——纯计算基准已证引擎无税，即为**页面 bundle 自身执行+JS 侧 DOM glue**）+ tid17668 第二线程 ~0.9s（html5ever 解析 12%/布局承载——具体角色需线程内采样定谳）+ GC 0.5% + wire rust 0.2%。**rust 管线 70% 的线程级修正**：tick 归属的 rust 70% 含 V8 内嵌 rust 面与 isolate 线程上执行的 rust 函数——线程级看 renderer 确实双线程超订，但**第二线程仅 0.9s**——管线大头的精确落位需 tid 内采样（挂阶段 3 前置）。
+- **协作线移交包（IPC P0 bug）**：症状（tag=2 invalid，330-478KB 帧，renderer ipc reader terminated→页面僵尸+load 后快照死）；触发（bilibili canvas 动画页，SHIM 默认形态也崩——生产 P0）；证据（browser stderr hex dump 256B：浮点 RGBA 模式帧）；嫌疑提交域（orientation-event da2174317/shape-detection eba0bc4b9/payment-handler 88788705d/docwfr 2ebffef5c/webmcp ca5f32e64）；判别记录（一级/二级判别，kernel/影子/flip 全排除）。**移交归引入提交会话修复**（帧变体语义在协作线；我方暂停避免撞车）。
+- **A/B 纪律修订**：bug 修复前所有 bilibili A/B 数据含断连污染（多窗基线 4040-4118 也受染）——**bug 修复前的 loadMs 对照全部降级为参考值**。后续 A/B 恢复条件：协作线修复合并后复跑。
