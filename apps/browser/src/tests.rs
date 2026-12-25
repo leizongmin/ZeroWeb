@@ -1114,7 +1114,7 @@ fn trailing_toolbar_buttons_do_not_overlap_address_bar() {
     assert!(menu_x + menu_w <= 1280.0, "menu button must stay within window");
 }
 
-/// HTTPS 页面地址栏 leading slot 应绘制锁图标。
+/// HTTPS 页面地址栏 leading slot 应绘制锁图标（聚焦编辑态也保持站点安全图标）。
 #[test]
 fn address_bar_renders_lock_icon_for_https() {
     let mut app = BrowserApp::new(RenderMode::Cpu);
@@ -1130,6 +1130,44 @@ fn address_bar_renders_lock_icon_for_https() {
         glyphs.iter().any(|g| g.ch == crate::ui_icons::Icon::Lock.as_char()),
         "https tab should render lock icon in address bar"
     );
+
+    app.address_bar_focused = true;
+    let (_, glyphs, _, _, _, _) = app.build_scene_for_test(1280, 900);
+    assert!(
+        glyphs.iter().any(|g| g.ch == crate::ui_icons::Icon::Lock.as_char()),
+        "focused https tab should keep lock icon instead of brand icon"
+    );
+}
+
+/// 地址栏图标与文本之间不绘制竖向分隔线（设计稿 Quiet：仅留间距）。
+#[test]
+fn address_bar_has_no_vertical_separator_before_text() {
+    let mut app = BrowserApp::new(RenderMode::Cpu);
+    app.physical_size = (1280, 900);
+    app.scale_factor = 1.0;
+    if let Some(tab) = app.shell.active_tab_mut() {
+        tab.set_url("https://example.com");
+        tab.set_loading(false);
+    }
+    let (bar_x, bar_y, _, bar_h) = app.address_bar_layout_for_test();
+    let sep = app.chrome_palette().separator;
+    let s = app.scale_factor;
+    let sep_x = bar_x + s.max(1.0) + layout::ADDRESS_BAR_INNER_PAD_H * s + layout::ADDRESS_BAR_LEADING_SLOT_WIDTH * s;
+
+    for focused in [false, true] {
+        app.address_bar_focused = focused;
+        let (fills, _, _, _, _, _) = app.build_scene_for_test(1280, 900);
+        let has_separator = fills.iter().any(|f| {
+            f.color == sep
+                && (f.rect.origin.x - sep_x).abs() <= 1.0
+                && f.rect.origin.y >= bar_y
+                && f.rect.origin.y + f.rect.size.height <= bar_y + bar_h + 1.0
+        });
+        assert!(
+            !has_separator,
+            "address bar must not draw separator line (focused={focused})"
+        );
+    }
 }
 
 /// 空白标签页地址栏 leading slot 应绘制 ZeroWeb 标识，而非内部页信息字符。
@@ -6999,6 +7037,34 @@ fn page_click_blur_clears_address_bar_preedit() {
     app.handle_mouse_click(640.0, 500.0, false, "Left");
     assert!(!app.address_bar_focused, "点击页面内容应使地址栏失焦");
     assert_eq!(app.address_bar_ime_preedit_for_test(), "", "失焦后 preedit 不应残留");
+}
+
+/// 点击页面使地址栏失焦时应恢复显示当前页面 URL，丢弃未提交的输入文本。
+#[test]
+fn page_click_blur_restores_active_tab_url() {
+    let mut app = BrowserApp::new(RenderMode::Cpu);
+    app.physical_size = (1280, 900);
+    app.scale_factor = 1.0;
+    app.navigate_to("https://example.com/page");
+    app.address_bar_focused = true;
+    let mk = BrowserApp::test_modifier_key_name();
+    app.handle_key(mk, true, None);
+    app.handle_key("a", true, None);
+    app.handle_key("a", false, None);
+    app.handle_key(mk, false, None);
+    for ch in "baid".chars() {
+        app.handle_key(&ch.to_string(), true, None);
+    }
+    assert_eq!(app.smoke_address_bar_text(), "baid");
+
+    app.handle_mouse_click(640.0, 500.0, true, "Left");
+    app.handle_mouse_click(640.0, 500.0, false, "Left");
+    assert!(!app.address_bar_focused, "点击页面内容应使地址栏失焦");
+    assert_eq!(
+        app.smoke_address_bar_text(),
+        "https://example.com/page",
+        "失焦后地址栏应恢复显示当前页面 URL"
+    );
 }
 
 /// T53-1-EVID：补全下拉项点击使地址栏失焦时同步清 IME 合成态（与页面点击

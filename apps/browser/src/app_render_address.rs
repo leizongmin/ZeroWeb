@@ -21,14 +21,26 @@ impl BrowserApp {
         if bar_w < 120.0 * s {
             return;
         }
-        // 聚焦态边框加粗到 2px，强化焦点感知（参考 Chrome）。
-        // 窗口失焦时不加粗，避免在非激活窗口留下误导性焦点高亮。
+        // Quiet focus ring：1.5px 墨色描边 + 3px 同色低透明柔光（设计稿 D 方案）。
+        // 窗口失焦时不绘制聚焦环，避免非激活窗口留下误导性焦点高亮。
+        let radius = bar_h * 0.5;
+        if self.address_bar_focused && self.window_focused {
+            let glow = 3.0 * s;
+            push_rounded_rect_fill(
+                fills,
+                bar_x - glow,
+                bar_y - glow,
+                bar_w + 2.0 * glow,
+                bar_h + 2.0 * glow,
+                radius + glow,
+                self.chrome_palette.tab_hover_bg,
+            );
+        }
         let border = if self.address_bar_focused && self.window_focused {
-            (2.0 * s).max(1.0)
+            (1.5 * s).max(1.0)
         } else {
             s.max(1.0)
         };
-        let radius = bar_h * 0.5;
 
         let bg = if self.address_bar_focused {
             self.chrome_palette.address_bar_bg_focused
@@ -72,22 +84,13 @@ impl BrowserApp {
             let status_icon_size = 14.0 * s;
             let status_cx = inner_x + layout::ADDRESS_BAR_INNER_PAD_H * s + status_slot_w * 0.5;
             let status_cy = bar_y + bar_h * 0.5;
-            if !self.address_bar_focused {
-                fills.push(rect_fill(
-                    inner_x + layout::ADDRESS_BAR_INNER_PAD_H * s + status_slot_w,
-                    inner_y + 6.0 * s,
-                    s.max(1.0),
-                    (inner_h - 12.0 * s).max(s.max(1.0)),
-                    self.chrome_palette.separator,
-                ));
-            }
 
             let status_url = self.shell.active_tab().and_then(|tab| tab.url());
             let status_hint = Self::tab_html_hint(status_url);
             let page_kind = Self::address_bar_page_kind(status_url);
             let is_loading = self.shell.active_tab().is_some_and(|t| t.is_loading());
-            if self.address_bar_focused || status_url.is_none() {
-                // 地址栏编辑态及空白标签页固定显示 ZeroWeb 标识，避免安全状态位留下空白。
+            if status_url.is_none() {
+                // 空白标签页固定显示 ZeroWeb 标识，避免安全状态位留下空白。
                 push_zero_web_icon(fills, status_cx, status_cy, status_icon_size, bg);
             } else if is_loading {
                 let angle = self.chrome_anim_start.elapsed().as_secs_f32() * 3.5;
@@ -99,7 +102,7 @@ impl BrowserApp {
                     angle,
                     self.chrome_palette.loading_indicator,
                 );
-            } else if !self.address_bar_focused {
+            } else {
                 let status_label = match page_kind {
                     AddressBarPageKind::Secure => None,
                     AddressBarPageKind::Insecure => Some(("!", self.chrome_palette.address_bar_insecure)),
