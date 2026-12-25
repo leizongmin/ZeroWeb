@@ -1732,6 +1732,47 @@
             }
           } catch (_eS6sweep) {}
         };
+        // 刀k556（wptfyi-html dom 腿，2026-12-26）：window load 等待网络源子帧
+        // 装载在飞（spec
+        // https://html.spec.whatwg.org/multipage/indices.html#event-load
+        // 「delaying the load event」iframe 面——子文档装载完成前 window load
+        // 不派发）。根因＝prepare 阶段渲染探针（`__zwCollectIframePaintDocs`
+        // 宿主注入脚本，先于 run_page_scripts_impl 的 `__zw_fetch` 注册）经 trap
+        // get 触达 src iframe，`_zwLoadIframeEntry` 同步臂守卫判否落 no-src 终态
+        // entry → getter 兜底臂物化恒 fallback 形（ct=text/html tc 空）且永不
+        // 升级（dom/nodes/Document-createElementNS.html 前置断言
+        // documentElement.textContent 恒空，dom 腿 488F 单根因）。修复三面：
+        // ①part01 no-src 分支对解析形 http(s) src 记 `_zwRetrySrc`；②getter
+        // iframe 臂升级臂（fetch 在场后重跑全量加载路径）；③本探针升级泵——
+        // runner 生命周期链首调 __zwStartParserIframes（幂等，
+        // _zwFrameElementLoadQueued 门）＋loadStep 等待循环经本探针 100ms
+        // 重试至排空。settled 判形同 _zwWhenIframeEntrySettled
+        //（state!=='loading'）。
+        globalThis.__zwIframeLoadPending = globalThis.__zwIframeLoadPending || function () {
+          // 刀k556：加载泵探针——runner loadStep 链每 tick 调用。两职：①prepare
+          // 阶段渲染探针中毒 entry（part01 no-src 分支 `_zwRetrySrc` 标记——
+          // `__zwCollectIframePaintDocs` 触达时 `__zw_fetch` 未注册，no-src 终态
+          // 恒 fallback 形）在 fetch 在场后的升级泵：无 getter 读面触碰的页（load
+          // 等待不经 contentDocument）在此重跑全量加载路径（retarget 换 entry，
+          // reload 同款），state 终态后链照常放行；②pending 判定——async 臂
+          // entry（state 'loading'）在场时链继续等。
+          var _k556Pending = false;
+          try {
+            for (var _k556key in _iframeDocCache) {
+              var _k556entry = _iframeDocCache[_k556key];
+              if (!_k556entry) continue;
+              if (_k556entry._zwRetrySrc && _k556entry.state === 'no-src'
+                  && typeof __zw_fetch === 'function') {
+                try {
+                  var _k556up = _zwLoadIframeEntry(_k556key, _k556entry._zwRetrySrc, _k556entry.flags || {});
+                  if (_k556up) _k556entry = _k556up;
+                } catch (_eK556p2) {}
+              }
+              if (_k556entry && _k556entry.state === 'loading') _k556Pending = true;
+            }
+          } catch (_eK556p) {}
+          return _k556Pending;
+        };
         // s403（html-semantics M2 切片 403）：parser 期静态 object[data] 启航——
         // _zwStartConnectedObject 此前仅动态插入钩子（append 链）接线，解析期
         // object 无人启航：嵌套文档脚本（object-handler 的 parent 回调链）永不
@@ -2563,6 +2604,19 @@
         }
         if ((prop === 'contentDocument' || prop === 'contentWindow' || prop === 'getSVGDocument') && _zwIframeTag === 'IFRAME') {
           var _r115Entry = _zwLookupIframeEntry(key, handle, sel);
+          // 刀k556（wptfyi-dom createElementNS/createElement 簇）：前置探针期中毒
+          // entry 升级臂——prepare 阶段渲染探针触达（`__zw_fetch` 未注册）落的
+          // no-src 网络 src entry（part01 no-src 分支 `_zwRetrySrc` 标记），页面
+          // 脚本期 fetch 已在位，重跑全量加载路径替换 fallback 形。retarget 换
+          // entry（WindowProxy 壳随迁＋cache 全槽重映射＋历史继承，reload 同款）；
+          // 升级先行于 k3 物化/k56 discard 臂，两臂按 state 判读不受影响。
+          if (_r115Entry && _r115Entry.state === 'no-src' && _r115Entry._zwRetrySrc
+              && typeof __zw_fetch === 'function') {
+            try {
+              var _r115Up = _zwLoadIframeEntry(key, _r115Entry._zwRetrySrc, _r115Entry.flags || {});
+              if (_r115Up && _r115Up !== _r115Entry) _r115Entry = _r115Up;
+            } catch (_eK556up) {}
+          }
           if (!_r115Entry) {
             var _r115Src = '';
             try { _r115Src = handle ? __zw_get_attr_handle(handle, 'src') : (sel ? __zw_get_attr(sel, 'src') : ''); } catch (_e115s) {}

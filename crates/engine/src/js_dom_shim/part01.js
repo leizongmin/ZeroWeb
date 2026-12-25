@@ -10107,6 +10107,24 @@
       if (_r115Src && _r115Src.indexOf('javascript:') !== 0) {
         try { _r115Entry.url = _zwResolveIframeSrc(_r115Src); } catch (_e115nsU) {}
       }
+      // 刀k556（wptfyi-dom createElementNS/createElement 簇）：fetch 不可见窗的
+      // 网络 src 挂重试——prepare 阶段渲染探针（`__zwCollectIframePaintDocs` →
+      // trap get contentDocument → 本函数）先于宿主 run_page_scripts_impl 的
+      // `__zw_fetch` 注册执行，同步臂守卫（上方 `typeof __zw_fetch`）判否落本
+      // 分支，no-src 终态 entry（url 已记账＋空 HTML doc）被后续 getter 兜底臂
+      // 物化成恒 fallback 形（ct=text/html de=HTML tc 空）且永不升级。对解析形
+      // http(s) 的 src 记 `_zwRetrySrc`：part04 getter 升级臂与加载泵探针在
+      // fetch 在场后以本 src 重跑全量加载路径（retarget 换 entry——WindowProxy
+      // 壳随迁＋cache 全槽重映射＋历史继承，reload 同款）。data:/blob: 已被上方
+      // 截臂消费（未命中回落 _zwIframeEntryFallNoSrc43 早期返回不达此）、
+      // about:blank/javascript: 语义单列，均不记。
+      // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#process-the-iframe-attributes
+      if (_r115Src && _r115Src.indexOf('javascript:') !== 0) {
+        try {
+          var _k556Ru = _zwResolveIframeSrc(_r115Src);
+          if (/^https?:/i.test(String(_k556Ru || ''))) _r115Entry._zwRetrySrc = _r115Src;
+        } catch (_eK556rs) {}
+      }
       // R130（js-dom M4）：无 src iframe 的 contentDocument —— spec：iframe 初始导航
       // 到 about:blank，contentDocument 是空 Document（非 null）。WPT
       // createHTMLDocument-with-saved-implementation / -with-null-browsing-context-crash
