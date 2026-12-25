@@ -601,13 +601,33 @@
     if (!_hasOwn(this, '_zwTlRanges')) throw _typeErr();
     return this._zwTlRanges.slice();
   });
+  function _zwCssTrigRefreshRange(range) {
+    if (!range || !range.zwSourceEl) return;
+    var spec = _zwCssTrigStyle(range.zwSourceEl, 'timeline-trigger-source');
+    if (!spec || spec === 'none') { range.zwNoTrigger = true; return; }
+    if (spec === 'auto') {
+      range.zwNoTrigger = false;
+      range.timeline = (globalThis.document && globalThis.document.timeline) || null;
+      return;
+    }
+    if (/^view\(/i.test(spec) && globalThis.ViewTimeline) {
+      range.zwNoTrigger = false;
+      range.timeline = new globalThis.ViewTimeline({ subject: range.zwSourceEl });
+    } else if (/^scroll\(/i.test(spec) && globalThis.ScrollTimeline) {
+      range.zwNoTrigger = false;
+      range.timeline = new globalThis.ScrollTimeline({ source: range.zwSourceEl });
+    }
+  }
   function _ttrAlwaysTripped(range) {
+    if (range && range.zwNoTrigger) return false;
     if (!range || !range.timeline) return true;
     var tl = range.timeline;
     if (globalThis.document && tl === globalThis.document.timeline) return true;
     return !(typeof globalThis.__zwScrollAnimIsTimeline === 'function' && globalThis.__zwScrollAnimIsTimeline(tl));
   }
   function _ttrRangeTripped(range) {
+    _zwCssTrigRefreshRange(range);
+    if (range && range.zwNoTrigger) return false;
     if (_ttrAlwaysTripped(range)) return true;
     var tl = range.timeline;
     var geom = globalThis.__zwScrollKfGeom;
@@ -696,7 +716,7 @@
         animation.pause();
         animation.currentTime = 0;
       }
-      if (range && !_ttrAlwaysTripped(range)) _ttrSchedule(this);
+      if (range && (!_ttrAlwaysTripped(range) || range.zwSourceEl)) _ttrSchedule(this);
     } catch (_eTTA) {}
     return undefined;
   });
@@ -780,11 +800,11 @@
     var matches = [];
     for (var i = 0; i < all.length; i++) {
       var el = all[i];
-      if (!el || el === target) continue;
+      if (!el) continue;
       var nm = _zwCssTrigStyle(el, 'timeline-trigger-name');
       if (!nm || nm === 'none' || !_zwCssTrigListContains(nm, name)) continue;
       var srcSpec = _zwCssTrigStyle(el, 'timeline-trigger-source');
-      if (!srcSpec || srcSpec === 'none' || srcSpec === 'auto') continue;
+      if (!srcSpec) continue;
       matches.push(el);
     }
     var candidates = [];
@@ -823,13 +843,17 @@
     var srcSpec = _zwCssTrigStyle(source, 'timeline-trigger-source');
     var tl = null;
     try {
-      if (globalThis.ViewTimeline && !/^scroll\(/i.test(srcSpec)) {
+      if (srcSpec === 'none') {
+        tl = null;
+      } else if (srcSpec === 'auto') {
+        tl = (globalThis.document && globalThis.document.timeline) || null;
+      } else if (globalThis.ViewTimeline && !/^scroll\(/i.test(srcSpec)) {
         tl = new globalThis.ViewTimeline({ subject: source });
       } else if (globalThis.ScrollTimeline && /^scroll\(/i.test(srcSpec)) {
         tl = new globalThis.ScrollTimeline({ source: source });
       }
     } catch (_eCssTl) { tl = null; }
-    if (!tl) return;
+    if (!tl && srcSpec !== 'none') return;
     var actStart = _zwCssTrigFirstToken(_zwCssTrigStyle(source, 'timeline-trigger-activation-range-start'), 'normal');
     var actEnd = _zwCssTrigFirstToken(_zwCssTrigStyle(source, 'timeline-trigger-activation-range-end'), 'normal');
     var prevBind = _zwCssTrigTargets ? _zwCssTrigTargets.get(target) : null;
@@ -851,11 +875,20 @@
       var prePaused = false;
       try { prePaused = anim.playState === 'paused'; } catch (_eCssPre) {}
       try {
-        var trig = new TimelineTrigger([{
+        var rangeObj = {
           timeline: tl,
           activationRangeStart: actStart,
           activationRangeEnd: actEnd
-        }]);
+        };
+        if (srcSpec === 'none' || srcSpec === 'auto') {
+          rangeObj.zwSourceEl = source;
+          rangeObj.zwNoTrigger = (srcSpec === 'none');
+        }
+        var trig = new TimelineTrigger([rangeObj]);
+        if (rangeObj.zwSourceEl) {
+          trig._zwTlRanges[0].zwSourceEl = rangeObj.zwSourceEl;
+          trig._zwTlRanges[0].zwNoTrigger = !!rangeObj.zwNoTrigger;
+        }
         trig.addAnimation(anim, toks[1] || 'play-forwards', '');
         if (nowTripped && wasTripped && prePaused) {
           try { anim.pause(); anim.currentTime = 0; } catch (_eCssHold) {}

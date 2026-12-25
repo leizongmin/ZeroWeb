@@ -2429,6 +2429,15 @@ fn anchor_family_computed_to_css(style: &ComputedStyle, prop: &str) -> String {
 /// 空槽 → 初值 normal。
 fn timeline_trigger_computed_to_css(style: &ComputedStyle, font_size_px: f64) -> String {
     if style.timeline_trigger_name.is_empty()
+        && style.timeline_trigger_source.is_empty()
+        && style.timeline_trigger_activation_range_start.is_empty()
+        && style.timeline_trigger_activation_range_end.is_empty()
+        && style.timeline_trigger_active_range_start.is_empty()
+        && style.timeline_trigger_active_range_end.is_empty()
+    {
+        return "none".to_string();
+    }
+    if style.timeline_trigger_name.is_empty()
         || style.timeline_trigger_source.is_empty()
         || style.timeline_trigger_activation_range_start.is_empty()
         || style.timeline_trigger_activation_range_end.is_empty()
