@@ -232,4 +232,11 @@
 
   // P0 测试/诊断面
   globalThis.__jhdDoc = function () { return __doc; };
+
+  // 影子装载入口（RFC §5.5 迁移期并存形态）：host 快照 → JHD 树。
+  // 每次快照换代由 renderer 调用（apply_dom_snapshot_arm），页面仍用 shim document。
+  globalThis.__jhdBootstrapFromHost = function () {
+    if (typeof __zw_jhd_snapshot_html !== 'function') return null;
+    return __jhdBootstrap(__zw_jhd_snapshot_html());
+  };
 })();

@@ -22,6 +22,20 @@ pub fn kernel_script() -> &'static str {
     include_str!("kernel.js")
 }
 
+/// 注册 JHD host 桥回调：`__zw_jhd_snapshot_html()` 返回当前 DOM 快照文本
+/// （kernel `__jhdBootstrapFromHost` 的数据源——避免 JS 字面量大转义）。
+/// 与 `register_dom_callbacks` 同一 `dom_html` Arc（快照换代自动可见）。
+pub fn install_jhd_host_bridge(
+    sandbox: &mut dyn zero_script_sandbox::Sandbox,
+    dom_html: &std::sync::Arc<std::sync::Mutex<String>>,
+) {
+    let html = std::sync::Arc::clone(dom_html);
+    sandbox.register_callback(
+        "__zw_jhd_snapshot_html",
+        Box::new(move |_args| html.lock().unwrap_or_else(|e| e.into_inner()).clone()),
+    );
+}
+
 #[cfg(test)]
 #[cfg(test)]
 mod tests;
