@@ -309,6 +309,72 @@ impl SecurityContext {
         None
     }
 
+    /// object/embed（object-src）检查＋运行期 meta 政策并集（刀xo-objspv，
+    /// wptfyi-network object-src blocked 簇——主窗静态 object/embed settle 扫描
+    /// 臂专用；meta 政策并集语义同 [`Self::check_image_with_meta_policies`]：
+    /// 任一阻止即阻止，violation 取命中政策的命中指令）。
+    /// https://www.w3.org/TR/CSP3/#directive-object-src
+    pub fn check_object_with_meta_policies(
+        &self,
+        resolved_url: &str,
+        meta_policies: &[String],
+    ) -> Option<CspViolation> {
+        for (policy, original) in &self.enforced_csp {
+            if !policy.is_object_allowed(resolved_url, self.page_origin.as_ref()) {
+                return Some(CspViolation {
+                    effective_directive: policy.effective_object_directive().to_string(),
+                    blocked_uri: resolved_url.to_string(),
+                    original_policy: original.clone(),
+                });
+            }
+        }
+        let origin = self.page_origin.as_ref();
+        for raw in meta_policies {
+            if raw.is_empty() {
+                continue;
+            }
+            let policy = ContentSecurityPolicy::parse(raw);
+            if !policy.is_object_allowed(resolved_url, origin) {
+                return Some(CspViolation {
+                    effective_directive: policy.effective_object_directive().to_string(),
+                    blocked_uri: resolved_url.to_string(),
+                    original_policy: raw.clone(),
+                });
+            }
+        }
+        None
+    }
+
+    /// object/embed 空 URL 判定＋meta 政策并集（刀xo-objspv，Chromium 形——空
+    /// url 只被全拦形源列表拦，blockedURI 恒空串；判定语义见
+    /// [`ContentSecurityPolicy::object_empty_url_blocked_directive`]，政策并集
+    /// 语义同 [`Self::check_object_with_meta_policies`]）。
+    pub fn check_object_empty_url_with_meta_policies(&self, meta_policies: &[String]) -> Option<CspViolation> {
+        for (policy, original) in &self.enforced_csp {
+            if let Some(dir) = policy.object_empty_url_blocked_directive() {
+                return Some(CspViolation {
+                    effective_directive: dir.to_string(),
+                    blocked_uri: String::new(),
+                    original_policy: original.clone(),
+                });
+            }
+        }
+        for raw in meta_policies {
+            if raw.is_empty() {
+                continue;
+            }
+            let policy = ContentSecurityPolicy::parse(raw);
+            if let Some(dir) = policy.object_empty_url_blocked_directive() {
+                return Some(CspViolation {
+                    effective_directive: dir.to_string(),
+                    blocked_uri: String::new(),
+                    original_policy: raw.clone(),
+                });
+            }
+        }
+        None
+    }
+
     /// img-src report-only 判定（刀uir-imgro，wptfyi-network
     /// img-src-redirect-upgrade-reporting 簇——sidecar
     /// `Content-Security-Policy-Report-Only` 经 meta 转注入（runner 载荷通道），
