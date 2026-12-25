@@ -42237,7 +42237,15 @@
         // https://drafts.csswg.org/cssom/#serializing-css-values
         var _rpWant = _styleDeclName(name);
         if (!(_rpWant.charAt(0) === '-' && _rpWant.charAt(1) === '-')) {
-          _rpV = _zwNumCanon(_rpV);
+          // 刀k38442c：relative 色形（fn(from …)）读面跳过数字词元 canonical——
+          // RCS 声明值存面 raw（shim 色管线透传保原串），Chrome declared 回显
+          // 保通道表达式 token 原文（`calc(r * .3 …)` 的 `.3` 不补零；语料
+          // color-valid-relative-color `.3` 锚 strict 相等）。store-canonical
+          // 形（generic 写臂尾已填零）经此门零漂移（幂等既真）。gradient
+          // from 形同门（存面已 canonical，读面跳过无观测差）。
+          // https://drafts.csswg.org/css-color-5/#relative-colors
+          var _rpRel = /^[a-z-]+\(\s*from(\s|$)/i.test(_rpV.replace(/^\s+/, ''));
+          if (!_rpRel) _rpV = _zwNumCanon(_rpV);
           // 刀 STR-SER 读臂（cssom-1 §serializing CSS values）——url/单串/
           // counter-decimal/font-family 串化 canonical（_zwStrCanon 单源与写
           // 臂通用臂尾共用、双面幂等），driving: serialize-values 页 6 残 F
@@ -55464,7 +55472,11 @@ return e;
       // https://drafts.csswg.org/cssom/#serializing-css-values
       var _rlWant = _styleDeclName(name);
       if (!(_rlWant.charAt(0) === '-' && _rlWant.charAt(1) === '-')) {
-        _rlV = _zwNumCanon(_rlV);
+        // 刀k38442c：relative 色形读面跳过数字 canonical——同 readProp 臂门
+        //（RCS 声明回显保 token 原文，`.3` 不补零；store-canonical 形零漂移）。
+        // https://drafts.csswg.org/css-color-5/#relative-colors
+        var _rlRel = /^[a-z-]+\(\s*from(\s|$)/i.test(_rlV.replace(/^\s+/, ''));
+        if (!_rlRel) _rlV = _zwNumCanon(_rlV);
         // 刀 STR-SER 读臂（cssom-1 §serializing CSS values）——同 readProp
         // 站（_zwStrCanon 单源双面幂等，serialize-values 页 6 残 F driving）。
         _rlV = _zwStrCanon(_rlWant, _rlV);
