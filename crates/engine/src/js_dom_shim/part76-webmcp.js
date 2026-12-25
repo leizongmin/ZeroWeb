@@ -1,0 +1,1230 @@
+// part76-webmcp.js — W3C WebMCP (ModelContext / Tool / events / ToolSource)
+// https://webmachinelearning.github.io/webmcp/
+// https://github.com/webmachinelearning/webmcp/blob/main/docs/generalized-tool-calling.md
+
+(function () {
+  'use strict';
+  if (globalThis.__zwWebMcpInternal) return;
+  var _MAIN_ROOT = {};
+  var _docContexts = new WeakMap();
+  var _contextList = [];
+  var _tools = [];
+  var _nextToolId = 1;
+  var _pollStarted = false;
+  var _formStates = new WeakMap();
+
+  function _domErr(msg, name) {
+    var DE = globalThis.DOMException || DOMException;
+    if (typeof DE === 'function') return new DE(String(msg), String(name));
+    var e = new Error(String(msg));
+    e.name = String(name);
+    return e;
+  }
+  function _typeErr(msg) { return new (globalThis.TypeError || TypeError)(String(msg)); }
+  function _typeErrP(msg) { return Promise.reject(_typeErr(msg)); }
+  function _isObj(v) { return v !== null && (typeof v === 'object' || typeof v === 'function'); }
+  function _putSlot(obj, key, value) {
+    Object.defineProperty(obj, key, { value: value, writable: false, enumerable: false, configurable: false });
+  }
+  function _hasOwn(obj, key) {
+    if (!obj || (typeof obj !== 'object' && typeof obj !== 'function')) return false;
+    try { return Object.prototype.hasOwnProperty.call(obj, key); } catch (_e) { return false; }
+  }
+  function _setFnMeta(fn, name, length) {
+    try { Object.defineProperty(fn, 'name', { value: name, configurable: true }); } catch (_e1) {}
+    try { Object.defineProperty(fn, 'length', { value: length, configurable: true }); } catch (_e2) {}
+    return fn;
+  }
+  function _defGetter(proto, name, fn) {
+    _setFnMeta(fn, 'get ' + name, 0);
+    Object.defineProperty(proto, name, { get: fn, enumerable: true, configurable: true });
+  }
+  function _defSetter(proto, name, fn) {
+    _setFnMeta(fn, 'set ' + name, 1);
+    Object.defineProperty(proto, name, { set: fn, enumerable: true, configurable: true });
+  }
+  function _defAccessor(proto, name, get, set) {
+    _setFnMeta(get, 'get ' + name, 0);
+    _setFnMeta(set, 'set ' + name, 1);
+    Object.defineProperty(proto, name, { get: get, set: set, enumerable: true, configurable: true });
+  }
+  function _defMethod(proto, name, fn, length) {
+    _setFnMeta(fn, name, length);
+    Object.defineProperty(proto, name, { value: fn, writable: true, enumerable: true, configurable: true });
+  }
+  function _setProtoCtor(proto, ctor) {
+    try {
+      Object.defineProperty(proto, 'constructor', {
+        value: ctor, writable: true, enumerable: false, configurable: true
+      });
+    } catch (_ePc) {}
+  }
+  function _sealInterface(ctor, name, parentProto, parentCtor) {
+    if (parentProto) { try { Object.setPrototypeOf(ctor.prototype, parentProto); } catch (_e1) {} }
+    if (parentCtor) { try { Object.setPrototypeOf(ctor, parentCtor); } catch (_e2) {} }
+    Object.defineProperty(ctor, 'prototype', { value: ctor.prototype, writable: false, enumerable: false, configurable: false });
+    try { Object.defineProperty(ctor, 'name', { value: name, configurable: true }); } catch (_e3) {}
+    if (typeof Symbol === 'function' && Symbol.toStringTag) {
+      try {
+        Object.defineProperty(ctor.prototype, Symbol.toStringTag, {
+          value: name, writable: false, enumerable: false, configurable: true
+        });
+      } catch (_e4) {}
+    }
+  }
+  function _toUSVString(v) {
+    var s = String(v);
+    var out = '';
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if (c >= 0xD800 && c <= 0xDBFF) {
+        if (i + 1 < s.length) {
+          var d = s.charCodeAt(i + 1);
+          if (d >= 0xDC00 && d <= 0xDFFF) { out += s.charAt(i) + s.charAt(i + 1); i++; continue; }
+        }
+        out += '\uFFFD';
+      } else if (c >= 0xDC00 && c <= 0xDFFF) {
+        out += '\uFFFD';
+      } else {
+        out += s.charAt(i);
+      }
+    }
+    return out;
+  }
+  function _winOfDoc(doc) {
+    if (!doc) return null;
+    try {
+      if (doc === globalThis.document) return globalThis;
+      var dv = doc.defaultView;
+      if (dv) return dv;
+    } catch (_eW) {}
+    return null;
+  }
+  function _isActiveDoc(doc) {
+    if (!doc) return false;
+    if (doc === globalThis.document) return true;
+    var win = null;
+    try { win = doc.defaultView; } catch (_eDv) {}
+    if (!win) return false;
+    try { if (win.closed === true) return false; } catch (_eCl) {}
+    try {
+      if (typeof globalThis.__zwFrameInactive === 'function' && globalThis.__zwFrameInactive(win)) return false;
+    } catch (_eFi) {}
+    return true;
+  }
+  function _docHref(doc) {
+    try { if (doc && doc._zwURL) return String(doc._zwURL); } catch (_eU) {}
+    try {
+      var win = _winOfDoc(doc);
+      if (win && win.location && win.location.href) return String(win.location.href);
+    } catch (_eL) {}
+    try { if (globalThis.location && globalThis.location.href) return String(globalThis.location.href); } catch (_eL2) {}
+    return 'https://wpt.test/';
+  }
+  function _docOrigin(doc) {
+    try {
+      var win = _winOfDoc(doc);
+      if (win && win !== globalThis) {
+        try { if (typeof win.origin === 'string') return win.origin; } catch (_eWo) {}
+        try {
+          if (win.location && typeof win.location.origin === 'string') return String(win.location.origin);
+        } catch (_eLo) {}
+      }
+    } catch (_eW) {}
+    try {
+      var href = _docHref(doc);
+      return new URL(href, 'https://wpt.test/').origin;
+    } catch (_eU) {}
+    return 'null';
+  }
+  function _treeRootOfDoc(doc) {
+    var win = _winOfDoc(doc);
+    if (!win || win === globalThis) return _MAIN_ROOT;
+    var opener = null;
+    try { opener = win.opener; } catch (_eOp) {}
+    if (opener != null) {
+      // Auxiliary popup: its own browsing context tree root (opener boundary).
+      return win;
+    }
+    return _MAIN_ROOT;
+  }
+  function _activeDocForCtx() {
+    try { if (globalThis.__zwActiveIframeDoc) return globalThis.__zwActiveIframeDoc; } catch (_eA) {}
+    try { return globalThis.document || null; } catch (_eB) { return null; }
+  }
+  function _activeWinForCtx() {
+    try { if (globalThis.__zwActiveIframeWin) return globalThis.__zwActiveIframeWin; } catch (_eA) {}
+    return globalThis;
+  }
+
+  // ── trusted events ─────────────────────────────────────────────────────
+  function _makeToolEventProto(ctor, name) {
+    ctor.prototype = Object.create(globalThis.Event ? globalThis.Event.prototype : Object.prototype);
+    _setProtoCtor(ctor.prototype, ctor);
+    _sealInterface(ctor, name,
+      globalThis.Event ? globalThis.Event.prototype : Object.prototype,
+      globalThis.Event || null);
+  }
+  function ToolActivatedEvent(type, init) {
+    if (!(this instanceof ToolActivatedEvent)) {
+      throw _typeErr("Failed to construct 'ToolActivatedEvent': Please use the 'new' operator.");
+    }
+    if (arguments.length < 1) {
+      throw _typeErr("Failed to construct 'ToolActivatedEvent': 1 argument required, but only 0 present.");
+    }
+    var evInit = (init === undefined || init === null) ? {} : Object(init);
+    if (typeof evInit !== 'object') throw _typeErr('Invalid event init');
+    var ev = new globalThis.Event(String(type), {
+      bubbles: !!evInit.bubbles, cancelable: !!evInit.cancelable, composed: !!evInit.composed,
+      __zwTrusted: evInit.__zwTrusted === true
+    });
+    Object.setPrototypeOf(ev, ToolActivatedEvent.prototype);
+    if (evInit.__zwTrusted === true) { try { ev._zwUaDispatch = true; } catch (_eTrA) {} }
+    _putSlot(ev, '_zwToolName', evInit.toolName === undefined ? '' : String(evInit.toolName));
+    return ev;
+  }
+  _makeToolEventProto(ToolActivatedEvent, 'ToolActivatedEvent');
+  _setFnMeta(ToolActivatedEvent, 'ToolActivatedEvent', 1);
+  _defGetter(ToolActivatedEvent.prototype, 'toolName', function () {
+    if (!this || !(this instanceof ToolActivatedEvent)) throw _typeErr('Illegal invocation');
+    return this._zwToolName;
+  });
+  function ToolCancelEvent(type, init) {
+    if (!(this instanceof ToolCancelEvent)) {
+      throw _typeErr("Failed to construct 'ToolCancelEvent': Please use the 'new' operator.");
+    }
+    if (arguments.length < 1) {
+      throw _typeErr("Failed to construct 'ToolCancelEvent': 1 argument required, but only 0 present.");
+    }
+    var evInit = (init === undefined || init === null) ? {} : Object(init);
+    var ev = new globalThis.Event(String(type), {
+      bubbles: !!evInit.bubbles, cancelable: !!evInit.cancelable, composed: !!evInit.composed,
+      __zwTrusted: evInit.__zwTrusted === true
+    });
+    Object.setPrototypeOf(ev, ToolCancelEvent.prototype);
+    if (evInit.__zwTrusted === true) { try { ev._zwUaDispatch = true; } catch (_eTrC) {} }
+    _putSlot(ev, '_zwToolName', evInit.toolName === undefined ? '' : String(evInit.toolName));
+    return ev;
+  }
+  _makeToolEventProto(ToolCancelEvent, 'ToolCancelEvent');
+  _setFnMeta(ToolCancelEvent, 'ToolCancelEvent', 1);
+  _defGetter(ToolCancelEvent.prototype, 'toolName', function () {
+    if (!this || !(this instanceof ToolCancelEvent)) throw _typeErr('Illegal invocation');
+    return this._zwToolName;
+  });
+  if (typeof queueMicrotask === 'function') {
+    queueMicrotask(function () {
+      try {
+        var Ev = globalThis.Event;
+        if (typeof Ev === 'function') {
+          [ToolActivatedEvent, ToolCancelEvent].forEach(function (c) {
+            try {
+              if (Object.getPrototypeOf(c) !== Ev) Object.setPrototypeOf(c, Ev);
+            } catch (_eEc) {}
+            try {
+              if (Ev.prototype && Object.getPrototypeOf(c.prototype) !== Ev.prototype) {
+                Object.setPrototypeOf(c.prototype, Ev.prototype);
+              }
+            } catch (_eEp) {}
+            try { _setProtoCtor(c.prototype, c); } catch (_eEcp) {}
+          });
+        }
+      } catch (_eEvRel) {}
+    });
+  }
+
+  // ── ModelContext ───────────────────────────────────────────────────────
+  function ModelContext() {
+    throw _typeErr("Failed to construct 'ModelContext': Illegal constructor.");
+  }
+  ModelContext.prototype = Object.create(globalThis.EventTarget ? globalThis.EventTarget.prototype : Object.prototype);
+  _setProtoCtor(ModelContext.prototype, ModelContext);
+  _sealInterface(ModelContext, 'ModelContext', globalThis.EventTarget ? globalThis.EventTarget.prototype : Object.prototype, globalThis.EventTarget || null);
+  if (typeof queueMicrotask === 'function') {
+    queueMicrotask(function () {
+      try {
+        if (globalThis.EventTarget && typeof globalThis.EventTarget === 'function') {
+          Object.setPrototypeOf(ModelContext, globalThis.EventTarget);
+          if (globalThis.EventTarget.prototype && Object.getPrototypeOf(ModelContext.prototype) !== globalThis.EventTarget.prototype) {
+            Object.setPrototypeOf(ModelContext.prototype, globalThis.EventTarget.prototype);
+          }
+        }
+      } catch (_eMcRelink) {}
+    });
+  }
+  _defAccessor(ModelContext.prototype, 'ontoolchange',
+    function () { _ctxBrand(this); var h = this._zwOnToolchange; return (typeof h === 'function') ? h : null; },
+    function (fn) { _ctxBrand(this); this._zwOnToolchange = (typeof fn === 'function') ? fn : null; });
+  _defAccessor(ModelContext.prototype, 'ontoolactivated',
+    function () { _ctxBrand(this); var h = this._zwOnToolactivated; return (typeof h === 'function') ? h : null; },
+    function (fn) { _ctxBrand(this); this._zwOnToolactivated = (typeof fn === 'function') ? fn : null; });
+  _defAccessor(ModelContext.prototype, 'ontoolcancel',
+    function () { _ctxBrand(this); var h = this._zwOnToolcancel; return (typeof h === 'function') ? h : null; },
+    function (fn) { _ctxBrand(this); this._zwOnToolcancel = (typeof fn === 'function') ? fn : null; });
+
+  function _ctxBrand(ctx) {
+    if (!ctx || !_hasOwn(ctx, '_zwContextState')) throw _typeErr('Illegal invocation');
+    return ctx._zwContextState;
+  }
+  function _makeContext(doc) {
+    var ctx = Object.create(ModelContext.prototype);
+    ctx._et_listeners = {};
+    _putSlot(ctx, '_zwContextState', {
+      doc: doc,
+      root: _treeRootOfDoc(doc),
+      onToolchange: null, onToolactivated: null, onToolcancel: null,
+      pendingWait: null
+    });
+    ctx._zwOnToolchange = null;
+    ctx._zwOnToolactivated = null;
+    ctx._zwOnToolcancel = null;
+    return ctx;
+  }
+  function _contextForDoc(doc) {
+    if (!doc) return null;
+    var existing = _docContexts.get(doc);
+    if (existing) return existing;
+    var ctx = _makeContext(doc);
+    _docContexts.set(doc, ctx);
+    _contextList.push({ doc: doc, ctx: ctx, root: _treeRootOfDoc(doc) });
+    // Expose toolManager alias on frame/aux windows for legacy ToolSource tests.
+    try {
+      var win = _winOfDoc(doc);
+      if (win && win !== globalThis) {
+        if (!('toolManager' in win)) {
+          Object.defineProperty(win, 'toolManager', {
+            configurable: true, enumerable: true,
+            get: function () { return ctx; }
+          });
+        }
+        try { if (!('ToolSource' in win)) win.ToolSource = ToolSource; } catch (_eTs) {}
+        try { if (!('ToolManager' in win)) win.ToolManager = ModelContext; } catch (_eTmc) {}
+      }
+    } catch (_eTm) {}
+    _startPolling();
+    return ctx;
+  }
+  function _docOfContext(ctx) {
+    return _ctxBrand(ctx).doc;
+  }
+  function _ctxActive(ctx) {
+    return _isActiveDoc(_ctxBrand(ctx).doc);
+  }
+  function _ctxsInRoot(root) {
+    var out = [];
+    for (var i = 0; i < _contextList.length; i++) {
+      var c = _contextList[i];
+      if (c.root === root) out.push(c.ctx);
+    }
+    return out;
+  }
+  function _notifyToolChange(ctx, record) {
+    var st = _ctxBrand(ctx);
+    var ev = new globalThis.Event('toolchange', { __zwTrusted: true });
+    var list = _ctxsInRoot(st.root);
+    if (list.indexOf(ctx) < 0) list.unshift(ctx);
+    for (var i = 0; i < list.length; i++) {
+      var c = list[i];
+      var visible = c === ctx;
+      if (!visible && record) {
+        var cDoc = _ctxBrand(c).doc;
+        if (_isActiveDoc(cDoc)) {
+          var cOrigin = _docOrigin(cDoc);
+          visible = (record.origin === cOrigin) || (record.exposedTo && record.exposedTo.indexOf(cOrigin) >= 0);
+        }
+      }
+      if (!visible) continue;
+      try { c.dispatchEvent(ev); } catch (_eD) {}
+    }
+  }
+  function _originAllowedAsExposed(origin, registeringOrigin) {
+    var s = _toUSVString(origin);
+    if (s === 'null') return false;
+    var u;
+    try { u = new URL(s); } catch (_e) { return false; }
+    if (u.origin !== s) return false;
+    if (u.protocol === 'https:') return true;
+    if (u.protocol === 'http:') {
+      var h = u.hostname.toLowerCase();
+      return h === 'localhost' || h === '127.0.0.1' || h === '[::1]' || h === '::1';
+    }
+    return false;
+  }
+  function _validateExposedTo(list) {
+    var out = [];
+    if (list === undefined) return out;
+    var arr = Array.isArray(list) ? list : Array.from(list);
+    for (var i = 0; i < arr.length; i++) {
+      var s = _toUSVString(arr[i]);
+      if (!_originAllowedAsExposed(s)) throw _domErr('Invalid origin in exposedTo: ' + s, 'SecurityError');
+      out.push(s);
+    }
+    return out;
+  }
+  function _validateFromOrigins(list) {
+    var out = [];
+    if (list === undefined) return out;
+    var arr = Array.isArray(list) ? list : Array.from(list);
+    for (var i = 0; i < arr.length; i++) {
+      var s = _toUSVString(arr[i]);
+      if (!_originAllowedAsExposed(s)) throw _domErr('Invalid origin in fromOrigins: ' + s, 'SecurityError');
+      out.push(s);
+    }
+    return out;
+  }
+  function _serializeJsonObject(v, label) {
+    if (typeof v === 'bigint' || typeof v === 'symbol') throw _typeErr(label + ' is not serializable');
+    var json;
+    try { json = JSON.stringify(v); } catch (_e) { throw _typeErr(label + ' is not serializable'); }
+    if (json === undefined) throw _typeErr(label + ' serialization is undefined');
+    var parsed;
+    try { parsed = JSON.parse(json); } catch (_e2) { throw _typeErr(label + ' is not valid JSON'); }
+    if (parsed === null || typeof parsed !== 'object') throw _typeErr(label + ' must serialize to an object');
+    return parsed;
+  }
+  function _validateToolName(name) {
+    if (typeof name !== 'string' || !/^[A-Za-z0-9._-]{1,128}$/.test(name)) {
+      throw _domErr("Invalid tool name '" + String(name) + "'.", 'InvalidStateError');
+    }
+  }
+  function _validateToolDescription(desc) {
+    if (typeof desc !== 'string' || /^[\t\n\f\r ]*$/.test(desc)) {
+      throw _domErr('Tool description must be non-empty.', 'InvalidStateError');
+    }
+  }
+  function _normalizeAnnotations(raw) {
+    if (raw === undefined || raw === null) return null;
+    if (!_isObj(raw)) throw _typeErr('annotations must be an object');
+    return {
+      readOnlyHint: !!raw.readOnlyHint,
+      untrustedContentHint: !!raw.untrustedContentHint,
+      consequentialHint: !!raw.consequentialHint,
+      debugging: !!raw.debugging
+    };
+  }
+  function _normalizeToolDictionary(tool) {
+    if (!_isObj(tool)) throw _typeErr('tool must be an object');
+    var src = tool;
+    var nlp = (tool.naturalLanguageProperties && _isObj(tool.naturalLanguageProperties))
+      ? tool.naturalLanguageProperties : null;
+    var name = tool.name === undefined ? undefined : String(tool.name);
+    if (name === undefined) throw _typeErr('ModelContextTool.name is required');
+    var descRaw = tool.description;
+    if (descRaw === undefined && nlp && nlp.description !== undefined) descRaw = nlp.description;
+    if (descRaw === undefined) throw _typeErr('ModelContextTool.description is required');
+    var desc = String(descRaw);
+    var execute = tool.execute;
+    if (typeof execute !== 'function') throw _typeErr('ModelContextTool.execute is required and must be a function');
+    var title = tool.title === undefined ? '' : _toUSVString(tool.title);
+    var inSchemaRaw = tool.inputSchema;
+    if (inSchemaRaw === undefined && nlp && nlp.inputSchema !== undefined) inSchemaRaw = nlp.inputSchema;
+    if (inSchemaRaw !== undefined && !_isObj(inSchemaRaw)) throw _typeErr('inputSchema must be an object');
+    var outSchemaRaw = tool.outputSchema;
+    if (outSchemaRaw === undefined && nlp && nlp.outputSchema !== undefined) outSchemaRaw = nlp.outputSchema;
+    if (outSchemaRaw !== undefined && !_isObj(outSchemaRaw)) throw _typeErr('outputSchema must be an object');
+    // WebIDL dictionary conversion order: name/description validity then schema
+    // serialization (tests expect schema TypeError before aborted signal).
+    var inputSchema = inSchemaRaw === undefined ? null : _serializeJsonObject(inSchemaRaw, 'inputSchema');
+    var outputSchema = outSchemaRaw === undefined ? null : _serializeJsonObject(outSchemaRaw, 'outputSchema');
+    var annotations = _normalizeAnnotations(tool.annotations);
+    return {
+      name: name, description: desc, title: title,
+      inputSchema: inputSchema, outputSchema: outputSchema,
+      annotations: annotations, execute: execute
+    };
+  }
+  function _findDuplicateTool(root, name) {
+    for (var i = 0; i < _tools.length; i++) {
+      var r = _tools[i];
+      if (r.active && r.root === root && r.name === name) return r;
+    }
+    return null;
+  }
+  function _unregisterRecord(record, notify) {
+    if (!record || !record.active) return false;
+    record.active = false;
+    if (record.signal && record.abortHandler) {
+      try { record.signal.removeEventListener('abort', record.abortHandler); } catch (_eR) {}
+    }
+    if (notify) {
+      try { _notifyToolChange(_contextForDoc(record.ownerDoc), record); } catch (_eN) {}
+    }
+    return true;
+  }
+  function _registerToolCore(ctx, tool, options) {
+    var st = _ctxBrand(ctx);
+    var doc = st.doc;
+    // Dictionary/argument conversions run synchronously; errors are returned as
+    // rejected promises by the public method wrapper.
+    var norm = _normalizeToolDictionary(tool);
+    var opts = (options === undefined || options === null) ? {} : Object(options);
+    if (typeof opts !== 'object') throw _typeErr('options must be an object');
+    var signal = opts.signal;
+    if (signal !== undefined && !(signal instanceof globalThis.AbortSignal)) {
+      throw _typeErr('options.signal must be an AbortSignal');
+    }
+    _validateToolName(norm.name);
+    _validateToolDescription(norm.description);
+    if (signal && signal.aborted) return { rejectWith: signal.reason };
+    var exposedTo = _validateExposedTo(opts.exposedTo);
+    if (_findDuplicateTool(st.root, norm.name)) {
+      throw _domErr("A tool named '" + norm.name + "' is already registered.", 'InvalidStateError');
+    }
+    var docOrigin = _docOrigin(doc);
+    var win = _winOfDoc(doc);
+    var record = {
+      id: _nextToolId++,
+      name: norm.name, title: norm.title, description: norm.description,
+      inputSchema: norm.inputSchema, outputSchema: norm.outputSchema,
+      annotations: norm.annotations, execute: norm.execute,
+      exposedTo: exposedTo, root: st.root, ownerDoc: doc, ownerCtx: ctx,
+      ownerWin: win, origin: docOrigin, active: true, declarative: false,
+      form: null, signal: signal || null, abortHandler: null
+    };
+    _tools.push(record);
+    var resolvePromise, rejectPromise;
+    var promise = new Promise(function (res, rej) { resolvePromise = res; rejectPromise = rej; });
+    var settled = false;
+    if (signal) {
+      record.abortHandler = function () {
+        // Abort during pending registration or after activation: unregister and
+        // settle with the signal's reason.
+        _unregisterRecord(record, true);
+        if (!settled) { settled = true; rejectPromise(signal.reason); }
+      };
+      try { signal.addEventListener('abort', record.abortHandler, { once: true }); } catch (_eA) {}
+      if (signal.aborted) {
+        _unregisterRecord(record, true);
+        return { promise: Promise.reject(signal.reason) };
+      }
+    }
+    try { _notifyToolChange(ctx, record); } catch (_eNt) {}
+    // Resolve asynchronously after the toolchange event dispatch.
+    Promise.resolve().then(function () {
+      if (!settled) { settled = true; resolvePromise(undefined); }
+    });
+    return { promise: promise };
+  }
+  _defMethod(ModelContext.prototype, 'registerTool', function registerTool(tool, options) {
+    try { _ctxBrand(this); } catch (e) { return Promise.reject(e); }
+    if (arguments.length < 1) return _typeErrP("Failed to execute 'registerTool' on 'ModelContext': 1 argument required, but only 0 present.");
+    if (!_ctxActive(this)) return Promise.reject(_domErr('The document is not fully active.', 'InvalidStateError'));
+    try {
+      var res = _registerToolCore(this, tool, options);
+      if (res && res.rejectWith !== undefined) return Promise.reject(res.rejectWith);
+      if (res && res.promise) return res.promise;
+    } catch (e) {
+      return Promise.reject(e);
+    }
+    return Promise.resolve(undefined);
+  }, 1);
+
+  function _toolVisibleTo(ctx, record, fromOrigins) {
+    if (!record.active) return false;
+    var st = _ctxBrand(ctx);
+    if (record.root !== st.root) return false;
+    if (!_isActiveDoc(record.ownerDoc)) return false;
+    var callerOrigin = _docOrigin(st.doc);
+    if (record.origin === callerOrigin) return true;
+    if (record.exposedTo.indexOf(callerOrigin) < 0) return false;
+    for (var i = 0; i < fromOrigins.length; i++) {
+      if (fromOrigins[i] === record.origin) return true;
+    }
+    return false;
+  }
+  function _recordForTool(tool) {
+    if (!tool || !(tool instanceof Tool)) throw _typeErr('Argument is not a Tool');
+    var st = tool._zwToolState;
+    return st ? st.record : null;
+  }
+  function _makeToolView(record) {
+    var tool = Object.create(Tool.prototype);
+    _putSlot(tool, '_zwToolState', { record: record });
+    return tool;
+  }
+  function _collectTools(ctx, options) {
+    var st = _ctxBrand(ctx);
+    var opts = (options === undefined || options === null) ? {} : Object(options);
+    var fromOrigins = _validateFromOrigins(opts.fromOrigins);
+    _pollDeclarativeForms();
+    var list = [];
+    for (var i = 0; i < _tools.length; i++) {
+      var r = _tools[i];
+      if (_toolVisibleTo(ctx, r, fromOrigins)) list.push(r);
+    }
+    list.sort(function (a, b) { return a.name < b.name ? -1 : (a.name > b.name ? 1 : 0); });
+    var out = [];
+    for (var j = 0; j < list.length; j++) out.push(_makeToolView(list[j]));
+    return out;
+  }
+  _defMethod(ModelContext.prototype, 'getTools', function getTools(options) {
+    try { _ctxBrand(this); } catch (e) { return Promise.reject(e); }
+    if (!_ctxActive(this)) return Promise.reject(_domErr('The document is not fully active.', 'InvalidStateError'));
+    try {
+      var out = _collectTools(this, options);
+      return Promise.resolve(out);
+    } catch (e) { return Promise.reject(e); }
+  }, 0);
+  _defMethod(ModelContext.prototype, 'waitForToolsUntil', function waitForToolsUntil(promise) {
+    _ctxBrand(this);
+    if (arguments.length < 1) {
+      throw _typeErr("Failed to execute 'waitForToolsUntil' on 'ModelContext': 1 argument required, but only 0 present.");
+    }
+    if (!_ctxActive(this)) throw _domErr('The document is not fully active.', 'InvalidStateError');
+    var p = Promise.resolve(promise);
+    _ctxBrand(this).pendingWait = p;
+    return undefined;
+  }, 1);
+
+  function _jsonSerializeInput(v) {
+    if (!_isObj(v)) throw _typeErr('inputObject must be an object');
+    if (typeof v === 'bigint' || typeof v === 'symbol') throw _typeErr('inputObject is not serializable');
+    var json;
+    try { json = JSON.stringify(v); } catch (_e) { throw _typeErr('inputObject is not serializable'); }
+    if (json === undefined) throw _typeErr('inputObject serialization is undefined');
+    var parsed;
+    try { parsed = JSON.parse(json); } catch (_e2) { throw _typeErr('inputObject is not valid JSON'); }
+    if (parsed === null || typeof parsed !== 'object') throw _typeErr('inputObject must serialize to an object');
+    return parsed;
+  }
+  function _serializeToolResult(value) {
+    if (typeof value === 'string') return value;
+    if (value === undefined) return '';
+    if (typeof value === 'symbol' || typeof value === 'bigint' || typeof value === 'function') {
+      throw _domErr('Tool result cannot be serialized.', 'OperationError');
+    }
+    var json;
+    try { json = JSON.stringify(value); } catch (_e) { throw _domErr('Tool result cannot be serialized.', 'OperationError'); }
+    if (json === undefined) throw _domErr('Tool result cannot be serialized.', 'OperationError');
+    return json;
+  }
+  function _dispatchToolEvent(ctx, type, toolName) {
+    _ctxBrand(ctx);
+    var ev = (type === 'toolactivated')
+      ? new ToolActivatedEvent(type, { toolName: toolName, __zwTrusted: true })
+      : new ToolCancelEvent(type, { toolName: toolName, __zwTrusted: true });
+    try { ctx.dispatchEvent(ev); } catch (_eDbgEv) {}
+  }
+  function _executeRecord(ctx, record, inputObj, options, isModelExecute, callerRoot) {
+    var st = _ctxBrand(ctx);
+    if (!record || !record.active) return Promise.reject(_domErr('Tool is not registered.', 'NotFoundError'));
+    if (!_isActiveDoc(record.ownerDoc)) return Promise.reject(_domErr('Tool target document is not active.', 'InvalidStateError'));
+    if (isModelExecute && record.root !== callerRoot) {
+      return Promise.reject(_domErr('Tool is not in the same frame tree.', 'InvalidStateError'));
+    }
+    var opts = (options === undefined || options === null) ? {} : Object(options);
+    if (typeof opts !== 'object') return _typeErrP('options must be an object');
+    var signal = opts.signal;
+    if (signal !== undefined && !(signal instanceof globalThis.AbortSignal)) {
+      return _typeErrP('options.signal must be an AbortSignal');
+    }
+    if (signal && signal.aborted) return Promise.reject(signal.reason);
+    if (record.declarative) return _executeDeclarative(ctx, record, inputObj, signal, isModelExecute);
+    var targetCtx = record.ownerCtx;
+    var execCtrl = null;
+    try { execCtrl = new globalThis.AbortController(); } catch (_eAc) {}
+    var targetSignal = execCtrl ? execCtrl.signal : undefined;
+    var resultFn;
+    try {
+      var ret = record.execute.call(undefined, inputObj, { signal: targetSignal });
+      resultFn = Promise.resolve(ret);
+    } catch (e) {
+      try { _dispatchToolEvent(targetCtx, 'toolactivated', record.name); } catch (_eEv) {}
+      return Promise.reject(_domErr('Tool execution failed.', 'OperationError'));
+    }
+    try { _dispatchToolEvent(targetCtx, 'toolactivated', record.name); } catch (_eEv2) {}
+    return new Promise(function (resolve, reject) {
+      var settled = false;
+      function onAbort() {
+        if (settled) return;
+        settled = true;
+        reject(signal.reason);
+        try {
+          globalThis.setTimeout(function () {
+            try { if (execCtrl) execCtrl.abort(); } catch (_eAb) {}
+            try { _dispatchToolEvent(targetCtx, 'toolcancel', record.name); } catch (_eC) {}
+          }, 0);
+        } catch (_eTo) {}
+      }
+      if (signal) {
+        try { signal.addEventListener('abort', onAbort, { once: true }); } catch (_eL) {}
+      }
+      function onResolve(value) {
+        if (settled) return;
+        settled = true;
+        if (signal) { try { signal.removeEventListener('abort', onAbort); } catch (_eR) {} }
+        try { resolve(_serializeToolResult(value)); }
+        catch (e) { reject(e); }
+      }
+      function onReject(_err) {
+        if (settled) return;
+        settled = true;
+        if (signal) { try { signal.removeEventListener('abort', onAbort); } catch (_eR2) {} }
+        reject(_domErr('Tool execution failed.', 'OperationError'));
+      }
+      resultFn.then(onResolve, onReject);
+    });
+  }
+  _defMethod(ModelContext.prototype, 'executeTool', function executeTool(tool, inputObject, options) {
+    try { _ctxBrand(this); } catch (e) { return Promise.reject(e); }
+    if (arguments.length < 1) return _typeErrP("Failed to execute 'executeTool' on 'ModelContext': 1 argument required, but only 0 present.");
+    if (!_ctxActive(this)) return Promise.reject(_domErr('The document is not fully active.', 'InvalidStateError'));
+    var record;
+    try { record = _recordForTool(tool); } catch (e) { return Promise.reject(e); }
+    if (!record) return _typeErrP('tool must be a Tool');
+    var input;
+    try {
+      input = (arguments.length < 2 || inputObject === undefined) ? {} : _jsonSerializeInput(inputObject);
+    } catch (e) { return Promise.reject(e); }
+    var root = _ctxBrand(this).root;
+    try {
+      return _executeRecord(this, record, input, options, true, root);
+    } catch (e) { return Promise.reject(e); }
+  }, 1);
+
+  // ── Tool ───────────────────────────────────────────────────────────────
+  function Tool() {
+    throw _typeErr("Failed to construct 'Tool': Illegal constructor.");
+  }
+  Tool.prototype = Object.create(Object.prototype);
+  _setProtoCtor(Tool.prototype, Tool);
+  _sealInterface(Tool, 'Tool');
+  function _toolField(name) {
+    return function () {
+      if (!this || !this._zwToolState) throw _typeErr('Illegal invocation');
+      var r = this._zwToolState.record;
+      if (name === 'source') {
+        if (r.declarative) return null;
+        if (!r.active || !_isActiveDoc(r.ownerDoc)) return null;
+        var cur = _winOfDoc(r.ownerDoc);
+        if (cur && r.ownerWin && cur !== r.ownerWin) return null;
+        return r.ownerWin || null;
+      }
+      if (name === 'origin') return r.origin;
+      if (name === 'annotations') {
+        if (r.annotations === null) return null;
+        return {
+          readOnlyHint: r.annotations.readOnlyHint,
+          untrustedContentHint: r.annotations.untrustedContentHint,
+          consequentialHint: r.annotations.consequentialHint,
+          debugging: r.annotations.debugging
+        };
+      }
+      if (name === 'inputSchema' || name === 'outputSchema') {
+        if (r[name] === null) return null;
+        return _serializeJsonObject(r[name], name);
+      }
+      return r[name];
+    };
+  }
+  ['name', 'title', 'description', 'inputSchema', 'outputSchema', 'source', 'origin', 'annotations']
+    .forEach(function (n) { _defGetter(Tool.prototype, n, _toolField(n)); });
+  _defMethod(Tool.prototype, 'execute', function execute(inputObject, options) {
+    var record;
+    try { record = _recordForTool(this); } catch (e) { return Promise.reject(e); }
+    if (!record) return _typeErrP('tool must be a Tool');
+    var input;
+    try {
+      input = (arguments.length < 1 || inputObject === undefined) ? {} : _jsonSerializeInput(inputObject);
+    } catch (e) { return Promise.reject(e); }
+    try {
+      var ownerCtx = _contextForDoc(record.ownerDoc);
+      return _executeRecord(ownerCtx, record, input, options, false, _ctxBrand(ownerCtx).root);
+    } catch (e2) { return Promise.reject(e2); }
+  }, 0);
+  _defMethod(Tool.prototype, 'executeTool', Tool.prototype.execute, 0);
+
+  // ── Document.modelContext ──────────────────────────────────────────────
+  function _modelContextGetter() {
+    if (!this || typeof this !== 'object' || this.nodeType !== 9 || typeof this.querySelectorAll !== 'function') {
+      throw _typeErr('Illegal invocation');
+    }
+    return _contextForDoc(this);
+  }
+  _setFnMeta(_modelContextGetter, 'get modelContext', 0);
+  (function () {
+    var protos = [];
+    try { if (globalThis.Document && globalThis.Document.prototype) protos.push(globalThis.Document.prototype); } catch (_eD) {}
+    try {
+      var p = Object.getPrototypeOf(globalThis.document);
+      if (p && protos.indexOf(p) < 0) protos.push(p);
+    } catch (_eDP) {}
+    for (var i = 0; i < protos.length; i++) {
+      try {
+        Object.defineProperty(protos[i], 'modelContext', {
+          get: _modelContextGetter, enumerable: true, configurable: true
+        });
+      } catch (_eDef) {}
+    }
+  })();
+
+  // ── Declarative forms ──────────────────────────────────────────────────
+  function _attr(el, name) {
+    try { return el.getAttribute(name); } catch (_e) { return null; }
+  }
+  function _controlSchema(control) {
+    var tag = '';
+    try { tag = String(control.tagName || '').toUpperCase(); } catch (_eT) {}
+    var type = '';
+    try { type = String(control.type || '').toLowerCase(); } catch (_eTy) {}
+    var def = null;
+    if (tag === 'SELECT') {
+      def = { type: 'string', enum: [] };
+      try {
+        var opts = control.options || control.querySelectorAll('option');
+        for (var i = 0; i < opts.length; i++) def.enum.push(String(opts[i].value));
+      } catch (_eO) {}
+    } else if (tag === 'TEXTAREA') {
+      def = { type: 'string' };
+    } else if (tag === 'INPUT') {
+      if (type === 'number' || type === 'range') def = { type: 'number', multipleOf: 1 };
+      else if (type === 'checkbox') def = { type: 'boolean' };
+      else if (type === 'radio') def = { type: 'string' };
+      else if (type === 'hidden' || type === 'button' || type === 'submit' || type === 'reset' || type === 'file') return null;
+      else def = { type: 'string' };
+      try {
+        if (control.pattern) def.pattern = String(control.pattern);
+        if (control.min !== '' && control.min != null && def.type === 'number') def.minimum = Number(control.min);
+        if (control.max !== '' && control.max != null && def.type === 'number') def.maximum = Number(control.max);
+      } catch (_eP) {}
+    } else return null;
+    var desc = _attr(control, 'toolparamdescription');
+    if (desc !== null && desc !== '') def.description = String(desc);
+    return def;
+  }
+  function _formSchema(form) {
+    var props = {};
+    var required = [];
+    var controls;
+    try { controls = form.querySelectorAll('input,textarea,select'); } catch (_eQ) { controls = []; }
+    for (var i = 0; i < controls.length; i++) {
+      var c = controls[i];
+      var name = '';
+      try { name = String(c.getAttribute('name') || ''); } catch (_eN) {}
+      if (!name) continue;
+      var def = _controlSchema(c);
+      if (!def) continue;
+      props[name] = def;
+      var req = false;
+      try { req = !!c.required; } catch (_eR) {}
+      if (req) required.push(name);
+    }
+    var schema = { type: 'object', properties: props };
+    if (required.length) schema.required = required;
+    return schema;
+  }
+  function _formSignature(form) {
+    try {
+      var attrs = ['toolname', 'tooldescription', 'tooltitle', 'toolautosubmit', 'toolparamdescription'];
+      var out = [];
+      for (var i = 0; i < attrs.length; i++) out.push(String(_attr(form, attrs[i]) || ''));
+      var controls = form.querySelectorAll('input,textarea,select');
+      for (var j = 0; j < controls.length; j++) {
+        var c = controls[j];
+        out.push(String(c.tagName || '') + '|' + String(c.getAttribute('name') || '') + '|' +
+          String(c.type || '') + '|' + String(c.getAttribute('type') || '') + '|' +
+          String(!!c.required) + '|' + String(c.getAttribute('required') || '') + '|' +
+          String(c.getAttribute('toolparamdescription') || '') + '|' + String(c.getAttribute('pattern') || '') + '|' +
+          String(c.getAttribute('min') || '') + '|' + String(c.getAttribute('max') || '') + '|' +
+          String(!!c.multiple) + '|' + String(c.multiple || false) + '|' + String(c.value || ''));
+      }
+      return out.join('\u001e');
+    } catch (_eS) { return ''; }
+  }
+  function _syncDeclarativeDoc(ctx) {
+    var st = _ctxBrand(ctx);
+    var doc = st.doc;
+    if (!_isActiveDoc(doc)) return false;
+    var forms;
+    try { forms = doc.querySelectorAll('form[toolname]'); } catch (_eQ) { return false; }
+    var changed = false;
+    var changedRecord = null;
+    var seen = [];
+    for (var i = 0; i < forms.length; i++) {
+      var form = forms[i];
+      var connected = false;
+      try { connected = form.isConnected !== false && (!doc.documentElement || doc.documentElement.contains(form)); } catch (_eC) { connected = false; }
+      if (!connected) continue;
+      seen.push(form);
+      var sig = _formSignature(form);
+      var prev = _formStates.get(form);
+      if (prev && prev.sig === sig) continue;
+      var oldRecord = prev && prev.record ? prev.record : null;
+      var oldActive = !!(oldRecord && oldRecord.active);
+      // Remove old record (don't notify until state settled).
+      if (oldRecord && oldRecord.active) _unregisterRecord(oldRecord, false);
+      var name = String(_attr(form, 'toolname') || '');
+      var desc = String(_attr(form, 'tooldescription') || '');
+      var titleRaw = _attr(form, 'tooltitle');
+      var title = titleRaw === null ? '' : _toUSVString(titleRaw);
+      var newRecord = null;
+      var valid = true;
+      try {
+        _validateToolName(name);
+        _validateToolDescription(desc);
+      } catch (_eVal) { valid = false; }
+      if (valid && _findDuplicateTool(st.root, name)) valid = false;
+      if (valid) {
+        newRecord = {
+          id: _nextToolId++, name: name, title: title, description: desc,
+          inputSchema: _formSchema(form), outputSchema: null,
+          annotations: null, execute: null, exposedTo: [],
+          root: st.root, ownerDoc: doc, ownerCtx: ctx, ownerWin: _winOfDoc(doc),
+          origin: _docOrigin(doc), active: true, declarative: true, form: form,
+          signal: null, abortHandler: null
+        };
+        _tools.push(newRecord);
+      }
+      _formStates.set(form, { sig: sig, record: newRecord });
+      if (oldActive || newRecord) changedRecord = newRecord || oldRecord;
+      if ((oldActive && !newRecord) || (!oldActive && newRecord) ||
+          (oldActive && newRecord && oldRecord !== newRecord)) {
+        changed = true;
+      }
+      if (oldActive && newRecord) changed = true;
+    }
+    // Remove states for forms no longer present/connected.
+    // We only track forms per doc via query; walk known tools to remove declarative
+    // records whose form is disconnected.
+    for (var t = 0; t < _tools.length; t++) {
+      var r = _tools[t];
+      if (!r.active || !r.declarative || r.ownerDoc !== doc) continue;
+      var still = false;
+      try { still = seen.indexOf(r.form) >= 0; } catch (_eI) {}
+      if (!still) {
+        _unregisterRecord(r, false);
+        _formStates.delete(r.form);
+        changed = true;
+        changedRecord = r;
+      }
+    }
+    if (changed) {
+      try { _notifyToolChange(ctx, changedRecord); } catch (_eN) {}
+    }
+    return changed;
+  }
+  function _pollDeclarativeForms() {
+    for (var i = 0; i < _contextList.length; i++) {
+      var c = _contextList[i];
+      if (!_isActiveDoc(c.doc)) continue;
+      try { _syncDeclarativeDoc(c.ctx); } catch (_eP) {}
+    }
+  }
+  function _startPolling() {
+    if (_pollStarted) return;
+    _pollStarted = true;
+    if (typeof globalThis.setTimeout !== 'function') return;
+    function tick() {
+      try { _pollDeclarativeForms(); } catch (_eT) {}
+      try { globalThis.setTimeout(tick, 15); } catch (_eT2) {}
+    }
+    try { globalThis.setTimeout(tick, 0); } catch (_eS) {}
+  }
+  function _dispatchSubmitEvent(form) {
+    var button = null;
+    try { button = form.querySelector('button[type="submit"],button:not([type]),input[type="submit"]'); } catch (_eB) {}
+    var ev;
+    try {
+      ev = new globalThis.SubmitEvent('submit', {
+        bubbles: true, cancelable: true, submitter: button || null
+      });
+    } catch (_eSe) {
+      ev = new globalThis.Event('submit', { bubbles: true, cancelable: true });
+    }
+    var submitState = { active: true, responded: false, responsePromise: null };
+    try {
+      Object.defineProperty(ev, 'agentInvoked', {
+        configurable: true, enumerable: true, value: true
+      });
+    } catch (_eAi) {}
+    try {
+      Object.defineProperty(ev, 'respondWith', {
+        configurable: true, enumerable: true,
+        value: function respondWith(promise) {
+          if (!submitState.active || submitState.responded) {
+            throw _domErr('respondWith() can only be called once during the submit event.', 'InvalidStateError');
+          }
+          if (!ev.defaultPrevented) {
+            throw _domErr('respondWith() requires preventDefault() to be called.', 'InvalidStateError');
+          }
+          submitState.responded = true;
+          submitState.responsePromise = Promise.resolve(promise);
+        }
+      });
+    } catch (_eRw) {}
+    var notCanceled = true;
+    try { notCanceled = form.dispatchEvent(ev); } catch (_eD) { notCanceled = true; }
+    submitState.active = false;
+    var prevented = false;
+    try { prevented = ev.defaultPrevented || notCanceled === false; } catch (_eP) { prevented = !notCanceled; }
+    return { state: submitState, prevented: prevented };
+  }
+  function _navigateForm(form, doc) {
+    try {
+      var targetName = String(form.getAttribute('target') || '');
+      var action = String(form.getAttribute('action') || '');
+      var actionUrl = new URL(action || _docHref(doc), _docHref(doc)).href;
+      if (targetName) {
+        var iframes = doc.querySelectorAll('iframe');
+        for (var i = 0; i < iframes.length; i++) {
+          var nm = iframes[i].getAttribute('name') || iframes[i].name || '';
+          if (nm === targetName) { iframes[i].src = actionUrl; return; }
+        }
+      }
+    } catch (_eNav) {}
+  }
+  function _applyDeclarativeInput(form, input) {
+    var controls;
+    try { controls = form.querySelectorAll('input,textarea,select'); } catch (_eQ) { return; }
+    var byName = {};
+    var names = [];
+    for (var i = 0; i < controls.length; i++) {
+      var c = controls[i];
+      var n = '';
+      try { n = String(c.getAttribute('name') || ''); } catch (_eN) {}
+      if (!n) continue;
+      if (!byName[n]) { byName[n] = []; names.push(n); }
+      byName[n].push(c);
+    }
+    for (var k in input) {
+      if (!Object.prototype.hasOwnProperty.call(input, k)) continue;
+      if (!byName[k]) throw _domErr("Input parameter '" + k + "' not found in form.", 'DataError');
+    }
+    function fireChange(el) {
+      try { el.dispatchEvent(new globalThis.Event('input', { bubbles: true, composed: true })); } catch (_eI) {}
+      try { el.dispatchEvent(new globalThis.Event('change', { bubbles: true })); } catch (_eC) {}
+    }
+    for (var nIdx = 0; nIdx < names.length; nIdx++) {
+      var name = names[nIdx];
+      var group = byName[name];
+      var value = Object.prototype.hasOwnProperty.call(input, name) ? input[name] : undefined;
+      var first = group[0];
+      var tag = String(first.tagName || '').toUpperCase();
+      if (tag === 'SELECT') {
+        var sel = first;
+        var opts = sel.options || sel.querySelectorAll('option');
+        var values = [];
+        for (var oi = 0; oi < opts.length; oi++) values.push(String(opts[oi].value));
+        if (sel.multiple) {
+          var selected = Array.isArray(value) ? value.map(String) : (value === undefined ? [] : [String(value)]);
+          for (var si = 0; si < selected.length; si++) {
+            if (values.indexOf(selected[si]) < 0) throw _domErr('Invalid select option value.', 'DataError');
+          }
+          for (var oj = 0; oj < opts.length; oj++) {
+            try { opts[oj].selected = selected.indexOf(String(opts[oj].value)) >= 0; } catch (_eS) {}
+          }
+        } else if (value !== undefined) {
+          var sv = String(value);
+          if (values.indexOf(sv) < 0) throw _domErr('Invalid select option value.', 'DataError');
+          try { sel.value = sv; } catch (_eSv) {}
+        }
+        if (value !== undefined) fireChange(sel);
+        continue;
+      }
+      var type = '';
+      try { type = String(first.type || first.getAttribute('type') || '').toLowerCase(); } catch (_eT) {}
+      if (type === 'radio') {
+        if (value !== undefined) {
+          var found = false;
+          for (var r = 0; r < group.length; r++) {
+            var radio = group[r];
+            var rv = String(radio.value);
+            if (rv === String(value)) { try { radio.checked = true; } catch (_eRc) {} found = true; fireChange(radio); }
+            else { try { radio.checked = false; } catch (_eRu) {} }
+          }
+          if (!found) throw _domErr('Invalid radio value.', 'DataError');
+        }
+        continue;
+      }
+      if (type === 'checkbox') {
+        if (value !== undefined) {
+          var bool;
+          if (typeof value === 'boolean') bool = value;
+          else if (typeof value === 'number') bool = value !== 0;
+          else {
+            var vs = String(value).toLowerCase();
+            bool = !(vs === '' || vs === 'false' || vs === '0' || vs === 'off' || vs === 'no');
+          }
+          try { first.checked = bool; } catch (_eCb) {}
+          fireChange(first);
+        } else if (first.required) {
+          try { if (!first.checked) throw _domErr('Required checkbox missing.', 'OperationError'); } catch (_eRe) {}
+        }
+        continue;
+      }
+      if (value !== undefined) {
+        var strVal = String(value);
+        try { if ('value' in first) first.value = strVal; else first.setAttribute('value', strVal); } catch (_eV) {}
+        fireChange(first);
+      }
+      // Validation after population.
+      var curVal = '';
+      try { curVal = String(first.value === undefined ? '' : first.value); } catch (_eCv) {}
+      var isReq = false;
+      try { isReq = !!first.required || _attr(first, 'required') !== null; } catch (_eReq) {}
+      if (isReq && curVal === '') throw _domErr('Required form field is empty.', 'OperationError');
+      if (tag === 'INPUT' && (type === 'number' || type === 'range') && curVal !== '') {
+        var num = Number(curVal);
+        if (isNaN(num)) throw _domErr('Invalid number input.', 'OperationError');
+        var minAttr = first.min !== undefined && first.min !== '' ? Number(first.min) : (_attr(first, 'min') !== null ? Number(_attr(first, 'min')) : NaN);
+        var maxAttr = first.max !== undefined && first.max !== '' ? Number(first.max) : (_attr(first, 'max') !== null ? Number(_attr(first, 'max')) : NaN);
+        if (!isNaN(minAttr) && num < minAttr) throw _domErr('Number input below minimum.', 'OperationError');
+        if (!isNaN(maxAttr) && num > maxAttr) throw _domErr('Number input above maximum.', 'OperationError');
+      }
+      var pat = _attr(first, 'pattern');
+      if (pat !== null && pat !== '') {
+        try {
+          var rx = new RegExp('^(?:' + pat + ')$');
+          if (!rx.test(curVal)) throw _domErr('Input does not match pattern.', 'OperationError');
+        } catch (ePat) {
+          if (ePat && ePat.name === 'OperationError') throw ePat;
+        }
+      }
+    }
+  }
+  function _executeDeclarative(ctx, record, inputObj, signal, isModelExecute) {
+    var form = record.form;
+    if (!form || !record.active) return Promise.reject(_domErr('Declarative tool is not registered.', 'InvalidStateError'));
+    var targetCtx = record.ownerCtx;
+    return new Promise(function (resolve, reject) {
+      var settled = false;
+      function fail(err) { if (!settled) { settled = true; reject(err); } }
+      function onAbort() {
+        if (settled) return;
+        settled = true;
+        try { _dispatchToolEvent(targetCtx, 'toolcancel', record.name); } catch (_eC) {}
+        reject(signal.reason);
+      }
+      if (signal) { try { signal.addEventListener('abort', onAbort, { once: true }); } catch (_eL) {} }
+      try {
+        _applyDeclarativeInput(form, inputObj);
+      } catch (e) {
+        if (signal) { try { signal.removeEventListener('abort', onAbort); } catch (_eR) {} }
+        fail(e);
+        return;
+      }
+      try { _dispatchToolEvent(targetCtx, 'toolactivated', record.name); } catch (_eEv) {}
+      var sub;
+      try { sub = _dispatchSubmitEvent(form); }
+      catch (e) { if (signal) { try { signal.removeEventListener('abort', onAbort); } catch (_eR2) {} } fail(e); return; }
+      if (sub.state.responsePromise) {
+        sub.state.responsePromise.then(function (val) {
+          if (settled) return;
+          settled = true;
+          if (signal) { try { signal.removeEventListener('abort', onAbort); } catch (_eR3) {} }
+          try { resolve(_serializeToolResult(val)); } catch (e) { reject(e); }
+        }, function () {
+          if (settled) return;
+          settled = true;
+          if (signal) { try { signal.removeEventListener('abort', onAbort); } catch (_eR4) {} }
+          reject(_domErr('Tool respondWith promise was rejected.', 'OperationError'));
+        });
+        return;
+      }
+      if (sub.prevented) {
+        if (signal) { try { signal.removeEventListener('abort', onAbort); } catch (_eR5) {} }
+        fail(_domErr('Submit event was canceled without respondWith().', 'OperationError'));
+        return;
+      }
+      // Default submission: navigate target iframe and resolve null.
+      settled = true;
+      if (signal) { try { signal.removeEventListener('abort', onAbort); } catch (_eR6) {} }
+      try { _navigateForm(form, record.ownerDoc); } catch (_eNav) {}
+      resolve(null);
+    });
+  }
+
+  // ── ToolSource (generalized tool calling legacy tests) ─────────────────
+  function ToolSource(source, options) {
+    if (!(this instanceof ToolSource)) {
+      throw _typeErr("Failed to construct 'ToolSource': Please use the 'new' operator.");
+    }
+    if (arguments.length < 1) {
+      throw _typeErr("Failed to construct 'ToolSource': 1 argument required, but only 0 present.");
+    }
+    if (!source || !_isObj(source) || !source.document) {
+      throw _domErr('source must be a Window', 'InvalidStateError');
+    }
+    try {
+      if (source.closed === true) throw _domErr('source browsing context is closed.', 'InvalidStateError');
+      if (typeof globalThis.__zwFrameInactive === 'function' && globalThis.__zwFrameInactive(source)) {
+        throw _domErr('source document is not active.', 'InvalidStateError');
+      }
+      var sdoc = source.document;
+      if (!sdoc) throw _domErr('source has no document.', 'InvalidStateError');
+    } catch (e) {
+      throw (e && e.name === 'InvalidStateError') ? e : _domErr('source is not active.', 'InvalidStateError');
+    }
+    var opts = (options === undefined || options === null) ? {} : Object(options);
+    var fromOrigins = _validateFromOrigins(opts.fromOrigins);
+    var signal = opts.signal;
+    if (signal !== undefined && !(signal instanceof globalThis.AbortSignal)) {
+      throw _typeErr('options.signal must be an AbortSignal');
+    }
+    _putSlot(this, '_zwToolSourceState', {
+      source: source, fromOrigins: fromOrigins, signal: signal || null,
+      tools: Object.freeze([])
+    });
+  }
+  ToolSource.prototype = Object.create(Object.prototype);
+  _sealInterface(ToolSource, 'ToolSource');
+  _defGetter(ToolSource.prototype, 'source', function () {
+    if (!this || !this._zwToolSourceState) throw _typeErr('Illegal invocation');
+    return this._zwToolSourceState.source;
+  });
+  _defGetter(ToolSource.prototype, 'tools', function () {
+    if (!this || !this._zwToolSourceState) throw _typeErr('Illegal invocation');
+    return this._zwToolSourceState.tools;
+  });
+
+  // Patch SubmitEvent.prototype with agentInvoked/respondWith defaults for the
+  // manual submission path.
+  try {
+    if (globalThis.SubmitEvent && globalThis.SubmitEvent.prototype) {
+      var sep = globalThis.SubmitEvent.prototype;
+      if (!Object.prototype.hasOwnProperty.call(sep, 'agentInvoked')) {
+        _defGetter(sep, 'agentInvoked', function () { return false; });
+      }
+      if (!Object.prototype.hasOwnProperty.call(sep, 'respondWith')) {
+        _defMethod(sep, 'respondWith', function respondWith() {
+          throw _domErr('respondWith() requires an agent-invoked submission.', 'InvalidStateError');
+        }, 1);
+      }
+    }
+  } catch (_eSep) {}
+
+  // ── exposure ───────────────────────────────────────────────────────────
+  function _expose(name, value) {
+    try {
+      Object.defineProperty(globalThis, name, {
+        value: value, writable: true, enumerable: false, configurable: true
+      });
+    } catch (_eE) {}
+  }
+  if (globalThis.isSecureContext === true) {
+    _expose('ModelContext', ModelContext);
+    _expose('Tool', Tool);
+    _expose('ToolActivatedEvent', ToolActivatedEvent);
+    _expose('ToolCancelEvent', ToolCancelEvent);
+    _expose('ToolSource', ToolSource);
+    _expose('ToolManager', ModelContext);
+  }
+  // Legacy window.toolManager alias to the current document's ModelContext.
+  try {
+    if (!Object.prototype.hasOwnProperty.call(globalThis, 'toolManager')) {
+      Object.defineProperty(globalThis, 'toolManager', {
+        configurable: true, enumerable: true,
+        get: function () {
+          var d = _activeDocForCtx();
+          return d ? _contextForDoc(d) : null;
+        }
+      });
+    }
+  } catch (_eTmGlobal) {}
+
+  globalThis.__zwWebMcpInternal = {
+    contextForDoc: _contextForDoc,
+    makeToolView: _makeToolView,
+    syncForms: _pollDeclarativeForms
+  };
+})();

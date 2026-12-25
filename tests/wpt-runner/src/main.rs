@@ -64,6 +64,7 @@ mod testharness_web_nfc;
 mod testharness_webcodecs;
 mod testharness_webcrypto;
 mod testharness_webhid;
+mod testharness_webmcp;
 mod testharness_webmessaging;
 mod testharness_webmidi;
 mod testharness_webnn;
@@ -798,6 +799,9 @@ fn run_main() {
         }),
         "testharness-worklets" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_worklets::run_worklets_cases(wpt_root, filter)
+        }),
+        "testharness-webmcp" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_webmcp::run_webmcp_cases(wpt_root, filter)
         }),
         "testharness-web-based-payment-handler" => {
             run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {

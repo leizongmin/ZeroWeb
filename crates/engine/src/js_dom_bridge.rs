@@ -9406,6 +9406,9 @@ pub fn generate_js_dom_shim() -> &'static str {
         // paintWorklet 与 OfflineAudioContext.audioWorklet 的 addModule 模块加载）。
         // https://drafts.css-houdini.org/worklets/
         s.push_str(include_str!("js_dom_shim/part75-worklets.js"));
+        // part76（2026-12-25）：W3C WebMCP（ModelContext/Tool/事件/ToolSource 与 declarative 表单工具）。
+        // https://webmachinelearning.github.io/webmcp/
+        s.push_str(include_str!("js_dom_shim/part76-webmcp.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

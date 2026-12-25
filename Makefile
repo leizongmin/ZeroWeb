@@ -3082,6 +3082,13 @@ fetch-wpt-worklets:
 testharness-worklets: target-disk-guard fetch-wpt-worklets target/test-guard zero-wpt-runner-release
 	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-worklets $(if $(FILTER),$(FILTER),)
 
+# W3C WebMCP（webmcp/ 语料；ModelContext / Tool / ToolActivatedEvent / ToolCancelEvent）。
+fetch-wpt-webmcp:
+	bash tests/wpt-runner/scripts/fetch-webmcp-subset.sh
+
+testharness-webmcp: target-disk-guard fetch-wpt-webmcp target/test-guard zero-wpt-runner-release
+	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-webmcp $(if $(FILTER),$(FILTER),)
+
 # W3C WebVTT（webvtt/ API/解析测试 + VTTRegion/VTTCue）。
 fetch-wpt-webvtt:
 	bash tests/wpt-runner/scripts/fetch-webvtt-subset.sh

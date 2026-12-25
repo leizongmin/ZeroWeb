@@ -823,6 +823,13 @@ shards:
     fetch: "fetch-wpt-worklets"
     fetch_scripts: ""
     time_limit: 900
+  # 2026-12-25：W3C WebMCP（webmcp/ 语料；ModelContext / Tool / 事件 / declarative 工具）。
+  - name: webmcp
+    suites: "webmcp"
+    fetch: "fetch-wpt-webmcp"
+    fetch_scripts: ""
+    time_limit: 900
+    case_timeout: 6
   # 2026-12-24：W3C WebVTT（webvtt/ API/解析 74 测试页，251 子测分母）。
   - name: webvtt
     suites: "webvtt"
