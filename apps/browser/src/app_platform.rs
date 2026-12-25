@@ -5,6 +5,11 @@
 // ── BrowserApp GPU/CPU 渲染 impl ──────────────────────────────────
 
 impl BrowserApp {
+    /// 注入 GPU 崩溃守卫（main 在渲染模式决策后调用；测试构造不注入，守卫整体旁路）。
+    pub fn set_gpu_crash_guard(&mut self, guard: crate::gpu_crash_guard::GpuCrashGuard) {
+        self.gpu_crash_guard = Some(guard);
+    }
+
     /// Browser 场景在 `build_scene` 和 WebView 拼装阶段已转换为物理像素。
     /// GPU 光栅化不得再次应用窗口 DPI，否则高分屏会产生二次缩放。
     pub(crate) fn browser_scene_gpu_scale_factor() -> f32 {
@@ -29,14 +34,27 @@ impl BrowserApp {
             return;
         }
 
+        // GPU 崩溃守卫（#342 后续防护）：初始化前落 attempting 标记。缺陷驱动在
+        // 枚举/设备创建阶段段错误击穿进程时，Err 降级路径执行不到，残留标记由
+        // 下次启动的 startup_adjust 读到并强制 CPU（详见 gpu_crash_guard 模块文档）。
+        if let Some(guard) = self.gpu_crash_guard.as_mut() {
+            guard.note_gpu_attempt();
+        }
         match GpuRenderer::new_for_window(std::sync::Arc::clone(window)) {
             Ok(renderer) => {
                 tracing::info!("GPU renderer initialized (format: {:?})", renderer.surface_format());
+                if let Some(guard) = self.gpu_crash_guard.as_mut() {
+                    guard.note_gpu_init_ok();
+                }
                 self.gpu_renderer = Some(renderer);
                 self.surface_configured = false;
                 self.needs_redraw = true;
             }
             Err(e) => {
+                // 优雅失败（Err 可捕获）不算崩溃：清掉预记标记，降级行为与既往一致。
+                if let Some(guard) = self.gpu_crash_guard.as_mut() {
+                    guard.note_gpu_init_err();
+                }
                 if matches!(self.render_mode, RenderMode::Gpu) {
                     tracing::error!("GPU renderer init failed: {e}");
                 } else {
@@ -343,15 +361,10 @@ impl BrowserApp {
             }
             let (fills, glyphs, overlay_fills, overlay_glyphs, chrome_shadows, overlay_rounded_rects) = self.build_scene(width, height);
 
-            // 获取 WebView 额外图元（渐变、阴影、圆角矩形、线段、路径等）
-            let webview_extras = self.get_webview_extra_primitives();
-
-            // 合并 chrome fills + chrome shadows + webview 图元
-            let mut scene_primitives = webview_extras;
-            scene_primitives.fills = [fills, scene_primitives.fills].concat();
-            // chrome 阴影（页面视口 drop shadow）置于 webview 阴影之前，
-            // 确保页面阴影绘制在网页内容阴影之下、chrome 背景之上。
-            scene_primitives.shadows = [chrome_shadows, scene_primitives.shadows].concat();
+            // 获取页面图元（compositor 位图或带 draw_order 的文档回退图元）
+            let page_primitives = self.get_webview_extra_primitives();
+            // chrome 静态层在前，页面按原 CSS 绘制顺序合并
+            let scene_primitives = compose_scene_primitives(fills, chrome_shadows, page_primitives);
 
             // 取活跃标签页 webview 的 ImageCache，供渲染器绘制 <img> 图元
             // （goal doc DC-13 P1「图片子资源/ImageCache 未贯通」最后消费 hop）
@@ -448,20 +461,16 @@ impl BrowserApp {
         let scene = self.build_scene(width, height);
         let (ref fills, ref glyphs, ref overlay_fills, ref overlay_glyphs, ref chrome_shadows, ref overlay_rounded_rects) = scene;
 
-        // 获取 WebView 的额外图元类型（渐变、阴影、线段等）
-        let mut webview_extras = self.get_webview_extra_primitives();
-
-        // 合并：chrome fills + chrome shadows + webview fills (已在 fills 中) + webview 额外图元
-        // fills/glyphs 借用原场景（不 move），场景随后整体交给 chrome UI 转发复用，
-        // 避免滚动帧二次 build_scene（T36）。
-        webview_extras.fills = [fills.clone(), webview_extras.fills].concat();
-        webview_extras.shadows = [chrome_shadows.clone(), webview_extras.shadows].concat();
+        // 获取页面图元并按原绘制顺序合并（fills/glyphs 借用原场景，场景随后
+        // 整体交给 chrome UI 转发复用，避免滚动帧二次 build_scene（T36））。
+        let page_primitives = self.get_webview_extra_primitives();
+        let scene_primitives = compose_scene_primitives(fills.clone(), chrome_shadows.clone(), page_primitives);
 
         // ImageCache 在 render_scene_cpu 内部获取（避免 &mut self 调用前的借用冲突）
         let fb = self.render_scene_cpu(
             width,
             height,
-            &webview_extras,
+            &scene_primitives,
             glyphs,
             overlay_fills,
             overlay_glyphs,
@@ -668,11 +677,16 @@ impl BrowserApp {
         let Some(frame) = self.tabs.compositor_frame(tab_id) else {
             return;
         };
+        let (cx, cy, _, _) = self.page_content_rect_for(width, height);
+        let page_x = cx.round().max(0.0) as u32;
+        let page_y = cy.round().max(0.0) as u32;
         crate::compositor_client::request_present_frame(
             frame.surface_id,
             crate::compositor_client::CHROME_UI_SURFACE_ID,
             width,
             height,
+            page_x,
+            page_y,
         );
     }
 
@@ -1075,13 +1089,12 @@ impl BrowserApp {
         let scene = self.build_scene(width, height);
         let (ref fills, ref glyphs, ref overlay_fills, ref overlay_glyphs, ref chrome_shadows, ref overlay_rounded_rects) =
             scene;
-        let mut webview_extras = self.get_webview_extra_primitives();
-        webview_extras.fills = [fills.clone(), webview_extras.fills].concat();
-        webview_extras.shadows = [chrome_shadows.clone(), webview_extras.shadows].concat();
+        let page_primitives = self.get_webview_extra_primitives();
+        let scene_primitives = compose_scene_primitives(fills.clone(), chrome_shadows.clone(), page_primitives);
         self.render_scene_cpu(
             width,
             height,
-            &webview_extras,
+            &scene_primitives,
             glyphs,
             overlay_fills,
             overlay_glyphs,
@@ -1108,10 +1121,8 @@ impl BrowserApp {
     ) -> zero_render_foundation::surface::FrameBuffer {
         assert!(self.sync_page_fonts(), "invalid test page font resources");
         let (fills, glyphs, overlay_fills, overlay_glyphs, chrome_shadows, overlay_rounded_rects) = self.build_scene(width, height);
-        let webview_extras = self.get_webview_extra_primitives();
-        let mut scene_primitives = webview_extras;
-        scene_primitives.fills = [fills, scene_primitives.fills].concat();
-        scene_primitives.shadows = [chrome_shadows, scene_primitives.shadows].concat();
+        let page_primitives = self.get_webview_extra_primitives();
+        let scene_primitives = compose_scene_primitives(fills, chrome_shadows, page_primitives);
 
         // 与 render_cpu / render_frame 完全一致的 ImageCache 装配（不相交字段借用）
         let image_cache: Option<&mut ImageCache> = match self.shell.active_tab_id() {
@@ -1150,10 +1161,8 @@ impl BrowserApp {
         assert!(self.sync_page_fonts(), "invalid test page font resources");
         let (fills, glyphs, overlay_fills, overlay_glyphs, chrome_shadows, overlay_rounded_rects) =
             self.build_scene(width, height);
-        let webview_extras = self.get_webview_extra_primitives();
-        let mut scene_primitives = webview_extras;
-        scene_primitives.fills = [fills, scene_primitives.fills].concat();
-        scene_primitives.shadows = [chrome_shadows, scene_primitives.shadows].concat();
+        let page_primitives = self.get_webview_extra_primitives();
+        let scene_primitives = compose_scene_primitives(fills, chrome_shadows, page_primitives);
 
         let image_cache: Option<&mut ImageCache> = match self.shell.active_tab_id() {
             Some(id) => self.tabs.image_cache_mut(id),
@@ -1304,10 +1313,8 @@ impl BrowserApp {
         if !self.sync_page_fonts() { return Err("invalid page font resources".into()); }
         let (fills, glyphs, overlay_fills, overlay_glyphs, chrome_shadows, overlay_rounded_rects) =
             self.build_scene(width, height);
-        let webview_extras = self.get_webview_extra_primitives_for_capture();
-        let mut scene_primitives = webview_extras;
-        scene_primitives.fills = [fills, scene_primitives.fills].concat();
-        scene_primitives.shadows = [chrome_shadows, scene_primitives.shadows].concat();
+        let page_primitives = self.get_webview_extra_primitives_for_capture();
+        let scene_primitives = compose_scene_primitives(fills, chrome_shadows, page_primitives);
 
         // T77 双审查 DF1：设备丢失后丢弃缓存渲染器并按尺寸重建（此前丢失后
         // readback 永久 Err；窗口主路径同款恢复先例 R3281 #3）。

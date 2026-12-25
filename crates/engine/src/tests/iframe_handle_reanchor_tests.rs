@@ -125,3 +125,92 @@ fn dynamic_iframe_keeps_handle_after_deferred_batch_rebuild() {
         "deferred rebuild must keep iframe handle for later style writes, got {height}"
     );
 }
+
+/// 批量换代时重锚表可能不含评论 iframe 的创建 handle。
+/// Disqus 仍用旧 `__n{n}` 写高度；只按本批 selector 重锚会丢掉该 handle，评论盒保持 0。
+/// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-iframe-element
+#[test]
+fn deferred_batch_rebuild_keeps_iframe_handle_without_reanchor_selector() {
+    let mut pipeline = RenderPipeline::new(800.0, 600.0);
+    let css = "iframe{display:block;width:100%;border:0}";
+    pipeline.render_html("<html><body><div id=\"host\"></div></body></html>", css);
+
+    pipeline.set_defer_render(true);
+    let (_, snapshot, _) = pipeline
+        .render_with_dom_mutations(&insert_iframe_mutations(), css)
+        .expect("deferred insert");
+    pipeline.set_defer_render(false);
+    let snapshot = snapshot.expect("deferred insert snapshots html");
+    pipeline.render_after_deferred_batch(&snapshot, css, &[]);
+
+    pipeline
+        .render_with_dom_mutations(
+            &[DomMutation::SetStyleOnHandle {
+                handle: "__n1".into(),
+                property: "height".into(),
+                value: "180px".into(),
+            }],
+            css,
+        )
+        .expect("later height write without reanchor selector");
+    let height = iframe_box_height(&pipeline, "probe");
+    assert!(
+        (height - 180.0).abs() < 1.0,
+        "deferred rebuild must keep iframe handle even when the reanchor list omitted it, got {height}"
+    );
+}
+
+/// 评论 iframe 在前一批已经重锚。后一批只插入无关节点时，重锚表不再带上
+/// 创建 iframe 的 handle；换代仍须保住该 handle，否则后续高度写入被跳过。
+/// https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-iframe-element
+#[test]
+fn later_deferred_batch_keeps_iframe_handle_omitted_from_reanchor() {
+    let mut pipeline = RenderPipeline::new(800.0, 600.0);
+    let css = "iframe{display:block;width:100%;border:0}";
+    pipeline.render_html("<html><body><div id=\"host\"></div></body></html>", css);
+
+    pipeline.set_defer_render(true);
+    let (_, snapshot, handles) = pipeline
+        .render_with_dom_mutations(&insert_iframe_mutations(), css)
+        .expect("deferred insert");
+    pipeline.set_defer_render(false);
+    let snapshot = snapshot.expect("deferred insert snapshots html");
+    let reanchor: Vec<(String, String)> = handles.iter().map(|(h, s)| (h.clone(), s.clone())).collect();
+    pipeline.render_after_deferred_batch(&snapshot, css, &reanchor);
+
+    pipeline.set_defer_render(true);
+    let (_, later_snapshot, _) = pipeline
+        .render_with_dom_mutations(
+            &[
+                DomMutation::CreateElement {
+                    handle: "__n2".into(),
+                    tag: "div".into(),
+                },
+                DomMutation::AppendChild {
+                    parent_selector: "body".into(),
+                    child_handle: "__n2".into(),
+                },
+            ],
+            css,
+        )
+        .expect("later unrelated insert");
+    pipeline.set_defer_render(false);
+    let later_snapshot = later_snapshot.expect("later insert snapshots html");
+    pipeline.render_after_deferred_batch(&later_snapshot, css, &[]);
+
+    pipeline
+        .render_with_dom_mutations(
+            &[DomMutation::SetStyleOnHandle {
+                handle: "__n1".into(),
+                property: "height".into(),
+                value: "180px".into(),
+            }],
+            css,
+        )
+        .expect("height write after later rebuild");
+    let height = iframe_box_height(&pipeline, "probe");
+    assert!(
+        (height - 180.0).abs() < 1.0,
+        "later deferred rebuild must keep the earlier iframe handle, got {height}"
+    );
+}

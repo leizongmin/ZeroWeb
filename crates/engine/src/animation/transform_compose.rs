@@ -762,8 +762,8 @@ fn rotation_roundtrip(row: &[[f64; 3]; 3], q: &[f64; 4]) -> bool {
 fn mat4_recompose(d: &Decomp) -> Mat4 {
     let r = quat_to_rotation_matrix(&d.quat);
     let mut umat = [[0.0f64; 3]; 3];
-    for i in 0..3 {
-        umat[i][i] = d.scale[i];
+    for (i, scale) in d.scale.iter().enumerate() {
+        umat[i][i] = *scale;
     }
     umat[0][1] = d.scale[1] * d.skew[0];
     umat[0][2] = d.scale[2] * d.skew[1];
@@ -781,9 +781,11 @@ fn mat4_recompose(d: &Decomp) -> Mat4 {
     // scale 右乘——等价于底行 = p·U（U = D·R·Sk·S·T 合成，底行恒 [0,0,0,1]）。
     // 替换式写 p 会在非单位 scale 下丢乘（scaleZ(2) 对 m34 −0.001t ≠ 期望
     // −0.002t，transform-interpolation-001 at(1) P2F 勘形）。
-    for j in 0..4 {
-        m[3][j] = (0..4).map(|k| d.perspective[k] * m[k][j]).sum();
+    let mut bottom = [0.0f64; 4];
+    for (j, cell) in bottom.iter_mut().enumerate() {
+        *cell = (0..4).map(|k| d.perspective[k] * m[k][j]).sum();
     }
+    m[3] = bottom;
     m
 }
 

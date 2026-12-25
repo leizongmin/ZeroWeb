@@ -18309,8 +18309,26 @@
       // k188（wptfyi-html）：aux 上下文 postToOpener 的 source 槽位——aux 脚本
       // 执行期 `__zwActiveIframeWin` 置位（part01 脚本包裹桥），e.source = 开窗侧
       // win（companion 消费 e.source.close() 清理语义）；主窗自投递无槽位回 self。
+      // 刀auxwin（wptfyi-network window.html 簇）：装载 entry 的帧窗
+      //（`__zwFrameKey439` 印）与开窗侧 companion stub 两对象——aux entry 背书
+      //（part01b `auxStubWin`）在场时 source 回落 stub，过开窗侧
+      // `e.source === window.open()` identity 门（blob/javascript: 弹窗形；
+      // keyless blank 首开槽位即 stub，零解析零漂移）。
       // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-window-postmessage
-      source: (globalThis.__zwActiveIframeWin != null ? globalThis.__zwActiveIframeWin : self)
+      source: (function () {
+        var _w46 = globalThis.__zwActiveIframeWin;
+        if (_w46 != null) {
+          try {
+            var _k46 = String(_w46.__zwFrameKey439 || '');
+            if (_k46 && typeof _iframeDocCache !== 'undefined' && _iframeDocCache[_k46]) {
+              var _e46 = _iframeDocCache[_k46];
+              if (_e46.flags && _e46.flags.aux && _e46.auxStubWin != null) return _e46.auxStubWin;
+            }
+          } catch (_e46s) {}
+          return _w46;
+        }
+        return self;
+      })()
     }, payload);
     setTimeout(function () {
       // 投递任务跑在接收窗。iframe 调 parent.postMessage 时，注册期子文档章会被
@@ -34054,6 +34072,62 @@
   // 派发走 document 站（R3082 同款：AT_TARGET tgt='doc' 槽位 + bubble 上行 window），
   // document/window watcher 双达。lineNumber/columnNumber/位置定位 M2-s2（extract 侧
   // 携带源位置）。`f` = {documentURI, effectiveDirective, originalPolicy, blockedURI}。
+  // 刀cspreport（wptfyi-network blob-url 继承族）：违规网络 report 投递（CSP3
+  // §report-the-violation）——ev.originalPolicy 解析 report-uri 指令首值（相对形
+  // 按 documentURI 基简易 join），宿主 `__zw_fetch` 同步 POST {"csp-report":{...}}
+  // JSON（runner report.py op=put 端点消费，testharness_py_routes::csp_report）。
+  // 共享 helper（globalThis 桥——part01 _zwDispatchFrameSpvFromPacked 跨段直派
+  // 帧站不经下方派发器，双挂点同投递面）；派发器主入口 + 打包派发 helper 两处
+  // 调用＝单次违规单次投递。enforce/report disposition 都投递（TT/RO 页投递无
+  // 消费方零账面影响）。`__zw_fetch` 缺席（reftest/polyfill 宿主）零投递零路径
+  // 变化。
+  // https://www.w3.org/TR/CSP3/#report-the-violation
+  globalThis.__zwCspReportDeliver = function (ev) {
+    try {
+      var _rpPol47 = ev.originalPolicy || '';
+      var _rpDoc47 = ev.documentURI || '';
+      if (_rpPol47 && _rpDoc47 && typeof __zw_fetch === 'function'
+        && /report-uri/i.test(_rpPol47)) {
+        var _rpDirs47 = _rpPol47.split(';');
+        for (var _rpI47 = 0; _rpI47 < _rpDirs47.length; _rpI47++) {
+          var _rpToks47 = String(_rpDirs47[_rpI47]).trim().split(/\s+/);
+          if (_rpToks47[0] && _rpToks47[0].toLowerCase() !== 'report-uri') continue;
+          var _rpUrl47 = _rpToks47[1] || '';
+          if (_rpUrl47 && !/^[a-z][a-z0-9+.-]*:/i.test(_rpUrl47)) {
+            // 相对形：documentURI 末段前基 join（语料恒绝对形；兜底臂）。
+            _rpUrl47 = String(_rpDoc47).replace(/[^/]*$/, '') + _rpUrl47;
+          }
+          if (_rpUrl47 && _rpUrl47.indexOf('http') === 0) {
+            var _rpBody47 = JSON.stringify({ 'csp-report': {
+              'document-uri': _rpDoc47,
+              'referrer': ev.referrer || '',
+              'violated-directive': ev.violatedDirective || ev.effectiveDirective || '',
+              'effective-directive': ev.effectiveDirective || '',
+              'original-policy': _rpPol47,
+              'disposition': ev.disposition || 'enforce',
+              'blocked-uri': ev.blockedURI || '',
+              'status-code': ev.statusCode || 0,
+              'source-file': ev.sourceFile || '',
+              'line-number': ev.lineNumber || 0,
+              'column-number': ev.columnNumber || 0,
+              'sample': ev.sample || ''
+            } });
+            var _rpId47 = 'cspreport:' + Date.now() + ':' + Math.random();
+            var _rpWire47 = String(__zw_fetch(_rpId47, 'POST', _rpUrl47,
+              'content-type\x1eapplication/csp-report', _rpBody47,
+              '', '', '', '', '', '') || '');
+            if (!_rpWire47 && globalThis.__zw_pending) {
+              // 异步宿主臂：fire-and-forget——注册自清空回调（响应到达即弃）。
+              globalThis.__zw_pending[_rpId47] = function (raw) {
+                delete globalThis.__zw_pending[_rpId47];
+              };
+            }
+          }
+          break;
+        }
+      }
+    } catch (_eRpPost47) {}
+  };
   globalThis.__zw_dispatch_securitypolicyviolation = function (f) {
     try {
       var ev = _makeEvent('securitypolicyviolation', { bubbles: true, cancelable: false });
@@ -34082,6 +34156,10 @@
       ev.statusCode = f.statusCode || 0;
       ev.lineNumber = f.lineNumber || 0;
       ev.columnNumber = f.columnNumber || 0;
+      // 刀cspreport：违规网络 report 投递（共享 helper——双挂点见其注）。
+      if (typeof globalThis.__zwCspReportDeliver === 'function') {
+        globalThis.__zwCspReportDeliver(ev);
+      }
       // M2-s2/s3 元素站 target（targeting corpus 语义）：targetTag+targetOrdinal（s3
       // 泛化形态——style/link 面）优先，否则 scriptOrdinal（s1 script 面口径）。对应
       // 元素持有 key（__zwSelector sel 域 / __zwHandle handle 域）时按元素站派发
@@ -34671,8 +34749,12 @@
     try {
       var _k174oGet = function () {
         _zwK174WinRecv(this);
-        return _zwK174OriginSlot !== undefined ? _zwK174OriginSlot
-          : ((globalThis.location && globalThis.location.origin) || 'null');
+        if (_zwK174OriginSlot !== undefined) return _zwK174OriginSlot;
+        try {
+          if (typeof globalThis.__zwCspSandboxNoSameOrigin === 'function'
+              && globalThis.__zwCspSandboxNoSameOrigin()) return 'null';
+        } catch (_eK174csp) {}
+        return (globalThis.location && globalThis.location.origin) || 'null';
       };
       var _k174oSet = function (v) {
         _zwK174WinRecv(this);

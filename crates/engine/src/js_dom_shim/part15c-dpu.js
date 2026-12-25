@@ -232,12 +232,27 @@
         return _state;
       }
       if (_dpuTplFast !== '1') {
+        var _dpuQallMiss = false;
         try {
-          if (!String(__zw_query_all('template') || '')) {
+          _dpuQallMiss = !String(__zw_query_all('template') || '');
+        } catch (_eDpuFastTpl) { _dpuQallMiss = false; }
+        // 刀k553（wptfyi-html）：light 视图查询对 shadow 树内 template[for]
+        // 盲（R2928 封装面）——qall 空≠无模板，问原生 shadow 包含存在性兜底
+        //（__zw_has_template_shadow 三值）；'0' 才短路，'1'/native 缺席落完整
+        // walk（shadowMode='all' 下探面可达 shadow 内模板）。
+        // https://github.com/WICG/declarative-partial-updates
+        if (_dpuQallMiss) {
+          var _dpuSRTpl = '';
+          try {
+            if (typeof __zw_has_template_shadow === 'function') {
+              _dpuSRTpl = String(__zw_has_template_shadow() || '');
+            }
+          } catch (_eDpuSrTpl) { _dpuSRTpl = ''; }
+          if (_dpuSRTpl === '0') {
             _state = { collected: true, list: [] };
             return _state;
           }
-        } catch (_eDpuFastTpl) {}
+        }
       }
     }
     // 快速路径：无任何 <template> 元素时不存在可应用的 declarative partial
@@ -250,8 +265,19 @@
       templates = null;
     }
     if (templates && templates.length === 0) {
-      _state = { collected: true, list: [] };
-      return _state;
+      // 刀k553（wptfyi-html）：light gETB 空≠无模板——shadow 树内 template[for]
+      // 不入 light 收集域，问原生 shadow 包含存在性（三值）后再裁决短路。
+      // https://github.com/WICG/declarative-partial-updates
+      var _dpuSrTpl2 = '';
+      try {
+        if (typeof __zw_has_template_shadow === 'function') {
+          _dpuSrTpl2 = String(__zw_has_template_shadow() || '');
+        }
+      } catch (_eDpuSrTpl2) { _dpuSrTpl2 = ''; }
+      if (_dpuSrTpl2 !== '1') {
+        _state = { collected: true, list: [] };
+        return _state;
+      }
     }
     var counter = 0;
     var list = [];
@@ -283,6 +309,65 @@
       if (!conn) return;
       list.push(nd);
     }, 'all', null);
+    // 刀k553（wptfyi-html）：shadow 树内 template[for] 直取补列——light 收集域
+    //（gETB + walk 'all' 下探）对 shadow 树盲/依赖 R2928 惰性镜像触发时序
+    //（zz-k553-probe5/6 半镜像两态皆漏；scoped 臂全链可达 probe7 实证）。问引擎
+    // shadow root 登记面取宿主唯一选择器，页面查询域拿 host → shadowRoot →
+    // querySelector('template[for]') 补列（过滤门同 walk cb：for 非空、无
+    // sanitize 属性、未消费、connected——shadow 内模板 isConnected=true 探针2
+    // 实证；indexOf 去重防 walk 触发面偶达双计）。FIXME: shadow 模板补列在
+    // light 之后，light+shadow 混排页的 doc 序与 spec 解析序可能错位（语料
+    // 无混排钉面）。
+    // https://github.com/WICG/declarative-partial-updates
+    var _dpuSrs = '';
+    try {
+      if (typeof __zw_shadow_root_host_sels === 'function') {
+        _dpuSrs = String(__zw_shadow_root_host_sels() || '');
+      }
+    } catch (_eDpuSrs) { _dpuSrs = ''; }
+    if (_dpuSrs) {
+      var _dpuSra = _dpuSrs.split('\x1f');
+      for (var _dpuSri = 0; _dpuSri < _dpuSra.length; _dpuSri++) {
+        var _dpuSel = _dpuSra[_dpuSri];
+        if (!_dpuSel) continue;
+        var _dpuHost = null;
+        try { _dpuHost = doc.querySelector(_dpuSel); } catch (_eDpuHq) { _dpuHost = null; }
+        if (!_dpuHost) continue;
+        var _dpuR = null;
+        try { _dpuR = _dpuHost.shadowRoot; } catch (_eDpuRg) { _dpuR = null; }
+        if (!_dpuR) continue;
+        // 镜像触发先行（k303 收集面同款 '*' 全查——R2928 惰性构建填直读面；
+        // 后续 _dpuApplyOne 的 _dpuScopeRoot/_dpuFindTarget walk 直读
+        // sr.childNodes，查询面供位不回填——zz-k553-probe8 tq=1 而 walk 直读
+        // 0 的分裂面）。
+        try { _dpuR.querySelectorAll('*'); } catch (_eDpuMir2) {}
+        var _dpuTl = null;
+        try { _dpuTl = _dpuR.querySelectorAll('template[for]'); } catch (_eDpuTq) { _dpuTl = null; }
+        if (!_dpuTl || !_dpuTl.length) continue;
+        for (var _dpuTli = 0; _dpuTli < _dpuTl.length; _dpuTli++) {
+          var _dpuTpl = _dpuTl[_dpuTli];
+          var _dpuDup = false;
+          for (var _dpuDli = 0; _dpuDli < list.length; _dpuDli++) {
+            if (list[_dpuDli] === _dpuTpl) { _dpuDup = true; break; }
+          }
+          if (_dpuDup) continue;
+          try { _dpuTpl.__zwDpuOrd = counter++; } catch (_eDpuOrd2) {}
+          var _dpuTf = null;
+          try { _dpuTf = _dpuTpl.getAttribute('for'); } catch (_eDpuTf2) { _dpuTf = null; }
+          if (_dpuTf == null || _dpuTf === '') continue;
+          var _dpuTsan = null;
+          try { _dpuTsan = _dpuTpl.getAttribute('sanitize'); } catch (_eDpuTsan2) { _dpuTsan = null; }
+          if (_dpuTsan != null) continue;
+          var _dpuTdone = false;
+          try { _dpuTdone = _dpuTpl.__zwDpuConsumed === true; } catch (_eDpuTdone2) {}
+          if (_dpuTdone) continue;
+          var _dpuTconn = true;
+          try { _dpuTconn = _dpuTpl.isConnected !== false; } catch (_eDpuTconn2) {}
+          if (!_dpuTconn) continue;
+          list.push(_dpuTpl);
+        }
+      }
+    }
     return _state;
   }
 
@@ -834,6 +919,65 @@
     }
   }
 
+  // ── 刀k549 流式 prepare（write face 流式模板接入——prepare content patching
+  // 的移除半段；内容插入/PI 摘除由调用方承载）────────────────────────────
+  // scopeRoot 内 findTarget（复用 k511 栈式 end 界定；tpl 为解析产物虚元素，
+  // 恒不在活树 → k533 跨树补面首中 marker 即补）。point 形零移除零 counter
+  //（spec start is end 提前返回真）；region 形先双文档 counter 置位
+  //（scopeDocument＝region 父 node document——跨文档移动后 scope 跟随移入文
+  // 档；parserDocument 不同再抬）再 _dpuClearRegion（pagehide 先派后摘），
+  // finally 逆序递减。miss / region 无 endRef 返 null（模板按普通模板处理）。
+  // https://html.spec.whatwg.org/multipage/scripting.html#prepare-content-patching
+  globalThis.__zwDpuK549Prepare = function (scopeRoot, tpl, name, parserDoc) {
+    // 刀k549 门序对齐 apply face（part15c:955 臂同源）——隔离臂
+    // zz-k549-arm 复现 P2F 定谳：helper 直调 _dpuFindTarget 绕过两道门致
+    // MathML annotation-xml 禁补面与 customized built-in is 门失守
+    //（template-for-namespace/-customized-builtin 2F）。
+    // ① k533 is 门：有效 is= 定制内建（registry 有 ctor）不 patch。
+    var _k549Is = null;
+    try { _k549Is = tpl.getAttribute('is'); } catch (_eK549IsG) { _k549Is = null; }
+    if (_k549Is && typeof globalThis.__zwCeResolveRegistryOf === 'function') {
+      var _k549IsReg = null;
+      try { _k549IsReg = globalThis.__zwCeResolveRegistryOf(tpl); } catch (_eK549IsR) { _k549IsReg = null; }
+      var _k549IsCtor = null;
+      try { _k549IsCtor = _k549IsReg ? _k549IsReg.get(_k549Is) : null; } catch (_eK549IsC) { _k549IsCtor = null; }
+      if (typeof _k549IsCtor === 'function') return null;
+    }
+    var tgt = null;
+    try { tgt = _dpuFindTarget(scopeRoot, tpl, name); } catch (_eK549Ft) { tgt = null; }
+    if (!tgt) return null;
+    // ② k533 补靶 namespace 分诊：disallowed（MathML annotation-xml/文本集成
+    // 点）禁补；foreign（SVG/MathML 普通元素）须 namespace 化解析通道——本面
+    // 内容路由为 HTML 解析产物，直插毁 ns 断言 → prepare miss 留给 close 面
+    // legacy 通道（模板+content 入树，k121 重建后 bulk 走 _dpuBuildForeignNodes）。
+    var _k549Pc = null;
+    try { _k549Pc = _dpuPatchCtx(tgt.parent); } catch (_eK549PcE) { _k549Pc = null; }
+    if (_k549Pc && (_k549Pc.kind === 'disallowed' || _k549Pc.kind === 'foreign')) return null;
+    if (tgt.kind === 'point') return tgt;
+    if (tgt.kind !== 'region' || !tgt.endRef) return null;
+    var scopeDoc = null;
+    try { scopeDoc = tgt.parent && tgt.parent.ownerDocument; } catch (_eK549Od) { scopeDoc = null; }
+    var bump549 = function (d) {
+      if (!d) return;
+      try { d._zwThrowOnDynK118 = (Number(d._zwThrowOnDynK118) || 0) + 1; } catch (_eK549Bi) {}
+    };
+    var drop549 = function (d) {
+      if (!d) return;
+      try { d._zwThrowOnDynK118 = (Number(d._zwThrowOnDynK118) || 0) - 1; } catch (_eK549Bd) {}
+    };
+    var _k549Diff = false;
+    try { _k549Diff = !!(parserDoc && scopeDoc && parserDoc !== scopeDoc); } catch (_eK549Df) { _k549Diff = false; }
+    bump549(scopeDoc);
+    if (_k549Diff) bump549(parserDoc);
+    try {
+      _dpuClearRegion(tgt);
+    } finally {
+      if (_k549Diff) drop549(parserDoc);
+      drop549(scopeDoc);
+    }
+    return tgt;
+  };
+
   // ── 外来节点 → 原生节点重建（o/p 矩阵：原生节点全通道落位不伤 PI）────
   // text/comment → createTextNode/createComment；元素 → createElement shell +
   // attributes 逐项 setAttribute（p2 实证集合可迭代）+ 子树递归重建（p5 深树
@@ -890,15 +1034,29 @@
         }
       }
     } catch (_eDpuAa) {}
+    // 刀k552（wptfyi-html）：template 重建槽路由——parsed 模板源内容驻 content
+    // 槽（light childNodes 恒空，zz-k552-tpl-probe 实证 contentKids=1/lightKids=0）
+    // ＝源侧读光子级恒空、嵌套模板补内容零丢失面；重建壳 el.appendChild 落光子级
+    //（rebContentKids=0/rebInnerHTML='' 实证），落位改 content 槽 appendChild
+    //（getter 读面同槽——zz-k552-tpl-probe afterTransplant 实证）。
+    // 非模板路径（源读光子级、落位 appendChild）零变化。
+    // https://github.com/WICG/declarative-partial-updates
     var kids = null;
     try { kids = nd.childNodes; } catch (_eDpuNk) { kids = null; }
-    if (kids && kids.length) {
-      for (var j = 0; j < kids.length; j++) {
+    var slotT552 = null, srcK552 = kids;
+    if (tag === 'template') {
+      try { slotT552 = el.content || null; } catch (_eDpuSl) { slotT552 = null; }
+      var ckT552 = null;
+      try { ckT552 = nd.content ? nd.content.childNodes : null; } catch (_eDpuCk) { ckT552 = null; }
+      if (ckT552 && ckT552.length) srcK552 = ckT552;
+    }
+    if (srcK552 && srcK552.length) {
+      for (var j = 0; j < srcK552.length; j++) {
         if (budget.count <= 0) break;
         var cn = null;
-        try { cn = _dpuNativeNode(kids[j], budget, docOverride); } catch (_eDpuNr) { cn = null; }
+        try { cn = _dpuNativeNode(srcK552[j], budget, docOverride); } catch (_eDpuNr) { cn = null; }
         if (cn) {
-          try { el.appendChild(cn); } catch (_eDpuNc2) {}
+          try { (slotT552 || el).appendChild(cn); } catch (_eDpuNc2) {}
         }
       }
     }
@@ -1062,6 +1220,62 @@
         if (segScripts.length) _dpuRunScripts(segScripts);
       }
     }
+    // 刀k552（wptfyi-html）：嵌套 template[for] 插入后即席递归——spec parser
+    // 逢 `<template for>` start tag 即席 prepare，嵌套形（补内容内 template[for]
+    // 随补内容落树）在本臂落位后须即席处理（nested-patch 语料三法共断言面：
+    // 内层 marker 随补内容落区、内层模板落树零处理＝PI 残留根因）。收集域＝
+    // moving 落位产物（_dpuNativeNode 重建树），scope＝本臂 scope（共享 target
+    // 形——内层 marker 在 scope 子树内可及）。收集门与 __zwDpuApplyScoped 同形
+    //（for 非空、无 sanitize 属性、未消费）；registered is 值禁补由 _dpuApplyOne
+    // k533 自带。深度由树界（内层补内容再含模板＝递归自行展开）。
+    // https://github.com/WICG/declarative-partial-updates
+    (function _k552NestedApply(roots) {
+      var _k552List = [];
+      function _k552Collect(root) {
+        var tg0 = '';
+        try { tg0 = String(root.tagName || '').toUpperCase(); } catch (_e552tg0) { tg0 = ''; }
+        if (tg0 === 'TEMPLATE') {
+          var fv0 = null, sv0 = null, dn0 = false;
+          try { fv0 = root.getAttribute('for'); } catch (_e552gf0) { fv0 = null; }
+          try { sv0 = root.getAttribute('sanitize'); } catch (_e552gs0) { sv0 = null; }
+          try { dn0 = root.__zwDpuConsumed === true; } catch (_e552dc0) {}
+          if (fv0 != null && fv0 !== '' && sv0 == null && !dn0) {
+            _k552List.push(root);
+            return;
+          }
+        }
+        var kids = null;
+        try { kids = root.childNodes; } catch (_e552kc) { kids = null; }
+        if (!kids || !kids.length) return;
+        for (var kc = 0; kc < kids.length; kc++) {
+          var nd = kids[kc];
+          if (!nd || nd.nodeType !== 1) continue;
+          _k552Collect(nd);
+        }
+      }
+      for (var _k552r = 0; _k552r < roots.length; _k552r++) _k552Collect(roots[_k552r]);
+      for (var _k552i = 0; _k552i < _k552List.length; _k552i++) {
+        // 重建壳内容转植：_dpuNativeNode 重建的 template 子驻 light childNodes
+        //（mock 模板 appendChild 无 contents 路由），_dpuApplyOne 补内容源
+        // `tmp.innerHTML = tpl.innerHTML` 读 contents 槽恒空＝零内容补、marker
+        // 仍摘（nested-patch got "beforeafter" 形）。contents 槽可写时把 light
+        // 子移入（appendChild 移动语义），getter 读面即恢复。
+        var _k552Tpl = _k552List[_k552i];
+        try {
+          var _k552Lk = _k552Tpl.childNodes;
+          var _k552Empty = false;
+          try { _k552Empty = String(_k552Tpl.innerHTML || '') === ''; } catch (_e552ih) { _k552Empty = false; }
+          if (_k552Lk && _k552Lk.length && _k552Empty && _k552Tpl.content
+              && typeof _k552Tpl.content.appendChild === 'function') {
+            var _k552Guard = 0;
+            while (_k552Lk.length && _k552Guard++ < 1000) {
+              _k552Tpl.content.appendChild(_k552Lk[0]);
+            }
+          }
+        } catch (_e552tr) {}
+        try { _dpuApplyOne(_k552Tpl, null, scope, docOverride); } catch (_e552ap) {}
+      }
+    })(moving);
     // finalize（全段落位毕）：摘 PI——region 摘 start+end（end 可能被脚本搬走，
     // 现父存在才摘）；point 摘 marker（k329b 复用臂保原 PI 作续轮游标——树形
     // 恒等见上注）。终态与 bulk 形同构（区域内容在 start 位、PI 不残留）。
@@ -1241,6 +1455,57 @@
       }
       if (!_k506rm && typeof dt.remove === 'function') {
         try { dt.remove(); } catch (_eK506rm2) {}
+      }
+    }
+  };
+
+  // ── 刀k548：片段顶层合成 fragment 父应用（part13 string-face 面 T7 形）────
+  // scope=合成 fragment 父（childNodes 即传入数组＋splice 实方法），顶层面
+  // marker PI 的插入/摘除直接落数组——朴素伪根（无实方法）插入静默失败
+  //（_dpuCursorInsert 走 parent 方法，probe part13 分域实证）。临时重挂顶层
+  // 集合 parentNode→合成父、遍毕按 identity 对账恢复（DPU 新插 payload 不在
+  // 原集＝保合成父）——part05 _zwSetHtmlUnsafeImpl 的 _k547Fr 同机械抽用形。
+  // spec: https://github.com/WICG/declarative-partial-updates
+  globalThis.__zwDpuApplySyntheticKids = function (added) {
+    if (!added || !added.length
+        || typeof globalThis.__zwDpuApplyScoped !== 'function') return;
+    var fr = { nodeType: 11, childNodes: added };
+    fr.insertBefore = function (n, ref) {
+      var ix = added.indexOf(ref);
+      if (ix < 0) ix = added.length;
+      added.splice(ix, 0, n);
+      try { n.parentNode = fr; } catch (_eK548Ib) {}
+      return n;
+    };
+    fr.appendChild = function (n) {
+      added.push(n);
+      try { n.parentNode = fr; } catch (_eK548Ab) {}
+      return n;
+    };
+    fr.removeChild = function (n) {
+      var ix = added.indexOf(n);
+      if (ix >= 0) added.splice(ix, 1);
+      try { n.parentNode = null; } catch (_eK548Rc) {}
+      return n;
+    };
+    var _k548OrN = [];
+    var _k548OrP = [];
+    for (var _k548i = 0; _k548i < added.length; _k548i++) {
+      var _k548nd = added[_k548i];
+      _k548OrN.push(_k548nd);
+      var _k548op = null;
+      try { _k548op = _k548nd.parentNode || null; } catch (_eK548op2) { _k548op = null; }
+      _k548OrP.push(_k548op);
+      try { _k548nd.parentNode = fr; } catch (_eK548hg) {}
+    }
+    try {
+      globalThis.__zwDpuApplyScoped(fr);
+    } catch (_eK548Ap) {}
+    for (var _k548j = 0; _k548j < added.length; _k548j++) {
+      var _k548nd2 = added[_k548j];
+      var _k548oi = _k548OrN.indexOf(_k548nd2);
+      if (_k548oi >= 0) {
+        try { _k548nd2.parentNode = _k548OrP[_k548oi]; } catch (_eK548rs) {}
       }
     }
   };

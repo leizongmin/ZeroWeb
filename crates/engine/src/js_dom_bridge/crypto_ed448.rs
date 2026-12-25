@@ -85,8 +85,8 @@ impl Fe {
 
     fn canonical(self) -> Fe {
         let mut a = [0u128; 8];
-        for i in 0..8 {
-            a[i] = self.0[i] as u128;
+        for (i, cell) in a.iter_mut().enumerate() {
+            *cell = self.0[i] as u128;
         }
         let mut out = reduce_u128(a);
         while !limbs_lt(&out, &P_LIMBS) {
@@ -121,8 +121,8 @@ impl Fe {
 
     fn add(self, rhs: Fe) -> Fe {
         let mut a = [0u128; 8];
-        for i in 0..8 {
-            a[i] = (self.0[i] as u128) + (rhs.0[i] as u128);
+        for (i, cell) in a.iter_mut().enumerate() {
+            *cell = (self.0[i] as u128) + (rhs.0[i] as u128);
         }
         Fe(reduce_u128(a))
     }

@@ -20,7 +20,10 @@ mod testharness;
 mod testharness_aam;
 mod testharness_accname;
 mod testharness_ai;
+mod testharness_background_fetch;
+mod testharness_compute_pressure;
 mod testharness_console;
+mod testharness_content_index;
 mod testharness_cookies;
 mod testharness_cookiestore;
 mod testharness_css_corpus;
@@ -28,6 +31,7 @@ mod testharness_device_apis;
 mod testharness_dnd;
 mod testharness_editing_corpus;
 mod testharness_encrypted_media;
+mod testharness_file_system_access;
 mod testharness_fileapi;
 mod testharness_gamepad;
 mod testharness_html_infra;
@@ -39,9 +43,12 @@ mod testharness_media_recorder;
 mod testharness_media_source;
 mod testharness_mediasession;
 mod testharness_notifications;
+mod testharness_orientation_event;
 mod testharness_page_state;
 mod testharness_permissions;
 mod testharness_pointerlock;
+mod testharness_presentation_api;
+mod testharness_push_api;
 mod testharness_py_routes;
 mod testharness_scheduler;
 mod testharness_scroll_animations;
@@ -51,11 +58,13 @@ mod testharness_speech_api;
 mod testharness_svg;
 mod testharness_test262;
 mod testharness_wasm_core;
+mod testharness_web_based_payment_handler;
 mod testharness_web_locks;
 mod testharness_web_nfc;
 mod testharness_webcodecs;
 mod testharness_webcrypto;
 mod testharness_webhid;
+mod testharness_webmcp;
 mod testharness_webmessaging;
 mod testharness_webmidi;
 mod testharness_webnn;
@@ -64,6 +73,7 @@ mod testharness_webusb;
 mod testharness_webvtt;
 mod testharness_webxr;
 mod testharness_workers;
+mod testharness_worklets;
 mod testharness_xhtml_syntax;
 mod wpt_file_loader;
 mod ws_fixture;
@@ -766,6 +776,38 @@ fn run_main() {
         "testharness-shape-detection" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_shape_detection::run_shape_detection_cases(wpt_root, filter)
         }),
+        "testharness-compute-pressure" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_compute_pressure::run_compute_pressure_cases(wpt_root, filter)
+        }),
+        "testharness-orientation-event" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_orientation_event::run_orientation_event_cases(wpt_root, filter)
+        }),
+        "testharness-content-index" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_content_index::run_content_index_cases(wpt_root, filter)
+        }),
+        "testharness-file-system-access" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_file_system_access::run_file_system_access_cases(wpt_root, filter)
+        }),
+        "testharness-presentation-api" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_presentation_api::run_presentation_api_cases(wpt_root, filter)
+        }),
+        "testharness-push-api" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_push_api::run_push_api_cases(wpt_root, filter)
+        }),
+        "testharness-background-fetch" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_background_fetch::run_background_fetch_cases(wpt_root, filter)
+        }),
+        "testharness-worklets" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_worklets::run_worklets_cases(wpt_root, filter)
+        }),
+        "testharness-webmcp" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_webmcp::run_webmcp_cases(wpt_root, filter)
+        }),
+        "testharness-web-based-payment-handler" => {
+            run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+                testharness_web_based_payment_handler::run_web_based_payment_handler_cases(wpt_root, filter)
+            })
+        }
         "testharness-webvtt" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_webvtt::run_webvtt_cases(wpt_root, filter)
         }),
@@ -4984,19 +5026,43 @@ fn format_reftest_report_json(
     duration: std::time::Duration,
 ) -> String {
     let total = pass_count + fail_count;
+    let mut strict_credible = 0usize;
+    let mut strict_suspicious = 0usize;
+    let strict_flags: Vec<bool> = results
+        .iter()
+        .map(|r| {
+            let cat = reftest::ReftestCategory::from_path(&r.id);
+            let is_strict = r.passed
+                && r.diff_ratio <= cat.strict_max_diff_ratio()
+                && r.max_channel_diff <= cat.strict_max_channel_diff();
+            if is_strict {
+                if r.test_near_solid {
+                    strict_suspicious += 1;
+                } else {
+                    strict_credible += 1;
+                }
+            }
+            is_strict
+        })
+        .collect();
 
     let mut json = String::from("{\n");
+    json.push_str("  \"kind\": \"reftest\",\n");
     json.push_str(&format!("  \"total\": {total},\n"));
     json.push_str(&format!("  \"passed\": {pass_count},\n"));
     json.push_str(&format!("  \"failed\": {fail_count},\n"));
+    json.push_str(&format!("  \"strict_credible\": {strict_credible},\n"));
+    json.push_str(&format!("  \"strict_suspicious\": {strict_suspicious},\n"));
     json.push_str(&format!("  \"pass_rate\": {pass_rate:.1},\n"));
     json.push_str(&format!("  \"duration_ms\": {},\n", duration.as_millis()));
     json.push_str("  \"results\": [\n");
 
-    for (i, r) in results.iter().enumerate() {
+    for (i, (r, &strict_passed)) in results.iter().zip(strict_flags.iter()).enumerate() {
         json.push_str("    {\n");
         json.push_str(&format!("      \"id\": \"{}\",\n", report::escape_json_string(&r.id)));
         json.push_str(&format!("      \"passed\": {},\n", r.passed));
+        json.push_str(&format!("      \"strict_passed\": {strict_passed},\n"));
+        json.push_str(&format!("      \"test_near_solid\": {},\n", r.test_near_solid));
         json.push_str(&format!("      \"diff_ratio\": {:.6},\n", r.diff_ratio));
         json.push_str(&format!("      \"diff_pixels\": {},\n", r.diff_pixels));
         json.push_str(&format!("      \"total_pixels\": {},\n", r.total_pixels));

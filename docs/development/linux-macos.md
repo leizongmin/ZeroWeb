@@ -131,8 +131,11 @@ make build
 # GPU 模式启动浏览器
 make browser
 
-# CPU + scale 1.0 的 WPT 对齐模式
+# CPU 模式启动浏览器（按屏幕缩放比例适配）
 make browser-cpu
+
+# CPU + scale 1.0 的 WPT 对齐模式
+make browser-wpt-parity
 
 # 完整测试门禁
 make test

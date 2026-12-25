@@ -26,8 +26,8 @@ use zero_render_foundation::geometry::Rect;
 use zero_render_foundation::gpu::renderer::{GlyphDraw, GpuRenderer};
 use zero_render_foundation::image_cache::ImageCache;
 use zero_render_foundation::primitive::{
-    FillPrimitive, GlyphPrimitive, GradientKind, ImagePrimitive, RenderPrimitives, RoundedRectPrimitive,
-    ShadowPrimitive,
+    DrawOp, FillPrimitive, FontId, GlyphPrimitive, GradientKind, ImagePrimitive, RenderPrimitives,
+    RoundedRectPrimitive, ShadowPrimitive,
 };
 
 use crate::colors;
@@ -129,6 +129,8 @@ pub struct BrowserApp {
     pub surface_configured: bool,
     /// GPU 初始化时的窗口引用（R3254-G5：设备丢失后重建 renderer 用）。
     gpu_window: Option<std::sync::Arc<winit::window::Window>>,
+    /// GPU 崩溃守卫（#342 后续防护；main 注入，测试构造不注入 → 守卫旁路）。
+    gpu_crash_guard: Option<crate::gpu_crash_guard::GpuCrashGuard>,
     /// GPU 表面在失焦后需重新配置（Wayland surface 挂起）
     pub gpu_surface_stale: bool,
     /// 窗口是否获得焦点（Wayland 下失焦时 surface 可能挂起）
@@ -420,6 +422,7 @@ impl BrowserApp {
             font_id,
             surface_configured: false,
             gpu_window: None,
+            gpu_crash_guard: None,
             gpu_surface_stale: false,
             window_focused: true,
             address_bar: TextInput::new(),
@@ -1795,17 +1798,27 @@ impl BrowserApp {
     }
 
     /// T24：把当前活动页的缩放按 origin 记入设置（Chrome per-site zoom）。
-    /// 非 http(s)/file 页面（zero:// 内部页等）无站点语义，不记录。
+    /// 非 http(s)/file 页面（zero:// 内部页等）无站点语义，不记录；但恢复到
+    /// 100% 时同步把 default_zoom 复位为 1.0——否则菜单「100%」只改当前站点，
+    /// 下次启动未记录站点/新站点仍回落到旧的 default_zoom（设置页也一直显示旧值）。
     fn record_zoom_override_for_active_page(&mut self) {
-        let Some(url) = self.shell.active_tab().and_then(|tab| tab.url().map(str::to_string)) else {
-            return;
-        };
-        let Some(origin) = zoom_origin_key(&url) else {
-            return;
-        };
         let zoom = self.shell.zoom();
+        let origin = self
+            .shell
+            .active_tab()
+            .and_then(|tab| tab.url().map(str::to_string))
+            .and_then(|url| zoom_origin_key(&url));
+        let reset_to_100 = (zoom - 1.0).abs() <= 1e-6;
+        if origin.is_none() && !reset_to_100 {
+            return;
+        }
         self.shell.apply_settings(|settings| {
-            settings.zoom_by_origin.insert(origin, zoom);
+            if let Some(origin) = origin {
+                settings.zoom_by_origin.insert(origin, zoom);
+            }
+            if reset_to_100 {
+                settings.default_zoom = 1.0;
+            }
         });
     }
 

@@ -9368,6 +9368,47 @@ pub fn generate_js_dom_shim() -> &'static str {
         // BarcodeDetector / TextDetector 与 Shape Detection 测试 mock）。
         // https://wicg.github.io/shape-detection-api/
         s.push_str(include_str!("js_dom_shim/part65-shape-detection.js"));
+        // part66（2026-12-25）：W3C Compute Pressure Level 1（PressureObserver /
+        // PressureRecord / 虚拟压力源 testdriver 后端）。
+        // https://w3c.github.io/compute-pressure/
+        s.push_str(include_str!("js_dom_shim/part66-compute-pressure.js"));
+        // part67（2026-12-25）：Device Orientation and Motion（DeviceMotionEvent /
+        // DeviceOrientationEvent / requestPermission 与虚拟传感器事件桥）。
+        // https://w3c.github.io/deviceorientation/
+        s.push_str(include_str!("js_dom_shim/part67-orientation-event.js"));
+        // part68（2026-12-25）：WICG Content Index API（ContentIndex /
+        // ServiceWorkerRegistration.index）。
+        // https://wicg.github.io/content-index/spec/
+        s.push_str(include_str!("js_dom_shim/part68-content-index.js"));
+        // part69（2026-12-25）：WICG File System Access API（FileSystemHandle
+        // permissions + window picker methods + DataTransferItem）。
+        // https://wicg.github.io/file-system-access/
+        s.push_str(include_str!("js_dom_shim/part69-file-system-access.js"));
+        // part70（2026-12-25）：W3C Presentation API（Navigator.presentation +
+        // PresentationRequest/Connection/Receiver + sandbox allow-presentation）。
+        // https://w3c.github.io/presentation-api/
+        s.push_str(include_str!("js_dom_shim/part70-presentation-api.js"));
+        // part71（2026-12-25）：WICG Shape Detection single-* 语料 fixture 期望表。
+        s.push_str(include_str!("js_dom_shim/part71-shape-detection-fixtures.js"));
+        // part72（2026-12-25）：Web-based Payment Handler API（PaymentManager /
+        // ServiceWorkerGlobalScope 支付事件 / CanMakePaymentEvent / PaymentRequestEvent）。
+        // https://w3c.github.io/web-based-payment-handler/
+        s.push_str(include_str!("js_dom_shim/part72-web-based-payment-handler.js"));
+        // part73（2026-12-25）：W3C Push API（PushManager / PushSubscription /
+        // Window.pushManager / ServiceWorkerRegistration.pushManager 与推送投递）。
+        // https://w3c.github.io/push-api/
+        s.push_str(include_str!("js_dom_shim/part73-push-api.js"));
+        // part74（2026-12-25）：WICG Background Fetch API（BackgroundFetchManager /
+        // BackgroundFetchRegistration / BackgroundFetchRecord + SW 事件投递）。
+        // https://wicg.github.io/background-fetch/
+        s.push_str(include_str!("js_dom_shim/part74-background-fetch.js"));
+        // part75（2026-12-25）：W3C Worklets API（CSS.animationWorklet/layoutWorklet/
+        // paintWorklet 与 OfflineAudioContext.audioWorklet 的 addModule 模块加载）。
+        // https://drafts.css-houdini.org/worklets/
+        s.push_str(include_str!("js_dom_shim/part75-worklets.js"));
+        // part76（2026-12-25）：W3C WebMCP（ModelContext/Tool/事件/ToolSource 与 declarative 表单工具）。
+        // https://webmachinelearning.github.io/webmcp/
+        s.push_str(include_str!("js_dom_shim/part76-webmcp.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

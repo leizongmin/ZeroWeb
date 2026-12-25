@@ -76,8 +76,11 @@ powershell -ExecutionPolicy Bypass -File scripts\download-rusty-v8.ps1
 # GPU 模式启动浏览器；脚本会准备 rusty_v8 并构建多进程组件
 powershell -ExecutionPolicy Bypass -File scripts\browser.ps1
 
-# CPU + scale 1.0 的 WPT 对齐模式
+# CPU 模式启动浏览器（按屏幕缩放比例适配）
 powershell -ExecutionPolicy Bypass -File scripts\browser-cpu.ps1
+
+# CPU + scale 1.0 的 WPT 对齐模式
+powershell -ExecutionPolicy Bypass -File scripts\browser-cpu.ps1 -WptParity
 
 # 完整测试门禁，包含 QuickJS 编译和测试
 make test

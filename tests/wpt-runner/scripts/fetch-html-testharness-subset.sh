@@ -46,7 +46,8 @@ for relative in "${FILES[@]}"; do
   fi
   mkdir -p "$(dirname "${target}")"
   temporary="${target}.tmp"
-  curl --fail --location --silent --show-error --retry 3 \
+  curl --fail --location --silent --show-error --retry 6 --retry-all-errors --retry-delay 2 \
+    --connect-timeout 15 --max-time 60 \
     "${RAW_ROOT}/${relative}" -o "${temporary}"
   test -f "${temporary}"
   mv "${temporary}" "${target}"

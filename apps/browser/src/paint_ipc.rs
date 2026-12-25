@@ -333,4 +333,55 @@ mod tests {
             "newly injected image payload should remain available for immediate rendering"
         );
     }
+
+    /// outer box-shadow 的 clip_out / clip 窗口必须经 IPC 保留（透明背景元素的
+    /// 阴影 punch-out 依赖该字段，丢失会让阴影覆盖盒内透明区域）。
+    #[test]
+    fn apply_paint_snapshot_preserves_shadow_clip_out() {
+        use zero_protocol::paint_snapshot::IpcShadow;
+        use zero_render_foundation::geometry::Rect;
+
+        let mut snap = TabSnapshot::default();
+        let params = PaintSnapshotParams {
+            shadows: vec![IpcShadow {
+                rect: zero_protocol::IpcRect {
+                    x: 8.0,
+                    y: 8.0,
+                    width: 20.0,
+                    height: 10.0,
+                },
+                color: IpcColor {
+                    r: 0,
+                    g: 0,
+                    b: 0,
+                    a: 13,
+                },
+                offset_x: 0.0,
+                offset_y: 1.0,
+                blur_radius: 3.0,
+                spread_radius: 0.0,
+                inset: false,
+                clip: Some(zero_protocol::IpcRect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 64.0,
+                    height: 64.0,
+                }),
+                clip_out: Some(zero_protocol::IpcRect {
+                    x: 8.0,
+                    y: 8.0,
+                    width: 20.0,
+                    height: 10.0,
+                }),
+            }],
+            ..Default::default()
+        };
+
+        apply_paint_snapshot(&mut snap, params);
+
+        let shadow = &snap.last_render.as_ref().expect("render result").primitives.shadows[0];
+        assert_eq!(shadow.clip_out, Some(Rect::new(8.0, 8.0, 20.0, 10.0)));
+        assert_eq!(shadow.clip, Some(Rect::new(0.0, 0.0, 64.0, 64.0)));
+        assert!(!shadow.inset);
+    }
 }

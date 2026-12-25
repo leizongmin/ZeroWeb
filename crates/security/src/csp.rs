@@ -1274,6 +1274,47 @@ impl ContentSecurityPolicy {
         )
     }
 
+    /// 返回 object/embed 检查实际生效的指令名（刀xo-objspv，wptfyi-network
+    /// object-src blocked 簇）。
+    ///
+    /// object-src 在场上报 "object-src"；缺席回退 default-src 时上报
+    /// "default-src"（CSP3 §6.4 determine violation effective directive——回退
+    /// 命中报实际指令名；语料 blocked 簇显式 object-src 断言 "object-src"）。
+    pub fn effective_object_directive(&self) -> &'static str {
+        if self.find_directive_index("object-src").is_some() {
+            "object-src"
+        } else {
+            "default-src"
+        }
+    }
+
+    /// object/embed 空 URL 判定（刀xo-objspv，Chromium 形）。
+    ///
+    /// 无 url/空 url 的 object/embed 只被「全拦形」源列表拦截（空列表或 'none'
+    /// 独占——[`Self::check_source_list`] 前两门同语义），`object-src 'self'` /
+    /// `*` 等其他源列表放行不派 violation（local chromium oracle 探针定谳，
+    /// wptfyi-network object-src no-url 簇姊妹页 object-src-no-url-allowed 绿面
+    /// 同证）。回退链与 [`Self::is_object_allowed`] 同构：object-src →
+    /// default-src。
+    ///
+    /// 返回 `Some(effective directive 名)` ＝ 空 url 阻断（violation 以此为
+    /// violatedDirective、blockedURI 空串）；`None` ＝ 放行。
+    pub fn object_empty_url_blocked_directive(&self) -> Option<&'static str> {
+        let idx = self
+            .find_directive_index("object-src")
+            .or_else(|| self.find_directive_index("default-src"))?;
+        let directive = &self.directives[idx];
+        if directive.values.is_empty() || self.summary_for(idx).none_only {
+            Some(if directive.name == "object-src" {
+                "object-src"
+            } else {
+                "default-src"
+            })
+        } else {
+            None
+        }
+    }
+
     /// 检查 frame-src（<frame>、<iframe>）。
     ///
     /// 回退顺序：frame-src → child-src → default-src。

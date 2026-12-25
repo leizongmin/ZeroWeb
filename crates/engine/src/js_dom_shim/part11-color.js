@@ -1268,6 +1268,11 @@
     var s = String(value == null ? '' : value).trim();
     var low = _zwCAsciiLower(s);
     if (_zwCCssWide[low]) return low;
+    // css-animations-2 §opacity-auto：'auto' 关键字合法（普通元素 computed
+    // one；关键帧端点按 numeric one 插值）。仅裸关键字形——组合形
+    //（'auto 0.5'/'auto auto'）分词后非单 ident 自然拒。
+    // https://drafts.csswg.org/css-animations-2/#opacity-auto
+    if (low === 'auto') return low;
     // math 函数形透传（css-values-4 §11 math functions）：round/mod/rem/
     // hypot/pow/abs/sign/trig 等 _zwCComp 不识别的函数形此前 null 拒
     //（round-mod-rem-serialize spec 语料 3F 根因）——形状识别放行，文法/
@@ -1301,7 +1306,11 @@
     return _zwCNum(c.u === '%' ? c.v / 100 : c.v); // declared 不 clamp（corpus -2/-100% 保形）
   }
   function _zwCOpacComputed(value) {
-    var c = _zwCComp(String(value).trim());
+    var s = String(value).trim();
+    // css-animations-2 §opacity-auto：'auto' computed 为 one。
+    // https://drafts.csswg.org/css-animations-2/#opacity-auto
+    if (_zwCAsciiLower(s) === 'auto') return '1';
+    var c = _zwCComp(s);
     if (!c || c.t === 'none') return null;
     var v = c.u === '%' ? c.v / 100 : c.v;
     if (c.t === 'calc') {

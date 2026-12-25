@@ -43,6 +43,8 @@ pub mod service_worker_registration;
 pub use service_worker_registration::{
     ServiceWorkerRegistrationError, ServiceWorkerRegistrationErrorKind, validate_service_worker_registration,
     validate_service_worker_registration_for_document,
+    validate_service_worker_registration_for_document_with_allowed_scope,
+    validate_service_worker_registration_with_allowed_scope,
 };
 
 use zero_engine::{DomMutation, HitTestCache, RenderResult};

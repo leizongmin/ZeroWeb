@@ -1792,7 +1792,23 @@
         opener: globalThis,
         closed: false,
         name: _zwTargetName,
-        close: function () { this.closed = true; },
+        close: function () {
+          this.closed = true;
+          // Close 解除伴生窗口的 Service Worker client 观察（Worklets SW 拦截
+          // 测试连续注册同 scope 时，残留 controlled client 使旧 active 滞留
+          // unregistered_active，后续安装冲突变 redundant）。
+          try {
+            var _zwCloseK = _zwAuxKey;
+            if (_zwCloseK == null && _zwIsNamed && globalThis.__zwAuxOpenByName
+                && Object.prototype.hasOwnProperty.call(globalThis.__zwAuxOpenByName, _zwTargetName)
+                && globalThis.__zwAuxOpenByName[_zwTargetName]) {
+              _zwCloseK = globalThis.__zwAuxOpenByName[_zwTargetName].key;
+            }
+            if (_zwCloseK != null && typeof _zwRemoveIframeWindowClient === 'function') {
+              _zwRemoveIframeWindowClient(_zwCloseK);
+            }
+          } catch (_eCloseRm) {}
+        },
         // 刀xo-auxstub（wptfyi-network auxiliary-blank-document 簇）：stop() 中止
         // 在途 aux entry 装载——transient about:blank 面（案 2/3：open(url) 后
         // stop，documentURI 恒 about:blank）。置 entry.stopped → finish 管线早退
@@ -1825,6 +1841,55 @@
           get: function () { return _zwCompanionDoc283(); }
         });
       } catch (_e283dg) {}
+      try {
+        Object.defineProperty(_zwOpenWin, 'origin', {
+          configurable: true, enumerable: true,
+          get: function () {
+            try {
+              if (typeof globalThis.__zwCspSandboxNoSameOrigin === 'function'
+                  && globalThis.__zwCspSandboxNoSameOrigin()) return 'null';
+              var _locO = _zwOpenWin.location;
+              if (_locO && typeof _locO.href === 'string' && _locO.href !== 'about:blank') {
+                return typeof _locO.origin === 'string' ? _locO.origin : 'null';
+              }
+              if (globalThis.opener) {
+                try { if (typeof globalThis.opener.origin === 'string') return globalThis.opener.origin; } catch (_ePopO1) {}
+              }
+              if (typeof globalThis.origin === 'string') return globalThis.origin;
+            } catch (_ePopO) {}
+            return 'null';
+          }
+        });
+      } catch (_ePopOd) {}
+      // 刀auxwin（wptfyi-network window.html 簇）：keyless about:blank 伴生 doc
+      // 升级 browse-context 戳——素 createHTMLDocument 产物零工厂印（probe6 定谳：
+      // 无 r115/markup/439/owner-key/URL、defaultView 缺席）＝img settle 驱动面
+      //（帧 finish/append 包）不可达、settle 臂 aux 域编译门（part04 `_isFr43`
+      // 按 doc `_zwOwnerFrameKey` 反查 entry flags.aux）失明、attr 终态派发
+      // `_wInh` null＝非帧编译形裸 window 落主窗语境（payload window.opener
+      // postMessage 静默 TypeError）。注册 keyless entry（flags.aux）＋戳 owner
+      // key/URL/markup＋defaultView 指伴生窗。`_zwAuxKey` 保持 null——named
+      // 复用臂「blank 首开 key null 跳过导航」语义不变（伴生 getter 恒读本文档，
+      // 无 rebuild 换装面，identity 稳定）。
+      try {
+        if (_zwOpenHref === 'about:blank' && _zwAuxKey == null && _zwOpenDoc
+            && _zwOpenDoc.nodeType === 9 && typeof _iframeDocCache !== 'undefined') {
+          globalThis.__zwAuxOpenSeq = (globalThis.__zwAuxOpenSeq | 0) + 1;
+          var _zwAuxBlankKey46 = '__zwAuxBlank:' + globalThis.__zwAuxOpenSeq;
+          _zwOpenDoc._zwURL = 'about:blank';
+          _zwOpenDoc._zwMarkup = true;
+          _zwOpenDoc._zwOwnerFrameKey = _zwAuxBlankKey46;
+          Object.defineProperty(_zwOpenDoc, 'defaultView', {
+            configurable: true, enumerable: true,
+            get: function () { return _zwOpenWin; }
+          });
+          _iframeDocCache[_zwAuxBlankKey46] = {
+            doc: _zwOpenDoc, win: _zwOpenWin,
+            flags: { aux: true, opener: _zwNoopener ? null : globalThis },
+            state: 'done', url: 'about:blank', key: _zwAuxBlankKey46
+          };
+        }
+      } catch (_eAux46Reg) {}
       // k188：companion location 最小面（href 反映装载 URL）＋几何（features 解析
       // 值优先——open_initial_size 断 `data.width == win.innerWidth` 同一特征值；
       // 未命中回落主窗 stub）。
@@ -1890,6 +1955,11 @@
                 _zwLoadIframeEntry(_zwSetKey, _zwSetHref,
                   { aux: true, opener: globalThis, auxPopup: _zwPopup, auxGeom: _zwGeom188,
                     targetName: _zwTargetName !== '' ? _zwTargetName : undefined });
+                try {
+                  if (typeof _iframeDocCache !== 'undefined' && _iframeDocCache[_zwSetKey]) {
+                    _iframeDocCache[_zwSetKey].auxStubWin = _zwOpenWin;
+                  }
+                } catch (_eSetStub) {}
                 try { _zwOUrl = new URL(_zwSetHref); } catch (_eK188ou) {}
               }
             } catch (_eK188sh) {}
@@ -1908,7 +1978,50 @@
             });
           } catch (_eK188g) {}
         });
+      var _zwOpenEntryAux = function () {
+        try {
+          var _auxK = _zwAuxKey;
+          if (_auxK == null && _zwIsNamed && globalThis.__zwAuxOpenByName
+              && Object.prototype.hasOwnProperty.call(globalThis.__zwAuxOpenByName, _zwTargetName)
+              && globalThis.__zwAuxOpenByName[_zwTargetName]) {
+            _auxK = globalThis.__zwAuxOpenByName[_zwTargetName].key;
+          }
+          if (_auxK != null && typeof _iframeDocCache !== 'undefined' && _iframeDocCache[_auxK]) {
+            return _iframeDocCache[_auxK];
+          }
+        } catch (_eAuxEnt) {}
+        return null;
+      };
       try { _zwOpenDoc.defaultView = _zwOpenWin; } catch (_eOpenDv) {}
+      // Companion window forwarding面（Worklets CSP/referrer/SW 测试的 opener 侧
+      // win.postMessage 与 win.navigator 访问）：装载 entry 的帧窗已就绪时把
+      // postMessage 转发到该帧窗（触发帧页 handler），navigator 读帧窗对象；
+      // 未装载回落自身/主窗。
+      // https://html.spec.whatwg.org/multipage/window-object.html#window-open-steps
+      try {
+        var _zwCompanionPost = function postMessage(message, targetOrigin, transfer) {
+          var entry = _zwOpenEntryAux();
+          if (entry && entry.win && typeof entry.win.postMessage === 'function') {
+            return entry.win.postMessage.apply(entry.win, arguments);
+          }
+          return undefined;
+        };
+        try {
+          Object.defineProperty(_zwCompanionPost, 'name', { value: 'postMessage', configurable: true });
+          Object.defineProperty(_zwCompanionPost, 'length', { value: 1, configurable: true });
+        } catch (_eCpMeta) {}
+        _zwOpenWin.postMessage = _zwCompanionPost;
+      } catch (_eCompanionPm) {}
+      try {
+        Object.defineProperty(_zwOpenWin, 'navigator', {
+          configurable: true, enumerable: true,
+          get: function () {
+            var entry = _zwOpenEntryAux();
+            if (entry && entry.win && entry.win.navigator) return entry.win.navigator;
+            return globalThis.navigator;
+          }
+        });
+      } catch (_eCompanionNav) {}
       // 刀xo-auxstub（wptfyi-network auxiliary-blank-document 簇）：stub doc 印
       //（part03 body 站 img settle 臂唯一门——普通 inert/detached doc 零触碰）
       // ＋companion fetch 委托（_zwFrameImgSrcLoad 工厂管线 win.fetch 面——
@@ -2031,6 +2144,12 @@
           };
           var _zwEntry283 = (_zwAuxKey != null && typeof _iframeDocCache !== 'undefined')
             ? _iframeDocCache[_zwAuxKey] : null;
+          // 刀auxwin：aux entry 背书 companion stub（window.open 返回值）——装载
+          // entry 的帧窗（_zwMakeIframeWin 产物，`__zwFrameKey439` 印）与 stub 两
+          // 对象，postMessage wire e.source 须回落 stub 方能过开窗侧
+          // `e.source === w` identity 门（window.html test3/4 blob/javascript: 弹窗形；
+          // keyless blank 首开 entry.win 即 stub，零依赖本背书）。
+          try { if (_zwEntry283) _zwEntry283.auxStubWin = _zwOpenWin; } catch (_e46St) {}
           if (_zwEntry283 && _zwEntry283.state === 'loading'
               && typeof _zwWhenIframeEntrySettled === 'function') {
             // k283：装载未 settle——load 挂 entry settle 回调（spec：load 事件于

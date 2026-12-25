@@ -4584,6 +4584,49 @@
           if (!closed406) {
             closed406 = true;
             doc.__zwFacadeReplaceAll(buf406, safeFlag === false);
+            // 刀k552（wptfyi-html）：facade 流面 template[for] close 终局——
+            // __zwFacadeReplaceAll 全量替换后 scoped 应用（收集/搜索/清扫域
+            // ＝documentElement 子树；F3 钉面：写入流含 head 内 marker ＋body
+            // 内 template[for]，替换后 head/body 均在 documentElement 子树内
+            // 可及）。regex 预门零成本（非 DPU 流零扰动）；unmatched 模板
+            // _dpuApplyOne 无目标返 false 不摘＝「template inserted into
+            // body」语义保持。
+            // spec: https://github.com/WICG/declarative-partial-updates
+            if (/<template[^>]*\sfor\s*=/i.test(buf406)
+                && typeof globalThis.__zwDpuApplyScoped === 'function') {
+              try { globalThis.__zwDpuApplyScoped(docEl); } catch (_eK552F406) {}
+              // 刀k552（wptfyi-html）：doc 级查询通道旧视图 resync——detached/iframe
+              // doc 查询面（_queryTreeByCompound headEl 优先 + bodyHtml 懒树 +
+              // detHtml 包装层，part03 R164/R165）走工厂 headEl/body 视图，而
+              // __zwFacadeReplaceAll 对旧视图的重灌持 raw 段（PI/模板未消费）且
+              // DPU 应用只落 docEl 新树——F3 钉面：getElementById('in-head') 经
+              // headEl 命中 pre-DPU div（textContent "Old head"），docEl 新树同
+              // id 已 "New head"（zz-k552-f3b-probe 双读分裂定谳）。以 post-DPU
+              // 新树序列化重灌旧视图：headEl innerHTML setter（刀k299 rebuild
+              // 面——子树 + _r179HeadHtml + 查询缓存代际三同步）+ body 视图
+              // setter（bodyHtml 重建；post-DPU 内容无 template[for] → k547
+              // regex 门恒 false 幂等零双重消费）。非 DPU 流不进本块零变化。
+              try {
+                if (oldH406 && oldH406 !== doc.head) {
+                  var _k552Hs = '';
+                  var _k552Hk = ((doc.head && doc.head.childNodes) || []).slice();
+                  for (var _k552Hi = 0; _k552Hi < _k552Hk.length; _k552Hi++) {
+                    try { _k552Hs += _zwMSerialize(_k552Hk[_k552Hi]); } catch (_eK552Hs) {}
+                  }
+                  oldH406.innerHTML = _k552Hs;
+                }
+              } catch (_eK552Hr) {}
+              try {
+                if (oldB406 && oldB406 !== doc.body) {
+                  var _k552Bs = '';
+                  var _k552Bk = ((doc.body && doc.body.childNodes) || []).slice();
+                  for (var _k552Bi = 0; _k552Bi < _k552Bk.length; _k552Bi++) {
+                    try { _k552Bs += _zwMSerialize(_k552Bk[_k552Bi]); } catch (_eK552Bs) {}
+                  }
+                  oldB406.innerHTML = _k552Bs;
+                }
+              } catch (_eK552Br) {}
+            }
           }
           return Promise.resolve(undefined);
         },
@@ -4862,6 +4905,9 @@
         // `typedef Window WindowProxy` 归一。win own 集零变，枚举/索引语义零扰）。
         get: function () {
           var w = _r115WinRef;
+          if (w && typeof globalThis.__zwFrameInactive === 'function') {
+            try { if (globalThis.__zwFrameInactive(w)) return null; } catch (_eDvInact) {}
+          }
           if (w && typeof globalThis.Window === 'function'
               && !(w instanceof globalThis.Window)) {
             try { Object.setPrototypeOf(w, globalThis.Window.prototype); } catch (_e140DV) {}
@@ -5787,7 +5833,11 @@
         try { delete globalThis.__zwActiveWriteNeedle; } catch (_eK338dn) {}
         var fn206b = new __zwNativeFunction('window', 'self', 'parent', 'top', 'document', 'location', String(text));
         try {
-          fn206b.call(self, self, self, globalThis, globalThis, doc, loc);
+          var _zwP206par = (self && self !== globalThis && globalThis.__zwFrameWinProxyFor)
+            ? globalThis.__zwFrameWinProxyFor(self, false) : globalThis;
+          var _zwP206top = (self && self !== globalThis && globalThis.__zwFrameWinProxyFor)
+            ? globalThis.__zwFrameWinProxyFor(self, true) : globalThis;
+          fn206b.call(self, self, self, _zwP206par, _zwP206top, doc, loc);
         } finally {
           if (_zwNdlDyn338 === undefined) { try { delete globalThis.__zwActiveWriteNeedle; } catch (_eK338dn2) {} }
           else { try { globalThis.__zwActiveWriteNeedle = _zwNdlDyn338; } catch (_eK338dn3) {} }
@@ -6386,6 +6436,13 @@
       try { srcXo = String(el.getAttribute('src') || ''); } catch (_eXoSrc) {}
       if (srcXo) {
         // 外链臂（刀rptag3 既有形——按 el 重新解析，直 img/script append 站共用）。
+        // 动态外链脚本只跑一次。旧臂只在内联执行前记入 `_zwK433KeylessRan`，
+        // head.appendChild 与后续 prepare 会把同一 lounge 脚本跑两遍。
+        // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+        try {
+          if (!globalThis._zwK433KeylessRan) globalThis._zwK433KeylessRan = new globalThis.WeakSet();
+          globalThis._zwK433KeylessRan.add(el);
+        } catch (_eXoRegSrc) {}
         var absXo;
         try { absXo = new globalThis.URL(srcXo, base).href; } catch (_eXoU) { return; }
         if (typeof win.fetch !== 'function') return;
@@ -6469,7 +6526,9 @@
               globalThis.__zwActiveIframeDoc = doc;
               try { _zwCurExecFrameWin = win; } catch (_eRt3fw) {}
               try {
-                fn.call(win, win, win, (win.__zwParentWin || globalThis), globalThis,
+                fn.call(win, win, win,
+                  (globalThis.__zwFrameWinProxyFor ? __zwFrameWinProxyFor(win, false) : (win.__zwParentWin || globalThis)),
+                  (globalThis.__zwFrameWinProxyFor ? __zwFrameWinProxyFor(win, true) : globalThis),
                   doc, win.location, win.navigator,
                   function (msg, to) { win.postMessage(msg, to || '*'); });
                 ok = true;
@@ -6559,13 +6618,32 @@
           'navigator', 'postMessage'].concat(auxNamesXo);
         var fn206Xo = new globalThis.Function(formalXo.join(','),
           'with(window){' + codeXo + exposeXo + varExportXo + '\n}');
-        var argsXo = [win, win, (win.__zwParentWin || globalThis), globalThis, doc,
+        var argsXo = [win, win,
+          (globalThis.__zwFrameWinProxyFor ? __zwFrameWinProxyFor(win, false) : (win.__zwParentWin || globalThis)),
+          (globalThis.__zwFrameWinProxyFor ? __zwFrameWinProxyFor(win, true) : globalThis), doc,
           win.location, win.navigator,
           function (msg, to) { win.postMessage(msg, to || '*'); }];
         for (var aiXo = 0; aiXo < auxNamesXo.length; aiXo++) {
-          argsXo.push(win.opener != null ? win.opener : null);
+          if (auxNamesXo[aiXo] === 'opener') {
+            argsXo.push(win.opener != null
+              ? (globalThis.__zwFrameWinProxyFor ? globalThis.__zwFrameWinProxyFor(win, false, win.opener) : win.opener)
+              : null);
+          } else {
+            argsXo.push(win.opener != null ? win.opener : null);
+          }
         }
-        fn206Xo.apply(win, argsXo);
+        // 刀auxwin（wptfyi-network window.html 簇）：postMessage source 章槽置位
+        //（刀frimg save/set/finally 恢复同形）——wire source 与 eventOrigin 戳读
+        // `__zwActiveIframeWin` 调用期值，无置位＝blob/about:blank 弹窗 payload
+        // `opener.postMessage` 的 e.source 落主窗（window.html#blob 形
+        // `msg.source != w` 门吞消息直因）。
+        var _swXo46 = globalThis.__zwActiveIframeWin, _sdXo46 = globalThis.__zwActiveIframeDoc;
+        try { globalThis.__zwActiveIframeWin = win; globalThis.__zwActiveIframeDoc = doc; } catch (_eXo46Sw) {}
+        try {
+          fn206Xo.apply(win, argsXo);
+        } finally {
+          try { globalThis.__zwActiveIframeWin = _swXo46; globalThis.__zwActiveIframeDoc = _sdXo46; } catch (_eXo46Rs) {}
+        }
         okXo2 = true;
       } catch (_eXoEv) {
         try { win.__zwLastIframeScriptError = String(_eXoEv && _eXoEv.message || _eXoEv); } catch (_eXoEvX) {}
@@ -7086,6 +7164,16 @@
           if (cur.nodeType === 9) return true;
           try { cur = cur.parentNode; } catch (_eIcB1) { return false; }
         }
+        // 刀k549（wptfyi-html template-for cross-document 22F）：爬升死路回落
+        // 117f 章门判定——iframe 文档 write 面内容落 `_tree` 懒解析树（k212 S/D
+        // 双章根，parentNode 链顶 null，探针 zz-k549-probe6 Q7
+        // `IFRAME→BODY(SD)→END` 实证），爬升至 nodeType 9 永不命中 → isConnected
+        // 恒 false → contentWindow getter（k56 discard 面）弃用返 null →
+        // onpagehide 注册前置失败。回落走 `_k117fPlainConnected` 裸链顶臂
+        //（tag body/html/head ＋ cod===d ＋ `__zwK212DocStruct` 章；detached
+        // createElement('body') 产物无章不误判，k212 刀已证）。
+        // https://html.spec.whatwg.org/multipage/dom.html#connected
+        if (typeof _k117fPlainConnected === 'function' && _k117fPlainConnected(el)) return true;
         return false;
       },
       // R179（js-dom M4）：`attachShadow` 轻量实现（spec `dom-element-attachshadow`
@@ -8624,6 +8712,11 @@
   function _zwDocOriginFA(docObj, urlStr, containerEl, flags, depth) {
     var s = String(urlStr || '');
     var fl = flags || null;
+    try {
+      if ((!docObj || docObj === globalThis.document)
+          && typeof globalThis.__zwCspSandboxNoSameOrigin === 'function'
+          && globalThis.__zwCspSandboxNoSameOrigin()) return 'null';
+    } catch (_eInhCspTop) {}
     if (!fl && docObj) {
       try {
         var _inhK = docObj.__zwFrameKey439 || docObj._zwOwnerFrameKey;
@@ -9253,6 +9346,23 @@
             } catch (_eJsNav3) {}
             return;
           }
+          // 刀cspreport（wptfyi-network blob-url 继承族）：location.href =
+          // blob:/data: 直达装载臂——aux 弹窗自导航语境（_proxyCache 键缺席＝旧
+          // reload 臂静默吞，blob-url-in-main-window-self-navigate-inherits 弹窗
+          // 链根因）与帧 proxy 在场形一并覆盖。原串直传不规范化（blob: URL 已
+          // 绝对；iframeResolveHistoryUrl 的 opaque-path 序列化变形会错开 Face B
+          // 政策快照键 `_zwBlobPolicyStore[原串]`，jsnav3 判例同源）；装载臂 Face
+          // B 截取（_zwLocalWire43）→ 政策继承快照（_zwLocalCspSnap）→ 内联门
+          // blob/data 域阻断（本刀门扩）→ SPV→report 投递（part06 派发点）。
+          if (_rlRaw3.length >= 5 && (_rlRaw3.slice(0, 5).toLowerCase() === 'blob:'
+              || _rlRaw3.slice(0, 5).toLowerCase() === 'data:')
+              && typeof _zwLoadIframeEntry === 'function') {
+            try {
+              _zwLoadIframeEntry(frameKey, String(v),
+                { viaNavigation: true, __zwChildNav: true });
+            } catch (_eLocBlobNav) {}
+            return;
+          }
           if (frame && typeof globalThis.__zw_reload_iframe === 'function') {
             // viaNavigation：子发起导航不经「process the iframe attributes」，即使
             // srcdoc 属性仍在场也按 URL 取资源（about:srcdoc 只由属性处理路径服务）。
@@ -9622,8 +9732,16 @@
         }
         return false;
       },
-      parent: globalThis,
-      top: globalThis.top || globalThis,
+      // Frame-realm parent/top proxies bind MessageEvent.source to this frame
+      // for async callbacks (see __zwFrameWinProxyFor in part01).
+      get parent() {
+        return globalThis.__zwFrameWinProxyFor
+          ? globalThis.__zwFrameWinProxyFor(win, false) : globalThis;
+      },
+      get top() {
+        return globalThis.__zwFrameWinProxyFor
+          ? globalThis.__zwFrameWinProxyFor(win, true) : (globalThis.top || globalThis);
+      },
       // 刀83（wptfyi-dom）：per-frame `frames`——帧域枚举自身 document 的 iframe
       //（spec window.frames === window 别名；R177 顶层代理的帧域对应物，经
       // _zwMakeFramesProxy getDoc 闭包）。lazy 单例保 identity 稳定
@@ -9639,6 +9757,13 @@
       // https://webidl.spec.whatwg.org/#Replaceable
       get origin() {
         if (_zwWinOriginSlotFA !== undefined) return _zwWinOriginSlotFA;
+        try {
+          var _flOrig = null;
+          if (typeof _zwIframeSandboxFlags === 'function') {
+            _flOrig = _zwIframeSandboxFlags(frameKey, flags);
+          }
+          if (_flOrig && _flOrig.sandboxed && !_flOrig.allowSameOrigin) return 'null';
+        } catch (_eOrgFl) {}
         try { return iframeLocation().origin; } catch (_eFaOr) { return 'null'; }
       },
       set origin(v) { _zwWinOriginSlotFA = v; },
@@ -10881,6 +11006,88 @@
       CharacterData: globalThis.CharacterData,
       Event: globalThis.Event,
       DOMException: globalThis.DOMException,
+      DeviceMotionEvent: (function () {
+        var _oeApi = globalThis.__zwOrientationEventInternal;
+        if (!_oeApi || typeof _oeApi.makeFrameCtor !== 'function') return globalThis.DeviceMotionEvent;
+        var _oeFk = frameKey;
+        return _oeApi.makeFrameCtor(function () {
+          var _oeE = _oeFk ? _iframeDocCache[_oeFk] : null;
+          return !!(_oeE && !_oeE._zwSwDestroyed && (!_oeE.win || _oeE.win === win));
+        }, 'motion');
+      })(),
+      DeviceOrientationEvent: (function () {
+        var _oeApi = globalThis.__zwOrientationEventInternal;
+        if (!_oeApi || typeof _oeApi.makeFrameCtor !== 'function') return globalThis.DeviceOrientationEvent;
+        var _oeFk = frameKey;
+        return _oeApi.makeFrameCtor(function () {
+          var _oeE = _oeFk ? _iframeDocCache[_oeFk] : null;
+          return !!(_oeE && !_oeE._zwSwDestroyed && (!_oeE.win || _oeE.win === win));
+        }, 'orientation');
+      })(),
+      showOpenFilePicker: (globalThis.__zwFileSystemAccessInternal &&
+        typeof globalThis.__zwFileSystemAccessInternal.showOpenFilePicker === 'function')
+        ? globalThis.__zwFileSystemAccessInternal.showOpenFilePicker : globalThis.showOpenFilePicker,
+      showSaveFilePicker: (globalThis.__zwFileSystemAccessInternal &&
+        typeof globalThis.__zwFileSystemAccessInternal.showSaveFilePicker === 'function')
+        ? globalThis.__zwFileSystemAccessInternal.showSaveFilePicker : globalThis.showSaveFilePicker,
+      showDirectoryPicker: (globalThis.__zwFileSystemAccessInternal &&
+        typeof globalThis.__zwFileSystemAccessInternal.showDirectoryPicker === 'function')
+        ? globalThis.__zwFileSystemAccessInternal.showDirectoryPicker : globalThis.showDirectoryPicker,
+      // W3C Presentation API（part70）：sandboxed iframe 无 allow-presentation 时
+      // PresentationRequest 构造抛 SecurityError（WPT presentation-api
+      // PresentationRequest_sandboxing_error/success）。有指令则转发主构造器。
+      PresentationRequest: (function () {
+        var _prMainW = globalThis.PresentationRequest;
+        if (typeof _prMainW !== 'function') return undefined;
+        function IframePresentationRequest() {
+          var _prSb = flags || null;
+          try {
+            if (typeof _zwIframeSandboxFlags === 'function') {
+              var _prParsedSb = _zwIframeSandboxFlags(frameKey);
+              if (_prParsedSb && _prParsedSb.sandboxed) _prSb = _prParsedSb;
+            }
+          } catch (_ePrSb) {}
+          if (_prSb && _prSb.sandboxed && !_prSb.allowPresentation) {
+            var _prDomEx = globalThis.DOMException;
+            if (typeof _prDomEx === 'function') {
+              throw new _prDomEx(
+                "Failed to construct 'PresentationRequest': The frame is sandboxed and the 'allow-presentation' permission is not granted.",
+                'SecurityError');
+            }
+            var _prErr = new Error('SecurityError');
+            _prErr.name = 'SecurityError';
+            throw _prErr;
+          }
+          return Reflect.construct(_prMainW, arguments, _prMainW);
+        }
+        try {
+          IframePresentationRequest.prototype = _prMainW.prototype;
+          Object.defineProperty(IframePresentationRequest, 'prototype', {
+            value: _prMainW.prototype, writable: false, enumerable: false, configurable: false
+          });
+          Object.defineProperty(IframePresentationRequest, 'name', { value: 'PresentationRequest', configurable: true });
+          Object.defineProperty(IframePresentationRequest, 'length', { value: 1, configurable: true });
+        } catch (_ePrWrap) {}
+        return IframePresentationRequest;
+      })(),
+      // W3C Compute Pressure（part66）：iframe realm 面 PressureObserver 仅在
+      // attached/fully active 帧暴露；detached 帧读回 undefined（WPT
+      // compute_pressure_detached_iframe 断言），构造函数绑定帧活性以拒绝对
+      // detached frame 的 observe（NotSupportedError）。
+      get PressureObserver() {
+        var _cpEntryW = frameKey ? _iframeDocCache[frameKey] : null;
+        if (!_cpEntryW || _cpEntryW._zwSwDestroyed) return undefined;
+        if (!_cpEntryW._zwPressureObserverCtor) {
+          var _cpApiW = globalThis.__zwComputePressureInternal;
+          if (!_cpApiW || typeof _cpApiW.makeFrameConstructor !== 'function') return undefined;
+          var _cpFk = frameKey;
+          _cpEntryW._zwPressureObserverCtor = _cpApiW.makeFrameConstructor(function () {
+            var _cpNow = _cpFk ? _iframeDocCache[_cpFk] : null;
+            return !!(_cpNow && !_cpNow._zwSwDestroyed && (!_cpNow.win || _cpNow.win === win));
+          });
+        }
+        return _cpEntryW._zwPressureObserverCtor;
+      },
       // R373（js-dom M4/DC-3）：AbortSignal/AbortController 转发（fetch 中止域的 realm
       // 面——WPT dom/abort 的 `iframe.contentWindow.AbortSignal.abort()/.timeout()`
       // 旧 undefined：iframe win 字面量无此名）。AbortSignal 用 **per-realm 包装**：
@@ -11021,9 +11228,19 @@
           // part14 _zwTtCompileGate 优先读之。无 TT 帧文档不再吃主文档
           // enforcement 外溢；默认政策回调重入由 save/restore 隔离）。
           // https://w3c.github.io/trusted-types/dist/spec/#ensure-csp-does-not-block-string-compilation
+          var args305 = [];
+          for (var ai305 = 0; ai305 < args302.length; ai305++) args305.push(String(args302[ai305]));
+          var body305 = args305.length ? args305.pop() : '';
+          var params305 = args305.join(',');
+          var build305 = function () {
+            var src305 = 'return (function(){ with (__zwWin) { return function(' + params305 + '){'
+              + body305 + '\n}; } })();';
+            var builder305 = Function.apply(null, ['__zwWin', src305]);
+            return builder305.call(win, win);
+          };
           var fn302 = (typeof globalThis.__zwTtWithDocEnforcement === 'function')
-            ? globalThis.__zwTtWithDocEnforcement(doc, function () { return Function.apply(null, args302); })
-            : Function.apply(null, args302);
+            ? globalThis.__zwTtWithDocEnforcement(doc, build305)
+            : build305();
           try {
             fn302._zwRealmWin = win;
             if (!globalThis.__zwRealmOf) globalThis.__zwRealmOf = new globalThis.Map();
@@ -11730,6 +11947,14 @@
       } catch (_eK175f) {}
     };
     win.blur = function () { 'use strict'; _zwK175Recv(this); };
+    try {
+      if (typeof globalThis.open === 'function') {
+        win.open = function () {
+          _zwK175Recv(this);
+          return globalThis.open.apply(globalThis, arguments);
+        };
+      }
+    } catch (_eWinOpenF) {}
     // 帧 onX accessor 家族（主窗 R2932/k174 同装置；per-frame 表——dispatchEvent
     // 既有 win['on'+type] 直读自动收编）。onmessage/onpopstate 保留字面量数据槽
     //（navigation-compat M3-S6 with-scope 预置面：裸赋值须落既有槽）。
@@ -12046,6 +12271,22 @@
       var _zwWinCtor399 = function Window() {};
       _zwWinCtor399.prototype = _zwChildWinProto37;
       win.Window = _zwWinCtor399;
+      // WebMCP legacy frame-window facade: every frame Window gets its own
+      // ToolManager interface slot and a cached document ToolManager getter.
+      try {
+        if (globalThis.ToolManager && !('ToolManager' in win)) win.ToolManager = globalThis.ToolManager;
+        if (!('toolManager' in win)) {
+          Object.defineProperty(win, 'toolManager', {
+            configurable: true, enumerable: true,
+            get: function () {
+              if (typeof globalThis.__zwWebMcpToolManagerForDoc === 'function') {
+                return globalThis.__zwWebMcpToolManagerForDoc(doc);
+              }
+              return null;
+            }
+          });
+        }
+      } catch (_eWebMcpTmFrame) {}
       // 子窗原型的 constructor 不能停在 Object。Immer 等库用
       // `prototype.constructor === Object` 判断普通对象；iframe window 的
       // `window.self === window`，一旦被当成普通对象草稿，finalize 会沿
@@ -12143,6 +12384,22 @@
     //（[[GetOwnProperty]] 任意键 undefined）未实现；sandboxed/data: 帧的
     // opaque origin 未并入判式（about:blank/srcdoc 经 origin 'null' 守卫回落
     // 同源 face）；跨代嵌套的孙帧父 origin 比较走 referrer 槽近似。
+    // Window.closed reflects browsing context discard / navigation supersession.
+    try {
+      Object.defineProperty(win, 'closed', {
+        enumerable: true, configurable: true,
+        get: function () {
+          try {
+            var eClosed = _iframeDocCache[String(win.__zwFrameKey439 || frameKey || '')] || null;
+            if (!eClosed) return false;
+            if (eClosed._zwSwDestroyed === true) return true;
+            if (win.__zwSuperseded439 === true) return true;
+            if (eClosed.win && eClosed.win !== win) return true;
+          } catch (_eClosedG) {}
+          return false;
+        }
+      });
+    } catch (_eClosedD) {}
     var _zwK311ParentHref = '';
     try {
       _zwK311ParentHref = (doc && doc._zwReferrer != null && String(doc._zwReferrer) !== '')
@@ -12248,6 +12505,18 @@
     // assert_throws_js(child.contentWindow.EvalError, …) 须 child realm 有
     // EvalError 构造器；单 realm 近似直引主窗构造器，instanceof 恒成立）。
     try { win.EvalError = globalThis.EvalError; } catch (_eEvFrC) {}
+    // frameElement points at the host iframe element for iframe realms.
+    try {
+      var _zwFrameElFe = _proxyCache[frameKey] || (flags && flags.__zwFrameEl) || null;
+      Object.defineProperty(win, 'frameElement', {
+        enumerable: true, configurable: true,
+        get: function () {
+          var cur = null;
+          try { cur = _proxyCache[frameKey] || null; } catch (_eFeG) {}
+          return cur || _zwFrameElFe;
+        }
+      });
+    } catch (_eFeD) {}
     return win;
   }
 
@@ -12284,12 +12553,12 @@
         try { cur = cur.parentNode; } catch (_eK194p) { break; }
       }
       if (!ins) return undefined;
-      e7 = { doc: null, win: null, state: 'no-src', history: [], flags: {} };
+      e7 = { doc: null, win: null, state: 'no-src', history: [], flags: { __zwFrameEl: el } };
       try { e7.doc = _zwMakeIframeDoc('html', ''); } catch (_eK194d) {}
       try {
         var k194Key = '_zwPlainFrame::p' + (++_zwPlainFrameSeq);
         _iframeDocCache[k194Key] = e7;
-        e7.win = _zwMakeIframeWin(e7.doc, k194Key, {});
+        e7.win = _zwMakeIframeWin(e7.doc, k194Key, e7.flags);
         try { if (e7.doc.__r115SetWin) e7.doc.__r115SetWin(e7.win); } catch (_eK194w) {}
         try { if (e7.win && e7.win.customElements) e7.doc._zwCERegistry = e7.win.customElements; } catch (_eK194r) {}
       } catch (_eK194win) {}
@@ -19158,7 +19427,13 @@
         var nums = csv.split(',');
         var bytes = new Uint8Array(nums.length);
         for (var i = 0; i < nums.length; i++) bytes[i] = +nums[i];
-        return new Blob([bytes], { type: _fmt });
+        var blob = new Blob([bytes], { type: _fmt });
+        try {
+          if (typeof globalThis.__zwShapeNoteBlob === 'function') {
+            globalThis.__zwShapeNoteBlob(blob, el._ctx);
+          }
+        } catch (_eShapeBl2) {}
+        return blob;
       });
       if (typeof cb === 'function') p.then(function (blob) { cb(blob); });
       return undefined; // spec：toBlob 返 undefined（非 Promise）
@@ -20301,6 +20576,11 @@
           }
         }
         var bm = _zwMakeImageBitmap(wire);
+        try {
+          if (typeof globalThis.__zwShapeNoteImageBitmap === 'function') {
+            globalThis.__zwShapeNoteImageBitmap(bm, src);
+          }
+        } catch (_eShapeBm) {}
         if (bmUnclean) bm._zwBitmapUnclean = true;
         if (bm.width <= 0 || bm.height <= 0) {
           // R56h：spec 解码失败 → InvalidStateError DOMException（2d.drawImage.broken 的
@@ -22536,6 +22816,11 @@
           image = _vidTrks[0]._zwSourceCanvas;
         }
       }
+      try {
+        if (typeof globalThis.__zwShapeNoteDrawImage === 'function') {
+          globalThis.__zwShapeNoteDrawImage(this, image);
+        }
+      } catch (_eShapeD) {}
       // WebCodecs VideoFrame 源（https://www.w3.org/TR/webcodecs/#videoframe-interface）
       if (image && image._zwIsVideoFrame && typeof image._zwGetBitmapWire === 'function') {
         if (image._closed) {
@@ -22762,6 +23047,11 @@
       }
       // R34xx：返真 ImageData（colorSpace + 只读 width/height——object.properties/readonly）。
       var img = new ImageData(arr, +dims[0], +dims[1], { colorSpace: cs, pixelFormat: f16 ? 'rgba-float16' : 'rgba-unorm8' });
+      try {
+        if (typeof globalThis.__zwShapeNoteImageData === 'function') {
+          globalThis.__zwShapeNoteImageData(img, this);
+        }
+      } catch (_eShapeId) {}
       return img;
     };
     // R34xx：prototype 方法分发层（2d.canvas.context.type.extend/replace/prototype——
@@ -34541,6 +34831,16 @@
         }
       },
     };
+    // worker 全局 `globalThis` 指向 worker 自身（而非页面主 globalThis）——
+    // 经典 worker 体经 _zwWorkerExposeBareGlobalCode 的 var 影子绑定，模块 worker
+    // 的严格 factory 经 with(self) 外层对象环境解析；permission-worker 等以
+    // globalThis.WorkerGlobalScope/postMessage 判别 worker 形态。
+    // https://html.spec.whatwg.org/multipage/webappapis.html#the-globalthis-object
+    try {
+      Object.defineProperty(wctx, 'globalThis', {
+        value: wctx, writable: true, enumerable: false, configurable: true
+      });
+    } catch (_eZwWctxGlobalThis) {}
     // 刀133：DWGS [Global] 成员 self own 形——idlharness is_global 分支断言
     // 成员挂 self own（assert_own_property(self,...)）＋原型不得有＋accessor
     // getter 形（data 槽无 get 翻「must have a getter」）＋getter.call(undefined)
@@ -34939,6 +35239,32 @@
     // TextDetector 与测试 mock。
     if (globalThis.__zwShapeDetectionInternal && typeof globalThis.__zwShapeDetectionInternal.attachWorkerContext === 'function') {
       try { globalThis.__zwShapeDetectionInternal.attachWorkerContext(wctx); } catch (_eZwShapeDetectionW) {}
+    }
+    // W3C Compute Pressure（part66）：worker 面 PressureObserver / PressureRecord。
+    if (globalThis.__zwComputePressureInternal && typeof globalThis.__zwComputePressureInternal.attachWorkerContext === 'function') {
+      try { globalThis.__zwComputePressureInternal.attachWorkerContext(wctx); } catch (_eZwComputePressureW) {}
+    }
+    // WICG Content Index（part68）：worker 面 ContentIndex。
+    if (globalThis.__zwContentIndexInternal && typeof globalThis.__zwContentIndexInternal.attachWorkerContext === 'function') {
+      try { globalThis.__zwContentIndexInternal.attachWorkerContext(wctx); } catch (_eZwContentIndexW) {}
+    }
+    // WICG File System Access（part69）：worker 面 FileSystemHandle 权限扩展。
+    if (globalThis.__zwFileSystemAccessInternal && typeof globalThis.__zwFileSystemAccessInternal.attachWorkerContext === 'function') {
+      try { globalThis.__zwFileSystemAccessInternal.attachWorkerContext(wctx); } catch (_eZwFileSystemAccessW) {}
+    }
+    // Web-based Payment Handler（part72）：ServiceWorkerGlobalScope 支付事件构造器。
+    if (globalThis.__zwWebPaymentHandlerInternal && typeof globalThis.__zwWebPaymentHandlerInternal.attachWorkerContext === 'function') {
+      try { globalThis.__zwWebPaymentHandlerInternal.attachWorkerContext(wctx); } catch (_eZwWebPaymentHandlerW) {}
+    }
+    // W3C Push API（part73）：worker 面 PushManager / PushSubscriptionOptions /
+    // PushSubscription 构造器镜像。
+    if (globalThis.__zwPushApiInternal && typeof globalThis.__zwPushApiInternal.attachWorkerContext === 'function') {
+      try { globalThis.__zwPushApiInternal.attachWorkerContext(wctx); } catch (_eZwPushApiW) {}
+    }
+    // WICG Background Fetch（part74）：worker 面 BackgroundFetchManager /
+    // BackgroundFetchRegistration / BackgroundFetchRecord 构造器镜像。
+    if (globalThis.__zwBackgroundFetchInternal && typeof globalThis.__zwBackgroundFetchInternal.attachWorkerContext === 'function') {
+      try { globalThis.__zwBackgroundFetchInternal.attachWorkerContext(wctx); } catch (_eZwBackgroundFetchW) {}
     }
     // WICG Prioritized Task Scheduling（https://wicg.github.io/scheduling-apis/）：
     // worker 独立 [Replaceable] scheduler 实例。
@@ -36092,32 +36418,119 @@
         scriptSrc = null;
       }
     }
-    // 刀rfworker：module worker 主脚本裸 import 仿真——shim 无模块管线（源以经典
-    // 体执行）；上游 scope/worker.py module 通道仅裸 `import "url";` 形
-    // （importScripts 缺席），剥语句并按依赖先求值序前置内联取回源（common.sub.js
-    // 顶层 self.* 显式赋值——模块作用域亦落全局，经典内联同可观察面）。依赖取回
-    // 失败 = module fetch 失败语义（落无脚本 error 事件路径）。
-    // FIXME(worker 管道批) 命名/绑定 import（`import x from`/`import {}`）与
-    // 模块图续解析未建模——语料 module worker 主脚本仅裸 import 形。
-    if (scriptSrc && main._zwModuleType) {
-      var _zwModImports = [];
-      scriptSrc = String(scriptSrc).replace(
-        /^[ \t]*import\s+["']([^"']+)["'][ \t]*;?[ \t]*(?=\r?\n|$)/gm,
-        function (_m, dep) { _zwModImports.push(dep); return ''; });
-      for (var _zwMi = 0; _zwMi < _zwModImports.length; _zwMi++) {
-        var _zwDepSrc = null;
-        try {
-          _zwDepSrc = (typeof __zw_fetch_script === 'function')
-            ? (__zw_fetch_script(parentHref, _zwModImports[_zwMi]) || null) : null;
-        } catch (_eModDep) {
-          _zwDepSrc = null;
-        }
-        if (_zwDepSrc === null) {
-          scriptSrc = null;
-          break;
-        }
-        scriptSrc = _zwDepSrc + '\n;' + scriptSrc;
+    function _zwModuleResolveUrl(spec, base) {
+      try { return new globalThis.URL(String(spec), String(base)).href; } catch (_e) { return null; }
+    }
+    function _zwModuleTransformSource(source, moduleUrl, deps) {
+      var code = String(source);
+      var exportsList = [];
+      var ok = true;
+      function addDep(spec) {
+        var resolved = _zwModuleResolveUrl(spec, moduleUrl);
+        if (!resolved) { ok = false; return null; }
+        deps.push(resolved);
+        return resolved;
       }
+      code = code.replace(/\bimport\.meta\.url\b/g, JSON.stringify(moduleUrl));
+      code = code.replace(/^[ \t]*import\s+(["'])([^"']+)\1\s*;?[ \t]*$/gm, function (_m, _q, spec) {
+        var dep = addDep(spec);
+        if (!dep) return _m;
+        return 'await __zwImport(' + JSON.stringify(dep) + ');';
+      });
+      code = code.replace(/^[ \t]*import\s+([^;\n]+?)\s+from\s+(["'])([^"']+)\2\s*;?[ \t]*$/gm, function (_m, clause, _q, spec) {
+        var dep = addDep(spec);
+        if (!dep) return _m;
+        var call = '__zwImport(' + JSON.stringify(dep) + ')';
+        var c = clause.trim();
+        if (c.charAt(0) === '{') {
+          var inner = c.slice(1, -1).trim();
+          var parts = inner ? inner.split(',') : [];
+          var binds = [];
+          for (var i = 0; i < parts.length; i++) {
+            var p = parts[i].trim();
+            if (!p) continue;
+            var am = /^([A-Za-z_$][0-9A-Za-z_$]*)\s+as\s+([A-Za-z_$][0-9A-Za-z_$]*)$/.exec(p);
+            binds.push(am ? am[1] + ': ' + am[2] : p);
+          }
+          return 'const { ' + binds.join(', ') + ' } = await ' + call + ';';
+        }
+        var ns = /^\*\s+as\s+([A-Za-z_$][0-9A-Za-z_$]*)$/.exec(c);
+        if (ns) return 'const ' + ns[1] + ' = await ' + call + ';';
+        return 'const ' + c + ' = (await ' + call + ').default;';
+      });
+      code = code.replace(/^([ \t]*)export\s+(async\s+)?function\s+([A-Za-z_$][0-9A-Za-z_$]*)/gm, function (_m, indent, asyncKw, name) {
+        exportsList.push([name, name]);
+        return indent + (asyncKw ? 'async ' : '') + 'function ' + name;
+      });
+      code = code.replace(/^([ \t]*)export\s+class\s+([A-Za-z_$][0-9A-Za-z_$]*)/gm, function (_m, indent, name) {
+        exportsList.push([name, name]);
+        return indent + 'class ' + name;
+      });
+      code = code.replace(/^([ \t]*)export\s+(const|let|var)\s+([A-Za-z_$][0-9A-Za-z_$]*)/gm, function (_m, indent, kw, name) {
+        exportsList.push([name, name]);
+        return indent + kw + ' ' + name;
+      });
+      code = code.replace(/^[ \t]*export\s*\{([^}]*)\}\s*;?[ \t]*$/gm, function (_m, inner) {
+        var parts = inner.split(',');
+        for (var i = 0; i < parts.length; i++) {
+          var p = parts[i].trim();
+          if (!p) continue;
+          var mm = /^([A-Za-z_$][0-9A-Za-z_$]*)(?:\s+as\s+([A-Za-z_$][0-9A-Za-z_$]*))?$/.exec(p);
+          if (mm) exportsList.push([mm[2] || mm[1], mm[1]]);
+        }
+        return '';
+      });
+      var entries = [];
+      for (var k = 0; k < exportsList.length; k++) {
+        entries.push(JSON.stringify(exportsList[k][0]) + ': ' + exportsList[k][1]);
+      }
+      return { ok: ok, code: code, exports: '{ ' + entries.join(', ') + ' }' };
+    }
+    function _zwBuildModuleWorkerSource(rootUrl, rootSource) {
+      var graph = Object.create(null);
+      var missing = false;
+      function load(url, source) {
+        if (Object.prototype.hasOwnProperty.call(graph, url)) return;
+        graph[url] = null;
+        var deps = [];
+        var transformed = _zwModuleTransformSource(source, url, deps);
+        if (!transformed.ok) { missing = true; return; }
+        for (var i = 0; i < deps.length; i++) {
+          var dep = deps[i];
+          if (Object.prototype.hasOwnProperty.call(graph, dep)) continue;
+          var depSource = _zwWorkerImportSource(url, dep, dep);
+          if (depSource === null) { missing = true; return; }
+          load(dep, depSource);
+        }
+        graph[url] = 'async function(){\n"use strict";\n' + transformed.code
+          + '\nreturn ' + transformed.exports + ';\n}';
+      }
+      load(rootUrl, rootSource);
+      if (missing) return null;
+      var out = '(function(){\n'
+        + 'var __zwModules = Object.create(null);\n'
+        + 'var __zwModuleCache = Object.create(null);\n'
+        + 'function __zwImport(url) {\n'
+        + '  if (Object.prototype.hasOwnProperty.call(__zwModuleCache, url)) return __zwModuleCache[url];\n'
+        + '  var factory = __zwModules[url];\n'
+        + '  if (!factory) return Promise.reject(new TypeError("Failed to fetch module: " + url));\n'
+        + '  var promise = Promise.resolve().then(factory);\n'
+        + '  __zwModuleCache[url] = promise;\n'
+        + '  return promise;\n'
+        + '}\n';
+      for (var u in graph) {
+        if (!Object.prototype.hasOwnProperty.call(graph, u)) continue;
+        out += '__zwModules[' + JSON.stringify(u) + '] = ' + graph[u] + ';\n';
+      }
+      out += '__zwImport(' + JSON.stringify(rootUrl) + ').catch(function(error) { setTimeout(function() { throw error; }, 0); });\n})();';
+      return out;
+    }
+    // 刀rfworker：module worker 主脚本——轻量 ES 模块图变换（命名/默认/命名空间
+    // import、export 声明、import.meta.url、top-level await），图按依赖顺序取回后
+    // 在 worker with(self) 环境内以 async factory 执行。
+    // https://html.spec.whatwg.org/multipage/webappapis.html#module-type-map
+    if (scriptSrc && main._zwModuleType) {
+      scriptSrc = _zwBuildModuleWorkerSource(String(main._resolvedScriptUrl || url), scriptSrc);
     }
     if (scriptSrc) {
       // M3-S1a（compositor-animation-continuity RFC §2.1）：真线程 worker 分流——

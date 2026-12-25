@@ -51,6 +51,13 @@ enum ServiceWorkerCommand {
         phase: ServiceWorkerLifecyclePhase,
         clients_claim_allowed: bool,
     },
+    DispatchPush {
+        data: Option<String>,
+    },
+    DispatchBackgroundFetch {
+        event_type: String,
+        payload_json: String,
+    },
     DispatchMessage {
         event_id: u64,
         data_json: String,
@@ -177,11 +184,16 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
   let nextTimerId = 1;
 
   class Event {
-    constructor(type) {
-      this.type = type;
+    constructor(type, init) {
+      init = eventInit(init);
+      this.type = type === undefined ? undefined : String(type);
       // https://dom.spec.whatwg.org/#concept-event-initialize
-      this.bubbles = false;
-      this.cancelable = false;
+      this.bubbles = Boolean(init.bubbles);
+      this.cancelable = Boolean(init.cancelable);
+      this.composed = Boolean(init.composed);
+      this.isTrusted = false;
+      this.target = null;
+      this.currentTarget = null;
       this.defaultPrevented = false;
       this._propagationStopped = false;
       this._immediateStopped = false;
@@ -210,8 +222,8 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
     }
   }
   class ExtendableEvent extends Event {
-    constructor(type) {
-      super(type);
+    constructor(type, init) {
+      super(type, init);
       this._waitUntilState = null;
     }
     waitUntil(value) {
@@ -224,6 +236,86 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
     }
   }
   class InstallEvent extends ExtendableEvent {}
+  // https://w3c.github.io/web-based-payment-handler/#dom-canmakepaymentevent
+  class CanMakePaymentEvent extends ExtendableEvent {
+    constructor(type, init) {
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to construct 'CanMakePaymentEvent': 1 argument required, but only 0 present.");
+      }
+      init = eventInit(init);
+      super(String(type), init);
+    }
+    respondWith(canMakePaymentResponse) {
+      if (!this.isTrusted) {
+        throw new DOMException('The event is not trusted.', 'InvalidStateError');
+      }
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'respondWith' on 'CanMakePaymentEvent': 1 argument required, but only 0 present.");
+      }
+      return undefined;
+    }
+  }
+  // https://w3c.github.io/web-based-payment-handler/#the-paymentrequestevent
+  class PaymentRequestEvent extends ExtendableEvent {
+    constructor(type, init) {
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to construct 'PaymentRequestEvent': 1 argument required, but only 0 present.");
+      }
+      init = eventInit(init);
+      super(String(type), init);
+      this.topOrigin = init.topOrigin === undefined ? '' : String(init.topOrigin);
+      this.paymentRequestOrigin = init.paymentRequestOrigin === undefined ? '' : String(init.paymentRequestOrigin);
+      this.paymentRequestId = init.paymentRequestId === undefined ? '' : String(init.paymentRequestId);
+      this.methodData = Object.freeze(Array.isArray(init.methodData) ? init.methodData.slice() : []);
+      this.total = init.total === undefined ? null : init.total;
+      this.modifiers = Object.freeze(Array.isArray(init.modifiers) ? init.modifiers.slice() : []);
+      this.paymentOptions = init.paymentOptions === undefined ? null : init.paymentOptions;
+      this.shippingOptions = init.shippingOptions === undefined || init.shippingOptions === null
+        ? null : Object.freeze(Array.isArray(init.shippingOptions) ? init.shippingOptions.slice() : []);
+    }
+    respondWith(handlerResponsePromise) {
+      if (!this.isTrusted) {
+        throw new DOMException('The event is not trusted.', 'InvalidStateError');
+      }
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to execute 'respondWith' on 'PaymentRequestEvent': 1 argument required, but only 0 present.");
+      }
+      return undefined;
+    }
+    openWindow(url) {
+      if (arguments.length < 1) {
+        return Promise.reject(new TypeError("Failed to execute 'openWindow' on 'PaymentRequestEvent': 1 argument required, but only 0 present."));
+      }
+      if (!this.isTrusted) {
+        return Promise.reject(new DOMException('The event is not trusted.', 'InvalidStateError'));
+      }
+      return Promise.resolve(null);
+    }
+    changePaymentMethod(methodName, methodDetails) {
+      if (arguments.length < 1) {
+        return Promise.reject(new TypeError("Failed to execute 'changePaymentMethod' on 'PaymentRequestEvent': 1 argument required, but only 0 present."));
+      }
+      if (!this.isTrusted) {
+        return Promise.reject(new DOMException('The event is not trusted.', 'InvalidStateError'));
+      }
+      return Promise.resolve(null);
+    }
+    changeShippingAddress(shippingAddress) {
+      if (!this.isTrusted) {
+        return Promise.reject(new DOMException('The event is not trusted.', 'InvalidStateError'));
+      }
+      return Promise.resolve(null);
+    }
+    changeShippingOption(shippingOption) {
+      if (arguments.length < 1) {
+        return Promise.reject(new TypeError("Failed to execute 'changeShippingOption' on 'PaymentRequestEvent': 1 argument required, but only 0 present."));
+      }
+      if (!this.isTrusted) {
+        return Promise.reject(new DOMException('The event is not trusted.', 'InvalidStateError'));
+      }
+      return Promise.resolve(null);
+    }
+  }
   const outboundMessages = [];
   const workerMessages = [];
   const portEndpoints = Object.create(null);
@@ -247,8 +339,28 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
     }
     return out;
   }
+  function cloneSWMessageValue(value) {
+    if (value instanceof ArrayBuffer) {
+      return {__zwSWCloneType: 'ArrayBuffer', bytes: Array.from(new Uint8Array(value))};
+    }
+    if (ArrayBuffer.isView(value)) {
+      return {
+        __zwSWCloneType: 'TypedArray',
+        ctor: value.constructor && value.constructor.name || 'Uint8Array',
+        bytes: Array.from(new Uint8Array(value.buffer, value.byteOffset, value.byteLength))
+      };
+    }
+    if (value instanceof Blob) {
+      return {__zwSWCloneType: 'Blob', type: value.type || '', bytes: Array.from(blobBytes(value))};
+    }
+    if (value === null || typeof value !== 'object') return value;
+    if (Array.isArray(value)) return value.map(cloneSWMessageValue);
+    const out = {};
+    for (const key of Object.keys(value)) out[key] = cloneSWMessageValue(value[key]);
+    return out;
+  }
   function cloneMessage(data) {
-    const dataJSON = JSON.stringify(data);
+    const dataJSON = JSON.stringify(cloneSWMessageValue(data));
     if (dataJSON === undefined) throw new DOMException('message could not be cloned', 'DataCloneError');
     return dataJSON;
   }
@@ -686,37 +798,68 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
     }
     return new Uint8Array(bytes);
   }
+  // https://encoding.spec.whatwg.org/#utf-8-decoder — WHATWG decoder with
+  // replacement-character error handling (maximal subpart replacement; callers compare
+  // against the platform TextDecoder output).
   function utf8Decode(bytes) {
     let text = '';
-    for (let i = 0; i < bytes.length;) {
-      const b = bytes[i];
-      if (b < 0x80) {
-        text += String.fromCharCode(b);
-        i += 1;
-      } else if (b < 0xc2 || i + 1 >= bytes.length) {
-        text += '\uFFFD';
-        i += 1;
-      } else if (b < 0xe0) {
-        text += String.fromCharCode(((b & 0x1f) << 6) | (bytes[i + 1] & 0x3f));
-        i += 2;
-      } else if (b < 0xf0) {
-        if (i + 2 >= bytes.length) {
-          text += '\uFFFD';
-          i += 1;
-        } else {
-          text += String.fromCharCode(((b & 0x0f) << 12) | ((bytes[i + 1] & 0x3f) << 6) | (bytes[i + 2] & 0x3f));
-          i += 3;
-        }
-      } else if (i + 3 >= bytes.length) {
-        text += '\uFFFD';
-        i += 1;
+    let codePoint = 0;
+    let bytesSeen = 0;
+    let bytesNeeded = 0;
+    let lowerBoundary = 0x80;
+    let upperBoundary = 0xbf;
+    function emit(cp) {
+      if (cp <= 0xffff) {
+        text += String.fromCharCode(cp);
       } else {
-        let cp = ((b & 0x07) << 18) | ((bytes[i + 1] & 0x3f) << 12) | ((bytes[i + 2] & 0x3f) << 6) | (bytes[i + 3] & 0x3f);
         cp -= 0x10000;
         text += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
-        i += 4;
       }
     }
+    for (let i = 0; i < bytes.length; i++) {
+      const byte = bytes[i] & 0xff;
+      if (bytesNeeded === 0) {
+        if (byte <= 0x7f) {
+          emit(byte);
+        } else if (byte >= 0xc2 && byte <= 0xdf) {
+          bytesNeeded = 1;
+          codePoint = byte & 0x1f;
+        } else if (byte >= 0xe0 && byte <= 0xef) {
+          if (byte === 0xe0) lowerBoundary = 0xa0;
+          if (byte === 0xed) upperBoundary = 0x9f;
+          bytesNeeded = 2;
+          codePoint = byte & 0x0f;
+        } else if (byte >= 0xf0 && byte <= 0xf4) {
+          if (byte === 0xf0) lowerBoundary = 0x90;
+          if (byte === 0xf4) upperBoundary = 0x8f;
+          bytesNeeded = 3;
+          codePoint = byte & 0x07;
+        } else {
+          emit(0xfffd);
+        }
+        continue;
+      }
+      if (byte < lowerBoundary || byte > upperBoundary) {
+        codePoint = 0;
+        bytesSeen = 0;
+        bytesNeeded = 0;
+        lowerBoundary = 0x80;
+        upperBoundary = 0xbf;
+        emit(0xfffd);
+        i -= 1;
+        continue;
+      }
+      lowerBoundary = 0x80;
+      upperBoundary = 0xbf;
+      codePoint = (codePoint << 6) | (byte & 0x3f);
+      bytesSeen += 1;
+      if (bytesSeen !== bytesNeeded) continue;
+      emit(codePoint);
+      codePoint = 0;
+      bytesSeen = 0;
+      bytesNeeded = 0;
+    }
+    if (bytesNeeded !== 0) emit(0xfffd);
     return text;
   }
   // https://encoding.spec.whatwg.org/#interface-textencoder
@@ -2132,6 +2275,281 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
   }
   Object.defineProperty(FetchEvent.prototype, Symbol.toStringTag, {value: 'FetchEvent'});
 
+  // https://w3c.github.io/push-api/#pushmessagedata-interface
+  const pushMessageDataToken = {};
+  class PushMessageData {
+    constructor(token, bytes) {
+      if (token !== pushMessageDataToken) {
+        throw new TypeError('Illegal constructor');
+      }
+      this._bytes = bytes;
+    }
+    arrayBuffer() {
+      const out = new ArrayBuffer(this._bytes.length);
+      new Uint8Array(out).set(this._bytes);
+      return out;
+    }
+    blob() {
+      return new Blob([this._bytes], {type: 'application/octet-stream'});
+    }
+    bytes() {
+      const out = new Uint8Array(this._bytes.length);
+      out.set(this._bytes);
+      return out;
+    }
+    json() {
+      return JSON.parse(utf8Decode(this._bytes));
+    }
+    text() {
+      return utf8Decode(this._bytes);
+    }
+  }
+  Object.defineProperty(PushMessageData.prototype, Symbol.toStringTag, {value: 'PushMessageData'});
+  Object.defineProperty(PushMessageData, 'length', {value: 0, writable: false, enumerable: false, configurable: true});
+
+  // https://w3c.github.io/push-api/#pushevent-interface
+  class PushEvent extends ExtendableEvent {
+    constructor(type, init) {
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to construct 'PushEvent': 1 argument required, but only 0 present.");
+      }
+      init = eventInit(init);
+      super(String(type), init);
+      this._pushData = null;
+      if (init.data !== undefined && init.data !== null) {
+        let bytes;
+        if (typeof init.data === 'string') {
+          bytes = utf8Encode(init.data);
+        } else if (init.data instanceof PushMessageData) {
+          bytes = init.data._bytes;
+        } else if (init.data instanceof ArrayBuffer) {
+          bytes = new Uint8Array(init.data.slice(0));
+        } else if (ArrayBuffer.isView(init.data)) {
+          bytes = new Uint8Array(init.data.byteLength);
+          bytes.set(new Uint8Array(init.data.buffer, init.data.byteOffset, init.data.byteLength));
+        } else {
+          bytes = utf8Encode(String(init.data));
+        }
+        this._pushData = new PushMessageData(pushMessageDataToken, bytes);
+      }
+      this._pushNotification = init.notification === undefined ? null : init.notification;
+    }
+    get data() {
+      if (!(this instanceof PushEvent)) throw new TypeError('Illegal invocation');
+      return this._pushData;
+    }
+    get notification() {
+      if (!(this instanceof PushEvent)) throw new TypeError('Illegal invocation');
+      return this._pushNotification;
+    }
+  }
+  Object.defineProperty(PushEvent.prototype, Symbol.toStringTag, {value: 'PushEvent'});
+
+  // https://w3c.github.io/push-api/#pushsubscriptionchangeevent-interface
+  class PushSubscriptionChangeEvent extends ExtendableEvent {
+    constructor(type, init) {
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to construct 'PushSubscriptionChangeEvent': 1 argument required, but only 0 present.");
+      }
+      init = eventInit(init);
+      super(String(type), init);
+      this._newSubscription = init.newSubscription === undefined ? null : init.newSubscription;
+      this._oldSubscription = init.oldSubscription === undefined ? null : init.oldSubscription;
+    }
+    get newSubscription() {
+      if (!(this instanceof PushSubscriptionChangeEvent)) throw new TypeError('Illegal invocation');
+      return this._newSubscription;
+    }
+    get oldSubscription() {
+      if (!(this instanceof PushSubscriptionChangeEvent)) throw new TypeError('Illegal invocation');
+      return this._oldSubscription;
+    }
+  }
+  Object.defineProperty(PushSubscriptionChangeEvent.prototype, Symbol.toStringTag, {value: 'PushSubscriptionChangeEvent'});
+
+  // https://wicg.github.io/background-fetch/#backgroundfetchrecord-interface
+  class BackgroundFetchRecord {
+    constructor(request, responseReady) {
+      this._request = request;
+      this._responseReady = responseReady;
+    }
+    get request() {
+      if (!(this instanceof BackgroundFetchRecord)) throw new TypeError('Illegal invocation');
+      return this._request;
+    }
+    get responseReady() {
+      if (!(this instanceof BackgroundFetchRecord)) throw new TypeError('Illegal invocation');
+      return this._responseReady;
+    }
+  }
+  Object.defineProperty(BackgroundFetchRecord.prototype, Symbol.toStringTag, {value: 'BackgroundFetchRecord'});
+
+  // https://wicg.github.io/background-fetch/#backgroundfetchregistration-interface
+  class BackgroundFetchRegistration {
+    constructor(data, records) {
+      this.id = data.id === undefined ? '' : String(data.id);
+      this.uploadTotal = Number(data.uploadTotal) || 0;
+      this.uploaded = Number(data.uploaded) || 0;
+      this.downloadTotal = Number(data.downloadTotal) || 0;
+      this.downloaded = Number(data.downloaded) || 0;
+      this.result = data.result === undefined ? '' : String(data.result);
+      this.failureReason = data.failureReason === undefined ? '' : String(data.failureReason);
+      this.recordsAvailable = data.recordsAvailable === true;
+      Object.defineProperty(this, '_records', {value: records || [], writable: false, enumerable: false, configurable: false});
+    }
+    _match(record, input, options) {
+      if (input === undefined) return true;
+      const opts = options === undefined || options === null ? {} : Object(options);
+      let targetUrl;
+      if (input instanceof Request) {
+        targetUrl = input.url;
+      } else {
+        const s = String(input);
+        try { targetUrl = new URL(s, globalThis.location && globalThis.location.href ? globalThis.location.href : 'https://wpt.test/').href; }
+        catch (_e) { targetUrl = s; }
+      }
+      const req = record.request;
+      const normalize = function (u) {
+        try {
+          const x = new URL(u, globalThis.location && globalThis.location.href ? globalThis.location.href : 'https://wpt.test/');
+          if (opts.ignoreSearch) x.search = '';
+          x.hash = '';
+          return x.href;
+        } catch (_e2) { return String(u); }
+      };
+      if (normalize(targetUrl) !== normalize(req.url)) return false;
+      if (!opts.ignoreMethod) {
+        const m = input instanceof Request ? input.method : 'GET';
+        if (String(req.method || 'GET').toUpperCase() !== String(m || 'GET').toUpperCase()) return false;
+      }
+      return true;
+    }
+    match(request, options) {
+      if (!(this instanceof BackgroundFetchRegistration)) return Promise.reject(new TypeError('Illegal invocation'));
+      if (arguments.length < 1) return Promise.reject(new TypeError("Failed to execute 'match' on 'BackgroundFetchRegistration': 1 argument required."));
+      for (let i = 0; i < this._records.length; i++) {
+        if (this._match(this._records[i], request, options)) return Promise.resolve(this._records[i]);
+      }
+      return Promise.resolve(null);
+    }
+    matchAll(request, options) {
+      if (!(this instanceof BackgroundFetchRegistration)) return Promise.reject(new TypeError('Illegal invocation'));
+      const out = [];
+      for (let i = 0; i < this._records.length; i++) {
+        if (arguments.length < 1 || this._match(this._records[i], request, options)) out.push(this._records[i]);
+      }
+      return Promise.resolve(out);
+    }
+    abort() {
+      if (!(this instanceof BackgroundFetchRegistration)) return Promise.reject(new TypeError('Illegal invocation'));
+      return Promise.resolve(false);
+    }
+  }
+  Object.defineProperty(BackgroundFetchRegistration.prototype, Symbol.toStringTag, {value: 'BackgroundFetchRegistration'});
+
+  function _zwBuildBackgroundFetchRecord(recordData) {
+    const requestData = recordData && recordData.request ? recordData.request : {};
+    const requestInit = {method: requestData.method || 'GET'};
+    if (recordData && recordData.request && recordData.request.body != null) {
+      requestInit.body = new Uint8Array(recordData.request.body);
+    }
+    const request = new Request(requestData.url || '', requestInit);
+    const payload = recordData ? recordData.response : null;
+    let responseReady;
+    if (!payload) {
+      responseReady = Promise.reject(new TypeError('The background fetch failed.'));
+    } else if (payload.error) {
+      if (payload.error === 'AbortError') {
+        responseReady = Promise.reject(new DOMException('The background fetch was aborted.', 'AbortError'));
+      } else {
+        responseReady = Promise.reject(new TypeError('The background fetch failed.'));
+      }
+    } else {
+      const headers = new Headers();
+      const headerPairs = payload.headers || [];
+      for (let i = 0; i < headerPairs.length; i++) {
+        if (headerPairs[i] && headerPairs[i].length >= 2) {
+          headers.append(String(headerPairs[i][0]), String(headerPairs[i][1]));
+        }
+      }
+      const response = new Response(payload.bodyText || '', {
+        status: payload.status || 200,
+        statusText: payload.statusText || '',
+        headers: headers
+      });
+      try { response.type = payload.type || 'basic'; } catch (_eType) {}
+      try { response.url = payload.url || request.url; } catch (_eUrl) {}
+      responseReady = Promise.resolve(response);
+    }
+    responseReady.catch(function () {});
+    return new BackgroundFetchRecord(request, responseReady);
+  }
+
+  // https://wicg.github.io/background-fetch/#backgroundfetchevent-interface
+  class BackgroundFetchEvent extends ExtendableEvent {
+    constructor(type, init) {
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to construct 'BackgroundFetchEvent': 1 argument required, but only 0 present.");
+      }
+      init = eventInit(init);
+      if (!(init.registration instanceof BackgroundFetchRegistration)) {
+        throw new TypeError('BackgroundFetchEventInit.registration is required');
+      }
+      super(String(type), init);
+      this._registration = init.registration;
+    }
+    get registration() {
+      if (!(this instanceof BackgroundFetchEvent)) throw new TypeError('Illegal invocation');
+      return this._registration;
+    }
+  }
+  Object.defineProperty(BackgroundFetchEvent.prototype, Symbol.toStringTag, {value: 'BackgroundFetchEvent'});
+
+  class BackgroundFetchUpdateEvent extends BackgroundFetchEvent {
+    constructor(type, init) {
+      super(type, init);
+      this._updateActive = true;
+      this._updateUsed = false;
+    }
+    updateUI(options) {
+      if (!(this instanceof BackgroundFetchUpdateEvent)) return Promise.reject(new TypeError('Illegal invocation'));
+      if (!this._updateActive || this._updateUsed) {
+        return Promise.reject(new DOMException('updateUI is not allowed now.', 'InvalidStateError'));
+      }
+      this._updateUsed = true;
+      return Promise.resolve(undefined);
+    }
+  }
+  Object.defineProperty(BackgroundFetchUpdateEvent.prototype, Symbol.toStringTag, {value: 'BackgroundFetchUpdateEvent'});
+
+  globalThis.__zwDispatchBackgroundFetch = function(eventType, payloadJson) {
+    outboundMessages.splice(0, outboundMessages.length);
+    let payload;
+    try { payload = JSON.parse(payloadJson); }
+    catch (_ePayload) { throw new TypeError('invalid background fetch payload'); }
+    const records = [];
+    const rawRecords = Array.isArray(payload.records) ? payload.records : [];
+    for (let i = 0; i < rawRecords.length; i++) records.push(_zwBuildBackgroundFetchRecord(rawRecords[i]));
+    const registration = new BackgroundFetchRegistration(payload.registration || {}, records);
+    const type = String(eventType);
+    const event = new BackgroundFetchUpdateEvent(type, {registration: registration});
+    event.isTrusted = true;
+    const waitUntilState = createExtendableEventState(event);
+    try {
+      const callbacks = (listeners[type] || []).slice();
+      for (let i = 0; i < callbacks.length; i++) dispatchWorkerCallback(callbacks[i], event);
+      const handler = globalThis['on' + type];
+      if (typeof handler === 'function') dispatchWorkerCallback(handler, event);
+      closeExtendableEventDispatchAtCheckpoint(waitUntilState);
+      Promise.resolve().then(function () { event._updateActive = false; });
+      return type;
+    } catch (error) {
+      waitUntilState.settled.catch(function () {});
+      outboundMessages.splice(0, outboundMessages.length);
+      throw error;
+    }
+  };
+
   function parseURLSearchParams(input) {
     const pairs = [];
     let source = String(input);
@@ -2421,6 +2839,15 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
     globalThis.navigator.storageBuckets = new StorageBucketManager();
   }
   globalThis.FetchEvent = FetchEvent;
+  globalThis.PushMessageData = PushMessageData;
+  globalThis.PushEvent = PushEvent;
+  globalThis.PushSubscriptionChangeEvent = PushSubscriptionChangeEvent;
+  globalThis.BackgroundFetchRecord = BackgroundFetchRecord;
+  globalThis.BackgroundFetchRegistration = BackgroundFetchRegistration;
+  globalThis.BackgroundFetchEvent = BackgroundFetchEvent;
+  globalThis.BackgroundFetchUpdateEvent = BackgroundFetchUpdateEvent;
+  globalThis.CanMakePaymentEvent = CanMakePaymentEvent;
+  globalThis.PaymentRequestEvent = PaymentRequestEvent;
   globalThis.DOMException = globalThis.DOMException || DOMException;
   globalThis.AbortController = globalThis.AbortController || AbortController;
   globalThis.AbortSignal = globalThis.AbortSignal || AbortSignal;
@@ -2433,6 +2860,14 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
   globalThis.onmessage = null;
   globalThis.onmessageerror = null;
   globalThis.onfetch = null;
+  globalThis.onpush = null;
+  globalThis.onpushsubscriptionchange = null;
+  globalThis.onbackgroundfetchsuccess = null;
+  globalThis.onbackgroundfetchfail = null;
+  globalThis.onbackgroundfetchabort = null;
+  globalThis.onbackgroundfetchclick = null;
+  globalThis.oncanmakepayment = null;
+  globalThis.onpaymentrequest = null;
   globalThis.setTimeout = function(callback, delay) {
     if (typeof callback !== 'function') {
       throw new TypeError('setTimeout callback must be a function');
@@ -2838,6 +3273,41 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
     }
     for (let i = 0; i < response.sources.length; i++) {
       (0, eval)(rewriteServiceWorkerDynamicImport(response.sources[i]));
+    }
+  };
+  globalThis.__zwDispatchPush = function(dataCsv) {
+    outboundMessages.splice(0, outboundMessages.length);
+    let data = null;
+    if (dataCsv !== null && dataCsv !== undefined) {
+      let bytes;
+      if (dataCsv === '') {
+        bytes = new Uint8Array(0);
+      } else {
+        const parts = String(dataCsv).split(',');
+        bytes = new Uint8Array(parts.length);
+        for (let i = 0; i < parts.length; i++) {
+          const n = Number(parts[i]);
+          if (!Number.isInteger(n) || n < 0 || n > 255) {
+            throw new TypeError('invalid push data');
+          }
+          bytes[i] = n;
+        }
+      }
+      data = new PushMessageData(pushMessageDataToken, bytes);
+    }
+    const event = new PushEvent('push');
+    event._pushData = data;
+    event.isTrusted = true;
+    const waitUntilState = createExtendableEventState(event);
+    try {
+      const callbacks = (listeners.push || []).slice();
+      for (let i = 0; i < callbacks.length; i++) dispatchWorkerCallback(callbacks[i], event);
+      if (typeof globalThis.onpush === 'function') dispatchWorkerCallback(globalThis.onpush, event);
+      closeExtendableEventDispatchAtCheckpoint(waitUntilState);
+      return 'push';
+    } catch (error) {
+      waitUntilState.settled.catch(function() {});
+      throw error;
     }
   };
   globalThis.__zwDispatchLifecycle = function(type, eventId) {
@@ -4334,6 +4804,37 @@ impl ServiceWorkerRuntime {
                                 }
                             }
                         }
+                        ServiceWorkerCommand::DispatchPush { data } => {
+                            let data_json = match data {
+                                Some(csv) => serde_json::to_string(&csv).unwrap_or_else(|_| "\"\"".to_string()),
+                                None => "null".to_string(),
+                            };
+                            let dispatch = format!("globalThis.__zwDispatchPush({}); 'pushed';", data_json);
+                            let _ = sandbox.execute(&dispatch);
+                            let _ = sandbox.execute(
+                                "globalThis.__zwCloseExtendableEventDispatchCheckpoints && globalThis.__zwCloseExtendableEventDispatchCheckpoints();",
+                            );
+                            let _ = sandbox.execute("globalThis.__zwRunOneTask && globalThis.__zwRunOneTask();");
+                            emit_queued_messages(sandbox.as_mut(), &event_sender);
+                            emit_clients_claim_requested(sandbox.as_mut(), &event_sender);
+                        }
+                        ServiceWorkerCommand::DispatchBackgroundFetch {
+                            event_type,
+                            payload_json,
+                        } => {
+                            let dispatch = format!(
+                                "globalThis.__zwDispatchBackgroundFetch({}, {}); 'dispatched';",
+                                serde_json::to_string(&event_type).unwrap_or_else(|_| "\"\"".to_string()),
+                                serde_json::to_string(&payload_json).unwrap_or_else(|_| "\"\"".to_string()),
+                            );
+                            let _ = sandbox.execute(&dispatch);
+                            let _ = sandbox.execute(
+                                "globalThis.__zwCloseExtendableEventDispatchCheckpoints && globalThis.__zwCloseExtendableEventDispatchCheckpoints();",
+                            );
+                            let _ = sandbox.execute("globalThis.__zwRunOneTask && globalThis.__zwRunOneTask();");
+                            emit_queued_messages(sandbox.as_mut(), &event_sender);
+                            emit_clients_claim_requested(sandbox.as_mut(), &event_sender);
+                        }
                         ServiceWorkerCommand::DispatchMessage {
                             event_id,
                             data_json,
@@ -4746,6 +5247,47 @@ impl ServiceWorkerRuntime {
                 source,
                 ports: ports.clone(),
                 clients_claim_allowed,
+            })
+            .map_err(|_| ScriptError::RuntimeError("Service Worker runtime disconnected".into()))
+    }
+
+    /// Dispatch one push event into the Service Worker global.
+    pub fn dispatch_push(&mut self, data: Option<String>) -> Result<(), ScriptError> {
+        if self.core.is_terminated() {
+            return Err(ScriptError::InvalidInput(
+                "Cannot dispatch push on terminated Service Worker runtime".into(),
+            ));
+        }
+        if let Some(csv) = data.as_ref()
+            && csv.len() > MAX_FETCH_BODY_BYTES * 4
+        {
+            return Err(ScriptError::InvalidInput(
+                "Service Worker push data exceeds the size limit".into(),
+            ));
+        }
+        self.core
+            .send(ServiceWorkerCommand::DispatchPush { data })
+            .map_err(|_| ScriptError::RuntimeError("Service Worker runtime disconnected".into()))
+    }
+
+    /// Dispatch one Background Fetch event into the Service Worker global.
+    pub fn dispatch_background_fetch(&mut self, event_type: &str, payload_json: &str) -> Result<(), ScriptError> {
+        if self.core.is_terminated() {
+            return Err(ScriptError::InvalidInput(
+                "Cannot dispatch Background Fetch on terminated Service Worker runtime".into(),
+            ));
+        }
+        if payload_json.len() > MAX_FETCH_BODY_BYTES * 4 {
+            return Err(ScriptError::InvalidInput(
+                "Service Worker Background Fetch payload exceeds the size limit".into(),
+            ));
+        }
+        serde_json::from_str::<serde_json::Value>(payload_json)
+            .map_err(|error| ScriptError::InvalidInput(format!("invalid Background Fetch payload JSON: {error}")))?;
+        self.core
+            .send(ServiceWorkerCommand::DispatchBackgroundFetch {
+                event_type: event_type.to_string(),
+                payload_json: payload_json.to_string(),
             })
             .map_err(|_| ScriptError::RuntimeError("Service Worker runtime disconnected".into()))
     }

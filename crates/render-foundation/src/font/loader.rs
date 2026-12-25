@@ -289,6 +289,9 @@ impl FontLoader {
     /// Chrome/Linux 会把缺失的 `"Segoe UI"` 交给 fontconfig，本环境落到 Noto Sans。
     /// 平台替身必须留在系统字体路径：若走 [`Self::register_family_alias`]，metric map
     /// 会把它标成 webfont，dormant 行高度量也会误开。
+    /// 仅 Linux/Android 编译进产物（见 [`Self::register_unavailable_family_substitutes`]），
+    /// Windows/macOS 目标下无调用方。
+    #[cfg_attr(any(target_os = "windows", target_os = "macos"), allow(dead_code))]
     fn register_platform_family_alias(&mut self, alias: &str, font_id: u32) {
         let ids = self.family_map.entry(alias.to_string()).or_default();
         if !ids.contains(&font_id) {
@@ -299,6 +302,7 @@ impl FontLoader {
     /// 缺失族名按本机已加载目标族补齐 Regular/Bold face。
     ///
     /// 目标族未加载、或替身族已经作为真实字体出现时保持原样。
+    #[cfg_attr(any(target_os = "windows", target_os = "macos"), allow(dead_code))]
     fn alias_missing_family_to_loaded(&mut self, missing: &str, target: &str) {
         if self.family_map.contains_key(missing) {
             return;

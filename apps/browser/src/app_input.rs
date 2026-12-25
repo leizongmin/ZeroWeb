@@ -1454,6 +1454,9 @@ impl BrowserApp {
                 // T53：失焦同时清 IME 合成态——渲染层不按焦点裁剪 preedit，
                 // 残留文本会继续叠加在 URL 上绘制。
                 self.address_bar_ime_preedit.clear();
+                // Chrome 行为：点击页面使地址栏失焦后恢复显示当前页面 URL，
+                // 不保留用户未提交的输入文本。
+                self.update_address_bar_from_active_tab();
                 self.needs_redraw = true;
             }
         }
@@ -1721,7 +1724,11 @@ impl BrowserApp {
     fn address_bar_text_origin_x(&self) -> f32 {
         let s = self.scale_factor;
         let (bar_x, _, _, _) = self.address_bar_layout();
-        let border = s.max(1.0);
+        let border = if self.address_bar_focused && self.window_focused {
+            (1.5 * s).max(1.0)
+        } else {
+            s.max(1.0)
+        };
         bar_x + border + layout::ADDRESS_BAR_INNER_PAD_H * s + layout::ADDRESS_BAR_LEADING_SLOT_WIDTH * s
     }
 

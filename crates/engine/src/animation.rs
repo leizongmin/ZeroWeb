@@ -1722,8 +1722,7 @@ fn recompose_dynamic_property(anim: &mut AnimationState, prop: &str, value: Opti
     let sides = &anim.implicit_sides;
     let raw = &anim.raw_keyframes;
     let n = anim.keyframes.len().min(raw.len());
-    for i in 0..n {
-        let rp = &raw[i];
+    for (i, rp) in raw.iter().enumerate().take(n) {
         let Some(raw_val) = rp.properties.get(prop) else {
             continue;
         };

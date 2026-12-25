@@ -18104,7 +18104,20 @@
         for (var _ici = 0; _ici < 64 && _icCur; _ici++) {
           var _icP = null;
           try { _icP = _icCur.parentNode; } catch (_icEp) { return false; }
-          if (!_icP) return false;
+          if (!_icP) {
+            // 刀k549（wptfyi-html template-for 跨文档面）：裸链顶死路回落——iframe
+            // 文档 write 面内容落 `_tree` 懒解析树（BODY 链顶带 __zwK212DocStruct
+            // 章、parentNode null，探针 zz-k549-probe7 Q10 `pbIx=0|pbPn=null|conn=
+            // false` 实证：membership 通过、死路在链顶），爬升至 nodeType 9 永不
+            // 命中 → isConnected 恒 false → contentWindow getter（k56 discard 面）
+            // 弃用返 null → pagehide 注册前置失败（22F 根因一）。回落复用
+            // _k117fPlainConnected 链顶臂（body/html/head 印记＋cod===d＋k212 章；
+            // detached createElement('body') 无章不误判，stale parent 的 membership
+            // miss 死路保留 false 不复活）。typeof 守卫对齐 part05:7083 工厂面同款。
+            // https://html.spec.whatwg.org/multipage/dom.html#connected
+            if (typeof _k117fPlainConnected === 'function' && _k117fPlainConnected(_icCur)) return true;
+            return false;
+          }
           if (_icP === _icCur) return false; // 环守卫
           // live membership：cur 仍在父的当前 childNodes 视图才继续上行；视图不可得
           // （异型父）best-effort 继续走链。
@@ -29113,8 +29126,15 @@
           // 离散翻转臂（css-values-4 §8.5.6 ≥0.5→to）＋apply 写达臂 k38351
           // 委托表含 text-justify＋canonicalize 串化（枚举五值全）。
           // https://drafts.csswg.org/css-text-4/#propdef-text-justify
+          // 刀k38441（css-animations-2 §opacity-auto）：opacity 裸 'auto' 端点豁免
+          // ——③ 门对 auto↔numeric 端点对置 unsafe 不注册（opacity-auto-keyframe
+          // 页 got 恒 underlying '0.4'＝门独病法证形，ZW-ANIM-BUILD-ENTRY 缺席
+          // 直证；引擎链在位：插值臂 parse_svg_opacity 'auto'→numeric one
+          //（css-animations-2：auto 端点按 numeric one 插值非离散）＋apply 写臂
+          // k38441 auto→one＋gCS 串化整数无小数点）。
+          // https://drafts.csswg.org/css-animations-2/#opacity-auto
           if ((/^(auto|fit-content|min-content|max-content|stretch|normal|neutral)$/.test(_zgvT) &&
-               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings|font-palette|offset-position|position-anchor|position-try-order|fit-tolerance|flow-tolerance|text-align-last|letter-spacing|word-spacing|text-justify|font-style|line-height|flex-basis|clip|column-gap|row-gap|align-content)$/.test(_zwWaapiPropKebab(_zgk)) ||
+               !(/^(columns|column-count|column-width|column-height|column-fill|content-visibility|aspect-ratio|font-stretch|font-variation-settings|font-palette|offset-position|position-anchor|position-try-order|fit-tolerance|flow-tolerance|text-align-last|letter-spacing|word-spacing|text-justify|font-style|line-height|flex-basis|clip|column-gap|row-gap|align-content|opacity)$/.test(_zwWaapiPropKebab(_zgk)) ||
                  (/^(width|height|min-width|max-width|min-height|max-height)$/.test(_zwWaapiPropKebab(_zgk)) &&
                   /^(auto|fit-content|min-content|max-content|stretch|none)$/.test(_zgvT))))) {
             _zwUnsafe = true; break;
@@ -42217,7 +42237,15 @@
         // https://drafts.csswg.org/cssom/#serializing-css-values
         var _rpWant = _styleDeclName(name);
         if (!(_rpWant.charAt(0) === '-' && _rpWant.charAt(1) === '-')) {
-          _rpV = _zwNumCanon(_rpV);
+          // 刀k38442c：relative 色形（fn(from …)）读面跳过数字词元 canonical——
+          // RCS 声明值存面 raw（shim 色管线透传保原串），Chrome declared 回显
+          // 保通道表达式 token 原文（`calc(r * .3 …)` 的 `.3` 不补零；语料
+          // color-valid-relative-color `.3` 锚 strict 相等）。store-canonical
+          // 形（generic 写臂尾已填零）经此门零漂移（幂等既真）。gradient
+          // from 形同门（存面已 canonical，读面跳过无观测差）。
+          // https://drafts.csswg.org/css-color-5/#relative-colors
+          var _rpRel = /^[a-z-]+\(\s*from(\s|$)/i.test(_rpV.replace(/^\s+/, ''));
+          if (!_rpRel) _rpV = _zwNumCanon(_rpV);
           // 刀 STR-SER 读臂（cssom-1 §serializing CSS values）——url/单串/
           // counter-decimal/font-family 串化 canonical（_zwStrCanon 单源与写
           // 臂通用臂尾共用、双面幂等），driving: serialize-values 页 6 残 F
@@ -42817,6 +42845,12 @@
           configurable: true,
           get: function () {
             var e7 = node.__zwNestedEntry;
+            if (!e7 && typeof globalThis.__zwK194MaterializeFrame === 'function') {
+              try {
+                var _k549cd = globalThis.__zwK194MaterializeFrame(node);
+                if (_k549cd !== undefined) e7 = node.__zwNestedEntry;
+              } catch (_eK549cd) {}
+            }
             if (!e7) return null;
             if (e7.flags && e7.flags.sandboxed && !e7.flags.allowSameOrigin) return null;
             if (typeof e7.url === 'string' && e7.url.indexOf('data:') === 0) return null;
@@ -42827,7 +42861,22 @@
           configurable: true,
           get: function () {
             var e7 = node.__zwNestedEntry;
-            if (!e7) return null;
+            if (!e7) {
+              // 刀k549（wptfyi-html template-for 跨文档面）：未章帧惰性物化回落——
+              // write 面产物插入时 S7 载入扫描未达（isConnected 死路已由 part03
+              // k103 getter 链顶回落补判真），无章读恒 null → onpagehide 注册
+              // 前置失败（22F 根因一尾环；探针 zz-k549-probe7 Q10 直调
+              // __zwK194MaterializeFrame 返 WIN、accessor 读 NULL 实证）。咨询
+              // part05 k194 惰性物化钩（globalThis 跨单元供给，钩内自守
+              // src/srcdoc 与未插入树两门、幂等盖章）——part17 k122 accessor
+              // 同款路由。spec contentWindow 语义＝嵌套浏览上下文 WindowProxy。
+              // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#dom-iframe-contentwindow
+              if (typeof globalThis.__zwK194MaterializeFrame === 'function') {
+                var _k549cw = globalThis.__zwK194MaterializeFrame(node);
+                if (_k549cw !== undefined) return _k549cw;
+              }
+              return null;
+            }
             // 刀fa2（wptfyi-network frame-ancestors）：装载期 about:blank fallback——
             // spec process-the-iframe-attributes：导航进行中活跃文档是初始
             // about:blank（非 null/非抛）。frame-ancestors helper poll 臂
@@ -49352,7 +49401,7 @@ return e;
             }
           } catch (_eK463bs) {}
           try { doc.__zwRsK463 = 'loading'; } catch (_eK463rs) {}
-          try { doc._zwWriteOpenK212 = true; doc._zwWriteStreamAll = ''; } catch (_eK212if) {}
+          try { doc._zwWriteOpenK212 = true; doc._zwWriteStreamAll = ''; doc._zwK549Pending = null; } catch (_eK212if) {}
         }
         if (!s) return;
         // 刀121（wptfyi-html write/write_single flavor）：iframe 浏览上下文文档
@@ -49411,6 +49460,226 @@ return e;
         // 根因（parseHTMLUnsafe 文档路径多子内容丢节点）。
         // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-write
         var _uSnapW12 = added.slice();
+        // 刀k549（wptfyi-html template-for cross-document＋pagehide 22F）：write
+        // face 流式 DPU。spec 流式模型（scripting.html#prepare-content-patching）：
+        // `<template for>` start tag 即时 prepare——region 移除在双文档 counter 窗
+        // 内（scopeDocument＝region 父 node document，parserDocument 不同再抬；
+        // pagehide 处理器内 doc.open/write/close 即抛 InvalidStateError）、内容流
+        // 进 region（endPi/marker 前插，序随 chunk 级联保持）、模板元素 virtual 不
+        // 入 DOM；闭合（段内配对或跨 chunk pending 配对）时摘 start/end PI（spec
+        // template end tag）。跨 write 开模板栈（doc._zwK549Pending）路由后续
+        // chunk 顶层节点进 region 至配对闭合；段内嵌套 DPU（含已 splice 内容内）
+        // 按树序递归 prepare。CE 构造（create-an-element-for-the-token）：region
+        // 内容 hyphen tag 以 region 父 node document registry 构造（跨文档移动后
+        // 跟 targetDoc realm），双文档 counter 窗包 `_ceRunCtor`（ctor＋observed
+        // attr 初始 reactions 同窗）。门＝iframe 浏览上下文文档（`__r115SetWin`）
+        // 且 chunk 含 template 事件或有 pending——detached 文档（R5001 逐 call 解
+        // 析语义）/主文档（part06 流式面）零触碰。close 重建交互：流原样入
+        // `_zwWriteStreamAll`，重建树 k508 bulk 面按既有语义补应用（mid-stream 已
+        // finalize 的 region 在重建树独立成形，不触碰测试捕获对象；重建树 CE 走查
+        // ＝is-attr 单臂不下钻 template content，mid-stream 构造记录不被覆盖）。
+        // FIXME: region 内容 <script> 执行未接线（face W 只走 _tree 落点子树）；
+        // region 内容原型 bake 跟随 parser 域（k489 面先行，跨文档 realm 精确化待
+        // instanceof 断言语料）；段内未闭合 plain template 跨 chunk 续流不跟栈
+        //（close 重建终态兜底）；单层 openRef——同段末多层未闭合 DPU 仅最内层入
+        // pending（nested-patch 池另刀）。
+        // https://html.spec.whatwg.org/multipage/scripting.html#prepare-content-patching
+        try {
+          var _k549Pend = doc._zwK549Pending || null;
+          var _k549HasPend = !!(_k549Pend && _k549Pend.length);
+          if (doc.__r115SetWin && (_k549HasPend || /<template[\s>]/i.test(s))) {
+            var _k549Re = /<template\b[^>]*>|<\/template\s*>/gi;
+            var _k549Virt = 0;          // 本 chunk 未闭合 template starts（plain/DPU 同计）
+            var _k549PendLeft = _k549HasPend ? _k549Pend.length : 0;
+            var _k549LastDpu = null;    // 栈空面：末个 depth-0 DPU start（闭合即清）
+            var _k549SawDpu0 = false;
+            var _k549Splits = [];
+            var _k549M;
+            _k549Re.lastIndex = 0;
+            while ((_k549M = _k549Re.exec(s)) !== null) {
+              var _k549Ev = _k549M[0];
+              if (_k549Ev.charAt(1) === '/') {
+                if (_k549Virt > 0) {
+                  _k549Virt--;
+                  if (!_k549HasPend && _k549Virt === 0) _k549LastDpu = null;
+                } else if (_k549PendLeft > 0) {
+                  _k549Splits.push({ at: _k549M.index, evEnd: _k549Re.lastIndex, kind: 'end' });
+                  _k549PendLeft--;
+                }
+              } else {
+                var _k549Fn = (_k549Ev.match(/\sfor\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i) || null);
+                var _k549Name = _k549Fn ? (_k549Fn[1] != null ? _k549Fn[1] : (_k549Fn[2] != null ? _k549Fn[2] : _k549Fn[3])) : null;
+                if (!_k549HasPend && _k549Virt === 0 && _k549Name != null) {
+                  _k549SawDpu0 = true;
+                  _k549LastDpu = { at: _k549M.index, evEnd: _k549Re.lastIndex, name: _k549Name };
+                }
+                _k549Virt++;
+              }
+            }
+            if (_k549HasPend || _k549SawDpu0) {
+              if (!_k549HasPend && _k549LastDpu) {
+                _k549Splits.push({ at: _k549LastDpu.at, evEnd: _k549LastDpu.evEnd, kind: 'dpu-open', name: _k549LastDpu.name });
+              }
+              var _k549TreeNodes = [];
+              var _k549RegionCe = function (nd, regionParent, pdoc) {
+                if (!nd) return;
+                var rd = null;
+                try { rd = regionParent && regionParent.ownerDocument; } catch (_e549rd) { rd = null; }
+                if (!rd || !rd._zwCERegistry || typeof _ceRunCtor !== 'function') return;
+                var tg = '';
+                try { tg = String(nd.tagName || '').toLowerCase(); } catch (_e549tg) { return; }
+                if (tg.indexOf('-') < 0) return;
+                var bump549 = function (d) {
+                  try { d._zwThrowOnDynK118 = (Number(d._zwThrowOnDynK118) || 0) + 1; } catch (_e549b) {}
+                };
+                var drop549 = function (d) {
+                  try { d._zwThrowOnDynK118 = (Number(d._zwThrowOnDynK118) || 0) - 1; } catch (_e549d) {}
+                };
+                var diff549 = false;
+                try { diff549 = !!(pdoc && rd && pdoc !== rd); } catch (_e549df) {}
+                bump549(rd);
+                if (diff549) bump549(pdoc);
+                try {
+                  if (_zwK119HtmlNs(nd)) {
+                    try {
+                      var ctor549 = rd._zwCERegistry.get(tg);
+                      if (typeof ctor549 === 'function') _ceRunCtor(ctor549, nd, true);
+                    } catch (_e549ce) {}
+                  }
+                } finally {
+                  if (diff549) drop549(pdoc);
+                  drop549(rd);
+                }
+              };
+              var _k549FinalizeTop = function () {
+                var stk = doc._zwK549Pending;
+                if (!stk || !stk.length) return;
+                var fr = stk.pop();
+                // spec template end tag：摘 start/end PI（parent 非空才摘）→ 清插
+                // 入态；point 形 startPi===endPi 幂等（第二摘 parent 已空跳过）。
+                try { if (fr.startPi && fr.startPi.parentNode) fr.startPi.parentNode.removeChild(fr.startPi); } catch (_e549fs) {}
+                try { if (fr.endPi && fr.endPi.parentNode) fr.endPi.parentNode.removeChild(fr.endPi); } catch (_e549fe) {}
+              };
+              var _k549WalkDpu = function (nodes, routeParent, routeAnchor, openRef) {
+                var route549 = function (nd) {
+                  if (routeParent) {
+                    // 刀k549：构造先于插入（k212 同款序教训——探针 zz-k549-probe8
+                    // ST=`_ceRunCtor ← _ceApplyConn ← _zwMElInsertBefore` 实证插后
+                    // 连接面先用 targetDoc registry 升级（零 counter 窗），RegionCe
+                    // 随后章门 no-op → parserCaught 恒空）。RegionCe 前移承载 ctor
+                    // ＋observed attr 初始 reactions 双文档 counter 窗；插入臂
+                    // _ceApplyConn 见已升级章零重构造，connectedCallback 序回正。
+                    // https://html.spec.whatwg.org/multipage/parsing.html#create-an-element-for-the-token
+                    _k549RegionCe(nd, routeParent, doc);
+                    try { routeParent.insertBefore(nd, routeAnchor); } catch (_e549Ri) {
+                      try { routeParent.appendChild(nd); } catch (_e549Ra) {}
+                    }
+                    return;
+                  }
+                  _k549TreeNodes.push(nd);
+                };
+                for (var i549 = 0; i549 < nodes.length; i549++) {
+                  var nd549 = nodes[i549];
+                  if (!nd549) continue;
+                  var tg549 = '';
+                  try { tg549 = String(nd549.tagName || '').toLowerCase(); } catch (_e549tg) {}
+                  if (tg549 === 'template') {
+                    var fn549 = null;
+                    try { fn549 = nd549.getAttribute('for'); } catch (_e549gf) { fn549 = null; }
+                    if (fn549 !== null && fn549 !== '') {
+                      var stk549 = doc._zwK549Pending;
+                      var scope549 = (stk549 && stk549.length)
+                        ? stk549[stk549.length - 1].parent : _tree;
+                      var tgt549 = null;
+                      try {
+                        tgt549 = globalThis.__zwDpuK549Prepare(scope549, nd549, String(fn549), doc);
+                      } catch (_e549pr) { tgt549 = null; }
+                      if (tgt549) {
+                        var anchor549 = (tgt549.kind === 'point') ? tgt549.pi : tgt549.endRef;
+                        var kids549 = null;
+                        try { kids549 = nd549.content ? nd549.content.childNodes : null; } catch (_e549ct) { kids549 = null; }
+                        if (kids549 && kids549.length) {
+                          var snap549 = [];
+                          for (var c549 = 0; c549 < kids549.length; c549++) snap549.push(kids549[c549]);
+                          // 内容路由＋嵌套 DPU 树序递归（nested-patch 形；route 进
+                          // 本 region，anchor 同点级联保持序）。
+                          _k549WalkDpu(snap549, tgt549.parent, anchor549, (openRef === nd549) ? null : openRef);
+                        }
+                        if (openRef === nd549) {
+                          doc._zwK549Pending = doc._zwK549Pending || [];
+                          doc._zwK549Pending.push({
+                            name: String(fn549),
+                            parent: tgt549.parent,
+                            startPi: tgt549.pi,
+                            endPi: (tgt549.kind === 'point') ? tgt549.pi : tgt549.endRef,
+                            anchor: anchor549,
+                            kind: tgt549.kind
+                          });
+                        } else {
+                          // 段内已闭合：spec template end tag 摘 start/end PI
+                          //（parent 非空才摘；point 形单 PI 幂等）。
+                          try { if (tgt549.pi && tgt549.pi.parentNode) tgt549.pi.parentNode.removeChild(tgt549.pi); } catch (_e549fp) {}
+                          if (tgt549.kind !== 'point') {
+                            try { if (tgt549.endRef && tgt549.endRef.parentNode) tgt549.endRef.parentNode.removeChild(tgt549.endRef); } catch (_e549fq) {}
+                          }
+                        }
+                        continue; // virtual：模板元素不入路由
+                      }
+                      // prepare miss：按普通模板入路由（spec find markers 失败）
+                    }
+                  }
+                  route549(nd549);
+                }
+              };
+              var _k549ProcRaw = function (rawSeg, routeParent, routeAnchor, wantOpen) {
+                if (!rawSeg) return;
+                var segNodes = null;
+                try {
+                  segNodes = _zwMBuildBodyTree(rawSeg, '', false, doc.__zwUnsafeMaterialize === true).childNodes;
+                } catch (_e549ps) { segNodes = null; }
+                if (!segNodes || !segNodes.length) return;
+                var snap549b = [];
+                for (var sb549 = 0; sb549 < segNodes.length; sb549++) snap549b.push(segNodes[sb549]);
+                var openRef549 = null;
+                if (wantOpen && snap549b.length) {
+                  var last549 = snap549b[snap549b.length - 1];
+                  var lt549 = '';
+                  try { lt549 = String(last549.tagName || '').toLowerCase(); } catch (_e549lt) {}
+                  if (lt549 === 'template') openRef549 = last549;
+                }
+                _k549WalkDpu(snap549b, routeParent, routeAnchor, openRef549);
+              };
+              var _k549Pos = 0;
+              var _k549TopFrame = function () {
+                var stk = doc._zwK549Pending;
+                return (stk && stk.length) ? stk[stk.length - 1] : null;
+              };
+              for (var si549 = 0; si549 < _k549Splits.length; si549++) {
+                var sp549 = _k549Splits[si549];
+                var headRaw549 = s.slice(_k549Pos, sp549.at);
+                if (sp549.kind === 'end') {
+                  var fr549 = _k549TopFrame();
+                  if (fr549) _k549ProcRaw(headRaw549, fr549.parent, fr549.anchor, false);
+                  _k549FinalizeTop();
+                  _k549Pos = sp549.evEnd;
+                } else {
+                  // dpu-open（栈空面唯一末 split）：头段 tree 落点，尾段自 start
+                  // 事件起独处理（wantOpen → 末顶层 DPU 入 pending）。
+                  _k549ProcRaw(headRaw549, null, null, false);
+                  _k549Pos = sp549.at;
+                  break;
+                }
+              }
+              var _k549TailRaw = s.slice(_k549Pos);
+              if (_k549TailRaw) {
+                var tf549 = _k549TopFrame();
+                var wantOpen549 = (_k549Splits.length && _k549Splits[_k549Splits.length - 1].kind === 'dpu-open') || (_k549HasPend && _k549Virt > 0);
+                _k549ProcRaw(_k549TailRaw, (tf549 ? tf549.parent : null), (tf549 ? tf549.anchor : null), wantOpen549);
+              }
+              _uSnapW12 = _k549TreeNodes;
+            }
+          }
+        } catch (_eK549Face) {}
         // k118（throw-on-dynamic-markup-insertion counter 主刀面）：iframe 浏览上下文
         // 文档（`__r115SetWin` 印，同下方 face W 门；DOMParser/parseHTMLUnsafe 等
         // inert 文档零触碰）的写入体解析产物，hyphen tag 命中本 doc realm registry
@@ -49459,6 +49728,18 @@ return e;
           }
         } catch (_eK118Walk) {}
         for (var j = 0; j < _uSnapW12.length; j++) if (_uSnapW12[j]) _tree.appendChild(_uSnapW12[j]);
+        // 刀auxwin（wptfyi-network window.html 簇）：keyless aux 伴生 doc（素
+        // createHTMLDocument 产物＋part01b 工厂戳，无 `__r115SetWin`）写入体 img
+        // 零 settle 驱动——逐 call 解析直入内部镜像树（不过公共 appendChild face，
+        // probe6 `done=false` 定谳），帧 finish/close 收口臂均不覆盖本形。owner
+        // key 印（`__zwAuxBlank:` 前缀＝工厂注册 aux entry）写入尾按 doc 扫描
+        // settle（`_zwInhImgDone` 幂等印防重驱）；detached/主文档域零触碰。
+        try {
+          if (!doc.__r115SetWin && typeof globalThis.__zwInhImgSettleDoc === 'function'
+              && String(doc._zwOwnerFrameKey || '').indexOf('__zwAuxBlank:') === 0) {
+            globalThis.__zwInhImgSettleDoc(doc);
+          }
+        } catch (_eAux46Ws) {}
         // 刀㊹b（wptfyi-dom s10k44b）face W：write-into-finished-doc 执行链——
         // 浏览上下文文档（iframe 族：`__r115SetWin` 印＋defaultView 物化）的写入体
         // `<script>` 按 R206 通道执行（spec dynamic-markup-insertion：open 后
@@ -49565,7 +49846,7 @@ return e;
         try { doc.__zwRsK463 = 'loading'; } catch (_eK463rso) {}
         // 刀121：iframe 浏览上下文文档 open 即新流起点（清空累积槽，close 收口
         // 只重建本次 open 后写入的内容）。
-        try { if (doc.__r115SetWin) doc._zwWriteStreamAll = ''; } catch (_eK121Os) {}
+        try { if (doc.__r115SetWin) { doc._zwWriteStreamAll = ''; doc._zwK549Pending = null; } } catch (_eK121Os) {}
         // k329：detached 文档 open 即新流起点（DPU 整流源同步清空——open 后写入
         // 的 template[for] 重解析不得回灌 open 前内容）。
         try { if (!doc.__r115SetWin) doc._zwDpuStreamRaw = ''; } catch (_eK329Os) {}
@@ -49623,6 +49904,12 @@ return e;
                 // clientId/frame flags/R365 realm registry 槽。
                 try { if (_k121Entry.win && _k121NewDoc.__r115SetWin) _k121NewDoc.__r115SetWin(_k121Entry.win); } catch (_eK121W) {}
                 try { if (_k121Entry.url && !_k121NewDoc._zwURL) _k121NewDoc._zwURL = _k121Entry.url; } catch (_eK121U) {}
+                // 刀auxwin（wptfyi-network window.html 簇）：owner frame key 传播
+                // ——重建体是新工厂产物，`_zwOwnerFrameKey` 仅在 finish（part01
+                // :7026）盖原 doc；缺印＝settle 臂 aux 门（part04 `_isFr43` 反查
+                // entry flags.aux）与 aux 插入面（part05 xoAux 门）对新树恒失明
+                // ＝写流载荷 attr handler 落非帧编译形（裸 window 落主窗语境）。
+                try { if (doc._zwOwnerFrameKey && !_k121NewDoc._zwOwnerFrameKey) _k121NewDoc._zwOwnerFrameKey = doc._zwOwnerFrameKey; } catch (_eK121Owk) {}
                 try { if (_k121Entry._zwSwClientId && !_k121NewDoc._zwSwClientId) _k121NewDoc._zwSwClientId = _k121Entry._zwSwClientId; } catch (_eK121Sw) {}
                 try { if (_k121Entry.win && _k121Entry.win.customElements) _k121NewDoc._zwCERegistry = _k121Entry.win.customElements; } catch (_eK121Ce) {}
                 try { if (doc._zwFrameFlags44b && !_k121NewDoc._zwFrameFlags44b) _k121NewDoc._zwFrameFlags44b = doc._zwFrameFlags44b; } catch (_eK121Fl) {}
@@ -49770,6 +50057,23 @@ return e;
                       _k121Fl || null);
                   }
                 } catch (_eK121Sc) {}
+                // 刀docwfr（wptfyi-network document-write-iframe 簇）：close 重建树
+                // img settle——k121 全量重建把写流 img 载入新树（写入体节点丢弃），
+                // img settle 驱动面只有帧 finish/append 两族（part01 blob/data/
+                // javascript finish 臂、part05 body appendChild 包），重建路径零
+                // 触发＝帧内 img 零政策结算（探针定谳：无 onerror/无 SPV/无
+                // postMessage）。流内脚本执行后对新树跑继承 settle 扫（settle 终态
+                // 事件异步派发，与下序 load 派发时序无涉；`_zwInhImgDone` 幂等印
+                // 防与 append 面重驱重派）。
+                // transient 旗标传播——写流目标 doc 处于 finish→load 派发窗
+                // （part01 finish 戳记章）时，重建体继承该窗语义（settle 臂
+                // 容器继承并集门，document-write-iframe#transient 形）。
+                try { if (doc._zwPreLoadTransient && !_k121NewDoc._zwPreLoadTransient) _k121NewDoc._zwPreLoadTransient = true; } catch (_eK121Tr) {}
+                try {
+                  if (typeof globalThis.__zwInhImgSettleDoc === 'function') {
+                    globalThis.__zwInhImgSettleDoc(_k121NewDoc);
+                  }
+                } catch (_eK121Inh) {}
                 // 刀k471：构造窗收口（load listener 非解析器上下文——spec 步骤窗已闭）。
                 globalThis.__zwK471SCtx = _k471Ps121;
                 // load 派发：iframe 元素上 trusted load（part01 导航路径同款，
@@ -55021,6 +55325,14 @@ return e;
   function _zwStyleCeSync(sel, handle, text, realOld) {
     try {
       text = String(text == null ? '' : text);
+      // 刀k551：派发文本物理家族简写折叠——attributeChanged oldValue/newValue 串形
+      // 与读面 getAttribute/序列化口径同源（cssom-1 §update style attribute
+      // serialize；_k198CssTextRead 读臂同 fold 单源）。影子记账同折形（mutate 步
+      // old=rule1 判官形）。无家族命中 fold 返 null 原样。
+      if (text && typeof _zwCssTextParseFold === 'function') {
+        var _k551CeF = _zwCssTextParseFold(text);
+        if (_k551CeF) text = _zwSerializeDecls(_k551CeF);
+      }
       var oldV;
       if (arguments.length >= 4) {
         oldV = realOld == null ? null : String(realOld);
@@ -55029,6 +55341,14 @@ return e;
         if (oldV == null && typeof _ce_attrValue === 'function') {
           oldV = _ce_attrValue(sel, handle, 'style');
         }
+      }
+      // 刀k551：old 取影外真属性串（写臂 pre 捕获/_ce_attrValue journal 形＝
+      // _zwStyleAttrText 展开形）同折形——old/new 同为 serialize 口径串
+      //（Chromium attributeChanged oldValue；mutate 步 old=rule1 判官形）。
+      // 影子值已折形，fold 对简写名在列串返 null 幂等。
+      if (oldV && typeof _zwCssTextParseFold === 'function') {
+        var _k551CeO = _zwCssTextParseFold(oldV);
+        if (_k551CeO) oldV = _zwSerializeDecls(_k551CeO);
       }
       _zwStyleCeShadowSet(sel, handle, text);
       if (oldV != null && oldV === text) return;
@@ -55158,7 +55478,11 @@ return e;
       // https://drafts.csswg.org/cssom/#serializing-css-values
       var _rlWant = _styleDeclName(name);
       if (!(_rlWant.charAt(0) === '-' && _rlWant.charAt(1) === '-')) {
-        _rlV = _zwNumCanon(_rlV);
+        // 刀k38442c：relative 色形读面跳过数字 canonical——同 readProp 臂门
+        //（RCS 声明回显保 token 原文，`.3` 不补零；store-canonical 形零漂移）。
+        // https://drafts.csswg.org/css-color-5/#relative-colors
+        var _rlRel = /^[a-z-]+\(\s*from(\s|$)/i.test(_rlV.replace(/^\s+/, ''));
+        if (!_rlRel) _rlV = _zwNumCanon(_rlV);
         // 刀 STR-SER 读臂（cssom-1 §serializing CSS values）——同 readProp
         // 站（_zwStrCanon 单源双面幂等，serialize-values 页 6 残 F driving）。
         _rlV = _zwStrCanon(_rlWant, _rlV);

@@ -13,6 +13,43 @@ pub(crate) fn compositor_controls_page(status: crate::compositor_client::Composi
     )
 }
 
+/// 合并 chrome 场景与页面图元（保留页面原 draw_order）。
+///
+/// 页面回退图元携带完整 CSS 绘制顺序：chrome 静态层（视口阴影/背景/边框）先画，
+/// 页面操作保持原序并重映射 fills/shadows 索引。无 draw_order（如 compositor
+/// 视口位图单图元）时维持原有类型分桶语义。
+pub(crate) fn compose_scene_primitives(
+    fills: Vec<FillPrimitive>,
+    chrome_shadows: Vec<ShadowPrimitive>,
+    mut page: RenderPrimitives,
+) -> RenderPrimitives {
+    let fill_offset = fills.len();
+    let shadow_offset = chrome_shadows.len();
+    let has_page_draw_order = !page.draw_order.is_empty();
+    let page_fills = std::mem::take(&mut page.fills);
+    let page_shadows = std::mem::take(&mut page.shadows);
+    page.fills = [fills, page_fills].concat();
+    page.shadows = [chrome_shadows, page_shadows].concat();
+    if has_page_draw_order {
+        let mut order = Vec::with_capacity(page.draw_order.len() + fill_offset + shadow_offset);
+        for i in 0..shadow_offset {
+            order.push(DrawOp::Shadow(i));
+        }
+        for i in 0..fill_offset {
+            order.push(DrawOp::Fill(i));
+        }
+        for op in std::mem::take(&mut page.draw_order) {
+            order.push(match op {
+                DrawOp::Fill(i) => DrawOp::Fill(i + fill_offset),
+                DrawOp::Shadow(i) => DrawOp::Shadow(i + shadow_offset),
+                other => other,
+            });
+        }
+        page.draw_order = order;
+    }
+    page
+}
+
 /// 提取 URL 的主机名用于状态栏加载反馈（如 `http://a.b/c` → `a.b`）；
 /// 无法解析出主机时返回 `None`（调用方回退为整个 URL）。
 fn url_display_host(url: &str) -> Option<String> {
@@ -476,10 +513,7 @@ impl BrowserApp {
         }
     }
 
-    /// 获取 WebView 的额外图元（渐变、阴影、圆角矩形、线段、路径、变换、裁剪、滤镜、混合模式）。
-    ///
-    /// 注意：fills 和 glyphs 不在此返回中（它们已通过 `append_webview_primitives` 混入 chrome 层）。
-    /// 仅返回 render_full_scene() 需要的其他 11 种图元类型。
+    /// 获取页面图元（compositor 视口位图，或带完整 draw_order 的文档图元回退）。
     fn get_webview_extra_primitives(&self) -> RenderPrimitives {
         self.get_webview_extra_primitives_for_status(self.compositor_status())
     }
@@ -532,34 +566,43 @@ impl BrowserApp {
         let x_offset = layout.viewport_x - display_scroll.x;
 
         // 合成器帧是固定大小的视口位图。滚动尚未得到 compositor 确认时，不能
-        // 平移旧帧来伪造新视口；改用已有全文档图元即时绘制。确认后再切回
-        // compositor 帧，避免拉伸/回弹式的假滚动。
+        // 平移旧帧来伪造新视口；改用已有全文档图元即时绘制（保留原 draw_order，
+        // 由 compose_scene_primitives 接入 chrome 场景）。确认后再切回 compositor
+        // 帧，避免拉伸/回弹式的假滚动。
         // https://drafts.csswg.org/cssom-view/#scrolling
-        if compositor_controls_page(compositor_status) && use_compositor_viewport {
-            if compositor_status != crate::compositor_client::CompositorStatus::Healthy {
-                return RenderPrimitives::new();
-            }
+        if compositor_controls_page(compositor_status)
+            && compositor_status == crate::compositor_client::CompositorStatus::Healthy
+            && use_compositor_viewport
+            && let Some(frame) = self.tabs.compositor_frame(tab_id)
+        {
             // 位图按 dsf=render_scale 光栅，物理尺寸已等于内容区——变换 scale 取 1
             // 仅保留平移（沿用 ×s 会在 device scale≠1 时双重缩放）。
-            return self
-                .tabs
-                .compositor_frame(tab_id)
-                .map_or_else(RenderPrimitives::new, |frame| {
-                    compositor_frame_primitives(frame, x_offset, y_offset, 1.0, clip_viewport, allow_gpu_direct_shadow)
-                });
+            return compositor_frame_primitives(frame, x_offset, y_offset, 1.0, clip_viewport, allow_gpu_direct_shadow);
         }
 
-        let primitives = match self.tabs.last_render(tab_id).map(|render| &render.primitives) {
-            Some(p) => p,
-            None => return RenderPrimitives::new(),
+        if !self
+            .tabs
+            .snapshot(tab_id)
+            .is_some_and(|snapshot| snapshot.should_composite_paint())
+        {
+            return RenderPrimitives::new();
+        }
+        let Some(primitives) = self.tabs.last_render(tab_id).map(|render| &render.primitives) else {
+            return RenderPrimitives::new();
         };
-
-        // fills/glyphs 已由 append_webview_primitives 混入 chrome 层——
-        // extra 层只变换其余 11 类图元（性能门禁优化 S2，2026-08-08：
-        // 旧实现先变换再清空，4400 元素页每帧白白克隆 ~11k fills + ~22k glyphs）
-        let transformed = transform_webview_primitives_extra(primitives, x_offset, y_offset, s, Some(clip_viewport));
-
-        let _ = (layout.viewport_w,);
+        let mut transformed = transform_webview_primitives(primitives, x_offset, y_offset, s, Some(clip_viewport));
+        let fallback_font_id = self.font_id.unwrap_or_default();
+        for glyph in &mut transformed.glyphs {
+            let mut font_id = if glyph.font_id.0 == 0 {
+                fallback_font_id
+            } else {
+                glyph.font_id.0
+            };
+            if let Some(mapped) = self.page_font_imports.get(&font_id) {
+                font_id = *mapped;
+            }
+            glyph.font_id = FontId(font_id);
+        }
         transformed
     }
 
@@ -1194,10 +1237,6 @@ impl BrowserApp {
         font_size: f32,
         s: f32,
     ) {
-        // 字体未就绪时仍必须绘制页面的非文字图元；否则 compositor 帧尚未确认的
-        // 滚动回退会变成空白页。缺失字体仅影响 glyph 的 fallback face。
-        let fid = self.font_id.unwrap_or_default();
-
         let content_y_offset = 0.0;
 
         let (title, url, is_loading) = match self.shell.active_tab() {
@@ -1225,46 +1264,28 @@ impl BrowserApp {
         let use_compositor_viewport = (scroll.x == 0.0 && scroll.y == 0.0)
             || (crate::compositor_client::scroll_transform_enabled() && compositor_scroll_confirmed);
 
-        if compositor_controls_page(compositor_status) {
-            if compositor_status == crate::compositor_client::CompositorStatus::Healthy
-                && use_compositor_viewport
-                && self
-                    .tabs
-                    .compositor_frame(tab_id)
-                    .is_some()
-            {
-                return;
-            }
-        } else if has_composite_paint
-            && self.render_active_webview(
-                fills,
-                glyphs,
-                layout.viewport_x,
-                layout.viewport_y,
-                fid,
-                scroll.x,
-                scroll.y,
-                layout.viewport_w,
-                layout.viewport_h,
-            )
+        if compositor_controls_page(compositor_status)
+            && compositor_status == crate::compositor_client::CompositorStatus::Healthy
+            && use_compositor_viewport
+            && self.tabs.compositor_frame(tab_id).is_some()
         {
             return;
         }
-        // scroll transform 被显式关闭时，才以 legacy 图元平移作为回退。
-        if compositor_controls_page(compositor_status)
-            && has_composite_paint
-            && self.render_active_webview(
-                fills,
-                glyphs,
-                layout.viewport_x,
-                layout.viewport_y,
-                fid,
-                scroll.x,
-                scroll.y,
-                layout.viewport_w,
-                layout.viewport_h,
-            )
-        {
+        // 未走 compositor 视口位图时，页面由 get_webview_extra_primitives 返回完整
+        // 文档图元（含 draw_order）；这里不再把页面 fills/glyphs 混入 chrome 场景，
+        // 否则滚动回退退化为类型分桶，与静态绘制顺序/颜色不一致。
+        if has_composite_paint {
+            if self.tabs.page_focus_in_text_input(tab_id)
+                && let Some((x, y, _width, height)) = self.tabs.page_ime_rect(tab_id)
+            {
+                fills.push(rect_fill(
+                    layout.viewport_x - scroll.x + x,
+                    layout.viewport_y - scroll.y + y,
+                    1.0,
+                    height.max(1.0),
+                    self.chrome_palette.address_bar_text,
+                ));
+            }
             return;
         }
 
@@ -1311,76 +1332,6 @@ impl BrowserApp {
                 glyphs,
             );
         }
-    }
-
-    /// 渲染活跃 WebView 的页面图元。
-    #[allow(clippy::too_many_arguments)]
-    fn render_active_webview(
-        &self,
-        fills: &mut Vec<FillPrimitive>,
-        glyphs: &mut Vec<GlyphDraw>,
-        viewport_x: f32,
-        viewport_y: f32,
-        fallback_font_id: u32,
-        scroll_x: f32,
-        scroll_y: f32,
-        viewport_w: f32,
-        viewport_h: f32,
-    ) -> bool {
-        let tab_id = match self.shell.active_tab_id() {
-            Some(id) => id,
-            None => return false,
-        };
-
-        let primitives = match self.tabs.last_render(tab_id).map(|render| &render.primitives) {
-            Some(primitives) => primitives,
-            None => return false,
-        };
-
-        // 性能门禁优化 S2（2026-08-08）：旧实现每帧全量深克隆页面图元只为只读的
-        // 选区高亮循环 + append_webview_primitives（均只需 &）——改为直接借用
-        let page_primitives = primitives;
-
-        let clip_top = viewport_y;
-        let clip_bottom = viewport_y + viewport_h;
-        let content_y_draw = viewport_y - scroll_y;
-        let content_x_draw = viewport_x - scroll_x;
-        let border = self.effective_page_frame_border();
-        let radius = (self.effective_page_frame_radius() - border).max(0.0);
-        let clip_rounded = Some((viewport_x, viewport_y, viewport_w, viewport_h, radius));
-
-        // 页面内查找高亮已移至 overlay 层（render_find_highlight_overlay）：
-        // 画在 chrome fills 层会被页面自身背景 fill（append 在其后）与
-        // compositor 位图整面覆盖——overlay 层是唯一两侧路径都可见的位置。
-        // 文本选区高亮同理，见 render_selection_highlight_overlay（T19）。
-
-        let page_glyph_start = glyphs.len();
-        let rendered = append_webview_primitives(
-            page_primitives,
-            fills,
-            glyphs,
-            content_x_draw,
-            content_y_draw,
-            fallback_font_id,
-            self.scale_factor,
-            Some((clip_top, clip_bottom)),
-            clip_rounded,
-        );
-        for glyph in &mut glyphs[page_glyph_start..] {
-            if let Some(id) = self.page_font_imports.get(&glyph.font_id) { glyph.font_id = *id; }
-        }
-        if self.tabs.page_focus_in_text_input(tab_id)
-            && let Some((x, y, _width, height)) = self.tabs.page_ime_rect(tab_id)
-        {
-            fills.push(rect_fill(
-                content_x_draw + x,
-                content_y_draw + y,
-                1.0,
-                height.max(1.0),
-                self.chrome_palette.address_bar_text,
-            ));
-        }
-        rendered
     }
 
     /// 渲染浮动查找栏

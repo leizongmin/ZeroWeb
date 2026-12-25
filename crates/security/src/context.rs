@@ -186,7 +186,32 @@ impl SecurityContext {
         parser_inserted: bool,
         creator_trusted: bool,
     ) -> Option<CspViolation> {
-        for (policy, original) in &self.enforced_csp {
+        self.check_script_in(
+            &self.enforced_csp,
+            nonce,
+            inline_hashes,
+            resolved_url,
+            parser_inserted,
+            creator_trusted,
+        )
+    }
+
+    /// 刀cspreport（wptfyi-network blob-url 继承族）：即席政策面 script 检查点
+    /// ——判定链与文档级通道逐字同构，政策源换透传列表（blob/data 载荷文档
+    /// 政策容器继承落 shim 槽、宿主主窗通道无该政策，jsnav3
+    /// `__zwCspJsUrlAllowed` 即席解析先例同构；`__zwCspInlineScriptAllowed`
+    /// 第 5 wire 参透传消费）。`policies` 条目 = (解析政策, 原始政策串)，同
+    /// [`Self::enforced_csp`] 形。
+    pub fn check_script_in(
+        &self,
+        policies: &[(ContentSecurityPolicy, String)],
+        nonce: Option<&str>,
+        inline_hashes: &[&str],
+        resolved_url: Option<&str>,
+        parser_inserted: bool,
+        creator_trusted: bool,
+    ) -> Option<CspViolation> {
+        for (policy, original) in policies {
             if policy.is_script_strict_dynamic() {
                 // nonce/hash 判定同走元素面 elem 链（显式 script-src-elem 首取，
                 // script-src 不叠加——attr-elem 语料单政策双指令形）。候选任一
@@ -277,6 +302,72 @@ impl SecurityContext {
                 return Some(CspViolation {
                     effective_directive: policy.effective_image_directive().to_string(),
                     blocked_uri: resolved_url.to_string(),
+                    original_policy: raw.clone(),
+                });
+            }
+        }
+        None
+    }
+
+    /// object/embed（object-src）检查＋运行期 meta 政策并集（刀xo-objspv，
+    /// wptfyi-network object-src blocked 簇——主窗静态 object/embed settle 扫描
+    /// 臂专用；meta 政策并集语义同 [`Self::check_image_with_meta_policies`]：
+    /// 任一阻止即阻止，violation 取命中政策的命中指令）。
+    /// https://www.w3.org/TR/CSP3/#directive-object-src
+    pub fn check_object_with_meta_policies(
+        &self,
+        resolved_url: &str,
+        meta_policies: &[String],
+    ) -> Option<CspViolation> {
+        for (policy, original) in &self.enforced_csp {
+            if !policy.is_object_allowed(resolved_url, self.page_origin.as_ref()) {
+                return Some(CspViolation {
+                    effective_directive: policy.effective_object_directive().to_string(),
+                    blocked_uri: resolved_url.to_string(),
+                    original_policy: original.clone(),
+                });
+            }
+        }
+        let origin = self.page_origin.as_ref();
+        for raw in meta_policies {
+            if raw.is_empty() {
+                continue;
+            }
+            let policy = ContentSecurityPolicy::parse(raw);
+            if !policy.is_object_allowed(resolved_url, origin) {
+                return Some(CspViolation {
+                    effective_directive: policy.effective_object_directive().to_string(),
+                    blocked_uri: resolved_url.to_string(),
+                    original_policy: raw.clone(),
+                });
+            }
+        }
+        None
+    }
+
+    /// object/embed 空 URL 判定＋meta 政策并集（刀xo-objspv，Chromium 形——空
+    /// url 只被全拦形源列表拦，blockedURI 恒空串；判定语义见
+    /// [`ContentSecurityPolicy::object_empty_url_blocked_directive`]，政策并集
+    /// 语义同 [`Self::check_object_with_meta_policies`]）。
+    pub fn check_object_empty_url_with_meta_policies(&self, meta_policies: &[String]) -> Option<CspViolation> {
+        for (policy, original) in &self.enforced_csp {
+            if let Some(dir) = policy.object_empty_url_blocked_directive() {
+                return Some(CspViolation {
+                    effective_directive: dir.to_string(),
+                    blocked_uri: String::new(),
+                    original_policy: original.clone(),
+                });
+            }
+        }
+        for raw in meta_policies {
+            if raw.is_empty() {
+                continue;
+            }
+            let policy = ContentSecurityPolicy::parse(raw);
+            if let Some(dir) = policy.object_empty_url_blocked_directive() {
+                return Some(CspViolation {
+                    effective_directive: dir.to_string(),
+                    blocked_uri: String::new(),
                     original_policy: raw.clone(),
                 });
             }

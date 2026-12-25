@@ -33,8 +33,9 @@ use zero_render_foundation::image_cache::{AnimationData, ImageCache, ImageData, 
 
 use crate::image_decoder::{decode_data_uri_animation, decode_image_with_animation, insert_image_decoded};
 use zero_page_runtime::{
-    ServiceWorkerImportedScript, ServiceWorkerManager, ServiceWorkerManagerEvent, ServiceWorkerRegistrationKey,
-    ServiceWorkerVersionSlots, validate_service_worker_registration_for_document,
+    ServiceWorkerImportedScript, ServiceWorkerManager, ServiceWorkerManagerEvent, ServiceWorkerRegistrationErrorKind,
+    ServiceWorkerRegistrationKey, ServiceWorkerVersionSlots, validate_service_worker_registration_for_document,
+    validate_service_worker_registration_for_document_with_allowed_scope,
 };
 use zero_render_foundation::primitive::{PaintAnimationScope, RenderPrimitives};
 use zero_script_sandbox::{
@@ -67,9 +68,6 @@ pub(crate) static GENFAM_FACE_MARKER: &str = "GENFAM quoted-generic-alias-split"
 const MAX_SERVICE_WORKER_SCRIPT_BYTES: usize = 16 * 1024 * 1024;
 /// 可反传 body cancel 的在册 in-process fetch 事件上限（FIFO 淘汰）。
 const SERVICE_WORKER_FETCH_EVENT_REGISTRY_CAP: usize = 256;
-/// T71（G1 Gap A）：应用史 ledger（handle→最后已知 selector）软上限——溢出清空
-///（shim `_zwEvictedIdentBySel` 同款收缩约定；防超长会话无界增长）。
-const HANDLE_SELECTOR_LEDGER_CAP: usize = 512;
 
 /// T71 返修（TV-1 可观测性）：handle 注册表换代侧的轻量原因分类计数器——
 /// lenient skip/掉项的分解构成，挂 [`Self::handle_registry_counters`] 读取，
@@ -734,6 +732,8 @@ pub struct WebView {
     native_installed_for_gen: bool,
     /// 外部 JS 执行器（专用 JS 线程）。
     external_script: Option<ExternalScriptExecutor>,
+    /// iframe 绘制收集专用执行器。页面脚本占住 JS worker 时不能等满通道超时。
+    iframe_paint_collect: Option<ExternalScriptExecutor>,
     /// 外链脚本源获取器（进程内/headless 路径 fetch 外链脚本源）。
     script_source_fetcher: Option<ScriptSourceFetcher>,
     /// s256：native 通道动态 `import()` 取回延迟提供器（headless/runner 建模
@@ -1057,6 +1057,7 @@ impl WebView {
             #[cfg(feature = "v8")]
             native_installed_for_gen: false,
             external_script,
+            iframe_paint_collect: None,
             script_source_fetcher,
             dynamic_import_fetch_delay,
             service_worker_script_fetcher,
@@ -1224,12 +1225,20 @@ impl WebView {
         }
     }
 
+    /// 注入 iframe 绘制收集执行器。
+    ///
+    /// 多进程 renderer 用有界等待，避免预算重渲染和 mutation drain 在 JS worker
+    /// 忙时卡住主循环。未设置时回落到 [`Self::external_script`]。
+    pub fn set_iframe_paint_collect(&mut self, executor: Option<ExternalScriptExecutor>) {
+        self.iframe_paint_collect = executor;
+    }
+
     /// 脚本执行后收集 iframe live 文档，供绘制嵌套内容。
     ///
     /// 父 HTML 序列化不含 `contentDocument`。收集失败或子文档尚未物化时保留已有表。
     fn refresh_iframe_paint_documents(&mut self) {
         let script = zero_engine::iframe_paint_collect_script();
-        let json = if let Some(ext) = self.external_script.as_ref() {
+        let json = if let Some(ext) = self.iframe_paint_collect.as_ref().or(self.external_script.as_ref()) {
             ext(script).ok()
         } else if let Some(sandbox) = self.js_sandbox.as_mut() {
             sandbox.execute(script).ok().map(|result| result.value)
@@ -1262,7 +1271,21 @@ impl WebView {
 
     /// resize / render 前把文档 URL 与图片固有尺寸同步回 pipeline。
     fn sync_pipeline_page_state(&mut self) {
-        self.refresh_iframe_paint_documents();
+        self.sync_pipeline_page_state_with_iframe_collect(true);
+    }
+
+    /// 预算渲染步进只同步已收集的 iframe 文档，不再进 JS。
+    ///
+    /// 收集脚本要等页面 worker。Disqus 这类长回调期间，每个 16ms 预算步若同步
+    /// 等待，主循环会停到通道超时，已画好的评论帧也发不出去。
+    fn sync_pipeline_page_state_without_iframe_collect(&mut self) {
+        self.sync_pipeline_page_state_with_iframe_collect(false);
+    }
+
+    fn sync_pipeline_page_state_with_iframe_collect(&mut self, collect_iframes: bool) {
+        if collect_iframes {
+            self.refresh_iframe_paint_documents();
+        }
         self.pipeline.set_document_url(self.current_url.as_deref());
         self.pipeline.set_referrer(self.referrer.as_deref());
         if !self.cached_image_sizes.is_empty() {
@@ -1954,11 +1977,8 @@ impl WebView {
         // T71（G1 Gap A 根修）：本批 pairs 并入应用史 ledger，再按子树整体补注册
         // 跨批失锚 handle（细节见 [`Self::reregister_handle_subtrees`]）。
         for (handle, selector) in &reanchor {
-            if self.handle_selector_ledger.len() >= HANDLE_SELECTOR_LEDGER_CAP
-                && !self.handle_selector_ledger.contains_key(handle)
-            {
-                self.handle_selector_ledger.clear();
-            }
+            // 旧实现超过 512 项就清空整张 ledger。Disqus 评论树一次就能超过这个数，
+            // 创建 iframe 的 handle 随之失锚，后续高度写入被跳过。
             self.handle_selector_ledger.insert(handle.clone(), selector.clone());
         }
         self.reregister_handle_subtrees(&reanchor, &pre_registry, &batch_removed);
@@ -3383,10 +3403,16 @@ impl WebView {
                 .map(|reg| reg.contexts.len())
                 .unwrap_or(usize::MAX),
         );
+        let same_document = self.current_url.as_deref() == Some(page_url);
         self.current_url = Some(page_url.to_string());
         self.set_page_url_wire(page_url);
         self.set_loading(true);
-        zero_engine::clear_iframe_paint_documents();
+        // 同址重入（加载完成后的预算重渲染）仍是当前文档。清掉 live iframe 表会让
+        // 这一帧按空子文档绘制，评论区在截图窗口里变成空白。
+        // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-iframe-element
+        if !same_document {
+            zero_engine::clear_iframe_paint_documents();
+        }
         self.pipeline.set_document_url(Some(page_url));
         // slice37（mm-regression 根修）：文档换代清 handle→NodeId 持久表——预算渲染
         // 路径（AsyncPageLoad → advance_budgeted_render）不经过 render_html 的 slotmap
@@ -3406,7 +3432,7 @@ impl WebView {
 
     /// 推进预算渲染会话。
     pub fn advance_budget_session(&mut self, session: &mut BudgetedRenderSession, budget_ms: f64) -> BudgetAdvance {
-        self.sync_pipeline_page_state();
+        self.sync_pipeline_page_state_without_iframe_collect();
         self.pipeline.set_prefers_color_scheme(self.prefers_color_scheme);
         self.pipeline.set_media_type(self.media_type);
         // T61：用户打印页面设置随媒体类型同点重放（render 入口状态重放纪律）。
@@ -3520,6 +3546,24 @@ impl WebView {
     pub(crate) fn reparse_html_dropping_handles_for_test(&mut self, css: &str) {
         let snapshot = self.cached_html.clone();
         self.pipeline.render_html(&snapshot, css);
+    }
+
+    /// 测试用：模拟查询把同一 selector 绑到新 handle，并丢掉创建 handle 的 ledger 项。
+    ///
+    /// 生产里 `selector_handle_map` 只留一个 handle；ledger 溢出清空后，创建时的
+    /// `__n{n}` 只能靠 `handle_selector_forward` 找回。
+    #[cfg(test)]
+    pub(crate) fn rebind_selector_and_drop_ledger_for_test(
+        &mut self,
+        selector: &str,
+        new_handle: &str,
+        old_handle: &str,
+    ) {
+        {
+            let mut sel_map = self.selector_handle_map.lock().unwrap_or_else(|e| e.into_inner());
+            sel_map.insert(selector.to_string(), new_handle.to_string());
+        }
+        self.handle_selector_ledger.remove(old_handle);
     }
 
     /// 同步宿主持有的页面焦点 selector，供原生控件状态外观使用。
@@ -3870,17 +3914,7 @@ impl WebView {
             return;
         }
         let html_snapshot = {
-            let forward: std::collections::HashMap<String, String> = {
-                let sel_map = self.selector_handle_map.lock().unwrap_or_else(|e| e.into_inner());
-                let mut forward: std::collections::HashMap<String, String> =
-                    sel_map.iter().map(|(s, h)| (h.clone(), s.clone())).collect();
-                // 刀k316：收养绑定补入 pipeline forward（engine adopt_forward_pairs
-                // 文档——倒置表 k233 出版过滤维持，r145 键域保护不受扰）。
-                for (handle, sel) in zero_engine::js_dom_bridge::adopt_forward_pairs() {
-                    forward.entry(handle).or_insert(sel);
-                }
-                forward
-            };
+            let forward = self.persistent_handle_forward();
             // R344：失败不再静默——单条坏 mutation（如跨重建失配的 handle）中止整批
             // apply 会让后续 Create/Append 全部丢失（元素凭空消失），warn 留痕供归因。
             if !self.script_batch_active {
@@ -5359,6 +5393,64 @@ impl WebView {
                 }
             }),
         );
+        // 刀xo-objspv（wptfyi-network object-src blocked 簇）：主窗静态 object/embed
+        // object-src 检查点快照（shim part04 settle 扫描臂调用——解析产料直入树无
+        // 元素工厂检查点，img settle 扫描同点搭挂）。第 1 参＝元素 data/src 属性
+        // raw（空串＝无 url 形），第 2 参＝shim 扫描的现行 meta 政策串（\u{1e}
+        // join，同 `__zwCspImgCheckMeta` 形）。阻断返
+        // '1\u{1f}dir\u{1f}policy\u{1f}blockedURI' / 放行 '0'——violation 事件面
+        // 由 shim 消费 packed 经 `_zwFrameSrcDispatchViolation` 文档站
+        // setTimeout(0) FIFO 派发（frame-src 门同契约形）。空 url 形走
+        // `check_object_empty_url_with_meta_policies`（Chromium 形——空 url 只被
+        // 全拦形源列表拦，blockedURI 空串）；非空 url 先按 CSP3
+        // should-request-be-blocked 的 about: 空白页豁免放行
+        //（child-src/frame-src allowed-by-default 姊妹页 meta `object-src 'none'`
+        // + `data="about:blank"` 断言零 SPV），再走
+        // `check_object_with_meta_policies`（blockedURI＝resolve 后绝对形——svg
+        // foreignObject 页按 {{location}} 模板断言绝对串）。
+        // https://www.w3.org/TR/CSP3/#should-request-be-blocked
+        let obj_csp_ctx = self.config.csp_enforcement.then(|| self.security_context.clone());
+        let obj_page_url = std::sync::Arc::clone(&self.page_url_wire);
+        sandbox.register_callback(
+            "__zwCspObjectAllowed",
+            Box::new(move |args: &[String]| -> String {
+                let Some(ctx) = obj_csp_ctx.as_ref() else {
+                    return "0".to_string();
+                };
+                let raw = args.first().cloned().unwrap_or_default();
+                let meta_policies: Vec<String> = args
+                    .get(1)
+                    .map(|packed| {
+                        packed
+                            .split('\u{1e}')
+                            .map(|s| s.trim().to_string())
+                            .filter(|s| !s.is_empty())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if raw.is_empty() {
+                    return match ctx.check_object_empty_url_with_meta_policies(&meta_policies) {
+                        Some(violation) => format!(
+                            "1\u{1f}{}\u{1f}{}\u{1f}",
+                            violation.effective_directive, violation.original_policy
+                        ),
+                        None => "0".to_string(),
+                    };
+                }
+                let page = obj_page_url.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let abs = zero_engine::resolve_document_url(&page, &raw);
+                if abs == "about:blank" || abs == "about:srcdoc" {
+                    return "0".to_string();
+                }
+                match ctx.check_object_with_meta_policies(&abs, &meta_policies) {
+                    Some(violation) => format!(
+                        "1\u{1f}{}\u{1f}{}\u{1f}{}",
+                        violation.effective_directive, violation.original_policy, violation.blocked_uri
+                    ),
+                    None => "0".to_string(),
+                }
+            }),
+        );
         // 刀uir-imgro（wptfyi-network img-src-redirect-upgrade-reporting 簇）：img
         // report-only 检查点（`__zwCspImgCheckReportOnly` 原生回调：RO meta 政策对
         // img 请求 URL 同构判定但不阻止装载——violation 由 shim 以
@@ -6473,13 +6565,31 @@ impl WebView {
                     // 写流产物 parse 期物化——刀sdprop2/3 同语义盖章面）。缺席 =
                     // '0' = 旧契约（动态 prepare 臂三参调用语义不变）。
                     let parser_inserted = args.get(3).is_some_and(|value| value == "1");
-                    match csp_inline_ctx.check_script(
-                        nonce_opt,
-                        hash.as_deref(),
-                        None,
-                        parser_inserted,
-                        creator_trusted,
-                    ) {
+                    // 刀cspreport（wptfyi-network blob-url 继承族）：wire arg 4 =
+                    // 帧继承政策原文槽（blob/data 载荷文档政策容器继承——shim
+                    // Face B 快照落 doc 槽透传）。在场走即席解析判定（jsnav3
+                    // `__zwCspJsUrlAllowed` 第 2 参先例同构——单文档通道主
+                    // SecurityContext 无帧政策）；缺席维持主窗政策链旧形零变化
+                    //（srcdoc 段主窗政策同源语义保持）。
+                    let frame_policy_raw = args.get(4).map(String::as_str).unwrap_or("");
+                    let violation = if !frame_policy_raw.is_empty() {
+                        let hash_slice: Vec<&str> = hash.as_deref().into_iter().collect();
+                        let policies = vec![(
+                            zero_security::ContentSecurityPolicy::parse(frame_policy_raw),
+                            frame_policy_raw.to_string(),
+                        )];
+                        csp_inline_ctx.check_script_in(
+                            &policies,
+                            nonce_opt,
+                            &hash_slice,
+                            None,
+                            parser_inserted,
+                            creator_trusted,
+                        )
+                    } else {
+                        csp_inline_ctx.check_script(nonce_opt, hash.as_deref(), None, parser_inserted, creator_trusted)
+                    };
+                    match violation {
                         None => "1".to_string(),
                         Some(violation) => {
                             // 刀spvsmp（script-sample 族）：sample 段随打包（'0\x1f' 打包
@@ -8649,17 +8759,7 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
             }
             return Ok(());
         }
-        let forward: std::collections::HashMap<String, String> = {
-            let sel_map = self.selector_handle_map.lock().unwrap_or_else(|e| e.into_inner());
-            let mut forward: std::collections::HashMap<String, String> =
-                sel_map.iter().map(|(s, h)| (h.clone(), s.clone())).collect();
-            // 刀k316：收养绑定补入 pipeline forward（engine adopt_forward_pairs
-            // 文档——倒置表 k233 出版过滤维持，r145 键域保护不受扰）。
-            for (handle, sel) in zero_engine::js_dom_bridge::adopt_forward_pairs() {
-                forward.entry(handle).or_insert(sel);
-            }
-            forward
-        };
+        let forward = self.persistent_handle_forward();
         if !self.script_batch_active {
             self.refresh_iframe_paint_documents();
         }
@@ -8715,12 +8815,21 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
     ///
     /// renderer 的 `apply_dom_mutations_and_render` 也走这张表：换代后 NodeId
     /// 失效时，`SetStyleOnHandle` 仍能按唯一 selector 落到原 iframe。
+    /// `selector_handle_map` 是 selector→handle，同一 selector 只留一个 handle。
+    /// 页面稍后用新 handle 查询同一 iframe 时，创建时的 `__n{n}` 会从倒置表消失。
+    /// `handle_selector_forward` 按 handle 保留创建时的 selector，回落必须读它。
     fn persistent_handle_forward(&self) -> std::collections::HashMap<String, String> {
         let mut forward = self.handle_selector_ledger.clone();
         {
+            let fwd = self.handle_selector_forward.lock().unwrap_or_else(|e| e.into_inner());
+            for (handle, selector) in fwd.iter() {
+                forward.insert(handle.clone(), selector.clone());
+            }
+        }
+        {
             let sel_map = self.selector_handle_map.lock().unwrap_or_else(|e| e.into_inner());
             for (selector, handle) in sel_map.iter() {
-                forward.insert(handle.clone(), selector.clone());
+                forward.entry(handle.clone()).or_insert_with(|| selector.clone());
             }
         }
         for (handle, selector) in &self.batch_handle_selectors {
@@ -9114,9 +9223,32 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                         requested_document_url.to_string()
                     }
                 };
-                let (script_url, scope, origin) =
+                let (script_url, scope, origin, needs_allowed_scope) =
                     match validate_service_worker_registration_for_document(script_input, scope_input, &document_url) {
-                        Ok(validated) => validated,
+                        Ok((script_url, scope, origin)) => (script_url, scope, origin, false),
+                        Err(error)
+                            if error.kind == ServiceWorkerRegistrationErrorKind::Security
+                                && error.message == "Service Worker scope exceeds the script directory" =>
+                        {
+                            // Service-Worker-Allowed header 可在主脚本响应里放宽 scope 上限；
+                            // 先以允许根路径的宽松上限解析 URL，取回响应头后再按实际响应复核。
+                            match validate_service_worker_registration_for_document_with_allowed_scope(
+                                script_input,
+                                scope_input,
+                                &document_url,
+                                Some("/"),
+                            ) {
+                                Ok((script_url, scope, origin)) => (script_url, scope, origin, true),
+                                Err(error) => {
+                                    return serde_json::json!({
+                                        "ok": false,
+                                        "error": error.message,
+                                        "errorName": error.kind.exception_name(),
+                                    })
+                                    .to_string();
+                                }
+                            }
+                        }
                         Err(error) => {
                             return serde_json::json!({
                                 "ok": false,
@@ -9152,7 +9284,7 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                             return Ok((registration_id, true));
                         }
                     }
-                    let source = Self::fetch_service_worker_main_script(
+                    let (source, allowed_scope_header) = Self::fetch_service_worker_main_script_with_headers(
                         script_url.as_str(),
                         &document_url,
                         register_response_fetcher.as_ref(),
@@ -9160,6 +9292,19 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                         timeout_secs,
                         true,
                     )?;
+                    if needs_allowed_scope
+                        && let Err(error) = validate_service_worker_registration_for_document_with_allowed_scope(
+                            script_input,
+                            scope_input,
+                            &document_url,
+                            allowed_scope_header.as_deref(),
+                        )
+                    {
+                        return Err(ServiceWorkerMainScriptFetchError {
+                            message: error.message.to_string(),
+                            exception_name: error.kind.exception_name(),
+                        });
+                    }
                     let mut manager = register_manager
                         .lock()
                         .map_err(|_| "Service Worker manager lock poisoned".to_string())?;
@@ -9201,6 +9346,85 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                         "ok": false,
                         "error": error.message,
                         "errorName": error.exception_name,
+                    })
+                    .to_string(),
+                }
+            }),
+        );
+
+        let push_manager = manager.clone();
+        sandbox.register_callback(
+            "__zw_sw_push",
+            Box::new(move |args| {
+                let scope = args.first().map(String::as_str).unwrap_or("");
+                let data_arg = args.get(1).map(String::as_str).unwrap_or("__zw_null__");
+                let data = if data_arg == "__zw_null__" {
+                    None
+                } else if data_arg.is_empty() {
+                    Some(Vec::new())
+                } else {
+                    let mut bytes = Vec::new();
+                    for part in data_arg.split(',') {
+                        match part.parse::<u8>() {
+                            Ok(byte) => bytes.push(byte),
+                            Err(_) => {
+                                return serde_json::json!({
+                                    "ok": false,
+                                    "error": "invalid push data byte",
+                                })
+                                .to_string();
+                            }
+                        }
+                    }
+                    Some(bytes)
+                };
+                match push_manager.lock() {
+                    Ok(mut manager) => match manager.dispatch_push(scope, data) {
+                        Ok(Some(id)) => serde_json::json!({"ok": true, "id": id}).to_string(),
+                        Ok(None) => serde_json::json!({
+                            "ok": false,
+                            "error": "no active Service Worker for scope",
+                        })
+                        .to_string(),
+                        Err(error) => serde_json::json!({
+                            "ok": false,
+                            "error": error.to_string(),
+                        })
+                        .to_string(),
+                    },
+                    Err(_) => serde_json::json!({
+                        "ok": false,
+                        "error": "Service Worker manager lock poisoned",
+                    })
+                    .to_string(),
+                }
+            }),
+        );
+
+        let background_fetch_manager = manager.clone();
+        sandbox.register_callback(
+            "__zw_sw_background_fetch",
+            Box::new(move |args| {
+                let scope = args.first().map(String::as_str).unwrap_or("");
+                let event_type = args.get(1).map(String::as_str).unwrap_or("");
+                let payload_json = args.get(2).map(String::as_str).unwrap_or("");
+                match background_fetch_manager.lock() {
+                    Ok(mut manager) => match manager.dispatch_background_fetch(scope, event_type, payload_json) {
+                        Ok(Some(id)) => serde_json::json!({"ok": true, "id": id}).to_string(),
+                        Ok(None) => serde_json::json!({
+                            "ok": false,
+                            "error": "no active Service Worker for scope",
+                        })
+                        .to_string(),
+                        Err(error) => serde_json::json!({
+                            "ok": false,
+                            "error": error.to_string(),
+                        })
+                        .to_string(),
+                    },
+                    Err(_) => serde_json::json!({
+                        "ok": false,
+                        "error": "Service Worker manager lock poisoned",
                     })
                     .to_string(),
                 }
@@ -10096,12 +10320,33 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
         timeout_secs: u64,
         bypass_cache: bool,
     ) -> Result<String, ServiceWorkerMainScriptFetchError> {
+        Self::fetch_service_worker_main_script_with_headers(
+            url,
+            document_url,
+            response_fetcher,
+            source_fetcher,
+            timeout_secs,
+            bypass_cache,
+        )
+        .map(|(source, _)| source)
+    }
+
+    fn fetch_service_worker_main_script_with_headers(
+        url: &str,
+        document_url: &str,
+        response_fetcher: Option<&ServiceWorkerScriptFetcher>,
+        source_fetcher: Option<&ScriptSourceFetcher>,
+        timeout_secs: u64,
+        bypass_cache: bool,
+    ) -> Result<(String, Option<String>), ServiceWorkerMainScriptFetchError> {
         if let Some(fetcher) = response_fetcher {
             let response = fetcher(document_url, url).map_err(ServiceWorkerMainScriptFetchError::type_error)?;
             return Self::validate_service_worker_main_script_response(url, response);
         }
         if let Some(fetcher) = source_fetcher {
-            return fetcher(document_url, url).map_err(ServiceWorkerMainScriptFetchError::type_error);
+            return fetcher(document_url, url)
+                .map(|source| (source, None))
+                .map_err(ServiceWorkerMainScriptFetchError::type_error);
         }
         let response = Self::fetch_service_worker_script(url, timeout_secs, bypass_cache)
             .map_err(ServiceWorkerMainScriptFetchError::type_error)?;
@@ -10131,7 +10376,7 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
     fn validate_service_worker_main_script_response(
         requested_url: &str,
         response: HttpResponse,
-    ) -> Result<String, ServiceWorkerMainScriptFetchError> {
+    ) -> Result<(String, Option<String>), ServiceWorkerMainScriptFetchError> {
         if !response.is_success() {
             return Err(ServiceWorkerMainScriptFetchError::type_error(format!(
                 "Service Worker script fetch returned HTTP {}",
@@ -10163,8 +10408,14 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                 "Service Worker script exceeds the size limit",
             ));
         }
-        String::from_utf8(response.body)
-            .map_err(|_| ServiceWorkerMainScriptFetchError::type_error("Service Worker script is not valid UTF-8"))
+        let allowed_scope = response
+            .headers
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("service-worker-allowed"))
+            .map(|(_, value)| value.clone());
+        let source = String::from_utf8(response.body)
+            .map_err(|_| ServiceWorkerMainScriptFetchError::type_error("Service Worker script is not valid UTF-8"))?;
+        Ok((source, allowed_scope))
     }
 
     fn fetch_service_worker_imported_script(

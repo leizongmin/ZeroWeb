@@ -299,12 +299,61 @@ def variant_candidates(path: str) -> list[str]:
     return []
 
 
+def load_zw_reftest_results(path: Path, data: dict) -> dict[str, dict]:
+    """加载 zero-wpt-runner `reftest-upstream --json` 输出。
+
+    reftest 文件无子测试（与 wpt.fyi `c=[0,0]` 同口径），`passes=total=0` 避免
+    污染 testharness 子测试分母与通过率，同时以 `full_pass=passed` 参与文件级
+    覆盖、全过与 gap 判定，并保留 DC-14 严格可信/近纯色审计字段。
+    """
+    results = data.get("results")
+    if not isinstance(results, list):
+        raise ToolError(f"{path} reftest JSON 缺少 results 数组")
+
+    files: dict[str, dict] = {}
+    seen: set[str] = set()
+    for entry in results:
+        if (
+            not isinstance(entry, dict)
+            or not isinstance(entry.get("id"), str)
+            or not isinstance(entry.get("passed"), bool)
+        ):
+            raise ToolError(f"{path} reftest 条目非法: {entry!r}")
+        name = normalize_path(entry["id"])
+        if name in seen:
+            files[name]["suspicious"] = True
+            continue
+        seen.add(name)
+        file_like = "." in name.rstrip("/").rsplit("/", 1)[-1]
+        passed = entry["passed"]
+        strict_passed = entry.get("strict_passed")
+        test_near_solid = entry.get("test_near_solid")
+        files[name] = {
+            "passes": 0,
+            "fails": 0,
+            "neutral": 0,
+            "total": 0,
+            "full_pass": passed,
+            "suspicious": not file_like,
+            "env_fails": 0,
+            "env_limited": False,
+            "is_reftest": True,
+            "strict_passed": bool(strict_passed) if isinstance(strict_passed, bool) else passed,
+            "test_near_solid": bool(test_near_solid) if isinstance(test_near_solid, bool) else False,
+        }
+    return files
+
+
 def load_zw_results(path: Path, env_markers: list[str]) -> dict[str, dict]:
-    """加载 zero-wpt-runner `--json` 输出（[[case, subtests], ...]）。
+    """加载 zero-wpt-runner `--json` 输出。
+
+    同时支持两类格式：
+    - testharness：`[[case, subtests], ...]`
+    - reftest：`{"kind": "reftest", "results": [{"id": ..., "passed": ...}, ...]}`
 
     返回 {规范路径: {passes, fails, neutral, total, full_pass, suspicious,
-    env_fails, env_limited}}。子测试条目形状非法直接报错（runner 是自家
-    工具，畸形输出意味着 runner 侧 bug，静默计 Fail 会污染 gap 清单）。
+    env_fails, env_limited, is_reftest, ...}}。子测试条目形状非法直接报错（runner
+    是自家工具，畸形输出意味着 runner 侧 bug，静默计 Fail 会污染 gap 清单）。
     空文件（套件崩在产出任何 JSON 前，shell 重定向已建文件）按未跑同态
     返回空集并告警——与分片「该面记 0」容错契约一致；非空畸形仍硬错。
     """
@@ -319,8 +368,12 @@ def load_zw_results(path: Path, env_markers: list[str]) -> dict[str, dict]:
         cases = json.loads(raw)
     except json.JSONDecodeError as error:
         raise ToolError(f"读取 ZeroWeb 结果失败 {path}: {error}") from error
+    if isinstance(cases, dict) and (
+        cases.get("kind") == "reftest" or isinstance(cases.get("results"), list)
+    ):
+        return load_zw_reftest_results(path, cases)
     if not isinstance(cases, list):
-        raise ToolError(f"{path} 顶层不是数组——确认是 zero-wpt-runner --json 输出")
+        raise ToolError(f"{path} 顶层不是数组或 reftest 对象——确认是 zero-wpt-runner --json 输出")
 
     files: dict[str, dict] = {}
     seen: set[str] = set()
@@ -372,6 +425,7 @@ def load_zw_results(path: Path, env_markers: list[str]) -> dict[str, dict]:
             "suspicious": suspicious,
             "env_fails": env_fails,
             "env_limited": False,
+            "is_reftest": False,
         }
         if not files[name]["full_pass"] and env_fails > 0:
             not_pass = fails + neutral
@@ -744,11 +798,15 @@ def render_markdown(
         lines.append("")
         for item in items[:limit]:
             zw = item["zw"]
-            neutral = f" neutral={zw['neutral']}" if zw["neutral"] else ""
-            lines.append(
-                f"- `{item['path']}`（{item['suite']}："
-                f"{zw['passes']}/{zw['total']}{neutral}）"
-            )
+            if zw["total"] == 0:
+                status_text = "reftest:pass" if bucket in ("both_pass", "zw_strong") else "reftest:fail"
+                lines.append(f"- `{item['path']}`（{item['suite']}：{status_text}）")
+            else:
+                neutral = f" neutral={zw['neutral']}" if zw["neutral"] else ""
+                lines.append(
+                    f"- `{item['path']}`（{item['suite']}："
+                    f"{zw['passes']}/{zw['total']}{neutral}）"
+                )
         if len(items) > limit:
             lines.append(f"- … 其余 {len(items) - limit} 条见同名 .json")
         lines.append("")
@@ -811,8 +869,10 @@ def merge_zw_results(
                 continue
             if name in merged:
                 multi_suite += 1
-                if (zw["total"], zw["passes"]) > (
-                    merged[name]["total"], merged[name]["passes"]
+                if (zw["total"], zw["passes"], int(zw["full_pass"])) > (
+                    merged[name]["total"],
+                    merged[name]["passes"],
+                    int(merged[name]["full_pass"]),
                 ):
                     merged[name] = zw
             else:
@@ -990,10 +1050,18 @@ def cmd_coverage(args: argparse.Namespace) -> None:
     )
     covered: set[str] = set()
     zw_only = 0
+    rt = {k: 0 for k in ("covered_files", "passed_files", "failed_files",
+                         "strict_credible_files", "near_solid_passed_files", "zw_only_files")}
+    rt_topdirs: dict[str, dict[str, int]] = defaultdict(
+        lambda: {"covered": 0, "passed": 0, "strict_credible": 0, "failed": 0}
+    )
     for name, zw in zw_merged.items():
-        target = resolve_to_universe(name, universe, sliced_index)
+        is_reftest = bool(zw.get("is_reftest"))
+        target = resolve_to_universe(name, universe, None if is_reftest else sliced_index)
         if target is None:
             zw_only += 1
+            if is_reftest:
+                rt["zw_only_files"] += 1
             continue
         group = groups[group_key(target)]
         if target in universe:
@@ -1008,6 +1076,21 @@ def cmd_coverage(args: argparse.Namespace) -> None:
             sliced = sliced_index[target]
             covered.update(sliced["paths"])
             account(group, len(sliced["paths"]), max(sliced["total"], zw["total"]), zw)
+        if is_reftest:
+            rt["covered_files"] += 1
+            td_stat = rt_topdirs[topdir(target)]
+            td_stat["covered"] += 1
+            if zw["full_pass"]:
+                rt["passed_files"] += 1
+                td_stat["passed"] += 1
+                if zw.get("test_near_solid"):
+                    rt["near_solid_passed_files"] += 1
+                elif zw.get("strict_passed", True):
+                    rt["strict_credible_files"] += 1
+                    td_stat["strict_credible"] += 1
+            else:
+                rt["failed_files"] += 1
+                td_stat["failed"] += 1
     # 未覆盖路径：记 0 分子，分母照计——这就是缺口地图的主体。
     for path, browser_total in universe.items():
         if path in covered:
@@ -1017,6 +1100,7 @@ def cmd_coverage(args: argparse.Namespace) -> None:
         group["den_subtests"] += browser_total
 
     den_files = len(universe)
+    den_zero = sum(1 for total in universe.values() if total == 0)
     den_subtests = sum(g["den_subtests"] for g in groups.values())
     zw_passes = sum(g["zw_passes"] for g in groups.values())
     totals = {
@@ -1027,9 +1111,14 @@ def cmd_coverage(args: argparse.Namespace) -> None:
         "den_subtests": den_subtests,
         "zw_passes": zw_passes,
         "pass_rate": round(zw_passes / den_subtests, 4) if den_subtests else 0.0,
-        "coverage_file_rate": (
-            round(len(covered) / den_files, 4) if den_files else 0.0
-        ),
+        "coverage_file_rate": round(len(covered) / den_files, 4) if den_files else 0.0,
+    }
+    reftest_summary = {
+        **rt,
+        "universe_zero_subtest_files": den_zero,
+        "pass_rate": round(rt["passed_files"] / rt["covered_files"], 4) if rt["covered_files"] else 0.0,
+        "universe_pass_rate": round(rt["passed_files"] / den_zero, 4) if den_zero else 0.0,
+        "topdirs": dict(sorted(rt_topdirs.items())),
     }
 
     out_md.parent.mkdir(parents=True, exist_ok=True)
@@ -1043,6 +1132,7 @@ def cmd_coverage(args: argparse.Namespace) -> None:
             zw_files=len(zw_merged), suspicious=suspicious,
             multi_suite=multi_suite, zw_only=zw_only,
             compare_runs=compare_runs, regressions=regressions,
+            reftest=reftest_summary,
         ),
         encoding="utf-8",
     )
@@ -1058,6 +1148,7 @@ def cmd_coverage(args: argparse.Namespace) -> None:
                     ),
                 },
                 "totals": totals,
+                "reftest": reftest_summary,
                 "browsers": browser_totals({**summaries, **compare_summaries}),
                 "groups": dict(groups),
                 "zw_only_files": zw_only,
@@ -1098,6 +1189,7 @@ def render_coverage_markdown(
     zw_only: int,
     compare_runs: list[dict] | None = None,
     regressions: list[str] | None = None,
+    reftest: dict | None = None,
 ) -> str:
     def pct(rate: float) -> str:
         return f"{rate * 100:.2f}%"
@@ -1133,8 +1225,15 @@ def render_coverage_markdown(
     lines.append("- 缺口分解：未覆盖子测试（扩语料导入）与已覆盖的失败子测试"
                  "（修引擎）分开看；失败中命中环境受限标记（zw-static-corpus）"
                  "的部分是语料边界，单列不计引擎缺口。")
-    lines.append("- reftest 渲染面不在本口径（浏览器侧 reftest 文件无子测试数"
-                 " `c=[0,0]`）；本表只覆盖 testharness 子测试面。")
+    if reftest and reftest.get("covered_files", 0) > 0:
+        lines.append(
+            "- reftest 渲染面：reftest 文件在 wpt.fyi 无子测试数（`c=[0,0]`），"
+            "纳入文件级覆盖与全过计数并在下方单列渲染面汇总，不改变 testharness "
+            "子测试分母与子测试通过率。"
+        )
+    else:
+        lines.append("- reftest 渲染面不在本口径（浏览器侧 reftest 文件无子测试数"
+                     " `c=[0,0]`）；本表只覆盖 testharness 子测试面。")
     lines.append(
         f"- ZeroWeb 侧 {zw_files} 条结果：可疑条目 {suspicious} 条（空 subtests/"
         "伪 case/同名重复）不参与记账；跨套件重复 "
@@ -1183,6 +1282,23 @@ def render_coverage_markdown(
             "不与三家对齐），不进分母，仅作参照。"
         )
     lines.append("")
+
+    if reftest and reftest.get("covered_files", 0) > 0:
+        lines.extend([
+            "## Reftest 渲染面", "", "| 指标 | 数值 |", "|---|---:|",
+            f"| wpt.fyi `c=[0,0]` 单状态/reftest 文件分母 | {reftest['universe_zero_subtest_files']} |",
+            f"| ZeroWeb 覆盖 reftest 文件 | {reftest['covered_files']}（清单外 {reftest['zw_only_files']}） |",
+            f"| ZeroWeb 通过 reftest 文件 | {reftest['passed_files']}（覆盖内 {pct(reftest['pass_rate'])} / 占 `c=[0,0]` 分母 {pct(reftest['universe_pass_rate'])}） |",
+            f"| DC-14 严格可信通过（≤strict 且非近纯色） | {reftest['strict_credible_files']} |",
+            f"| 近纯色可疑通过（须审计） | {reftest['near_solid_passed_files']} |",
+            f"| 失败 reftest 文件 | {reftest['failed_files']} |", "",
+        ])
+        if reftest.get("topdirs"):
+            lines.extend(["| 目录 | 覆盖 | 通过 | 严格可信 | 失败 | 通过率 |", "|---|---:|---:|---:|---:|---:|"])
+            for td, s in sorted(reftest["topdirs"].items(), key=lambda kv: (-kv[1]["covered"], kv[0])):
+                rate = s["passed"] / s["covered"] if s["covered"] else 0.0
+                lines.append(f"| {td} | {s['covered']} | {s['passed']} | {s['strict_credible']} | {s['failed']} | {pct(rate)} |")
+            lines.append("")
 
     tops = aggregate_groups_to_topdir(groups)
     lines.append("## 分目录（topdir，按子测试分母降序）")
@@ -1728,6 +1844,72 @@ def run_self_test() -> None:
         {"/url/a-element.html?include=file": 100},
         {"/url/a-element.html": {"paths": ["/url/a-element.html?include=file"], "total": 100}},
     ) == "/url/a-element.html"
+
+    # reftest JSON：接入 coverage（抬升覆盖/全过文件，不污染子测试分母/分子）与 gap
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        cache, results = root / "cache", root / "results"
+        cache.mkdir()
+        results.mkdir()
+        rt_entry = {"s": "P", "c": [0, 0]}
+        rt_sum = {
+            "/a/one.html": {"s": "O", "c": [2, 2]},
+            "/css/r1.html": rt_entry, "/css/r2.html": rt_entry, "/css/r3.html": rt_entry,
+            "/css/param.html?a": rt_entry, "/css/param.html?b": rt_entry,
+        }
+        reftest_summaries = {p: dict(rt_sum) for p in ("chrome", "firefox", "safari")}
+        for p, s in reftest_summaries.items():
+            (cache / f"summary-{p}.json").write_text(json.dumps(s))
+        (cache / "runs.json").write_text(json.dumps([
+            {"browser_name": p, "browser_version": "1", "revision": "c" * 40,
+             "created_at": "2026-12-25T00:00:00+00:00", "results_url": "https://example.invalid/r"}
+            for p in reftest_summaries
+        ]))
+        (results / "suite-th.json").write_text(json.dumps(
+            [["a/one.html", [{"name": "t1", "status": "Pass", "message": None}]]]
+        ))
+        (results / "reftest-upstream.json").write_text(json.dumps({
+            "kind": "reftest", "total": 4, "passed": 2, "failed": 2,
+            "results": [
+                {"id": "css/r1.html", "passed": True, "strict_passed": True, "test_near_solid": False},
+                {"id": "css/r2.html", "passed": True, "strict_passed": True, "test_near_solid": True},
+                {"id": "css/r3.html", "passed": False, "strict_passed": False, "test_near_solid": False},
+                {"id": "css/only-local.html", "passed": True, "strict_passed": True, "test_near_solid": False},
+                {"id": "css/param.html", "passed": True, "strict_passed": True, "test_near_solid": False},
+            ],
+        }))
+        out = root / "cov-reftest.md"
+        cmd_coverage(argparse.Namespace(
+            cache=str(cache), results=str(results), out=str(out),
+            env_marker=list(DEFAULT_ENV_MARKERS), no_guard=False,
+        ))
+        data = json.loads(out.with_suffix(".json").read_text())
+        assert (data["totals"]["den_files"], data["totals"]["covered_files"],
+                data["totals"]["zw_full_pass_files"]) == (6, 4, 3), data["totals"]
+        assert (data["totals"]["den_subtests"], data["totals"]["zw_passes"],
+                data["totals"]["pass_rate"]) == (2, 1, 0.5), data["totals"]
+        rt = data["reftest"]
+        assert (rt["universe_zero_subtest_files"], rt["covered_files"], rt["passed_files"],
+                rt["strict_credible_files"], rt["near_solid_passed_files"],
+                rt["failed_files"], rt["zw_only_files"]) == (5, 3, 2, 1, 1, 1, 2), rt
+        assert "## Reftest 渲染面" in out.read_text()
+
+        gap_res = classify(
+            load_zw_results(results / "reftest-upstream.json", DEFAULT_ENV_MARKERS),
+            reftest_summaries,
+        )
+        assert sorted(i["path"] for i in gap_res["buckets"]["both_pass"]) == ["/css/r1.html", "/css/r2.html"]
+        assert [i["path"] for i in gap_res["buckets"]["gap_core"]] == ["/css/r3.html"]
+        assert gap_res["coverage_missing"] == 2
+
+        bad_rt = root / "bad-reftest.json"
+        bad_rt.write_text(json.dumps({"kind": "reftest", "results": [{"id": "css/x.html"}]}))
+        try:
+            load_zw_results(bad_rt, DEFAULT_ENV_MARKERS)
+            raise AssertionError("畸形 reftest 条目未被拦截")
+        except ToolError:
+            pass
+
     print("self-test: 全部通过")
 
 

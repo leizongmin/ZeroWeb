@@ -225,12 +225,9 @@ pub fn to_render_primitives(params: PaintSnapshotParams) -> RenderPrimitives {
             offset_y: shadow.offset_y,
             blur_radius: shadow.blur_radius,
             spread_radius: shadow.spread_radius,
-            inset: false,
-            // R4059：渲染进程 IPC 面暂无 shadow 裁剪窗口（paint 侧 clip_all 只在
-            // renderer 进程内生效），恒 None。
-            clip: None,
-            // R4139：punch-out 区域同上——IPC 面未传递，恒 None。
-            clip_out: None,
+            inset: shadow.inset,
+            clip: shadow.clip.map(ipc_rect_to_rect),
+            clip_out: shadow.clip_out.map(ipc_rect_to_rect),
         });
     }
     for image in params.images {

@@ -61,13 +61,15 @@ fn blit_src_over(dst: &mut [u8], dst_w: u32, dst_h: u32, src: &[u8], src_w: u32,
     }
 }
 
-/// 合成 present 帧：白底 → 页面 → UI（src-over）。
+/// 合成 present 帧：白底 → 页面（贴到内容区原点）→ UI（src-over）。
 pub fn composite_present_frame(
     out_w: u32,
     out_h: u32,
     page: &[u8],
     page_w: u32,
     page_h: u32,
+    page_x: u32,
+    page_y: u32,
     ui: &[u8],
     ui_w: u32,
     ui_h: u32,
@@ -76,7 +78,7 @@ pub fn composite_present_frame(
     for px in out.chunks_mut(4) {
         px[3] = 255;
     }
-    blit_opaque(&mut out, out_w, out_h, page, page_w, page_h, 0, 0);
+    blit_opaque(&mut out, out_w, out_h, page, page_w, page_h, page_x, page_y);
     blit_src_over(&mut out, out_w, out_h, ui, ui_w, ui_h, 0, 0);
     out
 }
@@ -89,8 +91,25 @@ mod tests {
     fn ui_alpha_composites_over_page() {
         let page = vec![0u8, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255];
         let ui = vec![255u8, 0, 0, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
-        let out = composite_present_frame(2, 2, &page, 2, 2, &ui, 2, 2);
+        let out = composite_present_frame(2, 2, &page, 2, 2, 0, 0, &ui, 2, 2);
         assert_eq!(&out[..4], &[128, 0, 127, 255]);
         assert_eq!(&out[4..8], &[0, 0, 255, 255]);
+    }
+
+    #[test]
+    fn page_is_composited_at_content_origin() {
+        let page = vec![0u8, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255, 0, 0, 255, 255];
+        let ui = vec![0u8; 4 * 4 * 4];
+        let out = composite_present_frame(4, 4, &page, 2, 2, 1, 2, &ui, 4, 4);
+        let pixel = |x: usize, y: usize| {
+            let i = (y * 4 + x) * 4;
+            [out[i], out[i + 1], out[i + 2], out[i + 3]]
+        };
+        // 内容区之外保留白底
+        assert_eq!(pixel(0, 0), [255, 255, 255, 255]);
+        assert_eq!(pixel(3, 3), [255, 255, 255, 255]);
+        // 页面位图落在 (page_x, page_y)
+        assert_eq!(pixel(1, 2), [0, 0, 255, 255]);
+        assert_eq!(pixel(2, 3), [0, 0, 255, 255]);
     }
 }

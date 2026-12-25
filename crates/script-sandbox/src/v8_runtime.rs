@@ -2044,6 +2044,41 @@ impl V8Sandbox {
         })
     }
 
+    /// s348（html-semantics-compat）：compile-only 校验（parse 不执行）——与
+    /// [`Self::execute`] 编译步同 context、同 classic Script 编译面，仅省略 run 与
+    /// watchdog（无执行、无超时、无微任务检查点、无回调挂载——零副作用）。宿主经
+    /// [`crate::Sandbox::parse_check`] trait 分发进入。
+    pub fn parse_check(&mut self, code: &str) -> Result<(), ScriptError> {
+        if code.trim().is_empty() {
+            return Ok(());
+        }
+        let persistent = self.config.persistent_context;
+        // SAFETY: cached_context 和 isolate 是不同的字段（同 execute）。
+        let cached_ptr: *mut _ = &mut self.cached_context;
+        let isolate = self.isolate.as_mut().ok_or(ScriptError::NotInitialized)?;
+        // SAFETY: 同 execute——stack-like enter/exit 纪律（EnterGuard 配对退出）。
+        unsafe {
+            isolate.enter();
+        }
+        let _enter_guard = IsolateEnterGuard { isolate };
+
+        v8::scope!(let hs, isolate);
+        // SAFETY: cached_ptr 指向 self.cached_context，与 self.isolate 不重叠。
+        let context = unsafe { resolve_context(persistent, cached_ptr, hs) };
+        let mut ctx_scope = v8::ContextScope::new(hs, context);
+        v8::tc_scope!(let try_catch, &mut ctx_scope);
+
+        let Some(code_str) = v8::String::new(try_catch, code) else {
+            return Err(ScriptError::InvalidInput("failed to create V8 string".into()));
+        };
+        let script = v8::Script::compile(try_catch, code_str, None);
+        if try_catch.has_caught() || script.is_none() {
+            let msg = v8_try_catch_message!(try_catch);
+            return Err(ScriptError::CompileError(msg));
+        }
+        Ok(())
+    }
+
     /// s373（wptfyi-runtime DC-2）：module goal parse 预检（ParseModule 抽象操作的
     /// 原生通道，https://tc39.es/ecma262/#sec-parsemodule）——与 [`Self::parse_check`]
     /// 同 context/enter 纪律，编译面换 `script_compiler::compile_module`

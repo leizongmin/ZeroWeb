@@ -6221,6 +6221,19 @@
             } catch (_e114ns) {}
             continue;
           }
+          if (_114dn === 'shadowRoot') {
+            // 刀k548：shadowRoot 特例——spec 无 shadow attach → null（k105
+            // Element 原型 getter 同语义）。undefined 初值＝薄文档（DOMParser
+            // parseFromString 产物）查询面 shadowRoot 断言形（shadowrootmode-
+            // not-attached T4「expected null got undefined」实证）。可写数据槽
+            // 语义保持：attachShadow 工厂 own defineProperty 遮蔽不受扰。
+            // https://dom.spec.whatwg.org/#dom-element-shadowroot
+            try {
+              Object.defineProperty(br, 'shadowRoot',
+                { value: null, writable: true, enumerable: false, configurable: true });
+            } catch (_e114sr) {}
+            continue;
+          }
           if (!_114Have[_114dn]) {
             try {
               Object.defineProperty(br, _114dn,
@@ -10754,6 +10767,16 @@
     }
     return h;
   }
+  // 刀cspreport（wptfyi-network blob-url 继承族）：blob URL 政策容器快照副表——
+  // spec blob URL store 记录创建时 creator 的 policy container（装载即继承，
+  // https://w3c.github.io/FileAPI/#blob-url-scheme-fetch 消费端语义）。快照取
+  // incumbent 章执行窗文档（页脚本 with(win) 作用域执行——shim 共享 realm
+  // globalThis.document 是主文档无印，刀jsself 判例同源）的 meta/响应头政策原文
+  //；主窗语境 incumbent 缺席回落主文档。**副表**：_zwBlobStore 主结构多消费方
+  //（MediaSource/媒体 VTT 面零触碰）。revoke 同步清防悬垂键。
+  if (typeof globalThis._zwBlobPolicyStore === 'undefined') {
+    globalThis._zwBlobPolicyStore = {};
+  }
   if (!globalThis.URL.createObjectURL) {
     globalThis.URL.createObjectURL = function (obj) {
       if (obj === null || (typeof obj !== 'object' && typeof obj !== 'function')) {
@@ -10762,12 +10785,23 @@
       var origin = (globalThis.location && globalThis.location.origin) || 'null';
       var url = 'blob:' + origin + '/' + _zwUuidV4();
       _zwBlobStore[url] = obj;
+      try {
+        var _zwBlSnapDoc = (typeof _zwCurExecFrameWin !== 'undefined' && _zwCurExecFrameWin
+          && _zwCurExecFrameWin.document) || globalThis.document || null;
+        var _zwBlSnap = _zwBlSnapDoc
+          ? String(_zwBlSnapDoc._zwCSPMetaRaw || _zwBlSnapDoc._zwCSPHttpRaw || '') : '';
+        if (_zwBlSnap) globalThis._zwBlobPolicyStore[url] = _zwBlSnap;
+      } catch (_eBlPol) {}
       return url;
     };
   }
   if (!globalThis.URL.revokeObjectURL) {
     globalThis.URL.revokeObjectURL = function (url) {
       if (url && Object.prototype.hasOwnProperty.call(_zwBlobStore, url)) delete _zwBlobStore[url];
+      if (url && globalThis._zwBlobPolicyStore
+          && Object.prototype.hasOwnProperty.call(globalThis._zwBlobPolicyStore, url)) {
+        delete globalThis._zwBlobPolicyStore[url];
+      }
     };
   }
 
@@ -14689,6 +14723,75 @@
                 return undefined;
               });
             };
+            h.move = function (arg1, arg2) {
+              var self = this;
+              var argc = arguments.length;
+              return Promise.resolve().then(function () {
+                if (argc === 0 || arg1 === undefined) {
+                  throw new TypeError('move requires destination');
+                }
+                var targetDirPath, newName;
+                if (typeof arg1 === 'string') {
+                  targetDirPath = self.path.slice(0, -1);
+                  newName = arg1;
+                } else if (arg1 && arg1 instanceof globalThis.FileSystemDirectoryHandle && Array.isArray(arg1.path)) {
+                  targetDirPath = arg1.path.slice();
+                  newName = (arg2 === undefined) ? self._name : String(arg2);
+                } else {
+                  throw new TypeError('Invalid move destination');
+                }
+                if (!_zwFsValidName(newName)) throw new TypeError('Invalid directory name');
+                var oldPath = self.path.slice();
+                var newPath = targetDirPath.concat([newName]);
+                // Moving a directory into itself or one of its descendants.
+                if (targetDirPath.length >= oldPath.length) {
+                  var descendant = true;
+                  for (var di = 0; di < oldPath.length; di++) {
+                    if (targetDirPath[di] !== oldPath[di]) { descendant = false; break; }
+                  }
+                  if (descendant) {
+                    throw new globalThis.DOMException('Cannot move a directory into itself.', 'InvalidModificationError');
+                  }
+                }
+                if (JSON.stringify(oldPath) === JSON.stringify(newPath)) return undefined;
+                if (_zwFsPathHasActiveLock(oldPath) || _zwFsPathHasActiveLock(newPath)) {
+                  throw new globalThis.DOMException('Directory is locked', 'NoModificationAllowedError');
+                }
+                function copyTree(srcPath, dstPath) {
+                  var listing = hostCall({ op: 'listEntries', dir: srcPath });
+                  var entries = listing && listing.entries ? listing.entries : [];
+                  for (var i = 0; i < entries.length; i++) {
+                    var entry = entries[i];
+                    var childSrc = srcPath.concat([entry.name]);
+                    if (entry.kind === 'directory') {
+                      hostCall({ op: 'getDirectoryHandle', parent: dstPath, name: entry.name, create: true });
+                      copyTree(childSrc, dstPath.concat([entry.name]));
+                    } else {
+                      var f = hostCall({ op: 'getFile', path: childSrc });
+                      var createdFile = hostCall({ op: 'getFileHandle', parent: dstPath, name: entry.name, create: true });
+                      var wr = hostCall({ op: 'createWritable', path: createdFile.path, keepExistingData: false });
+                      try {
+                        hostCall({
+                          op: 'streamWrite',
+                          streamId: wr.streamId,
+                          command: { type: 'write', position: 0, data: f.data || [] }
+                        });
+                        hostCall({ op: 'streamClose', streamId: wr.streamId });
+                      } catch (e) {
+                        try { hostCall({ op: 'streamAbort', streamId: wr.streamId }); } catch (_ea) {}
+                        throw e;
+                      }
+                    }
+                  }
+                }
+                var created = hostCall({ op: 'getDirectoryHandle', parent: targetDirPath, name: newName, create: true });
+                copyTree(oldPath, created.path);
+                hostCall({ op: 'remove', path: oldPath, recursive: true });
+                self.path = created.path;
+                self._name = newName;
+                return undefined;
+              });
+            };
             h.resolve = function (child) {
               var self = this;
               return Promise.resolve().then(function () {
@@ -15794,6 +15897,39 @@
         worker._onerror = null;
         return initSWMessageBridge(worker);
       }
+      function reviveSWCloneValue(value) {
+        if (value === null || typeof value !== 'object') return value;
+        if (Array.isArray(value)) return value.map(reviveSWCloneValue);
+        if (value.__zwSWCloneType === 'ArrayBuffer') {
+          var abBytes = Array.isArray(value.bytes) ? value.bytes : [];
+          var ab = new ArrayBuffer(abBytes.length);
+          var abView = new Uint8Array(ab);
+          for (var abi = 0; abi < abBytes.length; abi++) abView[abi] = abBytes[abi];
+          return ab;
+        }
+        if (value.__zwSWCloneType === 'TypedArray') {
+          var taBytes = Array.isArray(value.bytes) ? value.bytes : [];
+          var ctor = globalThis[value.ctor] || Uint8Array;
+          var ta = new Uint8Array(taBytes.length);
+          for (var tai = 0; tai < taBytes.length; tai++) ta[tai] = taBytes[tai];
+          try { return new ctor(ta.buffer); } catch (_eTa) { return ta; }
+        }
+        if (value.__zwSWCloneType === 'Blob') {
+          var blBytes = Array.isArray(value.bytes) ? value.bytes : [];
+          var bl = new Uint8Array(blBytes.length);
+          for (var bli = 0; bli < blBytes.length; bli++) bl[bli] = blBytes[bli];
+          try {
+            if (typeof globalThis.Blob === 'function') {
+              return new globalThis.Blob([bl], {type: value.type || ''});
+            }
+          } catch (_eBlob) {}
+          return bl;
+        }
+        var out = {};
+        var keys = Object.keys(value);
+        for (var ri = 0; ri < keys.length; ri++) out[keys[ri]] = reviveSWCloneValue(value[keys[ri]]);
+        return out;
+      }
       function pollClientMessages(worker) {
         if (typeof __zw_sw_client_messages !== 'function') {
           worker._messagePollPending = false;
@@ -15826,7 +15962,7 @@
               transferred.push(port);
             }
             var data = messageWire.dataPortIndex === null ?
-              messageWire.data : transferred[Number(messageWire.dataPortIndex)];
+              reviveSWCloneValue(messageWire.data) : transferred[Number(messageWire.dataPortIndex)];
             var event = new globalThis.MessageEvent('message', {
               data: data,
               origin: '',

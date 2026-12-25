@@ -16,10 +16,10 @@ pub fn jhd_enabled() -> bool {
     std::env::var("ZW_JHD").as_deref() == Ok("1")
 }
 
-/// JHD 内核脚本（类层次 + bootstrap 装载 + P0 域面）。
+/// JHD 内核脚本（类层次 + bootstrap 装载 + P0 域面 + D9 接口层）。
 /// 由宿主在 `jhd_enabled()` 时 execute 进持久 Context（替代 shim 装载）。
 pub fn kernel_script() -> &'static str {
-    include_str!("kernel.js")
+    concat!(include_str!("kernel.js"), include_str!("interfaces.js"))
 }
 
 /// 注册 JHD host 桥回调：`__zw_jhd_snapshot_html()` 返回当前 DOM 快照文本
@@ -34,8 +34,20 @@ pub fn install_jhd_host_bridge(
         "__zw_jhd_snapshot_html",
         Box::new(move |_args| html.lock().unwrap_or_else(|e| e.into_inner()).clone()),
     );
+    // D4 片段解析桥：innerHTML 双 parse 物化的 JHD 侧数据源（host parse_html_
+    // subtree_deep_json 的 context 片段路径——与 SetInnerHtml drain 的 host parse
+    // 同源同引擎，两侧子树同构）。
+    sandbox.register_callback(
+        "__zw_jhd_parse_fragment",
+        Box::new(|args: &[String]| -> String {
+            let html = args.first().map(String::as_str).unwrap_or("");
+            let ctx = args.get(1).map(String::as_str).unwrap_or("div");
+            crate::js_dom_bridge::parse_html_subtree_deep_json(html, "", None, true, Some(ctx), false)
+        }),
+    );
 }
 
+// JHD 测试直接使用 V8Sandbox 与原生 DOM 绑定，quickjs 模式下不编译。
 #[cfg(test)]
-#[cfg(test)]
+#[cfg(feature = "v8")]
 mod tests;

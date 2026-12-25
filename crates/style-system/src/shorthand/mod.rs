@@ -364,6 +364,8 @@ pub fn expand_shorthand(property: &str, value: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// 批量展开简写声明列表（逐条 [`expand_shorthand`]，保序输出长手列表；
+/// 样式热路径消费方按声明原始顺序扩展）。
 pub fn expand_shorthands(declarations: &[MatchingDecl]) -> Vec<MatchingDecl> {
     let mut result = Vec::with_capacity(declarations.len() * 2);
 

@@ -33,6 +33,7 @@ mod download_smoke;
 mod favicon_fetch;
 mod fetch_proxy;
 mod find_smoke;
+mod gpu_crash_guard;
 mod gui_smoke;
 mod headless;
 mod image_save_fetch;
@@ -95,6 +96,9 @@ const BROWSER_LOG_BACKUP_COUNT: usize = 5;
 
 struct CliArgs {
     render_mode: RenderMode,
+    /// CLI 或 `ZEROWEB_RENDERER` 显式指定过渲染模式——GPU 崩溃守卫据此放行
+    /// （显式 gpu 清除崩溃标记立即重试；auto 默认才受标记约束）。
+    render_mode_explicit: bool,
     scale_override: Option<f32>,
     headless: bool,
     remote_debugging_port: u16,
@@ -620,7 +624,7 @@ fn parse_args_from(
     let cli_scale = scale_override;
     let mut render_mode = cli_render_mode.or(env_render_mode).unwrap_or_default();
     let mut scale_override = cli_scale;
-    // make browser / browser.ps1 默认 --renderer=gpu；make browser-cpu / browser-cpu.ps1 传 --wpt-parity。
+    // make browser / browser.ps1 默认 --renderer=gpu；make browser-cpu / browser-cpu.ps1 传 --renderer=cpu。
     if wpt_parity {
         if cli_render_mode.is_none() {
             render_mode = RenderMode::Cpu;
@@ -725,6 +729,7 @@ fn parse_args_from(
     }
     Ok(CliArgs {
         render_mode,
+        render_mode_explicit: cli_render_mode.is_some() || env_render_mode.is_some(),
         scale_override,
         headless,
         remote_debugging_port,
@@ -773,7 +778,7 @@ Options:
                                  GUI: opt-in switch, auxiliary session, loopback only)
   --viewport-width=<px>          Headless/GUI smoke page viewport width (default: 800)
   --viewport-height=<px>         Headless/GUI smoke page viewport height (default: 600)
-  --wpt-parity                   Match WPT/product-smoke: CPU renderer and 1.0 scale (make browser-cpu default)
+  --wpt-parity                   Match WPT/product-smoke: CPU renderer and 1.0 scale
   --smoke-capture=<png>          Capture the real presented window frame, emit region stats, then exit
   --data-smoke-base=<url>        Data smoke: local fixture origin (http/https)
   --data-smoke-dir=<dir>         Write data smoke step screenshots into this directory
@@ -1532,7 +1537,11 @@ fn main() {
         tracing::info!("CLI --scale={scale}, overriding WINIT_X11_SCALE_FACTOR");
     }
 
-    let mut app = BrowserApp::new(cli.render_mode);
+    // GPU 崩溃守卫：显式 gpu 清标记立即重试；auto + 残留崩溃标记 → 本次 CPU。
+    let mut gpu_crash_guard = gpu_crash_guard::GpuCrashGuard::open();
+    let render_mode = gpu_crash_guard.startup_adjust(cli.render_mode, cli.render_mode_explicit);
+    let mut app = BrowserApp::new(render_mode);
+    app.set_gpu_crash_guard(gpu_crash_guard);
     // I1：CLI 位置参数作为启动 URL，窗口就绪（ensure_startup_tab）后导航加载。
     app.set_startup_url(cli.startup_url.clone());
     let smoke_viewport = cli

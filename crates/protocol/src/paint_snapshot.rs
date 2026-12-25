@@ -367,6 +367,15 @@ pub struct IpcShadow {
     pub blur_radius: f32,
     /// 扩展半径。
     pub spread_radius: f32,
+    /// 是否内阴影。
+    #[serde(default)]
+    pub inset: bool,
+    /// 裁剪窗口（device 坐标）；None = 不裁剪。
+    #[serde(default)]
+    pub clip: Option<IpcRect>,
+    /// outer shadow punch-out 区域（元素 border-box，device 坐标）；None = 不挖空。
+    #[serde(default)]
+    pub clip_out: Option<IpcRect>,
 }
 
 /// IPC 路径填充。

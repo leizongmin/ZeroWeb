@@ -2440,6 +2440,23 @@ impl RenderPipeline {
         Vec<(u64, u32, u32, Vec<u8>)>,
         Vec<PaintAnimationScope>,
     )> {
+        self.incremental_paint_inner(doc, stylesheets, dirty_rect, false)
+    }
+
+    /// `paint_full_document`：缓存视口重绘要发布完整文档图元，不能只画当前视口。
+    /// 浏览器滚动和 compositor 都按文档坐标消费这份快照。
+    /// https://drafts.csswg.org/cssom-view/#scrolling
+    fn incremental_paint_inner(
+        &mut self,
+        doc: &Document,
+        stylesheets: &[Stylesheet],
+        dirty_rect: Rect,
+        paint_full_document: bool,
+    ) -> Option<(
+        RenderPrimitives,
+        Vec<(u64, u32, u32, Vec<u8>)>,
+        Vec<PaintAnimationScope>,
+    )> {
         // 计算样式（全量——本路径无变更节点上下文；存 cached_styles 供 mutation
         // 增量路径作 base）
         self.style_system
@@ -2470,7 +2487,7 @@ impl RenderPipeline {
         });
         self.invalidate_hit_test_cache();
 
-        // 仅绘制脏区域内的节点
+        // 默认只绘制脏区域内的节点；缓存视口重绘走完整文档绘制。
         let mut painter = Painter::new();
         painter.skip_indicators = self.skip_indicators;
         painter.image_sizes.clone_from(&self.image_sizes);
@@ -2505,13 +2522,29 @@ impl RenderPipeline {
         {
             painter.set_compositor_animation_channels(ExportedAnimationSet::channels_from_declarations(declarations));
         }
-        painter.paint_in_rect(&layout_result.root, &styles, &dirty_rect, Some(doc));
-        let canvas_images = painter.canvas_images.clone();
-        let animation_scopes = painter.take_animation_scopes();
-        Some((painter.into_primitives(), canvas_images, animation_scopes))
+        if paint_full_document {
+            // 与 render_html 相同：剔除矩形高度扩到完整文档，滚动后仍能画到视口外内容。
+            let viewport = paint_cull_viewport(self.viewport_width, self.viewport_height, &layout_result.root);
+            painter.paint(&layout_result.root, &styles, Some(doc));
+            let canvas_images = painter.canvas_images.clone();
+            let mut animation_scopes = painter.take_animation_scopes();
+            let mut primitives = painter.into_primitives();
+            let _ = primitives
+                .cull_invisible_with_scopes(viewport, self.compositor_animations.then_some(&mut animation_scopes));
+            Some((primitives, canvas_images, animation_scopes))
+        } else {
+            painter.paint_in_rect(&layout_result.root, &styles, &dirty_rect, Some(doc));
+            let canvas_images = painter.canvas_images.clone();
+            let animation_scopes = painter.take_animation_scopes();
+            Some((painter.into_primitives(), canvas_images, animation_scopes))
+        }
     }
 
-    /// 在已有 DOM 缓存上重绘整个视口（resize 等场景，走 `incremental_paint`）。
+    /// 在已有 DOM 缓存上重绘（resize、iframe 落定、运行时图片补表等）。
+    ///
+    /// 发布完整文档图元，不只当前视口。浏览器滚动与 compositor 按文档坐标平移
+    /// 这份快照；只画视口会在滚动中变成空白，停下后再一次全量绘制才恢复。
+    /// https://drafts.csswg.org/cssom-view/#scrolling
     pub fn repaint_cached_viewport(&mut self, css: &str) -> Option<RenderResult> {
         let total_start = Instant::now();
         let doc_rc = self.cached_doc.take()?;
@@ -2538,7 +2571,7 @@ impl RenderPipeline {
         self.layout_engine.set_print_horizontal_margins(m_left, m_right);
         let (primitives, canvas_images, animation_scopes) = {
             let doc = doc_rc.borrow();
-            self.incremental_paint(&doc, &stylesheets, dirty)?
+            self.incremental_paint_inner(&doc, &stylesheets, dirty, true)?
         };
         self.cached_stylesheets = stylesheets;
         self.cached_doc = Some(doc_rc);
@@ -2879,7 +2912,7 @@ impl RenderPipeline {
                             hit = Some(id);
                         }
                     }
-                    if hit.is_none() {
+                    if hit.is_none() && !s.trim().is_empty() {
                         hit = doc.query_selector(doc.root(), s.trim());
                     }
                     if let Some(id) = hit {
@@ -3024,11 +3057,13 @@ impl RenderPipeline {
     /// 脚本批量边界（`defer_render` 置位期间累积的 DOM 变更）的统一渲染出口。
     ///
     /// 与 [`Self::render_with_dom_mutations_persistent`] 全量臂的尾段同语义：
-    /// `render_html` 全量重建 + handle→selector 重锚 + 表单 live value 保留 +
-    /// 动画实例按唯一选择器抢救重锚（刀71）——
+    /// 全量重建 + handle 重锚 + 表单 live value 保留 +
+    /// 动画实例按唯一选择器抢救重锚（刀71）。
     /// `render_html` 重解析使 slotmap 换代，批量期间 apply 建立的 handle NodeId
-    /// 全灭，按 `reanchor`（批量期间各次 apply 产出的 handle→唯一选择器累积）
-    /// 在新 doc 上重新锚定。
+    /// 全灭。重锚不能只看本批 `reanchor`：更早创建、且本批 apply 没再算出唯一
+    /// 选择器的 handle 仍可能被页面脚本继续写。这里按换代前仍存活的持久
+    /// 元素 handle 打身份标记，再回落到调用方给出的 selector。
+    /// https://dom.spec.whatwg.org/#mutation-algorithms
     pub fn render_after_deferred_batch(
         &mut self,
         html: &str,
@@ -3059,20 +3094,52 @@ impl RenderPipeline {
             }
             None => Vec::new(),
         };
-        let result = self.render_html(html, css);
+        // 身份重锚覆盖换代前仍在册的元素 handle；selector 只作标记未命中时的回落。
+        let mut rescued: Vec<(String, String)> = Vec::new();
+        if let Some(doc_rc) = self.cached_doc.as_ref() {
+            let doc = doc_rc.borrow();
+            for (handle, id) in &self.persistent_handle_nodes {
+                if doc
+                    .get(*id)
+                    .is_some_and(|node| matches!(node.kind, NodeKind::Element(_)))
+                {
+                    rescued.push((handle.clone(), String::new()));
+                }
+            }
+        }
+        for (handle, selector) in reanchor {
+            if let Some(existing) = rescued.iter_mut().find(|(known, _)| known == handle) {
+                existing.1 = selector.clone();
+            } else {
+                rescued.push((handle.clone(), selector.clone()));
+            }
+        }
+        let result = if let Some(old_doc) = self.cached_doc.clone() {
+            let (result, _fresh) = self.render_html_with_handle_reanchor(old_doc, html, css, &rescued);
+            result
+        } else {
+            let result = self.render_html(html, css);
+            if let Some(doc) = self.cached_doc.as_ref() {
+                let doc = doc.borrow();
+                let mut reanchored: Vec<(String, String, Option<zero_dom::NodeId>)> =
+                    Vec::with_capacity(reanchor.len());
+                for (h, s) in reanchor {
+                    let hit = if s.trim().is_empty() {
+                        None
+                    } else {
+                        doc.query_selector(doc.root(), s.trim())
+                    };
+                    if let Some(id) = hit {
+                        self.persistent_handle_nodes.insert(h.clone(), id);
+                    }
+                    reanchored.push((h.clone(), s.clone(), hit));
+                }
+                crate::js_dom_bridge::adopt_reanchor_after_reparse(doc.instance_id(), &reanchored);
+            }
+            result
+        };
         if let Some(doc) = self.cached_doc.as_ref() {
             let doc = doc.borrow();
-            let mut reanchored: Vec<(String, String, Option<zero_dom::NodeId>)> = Vec::with_capacity(reanchor.len());
-            for (h, s) in reanchor {
-                let hit = doc.query_selector(doc.root(), s.trim());
-                if let Some(id) = hit {
-                    self.persistent_handle_nodes.insert(h.clone(), id);
-                }
-                reanchored.push((h.clone(), s.clone(), hit));
-            }
-            // 刀k233：收养表随 slotmap 换代重锚（批量窗内 adopt_after_apply 产出的
-            // 反查表键是旧代 NodeId，换代后全灭）；消费上方已解析命中，零额外走查。
-            crate::js_dom_bridge::adopt_reanchor_after_reparse(doc.instance_id(), &reanchored);
             Self::restore_animations_after_reparse(&mut self.animation_clock, &doc, rescued_anims);
         }
         self.restore_form_control_values(retained);

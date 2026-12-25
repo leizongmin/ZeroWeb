@@ -28,6 +28,9 @@ pub(crate) use crate::testharness::{
 pub(crate) use http_cache::HttpCachePyStash;
 
 mod cookies_net;
+// 刀cspreport（wptfyi-network）：CSP 违规 report 端点族——
+// `/reporting/resources/report.py`（语料 report-uri / checkReport retrieve 臂）。
+mod csp_report;
 mod es;
 mod fetch;
 mod fetch_security;
@@ -38,9 +41,14 @@ mod misc;
 mod range_endpoints;
 mod security_features;
 mod site;
+mod worklets;
 mod xhr;
 mod xhr_endpoints;
 use cookies_net::*;
+// 刀cspreport（wptfyi-network）：CSP 违规 report 端点族 handler 与 stash 类型
+//（mod.rs 注册项 + PyEndpointCtx 字段 + testharness.rs 构建点消费）。
+pub(crate) use csp_report::CspReportStash;
+use csp_report::route_csp_report_py;
 use es::*;
 use fetch::*;
 use fetch_security::*;
@@ -51,6 +59,7 @@ use misc::*;
 use range_endpoints::*;
 use security_features::*;
 use site::*;
+use worklets::*;
 use xhr::*;
 use xhr_endpoints::*;
 // 刀nosniff-corp：script 分表 js.py/worker.py 臂共用的 body 派生与图片解码
@@ -114,6 +123,12 @@ pub(crate) struct PyEndpointCtx {
     // 1:1。per-case 构建、案内键自清、跨案零泄漏，语义注记见
     // testharness_py_routes::metadata_net）。
     pub(crate) metadata_stash: MetadataStash,
+    // 刀cspreport（wptfyi-network）：CSP 违规 report 端点族（
+    // /reporting/resources/report.py）案级 stash——reportID uuid 键 → csp-report
+    // JSON 体列表；put append / retrieve take。投递臂 = shim SPV 派发点
+    // __zw_fetch POST（report-uri 通道），retrieve 臂 = checkReport XHR。
+    // per-case 构建、案内键自清、跨案零泄漏，语义注记见 csp_report.rs。
+    pub(crate) report_stash: CspReportStash,
     // 刀range-shard：fetch/range/resources/ 端点族（long-wav.py / stash-take.py
     // 两臂共享）案级 stash（uuid 键 → 值；take/put = remove/insert——上游
     // wptserve server.stash `/fetch/range/` path 域语义 1:1。per-case 构建、
@@ -931,6 +946,14 @@ fn py_routes() -> &'static [PyRoute] {
             matches: PyRouteMatch::Exact("fetch/content-encoding/br/resources/bad-br-body.py"),
             handle: route_bad_br_body_py,
         },
+        // 刀cspreport（wptfyi-network）：CSP 违规 report 端点（inheritance/
+        // object-src 簇 report-uri 投递臂 POST——shim SPV 派发点 __zw_fetch 直通；
+        // checkReport retrieve_report XHR GET）。置于非 GET 405 门之前（put 臂
+        // POST 可达），语义注记见 csp_report.rs。
+        PyRoute {
+            matches: PyRouteMatch::Exact("reporting/resources/report.py"),
+            handle: route_csp_report_py,
+        },
         PyRoute {
             matches: PyRouteMatch::Custom(pred_method_gate_non_get),
             handle: route_method_not_supported,
@@ -1098,6 +1121,20 @@ fn py_routes() -> &'static [PyRoute] {
                 "html/browsers/browsing-the-web/navigating-across-documents/refresh/resources/refresh-with-svg.py",
             ]),
             handle: route_refresh_subresource_py,
+        },
+        // Worklets 端点族（worklets/resources/*.py；addModule 模块 fetch 的
+        // 凭据/CORS/referrer 判据面）。
+        PyRoute {
+            matches: PyRouteMatch::Exact("worklets/resources/set-cookie.py"),
+            handle: route_worklets_set_cookie_py,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("worklets/resources/credentials.py"),
+            handle: route_worklets_credentials_py,
+        },
+        PyRoute {
+            matches: PyRouteMatch::Exact("worklets/resources/referrer-checker.py"),
+            handle: route_worklets_referrer_checker_py,
         },
     ]
 }
@@ -1306,8 +1343,21 @@ pub(crate) fn dispatch(
                 // 与 .html/.sub.* 体替换同函数）——frame-ancestors.sub.html.sub.headers
                 // 的 `Content-Security-Policy: frame-ancestors {{GET[policy]}}` 此前
                 // 字面残留，帧响应 CSP 头恒无效政策。
+                // 刀cspreport（wptfyi-network blob-url 继承族）：替换面补全集静态
+                // 表（host/ports/location 层——inheritance navigate-self-to-blob.
+                // html.sub.headers 的 report-uri `http://{{host}}:{{ports[http][0]}}/…`
+                // 此前字面残留 → SPV report 投递 URL 非法）。按请求自身 scheme/
+                // authority/path（wptserve per-request 语义，与 .sub.html 臂同构）。
                 let sidecar_value = if sidecar_value.contains("{{") {
-                    wpt_apply_get_query_substitutions(sidecar_value, query)
+                    let ss_scheme = req.url.split("://").next().unwrap_or("https");
+                    let ss_authority = req
+                        .url
+                        .split_once("://")
+                        .map(|(_, rest)| rest.split('/').next().unwrap_or("wpt.test"))
+                        .unwrap_or("wpt.test");
+                    let substituted =
+                        apply_wpt_substitutions_for_page(&sidecar_value, ss_scheme, ss_authority, &format!("/{clean}"));
+                    wpt_apply_get_query_substitutions(substituted, query)
                 } else {
                     sidecar_value
                 };

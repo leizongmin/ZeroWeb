@@ -1515,7 +1515,13 @@
                 var nums = csv.split(',');
                 var bytes = new Uint8Array(nums.length);
                 for (var i = 0; i < nums.length; i++) bytes[i] = +nums[i];
-                return new Blob([bytes], { type: _fmt });
+                var blob = new Blob([bytes], { type: _fmt });
+                try {
+                  if (typeof globalThis.__zwShapeNoteBlob === 'function') {
+                    globalThis.__zwShapeNoteBlob(blob, ctx);
+                  }
+                } catch (_eShapeBl) {}
+                return blob;
               });
               if (typeof callback === 'function') p.then(function (blob) { callback(blob); });
               return undefined;
@@ -1898,6 +1904,9 @@
             // 的 pending 判据不得泄入本文档 flight 启动；s277 存活的解析期在飞
             // chain 落定走代纪/在飞册恢复，本表非在飞账目、照原置空语义）。
             globalThis._zwImgPrevLoaded5277 = {};
+            // 刀xo-objspv：object/embed CSP 检查幂等印表 per-document 重置（img
+            // 表族同点——跨案键隔离，同文档两全量 settle 调用点防重驱）。
+            globalThis._zwObjCspSent5277 = {};
             // s274：after-load 装载队列 + fetch 在飞键册同点重置（跨案残留防
             // ——队列 settle 时填充、window load 后 drain，同文档生命周期）。
             globalThis._zwImgAfterLoadQueue5277 = [];
@@ -2104,6 +2113,44 @@
               }
             }
           } catch (_eSweep) {}
+          // 刀xo-objspv（wptfyi-network object-src blocked 簇）：主窗静态
+          // object/embed object-src 检查扫描——解析产料直入树无元素工厂检查点
+          //（img settle 扫描同点搭挂；SVG foreignObject 内 HTML 命名空间 embed
+          // 同命中——in-body 插入模式切回 HTML 命名空间）。幂等印防 settle 两
+          // 全量调用点重驱（per-document 重置在上方 !skipResets 表族）。无政策
+          // 早退零开销（CSP 关/无 meta 政策页零路径变化）；阻断 packed 经
+          // _zwFrameSrcDispatchViolation 文档站 setTimeout(0) FIFO 派发（frame-src
+          // 门同契约形）。about: 空白页豁免与空 url Chromium 形判定在 wire
+          // __zwCspObjectAllowed。
+          // https://www.w3.org/TR/CSP3/#directive-object-src
+          try {
+            if (typeof globalThis.__zwCspObjectAllowed === 'function'
+                && typeof _zwFrameSrcScanPolicies === 'function') {
+              var _zwObjPol36 = _zwFrameSrcScanPolicies()[0] || '';
+              if (_zwObjPol36) {
+                var _zwObjList36 = document.querySelectorAll('object,embed');
+                for (var _zwObjI36 = 0; _zwObjI36 < _zwObjList36.length; _zwObjI36++) {
+                  var _zwObj36 = _zwObjList36[_zwObjI36];
+                  var _zwObjSel36 = null, _zwObjHandle36 = null;
+                  try { _zwObjSel36 = _zwObj36.__zwSelector; _zwObjHandle36 = _zwObj36.__zwHandle; } catch (_eObjK36) {}
+                  var _zwObjKey36 = _elKey(_zwObjSel36, _zwObjHandle36);
+                  globalThis._zwObjCspSent5277 = globalThis._zwObjCspSent5277 || {};
+                  if (globalThis._zwObjCspSent5277[_zwObjKey36]) continue;
+                  globalThis._zwObjCspSent5277[_zwObjKey36] = true;
+                  var _zwObjUrl36 = '';
+                  try {
+                    _zwObjUrl36 = String(_zwObj36.getAttribute(
+                      String(_zwObj36.tagName || '').toUpperCase() === 'OBJECT' ? 'data' : 'src') || '');
+                  } catch (_eObjU36) {}
+                  var _zwObjChk36 = '';
+                  try { _zwObjChk36 = String(globalThis.__zwCspObjectAllowed(_zwObjUrl36, _zwObjPol36) || ''); } catch (_eObjC36) { _zwObjChk36 = ''; }
+                  if (_zwObjChk36.indexOf('1') === 0) {
+                    _zwFrameSrcDispatchViolation(_zwObjChk36.split('\u001f'), 'enforce');
+                  }
+                }
+              }
+            }
+          } catch (_eObjCsp36) {}
           var _zwPend = globalThis._zwImgPendingEvents;
           if (_zwPend && _zwPend.length) {
             globalThis._zwImgPendingEvents = [];
@@ -2259,6 +2306,48 @@
               var _inhHdrPol = doc ? String(doc._zwCSPHttpRaw || '') : '';
               if (_inhHdrPol) _inhMetaPacked += (_inhMetaPacked ? '\u001e' : '') + _inhHdrPol;
             } catch (_eInhHdr) {}
+            // 刀docwfr（wptfyi-network document-write-iframe 簇）：本地 scheme 帧
+            // 政策容器继承并入集——about:blank/about:srcdoc（含 doc.open/write/
+            // close 写流 k121 重建体）、blob/data/javascript 完成值按 CSP3
+            // policy container 继承容器页政策。父窗 document meta 扫描＋父槽对
+            //（`_zwCSPMetaRaw || _zwCSPHttpRaw`，javascript: 完成值继承腿 刀jsself
+            // 同形）串入本帧并集（blob/data 快照槽既有面照旧，同政策重复串并集
+            // 幂等）。网络交付帧（http/https）政策容器自带不继承父政策——不入
+            // 本门（下序 host 兜底门同口径收窄，否则网络帧 img 被顶页 img-src
+            // 'none' 误拦＝document-write-iframe#non-network-scheme 直因）。
+            // https://www.w3.org/TR/CSP3/#policy-containers
+            var _inhIsLocal = false;
+            try {
+              var _inhDUrl = 'about:blank';
+              try {
+                _inhDUrl = String((doc && doc._zwURL) || (doc && doc.location && doc.location.href) || 'about:blank');
+              } catch (_eInhDu) {}
+              _inhIsLocal = /^(about:|blob:|data:|javascript:)/i.test(_inhDUrl);
+              // 刀docwfr：pre-load transient 窗（引擎同步 finish→load 派发 defer，
+              // spec 导航任务未跑＝初始文档继承容器页）同享继承门——旗标戳记见
+              // part01 finish 章；load 派发三站清除＝committed 网络帧回归自有
+              // 政策容器（document.write-iframe#non-network-scheme 形不变）。
+              try { if (doc && doc._zwPreLoadTransient) _inhIsLocal = true; } catch (_eInhTr) {}
+            } catch (_eInhLd) {}
+            if (_inhIsLocal) {
+              try {
+                var _inhPw = null;
+                try { _inhPw = (doc && doc.defaultView && doc.defaultView.parent) || null; } catch (_eInhPw) {}
+                var _inhPdoc = _inhPw && _inhPw.document;
+                if (_inhPdoc && _inhPdoc !== doc) {
+                  if (typeof _inhMspPol === 'function' && _inhPdoc.getElementsByTagName) {
+                    var _inhPms = _inhPdoc.getElementsByTagName('meta');
+                    for (var _inhPmi = 0; _inhPms && _inhPmi < _inhPms.length; _inhPmi++) {
+                      var _inhPct = _inhMspPol(_inhPms[_inhPmi]);
+                      if (_inhPct) _inhMetaPacked += (_inhMetaPacked ? '\u001e' : '') + _inhPct;
+                    }
+                  }
+                  var _inhPslot = '';
+                  try { _inhPslot = String(_inhPdoc._zwCSPMetaRaw || _inhPdoc._zwCSPHttpRaw || ''); } catch (_eInhPs) {}
+                  if (_inhPslot) _inhMetaPacked += (_inhMetaPacked ? '\u001e' : '') + _inhPslot;
+                }
+              } catch (_eInhPar) {}
+            }
             var _inhType = null;
             var _mspChk = '';
             if (_inhMetaPacked && typeof globalThis.__zwCspImgCheckMeta === 'function') {
@@ -2280,7 +2369,12 @@
                   _zwDispatchFrameSpvFromPacked((doc && doc.defaultView) || null, doc, _mspChk);
                 }
               } catch (_eMsp) {}
-            } else if (typeof __zwCspImgCheck === 'function' && __zwCspImgCheck(_inhAbs, '', '') === '1') {
+            // 刀docwfr：host 兜底（顶页政策源）本地 scheme 门——顶页政策在本臂只作
+            // 本地 scheme 帧的继承替身（CSP3 policy container；网络交付帧自有政策
+            // 容器＝自身 meta/头槽已在上序并集，顶页政策不得外溢到网络帧——
+            // document-write-iframe#non-network-scheme：父 img-src 'none' 帧内
+            // pass.png 须 load。网络帧无自有政策时落 available-images/fetch 臂）。
+            } else if (_inhIsLocal && typeof __zwCspImgCheck === 'function' && __zwCspImgCheck(_inhAbs, '', '') === '1') {
               _inhType = 'error';
             } else {
               var _inhAv = (globalThis._zwAvailableImages || {})[_inhAbs];
@@ -2311,7 +2405,18 @@
                       // 主窗面（无帧印）维持旧编译形零漂移。真语义 handler global＝窗
                       //（bare opener 解析窗 own opener）。
                       // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-content-attributes
-                      var _isFr43 = _wInh && _wInh.__zwFrameKey439;
+                      // 刀auxwin（wptfyi-network window.html 簇）：aux 窗
+                      //（window.open 通道，entry flags.aux）同享帧域编译形——
+                      // 非帧形裸 window/opener 落共享 bundle global（主窗语境）
+                      // ＝payload window.opener.postMessage 静默 TypeError 直因。
+                      // doc `_zwOwnerFrameKey` 反查 entry aux 印（iframe 帧走 439
+                      // 键臂零触碰；主窗/帧/detached 域零漂移）。
+                      var _isFr43 = _wInh && (_wInh.__zwFrameKey439 || (function () {
+                        try {
+                          var _auxE46 = _iframeDocCache[String((doc && doc._zwOwnerFrameKey) || '')] || null;
+                          return !!(_auxE46 && _auxE46.flags && _auxE46.flags.aux);
+                        } catch (_eAux46) { return false; }
+                      })());
                       var _fInh = _isFr43
                         ? new Function('event', 'window', 'document', 'opener',
                             'with(window){with(document){with(this){\n' + _hInh + '\n}}}')
@@ -2430,18 +2535,45 @@
           if (_zwNsLocal.toUpperCase() === 'IFRAME') _zwIframeTag = 'IFRAME';
         }
         if ((prop === 'contentDocument' || prop === 'contentWindow' || prop === 'getSVGDocument') && _zwIframeTag === 'IFRAME') {
-          var _r115Entry = _iframeDocCache[key];
+          var _r115Entry = _zwLookupIframeEntry(key, handle, sel);
           if (!_r115Entry) {
             var _r115Src = '';
             try { _r115Src = handle ? __zw_get_attr_handle(handle, 'src') : (sel ? __zw_get_attr(sel, 'src') : ''); } catch (_e115s) {}
-            // 刀rptag4：懒建 entry nav flags——动态插入 iframe 的真取回触发点
-            //（_zwStartConnectedIframe _defer 读 contentWindow 经本 getter 首建；
-            // gen top.*/req.* iframe-tag 语料 append 前设 src、插入臂不重载——
-            // probe1 实证空 flags 臂 document.referrer 恒全父 URL）。非网络目标
-            // helper 返 null → `{}` 保既有语义零漂移。
-            _r115Entry = _zwLoadIframeEntry(key, _r115Src,
-              (typeof globalThis.__zwMainNavFlags === 'function' && globalThis.__zwMainNavFlags(sel, handle, null)) || {});
-            if (_r115Entry.url) _r115Entry.history = [_r115Entry.url];
+            // A lazy iframe stays on its initial about:blank document until it is
+            // loaded; dynamic insertion likewise exposes the initial document
+            // before the deferred navigation starts.
+            // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#attr-iframe-loading
+            var _r115Lazy = false;
+            try {
+              var _r115LoadAttr = handle
+                ? __zw_get_attr_handle(handle, 'loading')
+                : ((typeof __zw_get_attr_lw === 'function' && sel) ? __zw_get_attr_lw(sel, 'loading')
+                  : (sel && typeof __zw_get_attr === 'function' ? __zw_get_attr(sel, 'loading') : ''));
+              _r115Lazy = String(_r115LoadAttr || '').toLowerCase() === 'lazy';
+            } catch (_e115Lz) { _r115Lazy = false; }
+            var _r115ElProxy = null;
+            try { _r115ElProxy = _proxyCache[key] || null; } catch (_e115Px) {}
+            var _r115PendingInit = false;
+            try { _r115PendingInit = !!(_r115ElProxy && _r115ElProxy.__zwInitialBlankPending) || (_r115Lazy && !!_r115Src); } catch (_e115Pi) {}
+            if (_r115PendingInit) {
+              var _r115InitFlags = {};
+              try {
+                _r115InitFlags = (typeof globalThis.__zwMainNavFlags === 'function'
+                  && globalThis.__zwMainNavFlags(sel, handle, null)) || {};
+              } catch (_e115If) { _r115InitFlags = {}; }
+              try { _r115InitFlags.__zwFrameEl = _r115ElProxy; } catch (_e115Ife) {}
+              _r115Entry = _zwMakeInitialIframeEntry(key, handle, sel, _r115InitFlags);
+            } else {
+              // 刀rptag4：懒建 entry nav flags——动态插入 iframe 的真取回触发点
+              //（_zwStartConnectedIframe _defer 读 contentWindow 经本 getter 首建；
+              // gen top.*/req.* iframe-tag 语料 append 前设 src、插入臂不重载——
+              // probe1 实证空 flags 臂 document.referrer 恒全父 URL）。非网络目标
+              // helper 返 null → `{}` 保既有语义零漂移。
+              _r115Entry = _zwLoadIframeEntry(key, _r115Src,
+                (typeof globalThis.__zwMainNavFlags === 'function' && globalThis.__zwMainNavFlags(sel, handle, null)) || {});
+              _zwRememberIframeEntry(key, handle, sel, _r115Entry);
+              if (_r115Entry.url) _r115Entry.history = [_r115Entry.url];
+            }
           }
           if (_r115Entry && _r115Entry.state === 'loading' && _r115Entry.pendingId &&
               typeof __zw_drain_async_iframe === 'function') {
@@ -2562,7 +2694,7 @@
           // 调用时点现查（test 于 onload 期调用，initial 期物化前也须正确）。
           if (prop === 'getSVGDocument') {
             return function () {
-              var _r115EntryG = _iframeDocCache[key];
+              var _r115EntryG = _zwLookupIframeEntry(key, handle, sel);
               if (!_r115EntryG) return null;
               var _r115CoG = (_r115EntryG.flags && _r115EntryG.flags.sandboxed && !_r115EntryG.flags.allowSameOrigin) ||
                 (typeof _r115EntryG.url === 'string' && _r115EntryG.url.indexOf('data:') === 0);
@@ -6366,6 +6498,19 @@
               : handle
               ? __zw_get_attr_handle(handle, n)
               : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, n) : __zw_get_attr(sel, n));
+            // 刀k551：style 投影读面物理家族简写折叠——CSSOM 写臂落库 per-prop
+            // longhand（border-width setter 展开四向），attr 读面回折简写形＝cssom-1
+            // §update style attribute → serialize a CSS declaration block（Chromium
+            // `el.style.borderWidth='2px'` 后 getAttribute('style') === 'border-width:
+            // 2px;'）。同 _k198CssTextRead/_k48Fold 读臂单源；无家族命中 fold 返 null
+            // 原样回显（authored 简写串经 _zwPhysShorthandFold 简写名门回显，verbatim
+            // 不变；journal 臂不折——authored 串可能含无效段，parse-reserialize 有损）。
+            // custom-elements reactions CSSStyleDeclaration.html border-width 8F 判官形。
+            if (n === 'style' && handle && typeof __zw_get_style_lw_handle === 'function'
+                && v && typeof _zwCssTextParseFold === 'function') {
+              var _k551Fold = _zwCssTextParseFold(v);
+              if (_k551Fold) v = _zwSerializeDecls(_k551Fold);
+            }
             // R2995：sel-based 走 latest-wins 变体（consult 变更列表，闭合 removeAttribute 后 stale 旧值）；
             // 回调未注册（polyfill/其它环境）→ fallback 纯快照 `__zw_get_attr`。
             // R3190：spec getAttribute——缺省（属性不存在）须返 null，present-empty 返 ""。host `__zw_get_attr*`
@@ -7622,7 +7767,14 @@
                       var _k442sh1 = false;
                       try { _k442sh1 = __zw_has_attr_handle(handle, 'style') === '1'; } catch (_eK442sh1) {}
                       if (_gi === _k442sf && _k442sh1) {
-                        return __zw_get_style_lw_handle(handle) || '';
+                        // 刀k551：host live 读同 getAttribute 投影臂折叠（读面回折
+                        // 简写形，serialize a CSS declaration block 口径同源）。
+                        var _k551sfV = __zw_get_style_lw_handle(handle) || '';
+                        if (_k551sfV && typeof _zwCssTextParseFold === 'function') {
+                          var _k551sfF = _zwCssTextParseFold(_k551sfV);
+                          if (_k551sfF) _k551sfV = _zwSerializeDecls(_k551sfF);
+                        }
+                        return _k551sfV;
                       }
                     }
                     return _gi.value;
@@ -7648,6 +7800,13 @@
               : handle
               ? __zw_get_attr_handle(handle, n)
               : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, n) : __zw_get_attr(sel, n));
+            // 刀k551：同 getAttribute 投影臂折叠——NS 读面与 NS 无关读面同串形
+            //（reactions helpers actualValue = getAttributeNS(null,'style') 现读）。
+            if (n === 'style' && handle && typeof __zw_get_style_lw_handle === 'function'
+                && v && typeof _zwCssTextParseFold === 'function') {
+              var _k551nsFold = _zwCssTextParseFold(v);
+              if (_k551nsFold) v = _zwSerializeDecls(_k551nsFold);
+            }
             if (v !== '') return v;
             var present = (handle ? __zw_has_attr_handle(handle, n)
               : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, n) : __zw_has_attr(sel, n))) === '1';
@@ -9063,6 +9222,13 @@
             // 侧 dom validation.rs is_validation_candidate（input/select/
             // textarea）同源。
             var q = String(selector);
+            if (q === ':tool-form-active' || q === ':tool-submit-active' ||
+                q === ':not(:tool-form-active)' || q === ':not(:tool-submit-active)') {
+              var _zwPseudo = q.slice(0, 5) === ':not(' ? q.slice(5, -1) : q;
+              var _zwHit = typeof globalThis.__zwWebMcpMatchesTool === 'function' &&
+                !!globalThis.__zwWebMcpMatchesTool(proxy, _zwPseudo);
+              return q.slice(0, 5) === ':not(' ? !_zwHit : _zwHit;
+            }
             // k165（wptfyi-html）：表属性值 ASCII 不敏感归一（HTML
             // §case-sensitivity-of-selectors——text/html 文档＋HTML 命名空间上下
             // 文；XML 文档/异 ns 零改动。46 表＋归一形见 part03 _zwK165SelAttrCi）。
@@ -12555,6 +12721,24 @@
                   if (_h) { var _p = _makeProxy(null, _h); if (_p) return _p.click(); }
                   return _r4004Clk && _r4004Clk.call(child);
                 };
+                // Listeners added while the node was still a plain detached
+                // element live in the local _zwMEvLs table; move them to the
+                // live listener store now that the node has a handle.
+                var _r4004OldLs = child._zwMEvLs;
+                if (_r4004OldLs && _r4004OldLs.length && child.__zwHandle) {
+                  var _r4004P = _makeProxy(null, child.__zwHandle);
+                  if (_r4004P) {
+                    for (var _r4004Li = 0; _r4004Li < _r4004OldLs.length; _r4004Li++) {
+                      var _r4004Rec = _r4004OldLs[_r4004Li];
+                      if (!_r4004Rec) continue;
+                      try {
+                        _r4004P.addEventListener(String(_r4004Rec.type), _r4004Rec.fn,
+                          { capture: !!_r4004Rec.capture, once: !!_r4004Rec.once });
+                      } catch (_e4004Mig) {}
+                    }
+                    child._zwMEvLs = [];
+                  }
+                }
               } catch (_e4004wrap) {}
               // s287：盖章子的快照 on* handler 转 live——live 派发读 canonical proxy
               // IDL handler（引擎事件不到盖章对象 expando），盖章前已赋值的 onload/
@@ -15198,6 +15382,38 @@
                 && newNode.nodeType === 7 && sel && !handle
                 && typeof _zwMoveParsedPiView === 'function') {
               _zwMoveParsedPiView(newNode, sel, refNode || null);
+              return newNode;
+            }
+            // 刀k552（wptfyi-html）：handle 父 PI 视图 newNode 臂——k328 sel 父臂
+            // （:15224）的 handle 域对偶。流式 DPU region 内容 op（marker PI
+            // nodeType 7 视图包装，无 handle 无 sel）经 streamTgt 改道 insertBefore
+            // 进 handle 容器（createElement 产物宿主）：k328 门 `sel && !handle`
+            // 漏 handle 父 → R87 臂按 `__zwIsText` 把其 data（`name="inner"`）注册
+            // 为宿主整内容种子（textContent 前插毒染——nested-patch stream got
+            // `aftername="inner"beforePATCHED` 实证）＋带位臂 append_child_handle
+            // (undefined) 空转。本臂在其前拦截：纯 registry splice（ref 位次、
+            // ref 缺席尾附）+ parentNode 反链 + childList record，零 host wire
+            //（PI 视图 JS-only 形——region start/end 锚同源同域）。
+            // https://wicg.github.io/declarative-partial-updates/
+            if (newNode && !newNode.__zwHandle && !newNode.__zwSelector
+                && newNode.nodeType === 7 && handle) {
+              ceAdded = [newNode];
+              if (!_handleChildren[handle]) _handleChildren[handle] = [];
+              var _k552PiKids = _handleChildren[handle];
+              var _k552PiAt = refNode ? _k552PiKids.indexOf(refNode) : -1;
+              if (_k552PiAt >= 0) _k552PiKids.splice(_k552PiAt, 0, newNode);
+              else _k552PiKids.push(newNode);
+              try {
+                if (typeof _zwForceParentLink === 'function' && typeof _makeProxy === 'function') {
+                  _zwForceParentLink(newNode, _makeProxy(sel, handle));
+                }
+              } catch (_eK552pl) {}
+              try {
+                if (typeof _mo_notify === 'function') {
+                  _mo_notify(sel, handle, { type: 'childList', addedNodes: [newNode], removedNodes: [], previousSibling: null, nextSibling: refNode || null });
+                }
+              } catch (_eK552mo) {}
+              try { if (globalThis._zwSiblingBaseInvalidateAll) globalThis._zwSiblingBaseInvalidateAll(); } catch (_eK552sb) {}
               return newNode;
             }
             // R87：注册文本子恢复（removeChild 注销后 oldParent.insertBefore(node,
@@ -21082,6 +21298,16 @@
             //（ActionTargetState::Generic，无 submit effect）不入此窗口。留待 runtime
             // 侧同 URL 去重收口。
             return function () {
+              try {
+                var _zwWmHooks = globalThis.__zwWebMcpFormSubmitHooks;
+                if (Array.isArray(_zwWmHooks) && _zwWmHooks.length) {
+                  var _zwWmEl = null;
+                  try { _zwWmEl = _makeProxy(sel, handle); } catch (_eWmP) {}
+                  for (var _zwWmI = 0; _zwWmI < _zwWmHooks.length; _zwWmI++) {
+                    try { _zwWmHooks[_zwWmI](_zwWmEl); } catch (_eWmH) {}
+                  }
+                }
+              } catch (_eWmAll) {}
               _zwFormSubmitNavigate(sel, handle, null);
             };
           }

@@ -649,3 +649,110 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **段形状**：seg0 [47-2068ms] 146 ticks/96% rust（renderer bootstrap + shim 装载，轻忙 7%）→ seg1 [2068-4088ms] **仅 5 ticks（连接/网络空窗 ~2s）** → seg2 [4088-6108ms] 274 ticks/81% native（导航开始 + 网络 + HTML parse）→ **seg3 [6108-8128ms] 838 ticks 峰值 + seg4 [8128-10149ms] 873 ticks 峰值（bundle 执行主段，43% 忙度：页面 JS baseline IC 密集 + rust wire 处理）** → seg5 [10149-12169ms] 336 ticks（`_zwDecodeBytesPrefix`/`_zw_utf8_decode_state` settle 资源 decode）→ seg6/7 递减 settle 尾。
 - **load 关键路径钉段**：load 事件 ≈ 导航（seg2 起点 ~4100ms epoch）+ ~4000ms ≈ seg3/4 边界——**bundle 执行段（seg3+seg4，1711 ticks）确认为 load 窗主体**，构成 = 页面 JS 执行（IC 密集 baseline）+ rust wire 处理。bootstrap 段（seg0）轻忙非大头；网络空窗 seg1 ~2s 与既有「网络 0.5s + 连接 setup」一致（renderer isolate 先于导航创建）。
 - **决策含义**：三块结构性构成中，**bundle 执行（页面 JS + GC + wire）主导 load 窗**；io_rect/query 域（settle 窗更重）不在 load 关键路径前列——结构性投资优先级应为 ①bundle/GC 域 ②解析器 ③布局读域（settle/交互收益为主）。段级证据入档供路径定夺。
+## 追加：JHD P2 收口——bilibili 真页影子等价抽样 PASS（2026-12-25）
+
+- **抽样**（真页 ZW_JHD=1 影子并存形态，bench_cdp 11s 协议 + CDP evaluate 三面对比）：**elements JHD 2262 = shim 2262（0% 差）**；id 身份抽样 **14/14 全命中**（shim `[id]` 枚举前 30 → JHD getElementById 对位）；title 文本匹配 ✓（25/25 字符）。loadMs 4237（影子并存零行为影响确认——页面完整渲染，snapshots elements=2260 与影子计数同源量级）。
+- **域状态**：D0 内核/D1 树写（双树物化）/D2 attributes/D3 查询（本地走查）/D4 text+HTML（双 parse 物化）五域落地，钉测 8/8；dom-bench 直字段读 0.6ms（RFC §8 <20ms 标尺达成，~300x 收敛）。
+- **P3 前瞻**：events/CE/MO 域（D5-D7）——页面事件派发面是 flip 前最大缺口；ZW_JHD 视角 flip 评估仍需 D5+ 域覆盖与多窗 A/B（RFC §6.1 P5）。
+## 追加：JHD 影子等价抽样扩展到 classList/style/事件面——六面全 PASS（flip 评估前置达成）（2026-12-25）
+
+- **扩展抽样**（真页 ZW_JHD=1 影子并存 + 影子对象上 round-trip 操作——页面无感）：基础三面（elements 1657=1657/0% 差、id 11/11、title ✓）+ **classList round-trip PASS**（add/contains/remove/className 反射/还原）+ **style face PASS**（setProperty/getPropertyValue/attr 串反射/removeProperty）+ **事件面 PASS**（两相序 body-cap→target 合并→body-bub + this/target 语义）。
+- **行为面缺口清单（flip 评估输入）首项实锤即修**：`firstElementChild`/`lastElementChild` getter 缺失（影子抽样 no-el 暴露）——D1 面补齐。事件面判据修正一处：target 阶段 capture listener 合并触发为 spec 正确行为（初版误标 wrong）。
+- **flip 评估状态**：六面等价 PASS 后，D0-D8+D7CE 域覆盖的 JHD kernel 在真页影子形态下功能等价确认。flip 前剩余缺口：D9 接口表（具体接口 instanceof）/forms/tables 长尾域——flip 试点风险评估的输入（RFC §6.1 P5）。
+## 追加：JHD flip 评估窗 1——功能可行确认 + loadMs 无即时收敛（多窗 1/3）（2026-12-25）
+
+- **形态澄清**：P1 影子接线的 `__jhdBootstrap` 已含 `globalThis.document = doc` 覆盖——**ZW_JHD=1 影子模式即 flip 事实形态**（页面 document = JhdDocument；shim 的 window 面基底保留）。上轮真页跑（elements 2260 完整渲染）即 flip 形态实证。
+- **窗 1 A/B**（同批交错 4 SHIM + 4 JHD，fresh profile）：SHIM 中位 **4060ms**（3880-4159）vs JHD 中位 **4123ms**（4102-4178）——Δ **+63ms**（JHD 略慢，散布带内）。
+- **判定**：①JHD document flip **功能可行**（bilibili 完整加载、bench 校验门过——97 missing 清零后的行为面足够页面主流程）；②loadMs **无即时收敛**——DOM 读税（0.6ms/200k vs 186ms wire）的微观收益在真页 load 窗的实际份额远低于 RFC §8 预估（-1.5s 量级预期**未兑现**）；③JHD 略慢的可能成分：精简行为面在某些页面路径的 fallback/额外走查——需 P3 后续域（D5 事件源/D9 长尾）补齐后复测。
+- **多窗纪律**：窗 1/3 完成；窗 2/3 需不同时段复测（跨批漂移带 ±1.1s 教训）。三窗收敛结论一致后才可定谳 flip 的 loadMs 效应。**诚实边界：RFC §8 的 -1.5s 量级预期在窗 1 被否定**——load 窗构成（bundle 执行/网络/渲染）主导，DOM 读操作非关键路径主体（与段级分解 seg3+4 结论一致）。
+- **战略含义**：JHD 路线的价值重定位——**架构收敛性验证已完成**（JS 堆 DOM 可行、等价、可维护），loadMs 收敛需要交互期/读密集场景红利（IO observer/框架轮询/SPA 路由切换——settle 窗与运行时），或配合渲染管线（阶段 3）的网络/解析深化。flip 生产决策建议**缓行**（无 loadMs 收敛论据 + 行为面长尾风险）。
+## 追加：JHD flip 三窗定谳——无 loadMs 收敛，flip 生产决策缓行（2026-12-25）
+
+- **三窗数据**（多窗纪律 ≥3 时段完成；同批交错 4+4，fresh profile）：窗1 SHIM 4060/JHD 4123（Δ+63）→ 窗2 SHIM 4118/JHD 4162（Δ+44）→ 窗3 SHIM 4041/JHD 4134（Δ+93）。**三窗一致：JHD document flip 无 loadMs 收敛（一致略慢 +44~93ms，散布带内偏负）**。RFC §8 的 -1.5s 量级预期三窗全否。
+- **机理归因**：DOM 读税微观收益（0.6ms/200k，~300x）是真实的，但 bilibili load 窗的 DOM 读操作份额极小（段级分解：bundle 执行/网络/渲染主导——DOM 读非关键路径主体）。JHD 略慢的成分：精简行为面在部分页面路径的额外走查/降级链（比 legacy 的多级缓存链少优化层）。
+- **生产决策（定谳）**：**flip 缓行**——JHD 保留 opt-in 架构基座（`ZW_JHD=1`），不作为生产默认。理由：无 loadMs 收敛论据 + 行为面长尾风险（D9 长尾域/布局读 stub）。
+- **JHD 价值重定位（最终）**：架构收敛性验证 ✓（JS 堆 DOM 可行/等价/可维护——六面等价+钉测 15/15）；微观性能 ✓（读密集场景 300x）；**load 窗收敛 ✗**（三窗定谳）。红利兑现场景 = 交互期/读密集应用（IO observer/框架轮询/SPA 路由）——值得单独验证（窗内交互指标），不属 loadMs 目标。
+- **loadMs 收敛路径剩余（定谳后）**：段级分解的主导块 = bundle 执行（页面 JS+GC）+ 网络 + 渲染帧。对应深化方向：①渲染/网络管线（阶段 3——GPU 管线/连接复用）②交互期指标（INP/帧率）另立目标 ③接受当前水平。**DOM 层架构改造（JHD）对 load 窗无进一步红利**——loadMs 收敛的本体在 bundle 与管线，不在 DOM 读面。
+## 追加：B 归因定谳——引擎税否定/GC 否定/Rust 管线 70%（窗 1 之谜闭合）（2026-12-25）
+
+- **纯计算基准**（node V8 vs renderer V8 同脚本无 DOM——引擎执行税隔离）：JSON parse 2.8/2.4ms、sort 8/9ms、str 5/3ms、regex 2/1ms、obj 3/1ms、fib 5/10ms（单样本波动）——**引擎执行税不存在**（0.3-2x 同量级）。「我们 V8 执行慢」假设否定。
+- **GC 份额**（gc-share.mjs code 归属，3168 ticks）：GC family 仅 **17 ticks（0.5%）**（Weak/Ephemeron 16 + StringTable 1）——GC 压力假设否定（此前 native-top 代表性样本 ~25% 为偏差；全量 code 归属占比极小）。
+- **修正归因**：code 归属 717 ticks（V8 exec 22.1%）+ **shared-lib 2451 ticks（77.4%）**——其中 zero-renderer rust ≈70%（wire 序列化处理/html5ever 解析 12%/布局/渲染）、ntdll 16.8%、vcruntime 6.1%。**load 窗主体 = Rust 管线成本**。
+- **窗 1 之谜闭合**：JHD flip 消灭的是 JS 侧 trap→wire 调用开销（V8 exec 22% 内的一部分），但 **Rust 侧 wire 处理/布局/渲染照旧**（写路径序列化保留、快照管线不变）——rust 70% 是 load 窗主体 → flip 无收敛的机理定谳。
+- **loadMs 收敛的量化靶点更新**（按份额排序）：①rust wire 序列化处理（批量组包/二进制协议替代逐条字符串）②html5ever 逐次 parse（12%——增量解析/复用）③布局/渲染管线（taffy/CPU 软渲——阶段 3 主体）④网络空窗（seg1 ~2s 连接建立）。**全部为管线级工程（阶段 3 范畴）——DOM 层已无红利（三窗定谳）**。拍板输入就绪：任一靶点均为周-月级管线工程。
+## 追加：A 靶点①量化前置——wire 全量普查 304,511 次 + 攻击面清单（2026-12-25）
+
+- **全量普查**（生产 shim 形态，bilibili 11s 装载窗，276 回调全拦截）：总调用 **304,511 次**（此前 attr-only census 73.5k 为子集）。
+- **按调用数 top**：`__zw_parent` **71,325（23.4%）**/`__zw_get_attr_handle`+`__zw_get_attr_lw` 合计 ~58k/`__zw_get_ns` **24,914**/`__zw_has_attr_handle`+`_lw` ~27.6k/`__zw_get_style_lw_handle` 15,174/`__zw_parse_url` **15,115**/`__zw_set_attr_handle` 10,051/`__zw_set_style_handle` 7,735/`__zw_contains` 7,732/`__zw_adopt_*` ~11k。
+- **按序列化字节 top**：`__zw_canvas_op` **4.08MB**（canvas 帧序列化——字节大户）/`__zw_parse_url` 2.69MB/`__zw_parent` 1.92MB/`__zw_set_attr_handle` 1.58MB/`__zw_get_attr_lw` 1.32MB。
+- **GC 份额修正**：gc-share.mjs 全量 code 归属 GC 仅 **0.5%**（17/3168 ticks）——此前 native-top 代表性样本的 ~25% GC 印象为偏差，GC 假设正式否定。
+- **攻击面清单（靶点① wire 减负，按性价比排序）**：①`__zw_parent`/`__zw_get_ns`/`__zw_has_attr` 纯读类（~12 万次）——legacy shim 每次走 wire，**JHD flip 下 D1/D9 本地字段已全部覆盖**（flip 的既有红利面）；②`__zw_parse_url` 15k 次（shim URL face 无缓存——**本地缓存/解析 JS 化候选，legacy 形态亦可做**）；③`__zw_canvas_op` 4MB 序列化（批量组包/二进制候选——canvas 动画帧面）；④`__zw_adopt_*` 1.1 万（adopt 面语义审查）。
+- **注**：纯读类（①）的 rust 侧处理成本需单独量化（每次 ~2-5µs 推算 12 万次 ≈ 0.3-0.6s——量级与 rust 70% 的 wire 处理部分吻合，flip 已覆盖）；②③④为 legacy 形态可直接优化的新增面（无需 flip）。
+## 追加：靶点②判读定谳——parse_url 缓存回退（同批判别法）（2026-12-25）
+
+- **回退提交**：`54f90bbdb`（revert 1452f6a10）。**同批判别**（当前时段 n=4+4，含两次 release 重建）：NO-CACHE 中位 4648ms vs CACHE 4782ms——**Δ+134ms 无正向收益略负**；两组同慢 ~500ms vs 三窗基线 = 时段环境漂移（对两态对称，判别有效）。
+- **机理**：rust 侧 LRU 键构造（两次 String clone）+ Mutex 锁 + 命中 JSON clone 的成本 ≈ 或 > url crate 解析本身（解析极快）——缓存开销反超。
+- **方法论沉淀（可复用）**：**同批还原对照法**——优化面无法同批交错时（二进制级变更），临时还原 → 同时段对照跑 → 恢复。环境漂移对两态对称，判别有效；比跨批对照（±1.1s 漂移带）判别力强一个量级。m3s1 等 3 失败判别亦用此法（callbacks.rs 还原对照——与缓存无关实证）。
+- **靶点清单更新**：②关闭（回退）；③canvas_op 4MB 批量组包为下一候选（字节大户）；①纯读类维持 JHD flip 已覆盖结论。
+## 追加：A 路线（wire 减负）评估收口——无可低成本削减冗余，收敛本体确认在管线层（2026-12-25）
+
+- **攻击面③ canvas_op 评估（降级）**：4.08MB 序列化字节的大头为 `decodeImageBitmap`/`toDataURL` 的**图片字节 base64 传输**（必要数据负载，非冗余）；减负需回调协议升级（String args → 二进制通道）——工程大、收益=base64 膨胀消除（×1.33→×1.0），性价比不足，降级。
+- **A 路线（wire 减负）最终判定**：①纯读类（12 万次）——JHD flip 已覆盖（本地字段）；②parse_url 缓存——同批判别回退（无收益略负）；③canvas_op——必要负载（降级）。**wire 面无可低成本削减的冗余**——三窗定谳（rust 管线成本为必要处理成本）得到攻击面普查的独立印证。
+- **loadMs 收敛的最终路径判定（session 级定谳）**：差距 ~3.3s 的本体 = ①页面 bundle 执行（3MB JS——段级分解 1.6s）②网络（抓取 0.5s+连接空窗 ~2s）③Rust 管线必要成本（html5ever 12%/布局/渲染）。DOM 层与 wire 层均已系统性排除（JHD 三窗 + wire 普查）。**剩余收敛 = 管线级工程（阶段 3：渲染/网络）或产品级接受**——均为用户级决策，非单轮可推进项。
+- **Session 遗产清单（可复用资产）**：测量基建（prof 段级/gc-share/pipeline-share/wire-census/同批还原对照法）、JHD 架构基座（D0-D8+CE/MO，opt-in 可演进）、钉测 15 枚、wire census 攻击面清单、三窗 A/B 纪律模板。
+## 追加：flip 分离后真形态 A/B 窗 2——真 JHD document 劣化 +457ms（远超散布带，初判负收益）（2026-12-25）
+
+- **形态澄清（关键）**：旧三窗「JHD 组」实测为 shim document + JHD 影子开销的**混合形态**（分离前 ZW_JHD=1 时 kernel 先设 document→shim 后装覆盖→页面实际用 shim document 概率高）——**旧三窗数据作废**。分离修复（f3f3c826d）后 `ZW_JHD=1+ZW_JHD_FLIP=1` 才是真 flip 形态（页面 document = JhdDocument）。
+- **分离后窗 2 A/B**（同批交错 4 SHIM + 4 FLIP）：SHIM 中位 **4798ms**（4750-4833）vs FLIP 中位 **5255ms**（4782-5506，8456 离群剔除后）——**Δ+457ms 显著劣化**（远超 ±150ms 散布带）。当前时段整体较三窗基线慢 ~500ms（环境漂移，SHIM 组同步印证——判别有效）。
+- **劣化机理**：真 JHD document 下 bilibili 页面运行于精简行为面——布局读 stub（gBCR 零矩形）触发页面懒加载/布局观察的 fallback 链、D9 长尾 API 缺口的异常开销、行为差异降级链——**JHD 精简面在真实重页上的运行成本超过 wire 消除的节省**（wire 消除省 JS 调用开销 ~几十 ms，行为面缺口成本 ~500ms 量级）。
+- **flip 效应定谳修订**：真 flip 形态**负收益 -457ms**（初判，窗 3 复测待不同时段）。flip 生产决策从「缓行」升级为「否定（有定量负收益）」。
+- **JHD 价值最终重定位（二次修正）**：JHD 微观红利（300x）仅存在于**纯读密集微场景**；真实重页（bilibili 2260 元素+框架）上行为面缺口的运行成本反超。**JHD 作为生产 DOM 的路线在 bilibili 场景定谳为不经济**——保留 opt-in 架构基座（轻页/嵌入式场景资产）。
+- **loadMs 收敛结论维持**：B 归因（rust 管线 70%）+ 本轮（真 flip 负收益）——收敛路径确认 = 阶段 3 管线深化（渲染/网络）或接受现状。用户级决策仍开放。
+## 追加：管线归因精度边界 + 四靶点对照表定稿（拍板决策包）（2026-12-25）
+
+- **归因链结果**（top-200 RVA 符号化，覆盖 1029/2945 native ticks=35%）：wire/bridge（js_dom_bridge 序列化处理）**仅 6 ticks/0.2%**；zero_dom 4.7%；v8 执行 3.4%+Runtime 3.2%+GC 0.8%（GC 否定复确认）；html5ever 0.6%；style 0.8%；paint/layout 各 <0.5%；alloc 0.3%；**(v8/未知) 20.3%**（DbgHelp 就近匹配误差的 rust 符号）；**剩余 65% native ticks 在 top-200 外的长尾 PC**（未识别 rust 长尾——非 wire/非解析/非布局的散布 rust 工作，可能含 StreamSession 流处理/字符串处理/序列化散布）。
+- **靶点判定修正**：①wire 批量组包——**正式关闭**（序列化直击 0.2%，收益上限 <10ms 级；parse_url 缓存同批回退已证同型）；②html5ever 增量解析——直击 0.6% 但 top-1/top-2 单函数为 `HtmlStreamSession::close`（17+12 ticks，流会话收尾面）——**增量/复用候选保留但收益上限 <50ms 级**；③布局/渲染深化——tick 面仅 1.4%（**渲染在独立线程，V8 tick 采不到**——CPU 渲染 730ms 的成本在线程外，此归因法盲区，需进程级 CPU 采样定谳）；④网络空窗——线程外同盲区（seg1 ~2s 连接空窗为非线程证据）。
+- **归因精度边界（诚实声明）**：V8 tick profiler 仅采 isolate 线程——**渲染线程/网络线程的管线成本对此法不可见**（段级分解的 seg1 空窗/渲染帧 730ms 即此类）。rust 内部精确定谳需 PDB 级全量符号化（超单轮）。
+- **四靶点对照表（拍板决策包）**：
+
+| 靶点 | 已知份额（V8 线程内） | 可削减比例 | 工程量 | 判定 |
+|---|---|---|---|---|
+| ①wire 批量组包 | 0.2%（序列化直击） | <10ms 级 | 周 | **关闭** |
+| ②html5ever 增量解析 | 0.6%+StreamSession 面 | <50ms 级 | 周 | 保留（低优先） |
+| ③布局/渲染管线 | V8 线程内 1.4%+**线程外渲染帧 730ms** | 未知（需线程外采样） | 月 | **待拍板** |
+| ④网络空窗/连接 | 线程外（seg1 ~2s 空窗） | 未知（需连接级计时） | 周-月 | **待拍板** |
+
+- **拍板请求（最终）**：③④的线程外成本（渲染帧 730ms+连接空窗 ~2s=段级分解最大两块）需阶段 3 管线工程定谳与收敛——**月级投入决策**。拍板前无自主可推进的收敛项（V8 线程内份额已系统性排尽）。
+## 追加：flip 形态 IPC 帧反序列化崩溃 bug——renderer 断连根因定位（2026-12-25）
+
+- **崩溃证据**（threads4 跑，browser 主进程 stderr）：`[zero-protocol/ipc] frame deserialize failed: Deserialization error: tag for enum is not valid, found 2; len=330192` → `[zero-protocol/renderer-1] ipc reader terminated`——330KB IPC 帧反序列化失败（enum tag=2 无效）→ renderer 与主进程断连。
+- **现象闭环**：窗 2 FLIP 组的 load 后快照 elements=undefined、settle 窗 renderer 进程消失（thread 快照 3 起无 renderer）、FLIP 劣化 +457ms（断连后页面僵尸态运行）——全部由此 IPC 断连解释。
+- **帧来源推断**：330KB 帧（JHD flip 形态、bilibili canvas 动画页）——候选：①canvas op 响应帧（toDataURL/decodeImageBitmap 图片数据 ~330KB 量级吻合）②mutation 批次帧。`DomMutation`（engine）**无 serde derive**（renderer 进程内 Arc 共享不经 IPC）——mutation 帧假设弱化；canvas/图片数据帧假设强化（tag=2 = protocol 侧 enum 序 2 无效——需查 zero-protocol 帧枚举对齐）。
+- **修复方向（下一轮 P0）**：zero-protocol 帧枚举与发送侧序列化对齐（found 2 = 接收端枚举无此变体——**发送/接收两侧 enum 定义漂移**）；复现形态 = ZW_JHD=1+ZW_JHD_FLIP=1 + bilibili（canvas 页）。普通形态（SHIM/影子）无此崩溃（三窗等正常跑）——**flip 专属协议 bug**。
+- **窗 2 数据修订**：FLIP 劣化 +457ms 的主成分 = 断连后页面僵尸态（非 JHD 行为面固有成本）——**JHD 行为面成本的真实量级需在 IPC bug 修复后重测**（当前 -457ms 判定降级为「含断连异常混合态」）。
+## 追加：IPC 崩溃协议定位——bincode 枚举反序列化失败（渲染帧快照内联）+ flip 触发路径（2026-12-25）
+
+- **错误源定位**：`tag for enum is not valid, found 2` = **bincode 枚举反序列化错误**（protocol 基于 bincode 1.x；`IpcMessageKind`/paint snapshot 族枚举）。`frame_shm.rs` 注：**Linux 默认 frame_shm 旁路避免 PipeTransport bincode 内联巨大 rgba Vec——Windows 无旁路**（rgba Vec 内联进 bincode 帧）→ **330KB ≈ 渲染帧快照 RGBA 内联帧**（视口子区域/压缩后量级）。
+- **tag=2 语义**：接收端枚举变体缺失/漂移——发送侧（renderer）产生了 tag=2 的新变体帧，接收侧（browser）枚举无对应。**flip 专属**：SHIM/影子形态三窗无此崩溃——JHD 影子/flip 树触发的新 paint/compositor 帧路径产生该变体（如 JHD 无布局支撑的 fallback paint 帧）。
+- **修复方向**：paint_snapshot/compositor 协议链深挖（renderer→browser 帧枚举两侧对齐；frame_shm Windows 旁路引入为大修候选）——**协议链跨 renderer compositor/browser，需独立轮次**。
+- **JHD 路线影响**：flip 形态（ZW_JHD_FLIP=1）在 canvas/动画重页触发此崩溃——flip 生产化阻塞于此协议 bug；影子形态（ZW_JHD=1 不设 FLIP）**不受影响**（等价抽样六面 PASS 的跑为影子形态）。
+## 追加：IPC 崩溃二级判别定谳——与 JHD/wire 工作全部无关，远端提交潮引入的生产级协议 bug（2026-12-25）
+
+- **二级判别**（kernel 装载跳过：ZW_JHD=1 但 kernel_script 不执行、纯 shim 形态）：**IPC 崩溃仍发生**（tag=2 invalid，len=335394）——一级判别（影子重建跳过仍崩）+ 二级判别（kernel 装载跳过仍崩）双重实证：**崩溃与 JHD kernel/影子树/flip 全部无关**。
+- **bug 性质修订**：**远端提交潮引入的生产级协议 bug**（SHIM 默认形态也崩——非 flip 专属）。时间耦合：崩溃首次见于 threads4 跑（远端 12 提交潮 rebase 后）——嫌疑提交域：orientation-event（da2174317）/shape-detection（eba0bc4b9）/payment-handler（88788705d）/docwfr iframe（2ebffef5c）/webmcp（ca5f32e64）等新 IPC 帧变体——发送侧写入了接收端枚举（bincode `IpcMessageKind` 或嵌套两变体枚举）无对应 tag=2 的变体。
+- **影响面（升级）**：SHIM 默认形态生产路径也崩（bilibili canvas 动画页）——生产级 P0。现象链：330KB 帧（渲染帧快照 RGBA 内联/canvas 数据）反序列化失败 → renderer 断连 → 页面僵尸 + load 后快照死。
+- **前序判读修订**：窗 2 FLIP「-457ms 劣化」判定作废（断连僵尸态混入两态——数据污染）；JHD flip「负收益」结论撤回待修后重测；**JHD 路线的三窗数据（分离前混合形态）同样污染**——JHD 效应待 bug 修复后全量重测。
+- **修复归属**：协议帧 bug 为远端协作线的 P0——建议由引入提交的会话修复（协作者活跃）；我方可协助定位（tag=2 变体对照表可提供）。
+## 追加：线程级 CPU 差分定谳——load 窗 renderer 7.7s 双线程超订 + 协作线移交包（2026-12-25）
+
+- **线程差分**（threads-samples.jsonl，4s 快拍；renderer 在 snap3 后因 IPC 崩溃消失，崩溃前窗为有效数据）：**load 主窗（snap1→2，~4s 墙钟）renderer CPU +7687ms（双线程超订 ~2x）**——tid 21528（主执行线程：V8/JS+wire）+3469ms、tid 17668（第二线程：解析/布局 worker）+921ms，其余碎片 <150ms；browser 侧全程 +109ms（轻）。bootstrap 窗 +1922ms（shim 装载/解析 21528+672/17668+422）。
+- **构成定谳（合并前序排除）**：load 窗 7.7s = tid21528 主执行（页面 JS bundle+wire JS 侧——纯计算基准已证引擎无税，即为**页面 bundle 自身执行+JS 侧 DOM glue**）+ tid17668 第二线程 ~0.9s（html5ever 解析 12%/布局承载——具体角色需线程内采样定谳）+ GC 0.5% + wire rust 0.2%。**rust 管线 70% 的线程级修正**：tick 归属的 rust 70% 含 V8 内嵌 rust 面与 isolate 线程上执行的 rust 函数——线程级看 renderer 确实双线程超订，但**第二线程仅 0.9s**——管线大头的精确落位需 tid 内采样（挂阶段 3 前置）。
+- **协作线移交包（IPC P0 bug）**：症状（tag=2 invalid，330-478KB 帧，renderer ipc reader terminated→页面僵尸+load 后快照死）；触发（bilibili canvas 动画页，SHIM 默认形态也崩——生产 P0）；证据（browser stderr hex dump 256B：浮点 RGBA 模式帧）；嫌疑提交域（orientation-event da2174317/shape-detection eba0bc4b9/payment-handler 88788705d/docwfr 2ebffef5c/webmcp ca5f32e64）；判别记录（一级/二级判别，kernel/影子/flip 全排除）。**移交归引入提交会话修复**（帧变体语义在协作线；我方暂停避免撞车）。
+- **A/B 纪律修订**：bug 修复前所有 bilibili A/B 数据含断连污染（多窗基线 4040-4118 也受染）——**bug 修复前的 loadMs 对照全部降级为参考值**。后续 A/B 恢复条件：协作线修复合并后复跑。
+## 追加：IPC 崩溃最终定位——帧撕裂假说（latest-wins 批帧交错）+ 修复归属定稿（2026-12-25）
+
+- **帧身份破译**：330-478KB 崩溃帧 hex 头 `13 00 00 00 00 00 00 00` = bincode u64 tag **19 = ViewPainted(Box<PaintSnapshotParams>)**——renderer 发布的**渲染帧快照**（330-478KB ≈ 页面 HTML/图元集合量级 ✓）。载荷内浮点 RGBA 模式（00803f=1.0f/80894400=1136.0f）为 IpcFill/IpcShadow 浮点字段。
+- **错误层级**：外层 tag 19 合法 → 失败在 **PaintSnapshotParams 内部字段反序列化**——「tag for enum is not valid, found 2」= 某嵌套枚举/Option 字段读到 tag=2 越界。**帧撕裂假说**（最强）：renderer publish 的 latest-wins + ImagePayloadBatch「**先于帧发送**」批帧交错——**半帧+新帧拼接错位** → 嵌套枚举 tag 读到错位字节。旁证：崩溃帧大小不稳定（330192/335394/478547）、非确定性触发（canvas 动画页）、S78 历史同病注释「流内混入异质字节」。
+- **触发条件确认（二级判别链）**：ZW_JHD=1（kernel 装载、影子重建跳过）与纯 SHIM 均崩——**与 JHD 无关**；分水岭 = 远端 12 提交潮 rebase（orientation/shape-detection/payment/docwfr/webmcp 等新帧写入面）——**生产 P0，归协作线修复**（帧变体语义在引入会话；我方移交定位包：hex dump/tag 19 ViewPainted/撕裂假说/嫌疑提交清单）。
+- **A 路线（wire 减负）收口（最终）**：①wire 批量——关闭（直击 0.2%）；②parse_url——回退（同批判别）；③canvas_op 4MB——**必要图片字节传输**（decode/toDataURL base64；减负需二进制协议改造，性价比低）。**wire 面无可低成本削减冗余**定谳不变。
+- **loadMs 收敛最终路径（拍板包定稿）**：差距 ~3.3s 本体 = ①页面 bundle 执行（tid21528 主执行线程，load 窗 +3.5s CPU——页面 3MB JS 自身+JS glue）②渲染/合成管线（线程外）③网络连接空窗（线程外 ~2s）。可推进项 = 阶段 3 管线深化（月级）。**JHD 架构基座保留 opt-in**（等价性已证、flip 阻塞于协作线 IPC bug 修复）。

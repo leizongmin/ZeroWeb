@@ -16,7 +16,8 @@ make fetch-wpt-data                        # 首次跑 reftest 前先拉取上�
 make reftest                               # = WPT reftest（release 构建，经 test-guard 包裹）
 make reftest-oracle                        # ZeroWeb 渲染 vs Chromium Oracle 像素一致率（诚实通过率度量）
 make browser                               # 启动浏览器（GPU 模式）
-make browser-cpu                           # CPU + scale 1.0 的 WPT 对齐模式
+make browser-cpu                           # 启动浏览器（CPU 模式，按屏幕缩放比例适配）
+make browser-wpt-parity                    # CPU + scale 1.0 的 WPT 对齐模式
 make product-smoke                         # 产品静态页（welcome.html）vs Chromium Oracle 像素回归门禁
 make product-smoke-legacy                  # HTML 3.2/4 + CSS1/2 静态页（42 个 fixture）vs Chromium Oracle 趋势门禁
 cargo clippy --workspace --all-targets -- -D warnings
@@ -46,6 +47,6 @@ Headless CDP 默认强制认证：未显式传 `--remote-debugging-token` 时，
 
 `ZW_DEVTOOLS_FRONTEND_DIR` provision 的 Chrome stock frontend 页面直连 URL 不携带令牌，在强制令牌下被拒——frontend provision 与强制令牌互斥，headless 当前没有关闭令牌的出口。需要调试时用自管 CDP 客户端连接；恢复 frontend 完整可用需要令牌随 frontend URL 交付的支持，尚未实现。
 
-想先验证最短渲染链路，可以先跑 `webview-demo`；想直接看浏览器壳、多进程和 GPU 路径，就跑 `make browser`。需要 CPU + scale 1.0 的 WPT 对齐模式时使用 `make browser-cpu`。Windows 对应入口见 [Windows 开发环境](windows.md)。
+想先验证最短渲染链路，可以先跑 `webview-demo`；想直接看浏览器壳、多进程和 GPU 路径，就跑 `make browser`。需要 CPU 渲染时跑 `make browser-cpu`，它会按屏幕缩放比例适配；需要 CPU + scale 1.0 的 WPT 对齐模式时使用 `make browser-wpt-parity`。Windows 对应入口见 [Windows 开发环境](windows.md)。
 
 打包成各平台安装包见 [打包与发布](../releases/packaging.md)。

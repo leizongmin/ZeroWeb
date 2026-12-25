@@ -1866,8 +1866,16 @@
       _zwSanBridge.setHtmlUnsafeImpl(sel, handle, str, _rs280);
       return;
     }
+    // 刀k548：rwc 资格面视图同源——宿主 unwrap 目标（shadowrootmode-not-attached
+    // T7「host replaced with its children」形）在视图解析即幻影化（k400/k401
+    // 树构建期路由），宿主不入树＝SR 物化无宿主可挂、shadowrootmode 模板随子代
+    // 重定向升至片段顶层（后续 DPU 面可命中补丁）。非资格面 undefined＝既有
+    // 视图解析字节不变（filter-unwrap 管线照旧）。
+    // https://wicg.github.io/sanitizer-api/#dom-element-sethtmlunsafe
+    var _k548rwcJ = (san && _zwSanRwcEligible(san, str, isShadow))
+      ? _zwSanRwcTargetsJson(san.__zwSanCfg.replaceWithChildrenElements) : undefined;
     var added = (_zwSanBridge && _zwSanBridge.fragmentAddedUnsafe)
-      ? _zwSanBridge.fragmentAddedUnsafe(str, handle) : [];
+      ? _zwSanBridge.fragmentAddedUnsafe(str, handle, undefined, _k548rwcJ) : [];
     // s10k66（刀54）：string-face 传 deferRwc——unwrap 标记保形序列化，写后真树
     // 移位 pass 收口（`_zwSanRwcPostPass` 桥导出，sel/handle 双域）。
     // k398：顶层 owner＝过滤前首子 parentNode（builder body mock；handle 域
@@ -1877,18 +1885,21 @@
     // 刀k547（wptfyi-html）：declarative partial updates sanitizer string 面——
     // filter 后、serialize 前对片段补丁（marker PI 经 filter 判决存活后才可被
     // template[for] 命中＝sanitizer-config not-patched 判据；rwc unwrap 标记随
-    // DPU native 重建 attr 回放保形、写后 rwcPostPass 收口）。scope=片段伪根
-    // （innerHTML-ambiguous 钉面同纪律）；regex 预门零成本快路径。shadowrootmode
-    // 模板不回本域——mock 片段解析不作 SR 物化判决（attach 与否是引擎 parse-time
-    // 规则），补丁会抢在 SR attach 前消费模板（control「shadowrootmode wins」破形），
-    // 保持原文直通引擎 parse-time。
+    // DPU native 重建 attr 回放保形、写后 rwcPostPass 收口）。regex 预门零成本
+    // 快路径。刀k548：shadowrootmode 门撤——视图解析（物化臂）已作出 SR attach
+    // 判决（宿主资格/幻影化），视图内存活模板＝attach 已拒形，恰为 spec
+    // 「falls through to the for steps」面（k547 旧门整域跳过＝T7 unwrap 宿主
+    // 形漏补丁）；attach 成功形模板已随物化消费＝收集器不可见，control
+    // 「shadowrootmode wins」语义不受扰。scope=合成 fragment 父（splice 实
+    // 方法）——顶层面 marker PI 的插入/摘除落本数组（朴素伪根无实方法＝插入
+    // 静默失败，part05 _k547Fr 同机械）。
     // spec: https://github.com/WICG/declarative-partial-updates
+    // https://github.com/whatwg/html/issues/13075
     if (added.length && /<template[^>]*\sfor\s*=/i.test(str)
-        && !/<template[^>]*\ssHadowrootmode/i.test(str)
-        && typeof globalThis.__zwDpuApplyScoped === 'function') {
+        && typeof globalThis.__zwDpuApplySyntheticKids === 'function') {
       try {
-        globalThis.__zwDpuApplyScoped({ nodeType: 11, childNodes: added }, undefined);
-      } catch (_eK547DpuS) {}
+        globalThis.__zwDpuApplySyntheticKids(added);
+      } catch (_eK548DpuS) {}
     }
     var clean = '';
     for (var j = 0; j < added.length; j++) {

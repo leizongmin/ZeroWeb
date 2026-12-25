@@ -1542,11 +1542,64 @@ pub fn register_dom_callbacks(
             if pending_empty {
                 #[cfg(feature = "v8")]
                 {
-                    if let Some(has) =
-                        crate::dom_bindings::with_native_dom(|doc| doc.query_selector(doc.root(), "template").is_some())
-                    {
+                    // 刀k553（wptfyi-html）：shadow 树内 template[for] 存在性——
+                    // light 域查询对 shadow root 子树盲（DPU 收集 walk shadowMode='all'
+                    // 下探面可达，存在性门漏判 '0' 使 walk 从未执行＝template-for-shadow
+                    // 族三页 shadow 内 patch 永不应用）。换 shadow 包含查询
+                    //（light 先查 + 逐 shadow root 子树，复用既有封装面）。
+                    // https://github.com/WICG/declarative-partial-updates
+                    if let Some(has) = crate::dom_bindings::with_native_dom(|doc| {
+                        doc.query_selector_including_shadow("template").is_some()
+                    }) {
                         return if has { "1".to_string() } else { "0".to_string() };
                     }
+                }
+            }
+            String::new()
+        }),
+    );
+
+    // 刀k553：shadow 包含的 template 存在性（三值："1"有/"0"无/""native 缺席回落）
+    //——part15c 收集 fallback 门（`__zw_query_all` light 视图查询盲区）补测面。
+    // 不读 pending（原生源存在性与变更批无关；pending 非空窗内 shim 侧新挂
+    // shadow 未 apply 的窄滞后由逐边界重收集兜底）。
+    sandbox.register_callback(
+        "__zw_has_template_shadow",
+        Box::new(move |_args| {
+            #[cfg(feature = "v8")]
+            {
+                if let Some(has) = crate::dom_bindings::with_native_dom(|doc| {
+                    doc.query_selector_including_shadow("template").is_some()
+                }) {
+                    return if has { "1".to_string() } else { "0".to_string() };
+                }
+            }
+            String::new()
+        }),
+    );
+
+    // 刀k553：shadow root 宿主唯一选择器清单（`\x1f` 分隔）——part15c 收集尾的
+    // shadow 树内 template[for] 直取臂：light 收集域对 shadow 树盲、walk 下探面
+    // 依赖 R2928 惰性镜像触发时序（zz-k553-probe5/6 半镜像实证两态皆漏），而
+    // 页面查询域 host.proxy → shadowRoot → querySelector('template[for]') 全链
+    // 可达（zz-k553-probe7 实证 + scoped 应用 consumed=true）。宿主 light 节点
+    // 用既有唯一选择器生成（歧义回落 nth-child 结构路径，查询域可回查）。
+    // native 绑定缺席返回空串 → shim 跳过本臂零变化。
+    sandbox.register_callback(
+        "__zw_shadow_root_host_sels",
+        Box::new(move |_args| {
+            #[cfg(feature = "v8")]
+            {
+                if let Some(sels) = crate::dom_bindings::with_native_dom(|doc| {
+                    let mut out: Vec<String> = Vec::new();
+                    for (host, _sid) in doc.shadow_root_host_pairs() {
+                        if let Some(sel) = crate::js_dom_bridge::unique_selector_for_node(doc, host) {
+                            out.push(sel);
+                        }
+                    }
+                    out.join("\u{1f}")
+                }) {
+                    return sels;
                 }
             }
             String::new()

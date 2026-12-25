@@ -2138,7 +2138,13 @@
           : space === 'lch' ? [100, 150, 360]
           : space === 'oklab' ? [1, 0.4, 0.4]
           : space === 'oklch' ? [1, 0.4, 360] : [1, 1, 1];
-        var ev = _zwCCEvalRel(sp.chanexpr, kws, chanVals, relScale[i], el);
+        // 刀k38442c：alpha 关键字按 origin alpha 代换（css-color-5 通道表达式
+        // 关键字并集含 alpha——`calc(h / alpha)` 语料锚）。此前第 5 参被 el
+        // 占位（签名 (expr,kws,channels,scale,alphaVal,el)），alpha 永不代换
+        // → _zwCCEval 未知 ident NaN → 整值拒。none 传播同 alpha 槽臂口径。
+        // https://drafts.csswg.org/css-color-5/#relative-colors
+        var ev = _zwCCEvalRel(sp.chanexpr, kws, chanVals, relScale[i],
+          orig.alphaNone ? 0 : orig.alpha, el);
         if (ev !== ev) return null;
         if (legacyRgb && space === 'srgb') ev = ev / 255;
         out.push(ev);
@@ -2487,10 +2493,13 @@
     } catch (_eCV) { return false; }
   };
 
-  // opacity computed：number/%/calc()/min()/max()/clamp() → clamp [0,1]。
+  // opacity computed：number/%/calc()/min()/max()/clamp() → clamp [0,1]；
+  // 'auto' 关键字 → one（css-animations-2 §opacity-auto，普通元素 computed one）。
+  // https://drafts.csswg.org/css-animations-2/#opacity-auto
   globalThis.__zwOpacityComputed = function (raw, elt) {
     var t = _zwCCStripComments(raw).trim();
     if (!t) return '';
+    if (t.toLowerCase() === 'auto') return '1';
     var r = _zwCCEval(t);
     if (r !== r) {
       // k312b：JS 求值 NaN（progress()/lh/rex 等本管线无元素语境的形——
@@ -2685,7 +2694,12 @@
         if (op === '+') kws.push({ text: txt, compound: compound });
         else kws.push({ text: txt, compound: compound, neg: true });
       }
-      if (peek()) return null; // 尾部残token（未闭括号等）
+      // 残 token 终界：')' 为 parseFactor paren 臂递归界（消费权在调用方），
+      // 其余（未闭括号/尾 ',' 等）拒。k38442 修 paren 臂死码——此前
+      // `if (peek())` 恒拒使任何括号组 canon null（anchor
+      // `calc(1 + (sign(20cqw - 10px) * 0.5))` 原文透传）；顶层完整消费校验
+      // 移至 parseExpr 调用尾（p !== toks.length）。
+      if (peek() && peek().t !== ')') return null;
       var hasNumPart = hasNum && (sum !== 0 || kws.length === 0);
       var multi = kws.length + (hasNumPart ? 1 : 0) > 1; // 多项时乘式项括号化
       var outParts = [];
@@ -2704,6 +2718,7 @@
       return head + tr.kws.join(' * ');
     }
     var res = parseExpr();
+    if (res == null || p !== toks.length) return null; // 顶层残 token（未闭括号/尾 ')'）
     return res;
   }
 
@@ -2764,7 +2779,7 @@
   // corpus 'color(from color(xyz ...) xyz x y z)' → 'xyz-d65 x y z' 锚）、
   // alpha-part 前导点数字补 0（'.25'→'0.25'、'.20'→'0.20' 保原位数字——
   // Chrome 声明面仅补前导零不重排尾零）；其余槽保形。
-  function _zwCCDeclRestCanon(fn, rest, originKept) {
+  function _zwCCDeclRestCanon(fn, rest) {
     var norm = _zwCCDeclRestNorm(rest);
     // 顶层 '/' 拆通道区与 alpha 区。
     var depth = 0, slashAt = -1;
@@ -2803,11 +2818,16 @@
     }
     var chanOut = out.join(' ');
     if (alpha == null) return chanOut;
-    // alpha-part 前导点补 0（'.25'→'0.25' 保原位数字）——语料行为表：rgb
-    // 恒补（keyword 与 srgb origin 双锚）；hwb/lab 仅 origin 恰保原样时补
-    //（origin 变形则保）；hsl/lch/oklab 恒保；oklch/color 无语料锚随族保形。
-    // 其余 token（关键字 alpha/none/百分比/calc）一律保形。
-    var dot = fn === 'rgb' || ((fn === 'hwb' || fn === 'lab') && originKept);
+    // alpha-part 前导点补 0（'.25'→'0.25' 保原位数字）——rgb 恒补（fill 判据
+    // 与输入文本无关＝echo 不动点，keyword 与 srgb origin 双锚）。hwb/lab 不补
+    //（刀k38442c 改）：原 originKept 表（corpus fuzzy 期望串文本逆推）非
+    // echo 契约——fill 判据依赖 origin 原文 identity 时 echo 非不动点（首设
+    // origin 变形保 '.2'、回设 origin 恒等补 '0.2'，roundtrip 严格相等断言
+    // 必败——k38442c 读臂 RCS 门移除读面 fill 后暴露）；hwb/lab dot 案全为
+    // fuzzy（数值比较）锚，strict 约束仅 roundtrip 稳定性与 strict 保形案。
+    // hsl/lch/oklab/oklch/color 恒保；其余 token（关键字 alpha/none/百分比/
+    // calc）一律保形。
+    var dot = fn === 'rgb';
     var am = dot ? /^([-+]?)\.(\d+)$/.exec(alpha) : null;
     return chanOut + ' / ' + (am ? am[1] + '0.' + am[2] : alpha);
   }
@@ -3115,12 +3135,7 @@
     }
     var oc = _zwCCDeclColorCanonic(rel.origin);
     if (oc === null) return null;
-    // origin 规范化是否变形（≠原文）：hwb/lab 的 rest alpha 前导点补 0 仅在
-    // origin 恰保原样时发生（'hwb(from rebeccapurple / .2)'→0.2 补、
-    // 'hwb(from rgb(...) / .2)' 保、'lab(from lab(25 20 50) / .35)' 补、
-    // 'lab(from lab(... / 40%) / .35)' 保——语料行为表，无规范统一规则）。
-    var originKept = oc.s != null && oc.s === _zwCCStripComments(rel.origin).trim();
-    return fnFold + '(from ' + (oc.raw ? oc.raw : oc.s) + ' ' + _zwCCDeclRestCanon(fnFold, rel.rest, originKept) + ')';
+    return fnFold + '(from ' + (oc.raw ? oc.raw : oc.s) + ' ' + _zwCCDeclRestCanon(fnFold, rel.rest) + ')';
   }
 
   // color-mix 声明面（css-color-5：可选 in 子句 + n≥1 个 [色 [权重]] 参）。
@@ -3419,6 +3434,20 @@
         out = _zwCCDeclMix(t);
       } else if (fnL === 'contrast-color') {
         out = _zwCCDeclContrast(t);
+        // 刀k38442：合法形接 calc 槽声明面规范形（_zwCCDeclCalcCanon 单源——
+        // `calc(1 + 1 / 1)` 常数折叠 `calc(2)`、乘法 §10.9 canonical 数前重排
+        // `(sign(...) * 0.5)` → `(0.5 * sign(...))`、α 前导点补 0）。
+        // contrast-color-function-calc-container / color-valid-contrast-color
+        // 语料锚；此前 overlay 仅校验保原串、canon 只挂 Typed-OM
+        // _zwCCDeclColorCanonic 面。canon null（嵌套参/非 color() 严格形/none
+        // α 等未建模面）保基座透传原文 echo——与 _zwCCDeclColorCanonic raw
+        // 口径同形；拒收面（空参/双参/数值参）在 _zwCCDeclContrast null 先行
+        // 返回，不受本臂影响。
+        // https://drafts.csswg.org/css-values-4/#serialize-a-math-function
+        if (out === undefined) {
+          var _ctC = _zwCCDeclContrastCanon(t);
+          if (_ctC != null) out = _ctC;
+        }
       } else if (fnL === 'alpha') {
         out = _zwCCDeclAlpha(t);
       } else if (fnL === 'color-layers') {

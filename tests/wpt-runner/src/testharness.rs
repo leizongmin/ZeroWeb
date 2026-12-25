@@ -3487,7 +3487,7 @@ fn run_corpus_subdirs(
 /// 只取 enforce 面 `Content-Security-Policy:`（RO 面引擎无 violation 事件
 /// 通道，挂账不动）；键精确全键匹配（大小写不敏感，不吞 `-Report-Only`
 /// 前缀碰撞）；无 sidecar / 无 enforce 政策 → 原文零变化。
-fn inject_csp_sidecar_meta(root: &Path, page_relative: &str, source: &str) -> String {
+pub(crate) fn inject_csp_sidecar_meta(root: &Path, page_relative: &str, source: &str) -> String {
     // 刀㊻（wptfyi-dom s10k47）：`.sub.headers` 变体回退——reporting-check-report
     // Window 两页上游 sidecar 命名 `{page}.sub.headers`（`{page}.headers` 无
     // 文件）；模板值（`{{$id:uuid()}}`）随原文保留，键解析与非 CSP 键跳过
@@ -3743,6 +3743,53 @@ fn inject_server_timing_bootstrap(root: &Path, page_relative: &str, source: &str
         }
     }
     source.to_string()
+}
+
+/// 刀cspreport（wptfyi-network blob-url 继承族）：`<page>.headers`/`.sub.headers`
+/// sidecar 的 `Set-Cookie:` → head 内 bootstrap `<script>` 注入——每条
+/// `document.cookie = '<原属性串>'`（shim in-JS jar 真语义：part06 主文档
+/// getter/setter 走 RFC6265bis jar，path/domain/过期全活——checkReport 的
+/// reportID 读取与断言内 cookie 删除都走同一 jar 面）。runner 无响应头投递、
+/// 顶层主文档 jar 恒空（Set-Cookie 通道缺席），CSP reporting 页
+/// checkReport.sub.js cookie 分支（reportID=="" → document.cookie 取 report
+/// id）断言链根因面。`{{$id:uuid()}}` → `{{$id}}` 归一——同 sidecar CSP
+/// report-uri reportID 引用形字面同串，wptserve 每请求 $id 绑定的 runner 静态
+/// 等价。仅 `content-security-policy/` 前缀页生效
+///（inject_server_timing_bootstrap 同款套件门——全局开启放大其他套件账面）；
+/// 无 Set-Cookie sidecar 页原文零变化。
+fn inject_sidecar_cookie_bootstrap(root: &Path, page_relative: &str, source: &str) -> String {
+    if !page_relative.starts_with("content-security-policy/") {
+        return source.to_string();
+    }
+    let sidecar = match read_corpus_to_string(root.join(format!("{page_relative}.headers"))) {
+        Ok(text) => text,
+        Err(_) => match read_corpus_to_string(root.join(format!("{page_relative}.sub.headers"))) {
+            Ok(text) => text,
+            Err(_) => return source.to_string(),
+        },
+    };
+    let mut statements = String::new();
+    for line in sidecar.lines() {
+        let Some((key, value)) = line.split_once(':') else {
+            continue;
+        };
+        if !key.trim().eq_ignore_ascii_case("set-cookie") {
+            continue;
+        }
+        // 全属性串原样入 jar（shim setter 解析 path/domain/expiry——RFC6265bis
+        // 真 Path 属性语义，default-path 兜底在 setter）；$id 归一（语义注记见上）。
+        let pair = value.trim().replace("{{$id:uuid()}}", "{{$id}}");
+        if pair.contains('=') {
+            // JS 串字面转义：反斜杠先于 `<`（`<` 自带反斜杠，序反即二次转义）。
+            let safe = pair.replace('\\', "\\\\").replace('<', "\\u003c");
+            statements.push_str(&format!("document.cookie = '{safe}';\n"));
+        }
+    }
+    if statements.is_empty() {
+        return source.to_string();
+    }
+    let bootstrap = format!("<script>try {{\n{statements}}} catch (e) {{}}</script>\n");
+    insert_after_head_open(source, &bootstrap)
 }
 
 /// `<page>.headers` sidecar 的 `Referrer-Policy:` → head 内 `<meta name="referrer">`
@@ -4353,9 +4400,45 @@ pub fn run_content_security_policy_cases(
         &["html"],
         filter,
         security_case_skipped,
-        Some(inject_csp_sidecar_meta_gen_http_rp),
+        Some(|root: &Path, page_relative: &str, source: &str| {
+            // 刀cspreport（wptfyi-network blob-url 继承族）三叠注入：①页体
+            // `{{$id:uuid()}}` → `{{$id}}` 归一——页体定义形与 sidecar/CSP 引用形
+            // 字面同串（runner 无 wptserve 每请求 $id 绑定通道，全链字面一致即
+            // 管道自洽；全语料 token 均单定义多引用形、归一零语义损失，清单见
+            // inject_sidecar_cookie_bootstrap 注）；②CSP sidecar meta 转注入
+            //（inject_csp_sidecar_meta_gen_http_rp 原面）；③Set-Cookie cookie
+            // bootstrap（checkReport cookie 分支消费面，语义注记见
+            // inject_sidecar_cookie_bootstrap）。
+            let normalized = source.replace("{{$id:uuid()}}", "{{$id}}");
+            let with_meta = inject_csp_sidecar_meta_gen_http_rp(root, page_relative, &normalized);
+            // 刀cspreport②：blob/data-scheme 四页 sidecar CSP→主窗 meta 转注入——
+            // 四页 CSP 只在 .sub.headers（页面无 meta CSP，runner 无响应头投递，
+            // 上方 gen/top.http-rp 收窄面不含 inheritance/），主窗政策槽空 →
+            // blob/data 载荷继承快照（part01 _zwLoadIframeEntry 继承源序③宿主
+            // doc 槽）空 → 内联门放行 → SPV/PUT 零到达（probe1 探针定谳：
+            // RETRIEVE hit=false 且无 PUT 行——非时序，投递链断）。四页脚本全带
+            // nonce='abc'（sidecar `script-src 'nonce-abc'` 合法面），meta 执法
+            // 形与 gen/top.http-rp 收窄面同形；`{{$id}}` 字面随页级替换补齐
+            // host/ports token、report-uri 与 cookie 值全链同串自洽
+            //（inject_csp_sidecar_meta 值原样保留）。
+            let with_local = if CSP_LOCAL_SCHEME_INHERITANCE_PAGES.contains(&page_relative) {
+                inject_csp_sidecar_meta(root, page_relative, &with_meta)
+            } else {
+                with_meta
+            };
+            inject_sidecar_cookie_bootstrap(root, page_relative, &with_local)
+        }),
     )
 }
+
+/// 刀cspreport：blob/data-scheme 政策继承四页清单（sidecar CSP→主窗 meta 转
+/// 注入面，见 run_content_security_policy_cases 组合闭包注）。
+const CSP_LOCAL_SCHEME_INHERITANCE_PAGES: [&str; 4] = [
+    "content-security-policy/inheritance/unsandboxed-blob-scheme.html",
+    "content-security-policy/inheritance/sandboxed-blob-scheme.html",
+    "content-security-policy/inheritance/unsandboxed-data-scheme.html",
+    "content-security-policy/inheritance/sandboxed-data-scheme.html",
+];
 
 /// Run the pinned upstream Mixed Content window subset
 /// （security-hardening goal M1 / DC-1）。filter 按路径子串过滤。
@@ -5755,6 +5838,20 @@ fn metadata_case_uses_ported_origin(case_name: &str) -> bool {
     case_name.starts_with("fetch/metadata/") && case_name.contains(".https.")
 }
 
+/// Worklets `.https.` 页锚端口化 wpt.test:8444——页 origin 与 get_host_info
+/// HTTPS_ORIGIN / HTTPS_REMOTE_ORIGIN 的 {{ports[https][0]}} 替换值（8444）同口，
+/// 同源 credentials → cookie 附加与 cross-origin CORS 判据才成立。
+fn worklets_case_uses_ported_origin(case_name: &str) -> bool {
+    case_name.starts_with("worklets/")
+}
+
+/// WebMCP `.https.` 页锚端口化 wpt.test:8444——页 origin 与
+/// get_host_info().HTTPS_ORIGIN / HTTPS_REMOTE_ORIGIN 的 {{ports[https][0]}}
+/// 替换值（8444）同口，exposedTo window.open/跨源曝光判据才成立。
+fn webmcp_case_uses_ported_origin(case_name: &str) -> bool {
+    case_name.starts_with("webmcp/")
+}
+
 /// 刀105（wptfyi-html Origin.from）：html/browsers/origin/api 页锚 http :8000——
 /// 上游 wptserve 形态下页面 origin 与 get_host_info().ORIGIN（http://{{host}}:
 /// {{ports[http][0]}} 替换值 http://wpt.test:8000）全等；runner 默认锚
@@ -5826,6 +5923,7 @@ fn navigator_secure_context_case_uses_http_page(case_name: &str) -> bool {
         || case_name == "notifications/permissions-non-secure.html"
         || case_name == "notifications/constructor-non-secure.html"
         || case_name == "speech-api/SpeechRecognition-non-secure-context.http.html"
+        || case_name == "push-api/window-pushManager-non-secure-context.http.html"
         || case_name == "web-nfc/nfc_insecure_context.html"
 }
 
@@ -6322,6 +6420,9 @@ pub(crate) struct CorpusRunOptions {
     pub(crate) inject_sidecar: Option<fn(&Path, &str, &str) -> String>,
     /// 可选 `.any.js` / `.window.js` JS 源前置脚本（HTML 走 inject_sidecar）。
     pub(crate) inject_js_prelude: Option<&'static str>,
+    /// 可选变体过滤谓词（如 compute-pressure 仅跑 window variant，跳过依赖
+    /// RemoteContext HTTP dispatcher 的 dedicated_worker 变体）。
+    pub(crate) variant_skipped: Option<fn(&str) -> bool>,
 }
 
 pub(crate) fn run_any_js_corpus_subdirs_with_helpers_variants(
@@ -6393,6 +6494,9 @@ pub(crate) fn run_any_js_corpus_subdirs_with_helpers_variants(
             // navigation-compat S4K：variant-meta 展开（expand_variants 且 html 形态）。
             let variants = if options.expand_variants && is_html {
                 case_variants(&source)
+                    .into_iter()
+                    .filter(|variant| !options.variant_skipped.is_some_and(|skip| skip(variant)))
+                    .collect()
             } else {
                 Vec::new()
             };
@@ -6413,6 +6517,9 @@ pub(crate) fn run_any_js_corpus_subdirs_with_helpers_variants(
                         == crate::testharness_workers::AnyJsLane::Window;
                 let any_variants = if options.any_js_variants {
                     case_meta_variants(&source)
+                        .into_iter()
+                        .filter(|variant| !options.variant_skipped.is_some_and(|skip| skip(variant)))
+                        .collect()
                 } else {
                     Vec::new()
                 };
@@ -7602,7 +7709,19 @@ pub(crate) fn any_js_window_wrapper(path: &str, support: &[(&str, &str)], case_s
         ""
     };
     let case_escaped = case_source.replace("</script", "<\\/script");
-    script_tags.push_str(&format!("<script>// source: {path}\n{case_escaped}</script>"));
+    // WPT `// META: global=window-module`（push-api 等）——模块脚本页，正文须以
+    // `<script type="module">` 执行才支持 import/export（相对 import 按页面 URL 解析）。
+    let module_attr = if crate::testharness_workers::wpt_meta_globals(&case_source)
+        .iter()
+        .any(|global| global == "window-module")
+    {
+        " type=\"module\""
+    } else {
+        ""
+    };
+    script_tags.push_str(&format!(
+        "<script{module_attr}>// source: {path}\n{case_escaped}</script>"
+    ));
     format!(
         "<!doctype html><meta charset=\"utf-8\">{timeout_meta}\
          <script src=\"/resources/testharness.js\"></script>\
@@ -7765,7 +7884,9 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
     // wptfyi-network DC-2 分片一：gen 生成簇页锚端口化 wpt.test:8444（谓词注释见
     // security_gen_case_uses_ported_origin——'self' 策略与 same-origin 子资源
     // {{ports[https][0]}} 替换值同口）。
-    let page_authority = if navigation_case_uses_ported_origin(case_name) {
+    let page_authority = if worklets_case_uses_ported_origin(case_name) || webmcp_case_uses_ported_origin(case_name) {
+        "wpt.test:8444"
+    } else if navigation_case_uses_ported_origin(case_name) {
         "wpt.test:9443"
     } else if navigator_protocol_case_uses_ported_origin(case_name) {
         // 刀k294：protocol.https.html 端口化（谓词注释见
@@ -10354,7 +10475,12 @@ fn service_worker_fixture_path(src: &str) -> Result<(&str, &str), String> {
             .find('/')
             .ok_or_else(|| format!("Service Worker script URL has no path: {src}"))?;
         let authority = &after_scheme[..path_index];
-        if scheme != "https" || !matches!(authority, "wpt.test" | "www1.wpt.test" | "www1.wpt.test:8444") {
+        if scheme != "https"
+            || !matches!(
+                authority,
+                "wpt.test" | "wpt.test:8444" | "www1.wpt.test" | "www1.wpt.test:8444"
+            )
+        {
             return Err(format!(
                 "external Service Worker fixture origin is not available: {src}"
             ));
@@ -11236,6 +11362,17 @@ fn wpt_data_service_worker_script_fetcher(
         }
         let body = {
             headers.push(("Content-Type".into(), "application/javascript".into()));
+            if let Ok(header_source) = std::fs::read_to_string(root.join(format!("{clean}.headers"))) {
+                for line in header_source.lines() {
+                    let trimmed = line.trim();
+                    if trimmed.is_empty() || trimmed.starts_with('#') {
+                        continue;
+                    }
+                    if let Some((name, value)) = trimmed.split_once(':') {
+                        headers.push((name.trim().to_string(), apply_wpt_substitutions(value.trim())));
+                    }
+                }
+            }
             let bytes = std::fs::read(root.join(clean))
                 .map_err(|error| format!("Service Worker fixture fetch failed: {clean} ({error})"))?;
             let source = String::from_utf8(bytes)
@@ -11478,6 +11615,13 @@ fn wpt_data_fetch_handler_with_stash(
     // handler per-case 构建、案内键自清、跨案零泄漏，同 metadata_stash 先例；
     // 端点臂语义注记见 testharness_py_routes::range_endpoints）。
     let range_stash: crate::testharness_py_routes::RangeStash = std::sync::Arc::default();
+    // 刀cspreport（wptfyi-network）：CSP 违规 report 端点族案级 stash（reportID
+    // uuid 键 → csp-report JSON 体列表；put append / retrieve take）。投递臂 =
+    // shim SPV 派发点 __zw_fetch POST（report-uri 通道），retrieve 臂 =
+    // checkReport XHR——两臂同 Arc。per-case 构建、案内键自清、跨案零泄漏，
+    // 同 metadata_stash 先例；端点臂语义注记见
+    // testharness_py_routes::csp_report。
+    let report_stash: crate::testharness_py_routes::CspReportStash = std::sync::Arc::default();
     // http-cache goal M1-b：案级 HTTP 缓存（DC-3 单实现——直接复用 zero-net
     // HttpCache，与浏览器通道同一缓存语义层；包裹器见 wpt_cache_py_wrapped_handler）。
     let case_cache = std::sync::Arc::new(std::sync::Mutex::new(zero_net::HttpCache::new()));
@@ -11508,6 +11652,7 @@ fn wpt_data_fetch_handler_with_stash(
         secfeat_stash,
         metadata_stash,
         range_stash,
+        report_stash,
         case_cache: std::sync::Arc::clone(&case_cache),
     });
     let base: zero_engine::fetch_bridge::FetchHandler =
@@ -15206,6 +15351,9 @@ fn unsupported_testdriver_dependencies(source: &str) -> Vec<String> {
             && name != "update_virtual_sensor"
             && name != "remove_virtual_sensor"
             && name != "get_virtual_sensor_information"
+            && name != "create_virtual_pressure_source"
+            && name != "update_virtual_pressure_source"
+            && name != "remove_virtual_pressure_source"
             && !dependencies.contains(&name)
         {
             dependencies.push(name);
@@ -17739,6 +17887,19 @@ const TESTDRIVER_STUB: &str = r#"<script>
       } catch (e) {
         return Promise.reject(e);
       }
+    },
+    // W3C Compute Pressure testdriver hooks (https://w3c.github.io/compute-pressure/#automation)
+    create_virtual_pressure_source: function(sourceType, metadata) {
+      if (!globalThis.__zwVirtualPressure) return Promise.reject(new Error('virtual pressure unsupported'));
+      return globalThis.__zwVirtualPressure.create(sourceType, metadata);
+    },
+    update_virtual_pressure_source: function(sourceType, sample, ownContributionEstimate) {
+      if (!globalThis.__zwVirtualPressure) return Promise.reject(new Error('virtual pressure unsupported'));
+      return globalThis.__zwVirtualPressure.update(sourceType, sample, ownContributionEstimate);
+    },
+    remove_virtual_pressure_source: function(sourceType) {
+      if (!globalThis.__zwVirtualPressure) return Promise.reject(new Error('virtual pressure unsupported'));
+      return globalThis.__zwVirtualPressure.remove(sourceType);
     },
     // W3C Generic Sensor API virtual sensor driver hooks (https://w3c.github.io/sensors/#automation)
     create_virtual_sensor: function(sensorType, sensorParams) {

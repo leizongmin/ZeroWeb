@@ -709,6 +709,15 @@ pub trait ServiceWorkerRuntimeHost: Send {
         request: ServiceWorkerFetchRequest,
         clients_claim_allowed: bool,
     ) -> Result<(), ServiceWorkerManagerError>;
+    /// Dispatch one push event into a live runtime.
+    fn dispatch_push(&mut self, registration_id: u64, data: Option<Vec<u8>>) -> Result<(), ServiceWorkerManagerError>;
+    /// Dispatch one Background Fetch event into a live runtime.
+    fn dispatch_background_fetch(
+        &mut self,
+        registration_id: u64,
+        event_type: &str,
+        payload_json: &str,
+    ) -> Result<(), ServiceWorkerManagerError>;
     /// Forward one page-side fetch body cancel/abort to the runtime.
     ///
     /// Default no-op: hosts whose transport cannot reach the runtime after
@@ -923,6 +932,32 @@ impl ServiceWorkerRuntimeHost for LocalServiceWorkerHost {
             .ok_or(ServiceWorkerManagerError::UnknownRegistration(registration_id))?;
         runtime
             .dispatch_fetch_with_claim_allowed(event_id, request, clients_claim_allowed)
+            .map_err(|error| ServiceWorkerManagerError::Runtime(error.to_string()))
+    }
+
+    fn dispatch_push(&mut self, registration_id: u64, data: Option<Vec<u8>>) -> Result<(), ServiceWorkerManagerError> {
+        let runtime = self
+            .runtimes
+            .get_mut(&registration_id)
+            .ok_or(ServiceWorkerManagerError::UnknownRegistration(registration_id))?;
+        let encoded = data.map(|bytes| bytes.iter().map(u8::to_string).collect::<Vec<_>>().join(","));
+        runtime
+            .dispatch_push(encoded)
+            .map_err(|error| ServiceWorkerManagerError::Runtime(error.to_string()))
+    }
+
+    fn dispatch_background_fetch(
+        &mut self,
+        registration_id: u64,
+        event_type: &str,
+        payload_json: &str,
+    ) -> Result<(), ServiceWorkerManagerError> {
+        let runtime = self
+            .runtimes
+            .get_mut(&registration_id)
+            .ok_or(ServiceWorkerManagerError::UnknownRegistration(registration_id))?;
+        runtime
+            .dispatch_background_fetch(event_type, payload_json)
             .map_err(|error| ServiceWorkerManagerError::Runtime(error.to_string()))
     }
 
@@ -2616,6 +2651,76 @@ impl ServiceWorkerManager {
             }
         }
         result
+    }
+
+    /// Dispatch one push event to the active worker registered for `scope_url`.
+    ///
+    /// Returns the target registration id when an active worker accepted the
+    /// event, or `None` when no active worker matches that exact scope.
+    pub fn dispatch_push(
+        &mut self,
+        scope_url: &str,
+        data: Option<Vec<u8>>,
+    ) -> Result<Option<u64>, ServiceWorkerManagerError> {
+        let scope = url::Url::parse(scope_url)
+            .map_err(|_| ServiceWorkerManagerError::InvalidInput("Service Worker push scope is invalid".into()))?;
+        if !matches!(scope.scheme(), "http" | "https") || !scope.username().is_empty() || scope.password().is_some() {
+            return Err(ServiceWorkerManagerError::InvalidInput(
+                "Service Worker push scope is invalid".into(),
+            ));
+        }
+        let origin = scope.origin().ascii_serialization();
+        let key = ServiceWorkerRegistrationKey::new(&origin, scope.as_str())?;
+        let Some(active_id) = self.slots.get(&key).and_then(|slot| slot.active) else {
+            return Ok(None);
+        };
+        let Some(registration) = self.registry.get(active_id) else {
+            return Ok(None);
+        };
+        if !matches!(
+            registration.state,
+            ServiceWorkerState::Activating | ServiceWorkerState::Activated
+        ) {
+            return Ok(None);
+        }
+        self.sync_runtime_registration_peers(active_id)?;
+        self.host.dispatch_push(active_id, data)?;
+        Ok(Some(active_id))
+    }
+
+    /// Dispatch one Background Fetch event to the active worker registered for `scope_url`.
+    pub fn dispatch_background_fetch(
+        &mut self,
+        scope_url: &str,
+        event_type: &str,
+        payload_json: &str,
+    ) -> Result<Option<u64>, ServiceWorkerManagerError> {
+        let scope = url::Url::parse(scope_url).map_err(|_| {
+            ServiceWorkerManagerError::InvalidInput("Service Worker background fetch scope is invalid".into())
+        })?;
+        if !matches!(scope.scheme(), "http" | "https") || !scope.username().is_empty() || scope.password().is_some() {
+            return Err(ServiceWorkerManagerError::InvalidInput(
+                "Service Worker background fetch scope is invalid".into(),
+            ));
+        }
+        let origin = scope.origin().ascii_serialization();
+        let key = ServiceWorkerRegistrationKey::new(&origin, scope.as_str())?;
+        let Some(active_id) = self.slots.get(&key).and_then(|slot| slot.active) else {
+            return Ok(None);
+        };
+        let Some(registration) = self.registry.get(active_id) else {
+            return Ok(None);
+        };
+        if !matches!(
+            registration.state,
+            ServiceWorkerState::Activating | ServiceWorkerState::Activated
+        ) {
+            return Ok(None);
+        }
+        self.sync_runtime_registration_peers(active_id)?;
+        self.host
+            .dispatch_background_fetch(active_id, event_type, payload_json)?;
+        Ok(Some(active_id))
     }
 
     /// Queue a controlled fetch event on the active worker with the longest matching scope.

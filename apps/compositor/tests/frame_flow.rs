@@ -595,6 +595,9 @@ fn compositor_gpu_blur_shadow_falls_back_to_cpu() {
         offset_y: 0.0,
         blur_radius: 3.0,
         spread_radius: 0.0,
+        inset: false,
+        clip: None,
+        clip_out: None,
     }];
     assert_eq!(submit_frame(&mut transport, 1, 9, 3, 1, snapshot), (9, 3, 1));
     let frame = get_frame(&mut transport, 2, 9, 3, 1);
@@ -903,11 +906,14 @@ fn compositor_ui_frame_round_trips() {
     assert_eq!(&ui.rgba[..4], &[255, 0, 0, 255]);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn get_present_frame(
     transport: &mut impl IpcChannel,
     request_id: u64,
     width: u32,
     height: u32,
+    page_x: u32,
+    page_y: u32,
     page_surface_id: u64,
     ui_surface_id: u64,
 ) -> FrameData {
@@ -917,6 +923,8 @@ fn get_present_frame(
             kind: IpcMessageKind::GetCompositorPresentFrame {
                 width,
                 height,
+                page_x,
+                page_y,
                 page_surface_id,
                 ui_surface_id,
             },
@@ -1008,12 +1016,74 @@ fn compositor_present_composites_page_and_ui() {
     let ack: IpcMessage = transport.recv().expect("ui frame ack");
     assert!(matches!(ack.kind, IpcMessageKind::Ok));
 
-    let present = get_present_frame(&mut transport, 4, w, h, page_surface, ui_surface);
+    let present = get_present_frame(&mut transport, 4, w, h, 0, 0, page_surface, ui_surface);
     assert_eq!((present.width, present.height), (w, h));
     // 左上：蓝 page + 50% 红 UI → (128, 0, 127)
     assert_eq!(&present.rgba[..4], &[128, 0, 127, 255]);
     // 右上：纯蓝 page
     assert_eq!(&present.rgba[4..8], &[0, 0, 255, 255]);
+}
+
+/// 页面 surface 必须贴到内容区原点，而不是覆盖窗口左上角（侧栏/顶栏下方）。
+#[test]
+fn compositor_present_places_page_at_content_origin() {
+    let (mut transport, _comp) = spawn_compositor();
+    let page_surface = 43u64;
+    let ui_surface = u64::MAX;
+
+    assert_eq!(
+        submit_frame(
+            &mut transport,
+            1,
+            page_surface,
+            1,
+            1,
+            make_frame(2, 2, [0, 0, 255, 255])
+        ),
+        (page_surface, 1, 1)
+    );
+
+    transport
+        .send(IpcMessage {
+            id: 2,
+            kind: IpcMessageKind::CompositorRegisterUiSurface(zero_protocol::CompositorUiSurfaceInfo {
+                surface_id: ui_surface,
+                width: 4,
+                height: 4,
+            }),
+        })
+        .expect("register ui");
+    let ack: IpcMessage = transport.recv().expect("register ack");
+    assert!(matches!(ack.kind, IpcMessageKind::Ok));
+
+    transport
+        .send(IpcMessage {
+            id: 3,
+            kind: IpcMessageKind::CompositorUiFrame {
+                surface_id: ui_surface,
+                width: 4,
+                height: 4,
+                rgba: vec![0u8; 4 * 4 * 4],
+                shm_name: None,
+            },
+        })
+        .expect("ui frame");
+    let ack: IpcMessage = transport.recv().expect("ui frame ack");
+    assert!(matches!(ack.kind, IpcMessageKind::Ok));
+
+    let present = get_present_frame(&mut transport, 4, 4, 4, 1, 2, page_surface, ui_surface);
+    let pixel = |x: usize, y: usize| {
+        let i = (y * 4 + x) * 4;
+        [
+            present.rgba[i],
+            present.rgba[i + 1],
+            present.rgba[i + 2],
+            present.rgba[i + 3],
+        ]
+    };
+    assert_eq!(pixel(0, 0), [255, 255, 255, 255], "页面区外应保留白底");
+    assert_eq!(pixel(1, 2), [0, 0, 255, 255], "页面位图应落在 content origin");
+    assert_eq!(pixel(2, 3), [0, 0, 255, 255]);
 }
 
 /// 对照组：`ZW_COMPOSITOR_SCROLL_TRANSFORM=0` 时 present 帧不烘焙，页面像素保持原样。
@@ -1090,7 +1160,7 @@ fn compositor_present_scroll_transform_disabled_keeps_pixels() {
         .expect("set scroll");
     let _: IpcMessage = transport.recv().expect("scroll ack");
 
-    let present = get_present_frame(&mut transport, 5, w, h, page_surface, ui_surface);
+    let present = get_present_frame(&mut transport, 5, w, h, 0, 0, page_surface, ui_surface);
     // 未烘焙：全部像素保持提交时的纯红
     assert_eq!(&present.rgba[..4], &[255, 0, 0, 255]);
     assert_eq!(&present.rgba[4..8], &[255, 0, 0, 255]);
@@ -1199,6 +1269,8 @@ fn compositor_window_surface_registers_and_present_is_authoritative() {
             kind: IpcMessageKind::GetCompositorPresentFrame {
                 width: 2,
                 height: 2,
+                page_x: 0,
+                page_y: 0,
                 page_surface_id: page_surface,
                 ui_surface_id: ui_surface,
             },

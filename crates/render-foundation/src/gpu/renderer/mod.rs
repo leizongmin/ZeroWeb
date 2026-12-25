@@ -147,6 +147,29 @@ pub(crate) mod atlas_trace {
 /// 通过全局互斥锁序列化创建过程来解决。
 static GPU_CREATE_MUTEX: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// 平台默认 wgpu 后端 — Windows 仅 DX12，其余平台 `all()`。
+///
+/// #342：`Backends::all()` 在 Windows 上会初始化 Vulkan 并枚举显卡驱动；缺陷驱动
+/// （如 Intel igvk64.dll 31.0.101.2125）在枚举阶段即段错误击穿进程，调用方无从
+/// 捕获或降级。DX12 是 Windows 10+ 的稳定默认；Linux 依赖 `all()` 下的 Vulkan
+/// lavapipe 软件 fallback（headless 测试确定性），macOS 走 Metal，均不收敛。
+fn default_backends() -> wgpu::Backends {
+    #[cfg(target_os = "windows")]
+    {
+        wgpu::Backends::DX12
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        wgpu::Backends::all()
+    }
+}
+
+/// instance 后端选择 — `WGPU_BACKEND` 环境变量优先（wgpu `Backends::from_env`，
+/// 可写 `vulkan`/`dx12`/`gl` 等显式覆盖平台默认），未设置时用 [`default_backends`]。
+fn selected_backends() -> wgpu::Backends {
+    wgpu::Backends::from_env().unwrap_or_else(default_backends)
+}
+
 /// 渲染场景中的 glyph 文本参数
 #[derive(Debug, Clone)]
 pub struct GlyphDraw {
@@ -374,7 +397,7 @@ impl GpuRenderer {
         let _guard = GPU_CREATE_MUTEX.lock().unwrap();
         let create_t0 = std::time::Instant::now();
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::all(),
+            backends: selected_backends(),
             flags: wgpu::InstanceFlags::empty(),
             memory_budget_thresholds: Default::default(),
             backend_options: Default::default(),
@@ -405,6 +428,14 @@ impl GpuRenderer {
         })
         .ok_or("无法获取 wgpu 适配器（软件 fallback 与真实 GPU 均不可用）")?;
         gpu_create_stage_trace("adapter", adapter_t);
+
+        let adapter_info = adapter.get_info();
+        tracing::info!(
+            "GPU adapter: {} (backend: {:?}, driver: {})",
+            adapter_info.name,
+            adapter_info.backend,
+            adapter_info.driver
+        );
 
         let device_t = std::time::Instant::now();
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
@@ -437,7 +468,7 @@ impl GpuRenderer {
         let _guard = GPU_CREATE_MUTEX.lock().unwrap();
         let display = window.clone();
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::all(),
+            backends: selected_backends(),
             flags: wgpu::InstanceFlags::empty(),
             memory_budget_thresholds: Default::default(),
             backend_options: Default::default(),
@@ -455,6 +486,14 @@ impl GpuRenderer {
             apply_limit_buckets: false,
         }))
         .map_err(|e| format!("无法获取支持表面的 wgpu 适配器: {e}"))?;
+
+        let adapter_info = adapter.get_info();
+        tracing::info!(
+            "GPU adapter: {} (backend: {:?}, driver: {})",
+            adapter_info.name,
+            adapter_info.backend,
+            adapter_info.driver
+        );
 
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("ZeroWeb GPU Device"),
@@ -1159,6 +1198,9 @@ impl GpuRenderer {
         // R3287：主 pass 前 clear 主帧（白）+ blur 阴影合成（alpha 混合到白底）。
         // 主 pass 随后 load 绘制——背景覆盖阴影（CSS：box-shadow 在背景之下）。
         // 须在 uniform_bg 借用前执行（&mut self）。
+        // draw_order 非空时阴影按 op 位置交错合成（见主 pass 循环），这里只准备
+        // 离屏纹理与起始 clear，不提前把阴影压到所有背景之下。
+        let has_draw_order = !primitives.draw_order.is_empty();
         let blur_shadows: Vec<&crate::primitive::ShadowPrimitive> = primitives
             .shadows
             .iter()
@@ -1167,11 +1209,14 @@ impl GpuRenderer {
         let inset_shadows: Vec<&crate::primitive::ShadowPrimitive> =
             primitives.shadows.iter().filter(|s| s.inset).collect();
         if !blur_shadows.is_empty() {
-            self.preprocess_blur_shadows(&mut encoder, &target, width, height, scale, &blur_shadows);
+            self.ensure_shadow_textures(width, height);
+        }
+        if !has_draw_order && !blur_shadows.is_empty() {
+            self.preprocess_blur_shadows(&mut encoder, &target, width, height, scale, &blur_shadows, true);
         } else if !inset_shadows.is_empty() {
             self.preprocess_inset_shadows(&mut encoder, &target, width, height, scale, &inset_shadows);
         } else {
-            // 无 blur 阴影：仍 clear 主帧（主 pass 改 load 的统一起点）
+            // 无 blur 阴影或 draw_order 路径：clear 主帧（主 pass 改 load 的统一起点）
             let mut clear_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("Clear Pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
@@ -1372,6 +1417,55 @@ impl GpuRenderer {
                     match seg {
                         Seg::Main(ops) => {
                             for (tag, indices) in segment_batches(&ops) {
+                                let has_blur_shadow = tag == 0
+                                    && indices.iter().any(|&i| {
+                                        primitives
+                                            .shadows
+                                            .get(i)
+                                            .is_some_and(|s| s.blur_radius > 0.0 && !s.inset)
+                                    });
+                                if has_blur_shadow {
+                                    // 硬边阴影仍按当前 pass 绘制；blur 阴影须在 op 位置
+                                    // 合成（前面已绘制祖先背景，不能在 pass 开始前垫底被盖住）。
+                                    draw_batch(&mut pass, 0, &indices);
+                                    let blur_refs: Vec<&crate::primitive::ShadowPrimitive> = indices
+                                        .iter()
+                                        .filter_map(|&i| primitives.shadows.get(i))
+                                        .filter(|s| s.blur_radius > 0.0 && !s.inset)
+                                        .collect();
+                                    drop(pass);
+                                    let finished = encoder.finish();
+                                    queue.submit(std::iter::once(finished));
+                                    encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                                        label: Some("Full Scene Shadow Resume Encoder"),
+                                    });
+                                    self.preprocess_blur_shadows(
+                                        &mut encoder,
+                                        &target,
+                                        width,
+                                        height,
+                                        scale,
+                                        &blur_refs,
+                                        false,
+                                    );
+                                    pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                                        label: Some("Full Scene Pass"),
+                                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                                            view: target.view(),
+                                            depth_slice: None,
+                                            resolve_target: None,
+                                            ops: wgpu::Operations {
+                                                load: wgpu::LoadOp::Load,
+                                                store: wgpu::StoreOp::Store,
+                                            },
+                                        })],
+                                        depth_stencil_attachment: None,
+                                        timestamp_writes: None,
+                                        occlusion_query_set: None,
+                                        multiview_mask: None,
+                                    });
+                                    continue;
+                                }
                                 draw_batch(&mut pass, tag, &indices);
                             }
                         }
@@ -3445,16 +3539,17 @@ impl GpuRenderer {
 
     /// 预处理 blur 阴影：clear 主帧（白）→ 画阴影矩形到离屏 → 区域 blur → alpha 混合
     /// blit 回主帧。主 pass 随后 load 绘制背景（阴影在底层，背景覆盖其上——CSS 语义）。
+    #[allow(clippy::too_many_arguments)]
     fn preprocess_blur_shadows(
-        &mut self,
+        &self,
         _encoder: &mut wgpu::CommandEncoder,
         target: &RenderTarget,
         width: u32,
         height: u32,
         scale: f32,
         shadows: &[&crate::primitive::ShadowPrimitive],
+        clear_target: bool,
     ) {
-        self.ensure_shadow_textures(width, height);
         let Some(shadow_tex) = self.offscreen_shadow_texture.as_ref() else {
             return;
         };
@@ -3466,7 +3561,9 @@ impl GpuRenderer {
 
         // 1. 主帧 clear 白（阴影在底层）——独立 encoder 立即提交（R3254-G2：blit 也
         //    独立提交，若 clear 延迟在主 encoder，后提交的 clear 白会覆盖 blit 结果）。
-        {
+        //    draw_order 交错绘制路径由主 encoder 负责起始 clear，阴影只在 op 位置
+        //    合成（不能清掉前面已绘制的背景）。
+        if clear_target {
             let mut clear_encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("Shadow Clear Encoder"),
             });

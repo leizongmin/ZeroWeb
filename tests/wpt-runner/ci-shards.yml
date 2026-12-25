@@ -760,6 +760,78 @@ shards:
     fetch: "fetch-wpt-shape-detection"
     fetch_scripts: ""
     time_limit: 900
+  # 2026-12-25：W3C Compute Pressure Level 1（compute-pressure/ 语料；
+  # PressureObserver / PressureRecord + testdriver 虚拟压力源）。
+  - name: compute-pressure
+    suites: "compute-pressure"
+    fetch: "fetch-wpt-compute-pressure"
+    fetch_scripts: ""
+    time_limit: 900
+  # 2026-12-25：Device Orientation and Motion（orientation-event/ 语料；
+  # DeviceMotionEvent / DeviceOrientationEvent + 虚拟传感器事件桥）。
+  - name: orientation-event
+    suites: "orientation-event"
+    fetch: "fetch-wpt-orientation-event"
+    fetch_scripts: ""
+    time_limit: 900
+  # 2026-12-25：WICG Content Index API（content-index/ 语料；
+  # ContentIndex / ServiceWorkerRegistration.index）。
+  - name: content-index
+    suites: "content-index"
+    fetch: "fetch-wpt-content-index"
+    fetch_scripts: ""
+    time_limit: 900
+  # 2026-12-25：WICG File System Access API（file-system-access/ 语料；
+  # show*Picker 参数校验 + FileSystemHandle 权限查询扩展）。
+  - name: file-system-access
+    suites: "file-system-access"
+    fetch: "fetch-wpt-file-system-access"
+    fetch_scripts: ""
+    time_limit: 900
+  # 2026-12-25：W3C Presentation API（presentation-api/ 语料；
+  # PresentationRequest 校验 + Navigator.presentation + sandbox allow-presentation）。
+  - name: presentation-api
+    suites: "presentation-api"
+    fetch: "fetch-wpt-presentation-api"
+    fetch_scripts: ""
+    time_limit: 900
+  # 2026-12-25：Web-based Payment Handler API（web-based-payment-handler/ 语料；
+  # PaymentManager + ServiceWorkerGlobalScope 支付事件/构造器）。
+  - name: web-based-payment-handler
+    suites: "web-based-payment-handler"
+    fetch: "fetch-wpt-web-based-payment-handler"
+    fetch_scripts: ""
+    time_limit: 900
+  # 2026-12-25：W3C Push API（push-api/ 语料，18 文件；PushManager / PushSubscription /
+  # Service Worker PushEvent 与通知权限面）。
+  - name: push-api
+    suites: "push-api"
+    fetch: "fetch-wpt-push-api"
+    fetch_scripts: ""
+    time_limit: 900
+  # 2026-12-25：WICG Background Fetch API（background-fetch/ 语料；BackgroundFetchManager /
+  # BackgroundFetchRegistration / BackgroundFetchRecord 与 Service Worker 事件）。
+  - name: background-fetch
+    suites: "background-fetch"
+    fetch: "fetch-wpt-background-fetch"
+    fetch_scripts: ""
+    time_limit: 900
+  # 2026-12-25：W3C Worklets（worklets/ 22 文件；CSS.animation/layout/paintWorklet +
+  # OfflineAudioContext.audioWorklet 的 addModule/credentials/CSP/referrer/SW 拦截）。
+  - name: worklets
+    suites: "worklets"
+    fetch: "fetch-wpt-worklets"
+    fetch_scripts: ""
+    time_limit: 900
+  # 2026-12-25：W3C WebMCP（webmcp/ 语料；ModelContext / Tool / 事件 / declarative 工具）。
+  # case_timeout 40：exposedTo 跨源用例含 4s step_timeout×2 串行（整文件约 30s），
+  # 12/20s 仍会截断合法慢测；失控用例仍由 case_timeout 与 time_limit 900 兜底。
+  - name: webmcp
+    suites: "webmcp"
+    fetch: "fetch-wpt-webmcp"
+    fetch_scripts: ""
+    time_limit: 900
+    case_timeout: 40
   # 2026-12-24：W3C WebVTT（webvtt/ API/解析 74 测试页，251 子测分母）。
   - name: webvtt
     suites: "webvtt"
@@ -803,13 +875,13 @@ shards:
     fetch_scripts: ""
     filter: "scroll-timelines/|view-timelines/"
     result_tag: timelines
+    time_limit: 1800
   # 2026-12-24：W3C WebXR Device API（webxr/ 184 文件，1,371 子测分母；navigator.xr +
   # WebXR Testing API 虚拟设备，纯 JS shim）。
   - name: webxr
     suites: "webxr"
     fetch: "fetch-wpt-webxr"
     fetch_scripts: ""
-    time_limit: 1800
     time_limit: 1800
     job_timeout: 300
     script_timeout: 600000

@@ -18,8 +18,8 @@ use zero_protocol::CompositorUiSurfaceInfo;
 use zero_protocol::IpcChannel;
 #[cfg(target_os = "android")]
 use zero_protocol::message::{
-    FetchParams, FetchResponseParams, FramePublishMode, IpcColorScheme, ImageDecodeParams, ImeEventParams,
-    ImeEventType, IpcMessage, IpcMessageKind, KeyboardEventParams, KeyboardEventType, LoadHtmlParams,
+    FetchParams, FetchResponseParams, FramePublishMode, ImageDecodeParams, ImeEventParams, ImeEventType,
+    IpcColorScheme, IpcMessage, IpcMessageKind, KeyboardEventParams, KeyboardEventType, LoadHtmlParams,
     MouseEventParams, MouseEventType, NavigateParams, ScrollEventParams, SetColorSchemeParams, SetViewportParams,
     TabNavigateRequestParams,
 };
@@ -293,10 +293,7 @@ pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeGoForward(_env:
 
 /// Reports whether the active tab can go back in its navigation history (R4a).
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeCanGoBack(
-    _env: JNIEnv,
-    _class: JClass,
-) -> jboolean {
+pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeCanGoBack(_env: JNIEnv, _class: JClass) -> jboolean {
     facade::can_go_back().map_or(JNI_FALSE, |can| if can { JNI_TRUE } else { JNI_FALSE })
 }
 

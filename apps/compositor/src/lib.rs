@@ -1334,6 +1334,8 @@ pub fn run_role<C: IpcChannel>(transport: &mut C) {
             IpcMessageKind::GetCompositorPresentFrame {
                 width,
                 height,
+                page_x,
+                page_y,
                 page_surface_id,
                 ui_surface_id,
             } => {
@@ -1346,7 +1348,8 @@ pub fn run_role<C: IpcChannel>(transport: &mut C) {
                     .map(|ui| (ui.width, ui.height, ui.rgba.clone()));
                 let (out_w, out_h, rgba, shm_name, gpu_image) = match (page_pixels, ui_pixels) {
                     (Some((pw, ph, page)), Some((uw, uh, ui))) if !page.is_empty() && !ui.is_empty() => {
-                        let composed = present::composite_present_frame(width, height, &page, pw, ph, &ui, uw, uh);
+                        let composed =
+                            present::composite_present_frame(width, height, &page, pw, ph, page_x, page_y, &ui, uw, uh);
                         let delivery = zero_protocol::deliver_compositor_frame_pixels(
                             page_surface_id,
                             0,

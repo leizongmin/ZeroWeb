@@ -2473,6 +2473,25 @@ fn color_computed_to_css(c: &ColorValue, element_color: &ColorValue) -> String {
             let pcts: Vec<Option<f64>> = spec.sides.iter().map(|s| s.percentage).collect();
             color_srgb_form_to_css(crate::mix_srgb_f64(&colors, &pcts))
         }
+        // 刀k38440：color-mix(in lch) host 通道 computed 保自形（css-color-5
+        // §color-mix：mix 输出插值空间函数形，Chromium computed 口径
+        // `lch(L C H / A)`）。作者样式表声明对 computed-color shim 不可见，仅本
+        // 臂可及（driving: nested-color-mix-with-currentcolor——child inherit
+        // 未解析 Mix 按自身 currentColor 重解析后两侧全黑 → `lch(0 0 none)`）。
+        // 插值核 [`crate::mix_lch_f64`]（L/C alpha 预乘、无彩色 hue 功耗 none、
+        // none carry + 位置权重顺序折返，与 shim `_zwCCResolveMix` 同规）。
+        // 其余插值空间（oklch/lab/oklab/xyz/srgb-linear/hsl）host 形式缺口挂账。
+        // <https://drafts.csswg.org/css-color-5/#color-mix>
+        ColorValue::Mix(spec) if spec.space == ColorMixSpace::Lch => {
+            let colors: Vec<zero_render_foundation::color::Color> = spec
+                .sides
+                .iter()
+                .map(|s| crate::resolve_color_current(&s.color, element_color))
+                .collect();
+            let pcts: Vec<Option<f64>> = spec.sides.iter().map(|s| s.percentage).collect();
+            let (l, c, h, alpha) = crate::mix_lch_f64(&colors, &pcts, spec.hue);
+            lch_form_to_css(l, c, h, alpha)
+        }
         ColorValue::RelativeColor(spec) if spec.func == RelativeColorFunc::Rgb => {
             let origin = crate::resolve_color_current(&spec.origin, element_color);
             color_srgb_form_to_css(crate::resolve_relative_color_rgb_f64(spec, origin))
@@ -2530,6 +2549,49 @@ fn color_srgb_form_to_css(m: [f64; 4]) -> String {
     }
     s.push(')');
     s
+}
+
+/// color-mix(in lch) 插值产物 → `lch(L C H[ / A])` computed 形（css-color-4
+/// §serializing-lab-lch 现代语法 + Chromium computed 口径，刀k38440；与
+/// computed-color shim `_zwCCSerialLab`/`_zwCCAlphaStr` 同规）：三通道 8 位有效
+/// 数字去尾零（镜像 shim `_zwCCNum`，与既有 [`format_num`] 6 位口径不同——
+/// lab 族 computed 断言面 8 位 round-trip 锚）、hue None 保形 `none`（无彩色
+/// 侧功耗规则，[`crate::mix_lch_f64`]）、alpha ≥1 省略 / ≤0 `0` / 其余 8 位。
+/// driving: nested-color-mix-with-currentcolor（host 通道）。
+/// <https://drafts.csswg.org/css-color-4/#serializing-lab-lch>
+fn lch_form_to_css(l: f64, c: f64, h: Option<f64>, alpha: f64) -> String {
+    let hue = h.map_or_else(|| "none".to_string(), format_num_8sig);
+    let mut s = format!("lch({} {} {}", format_num_8sig(l), format_num_8sig(c), hue);
+    if alpha >= 1.0 {
+        s.push(')');
+    } else if alpha <= 0.0 {
+        s.push_str(" / 0)");
+    } else {
+        s.push_str(&format!(" / {})", format_num_8sig(alpha)));
+    }
+    s
+}
+
+/// 8 位有效数字去尾零（css-color-4 number serialization；镜像 shim `_zwCCNum`
+/// `toPrecision(8)`——`0.1`→`0.1`、`100`→`100`、`25`→`25`）。与 [`format_num`]
+/// 的 6 位口径（css-values-4 number serialization，长度族）分治：lab 族
+/// computed 断言面按 8 位 round-trip 锚。调用域 L/C/hue/alpha 均 |v|<1e8，
+/// 无科学计数到达路径（同 [`format_num`] 大数量级口径 FIXME 挂账）。
+pub(crate) fn format_num_8sig(v: f64) -> String {
+    if v == 0.0 {
+        return "0".to_string();
+    }
+    let decimals = (7 - v.abs().log10().floor() as i32).max(0);
+    let f = 10f64.powi(decimals);
+    let r = (v * f).round() / f;
+    if r == r.trunc() {
+        return format!("{}", r as i64);
+    }
+    let d = (7 - r.abs().log10().floor() as i32).max(0) as usize;
+    format!("{:.*}", d, r)
+        .trim_end_matches('0')
+        .trim_end_matches('.')
+        .to_string()
 }
 
 /// caret-color：CSS UI 光标颜色（auto | <color>）。Auto→auto（CSS UI 4 初值，Chromium 返 auto）；
@@ -9311,5 +9373,63 @@ mod k38351_keyword_extras_gcs_tests {
         // 插值写达 rgba() 计算串往返（tick 通道 apply→读点恒等零漂移）。
         assert!(apply_property_value(&mut st, "stroke-color", "rgba(0, 128, 0, 0.3)"));
         assert_eq!(serialize_computed_property(&st, "stroke-color"), "rgba(0, 128, 0, 0.3)");
+    }
+}
+
+#[cfg(test)]
+mod k38440_mix_lch_host_tests {
+    //! 刀k38440：color-mix(in lch) host 通道 computed 保自形钉测（Chromium
+    //! oracle 锚）。作者样式表声明对 computed-color shim 不可见，仅 host 臂
+    //! `color_computed_to_css` 可及（driving: nested-color-mix-with-currentcolor）。
+
+    use super::color_computed_to_css;
+    use zero_css_parser::values::{ColorValue, parse_color};
+
+    const BLACK: ColorValue = ColorValue::Rgba(0, 0, 0, 255);
+
+    fn mix_css(decl: &str) -> String {
+        let parsed = parse_color(decl).expect("mix 声明应可解析");
+        color_computed_to_css(&parsed, &BLACK)
+    }
+
+    #[test]
+    fn nested_currentcolor_resolves_black_hue_none() {
+        // 语料 driving 行：parent bg=color-mix(in lch, color-mix(in lch, black,
+        // currentColor), black)、child inherit + color:black——未解析 Mix 各侧
+        // 按元素色（black）重解析后两侧全黑 → `lch(0 0 none)`（hue 全 none）。
+        let parsed = parse_color("color-mix(in lch, color-mix(in lch, black, currentColor), black)").unwrap();
+        assert_eq!(color_computed_to_css(&parsed, &BLACK), "lch(0 0 none)");
+    }
+
+    #[test]
+    fn achromatic_half_fold_matches_corpus() {
+        // 语料锚：mix(in lch, lab(50 0 0), black) → 'lch(25 0 none)'（无彩色
+        // 侧 hue 功耗置 none）。
+        assert_eq!(mix_css("color-mix(in lch, lab(50 0 0), black)"), "lch(25 0 none)");
+    }
+
+    #[test]
+    fn red_black_keeps_hue_with_8sig_channels() {
+        // mix(in lch, red, black)：red LCH 对半（L≈27.15/C≈53.45/h≈40.86），
+        // hue 非功耗保留 8 位数字形、alpha=1 省略。
+        let out = mix_css("color-mix(in lch, red, black)");
+        assert!(out.starts_with("lch("), "自形输出实得 {out}");
+        assert!(!out.contains("none"), "red 侧 hue 非 none 实得 {out}");
+        let body = &out[4..out.len() - 1];
+        let mut chans = body.split(' ');
+        let l: f64 = chans.next().unwrap().parse().unwrap();
+        let c: f64 = chans.next().unwrap().parse().unwrap();
+        let h: f64 = chans.next().unwrap().parse().unwrap();
+        assert!((l - 27.145).abs() < 0.02, "L≈27.15 实得 {l}");
+        assert!((c - 53.45).abs() < 0.05, "C≈53.45 实得 {c}");
+        assert!((h - 40.856).abs() < 0.02, "h≈40.856 实得 {h}");
+        assert!(chans.next().is_none(), "alpha=1 省略 实得 {out}");
+    }
+
+    #[test]
+    fn alpha_half_emitted_in_slash_form() {
+        // mix(in lch, red, rgb(255 0 0 / 50%))：alpha 均权 ≈0.751 → ` / 0.75…`。
+        let out = mix_css("color-mix(in lch, red, rgb(255 0 0 / 50%))");
+        assert!(out.contains(" / "), "alpha<1 括号内斜杠形 实得 {out}");
     }
 }
