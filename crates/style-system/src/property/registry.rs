@@ -290,6 +290,11 @@ impl PropertyRegistry {
             | "timeline-trigger-active-range-end"
             | "timeline-trigger-activation-range-start"
             | "timeline-trigger-activation-range-end" => Some(StringList(vec![])),
+            // css-animations-2 §animation-trigger/§timeline-trigger：列表初值
+            // 依次 none/auto/none/none（列表空 ⇒ gCS 臂回落对应缺省）。
+            "timeline-trigger-name" | "timeline-trigger-source" | "trigger-scope" | "animation-trigger" => {
+                Some(StringList(vec![]))
+            }
 
             // Grid
             "grid-template-columns" | "grid-template-rows" => Some(OptionalString(None)),
@@ -1038,6 +1043,10 @@ impl PropertyRegistry {
             "timeline-trigger-active-range-end",
             "timeline-trigger-activation-range-start",
             "timeline-trigger-activation-range-end",
+            "timeline-trigger-name",
+            "timeline-trigger-source",
+            "trigger-scope",
+            "animation-trigger",
             "grid-column-start",
             "grid-column-end",
             "grid-row-start",

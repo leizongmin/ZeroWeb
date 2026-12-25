@@ -2291,6 +2291,46 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         "animation-range-end" => {
             animation_range_computed_to_css(&style.animation_range_end, AnimationRangeSide::End, font_size_px)
         }
+        "timeline-trigger-active-range-start" => trigger_range_computed_to_css(
+            &style.timeline_trigger_active_range_start,
+            AnimationRangeSide::Start,
+            true,
+            font_size_px,
+        ),
+        "timeline-trigger-active-range-end" => trigger_range_computed_to_css(
+            &style.timeline_trigger_active_range_end,
+            AnimationRangeSide::End,
+            true,
+            font_size_px,
+        ),
+        "timeline-trigger-activation-range-start" => trigger_range_computed_to_css(
+            &style.timeline_trigger_activation_range_start,
+            AnimationRangeSide::Start,
+            false,
+            font_size_px,
+        ),
+        "timeline-trigger-activation-range-end" => trigger_range_computed_to_css(
+            &style.timeline_trigger_activation_range_end,
+            AnimationRangeSide::End,
+            false,
+            font_size_px,
+        ),
+        "timeline-trigger-name" => string_list_to_css(&style.timeline_trigger_name, "none"),
+        "timeline-trigger-source" => string_list_to_css(&style.timeline_trigger_source, "auto"),
+        "trigger-scope" => string_list_to_css(&style.trigger_scope, "none"),
+        "animation-trigger" => string_list_to_css(&style.animation_trigger, "none"),
+        "timeline-trigger-active-range" => trigger_range_computed_shorthand(
+            &style.timeline_trigger_active_range_start,
+            &style.timeline_trigger_active_range_end,
+            true,
+            font_size_px,
+        ),
+        "timeline-trigger-activation-range" => trigger_range_computed_shorthand(
+            &style.timeline_trigger_activation_range_start,
+            &style.timeline_trigger_activation_range_end,
+            false,
+            font_size_px,
+        ),
         // ── transition/animation-timing-function（R2744）── Vec<TimingFunctionValue>，空→ease（初值）。
         "transition-timing-function" => {
             enum_list_to_css(&style.transition_timing_function, "ease", timing_function_to_css)
@@ -2375,6 +2415,53 @@ fn anchor_family_computed_to_css(style: &ComputedStyle, prop: &str) -> String {
 /// 二次命中，如 'calc(10% - 10%)'→'calc(0%)'→'0%'→省）；裸偏移不省
 ///（computed 页证据 '0%' 保留）；不可变换偏移 fail-soft 保原文。
 /// 空槽 → 初值 normal。
+fn trigger_range_computed_shorthand(starts: &[String], ends: &[String], allow_auto: bool, font_size_px: f64) -> String {
+    let default_value = if allow_auto { "auto" } else { "normal" };
+    let start_segs: Vec<String> = if starts.is_empty() {
+        vec![default_value.to_string()]
+    } else if starts.len() == 1 && starts[0] == "auto" {
+        vec!["auto".to_string()]
+    } else {
+        starts
+            .iter()
+            .map(|seg| {
+                animation_range_computed_to_css(std::slice::from_ref(seg), AnimationRangeSide::Start, font_size_px)
+            })
+            .collect()
+    };
+    let end_segs: Vec<String> = if ends.is_empty() {
+        vec![default_value.to_string()]
+    } else if ends.len() == 1 && ends[0] == "auto" {
+        vec!["auto".to_string()]
+    } else {
+        ends.iter()
+            .map(|seg| {
+                animation_range_computed_to_css(std::slice::from_ref(seg), AnimationRangeSide::End, font_size_px)
+            })
+            .collect()
+    };
+    zero_css_parser::values::serialize_trigger_range_shorthand(&start_segs, &end_segs, allow_auto)
+}
+
+fn trigger_range_computed_to_css(
+    segs: &[String],
+    side: AnimationRangeSide,
+    allow_auto: bool,
+    font_size_px: f64,
+) -> String {
+    if segs.is_empty() {
+        return if allow_auto {
+            "auto".to_string()
+        } else {
+            "normal".to_string()
+        };
+    }
+    if segs.len() == 1 && segs[0] == "auto" {
+        return "auto".to_string();
+    }
+    animation_range_computed_to_css(segs, side, font_size_px)
+}
+
 fn animation_range_computed_to_css(segs: &[String], side: AnimationRangeSide, font_size_px: f64) -> String {
     if segs.is_empty() {
         return "normal".to_string();

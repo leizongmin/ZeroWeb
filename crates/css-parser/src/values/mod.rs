@@ -13,6 +13,7 @@ pub mod color_math;
 pub mod dashed_function;
 pub mod named_colors;
 pub mod parse_animation_range;
+pub mod parse_animation_trigger;
 pub mod parse_basic_shape;
 pub mod parse_extended;
 pub mod parse_extended_border;
@@ -55,6 +56,10 @@ pub use parse_animation_range::{
     fold_animation_range_specified, fold_trigger_range_specified, parse_animation_range_shorthand,
     parse_animation_range_side, parse_trigger_range_segments, parse_trigger_range_shorthand, range_offset_elides,
     serialize_animation_range_shorthand, serialize_trigger_range_shorthand,
+};
+pub use parse_animation_trigger::{
+    parse_animation_trigger_list, parse_timeline_trigger_name_list, parse_timeline_trigger_source_list,
+    parse_trigger_scope_list,
 };
 pub use parse_extended::*;
 pub use parse_extended_border::*;

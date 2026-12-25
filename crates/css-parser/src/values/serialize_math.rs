@@ -1310,6 +1310,16 @@ pub fn fold_decl_specified(prop: &str, value: &str) -> Option<String> {
             super::parse_animation_range::AnimationRangeSide::End,
             false,
         ),
+        "timeline-trigger-name" => {
+            super::parse_animation_trigger::parse_timeline_trigger_name_list(v).map(|items| items.join(", "))
+        }
+        "timeline-trigger-source" => {
+            super::parse_animation_trigger::parse_timeline_trigger_source_list(v).map(|items| items.join(", "))
+        }
+        "trigger-scope" => super::parse_animation_trigger::parse_trigger_scope_list(v).map(|items| items.join(", ")),
+        "animation-trigger" => {
+            super::parse_animation_trigger::parse_animation_trigger_list(v).map(|items| items.join(", "))
+        }
         // css-transitions-1 transition 族声明值 canonical（刀 U：timing 步进
         // 缺省省略 + step-* 关键字展开、property 关键字归一小写——css-transitions
         // parsing valid 语料钉面）；identity/invalid 形 None 保留原文零漂移。

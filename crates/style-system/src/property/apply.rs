@@ -3899,7 +3899,7 @@ static K382_ALL_WRITEGATE_FACE: [u8; 28] = *b"ZW-K382-ALL-WRITEGATE-ARM-01";
 /// （Cascading 4 §7.3 上下文无关）同样放行——例外：`all` 简写文法单关键字独占
 ///（css-cascade-4 §all），白名单内单源裁决。空值 = 声明移除，恒真。
 pub fn validate_decl_value(property: &str, value: &str) -> bool {
-    const VALIDATED_PROPERTIES: [&str; 169] = [
+    const VALIDATED_PROPERTIES: [&str; 173] = [
         "transform",
         "rotate",
         "scale",
@@ -3998,6 +3998,10 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         "timeline-trigger-activation-range-end",
         "timeline-trigger-active-range",
         "timeline-trigger-activation-range",
+        "timeline-trigger-name",
+        "timeline-trigger-source",
+        "trigger-scope",
+        "animation-trigger",
         // animation-range 简写写面文法门（css-scroll-animations-1
         // §animation-range）：整体单源 [`values::parse_animation_range_shorthand`]
         // 裁决（逗号段列表 + 单段至多两半；start/end longhand 臂同源文法，
@@ -5404,6 +5408,24 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
     // 恒拒，会误拒引擎 store+serialize 路径本已正常的合法值（values corpus v5e
     // progress/calc-mix/random serialize 页 -12 回归根因）。文法断言只对实现面
     // 函数调用生效（引擎实现集见 [`IMPLEMENTED_VALUE_FUNCTIONS`]）。
+    // css-animations-2 §animation-trigger/§timeline-trigger 写面文法门：
+    // 置于未实现函数放行臂之前（rgb()/scroll()/view() 等函数名不在
+    // IMPLEMENTED_VALUE_FUNCTIONS 名单，放行臂会先行误放 invalid 形）。
+    // https://drafts.csswg.org/css-animations-2/#animation-trigger
+    if matches!(
+        prop.as_str(),
+        "timeline-trigger-name" | "timeline-trigger-source" | "trigger-scope" | "animation-trigger"
+    ) {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        return match prop.as_str() {
+            "timeline-trigger-name" => values::parse_timeline_trigger_name_list(v).is_some(),
+            "timeline-trigger-source" => values::parse_timeline_trigger_source_list(v).is_some(),
+            "trigger-scope" => values::parse_trigger_scope_list(v).is_some(),
+            _ => values::parse_animation_trigger_list(v).is_some(),
+        };
+    }
     if value_has_unimplemented_function(v) {
         return true;
     }

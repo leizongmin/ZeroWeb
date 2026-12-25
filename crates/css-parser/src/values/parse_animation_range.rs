@@ -154,7 +154,7 @@ fn parse_single_range_item(seg: &str) -> Option<AnimationRangeItem> {
 
 /// 偏移 canonical 文法裁决 + 串化：裸数补 `px`；calc 形走
 /// [`fold_math_specified`]（Length 槽：percent-first 排序 + 同族折叠保壳）。
-fn canonical_offset(tok: &str) -> Option<String> {
+pub(crate) fn canonical_offset(tok: &str) -> Option<String> {
     if tok.starts_with("calc(") {
         if let Some(folded) = fold_math_specified(tok, MathFoldKind::Length) {
             return Some(folded);
@@ -303,7 +303,7 @@ pub(crate) fn fmt_num(v: f64) -> String {
 }
 
 /// 括号感知空白切分（calc() 内空白不切）。
-fn split_ws_outside_parens(s: &str) -> Vec<&str> {
+pub(crate) fn split_ws_outside_parens(s: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let mut depth = 0i32;
     let mut start = None;

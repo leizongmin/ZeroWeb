@@ -2054,6 +2054,22 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
             style.timeline_trigger_activation_range_end = default_style.timeline_trigger_activation_range_end.clone();
             true
         }
+        "timeline-trigger-name" => {
+            style.timeline_trigger_name = default_style.timeline_trigger_name.clone();
+            true
+        }
+        "timeline-trigger-source" => {
+            style.timeline_trigger_source = default_style.timeline_trigger_source.clone();
+            true
+        }
+        "trigger-scope" => {
+            style.trigger_scope = default_style.trigger_scope.clone();
+            true
+        }
+        "animation-trigger" => {
+            style.animation_trigger = default_style.animation_trigger.clone();
+            true
+        }
         // Scroll Snap
         "scroll-snap-type" => {
             style.scroll_snap_type = default_style.scroll_snap_type;

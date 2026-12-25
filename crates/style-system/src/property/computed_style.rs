@@ -638,6 +638,14 @@ pub struct ComputedStyle {
     pub timeline_trigger_activation_range_start: Vec<String>,
     /// timeline-trigger-activation-range-end 槽。
     pub timeline_trigger_activation_range_end: Vec<String>,
+    /// timeline-trigger-name 属性（css-animations-2 §animation-trigger）。
+    pub timeline_trigger_name: Vec<String>,
+    /// timeline-trigger-source 属性。
+    pub timeline_trigger_source: Vec<String>,
+    /// trigger-scope 属性。
+    pub trigger_scope: Vec<String>,
+    /// animation-trigger 属性。
+    pub animation_trigger: Vec<String>,
 
     // ── Scroll Snap ──
     /// scroll-snap-type 属性。
@@ -1369,7 +1377,11 @@ impl ComputedStyle {
             .saturating_add(vec_strings(&self.timeline_trigger_active_range_start))
             .saturating_add(vec_strings(&self.timeline_trigger_active_range_end))
             .saturating_add(vec_strings(&self.timeline_trigger_activation_range_start))
-            .saturating_add(vec_strings(&self.timeline_trigger_activation_range_end));
+            .saturating_add(vec_strings(&self.timeline_trigger_activation_range_end))
+            .saturating_add(vec_strings(&self.timeline_trigger_name))
+            .saturating_add(vec_strings(&self.timeline_trigger_source))
+            .saturating_add(vec_strings(&self.trigger_scope))
+            .saturating_add(vec_strings(&self.animation_trigger));
         total = total.saturating_add(str_opt(&self.container_name));
         total = total
             .saturating_add(vec_cap(&self.counter_reset))
