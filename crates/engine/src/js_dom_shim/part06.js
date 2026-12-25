@@ -1533,7 +1533,7 @@
         var iframes = globalThis.document.getElementsByTagName('iframe');
         for (var iz = 0; iz < iframes.length; iz++) {
           var frz = iframes[iz];
-          try { if (frz && frz.contentWindow === fw) return false; } catch (_eFz) {}
+          try { if (frz && (frz.contentWindow === fw || frz.contentWindow === _zwIframeShellForWin43(fw))) return false; } catch (_eFz) {}
         }
       } catch (_eFz2) {
         return false;
@@ -18323,6 +18323,14 @@
             if (_k46 && typeof _iframeDocCache !== 'undefined' && _iframeDocCache[_k46]) {
               var _e46 = _iframeDocCache[_k46];
               if (_e46.flags && _e46.flags.aux && _e46.auxStubWin != null) return _e46.auxStubWin;
+              // 刀initdisp face3：非 aux 帧窗 source 回 WindowProxy 壳（与父页
+              // contentWindow 读同一 entry.shell43＝e.source 捕获形身份恒等——
+              // blocked-path-matching test1 悬挂定谳：本道 source 恒 inner win，
+              // face3 壳化后 contentWindow 读到壳＝恒失配页级 Timeout）。entry
+              // 跨导航 retarget 随迁壳（part01 face3）＝跨导航身份稳定；键孤
+              // （cache 无 entry）回 inner win 旧行为零漂移。
+              // https://html.spec.whatwg.org/multipage/nav-history-apis.html#windowproxy
+              return _zwIframeProxy43(_e46);
             }
           } catch (_e46s) {}
           return _w46;

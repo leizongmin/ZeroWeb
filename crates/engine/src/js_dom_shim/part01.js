@@ -6689,12 +6689,86 @@
   }
   function _zwRetargetIframeEntry(previous, entry, key, handle, sel) {
     if (previous && previous !== entry) {
+      // 刀initdisp face3：browsing context 身份跨导航连续——旧 entry 的
+      // WindowProxy 壳随迁（src 重载 _zwLoadIframeEntry 新建 entry 后 retarget
+      // 换映射，旧壳 orphan 即 contentWindow 换形复现；spec WindowProxy 跨导航
+      // 稳定）。原地换 win 的 finish 路径不经此处（同 entry 壳天然连续）。
+      if (previous.shell43 && !entry.shell43) entry.shell43 = previous.shell43;
       var keys = Object.keys(_iframeDocCache);
       for (var i = 0; i < keys.length; i++) {
         if (_iframeDocCache[keys[i]] === previous) _iframeDocCache[keys[i]] = entry;
       }
     }
     _zwRememberIframeEntry(key, handle, sel, entry);
+  }
+  // 刀initdisp face3（wptfyi-network inheritance-from-initiator 簇）：iframe
+  // contentWindow 稳定 WindowProxy 壳——spec contentWindow 返嵌套浏览上下文的
+  // WindowProxy，跨导航身份稳定；此前恒返当前 win 字面量（entry.win 每次导航
+  // 在本 finish 原地换槽），父页持旧引用后子帧 postMessage source（新 win）
+  // 与旧引用恒不等 → message_from(contentWindow) 捕获形恒超时（probe20
+  // win-same=false 实证）。壳按 entry 惰性缓存（entry 对象跨导航原地复用）；
+  // get trap 活读 entry.win，self/window/frames 返壳自身（spec 同返
+  // WindowProxy）。postMessage source 经 part05 活跃帧反查壳（壳缺席回退
+  // inner win 旧行为零漂移）。
+  // https://html.spec.whatwg.org/multipage/nav-history-apis.html#windowproxy
+  function _zwIframeProxy43(entry) {
+    if (entry.shell43) return entry.shell43;
+    var shell = new Proxy(entry.win || {}, {
+      get: function (_t, p) {
+        // 刀initdisp face3：活体 entry 解析——壳闭包持**创建时** entry，retarget
+        // 随迁壳对象后闭包 entry 成死代（E1.win＝初始 about:blank win 恒被服务：
+        // history-iframe 二次 `contentWindow.location = 'about:blank'` 落死代 win
+        // 的 k175 setter，`_cur` 恒 about:blank 触 fragment-only 判同静默吞＝无导航
+        // ＋contentDocument 恒旧文档，img 写进导航前文档无 CSP 继承＝"img loaded"
+        // 直因；探针 K175SET→零 HREFSET 链实锤）。按当前 win 的 439 键现查 cache
+        // 活体 entry；键孤（object 嵌套 win 入 _zwObjectNavCache、卸载后 cache 清）
+        // 回退闭包 entry 旧行为零漂移。
+        var _e43live = entry;
+        try {
+          var _w43q = entry.win;
+          var _k43q = _w43q && _w43q.__zwFrameKey439;
+          if (_k43q && _iframeDocCache[String(_k43q)]) {
+            _e43live = _iframeDocCache[String(_k43q)];
+          }
+        } catch (_e43lv) {}
+        var w = _e43live.win;
+        if (!w) return undefined;
+        if (p === 'self' || p === 'window' || p === 'frames') return shell;
+        return Reflect.get(w, p);
+      },
+      // 刀initdisp face3：写面转发真 win（receiver=w——location setter 等
+      // brand-check 存取器 this 须真窗；history-iframe 八案
+      // `contentWindow.location = url` 经壳赋值 receiver=壳＝Illegal invocation
+      // 全灭判例，套件 8P→0P 回归定谳）。活体 entry 解析同 get trap（死代闭包
+      // 面同一根因）。
+      set: function (_t, p, v) {
+        var _e43live = entry;
+        try {
+          var _w43q = entry.win;
+          var _k43q = _w43q && _w43q.__zwFrameKey439;
+          if (_k43q && _iframeDocCache[String(_k43q)]) {
+            _e43live = _iframeDocCache[String(_k43q)];
+          }
+        } catch (_e43lv2) {}
+        var w = _e43live.win;
+        if (!w) return false;
+        return Reflect.set(w, p, v, w);
+      },
+    });
+    entry.shell43 = shell;
+    return shell;
+  }
+  // 刀initdisp face3：win 反查稳定壳（章窗/焦点锚等 inner win 身份门的壳侧
+  // 对偶；壳未建返 null——调用方保留 inner 比对兜底，object 嵌套 win 无壳）。
+  function _zwIframeShellForWin43(win) {
+    try {
+      var keys43 = Object.keys(_iframeDocCache);
+      for (var i43 = 0; i43 < keys43.length; i43++) {
+        var e43 = _iframeDocCache[keys43[i43]];
+        if (e43 && e43.win === win) return e43.shell43 || null;
+      }
+    } catch (_e43fw) {}
+    return null;
   }
   // navigation-compat M3-S4：iframe 导航序号（父窗 back 的 frame 局部回退目标选取
   // ——最近活动 frame 优先；_zwJointFrameBackTarget 消费）。
