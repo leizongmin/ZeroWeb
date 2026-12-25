@@ -34935,6 +34935,11 @@
     if (globalThis.__zwWebSerialInternal && typeof globalThis.__zwWebSerialInternal.attachWorkerContext === 'function') {
       try { globalThis.__zwWebSerialInternal.attachWorkerContext(wctx, WorkerNavigator); } catch (_eZwWebSerialW) {}
     }
+    // WICG Shape Detection（part65）：worker 面 FaceDetector / BarcodeDetector /
+    // TextDetector 与测试 mock。
+    if (globalThis.__zwShapeDetectionInternal && typeof globalThis.__zwShapeDetectionInternal.attachWorkerContext === 'function') {
+      try { globalThis.__zwShapeDetectionInternal.attachWorkerContext(wctx); } catch (_eZwShapeDetectionW) {}
+    }
     // WICG Prioritized Task Scheduling（https://wicg.github.io/scheduling-apis/）：
     // worker 独立 [Replaceable] scheduler 实例。
     if (typeof globalThis.__zwCreateScheduler === 'function') {

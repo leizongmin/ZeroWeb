@@ -322,6 +322,11 @@ fn animation_easing_to_ipc(value: &TimingFunctionValue) -> AnimationEasing {
         TimingFunctionValue::StepStart => AnimationEasing::StepStart,
         TimingFunctionValue::StepEnd => AnimationEasing::StepEnd,
         TimingFunctionValue::Steps(n, _) => AnimationEasing::Steps((*n).max(1) as u32),
+        // FIXME(协同补全)：css-parser `linear()` stops（Vec<(f64,f64)> 分段插值）在
+        // protocol `AnimationEasing`（Copy 枚举）暂无对应变体——折叠为整体 Linear
+        // 近似（多数 linear() 用法接近线性整体），分段插值精度损失挂账；协议侧
+        // LinearStops 变体 + 合成器消费链由 web-animations 线补齐。
+        TimingFunctionValue::LinearEasing(_) => AnimationEasing::Linear,
     }
 }
 

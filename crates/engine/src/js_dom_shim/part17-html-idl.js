@@ -520,6 +520,10 @@ HTMLVideoElement:"HTMLMediaElement",
       if (promise) return Promise.reject(err2);
       throw err2;
     }
+    // Headless document focus state is always focused; the IDL wrapper must
+    // return true on iframe / cloned documents that lack the own main-document
+    // hasFocus implementation.
+    if (mName === 'hasFocus') return true;
     // 刀k281（autofocus 域）：companion dialog show 路由——window.open 伴生文档
     // 的 innerHTML 系 dialog 无 R5256 own 钩（createElement 产物才挂 own show），
     // show() 此前落本 IDL stub 静默 no-op（probe I2 实证 open=false/post 不迁）。

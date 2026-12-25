@@ -5826,6 +5826,7 @@ fn navigator_secure_context_case_uses_http_page(case_name: &str) -> bool {
         || case_name == "notifications/permissions-non-secure.html"
         || case_name == "notifications/constructor-non-secure.html"
         || case_name == "speech-api/SpeechRecognition-non-secure-context.http.html"
+        || case_name == "web-nfc/nfc_insecure_context.html"
 }
 
 /// WICG WebUSB `insecure-context.any.js`（window + worker 双变体）：上游 plain
