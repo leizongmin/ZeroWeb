@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ZeroBrowser Android · 移动端 UI 设计稿（D 方案 Quiet 视觉语言）</title>
+<style>
+  :root{
+    --studio-bg:#121114; --studio-panel:#1A191D; --studio-line:rgba(255,255,255,.08);
+    --studio-text:#E9E7E3; --studio-muted:#8E8B95; --studio-dim:#5F5C66;
+    --mono:ui-monospace,"Cascadia Code",Consolas,monospace;
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  body{
+    background:var(--studio-bg);color:var(--studio-text);
+    font-family:-apple-system,"SF Pro Text","Segoe UI Variable","Segoe UI","PingFang SC","Microsoft YaHei UI",sans-serif;
+    font-size:14px;line-height:1.65;-webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1240px;margin:0 auto;padding:48px 32px 96px}
+  .eyebrow{font-size:12px;letter-spacing:.14em;color:var(--studio-dim);text-transform:uppercase;margin-bottom:10px}
+  h1{font-size:26px;font-weight:600;letter-spacing:-.01em}
+  .lede{color:var(--studio-muted);max-width:820px;margin-top:10px;font-size:14.5px}
+  .lede b{color:var(--studio-text);font-weight:500}
+  code{font-family:var(--mono);font-size:12px;color:#B9B4AC}
+  section{margin-top:64px}
+  .sec-head{display:flex;align-items:baseline;gap:14px;border-top:1px solid var(--studio-line);padding-top:22px;margin-bottom:6px;flex-wrap:wrap}
+  .sec-head .idx{font-family:var(--mono);font-size:12px;color:var(--studio-dim)}
+  .sec-head h2{font-size:19px;font-weight:600}
+  .sec-head .tag{font-size:11.5px;color:var(--studio-muted);border:1px solid var(--studio-line);border-radius:99px;padding:2px 10px}
+  .sec-lede{color:var(--studio-muted);max-width:860px;font-size:13.5px;margin:8px 0 26px}
+
+  .card{background:var(--studio-panel);border:1px solid var(--studio-line);border-radius:14px;padding:22px;margin-bottom:20px}
+  .card-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;gap:12px;flex-wrap:wrap}
+  .card-head .l{display:flex;align-items:center;gap:10px}
+  .card-head .dot{width:9px;height:9px;border-radius:99px}
+  .card-head h3{font-size:15px;font-weight:600}
+  .card-head .sub{font-size:12.5px;color:var(--studio-muted)}
+  .tgl{display:flex;border:1px solid var(--studio-line);border-radius:8px;overflow:hidden}
+  .tgl button{background:none;border:none;color:var(--studio-muted);font:inherit;font-size:12px;padding:5px 14px;cursor:pointer}
+  .tgl button.on{background:rgba(255,255,255,.09);color:var(--studio-text)}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 16px}
+  .chip{font-size:11.5px;color:#C9C5BD;background:rgba(255,255,255,.05);border:1px solid var(--studio-line);border-radius:99px;padding:3px 11px}
+
+  /* ===== 手机壳 ===== */
+  .phones{display:flex;gap:24px;flex-wrap:wrap}
+  .phone-wrap{display:flex;flex-direction:column;gap:8px}
+  .phone-label{font-size:12px;color:var(--studio-muted);text-align:center}
+  .phone{width:300px;height:640px;border-radius:34px;border:7px solid #2A2930;overflow:hidden;position:relative;
+    box-shadow:0 24px 60px rgba(0,0,0,.5);display:flex;flex-direction:column;
+    font-size:13px;line-height:1.5;transition:background .25s ease-out}
+  .statusbar{height:26px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 14px;font-size:10.5px;font-weight:600}
+  .statusbar .ic{display:flex;gap:4px;align-items:center}
+
+  /* ===== D 方案移动端 token（亮暗成对） ===== */
+  .phone.q{--surf:#F5F4F1;--raised:#FFFFFF;--ink:#1B1A18;--muted:#7A766E;--hover:rgba(27,26,24,.05);
+    --hair:rgba(27,26,24,.09);--secure:#237A3C;--accent:#1B1A18;background:var(--surf);color:var(--ink)}
+  .phone.q[data-theme="dark"]{--surf:#1C1B19;--raised:#272623;--ink:#ECEAE6;--muted:#969289;--hover:rgba(236,234,230,.06);
+    --hair:rgba(236,234,230,.10);--secure:#4C9F6B;--accent:#ECEAE6}
+
+  .ic{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+  .fav{width:16px;height:16px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;
+    font-size:9px;font-weight:600;color:#fff;background:var(--c,#888);flex:none}
+
+  /* --- 浏览页（A：顶地址栏 + 底部条，RFC IF-001） --- */
+  .q .addr-top{flex:none;padding:8px 10px 6px}
+  .q .addr{position:relative;display:flex;align-items:center;gap:8px;height:40px;padding:0 14px;border-radius:99px;
+    background:var(--raised);border:1px solid var(--hair);color:var(--muted);font-size:13px}
+  .q .addr .url{color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .q .addr .lock{color:var(--secure)}
+  .q .addr .act{margin-left:auto;display:inline-flex;gap:10px;color:var(--muted)}
+  .q .viewport{flex:1;background:var(--raised);margin:2px 8px 0;border-radius:14px 14px 0 0;overflow:hidden;min-height:0}
+  .q .viewport .page{padding:22px 20px;font-size:12px;color:var(--page-ink,#26221B);background:var(--page-bg,#fff);min-height:100%}
+  .q[data-theme="dark"] .viewport .page{--page-ink:#ECEAE6;--page-muted:#969289;--page-bg:#272623;color:var(--page-ink)}
+  .q .viewport .kick{font-size:9.5px;letter-spacing:.14em;color:var(--page-muted,#8A8276);margin-bottom:6px;text-transform:uppercase}
+  .q .viewport h3{font-size:16px;font-weight:600;margin-bottom:8px;color:var(--page-ink,#26221B)}
+  .q .viewport p{color:var(--page-muted,#7A766E);line-height:1.65;margin-bottom:8px}
+  .q .bottombar{flex:none;height:56px;display:flex;align-items:stretch;border-top:1px solid var(--hair);padding-bottom:6px}
+  .q .bb{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;color:var(--muted);min-width:48px}
+  .q .bb .n{font-size:9.5px}
+  .q .bb .tabs{display:flex;align-items:center;gap:5px}
+  .q .bb .cnt{min-width:17px;height:17px;border-radius:9px;background:var(--hover);color:var(--ink);
+    display:inline-flex;align-items:center;justify-content:center;font-size:10px;font-weight:600;padding:0 4px}
+  /* Chrome 式标签计数卡：底部条唯一"有数字"的控件，点按进标签概览 */
+  .q .tabcard{min-width:24px;height:19px;border-radius:6px;border:1.7px solid var(--ink);color:var(--ink);
+    display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;padding:0 5px}
+  .q .bb.on{color:var(--ink)}
+  /* 地址栏下缘模拟进度条（加载中 2px 墨色） */
+  .q .progress{position:absolute;left:14px;right:200px;bottom:-1px;height:2px;border-radius:1px;background:var(--accent)}
+
+  /* --- 菜单 bottom sheet --- */
+  .q .sheet-mask{position:absolute;inset:0;background:rgba(12,11,10,.35);display:flex;flex-direction:column;justify-content:flex-end}
+  .q .sheet{background:var(--raised);border-radius:16px 16px 0 0;padding:8px 0 18px;box-shadow:0 -8px 30px rgba(0,0,0,.18);color:var(--ink)}
+  .q .handle{width:36px;height:4px;border-radius:2px;background:var(--hair);margin:6px auto 8px}
+  .q .mi{display:flex;align-items:center;gap:14px;height:48px;padding:0 20px;color:var(--ink);font-size:14px}
+  .q .mi .n{font-size:10px;color:var(--muted);margin-left:auto}
+
+  /* --- 标签概览 --- */
+  .q .ov-top{flex:none;display:flex;align-items:center;gap:10px;height:48px;padding:0 12px}
+  .q .ov-top .t{font-size:15px;font-weight:600;flex:1}
+  .q .ov-grid{flex:1;display:grid;grid-template-columns:1fr 1fr;gap:10px;padding:4px 10px;overflow:hidden;align-content:start}
+  .q .tcard{background:var(--raised);border:1px solid var(--hair);border-radius:12px;overflow:hidden;position:relative}
+  .q .tcard .thumb{height:86px;background:var(--surf);border-bottom:1px solid var(--hair);position:relative;padding:8px 8px 0}
+  .q .tcard .thumb .mini{height:9px;border-radius:5px;background:var(--raised);border:1px solid var(--hair);margin-bottom:6px}
+  .q .tcard .thumb .ln{height:5px;border-radius:3px;background:var(--hover);margin-bottom:4px}
+  .q .tcard .thumb .ln.w70{width:70%}.q .tcard .thumb .ln.w50{width:50%}
+  .q .tcard .meta{padding:8px 10px 10px}
+  .q .tcard .tt{font-size:12px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .q .tcard .uu{font-size:10.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+  .q .tcard .x{position:absolute;top:6px;right:6px;width:24px;height:24px;border-radius:99px;background:var(--raised);
+    border:1px solid var(--hair);display:inline-flex;align-items:center;justify-content:center;color:var(--muted)}
+  .q .tcard .x svg{width:11px;height:11px}
+  .q .ov-bottom{flex:none;height:56px;display:flex;align-items:stretch;border-top:1px solid var(--hair);padding-bottom:6px}
+  .q .ov-fab{position:absolute;right:14px;bottom:72px;width:52px;height:52px;border-radius:99px;background:var(--accent);color:var(--surf);
+    display:flex;align-items:center;justify-content:center;box-shadow:0 6px 18px rgba(0,0,0,.22)}
+  .q .ov-fab svg{width:22px;height:22px;stroke:var(--surf)}
+
+  /* --- B 变体：底部地址栏 --- */
+  .q .viewport-b{flex:1;background:var(--raised);margin:0 8px;border-radius:14px;overflow:hidden;min-height:0}
+  .q .addr-bottom{flex:none;padding:6px 10px 4px}
+  .q .addrrow{display:flex;align-items:center;gap:8px}
+  .q .addr-b{flex:1;display:flex;align-items:center;gap:8px;height:40px;padding:0 14px;border-radius:99px;
+    background:var(--raised);border:1px solid var(--hair);color:var(--muted);font-size:13px}
+  .q .addr-b .url{color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .q .rbtn{width:40px;height:40px;border-radius:99px;display:flex;align-items:center;justify-content:center;color:var(--muted);
+    background:var(--raised);border:1px solid var(--hair)}
+
+  /* ===== token 表 ===== */
+  table.tok{width:100%;border-collapse:collapse;font-size:12px;margin-top:4px}
+  table.tok th{text-align:left;font-weight:500;color:var(--studio-muted);font-size:11px;letter-spacing:.06em;padding:8px 10px;border-bottom:1px solid var(--studio-line);text-transform:uppercase}
+  table.tok td{padding:7px 10px;border-bottom:1px solid rgba(255,255,255,.05);color:var(--studio-muted)}
+  table.tok code{font-family:var(--mono);font-size:11px;color:#B9B4AC}
+  table.tok .nm{font-family:var(--mono);font-size:11px;color:#DDD9D1}
+  table.tok .chip-c{display:inline-block;width:14px;height:14px;border-radius:4px;border:1px solid rgba(255,255,255,.15);vertical-align:-2px;margin-right:7px}
+
+  .feat{display:flex;flex-wrap:wrap;gap:8px;margin-top:16px}
+  .feat .f{flex:1 1 220px;background:rgba(255,255,255,.03);border:1px solid var(--studio-line);border-radius:10px;padding:12px 14px;font-size:12.5px;color:var(--studio-muted);line-height:1.6}
+  .feat .f b{display:block;color:var(--studio-text);font-weight:600;font-size:12.5px;margin-bottom:3px}
+  footer{margin-top:72px;border-top:1px solid var(--studio-line);padding-top:24px;color:var(--studio-muted);font-size:13px;max-width:900px}
+  footer b{color:var(--studio-text)}
+  footer ol{margin:10px 0 0 18px}
+  footer li{margin-bottom:6px}
+</style>
+</head>
+<body>
+<svg style="display:none" aria-hidden="true">
+  <symbol id="i-back" viewBox="0 0 16 16"><path d="M10 3 5 8l5 5"/></symbol>
+  <symbol id="i-fwd" viewBox="0 0 16 16"><path d="M6 3l5 5-5 5"/></symbol>
+  <symbol id="i-reload" viewBox="0 0 16 16"><path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v2.6h-2.6"/></symbol>
+  <symbol id="i-home" viewBox="0 0 16 16"><path d="M2.5 7.5 8 2.5l5.5 5M4 6.8V13h8V6.8"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 16 16"><path d="M8 3v10M3 8h10"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 16 16"><rect x="4" y="7" width="8" height="6" rx="1.5"/><path d="M5.5 7V5.5a2.5 2.5 0 0 1 5 0V7"/></symbol>
+  <symbol id="i-star" viewBox="0 0 16 16"><path d="M8 2.5 9.8 6l3.7.5-2.7 2.6.7 3.7L8 11l-3.5 1.8.7-3.7L2.5 6.5 6.2 6Z"/></symbol>
+  <symbol id="i-download" viewBox="0 0 16 16"><path d="M8 2.5v8m0 0L4.8 7.3M8 10.5l3.2-3.2M2.5 13.5h11"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 16 16"><path d="M8 4.2h.01M8 8h.01M8 11.8h.01" stroke-width="2.4"/></symbol>
+  <symbol id="i-x" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.2"/><path d="m10.4 10.4 3 3"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.6"/><path d="M8 5v3.2l2 1.4"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.2"/><path d="M8 2.8v1.6M8 11.6v1.6M2.8 8h1.6M11.6 8h1.6M4.4 4.4l1.1 1.1M10.5 10.5l1.1 1.1M11.6 4.4l-1.1 1.1M5.5 10.5l-1.1 1.1"/></symbol>
+  <symbol id="i-bookmark" viewBox="0 0 16 16"><path d="M4.5 2.5h7v11l-3.5-2.4L4.5 13.5Z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 16 16"><path d="M8 2.5 13 4.5v3.6c0 2.8-2 5-5 5.4-3-1-5-2.6-5-5.4V4.5Z"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.5"/><path d="M8 2.5a9 9 0 0 0 0 11 9 9 0 0 0 0-11M2.5 8h11"/></symbol>
+</svg>
+
+<div class="wrap">
+  <header>
+    <div class="eyebrow">ZeroBrowser Android · 移动端 UI 设计稿</div>
+    <h1>D 方案视觉语言 × RFC 目标结构</h1>
+    <p class="lede">延续桌面已落地的 <b>Quiet 视觉语言</b>（暖纸色单表面 #F5F4F1/#1C1B19 + 墨色唯一强调 + 发丝线分层），按 RFC IF-001 的目标结构重排移动端：<b>顶部地址栏（安全状态）+ 内容视口 + 底部条（主页 / 新标签+计数 / ⋮）</b>，标签从内联列表升级为<b>独立概览页（双列卡片 + 缩略图占位）</b>，菜单升级为 bottom sheet。现状的工程验证 UI（默认主题、文字按钮）全部退役。</p>
+  </header>
+
+  <!-- ===== 共享设计系统 ===== -->
+  <section id="tokens">
+    <div class="sec-head"><span class="idx">00</span><h2>设计系统 · Quiet tokens → Compose 映射</h2><span class="tag">与桌面逐值同源</span></div>
+    <p class="sec-lede">色板与桌面 ChromePalette 完全同源（保证两端品牌一致），映射到 Material3 colorScheme；形状/字号/触摸目标按 RFC 硬约束（48dp 目标、320-840dp 适配、双语 contentDescription）。</p>
+    <div class="card">
+      <table class="tok">
+        <tr><th>Compose colorScheme</th><th>亮色</th><th>暗色</th><th>用途</th></tr>
+        <tr><td class="nm">background / surface</td><td><span class="chip-c" style="background:#F5F4F1"></span><code>#F5F4F1</code> 暖纸</td><td><span class="chip-c" style="background:#1C1B19"></span><code>#1C1B19</code> 暖黑</td><td>chrome 单表面</td></tr>
+        <tr><td class="nm">surfaceContainerHighest</td><td><span class="chip-c" style="background:#FFFFFF"></span><code>#FFFFFF</code></td><td><span class="chip-c" style="background:#272623"></span><code>#272623</code></td><td>地址药丸 / 卡片 / sheet（= 页面底色，内容连续）</td></tr>
+        <tr><td class="nm">onSurface</td><td><span class="chip-c" style="background:#1B1A18"></span><code>#1B1A18</code> 墨</td><td><span class="chip-c" style="background:#ECEAE6"></span><code>#ECEAE6</code> 纸白</td><td>主文字 = 唯一强调色（选中态/焦点环同色）</td></tr>
+        <tr><td class="nm">onSurfaceVariant</td><td><span class="chip-c" style="background:#7A766E"></span><code>#7A766E</code></td><td><span class="chip-c" style="background:#969289"></span><code>#969289</code></td><td>次要文字 / 未激活图标</td></tr>
+        <tr><td class="nm">outlineVariant</td><td colspan="2">墨/纸 <code>α8%~10%</code> 发丝线</td><td>分隔（替代实线描边）</td></tr>
+        <tr><td class="nm">error / 安全色</td><td><code>#C0392B</code> 崩溃 · <code>#237A3C</code> 安全</td><td><code>#E06052</code> · <code>#4C9F6B</code></td><td>降饱和功能色（不安全 <code>#A85B0F</code>/<code>#D29A4A</code>）</td></tr>
+        <tr><td class="nm">shape / type / touch</td><td colspan="3">药丸 999 · 卡片 12 · sheet 顶 16；页头 15sp/600 · 正文 14sp · 标签 12sp；触摸目标 ≥48dp；底部条 56dp</td></tr>
+      </table>
+      <div class="feat">
+        <div class="f"><b>实现载体</b>新建 ui/theme/（Color.kt + Theme.kt 固定 Quiet 色板，关闭动态取色保证两端一致）+ ui/components/ + ui/screens/；MainActivity.kt（930 行）顺势拆分。</div>
+        <div class="f"><b>图标</b>Material Symbols Outlined（当前纯文字按钮全部退役），双语 contentDescription 进 strings.xml / values-zh-rCN。</div>
+        <div class="f"><b>约束对齐</b>48dp 触摸目标、320-840dp 宽度带、竖横屏、系统返回顺序（关临时层 → 页面后退 → 退出）均按 RFC NFR-005/006/FR-007。</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 方向 A ===== -->
+  <section id="a">
+    <div class="sec-head"><span class="idx">A</span><h2>RFC 结构 · 顶部地址栏 + 底部条</h2><span class="tag">规格基线 · IF-001 直落</span></div>
+    <p class="sec-lede">地址栏居顶（安全状态 + 刷新/收藏），内容视口圆角浮起，底部条三区：主页 / 新标签+计数 / ⋮ 菜单。标签概览为独立页（返回 + 标题 + 搜索，双列卡片 + 缩略图占位 + 悬浮新建钮）。</p>
+    <div class="card">
+      <div class="card-head">
+        <div class="l"><div class="dot" style="background:#1B1A18"></div><h3>浏览页 · 标签概览 · 菜单</h3><span class="sub">亮 / 暗切换（暗色为第一公民验证）</span></div>
+        <div class="tgl" data-group="a"><button class="on" data-t="light">亮色</button><button data-t="dark">暗色</button></div>
+      </div>
+      <div class="chips"><span class="chip">顶地址栏 · 锁图标安全态</span><span class="chip">药丸内嵌 2px 进度条</span><span class="chip">下拉刷新（手势）</span><span class="chip">点地址栏 → 全屏输入 + 联想</span><span class="chip">底部条 56dp 纯图标（Chrome 式）</span><span class="chip">标签计数卡 → 概览</span><span class="chip">概览双列卡片 + FAB</span><span class="chip">⋮ bottom sheet</span></div>
+      <div class="phones">
+        <!-- 浏览页 -->
+        <div class="phone-wrap">
+          <div class="phone q" data-theme="light" data-group="a">
+            <div class="statusbar" style="color:var(--ink)"><span>21:47</span><span class="ic"><svg class="ic" style="width:12px;height:12px"><use href="#i-shield"/></svg><svg class="ic" style="width:12px;height:12px"><use href="#i-reload"/></svg></span></div>
+            <div class="addr-top">
+              <div class="addr"><svg class="ic lock" style="color:var(--secure)"><use href="#i-lock"/></svg><span class="url">docs.zeroweb.dev</span><span class="act"><svg class="ic"><use href="#i-reload"/></svg><svg class="ic"><use href="#i-star"/></svg></span><span class="progress" style="width:38%"></span></div>
+            </div>
+            <div class="viewport"><div class="page">
+              <div class="kick">Guide</div><h3>开始使用 ZeroWeb</h3>
+              <p>ZeroWebView 是稳定嵌入边界，浏览器像外部宿主一样通过它接入页面能力。</p>
+              <p>移动端 chrome 与桌面共用 Quiet 视觉语言：单表面、发丝线、墨色强调。</p>
+            </div></div>
+            <div class="bottombar">
+              <div class="bb"><svg class="ic"><use href="#i-home"/></svg></div>
+              <div class="bb"><span class="tabcard">2</span></div>
+              <div class="bb"><svg class="ic"><use href="#i-menu"/></svg></div>
+            </div>
+          </div>
+          <div class="phone-label">浏览页（亮）</div>
+        </div>
+        <!-- 标签概览 -->
+        <div class="phone-wrap">
+          <div class="phone q" data-theme="light" data-group="a" style="position:relative">
+            <div class="statusbar" style="color:var(--ink)"><span>21:47</span><span class="ic"><svg class="ic" style="width:12px;height:12px"><use href="#i-shield"/></svg></span></div>
+            <div class="ov-top"><svg class="ic"><use href="#i-back"/></svg><span class="t">标签页 · 2</span><svg class="ic"><use href="#i-search"/></svg></div>
+            <div class="ov-grid">
+              <div class="tcard"><div class="thumb"><div class="mini"></div><div class="ln"></div><div class="ln w70"></div><div class="ln w50"></div></div><div class="meta"><div class="tt">ZeroWeb 文档</div><div class="uu">docs.zeroweb.dev</div></div><span class="x"><svg class="ic"><use href="#i-x"/></svg></span></div>
+              <div class="tcard"><div class="thumb"><div class="mini"></div><div class="ln w70"></div><div class="ln"></div><div class="ln w50"></div></div><div class="meta"><div class="tt">MDN Web Docs</div><div class="uu">developer.mozilla.org</div></div><span class="x"><svg class="ic"><use href="#i-x"/></svg></span></div>
+            </div>
+            <div class="ov-fab"><svg class="ic"><use href="#i-plus"/></svg></div>
+            <div class="ov-bottom">
+              <div class="bb"><svg class="ic"><use href="#i-home"/></svg></div>
+              <div class="bb"><span class="tabcard">2</span></div>
+              <div class="bb"><svg class="ic"><use href="#i-menu"/></svg></div>
+            </div>
+          </div>
+          <div class="phone-label">标签概览（亮）</div>
+        </div>
+        <!-- 菜单 sheet -->
+        <div class="phone-wrap">
+          <div class="phone q" data-theme="light" data-group="a" style="position:relative">
+            <div class="statusbar" style="color:var(--ink)"><span>21:47</span><span class="ic"><svg class="ic" style="width:12px;height:12px"><use href="#i-shield"/></svg></span></div>
+            <div class="addr-top"><div class="addr"><svg class="ic lock" style="color:var(--secure)"><use href="#i-lock"/></svg><span class="url">docs.zeroweb.dev</span></div></div>
+            <div class="viewport" style="background:var(--raised);border-radius:14px 14px 0 0;margin:2px 8px 0"></div>
+            <div class="bottombar">
+              <div class="bb"><svg class="ic"><use href="#i-home"/></svg></div>
+              <div class="bb"><span class="tabcard">2</span></div>
+              <div class="bb on"><svg class="ic"><use href="#i-menu"/></svg></div>
+            </div>
+            <div class="sheet-mask">
+              <div class="sheet">
+                <div class="handle"></div>
+                <div class="mi"><svg class="ic"><use href="#i-plus"/></svg>新标签页<span class="n">Ctrl+T</span></div>
+                <div class="mi"><svg class="ic"><use href="#i-bookmark"/></svg>书签</div>
+                <div class="mi"><svg class="ic"><use href="#i-clock"/></svg>历史记录</div>
+                <div class="mi"><svg class="ic"><use href="#i-download"/></svg>下载内容</div>
+                <div class="mi"><svg class="ic"><use href="#i-gear"/></svg>设置<span class="n">v0.1.0</span></div>
+              </div>
+            </div>
+          </div>
+          <div class="phone-label">⋮ 菜单 sheet（亮）</div>
+        </div>
+        <!-- 暗色浏览页 -->
+        <div class="phone-wrap">
+          <div class="phone q" data-theme="dark" data-group="a">
+            <div class="statusbar" style="color:var(--ink)"><span>21:47</span><span class="ic"><svg class="ic" style="width:12px;height:12px"><use href="#i-shield"/></svg></span></div>
+            <div class="addr-top">
+              <div class="addr"><svg class="ic lock" style="color:var(--secure)"><use href="#i-lock"/></svg><span class="url">docs.zeroweb.dev</span><span class="act"><svg class="ic"><use href="#i-reload"/></svg><svg class="ic"><use href="#i-star"/></svg></span><span class="progress" style="width:38%"></span></div>
+            </div>
+            <div class="viewport"><div class="page">
+              <div class="kick">Guide</div><h3>开始使用 ZeroWeb</h3>
+              <p>暗色为同权重主题：暖黑单表面 #1C1B19，抬起面 #272623，纸白墨色互换。</p>
+              <p>功能色降饱和（安全 #4C9F6B / 崩溃 #E06052），发丝线纸白 α10%。</p>
+            </div></div>
+            <div class="bottombar">
+              <div class="bb"><svg class="ic"><use href="#i-home"/></svg></div>
+              <div class="bb"><span class="tabcard">2</span></div>
+              <div class="bb"><svg class="ic"><use href="#i-menu"/></svg></div>
+            </div>
+          </div>
+          <div class="phone-label">浏览页（暗）</div>
+        </div>
+        <!-- 地址输入覆盖层 -->
+        <div class="phone-wrap">
+          <div class="phone q" data-theme="light" data-group="a" style="background:var(--surf)">
+            <div class="statusbar" style="color:var(--ink)"><span>21:47</span><span class="ic"><svg class="ic" style="width:12px;height:12px"><use href="#i-shield"/></svg></span></div>
+            <div class="addr-top" style="padding-top:6px">
+              <div class="addrrow">
+                <span class="rbtn" style="border:none"><svg class="ic"><use href="#i-back"/></svg></span>
+                <div class="addr" style="border:1.5px solid var(--accent);color:var(--ink)">zero<span style="opacity:.35">|</span><span class="act"><svg class="ic"><use href="#i-x"/></svg></span></div>
+              </div>
+            </div>
+            <div style="flex:1;padding:4px 10px;color:var(--ink)">
+              <div style="display:flex;align-items:center;gap:12px;height:46px;border-radius:10px;background:var(--hover);padding:0 12px;margin-bottom:2px"><svg class="ic" style="color:var(--muted)"><use href="#i-search"/></svg><span style="font-size:13px"><b style="font-weight:600">zero</b>w 搜索</span></div>
+              <div style="display:flex;align-items:center;gap:12px;height:46px;padding:0 12px"><svg class="ic" style="color:var(--muted)"><use href="#i-clock"/></svg><span style="font-size:13px">zeroweb.dev 文档 — 开始使用</span></div>
+              <div style="display:flex;align-items:center;gap:12px;height:46px;padding:0 12px"><svg class="ic" style="color:var(--muted)"><use href="#i-clock"/></svg><span style="font-size:13px">zeroweb.dev — 渲染架构</span></div>
+              <div style="display:flex;align-items:center;gap:12px;height:46px;padding:0 12px"><svg class="ic" style="color:var(--muted)"><use href="#i-globe" /></svg><span style="font-size:13px">zeroweb.dev</span></div>
+              <div style="display:flex;align-items:center;gap:12px;height:46px;padding:0 12px"><svg class="ic" style="color:var(--muted)"><use href="#i-bookmark"/></svg><span style="font-size:13px">ZeroWeb GitHub 仓库</span></div>
+            </div>
+            <div style="flex:none;text-align:center;font-size:10.5px;color:var(--muted);padding:0 0 10px">输入网址、搜索词或书签匹配</div>
+          </div>
+          <div class="phone-label">地址输入覆盖层（亮）</div>
+        </div>
+      </div>
+      <div class="feat">
+        <div class="f"><b>组件清单</b>QuietTopBar（地址药丸 + 安全态 + 刷新/收藏 + 2px 进度条）、QuietBottomBar（三区纯图标 56dp：主页 / 标签计数卡 / ⋮）、TabOverviewPage（双列卡片 + FAB）、QuietMenuSheet（bottom sheet + 拖拽把手 + 48dp 行）、UrlInputOverlay（全屏输入 + 联想建议：搜索词 / 历史 / 书签 / URL 分型）、空态卡。</div>
+        <div class="f"><b>交互（对标 Chrome/Edge 移动端惯例）</b>点地址栏 → UrlInputOverlay 全屏覆盖（键盘自动弹起，联想分型）；内容下拉 → 刷新；加载中 → 药丸下缘 2px 墨色进度条；⋮ → bottom sheet 上滑入场（200ms ease-out，尊重可减少动效）；标签卡片点按切换 + × 关闭（关最后一个自动新建 + 撤销 snackbar，RFC FR-003）；系统返回按 FR-007 顺序（overlay → sheet → 概览 → 页面后退）。</div>
+        <div class="f"><b>无障碍</b>全部图标按钮双语 contentDescription（底部条图标无文字，语义必须齐全）；触摸目标 ≥48dp（视觉 40dp 的控件外扩命中区）；TalkBack 焦点顺序 = 视觉顺序。</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== 方向 B ===== -->
+  <section id="b">
+    <div class="sec-head"><span class="idx">B</span><h2>变体 · 底部地址栏</h2><span class="tag">需修订 RFC IF-001</span></div>
+    <p class="sec-lede">地址栏移到底部（拇指可达性），与刷新按钮同行，置底条上方；顶部完全让给内容。现代移动浏览器趋势（thumb-zone），但<b>偏离现行 RFC</b>——选它需要修订 IF-001 并过一次规格评审。</p>
+    <div class="card">
+      <div class="card-head">
+        <div class="l"><div class="dot" style="background:#1B1A18"></div><h3>浏览页（底部地址栏）</h3><span class="sub">亮色 · 暗色同 token</span></div>
+        <div class="tgl" data-group="b"><button class="on" data-t="light">亮色</button><button data-t="dark">暗色</button></div>
+      </div>
+      <div class="chips"><span class="chip">地址 + 刷新同行置底</span><span class="chip">顶部零 chrome</span><span class="chip">拇指可达</span><span class="chip">内容 +14dp</span></div>
+      <div class="phones">
+        <div class="phone-wrap">
+          <div class="phone q" data-theme="light" data-group="b">
+            <div class="statusbar" style="color:var(--ink)"><span>21:47</span><span class="ic"><svg class="ic" style="width:12px;height:12px"><use href="#i-shield"/></svg></span></div>
+            <div class="viewport-b"><div class="page" style="padding:22px 20px;font-size:12px;color:#26221B;background:#fff;min-height:100%">
+              <div class="kick" style="font-size:9.5px;letter-spacing:.14em;color:#8A8276;margin-bottom:6px">GUIDE</div>
+              <h3 style="font-size:16px;font-weight:600;margin-bottom:8px;color:#26221B">开始使用 ZeroWeb</h3>
+              <p style="color:#7A766E;line-height:1.65;margin-bottom:8px">顶部零 chrome：内容从状态栏下开始，浏览高度多出约 56dp。</p>
+              <p style="color:#7A766E;line-height:1.65">地址栏贴近拇指，单手刷新/输入成本更低。</p>
+            </div></div>
+            <div class="addr-bottom">
+              <div class="addrrow">
+                <svg class="ic" style="color:var(--muted)"><use href="#i-back"/></svg>
+                <svg class="ic" style="color:var(--muted)"><use href="#i-fwd"/></svg>
+                <div class="addr-b"><svg class="ic lock" style="color:var(--secure)"><use href="#i-lock"/></svg><span class="url">docs.zeroweb.dev</span><span class="act" style="margin-left:auto"><svg class="ic"><use href="#i-reload"/></svg></span></div>
+              </div>
+            </div>
+            <div class="bottombar">
+              <div class="bb"><svg class="ic"><use href="#i-home"/></svg></div>
+              <div class="bb"><span class="tabcard">2</span></div>
+              <div class="bb"><svg class="ic"><use href="#i-menu"/></svg></div>
+            </div>
+          </div>
+          <div class="phone-label">浏览页（亮 · 底部地址栏）</div>
+        </div>
+        <div class="phone-wrap">
+          <div class="phone q" data-theme="dark" data-group="b">
+            <div class="statusbar" style="color:var(--ink)"><span>21:47</span><span class="ic"><svg class="ic" style="width:12px;height:12px"><use href="#i-shield"/></svg></span></div>
+            <div class="viewport-b"><div class="page" style="padding:22px 20px;font-size:12px;color:#ECEAE6;background:#272623;min-height:100%">
+              <div class="kick" style="font-size:9.5px;letter-spacing:.14em;color:#969289;margin-bottom:6px">GUIDE</div>
+              <h3 style="font-size:16px;font-weight:600;margin-bottom:8px;color:#ECEAE6">开始使用 ZeroWeb</h3>
+              <p style="color:#969289;line-height:1.65;margin-bottom:8px">暗色同权重：同一 token 表翻转，无独立暗色设计。</p>
+              <p style="color:#969289;line-height:1.65">底部地址栏与桌面地址药丸同为 40dp 高全圆角胶囊。</p>
+            </div></div>
+            <div class="addr-bottom">
+              <div class="addrrow">
+                <svg class="ic" style="color:var(--muted)"><use href="#i-back"/></svg>
+                <svg class="ic" style="color:var(--muted)"><use href="#i-fwd"/></svg>
+                <div class="addr-b"><svg class="ic lock" style="color:var(--secure)"><use href="#i-lock"/></svg><span class="url">docs.zeroweb.dev</span><span class="act" style="margin-left:auto"><svg class="ic"><use href="#i-reload"/></svg></span></div>
+              </div>
+            </div>
+            <div class="bottombar">
+              <div class="bb"><svg class="ic"><use href="#i-home"/></svg></div>
+              <div class="bb"><span class="tabcard">2</span></div>
+              <div class="bb"><svg class="ic"><use href="#i-menu"/></svg></div>
+            </div>
+          </div>
+          <div class="phone-label">浏览页（暗 · 底部地址栏）</div>
+        </div>
+      </div>
+      <div class="feat">
+        <div class="f"><b>优势</b>拇指可达性（单手输入/刷新零伸展）；内容区 +56dp；顶部无 chrome 更沉浸。</div>
+        <div class="f"><b>代价</b>偏离 RFC IF-001（需规格修订 + 评审）；与桌面端（顶地址栏）结构不一致；返回手势条与地址栏贴邻易误触，需留 8dp 间隔。</div>
+        <div class="f"><b>取舍建议</b>先按 A 落地（规格零改动、桌面结构对齐），B 作为后续 A/B 实验候选保留在本画布。</div>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    <b>落地顺序建议</b>
+    <ol>
+      <li>ui/theme/（Quiet 色板固定 Theme，关动态取色）+ 图标 vector assets + 双语 strings——纯新增，先行合入；</li>
+      <li>浏览页重排（顶地址栏 + 视口 + 底部条）替换现工程验证布局，标签内联列表移除；</li>
+      <li>标签概览页 + ⋮ sheet + 空态/撤销 snackbar（RFC FR-003 语义）；</li>
+      <li>模拟器冒烟（M3 已有 CI）+ 真机端到端验收（原 M4 门控项）一并覆盖新 UI。</li>
+    </ol>
+    <p style="margin-top:14px">硬约束对照：48dp 触摸目标 ✓（底部条 56dp / 菜单行 48dp / 卡片关闭钮 24dp 视觉 + 外扩命中）、320-840dp ✓（单列弹性布局）、双语 ✓（contentDescription + 文案走 strings）、返回顺序 ✓（sheet → 概览 → 页面后退）。桌面端配套设计见 design/browser-ui-redesign.html。</p>
+  </footer>
+</div>
+
+<script>
+  document.querySelectorAll(".tgl").forEach(function(g){
+    var group=g.dataset.group;
+    g.querySelectorAll("button").forEach(function(b){
+      b.addEventListener("click",function(){
+        g.querySelectorAll("button").forEach(function(x){x.classList.toggle("on",x===b)});
+        document.querySelectorAll('[data-group="'+group+'"]').forEach(function(el){
+          if(el.classList.contains("phone")) el.dataset.theme=b.dataset.t;
+        });
+      });
+    });
+  });
+</script>
+</body>
+</html>

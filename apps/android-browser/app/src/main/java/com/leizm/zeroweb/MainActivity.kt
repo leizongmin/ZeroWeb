@@ -23,40 +23,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.FileProvider
-import org.json.JSONObject
+import com.leizm.zeroweb.ui.screens.BrowserScreen
+import com.leizm.zeroweb.ui.theme.ZeroWebTheme
 import java.io.File
 import java.nio.ByteBuffer
 
@@ -113,6 +88,8 @@ class MainActivity : ComponentActivity() {
     /** 页面 IME 托管视图（预览下方 1dp 隐形槽），键盘开关时接管软键盘。 */
     private var pageInputView: PageInputView? = null
     private var keyboardRequested by mutableStateOf(false)
+    /** 页面加载指示（UI 瞬态）：navigate 成功置位，页面帧取回后清除；驱动地址药丸 2dp 进度条。 */
+    private var pageLoading by mutableStateOf(false)
     /** 非活动标签缩略图缓存（tabId → 缩放后小图；活动标签走大预览，被逐标签无帧）。 */
     private val tabThumbnails = mutableStateMapOf<Long, ImageBitmap>()
     /** 已通知/见过的最大下载 id 水位线（0 = 尚未立基线，首次快照只立线不通知）。 */
@@ -143,29 +120,27 @@ class MainActivity : ComponentActivity() {
         })
         bindBootstrapRoles()
         setContent {
-            MaterialTheme {
+            ZeroWebTheme {
                 BrowserScreen(
-                    nativeVersion = NativeBridge.nativeVersion(),
-                    readyServiceCount = readyServiceCount,
                     snapshot = browserState,
                     error = browserError,
+                    readyServiceCount = readyServiceCount,
+                    nativeVersion = NativeBridge.nativeVersion(),
+                    isLoading = pageLoading,
+                    rendererPreview = rendererPreview,
+                    keyboardRequested = keyboardRequested,
+                    tabThumbnails = tabThumbnails,
                     onNavigate = ::navigate,
                     onNewTab = ::newTab,
                     onSelectTab = ::selectTab,
                     onCloseTab = ::closeTab,
                     onToggleBookmark = ::toggleBookmark,
-                    onGoBack = ::goBack,
-                    onGoForward = ::goForward,
                     onRemoveBookmark = ::removeBookmark,
                     onClearHistory = ::clearHistory,
-                    compositorPreview = compositorPreview,
-                    rendererPreview = rendererPreview,
                     onPageScroll = ::scrollPage,
                     onPageTap = ::pageTap,
-                    keyboardRequested = keyboardRequested,
                     onToggleKeyboard = ::toggleKeyboard,
                     onPageInputViewCreated = ::registerPageInputView,
-                    tabThumbnails = tabThumbnails,
                     onExportDownload = ::startExportDownload,
                     onOpenDownload = ::openDownload,
                 )
@@ -221,6 +196,7 @@ class MainActivity : ComponentActivity() {
 
     private fun navigate(url: String) {
         if (NativeBridge.nativeNavigate(url)) {
+            pageLoading = true
             restoreAttempts = 0
             pendingRestoreUrl = null
             refreshBrowserSnapshot()
@@ -261,6 +237,7 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (NativeBridge.nativeNavigate(url)) {
+            pageLoading = true
             refreshRendererPreview()
             return
         }
@@ -471,6 +448,7 @@ class MainActivity : ComponentActivity() {
         val targetSlot = slot ?: 0
         listOf(1_000L, 5_000L, 10_000L).forEach { delayMillis ->
             window.decorView.postDelayed({
+                pageLoading = false
                 rendererPreview = NativeBridge.nativeLatestPageFrame(targetSlot)?.toPageBitmap()
                 if (rendererPreview == null) android.util.Log.e("ZeroWebRole", "renderer page frame unavailable")
                 else android.util.Log.i("ZeroWebRole", "renderer page frame ready")
@@ -596,7 +574,7 @@ class MainActivity : ComponentActivity() {
  * 软键盘连接，commitText → ImeEvent::Commit（CJK 主通路）、删除/回车 → 特殊键
  * keydown+keyup，全部落到活动标签渲染槽的焦点元素。
  */
-private class PageInputView(context: Context) : View(context) {
+internal class PageInputView(context: Context) : View(context) {
     /** 键盘开关状态：关闭时 onCreateInputConnection 返回 null（IME 不弹）。 */
     var imeRequested = false
 
@@ -634,149 +612,6 @@ private class PageInputView(context: Context) : View(context) {
     }
 }
 
-@androidx.compose.runtime.Composable
-private fun BrowserScreen(
-    nativeVersion: String,
-    readyServiceCount: Int,
-    snapshot: BrowserSnapshot,
-    error: String?,
-    onNavigate: (String) -> Unit,
-    onNewTab: () -> Unit,
-    onSelectTab: (Long) -> Unit,
-    onCloseTab: (Long) -> Unit,
-    onToggleBookmark: () -> Unit,
-    onGoBack: () -> Unit,
-    onGoForward: () -> Unit,
-    onRemoveBookmark: (String) -> Unit,
-    onClearHistory: () -> Unit,
-    compositorPreview: Bitmap?,
-    rendererPreview: Bitmap?,
-    onPageScroll: (Float) -> Unit,
-    onPageTap: (Float, Float) -> Unit,
-    keyboardRequested: Boolean,
-    onToggleKeyboard: () -> Unit,
-    onPageInputViewCreated: (PageInputView) -> Unit,
-    tabThumbnails: Map<Long, ImageBitmap>,
-    onExportDownload: (BrowserDownload) -> Unit,
-    onOpenDownload: (BrowserDownload) -> Unit,
-) {
-    var page by remember { mutableStateOf(BrowserPage.BROWSE) }
-    BackHandler(enabled = page != BrowserPage.BROWSE) { page = BrowserPage.BROWSE }
-    val activeTab = snapshot.tabs.firstOrNull { it.id == snapshot.activeTabId }
-    val untitledTitle = stringResource(R.string.tab_untitled)
-    var address by remember(activeTab?.id, activeTab?.url) { mutableStateOf(activeTab?.url.orEmpty()) }
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(24.dp)
-            .testTag("zeroWebBrowser"),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Text(text = stringResource(R.string.bootstrap_title), style = MaterialTheme.typography.headlineMedium)
-        Text(text = if (readyServiceCount == 3) stringResource(R.string.bootstrap_ready) else stringResource(R.string.bootstrap_starting))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BrowserPage.entries.forEach { candidate ->
-                TextButton(onClick = { page = candidate }) { Text(stringResource(candidate.labelRes)) }
-            }
-        }
-        if (page != BrowserPage.BROWSE) {
-            BrowserLibraryPage(
-                page = page,
-                snapshot = snapshot,
-                onOpenUrl = onNavigate,
-                onRemoveBookmark = onRemoveBookmark,
-                onClearHistory = onClearHistory,
-                onExportDownload = onExportDownload,
-                onOpenDownload = onOpenDownload,
-            )
-            return@Column
-        }
-        OutlinedTextField(
-            value = address,
-            onValueChange = { address = it },
-            modifier = Modifier.fillMaxWidth().testTag("addressBar"),
-            label = { Text(stringResource(R.string.address_label)) },
-            singleLine = true,
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = onGoBack) { Text(stringResource(R.string.action_back)) }
-            TextButton(onClick = onGoForward) { Text(stringResource(R.string.action_forward)) }
-            Button(onClick = { onNavigate(address) }, modifier = Modifier.testTag("navigateButton")) { Text(stringResource(R.string.action_go)) }
-            TextButton(onClick = onNewTab) { Text(stringResource(R.string.action_new_tab)) }
-            TextButton(onClick = onToggleBookmark) {
-                    Text(stringResource(if (snapshot.bookmarked) R.string.action_bookmarked else R.string.action_bookmark))
-                }
-        }
-        Text(text = stringResource(R.string.tab_summary, snapshot.tabs.size, snapshot.bookmarkCount, snapshot.historyCount, snapshot.downloadCount))
-        snapshot.tabs.forEach { tab ->
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                tabThumbnails[tab.id]?.let { thumb ->
-                    Image(
-                        bitmap = thumb,
-                        contentDescription = null, // 装饰性缩略图：语义由标题文本承载
-                        modifier = Modifier.size(56.dp, 36.dp),
-                    )
-                }
-                TextButton(onClick = { onSelectTab(tab.id) }, modifier = Modifier.weight(1f)) {
-                    Text(if (tab.id == snapshot.activeTabId) "● ${tab.displayTitle(untitledTitle)}" else tab.displayTitle(untitledTitle))
-                }
-                TextButton(onClick = { onCloseTab(tab.id) }) { Text(stringResource(R.string.action_close)) }
-            }
-        }
-        Text(text = activeTab?.url ?: untitledTitle)
-        rendererPreview?.let { preview ->
-            var totalDragY = 0f
-            var previewSize by remember { mutableStateOf(IntSize.Zero) }
-            Image(
-                bitmap = preview.asImageBitmap(),
-                contentDescription = stringResource(R.string.preview_page_frame_content),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .onSizeChanged { previewSize = it }
-                    .pointerInput(Unit) {
-                        detectVerticalDragGestures(
-                            onVerticalDrag = { _, amount -> totalDragY += amount },
-                            onDragEnd = {
-                                onPageScroll(-totalDragY)
-                                totalDragY = 0f
-                            },
-                        )
-                    }
-                    .pointerInput(Unit) {
-                        // 点击坐标按显示区归一化，native 侧映射回页面视口（RFC M3 触摸）
-                        detectTapGestures { offset ->
-                            if (previewSize.width > 0 && previewSize.height > 0) {
-                                onPageTap(
-                                    (offset.x / previewSize.width).coerceIn(0f, 1f),
-                                    (offset.y / previewSize.height).coerceIn(0f, 1f),
-                                )
-                            }
-                        }
-                    }
-                    .testTag("rendererPreview"),
-            )
-            // 页面 IME 托管视图：1dp 隐形槽承载软键盘连接，输入经 native 落到焦点元素
-            AndroidView(
-                factory = { context -> PageInputView(context).also(onPageInputViewCreated) },
-                modifier = Modifier.fillMaxWidth().height(1.dp),
-            )
-            TextButton(onClick = onToggleKeyboard) {
-                Text(stringResource(if (keyboardRequested) R.string.action_hide_keyboard else R.string.action_keyboard))
-            }
-        }
-        compositorPreview?.let { preview ->
-            Image(
-                bitmap = preview.asImageBitmap(),
-                contentDescription = stringResource(R.string.preview_compositor_frame_content),
-                modifier = Modifier.size(96.dp).testTag("compositorPreview"),
-            )
-        }
-        Text(text = stringResource(R.string.chrome_persisted_hint))
-        error?.let { Text(text = it, color = MaterialTheme.colorScheme.error) }
-        Text(text = nativeVersion, style = MaterialTheme.typography.labelSmall)
-    }
-}
-
 private fun ByteArray.toBitmap(width: Int, height: Int): Bitmap? {
     if (size != width * height * 4) return null
     return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap ->
@@ -795,136 +630,5 @@ private fun ByteArray.toPageBitmap(): Bitmap? {
     if (rgba.remaining() != width * height * 4) return null
     return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap ->
         bitmap.copyPixelsFromBuffer(rgba)
-    }
-}
-
-@androidx.compose.runtime.Composable
-private fun BrowserLibraryPage(
-    page: BrowserPage,
-    snapshot: BrowserSnapshot,
-    onOpenUrl: (String) -> Unit,
-    onRemoveBookmark: (String) -> Unit,
-    onClearHistory: () -> Unit,
-    onExportDownload: (BrowserDownload) -> Unit,
-    onOpenDownload: (BrowserDownload) -> Unit,
-) {
-    when (page) {
-        BrowserPage.BOOKMARKS -> {
-            Text(text = stringResource(R.string.page_bookmarks), style = MaterialTheme.typography.titleLarge)
-            if (snapshot.bookmarks.isEmpty()) Text(stringResource(R.string.empty_bookmarks))
-            snapshot.bookmarks.forEach { entry ->
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { onOpenUrl(entry.url) }, modifier = Modifier.weight(1f)) { Text(entry.displayTitle) }
-                    TextButton(onClick = { onRemoveBookmark(entry.url) }) { Text(stringResource(R.string.action_delete)) }
-                }
-            }
-        }
-        BrowserPage.HISTORY -> {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(text = stringResource(R.string.page_history), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                TextButton(onClick = onClearHistory) { Text(stringResource(R.string.action_clear_all)) }
-            }
-            if (snapshot.history.isEmpty()) Text(stringResource(R.string.empty_history))
-            snapshot.history.forEach { entry ->
-                TextButton(onClick = { onOpenUrl(entry.url) }, modifier = Modifier.fillMaxWidth()) { Text(entry.displayTitle) }
-            }
-        }
-        BrowserPage.DOWNLOADS -> {
-            Text(text = stringResource(R.string.page_downloads), style = MaterialTheme.typography.titleLarge)
-            if (snapshot.downloads.isEmpty()) Text(stringResource(R.string.empty_downloads))
-            snapshot.downloads.forEach { entry ->
-                Text("${entry.filename} · ${entry.state}")
-                Text(entry.url, style = MaterialTheme.typography.labelSmall)
-                if (entry.state == "Completed") {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TextButton(onClick = { onExportDownload(entry) }) { Text(stringResource(R.string.action_export)) }
-                        TextButton(onClick = { onOpenDownload(entry) }) { Text(stringResource(R.string.action_open)) }
-                    }
-                }
-            }
-        }
-        BrowserPage.BROWSE -> Unit
-    }
-}
-
-private enum class BrowserPage(val labelRes: Int) {
-    BROWSE(R.string.page_browse),
-    BOOKMARKS(R.string.page_bookmarks),
-    HISTORY(R.string.page_history),
-    DOWNLOADS(R.string.page_downloads),
-}
-
-private data class BrowserTab(val id: Long, val url: String?, val title: String?, val rendererSlot: Int?) {
-    fun displayTitle(fallback: String): String = title ?: url ?: fallback
-}
-
-private data class BrowserEntry(val title: String, val url: String) {
-    val displayTitle: String get() = if (title.isBlank()) url else title
-}
-
-private data class BrowserDownload(val id: Long, val filename: String, val url: String, val state: String)
-
-private data class BrowserSnapshot(
-    val activeTabId: Long?,
-    val activeRendererSlot: Int?,
-    val tabs: List<BrowserTab>,
-    val bookmarked: Boolean,
-    val bookmarkCount: Int,
-    val historyCount: Int,
-    val downloadCount: Int,
-    val bookmarks: List<BrowserEntry>,
-    val history: List<BrowserEntry>,
-    val downloads: List<BrowserDownload>,
-) {
-    companion object {
-        fun empty() =
-            BrowserSnapshot(null, null, emptyList(), false, 0, 0, 0, emptyList(), emptyList(), emptyList())
-
-        fun fromJson(raw: String): BrowserSnapshot {
-            val json = JSONObject(raw)
-            check(!json.has("error")) { json.getString("error") }
-            val tabs = json.getJSONArray("tabs")
-            return BrowserSnapshot(
-                activeTabId = if (json.isNull("activeTabId")) null else json.getLong("activeTabId"),
-                activeRendererSlot = if (json.isNull("activeRendererSlot")) null else json.getInt("activeRendererSlot"),
-                tabs = List(tabs.length()) { index ->
-                    val tab = tabs.getJSONObject(index)
-                    BrowserTab(
-                        id = tab.getLong("id"),
-                        url = if (tab.isNull("url")) null else tab.getString("url"),
-                        title = if (tab.isNull("title")) null else tab.getString("title"),
-                        rendererSlot = if (tab.isNull("rendererSlot")) null else tab.getInt("rendererSlot"),
-                    )
-                },
-                bookmarked = json.getBoolean("bookmarked"),
-                bookmarkCount = json.getInt("bookmarkCount"),
-                historyCount = json.getInt("historyCount"),
-                downloadCount = json.getInt("downloadCount"),
-                bookmarks = parseEntries(json, "bookmarks"),
-                history = parseEntries(json, "history"),
-                downloads = parseDownloads(json),
-            )
-        }
-
-        private fun parseEntries(snapshot: JSONObject, key: String): List<BrowserEntry> {
-            val entries = snapshot.getJSONArray(key)
-            return List(entries.length()) { index ->
-                val entry = entries.getJSONObject(index)
-                BrowserEntry(entry.getString("title"), entry.getString("url"))
-            }
-        }
-
-        private fun parseDownloads(snapshot: JSONObject): List<BrowserDownload> {
-            val downloads = snapshot.getJSONArray("downloads")
-            return List(downloads.length()) { index ->
-                val download = downloads.getJSONObject(index)
-                BrowserDownload(
-                    id = download.getLong("id"),
-                    filename = download.getString("filename"),
-                    url = download.getString("url"),
-                    state = download.getString("state"),
-                )
-            }
-        }
     }
 }

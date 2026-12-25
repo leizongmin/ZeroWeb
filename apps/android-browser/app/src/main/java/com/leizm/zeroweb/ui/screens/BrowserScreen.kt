@@ -1,0 +1,317 @@
+package com.leizm.zeroweb.ui.screens
+
+import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.leizm.zeroweb.BrowserDownload
+import com.leizm.zeroweb.BrowserSnapshot
+import com.leizm.zeroweb.PageInputView
+import com.leizm.zeroweb.R
+import com.leizm.zeroweb.ui.components.AddressPill
+import com.leizm.zeroweb.ui.components.ErrorBanner
+import com.leizm.zeroweb.ui.components.MenuSheetContent
+import com.leizm.zeroweb.ui.components.QuietBottomBar
+import com.leizm.zeroweb.ui.components.UrlInputOverlay
+
+/** 顶层页面状态（FR-007 返回层次：临时层 → 概览/资料页 → 页面后退 → 退出）。 */
+enum class BrowserPage { BROWSE, OVERVIEW, BOOKMARKS, HISTORY, DOWNLOADS }
+
+/**
+ * 浏览器主屏（RFC IF-001 方向 A）：浏览页（顶地址药丸 + 内容视口 + 底部条）、标签概览、
+ * 书签/历史/下载三页，以及 UrlInputOverlay / MenuSheet 两层临时界面。
+ * 系统返回由单个 BackHandler 按「地址输入 > 概览/资料页」优先级处理；MenuSheet 为
+ * 独立弹窗窗口，自身消费返回键（onDismissRequest）。
+ */
+@OptIn(ExperimentalMaterial3Api::class) // ModalBottomSheet 在当前 material3 标记实验性，签名自 1.0 起稳定
+@Composable
+internal fun BrowserScreen(
+    snapshot: BrowserSnapshot,
+    error: String?,
+    readyServiceCount: Int,
+    nativeVersion: String,
+    isLoading: Boolean,
+    rendererPreview: Bitmap?,
+    keyboardRequested: Boolean,
+    tabThumbnails: Map<Long, ImageBitmap>,
+    onNavigate: (String) -> Unit,
+    onNewTab: () -> Unit,
+    onSelectTab: (Long) -> Unit,
+    onCloseTab: (Long) -> Unit,
+    onToggleBookmark: () -> Unit,
+    onRemoveBookmark: (String) -> Unit,
+    onClearHistory: () -> Unit,
+    onPageScroll: (Float) -> Unit,
+    onPageTap: (Float, Float) -> Unit,
+    onToggleKeyboard: () -> Unit,
+    onPageInputViewCreated: (PageInputView) -> Unit,
+    onExportDownload: (BrowserDownload) -> Unit,
+    onOpenDownload: (BrowserDownload) -> Unit,
+) {
+    var page by remember { mutableStateOf(BrowserPage.BROWSE) }
+    var showMenu by remember { mutableStateOf(false) }
+    var showUrlInput by remember { mutableStateOf(false) }
+    // FR-007：地址输入覆盖层（第一层）优先于概览/资料页（第二层）；浏览页无层时交还
+    // Activity 级回调（页面后退 → 退出）
+    BackHandler(enabled = showUrlInput || page != BrowserPage.BROWSE) {
+        when {
+            showUrlInput -> showUrlInput = false
+            else -> page = BrowserPage.BROWSE
+        }
+    }
+    val activeTab = snapshot.tabs.firstOrNull { it.id == snapshot.activeTabId }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .testTag("zeroWebBrowser"),
+    ) {
+        when (page) {
+            BrowserPage.BROWSE -> BrowsePane(
+                snapshot = snapshot,
+                error = error,
+                isLoading = isLoading,
+                rendererPreview = rendererPreview,
+                tabThumbnails = tabThumbnails,
+                activeTabUrl = activeTab?.url,
+                onOpenUrlInput = { showUrlInput = true },
+                onOpenMenu = { showMenu = true },
+                onOpenOverview = { page = BrowserPage.OVERVIEW },
+                onNewTab = onNewTab,
+                onToggleBookmark = onToggleBookmark,
+                onRefreshPage = { activeTab?.url?.let(onNavigate) },
+                onPageScroll = onPageScroll,
+                onPageTap = onPageTap,
+                onPageInputViewCreated = onPageInputViewCreated,
+            )
+            BrowserPage.OVERVIEW -> TabOverviewScreen(
+                snapshot = snapshot,
+                tabThumbnails = tabThumbnails,
+                error = error,
+                onBack = { page = BrowserPage.BROWSE },
+                onSelectTab = { id ->
+                    onSelectTab(id)
+                    page = BrowserPage.BROWSE
+                },
+                onCloseTab = onCloseTab,
+                onNewTab = {
+                    onNewTab()
+                    page = BrowserPage.BROWSE
+                },
+                onHome = {
+                    onNewTab()
+                    page = BrowserPage.BROWSE
+                },
+                onOpenMenu = { showMenu = true },
+            )
+            BrowserPage.BOOKMARKS -> LibraryPage(
+                section = LibrarySection.BOOKMARKS,
+                snapshot = snapshot,
+                error = error,
+                onBack = { page = BrowserPage.BROWSE },
+                onOpenUrl = onNavigate,
+                onRemoveBookmark = onRemoveBookmark,
+                onClearHistory = onClearHistory,
+                onExportDownload = onExportDownload,
+                onOpenDownload = onOpenDownload,
+            )
+            BrowserPage.HISTORY -> LibraryPage(
+                section = LibrarySection.HISTORY,
+                snapshot = snapshot,
+                error = error,
+                onBack = { page = BrowserPage.BROWSE },
+                onOpenUrl = onNavigate,
+                onRemoveBookmark = onRemoveBookmark,
+                onClearHistory = onClearHistory,
+                onExportDownload = onExportDownload,
+                onOpenDownload = onOpenDownload,
+            )
+            BrowserPage.DOWNLOADS -> LibraryPage(
+                section = LibrarySection.DOWNLOADS,
+                snapshot = snapshot,
+                error = error,
+                onBack = { page = BrowserPage.BROWSE },
+                onOpenUrl = onNavigate,
+                onRemoveBookmark = onRemoveBookmark,
+                onClearHistory = onClearHistory,
+                onExportDownload = onExportDownload,
+                onOpenDownload = onOpenDownload,
+            )
+        }
+        if (showUrlInput) {
+            // 全屏覆盖层盖住所有页面内容（FR-007 第一层）
+            UrlInputOverlay(
+                initialUrl = activeTab?.url.orEmpty(),
+                history = snapshot.history,
+                bookmarks = snapshot.bookmarks,
+                onDismiss = { showUrlInput = false },
+                onSubmit = { url ->
+                    showUrlInput = false
+                    onNavigate(url)
+                },
+            )
+        }
+    }
+    if (showMenu) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showMenu = false },
+            sheetState = sheetState,
+            shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+        ) {
+            MenuSheetContent(
+                readyServiceCount = readyServiceCount,
+                nativeVersion = nativeVersion,
+                keyboardRequested = keyboardRequested,
+                onNewTab = {
+                    showMenu = false
+                    onNewTab()
+                    page = BrowserPage.BROWSE
+                },
+                onOpenBookmarks = {
+                    showMenu = false
+                    page = BrowserPage.BOOKMARKS
+                },
+                onOpenHistory = {
+                    showMenu = false
+                    page = BrowserPage.HISTORY
+                },
+                onOpenDownloads = {
+                    showMenu = false
+                    page = BrowserPage.DOWNLOADS
+                },
+                onToggleKeyboard = {
+                    showMenu = false
+                    onToggleKeyboard()
+                },
+            )
+        }
+    }
+}
+
+/** 浏览页（设计稿方向 A）：顶部地址药丸 + 内容视口（圆角浮起）+ 56dp 底部条。 */
+@Composable
+private fun BrowsePane(
+    snapshot: BrowserSnapshot,
+    error: String?,
+    isLoading: Boolean,
+    rendererPreview: Bitmap?,
+    tabThumbnails: Map<Long, ImageBitmap>,
+    activeTabUrl: String?,
+    onOpenUrlInput: () -> Unit,
+    onOpenMenu: () -> Unit,
+    onOpenOverview: () -> Unit,
+    onNewTab: () -> Unit,
+    onToggleBookmark: () -> Unit,
+    onRefreshPage: () -> Unit,
+    onPageScroll: (Float) -> Unit,
+    onPageTap: (Float, Float) -> Unit,
+    onPageInputViewCreated: (PageInputView) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding(),
+    ) {
+        AddressPill(
+            url = activeTabUrl,
+            bookmarked = snapshot.bookmarked,
+            isLoading = isLoading,
+            onOpenInput = onOpenUrlInput,
+            onRefresh = onRefreshPage,
+            onToggleBookmark = onToggleBookmark,
+            modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 6.dp),
+        )
+        ErrorBanner(error)
+        // 内容视口：设计稿 2dp 顶距 / 8dp 侧距 / 顶部 14dp 圆角浮起
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(top = 2.dp)
+                .padding(horizontal = 8.dp)
+                .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+            contentAlignment = Alignment.Center,
+        ) {
+            rendererPreview?.let { preview ->
+                var totalDragY = 0f
+                var previewSize by remember { mutableStateOf(IntSize.Zero) }
+                Image(
+                    bitmap = preview.asImageBitmap(),
+                    contentDescription = stringResource(R.string.preview_page_frame_content),
+                    modifier = Modifier
+                        .onSizeChanged { previewSize = it }
+                        .pointerInput(Unit) {
+                            detectVerticalDragGestures(
+                                onVerticalDrag = { _, amount -> totalDragY += amount },
+                                onDragEnd = {
+                                    onPageScroll(-totalDragY)
+                                    totalDragY = 0f
+                                },
+                            )
+                        }
+                        .pointerInput(Unit) {
+                            // 点击坐标按显示区归一化，native 侧映射回页面视口（RFC M3 触摸）
+                            detectTapGestures { offset ->
+                                if (previewSize.width > 0 && previewSize.height > 0) {
+                                    onPageTap(
+                                        (offset.x / previewSize.width).coerceIn(0f, 1f),
+                                        (offset.y / previewSize.height).coerceIn(0f, 1f),
+                                    )
+                                }
+                            }
+                        }
+                        .testTag("rendererPreview"),
+                )
+                // 页面 IME 托管视图：1dp 隐形槽承载软键盘连接，输入经 native 落到焦点元素
+                AndroidView(
+                    factory = { context -> PageInputView(context).also(onPageInputViewCreated) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp),
+                )
+            }
+        }
+        QuietBottomBar(
+            tabCount = snapshot.tabs.size,
+            onHome = onNewTab, // facade 无独立 home 动作：主页槽位执行新标签（RFC IF-001「主页/新标签」合一）
+            onOpenTabs = onOpenOverview,
+            onOpenMenu = onOpenMenu,
+        )
+    }
+}

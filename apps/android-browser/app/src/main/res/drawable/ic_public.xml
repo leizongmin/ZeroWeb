@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Quiet 图标（设计稿 #i-globe 地球）：material-icons-core 不含 Public，本地矢量实现。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="16"
+    android:viewportHeight="16">
+    <path
+        android:pathData="M13.5,8a5.5,5.5 0,1 1,-11 0a5.5,5.5 0,1 1,11 0"
+        android:strokeColor="#FF1B1A18"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+    <path
+        android:pathData="M8,2.5a9,9 0,0 0,0 11a9,9 0,0 0,0 -11M2.5,8h11"
+        android:strokeColor="#FF1B1A18"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

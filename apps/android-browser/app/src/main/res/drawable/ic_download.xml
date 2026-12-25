@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Quiet 图标（design/browser-ui-redesign-android.html #i-download）：material-icons-core
+     不含 Download（extended 专属、禁止新增依赖），故以设计稿 16px 描边路径本地实现。
+     颜色由 Compose Icon tint（LocalContentColor）覆盖。 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="16"
+    android:viewportHeight="16">
+    <path
+        android:pathData="M8,2.5v8m0,0L4.8,7.3M8,10.5l3.2,-3.2M2.5,13.5h11"
+        android:strokeColor="#FF1B1A18"
+        android:strokeWidth="1.6"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>
