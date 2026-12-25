@@ -29,6 +29,7 @@ SUPPORT_FILES=(
   "resources/testdriver-vendor.js"
   "notifications/resources/helpers.js"
   "service-workers/service-worker/resources/test-helpers.sub.js"
+  "service-workers/service-worker/resources/empty-worker.js"
   "interfaces/push-api.idl"
   "interfaces/service-workers.idl"
   "interfaces/hr-time.idl"
