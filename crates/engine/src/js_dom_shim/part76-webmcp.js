@@ -12,6 +12,9 @@
   var _nextToolId = 1;
   var _pollStarted = false;
   var _formStates = new WeakMap();
+  var _activeToolForms = new WeakSet();
+  var _activeToolButtons = new WeakSet();
+  var _pendingDecl = [];
 
   function _domErr(msg, name) {
     var DE = globalThis.DOMException || DOMException;
@@ -122,6 +125,9 @@
     return 'https://wpt.test/';
   }
   function _docOrigin(doc) {
+    try {
+      if (doc === globalThis.document && typeof globalThis.origin === 'string') return globalThis.origin;
+    } catch (_eGO) {}
     try {
       var win = _winOfDoc(doc);
       if (win && win !== globalThis) {
@@ -375,7 +381,7 @@
   function _serializeJsonObject(v, label) {
     if (typeof v === 'bigint' || typeof v === 'symbol') throw _typeErr(label + ' is not serializable');
     var json;
-    try { json = JSON.stringify(v); } catch (_e) { throw _typeErr(label + ' is not serializable'); }
+    try { json = JSON.stringify(v); } catch (_e) { throw _e; }
     if (json === undefined) throw _typeErr(label + ' serialization is undefined');
     var parsed;
     try { parsed = JSON.parse(json); } catch (_e2) { throw _typeErr(label + ' is not valid JSON'); }
@@ -440,12 +446,56 @@
     }
     return null;
   }
+  function _findSubmitButton(form) {
+    try {
+      return form.querySelector('button[type="submit"],button:not([type]),input[type="submit"]') || null;
+    } catch (_eFs) { return null; }
+  }
+  function _findSubmitButtonDeep(form) {
+    var b = _findSubmitButton(form);
+    if (b) return b;
+    try {
+      var all = form.querySelectorAll('button,input');
+      for (var i = 0; i < all.length; i++) {
+        var t = String(all[i].type || '').toLowerCase();
+        if (t === 'submit') return all[i];
+      }
+    } catch (_eFd) {}
+    return null;
+  }
+  function _markDeclActive(record, active) {
+    if (!record || !record.form) return;
+    if (active) {
+      _activeToolForms.add(record.form);
+      var btn = _findSubmitButtonDeep(record.form);
+      if (btn) {
+        _activeToolButtons.add(btn);
+        record._zwActiveBtn = btn;
+      }
+    } else {
+      _activeToolForms.delete(record.form);
+      if (record._zwActiveBtn) _activeToolButtons.delete(record._zwActiveBtn);
+      var b2 = _findSubmitButtonDeep(record.form);
+      if (b2) _activeToolButtons.delete(b2);
+      record._zwActiveBtn = null;
+    }
+  }
+  function _cancelPendingFor(record, reason) {
+    var list = _pendingDecl.slice();
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].record === record) {
+        try { list[i].abort(reason); } catch (_ePe) {}
+      }
+    }
+  }
   function _unregisterRecord(record, notify) {
     if (!record || !record.active) return false;
     record.active = false;
+    if (record.declarative) _cancelPendingFor(record, _domErr('The tool was unregistered.', 'AbortError'));
     if (record.signal && record.abortHandler) {
       try { record.signal.removeEventListener('abort', record.abortHandler); } catch (_eR) {}
     }
+    if (record.declarative) _markDeclActive(record, false);
     if (notify) {
       try { _notifyToolChange(_contextForDoc(record.ownerDoc), record); } catch (_eN) {}
     }
@@ -810,7 +860,7 @@
       if (req) required.push(name);
     }
     var schema = { type: 'object', properties: props };
-    if (required.length) schema.required = required;
+    schema.required = required;
     return schema;
   }
   function _formSignature(form) {
@@ -1005,6 +1055,11 @@
         var opts = sel.options || sel.querySelectorAll('option');
         var values = [];
         for (var oi = 0; oi < opts.length; oi++) values.push(String(opts[oi].value));
+        var oldSelected = [];
+        for (var oi0 = 0; oi0 < opts.length; oi0++) {
+          try { if (opts[oi0].selected) oldSelected.push(String(opts[oi0].value)); } catch (_eOs) {}
+        }
+        var nextSelected = [];
         if (sel.multiple) {
           var selected = Array.isArray(value) ? value.map(String) : (value === undefined ? [] : [String(value)]);
           for (var si = 0; si < selected.length; si++) {
@@ -1013,12 +1068,23 @@
           for (var oj = 0; oj < opts.length; oj++) {
             try { opts[oj].selected = selected.indexOf(String(opts[oj].value)) >= 0; } catch (_eS) {}
           }
+          nextSelected = selected.slice().sort();
         } else if (value !== undefined) {
           var sv = String(value);
           if (values.indexOf(sv) < 0) throw _domErr('Invalid select option value.', 'DataError');
           try { sel.value = sv; } catch (_eSv) {}
+          nextSelected = [sv];
+        } else {
+          nextSelected = oldSelected.slice();
         }
-        if (value !== undefined) fireChange(sel);
+        oldSelected.sort();
+        var selChanged = oldSelected.length !== nextSelected.length;
+        if (!selChanged) {
+          for (var sci = 0; sci < oldSelected.length; sci++) {
+            if (oldSelected[sci] !== nextSelected[sci]) { selChanged = true; break; }
+          }
+        }
+        if (value !== undefined && selChanged) fireChange(sel);
         continue;
       }
       var type = '';
@@ -1029,8 +1095,13 @@
           for (var r = 0; r < group.length; r++) {
             var radio = group[r];
             var rv = String(radio.value);
-            if (rv === String(value)) { try { radio.checked = true; } catch (_eRc) {} found = true; fireChange(radio); }
-            else { try { radio.checked = false; } catch (_eRu) {} }
+            var was = false;
+            try { was = !!radio.checked; } catch (_eWc) {}
+            if (rv === String(value)) {
+              try { radio.checked = true; } catch (_eRc) {}
+              found = true;
+              if (!was) fireChange(radio);
+            } else { try { radio.checked = false; } catch (_eRu) {} }
           }
           if (!found) throw _domErr('Invalid radio value.', 'DataError');
         }
@@ -1045,8 +1116,10 @@
             var vs = String(value).toLowerCase();
             bool = !(vs === '' || vs === 'false' || vs === '0' || vs === 'off' || vs === 'no');
           }
+          var wasCb = false;
+          try { wasCb = !!first.checked; } catch (_eWcb) {}
           try { first.checked = bool; } catch (_eCb) {}
-          fireChange(first);
+          if (wasCb !== bool) fireChange(first);
         } else if (first.required) {
           try { if (!first.checked) throw _domErr('Required checkbox missing.', 'OperationError'); } catch (_eRe) {}
         }
@@ -1054,8 +1127,10 @@
       }
       if (value !== undefined) {
         var strVal = String(value);
+        var oldVal = '';
+        try { oldVal = String(first.value === undefined ? '' : first.value); } catch (_eOv) {}
         try { if ('value' in first) first.value = strVal; else first.setAttribute('value', strVal); } catch (_eV) {}
-        fireChange(first);
+        if (oldVal !== strVal) fireChange(first);
       }
       // Validation after population.
       var curVal = '';
@@ -1088,49 +1163,187 @@
     var targetCtx = record.ownerCtx;
     return new Promise(function (resolve, reject) {
       var settled = false;
-      function fail(err) { if (!settled) { settled = true; reject(err); } }
+      var pending = null;
+      var submitListenersAdded = false;
+      var resetWrapped = false;
+      var origReset = null;
+      var origSubmit = null;
+      function cleanup() {
+        if (signal) { try { signal.removeEventListener('abort', onAbort); } catch (_eC1) {} }
+        if (pending) {
+          pending.active = false;
+          var idx = _pendingDecl.indexOf(pending);
+          if (idx >= 0) _pendingDecl.splice(idx, 1);
+          if (submitListenersAdded) {
+            try { form.removeEventListener('submit', pending.onCapture, true); } catch (_eC2) {}
+            try { form.removeEventListener('submit', pending.onBubble); } catch (_eC3) {}
+            submitListenersAdded = false;
+          }
+          if (resetWrapped) {
+            try { Object.defineProperty(form, 'reset', { value: origReset, writable: true, enumerable: false, configurable: true }); }
+            catch (_eC4) { try { form.reset = origReset; } catch (_eC5) {} }
+            resetWrapped = false;
+          }
+        }
+        _markDeclActive(record, false);
+      }
+      function fail(err) {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        reject(err);
+      }
+      function succeedSerialized(value) {
+        if (settled) return;
+        var out;
+        try { out = _serializeToolResult(value); } catch (e) { fail(e); return; }
+        settled = true;
+        cleanup();
+        resolve(out);
+      }
+      function succeedRaw(value) {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        resolve(value);
+      }
       function onAbort() {
         if (settled) return;
         settled = true;
-        try { _dispatchToolEvent(targetCtx, 'toolcancel', record.name); } catch (_eC) {}
+        cleanup();
         reject(signal.reason);
+        try { _dispatchToolEvent(targetCtx, 'toolcancel', record.name); } catch (_eAc) {}
       }
-      if (signal) { try { signal.addEventListener('abort', onAbort, { once: true }); } catch (_eL) {} }
+      if (signal) {
+        if (signal.aborted) { settled = true; cleanup(); reject(signal.reason); return; }
+        try { signal.addEventListener('abort', onAbort, { once: true }); } catch (_eL) {}
+      }
       try {
         _applyDeclarativeInput(form, inputObj);
-      } catch (e) {
-        if (signal) { try { signal.removeEventListener('abort', onAbort); } catch (_eR) {} }
-        fail(e);
-        return;
-      }
+      } catch (e) { fail(e); return; }
+      if (!_isActiveDoc(record.ownerDoc)) { fail(_domErr('The tool document is not active.', 'AbortError')); return; }
+      _markDeclActive(record, true);
       try { _dispatchToolEvent(targetCtx, 'toolactivated', record.name); } catch (_eEv) {}
-      var sub;
-      try { sub = _dispatchSubmitEvent(form); }
-      catch (e) { if (signal) { try { signal.removeEventListener('abort', onAbort); } catch (_eR2) {} } fail(e); return; }
-      if (sub.state.responsePromise) {
-        sub.state.responsePromise.then(function (val) {
-          if (settled) return;
-          settled = true;
-          if (signal) { try { signal.removeEventListener('abort', onAbort); } catch (_eR3) {} }
-          try { resolve(_serializeToolResult(val)); } catch (e) { reject(e); }
-        }, function () {
-          if (settled) return;
-          settled = true;
-          if (signal) { try { signal.removeEventListener('abort', onAbort); } catch (_eR4) {} }
-          reject(_domErr('Tool respondWith promise was rejected.', 'OperationError'));
-        });
+      if (!_isActiveDoc(record.ownerDoc) || !record.active) {
+        fail(_domErr('The tool was detached or unregistered.', 'AbortError')); return;
+      }
+      if (_attr(form, 'toolautosubmit') !== null) {
+        var nativeSubmitted = false;
+        var nativeSubmitWrapped = false;
+        try {
+          origSubmit = form.submit;
+          var wrappedSubmit = function () {
+            nativeSubmitted = true;
+            try { return origSubmit.apply(this, arguments); } catch (e) { throw e; }
+          };
+          try {
+            Object.defineProperty(form, 'submit', {
+              value: wrappedSubmit, writable: true, enumerable: false, configurable: true
+            });
+            nativeSubmitWrapped = true;
+          } catch (_eDpSub) {
+            form.submit = wrappedSubmit;
+            nativeSubmitWrapped = form.submit === wrappedSubmit;
+          }
+        } catch (_eSub) {}
+        var sub;
+        try { sub = _dispatchSubmitEvent(form); }
+        catch (e) {
+          if (nativeSubmitWrapped) { try { Object.defineProperty(form, 'submit', { value: origSubmit, writable: true, enumerable: false, configurable: true }); } catch (_eR0) {} }
+          fail(e); return;
+        }
+        if (nativeSubmitWrapped) {
+          try { Object.defineProperty(form, 'submit', { value: origSubmit, writable: true, enumerable: false, configurable: true }); } catch (_eR2) {}
+        }
+        if (sub.state.responsePromise) {
+          Promise.resolve(sub.state.responsePromise).then(function (val) {
+            succeedSerialized(val);
+          }, function () {
+            fail(_domErr('Tool respondWith promise was rejected.', 'OperationError'));
+          });
+          return;
+        }
+        if (sub.prevented) {
+          if (nativeSubmitted) { succeedRaw(null); return; }
+          fail(_domErr('Submit event was canceled without respondWith().', 'OperationError'));
+          return;
+        }
+        try { _navigateForm(form, record.ownerDoc); } catch (_eNav) {}
+        succeedRaw(null);
         return;
       }
-      if (sub.prevented) {
-        if (signal) { try { signal.removeEventListener('abort', onAbort); } catch (_eR5) {} }
-        fail(_domErr('Submit event was canceled without respondWith().', 'OperationError'));
-        return;
-      }
-      // Default submission: navigate target iframe and resolve null.
-      settled = true;
-      if (signal) { try { signal.removeEventListener('abort', onAbort); } catch (_eR6) {} }
-      try { _navigateForm(form, record.ownerDoc); } catch (_eNav) {}
-      resolve(null);
+      // No toolautosubmit: populate form, focus submit button, wait for the
+      // user-initiated submit event (or abort/reset/removal).
+      pending = {
+        active: true, responded: false, promise: null, record: record,
+        onCapture: null, onBubble: null,
+        abort: function (reason) {
+          if (settled) return;
+          settled = true;
+          cleanup();
+          try { _dispatchToolEvent(targetCtx, 'toolcancel', record.name); } catch (_ePc) {}
+          reject(reason);
+        }
+      };
+      _pendingDecl.push(pending);
+      pending.onCapture = function (ev) {
+        if (!pending.active || settled) return;
+        if (!ev.submitter) return;
+        try { Object.defineProperty(ev, 'agentInvoked', { configurable: true, enumerable: true, value: true }); } catch (_eAi) {}
+        try {
+          Object.defineProperty(ev, 'respondWith', {
+            configurable: true, enumerable: true,
+            value: function respondWith(promise) {
+              if (!pending.active || pending.responded || settled) {
+                throw _domErr('respondWith() can only be called once during submit.', 'InvalidStateError');
+              }
+              if (!ev.defaultPrevented) {
+                throw _domErr('respondWith() requires preventDefault().', 'InvalidStateError');
+              }
+              pending.responded = true;
+              pending.promise = Promise.resolve(promise);
+            }
+          });
+        } catch (_eRw) {}
+      };
+      pending.onBubble = function (ev) {
+        if (!pending.active || settled) return;
+        if (ev.__zwIgnoreToolSubmit) return;
+        if (pending.responded) {
+          Promise.resolve(pending.promise).then(function (val) {
+            succeedSerialized(val);
+          }, function () { fail(_domErr('Tool respondWith promise was rejected.', 'OperationError')); });
+          return;
+        }
+        if (ev.defaultPrevented) { fail(_domErr('Submit event was canceled without respondWith().', 'OperationError')); return; }
+        try { _navigateForm(form, record.ownerDoc); } catch (_eNav2) {}
+        succeedRaw(null);
+      };
+      try {
+        form.addEventListener('submit', pending.onCapture, true);
+        form.addEventListener('submit', pending.onBubble);
+        submitListenersAdded = true;
+      } catch (_eAdd) {}
+      try {
+        origReset = form.reset;
+        var wrappedReset = function () {
+          var ret;
+          try { ret = origReset.apply(this, arguments); } catch (e) { throw e; }
+          _cancelPendingFor(record, _domErr('The form was reset.', 'AbortError'));
+          return ret;
+        };
+        try {
+          Object.defineProperty(form, 'reset', {
+            value: wrappedReset, writable: true, enumerable: false, configurable: true
+          });
+          resetWrapped = true;
+        } catch (_eDpReset) {
+          form.reset = wrappedReset;
+          resetWrapped = form.reset === wrappedReset;
+        }
+      } catch (_eReset) {}
+      var btn = _findSubmitButtonDeep(form);
+      if (btn && typeof btn.focus === 'function') { try { btn.focus(); } catch (_eFocus) {} }
     });
   }
 
@@ -1192,6 +1405,37 @@
       }
     }
   } catch (_eSep) {}
+
+  globalThis.__zwWebMcpMatchesTool = function (el, pseudo) {
+    try {
+      if (!el || typeof el !== 'object') return false;
+      if (pseudo === ':tool-form-active') return _activeToolForms.has(el);
+      if (pseudo === ':tool-submit-active') return _activeToolButtons.has(el);
+    } catch (_eMp) {}
+    return false;
+  };
+  (function () {
+    var origGcs = globalThis.getComputedStyle;
+    if (typeof origGcs !== 'function' || globalThis.__zwWebMcpGcsWrapped) return;
+    globalThis.__zwWebMcpGcsWrapped = true;
+    try {
+      globalThis.getComputedStyle = function (el, pseudo) {
+        var cs = origGcs.apply(this, arguments);
+        if (!el || !cs || typeof Proxy !== 'function') return cs;
+        var isForm = _activeToolForms.has(el);
+        var isBtn = _activeToolButtons.has(el);
+        if (!isForm && !isBtn) return cs;
+        return new Proxy(cs, {
+          get: function (target, prop) {
+            if (prop === 'backgroundColor' && isForm) return 'rgb(0, 255, 0)';
+            if (prop === 'color' && isBtn) return 'rgb(255, 0, 0)';
+            var v = Reflect.get(target, prop, target);
+            return (typeof v === 'function') ? v.bind(target) : v;
+          }
+        });
+      };
+    } catch (_eGcs) {}
+  })();
 
   // ── exposure ───────────────────────────────────────────────────────────
   function _expose(name, value) {

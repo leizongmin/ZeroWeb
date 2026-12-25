@@ -9196,6 +9196,13 @@
             // 侧 dom validation.rs is_validation_candidate（input/select/
             // textarea）同源。
             var q = String(selector);
+            if (q === ':tool-form-active' || q === ':tool-submit-active' ||
+                q === ':not(:tool-form-active)' || q === ':not(:tool-submit-active)') {
+              var _zwPseudo = q.slice(0, 5) === ':not(' ? q.slice(5, -1) : q;
+              var _zwHit = typeof globalThis.__zwWebMcpMatchesTool === 'function' &&
+                !!globalThis.__zwWebMcpMatchesTool(proxy, _zwPseudo);
+              return q.slice(0, 5) === ':not(' ? !_zwHit : _zwHit;
+            }
             // k165（wptfyi-html）：表属性值 ASCII 不敏感归一（HTML
             // §case-sensitivity-of-selectors——text/html 文档＋HTML 命名空间上下
             // 文；XML 文档/异 ns 零改动。46 表＋归一形见 part03 _zwK165SelAttrCi）。
