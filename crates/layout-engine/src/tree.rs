@@ -4807,6 +4807,60 @@ fn build_subtree(
         }
     }
 
+    // CSS Box Alignment 3 §8.3 / CSS Grid 1 §11.1 (https://www.w3.org/TR/css-align-3/#gaps):
+    // 混合长度+百分比的 `gap: calc(20px + 5%)` 经 taffy linear_calcs 精确传递给轨道定尺与
+    // 不定尺寸二次解析，避免 convert_length_to_lp 丢失定长项（grid-gutters-009..012）。
+    if matches!(
+        computed.display,
+        DisplayValue::Grid | DisplayValue::InlineGrid | DisplayValue::Flex | DisplayValue::InlineFlex
+    ) {
+        let eval_linear_gap = |v: &LengthValue, fallback: &LengthValue| -> Option<(f32, f32)> {
+            let effective = if matches!(v, LengthValue::Px(x) if *x == 0.0) {
+                fallback
+            } else {
+                v
+            };
+            let LengthValue::Calc(expr) = effective else {
+                return None;
+            };
+            let font_px = match computed.font_size {
+                LengthValue::Px(f) if f.is_finite() && f > 0.0 => f,
+                _ => 16.0,
+            };
+            let eval_at = |basis: f64| -> Option<f64> {
+                let cctx = zero_css_parser::values::CalcContext {
+                    parent_length: Some(basis),
+                    font_size: Some(font_px),
+                    viewport_width: Some(f64::from(viewport_w)),
+                    viewport_height: Some(f64::from(viewport_h)),
+                    ..Default::default()
+                };
+                zero_css_parser::values::eval_calc_with_context(expr, &cctx).filter(|x| x.is_finite())
+            };
+            let v0 = eval_at(0.0)?;
+            let v100 = eval_at(100.0)?;
+            let v200 = eval_at(200.0)?;
+            if ((v200 - v100) - (v100 - v0)).abs() > 1e-3 {
+                return None;
+            }
+            Some((v0 as f32, ((v100 - v0) / 100.0) as f32))
+        };
+        if let Some((px, pct)) = eval_linear_gap(&computed.column_gap, &computed.gap) {
+            taffy_style.gap.width = if pct.abs() < 1e-6 {
+                taffy::style::LengthPercentage::length(px.max(0.0))
+            } else {
+                taffy::style::LengthPercentage::calc(ctx.taffy.register_linear_calc(px, pct))
+            };
+        }
+        if let Some((px, pct)) = eval_linear_gap(&computed.row_gap, &computed.gap) {
+            taffy_style.gap.height = if pct.abs() < 1e-6 {
+                taffy::style::LengthPercentage::length(px.max(0.0))
+            } else {
+                taffy::style::LengthPercentage::calc(ctx.taffy.register_linear_calc(px, pct))
+            };
+        }
+    }
+
     // 垂直书写模式轴交换
     // CSS Writing Modes §7.1：在垂直书写模式中，水平/垂直维度互换。
     // 当父元素（即当前元素的 containing block）具有 vertical writing mode 时，

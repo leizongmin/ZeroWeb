@@ -4542,8 +4542,32 @@ fn grid_intrinsic_width_ex_uncached(
             )
         })
         .unwrap_or(false);
+    // CSS Box Alignment 3 §8.3 (https://www.w3.org/TR/css-align-3/#gaps):
+    // 内在尺寸阶段百分比 gap 视为 0，混合 `calc(20px + 5%)` 的定长项按 basis=0 求值保留。
     let gap = style
-        .and_then(|s| resolve_intrinsic_real_length(&s.column_gap, s))
+        .and_then(|s| {
+            let eff = if matches!(s.column_gap, LengthValue::Px(x) if x == 0.0) {
+                &s.gap
+            } else {
+                &s.column_gap
+            };
+            if let LengthValue::Calc(expr) = eff {
+                let font_px = match s.font_size {
+                    LengthValue::Px(f) if f.is_finite() && f > 0.0 => f,
+                    _ => 16.0,
+                };
+                let cctx = zero_css_parser::values::CalcContext {
+                    parent_length: Some(0.0),
+                    font_size: Some(font_px),
+                    ..Default::default()
+                };
+                zero_css_parser::values::eval_calc_with_context(expr, &cctx)
+                    .filter(|v| v.is_finite())
+                    .map(|v| (v as f32).max(0.0))
+            } else {
+                resolve_intrinsic_real_length(eff, s)
+            }
+        })
         .unwrap_or(0.0);
     // R4008（css-sizing-4 §intrinsic-size-override）：grid 容器自身 contain:size 时，
     // 固有宽 = CIS 替代（内容/tracks 不参与——024：width:max-content + CIS 200 应 200，
@@ -4659,13 +4683,39 @@ fn grid_intrinsic_width_ex_uncached(
     // 跨行换列导致过计。fit-content(L)/固定长度 track 的 L 钳制未建模（item 的
     // min-content 地板通常已 >= L，故不缩窄；残余边界由 reftest 验证）。
     let multi_column = is_column_flow || style.and_then(count_explicit_grid_columns).is_some_and(|n| n >= count);
-    // R1842：显式 definite-length grid-template-columns（如 `60px`、`100px 200px`）定义
-    // 固定 track，grid 的 max-content 宽度 = definite track 之和（CSS Grid §11.2：item
-    // 溢出不撑大 definite track）。仅当全部显式 track 为 definite Px 且 item 数 <= track
-    // 数时启用，其余回落 item-content 测量。修 inline-grid + 空子 + `grid-template-columns:60px`
-    // 旧路径返 item-content(0)+frame=6px（应 60px+frame）。A/B 守 net≥0。
+    // R1842 / CSS Grid 1 §7.2.4 (https://www.w3.org/TR/css-grid-1/#intrinsic-sizes):
+    // 显式 definite-length grid-template-columns（如 `90px 90px`）在 row auto-flow 下，
+    // 超过列数的 item 换行而不创建隐式列（只要无 item 显式落位超出显式列数），故多行
+    // inline-grid（如 2×2 共 4 子）固有宽仍为 `def_sum + gap * (def_n - 1)`，不能因
+    // `count > def_n` 回落 `max_w` 塌 0（grid-gutters-009/010/015/016 实证）。
+    let has_explicit_col_overflow = |def_n: usize| -> bool {
+        use zero_style_system::property::types::GridLineValue;
+        let cols_tpl = style.and_then(|s| s.grid_template_columns.as_deref()).unwrap_or("");
+        box_node.children.iter().any(|c| {
+            if c.is_absolute || c.is_fixed {
+                return false;
+            }
+            c.node_id.and_then(|id| styles.get(&id)).is_some_and(|cs| {
+                let start_exceeds = match &cs.grid_column_start {
+                    GridLineValue::Line { line, .. } => *line < 0 || (*line as usize) > def_n,
+                    GridLineValue::Span { count, .. } => (count.unwrap_or(1) as usize) > def_n,
+                    GridLineValue::Name(name) => !cols_tpl.contains(name.as_str()),
+                    GridLineValue::Auto => false,
+                };
+                let end_exceeds = match &cs.grid_column_end {
+                    GridLineValue::Line { line, .. } => *line < 0 || (*line as usize) > def_n + 1,
+                    GridLineValue::Span { count, .. } => (count.unwrap_or(1) as usize) > def_n,
+                    GridLineValue::Name(name) => !cols_tpl.contains(name.as_str()),
+                    GridLineValue::Auto => false,
+                };
+                start_exceeds || end_exceeds
+            })
+        })
+    };
     let inner = match style.and_then(sum_definite_grid_columns) {
-        Some((def_sum, def_n)) if def_n >= count => def_sum + gap * (def_n - 1) as f32,
+        Some((def_sum, def_n)) if (!is_column_flow && !has_explicit_col_overflow(def_n)) || def_n >= count => {
+            def_sum + gap * (def_n - 1) as f32
+        }
         _ if multi_column => sum + gap * (count - 1) as f32,
         _ => max_w,
     };

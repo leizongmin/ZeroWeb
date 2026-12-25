@@ -386,6 +386,11 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
         .iter()
         .any(|item| matches!(item.justify_self.keyword, AlignItemsKeyword::Baseline | AlignItemsKeyword::LastBaseline));
 
+    // Track whether the grid container's inner size was initially indefinite before
+    // intrinsic track sizing filled it in (used for Step 7 percentage/calc gutter re-resolution).
+    let initial_inner_width_indefinite = inner_node_size.width.is_none();
+    let initial_inner_height_indefinite = inner_node_size.height.is_none();
+
     // Run track sizing algorithm for Inline axis
     track_sizing_algorithm(
         tree,
@@ -465,8 +470,11 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
     // 7. Resolve percentage track base sizes
     // In the case of an indefinitely sized container these resolve to zero during the "Initialise Tracks" step
     // and therefore need to be re-resolved here based on the content-sized content box of the container
-    if !available_grid_space.width.is_definite() {
+    if !available_grid_space.width.is_definite() || initial_inner_width_indefinite {
         for column in &mut columns {
+            if available_grid_space.width.is_definite() && column.kind != types::GridTrackKind::Gutter {
+                continue;
+            }
             let min: Option<f32> = column
                 .min_track_sizing_function
                 .resolved_percentage_size(container_content_box.width, |val, basis| tree.calc(val, basis));
@@ -476,8 +484,11 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
             column.base_size = column.base_size.maybe_clamp(min, max);
         }
     }
-    if !available_grid_space.height.is_definite() {
+    if !available_grid_space.height.is_definite() || initial_inner_height_indefinite {
         for row in &mut rows {
+            if available_grid_space.height.is_definite() && row.kind != types::GridTrackKind::Gutter {
+                continue;
+            }
             let min: Option<f32> = row
                 .min_track_sizing_function
                 .resolved_percentage_size(container_content_box.height, |val, basis| tree.calc(val, basis));

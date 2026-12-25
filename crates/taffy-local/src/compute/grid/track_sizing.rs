@@ -483,10 +483,36 @@ fn initialize_track_sizes(
         //     Note: Indefinite lengths cannot occur, as they’re treated as auto.
         // - An intrinsic sizing function
         //     Use an initial base size of zero.
-        track.base_size = track
-            .min_track_sizing_function
-            .definite_value(axis_inner_node_size, |val, basis| tree.calc(val, basis))
-            .unwrap_or(0.0);
+        // CSS Grid 1 §11.1 / CSS Box Alignment 3 §8.3 (https://www.w3.org/TR/css-align-3/#gaps):
+        // When the container size is indefinite, percentage components of `gap` resolve to 0
+        // during initial track sizing while fixed components in `calc(20px + 5%)` still apply.
+        let gutter_indefinite_calc = {
+            #[cfg(feature = "calc")]
+            {
+                track.kind == crate::compute::grid::types::GridTrackKind::Gutter
+                    && axis_inner_node_size.is_none()
+                    && track.min_track_sizing_function.0.is_calc()
+            }
+            #[cfg(not(feature = "calc"))]
+            {
+                false
+            }
+        };
+        track.base_size = if gutter_indefinite_calc {
+            #[cfg(feature = "calc")]
+            {
+                tree.calc(track.min_track_sizing_function.0.calc_value(), 0.0).max(0.0)
+            }
+            #[cfg(not(feature = "calc"))]
+            {
+                0.0
+            }
+        } else {
+            track
+                .min_track_sizing_function
+                .definite_value(axis_inner_node_size, |val, basis| tree.calc(val, basis))
+                .unwrap_or(0.0)
+        };
 
         // For each track, if the track’s max track sizing function is:
         // - A fixed sizing function
@@ -495,10 +521,14 @@ fn initialize_track_sizes(
         //     Use an initial growth limit of infinity.
         // - A flexible sizing function
         //     Use an initial growth limit of infinity.
-        track.growth_limit = track
-            .max_track_sizing_function
-            .definite_value(axis_inner_node_size, |val, basis| tree.calc(val, basis))
-            .unwrap_or(f32::INFINITY);
+        track.growth_limit = if gutter_indefinite_calc {
+            track.base_size
+        } else {
+            track
+                .max_track_sizing_function
+                .definite_value(axis_inner_node_size, |val, basis| tree.calc(val, basis))
+                .unwrap_or(f32::INFINITY)
+        };
 
         // In all cases, if the growth limit is less than the base size, increase the growth limit to match the base size.
         if track.growth_limit < track.base_size {
