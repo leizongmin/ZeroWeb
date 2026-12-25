@@ -6472,6 +6472,19 @@
               : handle
               ? __zw_get_attr_handle(handle, n)
               : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, n) : __zw_get_attr(sel, n));
+            // 刀k551：style 投影读面物理家族简写折叠——CSSOM 写臂落库 per-prop
+            // longhand（border-width setter 展开四向），attr 读面回折简写形＝cssom-1
+            // §update style attribute → serialize a CSS declaration block（Chromium
+            // `el.style.borderWidth='2px'` 后 getAttribute('style') === 'border-width:
+            // 2px;'）。同 _k198CssTextRead/_k48Fold 读臂单源；无家族命中 fold 返 null
+            // 原样回显（authored 简写串经 _zwPhysShorthandFold 简写名门回显，verbatim
+            // 不变；journal 臂不折——authored 串可能含无效段，parse-reserialize 有损）。
+            // custom-elements reactions CSSStyleDeclaration.html border-width 8F 判官形。
+            if (n === 'style' && handle && typeof __zw_get_style_lw_handle === 'function'
+                && v && typeof _zwCssTextParseFold === 'function') {
+              var _k551Fold = _zwCssTextParseFold(v);
+              if (_k551Fold) v = _zwSerializeDecls(_k551Fold);
+            }
             // R2995：sel-based 走 latest-wins 变体（consult 变更列表，闭合 removeAttribute 后 stale 旧值）；
             // 回调未注册（polyfill/其它环境）→ fallback 纯快照 `__zw_get_attr`。
             // R3190：spec getAttribute——缺省（属性不存在）须返 null，present-empty 返 ""。host `__zw_get_attr*`
@@ -7728,7 +7741,14 @@
                       var _k442sh1 = false;
                       try { _k442sh1 = __zw_has_attr_handle(handle, 'style') === '1'; } catch (_eK442sh1) {}
                       if (_gi === _k442sf && _k442sh1) {
-                        return __zw_get_style_lw_handle(handle) || '';
+                        // 刀k551：host live 读同 getAttribute 投影臂折叠（读面回折
+                        // 简写形，serialize a CSS declaration block 口径同源）。
+                        var _k551sfV = __zw_get_style_lw_handle(handle) || '';
+                        if (_k551sfV && typeof _zwCssTextParseFold === 'function') {
+                          var _k551sfF = _zwCssTextParseFold(_k551sfV);
+                          if (_k551sfF) _k551sfV = _zwSerializeDecls(_k551sfF);
+                        }
+                        return _k551sfV;
                       }
                     }
                     return _gi.value;
@@ -7754,6 +7774,13 @@
               : handle
               ? __zw_get_attr_handle(handle, n)
               : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, n) : __zw_get_attr(sel, n));
+            // 刀k551：同 getAttribute 投影臂折叠——NS 读面与 NS 无关读面同串形
+            //（reactions helpers actualValue = getAttributeNS(null,'style') 现读）。
+            if (n === 'style' && handle && typeof __zw_get_style_lw_handle === 'function'
+                && v && typeof _zwCssTextParseFold === 'function') {
+              var _k551nsFold = _zwCssTextParseFold(v);
+              if (_k551nsFold) v = _zwSerializeDecls(_k551nsFold);
+            }
             if (v !== '') return v;
             var present = (handle ? __zw_has_attr_handle(handle, n)
               : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, n) : __zw_has_attr(sel, n))) === '1';

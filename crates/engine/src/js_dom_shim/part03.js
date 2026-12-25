@@ -55311,6 +55311,14 @@ return e;
   function _zwStyleCeSync(sel, handle, text, realOld) {
     try {
       text = String(text == null ? '' : text);
+      // 刀k551：派发文本物理家族简写折叠——attributeChanged oldValue/newValue 串形
+      // 与读面 getAttribute/序列化口径同源（cssom-1 §update style attribute
+      // serialize；_k198CssTextRead 读臂同 fold 单源）。影子记账同折形（mutate 步
+      // old=rule1 判官形）。无家族命中 fold 返 null 原样。
+      if (text && typeof _zwCssTextParseFold === 'function') {
+        var _k551CeF = _zwCssTextParseFold(text);
+        if (_k551CeF) text = _zwSerializeDecls(_k551CeF);
+      }
       var oldV;
       if (arguments.length >= 4) {
         oldV = realOld == null ? null : String(realOld);
@@ -55319,6 +55327,14 @@ return e;
         if (oldV == null && typeof _ce_attrValue === 'function') {
           oldV = _ce_attrValue(sel, handle, 'style');
         }
+      }
+      // 刀k551：old 取影外真属性串（写臂 pre 捕获/_ce_attrValue journal 形＝
+      // _zwStyleAttrText 展开形）同折形——old/new 同为 serialize 口径串
+      //（Chromium attributeChanged oldValue；mutate 步 old=rule1 判官形）。
+      // 影子值已折形，fold 对简写名在列串返 null 幂等。
+      if (oldV && typeof _zwCssTextParseFold === 'function') {
+        var _k551CeO = _zwCssTextParseFold(oldV);
+        if (_k551CeO) oldV = _zwSerializeDecls(_k551CeO);
       }
       _zwStyleCeShadowSet(sel, handle, text);
       if (oldV != null && oldV === text) return;
