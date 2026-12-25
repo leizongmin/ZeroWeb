@@ -338,6 +338,17 @@ pub(super) fn load_linked_stylesheets(html: &str, base_dir: Option<&Path>) -> St
     let mut merged = String::new();
     for href in extract_stylesheet_hrefs(html) {
         if let Some(css) = load_stylesheet_by_href(&href, &base) {
+            let clean_href = href.split(['?', '#']).next().unwrap_or(&href);
+            let dir_prefix = clean_href.rfind('/').map_or("", |pos| &clean_href[..=pos]);
+            let css = if dir_prefix.is_empty()
+                || href.starts_with("data:")
+                || href.starts_with("http://")
+                || href.starts_with("https://")
+            {
+                css
+            } else {
+                crate::reftest::reftest_fonts::rebase_css_urls(&css, dir_prefix)
+            };
             if !merged.is_empty() {
                 merged.push('\n');
             }
@@ -384,7 +395,7 @@ fn load_stylesheet_by_href(href: &str, base_dir: &Path) -> Option<String> {
     }
 
     let path = if href.starts_with('/') {
-        Path::new("tests/wpt-runner/wpt-data").join(href.trim_start_matches('/'))
+        crate::reftest::effective_wpt_root().join(href.trim_start_matches('/'))
     } else {
         base_dir.join(href)
     };
@@ -559,6 +570,25 @@ pub(super) fn expand_at_imports(
             i += 1;
             continue;
         }
+        // 跳过 block comment（原样输出；放在 prologue_ended 判定前，避免 @import 前置注释误结束序言）
+        if c == b'/' && i + 1 < n && bytes[i + 1] == b'*' {
+            let start = i;
+            i += 2;
+            while i + 1 < n {
+                if bytes[i] == b'*' && bytes[i + 1] == b'/' {
+                    i += 2;
+                    break;
+                }
+                if bytes[i] >= 0x80 {
+                    i += utf8_seq_len(bytes[i]);
+                } else {
+                    i += 1;
+                }
+            }
+            // 整段按字节切片复制，保持非 ASCII 注释内容的 UTF-8 完整性（R3900）。
+            out.push_str(&css[start..i.min(n)]);
+            continue;
+        }
         if !prologue_ended && c != b'@' {
             // 序言中首个非 at-rule 字符 = 选择器开始 → 序言结束。
             prologue_ended = true;
@@ -588,25 +618,6 @@ pub(super) fn expand_at_imports(
                 }
             }
             // 整段按字节切片复制（含引号），保持非 ASCII 内容的 UTF-8 完整性（R3900）。
-            out.push_str(&css[start..i.min(n)]);
-            continue;
-        }
-        // 跳过 block comment（原样输出）
-        if c == b'/' && i + 1 < n && bytes[i + 1] == b'*' {
-            let start = i;
-            i += 2;
-            while i + 1 < n {
-                if bytes[i] == b'*' && bytes[i + 1] == b'/' {
-                    i += 2;
-                    break;
-                }
-                if bytes[i] >= 0x80 {
-                    i += utf8_seq_len(bytes[i]);
-                } else {
-                    i += 1;
-                }
-            }
-            // 整段按字节切片复制，保持非 ASCII 注释内容的 UTF-8 完整性（R3900）。
             out.push_str(&css[start..i.min(n)]);
             continue;
         }
@@ -687,13 +698,21 @@ pub(super) fn expand_at_imports(
                             !url.starts_with("data:") && !url.starts_with("http://") && !url.starts_with("https://");
                         let media_ok = media.is_empty() || media_matches_any(&media, media_ctx);
                         if is_local && media_ok {
-                            let path = base_dir.join(&url);
+                            let clean_url = url.split(['?', '#']).next().unwrap_or(&url);
+                            let path = if clean_url.starts_with('/') {
+                                crate::reftest::effective_wpt_root().join(clean_url.trim_start_matches('/'))
+                            } else {
+                                base_dir.join(clean_url)
+                            };
                             if !chain.contains(&path) {
                                 chain.insert(path.clone());
                                 if let Ok(imported_bytes) = std::fs::read(&path) {
                                     let imported = zero_net::charset::decode_css_bytes(&imported_bytes, None);
                                     let nested_base = path.parent().unwrap_or(base_dir);
                                     let expanded = expand_at_imports(&imported, nested_base, media_ctx, chain);
+                                    let dir_prefix = clean_url.rfind('/').map_or("", |pos| &clean_url[..=pos]);
+                                    let expanded =
+                                        crate::reftest::reftest_fonts::rebase_css_urls(&expanded, dir_prefix);
                                     chain.remove(&path);
                                     // supports() 条件：把展开后的导入 CSS 包进 `@supports (<cond>) { ... }`，
                                     // 委托 matcher 求值（CSS Cascade 5 @import 条件导入语义）。
@@ -962,9 +981,16 @@ pub(super) fn expand_style_imports(
         };
         let content_end = content_start + rel_close;
         let style_content = &html[content_start..content_end];
+        // XHTML `<style><![CDATA[ ... ]]></style>` 去 CDATA 包裹后再展开 @import
+        //（否则 `<` 触发 prologue_ended=true 直接吞掉整条 @import；css/WOFF2 258 案根因）。
+        let trimmed_style = style_content.trim();
+        let inner_css = trimmed_style
+            .strip_prefix("<![CDATA[")
+            .and_then(|s| s.strip_suffix("]]>"))
+            .unwrap_or(style_content);
         out.push_str(&html[pos..content_start]);
         let mut chain = std::collections::HashSet::new();
-        out.push_str(&expand_at_imports(style_content, base_dir, media_ctx, &mut chain));
+        out.push_str(&expand_at_imports(inner_css, base_dir, media_ctx, &mut chain));
         out.push_str("</style>");
         pos = content_end + "</style>".len();
     }
@@ -1108,7 +1134,7 @@ pub(super) fn build_image_cache(html: &str, base_dir: Option<&Path>) -> ImageCac
             .map(|rest| {
                 let clean = rest.split(['?', '#']).next().unwrap_or(rest);
                 let decoded_rest = percent_decode(clean.as_bytes()).decode_utf8_lossy();
-                Path::new("tests/wpt-runner/wpt-data").join(decoded_rest.trim_start_matches('/'))
+                crate::reftest::effective_wpt_root().join(decoded_rest.trim_start_matches('/'))
             })
             .filter(|p| p.exists());
         // R2427：站点根绝对 URL（如 "/css/support/60x60-green.png"）。WPT 下 `base_dir` 是测试
@@ -1120,7 +1146,7 @@ pub(super) fn build_image_cache(html: &str, base_dir: Option<&Path>) -> ImageCac
         let path = if let Some(wpt_path) = wpt_abs_path {
             wpt_path
         } else if url.starts_with('/') && !primary.exists() {
-            let alt = Path::new("tests/wpt-runner/wpt-data").join(trimmed);
+            let alt = crate::reftest::effective_wpt_root().join(trimmed);
             if alt.exists() { alt } else { primary }
         } else if let Some(prefix) = &base_href_prefix {
             // s299：`<base href>` 前缀路径优先，落空回落 primary（无 base 页与
