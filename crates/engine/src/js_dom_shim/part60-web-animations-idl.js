@@ -507,6 +507,7 @@
             if (fp && typeof fp.catch === 'function') fp.catch(function () {});
           } catch (_eEtFp) {}
           try { anim.cancel(); } catch (_eEtCancel) {}
+          try { anim.currentTime = 0; } catch (_eEtReset) {}
           try { anim.play(); } catch (_eEtReplay) {}
         } else {
           try { anim.play(); } catch (_eEtPlay) {}
@@ -589,6 +590,31 @@
   _defGetter(TTlProto, 'ranges', function () {
     if (!_hasOwn(this, '_zwTlRanges')) throw _typeErr();
     return this._zwTlRanges.slice();
+  });
+  _defMethod(TTlProto, 'addAnimation', 2, function (animation, forwardBehavior, backwardBehavior) {
+    if (!_hasOwn(this, '_zwTlRanges')) throw _typeErr();
+    if (!animation || typeof animation.play !== 'function') throw _typeErr();
+    if (!this._zwTlAnims) this._zwTlAnims = [];
+    this._zwTlAnims.push(animation);
+    var ranges = this._zwTlRanges || [];
+    var alwaysTripped = ranges.length === 0;
+    if (ranges.length) {
+      var tl = ranges[0].timeline;
+      if (!tl || (globalThis.document && tl === globalThis.document.timeline)) alwaysTripped = true;
+    }
+    try {
+      if (alwaysTripped) {
+        animation.play();
+      } else {
+        animation.pause();
+        animation.currentTime = 0;
+      }
+    } catch (_eTTA) {}
+    return undefined;
+  });
+  _defMethod(TTlProto, 'getAnimations', 0, function () {
+    if (!_hasOwn(this, '_zwTlRanges')) throw _typeErr();
+    return this._zwTlAnims ? this._zwTlAnims.slice() : [];
   });
 
   // ===== Document / ShadowRoot / Element =====
