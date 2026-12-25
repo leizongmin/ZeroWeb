@@ -13,6 +13,34 @@
   var _nextToolId = 1;
   var _pollStarted = false;
   var _formStates = new WeakMap();
+  var _formStatesByHandle = Object.create(null);
+  function _formHandleKey(form) {
+    try {
+      var h = form && form.__zwHandle;
+      if (h != null && h !== '') return 'h:' + String(h);
+    } catch (_eFh) {}
+    return '';
+  }
+  function _formStateGet(form) {
+    var k = _formHandleKey(form);
+    if (k && Object.prototype.hasOwnProperty.call(_formStatesByHandle, k)) return _formStatesByHandle[k];
+    return _formStates.get(form);
+  }
+  function _formStateSet(form, state) {
+    _formStates.set(form, state);
+    var k = _formHandleKey(form);
+    if (k) _formStatesByHandle[k] = state;
+  }
+  function _formStateDelete(form) {
+    _formStates.delete(form);
+    var k = _formHandleKey(form);
+    if (k) delete _formStatesByHandle[k];
+  }
+  function _sameFormNode(a, b) {
+    if (a === b) return true;
+    var ka = _formHandleKey(a), kb = _formHandleKey(b);
+    return !!(ka && kb && ka === kb);
+  }
   var _activeToolForms = new WeakSet();
   var _activeToolButtons = new WeakSet();
   var _pendingDecl = [];
@@ -1249,7 +1277,10 @@
       var form = forms[i];
       var connected = false;
       try {
-        if (form.isConnected === true) connected = true;
+        // Subframe/srcdoc documents can report isConnected=false for nodes
+        // that still have a parent in the active document tree.
+        if (form.parentNode != null) connected = true;
+        else if (form.isConnected === true) connected = true;
         else if (form.isConnected === false) connected = false;
         else if (!doc.documentElement) connected = true;
         else connected = !!doc.documentElement.contains(form);
@@ -1257,7 +1288,7 @@
       if (!connected) continue;
       seen.push(form);
       var sig = _formSignature(form);
-      var prev = _formStates.get(form);
+      var prev = _formStateGet(form);
       if (prev && prev.doc === doc && prev.sig === sig) continue;
       var oldRecord = prev && prev.record ? prev.record : null;
       var oldActive = !!(oldRecord && oldRecord.active);
@@ -1273,7 +1304,25 @@
         _validateToolName(name);
         _validateToolDescription(desc);
       } catch (_eVal) { valid = false; }
-      if (valid && _findDuplicateTool(st.root, name)) valid = false;
+      if (valid) {
+        var _dupTool = _findDuplicateTool(st.root, name);
+        if (_dupTool) {
+          var _dupStale = false;
+          if (_dupTool.declarative && _dupTool.ownerDoc === doc) {
+            var _dupStillSeen = false;
+            for (var _dsi = 0; _dsi < seen.length; _dsi++) {
+              if (_sameFormNode(seen[_dsi], _dupTool.form)) { _dupStillSeen = true; break; }
+            }
+            if (!_dupStillSeen) {
+              _unregisterRecord(_dupTool, false);
+              _formStateDelete(_dupTool.form);
+              _dupStale = true;
+              changed = true;
+            }
+          }
+          if (!_dupStale) valid = false;
+        }
+      }
       if (valid) {
         newRecord = {
           id: _nextToolId++, name: name, title: title, description: desc,
@@ -1285,7 +1334,7 @@
         };
         _tools.push(newRecord);
       }
-      _formStates.set(form, { sig: sig, doc: doc, record: newRecord });
+      _formStateSet(form, { sig: sig, doc: doc, record: newRecord });
       if (oldActive || newRecord) changedRecord = newRecord || oldRecord;
       if ((oldActive && !newRecord) || (!oldActive && newRecord) ||
           (oldActive && newRecord && oldRecord !== newRecord)) {
@@ -1300,10 +1349,14 @@
       var r = _tools[t];
       if (!r.active || !r.declarative || r.ownerDoc !== doc) continue;
       var still = false;
-      try { still = seen.indexOf(r.form) >= 0; } catch (_eI) {}
+      try {
+        for (var si = 0; si < seen.length; si++) {
+          if (_sameFormNode(seen[si], r.form)) { still = true; break; }
+        }
+      } catch (_eI) {}
       if (!still) {
         _unregisterRecord(r, false);
-        _formStates.delete(r.form);
+        _formStateDelete(r.form);
         changed = true;
         changedRecord = r;
       }

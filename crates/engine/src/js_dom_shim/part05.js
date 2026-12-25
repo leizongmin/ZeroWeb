@@ -11940,7 +11940,9 @@
       var _el = null;
       try { _el = _proxyCache[frameKey] || null; } catch (_eK175pe) { _el = null; }
       try {
-        if (_el && _el.contentWindow === win &&
+        // 刀initdisp face3：contentWindow 已壳化（WindowProxy 稳定身份），inner
+        // win 比对补壳侧对偶（_zwIframeShellForWin43；object 嵌套 win 无壳走原比对）。
+        if (_el && (_el.contentWindow === win || _el.contentWindow === _zwIframeShellForWin43(win)) &&
             (typeof _el.isConnected !== 'boolean' || _el.isConnected)) {
           globalThis._zwMElFocused = _el;
         }
@@ -12147,6 +12149,23 @@
       // 章空回 globalThis（既有形零漂移）。
       // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-window-postmessage
       var _zwPmSrcRptag2 = (globalThis.__zwActiveIframeWin != null) ? globalThis.__zwActiveIframeWin : globalThis;
+      // 刀initdisp face3：source = 调用帧 WindowProxy 壳——active 帧 win 反查
+      // iframe entry 惰性建壳（blocked-path-matching test1 悬挂定谳：主窗道
+      // part06 source 恒 inner win 与壳化 contentWindow 恒失配＝页级 Timeout；
+      // 本道帧间 postMessage 同语义对偶）。反查不中（顶窗/弹窗/object 外窗）
+      // 回退 inner win 旧行为零漂移。
+      if (globalThis.__zwActiveIframeWin != null) {
+        try {
+          var _zwPm43Keys = Object.keys(_iframeDocCache);
+          for (var _zwPm43I = 0; _zwPm43I < _zwPm43Keys.length; _zwPm43I++) {
+            var _zwPm43E = _iframeDocCache[_zwPm43Keys[_zwPm43I]];
+            if (_zwPm43E && _zwPm43E.win === globalThis.__zwActiveIframeWin) {
+              _zwPmSrcRptag2 = _zwIframeProxy43(_zwPm43E);
+              break;
+            }
+          }
+        } catch (_ePm43) {}
+      }
       queueMicrotask(function () {
         // 刀㊸（wptfyi-dom s10k43）：帧消息派发窗 active-doc 槽位——帧 handler 内
         // createPolicy 名单/重名门按**帧文档**归属（spec 每 Document 独立

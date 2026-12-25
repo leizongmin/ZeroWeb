@@ -756,3 +756,8 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **触发条件确认（二级判别链）**：ZW_JHD=1（kernel 装载、影子重建跳过）与纯 SHIM 均崩——**与 JHD 无关**；分水岭 = 远端 12 提交潮 rebase（orientation/shape-detection/payment/docwfr/webmcp 等新帧写入面）——**生产 P0，归协作线修复**（帧变体语义在引入会话；我方移交定位包：hex dump/tag 19 ViewPainted/撕裂假说/嫌疑提交清单）。
 - **A 路线（wire 减负）收口（最终）**：①wire 批量——关闭（直击 0.2%）；②parse_url——回退（同批判别）；③canvas_op 4MB——**必要图片字节传输**（decode/toDataURL base64；减负需二进制协议改造，性价比低）。**wire 面无可低成本削减冗余**定谳不变。
 - **loadMs 收敛最终路径（拍板包定稿）**：差距 ~3.3s 本体 = ①页面 bundle 执行（tid21528 主执行线程，load 窗 +3.5s CPU——页面 3MB JS 自身+JS glue）②渲染/合成管线（线程外）③网络连接空窗（线程外 ~2s）。可推进项 = 阶段 3 管线深化（月级）。**JHD 架构基座保留 opt-in**（等价性已证、flip 阻塞于协作线 IPC bug 修复）。
+## 追加：SharedWriter 进程内串行分析穷尽——诊断复现计划定稿（ZW_IPC_VALIDATE+TRACE 联合）（2026-12-25）
+
+- **进程内写路径静态分析穷尽**（runtime.rs with_io）：js_worker 主 transport 的 writer=`Box::new(shared_writer)`（SharedWriter 实例 W1）与 compositor-publish 线程（SharedWriter 实例 W2，from_arc 共享同一 `Arc<Mutex<Box<dyn Write>>>`）——**全部写经同一 Mutex 串行**；write 仅累积各实例独立 frame 缓冲、flush 经 Mutex 原子写出完整帧——**进程内理论无撕裂**（runtime.rs 注释「同一 stdout 锁——patch 帧原子性契约」实证设计意图）。
+- **单次 write 修复后真页复跑仍崩**——撕裂窗口不在 renderer 进程内已证；**剩余候选**：①browser 侧 reader 线程与 browser 写线程的读写竞争（browser PipeTransport 同形——若 browser 的 recv 线程与 send 线程共享 reader/writer 分离实例）②renderer 内非 SharedWriter 的 stdout 直写（C 层/子组件）③**ZW_JHD_FLIP 特有帧路径**（接口层引入后页面触发的新 IPC 帧变体）。
+- **诊断复现计划定稿（下一轮执行）**：`ZW_IPC_VALIDATE=1`（SharedWriter::flush 前帧序校验——「组装点破损 vs fd 级交错」区分，transport.rs 注释原话设计用途）+ `ZW_IPC_TRACE` 双侧逐帧对照联合跑 flip 形态真页 → validate 抓到第一现场即精确定位；validate 全过则错位在 fd 级（browser 读侧）→ 协作线移交升级。**工程解锁**：validate 面的修复（如帧序校验失败时丢弃半帧重同步）可能直接止血。

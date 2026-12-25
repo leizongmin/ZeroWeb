@@ -2471,6 +2471,16 @@
               else if (typeof globalThis.fetch === 'function') _inhFetch = globalThis.fetch;
             } catch (_eInhFb) {}
             if (!_inhFetch) return;
+            // 刀initdisp face4：取回窗套 img 车道旗标（no-cors 通道＋mixed gate，
+            // part03 img face 取回窗同形置位）——本臂裸 fetch 无旗标时 mixed gate
+            // 按 client href 回落链（子窗 doc URL data: 非 http/s → 顶页 https）
+            // 判 http 请求混合内容 reject → data-doc 内 http:8000 payload img 恒
+            // 即时 error（probe17 ZWFEED 零达 handler＋probe19 https 对照 LOAD
+            // 定谳）。置位使升级臂可达（scheme 升级 https 端口保留＋no-cors 豁
+            // 免），fetch() 调用窗内置位/finally 清位（车道快照在 _zwFetchMainImpl
+            // 同步段，异步 settle 时窗已清）。
+            _zwImgNoCorsChannelDepth++;
+            _zwImgMixedGateDepth++;
             try {
               _inhFetch(_inhAbs).then(function (_inhRes) {
                 if (!_inhRes || (!_inhRes.ok && !_inhRes.status)) { _inhFire('error'); return; }
@@ -2499,7 +2509,10 @@
                   }
                 });
               }, function () { _inhFire('error'); });
-            } catch (_eInhF) { _inhFire('error'); }
+            } catch (_eInhF) { _inhFire('error'); } finally {
+              _zwImgNoCorsChannelDepth--;
+              _zwImgMixedGateDepth--;
+            }
           } catch (_eInhEl) {}
         };
         globalThis.__zwInhImgSettleDoc = function (doc) {
@@ -2658,10 +2671,15 @@
                 if (_r139Name && !(globalThis[_r139Name] !== undefined && globalThis[_r139Name] !== _r115Entry.win)) {
                   // slice37（NPO 收口）：注册写面 = backing（原 globalThis own 赋值站错层；
                   // 占用守卫保持 window 级读——NPO 化后经原型链解析，元素先占名优先级不变）。
-                  _zwNADefineNA(_r139Name, _r115Entry.win);
+                  // 刀initdisp face3：注册值同返 WindowProxy 壳（spec named access 返
+                  // WindowProxy；壳缺席时本读惰性建——与 getter 返回同一壳身份）。
+                  _zwNADefineNA(_r139Name, _zwIframeProxy43(_r115Entry));
                 }
               } catch (_e139n) {}
-              return _r115Entry.win;
+              // 刀initdisp face3：返 WindowProxy 壳（跨导航稳定身份；get trap 活读
+              // entry.win，旧引用语义不回退）。
+              // https://html.spec.whatwg.org/multipage/nav-history-apis.html#windowproxy
+              return _zwIframeProxy43(_r115Entry);
             }
             var _r115FbDoc = _r115Entry.doc || _zwMakeIframeDoc('html', '');
             try {
@@ -2684,10 +2702,13 @@
               }
               if (_r139FbName && !(globalThis[_r139FbName] !== undefined && globalThis[_r139FbName] !== _r115FbWin)) {
                 // slice37（NPO 收口）：注册写面 = backing（同上——占用守卫保持 window 级读）。
-                _zwNADefineNA(_r139FbName, _r115FbWin);
+                // 刀initdisp face3：注册值同返 WindowProxy 壳（同 win 分支口径）。
+                _zwNADefineNA(_r139FbName, _zwIframeProxy43(_r115Entry));
               }
             } catch (_e139f) {}
-            return _r115FbWin;
+            // 刀initdisp face3：fallback 物化 win 同经壳返回（装载成熟换 win 后
+            // 预载期旧引用身份不断）。
+            return _zwIframeProxy43(_r115Entry);
           }
           // navigation-compat M3：legacy `getSVGDocument()`——与 contentDocument 同语义
           //（spec HTMLIFrameElement.getSVGDocument：同源返活跃 Document、跨源 null）。
@@ -12700,7 +12721,24 @@
               //（detached 本地语义零变化）。
               try {
                 var _r4004Add = child.addEventListener, _r4004Rem = child.removeEventListener,
-                    _r4004Dis = child.dispatchEvent, _r4004Clk = child.click;
+                    _r4004Dis = child.dispatchEvent, _r4004Clk = child.click,
+                    _r4004SetA = child.setAttribute, _r4004RmA = child.removeAttribute,
+                    _r4004Rm = child.remove;
+                child.setAttribute = function (name, value) {
+                  var _h = child.__zwHandle;
+                  if (_h) { var _p = _makeProxy(null, _h); if (_p) return _p.setAttribute(name, value); }
+                  return _r4004SetA && _r4004SetA.call(child, name, value);
+                };
+                child.removeAttribute = function (name) {
+                  var _h = child.__zwHandle;
+                  if (_h) { var _p = _makeProxy(null, _h); if (_p) return _p.removeAttribute(name); }
+                  return _r4004RmA && _r4004RmA.call(child, name);
+                };
+                child.remove = function () {
+                  var _h = child.__zwHandle;
+                  if (_h) { var _p = _makeProxy(null, _h); if (_p) return _p.remove(); }
+                  return _r4004Rm && _r4004Rm.call(child);
+                };
                 child.addEventListener = function (type, fn, opts) {
                   var _h = child.__zwHandle;
                   if (_h) { var _p = _makeProxy(null, _h); if (_p) return _p.addEventListener(type, fn, opts); }
