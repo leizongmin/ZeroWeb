@@ -12721,6 +12721,24 @@
                   if (_h) { var _p = _makeProxy(null, _h); if (_p) return _p.click(); }
                   return _r4004Clk && _r4004Clk.call(child);
                 };
+                // Listeners added while the node was still a plain detached
+                // element live in the local _zwMEvLs table; move them to the
+                // live listener store now that the node has a handle.
+                var _r4004OldLs = child._zwMEvLs;
+                if (_r4004OldLs && _r4004OldLs.length && child.__zwHandle) {
+                  var _r4004P = _makeProxy(null, child.__zwHandle);
+                  if (_r4004P) {
+                    for (var _r4004Li = 0; _r4004Li < _r4004OldLs.length; _r4004Li++) {
+                      var _r4004Rec = _r4004OldLs[_r4004Li];
+                      if (!_r4004Rec) continue;
+                      try {
+                        _r4004P.addEventListener(String(_r4004Rec.type), _r4004Rec.fn,
+                          { capture: !!_r4004Rec.capture, once: !!_r4004Rec.once });
+                      } catch (_e4004Mig) {}
+                    }
+                    child._zwMEvLs = [];
+                  }
+                }
               } catch (_e4004wrap) {}
               // s287：盖章子的快照 on* handler 转 live——live 派发读 canonical proxy
               // IDL handler（引擎事件不到盖章对象 expando），盖章前已赋值的 onload/
