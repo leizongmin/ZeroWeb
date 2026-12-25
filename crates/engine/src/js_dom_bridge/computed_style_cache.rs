@@ -1648,6 +1648,7 @@ pub(super) fn computed_style_by_handle(
     // OPTIMIZATION：pending 按 offset 惰性取后缀，视图槽同键命中时不克隆队列；
     // 链式增量仅克隆新增尾段，避免每次 handle gCS 都复制整条 pending 队列
     //（bilibili 装载期队列上千条，重复全量 clone 单次 20–150ms）。
+    let _t_gcs_total = crate::rect_bridge::rect_timing::RTimer::start("gcs_total");
     ensure_handle_view_slot_from(html, drain_gen, style_version, view_gen, applied, &mut pending_from);
     // 三 consult + echo 门预判 + 静态串化 fallback 全在 borrow 内算定——G1b：
     // echo 本体（[`used_size_for_handle`]→[`pending_view_handle_rect`]）须在
@@ -2183,6 +2184,7 @@ fn ensure_handle_view_slot_from(
                     // 伪元素替身不属于文档树（CSS Pseudo-Elements §1）；剥离上一代合成
                     // 节点后再重放/级联，保证选择器位次与重建路径一致且不累积重复替身。
                     // https://www.w3.org/TR/css-pseudo-4/#generating-pseudo-elements
+                    let _t_ens_replay = crate::rect_bridge::rect_timing::RTimer::start("ens_replay");
                     strip_synthetic_pseudo_nodes(&mut doc, &mut styles);
                     let slice = &delta[..expected];
                     #[cfg(feature = "script-runtime")]
@@ -2414,6 +2416,7 @@ fn ensure_handle_view_slot_from(
                 };
                 if let Some((changed, removed)) = resolved {
                     if !changed.is_empty() || !removed.is_empty() {
+                        let _t_ens_casc_inc = crate::rect_bridge::rect_timing::RTimer::start("ens_cascade_inc");
                         for nid in removed {
                             styles.remove(&nid);
                         }
@@ -2430,6 +2433,7 @@ fn ensure_handle_view_slot_from(
                 }
             }
             if !incremental_done {
+                let _t_ens_casc_full = crate::rect_bridge::rect_timing::RTimer::start("ens_cascade_full");
                 let (new_styles, new_sheets, new_scopes) =
                     super::computed_style::compute_styles_for_doc_full(&doc, &css);
                 styles = new_styles;
@@ -2449,6 +2453,7 @@ fn ensure_handle_view_slot_from(
             // k178-probe.html 静态臂 selector 通道已翻绿实证双槽分治）。styles 同步入
             // 槽（zw-pseudo 样式条目 = 伪元素槽 clone）；serializer/handle 面按
             // synthetic 标记排除（R1307 既有排除面，JS 零泄漏）。
+            let _t_ens_pseudo = crate::rect_bridge::rect_timing::RTimer::start("ens_pseudo");
             crate::pipeline::inject_pseudo_text_nodes(&mut doc, &mut styles, &sheets);
             apply_intrinsic_size_overrides(&doc, &mut styles);
             // CSSA 声明式 keyframes 喂入（wptfyi-css 刀 E，2026-11-17）——视图槽
@@ -4046,7 +4051,10 @@ pub(super) fn used_size_for_handle(
     if matches!(style.display, DisplayValue::Inline | DisplayValue::None) {
         return None;
     }
-    let rect = pending_view_handle_rect(html, drain_gen, style_version, view_gen, applied, handle, pending)?;
+    let rect = {
+        let _t = crate::rect_bridge::rect_timing::RTimer::start("gcs_echo");
+        pending_view_handle_rect(html, drain_gen, style_version, view_gen, applied, handle, pending)?
+    };
     used_size_from_border_box(rect, prop, style, false)
 }
 

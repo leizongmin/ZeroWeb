@@ -4044,6 +4044,16 @@ pub(crate) fn inject_pseudo_text_nodes(
     styles: &mut HashMap<NodeId, ComputedStyle>,
     stylesheets: &[Stylesheet],
 ) {
+    // 阶段 3（视图槽重建热路径）：伪元素面缺席快路径——styles 无任何
+    // ::before/::after 条目时整个注入面为 no-op（counter 模拟 + 规则扫描实测
+    // ~10ms/次 × 16 次/装载窗 = ~165ms），谓词 O(styles) 单遍廉价判定。
+    // https://drafts.csswg.org/css-content-3/#content-property
+    let has_pseudo_face = styles
+        .values()
+        .any(|st| st.before_pseudo.is_some() || st.after_pseudo.is_some());
+    if !has_pseudo_face {
+        return;
+    }
     use zero_css_parser::ast::Rule;
     use zero_css_parser::values::{DisplayValue, FloatValue, PositionValue};
     use zero_style_system::property::types::ContentComputedValue;
