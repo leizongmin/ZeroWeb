@@ -111,8 +111,9 @@ browser-build: target-disk-guard
 browser: target-disk-guard
 	powershell -NoProfile -ExecutionPolicy Bypass -File scripts\browser.ps1
 
-# 与 browser-cpu 相同（保留别名）
-browser-wpt-parity: browser-cpu
+# WPT 对齐（CPU + scale 1.0）
+browser-wpt-parity: target-disk-guard
+	powershell -NoProfile -ExecutionPolicy Bypass -File scripts\browser-cpu.ps1 -WptParity
 
 browser-cpu: target-disk-guard
 	powershell -NoProfile -ExecutionPolicy Bypass -File scripts\browser-cpu.ps1
@@ -124,11 +125,12 @@ browser-build: setup-rusty-v8 target-disk-guard
 browser: browser-build
 	RUST_BACKTRACE=1 $(BROWSER_BIN) --renderer=gpu
 
-# 与 browser-cpu 相同（保留别名）
-browser-wpt-parity: browser-cpu
+# WPT 对齐（CPU + scale 1.0）
+browser-wpt-parity: browser-build
+	RUST_BACKTRACE=1 $(BROWSER_BIN) --wpt-parity
 
 browser-cpu: browser-build
-	RUST_BACKTRACE=1 $(BROWSER_BIN) --wpt-parity
+	RUST_BACKTRACE=1 $(BROWSER_BIN) --renderer=cpu
 endif
 
 browser-debug: browser-build

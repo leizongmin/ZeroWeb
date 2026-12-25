@@ -7,6 +7,7 @@ use super::*;
 use app::append_webview_primitives;
 
 mod html_scenario;
+mod scroll_fallback;
 mod zoom;
 use html_scenario::{BrowserScenarioHost, HtmlScenario, StateExpectation};
 
@@ -254,9 +255,10 @@ fn healthy_compositor_scene_never_contains_same_page_legacy_primitives() {
     assert!(scene.fills.is_empty());
     assert!(scene.glyphs.is_empty());
     assert_eq!(scene.images.len(), 1);
+    let starting = app.compositor_primitives_for_test(CompositorStatus::Starting);
     assert!(
-        app.compositor_primitives_for_test(CompositorStatus::Starting)
-            .is_empty()
+        starting.images.is_empty() && !starting.fills.is_empty(),
+        "compositor 未就绪时应回退到完整文档图元"
     );
 }
 
@@ -288,9 +290,9 @@ fn compositor_scroll_uses_document_primitives_until_the_viewport_frame_is_confir
         scene.images.is_empty(),
         "an unconfirmed compositor viewport must not be shifted as page content"
     );
-    let (fills, _, _, _, _, _) = app.build_scene_for_test(800, 600);
     let expected_y = app.page_scroll_layout(tab_id).viewport_y + 80.0;
-    let document_fill_positions: Vec<_> = fills
+    let document_fill_positions: Vec<_> = scene
+        .fills
         .iter()
         .filter(|fill| fill.color == document_fill)
         .map(|fill| (fill.rect.origin.y, fill.rect.size.height))
@@ -3397,6 +3399,23 @@ fn parse_args_takes_first_positional_as_startup_url() {
     .unwrap();
     assert_eq!(parsed.render_mode, RenderMode::Cpu);
     assert_eq!(parsed.startup_url.as_deref(), Some("http://127.0.0.1:9/x"));
+}
+
+#[test]
+fn cpu_renderer_cli_keeps_window_scale_until_wpt_parity() {
+    let cpu = parse_args_from(["--renderer=cpu"].into_iter().map(str::to_string), None).unwrap();
+    assert_eq!(cpu.render_mode, RenderMode::Cpu);
+    assert_eq!(
+        cpu.scale_override, None,
+        "CPU mode must follow the window scale factor instead of forcing 1.0"
+    );
+
+    let scaled = parse_args_from(["--renderer=cpu", "--scale=2"].into_iter().map(str::to_string), None).unwrap();
+    assert_eq!(scaled.scale_override, Some(2.0));
+
+    let parity = parse_args_from(["--wpt-parity"].into_iter().map(str::to_string), None).unwrap();
+    assert_eq!(parity.render_mode, RenderMode::Cpu);
+    assert_eq!(parity.scale_override, Some(1.0));
 }
 
 /// 长文档在内容区滚轮应更新 scroll_offset。

@@ -5,7 +5,7 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\browser.ps1 -- --headless
 #   powershell -ExecutionPolicy Bypass -File scripts\browser.ps1 -- --scale=2
 #
-# 默认 --renderer=gpu。WPT 对齐（CPU + scale 1.0）请用 browser-cpu.ps1 / make browser-cpu。
+# 默认 --renderer=gpu。CPU 模式请用 browser-cpu.ps1 / make browser-cpu；WPT 对齐（CPU + scale 1.0）请用 make browser-wpt-parity。
 # 会先下载 rusty_v8，再 release 编译 browser、renderer、compositor 与 image-decoder，最后运行已构建的二进制
 # （不用 cargo run，确保四个进程的可执行文件同目录）。
 

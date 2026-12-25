@@ -268,7 +268,11 @@ fn transform_webview_primitives_impl(
         out.font_variations = primitives.font_variations.clone();
     }
 
-    // 1. 阴影
+    // 逐类变换/裁剪，并记录源索引 → 输出索引（裁剪丢弃为 None）——末尾按原
+    // draw_order 重建绘制顺序。滚动回退路径若丢掉 draw_order，CPU/GPU 渲染器会
+    // 退化为类型分桶（fills→rounded→gradients→images→glyphs），后画的元素背景/
+    // 文字遮挡关系与静态 compositor 快照不一致（颜色/内容随滚动跳变）。
+    let mut shadow_map = Vec::with_capacity(primitives.shadows.len());
     for shadow in &primitives.shadows {
         let mut s_clone = shadow.clone();
         s_clone.rect.origin.x = s_clone.rect.origin.x * s + x_offset;
@@ -282,14 +286,16 @@ fn transform_webview_primitives_impl(
         if let Some(clip) = clip_viewport
             && !clip_rect_field(&mut s_clone.rect, clip)
         {
+            shadow_map.push(None);
             continue;
         }
+        shadow_map.push(Some(out.shadows.len()));
         out.shadows.push(s_clone);
     }
 
-    // 2. 填充矩形（include_fills_glyphs=false 时跳过——调用方已由 append_webview_primitives 处理）
+    let mut fill_map = vec![None; primitives.fills.len()];
     if include_fills_glyphs {
-        for fill in &primitives.fills {
+        for (src, fill) in primitives.fills.iter().enumerate() {
             let x = fill.rect.origin.x * s + x_offset;
             let y = fill.rect.origin.y * s + y_offset;
             let w = fill.rect.size.width * s;
@@ -306,6 +312,7 @@ fn transform_webview_primitives_impl(
             else {
                 continue;
             };
+            fill_map[src] = Some(out.fills.len());
             out.fills.push(FillPrimitive {
                 rect: Rect::new(x, y, w, h),
                 color: fill.color,
@@ -313,7 +320,7 @@ fn transform_webview_primitives_impl(
         }
     }
 
-    // 3. 圆角矩形
+    let mut rr_map = Vec::with_capacity(primitives.rounded_rects.len());
     for rr in &primitives.rounded_rects {
         let mut r_clone = rr.clone();
         r_clone.rect.origin.x = r_clone.rect.origin.x * s + x_offset;
@@ -327,13 +334,15 @@ fn transform_webview_primitives_impl(
         if let Some(clip) = clip_viewport
             && !clip_rect_field(&mut r_clone.rect, clip)
         {
+            rr_map.push(None);
             continue;
         }
         clamp_rounded_rect_radii(&mut r_clone);
+        rr_map.push(Some(out.rounded_rects.len()));
         out.rounded_rects.push(r_clone);
     }
 
-    // 4. 渐变
+    let mut gradient_map = Vec::with_capacity(primitives.gradients.len());
     for gradient in &primitives.gradients {
         let mut g_clone = gradient.clone();
         g_clone.rect.origin.x = g_clone.rect.origin.x * s + x_offset;
@@ -343,7 +352,20 @@ fn transform_webview_primitives_impl(
         if let Some(clip) = clip_viewport
             && !clip_rect_field(&mut g_clone.rect, clip)
         {
+            gradient_map.push(None);
             continue;
+        }
+        if let Some(clip) = g_clone.clip.as_mut() {
+            clip.origin.x = clip.origin.x * s + x_offset;
+            clip.origin.y = clip.origin.y * s + y_offset;
+            clip.size.width *= s;
+            clip.size.height *= s;
+            if let Some(viewport) = clip_viewport
+                && !clip_rect_field(clip, viewport)
+            {
+                gradient_map.push(None);
+                continue;
+            }
         }
         g_clone.kind = match g_clone.kind {
             GradientKind::Linear { x0, y0, x1, y1 } => GradientKind::Linear {
@@ -369,10 +391,11 @@ fn transform_webview_primitives_impl(
                 start_angle,
             },
         };
+        gradient_map.push(Some(out.gradients.len()));
         out.gradients.push(g_clone);
     }
 
-    // 5. 图片（裁剪须用 `clip` 字段，不可缩小 `rect`，否则会拉伸纹理）
+    let mut image_map = Vec::with_capacity(primitives.images.len());
     for image in &primitives.images {
         let x = image.rect.origin.x * s + x_offset;
         let y = image.rect.origin.y * s + y_offset;
@@ -388,6 +411,7 @@ fn transform_webview_primitives_impl(
                 full_rect.size.height,
             )
         {
+            image_map.push(None);
             continue;
         }
 
@@ -411,14 +435,16 @@ fn transform_webview_primitives_impl(
                 None => Some(window),
             };
             if i_clone.clip.is_none() {
+                image_map.push(None);
                 continue;
             }
         }
 
+        image_map.push(Some(out.images.len()));
         out.images.push(i_clone);
     }
 
-    // 6. 线段
+    let mut stroke_map = Vec::with_capacity(primitives.strokes.len());
     for stroke in &primitives.strokes {
         let mut st = stroke.clone();
         st.x1 = st.x1 * s + x_offset;
@@ -433,13 +459,15 @@ fn transform_webview_primitives_impl(
             let max_x = st.x1.max(st.x2) + pad;
             let max_y = st.y1.max(st.y2) + pad;
             if clip.excludes(min_x, min_y, max_x - min_x, max_y - min_y) {
+                stroke_map.push(None);
                 continue;
             }
         }
+        stroke_map.push(Some(out.strokes.len()));
         out.strokes.push(st);
     }
 
-    // 7. 路径填充
+    let mut path_fill_map = Vec::with_capacity(primitives.path_fills.len());
     for pf in &primitives.path_fills {
         let mut p_clone = pf.clone();
         for i in (0..p_clone.vertices.len()).step_by(2) {
@@ -452,12 +480,14 @@ fn transform_webview_primitives_impl(
             && let Some((x, y, w, h)) = path_vertices_bbox(&p_clone.vertices)
             && clip.excludes(x, y, w, h)
         {
+            path_fill_map.push(None);
             continue;
         }
+        path_fill_map.push(Some(out.path_fills.len()));
         out.path_fills.push(p_clone);
     }
 
-    // 8. 路径描边
+    let mut path_stroke_map = Vec::with_capacity(primitives.path_strokes.len());
     for ps in &primitives.path_strokes {
         let mut p_clone = ps.clone();
         for i in (0..p_clone.vertices.len()).step_by(2) {
@@ -472,15 +502,17 @@ fn transform_webview_primitives_impl(
         {
             let pad = p_clone.line_width * 0.5;
             if clip.excludes(x - pad, y - pad, w + pad * 2.0, h + pad * 2.0) {
+                path_stroke_map.push(None);
                 continue;
             }
         }
+        path_stroke_map.push(Some(out.path_strokes.len()));
         out.path_strokes.push(p_clone);
     }
 
-    // 9. 文字（include_fills_glyphs=false 时跳过——调用方已由 append_webview_primitives 处理）
+    let mut glyph_map = vec![None; primitives.glyphs.len()];
     if include_fills_glyphs {
-        for glyph in &primitives.glyphs {
+        for (src, glyph) in primitives.glyphs.iter().enumerate() {
             let x = glyph.x * s + x_offset;
             let y = glyph.y * s + y_offset;
             let font_size = glyph.font_size * s;
@@ -492,14 +524,15 @@ fn transform_webview_primitives_impl(
                     continue;
                 }
             }
+            glyph_map[src] = Some(out.glyphs.len());
             out.glyphs.push(GlyphPrimitive {
                 x,
                 y,
                 font_size,
                 color: glyph.color,
                 glyph_id: glyph.glyph_id,
-                font_glyph_index: None,
-                source: None,
+                font_glyph_index: glyph.font_glyph_index(),
+                source: glyph.source.clone(),
                 font_id: glyph.font_id,
                 font_variation_id: glyph.font_variation_id,
                 bitmap_width: glyph.bitmap_width,
@@ -510,7 +543,7 @@ fn transform_webview_primitives_impl(
         }
     }
 
-    // 10. 裁剪
+    let mut clip_map = Vec::with_capacity(primitives.clips.len());
     for clip in &primitives.clips {
         let mut c_clone = clip.clone();
         c_clone.rect.origin.x = c_clone.rect.origin.x * s + x_offset;
@@ -520,12 +553,14 @@ fn transform_webview_primitives_impl(
         if let Some(viewport) = clip_viewport
             && !clip_rect_field(&mut c_clone.rect, viewport)
         {
+            clip_map.push(None);
             continue;
         }
+        clip_map.push(Some(out.clips.len()));
         out.clips.push(c_clone);
     }
 
-    // 11. 变换
+    let mut transform_map = Vec::with_capacity(primitives.transforms.len());
     for transform in &primitives.transforms {
         let mut t_clone = transform.clone();
         t_clone.rect.origin.x = t_clone.rect.origin.x * s + x_offset;
@@ -539,12 +574,14 @@ fn transform_webview_primitives_impl(
         if let Some(clip) = clip_viewport
             && !clip_rect_field(&mut t_clone.rect, clip)
         {
+            transform_map.push(None);
             continue;
         }
+        transform_map.push(Some(out.transforms.len()));
         out.transforms.push(t_clone);
     }
 
-    // 12. 滤镜
+    let mut filter_map = Vec::with_capacity(primitives.filters.len());
     for filter in &primitives.filters {
         let mut f_clone = filter.clone();
         f_clone.rect.origin.x = f_clone.rect.origin.x * s + x_offset;
@@ -554,12 +591,26 @@ fn transform_webview_primitives_impl(
         if let Some(clip) = clip_viewport
             && !clip_rect_field(&mut f_clone.rect, clip)
         {
+            filter_map.push(None);
             continue;
         }
+        if let Some((_, shadow_rect, _)) = f_clone.raster_drop_shadow_source.as_mut() {
+            shadow_rect.origin.x = shadow_rect.origin.x * s + x_offset;
+            shadow_rect.origin.y = shadow_rect.origin.y * s + y_offset;
+            shadow_rect.size.width *= s;
+            shadow_rect.size.height *= s;
+        }
+        if let Some(polygon) = f_clone.clip_polygon.as_mut() {
+            for point in polygon.iter_mut() {
+                point.0 = point.0 * s + x_offset;
+                point.1 = point.1 * s + y_offset;
+            }
+        }
+        filter_map.push(Some(out.filters.len()));
         out.filters.push(f_clone);
     }
 
-    // 13. 混合模式
+    let mut blend_map = Vec::with_capacity(primitives.blend_modes.len());
     for blend in &primitives.blend_modes {
         let mut b_clone = blend.clone();
         b_clone.rect.origin.x = b_clone.rect.origin.x * s + x_offset;
@@ -569,11 +620,36 @@ fn transform_webview_primitives_impl(
         if let Some(clip) = clip_viewport
             && !clip_rect_field(&mut b_clone.rect, clip)
         {
+            blend_map.push(None);
             continue;
         }
+        blend_map.push(Some(out.blend_modes.len()));
         out.blend_modes.push(b_clone);
     }
 
+    if !primitives.draw_order.is_empty() {
+        out.draw_order.reserve(primitives.draw_order.len());
+        for op in &primitives.draw_order {
+            let mapped = match *op {
+                DrawOp::Shadow(i) => shadow_map.get(i).copied().flatten().map(DrawOp::Shadow),
+                DrawOp::Fill(i) => fill_map.get(i).copied().flatten().map(DrawOp::Fill),
+                DrawOp::RoundedRect(i) => rr_map.get(i).copied().flatten().map(DrawOp::RoundedRect),
+                DrawOp::Gradient(i) => gradient_map.get(i).copied().flatten().map(DrawOp::Gradient),
+                DrawOp::Image(i) => image_map.get(i).copied().flatten().map(DrawOp::Image),
+                DrawOp::Stroke(i) => stroke_map.get(i).copied().flatten().map(DrawOp::Stroke),
+                DrawOp::PathFill(i) => path_fill_map.get(i).copied().flatten().map(DrawOp::PathFill),
+                DrawOp::PathStroke(i) => path_stroke_map.get(i).copied().flatten().map(DrawOp::PathStroke),
+                DrawOp::Glyph(i) => glyph_map.get(i).copied().flatten().map(DrawOp::Glyph),
+                DrawOp::Clip(i) => clip_map.get(i).copied().flatten().map(DrawOp::Clip),
+                DrawOp::Transform(i) => transform_map.get(i).copied().flatten().map(DrawOp::Transform),
+                DrawOp::Filter(i) => filter_map.get(i).copied().flatten().map(DrawOp::Filter),
+                DrawOp::BlendMode(i) => blend_map.get(i).copied().flatten().map(DrawOp::BlendMode),
+            };
+            if let Some(mapped) = mapped {
+                out.draw_order.push(mapped);
+            }
+        }
+    }
     out
 }
 

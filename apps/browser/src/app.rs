@@ -26,8 +26,8 @@ use zero_render_foundation::geometry::Rect;
 use zero_render_foundation::gpu::renderer::{GlyphDraw, GpuRenderer};
 use zero_render_foundation::image_cache::ImageCache;
 use zero_render_foundation::primitive::{
-    FillPrimitive, GlyphPrimitive, GradientKind, ImagePrimitive, RenderPrimitives, RoundedRectPrimitive,
-    ShadowPrimitive,
+    DrawOp, FillPrimitive, FontId, GlyphPrimitive, GradientKind, ImagePrimitive, RenderPrimitives,
+    RoundedRectPrimitive, ShadowPrimitive,
 };
 
 use crate::colors;

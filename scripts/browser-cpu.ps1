@@ -4,12 +4,13 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\browser-cpu.ps1
 #   powershell -ExecutionPolicy Bypass -File scripts\browser-cpu.ps1 -- --headless
 #
-# 默认 --wpt-parity（CPU + scale 1.0，与 WPT/product-smoke 肉眼对齐）。
+# 默认 --renderer=cpu（跟随系统缩放）；WPT/product-smoke 对齐请传 --wpt-parity（CPU + scale 1.0）。
 # 显式 --renderer / --scale 可覆盖。
 # 会先下载 rusty_v8，再 release 编译 browser、renderer、compositor 与 image-decoder，最后运行已构建的二进制
 # （不用 cargo run，确保四个进程的可执行文件同目录）。
 
 param(
+    [switch]$WptParity,
     [Parameter(ValueFromRemainingArguments = $true)]
     [string[]]$BrowserArgs
 )
@@ -66,9 +67,14 @@ try {
         Write-Error "zero-compositor not found at $CompositorBin (required for compositor mode)"
     }
 
-    Write-Host "ZeroBrowser: starting $BrowserBin (WPT parity: CPU, scale 1.0)"
+    if ($WptParity) {
+        Write-Host "ZeroBrowser: starting $BrowserBin (WPT parity: CPU, scale 1.0)"
+        $launchArgs = @("--wpt-parity") + $BrowserArgs
+    } else {
+        Write-Host "ZeroBrowser: starting $BrowserBin (CPU renderer)"
+        $launchArgs = @("--renderer=cpu") + $BrowserArgs
+    }
     $env:RUST_BACKTRACE = "1"
-    $launchArgs = @("--wpt-parity") + $BrowserArgs
     & $BrowserBin @launchArgs
     exit $LASTEXITCODE
 }

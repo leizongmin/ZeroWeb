@@ -620,7 +620,7 @@ fn parse_args_from(
     let cli_scale = scale_override;
     let mut render_mode = cli_render_mode.or(env_render_mode).unwrap_or_default();
     let mut scale_override = cli_scale;
-    // make browser / browser.ps1 默认 --renderer=gpu；make browser-cpu / browser-cpu.ps1 传 --wpt-parity。
+    // make browser / browser.ps1 默认 --renderer=gpu；make browser-cpu / browser-cpu.ps1 传 --renderer=cpu。
     if wpt_parity {
         if cli_render_mode.is_none() {
             render_mode = RenderMode::Cpu;
@@ -773,7 +773,7 @@ Options:
                                  GUI: opt-in switch, auxiliary session, loopback only)
   --viewport-width=<px>          Headless/GUI smoke page viewport width (default: 800)
   --viewport-height=<px>         Headless/GUI smoke page viewport height (default: 600)
-  --wpt-parity                   Match WPT/product-smoke: CPU renderer and 1.0 scale (make browser-cpu default)
+  --wpt-parity                   Match WPT/product-smoke: CPU renderer and 1.0 scale
   --smoke-capture=<png>          Capture the real presented window frame, emit region stats, then exit
   --data-smoke-base=<url>        Data smoke: local fixture origin (http/https)
   --data-smoke-dir=<dir>         Write data smoke step screenshots into this directory
