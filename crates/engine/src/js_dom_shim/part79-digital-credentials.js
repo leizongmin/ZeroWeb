@@ -158,9 +158,22 @@
   }
   function _hasActivation() {
     try {
+      if (typeof globalThis.__zwUserActivationIsActive === 'function') {
+        return globalThis.__zwUserActivationIsActive() === true;
+      }
+    } catch (_eAct0) {}
+    try {
       if (globalThis.navigator && globalThis.navigator.userActivation &&
           globalThis.navigator.userActivation.isActive) return true;
     } catch (_eAct) {}
+    return false;
+  }
+  function _consumeActivation() {
+    try {
+      if (typeof globalThis.__zwConsumeUserActivation === 'function') {
+        return globalThis.__zwConsumeUserActivation() === true;
+      }
+    } catch (_eActC) {}
     return false;
   }
   function _clearPending(reason) {
@@ -218,7 +231,6 @@
   }
   function _settleRequest(doc, reqs, signal) {
     if (signal && signal.aborted) return Promise.reject(_abortValue(signal));
-    if (!_hasActivation()) return Promise.reject(_domErr('User activation is required.', 'NotAllowedError'));
     if (_wallet.pending) {
       if (!core.docFullyActive(_wallet.pending.doc)) {
         _clearPending(_domErr('The requesting document is no longer active.', 'AbortError'));
@@ -244,7 +256,7 @@
       if (signal && signal.aborted) return Promise.reject(_abortValue(signal));
       return Promise.resolve(_makePublicDigitalCredential(match.protocol, _cloneJsonValue(_wallet.data)));
     }
-    if (_wallet.mode !== 'wait') {
+    if (_wallet.mode !== 'wait' && _wallet.mode !== 'idle') {
       return Promise.reject(_domErr('No virtual wallet behavior is configured.', 'NotAllowedError'));
     }
     return new Promise(function (resolve, reject) {
@@ -278,6 +290,8 @@
     if (signal && signal.aborted) return Promise.reject(_abortValue(signal));
     var reqs;
     try { reqs = _parseDigitalRequests(options, isCreate); } catch (eParse) { return Promise.reject(eParse); }
+    if (!_hasActivation()) return Promise.reject(_domErr('User activation is required.', 'NotAllowedError'));
+    _consumeActivation();
     return Promise.resolve().then(function () {
       return _serializeRequests(reqs);
     }).then(function (serialized) {

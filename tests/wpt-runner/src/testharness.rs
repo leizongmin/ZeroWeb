@@ -8074,6 +8074,7 @@ pub(crate) fn apply_wpt_substitutions(source: &str) -> String {
         // 与 payload img 源共用），此前字面残留令 meta 政策串与 payload
         // `img.src` 含裸 token（URL 解析失效＝payload Promise reject 面）。
         .replace("{{hosts[][élève]}}", "xn--lve-6lad.wpt.test")
+        .replace("{{domains[élève]}}", "xn--lve-6lad.wpt.test")
         .replace("{{hosts[alt][]}}", "alt.wpt.test")
         .replace("{{hosts[alt][www]}}", "www1.alt.wpt.test")
         .replace("{{hosts[alt][www2]}}", "www2.alt.wpt.test")
@@ -17950,6 +17951,12 @@ const TESTDRIVER_STUB: &str = r#"<script>
     // promise——same-element 案 Promise.all 直接 await bless 结果）。无回调 → resolve。
     bless: function(intent, callback) {
       if (typeof globalThis.__zwUserActivate === 'function') globalThis.__zwUserActivate();
+      try {
+        if (typeof globalThis.__zwUserActivateForWin === 'function') {
+          if (arguments.length >= 3 && arguments[2]) globalThis.__zwUserActivateForWin(arguments[2]);
+          if (globalThis.__zwActiveIframeWin) globalThis.__zwUserActivateForWin(globalThis.__zwActiveIframeWin);
+        }
+      } catch (_eBlessWin) {}
       if (typeof callback === 'function') {
         try {
           return Promise.resolve(callback());

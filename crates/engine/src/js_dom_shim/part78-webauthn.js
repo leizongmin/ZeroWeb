@@ -291,8 +291,8 @@
     if (!_isObject(pk.user)) throw _typeErr("Failed to read the 'user' property: The provided value is not of type 'PublicKeyCredentialUserEntity'.");
     var userIdBytes;
     try { userIdBytes = _bufferSourceBytes(pk.user.id); } catch (_eUid) { throw _typeErr("Failed to read the 'id' property from 'PublicKeyCredentialUserEntity': The provided value is not of type 'BufferSource'."); }
-    if (userIdBytes.length < 1 || userIdBytes.length > 64) {
-      throw _typeErr("The user id must be between 1 and 64 bytes long.");
+    if (userIdBytes.length > 64) {
+      throw _typeErr("The user id must be at most 64 bytes long.");
     }
     if (pk.user.name === undefined) throw _typeErr("Failed to read the 'name' property from 'PublicKeyCredentialUserEntity': Required member is undefined.");
     if (pk.user.displayName === undefined) throw _typeErr("Failed to read the 'displayName' property from 'PublicKeyCredentialUserEntity': Required member is undefined.");
@@ -1092,6 +1092,36 @@
     return out;
   }
 
+  function _checkCrossOriginCreatePolicy(doc) {
+    if (!doc || doc === globalThis.document) return;
+    var origin = '';
+    var topOrigin = '';
+    try { origin = String(core.docOrigin(doc) || ''); } catch (_eCo1) { origin = ''; }
+    try { topOrigin = String(globalThis.location && globalThis.location.origin || ''); } catch (_eCo2) { topOrigin = ''; }
+    if (!origin || !topOrigin || origin === topOrigin) return;
+    var allow = '';
+    try {
+      if (typeof globalThis.__zwWebMcpFrameAllowFor === 'function') {
+        allow = String(globalThis.__zwWebMcpFrameAllowFor(doc) || '');
+      }
+    } catch (_eCoAllow) { allow = ''; }
+    var allows = /(^|[;,\s"'])publickey-credentials-create(?=$|[;,\s"'])/i.test(allow);
+    if (!allows) throw _domErr('The publickey-credentials-create feature is not enabled in this document.', 'NotAllowedError');
+    var fwin = null;
+    try { fwin = doc.__zwFrameWin439 || null; } catch (_eCoWin) { fwin = null; }
+    var active = false;
+    try {
+      if (typeof globalThis.__zwFrameUserActivationActive === 'function') {
+        active = globalThis.__zwFrameUserActivationActive(fwin) === true;
+      }
+    } catch (_eCoAct) { active = false; }
+    if (!active) throw _domErr('User activation is required in this frame.', 'NotAllowedError');
+    try {
+      if (typeof globalThis.__zwConsumeFrameUserActivation === 'function') {
+        globalThis.__zwConsumeFrameUserActivation(fwin);
+      }
+    } catch (_eCoConsume) {}
+  }
   function _createPublicKey(options, signal, doc) {
     var ctx;
     try {
@@ -1099,6 +1129,7 @@
       ctx = _validatePublicKeyCreateOptions(options.publicKey, doc);
     } catch (eVal) { return Promise.reject(eVal); }
     return core.runWithAbort(signal, function () {
+      _checkCrossOriginCreatePolicy(doc);
       if (!ctx.hasPubKeyType) throw _domErr('No supported public-key credential type was requested.', 'NotSupportedError');
       if (!ctx.hasSupportedAlg) throw _domErr('No supported public-key algorithm was requested.', 'NotAllowedError');
       var selected = _configFor(ctx.authenticatorSelection);
@@ -1170,7 +1201,35 @@
       if (core.docIsOpaque(doc)) throw _domErr('Opaque origin is not allowed.', 'SecurityError');
       ctx = _validatePublicKeyGetOptions(options.publicKey, doc);
     } catch (eVal) { return Promise.reject(eVal); }
+    var _uiMode = options.uiMode === undefined ? 'default' : String(options.uiMode);
+    var _mediation = options.mediation === undefined ? 'optional' : String(options.mediation);
     return core.runWithAbort(signal, function () {
+      if (_uiMode === 'immediate') {
+        if (_mediation === 'conditional') {
+          throw _domErr('uiMode "immediate" cannot be used with conditional mediation.', 'NotSupportedError');
+        }
+        if (ctx.allowCredentials.length > 0) {
+          throw _domErr('Immediate mediation does not allow allowCredentials.', 'NotAllowedError');
+        }
+        var _act = false;
+        try {
+          if (typeof globalThis.__zwUserActivationIsActive === 'function') {
+            _act = globalThis.__zwUserActivationIsActive() === true;
+          }
+        } catch (_eUiAct) {}
+        if (!_act) {
+          try {
+            if (globalThis.navigator && globalThis.navigator.userActivation &&
+                globalThis.navigator.userActivation.isActive === true) _act = true;
+          } catch (_eUiAct2) {}
+        }
+        if (!_act) throw _domErr('User activation is required for immediate mediation.', 'NotAllowedError');
+        try {
+          if (typeof globalThis.__zwConsumeUserActivation === 'function') {
+            globalThis.__zwConsumeUserActivation();
+          }
+        } catch (_eUiConsume) {}
+      }
       var selected = null;
       for (var ai = _virtualAuthenticators.length - 1; ai >= 0; ai--) {
         var a = _virtualAuthenticators[ai];

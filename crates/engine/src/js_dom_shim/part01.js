@@ -8479,10 +8479,10 @@
           var _k117hDot = k206.indexOf('.');
           var _k117hObj = k206.slice(0, _k117hDot);
           var _k117hName = k206.slice(_k117hDot + 1);
-          exportSuffix206 += ';try{if(' + _k117hObj + '["' + _k117hName + '"]!==undefined&&' + _k117hObj + '["' + _k117hName + '"]!==null){' +
-            _k117hObj + '["' + _k117hName + '"]._zwRealmWin=window;' +
+          exportSuffix206 += ';try{var _zwRv206=' + _k117hObj + '["' + _k117hName + '"];if(_zwRv206!==undefined&&_zwRv206!==null){' +
+            'try{Object.defineProperty(_zwRv206,"_zwRealmWin",{value:window,writable:true,configurable:true,enumerable:false});}catch(_zwRw206){_zwRv206._zwRealmWin=window;}' +
             'if(!globalThis.__zwRealmOf)globalThis.__zwRealmOf=new globalThis.Map();' +
-            'globalThis.__zwRealmOf.set(' + _k117hObj + '["' + _k117hName + '"],window);}}catch(_zwE206m){}';
+            'globalThis.__zwRealmOf.set(_zwRv206,window);}}catch(_zwE206m){}';
           continue;
         }
         // 刀70：导出值 realm 印记——srcdoc 顶层 function/隐式赋值产物的 callback
@@ -8493,7 +8493,7 @@
         // 静默跳过，不写 win 属性）；原始值（var x=5）打印记 TypeError 落 catch，
         // 属性已在首句写出不回撤。函数/对象印记供 report 定向；undefined/null 同跳。
         exportSuffix206 += ';try{if(typeof ' + k206 + '!=="undefined"){window["' + k206 + '"]=' + k206 + ';' +
-          k206 + '._zwRealmWin=window;' +
+          'try{Object.defineProperty(' + k206 + ',"_zwRealmWin",{value:window,writable:true,configurable:true,enumerable:false});}catch(_zwRwN206){' + k206 + '._zwRealmWin=window;}' +
           'if(!globalThis.__zwRealmOf)globalThis.__zwRealmOf=new globalThis.Map();' +
           'globalThis.__zwRealmOf.set(' + k206 + ',window);}}catch(_zwE206){}';
       }
