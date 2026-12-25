@@ -656,11 +656,6 @@
         } catch (_eTtrP) {}
       }
       try {
-        if (tripped && e.animation.playState === 'paused' && Number(e.animation.currentTime) === 0) {
-          e.animation.play();
-        }
-      } catch (_eTtrResume) {}
-      try {
         if (!e.zwFinishSettled && e.animation.playState === 'finished') {
           e.zwFinishSettled = true;
           e.animation.finish();
@@ -837,6 +832,13 @@
     if (!tl) return;
     var actStart = _zwCssTrigFirstToken(_zwCssTrigStyle(source, 'timeline-trigger-activation-range-start'), 'normal');
     var actEnd = _zwCssTrigFirstToken(_zwCssTrigStyle(source, 'timeline-trigger-activation-range-end'), 'normal');
+    var prevBind = _zwCssTrigTargets ? _zwCssTrigTargets.get(target) : null;
+    var wasTripped = !!(prevBind && prevBind.name === name && prevBind.tripped);
+    var nowTripped = _ttrRangeTripped({
+      timeline: tl,
+      activationRangeStart: actStart,
+      activationRangeEnd: actEnd
+    });
     _zwCssTrigDeactivate(target);
     var newTriggers = [];
     for (var i = 0; i < animations.length; i++) {
@@ -846,6 +848,8 @@
         // CSSAnimation 槽时钟按秒换算而 shim perf 时钟为 ms；触发控制链保持真实 1x。
         if (Math.abs(Number(anim.playbackRate) - 0.001) > 1e-9) anim.playbackRate = 0.001;
       } catch (_eCssTrigRate) {}
+      var prePaused = false;
+      try { prePaused = anim.playState === 'paused'; } catch (_eCssPre) {}
       try {
         var trig = new TimelineTrigger([{
           timeline: tl,
@@ -853,6 +857,9 @@
           activationRangeEnd: actEnd
         }]);
         trig.addAnimation(anim, toks[1] || 'play-forwards', '');
+        if (nowTripped && wasTripped && prePaused) {
+          try { anim.pause(); anim.currentTime = 0; } catch (_eCssHold) {}
+        }
         newTriggers.push(trig);
       } catch (_eCssAttach) {}
     }
@@ -863,6 +870,7 @@
           name: name,
           actStart: actStart,
           actEnd: actEnd,
+          tripped: nowTripped,
           triggers: newTriggers
         });
       } catch (_eCssStore) {}
