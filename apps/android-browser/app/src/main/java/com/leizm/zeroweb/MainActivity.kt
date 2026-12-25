@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         createDownloadNotificationChannel()
+        pushColorScheme()
         loadBrowserProfile()
         handleExternalIntent(intent)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -132,6 +133,7 @@ class MainActivity : ComponentActivity() {
                     tabThumbnails = tabThumbnails,
                     onNavigate = ::navigate,
                     onGoForward = ::goForward,
+                    onReload = ::reloadActiveTab,
                     onNewTab = ::newTab,
                     onRestoreClosedTab = ::restoreClosedTab,
                     onSelectTab = ::selectTab,
@@ -156,6 +158,20 @@ class MainActivity : ComponentActivity() {
         serviceConnections.forEach(::unbindService)
         serviceConnections.clear()
         super.onDestroy()
+    }
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // 系统深浅色切换（uimode）：同步 renderer 的 prefers-color-scheme（P2，
+        // 桌面 tab_manager.set_color_scheme 的 Android 对应面）
+        pushColorScheme(newConfig)
+    }
+
+    /** 上报当前 uimode 深浅色到 native（广播到所有已附着 renderer 槽）。 */
+    private fun pushColorScheme(config: android.content.res.Configuration = resources.configuration) {
+        val dark = (config.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        NativeBridge.nativeSetColorScheme(dark)
     }
 
     private fun bindBootstrapRoles() {
@@ -222,7 +238,8 @@ class MainActivity : ComponentActivity() {
 
     /**
      * 活动标签渲染恢复（LRU 逐出切回/启动恢复/外部intent新标签）：有 URL 而无附着槽
-     * 时先导航（native 侧顺带分配槽），失败则按快照指示重绑并挂起补导航。
+     * 时走恢复装载口（nativeLoadActiveTab，不推重复历史条目），失败则按快照指示重绑
+     * 并挂起补装载。
      */
     private fun restoreActiveTabRenderer() {
         if (!NativeBridge.nativeRendererLinked()) return
@@ -230,15 +247,15 @@ class MainActivity : ComponentActivity() {
         val url = snapshot.tabs.firstOrNull { it.id == snapshot.activeTabId }?.url ?: return
         val slot = snapshot.activeRendererSlot
         if (slot != null && NativeBridge.nativeIsRendererAttached(slot)) {
-            // 槽在：有帧直接刷新预览；无帧（attach 后从未加载本标签内容）补导航
-            if (rendererPreview == null) navigate(url) else refreshRendererPreview()
+            // 槽在：有帧直接刷新预览；无帧（attach 后从未加载本标签内容）补装载
+            if (rendererPreview == null) loadActiveTab() else refreshRendererPreview()
             return
         }
         if (restoreAttempts >= 3) {
             android.util.Log.e("ZeroWebRole", "renderer restore exceeded attempts")
             return
         }
-        if (NativeBridge.nativeNavigate(url)) {
+        if (NativeBridge.nativeLoadActiveTab()) {
             pageLoading = true
             refreshRendererPreview()
             return
@@ -252,6 +269,19 @@ class MainActivity : ComponentActivity() {
             } else {
                 rebindRenderer(newSlot)
             }
+        }
+    }
+
+    /**
+     * 恢复装载（R4a）：活动标签当前 URL 重发 renderer，shell 侧不新增历史条目——
+     * attach 补装载/断连恢复/撤销恢复共用；与用户输入导航（navigate）分流。
+     */
+    private fun loadActiveTab() {
+        if (NativeBridge.nativeLoadActiveTab()) {
+            pageLoading = true
+            refreshRendererPreview()
+        } else {
+            refreshRendererPreview()
         }
     }
 
@@ -273,6 +303,15 @@ class MainActivity : ComponentActivity() {
             refreshBrowserSnapshot()
             restoreActiveTabRenderer()
         }
+    }
+
+    /** 刷新（地址药丸刷新键/下拉刷新）：重载当前 URL 不推重复历史条目（桌面 refresh 同语义）。 */
+    private fun reloadActiveTab() {
+        if (NativeBridge.nativeLoadActiveTab()) {
+            pageLoading = true
+            refreshRendererPreview()
+        }
+        refreshBrowserSnapshot()
     }
 
     private fun closeTab(id: Long) {
@@ -437,11 +476,12 @@ class MainActivity : ComponentActivity() {
             return
         }
         rendererSocket = null
-        // 断连/换槽恢复链：attach 完成即补导航被挂起的 URL（如为空则刷新预览）
+        // 断连/换槽恢复链：attach 完成即补装载被挂起的 URL（shell 侧已记账，走
+        // 恢复装载口不推重复条目；如为空则刷新预览）
         val restoreUrl = pendingRestoreUrl
         pendingRestoreUrl = null
         if (restoreUrl != null) {
-            navigate(restoreUrl)
+            loadActiveTab()
         } else {
             refreshRendererPreview()
         }

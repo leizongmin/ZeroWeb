@@ -24,13 +24,15 @@ import com.leizm.zeroweb.R
 /**
  * ⋮ 菜单 sheet 内容（ModalBottomSheet 主体，默认拖拽把手）：新标签页 / 前进 / 书签 /
  * 历史记录 / 下载内容 / 页面键盘 / 设置（版本号尾注，设计稿 v0.1.0）+ 尾部服务状态行
- * （bootstrap 状态保留可见）。每行命中 ≥48dp（NFR-007）。
+ * （bootstrap 状态保留可见）。每行命中 ≥48dp（NFR-007）。「前进」按快照导航栈
+ * 启用态禁用（R4a：无前进历史时置灰不可点，桌面导航按钮语义一致）。
  */
 @Composable
 fun MenuSheetContent(
     readyServiceCount: Int,
     nativeVersion: String,
     keyboardRequested: Boolean,
+    canGoForward: Boolean,
     onGoForward: () -> Unit,
     onNewTab: () -> Unit,
     onOpenBookmarks: () -> Unit,
@@ -52,8 +54,7 @@ fun MenuSheetContent(
             label = stringResource(R.string.action_new_tab),
             onClick = onNewTab,
         )
-        // 前进：桥上无 nativeCanGoForward（无法判可前进态做禁用），恒可点；
-        // 无前进历史时 nativeGoForward 返回 false，无副作用
+        // 前进：按活动标签导航栈启用态禁用（快照 canGoForward，R4a）
         MenuRow(
             icon = {
                 Icon(
@@ -64,6 +65,7 @@ fun MenuSheetContent(
                 )
             },
             label = stringResource(R.string.action_forward),
+            enabled = canGoForward,
             onClick = onGoForward,
         )
         MenuRow(
@@ -157,18 +159,19 @@ fun MenuSheetContent(
     }
 }
 
-/** 菜单行：48dp 图标 + 文字（设计稿 .mi），命中区 ≥48dp。 */
+/** 菜单行：48dp 图标 + 文字（设计稿 .mi），命中区 ≥48dp；enabled=false 置灰不可点。 */
 @Composable
 private fun MenuRow(
     icon: @Composable () -> Unit,
     label: String,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
-            .clickable(onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -177,7 +180,11 @@ private fun MenuRow(
         Text(
             text = label,
             fontSize = 14.sp,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = if (enabled) {
+                MaterialTheme.colorScheme.onSurface
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f)
+            },
         )
     }
 }
