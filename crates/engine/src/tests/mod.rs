@@ -2,6 +2,7 @@
 
 mod badge_pill_background_tests;
 mod broken_img_alt;
+mod cached_viewport_repaint_keeps_document;
 mod color;
 mod composite;
 mod dirty;
