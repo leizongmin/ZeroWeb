@@ -20,6 +20,7 @@ mod testharness;
 mod testharness_aam;
 mod testharness_accname;
 mod testharness_ai;
+mod testharness_background_fetch;
 mod testharness_compute_pressure;
 mod testharness_console;
 mod testharness_content_index;
@@ -790,6 +791,9 @@ fn run_main() {
         }),
         "testharness-push-api" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_push_api::run_push_api_cases(wpt_root, filter)
+        }),
+        "testharness-background-fetch" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_background_fetch::run_background_fetch_cases(wpt_root, filter)
         }),
         "testharness-web-based-payment-handler" => {
             run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {

@@ -3068,6 +3068,13 @@ fetch-wpt-push-api:
 testharness-push-api: target-disk-guard fetch-wpt-push-api target/test-guard zero-wpt-runner-release
 	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-push-api $(if $(FILTER),$(FILTER),)
 
+# WICG Background Fetch API（background-fetch/ 语料，BackgroundFetchManager/Registration/Record）。
+fetch-wpt-background-fetch:
+	bash tests/wpt-runner/scripts/fetch-background-fetch-subset.sh
+
+testharness-background-fetch: target-disk-guard fetch-wpt-background-fetch target/test-guard zero-wpt-runner-release
+	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-background-fetch $(if $(FILTER),$(FILTER),)
+
 # W3C WebVTT（webvtt/ API/解析测试 + VTTRegion/VTTCue）。
 fetch-wpt-webvtt:
 	bash tests/wpt-runner/scripts/fetch-webvtt-subset.sh

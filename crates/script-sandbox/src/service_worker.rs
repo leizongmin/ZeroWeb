@@ -54,6 +54,10 @@ enum ServiceWorkerCommand {
     DispatchPush {
         data: Option<String>,
     },
+    DispatchBackgroundFetch {
+        event_type: String,
+        payload_json: String,
+    },
     DispatchMessage {
         event_id: u64,
         data_json: String,
@@ -2363,6 +2367,189 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
   }
   Object.defineProperty(PushSubscriptionChangeEvent.prototype, Symbol.toStringTag, {value: 'PushSubscriptionChangeEvent'});
 
+  // https://wicg.github.io/background-fetch/#backgroundfetchrecord-interface
+  class BackgroundFetchRecord {
+    constructor(request, responseReady) {
+      this._request = request;
+      this._responseReady = responseReady;
+    }
+    get request() {
+      if (!(this instanceof BackgroundFetchRecord)) throw new TypeError('Illegal invocation');
+      return this._request;
+    }
+    get responseReady() {
+      if (!(this instanceof BackgroundFetchRecord)) throw new TypeError('Illegal invocation');
+      return this._responseReady;
+    }
+  }
+  Object.defineProperty(BackgroundFetchRecord.prototype, Symbol.toStringTag, {value: 'BackgroundFetchRecord'});
+
+  // https://wicg.github.io/background-fetch/#backgroundfetchregistration-interface
+  class BackgroundFetchRegistration {
+    constructor(data, records) {
+      this.id = data.id === undefined ? '' : String(data.id);
+      this.uploadTotal = Number(data.uploadTotal) || 0;
+      this.uploaded = Number(data.uploaded) || 0;
+      this.downloadTotal = Number(data.downloadTotal) || 0;
+      this.downloaded = Number(data.downloaded) || 0;
+      this.result = data.result === undefined ? '' : String(data.result);
+      this.failureReason = data.failureReason === undefined ? '' : String(data.failureReason);
+      this.recordsAvailable = data.recordsAvailable === true;
+      Object.defineProperty(this, '_records', {value: records || [], writable: false, enumerable: false, configurable: false});
+    }
+    _match(record, input, options) {
+      if (input === undefined) return true;
+      const opts = options === undefined || options === null ? {} : Object(options);
+      let targetUrl;
+      if (input instanceof Request) {
+        targetUrl = input.url;
+      } else {
+        const s = String(input);
+        try { targetUrl = new URL(s, globalThis.location && globalThis.location.href ? globalThis.location.href : 'https://wpt.test/').href; }
+        catch (_e) { targetUrl = s; }
+      }
+      const req = record.request;
+      const normalize = function (u) {
+        try {
+          const x = new URL(u, globalThis.location && globalThis.location.href ? globalThis.location.href : 'https://wpt.test/');
+          if (opts.ignoreSearch) x.search = '';
+          x.hash = '';
+          return x.href;
+        } catch (_e2) { return String(u); }
+      };
+      if (normalize(targetUrl) !== normalize(req.url)) return false;
+      if (!opts.ignoreMethod) {
+        const m = input instanceof Request ? input.method : 'GET';
+        if (String(req.method || 'GET').toUpperCase() !== String(m || 'GET').toUpperCase()) return false;
+      }
+      return true;
+    }
+    match(request, options) {
+      if (!(this instanceof BackgroundFetchRegistration)) return Promise.reject(new TypeError('Illegal invocation'));
+      if (arguments.length < 1) return Promise.reject(new TypeError("Failed to execute 'match' on 'BackgroundFetchRegistration': 1 argument required."));
+      for (let i = 0; i < this._records.length; i++) {
+        if (this._match(this._records[i], request, options)) return Promise.resolve(this._records[i]);
+      }
+      return Promise.resolve(null);
+    }
+    matchAll(request, options) {
+      if (!(this instanceof BackgroundFetchRegistration)) return Promise.reject(new TypeError('Illegal invocation'));
+      const out = [];
+      for (let i = 0; i < this._records.length; i++) {
+        if (arguments.length < 1 || this._match(this._records[i], request, options)) out.push(this._records[i]);
+      }
+      return Promise.resolve(out);
+    }
+    abort() {
+      if (!(this instanceof BackgroundFetchRegistration)) return Promise.reject(new TypeError('Illegal invocation'));
+      return Promise.resolve(false);
+    }
+  }
+  Object.defineProperty(BackgroundFetchRegistration.prototype, Symbol.toStringTag, {value: 'BackgroundFetchRegistration'});
+
+  function _zwBuildBackgroundFetchRecord(recordData) {
+    const requestData = recordData && recordData.request ? recordData.request : {};
+    const requestInit = {method: requestData.method || 'GET'};
+    if (recordData && recordData.request && recordData.request.body != null) {
+      requestInit.body = new Uint8Array(recordData.request.body);
+    }
+    const request = new Request(requestData.url || '', requestInit);
+    const payload = recordData ? recordData.response : null;
+    let responseReady;
+    if (!payload) {
+      responseReady = Promise.reject(new TypeError('The background fetch failed.'));
+    } else if (payload.error) {
+      if (payload.error === 'AbortError') {
+        responseReady = Promise.reject(new DOMException('The background fetch was aborted.', 'AbortError'));
+      } else {
+        responseReady = Promise.reject(new TypeError('The background fetch failed.'));
+      }
+    } else {
+      const headers = new Headers();
+      const headerPairs = payload.headers || [];
+      for (let i = 0; i < headerPairs.length; i++) {
+        if (headerPairs[i] && headerPairs[i].length >= 2) {
+          headers.append(String(headerPairs[i][0]), String(headerPairs[i][1]));
+        }
+      }
+      const response = new Response(payload.bodyText || '', {
+        status: payload.status || 200,
+        statusText: payload.statusText || '',
+        headers: headers
+      });
+      try { response.type = payload.type || 'basic'; } catch (_eType) {}
+      try { response.url = payload.url || request.url; } catch (_eUrl) {}
+      responseReady = Promise.resolve(response);
+    }
+    responseReady.catch(function () {});
+    return new BackgroundFetchRecord(request, responseReady);
+  }
+
+  // https://wicg.github.io/background-fetch/#backgroundfetchevent-interface
+  class BackgroundFetchEvent extends ExtendableEvent {
+    constructor(type, init) {
+      if (arguments.length < 1) {
+        throw new TypeError("Failed to construct 'BackgroundFetchEvent': 1 argument required, but only 0 present.");
+      }
+      init = eventInit(init);
+      if (!(init.registration instanceof BackgroundFetchRegistration)) {
+        throw new TypeError('BackgroundFetchEventInit.registration is required');
+      }
+      super(String(type), init);
+      this._registration = init.registration;
+    }
+    get registration() {
+      if (!(this instanceof BackgroundFetchEvent)) throw new TypeError('Illegal invocation');
+      return this._registration;
+    }
+  }
+  Object.defineProperty(BackgroundFetchEvent.prototype, Symbol.toStringTag, {value: 'BackgroundFetchEvent'});
+
+  class BackgroundFetchUpdateEvent extends BackgroundFetchEvent {
+    constructor(type, init) {
+      super(type, init);
+      this._updateActive = true;
+      this._updateUsed = false;
+    }
+    updateUI(options) {
+      if (!(this instanceof BackgroundFetchUpdateEvent)) return Promise.reject(new TypeError('Illegal invocation'));
+      if (!this._updateActive || this._updateUsed) {
+        return Promise.reject(new DOMException('updateUI is not allowed now.', 'InvalidStateError'));
+      }
+      this._updateUsed = true;
+      return Promise.resolve(undefined);
+    }
+  }
+  Object.defineProperty(BackgroundFetchUpdateEvent.prototype, Symbol.toStringTag, {value: 'BackgroundFetchUpdateEvent'});
+
+  globalThis.__zwDispatchBackgroundFetch = function(eventType, payloadJson) {
+    outboundMessages.splice(0, outboundMessages.length);
+    let payload;
+    try { payload = JSON.parse(payloadJson); }
+    catch (_ePayload) { throw new TypeError('invalid background fetch payload'); }
+    const records = [];
+    const rawRecords = Array.isArray(payload.records) ? payload.records : [];
+    for (let i = 0; i < rawRecords.length; i++) records.push(_zwBuildBackgroundFetchRecord(rawRecords[i]));
+    const registration = new BackgroundFetchRegistration(payload.registration || {}, records);
+    const type = String(eventType);
+    const event = new BackgroundFetchUpdateEvent(type, {registration: registration});
+    event.isTrusted = true;
+    const waitUntilState = createExtendableEventState(event);
+    try {
+      const callbacks = (listeners[type] || []).slice();
+      for (let i = 0; i < callbacks.length; i++) dispatchWorkerCallback(callbacks[i], event);
+      const handler = globalThis['on' + type];
+      if (typeof handler === 'function') dispatchWorkerCallback(handler, event);
+      closeExtendableEventDispatchAtCheckpoint(waitUntilState);
+      Promise.resolve().then(function () { event._updateActive = false; });
+      return type;
+    } catch (error) {
+      waitUntilState.settled.catch(function () {});
+      outboundMessages.splice(0, outboundMessages.length);
+      throw error;
+    }
+  };
+
   function parseURLSearchParams(input) {
     const pairs = [];
     let source = String(input);
@@ -2655,6 +2842,10 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
   globalThis.PushMessageData = PushMessageData;
   globalThis.PushEvent = PushEvent;
   globalThis.PushSubscriptionChangeEvent = PushSubscriptionChangeEvent;
+  globalThis.BackgroundFetchRecord = BackgroundFetchRecord;
+  globalThis.BackgroundFetchRegistration = BackgroundFetchRegistration;
+  globalThis.BackgroundFetchEvent = BackgroundFetchEvent;
+  globalThis.BackgroundFetchUpdateEvent = BackgroundFetchUpdateEvent;
   globalThis.CanMakePaymentEvent = CanMakePaymentEvent;
   globalThis.PaymentRequestEvent = PaymentRequestEvent;
   globalThis.DOMException = globalThis.DOMException || DOMException;
@@ -2671,6 +2862,10 @@ const SERVICE_WORKER_BOOTSTRAP: &str = r#"
   globalThis.onfetch = null;
   globalThis.onpush = null;
   globalThis.onpushsubscriptionchange = null;
+  globalThis.onbackgroundfetchsuccess = null;
+  globalThis.onbackgroundfetchfail = null;
+  globalThis.onbackgroundfetchabort = null;
+  globalThis.onbackgroundfetchclick = null;
   globalThis.oncanmakepayment = null;
   globalThis.onpaymentrequest = null;
   globalThis.setTimeout = function(callback, delay) {
@@ -4623,6 +4818,23 @@ impl ServiceWorkerRuntime {
                             emit_queued_messages(sandbox.as_mut(), &event_sender);
                             emit_clients_claim_requested(sandbox.as_mut(), &event_sender);
                         }
+                        ServiceWorkerCommand::DispatchBackgroundFetch {
+                            event_type,
+                            payload_json,
+                        } => {
+                            let dispatch = format!(
+                                "globalThis.__zwDispatchBackgroundFetch({}, {}); 'dispatched';",
+                                serde_json::to_string(&event_type).unwrap_or_else(|_| "\"\"".to_string()),
+                                serde_json::to_string(&payload_json).unwrap_or_else(|_| "\"\"".to_string()),
+                            );
+                            let _ = sandbox.execute(&dispatch);
+                            let _ = sandbox.execute(
+                                "globalThis.__zwCloseExtendableEventDispatchCheckpoints && globalThis.__zwCloseExtendableEventDispatchCheckpoints();",
+                            );
+                            let _ = sandbox.execute("globalThis.__zwRunOneTask && globalThis.__zwRunOneTask();");
+                            emit_queued_messages(sandbox.as_mut(), &event_sender);
+                            emit_clients_claim_requested(sandbox.as_mut(), &event_sender);
+                        }
                         ServiceWorkerCommand::DispatchMessage {
                             event_id,
                             data_json,
@@ -5055,6 +5267,28 @@ impl ServiceWorkerRuntime {
         }
         self.core
             .send(ServiceWorkerCommand::DispatchPush { data })
+            .map_err(|_| ScriptError::RuntimeError("Service Worker runtime disconnected".into()))
+    }
+
+    /// Dispatch one Background Fetch event into the Service Worker global.
+    pub fn dispatch_background_fetch(&mut self, event_type: &str, payload_json: &str) -> Result<(), ScriptError> {
+        if self.core.is_terminated() {
+            return Err(ScriptError::InvalidInput(
+                "Cannot dispatch Background Fetch on terminated Service Worker runtime".into(),
+            ));
+        }
+        if payload_json.len() > MAX_FETCH_BODY_BYTES * 4 {
+            return Err(ScriptError::InvalidInput(
+                "Service Worker Background Fetch payload exceeds the size limit".into(),
+            ));
+        }
+        serde_json::from_str::<serde_json::Value>(payload_json)
+            .map_err(|error| ScriptError::InvalidInput(format!("invalid Background Fetch payload JSON: {error}")))?;
+        self.core
+            .send(ServiceWorkerCommand::DispatchBackgroundFetch {
+                event_type: event_type.to_string(),
+                payload_json: payload_json.to_string(),
+            })
             .map_err(|_| ScriptError::RuntimeError("Service Worker runtime disconnected".into()))
     }
 

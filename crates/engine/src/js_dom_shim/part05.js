@@ -35122,6 +35122,11 @@
     if (globalThis.__zwPushApiInternal && typeof globalThis.__zwPushApiInternal.attachWorkerContext === 'function') {
       try { globalThis.__zwPushApiInternal.attachWorkerContext(wctx); } catch (_eZwPushApiW) {}
     }
+    // WICG Background Fetch（part74）：worker 面 BackgroundFetchManager /
+    // BackgroundFetchRegistration / BackgroundFetchRecord 构造器镜像。
+    if (globalThis.__zwBackgroundFetchInternal && typeof globalThis.__zwBackgroundFetchInternal.attachWorkerContext === 'function') {
+      try { globalThis.__zwBackgroundFetchInternal.attachWorkerContext(wctx); } catch (_eZwBackgroundFetchW) {}
+    }
     // WICG Prioritized Task Scheduling（https://wicg.github.io/scheduling-apis/）：
     // worker 独立 [Replaceable] scheduler 实例。
     if (typeof globalThis.__zwCreateScheduler === 'function') {

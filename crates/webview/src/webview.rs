@@ -9401,6 +9401,36 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
             }),
         );
 
+        let background_fetch_manager = manager.clone();
+        sandbox.register_callback(
+            "__zw_sw_background_fetch",
+            Box::new(move |args| {
+                let scope = args.first().map(String::as_str).unwrap_or("");
+                let event_type = args.get(1).map(String::as_str).unwrap_or("");
+                let payload_json = args.get(2).map(String::as_str).unwrap_or("");
+                match background_fetch_manager.lock() {
+                    Ok(mut manager) => match manager.dispatch_background_fetch(scope, event_type, payload_json) {
+                        Ok(Some(id)) => serde_json::json!({"ok": true, "id": id}).to_string(),
+                        Ok(None) => serde_json::json!({
+                            "ok": false,
+                            "error": "no active Service Worker for scope",
+                        })
+                        .to_string(),
+                        Err(error) => serde_json::json!({
+                            "ok": false,
+                            "error": error.to_string(),
+                        })
+                        .to_string(),
+                    },
+                    Err(_) => serde_json::json!({
+                        "ok": false,
+                        "error": "Service Worker manager lock poisoned",
+                    })
+                    .to_string(),
+                }
+            }),
+        );
+
         let observe_client_manager = manager.clone();
         sandbox.register_callback(
             "__zw_sw_observe_window_client",

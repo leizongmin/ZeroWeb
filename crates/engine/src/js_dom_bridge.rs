@@ -9398,6 +9398,10 @@ pub fn generate_js_dom_shim() -> &'static str {
         // Window.pushManager / ServiceWorkerRegistration.pushManager 与推送投递）。
         // https://w3c.github.io/push-api/
         s.push_str(include_str!("js_dom_shim/part73-push-api.js"));
+        // part74（2026-12-25）：WICG Background Fetch API（BackgroundFetchManager /
+        // BackgroundFetchRegistration / BackgroundFetchRecord + SW 事件投递）。
+        // https://wicg.github.io/background-fetch/
+        s.push_str(include_str!("js_dom_shim/part74-background-fetch.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

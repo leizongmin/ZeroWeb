@@ -809,6 +809,13 @@ shards:
     fetch: "fetch-wpt-push-api"
     fetch_scripts: ""
     time_limit: 900
+  # 2026-12-25：WICG Background Fetch API（background-fetch/ 语料；BackgroundFetchManager /
+  # BackgroundFetchRegistration / BackgroundFetchRecord 与 Service Worker 事件）。
+  - name: background-fetch
+    suites: "background-fetch"
+    fetch: "fetch-wpt-background-fetch"
+    fetch_scripts: ""
+    time_limit: 900
   # 2026-12-24：W3C WebVTT（webvtt/ API/解析 74 测试页，251 子测分母）。
   - name: webvtt
     suites: "webvtt"
