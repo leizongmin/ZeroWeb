@@ -636,3 +636,10 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **验证**：r2929 route ON 通过；renderer 双态（ON/OFF）各 15F 与漂移基线逐项一致（零新回归）；engine native_route 钉测 6/6；engine 全量 106F（animation 系 8F 双态完全一致=远端 web-animations 提交漂移，与本刀无关）。
 - **A/B 复测否定**：修复后两批交错 A/B（4+4 对，fresh profile）**-1.1s 不可复现**——批1 OFF 中位 4500ms / ON 4430ms（-70ms），批2 OFF 4048ms / ON 4177ms（+129ms），ON 无优势。**§6.5 首轮 -1106ms 判定为单窗环境伪效应**（上轮 ON 样本异常集中 ±17ms + 两态窗位相关；交错设计不能对抗整窗同步漂移）。教训：单窗 A/B 的「远超散布带」结论必须跨窗复测才能采信。
 - **定谳**：route ON 保持 opt-in（=1），flip 面功能可用（r2929 已修）；默认 on 的重 land 无 A/B 论据支撑。className flip 每读 ~220ns 的微观节省在真页 loadMs 不可见——读税份额低于散布带，与 §5.2/§5.3 synthetic 否证结论一致（生产真页 A/B 亦然）。
+## 追加：route OFF 生产态签名级分解——native 构成符号化定谳（2026-12-25）
+
+- **采样**（route OFF 生产默认态，ZW_PROF_HIGH_RES_TIMER=1 + --prof，bilibili 11s 窗协议同 bench_cdp）：3168 ticks（vm_state s0=3164）。**top-of-stack：zero-renderer native 53.9% + ntdll 16.8% + VCRUNTIME 6.1% = 76.8% native**；JS 面碎片化无单一主导。
+- **JS 函数 top**：`_io_rectFromSelBatch` 11.1%（IO rect 批量 host 函数）+ `query` 9.1%（选择器引擎）+ `_zwLayoutRectTrap`/`_domRectFromId`/`IntersectionObserver._compute` 合计布局读域 **~16.7%**——getBoundingClientRect/IO 懒加载域是 shim 后第二大 JS 成本。
+- **native 构成符号化**（DbgHelp 就近匹配，top-30 RVA≈200 ticks 代表性样本）：**V8 执行+GC ≈55%**（Builtins StrictEqual/KeyedLoadIC + **Scavenger/Marking/StringTable/WeakMap Ephemeron**——shim WeakMap 缓存（_zwFormCollCache/_zwChildrenCollCache 等）的 Ephemeron 表扫描是系统性 GC 压力源）；**zero_dom Document 方法 ≈22%**（create_document_fragment/attr 比对/popover/xml 检测）；**html5ever tokenizer + BufferQueue ≈12%**（settle 期动态注入逐次 parse 仍在付解析税）；样式 matcher/taffy grid ≈6%。
+- **OFF vs ON tick 对照**：同窗同协议 OFF JS 忙 3168 ticks vs ON 1174 ticks（**2.7×**）——className flip 真实大幅降低 JS 忙，但 loadMs A/B 无差异（两批 8 对）→ **收益落在 settle/后台忙窗，不在 load 关键路径**。修正上轮定性：-1.1s 是环境伪效应，但 ON 的 JS 忙削减是真实的（对交互期 CPU/功耗有意义，对 loadMs 无）。
+- **剩余 ~3.3s 差距构成定谳**（route OFF）：①页面 bundle 执行 + V8 GC 压力（native 55% 主体 + JS 混淆函数）——shim 对象模型的 WeakMap 密集缓存放大 GC；②DOM 操作域（io_rect/布局读/query，JS ~26% + zero_dom 22%）——布局依赖读走 wire→Rust 布局管线；③html5ever 解析税 12%（动态注入逐次 parse）。三块均无单轮可验证 loadMs 刀：GC 削减（WeakMap→代际 Map）与解析器复用为新增结构性候选（量化前置已就位），维持「剩余收敛需结构性工程」结论。
