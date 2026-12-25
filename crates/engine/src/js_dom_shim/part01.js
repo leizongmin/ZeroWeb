@@ -8165,7 +8165,7 @@
         addDep(spec);
         return '';
       });
-      code = code.replace(/^[ \t]*import\s+([^;\n]+?)\s+from\s+(["'])([^"']+)\2\s*;?[ \t]*$/gm, function (_m, clause, _q, spec) {
+      code = code.replace(/^[ \t]*import\s+([\s\S]+?)\s+from\s+(["'])([^"']+)\2\s*;?[ \t]*$/gm, function (_m, clause, _q, spec) {
         var id = addDep(spec);
         var c = String(clause).trim();
         if (c.charAt(0) === '{') {

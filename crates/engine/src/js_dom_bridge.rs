@@ -9429,6 +9429,10 @@ pub fn generate_js_dom_shim() -> &'static str {
         // navigator.credentials.get·create digital 请求校验与虚拟钱包自动化）。
         // https://w3c-fedid.github.io/digital-credentials/
         s.push_str(include_str!("js_dom_shim/part79-digital-credentials.js"));
+        // part80（2026-12-25）：Federated Credential Management API（IdentityCredential /
+        // IdentityProvider / navigator.credentials.get({identity}) 与 WPT 测试后端桥）。
+        // https://fedidcg.github.io/FedCM/
+        s.push_str(include_str!("js_dom_shim/part80-fedcm.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

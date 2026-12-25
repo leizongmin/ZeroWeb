@@ -10935,6 +10935,42 @@
         doc.__zwB1KeyFace = { del: _b1Delete, armed: false };
         return {
           set_test_context: function () { try { if (doc.__zwB1KeyFace) doc.__zwB1KeyFace.armed = true; } catch (_eK212sa) {} },
+          get_fedcm_dialog_type: function () {
+            if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.getDialogType();
+            return Promise.resolve('');
+          },
+          get_fedcm_dialog_title: function () {
+            if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.getDialogTitle();
+            return Promise.resolve({ title: '' });
+          },
+          get_fedcm_account_list: function () {
+            if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.getAccountList();
+            return Promise.resolve([]);
+          },
+          select_fedcm_account: function (index) {
+            if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.selectAccount(index);
+            return Promise.resolve();
+          },
+          click_fedcm_dialog_button: function (button) {
+            if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.clickButton(button);
+            return Promise.resolve();
+          },
+          cancel_fedcm_dialog: function () {
+            if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.cancelDialog();
+            return Promise.resolve();
+          },
+          fedcm_cancel_dialog: function () {
+            if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.cancelDialog();
+            return Promise.resolve();
+          },
+          set_fedcm_delay_enabled: function () {
+            if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.setDelayEnabled(false);
+            return Promise.resolve();
+          },
+          reset_fedcm_cooldown: function () {
+            if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.resetCooldown();
+            return Promise.resolve();
+          },
           send_keys: function (element, keys) {
             try {
               applyKeys(keys);
@@ -12047,7 +12083,14 @@
       if (typeof globalThis.open === 'function') {
         win.open = function () {
           _zwK175Recv(this);
-          return globalThis.open.apply(globalThis, arguments);
+          var _prevOpenCaller = '__zwOpenCallerWin' in globalThis ? globalThis.__zwOpenCallerWin : undefined;
+          globalThis.__zwOpenCallerWin = this;
+          try {
+            return globalThis.open.apply(globalThis, arguments);
+          } finally {
+            if (_prevOpenCaller === undefined) { try { delete globalThis.__zwOpenCallerWin; } catch (_eOpenCallerD) {} }
+            else globalThis.__zwOpenCallerWin = _prevOpenCaller;
+          }
         };
       }
     } catch (_eWinOpenF) {}

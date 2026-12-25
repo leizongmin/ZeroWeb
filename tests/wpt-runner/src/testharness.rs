@@ -3493,6 +3493,9 @@ fn run_corpus_subdirs(
 pub(crate) fn inject_credentials_sidecar_meta(root: &Path, page_relative: &str, source: &str) -> String {
     let with_csp = inject_csp_sidecar_meta(root, page_relative, source);
     let mut metas = String::new();
+    if page_relative.starts_with("fedcm/") {
+        metas.push_str("<script src=\"/resources/__zw-fedcm-test-support.js\"></script>\n");
+    }
     for (key, value) in wpt_sidecar_headers(root, page_relative) {
         if key.eq_ignore_ascii_case("permissions-policy") && !value.is_empty() {
             let escaped = value.replace('"', "&quot;");
@@ -8674,7 +8677,19 @@ fn strip_wpt_host_prefix(src: &str) -> Option<String> {
     let slash = rest.find('/')?;
     let authority = &rest[..slash];
     let host = authority.split(':').next().unwrap_or(authority);
-    matches!(host, "wpt.test" | "www1.wpt.test" | "www.wpt.test").then(|| rest[slash..].to_string())
+    matches!(
+        host,
+        "wpt.test"
+            | "www1.wpt.test"
+            | "www.wpt.test"
+            | "www2.wpt.test"
+            | "alt.wpt.test"
+            | "www1.alt.wpt.test"
+            | "www2.alt.wpt.test"
+            | "localhost"
+            | "127.0.0.1"
+    )
+    .then(|| rest[slash..].to_string())
 }
 
 /// s267：serve-custom-response.py 端点 stash（上游 wptserve handler 不在语料——
@@ -8816,6 +8831,19 @@ fn wpt_data_script_fetcher_with_stash(
         // https://github.com/WICG/WebOTP
         if page_url.contains("/credential-management/") && src.contains("test-only-api.m.js") {
             return Ok("export const isChromiumBased = true;\nexport const isWebKitBased = false;\n".to_string());
+        }
+        if src.contains("__zw-fedcm-test-support.js") {
+            return Ok(include_str!("fedcm_test_support.js").to_string());
+        }
+        if (page_url.contains("fedcm/") || case_page_url.contains("/fedcm/"))
+            && (src.contains("/resources/testdriver.js") || src.contains("/resources/testdriver-vendor.js"))
+        {
+            // Keep the frame-wide built-in test_driver (part05) instead of loading
+            // upstream testdriver.js into iframe documents without test_driver_internal.
+            return Ok("\n".to_string());
+        }
+        if src.contains("/storage-access-api/helpers.js") {
+            return Ok(include_str!("fedcm_storage_access_helpers.js").to_string());
         }
         if src.contains("webotp_service.mojom.m.js") {
             return Ok(
@@ -11612,6 +11640,45 @@ pub(crate) fn reftest_mutation_fetch_handler(
     wpt_data_fetch_handler_with_stash(wpt_root, None, None, None, None)
 }
 
+fn fedcm_test_fetch_endpoint(
+    req: &zero_engine::fetch_bridge::FetchRequest,
+    state: &std::sync::Arc<std::sync::Mutex<(u32, u32)>>,
+) -> Option<zero_engine::fetch_bridge::FetchResponse> {
+    if req.url.contains("/fedcm/support/client_metadata.py") {
+        let Ok(mut st) = state.lock() else { return None };
+        st.0 = st.0.saturating_add(1);
+        let body = format!("{{\"privacy_policy_url\":\"https://privacypolicy{}.com\"}}", st.0);
+        return Some(zero_engine::fetch_bridge::FetchResponse {
+            status: 200,
+            status_text: "OK".to_string(),
+            headers: vec![
+                ("Content-Type".to_string(), "application/json".to_string()),
+                ("Access-Control-Allow-Origin".to_string(), "*".to_string()),
+            ],
+            body: body.clone(),
+            body_bytes: Some(body.into_bytes()),
+        });
+    }
+    if req.url.contains("/fedcm/support/client_metadata_clear_count.py") {
+        let Ok(mut st) = state.lock() else { return None };
+        st.1 = st.1.saturating_add(1);
+        let body = if st.1 == 1 {
+            st.0 = 0;
+            String::new()
+        } else {
+            st.0.to_string()
+        };
+        return Some(zero_engine::fetch_bridge::FetchResponse {
+            status: 200,
+            status_text: "OK".to_string(),
+            headers: vec![("Content-Type".to_string(), "text/plain".to_string())],
+            body: body.clone(),
+            body_bytes: Some(body.into_bytes()),
+        });
+    }
+    None
+}
+
 fn wpt_data_fetch_handler_with_stash(
     wpt_root: &std::path::Path,
     serve_custom_stash: Option<ServeCustomResponseStash>,
@@ -11735,8 +11802,13 @@ fn wpt_data_fetch_handler_with_stash(
         report_stash,
         case_cache: std::sync::Arc::clone(&case_cache),
     });
+    let fedcm_metadata_state: std::sync::Arc<std::sync::Mutex<(u32, u32)>> = std::sync::Arc::default();
+    let fedcm_metadata_for_base = std::sync::Arc::clone(&fedcm_metadata_state);
     let base: zero_engine::fetch_bridge::FetchHandler =
         std::sync::Arc::new(move |req: &zero_engine::fetch_bridge::FetchRequest| {
+            if let Some(resp) = fedcm_test_fetch_endpoint(req, &fedcm_metadata_for_base) {
+                return Ok(resp);
+            }
             crate::testharness_py_routes::dispatch(&route_ctx, req)
         });
     // 刀initdisp（wptfyi-network inheritance-from-initiator 簇）：dispatcher
@@ -14626,6 +14698,14 @@ pub(crate) fn inline_local_scripts_with_anchor(
             None
         } else {
             src.and_then(|s| {
+                // FedCM iframe support pages rely on the frame-wide built-in
+                // test_driver (part05) with FedCM forwarding; keep testdriver
+                // tags external for the script fetcher to stub as empty.
+                if case_path.contains("fedcm/")
+                    && (s == "/resources/testdriver.js" || s == "/resources/testdriver-vendor.js")
+                {
+                    return None;
+                }
                 // R4300（html-semantics M2 切片 23）：`/` 根路径（非 `//`、非 http(s):）
                 // 解析为 wpt_root 相对——dialog closedby/canceling 语料以
                 // `/common/top-layer.js`、`/close-watcher/resources/helpers.js` 根路径引用
