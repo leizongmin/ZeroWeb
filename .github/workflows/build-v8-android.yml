@@ -1,0 +1,227 @@
+name: Build V8 Android prebuilt
+
+# 预编译 Android rusty_v8 静态库 + bindgen 绑定，发布到 GitHub Release（tag
+# v8-android-<version>）。下游 Android 构建下载预编译产物，避免每次 CI 从
+# 源码交叉编译 V8（一次 30-60 分钟、数 GB 工具链）。
+#
+# 产物（每个 ABI 一对）：
+#   librusty_v8_release_<target>.a.gz  —— RUSTY_V8_ARCHIVE 可直接下载解压的静态库
+#   src_binding_release_<target>.rs    —— RUSTY_V8_SRC_BINDING_PATH 所需的 Android bindgen 绑定
+#   （v8 crate gen/ 里没有 Android 绑定文件，预编译模式必须显式提供）
+#
+# 工具链组合与 scripts/android/build-native-wsl.sh 一致：V8 源码 = v8 crate
+# 150.2.0（自带 V8 + third_party）+ 补丁 rusty-v8-android-bindgen.patch；
+# NDK r30（android_ndk_version=30 GN 参数）；Chromium clang 由 build.rs 自动
+# 下载（tools/clang/scripts/update.py）；libclang 20（apt.llvm.org）供 bindgen。
+on:
+  workflow_dispatch:
+    inputs:
+      targets:
+        description: "Targets to build (aarch64-linux-android, x86_64-linux-android or both)"
+        required: false
+        default: aarch64-linux-android,x86_64-linux-android
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+  V8_VERSION: "150.2.0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-v8-android
+  cancel-in-progress: false
+
+jobs:
+  setup:
+    name: Resolve target matrix
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - id: targets
+        shell: bash
+        run: |
+          set -euo pipefail
+          # 校验仓库锁定的 v8 crate 版本与 workflow 常量一致（升级 v8 时两处同改）
+          grep -A1 '^name = "v8"$' Cargo.lock | grep -q "version = \"${V8_VERSION}\"" \
+            || { echo "Cargo.lock v8 version != ${V8_VERSION}" >&2; exit 1; }
+          input="${{ github.event.inputs.targets }}"
+          [ -n "$input" ] || input="aarch64-linux-android,x86_64-linux-android"
+          json="["
+          sep=""
+          for t in $(echo "$input" | tr ',' ' '); do
+            case "$t" in
+              aarch64-linux-android) abi="arm64-v8a" ;;
+              x86_64-linux-android)  abi="x86_64" ;;
+              *) echo "unsupported target: $t" >&2; exit 1 ;;
+            esac
+            json="${json}${sep}{\"target\":\"${t}\",\"abi\":\"${abi}\"}"
+            sep=","
+          done
+          json="${json}]"
+          echo "matrix={\"include\":${json}}" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build V8 ${{ matrix.target }}
+    needs: setup
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.setup.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@1.100.0
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Install system packages (python, patch, unzip, libclang 20)
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y curl unzip python3 git patch xz-utils software-properties-common
+          # V8 150 libc++ 类型特征需要 libclang 19+；Ubuntu 24.04 自带为 18，
+          # 从 apt.llvm.org 取 libclang 20。
+          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key \
+            | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc >/dev/null
+          echo "deb http://apt.llvm.org/noble/ llvm-toolchain-noble-20 main" \
+            | sudo tee /etc/apt/sources.list.d/llvm-20.list >/dev/null
+          sudo apt-get update
+          sudo apt-get install -y libclang-20-dev
+          echo "LIBCLANG_PATH=/usr/lib/llvm-20/lib" >> "$GITHUB_ENV"
+          ls -l /usr/lib/llvm-20/lib/libclang.so*
+
+      - name: Download V8 crate source and apply Android patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          WORK="$RUNNER_TEMP/v8-android"
+          mkdir -p "$WORK"
+          curl -fsSL -o "$WORK/v8.crate" \
+            "https://static.crates.io/crates/v8/v8-${V8_VERSION}.crate"
+          tar xzf "$WORK/v8.crate" -C "$WORK"
+          mv "$WORK/v8-${V8_VERSION}" "$WORK/v8-src"
+          cd "$WORK/v8-src"
+          test -f build.rs
+          test -d v8/src
+          patch -p1 --forward \
+            < "$GITHUB_WORKSPACE/scripts/android/patches/rusty-v8-android-bindgen.patch"
+          echo "V8_SRC=$WORK/v8-src" >> "$GITHUB_ENV"
+
+      - name: Download Android NDK r30 and link into V8 source
+        shell: bash
+        run: |
+          set -euo pipefail
+          WORK="$RUNNER_TEMP/v8-android"
+          curl -fsSL -o "$WORK/ndk-r30.zip" \
+            "https://dl.google.com/android/repository/android-ndk-r30-linux.zip"
+          unzip -q "$WORK/ndk-r30.zip" -d "$WORK/ndk"
+          NDK_DIR="$(echo "$WORK"/ndk/android-ndk-*)"
+          test -d "$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64"
+          mkdir -p "$V8_SRC/third_party/android_toolchain"
+          rm -rf "$V8_SRC/third_party/android_ndk" "$V8_SRC/third_party/android_toolchain/ndk"
+          ln -s "$NDK_DIR" "$V8_SRC/third_party/android_ndk"
+          ln -s "$NDK_DIR" "$V8_SRC/third_party/android_toolchain/ndk"
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$(dirname "$(dirname "$NDK_DIR")")" >> "$GITHUB_ENV"
+
+      - name: Build V8 static library and bindings (V8_FROM_SOURCE=1)
+        shell: bash
+        run: |
+          set -euo pipefail
+          WORK="$RUNNER_TEMP/v8-android"
+          # 临时探针 crate：以 path 依赖使用打过补丁的 v8 源码，触发 build.rs
+          # 源码构建（生成 librusty_v8.a + src_binding.rs）。rlib 不需要链接器。
+          mkdir -p "$WORK/probe/src"
+          cat > "$WORK/probe/Cargo.toml" <<EOF
+          [package]
+          name = "v8-probe"
+          version = "0.0.0"
+          edition = "2021"
+
+          [lib]
+          path = "src/lib.rs"
+
+          [dependencies]
+          v8 = { path = "$V8_SRC", default-features = false }
+          EOF
+          echo 'pub fn probe() {}' > "$WORK/probe/src/lib.rs"
+          cd "$WORK/probe"
+          export V8_FROM_SOURCE=1
+          export EXTRA_GN_ARGS="android_ndk_version=30"
+          # 清掉预置的 RUSTY_V8_ARCHIVE（.cargo/config 默认指向仓库缓存），强制源码构建
+          unset RUSTY_V8_ARCHIVE || true
+          cargo ndk -P 26 -t "${{ matrix.abi }}" build --release
+          LIB="$(find "$WORK/probe/target/${{ matrix.target }}/release" -name librusty_v8.a | head -n1)"
+          BIND="$(find "$WORK/probe/target/${{ matrix.target }}/release" -name src_binding.rs | head -n1)"
+          test -n "$LIB" && test -f "$LIB"
+          test -n "$BIND" && test -f "$BIND"
+          echo "V8_LIB=$LIB" >> "$GITHUB_ENV"
+          echo "V8_BIND=$BIND" >> "$GITHUB_ENV"
+
+      - name: Package prebuilt artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          TARGET="${{ matrix.target }}"
+          gzip -9 -c "$V8_LIB" > "dist/librusty_v8_release_${TARGET}.a.gz"
+          cp "$V8_BIND" "dist/src_binding_release_${TARGET}.rs"
+          (cd dist && sha256sum "librusty_v8_release_${TARGET}.a.gz" "src_binding_release_${TARGET}.rs" \
+            > "SHA256SUMS_${TARGET}")
+          ls -lh dist
+
+      - name: Upload V8 artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: v8-prebuilt-${{ matrix.target }}
+          path: dist/*
+          retention-days: 30
+
+  publish:
+    name: Publish V8 prebuilt release
+    needs: [setup, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: v8-prebuilt-*
+          path: dist
+          merge-multiple: true
+
+      - name: List artifacts
+        run: ls -lh dist
+
+      - name: Publish GitHub Release assets
+        uses: softprops/action-gh-release@v3
+        with:
+          tag_name: v8-android-${{ env.V8_VERSION }}
+          name: V8 Android prebuilt (rusty_v8 v${{ env.V8_VERSION }})
+          body: |
+            Prebuilt Android V8 archives + bindgen bindings for rusty_v8 v${{ env.V8_VERSION }} (ZeroWeb Android android-renderer).
+
+            Used by `.github/workflows/ci.yml` / `release.yml`:
+            - `RUSTY_V8_ARCHIVE` → `librusty_v8_release_<target>.a.gz`
+            - `RUSTY_V8_SRC_BINDING_PATH` → downloaded `src_binding_release_<target>.rs`
+
+            Features: v8 crate default-features=false (no pointer compression/sandbox/simdutf).
+          files: dist/*
+          fail_on_unmatched_files: true
