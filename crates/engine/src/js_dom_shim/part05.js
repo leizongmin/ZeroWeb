@@ -11167,9 +11167,19 @@
           // part14 _zwTtCompileGate 优先读之。无 TT 帧文档不再吃主文档
           // enforcement 外溢；默认政策回调重入由 save/restore 隔离）。
           // https://w3c.github.io/trusted-types/dist/spec/#ensure-csp-does-not-block-string-compilation
+          var args305 = [];
+          for (var ai305 = 0; ai305 < args302.length; ai305++) args305.push(String(args302[ai305]));
+          var body305 = args305.length ? args305.pop() : '';
+          var params305 = args305.join(',');
+          var build305 = function () {
+            var src305 = 'return (function(){ with (__zwWin) { return function(' + params305 + '){'
+              + body305 + '\n}; } })();';
+            var builder305 = Function.apply(null, ['__zwWin', src305]);
+            return builder305.call(win, win);
+          };
           var fn302 = (typeof globalThis.__zwTtWithDocEnforcement === 'function')
-            ? globalThis.__zwTtWithDocEnforcement(doc, function () { return Function.apply(null, args302); })
-            : Function.apply(null, args302);
+            ? globalThis.__zwTtWithDocEnforcement(doc, build305)
+            : build305();
           try {
             fn302._zwRealmWin = win;
             if (!globalThis.__zwRealmOf) globalThis.__zwRealmOf = new globalThis.Map();
@@ -12410,6 +12420,18 @@
     // assert_throws_js(child.contentWindow.EvalError, …) 须 child realm 有
     // EvalError 构造器；单 realm 近似直引主窗构造器，instanceof 恒成立）。
     try { win.EvalError = globalThis.EvalError; } catch (_eEvFrC) {}
+    // frameElement points at the host iframe element for iframe realms.
+    try {
+      var _zwFrameElFe = _proxyCache[frameKey] || (flags && flags.__zwFrameEl) || null;
+      Object.defineProperty(win, 'frameElement', {
+        enumerable: true, configurable: true,
+        get: function () {
+          var cur = null;
+          try { cur = _proxyCache[frameKey] || null; } catch (_eFeG) {}
+          return cur || _zwFrameElFe;
+        }
+      });
+    } catch (_eFeD) {}
     return win;
   }
 

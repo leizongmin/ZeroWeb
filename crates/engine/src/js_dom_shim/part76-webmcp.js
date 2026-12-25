@@ -752,6 +752,7 @@
   }
   function _executeRecord(ctx, record, inputObj, options, isModelExecute, callerRoot) {
     var st = _ctxBrand(ctx);
+    var callerDoc = st.doc;
     if (!record || !record.active) return Promise.reject(_domErr('Tool is not registered.', 'NotFoundError'));
     if (!_isActiveDoc(record.ownerDoc)) return Promise.reject(_domErr('Tool target document is not active.', 'InvalidStateError'));
     if (isModelExecute && record.root !== callerRoot) {
@@ -777,7 +778,7 @@
       try { if (_isActiveDoc(record.ownerDoc)) _dispatchToolEvent(targetCtx, 'toolactivated', record.name); } catch (_eEv) {}
       return Promise.reject(_domErr('Tool execution failed.', 'OperationError'));
     }
-    if (!_isActiveDoc(record.ownerDoc)) {
+    if (!_isActiveDoc(record.ownerDoc) || !_isActiveDoc(callerDoc)) {
       try { if (execCtrl) execCtrl.abort(); } catch (_eAb0) {}
       return Promise.reject(_domErr('Tool target document is not active.', 'AbortError'));
     }
@@ -823,13 +824,13 @@
       if (typeof globalThis.setInterval === 'function') {
         try {
           watchId = globalThis.setInterval(function () {
-            if (!settled && !_isActiveDoc(record.ownerDoc)) onDetached();
+            if (!settled && (!_isActiveDoc(record.ownerDoc) || !_isActiveDoc(callerDoc))) onDetached();
           }, 5);
         } catch (_eWi) {}
       }
       function onResolve(value) {
         if (settled) return;
-        if (!_isActiveDoc(record.ownerDoc)) { onDetached(); return; }
+        if (!_isActiveDoc(record.ownerDoc) || !_isActiveDoc(callerDoc)) { onDetached(); return; }
         settled = true;
         cleanup();
         try { resolve(_serializeToolResult(value)); }
@@ -1336,6 +1337,7 @@
     var form = record.form;
     if (!form || !record.active) return Promise.reject(_domErr('Declarative tool is not registered.', 'InvalidStateError'));
     var targetCtx = record.ownerCtx;
+    var callerDoc = _ctxBrand(ctx).doc;
     return new Promise(function (resolve, reject) {
       var settled = false;
       var pending = null;
@@ -1398,7 +1400,9 @@
       if (typeof globalThis.setInterval === 'function') {
         try {
           watchId = globalThis.setInterval(function () {
-            if (!settled && !_isActiveDoc(record.ownerDoc)) fail(_domErr('Tool target document is not active.', 'AbortError'));
+            if (!settled && (!_isActiveDoc(record.ownerDoc) || !_isActiveDoc(callerDoc))) {
+              fail(_domErr('Tool target document is not active.', 'AbortError'));
+            }
           }, 5);
         } catch (_eWaw) {}
       }
