@@ -966,6 +966,10 @@ impl StyleSystem {
             DFS_DIAG_SRC_IDS.store(0, std::sync::atomic::Ordering::Relaxed);
             DFS_DIAG_SRC_CLASSES.store(0, std::sync::atomic::Ordering::Relaxed);
             DFS_DIAG_SRC_TAGGED.store(0, std::sync::atomic::Ordering::Relaxed);
+            DFS_DIAG_UH_CENSUS.lock().ok().and_then(|mut m| {
+                m.clear();
+                Some(())
+            });
             for slot in DFS_DIAG_BHITS.iter() {
                 slot.store(0, std::sync::atomic::Ordering::Relaxed);
             }
@@ -1242,6 +1246,27 @@ impl StyleSystem {
                         "[style-dfs-bhits] b_ids={} b_classes={} b_tagged={} b_hinted={} b_univ_hinted={} b_univ_attr={} b_universal={} b_other={}",
                         bh[1], bh[2], bh[3], bh[4], bh[5], bh[6], bh[7], bh[0]
                     );
+                    if let Ok(mut m) = DFS_DIAG_UH_CENSUS.lock() {
+                        let mut rows: Vec<_> = m.iter().collect();
+                        rows.sort_by(|x, y| (y.1).0.cmp(&(x.1).0));
+                        for ((tb, hsh), (cand, hit)) in rows.iter().take(12) {
+                            let tag = match *tb {
+                                b't' => "tag",
+                                b'c' => "class",
+                                _ => "?",
+                            };
+                            let pct = if *cand > 0 {
+                                *hit as f64 * 100.0 / *cand as f64
+                            } else {
+                                0.0
+                            };
+                            let _ = writeln!(
+                                f,
+                                "[style-dfs-uh] {} hint=0x{:016x} cand={} hit={} hit_pct={:.1}",
+                                tag, hsh, cand, hit, pct
+                            );
+                        }
+                    }
                 }
             }
         }

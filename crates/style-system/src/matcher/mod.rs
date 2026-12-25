@@ -4508,6 +4508,28 @@ pub(crate) const B_UNIV_HINTED: u8 = 5;
 pub(crate) const B_UNIV_ATTR: u8 = 6;
 pub(crate) const B_UNIVERSAL: u8 = 7;
 
+/// univ_hinted 桶 per-hint-key 普查（impl-010 RFC 第①步细分）：键 = (提示类型,
+/// fnv64)，值 = (候选数, 命中数)。per-generation 快照（compute 入口清零）。
+pub(crate) static DFS_DIAG_UH_CENSUS: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<(u8, u64), (u64, u64)>>,
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
+fn uh_census_cand(key: (u8, u64), n: usize) {
+    if crate::DFS_DIAG_ON.get().copied() == Some(true)
+        && let Ok(mut m) = crate::DFS_DIAG_UH_CENSUS.lock()
+    {
+        m.entry(key).or_insert((0, 0)).0 += n as u64;
+    }
+}
+
+fn uh_census_hit(key: (u8, u64)) {
+    if crate::DFS_DIAG_ON.get().copied() == Some(true)
+        && let Ok(mut m) = crate::DFS_DIAG_UH_CENSUS.lock()
+    {
+        m.entry(key).or_insert((0, 0)).1 += 1;
+    }
+}
+
 fn push_selector_bucket(b: &mut RuleListBuckets, selector: &Selector, pair: (usize, usize)) -> u8 {
     if selector_never_matches(selector) {
         return B_OTHER;
@@ -4949,6 +4971,7 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
                 }
                 if cand_diag {
                     univ_added += candidates.len() - pre_univ;
+                    uh_census_cand(tag_hint, candidates.len() - pre_univ);
                 }
                 for cls in &anc.class_list {
                     if let Some(inner) = buckets.hinted.get(&(b'c', fnv1a64(cls.as_bytes()))) {
@@ -4960,6 +4983,7 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
                     }
                     if cand_diag {
                         univ_added += candidates.len() - pre_univ;
+                        uh_census_cand((b'c', fnv1a64(cls.as_bytes())), candidates.len() - pre_univ);
                     }
                 }
             }
@@ -5197,6 +5221,12 @@ fn drain_style_candidate(
     if cand_diag && matched {
         crate::DFS_DIAG_WALK_HITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         crate::DFS_DIAG_BHITS[(bucket & 7) as usize].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if bucket == crate::B_UNIV_HINTED
+            && let Some(zero_css_parser::ast::Rule::Style(sr)) = rules.get(ri)
+            && let Some(hint) = selector_univ_hint(&sr.selectors[si])
+        {
+            uh_census_hit(hint);
+        }
     }
     if matched {
         *last_matched_rule = ri;
