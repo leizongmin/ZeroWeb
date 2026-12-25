@@ -958,7 +958,7 @@ pub(crate) fn canonicalize(prop: &str, raw: &str, base: &ComputedStyle, sibling:
         && let Some(v) = raw.trim().strip_suffix('%').and_then(|n| n.trim().parse::<f64>().ok())
     {
         let fs = match &base.font_size {
-            zero_css_parser::values::LengthValue::Px(v) => f64::from(*v),
+            zero_css_parser::values::LengthValue::Px(v) => *v,
             _ => 16.0,
         };
         return Some(super::computed_style::format_num(fs * v / 100.0, "px"));

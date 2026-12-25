@@ -8521,7 +8521,7 @@ impl AnimationClock {
             let comp = state.composition.clone();
             let compose_props: std::collections::HashSet<String> = state.compose_result.keys().cloned().collect();
             let font_px = match &base.font_size {
-                LengthValue::Px(v) => f64::from(*v),
+                LengthValue::Px(v) => *v,
                 _ => 16.0,
             };
             let root_px = base.root_font_size.map(f64::from).unwrap_or(16.0);
@@ -9288,8 +9288,6 @@ impl AnimationClock {
                     name: anim.name.clone(),
                     duration: max_iter * anim.duration,
                 });
-                // 计算最终帧进度（考虑方向）
-                let final_progress = final_animation_progress(anim);
                 // fill forwards/both 才在结束相位输出终帧；fill none/backwards 在
                 // active interval 结束后不应再影响 computed style。
                 let fills_after = matches!(
