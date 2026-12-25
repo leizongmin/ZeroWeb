@@ -9090,7 +9090,6 @@
                     _sivP.scrollTop = _sivTop;
                     _sivScrolled = true;
                   }
-                  break;
                 }
                 _sivP = _sivP.parentElement || _sivP.parentNode;
               }
