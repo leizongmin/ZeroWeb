@@ -52,6 +52,7 @@ mod testharness_wasm_core;
 mod testharness_web_locks;
 mod testharness_webcodecs;
 mod testharness_webcrypto;
+mod testharness_webhid;
 mod testharness_webmessaging;
 mod testharness_webnn;
 mod testharness_webrtc;
@@ -745,6 +746,9 @@ fn run_main() {
         }),
         "testharness-webusb" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_webusb::run_webusb_cases(wpt_root, filter)
+        }),
+        "testharness-webhid" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_webhid::run_webhid_cases(wpt_root, filter)
         }),
         "testharness-webvtt" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_webvtt::run_webvtt_cases(wpt_root, filter)

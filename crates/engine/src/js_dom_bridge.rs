@@ -9348,6 +9348,10 @@ pub fn generate_js_dom_shim() -> &'static str {
         s.push_str(include_str!("js_dom_shim/part58-webxr-idl-relink.js"));
         // part60（2026-12-24）：Web Animations Level 1/2 + Scroll IDL 原型链与缺失接口补全。
         s.push_str(include_str!("js_dom_shim/part60-web-animations-idl.js"));
+        // part61（2026-12-25）：W3C WebHID API（HID / HIDDevice / HIDConnectionEvent /
+        // HIDInputReportEvent；navigator.hid 与 WorkerNavigator.hid）。
+        // https://hid.spec.whatwg.org/
+        s.push_str(include_str!("js_dom_shim/part61-webhid.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

@@ -2984,6 +2984,13 @@ fetch-wpt-webusb:
 testharness-webusb: target-disk-guard fetch-wpt-webusb target/test-guard zero-wpt-runner-release
 	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-webusb $(if $(FILTER),$(FILTER),)
 
+# W3C WebHID API（webhid/ 语料，navigator.hid + WorkerNavigator.hid）。
+fetch-wpt-webhid:
+	bash tests/wpt-runner/scripts/fetch-webhid-subset.sh
+
+testharness-webhid: target-disk-guard fetch-wpt-webhid target/test-guard zero-wpt-runner-release
+	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-webhid $(if $(FILTER),$(FILTER),)
+
 # W3C WebVTT（webvtt/ API/解析测试 + VTTRegion/VTTCue）。
 fetch-wpt-webvtt:
 	bash tests/wpt-runner/scripts/fetch-webvtt-subset.sh

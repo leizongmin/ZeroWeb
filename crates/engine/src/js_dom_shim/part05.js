@@ -34927,6 +34927,10 @@
     if (globalThis.__zwWebUsbInternal && typeof globalThis.__zwWebUsbInternal.attachWorkerContext === 'function') {
       try { globalThis.__zwWebUsbInternal.attachWorkerContext(wctx, WorkerNavigator); } catch (_eZwWebUsbW) {}
     }
+    // W3C WebHID（part61）：worker 面 HID / HIDDevice / 事件与 WorkerNavigator.hid。
+    if (globalThis.__zwWebHidInternal && typeof globalThis.__zwWebHidInternal.attachWorkerContext === 'function') {
+      try { globalThis.__zwWebHidInternal.attachWorkerContext(wctx, WorkerNavigator); } catch (_eZwWebHidW) {}
+    }
     // WICG Prioritized Task Scheduling（https://wicg.github.io/scheduling-apis/）：
     // worker 独立 [Replaceable] scheduler 实例。
     if (typeof globalThis.__zwCreateScheduler === 'function') {
