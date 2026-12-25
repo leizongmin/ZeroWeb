@@ -22,6 +22,7 @@ mod testharness_accname;
 mod testharness_ai;
 mod testharness_compute_pressure;
 mod testharness_console;
+mod testharness_content_index;
 mod testharness_cookies;
 mod testharness_cookiestore;
 mod testharness_css_corpus;
@@ -773,6 +774,9 @@ fn run_main() {
         }),
         "testharness-orientation-event" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_orientation_event::run_orientation_event_cases(wpt_root, filter)
+        }),
+        "testharness-content-index" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
+            testharness_content_index::run_content_index_cases(wpt_root, filter)
         }),
         "testharness-webvtt" => run_observers_cmd(&options, filter.as_deref(), |wpt_root, filter| {
             testharness_webvtt::run_webvtt_cases(wpt_root, filter)

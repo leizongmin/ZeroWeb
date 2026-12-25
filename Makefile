@@ -3033,6 +3033,13 @@ fetch-wpt-orientation-event:
 testharness-orientation-event: target-disk-guard fetch-wpt-orientation-event target/test-guard zero-wpt-runner-release
 	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-orientation-event $(if $(FILTER),$(FILTER),)
 
+# WICG Content Index API（content-index/ 语料，ContentIndex / ServiceWorkerRegistration.index）。
+fetch-wpt-content-index:
+	bash tests/wpt-runner/scripts/fetch-content-index-subset.sh
+
+testharness-content-index: target-disk-guard fetch-wpt-content-index target/test-guard zero-wpt-runner-release
+	./target/test-guard --per-proc-mem 4 --total-mem 8 --time-limit $(or $(TIME_LIMIT),900) -- ./target/release/zero-wpt-runner testharness-content-index $(if $(FILTER),$(FILTER),)
+
 # W3C WebVTT（webvtt/ API/解析测试 + VTTRegion/VTTCue）。
 fetch-wpt-webvtt:
 	bash tests/wpt-runner/scripts/fetch-webvtt-subset.sh

@@ -35000,6 +35000,10 @@
     if (globalThis.__zwComputePressureInternal && typeof globalThis.__zwComputePressureInternal.attachWorkerContext === 'function') {
       try { globalThis.__zwComputePressureInternal.attachWorkerContext(wctx); } catch (_eZwComputePressureW) {}
     }
+    // WICG Content Index（part68）：worker 面 ContentIndex。
+    if (globalThis.__zwContentIndexInternal && typeof globalThis.__zwContentIndexInternal.attachWorkerContext === 'function') {
+      try { globalThis.__zwContentIndexInternal.attachWorkerContext(wctx); } catch (_eZwContentIndexW) {}
+    }
     // WICG Prioritized Task Scheduling（https://wicg.github.io/scheduling-apis/）：
     // worker 独立 [Replaceable] scheduler 实例。
     if (typeof globalThis.__zwCreateScheduler === 'function') {

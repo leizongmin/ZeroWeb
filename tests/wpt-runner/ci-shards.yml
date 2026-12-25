@@ -774,6 +774,13 @@ shards:
     fetch: "fetch-wpt-orientation-event"
     fetch_scripts: ""
     time_limit: 900
+  # 2026-12-25：WICG Content Index API（content-index/ 语料；
+  # ContentIndex / ServiceWorkerRegistration.index）。
+  - name: content-index
+    suites: "content-index"
+    fetch: "fetch-wpt-content-index"
+    fetch_scripts: ""
+    time_limit: 900
   # 2026-12-24：W3C WebVTT（webvtt/ API/解析 74 测试页，251 子测分母）。
   - name: webvtt
     suites: "webvtt"

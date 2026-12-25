@@ -9376,6 +9376,10 @@ pub fn generate_js_dom_shim() -> &'static str {
         // DeviceOrientationEvent / requestPermission 与虚拟传感器事件桥）。
         // https://w3c.github.io/deviceorientation/
         s.push_str(include_str!("js_dom_shim/part67-orientation-event.js"));
+        // part68（2026-12-25）：WICG Content Index API（ContentIndex /
+        // ServiceWorkerRegistration.index）。
+        // https://wicg.github.io/content-index/spec/
+        s.push_str(include_str!("js_dom_shim/part68-content-index.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }
