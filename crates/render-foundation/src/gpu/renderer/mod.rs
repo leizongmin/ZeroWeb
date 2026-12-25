@@ -147,6 +147,29 @@ pub(crate) mod atlas_trace {
 /// 通过全局互斥锁序列化创建过程来解决。
 static GPU_CREATE_MUTEX: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// 平台默认 wgpu 后端 — Windows 仅 DX12，其余平台 `all()`。
+///
+/// #342：`Backends::all()` 在 Windows 上会初始化 Vulkan 并枚举显卡驱动；缺陷驱动
+/// （如 Intel igvk64.dll 31.0.101.2125）在枚举阶段即段错误击穿进程，调用方无从
+/// 捕获或降级。DX12 是 Windows 10+ 的稳定默认；Linux 依赖 `all()` 下的 Vulkan
+/// lavapipe 软件 fallback（headless 测试确定性），macOS 走 Metal，均不收敛。
+fn default_backends() -> wgpu::Backends {
+    #[cfg(target_os = "windows")]
+    {
+        wgpu::Backends::DX12
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        wgpu::Backends::all()
+    }
+}
+
+/// instance 后端选择 — `WGPU_BACKEND` 环境变量优先（wgpu `Backends::from_env`，
+/// 可写 `vulkan`/`dx12`/`gl` 等显式覆盖平台默认），未设置时用 [`default_backends`]。
+fn selected_backends() -> wgpu::Backends {
+    wgpu::Backends::from_env().unwrap_or_else(default_backends)
+}
+
 /// 渲染场景中的 glyph 文本参数
 #[derive(Debug, Clone)]
 pub struct GlyphDraw {
@@ -374,7 +397,7 @@ impl GpuRenderer {
         let _guard = GPU_CREATE_MUTEX.lock().unwrap();
         let create_t0 = std::time::Instant::now();
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::all(),
+            backends: selected_backends(),
             flags: wgpu::InstanceFlags::empty(),
             memory_budget_thresholds: Default::default(),
             backend_options: Default::default(),
@@ -405,6 +428,14 @@ impl GpuRenderer {
         })
         .ok_or("无法获取 wgpu 适配器（软件 fallback 与真实 GPU 均不可用）")?;
         gpu_create_stage_trace("adapter", adapter_t);
+
+        let adapter_info = adapter.get_info();
+        tracing::info!(
+            "GPU adapter: {} (backend: {:?}, driver: {})",
+            adapter_info.name,
+            adapter_info.backend,
+            adapter_info.driver
+        );
 
         let device_t = std::time::Instant::now();
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
@@ -437,7 +468,7 @@ impl GpuRenderer {
         let _guard = GPU_CREATE_MUTEX.lock().unwrap();
         let display = window.clone();
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-            backends: wgpu::Backends::all(),
+            backends: selected_backends(),
             flags: wgpu::InstanceFlags::empty(),
             memory_budget_thresholds: Default::default(),
             backend_options: Default::default(),
@@ -455,6 +486,14 @@ impl GpuRenderer {
             apply_limit_buckets: false,
         }))
         .map_err(|e| format!("无法获取支持表面的 wgpu 适配器: {e}"))?;
+
+        let adapter_info = adapter.get_info();
+        tracing::info!(
+            "GPU adapter: {} (backend: {:?}, driver: {})",
+            adapter_info.name,
+            adapter_info.backend,
+            adapter_info.driver
+        );
 
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("ZeroWeb GPU Device"),
