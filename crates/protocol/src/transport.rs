@@ -44,15 +44,22 @@ impl<R: Read, W: Write> PipeTransport<R, W> {
     }
 
     /// 发送原始字节帧（4 字节 LE 长度前缀 + 载荷）。
+    ///
+    /// 修复（perf learnings 2026-12-25 flip IPC 撕裂）：len 前缀与帧体**拼接后
+    /// 单次 write_all**——原两次 write_all 之间存在撕裂窗口（compositor-publish
+    /// 线程与主线程并发写同一管道时帧头/帧体交错，接收端 bincode 枚举 tag 错
+    /// 位 → `tag for enum is not valid` → ipc reader terminated）。单次 write
+    /// 在管道写入端仍非跨进程原子，但**消除了进程内多线程写交错窗口**（其余
+    /// 写入方须同样走本函数）。
     fn send_frame(&mut self, data: &[u8]) -> Result<(), ProtocolError> {
         validate_frame_size(data.len())?;
         let len = data.len() as u32;
+        let mut frame = Vec::with_capacity(4 + data.len());
+        frame.extend_from_slice(&len.to_le_bytes());
+        frame.extend_from_slice(data);
         self.writer
-            .write_all(&len.to_le_bytes())
-            .map_err(|e| ProtocolError::Channel(format!("写入帧头失败: {e}")))?;
-        self.writer
-            .write_all(data)
-            .map_err(|e| ProtocolError::Channel(format!("写入帧体失败: {e}")))?;
+            .write_all(&frame)
+            .map_err(|e| ProtocolError::Channel(format!("写入帧失败: {e}")))?;
         self.writer
             .flush()
             .map_err(|e| ProtocolError::Channel(format!("flush 失败: {e}")))?;
