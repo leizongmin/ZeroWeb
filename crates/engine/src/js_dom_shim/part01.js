@@ -10235,7 +10235,33 @@
     var _rptag2Flags = flags || {};
     try {
       if (!_rptag2Flags.__zwParentWin) {
-        _rptag2Flags.__zwParentWin = ('__zwActiveIframeWin' in globalThis && globalThis.__zwActiveIframeWin) || null;
+        // 刀fixrestore（wptfyi-network postpull 回归）：自发起（发起方=同帧槽
+        // 旧化身）死帧章收口——帧页 history.back()／location 自导航语境 s382
+        // 章槽是帧自身旧化身 win，随 entry 落位后回航/换装 doc 的 parent/top
+        // 经 _zwFrameWinProxyFor 沿 __zwParentWin 链解析到死帧，inline attr
+        // handler 的 top.postMessage 投死窗队列静默丢（history-iframe 八案
+        // 页级 Timeout 根因）。spec：parent=容器 navigable，容器不随自导航/
+        // 回航变——嵌套帧章宿主 doc 的 defaultView（宿主帧 win，rptag2 族
+        // r206:parent=frame-win 判据同值零漂移）；顶帧宿主=主窗＝既有缺省形
+        // 不章（proxyFor target=globalThis）。跨帧发起（宿主页 a-tag 等）保
+        // 持既有发起方章形（referrer 缺省源 7253 臂零漂移）。
+        // https://html.spec.whatwg.org/multipage/nav-history-apis.html#nav-navigable
+        var _rptag2Active = ('__zwActiveIframeWin' in globalThis && globalThis.__zwActiveIframeWin) || null;
+        var _rptag2SelfNav = false;
+        try {
+          _rptag2SelfNav = !!(_rptag2Active && _rptag2Active.__zwFrameKey439 === String(frameKey || ''));
+        } catch (_eRptag2Sn) {}
+        if (_rptag2SelfNav) {
+          var _rptag2HostWin = null;
+          try {
+            _rptag2HostWin = (frame && frame.ownerDocument && frame.ownerDocument.defaultView) || null;
+          } catch (_eRptag2Hw) {}
+          if (_rptag2HostWin && _rptag2HostWin !== globalThis) {
+            _rptag2Flags.__zwParentWin = _rptag2HostWin;
+          }
+        } else {
+          _rptag2Flags.__zwParentWin = _rptag2Active;
+        }
       }
     } catch (_eRptag2pw) {}
     // 刀fa3：装载入口前置元素章——frame-ancestors gate 在 _zwLoadIframeEntry 同步
@@ -10404,25 +10430,37 @@
       var entry = frameKey ? _zwLookupIframeEntry(frameKey, frame.__zwHandle, frame.__zwSelector) : null;
       if (entry && entry._zwInitialPending) {
         try { frame.__zwInitialBlankPending = false; } catch (_eIcClr) {}
-        var _zwIcSrc = '';
-        try {
-          _zwIcSrc = frame.__zwHandle
-            ? __zw_get_attr_handle(frame.__zwHandle, 'src')
-            : ((typeof __zw_get_attr_lw === 'function' && frame.__zwSelector)
-              ? __zw_get_attr_lw(frame.__zwSelector, 'src')
-              : String(frame.getAttribute('src') || ''));
-        } catch (_eIcSrc) { _zwIcSrc = ''; }
-        var _zwIcFlags = {};
-        try {
-          _zwIcFlags = (typeof globalThis.__zwMainNavFlags === 'function'
-            && globalThis.__zwMainNavFlags(frame.__zwSelector || null, frame.__zwHandle || null, null)) || {};
-        } catch (_eIcFl) { _zwIcFlags = {}; }
-        try { _zwIcFlags.__zwFrameEl = frame; } catch (_eIcFe) {}
-        try {
-          entry = _zwLoadIframeEntry(frameKey, _zwIcSrc, _zwIcFlags);
-          try { entry._zwFrameEl = frame; } catch (_eIcEl) {}
-          try { if (!frame.__zwHandle && !frame.__zwSelector) frame.__zwNestedEntry = entry; } catch (_eIcPl) {}
-        } catch (_eIcLd) {}
+        // 刀fixdwtrans（wptfyi-network postpull 回归）：document.open() 的
+        // abort-a-document 步——pending 初始导航取消、文档停留（spec：open 取消
+        // ongoing navigation）。transient about:blank 案（document-write-iframe
+        // case3）：src 已设＋open/write/close 在本 deferred 臂前同步完成（close
+        // 刀121 收口已重建流文档），本臂照常换装即把 write 文档置换＝帧脚本亡、
+        // violation/blocked 消息永缺页级 Timeout。旗在 part03 open face（显式/
+        // 隐式 open 两臂）章 pending entry；见旗跳过换装（close 收口已完成，仅
+        // settle 收口照走）。
+        // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-open-steps
+        // https://html.spec.whatwg.org/multipage/document-lifecycle.html#abort-a-document
+        if (!entry._zwOpenAbort45) {
+          var _zwIcSrc = '';
+          try {
+            _zwIcSrc = frame.__zwHandle
+              ? __zw_get_attr_handle(frame.__zwHandle, 'src')
+              : ((typeof __zw_get_attr_lw === 'function' && frame.__zwSelector)
+                ? __zw_get_attr_lw(frame.__zwSelector, 'src')
+                : String(frame.getAttribute('src') || ''));
+          } catch (_eIcSrc) { _zwIcSrc = ''; }
+          var _zwIcFlags = {};
+          try {
+            _zwIcFlags = (typeof globalThis.__zwMainNavFlags === 'function'
+              && globalThis.__zwMainNavFlags(frame.__zwSelector || null, frame.__zwHandle || null, null)) || {};
+          } catch (_eIcFl) { _zwIcFlags = {}; }
+          try { _zwIcFlags.__zwFrameEl = frame; } catch (_eIcFe) {}
+          try {
+            entry = _zwLoadIframeEntry(frameKey, _zwIcSrc, _zwIcFlags);
+            try { entry._zwFrameEl = frame; } catch (_eIcEl) {}
+            try { if (!frame.__zwHandle && !frame.__zwSelector) frame.__zwNestedEntry = entry; } catch (_eIcPl) {}
+          } catch (_eIcLd) {}
+        }
       }
       if (entry && entry._zwFrameElementLoadQueued) return;
       if (entry) entry._zwFrameElementLoadQueued = true;

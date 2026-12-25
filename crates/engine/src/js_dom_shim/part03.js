@@ -49422,6 +49422,25 @@ return e;
           } catch (_eK463bs) {}
           try { doc.__zwRsK463 = 'loading'; } catch (_eK463rs) {}
           try { doc._zwWriteOpenK212 = true; doc._zwWriteStreamAll = ''; doc._zwK549Pending = null; } catch (_eK212if) {}
+          // 刀fixdwtrans：隐式 open（write 步骤 insertion point undefined →
+          // open steps）同调 abort-a-document——同款 entry 取消旗。
+          // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-open-steps
+          try {
+            if (doc.__r115SetWin) {
+              doc._zwOpenAbortNavK45 = true;
+              var _oaKey45i = String(doc._zwOwnerFrameKey || '');
+              if (_oaKey45i) {
+                for (var _oaK45i in _iframeDocCache) {
+                  var _oaE45i = _iframeDocCache[_oaK45i];
+                  if (_oaE45i && _oaE45i._zwInitialPending &&
+                      (_oaE45i.doc === doc || _oaE45i.initialDoc === doc)) {
+                    _oaE45i._zwOpenAbort45 = true;
+                    break;
+                  }
+                }
+              }
+            }
+          } catch (_eOaK45i) {}
         }
         if (!s) return;
         // 刀121（wptfyi-html write/write_single flavor）：iframe 浏览上下文文档
@@ -49848,6 +49867,30 @@ return e;
         // 刀k212：开流旗标——后续 write 免隐式 open 重 wipe（T10 open→write 断言序；
         // 未显式 open 的 write 由 write face 旗标判隐式 open）。
         try { doc._zwWriteOpenK212 = true; } catch (_eK212of) {}
+        // 刀fixdwtrans（wptfyi-network postpull 回归）：document.open() 的
+        // abort-a-document 步——pending 初始导航取消。transient about:blank 案
+        //（document-write-iframe case3）：src 已设＋open/write 竞 deferred 换装，
+        // write 文档被置换＝帧脚本亡、blocked 消息永缺页级 Timeout。open 时在
+        // pending entry 置取消旗（part01 deferred 臂见旗跳过换装——文档停留，
+        // close 收口流重建照常）；close 重建体与 docA 印不随迁，旗必须章 entry。
+        // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-open-steps
+        // https://html.spec.whatwg.org/multipage/document-lifecycle.html#abort-a-document
+        try {
+          if (doc.__r115SetWin) {
+            doc._zwOpenAbortNavK45 = true;
+            var _oaKey45 = String(doc._zwOwnerFrameKey || '');
+            if (_oaKey45) {
+              for (var _oaK45 in _iframeDocCache) {
+                var _oaE45 = _iframeDocCache[_oaK45];
+                if (_oaE45 && _oaE45._zwInitialPending &&
+                    (_oaE45.doc === doc || _oaE45.initialDoc === doc)) {
+                  _oaE45._zwOpenAbort45 = true;
+                  break;
+                }
+              }
+            }
+          }
+        } catch (_eOaK45o) {}
         try { _tree.childNodes.length = 0; } catch (_eDocOpen) {}
         // 刀k463：显式 open 同款 body 元素替换＋readyState 相位（spec document
         // open steps——与 write 隐式 open 臂同一残面，p8 探针验证形；槽位消费
