@@ -184,6 +184,61 @@
     } catch (_eU) {}
     return 'null';
   }
+  function _docToolsPolicyAllowed(doc) {
+    try {
+      if (!doc || doc === globalThis.document) return true;
+      var win = _winOfDoc(doc);
+      if (!win || win === globalThis) return true;
+      var childOrigin = _docOrigin(doc);
+      var parentOrigin = null;
+      try {
+        var pwin = win.__zwParentWin || null;
+        if (!pwin && win.parent && win.parent !== win) pwin = win.parent;
+        if (pwin && pwin !== win) {
+          if (typeof pwin.origin === 'string') parentOrigin = pwin.origin;
+          else if (pwin.location && typeof pwin.location.origin === 'string') parentOrigin = String(pwin.location.origin);
+        }
+      } catch (_ePolP) {}
+      if (parentOrigin == null) {
+        try { if (typeof globalThis.origin === 'string') parentOrigin = globalThis.origin; } catch (_ePolG) {}
+      }
+      var allowRaw = null;
+      try { if (globalThis.__zwWebMcpFrameAllowFor) allowRaw = globalThis.__zwWebMcpFrameAllowFor(doc); } catch (_ePolA) {}
+      var allowStr = allowRaw == null ? '' : String(allowRaw);
+      var toolsSpec = null;
+      try {
+        var parts = allowStr.split(';');
+        for (var i = 0; i < parts.length; i++) {
+          var p = String(parts[i]).replace(/^\s+|\s+$/g, '');
+          if (!p) continue;
+          var m = /^tools(?:\s+([\s\S]*))?$/i.exec(p);
+          if (m) { toolsSpec = m[1] == null ? '' : m[1].replace(/^\s+|\s+$/g, ''); break; }
+        }
+      } catch (_ePolSpec) { toolsSpec = null; }
+      if (toolsSpec === null) {
+        return !!parentOrigin && childOrigin === parentOrigin;
+      }
+      if (!toolsSpec) return true;
+      if (toolsSpec === '*') return true;
+      var toks = toolsSpec.replace(/[,]/g, ' ').split(/\s+/);
+      for (var ti = 0; ti < toks.length; ti++) {
+        var tok = toks[ti].replace(/^["']|["']$/g, '');
+        if (!tok) continue;
+        if (tok === '*') return true;
+        if (tok === "'none'" || tok === 'none') return false;
+        if (tok === "'self'" || tok === 'self') {
+          if (parentOrigin && childOrigin === parentOrigin) return true;
+          continue;
+        }
+        try {
+          if (new URL(tok).origin === childOrigin) return true;
+        } catch (_eTokU) {
+          if (tok === childOrigin) return true;
+        }
+      }
+      return false;
+    } catch (_ePol) { return true; }
+  }
   function _treeRootOfDoc(doc) {
     var win = _winOfDoc(doc);
     if (!win || win === globalThis) return _MAIN_ROOT;
@@ -406,7 +461,7 @@
       var visible = c === ctx;
       if (!visible && record) {
         var cDoc = _ctxBrand(c).doc;
-        if (_isActiveDoc(cDoc)) {
+        if (_isActiveDoc(cDoc) && _docToolsPolicyAllowed(cDoc)) {
           var cOrigin = _docOrigin(cDoc);
           visible = (record.origin === cOrigin) || (record.exposedTo && record.exposedTo.indexOf(cOrigin) >= 0);
         }
@@ -654,6 +709,7 @@
     try { _ctxBrand(this); } catch (e) { return Promise.reject(e); }
     if (arguments.length < 1) return _typeErrP("Failed to execute 'registerTool' on 'ModelContext': 1 argument required, but only 0 present.");
     if (!_ctxActive(this)) return Promise.reject(_domErr('The document is not fully active.', 'InvalidStateError'));
+    if (!_docToolsPolicyAllowed(_ctxBrand(this).doc)) return Promise.reject(_domErr('The tools permission is not allowed in this document.', 'NotAllowedError'));
     try {
       var res = _registerToolCore(this, tool, options);
       if (res && res.rejectWith !== undefined) return Promise.reject(res.rejectWith);
@@ -705,6 +761,7 @@
   _defMethod(ModelContext.prototype, 'getTools', function getTools(options) {
     try { _ctxBrand(this); } catch (e) { return Promise.reject(e); }
     if (!_ctxActive(this)) return Promise.reject(_domErr('The document is not fully active.', 'InvalidStateError'));
+    if (!_docToolsPolicyAllowed(_ctxBrand(this).doc)) return Promise.reject(_domErr('The tools permission is not allowed in this document.', 'NotAllowedError'));
     try {
       var out = _collectTools(this, options);
       return Promise.resolve(out);
@@ -716,9 +773,18 @@
       throw _typeErr("Failed to execute 'waitForToolsUntil' on 'ModelContext': 1 argument required, but only 0 present.");
     }
     if (!_ctxActive(this)) throw _domErr('The document is not fully active.', 'InvalidStateError');
+    if (!_docToolsPolicyAllowed(_ctxBrand(this).doc)) throw _domErr('The tools permission is not allowed in this document.', 'NotAllowedError');
     var p = Promise.resolve(promise);
     _ctxBrand(this).pendingWait = p;
     return undefined;
+  }, 1);
+
+  _defMethod(ModelContext.prototype, 'resumeTool', function resumeTool(token, tool) {
+    try { _ctxBrand(this); } catch (e) { return Promise.reject(e); }
+    if (arguments.length < 1) return _typeErrP("Failed to execute 'resumeTool' on 'ModelContext': 1 argument required, but only 0 present.");
+    if (!_ctxActive(this)) return Promise.reject(_domErr('The document is not fully active.', 'InvalidStateError'));
+    if (!_docToolsPolicyAllowed(_ctxBrand(this).doc)) return Promise.reject(_domErr('The tools permission is not allowed in this document.', 'NotAllowedError'));
+    return Promise.resolve(undefined);
   }, 1);
 
   function _jsonSerializeInput(v) {
@@ -849,6 +915,7 @@
     try { _ctxBrand(this); } catch (e) { return Promise.reject(e); }
     if (arguments.length < 1) return _typeErrP("Failed to execute 'executeTool' on 'ModelContext': 1 argument required, but only 0 present.");
     if (!_ctxActive(this)) return Promise.reject(_domErr('The document is not fully active.', 'InvalidStateError'));
+    if (!_docToolsPolicyAllowed(_ctxBrand(this).doc)) return Promise.reject(_domErr('The tools permission is not allowed in this document.', 'NotAllowedError'));
     var record;
     try { record = _recordForTool(tool); } catch (e) { return Promise.reject(e); }
     if (!record) return _typeErrP('tool must be a Tool');
@@ -878,7 +945,14 @@
         if (!r.active || !_isActiveDoc(r.ownerDoc)) return null;
         var cur = _winOfDoc(r.ownerDoc);
         if (cur && r.ownerWin && cur !== r.ownerWin) return null;
-        return r.ownerWin || null;
+        var srcWin = r.ownerWin || null;
+        try {
+          if (globalThis.__zwWebMcpAuxProxyFor) {
+            var auxWin = globalThis.__zwWebMcpAuxProxyFor(r.ownerDoc);
+            if (auxWin) srcWin = auxWin;
+          }
+        } catch (_eAuxSrc) {}
+        return srcWin;
       }
       if (name === 'origin') return r.origin;
       if (name === 'annotations') {
@@ -1034,6 +1108,7 @@
     var st = _ctxBrand(ctx);
     var doc = st.doc;
     if (!_isActiveDoc(doc)) return false;
+    if (!_docToolsPolicyAllowed(doc)) return false;
     var forms;
     try { forms = doc.querySelectorAll('form[toolname]'); } catch (_eQ) { return false; }
     var changed = false;

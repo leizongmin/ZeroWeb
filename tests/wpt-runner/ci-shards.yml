@@ -824,13 +824,14 @@ shards:
     fetch_scripts: ""
     time_limit: 900
   # 2026-12-25：W3C WebMCP（webmcp/ 语料；ModelContext / Tool / 事件 / declarative 工具）。
-  # case_timeout 12：exposedTo 跨源用例含 4s step_timeout ×2，6s 会截断合法慢测。
+  # case_timeout 40：exposedTo 跨源用例含 4s step_timeout×2 串行（整文件约 30s），
+  # 12/20s 仍会截断合法慢测；失控用例仍由 case_timeout 与 time_limit 900 兜底。
   - name: webmcp
     suites: "webmcp"
     fetch: "fetch-wpt-webmcp"
     fetch_scripts: ""
     time_limit: 900
-    case_timeout: 12
+    case_timeout: 40
   # 2026-12-24：W3C WebVTT（webvtt/ API/解析 74 测试页，251 子测分母）。
   - name: webvtt
     suites: "webvtt"

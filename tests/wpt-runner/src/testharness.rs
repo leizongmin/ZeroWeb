@@ -5845,6 +5845,13 @@ fn worklets_case_uses_ported_origin(case_name: &str) -> bool {
     case_name.starts_with("worklets/")
 }
 
+/// WebMCP `.https.` 页锚端口化 wpt.test:8444——页 origin 与
+/// get_host_info().HTTPS_ORIGIN / HTTPS_REMOTE_ORIGIN 的 {{ports[https][0]}}
+/// 替换值（8444）同口，exposedTo window.open/跨源曝光判据才成立。
+fn webmcp_case_uses_ported_origin(case_name: &str) -> bool {
+    case_name.starts_with("webmcp/")
+}
+
 /// 刀105（wptfyi-html Origin.from）：html/browsers/origin/api 页锚 http :8000——
 /// 上游 wptserve 形态下页面 origin 与 get_host_info().ORIGIN（http://{{host}}:
 /// {{ports[http][0]}} 替换值 http://wpt.test:8000）全等；runner 默认锚
@@ -7877,7 +7884,7 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
     // wptfyi-network DC-2 分片一：gen 生成簇页锚端口化 wpt.test:8444（谓词注释见
     // security_gen_case_uses_ported_origin——'self' 策略与 same-origin 子资源
     // {{ports[https][0]}} 替换值同口）。
-    let page_authority = if worklets_case_uses_ported_origin(case_name) {
+    let page_authority = if worklets_case_uses_ported_origin(case_name) || webmcp_case_uses_ported_origin(case_name) {
         "wpt.test:8444"
     } else if navigation_case_uses_ported_origin(case_name) {
         "wpt.test:9443"

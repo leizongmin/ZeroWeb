@@ -7609,6 +7609,66 @@
     } catch (_eMcpFd) {}
     return out;
   };
+  globalThis.__zwWebMcpFrameAllowFor = function (doc) {
+    try {
+      if (!doc) return null;
+      // Prefer the live iframe element through the win.frameElement accessor;
+      // IDL iframe.allow stores the expando value (shim reflection gap) while
+      // setAttribute('allow', ...) lands on the content attribute.
+      var win = doc.__zwFrameWin439 || null;
+      if (win) {
+        var fe = null;
+        try { fe = win.frameElement || null; } catch (_eFeW) { fe = null; }
+        if (fe) {
+          var av0 = (typeof fe.getAttribute === 'function') ? fe.getAttribute('allow') : null;
+          if (av0 !== null && av0 !== undefined) return String(av0);
+          try { var pv0 = fe.allow; if (typeof pv0 === 'string' && pv0 !== '') return pv0; } catch (_eFeP) {}
+          if (typeof pv0 === 'string') return '';
+        }
+      }
+      var fk = doc.__zwFrameKey439 || null;
+      if (fk && typeof _zwIframeAttrFromKey === 'function') {
+        var av = _zwIframeAttrFromKey(fk, 'allow');
+        if (av !== null) return String(av);
+      }
+      var keys = Object.keys(_iframeDocCache);
+      for (var i = 0; i < keys.length; i++) {
+        var e = _iframeDocCache[keys[i]];
+        if (!e) continue;
+        var match = (e.doc === doc) ||
+          (doc.__zwFrameWin439 && e.win === doc.__zwFrameWin439) ||
+          (fk && keys[i] === fk);
+        if (!match) continue;
+        var el = null;
+        try { el = _proxyCache[keys[i]] || null; } catch (_ePc) {}
+        if (!el) { try { el = e._zwFrameEl || (e.flags && e.flags.__zwFrameEl) || null; } catch (_eEl) {} }
+        if (el) {
+          var at = (typeof el.getAttribute === 'function') ? el.getAttribute('allow') : null;
+          if (at !== null && at !== undefined) return String(at);
+          try { var pr = el.allow; if (typeof pr === 'string' && pr !== '') return pr; } catch (_ePr) {}
+        }
+        var av2 = typeof _zwIframeAttrFromKey === 'function'
+          ? _zwIframeAttrFromKey(keys[i], 'allow') : null;
+        if (av2 !== null) return String(av2);
+      }
+    } catch (_eAllow) {}
+    return null;
+  };
+  globalThis.__zwWebMcpAuxProxyFor = function (doc) {
+    try {
+      if (!doc) return null;
+      var keys = Object.keys(_iframeDocCache);
+      for (var i = 0; i < keys.length; i++) {
+        var e = _iframeDocCache[keys[i]];
+        if (!e) continue;
+        var match = (e.doc === doc) ||
+          (doc.__zwFrameKey439 && keys[i] === doc.__zwFrameKey439) ||
+          (e.win && doc.__zwFrameWin439 && e.win === doc.__zwFrameWin439);
+        if (match && e.auxStubWin) return e.auxStubWin;
+      }
+    } catch (_eMcpAux) {}
+    return null;
+  };
   globalThis.__zwWebMcpFrameWinFor = function (doc) {
     try {
       if (!doc) return null;
@@ -7771,7 +7831,14 @@
       return out;
     }
     if (out.indexOf('/') === 0) {
-      return 'https://wpt.test' + out;
+      var _baseOrigin141 = 'https://wpt.test';
+      try {
+        var _loc141 = globalThis.location;
+        if (_loc141 && typeof _loc141.origin === 'string' && _loc141.origin !== 'null') {
+          _baseOrigin141 = _loc141.origin;
+        }
+      } catch (_e141o) {}
+      return _baseOrigin141 + out;
     }
     if (out.indexOf('./') === 0 || out.indexOf('../') === 0 || /^[?#]/.test(out) || !/^[\w+.-]*:/.test(out)) {
       var base = '';
