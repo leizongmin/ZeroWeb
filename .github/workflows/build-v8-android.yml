@@ -139,6 +139,9 @@ jobs:
           rm -rf "$V8_SRC/third_party/android_ndk" "$V8_SRC/third_party/android_toolchain/ndk"
           ln -s "$NDK_DIR" "$V8_SRC/third_party/android_ndk"
           ln -s "$NDK_DIR" "$V8_SRC/third_party/android_toolchain/ndk"
+          # aarch64 交叉编译时 build.rs 不会自动装 host（x64）sysroot，
+          # gn 的 clang_x64_for_rust_host_build_tools 需要它。
+          (cd "$V8_SRC" && python3 ./build/linux/sysroot_scripts/install-sysroot.py --arch=amd64)
           echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
           echo "ANDROID_HOME=$(dirname "$(dirname "$NDK_DIR")")" >> "$GITHUB_ENV"
 
