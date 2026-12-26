@@ -12038,6 +12038,18 @@
       if (t === win || t === globalThis ||
           (t !== null && (typeof t === 'object' || typeof t === 'function') &&
             _zwK174WinSet.has(t))) return t;
+      // 刀k557（wptfyi-html dom 腿）：WindowProxy 壳接收者——contentWindow/命名
+      // 全局读经壳 get trap 转发本帧自有门 fn 后 this=壳调用（spec WindowProxy
+      // [[Get]] 返目标属性且方法接收者即 WindowProxy 本体；WebIDL this 检查接受
+      // 同一浏览上下文的 WindowProxy）。反查本帧壳恒等放行（解析真 win 供
+      // w.EventTarget.prototype.call(壳) 等 cross-realm 形消费）；任意
+      // Proxy(win)/派生对象仍照旧抛（operation-throws 面门形不松动）。
+      // https://webidl.spec.whatwg.org/#create-operation-function
+      try {
+        if (t !== null && typeof t === 'object' &&
+            typeof _zwIframeShellForWin43 === 'function' &&
+            _zwIframeShellForWin43(win) === t) return win;
+      } catch (_eK557sh) {}
       throw new TypeError('Illegal invocation');
     };
     var _k175Hist = win.history;

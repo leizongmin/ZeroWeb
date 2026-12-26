@@ -137,6 +137,17 @@ fetch_raw "dom/nodes/support/NodeList-static-length-tampered.js"
 fetch_raw "dom/traversal/support/assert-node.js"
 fetch_raw "dom/traversal/support/empty-document.html"
 fetch_raw "dom/traversal/support/TreeWalker-acceptNode-filter-cross-realm-null-browsing-context-subframe.html"
+# wptfyi-html 刀k557（2026-12-26）：wpt-data 重拉后散佚的共享支撑件三件补拉——
+# ① dom/events/resources/empty-document.html：EventListener-handleEvent-cross-realm
+#   等 3 用例的 iframe src（缺文件时 contentWindow 面整簇假败）；②
+#   event-global-is-still-set-when-coercing-beforeunload-result-frame.html：同名用例
+#   动态 src 子帧（缺文件时 window.event beforeunload 断言恒红）；③
+#   common/reftest-wait.js：remove-from-shadow-host-and-adopt-into-iframe 的
+#   reftest-wait 协议脚本。assert-node.js 缺失即 TreeWalker 断言簇 "assert_node is
+#   not defined" 28F 整簇假败（刀56 已列，重拉波未物化实证——支撑件须随脚本重拉）。
+fetch_raw "dom/events/resources/empty-document.html"
+fetch_raw "dom/events/resources/event-global-is-still-set-when-coercing-beforeunload-result-frame.html"
+fetch_raw "common/reftest-wait.js"
 # dom 根共享 /common/ 静态文档（js-dom R115：Document-createElement/case/createElementNS 等
 # ~750 subtest 经 <iframe src="/common/dummy.xml|.xhtml"> 取 XML/XHTML 文档——缺文件时
 # contentDocument 恒 undefined）。dummy.xml/xhtml 是最小静态文档，R115 iframe

@@ -1246,7 +1246,22 @@
         _zwK174WinSet.has(t));
   }
   function _zwK174WinRecv(t) {
-    if (!_zwK174WinOk(t)) throw new TypeError('Illegal invocation');
+    if (!_zwK174WinOk(t)) {
+      // 刀k557（wptfyi-html dom 腿）：WindowProxy 壳接收者——contentWindow/命名
+      // 全局读经壳 get trap 转发帧自有门 fn 后 this=壳调用（spec WindowProxy
+      // [[Get]] 返目标属性且方法接收者即 WindowProxy 本体；WebIDL this 检查接受
+      // 同一浏览上下文的 WindowProxy）。反查登记表解析真 win 放行；set trap
+      // receiver 强制真窗为历史同款（history-iframe 八案判例）。任意
+      // Proxy(win)/派生对象仍照旧抛（operation-throws 面门形不松动）。
+      // https://webidl.spec.whatwg.org/#create-operation-function
+      try {
+        if (t !== null && typeof t === 'object' && typeof globalThis.__zwFrameWinOfShell43 === 'function') {
+          var _k557sw = globalThis.__zwFrameWinOfShell43(t);
+          if (_k557sw) return _k557sw;
+        }
+      } catch (_eK557sw) {}
+      throw new TypeError('Illegal invocation');
+    }
     return (t === undefined || t === null) ? globalThis : t;
   }
   // 刀176（wptfyi-dom，2026-12-04）：真平台对象身份注册表——invalid-this-value

@@ -6770,6 +6770,20 @@
     } catch (_e43fw) {}
     return null;
   }
+  // 刀k557（wptfyi-html dom 腿）：壳反查真 win——k174/k175 品牌门的 WindowProxy 壳
+  // 接收者放行臂（part01b _zwK174WinRecv 共享门消费；part05 帧闭包门走
+  // _zwIframeShellForWin43 直比对不经此处）。壳未建/非壳接收者返 null（门侧
+  // 照旧抛 Illegal invocation——operation-throws 面门形不松动）。
+  globalThis.__zwFrameWinOfShell43 = function (t) {
+    try {
+      var keys43 = Object.keys(_iframeDocCache);
+      for (var i43 = 0; i43 < keys43.length; i43++) {
+        var e43 = _iframeDocCache[keys43[i43]];
+        if (e43 && e43.shell43 === t) return e43.win || null;
+      }
+    } catch (_e43ws) {}
+    return null;
+  };
   // WebMCP source identity: resolve the stable WindowProxy shell for an inner
   // frame window (creating it lazily like iframe.contentWindow does).
   globalThis.__zwIframeProxyForWin43 = function (win) {
