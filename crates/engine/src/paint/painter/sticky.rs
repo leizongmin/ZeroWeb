@@ -184,17 +184,17 @@ pub(crate) fn compute_sticky_axis_offset(
 /// 表格行组/行盒——CSS Position 3 §3.3 中 `thead`/`tbody`/`tfoot`/`tr`/`td`/`th`
 /// 的粘性包含块为外层 `table` 盒）。
 fn establishes_sticky_cb(style: Option<&ComputedStyle>) -> bool {
-    match style.map(|s| &s.display) {
+    !matches!(
+        style.map(|s| &s.display),
         Some(
             DisplayValue::Inline
-            | DisplayValue::Contents
-            | DisplayValue::TableRowGroup
-            | DisplayValue::TableHeaderGroup
-            | DisplayValue::TableFooterGroup
-            | DisplayValue::TableRow,
-        ) => false,
-        _ => true,
-    }
+                | DisplayValue::Contents
+                | DisplayValue::TableRowGroup
+                | DisplayValue::TableHeaderGroup
+                | DisplayValue::TableFooterGroup
+                | DisplayValue::TableRow
+        )
+    )
 }
 
 fn walk_sticky(
