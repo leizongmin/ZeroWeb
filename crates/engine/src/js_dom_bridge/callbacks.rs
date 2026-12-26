@@ -3290,6 +3290,7 @@ pub fn register_dom_callbacks(
         "__zw_parent",
         Box::new(move |args| {
             let elem_sel = args.first().map(String::from).unwrap_or_default();
+            crate::rect_bridge::rect_timing::count("parent");
             with_query_view_doc(&html, &m, |doc, served_stale| {
                 let ctx = uniq_sel_ctx(&html, &m, doc, served_stale);
                 parent_selector_for_doc_cached(doc, ctx, &elem_sel)
@@ -3324,6 +3325,12 @@ pub fn register_dom_callbacks(
                 _ => &PARENT_SITE_OTHER,
             };
             counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            crate::rect_bridge::rect_timing::count(match site.as_str() {
+                "popover" => "parent_site/popover",
+                "command" => "parent_site/command",
+                "visibility" => "parent_site/visibility",
+                _ => "parent_site/other",
+            });
             with_query_view_doc(&html, &m, |doc, served_stale| {
                 let ctx = uniq_sel_ctx(&html, &m, doc, served_stale);
                 parent_selector_for_doc_cached(doc, ctx, &elem_sel)
@@ -3337,6 +3344,7 @@ pub fn register_dom_callbacks(
         Box::new(move |args| {
             let elem_sel = args.first().map(String::from).unwrap_or_default();
             let max_depth = args.get(1).and_then(|s| s.parse::<usize>().ok()).unwrap_or(0).min(64);
+            crate::rect_bridge::rect_timing::count("parent_chain");
             with_query_view_doc(&html, &m, |doc, served_stale| {
                 let ctx = uniq_sel_ctx(&html, &m, doc, served_stale);
                 parent_chain_for_doc_cached(doc, ctx, &elem_sel, max_depth)
@@ -3358,6 +3366,11 @@ pub fn register_dom_callbacks(
                 _ => &PARENT_SITE_OTHER,
             };
             counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            crate::rect_bridge::rect_timing::count(match site.as_str() {
+                "popover" => "find_ancestor/popover",
+                "command" => "find_ancestor/command",
+                _ => "find_ancestor/other",
+            });
             with_query_view_doc(&html, &m, |doc, served_stale| {
                 let ctx = uniq_sel_ctx(&html, &m, doc, served_stale);
                 find_ancestor_with_attr_for_doc_cached(doc, ctx, &elem_sel, &attr, max_depth)
@@ -4707,6 +4720,7 @@ pub fn register_dom_callbacks(
                 return "0".to_string();
             }
             if with_query_view_doc(&html, &m, |doc, _| {
+                crate::rect_bridge::rect_timing::count("has_attr");
                 find_by_selector(doc, &args[0])
                     .map(|n| doc.get_attribute(n, &args[1]).is_some())
                     .unwrap_or(false)
@@ -4732,6 +4746,7 @@ pub fn register_dom_callbacks(
                 return "0".to_string();
             }
             if resolved_attr_lw(&html, &m, &args[0], &args[1]).is_some() {
+                crate::rect_bridge::rect_timing::count("has_attr_lw");
                 "1".into()
             } else {
                 "0".into()
@@ -5120,6 +5135,7 @@ pub fn register_dom_callbacks(
                 return "0".to_string();
             }
             // t8c 泛化：当前批增量索引（语义同原逆序扫 latest-wins）。
+            crate::rect_bridge::rect_timing::count("has_attr_handle");
             if let Some(record) = shared_state_attr(&m, &args[0], &args[1]) {
                 return if record.is_some() {
                     "1".to_string()
