@@ -4249,12 +4249,52 @@ pub const CSP_CORPUS_SUBDIRS: &[&str] = &[
 /// block-all-mixed-content 政策不注入：判据矩阵 opt-in 与 unset 页可观察结果
 /// 全等（upgradeable 恒 upgraded、blockable 恒 blocked——autoupgrade 先于
 /// BAMC 阻断面），.headers sidecar CSP 注入对账面零贡献。
+/// 刀mxgen（wptfyi-network DC-2 mixed gen 帧族接线）：gen/ 其余 29 leaf 落地——
+/// 帧族三通道（iframe-inherit＝document.py 网络帧空交付 `policyDeliveries=[]`、
+/// srcdoc-inherit＝局部 scheme 宿主容器继承、iframe-data-inherit＝data: 帧
+/// 同继承；判据全部仅 allowed/blocked/upgraded——blocked 面全是 blockable
+/// 子资源默认强制阻断、upgraded 面全是 secure-context auto-upgrade，
+/// `block-all-mixed-content` 交付对判据零作用〔top.http-rp 判据结构与无政策
+/// top.meta/unset 全同、现行 48 页无注入 253P 实证〕）故 [`run_mixed_content_cases`]
+/// 维持无 sidecar 注入形零扰动；worker/sharedworker 通道页名 fetch/xhr/websocket
+/// 纯命名页经 worker.py 臂（刀rfworker 既有路由）跑 worker 内子资源，
+/// worker-*/sharedworker-* 页名前缀照 [`security_case_skipped`] 排除。
+/// 判据分布全库 2,264 子测：blocked 1,452 / allowed 620 / upgraded 192。
 pub const MIXED_CONTENT_SUBDIRS: &[&str] = &[
     "mixed-content",
     "mixed-content/tentative/autoupgrades",
     "mixed-content/gen/top.http-rp/opt-in",
     "mixed-content/gen/top.meta/opt-in",
     "mixed-content/gen/top.meta/unset",
+    "mixed-content/gen/iframe-data-inherit.http-rp/opt-in",
+    "mixed-content/gen/iframe-data-inherit.meta/opt-in",
+    "mixed-content/gen/iframe-data-inherit.meta/unset",
+    "mixed-content/gen/iframe-inherit.http-rp/opt-in",
+    "mixed-content/gen/iframe-inherit.meta/opt-in",
+    "mixed-content/gen/iframe-inherit.meta/unset",
+    "mixed-content/gen/sharedworker-classic-data.http-rp/opt-in",
+    "mixed-content/gen/sharedworker-classic-data.meta/opt-in",
+    "mixed-content/gen/sharedworker-classic-data.meta/unset",
+    "mixed-content/gen/sharedworker-classic.http-rp/opt-in",
+    "mixed-content/gen/sharedworker-classic.http-rp/unset",
+    "mixed-content/gen/sharedworker-module-data.http-rp/opt-in",
+    "mixed-content/gen/sharedworker-module-data.meta/opt-in",
+    "mixed-content/gen/sharedworker-module-data.meta/unset",
+    "mixed-content/gen/sharedworker-module.http-rp/opt-in",
+    "mixed-content/gen/sharedworker-module.http-rp/unset",
+    "mixed-content/gen/srcdoc-inherit.http-rp/opt-in",
+    "mixed-content/gen/srcdoc-inherit.meta/opt-in",
+    "mixed-content/gen/srcdoc-inherit.meta/unset",
+    "mixed-content/gen/worker-classic-data.http-rp/opt-in",
+    "mixed-content/gen/worker-classic-data.meta/opt-in",
+    "mixed-content/gen/worker-classic-data.meta/unset",
+    "mixed-content/gen/worker-classic.http-rp/opt-in",
+    "mixed-content/gen/worker-classic.http-rp/unset",
+    "mixed-content/gen/worker-module-data.http-rp/opt-in",
+    "mixed-content/gen/worker-module-data.meta/opt-in",
+    "mixed-content/gen/worker-module-data.meta/unset",
+    "mixed-content/gen/worker-module.http-rp/opt-in",
+    "mixed-content/gen/worker-module.http-rp/unset",
 ];
 
 /// Upgrade-Insecure-Requests goal（wptfyi-network DC-2 刀uir-gen 2026-12-11）
