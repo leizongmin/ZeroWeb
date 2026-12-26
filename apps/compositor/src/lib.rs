@@ -34,6 +34,30 @@ mod rasterize_tests;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+/// Android 真机诊断：compositor 进程的 tracing 无落地 writer，滚动钳制的
+/// 输入/钳后值经 logcat 直出（tag ZW-SCROLL），`adb logcat -s ZW-SCROLL`
+/// 取证（2026-12-26 welcome 过滚定位引入）。
+#[cfg(target_os = "android")]
+mod android_diag {
+    #[link(name = "log")]
+    unsafe extern "C" {
+        fn __android_log_write(prio: i32, tag: *const u8, text: *const u8) -> i32;
+    }
+    const ANDROID_LOG_INFO: i32 = 4;
+    pub fn log(text: &str) {
+        let tag = b"ZW-SCROLL\0";
+        let mut payload = text.as_bytes().to_vec();
+        payload.push(0);
+        unsafe {
+            __android_log_write(
+                ANDROID_LOG_INFO,
+                tag.as_ptr() as *const u8,
+                payload.as_ptr() as *const u8,
+            );
+        }
+    }
+}
+
 /// T76/G2+G3 诊断：帧管线分段仪拍门（`ZW_FRAME_PIPELINE_TRACE=1` 启用）。
 /// 进程级惰性快照——帧处理热路径零 env 读取（同 renderer `FRAME_PUBLISH_TRACE`
 /// 惯例）。开启后在 `CompositorFrame` 收到时（stage=queue_recv）与光栅化合成
@@ -1197,6 +1221,14 @@ pub fn run_role<C: IpcChannel>(transport: &mut C) {
                     });
                     surface.scroll_x = scroll_x;
                     surface.scroll_y = clamped_y.unwrap_or(scroll_y);
+                    #[cfg(target_os = "android")]
+                    android_diag::log(&format!(
+                        "set_scroll in={scroll_y:.1} out={:.1} doc={:.1} vp={} paint={}",
+                        surface.scroll_y,
+                        surface.paint.as_ref().map_or(-1.0, |p| p.document_height),
+                        surface.paint.as_ref().map_or(-1i32, |p| p.viewport_height as i32),
+                        surface.paint.is_some(),
+                    ));
                 }
                 let resp = IpcMessage {
                     id: msg.id,

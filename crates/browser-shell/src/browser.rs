@@ -1,7 +1,7 @@
 //! 浏览器 Shell — 协调标签页、书签、历史、下载、设置的顶层控制器。
 
 use std::collections::VecDeque;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::autocomplete::Autocomplete;
 use crate::bookmarks::{BookmarkFolder, BookmarkId, BookmarkImportEntry, Bookmarks, MAX_ENTRIES, MAX_TEXT_BYTES};
@@ -38,6 +38,9 @@ pub struct BrowserShell {
     downloads: DownloadManager,
     /// 浏览器设置。
     settings: BrowserSettings,
+    /// 设置持久化路径（profile/settings.json；Android 上 XDG 不可用，
+    /// save_settings 必须写 profile 目录——2026-12-26 Android 设置持久化修复）。
+    settings_path: PathBuf,
     /// 当前页面缩放级别（1.0 = 100%）。
     zoom: f32,
     /// 页面查找状态。
@@ -146,6 +149,7 @@ impl BrowserShell {
             history: History::new(),
             downloads: DownloadManager::new(),
             settings: BrowserSettings::new(),
+            settings_path: BrowserSettings::default_config_path(),
             zoom: 1.0,
             find_state: FindState::new(),
             autocomplete: Autocomplete::new(),
@@ -164,6 +168,7 @@ impl BrowserShell {
     pub(crate) fn new_with_persisted_settings_at(path: &Path) -> Self {
         let mut shell = Self::new();
         shell.settings = BrowserSettings::load(path);
+        shell.settings_path = path.to_path_buf();
         shell.bookmarks = Bookmarks::load_default();
         shell.zoom = shell.settings.default_zoom;
         shell
@@ -182,6 +187,10 @@ impl BrowserShell {
         shell.bookmarks = Bookmarks::load(&paths.bookmarks());
         shell.history = History::load(&paths.history());
         shell.downloads = DownloadManager::load(&paths.downloads());
+        // 设置持久化走 profile 目录（Android XDG 不可用）：读取 + 记录路径，
+        // save_settings 同源写回（2026-12-26 Android 设置持久化修复）。
+        shell.settings = BrowserSettings::load(&paths.settings());
+        shell.settings_path = paths.settings();
         shell
     }
 
@@ -197,7 +206,7 @@ impl BrowserShell {
 
     /// 将当前设置保存到默认路径。
     pub fn save_settings(&self) -> Result<(), String> {
-        self.settings.save_default()
+        self.settings.save(&self.settings_path)
     }
 
     /// 将当前书签保存到默认路径。

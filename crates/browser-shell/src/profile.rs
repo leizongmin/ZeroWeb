@@ -47,6 +47,12 @@ impl ProfilePaths {
     pub fn downloads(&self) -> PathBuf {
         self.root.join("downloads.json")
     }
+
+    /// 浏览器设置文件路径（Android profile 场景：XDG 不可用，设置持久化走
+    /// profile 目录——shell.settings_path 与本方法同源）。
+    pub fn settings(&self) -> PathBuf {
+        self.root.join("settings.json")
+    }
 }
 
 /// 将 JSON 文本以临时文件、同步和原子替换的顺序写入目标。

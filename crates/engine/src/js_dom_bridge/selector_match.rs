@@ -351,8 +351,8 @@ pub fn parent_chain_for_doc_cached(
     elem_sel: &str,
     max_depth: usize,
 ) -> String {
-    let find = |sel: &str| find_by_selector_cached(doc, &ctx, sel);
-    let uniq = |node: NodeId| unique_selector_for_node_cached(doc, &ctx, node);
+    let find = |sel: &str| find_by_selector_cached(doc, ctx.clone(), sel);
+    let uniq = |node: NodeId| unique_selector_for_node_cached(doc, ctx.clone(), node);
     let mut parts: Vec<String> = Vec::new();
     let mut cur = match find(elem_sel) {
         Some(n) => n,
