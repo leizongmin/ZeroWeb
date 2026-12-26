@@ -257,6 +257,7 @@
             scriptSrcPolicy: _pdBlobDir,
             scriptSrcHasUnsafeEval: String(_pdBlobDir).indexOf("'unsafe-eval'") >= 0,
             scriptSrcHasTrustedTypesEval: String(_pdBlobDir).indexOf("'trusted-types-eval'") >= 0,
+            roScriptSrcValue: '',
             upgradeInsecure: false,
           };
         }
@@ -304,7 +305,7 @@
       }
     }
     if (_cspCache !== null && (_cspFpNoDoc || fp === _cspCacheFp)) return _cspCache;
-    var state = { enforced: false, hasList: false, lists: [], allowDuplicates: false, reportOnly: false, roPolicy: '', enforcePolicy: '', listPolicy: '', scriptSrcPolicy: '', scriptSrcHasUnsafeEval: false, scriptSrcHasTrustedTypesEval: false, upgradeInsecure: false };
+    var state = { enforced: false, hasList: false, lists: [], allowDuplicates: false, reportOnly: false, roPolicy: '', enforcePolicy: '', listPolicy: '', scriptSrcPolicy: '', scriptSrcHasUnsafeEval: false, scriptSrcHasTrustedTypesEval: false, roScriptSrcValue: '', upgradeInsecure: false };
     try {
       var _cspParseRoot = globalThis.document.head || globalThis.document;
       var metas = _zwCollectMetas(_cspParseRoot);
@@ -346,7 +347,13 @@
             // 指令值（首见 script-src；全政策串搜会撞其他指令的
             // 'wasm-unsafe-eval' 假阳——引号包裹 token 精确匹配）。
             // FIXME: default-src 回退（语料无此形态）；多政策 script-src 并集。
-            if (isRo) continue;
+            if (isRo) {
+              // 刀evro：RO 政策 script-src 指令值记录（eval RO 监测臂与 arming
+              // 判据共用面——本分支此前对 RO meta 完全跳过，RO 面 eval 违规
+              // 报告无判据）。
+              if (!state.roScriptSrcValue) state.roScriptSrcValue = dvalue;
+              continue;
+            }
             if (!state.scriptSrcPolicy) state.scriptSrcPolicy = content;
             if (!state.scriptSrcHasUnsafeEval) state.scriptSrcHasUnsafeEval = dvalue.indexOf("'unsafe-eval'") >= 0;
             // 刀rpcsp-tt2：'trusted-types-eval' token 位——eval 门 CSP face 兜底
@@ -1223,6 +1230,22 @@
         _zwTtViolation('', s, _evCspSt.scriptSrcPolicy, 'enforce', 'script-src', 'eval', _srcOv, _posAdj);
         throw new EvalError('EvalError: call to eval() blocked by CSP');
       }
+      // 刀evro（wptfyi-network）：eval RO 监测臂——enforce 臂未阻后，RO 政策
+      // script-src 无 'unsafe-eval' 仍须派 disposition='report' 违规且不执法
+      //（CSP3 §report-violation Report-Only 面：报告后动作照常继续）。parse 面
+      // RO meta 只记 roPolicy 整串（scriptSrcPolicy 分支 `isRo continue` 跳过
+      //——reportOnly 旗是 require-trusted-types-for 专属，非 RO 政策在场判据），
+      // 此处就地拆首见 script-src 指令值。blockedURI 'eval' 占位同 enforce 面
+      //（CSP §create-violation-for-global），originalPolicy 载 RO 政策本体，
+      // report 经 __zwCspReportDeliver 通道 PUT（eval-allowed-in-report-only-
+      // mode-and-sends-report 判据链）。
+      // https://www.w3.org/TR/CSP3/#report-violation
+      if (_evCspSt.roPolicy && !_evCspSt.enforcePolicy
+          && typeof _evCspSt.roScriptSrcValue === 'string'
+          && _evCspSt.roScriptSrcValue !== ''
+          && _evCspSt.roScriptSrcValue.indexOf("'unsafe-eval'") < 0) {
+        _zwTtViolation('', s, _evCspSt.roPolicy, 'report', 'script-src', 'eval', _srcOv, _posAdj);
+      }
       // 刀rpcsp-tt 两段（release 路径——串将交语法调用点原生 eval 编译）：
       // ① 内嵌 eval 调用点变换（刀㊾ 失控面闭合——「eval 返串嵌套」此前被
       //    「语料零形」判断误标，source-file.html 17F 即外层 eval'd 串内嵌
@@ -1284,7 +1307,12 @@
     // no-default-policy（enforced 臂 memo）残红的对照为本判读的三证。
     var _miSt = _zwTtParseCsp();
     if (_miSt.enforced || _miSt.reportOnly
-        || (_miSt.scriptSrcPolicy !== '' && !_miSt.scriptSrcHasUnsafeEval)) {
+        || (_miSt.scriptSrcPolicy !== '' && !_miSt.scriptSrcHasUnsafeEval)
+        // 刀evro：RO 政策 script-src 无 'unsafe-eval' 臂——RO 面 eval 违规报告
+        // 依赖门装置（无 require-trusted-types-for 的 RO 页 reportOnly=false
+        // 且 scriptSrcPolicy 分支跳过，不装置则调用点原生直跑＝报告零派发，
+        // sends-report 判据链断；probe EVAL-OK 无 SPV 实证）。
+        || (_miSt.roScriptSrcValue !== '' && _miSt.roScriptSrcValue.indexOf("'unsafe-eval'") < 0)) {
       _zwEvalArgArm();
     }
   };
@@ -2140,7 +2168,7 @@
     _zwTtPerDocCsp44b.set(doc, {
       enforced: false, hasList: false, lists: [], allowDuplicates: false,
       reportOnly: false, roPolicy: '', enforcePolicy: '', listPolicy: '',
-      scriptSrcPolicy: '', scriptSrcHasUnsafeEval: false,
+      scriptSrcPolicy: '', scriptSrcHasUnsafeEval: false, roScriptSrcValue: '',
     });
   };
   Object.defineProperty(globalThis, '__zwTtFrameOwnCsp44b', { value: _zwTtFrameOwnCsp44b, writable: true, configurable: true });

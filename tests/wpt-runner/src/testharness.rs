@@ -4415,7 +4415,20 @@ fn inject_csp_sidecar_meta_gen_http_rp(root: &Path, page_relative: &str, source:
         // 刀cspreport② 同刀）。`<base href>` 不影响 img src（全绝对 URL）与
         // report-uri（不受 base 影响＝本页判据点）；sidecar CSP reportID 与
         // Set-Cookie 值全链同 `{{$id}}` 字面（cookie bootstrap 归一）。
-        || page_relative == "content-security-policy/base-uri/report-uri-does-not-respect-base-uri.sub.html")
+        || page_relative == "content-security-policy/base-uri/report-uri-does-not-respect-base-uri.sub.html"
+        // 刀evro（wptfyi-network eval 双臂）：eval CSP 门两判据页开闸。callout
+        // 页：sidecar `script-src 'nonce-abc'`（plain .headers 形）白名单缺页＝
+        // meta 零投递，eval 门 meta 兜底 scriptSrcPolicy='' 恒放行不抛——开闸后
+        // meta 到位，门原生 enforce 臂（scriptSrcPolicy≠'' && !unsafe-eval）
+        // throw EvalError，断言无须 shim 改动。sends-report 页：RO sidecar
+        // `script-src 'unsafe-inline' 'self'; report-uri …{{$id}}`，shim eval 门
+        // 新增 RO 监测臂（part14 刀evro）解析 roPolicy 的 script-src 无
+        // 'unsafe-eval' → disposition='report' 派发不执法，SPV 经
+        // __zwCspReportDeliver 通道 PUT 落 stash，checkReport（cookie bootstrap
+        // 同 {{$id}} 键）断 blocked-uri=eval。两页 body script 均 nonce/inline
+        // 合法形，静态 script 门不涉。
+        || page_relative == "content-security-policy/generic/eval-typecheck-callout-order.html"
+        || page_relative == "content-security-policy/script-src/eval-allowed-in-report-only-mode-and-sends-report.html")
     {
         return source.to_string();
     }
