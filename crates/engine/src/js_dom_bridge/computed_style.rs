@@ -1578,6 +1578,44 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
             )
         }
         "timeline-scope" => string_list_to_css(&style.timeline_scope, "none"),
+        "scroll-timeline" => {
+            let names: Vec<String> = if style.scroll_timeline_name.is_empty() {
+                vec!["none".to_string()]
+            } else {
+                style.scroll_timeline_name.clone()
+            };
+            let axes: Vec<String> = if style.scroll_timeline_axis.is_empty() {
+                vec!["block".to_string()]
+            } else {
+                style.scroll_timeline_axis.clone()
+            };
+            zero_css_parser::values::parse_scroll_timeline::serialize_scroll_timeline_shorthand(&names, &axes)
+        }
+        "view-timeline" => {
+            let names: Vec<String> = if style.view_timeline_name.is_empty() {
+                vec!["none".to_string()]
+            } else {
+                style.view_timeline_name.clone()
+            };
+            let axes: Vec<String> = if style.view_timeline_axis.is_empty() {
+                vec!["block".to_string()]
+            } else {
+                style.view_timeline_axis.clone()
+            };
+            let resolver = |tok: &str| animation_range_offset_computed(tok, font_size_px);
+            let insets: Vec<String> = if style.view_timeline_inset.is_empty() {
+                vec!["auto".to_string()]
+            } else {
+                style
+                    .view_timeline_inset
+                    .iter()
+                    .map(|seg| {
+                        zero_css_parser::values::parse_scroll_timeline::view_timeline_inset_computed_css(seg, &resolver)
+                    })
+                    .collect()
+            };
+            zero_css_parser::values::parse_scroll_timeline::serialize_view_timeline_shorthand(&names, &axes, &insets)
+        }
         "flex-basis" => flex_basis_str(&style.flex_basis, font_size_px),
         // ── flex / flex-flow 简写（R2754）── flex="<grow> <shrink> <basis>"（恒 3 段）；
         // flex-flow="<direction> <wrap>"（恒 2 段，wrap 分量按 k38416 最短形——

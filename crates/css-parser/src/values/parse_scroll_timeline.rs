@@ -345,3 +345,120 @@ pub fn animation_timeline_computed_css<F: Fn(&str) -> String>(v: &str, resolve_l
         None => v.to_string(),
     }
 }
+
+fn shorthand_name_and_rest<'a>(seg: &'a str) -> Option<(String, Vec<&'a str>)> {
+    let toks = super::parse_animation_range::split_ws_outside_parens(seg.trim());
+    let first = *toks.first()?;
+    let name = if first.eq_ignore_ascii_case("none") {
+        "none".to_string()
+    } else if is_dashed_ident(first) {
+        first.to_string()
+    } else {
+        return None;
+    };
+    Some((name, toks[1..].to_vec()))
+}
+
+/// scroll-timeline 简写：`[ <'scroll-timeline-name'> <'scroll-timeline-axis'>? ]#`。
+/// 返回 (names, axes)，两列表等长（axis 缺省 block）。
+pub fn parse_scroll_timeline_shorthand(v: &str) -> Option<(Vec<String>, Vec<String>)> {
+    let segs = split_top_level_commas(v.trim())?;
+    if segs.is_empty() {
+        return None;
+    }
+    let mut names = Vec::with_capacity(segs.len());
+    let mut axes = Vec::with_capacity(segs.len());
+    for seg in segs {
+        let (name, rest) = shorthand_name_and_rest(seg)?;
+        if rest.len() > 1 {
+            return None;
+        }
+        let axis = match rest.first() {
+            Some(tok) => parse_axis_keyword(tok)?,
+            None => "block",
+        };
+        names.push(name);
+        axes.push(axis.to_string());
+    }
+    Some((names, axes))
+}
+
+/// view-timeline 简写：`[ <'view-timeline-name'> [ <'view-timeline-axis'> || <'view-timeline-inset'> ]? ]#`。
+/// 返回 (names, axes, insets)，三列表等长（axis 缺省 block、inset 缺省 auto）。
+pub fn parse_view_timeline_shorthand(v: &str) -> Option<(Vec<String>, Vec<String>, Vec<String>)> {
+    let segs = split_top_level_commas(v.trim())?;
+    if segs.is_empty() {
+        return None;
+    }
+    let mut names = Vec::with_capacity(segs.len());
+    let mut axes = Vec::with_capacity(segs.len());
+    let mut all_insets = Vec::with_capacity(segs.len());
+    for seg in segs {
+        let (name, rest) = shorthand_name_and_rest(seg)?;
+        let mut axis: Option<&str> = None;
+        let mut insets: Vec<String> = Vec::new();
+        for tok in rest {
+            if let Some(a) = parse_axis_keyword(tok) {
+                if axis.is_some() {
+                    return None;
+                }
+                axis = Some(a);
+            } else {
+                if insets.len() >= 2 {
+                    return None;
+                }
+                let resolved = parse_inset_token_with(tok, &canonical_offset)?;
+                insets.push(resolved);
+            }
+        }
+        let collapsed = canonical_inset_pair(insets)?;
+        let inset = if collapsed.is_empty() {
+            "auto".to_string()
+        } else {
+            collapsed.join(" ")
+        };
+        names.push(name);
+        axes.push(axis.unwrap_or("block").to_string());
+        all_insets.push(inset);
+    }
+    Some((names, axes, all_insets))
+}
+
+/// scroll-timeline 简写 canonical 串：axis==block 省略；长手列表长度不等 → 空串
+///（Linked property round-trip 不可能，CSSOM shorthand getter 空值语义）。
+pub fn serialize_scroll_timeline_shorthand(names: &[String], axes: &[String]) -> String {
+    if names.is_empty() || axes.len() != names.len() {
+        return String::new();
+    }
+    let mut parts = Vec::with_capacity(names.len());
+    for (name, axis) in names.iter().zip(axes.iter()) {
+        if axis == "block" {
+            parts.push(name.clone());
+        } else {
+            parts.push(format!("{name} {axis}"));
+        }
+    }
+    parts.join(", ")
+}
+
+/// view-timeline 简写 canonical 串：axis==block 与 inset==auto 省略；
+/// 三长手列表长度不等 → 空串。
+pub fn serialize_view_timeline_shorthand(names: &[String], axes: &[String], insets: &[String]) -> String {
+    if names.is_empty() || axes.len() != names.len() || insets.len() != names.len() {
+        return String::new();
+    }
+    let mut parts = Vec::with_capacity(names.len());
+    for ((name, axis), inset) in names.iter().zip(axes.iter()).zip(insets.iter()) {
+        let mut part = name.clone();
+        if axis != "block" {
+            part.push(' ');
+            part.push_str(axis);
+        }
+        if !inset.is_empty() && inset != "auto" {
+            part.push(' ');
+            part.push_str(inset);
+        }
+        parts.push(part);
+    }
+    parts.join(", ")
+}
