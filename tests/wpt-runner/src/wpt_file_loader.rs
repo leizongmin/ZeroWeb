@@ -229,12 +229,26 @@ fn parse_fuzzy_meta(html: &str) -> Option<FuzzyMeta> {
     };
     let mut max_diff = None;
     let mut total_pixels = None;
-    for pair in content.split(';') {
-        let pair = pair.trim();
+    // WPT fuzzy-matching (https://web-platform-tests.org/writing-tests/reftests.html#fuzzy-matching):
+    // 兼容 `maxDifference=A-B;totalPixels=C-D` 长写与 `A-B;C-D`（含可选 `ref.html:` 前缀）短写。
+    let normalized = if !content.contains('=') {
+        content.rsplit_once(':').map_or(content, |(_, rhs)| rhs)
+    } else {
+        content
+    };
+    let parse_upper = |s: &str| s.rsplit('-').next().and_then(|v| v.trim().parse::<u32>().ok());
+    for (idx, raw_pair) in normalized.split(';').enumerate() {
+        let pair = raw_pair.trim();
         if let Some(v) = pair.strip_prefix("maxDifference=") {
-            max_diff = v.rsplit('-').next().and_then(|s| s.trim().parse::<u32>().ok());
+            max_diff = parse_upper(v);
         } else if let Some(v) = pair.strip_prefix("totalPixels=") {
-            total_pixels = v.rsplit('-').next().and_then(|s| s.trim().parse::<u32>().ok());
+            total_pixels = parse_upper(v);
+        } else if !pair.contains('=') && !pair.is_empty() {
+            match idx {
+                0 => max_diff = parse_upper(pair),
+                1 => total_pixels = parse_upper(pair),
+                _ => {}
+            }
         }
     }
     if max_diff.is_none() && total_pixels.is_none() {
@@ -426,11 +440,22 @@ fn load_skip_list(_wpt_data_dir: &Path) -> Vec<String> {
 
 /// 检查路径是否匹配 skip list。
 fn should_skip(relative_path: &str, skip_list: &[String]) -> bool {
-    let path_lower = relative_path.to_lowercase();
-    // R34xx（canvas-2d goal M3）：canvas 专项的 reftest/oracle A/B 面——rendering-compat
-    // 的 skip list 把 html/canvas/ 排除（其 reftest 面归 canvas 专项）；REFTEST_INCLUDE_CANVAS=1
-    // 时忽略 canvas 相关 skip 模式（canvas 专项 oracle 测量用，不影响兄弟 goal 分母）。
+    // R34xx（canvas-2d goal M3）：REFTEST_INCLUDE_CANVAS=1 忽略 canvas 相关 skip 模式。
     let include_canvas = std::env::var("REFTEST_INCLUDE_CANVAS").as_deref() == Ok("1");
+    // Direction 4（wptfyi-coverage-reftest）：REFTEST_INCLUDE_RENDER_DOMAINS=1 仅在全量对账
+    // 通道解锁 SVG / CSS Masking / CSS Shapes / HTML Canvas 渲染面，不改动 reftest-trend
+    // 的 v1.10 历史分母。
+    let include_render_domains = std::env::var("REFTEST_INCLUDE_RENDER_DOMAINS").as_deref() == Ok("1");
+    should_skip_with_flags(relative_path, skip_list, include_canvas, include_render_domains)
+}
+
+fn should_skip_with_flags(
+    relative_path: &str,
+    skip_list: &[String],
+    include_canvas: bool,
+    include_render_domains: bool,
+) -> bool {
+    let path_lower = relative_path.to_lowercase();
     for pattern in skip_list {
         // 跳过注释行和空行
         if pattern.starts_with('#') || pattern.is_empty() {
@@ -438,6 +463,20 @@ fn should_skip(relative_path: &str, skip_list: &[String]) -> bool {
         }
         let pat_lower = pattern.to_lowercase();
         if include_canvas && (pat_lower == "canvas/" || pat_lower == "html/canvas/" || pat_lower == "offscreencanvas/")
+        {
+            continue;
+        }
+        if include_render_domains
+            && matches!(
+                pat_lower.as_str(),
+                "css/css-svg/"
+                    | "css/css-masking/"
+                    | "css/css-shapes/"
+                    | "css/css-transforms/svg/"
+                    | "svg/"
+                    | "html/canvas/"
+                    | "canvas/"
+            )
         {
             continue;
         }
@@ -451,9 +490,46 @@ fn should_skip(relative_path: &str, skip_list: &[String]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{MultiRefVerdict, combine_multi_ref, read_corpus_to_string, stable_case_id};
+    use super::{
+        MultiRefVerdict, combine_multi_ref, parse_fuzzy_meta, read_corpus_to_string, should_skip_with_flags,
+        stable_case_id,
+    };
     use crate::reftest::ReftestResult;
     use std::path::Path;
+
+    #[test]
+    fn parse_fuzzy_meta_supports_shorthand_and_longhand() {
+        let short = parse_fuzzy_meta(r#"<meta name="fuzzy" content="0-1;0-10">"#).expect("shorthand");
+        assert_eq!(short.max_diff, Some(1));
+        assert_eq!(short.total_pixels, Some(10));
+
+        let prefixed = parse_fuzzy_meta(r#"<meta name="fuzzy" content="ref.html:0-3;0-20">"#).expect("prefixed");
+        assert_eq!(prefixed.max_diff, Some(3));
+        assert_eq!(prefixed.total_pixels, Some(20));
+
+        let long =
+            parse_fuzzy_meta(r#"<meta name="fuzzy" content="maxDifference=0-2;totalPixels=0-50">"#).expect("longhand");
+        assert_eq!(long.max_diff, Some(2));
+        assert_eq!(long.total_pixels, Some(50));
+    }
+
+    #[test]
+    fn should_skip_with_flags_unlocks_render_domains_without_affecting_default() {
+        let skip: Vec<String> = vec![
+            "css/css-masking/".into(),
+            "css/css-shapes/".into(),
+            "svg/".into(),
+            "html/canvas/".into(),
+            "webgl/".into(),
+        ];
+        assert!(should_skip_with_flags("css/css-masking/clip.html", &skip, false, false));
+        assert!(!should_skip_with_flags("css/css-masking/clip.html", &skip, false, true));
+        assert!(!should_skip_with_flags("css/css-shapes/shape.html", &skip, false, true));
+        assert!(!should_skip_with_flags("svg/render/rect.html", &skip, false, true));
+        assert!(!should_skip_with_flags("html/canvas/2d.html", &skip, false, true));
+        // WebGL 等非渲染面仍保持跳过
+        assert!(should_skip_with_flags("webgl/basic.html", &skip, false, true));
+    }
 
     #[test]
     fn case_ids_use_url_separators_on_every_platform() {
