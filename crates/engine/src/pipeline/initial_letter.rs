@@ -596,8 +596,9 @@ mod tests {
 
         let mut fl = ComputedStyle::default();
         fl.color = ColorValue::Rgba(0, 255, 0, 255);
-        fl.keyword_extras
-            .insert("initial-letter".to_string(), "3 drop".to_string());
+        // keyword_extras 为 Arc<HashMap>（default 臂共享空表）——owned map 整体替换
+        //（Arc 经 DerefMut 突变非法，且会毒化共享静态空表）。
+        fl.keyword_extras = std::sync::Arc::new(HashMap::from([("initial-letter".to_string(), "3 drop".to_string())]));
 
         let mut div_st = ComputedStyle::default();
         div_st.display = DisplayValue::Block;
@@ -631,8 +632,8 @@ mod tests {
         doc.append_child(div, text).unwrap();
 
         let mut fl = ComputedStyle::default();
-        fl.keyword_extras
-            .insert("initial-letter".to_string(), "3 raise".to_string());
+        // 同上：owned map 整体替换（Arc 经 DerefMut 突变非法）。
+        fl.keyword_extras = std::sync::Arc::new(HashMap::from([("initial-letter".to_string(), "3 raise".to_string())]));
 
         let mut div_st = ComputedStyle::default();
         div_st.display = DisplayValue::Block;
