@@ -472,18 +472,16 @@ impl TabManager {
 
     /// 关闭指定标签页。
     ///
-    /// 如果关闭的是活跃标签页，自动切换到相邻标签页。
+    /// 如果关闭的是活跃标签页，自动切换到相邻标签页。关闭后台标签页保留当前标签。
     pub fn close_tab(&mut self, id: TabId) {
         if let Some(index) = self.tabs.iter().position(|t| t.id() == id) {
             self.tabs.remove(index);
-
-            if self.tabs.is_empty() {
-                self.active_index = None;
-            } else {
-                // 切换到之前的标签页，或最后一个
-                let new_index = if index > 0 { index - 1 } else { 0 };
-                self.active_index = Some(new_index.min(self.tabs.len() - 1));
-            }
+            self.active_index = match self.active_index {
+                Some(active) if active < index => Some(active),
+                Some(active) if active > index => Some(active - 1),
+                _ if self.tabs.is_empty() => None,
+                _ => Some(index.saturating_sub(1)),
+            };
         }
     }
 

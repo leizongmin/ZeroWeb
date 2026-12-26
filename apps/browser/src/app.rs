@@ -2860,12 +2860,16 @@ impl BrowserApp {
         if self.tabs.has_tab(tab_id) {
             return;
         }
-        self.init_default_tab();
+        self.ensure_webview(tab_id);
+        self.scroll.insert(tab_id, TabScrollState::default());
         // CLI 位置参数作为启动 URL（对齐 Chrome `zero-browser <url>` 行为）：走
         // 地址栏同一 navigate_to 路径，normalize_url 的 scheme 启发式对其同样生效。
         if let Some(url) = self.startup_url.take() {
             self.navigate_from_ui(&url);
+        } else if self.shell.active_tab().and_then(|t| t.url()).is_none() {
+            self.load_welcome_page(tab_id);
         }
+        self.needs_redraw = true;
     }
 
     /// T20：启动时会话恢复检查。
@@ -3042,18 +3046,6 @@ impl BrowserApp {
     }
 
     /// 初始化 Shell 默认标签页（仅创建 WebView，不额外开 tab）
-    fn init_default_tab(&mut self) {
-        let Some(tab_id) = self.shell.active_tab_id() else {
-            return;
-        };
-        self.ensure_webview(tab_id);
-        if self.shell.active_tab().and_then(|t| t.url()).is_none() {
-            self.load_welcome_page(tab_id);
-        }
-        self.scroll.insert(tab_id, TabScrollState::default());
-        self.needs_redraw = true;
-    }
-
     /// 创建新标签页
     pub fn new_tab(&mut self, url: Option<&str>) {
         let tab_id = self.shell.new_tab(url);
@@ -3133,22 +3125,23 @@ impl BrowserApp {
 
     /// 关闭指定 ID 的标签页
     fn close_tab_by_id(&mut self, id: TabId) {
+        let was_active = self.shell.active_tab_id() == Some(id);
         self.tabs.remove_tab(id);
         self.scroll.remove(&id);
         self.scroll_anim.remove(&id);
         self.background_tab_titles.remove(&id);
         self.shell.close_tab(id);
         self.on_tab_closed_show_undo_toast(id);
-        // 与 close_active_tab 同款地址栏失焦（Chrome 行为，见该处注释）。
-        self.address_bar_focused = false;
-        self.address_bar_ime_preedit.clear();
-        self.autocomplete.clear();
-
-        if self.shell.is_empty() {
-            self.new_tab(None);
+        if was_active {
+            // 与 close_active_tab 同款地址栏失焦（Chrome 行为，见该处注释）。
+            self.address_bar_focused = false;
+            self.address_bar_ime_preedit.clear();
+            self.autocomplete.clear();
+            if self.shell.is_empty() {
+                self.new_tab(None);
+            }
+            self.update_address_bar_from_active_tab();
         }
-
-        self.update_address_bar_from_active_tab();
         self.needs_redraw = true;
     }
 
