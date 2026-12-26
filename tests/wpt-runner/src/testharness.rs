@@ -6080,6 +6080,24 @@ fn csp_generic_case_uses_http_page(case_name: &str) -> bool {
     case_name.starts_with("content-security-policy/generic/")
 }
 
+/// 刀rpcsp-nns：scriptnonce-specified-source 单页锚 http :8000——connect-src/
+/// style-src 同先例，但收窄单页：script-src 目录余页为 location.protocol 自适应
+/// 形（sri_hash `if (location.protocol === "https:") port = {{ports[https][0]}}`）
+/// 或无 http 判据，缺省 https 锚下全 Pass，目录级翻转无收益纯加漂移面。本页判据
+/// URL 硬编码 `http://{{host}}:{{ports[http][0]}}/content-security-policy/support/
+/// alert-pass.js` ×2（政策 `script-src {{host}}:{{ports[http][0]}} 'nonce-specified'`
+/// ＝host-source `wpt.test:8000` scheme 缺省 + nonce 源）：https 锚下页 origin
+/// https://wpt.test，http 判据先吃 mixed-content 门恒 onerror（探针 zzprobe-rpnnt2
+/// 五形分型判谳——http 绝对形全 Fail、https 形 Pass、alert count=2）→ 两 async_test
+/// unreached『Script should load correctly』Fail + T3 alert 计数 pending 页级
+/// Timeout。http :8000 锚下页 origin 与判据 URL 同源，mixed 门退出；政策
+/// host-source（csp.rs ParsedOriginExpr scheme 缺省无约束 + host/port 精确比对）
+/// 放行 notspecified 臂、nonce 源放行 specified 臂，SPV 零派发。
+/// https://www.w3.org/TR/CSP3/#match-request-to-source-list
+fn csp_scriptnonce_specified_source_case_uses_http_page(case_name: &str) -> bool {
+    case_name.ends_with("script-src/scriptnonce-specified-source.sub.html")
+}
+
 /// 刀srcdoc：base-uri_iframe_sandbox 页锚端口化谓词——页锚 wpt.test:8000
 ///（页内判据 `{{location[scheme]}}://{{domains[]}}:{{ports[http][0]}}/base/`
 /// （meta 政策与 srcdoc 子文档 base href 同 token 形）与断言
@@ -7917,6 +7935,7 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
         || csp_style_src_case_uses_http_page(case_name)
         || csp_frame_ancestors_case_uses_http_page(case_name)
         || csp_generic_case_uses_http_page(case_name)
+        || csp_scriptnonce_specified_source_case_uses_http_page(case_name)
         || navigator_secure_context_case_uses_http_page(case_name)
         || webusb_case_uses_http_page(case_name)
         || self_origin_case_uses_http_page(case_name)
@@ -7990,6 +8009,13 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
         // 刀wildpath：generic 目录 :8000 锚——location.port 拼接的 wildcard 族
         // 判据 URL 与 {{ports[http][0]}} 替换值同口（谓词注释见
         // csp_generic_case_uses_http_page）。
+        "wpt.test:8000"
+    } else if csp_scriptnonce_specified_source_case_uses_http_page(case_name) {
+        // 刀rpcsp-nns：scriptnonce-specified-source 单页 :8000 锚——判据 URL 硬编码
+        // `http://{{host}}:{{ports[http][0]}}`（非 sri_hash 的 protocol 自适应形），
+        // https 锚下先吃 mixed-content 门恒 onerror；http 锚下与政策 host-source
+        // `wpt.test:8000` 同 origin，script-src 门接管（谓词注释见
+        // csp_scriptnonce_specified_source_case_uses_http_page）。
         "wpt.test:8000"
     } else if csp_baseuri_iframe_case_uses_ported_origin(case_name) {
         // 刀srcdoc：base-uri_iframe_sandbox 页锚 :8000（谓词注释见
