@@ -4222,6 +4222,11 @@ struct RuleListBuckets {
     /// 刀 9：尾部直属 `Attribute` 子类（键 = hint × attr 名，元素自身属性名
     /// miss 即免全匹配；univ_attr 同款元素侧枚举探针，双门控版）。
     univ_hinted_attr: FastHashMap<HintKey, FastHashMap<u64, Vec<(usize, usize)>>>,
+    /// P-g2b 刀 9b：尾部 `:nth-of-type(an+b)` 条目（hint × (a,b) 模式）。探针期
+    /// 一次性算元素同 tag 位次，模式对位次不可满足的候选免进表（matches_nth_
+    /// pattern 同语义 O(1) 判定；普查：nth-of-type 占 univ_hinted 尾形状 78%，
+    /// b 偏移 5-35 大偏移模式对多数元素恒败）。
+    univ_hinted_nth: FastHashMap<HintKey, Vec<(usize, usize, i32, i32)>>,
     /// P-g2b 第二级：右端键 × 祖先提示复合桶。两级键（外层提示 → 内层右端），
     /// 种别 `b'c'` = class / `b't'` = tag（小写），名称压缩为 u64（见 [`fnv1a64`]）。
     /// 仅 descendant/child 组合器且前置复合含 class 或 tag 时入桶（判据见
@@ -4360,6 +4365,22 @@ fn selector_rightmost_key(selector: &zero_css_parser::ast::Selector) -> Rightmos
 /// P-g2b 刀 7：裸 `*` 判据——单 compound、无子类、右端 Universal/隐式空
 /// （Namespaced 空名）。真值 ⇒ 匹配恒真（drain 直判免匹配）；Namespaced
 /// 非空名不入（namespace 过滤语义保守保留全匹配路径）。
+/// P-g2b 刀 9c：选择器串的右端主键判定（id/class/tag → 位置无关匹配语义）。
+/// 供引擎侧 collect selmiss 丢弃判定使用（冷路径：仅 collect miss 时解析一次）。
+/// 右端有主键的选择器 miss = 视图 doc 内零匹配元素 = 目标已移除的 void 写，
+/// 可安全跳过；右端无主键（位置链/nth 系）miss 可能是身份漂移的活节点，
+/// 保守不丢弃（返回 false 走全量兜底）。解析失败同保守。
+pub fn selector_str_rightmost_keyed(css_selector: &str) -> bool {
+    let sheet = zero_css_parser::Parser::parse_stylesheet(&format!("{css_selector}{{}}"));
+    let Some(zero_css_parser::ast::Rule::Style(sr)) = sheet.rules.first() else {
+        return false;
+    };
+    let Some(sel) = sr.selectors.first() else {
+        return false;
+    };
+    !matches!(selector_rightmost_key(sel), RightmostKey::None,)
+}
+
 fn selector_is_bare_universal(selector: &zero_css_parser::ast::Selector) -> bool {
     use zero_css_parser::ast::TypeSelector;
     let parts = &selector.complex.parts;
@@ -4572,6 +4593,14 @@ fn selector_tail_prescreen(selector: &Selector) -> Option<TailPrescreen> {
         return Some(TailPrescreen::LastChild);
     }
     for sub in &right.subclass_selectors {
+        if let SubclassSelector::PseudoClass(zero_css_parser::ast::PseudoClassSelector::NthOfType(pattern)) = sub {
+            return Some(TailPrescreen::NthOfType {
+                a: pattern.a,
+                b: pattern.b,
+            });
+        }
+    }
+    for sub in &right.subclass_selectors {
         if let SubclassSelector::Attribute(a) = sub {
             return Some(TailPrescreen::Attr(fnv1a64_ascii_lower(a.name.as_bytes())));
         }
@@ -4583,6 +4612,7 @@ fn selector_tail_prescreen(selector: &Selector) -> Option<TailPrescreen> {
 enum TailPrescreen {
     FirstChild,
     LastChild,
+    NthOfType { a: i32, b: i32 },
     Attr(u64),
 }
 
@@ -4644,6 +4674,7 @@ pub(crate) const B_UNIV_HINT_DIRECT: u8 = 9;
 pub(crate) const B_UNIV_HINTED_PC_FIRST: u8 = 10;
 pub(crate) const B_UNIV_HINTED_PC_LAST: u8 = 11;
 pub(crate) const B_UNIV_HINTED_ATTR: u8 = 12;
+pub(crate) const B_UNIV_HINTED_NTH: u8 = 13;
 
 /// univ_hinted 桶 per-hint-key 普查（impl-010 RFC 第①步细分）：键 = (提示类型,
 /// fnv64)，值 = (候选数, 命中数)。per-generation 快照（compute 入口清零）。
@@ -4752,6 +4783,13 @@ fn push_selector_bucket(b: &mut RuleListBuckets, selector: &Selector, pair: (usi
                             TailPrescreen::LastChild => {
                                 b.univ_hinted_pc_last.entry(hint).or_default().push(pair);
                                 return B_UNIV_HINTED_PC_LAST;
+                            }
+                            TailPrescreen::NthOfType { a: na, b: nb } => {
+                                b.univ_hinted_nth
+                                    .entry(hint)
+                                    .or_default()
+                                    .push((pair.0, pair.1, na, nb));
+                                return B_UNIV_HINTED_NTH;
                             }
                             TailPrescreen::Attr(attr_k) => {
                                 b.univ_hinted_attr
@@ -5178,6 +5216,28 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
                 (kids.first() == Some(&element), kids.last() == Some(&element))
             }
         };
+        // 刀 9b nth 先验：元素同 tag 位次（1-indexed；matches_nth_of_type 同语义
+        // 口径），一次计算 O(兄弟数)，全部 nth-of-type 候选复用
+        let elem_nth_index: Option<u32> = (|| {
+            let Some(tag) = element_local_name(doc, element) else {
+                return None;
+            };
+            let parent = doc.parent_node(element)?;
+            let children = doc.children_slice(parent);
+            let mut idx = 0u32;
+            for &child in children {
+                if is_element(doc, child)
+                    && let Some(child_tag) = element_local_name(doc, child)
+                    && child_tag.eq_ignore_ascii_case(tag)
+                {
+                    idx += 1;
+                    if child == element {
+                        return Some(idx);
+                    }
+                }
+            }
+            None
+        })();
         let mut cur = doc.parent_node(element);
         while let Some(a) = cur {
             if let Some(NodeKind::Element(anc)) = doc.get(a).map(|n| &n.kind) {
@@ -5197,6 +5257,30 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
                 }
                 if elem_is_last && let Some(b) = buckets.univ_hinted_pc_last.get(&tag_hint) {
                     candidates.extend_from_slice(b);
+                }
+                // 刀 9b nth 快筛：模式对元素位次不可满足 → 免进表（matches_nth_pattern 同式）
+                if let Some(list) = buckets.univ_hinted_nth.get(&tag_hint) {
+                    for &(ri, si, pa, pb) in list {
+                        let ok = match elem_nth_index {
+                            Some(idx) => {
+                                let idx = idx as i32;
+                                if pa == 0 {
+                                    idx == pb
+                                } else {
+                                    let diff = idx - pb;
+                                    if pa > 0 {
+                                        diff >= 0 && diff % pa == 0
+                                    } else {
+                                        diff <= 0 && diff % pa == 0
+                                    }
+                                }
+                            }
+                            None => false,
+                        };
+                        if ok {
+                            candidates.push((ri, si));
+                        }
+                    }
                 }
                 if let Some(b) = buckets.univ_hint_direct.get(&tag_hint) {
                     candidates.extend_from_slice(b);
@@ -5232,6 +5316,30 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
                     }
                     if elem_is_last && let Some(b) = buckets.univ_hinted_pc_last.get(&(b'c', fnv1a64(cls.as_bytes()))) {
                         candidates.extend_from_slice(b);
+                    }
+                    // 刀 9b nth 快筛：模式对元素位次不可满足 → 免进表
+                    if let Some(list) = buckets.univ_hinted_nth.get(&(b'c', fnv1a64(cls.as_bytes()))) {
+                        for &(ri, si, pa, pb) in list {
+                            let ok = match elem_nth_index {
+                                Some(idx) => {
+                                    let idx = idx as i32;
+                                    if pa == 0 {
+                                        idx == pb
+                                    } else {
+                                        let diff = idx - pb;
+                                        if pa > 0 {
+                                            diff >= 0 && diff % pa == 0
+                                        } else {
+                                            diff <= 0 && diff % pa == 0
+                                        }
+                                    }
+                                }
+                                None => false,
+                            };
+                            if ok {
+                                candidates.push((ri, si));
+                            }
+                        }
                     }
                     if let Some(b) = buckets.univ_hint_direct.get(&(b'c', fnv1a64(cls.as_bytes()))) {
                         candidates.extend_from_slice(b);
@@ -5345,6 +5453,7 @@ impl StylesheetIndex {
                     .values()
                     .map(|m| m.values().map(Vec::len).sum::<usize>())
                     .sum::<usize>()
+                + b.univ_hinted_nth.values().map(Vec::len).sum::<usize>()
                 + b.universal_always.len();
             acc.1 += b.universal.len();
             acc.2 += b.classes.len();

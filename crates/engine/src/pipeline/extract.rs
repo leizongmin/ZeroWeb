@@ -2328,61 +2328,109 @@ pub fn extract_script_before_csp_meta_flags(html: &str) -> Vec<bool> {
     let lower = html.to_ascii_lowercase();
     let mut flags = Vec::new();
     let mut cursor = 0usize;
-    loop {
-        let window = &lower[cursor..];
-        // 顶层面取最先出现者：script/style 开标签或注释起点。
-        let next = [
-            window.find("<script").map(|r| (r, 's')),
-            window.find("<style").map(|r| (r, 'y')),
-            window.find("<!--").map(|r| (r, 'c')),
-        ]
-        .into_iter()
-        .flatten()
-        .min_by_key(|(r, _)| *r);
-        let Some((rel, kind)) = next else {
-            break;
-        };
-        let lt = cursor + rel;
-        if kind == 'c' {
-            // 注释体无元素开标签：跳到 "-->" 之后（`<!--` 本身不含 '>'，注释体
-            // 内的 '>' 不构成开标签界——必须走闭合序列，不得复用开标签 '>' 扫描）。
-            cursor = match lower[lt + 4..].find("-->") {
-                Some(rc) => lt + 4 + rc + 3,
-                None => lower.len(),
-            };
-            continue;
+    // 刀nonceable：tokenizer 走位扫描（与 extract_style_elements_csp 同构）——
+    // `<script`/`<style` 开标签只在「注释/doctype/其他开标签（含其引号属性区）/
+    // RAWTEXT 体外」可达。旧全局 find 把属性值内字面量（non-nonceable-elements
+    // 语料 `data="<style">`）误认成开标签：幻影条目吞掉后续真 script 的旗标位，
+    // flags 序号与 script_csp_info 错位（meta 前脚本误获豁免/后脚本误受治理）。
+    let bl = lower.as_bytes();
+    let len = bl.len();
+    let skip_to_gt = |mut k: usize| -> usize {
+        let mut quote = 0u8;
+        while k < len {
+            let c = bl[k];
+            if quote != 0 {
+                if c == quote {
+                    quote = 0;
+                }
+            } else if c == b'"' || c == b'\'' {
+                quote = c;
+            } else if c == b'>' {
+                return k + 1;
+            }
+            k += 1;
         }
-        let Some(rel_gt) = lower[lt..].find('>') else {
-            break;
-        };
-        if kind == 's' {
-            flags.push(lt < meta_end);
-        }
-        // raw text 体内不再有元素开标签：跳到闭合标签 '>' 之后（引号内 '>' 病态
-        // 形态同 extract_script_source_positions 注；闭合名后随字母数字非闭合标签
-        // ——`</scriptx` 不终止 raw text，tokenizer end-tag 名全等语义）。闭合找
-        // 不到（文档截断）→ 扫描毕。
-        let close = if kind == 's' { "</script" } else { "</style" };
-        let body_at = lt + rel_gt + 1;
+        len
+    };
+    let name_boundary = |k: usize| -> bool {
+        bl.get(k)
+            .is_some_and(|&c| matches!(c, b' ' | b'\t' | b'\n' | b'\r' | b'\x0C' | b'/' | b'>'))
+    };
+    // raw text 体跳读：`</tag` 边界感知（`</scriptx` 字母后续仍是 RAWTEXT，tokenizer
+    // end-tag 名全等语义）。闭合找不到（文档截断）→ 扫描毕。
+    let skip_rawtext = |body_at: usize, close: &str| -> Option<usize> {
         let mut search_at = body_at;
-        let close_at = loop {
-            let Some(rc) = lower[search_at..].find(close) else {
-                break usize::MAX;
-            };
+        loop {
+            let rc = lower[search_at..].find(close)?;
             let at = search_at + rc;
             let after = lower[at + close.len()..].chars().next();
             if !after.is_some_and(|c| c.is_ascii_alphanumeric()) {
-                break at;
+                return Some(at);
             }
             search_at = at + close.len();
-        };
-        if close_at == usize::MAX {
-            break;
         }
-        cursor = match lower[close_at..].find('>') {
-            Some(cgt) => close_at + cgt + 1,
-            None => lower.len(),
-        };
+    };
+    let mut i = 0usize;
+    while i < len {
+        if bl[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        let rest = &lower[i..];
+        if rest.starts_with("<!--") {
+            // 注释体无元素开标签：跳到 "-->" 之后（`<!--` 本身不含 '>'，注释体
+            // 内的 '>' 不构成开标签界——必须走闭合序列）。
+            i = match lower[i + 4..].find("-->") {
+                Some(rc) => i + 4 + rc + 3,
+                None => len,
+            };
+            continue;
+        }
+        if rest.starts_with("<!") || rest.starts_with("<?") {
+            i = match bl[i + 2..].iter().position(|&c| c == b'>') {
+                Some(p) => i + 2 + p + 1,
+                None => len,
+            };
+            continue;
+        }
+        let nb1 = bl.get(i + 1).copied();
+        let is_letter = nb1.is_some_and(|c| c.is_ascii_alphabetic());
+        if is_letter && len - i >= 7 && bl[i..i + 7].eq_ignore_ascii_case(b"<script") && name_boundary(i + 7) {
+            flags.push(i < meta_end);
+            let body_at = skip_to_gt(i);
+            i = match skip_rawtext(body_at, "</script") {
+                Some(at) => match lower[at..].find('>') {
+                    Some(cgt) => at + cgt + 1,
+                    None => len,
+                },
+                None => len,
+            };
+            continue;
+        }
+        if is_letter && len - i >= 6 && bl[i..i + 6].eq_ignore_ascii_case(b"<style") && name_boundary(i + 6) {
+            let body_at = skip_to_gt(i);
+            i = match skip_rawtext(body_at, "</style") {
+                Some(at) => match lower[at..].find('>') {
+                    Some(cgt) => at + cgt + 1,
+                    None => len,
+                },
+                None => len,
+            };
+            continue;
+        }
+        if is_letter {
+            // 普通开标签：整标签跳读（属性值字面量 `<script`/`<style` 同被跳过）。
+            i = skip_to_gt(i);
+            continue;
+        }
+        if nb1 == Some(b'/') {
+            i = match bl[i + 2..].iter().position(|&c| c == b'>') {
+                Some(p) => i + 2 + p + 1,
+                None => len,
+            };
+            continue;
+        }
+        i += 1;
     }
     flags
 }
@@ -2416,6 +2464,14 @@ pub struct ScriptElementCsp {
     /// 丢弃语义下 integrity 匹配是外链唯一 hash 放行道（hashes 语料 SRI 子测）。
     /// https://w3c.github.io/webappsec-csp/#match-element-to-source-list
     pub integrity: Option<String>,
+    /// 刀nonceable：CSP3 §6.7.3.1 is-element-nonceable 反走私判定——任一属性
+    /// **名或值**含 ASCII 大小写不敏感 `<script`/`<style`/`<link` → true（Not
+    /// Nonceable，nonce 源不采信，nonce-only 政策下阻断）。true = 属性标记序列
+    /// 可被走私进 nonce 政策面（markup 拼接注入形态），真浏览器同拒（本地
+    /// chromium oracle 实证：`data="<script"`/`"<sCRIpt"`/`"<style"`/`"<link"`
+    /// 均抑制执行，`"aaa<scri"`/`"xyz"` 不抑制）。
+    /// https://w3c.github.io/webappsec-csp/#is-element-nonceable
+    pub nonce_poisoned: bool,
 }
 
 /// 提取每个 `<script>` 元素的 CSP 检查点输入（nonce + harness 标记 + 内联投递
@@ -2444,6 +2500,23 @@ pub fn extract_script_csp_info(html: &str) -> Vec<ScriptElementCsp> {
                 .get_attribute(script_id, "integrity")
                 .map(|v| v.trim().to_string())
                 .filter(|v| !v.is_empty()),
+            nonce_poisoned: doc.get(script_id).is_some_and(|node| match node {
+                zero_dom::NodeData {
+                    kind: zero_dom::NodeKind::Element(e),
+                    ..
+                } => e.attributes.iter().any(|a| {
+                    let poisoned = |s: &str| {
+                        let low = s.to_ascii_lowercase();
+                        low.contains("<script") || low.contains("<style") || low.contains("<link")
+                    };
+                    let name = match a.name.prefix.as_ref() {
+                        Some(p) => format!("{}:{}", &**p, &*a.name.local),
+                        None => a.name.local.to_string(),
+                    };
+                    poisoned(&name) || poisoned(&a.value)
+                }),
+                _ => false,
+            }),
         })
         .collect()
 }
@@ -2718,32 +2791,140 @@ pub fn open_tag_has_attr(open_tag: &str, name: &str) -> bool {
 /// ——DOM 中元素必须存在：targeting corpus 断言 violation target 为该 style 元素）。
 pub fn extract_style_elements_csp(html: &str) -> Vec<StyleElementCsp> {
     let mut infos = Vec::new();
-    // ASCII 小写镜像（等字节长）——大小写不敏感扫描 `<style` / `</style`（HTML 标签
-    // 名大小写不敏感；原文切片仍取自 html）。
+    // ASCII 小写镜像（等字节长）——大小写不敏感扫描 `<style`（HTML 标签名大小写
+    // 不敏感；原文切片仍取自 html）。
     let lower_all = html.to_ascii_lowercase();
-    let mut cursor = 0;
-    while let Some(start) = lower_all[cursor..].find("<style") {
-        let abs_start = cursor + start;
-        let Some(rel_gt) = lower_all[abs_start..].find('>') else {
-            break;
-        };
-        let open_tag = &html[abs_start..=abs_start + rel_gt];
-        let content_abs_start = abs_start + rel_gt + 1;
-        let content_len = match lower_all[content_abs_start..].find("</style") {
-            Some(end) => end,
-            None => html.len() - content_abs_start,
-        };
-        infos.push(StyleElementCsp {
-            nonce: attr_from_open_tag(open_tag, "nonce").filter(|n| !n.is_empty()),
-            content: html[content_abs_start..content_abs_start + content_len].to_string(),
-            content_start: content_abs_start,
-            content_end: content_abs_start + content_len,
-            is_module: attr_from_open_tag(open_tag, "type").is_some_and(|t| t.trim().eq_ignore_ascii_case("module")),
-            specifier: attr_from_open_tag(open_tag, "specifier").filter(|s| !s.is_empty()),
-            open_tag_start: abs_start,
-            open_tag_end: content_abs_start,
-        });
-        cursor = content_abs_start + content_len;
+    let b = lower_all.as_bytes();
+    let len = b.len();
+    // 引号感知跳 `>`（属性值内 `>` 不闭合标签——script_source_blocks skip_to_gt
+    // 同形）。
+    let skip_to_gt = |mut k: usize| -> usize {
+        let mut quote = 0u8;
+        while k < len {
+            let c = b[k];
+            if quote != 0 {
+                if c == quote {
+                    quote = 0;
+                }
+            } else if c == b'"' || c == b'\'' {
+                quote = c;
+            } else if c == b'>' {
+                return k + 1;
+            }
+            k += 1;
+        }
+        len
+    };
+    // 刀nonceable：tokenizer 走位扫描——`<style` 开标签只在「注释/doctype/其他开
+    // 标签（含其引号属性区）/script RAWTEXT 体外」可达。旧全局 find("<style") 把
+    // 属性值内 `<style` 字面量（non-nonceable-elements 语料 `data="<style">`）误
+    // 认成开标签：幻影元素 nonce 缺席被 style-src 拦截，等长空白替换把脚本体至文
+    // 档尾抹成空白 → 交付空脚本 → 沙箱拒收页杀「script is empty」。
+    let mut i = 0usize;
+    while i < len {
+        if b[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        let rest = &lower_all[i..];
+        if rest.starts_with("<!--") {
+            i = match lower_all[i + 4..].find("-->") {
+                Some(p) => i + 4 + p + 3,
+                None => len,
+            };
+            continue;
+        }
+        if rest.starts_with("<!") || rest.starts_with("<?") {
+            i = match b[i + 2..].iter().position(|&c| c == b'>') {
+                Some(p) => i + 2 + p + 1,
+                None => len,
+            };
+            continue;
+        }
+        let nb1 = b.get(i + 1).copied();
+        let is_letter = nb1.is_some_and(|c| c.is_ascii_alphabetic());
+        // script 开标签 + RAWTEXT 体整段跳读（`<style` 在 script 体/属性区内不触发
+        // ——tokenizer script data 态；`</script` 边界感知同 script_source_blocks，
+        // `</scriptx` 字母后续仍是 RAWTEXT。字节面比较防 str 切半截 panic，k324 同
+        // 防）。
+        if is_letter && len - i >= 7 && b[i..i + 7].eq_ignore_ascii_case(b"<script") {
+            let nb7 = b.get(i + 7).copied();
+            let open_boundary = match nb7 {
+                None => true,
+                Some(c) => matches!(c, b' ' | b'\t' | b'\n' | b'\r' | b'\x0C' | b'/' | b'>'),
+            };
+            if open_boundary {
+                let text_start = skip_to_gt(i);
+                let mut e = text_start;
+                let mut after_close = len;
+                while let Some(rel) = lower_all[e..].find('<') {
+                    let p = e + rel;
+                    if len - p >= 8 && b[p..p + 8].eq_ignore_ascii_case(b"</script") {
+                        let nb15 = b.get(p + 8).copied();
+                        let close_boundary = match nb15 {
+                            None => true,
+                            Some(c) => matches!(c, b' ' | b'\t' | b'\n' | b'\r' | b'\x0C' | b'/' | b'>'),
+                        };
+                        if close_boundary {
+                            after_close = skip_to_gt(p);
+                            break;
+                        }
+                    }
+                    e = p + 1;
+                }
+                i = after_close;
+                continue;
+            }
+        }
+        if is_letter
+            && len - i >= 6
+            && b[i..i + 6].eq_ignore_ascii_case(b"<style")
+            && b.get(i + 6)
+                .is_some_and(|&c| matches!(c, b' ' | b'\t' | b'\n' | b'\r' | b'\x0C' | b'/' | b'>'))
+        {
+            let content_abs_start = skip_to_gt(i);
+            let open_tag = &html[i..content_abs_start];
+            let close_rel = lower_all[content_abs_start..].find("</style");
+            let content_len = close_rel.unwrap_or(html.len() - content_abs_start);
+            infos.push(StyleElementCsp {
+                nonce: attr_from_open_tag(open_tag, "nonce").filter(|n| !n.is_empty()),
+                content: html[content_abs_start..content_abs_start + content_len].to_string(),
+                content_start: content_abs_start,
+                content_end: content_abs_start + content_len,
+                is_module: attr_from_open_tag(open_tag, "type")
+                    .is_some_and(|t| t.trim().eq_ignore_ascii_case("module")),
+                specifier: attr_from_open_tag(open_tag, "specifier").filter(|s| !s.is_empty()),
+                open_tag_start: i,
+                open_tag_end: content_abs_start,
+            });
+            // RAWTEXT 体（style data 态）内不再有元素开标签：跳到闭合 `>` 之后
+            //（找不到 `</style`（文档截断）→ 扫描毕）。
+            i = match close_rel {
+                Some(rel) => {
+                    let close_abs = content_abs_start + rel;
+                    match lower_all[close_abs..].find('>') {
+                        Some(cgt) => close_abs + cgt + 1,
+                        None => len,
+                    }
+                }
+                None => len,
+            };
+            continue;
+        }
+        if is_letter {
+            // 普通开标签：整标签跳读（属性值字面量 `<style` 同被跳过）。
+            i = skip_to_gt(i);
+            continue;
+        }
+        // `</` 非字母（bogus comment）或裸 `<`（文本）：前者跳 `>`，后者单字节。
+        if nb1 == Some(b'/') {
+            i = match b[i + 2..].iter().position(|&c| c == b'>') {
+                Some(p) => i + 2 + p + 1,
+                None => len,
+            };
+            continue;
+        }
+        i += 1;
     }
     infos
 }
@@ -3318,6 +3499,85 @@ mod tests {
         }
     }
 
+    /// 刀nonceable：属性值内 `<style` 字面量非标签起点——标签名边界（后随空白/
+    /// `/`/`>`）与引号感知跳 `>` 双门。误认会把脚本体至文档尾当 style 内容，
+    /// CSP 阻止面等长空白替换把脚本体抹成空白 → 交付空脚本 → 沙箱拒收页杀
+    ///（non-nonceable-elements 语料 `data="<style">` 判据形的扫描侧根因）。
+    #[test]
+    fn extract_style_elements_csp_attr_literal_not_tag_nonceable() {
+        // 属性值内 `<style"`（后随引号）与 `<style >`（引号内 `>`）均非开标签。
+        let html = "<html><head>\
+            <script nonce=\"n\" data=\"<style\">var a = 1;</script>\
+            <script nonce=\"n\" data=\"<stYlE >\">var b = 2;</script>\
+            <style nonce=\"n\">body{color:red}</style>\
+            </head><body></body></html>";
+        let infos = extract_style_elements_csp(html);
+        assert_eq!(infos.len(), 1, "属性值字面量不入提取；真 style 元素唯一");
+        assert_eq!(infos[0].content, "body{color:red}");
+        assert_eq!(
+            &html[infos[0].content_start..infos[0].content_end],
+            "body{color:red}",
+            "真 style 元素内容 span 不受属性字面量扰"
+        );
+        // 大写变体 `<stYlE`（小写镜像扫描命中）同门拒绝。
+        let html2 = "<script nonce=\"n\" data=\"<stYlE\">var c = 3;</script><style>x{}</style>";
+        let infos2 = extract_style_elements_csp(html2);
+        assert_eq!(infos2.len(), 1, "大小写混合属性字面量同门拒绝");
+        assert_eq!(infos2[0].content, "x{}");
+        // `<styleX`（字母后随）非标签名边界——不提取（`<stylex` 是别的元素）。
+        let html3 = "<div title=\"<stylex\">y</div><style>z{}</style>";
+        assert_eq!(extract_style_elements_csp(html3).len(), 1);
+    }
+
+    /// 刀nonceable：meta 作用域旗标扫描同面——script 开标签属性值内 `<style`
+    /// 字面量不得吞掉后续真 script 元素的旗标条目（flags 序号 = script_csp_info
+    /// 全量文档序，错位即 meta 前脚本误获豁免/后脚本误受治理）。
+    #[test]
+    fn extract_script_before_csp_meta_flags_attr_literal_not_tag_nonceable() {
+        let html = "<html><head>\
+            <script nonce=\"n\" data=\"<style\">var a = 1;</script>\
+            <script nonce=\"n\" data=\"<stYlE >\">var b = 2;</script>\
+            <meta http-equiv=\"content-security-policy\" content=\"script-src 'nonce-n'\">\
+            </head><body>\
+            <script>window.zwBodyRan = true;</script>\
+            </body></html>";
+        assert_eq!(
+            extract_script_before_csp_meta_flags(html),
+            vec![true, true, false],
+            "属性值字面量不产生幻影条目；meta 前两脚本旗标 true（豁免）、meta 后 false（受治理）"
+        );
+    }
+
+    /// 刀nonceable：CSP3 §6.7.3.1 is-element-nonceable 判定——script 元素任一
+    /// 属性名/值含 ASCII 大小写不敏感 `<script`/`<style`/`<link` → true。非
+    /// script 元素不适用（本表只含 script）；干净属性 false。
+    /// https://w3c.github.io/webappsec-csp/#is-element-nonceable
+    #[test]
+    fn extract_script_csp_info_nonce_poisoned_markers() {
+        let html = "<html><body>\
+            <script nonce=\"n\" data=\"<script\">a();</script>\
+            <script nonce=\"n\" data=\"<sCRIpt\">b();</script>\
+            <script nonce=\"n\" data=\"<style\">c();</script>\
+            <script nonce=\"n\" data=\"aaa<sCripTbb\">d();</script>\
+            <script nonce=\"n\" data=\"cc<lInKddd\">e();</script>\
+            <script nonce=\"n\">f();</script>\
+            <script nonce=\"n\" data=\"aaa<scri\">g();</script>\
+            </body></html>";
+        let infos = extract_script_csp_info(html);
+        let poisoned: Vec<bool> = infos.iter().map(|i| i.nonce_poisoned).collect();
+        assert_eq!(
+            poisoned,
+            vec![true, true, true, true, true, false, false],
+            "标记序列全变体（含大小写混合与前后缀包裹）判 Not Nonceable；干净/近似串 Nonceable"
+        );
+        // 属性名形态（tokenizer 属性名可含 `<`）：`<script nonce=n <style=y>`。
+        let name_form = "<script nonce=\"n\" <style=\"\">h();</script>";
+        assert!(
+            extract_script_csp_info(name_form)[0].nonce_poisoned,
+            "属性名含标记序列同判 Not Nonceable"
+        );
+    }
+
     /// meta CSP 政策提取（security-hardening M2-s1）：head 内生效、body 内忽略、
     /// http-equiv 大小写不敏感、多 meta 多政策、空 content 忽略。
     #[test]
@@ -3382,35 +3642,40 @@ mod tests {
                     zw_harness: false,
                     inlined_src: None,
                     raw_text: Some(String::new()),
-                    integrity: None
+                    integrity: None,
+                    nonce_poisoned: false
                 },
                 super::ScriptElementCsp {
                     nonce: None,
                     zw_harness: false,
                     inlined_src: None,
                     raw_text: Some("{\"x\":1}".to_string()),
-                    integrity: None
+                    integrity: None,
+                    nonce_poisoned: false
                 },
                 super::ScriptElementCsp {
                     nonce: None,
                     zw_harness: true,
                     inlined_src: None,
                     raw_text: Some("alert(1)".to_string()),
-                    integrity: None
+                    integrity: None,
+                    nonce_poisoned: false
                 },
                 super::ScriptElementCsp {
                     nonce: None,
                     zw_harness: false,
                     inlined_src: None,
                     raw_text: Some(String::new()),
-                    integrity: None
+                    integrity: None,
+                    nonce_poisoned: false
                 },
                 super::ScriptElementCsp {
                     nonce: None,
                     zw_harness: false,
                     inlined_src: Some("support/helper.js".to_string()),
                     raw_text: Some("var x=1;".to_string()),
-                    integrity: None
+                    integrity: None,
+                    nonce_poisoned: false
                 },
             ],
             "nonce + harness 标记 + 内联投递原始 src + child text content 原文按全量 script 文档序对齐（含非 JS type 占位）"

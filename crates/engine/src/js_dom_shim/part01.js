@@ -8507,6 +8507,14 @@
         if (_zwSdCsp36) {
           var _sdNm = /\bnonce\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
           var _sdN = _sdNm ? (_sdNm[2] != null ? _sdNm[2] : (_sdNm[3] != null ? _sdNm[3] : (_sdNm[4] || ''))) : '';
+          // 刀nonceable：srcdoc 原文形无 DOM 元素——按属性区原文同判（CSP3
+          // §6.7.3.1：任一属性名/值含 '<script'/'<style'/'<link'（ASCII 大小写
+          // 不敏感）→ Not Nonceable，nonce 不采信；标记序列只出现在属性名/值内，
+          // 原文扫描 ≈ 逐属性判定）。
+          // https://w3c.github.io/webappsec-csp/#is-element-nonceable
+          if (_sdN !== '' && /<script|<style|<link/i.test(attrs)) {
+            _sdN = '';
+          }
           // 刀cspreport：blob/data 继承政策槽透传（wire arg 5——Face B 快照落
           // doc 槽；宿主即席解析，注记见 webview __zwCspInlineScriptAllowed）。
           // srcdoc 维持空串＝主窗政策链旧形零漂移（srcdoc 语料继承政策与主窗
@@ -10930,7 +10938,10 @@
   };
 
   // 单次脚本执行内 microtask 派发上限（避免 setTimeout 轮询在 checkpoint 中无限链式调度）。
-  var _deferBudget = 256;
+  // 8192：testharness 串行 promise_test 链整链同处一个脚本轮，waitForNextFrame 经
+  // DocumentTimeline._defer 重置共享采样钟，长文件累计逾 256 会静默丢重置 → currentTime
+  // 冻结 → 后续 rAF 等待永不 resolve（scroll-timeline-dynamic 14 案实测）。
+  var _deferBudget = 8192;
 
   function _defer(fn) {
     if (_deferBudget <= 0) return;
@@ -10947,13 +10958,13 @@
   // requestAnimationFrame / takeScreenshot 预算：单次脚本执行内同步派发上限，
   // 防止动画循环（rAF(loop)）无限链式触发；reftest 的「double-rAF 后 setup」
   // 模式只需 2-3 帧即可收敛。
-  // R3902（html-semantics M2 切片 2）：64 → 512。testharness 串行 promise_test
-  // 链若逐案 `await tick()`（double-rAF），整链都在首个脚本轮的 microtask 内——
-  // 64 预算恰在 32 subtest 处静默丢回调（promise 永不 resolve → 文件级 Timeout，
-  // focus-dynamic-type-change 双文件 33 号案起全挂）。512 仍有限（防 rAF(loop)
-  // 死循环的守卫语义不变），覆盖 256 个 double-rAF 案；R3254 收敛循环 64 帧需求
-  // 不受影响。
-  var _rafBudget = 512;
+  // R3902（html-semantics M2 切片 2）：64 → 512 → 8192。testharness 串行
+  // promise_test 链若逐案 `await tick()`（double-rAF），整链都在首个脚本轮的
+  // microtask 内——waitForNextFrame 依赖 0.1ms 粗化 performance.now 推进，
+  // 同毫秒内可能自旋多帧消耗预算；大文件（14+ 动态时间线案）在 512 处静默丢 rAF
+  // 回调 → promise 永不 resolve → 文件级 Timeout。8192 仍有限（防 rAF(loop)
+  // 死循环），覆盖长 testharness 串行链与自旋余量。
+  var _rafBudget = 8192;
 
   // P1a 事件循环 slice 1（R2713a）：帧驱动 rAF kill-switch + 注册队列。
   // `__ZW_RAF_FRAME_DRIVEN` 由 host（worker init 读 env `ZW_RAF_FRAME_DRIVEN`）在 execute 前注入：
@@ -11090,8 +11101,8 @@
   }
 
   globalThis.__zw_begin_script = function() {
-    _deferBudget = 256;
-    _rafBudget = 512;
+    _deferBudget = 8192;
+    _rafBudget = 8192;
     // t-g2b impl-008：每脚本执行重装快照层 wrap（晚于宿主 global.set 重装）。
     _zwAttrSnapInstall();
     // R2946：每页首次脚本执行前反射 <body on*> → window.on*（幂等，按 page URL 去重）。

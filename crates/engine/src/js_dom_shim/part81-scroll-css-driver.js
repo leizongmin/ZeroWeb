@@ -125,6 +125,54 @@
       var state = _zwDrv.states ? _zwDrv.states.get(elt) : (elt.__zwDrvSt || null);
       if (state && elt) { try { elt.__zwDrvSt = state; } catch (_eDrvStSync) {} }
       if (!hasNonAuto) {
+        if (state && state.activePrev) {
+          // scroll/view/none timeline -> document timeline：保留旧时间线的当前
+          // 进度为文档时间线局部时间（负 animation-delay 冻结起点后自然续播）。
+          var _rkAuto = state.lastKinds || [];
+          var _rmAuto = state.lastActiveMs || [];
+          var _baseD = state.baseDelays ? state.baseDelays.slice() : null;
+          var _baseP = state.basePlays ? state.basePlays.slice() : null;
+          var _baseF = state.baseFills ? state.baseFills.slice() : null;
+          var _baseDur = state.baseDurs ? state.baseDurs.slice() : null;
+          _zwDrvRestore(elt, state);
+          var _resumeVals = [], _anyResume = false;
+          for (var _riAuto = 0; _riAuto < _rmAuto.length; _riAuto++) {
+            if (_rkAuto[_riAuto] === 'progress' && _rmAuto[_riAuto] != null && isFinite(_rmAuto[_riAuto])) {
+              _resumeVals.push(_zwDrvFormatSec(-_rmAuto[_riAuto]));
+              _anyResume = true;
+            } else {
+              _resumeVals.push(_baseD && _baseD[_riAuto] ? _baseD[_riAuto] : '0s');
+            }
+          }
+          if (_anyResume) {
+            var _resumeStr = _resumeVals.join(', ');
+            try { elt.style.setProperty('animation-delay', _resumeStr); } catch (_eResumeSet) {}
+            state.autoResumeOwned = true;
+            state.autoResumeStr = _resumeStr;
+            state.activePrev = false;
+            state.owned = false;
+            state.durOwned = false;
+            state.fillOwned = false;
+            state.key = _zwDrvKey(sel, handle);
+            if (_baseD) state.baseDelays = _baseD;
+            if (_baseP) state.basePlays = _baseP;
+            if (_baseF) state.baseFills = _baseF;
+            if (_baseDur) state.baseDurs = _baseDur;
+            try { if (_zwDrv.states) _zwDrv.states.set(elt, state); } catch (_eResumeSt) {}
+            try { if (_zwDrv.byKey) _zwDrv.byKey.set(state.key, state); } catch (_eResumeBk) {}
+            try { elt.__zwDrvSt = state; } catch (_eResumeEl) {}
+          }
+          return;
+        }
+        if (state && state.autoResumeOwned) {
+          var _curD = _zwDrvReadInline(elt, 'animation-delay');
+          if (_curD !== state.autoResumeStr) {
+            try { if (state.key && _zwDrv.byKey) _zwDrv.byKey.delete(state.key); } catch (_eArDel1) {}
+            try { if (_zwDrv.states) _zwDrv.states.delete(elt); } catch (_eArDel2) {}
+            try { delete elt.__zwDrvSt; } catch (_eArDel3) {}
+          }
+          return;
+        }
         if (state && state.owned) _zwDrvRestore(elt, state);
         return;
       }
@@ -139,6 +187,16 @@
       }
       // 读取基础 timing 列表；driver 自身写入的 inline 值（按上次原串识别）不当作
       // 原作者值，改用首次占有前缓存的基础计算列表（用户后来改写 inline 则刷新）。
+      var _wasAutoResume = false;
+      if (state && state.autoResumeOwned) {
+        var _arRaw = _zwDrvReadInline(elt, 'animation-delay');
+        if (_arRaw === state.autoResumeStr) {
+          try { elt.style.removeProperty('animation-delay'); } catch (_eArRm) {}
+        }
+        state.autoResumeOwned = false;
+        state.autoResumeStr = null;
+        _wasAutoResume = true;
+      }
       var rawDelayInline = _zwDrvReadInline(elt, 'animation-delay');
       var rawPlayInline = _zwDrvReadInline(elt, 'animation-play-state');
       var rawPlayPri = _zwDrvReadInlinePri(elt, 'animation-play-state');
@@ -147,11 +205,11 @@
       var ownedPlay = !!(state && state.owned && state.lastPlayStr != null && rawPlayInline === state.lastPlayStr
         && rawPlayPri === (state.lastPlayPri || ''));
       var ownedFill = !!(state && state.owned && state.lastFillStr != null && rawFillInline === state.lastFillStr);
-      var delays = (ownedDelay && state.baseDelays)
+      var delays = ((ownedDelay || _wasAutoResume) && state.baseDelays)
         ? state.baseDelays.slice() : _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-delay'));
-      var plays = (ownedPlay && state.basePlays)
+      var plays = ((ownedPlay || _wasAutoResume) && state.basePlays)
         ? state.basePlays.slice() : _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-play-state'));
-      var fills = (ownedFill && state.baseFills)
+      var fills = ((ownedFill || _wasAutoResume) && state.baseFills)
         ? state.baseFills.slice() : _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-fill-mode'));
       if (state && state.owned) {
         if (!ownedDelay) { state.orig.delay = rawDelayInline; state.orig.delayPri = _zwDrvReadInlinePri(elt, 'animation-delay'); }
@@ -162,7 +220,9 @@
         }
         if (!ownedFill) { state.orig.fill = rawFillInline; state.orig.fillPri = _zwDrvReadInlinePri(elt, 'animation-fill-mode'); }
       }
-      var durs = _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-duration'));
+      var durs = (_wasAutoResume && state && state.baseDurs)
+        ? state.baseDurs.slice() : _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-duration'));
+      var dirs = _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-direction'));
       var iters = _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-iteration-count'));
       var rangeSs = _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-range-start'));
       var rangeEs = _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-range-end'));
@@ -183,8 +243,11 @@
       var zeroDurMap = {};
       var anyFillOvr = false;
       var newFreezeP = {};
+      var itemKinds = [], itemActiveMs = [];
       var wasDurOwnedBefore = !!(state && state.durOwned && usingOwnedDur);
       for (var i = 0; i < names.length; i++) {
+        itemKinds[i] = 'auto';
+        itemActiveMs[i] = null;
         var spec = _zwDrvPick(ats, i, 'auto');
         var origDelay = _zwDrvPick(delays, i, '0s');
         var origPlay = _zwDrvPick(plays, i, 'running');
@@ -224,6 +287,7 @@
           }
         } catch (_eDrvApiTl) { _apiTlInfo = undefined; }
         if (!_apiTlInfo && (!spec || spec === 'auto')) {
+          itemKinds[i] = 'auto';
           outD.push(origDelay);
           outP.push(origPlay);
           continue;
@@ -231,6 +295,7 @@
         if (!_apiTlInfo && spec === 'none') {
           // animation-timeline:none = 动画无关联时间线、不产生效果（不能按
           // 0s 起点应用首帧；fill 一并压成 none 防 backwards 端点生效）。
+          itemKinds[i] = 'unresolved';
           outD.push('100000s');
           outP.push('paused');
           outFill[i] = 'none';
@@ -241,6 +306,7 @@
         if (_apiTlInfo && _apiTlInfo.mode === 'timeline') tl = _apiTlInfo.tl;
         else if (!_apiTlInfo) tl = _zwDrvTimeline(elt, spec, i);
         if (!tl && !(_apiTlInfo && _apiTlInfo.mode === 'frozen')) {
+          itemKinds[i] = 'unresolved';
           outD.push('100000s');
           outP.push('paused');
           continue;
@@ -350,7 +416,13 @@
           // （p==1）保持精确时长并在无 forwards/both 时临时补 forwards，
           // 使 fill:none 端点仍取末帧（引擎时间精度约 0.1ms，微小 epsilon
           // 会被舍入成 after 相位；p>1 不补 fill、保持无效果）。
-          if (activeTimeMs >= 0 && activeTimeMs < activeDurMs - 1e-9) activeTimeMs += _ZW_DRV_EPS_MS;
+          var _dirTok = String(_zwDrvPick(dirs, i, 'normal')).trim().toLowerCase();
+          // 反向动画的 engine 时间精度 0.1ms：正 epsilon 会把 steps() 边界向下
+          // 舍入到上一格（reverse 20% steps(10,end) 得 170 而非 180）；负向
+          // 0.1ms 对齐边界且保留 p=0/p=1 的相位端点。
+          var _epsMs = (/reverse$/.test(_dirTok)) ? -0.1 : _ZW_DRV_EPS_MS;
+          if (activeTimeMs > 0 && activeTimeMs < activeDurMs - 1e-9) activeTimeMs += _epsMs;
+          else if (activeTimeMs >= 0 && activeTimeMs < activeDurMs - 1e-9 && _epsMs > 0) activeTimeMs += _epsMs;
           else if (Math.abs(activeTimeMs - activeDurMs) <= 1e-9) {
             var _endFill = String(outFill[i] || baseFill || 'none').toLowerCase();
             if (_endFill.indexOf('forwards') < 0 && _endFill.indexOf('both') < 0) {
@@ -359,6 +431,8 @@
             }
           }
         }
+        itemKinds[i] = 'progress';
+        itemActiveMs[i] = activeTimeMs;
         outD.push(_zwDrvFormatSec(-activeTimeMs));
         outP.push('paused');
       }
@@ -422,6 +496,9 @@
       state.baseDelays = delays;
       state.basePlays = plays;
       state.baseFills = fills;
+      state.activePrev = true;
+      state.lastKinds = itemKinds;
+      state.lastActiveMs = itemActiveMs;
       if (!state.baseDurs || !wasDurOwnedBefore) state.baseDurs = durs.slice();
       state.key = _zwDrvKey(sel, handle);
       try { if (_zwDrv.byKey) _zwDrv.byKey.set(state.key, state); } catch (_eBykSet) {}

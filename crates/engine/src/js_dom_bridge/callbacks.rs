@@ -4520,6 +4520,13 @@ pub fn register_dom_callbacks(
             String::new()
         }),
     );
+    sandbox.register_callback(
+        "__zw_css_anim_reset",
+        Box::new(move |_args| {
+            super::cssa_registry::clear_entries();
+            String::new()
+        }),
+    );
     // k321/R6911（wptfyi-css，2026-12-06）：KeyframeEffect.setKeyframes 换帧重登记
     //——shim 传 (id, kfSpecJSON)，同注册表槽换 clock 面活跃实例 keyframes 克隆。
     // 返回 '1' = 已换帧；空串 = 未登记/构建失败（shim 维持 JS 面更新）。

@@ -7089,7 +7089,11 @@ impl WebView {
                 && !script_before_csp_meta.get(script_index).copied().unwrap_or(false)
             {
                 let info = script_csp_info.get(script_index);
-                let nonce = info.and_then(|i| i.nonce.as_deref());
+                // 刀nonceable：CSP3 §6.7.3.1 is-element-nonceable——任一属性名/值
+                // 含 ASCII 大小写不敏感 `<script`/`<style`/`<link` 的 script 元素
+                // nonce 源不采信（传 None），nonce-only 政策下照常阻断 + SPV 派发
+                //（non-nonceable-elements 语料判据：scriptTest1-9 须不执行）。
+                let nonce = info.and_then(|i| if i.nonce_poisoned { None } else { i.nonce.as_deref() });
                 let external_src = match &script {
                     zero_engine::pipeline::PageScript::External(src)
                     | zero_engine::pipeline::PageScript::ExternalModule { src, .. } => Some(src.as_str()),
@@ -8132,7 +8136,17 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
                     0
                 };
                 let catch_tail = script_classic_catch_tail(strict_report_src.as_deref(), catch_doc_line_base);
-                sandbox.execute_classic(&full, &catch_tail).map(|_| ())
+                // 刀emptysrc：纯空白体内联脚本体（s349 交付口径保留 raw 非空空体进
+                // 执行集作 already-started 盖章载体）按 spec 空执行体语义 no-op，不投
+                // 沙箱——沙箱空输入拒收 Err 会被 strict 首错记账，declared==0 页形
+                // （如 CSP 阻断面吞后续测试脚本的页杀形态）短路整页 Fail。非空体零
+                // 路径变化；非 strict 车道前置串自带恒非空不设门。
+                // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
+                if full.trim().is_empty() {
+                    Ok(())
+                } else {
+                    sandbox.execute_classic(&full, &catch_tail).map(|_| ())
+                }
             } else {
                 sandbox.execute(&full).map(|_| ())
             };

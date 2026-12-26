@@ -3178,6 +3178,14 @@ fn defer_view_insert(doc: &Document, plan: &mut HandleViewChangeSet, parent: Nod
 /// append/insert/remove 变体；apply 前在旧视图解析旧父/旧子树与样式面脏（style/meta/
 /// shadow），apply 后收口新建句柄、扫描插入子树是否携带 style/meta，并剔除已删/脱离
 /// 节点与互为祖先的重复变更点。遇到样式表/未知变体/无法定位的旧树返回 `None` 走全量兜底。
+/// 刀 9c：selmiss 丢弃判定——右端主键选择器（id/class/tag，位置无关匹配
+/// 语义）在视图 doc miss = 零匹配元素 = 目标已移除的 void 写，可安全跳过；
+/// 右端无主键（位置链/nth 系）miss 可能是身份漂移的活节点，保守不丢弃。
+/// 冷路径：仅 collect miss 时解析一次（实测 ~1 次/装载窗）。
+fn selmiss_droppable(selector: &str) -> bool {
+    zero_style_system::matcher::selector_str_rightmost_keyed(selector)
+}
+
 fn collect_handle_view_changes(
     doc: &Document,
     slice: &[DomMutation],
@@ -3197,6 +3205,11 @@ fn collect_handle_view_changes(
             | DomMutation::SetText { selector, .. } => {
                 let Some(nid) = super::find_by_selector(doc, selector) else {
                     crate::rect_bridge::rect_timing::count("ens_full/collect_none_selmiss");
+                    if selmiss_droppable(selector) {
+                        crate::rect_bridge::rect_timing::count("ens_full/selmiss_dropped");
+                        // 右端主键选择器 miss = 零匹配元素 = 目标已移除的 void 写
+                        continue;
+                    }
                     return None;
                 };
                 if is_style_or_meta(doc, nid)
@@ -3217,6 +3230,11 @@ fn collect_handle_view_changes(
             DomMutation::SetChildText { parent_selector, .. } => {
                 let Some(nid) = super::find_by_selector(doc, parent_selector) else {
                     crate::rect_bridge::rect_timing::count("ens_full/collect_none_selmiss");
+                    if selmiss_droppable(parent_selector) {
+                        crate::rect_bridge::rect_timing::count("ens_full/selmiss_dropped");
+                        // 右端主键选择器 miss = 零匹配元素 = 目标已移除的 void 写
+                        continue;
+                    }
                     return None;
                 };
                 if is_style_or_meta(doc, nid)
@@ -3236,6 +3254,11 @@ fn collect_handle_view_changes(
             } => {
                 let Some(nid) = super::find_by_selector(doc, parent_selector) else {
                     crate::rect_bridge::rect_timing::count("ens_full/collect_none_selmiss");
+                    if selmiss_droppable(parent_selector) {
+                        crate::rect_bridge::rect_timing::count("ens_full/selmiss_dropped");
+                        // 右端主键选择器 miss = 零匹配元素 = 目标已移除的 void 写
+                        continue;
+                    }
                     return None;
                 };
                 if is_style_or_meta(doc, nid)
@@ -3305,6 +3328,11 @@ fn collect_handle_view_changes(
             } => {
                 let Some(nid) = super::find_by_selector(doc, selector) else {
                     crate::rect_bridge::rect_timing::count("ens_full/collect_none_selmiss");
+                    if selmiss_droppable(selector) {
+                        crate::rect_bridge::rect_timing::count("ens_full/selmiss_dropped");
+                        // 右端主键选择器 miss = 零匹配元素 = 目标已移除的 void 写
+                        continue;
+                    }
                     return None;
                 };
                 if is_style_or_meta(doc, nid)
@@ -3350,6 +3378,11 @@ fn collect_handle_view_changes(
             } => {
                 let Some(p) = super::find_by_selector(doc, parent_selector) else {
                     crate::rect_bridge::rect_timing::count("ens_full/collect_none_selmiss");
+                    if selmiss_droppable(parent_selector) {
+                        crate::rect_bridge::rect_timing::count("ens_full/selmiss_dropped");
+                        // 右端主键选择器 miss = 零匹配元素 = 目标已移除的 void 写
+                        continue;
+                    }
                     return None;
                 };
                 if is_style_or_meta(doc, p)
@@ -3384,6 +3417,11 @@ fn collect_handle_view_changes(
             } => {
                 let Some(p) = super::find_by_selector(doc, parent_selector) else {
                     crate::rect_bridge::rect_timing::count("ens_full/collect_none_selmiss");
+                    if selmiss_droppable(parent_selector) {
+                        crate::rect_bridge::rect_timing::count("ens_full/selmiss_dropped");
+                        // 右端主键选择器 miss = 零匹配元素 = 目标已移除的 void 写
+                        continue;
+                    }
                     return None;
                 };
                 if is_style_or_meta(doc, p)
@@ -3449,6 +3487,11 @@ fn collect_handle_view_changes(
             } => {
                 let Some(p) = super::find_by_selector(doc, parent_selector) else {
                     crate::rect_bridge::rect_timing::count("ens_full/collect_none_selmiss");
+                    if selmiss_droppable(parent_selector) {
+                        crate::rect_bridge::rect_timing::count("ens_full/selmiss_dropped");
+                        // 右端主键选择器 miss = 零匹配元素 = 目标已移除的 void 写
+                        continue;
+                    }
                     return None;
                 };
                 if is_style_or_meta(doc, p)
@@ -3656,6 +3699,11 @@ fn collect_handle_view_changes(
             DomMutation::Remove { selector } => {
                 let Some(t) = super::find_by_selector(doc, selector) else {
                     crate::rect_bridge::rect_timing::count("ens_full/collect_none_selmiss");
+                    if selmiss_droppable(selector) {
+                        crate::rect_bridge::rect_timing::count("ens_full/selmiss_dropped");
+                        // 右端主键选择器 miss = 零匹配元素 = 目标已移除的 void 写
+                        continue;
+                    }
                     return None;
                 };
                 let Some(p) = doc.parent_node(t) else {
@@ -4040,9 +4088,45 @@ fn _hv_apply_drain_slice(
     if slice.is_empty() {
         return Some(());
     }
-    let plan = collect_handle_view_changes(doc, slice, nodes, sheets)?;
+    // 刀 9c 归因：apply 失败位点二分（sync_none_6_q/8_q 的真实原因）——collect 的
+    // 选择器 miss（视图 doc 无该身份）vs finalize 的收口失败
+    let Some(plan) = collect_handle_view_changes(doc, slice, nodes, sheets) else {
+        crate::rect_bridge::rect_timing::count("ens_full/apply_collect_none");
+        // 刀 9c 深挖：dump 失败批次的 selector 型 mutation（身份漂移模式分析；
+        // 冷路径仅失败时执行，ZW_INNERTEXT_STAGE_MS 门控 + stderr 透传可见）
+        if std::env::var("ZW_INNERTEXT_STAGE_MS").is_ok() {
+            for m in slice {
+                let selector = match m {
+                    DomMutation::SetAttr { selector, .. }
+                    | DomMutation::RemoveAttr { selector, .. }
+                    | DomMutation::SetStyle { selector, .. }
+                    | DomMutation::RemoveStyle { selector, .. }
+                    | DomMutation::SetText { selector, .. }
+                    | DomMutation::SetChildText {
+                        parent_selector: selector,
+                        ..
+                    }
+                    | DomMutation::InsertAdjacentText { selector, .. } => Some(selector),
+                    _ => None,
+                };
+                if let Some(sel) = selector {
+                    eprintln!("[apply-selmiss] {sel}");
+                    if let Ok(path) = std::env::var("ZW_INNERTEXT_STAGE_FILE")
+                        && let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path)
+                    {
+                        use std::io::Write;
+                        let _ = writeln!(f, "[apply-selmiss] {sel}");
+                    }
+                }
+            }
+        }
+        return None;
+    };
     super::apply_dom_mutations_view(doc, slice, nodes, None);
-    let (changed, removed) = finalize_handle_view_changes(doc, nodes, sheets, plan)?;
+    let Some((changed, removed)) = finalize_handle_view_changes(doc, nodes, sheets, plan) else {
+        crate::rect_bridge::rect_timing::count("ens_full/apply_finalize_none");
+        return None;
+    };
     changed_acc.extend(changed);
     removed_acc.extend(removed);
     Some(())
@@ -4052,10 +4136,10 @@ fn _hv_apply_drain_slice(
 /// 再重放当前 drain 代 pending 队列 `[0..style_version)`；全部批次经增量收集/收口，
 /// 任一记录断链、批次含不支持变体或样式面写回返回 `None` 走全量重建兜底。
 ///
-/// 记录只在全链（含 pending） replay 成功后才从队列消费：旧实现在校验/apply 前
-/// drain+clear，任一失败（如 `prev_v` 跨代竞态或批次含不支持变体）会连带丢掉并发
-/// 新发布的后续记录，下一次换代只能再次全量 parse+cascade。失败时原样保留队列，
-/// 由容量上限与 `clear_generation_cache` 兜底；成功时仅消费本次已重放的连续前缀。
+/// 记录**不消费**（刀 9c）：失败时原样保留队列由容量上限与 `clear_generation_cache`
+/// 兜底；成功后也保留——rect/gCS 两通道共享队列，先到通道的消费会偷走后到通道的
+/// 续链起点（sync_none_2_ret/7_ret 链断实测）。陈旧记录无害：rposition 最新匹配 +
+/// 容量淘汰 + 文档代际清理。
 fn sync_handle_view_drain(
     old_html: &str,
     prev_v: usize,
@@ -4122,18 +4206,12 @@ fn sync_handle_view_drain(
     let changed = _hv_prune_changed(doc, changed);
     removed.sort_unstable();
     removed.dedup();
-    // 全链成功后才消费：移除衔接链末批及其之前的记录（含陈旧前缀），保留并发新发布
-    // 的后续批；若链末批已被容量淘汰或清理，则按指针移除链内记录兜底。
-    if let Ok(mut records) = HANDLE_DRAIN_RECORDS.lock()
-        && let Some(last) = chain.last()
-    {
-        match records.iter().position(|r| Arc::ptr_eq(r, last)) {
-            Some(pos) => {
-                records.drain(..=pos);
-            }
-            None => records.retain(|r| !chain.iter().any(|c| Arc::ptr_eq(c, r))),
-        }
-    }
+    // 刀 9c（t-g2b impl-010）：不再消费记录（旧实现 drain(..=pos) 移除链内记录）
+    // ——rect/gCS 两通道共享本队列，先到通道的消费会偷走后到通道的续链起点
+    //（sync_none_2_ret/7_ret 链断实测）。陈旧记录无害化已由三重机制保证：
+    // rposition 最新匹配（跨 epoch 重复快照取最新）+ 容量 256 淘汰 +
+    // clear_generation_cache 文档代际清理。内存增量 = mutation 批 Vec（快照串
+    // Arc 共享），有界。
     Some((changed, removed))
 }
 

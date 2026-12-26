@@ -601,7 +601,18 @@ fn cascade_impl<'a>(
             }
             continue;
         }
-        let canonical = canonical_property_name(decl.property);
+        // 逻辑尺寸延迟臂（默认关闭全局延迟时仅放开 block-size 全值 + inline-size
+        // 百分比）：垂直书写上下文的 block-size 在旧 canonical 化下错落 height 槽
+        // （scroll(y) inline-content block-size:5px/height 与 inline-size:100% 同槽
+        // 竞争）；继承延迟臂再按父级定尺寸门决定是否按交换帧定轴，正交根 fit-content
+        // 仍走旧 htb 槽约定，避免 css-sizing orthogonal 回归。
+        let logical_size_candidate = matches!(decl.property, "block-size" | "inline-size")
+            && (decl.property == "block-size" || decl.value.contains('%'));
+        let canonical = if logical_size_candidate {
+            decl.property
+        } else {
+            canonical_property_name(decl.property)
+        };
         // R3798：legacy `-webkit-box` **水平语义**映射（无 vertical orient 上下文）——
         // ① display 声明改写为真实 flex 值（-webkit-box→flex、-webkit-inline-box→inline-flex）
         //   作同 order 虚拟声明（同槽更高优先级作者显式 display 照常胜出，R3791 同款）；
