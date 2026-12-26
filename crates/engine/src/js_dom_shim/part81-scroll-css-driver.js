@@ -250,6 +250,7 @@
       var durs = (_wasAutoResume && state && state.baseDurs)
         ? state.baseDurs.slice() : _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-duration'));
       var dirs = _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-direction'));
+      var eases = _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-timing-function'));
       var iters = _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-iteration-count'));
       var rangeSs = _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-range-start'));
       var rangeEs = _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-range-end'));
@@ -468,6 +469,16 @@
             var _iterAt = activeTimeMs / effDurMs;
             var _iterNear = Math.abs(_iterAt - Math.round(_iterAt)) * effDurMs;
             if (Math.round(_iterAt) > 0 && _iterNear < 1e-6) activeTimeMs += _epsMs;
+            else if (activeTimeMs > _ZW_DRV_EPS_MS * 2) {
+              var _easeTok = String(_zwDrvPick(eases, i, 'ease')).trim().toLowerCase();
+              if (!/^(steps\(|step-start|step-end)/.test(_easeTok)) activeTimeMs -= _ZW_DRV_EPS_MS;
+            }
+          } else if (activeTimeMs > _ZW_DRV_EPS_MS * 2 && activeTimeMs < activeDurMs - 1e-9) {
+            // 非 steps 缓动：f64 二进制时间表示可能略高于整数像素对应进度
+            // （如 0.2s 表示 > 精确 200ms），布局 1/64px ceil 会多出 0.015625px；
+            // 减 0.0001ms 使整像素值落在网格内且不改变 z-index 等舍入结果。
+            var _easeTok2 = String(_zwDrvPick(eases, i, 'ease')).trim().toLowerCase();
+            if (!/^(steps\(|step-start|step-end)/.test(_easeTok2)) activeTimeMs -= _ZW_DRV_EPS_MS;
           }
           if (Math.abs(activeTimeMs - activeDurMs) <= 1e-9) {
             var _endFill = String(outFill[i] || baseFill || 'none').toLowerCase();
