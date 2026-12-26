@@ -30067,6 +30067,23 @@
       }
     });
   }
+  globalThis.__zwCssAnimApiTimelineOverride = function (sel, handle, idx) {
+    try {
+      var k = (typeof _elKey === 'function') ? _elKey(sel, handle) : null;
+      var slots = (k && _zwCssAnimSlots[k]) || null;
+      if (!slots) return undefined;
+      for (var i = 0; i < slots.length; i++) {
+        var sl = slots[i];
+        if (!sl || sl.canceled || sl.idx !== idx || !sl.anim) continue;
+        if (!sl._zwTlOverrideSet) return undefined;
+        var v = sl._zwTlOverride;
+        if (_zwCssAnimTlProgress(v)) return { mode: 'timeline', tl: v };
+        var fp = Number(sl._zwTlOverrideFrozenP);
+        return { mode: 'frozen', p: isFinite(fp) ? fp : 0 };
+      }
+    } catch (_eApiTlOvr) {}
+    return undefined;
+  };
   globalThis.__zwCssAnimRangeFor = function (sel, handle, idx, which) {
     try {
       var k = (typeof _elKey === 'function') ? _elKey(sel, handle) : null;
@@ -31232,6 +31249,27 @@
             },
             set: function (v) {
               slot.api = true;
+              slot._zwTlOverrideSet = true;
+              slot._zwTlOverride = (v === undefined) ? null : v;
+              // 冻结当前（旧时间线）范围归一进度，供 API timeline 切到
+              // DocumentTimeline/null 后维持当前时间（css-animations-2 /
+              // web-animations-1 timeline setter 行为）。
+              var _fpTl = 0;
+              try {
+                var _oldTl = this._timeline;
+                if (_zwCssAnimTlProgress(_oldTl)) {
+                  var _oT = _zwCssAnimTlPct(_oldTl);
+                  if (_oT != null) {
+                    var _org = _zwCssAnimRangeCoords(this);
+                    if (_org && isFinite(_org.span) && Math.abs(_org.span) > 1e-9) {
+                      _fpTl = (_oT - _org.start) / _org.span;
+                      if (_fpTl < 0) _fpTl = 0;
+                      if (_fpTl > 1) _fpTl = 1;
+                    }
+                  }
+                }
+              } catch (_eTlOvrP) {}
+              slot._zwTlOverrideFrozenP = _fpTl;
               var nSt = (typeof _perfNow === 'function') ? _perfNow() : 0;
               _zwCssAnimArmPhase(slot, nSt);
               this._timeline = v;
@@ -31271,7 +31309,7 @@
           try { anim._effect._keyframes = frames; } catch (_eFk) {}
           var atSpecU = pick(ats, i3, 'auto');
           var _namedNow = /^--/.test(String(atSpecU || '').trim());
-          if (atSpecU !== slot._zwAtSpec || _namedNow) {
+          if (!slot._zwTlOverrideSet && (atSpecU !== slot._zwAtSpec || _namedNow)) {
             var rtlU;
             if (typeof globalThis.__zwCssAnimTimelineFor === 'function') {
               try { rtlU = globalThis.__zwCssAnimTimelineFor(targetWrap, atSpecU, i3); } catch (_eAtU) {}
@@ -31784,6 +31822,7 @@
     });
     function _zwJsaRelevant(a) {
       if (!a || a.playState === 'idle') return false;
+      if (a._zwTlSec && _zwCssAnimTlProgress(a._timeline)) return true;
       if (a._zwReplaced) return false;
       var eff = a._effect, timing = eff && eff._timing;
       if (!timing) return true;
@@ -31886,12 +31925,30 @@
       }
       var seen = [], out = [];
       for (var ki = 0; ki < items.length; ki++) {
+        items[ki].cssNames = {};
         var arr = _elementAnimations[items[ki].key] || [];
         for (var ai = 0; ai < arr.length; ai++) {
           var a = arr[ai];
           if (!a || seen.indexOf(a) >= 0) continue;
           seen.push(a);
           if (_zwJsaRelevant(a)) out.push(a);
+        }
+        // subtree=true：收集元素自身 CSS 动画并记录动画名，后续伪元素遍历
+        // 过滤引擎伪样式回落产生的同名副本（无伪规则时 computed 回落本体）。
+        if (opts.subtree === true && typeof _zwCssAnimationsForElement === 'function'
+            && (items[ki].sel != null || items[ki].hnd != null)) {
+          try {
+            var ca = _zwCssAnimationsForElement(items[ki].sel, items[ki].hnd, null) || [];
+            for (var cai = 0; cai < ca.length; cai++) {
+              var cA = ca[cai];
+              if (!cA || seen.indexOf(cA) >= 0) continue;
+              seen.push(cA);
+              var cnm = '';
+              try { cnm = String(cA.animationName || ''); } catch (_eCnm) {}
+              if (cnm) items[ki].cssNames[cnm] = true;
+              if (_zwJsaRelevant(cA)) out.push(cA);
+            }
+          } catch (_eSubCss) {}
         }
       }
       if (opts.subtree === true && typeof _zwCssAnimationsForElement === 'function') {
@@ -31901,7 +31958,13 @@
             try {
               var pa = _zwCssAnimationsForElement(items[pi].sel, items[pi].hnd, pseudoNames[pj]) || [];
               for (var pk = 0; pk < pa.length; pk++) {
-                if (seen.indexOf(pa[pk]) < 0) { seen.push(pa[pk]); out.push(pa[pk]); }
+                var pA = pa[pk];
+                if (!pA || seen.indexOf(pA) >= 0) continue;
+                var pnm = '';
+                try { pnm = String(pA.animationName || ''); } catch (_ePnm) {}
+                if (pnm && items[pi].cssNames && items[pi].cssNames[pnm]) continue;
+                seen.push(pA);
+                out.push(pA);
               }
             } catch (_ePa) {}
           }

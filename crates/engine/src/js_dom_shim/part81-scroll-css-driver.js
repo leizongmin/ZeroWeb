@@ -217,32 +217,49 @@
         if (zeroDur) zeroDurMap[i] = true;
         if (autoDur || zeroDur) needDur = true;
         outDur.push(autoDur ? '1s' : (zeroDur ? '1ms' : durTok));
-        if (!spec || spec === 'auto') {
+        var _apiTlInfo = undefined;
+        try {
+          if (typeof globalThis.__zwCssAnimApiTimelineOverride === 'function') {
+            _apiTlInfo = globalThis.__zwCssAnimApiTimelineOverride(sel, handle, i);
+          }
+        } catch (_eDrvApiTl) { _apiTlInfo = undefined; }
+        if (!_apiTlInfo && (!spec || spec === 'auto')) {
           outD.push(origDelay);
           outP.push(origPlay);
           continue;
         }
-        if (spec === 'none') {
-          outD.push('0s');
+        if (!_apiTlInfo && spec === 'none') {
+          // animation-timeline:none = 动画无关联时间线、不产生效果（不能按
+          // 0s 起点应用首帧；fill 一并压成 none 防 backwards 端点生效）。
+          outD.push('100000s');
           outP.push('paused');
+          outFill[i] = 'none';
+          anyFillOvr = true;
           continue;
         }
-        var tl = _zwDrvTimeline(elt, spec, i);
-        if (!tl) {
+        var tl = null;
+        if (_apiTlInfo && _apiTlInfo.mode === 'timeline') tl = _apiTlInfo.tl;
+        else if (!_apiTlInfo) tl = _zwDrvTimeline(elt, spec, i);
+        if (!tl && !(_apiTlInfo && _apiTlInfo.mode === 'frozen')) {
           outD.push('100000s');
           outP.push('paused');
           continue;
         }
         var pct = null;
         try {
-          var ct = tl.currentTime;
-          if (ct != null) {
-            if (typeof ct === 'object' && ct.value != null) pct = Number(ct.value);
-            else pct = parseFloat(String(ct));
+          if (tl) {
+            var ct = tl.currentTime;
+            if (ct != null) {
+              if (typeof ct === 'object' && ct.value != null) pct = Number(ct.value);
+              else pct = parseFloat(String(ct));
+            }
           }
         } catch (_eDrvCt) { pct = null; }
         var p = -0.001;
-        if (pct != null && isFinite(pct) && geom && typeof geom.animRange === 'function') {
+        if (_apiTlInfo && _apiTlInfo.mode === 'frozen') {
+          p = Number(_apiTlInfo.p);
+          if (!isFinite(p)) p = 0;
+        } else if (pct != null && isFinite(pct) && geom && typeof geom.animRange === 'function') {
           var vp = 0;
           try {
             if (geom.viewLayout && typeof globalThis.ViewTimeline === 'function' && tl instanceof globalThis.ViewTimeline) {
@@ -330,9 +347,17 @@
           var localMs = p * totalMs;
           activeTimeMs = localMs - delayMs;
           // 内部活动期加 epsilon 使精确迭代边界归入下一迭代 0%；活动期末
-          // （p==1）保持原值，fill:none 的端点仍取末帧（WPT view-timeline）。
+          // （p==1）保持精确时长并在无 forwards/both 时临时补 forwards，
+          // 使 fill:none 端点仍取末帧（引擎时间精度约 0.1ms，微小 epsilon
+          // 会被舍入成 after 相位；p>1 不补 fill、保持无效果）。
           if (activeTimeMs >= 0 && activeTimeMs < activeDurMs - 1e-9) activeTimeMs += _ZW_DRV_EPS_MS;
-          else if (Math.abs(activeTimeMs - activeDurMs) <= 1e-9) activeTimeMs -= _ZW_DRV_EPS_MS;
+          else if (Math.abs(activeTimeMs - activeDurMs) <= 1e-9) {
+            var _endFill = String(outFill[i] || baseFill || 'none').toLowerCase();
+            if (_endFill.indexOf('forwards') < 0 && _endFill.indexOf('both') < 0) {
+              outFill[i] = 'forwards';
+              anyFillOvr = true;
+            }
+          }
         }
         outD.push(_zwDrvFormatSec(-activeTimeMs));
         outP.push('paused');

@@ -1244,8 +1244,11 @@
   function _zwCssTrigNthListValue(v, idx, dflt) {
     if (!v) return dflt;
     var parts = String(v).split(',');
-    if (idx >= 0 && idx < parts.length) {
-      var s = parts[idx].trim();
+    if (parts.length) {
+      // 列表属性值不足时按 CSS 列表语义复用最后一个值（view-timeline-axis/
+      // inset 单值配多名字，WPT view-timeline-used-values）。
+      var use = (idx >= 0 && idx < parts.length) ? idx : (parts.length - 1);
+      var s = parts[use].trim();
       if (s) return s;
     }
     return dflt;
@@ -1732,6 +1735,23 @@
     if (mode === 'root') return rootScr;
     if (mode === 'self') return el;
     var p = el.parentElement || el.parentNode || null;
+    // absolute 元素由最近定位祖先（无则初始包含块/根滚动元素）决定哪个滚动
+    // 容器实际滚动它；static 滚动祖先不因包含该元素就成为 scroll(nearest) 源。
+    if (mode !== 'none') {
+      var epos = '';
+      try { epos = String(_zwCssTrigComputedDecl(el, 'position') || 'static').trim().toLowerCase(); } catch (_eAbsPos) {}
+      if (epos === 'absolute') {
+        var cb = null, q = el.parentElement || null, gcb = 0;
+        while (q && q.nodeType === 1 && gcb++ < 256) {
+          var qpos = '';
+          try { qpos = String(_zwCssTrigComputedDecl(q, 'position') || 'static').trim().toLowerCase(); } catch (_eQp) {}
+          if (qpos && qpos !== 'static') { cb = q; break; }
+          q = q.parentElement || q.parentNode || null;
+        }
+        if (!cb) return rootScr;
+        p = cb;
+      }
+    }
     var guard = 0;
     while (p && p.nodeType === 1 && guard++ < 128) {
       try {

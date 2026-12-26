@@ -249,7 +249,9 @@
     if (!(ch > 0)) ch = Math.max(0, r.height - bt - bb);
     var maxRight = r.left + bl + cw, maxBottom = r.top + bt + ch;
     var minLeft = maxRight, minTop = maxBottom;
-    function walk(node, depth) {
+    var rootPos50 = '';
+    try { rootPos50 = String(_cs(el, 'position') || 'static').toLowerCase(); } catch (_eRp50) {}
+    function walk(node, depth, hasPosAnc) {
       if (depth > 16 || !node) return;
       var kids = null;
       try { kids = node.children; } catch (_eK) {}
@@ -260,6 +262,10 @@
         var c = null;
         try { c = kids[i]; } catch (_eCi) {}
         if (!c) continue;
+        var cpos50 = 'static';
+        try { cpos50 = String(_cs(c, 'position') || 'static').toLowerCase(); } catch (_eCp50) {}
+        var out50 = (cpos50 === 'absolute' || cpos50 === 'fixed');
+        if (out50 && (cpos50 === 'fixed' || !hasPosAnc)) continue;
         var cr = null;
         try { cr = c.getBoundingClientRect(); } catch (_eCr) {}
         if (cr) {
@@ -274,10 +280,10 @@
             if (cr.top < minTop) minTop = cr.top;
           }
         }
-        walk(c, depth + 1);
+        walk(c, depth + 1, hasPosAnc || (cpos50 !== 'static' && cpos50 !== ''));
       }
     }
-    walk(el, 0);
+    walk(el, 0, rootPos50 !== '' && rootPos50 !== 'static');
     var sw = Math.max(cw, maxRight - (r.left + bl), (r.left + bl + cw) - minLeft, r.width);
     var sh = Math.max(ch, maxBottom - (r.top + bt), (r.top + bt + ch) - minTop, r.height);
     try {

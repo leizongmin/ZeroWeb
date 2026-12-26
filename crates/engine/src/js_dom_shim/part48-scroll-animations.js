@@ -158,7 +158,9 @@
     if (!(clientH > 0)) clientH = r.height - _borderPx(el, 'top') - _borderPx(el, 'bottom');
     var maxRight = r.left + _borderPx(el, 'left') + clientW;
     var maxBottom = r.top + _borderPx(el, 'top') + clientH;
-    function walk(node, depth) {
+    var rootPos = '';
+    try { rootPos = (_computed(el, 'position') || 'static').toLowerCase(); } catch (_eRp) {}
+    function walk(node, depth, hasPosAnc) {
       if (depth > 16 || !node) return;
       var kids = null;
       try { kids = node.children; } catch (_eCh) {}
@@ -169,6 +171,12 @@
         var c = null;
         try { c = kids[i]; } catch (_eK) {}
         if (!c) continue;
+        var cpos = 'static';
+        try { cpos = (_computed(c, 'position') || 'static').toLowerCase(); } catch (_eCp) {}
+        var outOfFlow = (cpos === 'absolute' || cpos === 'fixed');
+        // fixed 不参与任意元素滚动溢出；absolute 仅在滚动元素自身/链上存在
+        // 定位包含块时计入滚动溢出（否则其包含块在滚动元素外）。
+        if (outOfFlow && (cpos === 'fixed' || !hasPosAnc)) continue;
         var cr = null;
         try { cr = c.getBoundingClientRect(); } catch (_eCr) {}
         if (cr) {
@@ -183,10 +191,10 @@
             if (bot > maxBottom) maxBottom = bot;
           }
         }
-        walk(c, depth + 1);
+        walk(c, depth + 1, hasPosAnc || (cpos !== 'static' && cpos !== ''));
       }
     }
-    walk(el, 0);
+    walk(el, 0, rootPos !== '' && rootPos !== 'static');
     var padLeft = _borderPx(el, 'left'), padTop = _borderPx(el, 'top');
     var sw = Math.max(clientW, maxRight - (r.left + padLeft));
     var sh = Math.max(clientH, maxBottom - (r.top + padTop));
