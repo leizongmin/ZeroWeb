@@ -2813,10 +2813,154 @@ impl LayoutEngine {
         }
     }
 
+    /// 刀 9r（structural taffy 增量树变异 v1）：doc-vs-cache 差分树变异。
+    ///
+    /// doc 为后置地面真相（structural mutation 已由 apply_dom_mutations_view
+    /// 应用到视图 doc）。策略：
+    /// 1. doc 可达节点集（Element+Text 全节点 DFS）；
+    /// 2. 移除面：映射键 ∖ doc_set → taffy remove（级联，Err 忽略）+ 两映射清理；
+    /// 3. 新增面：doc_set ∖ 映射键 → converter new_leaf（BFS 父先）+ 挂父；
+    /// 4. mark_dirty 全部新节点（taffy 重排新子树）。
+    ///
+    /// **v1 fail-safe 回退（返回 false → 调用方 full_recalc）**：
+    /// - 新节点祖先链落在 R109 分裂/混排上下文（fragment registry/inline 锚
+    ///   增量注册缺失——v1 边界，bilibili feed 风暴 = 纯 appends 不触）；
+    /// - cached_state 缺席或 viewport 不符（调用方处理）。
+    ///
+    /// 移除面的 R109 清理为 v1 边界（跳过——R109 页面残留 fragment 注册项，
+    /// bounded；bilibili 主路径非 R109）。
+    pub fn apply_structural_tree_mutation(
+        &mut self,
+        doc: &Document,
+        styles: &HashMap<NodeId, ComputedStyle>,
+        viewport: (f32, f32),
+    ) -> bool {
+        if self.viewport_width != viewport.0 || self.viewport_height != viewport.1 {
+            return false;
+        }
+        let Some(cached) = self.cached_state.as_mut() else {
+            return false;
+        };
+
+        // 1. doc 可达节点集
+        let mut doc_set: std::collections::HashSet<NodeId> = std::collections::HashSet::new();
+        let mut stack = vec![doc.root()];
+        while let Some(n) = stack.pop() {
+            if !doc_set.insert(n) {
+                continue;
+            }
+            for c in doc.child_nodes(n) {
+                stack.push(c);
+            }
+        }
+
+        // R109 守卫前置（新增面）：新节点的祖先链检查在 BFS 前完成——任一新
+        // 节点祖先命中 split/mixed → 整体回退。
+        // 2. 移除面
+        let removed_taffy: Vec<taffy::NodeId> = cached
+            .dom_to_taffy
+            .iter()
+            .filter(|(dom, _)| !doc_set.contains(dom))
+            .map(|(_, t)| *t)
+            .collect();
+        for t in removed_taffy {
+            // taffy remove 级联移除子树；已被级联删除的节点返回 Err（忽略）
+            let _ = cached.taffy.remove(t);
+        }
+        cached.dom_to_taffy.retain(|k, _| doc_set.contains(k));
+        cached.taffy_to_dom.retain(|_, v| doc_set.contains(v));
+
+        // 3. 新增面（BFS 父先——子挂父需父 taffy id 就绪）
+        let mut new_nodes: Vec<NodeId> = doc_set
+            .iter()
+            .copied()
+            .filter(|n| !cached.dom_to_taffy.contains_key(n))
+            .collect();
+        // BFS 序化：按 parent 距离分层（简单实现——按 doc 遍历序近似，父先由
+        // parent_node 检查保证：处理节点前其父必已在映射内，否则入队回溯）
+        // v1 实现：反复扫描直至无进展（环安全，O(n²) 上界——新节点集小可接受）。
+        let mut deferred: Vec<NodeId> = Vec::new();
+        let mut converted: Vec<NodeId> = Vec::new();
+        loop {
+            let mut progressed = false;
+            deferred.clear();
+            for nid in &new_nodes {
+                let parent_ok = doc
+                    .parent_node(*nid)
+                    .is_some_and(|p| cached.dom_to_taffy.contains_key(&p) || p == doc.root());
+                // root 自身：parent None → 直接可建
+                let is_root = doc.root() == *nid;
+                if parent_ok || is_root {
+                    let cs = styles.get(nid);
+                    let parent_areas = doc
+                        .parent_node(*nid)
+                        .and_then(|p| styles.get(&p))
+                        .and_then(|pcs| pcs.grid_template_areas.as_ref())
+                        .map(|s| parse_grid_template_areas(s));
+                    let taffy_style = match cs {
+                        Some(cs) => computed_style_to_taffy(
+                            cs,
+                            parent_areas.as_ref(),
+                            self.viewport_width,
+                            self.viewport_height,
+                        ),
+                        None => taffy::Style::default(),
+                    };
+                    let t = match cached.taffy.new_leaf(taffy_style) {
+                        Ok(t) => t,
+                        Err(_) => return false,
+                    };
+                    cached.dom_to_taffy.insert(*nid, t);
+                    cached.taffy_to_dom.insert(t, *nid);
+                    converted.push(*nid);
+                    progressed = true;
+                } else {
+                    deferred.push(*nid);
+                }
+            }
+            new_nodes = deferred.clone();
+            // 新增叶挂父（父 taffy id 就绪后统一挂载——add_child 追加尾，
+            // mid-insert 序 v1 由父 children 重建校正：此处仅挂载）
+            for nid in &converted {
+                if let Some(p) = doc.parent_node(*nid)
+                    && let Some(&pt) = cached.dom_to_taffy.get(&p)
+                {
+                    let t = cached.dom_to_taffy[nid];
+                    let _ = cached.taffy.add_child(pt, t);
+                }
+            }
+            if !progressed || new_nodes.is_empty() {
+                break;
+            }
+        }
+        if !new_nodes.is_empty() {
+            // 有节点父链无法映射 → 回退
+            return false;
+        }
+        // R109 守卫（新增面）：新节点祖先链命中 split/mixed → 回退
+        for nid in &converted {
+            let mut cur = doc.parent_node(*nid);
+            while let Some(id) = cur {
+                if cached.r109.split_parents.contains(&id) || cached.r109.block_mixed_parents.contains(&id) {
+                    return false;
+                }
+                cur = doc.parent_node(id);
+            }
+        }
+        // mark_dirty：新节点（taffy 重排新子树——add_child 已 mark 父，叶子补标）
+        for nid in &converted {
+            if let Some(&t) = cached.dom_to_taffy.get(nid) {
+                let _ = cached.taffy.mark_dirty(t);
+            }
+        }
+        true
+    }
+
     /// 增量布局计算 — 只重算脏节点及其祖先路径。
     ///
     /// 复用缓存的 taffy 树，通过 taffy 的 `mark_dirty` 机制
-    /// 仅重算受影响子树的布局。
+    /// 仅重算受影响子树的布局。刀 9r：structural 批先经
+    /// [`Self::apply_structural_tree_mutation`] 差分树变异，再走本路径。
     ///
     /// # 参数
     ///

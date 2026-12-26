@@ -4692,7 +4692,13 @@ fn compute_bridge_layout(
             let mut tracker = zero_layout_engine::LayoutDirtyTracker::new();
             let (ids, structural) = sync_dirty.unwrap_or_default();
             if structural {
-                tracker.mark_full_recalc();
+                // 刀 9r：structural 批 → 差分树变异（doc-vs-cache）。变异成功 =
+                // taffy 树已跟上 doc 结构 → 仅 mark 风格变更节点走增量；变异回退
+                //（R109/viewport 面）→ full_recalc 走全量兜底。
+                let mutated = engine.apply_structural_tree_mutation(doc, styles, viewport);
+                if !mutated {
+                    tracker.mark_full_recalc();
+                }
             }
             for v in &ids {
                 tracker.mark_dirty(zero_dom::NodeId::from_ffi(*v));
