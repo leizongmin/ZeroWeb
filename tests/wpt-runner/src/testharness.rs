@@ -10648,7 +10648,6 @@ fn route_secfeat_scope_worker(
     clean: &str,
 ) -> Result<String, String> {
     let query = src.split('?').nth(1).unwrap_or("");
-    let worker_type = wpt_query_value(query, "type").unwrap_or_else(|| "classic".to_string());
     // origin 取页面锚（shim Worker 传原始构造参——invokeFromWorker 相对路径
     // origin-absolute 形无 host；worker.py 请求本身与页同源，上游 request.url_parts
     // = 页 origin 同口。`data:` wrapper 等非 http 页锚回落 case_page_url——
@@ -10658,6 +10657,29 @@ fn route_secfeat_scope_worker(
     } else {
         ctx.case_page_url
     };
+    secfeat_scope_worker_body(&ctx.root, origin_base, query, clean)
+}
+
+/// scope/worker.py 模板体共享构建——script fetcher 臂 [`route_secfeat_scope_worker`]
+/// 与 fetch 桥臂（security_features.rs scope/worker.py 分流，刀mx-wdata）双通道
+/// 共用。刀mx-wdata（wptfyi-network DC-2 data-worker 通道）：invokeFromWorker
+/// data: wrapper 页侧 `fetch(workerUrl)`→`r.text()`→`btoa`→`data:` worker
+/// （common.sub.js），此前 fetch 桥无 scope/worker.py 路由落静态兜底 python 源
+/// → worker 体解析错（plain Event error，无 message/file/line）→ 判据全臂
+/// blocked（allowed 面全 F、blocked 面平凡 P——zzprobe-mxdata11 d0 定谳）。
+/// origin_base 取请求 URL（上游 request.url_parts 同口——worker.py 请求本身与
+/// 页同源；script 通道传页锚）；deliveries 校验与 import 行分型同上游
+/// scope/worker.py 1:1（meta→error 串、referrerPolicy/mixedContent/upgrade
+/// 放行、余 key/deliveryType → error 串）。附加响应头（Referrer-Policy/CSP）
+/// script fetcher 契约缺席维持不交付——data: wrapper 语义即继承创建者容器。
+/// https://w3c.github.io/webappsec-referrer-policy/#guidance-for-workers
+pub(crate) fn secfeat_scope_worker_body(
+    root: &std::path::Path,
+    origin_base: &str,
+    query: &str,
+    clean: &str,
+) -> Result<String, String> {
+    let worker_type = wpt_query_value(query, "type").unwrap_or_else(|| "classic".to_string());
     let origin = match origin_base.split_once("://") {
         Some((scheme, rest)) => {
             let auth = rest.split(['/', '?', '#']).next().unwrap_or("");
@@ -10699,9 +10721,7 @@ fn route_secfeat_scope_worker(
             }
         }
     }
-    let template_path = ctx
-        .root
-        .join("common/security-features/scope/template/worker.js.template");
+    let template_path = root.join("common/security-features/scope/template/worker.js.template");
     let template = std::fs::read_to_string(&template_path)
         .map_err(|e| format!("template read failed: {} ({e})", template_path.display()))?;
     Ok(template

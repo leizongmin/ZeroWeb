@@ -563,6 +563,22 @@ fn respond(
             )
         }
         "script.py" | "worker.py" | "shared-worker.py" => {
+            // 刀mx-wdata：scope/worker.py 分流＝源上下文 worker 模板体（%(import)s/
+            // %(error)s 填充，共享 [`crate::testharness::secfeat_scope_worker_body`]）
+            // ——invokeFromWorker data: wrapper 页侧 fetch(workerUrl) 通道。与
+            // subresource/worker.py（basename 臂，判据 worker 脚本端点）异路径
+            // 同名不互串（scope/document.py 分流先例）；附加响应头按 script
+            // fetcher 契约缺席（臂注见共享 fn）。
+            if clean.ends_with("scope/worker.py") {
+                let body = crate::testharness::secfeat_scope_worker_body(&ctx.root, &req.url, query, clean)?;
+                return respond_payload(
+                    req,
+                    "application/javascript",
+                    "no-cache; must-revalidate",
+                    body.into_bytes(),
+                    Vec::new(),
+                );
+            }
             let template = match file {
                 "script.py" => "script.js.template",
                 "worker.py" => "worker.js.template",
@@ -1029,6 +1045,40 @@ mod tests {
         let clean = path_part.split('?').next().unwrap().to_string();
         let req = get_request(url);
         respond(ctx, &clean, &path_part, &req).expect("respond ok")
+    }
+
+    // 刀mx-wdata：scope/worker.py fetch 桥臂＝源上下文 worker 模板体交付——
+    // invokeFromWorker data: wrapper 页侧 fetch(workerUrl)→btoa→data: worker 通道
+    // （此前静态兜底 python 源＝worker 解析错全臂 blocked）。classic/module 双
+    // import 行分型＋占位符填充＋template 头面。
+    #[test]
+    fn scope_worker_py_arm_serves_filled_template() {
+        let (ctx, _stash) = test_ctx();
+        let resp = hit(
+            &ctx,
+            "https://wpt.test:8444/common/security-features/scope/worker.py?policyDeliveries=%5B%5D",
+        );
+        assert!(
+            resp.body
+                .contains("importScripts(\"https://wpt.test:8444/common/security-features/resources/common.sub.js\");")
+        );
+        assert!(resp.body.contains("onMessageFromParent"));
+        assert!(!resp.body.contains("%(import)s"));
+        assert!(!resp.body.contains("%(error)s"));
+        assert!(
+            resp.headers
+                .iter()
+                .any(|(n, v)| n.eq_ignore_ascii_case("content-type") && v.starts_with("application/javascript"))
+        );
+        let module = hit(
+            &ctx,
+            "https://wpt.test:8444/common/security-features/scope/worker.py?policyDeliveries=%5B%5D&type=module",
+        );
+        assert!(
+            module
+                .body
+                .contains("import \"https://wpt.test:8444/common/security-features/resources/common.sub.js\";")
+        );
     }
 
     // put→purge→take 生命周期：purge 后 take 判 allowed（请求到达判据）。
