@@ -262,8 +262,11 @@ val buildRustNative by tasks.registering(Exec::class) {
 val copyCppShared by tasks.registering {
     group = "build"
     description = "Package the libc++_shared.so required for linking the V8 static library into the APK."
-    // 来源库随 ANDROID_NDK_HOME 变化（与 buildRustNative 的重链条件一致）
+    // 来源库随 ANDROID_NDK_HOME 变化（与 buildRustNative 的重链条件一致）；
+    // ABI 变化（flavor 切换）同样强制重跑——doLast 只写当前 ABI 子目录，
+    // 切 flavor 后输出目录缺另一 ABI 的库，up-to-date 跳过会打出缺 .so 的 APK。
     inputs.property("androidNdkHome", System.getenv("ANDROID_NDK_HOME") ?: "")
+    inputs.property("abis", nativeAbis.joinToString(","))
     outputs.dir(cppSharedJniLibs)
     doLast {
         val destDir = cppSharedJniLibs.get().asFile
