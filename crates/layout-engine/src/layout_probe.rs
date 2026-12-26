@@ -258,7 +258,7 @@ fn fnv1a_str(h: &mut u64, s: &str) {
 
 /// DOM 结构指纹（T105 probe.rs 同法）：迭代 DFS（文档序），元素散列 local name
 /// 与全部属性，文本节点散列内容。返回 (hash, 元素数)。
-fn fingerprint_dom(doc: &Document) -> (u64, u64) {
+pub fn fingerprint_dom(doc: &Document) -> (u64, u64) {
     let mut h: u64 = 0xcbf29ce484222325;
     let mut elems: u64 = 0;
     let mut stack = vec![doc.root()];
