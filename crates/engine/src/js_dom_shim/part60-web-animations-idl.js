@@ -782,7 +782,17 @@
         try {
           if (tripped) {
             var _fwdBeh = String(e.forwardBehavior || '');
-            if (!(e.animation.playState === 'finished' && _fwdBeh.indexOf('replay') < 0 && _fwdBeh.indexOf('repeat') < 0)) {
+            var _curCt = Number(e.animation.currentTime);
+            var _desiredNeg = _fwdBeh.indexOf('backwards') >= 0;
+            var _isFinishedNow = e.animation.playState === 'finished';
+            var _skipFinished = _isFinishedNow && _fwdBeh.indexOf('replay') < 0 && _fwdBeh.indexOf('repeat') < 0
+              && (_desiredNeg ? (_curCt <= 0.01) : (_curCt > 0.01));
+            if (!_skipFinished) {
+              var _curRate = Number(e.animation.playbackRate);
+              var _fwdRate = _desiredNeg ? -1 : 1;
+              if ((_desiredNeg && _curRate >= 0) || (!_desiredNeg && _curRate <= 0)) {
+                try { e.animation.playbackRate = _fwdRate; } catch (_eFwdRate) {}
+              }
               e.zwFinishSettled = false;
               e.animation.play();
               _zwCssTrigSyncEnginePlay(e.animation.__zwTrigEl, false);
@@ -802,6 +812,7 @@
             } catch (_eTtrPause) {}
           } else if (!(e.range && e.range.zwNoTrigger) && String(e.backwardBehavior || '').indexOf('backwards') >= 0) {
             e.animation.playbackRate = -1;
+            e.zwFinishSettled = false;
             e.animation.play();
             _zwCssTrigSyncEnginePlay(e.animation.__zwTrigEl, false);
           }
@@ -814,7 +825,11 @@
           var _trigEff = e.animation.effect;
           var _trigCtTiming = _trigEff && _trigEff.getComputedTiming ? _trigEff.getComputedTiming() : null;
           var _trigEnd = _trigCtTiming ? Number(_trigCtTiming.endTime) : NaN;
-          if (isFinite(_trigCt) && isFinite(_trigEnd) && _trigEnd > 0 && _trigCt >= _trigEnd - 0.01) _trigDone = true;
+          var _trigRate = Number(e.animation.playbackRate);
+          if (isFinite(_trigCt) && isFinite(_trigEnd) && _trigEnd > 0) {
+            if (_trigRate >= 0 && _trigCt >= _trigEnd - 0.01) _trigDone = true;
+            else if (_trigRate < 0 && _trigCt <= 0.01) _trigDone = true;
+          }
         }
         if (!e.zwExtPaused && !e.zwFinishSettled && _trigDone) {
           e.zwFinishSettled = true;
@@ -1304,8 +1319,9 @@
       var anim = animations[i];
       if (!anim) continue;
       try {
-        // CSSAnimation 槽时钟按秒换算而 shim perf 时钟为 ms；触发控制链保持真实 1x。
-        if (Math.abs(Number(anim.playbackRate) - 0.001) > 1e-9) anim.playbackRate = 0.001;
+        // CSSAnimation 槽时钟按秒换算而 shim perf 时钟为 ms；触发控制链对外保持真实 1x。
+        anim.__zwTrigRateScaled = true;
+        if (Math.abs(Number(anim.playbackRate) - 1) > 1e-9) anim.playbackRate = 1;
       } catch (_eCssTrigRate) {}
       var prePaused = false;
       try { prePaused = anim.playState === 'paused'; } catch (_eCssPre) {}

@@ -30540,7 +30540,7 @@
             enumerable: true, configurable: true,
           });
           Object.defineProperty(anim, 'playbackRate', {
-            get: function () { return slot.rate; },
+            get: function () { return this.__zwTrigRateScaled ? slot.rate * 1000 : slot.rate; },
             set: function (v) {
               var nv = Number(v);
               if (nv !== nv) nv = 1;
@@ -30552,7 +30552,8 @@
               var wasFinished = slot.finishedX || (tR && tR.iterV !== Infinity && liveCt >= tR.totalMs);
               slot.anchorCt = liveCt;
               slot.anchorAt = nSr;
-              slot.rate = nv;
+              var _intRate = this.__zwTrigRateScaled ? nv * 0.001 : nv;
+              slot.rate = _intRate;
               this._playbackRate = nv;
               if (wasFinished && nv < 0 && tR) {
                 // finished 域置负：离开 finished 播放态自端点倒放——立即排队
