@@ -1647,7 +1647,7 @@ fn _hv_rebuild_from_base(
         {
             prepopulate_view_handles(&doc, slice, &mut nodes);
         }
-        let plan = collect_handle_view_changes(&doc, slice, &nodes, &sheets)?;
+        let plan = collect_handle_view_changes(&doc, slice, &nodes, &sheets, Some(html))?;
         super::apply_dom_mutations_view(&mut doc, slice, &mut nodes, None);
         let (changed, removed) = finalize_handle_view_changes(&doc, &nodes, &sheets, plan)?;
         for nid in &removed {
@@ -2279,7 +2279,7 @@ fn ensure_handle_view_slot_from(
                     {
                         prepopulate_view_handles(&doc, slice, &mut nodes);
                     }
-                    incremental_plan = collect_handle_view_changes(&doc, slice, &nodes, &sheets);
+                    incremental_plan = collect_handle_view_changes(&doc, slice, &nodes, &sheets, Some(html));
                     super::apply_dom_mutations_view(&mut doc, slice, &mut nodes, None);
                     chained = true;
                 } else {
@@ -2362,7 +2362,9 @@ fn ensure_handle_view_slot_from(
                         if m.len() >= end {
                             let mut chg = Vec::new();
                             let mut rem = Vec::new();
-                            if _hv_apply_drain_slice(pdoc, pnodes, psheets, &m[..end], &mut chg, &mut rem).is_some() {
+                            if _hv_apply_drain_slice(pdoc, pnodes, psheets, &m[..end], &mut chg, &mut rem, html)
+                                .is_some()
+                            {
                                 chg = _hv_prune_changed(pdoc, chg);
                                 rem.sort_unstable();
                                 rem.dedup();
@@ -3193,6 +3195,7 @@ fn collect_handle_view_changes(
     slice: &[DomMutation],
     nodes: &HashMap<String, NodeId>,
     sheets: &[Stylesheet],
+    base_html: Option<&str>,
 ) -> Option<HandleViewChangeSet> {
     // 刀 9e：基线 parse 惰性缓存（selmiss 身份传递用；同串确定性解析 →
     // NodeId 与视图 doc 基节点同址对齐，仅首次 selmiss 回退时付出 parse）
@@ -3201,6 +3204,12 @@ fn collect_handle_view_changes(
     let mut sens_cache: Option<zero_style_system::StructuralMutationSensitivity> = None;
     let mut created_non_elements: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut created_tags: HashMap<String, String> = HashMap::new();
+    // 刀 9e：基线 parse 惰性初始化（首次 selmiss 回退时 parse；同串确定性解析）
+    if base_doc_cache.is_none() {
+        if let Some(bh) = base_html {
+            base_doc_cache = Some(zero_dom::parse_html(bh));
+        }
+    }
     for m in slice {
         match m {
             DomMutation::SetAttr { selector, .. }
@@ -4177,13 +4186,14 @@ fn _hv_apply_drain_slice(
     slice: &[DomMutation],
     changed_acc: &mut Vec<NodeId>,
     removed_acc: &mut Vec<NodeId>,
+    base_html: &str,
 ) -> Option<()> {
     if slice.is_empty() {
         return Some(());
     }
     // 刀 9c 归因：apply 失败位点二分（sync_none_6_q/8_q 的真实原因）——collect 的
     // 选择器 miss（视图 doc 无该身份）vs finalize 的收口失败
-    let Some(plan) = collect_handle_view_changes(doc, slice, nodes, sheets) else {
+    let Some(plan) = collect_handle_view_changes(doc, slice, nodes, sheets, Some(base_html)) else {
         crate::rect_bridge::rect_timing::count("ens_full/apply_collect_none");
         // 刀 9c 深挖：dump 失败批次的 selector 型 mutation（身份漂移模式分析；
         // 冷路径仅失败时执行，ZW_INNERTEXT_STAGE_MS 门控 + stderr 透传可见）
@@ -4305,7 +4315,7 @@ fn sync_handle_view_drain(
         } else {
             &rec.mutations[..]
         };
-        let Some(_) = _hv_apply_drain_slice(doc, nodes, sheets, slice, &mut changed, &mut removed) else {
+        let Some(_) = _hv_apply_drain_slice(doc, nodes, sheets, slice, &mut changed, &mut removed, old_html) else {
             crate::rect_bridge::rect_timing::count("ens_full/sync_none_6_q");
             return None;
         };
@@ -4316,7 +4326,7 @@ fn sync_handle_view_drain(
         crate::rect_bridge::rect_timing::count("ens_full/sync_none_7_ret");
         return None;
     }
-    let Some(_) = _hv_apply_drain_slice(doc, nodes, sheets, &m[..end], &mut changed, &mut removed) else {
+    let Some(_) = _hv_apply_drain_slice(doc, nodes, sheets, &m[..end], &mut changed, &mut removed, old_html) else {
         crate::rect_bridge::rect_timing::count("ens_full/sync_none_8_q");
         return None;
     };
