@@ -32,6 +32,31 @@ bilibili 装载窗 load 窗 ~3.9s 的最大单块 = **页面 bundle 串行执行
 2. **批量读 API**（行为改动·中风险）：shim 批量预取元素快照（一次 FFI 取 N 属性），页面按批消费——round-trip 数量级压缩。需页面适配层（shim 内透明批量窗口）。
 3. **StyleSystem match 残差**（impl-010 后续）：univ_hinted 键级跳过已落地，剩余 = 候选构建（cand_build 76% 内 probe/sort 细分）压缩。
 
+## 附：origin/main 当前全量 lib 回归清单（干净副本实测，2026-12-26）
+
+ZeroWeb-2 干净副本（origin/main `f5f5d5317+`，无混合态）实测：4866 passed / **132 failed**——相对既有 116 基线（污染树实测值）**新增 17 项**，全部落在协作者重构批次的语义域（form_owner/named_access/xpath/document_title/mathfn/is_connected 等）。清单供该会话修复核查：
+
+```
+js_dom_bridge::computed_style::k239_transform_matrix_gcs_tests::nonfinite_angle_clamps_to_zero_and_pct_translate_zero
+js_dom_bridge::tests::form_owner_attribute_does_not_fall_back_to_ancestor
+js_dom_bridge::tests::mathfn_k304_eof_write_face_balance_pins
+js_dom_bridge::tests::named_access_doc_tree_root_head_mount_s44
+js_dom_bridge::tests::named_access_live_collection_tree_order_attr_join_s42
+js_dom_bridge::tests::test_dispatch_clears_stop_flags_for_redispatch_r146
+js_dom_bridge::tests::test_document_evaluate_xpath_edges_r2990
+js_dom_bridge::tests::test_document_evaluate_xpath_r2981
+js_dom_bridge::tests::test_document_metadata_r2800
+js_dom_bridge::tests::test_document_title_setter_writeback_r3035
+js_dom_bridge::tests::test_input_form_owner_r2841
+js_dom_bridge::tests::test_node_is_connected_and_has_child_nodes_r2922
+js_dom_bridge::tests::test_parsed_characterdata_node_mutable_methods_pb3
+js_dom_bridge::tests::test_r5380_option_text_setter_text_isconnected_datalist_options
+js_dom_bridge::tests::test_range_cbp_how_constants_direction_r204
+js_dom_bridge::tests::test_xpath_detached_doc_and_ns_r5441
+```
+
+（另消失 1 项 = 旧污染基线的假通过。）**注意**：116 旧基线本身实测于并发写污染树——纯净基线从未建立；132 = 首个干净副本实测值。
+
 ## 附：71k parent 调用的 shim 位点语义识别（2026-12-26，无行为改动数据细化）
 
 shim 内 `cur = __zw_parent(cur)` 逐层祖先走查共三处（part01.js:3834/4153/5022），语义分别为：
