@@ -546,7 +546,163 @@ fn leaf_first_baseline_border_relative(
         column_cross_size: baselines.column_cross_size,
     }
 }
+/// 刀 9p：sizing pass 预扫描目标位标（原 compute() 内联——全量/增量双消费提取）。
+struct SizingTargets {
+    intrinsic_kw_or_auto_float: bool,
+    pct_height: bool,
+    pct_box_side: bool,
+    ar_source: bool,
+    abspos: bool,
+    vertical_wm: bool,
+    block_kw: bool,
+    caption: bool,
+    flex_collapse_wrap: bool,
+    calc_size: bool,
+    replaced_stretch: bool,
+    stretch_func: bool,
+}
+
 impl LayoutEngine {
+    /// 刀 9p：sizing pass 预扫描（原 compute() 内联体——全量/增量双消费提取）。
+    /// 位标 = 任一 style 命中即置位（提前收敛 break 保留原语义）。
+    fn compute_sizing_targets(
+        doc: &Document,
+        styles: &HashMap<NodeId, ComputedStyle>,
+        has_img_ratio_input: bool,
+    ) -> SizingTargets {
+        let mut t = SizingTargets {
+            intrinsic_kw_or_auto_float: false,
+            pct_height: false,
+            pct_box_side: false,
+            ar_source: has_img_ratio_input,
+            abspos: false,
+            vertical_wm: false,
+            block_kw: false,
+            caption: false,
+            flex_collapse_wrap: false,
+            calc_size: false,
+            replaced_stretch: false,
+            stretch_func: false,
+        };
+        let mut any_collapse = false;
+        let mut any_wrap_flex = false;
+        for s in styles.values() {
+            let intrinsic_kw = matches!(
+                s.width,
+                LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
+            ) || matches!(
+                s.min_width,
+                LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
+            ) || matches!(
+                s.max_width,
+                LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
+            );
+            let auto_float = matches!(s.width, LengthValue::Auto) && !matches!(s.float, FloatValue::None);
+            if intrinsic_kw || auto_float {
+                t.intrinsic_kw_or_auto_float = true;
+            }
+            // R695 pass 高度域 = Percentage + Stretch（sizing.rs Stretch 臂 R4086：
+            // stretch 按 Percentage(100) 同链解析——block-height-006 回归实证）。
+            if matches!(s.height, LengthValue::Percentage(_) | LengthValue::Stretch) {
+                t.pct_height = true;
+            }
+            if matches!(s.margin_left, LengthValue::Percentage(_))
+                || matches!(s.margin_right, LengthValue::Percentage(_))
+                || matches!(s.margin_top, LengthValue::Percentage(_))
+                || matches!(s.margin_bottom, LengthValue::Percentage(_))
+                || matches!(s.padding_left, LengthValue::Percentage(_))
+                || matches!(s.padding_right, LengthValue::Percentage(_))
+                || matches!(s.padding_top, LengthValue::Percentage(_))
+                || matches!(s.padding_bottom, LengthValue::Percentage(_))
+            {
+                t.pct_box_side = true;
+            }
+            if s.aspect_ratio.is_some() || s.aspect_ratio_auto {
+                t.ar_source = true;
+            }
+            if matches!(s.position, PositionValue::Absolute | PositionValue::Fixed) {
+                t.abspos = true;
+            }
+            if s.writing_mode != WritingModeValue::HorizontalTb {
+                t.vertical_wm = true;
+            }
+            // R4557：块轴 content 关键字（height/min/max-height）——styles 扫描无
+            // LayoutBox 书写模式上下文，保守按 height 族关键字置位；pass 内按
+            // b.writing_mode 精筛。R4560 垂直臂：垂直盒的 CSS width 族（块轴本位）
+            // 同样置位（height 族检查 mode 无关，垂直 block-size 别名已覆盖）。
+            if matches!(s.height, LengthValue::MinContent | LengthValue::MaxContent)
+                || matches!(
+                    s.min_height,
+                    LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
+                )
+                || matches!(
+                    s.max_height,
+                    LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
+                )
+                || (s.writing_mode.is_vertical_block_flow()
+                    && (matches!(s.width, LengthValue::MinContent | LengthValue::MaxContent)
+                        || matches!(s.min_width, LengthValue::MinContent | LengthValue::MaxContent)
+                        || matches!(s.max_width, LengthValue::MinContent | LengthValue::MaxContent)))
+            {
+                t.block_kw = true;
+            }
+            // R5172：table-caption 在场（caption 宽 shrink-to-fit pass，§17.4.1）。
+            if matches!(s.display, DisplayValue::TableCaption) {
+                t.caption = true;
+            }
+            // R5409：多线 strut 迁移信号（css-flexbox §4）——collapsed item 与
+            // wrap flex 容器（任一 style 命中即可，pass 内按容器精筛）。
+            if matches!(s.visibility, VisibilityValue::Collapse) {
+                any_collapse = true;
+            }
+            if matches!(s.display, DisplayValue::Flex | DisplayValue::InlineFlex)
+                && !matches!(s.flex_wrap, FlexWrapValue::Nowrap)
+            {
+                any_wrap_flex = true;
+            }
+            // css-values-5 §8 S2b：calc-size 非 definite 值承载槽在场。
+            if s.calc_size_slots.is_some() {
+                t.calc_size = true;
+            }
+            // 刀⑫：stretch() 尺寸承载槽在场（css-sizing-4 §funcdef-width-stretch）。
+            if s.stretch_size_slots.is_some() {
+                t.stretch_func = true;
+            }
+            // k210：替换元素 stretch 高迁移 pass（pass 内按 is_replaced 精筛）。
+            if matches!(s.height, LengthValue::Stretch) {
+                t.replaced_stretch = true;
+            }
+            if t.intrinsic_kw_or_auto_float
+                && t.pct_height
+                && t.pct_box_side
+                && t.ar_source
+                && t.abspos
+                && t.vertical_wm
+                && t.block_kw
+                && t.caption
+                && t.calc_size
+                && t.replaced_stretch
+                && t.stretch_func
+                && any_collapse
+                && any_wrap_flex
+            {
+                break;
+            }
+        }
+        t.flex_collapse_wrap = any_collapse && any_wrap_flex;
+        // R4216 修正（corpus 当轮抓获）：AR 的第三源 = 替换元素 HTML width/height
+        // 属性（tree.rs attr-match 设 taffy aspect_ratio，flex-aspect-ratio-img-row-006 /
+        // flex-aspect-ratio-028 实证）——styles 扫描无此信号，CSS 源缺席时以一次
+        // DOM 多 tag DFS 兜底（is_replaced_element_tag 同表）。
+        if !t.ar_source {
+            t.ar_source = !doc
+                .get_elements_by_tag_names(&[
+                    "img", "video", "iframe", "embed", "object", "svg", "canvas", "applet",
+                ])
+                .is_empty();
+        }
+        t
+    }
     /// 创建新的布局引擎实例。
     ///
     /// # 参数
@@ -1235,157 +1391,7 @@ impl LayoutEngine {
         //   （CSS 源）∪ ratio-only img/svg 输入（converter 的非 CSS 源）；
         //  - abspos shrink：position Absolute|Fixed（R4018/R3929 臂均在 abspos 盒上）；
         //  - vertical sizing：任一非 HorizontalTb 书写模式。
-        struct SizingTargets {
-            intrinsic_kw_or_auto_float: bool,
-            pct_height: bool,
-            pct_box_side: bool,
-            ar_source: bool,
-            abspos: bool,
-            vertical_wm: bool,
-            block_kw: bool,
-            caption: bool,
-            flex_collapse_wrap: bool,
-            calc_size: bool,
-            replaced_stretch: bool,
-            stretch_func: bool,
-        }
-        let sizing_targets = SizingTargets {
-            intrinsic_kw_or_auto_float: false,
-            pct_height: false,
-            pct_box_side: false,
-            ar_source: has_img_ratio_input,
-            abspos: false,
-            vertical_wm: false,
-            block_kw: false,
-            caption: false,
-            flex_collapse_wrap: false,
-            calc_size: false,
-            replaced_stretch: false,
-            stretch_func: false,
-        };
-        let sizing_targets = {
-            let mut t = sizing_targets;
-            // R5409：collapsed item 与 wrap flex 容器是不同节点的样式，两信号分开
-            // 累计（任一 style 命中即可），循环出口合成。
-            let mut any_collapse = false;
-            let mut any_wrap_flex = false;
-            for s in styles.values() {
-                let intrinsic_kw = matches!(
-                    s.width,
-                    LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
-                ) || matches!(
-                    s.min_width,
-                    LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
-                ) || matches!(
-                    s.max_width,
-                    LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
-                );
-                let auto_float = matches!(s.width, LengthValue::Auto) && !matches!(s.float, FloatValue::None);
-                if intrinsic_kw || auto_float {
-                    t.intrinsic_kw_or_auto_float = true;
-                }
-                // R695 pass 高度域 = Percentage + Stretch（sizing.rs Stretch 臂 R4086：
-                // stretch 按 Percentage(100) 同链解析——block-height-006 回归实证）。
-                if matches!(s.height, LengthValue::Percentage(_) | LengthValue::Stretch) {
-                    t.pct_height = true;
-                }
-                if matches!(s.margin_left, LengthValue::Percentage(_))
-                    || matches!(s.margin_right, LengthValue::Percentage(_))
-                    || matches!(s.margin_top, LengthValue::Percentage(_))
-                    || matches!(s.margin_bottom, LengthValue::Percentage(_))
-                    || matches!(s.padding_left, LengthValue::Percentage(_))
-                    || matches!(s.padding_right, LengthValue::Percentage(_))
-                    || matches!(s.padding_top, LengthValue::Percentage(_))
-                    || matches!(s.padding_bottom, LengthValue::Percentage(_))
-                {
-                    t.pct_box_side = true;
-                }
-                if s.aspect_ratio.is_some() || s.aspect_ratio_auto {
-                    t.ar_source = true;
-                }
-                if matches!(s.position, PositionValue::Absolute | PositionValue::Fixed) {
-                    t.abspos = true;
-                }
-                if s.writing_mode != WritingModeValue::HorizontalTb {
-                    t.vertical_wm = true;
-                }
-                // R4557：块轴 content 关键字（height/min/max-height）——styles 扫描无
-                // LayoutBox 书写模式上下文，保守按 height 族关键字置位；pass 内按
-                // b.writing_mode 精筛。R4560 垂直臂：垂直盒的 CSS width 族（块轴本位）
-                // 同样置位（height 族检查 mode 无关，垂直 block-size 别名已覆盖）。
-                if matches!(s.height, LengthValue::MinContent | LengthValue::MaxContent)
-                    || matches!(
-                        s.min_height,
-                        LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
-                    )
-                    || matches!(
-                        s.max_height,
-                        LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
-                    )
-                    || (s.writing_mode.is_vertical_block_flow()
-                        && (matches!(s.width, LengthValue::MinContent | LengthValue::MaxContent)
-                            || matches!(s.min_width, LengthValue::MinContent | LengthValue::MaxContent)
-                            || matches!(s.max_width, LengthValue::MinContent | LengthValue::MaxContent)))
-                {
-                    t.block_kw = true;
-                }
-                // R5172：table-caption 在场（caption 宽 shrink-to-fit pass，§17.4.1）。
-                if matches!(s.display, DisplayValue::TableCaption) {
-                    t.caption = true;
-                }
-                // R5409：多线 strut 迁移信号（css-flexbox §4）——collapsed item 与
-                // wrap flex 容器（任一 style 命中即可，pass 内按容器精筛）。
-                if matches!(s.visibility, VisibilityValue::Collapse) {
-                    any_collapse = true;
-                }
-                if matches!(s.display, DisplayValue::Flex | DisplayValue::InlineFlex)
-                    && !matches!(s.flex_wrap, FlexWrapValue::Nowrap)
-                {
-                    any_wrap_flex = true;
-                }
-                // css-values-5 §8 S2b：calc-size 非 definite 值承载槽在场。
-                if s.calc_size_slots.is_some() {
-                    t.calc_size = true;
-                }
-                // 刀⑫：stretch() 尺寸承载槽在场（css-sizing-4 §funcdef-width-stretch）。
-                if s.stretch_size_slots.is_some() {
-                    t.stretch_func = true;
-                }
-                // k210：替换元素 stretch 高迁移 pass（pass 内按 is_replaced 精筛）。
-                if matches!(s.height, LengthValue::Stretch) {
-                    t.replaced_stretch = true;
-                }
-                if t.intrinsic_kw_or_auto_float
-                    && t.pct_height
-                    && t.pct_box_side
-                    && t.ar_source
-                    && t.abspos
-                    && t.vertical_wm
-                    && t.block_kw
-                    && t.caption
-                    && t.calc_size
-                    && t.replaced_stretch
-                    && t.stretch_func
-                    && any_collapse
-                    && any_wrap_flex
-                {
-                    break;
-                }
-            }
-            t.flex_collapse_wrap = any_collapse && any_wrap_flex;
-            // R4216 修正（corpus 当轮抓获）：AR 的第三源 = 替换元素 HTML width/height
-            // 属性（tree.rs attr-match 设 taffy aspect_ratio，flex-aspect-ratio-img-row-006 /
-            // flex-aspect-ratio-028 实证）——styles 扫描无此信号，CSS 源缺席时以一次
-            // DOM 多 tag DFS 兜底（is_replaced_element_tag 同表）。
-            if !t.ar_source {
-                t.ar_source = !doc
-                    .get_elements_by_tag_names(&[
-                        "img", "video", "iframe", "embed", "object", "svg", "canvas", "applet",
-                    ])
-                    .is_empty();
-            }
-            t
-        };
+        let sizing_targets = Self::compute_sizing_targets(doc, styles, has_img_ratio_input);
         let gathered_html_attr: HashMap<zero_dom::NodeId, (f32, f32)> =
             Self::gather_replaced_html_attr_intrinsic(doc, &root_box);
         let gathered_html_attr_ids: HashSet<zero_dom::NodeId> = gathered_html_attr.keys().copied().collect();
