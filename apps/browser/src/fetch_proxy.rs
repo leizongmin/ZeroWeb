@@ -1104,6 +1104,7 @@ mod tests {
 
     #[test]
     fn enqueue_returns_immediately_with_pending_entry() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut proxy = TabFetchProxy::new();
         proxy.enqueue(TabId(1), &params(10, "http://127.0.0.1:1/res"));
         assert_eq!(proxy.pending_count(), 1);
@@ -1112,6 +1113,7 @@ mod tests {
 
     #[test]
     fn cancel_tab_drops_pending_without_complete() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut proxy = TabFetchProxy::new();
         proxy.enqueue(TabId(1), &params(1, "http://127.0.0.1:1/slow"));
         proxy.cancel_tab(TabId(1));
@@ -1164,6 +1166,7 @@ mod tests {
 
     #[test]
     fn drain_delivers_completed_fetch_with_matching_request_id() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut proxy = TabFetchProxy::new();
         proxy.enqueue(TabId(2), &params(42, "http://127.0.0.1:1/asset.css"));
         let mut done = Vec::new();
@@ -1188,6 +1191,7 @@ mod tests {
     /// 非 HTTPS/无头/坏头不注册。
     #[test]
     fn hsts_document_response_registration_propagates_across_normal_tabs() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut proxy = TabFetchProxy::new();
         // http 页面源：无混合内容噪声，Allow/Upgraded 信号纯由 HSTS 决定。
         proxy.on_navigate(TabId(1), "http://tabs.example/");
@@ -1404,6 +1408,7 @@ mod tests {
 
     #[test]
     fn multiple_concurrent_fetches_keep_distinct_request_ids() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut proxy = TabFetchProxy::new();
         for (id, path) in [(1_u64, "a.css"), (2, "b.css"), (3, "c.png")] {
             proxy.enqueue(TabId(1), &params(id, &format!("http://127.0.0.1:1/{path}")));
@@ -1426,6 +1431,7 @@ mod tests {
 
     #[test]
     fn file_url_fetch_reads_local_file_without_http_scheduler() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let file = std::env::temp_dir().join("zero_browser_fetch_proxy_file_url_test.html");
         std::fs::write(&file, b"<html><body>local file</body></html>").unwrap();
         let url = url::Url::from_file_path(&file).unwrap().to_string();
@@ -1471,6 +1477,7 @@ mod tests {
 
     #[test]
     fn dns_prefetch_completes_without_an_http_connection() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // hint origin 形如 `scheme://host/`（async_load 以 origin.ascii_serialization
         // + "/" 下发），根路径无扩展名——推断兜底面即此形态。
         let mut request = params(8, "http://localhost:9/");
@@ -1697,6 +1704,7 @@ mod tests {
 
     #[test]
     fn image_stream_queue_rejects_requests_above_bound() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let mut proxy = TabFetchProxy::new();
         let max_pending = zero_net::max_connections_total().saturating_mul(16).clamp(64, 1024);
         for request_id in 0..max_pending as u64 {
@@ -2446,6 +2454,7 @@ mod tests {
 
     #[test]
     fn file_scope_document_face_requires_sanctioned_or_file_document() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let url = "file:///C:/tmp/zw/doc.html";
         // sanctioned 命中即放行（browser 发起导航，服务端登记凭证）。
         assert!(
@@ -2467,6 +2476,7 @@ mod tests {
 
     #[test]
     fn file_scope_subresource_confined_to_document_directory_subtree() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let doc = "file:///C:/tmp/zw/page.html";
         // 同目录与子目录放行（Chrome same-dir-or-below 对齐）。
         assert!(check_file_url_scope("file:///C:/tmp/zw/img.png", FileFetchFace::Subresource, Some(doc), None).is_ok());
@@ -2488,6 +2498,7 @@ mod tests {
 
     #[test]
     fn file_scope_subresource_requires_file_document_anchor() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // 锚点缺失或为 http 文档：子资源面 file:// 一律拒绝。
         let err = check_file_url_scope("file:///C:/tmp/zw/img.png", FileFetchFace::Subresource, None, None).unwrap_err();
         assert!(err.contains("committed document"), "{err}");
@@ -2503,6 +2514,7 @@ mod tests {
 
     #[test]
     fn file_scope_service_worker_face_follows_document_or_sanctioned() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let url = "file:///C:/tmp/zw/sw.js";
         let doc = "file:///C:/tmp/zw/page.html";
         // SW 面 sanctioned 命中放行（sw 注册由导航面引出）。
