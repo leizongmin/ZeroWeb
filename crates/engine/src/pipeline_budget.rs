@@ -272,6 +272,7 @@ impl RenderPipeline {
                             let _ = (nid, kind);
                         }
                     }
+                    zero_style_system::zoom::apply_effective_zoom_to_styles(&mut session.styles);
                     session.timings.style_ms = start.elapsed().as_secs_f64() * 1000.0;
                     session.step = BudgetStep::Layout;
                 }
@@ -490,6 +491,7 @@ impl RenderPipeline {
         let style_ms = style_start.elapsed().as_secs_f64() * 1000.0;
 
         inject_pseudo_text_nodes(&mut doc, &mut styles, &stylesheets);
+        zero_style_system::zoom::apply_effective_zoom_to_styles(&mut styles);
 
         let layout_start = Instant::now();
         let (img_sizes, _img_ratios, img_no_ratio) = self.build_img_intrinsic_all(&doc);

@@ -770,6 +770,9 @@ pub(crate) fn gap_rule_shorthand_expand_json(prop: &str, value: &str) -> String 
     if prop.eq_ignore_ascii_case("view-timeline") {
         return view_timeline_shorthand_expand_json(value);
     }
+    if prop.eq_ignore_ascii_case("animation") {
+        return animation_shorthand_expand_json(value);
+    }
     // 刀 CS-1：corner 家族共用本站（css-borders-4 §corner-shaping——transition/
     // mask/animation-range 臂同型；家族名判定/展开/自清兜底见本函数域块）。
     if let Some(json) = corner_family_expand_json(prop, value) {
@@ -1029,6 +1032,9 @@ pub(crate) fn gap_rule_shorthand_reconstruct_from_style(raw: &str, prop: &str) -
     }
     if prop.eq_ignore_ascii_case("view-timeline") {
         return view_timeline_shorthand_reconstruct(raw);
+    }
+    if prop.eq_ignore_ascii_case("animation") {
+        return animation_shorthand_reconstruct(raw);
     }
     // 刀 k38365：white-space 简写读重组（写面展开臂对偶——shim readProp 本名
     // miss 后从三长手声明重组 canonical 简写串；css-text-4 shorthand 页
@@ -1861,6 +1867,137 @@ fn view_timeline_shorthand_reconstruct(raw: &str) -> String {
         );
     }
     String::new()
+}
+
+fn animation_shorthand_expand_json(value: &str) -> String {
+    let value = value.trim();
+    const ANIMATION_LONGHANDS: [&str; 11] = [
+        "animation-name",
+        "animation-duration",
+        "animation-timing-function",
+        "animation-delay",
+        "animation-iteration-count",
+        "animation-direction",
+        "animation-fill-mode",
+        "animation-play-state",
+        "animation-timeline",
+        "animation-range-start",
+        "animation-range-end",
+    ];
+    if value.is_empty() {
+        let pairs: Vec<(String, String)> = ANIMATION_LONGHANDS
+            .iter()
+            .map(|n| ((*n).to_string(), String::new()))
+            .collect();
+        return serde_json::to_string(&pairs).unwrap_or_default();
+    }
+    let expanded =
+        zero_style_system::expand_shorthands(&[("animation".to_string(), value.to_string(), false, (0, 0, 0))]);
+    if expanded.is_empty() {
+        return String::new();
+    }
+    let pairs: Vec<(String, String)> = expanded.into_iter().map(|(p, v, _, _)| (p, v)).collect();
+    serde_json::to_string(&pairs).unwrap_or_default()
+}
+
+fn animation_shorthand_reconstruct(raw: &str) -> String {
+    const ANIMATION_LONGHANDS: [&str; 11] = [
+        "animation-name",
+        "animation-duration",
+        "animation-timing-function",
+        "animation-delay",
+        "animation-iteration-count",
+        "animation-direction",
+        "animation-fill-mode",
+        "animation-play-state",
+        "animation-timeline",
+        "animation-range-start",
+        "animation-range-end",
+    ];
+    let mut values: [Option<String>; 11] = Default::default();
+    for d in style_attr_decls(raw) {
+        if let Some(idx) = ANIMATION_LONGHANDS.iter().position(|n| *n == d.prop) {
+            values[idx] = Some(d.value);
+        }
+    }
+    let mut vals: Vec<String> = Vec::with_capacity(11);
+    for v in values {
+        let Some(v) = v else {
+            return String::new();
+        };
+        vals.push(v);
+    }
+    let first_lower = vals[0].trim().to_ascii_lowercase();
+    if matches!(
+        first_lower.as_str(),
+        "initial" | "inherit" | "unset" | "revert" | "revert-layer"
+    ) && vals.iter().all(|v| v.trim().eq_ignore_ascii_case(&first_lower))
+    {
+        return first_lower;
+    }
+    if !vals[8].trim().eq_ignore_ascii_case("auto")
+        || !vals[9].trim().eq_ignore_ascii_case("normal")
+        || !vals[10].trim().eq_ignore_ascii_case("normal")
+    {
+        return String::new();
+    }
+    let mut lists: Vec<Vec<String>> = Vec::with_capacity(8);
+    for v in &vals[..8] {
+        let Some(parts) = zero_css_parser::values::split_top_level_commas(v.trim()) else {
+            return String::new();
+        };
+        let items: Vec<String> = parts.iter().map(|p| p.trim().to_string()).collect();
+        if items.is_empty() || items.iter().any(|p| p.is_empty()) {
+            return String::new();
+        }
+        lists.push(items);
+    }
+    let n = lists[0].len();
+    if lists.iter().any(|l| l.len() != n) {
+        return String::new();
+    }
+    let mut layers = Vec::with_capacity(n);
+    for i in 0..n {
+        let name = &lists[0][i];
+        let dur = &lists[1][i];
+        let tf = &lists[2][i];
+        let delay = &lists[3][i];
+        let iter = &lists[4][i];
+        let dir = &lists[5][i];
+        let fill = &lists[6][i];
+        let play = &lists[7][i];
+        let mut parts: Vec<&str> = Vec::new();
+        if !dur.eq_ignore_ascii_case("0s") {
+            parts.push(dur);
+        }
+        if !tf.eq_ignore_ascii_case("ease") {
+            parts.push(tf);
+        }
+        if !delay.eq_ignore_ascii_case("0s") {
+            parts.push(delay);
+        }
+        if !iter.eq_ignore_ascii_case("1") {
+            parts.push(iter);
+        }
+        if !dir.eq_ignore_ascii_case("normal") {
+            parts.push(dir);
+        }
+        if !fill.eq_ignore_ascii_case("none") {
+            parts.push(fill);
+        }
+        if !play.eq_ignore_ascii_case("running") {
+            parts.push(play);
+        }
+        if !name.eq_ignore_ascii_case("none") {
+            parts.push(name);
+        }
+        if parts.is_empty() {
+            layers.push("none".to_string());
+        } else {
+            layers.push(parts.join(" "));
+        }
+    }
+    layers.join(", ")
 }
 
 /// 刀 AR：animation-range 简写展开（css-scroll-animations-1 §animation-range

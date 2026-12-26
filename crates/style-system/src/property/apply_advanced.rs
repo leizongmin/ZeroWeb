@@ -1676,9 +1676,23 @@ pub fn apply_advanced_property_value(
             return true;
         }
         "animation-duration" => {
-            let Some(durations) = parse_non_negative_time_list(value) else {
+            let Some(parts) = split_top_level_commas(value) else {
                 return false;
             };
+            let mut durations = Vec::new();
+            for part in parts {
+                if part.eq_ignore_ascii_case("auto") {
+                    durations.push(0.0);
+                } else {
+                    let Some(d) = values::parse_time_with_font(part, Some(own_font_size_px(style))) else {
+                        return false;
+                    };
+                    durations.push(d);
+                }
+            }
+            if durations.iter().any(|d| *d < 0.0) {
+                return false;
+            }
             style.animation_duration = durations;
             return true;
         }
@@ -1813,7 +1827,11 @@ pub fn apply_advanced_property_value(
             return true;
         }
         "scroll-timeline-name" => {
-            let Some(list) = values::parse_scroll_timeline::parse_timeline_name_list(value) else {
+            let Some(mapped) = super::ident::resolve_ident_list_items(value, sibling, Some(own_font_size_px(style)))
+            else {
+                return false;
+            };
+            let Some(list) = values::parse_scroll_timeline::parse_timeline_name_list(&mapped) else {
                 return false;
             };
             style.scroll_timeline_name = list;
@@ -1827,7 +1845,11 @@ pub fn apply_advanced_property_value(
             return true;
         }
         "view-timeline-name" => {
-            let Some(list) = values::parse_scroll_timeline::parse_timeline_name_list(value) else {
+            let Some(mapped) = super::ident::resolve_ident_list_items(value, sibling, Some(own_font_size_px(style)))
+            else {
+                return false;
+            };
+            let Some(list) = values::parse_scroll_timeline::parse_timeline_name_list(&mapped) else {
                 return false;
             };
             style.view_timeline_name = list;
@@ -1848,7 +1870,11 @@ pub fn apply_advanced_property_value(
             return true;
         }
         "timeline-scope" => {
-            let Some(list) = values::parse_scroll_timeline::parse_timeline_scope_list(value) else {
+            let Some(mapped) = super::ident::resolve_ident_list_items(value, sibling, Some(own_font_size_px(style)))
+            else {
+                return false;
+            };
+            let Some(list) = values::parse_scroll_timeline::parse_timeline_scope_list(&mapped) else {
                 return false;
             };
             style.timeline_scope = list;

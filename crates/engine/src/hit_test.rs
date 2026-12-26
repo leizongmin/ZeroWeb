@@ -7,10 +7,11 @@
 use std::collections::{HashMap, HashSet};
 
 use slotmap::{Key, KeyData};
+use zero_css_parser::values::FlexDirectionValue;
 use zero_dom::{Document, NodeId, NodeKind};
 use zero_layout_engine::{LayoutBox, OverflowClip};
-use zero_style_system::ComputedStyle;
 use zero_style_system::property::types::{PointerEventsValue, VisibilityValue};
+use zero_style_system::{ComputedStyle, DirectionValue, WritingModeValue};
 
 use crate::animation::hit_provider;
 
@@ -120,6 +121,64 @@ pub struct HitTestCache {
     /// FIXME(M2-S201)：跨进程快照路径（[`Self::from_snapshot`]）未携带该表——多进程
     /// renderer 下形状命中回落 `<svg>` 本体，需扩展 `HitTestCacheSnapshot` 传输。
     svg_shape_rects: HashMap<u64, crate::rect_bridge::Rect4>,
+    /// k38445：scroll container 的 scroll origin 排除掩码（键 = [`node_id_to_u64`]，
+    /// 值 = [`scroll_origin_excludes_mask`]）。css-overflow-3 §scrollable「不可达区」
+    /// ——scroll origin 侧后代溢出不可滚动，CSSOM View scrollWidth/Height 聚合排除。
+    /// [`Self::from_document`] 构建期从 styles 重算（仅 scroll container 入表；
+    /// `layout_box_size_pin` 1416 B 钉约束下零 LayoutBox 增长）。
+    scroll_origin_masks: HashMap<u64, u8>,
+}
+
+/// k38445（css-overflow-3 §scrollable「不可达区」＋css-flexbox-1 §5）：scroll origin
+/// 物理侧排除掩码——bit0=top、bit1=right、bit2=bottom、bit3=left。scroll origin =
+/// 写向 block-start ＋ direction inline-start，该侧后代溢出不可滚动（Chromium oracle
+/// negative-overflow 全矩阵定谳）。flex 主轴反转翻转相应轴侧（row-reverse 翻 inline
+/// 轴、column-reverse 翻 block 轴；轴位随写向映射——vrl/vlr 的 inline=纵/block=横）。
+/// wrap-reverse 不翻（oracle 全 wrap-reverse 容器行堆叠向下、底/右溢出真实可达计入
+/// ——交叉轴反转不并入 scroll origin）。
+fn scroll_origin_excludes_mask(style: &ComputedStyle) -> u8 {
+    let vertical = !matches!(style.writing_mode, WritingModeValue::HorizontalTb);
+    // 轴侧位掩码（bit0=top、bit1=right、bit2=bottom、bit3=left）。
+    let (block_sides, inline_sides) = if vertical { (0b1010, 0b0101) } else { (0b0101, 0b1010) };
+    let block_start = if vertical {
+        match style.writing_mode {
+            WritingModeValue::VerticalRl => 0b0010, // right
+            _ => 0b1000,                            // VerticalLr → left
+        }
+    } else {
+        0b0001 // HorizontalTb → top
+    };
+    let inline_start = match (&style.direction, vertical) {
+        (DirectionValue::Ltr, false) => 0b1000, // left
+        (DirectionValue::Rtl, false) => 0b0010, // right
+        (DirectionValue::Ltr, true) => 0b0001,  // top
+        (DirectionValue::Rtl, true) => 0b0100,  // bottom
+    };
+    let mut m = block_start | inline_start;
+    match style.flex_direction {
+        FlexDirectionValue::RowReverse => m ^= inline_sides,
+        FlexDirectionValue::ColumnReverse => m ^= block_sides,
+        _ => {}
+    }
+    m
+}
+
+/// k38445：从 styles 表为布局树中的 scroll container 重算 origin 掩码（坐标无关，
+/// 仅 is_scroll_container 且带 node_id 的盒入表）。
+fn collect_scroll_origin_masks(
+    box_node: &LayoutBox,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    map: &mut HashMap<u64, u8>,
+) {
+    if is_scroll_container(box_node)
+        && let Some(id) = box_node.node_id
+        && let Some(style) = styles.get(&id)
+    {
+        map.insert(node_id_to_u64(id), scroll_origin_excludes_mask(style));
+    }
+    for child in &box_node.children {
+        collect_scroll_origin_masks(child, styles, map);
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -153,6 +212,8 @@ impl HitTestCache {
         collect_hit_test_nodes(layout_root, doc, &mut nodes, &mut parents);
         let mut svg_shape_rects = HashMap::new();
         crate::hit_test_svg::svg_shape_rects_from_layout(doc, layout_root, 0.0, 0.0, &mut svg_shape_rects);
+        let mut scroll_origin_masks: HashMap<u64, u8> = HashMap::new();
+        collect_scroll_origin_masks(layout_root, styles, &mut scroll_origin_masks);
         Self {
             layout_root: layout_root.clone(),
             doc_root: doc.root(),
@@ -179,6 +240,7 @@ impl HitTestCache {
                 })
                 .map(|(id, _)| *id)
                 .collect(),
+            scroll_origin_masks,
         }
     }
 
@@ -350,6 +412,9 @@ impl HitTestCache {
             // FIXME(M2-S201)：跨进程快照未携带 svg 形状几何（见字段文档），恢复后
             // 形状命中回落 `<svg>` 本体。
             svg_shape_rects: HashMap::new(),
+            // FIXME(k38445)：跨进程快照未携带 origin 掩码表——恢复后 scroll 聚合
+            // 回退无排除口径（与 svg_shape_rects 同限制类）。
+            scroll_origin_masks: HashMap::new(),
         }
     }
 
@@ -383,38 +448,82 @@ impl HitTestCache {
         }
         if let Ok(mut map) = snapshot.lock() {
             map.clear();
-            collect_scroll_overflows(&self.layout_root, 0.0, 0.0, &mut map);
+            collect_scroll_overflows(&self.layout_root, 0.0, 0.0, &mut map, &self.scroll_origin_masks);
         }
     }
 }
 
 /// k217：递归收集 scroll container 的 scrollable overflow（`fill_scroll_overflow_snapshot` 内部实现，
 /// 直接走 LayoutBox 避 clone；坐标累积同 [`fill_rect_from_layout_box`]——布局 y 面非上报面）。
-fn collect_scroll_overflows(box_node: &LayoutBox, abs_x: f32, abs_y: f32, map: &mut HashMap<u64, (f32, f32)>) {
+fn collect_scroll_overflows(
+    box_node: &LayoutBox,
+    abs_x: f32,
+    abs_y: f32,
+    map: &mut HashMap<u64, (f32, f32)>,
+    masks: &HashMap<u64, u8>,
+) {
     let box_x = abs_x + box_node.x;
     let box_y = abs_y + box_node.y;
     if is_scroll_container(box_node) {
         // padding box 面（CSSOM View scrolling area 在 padding-box 内，与 shim 旧近似
-        // `border-box − border` 同面）——scrollWidth/Height = max(padding box, 溢出边界)。
+        // `border-box − border` 同面）。k38445（css-overflow-3 §scrollable＋CSSOM View
+        // §scrollWidth——Chromium oracle negative-overflow-002 全矩阵实测）：region =
+        // padding box ∪ 后代四向边界（row-reverse/vertical-rl 反向流后代向 start 侧
+        // 溢出，单右/下边界整列丢——row-reverse nowrap 期望 370 实测 120）；后代超
+        // **content box** 边的侧补该侧 padding（溢出侧 padding 可滚动入视——row nowrap
+        // 高向 item 底 120＝padding box 底但超 content 底 110，期望 130 钉面）；
+        // scrollWidth/Height = 区域宽/高（右−左 / 下−上）。scroll origin 侧（掩码
+        // `scroll_origin_excludes`，extract 期按写向/direction/flex 反转预算）不可达
+        // ——该侧后代边界忽略、padding 延伸不触发，区域钳 padding box 边。
         let pad_left = box_x + box_node.border_left;
         let pad_top = box_y + box_node.border_top;
         let pad_w = (box_node.width - box_node.border_left - box_node.border_right).max(0.0);
         let pad_h = (box_node.height - box_node.border_top - box_node.border_bottom).max(0.0);
-        let mut max_r = pad_left + pad_w;
-        let mut max_b = pad_top + pad_h;
+        let content_left = box_x + box_node.content_x;
+        let content_top = box_y + box_node.content_y;
+        let content_right = content_left + box_node.content_width;
+        let content_bottom = content_top + box_node.content_height;
+        let (mut min_l, mut max_r) = (f32::INFINITY, f32::NEG_INFINITY);
+        let (mut min_t, mut max_b) = (f32::INFINITY, f32::NEG_INFINITY);
         let (cx, cy) = child_origin(box_node, box_x, box_y);
         for child in &box_node.children {
-            subtree_extent(child, cx, cy, &mut max_r, &mut max_b);
+            subtree_extent(child, cx, cy, &mut min_l, &mut max_r, &mut min_t, &mut max_b);
         }
-        let sw = (max_r - pad_left).max(0.0);
-        let sh = (max_b - pad_top).max(0.0);
+        let has_desc = min_l.is_finite();
+        let ex = box_node
+            .node_id
+            .and_then(|id| masks.get(&node_id_to_u64(id)))
+            .copied()
+            .unwrap_or(0);
+        let region_right = if has_desc && max_r > content_right && ex & 0b0010 == 0 {
+            (pad_left + pad_w).max(max_r + box_node.padding_right)
+        } else {
+            pad_left + pad_w
+        };
+        let region_left = if has_desc && min_l < content_left && ex & 0b1000 == 0 {
+            pad_left.min(min_l - box_node.padding_left)
+        } else {
+            pad_left
+        };
+        let region_bottom = if has_desc && max_b > content_bottom && ex & 0b0100 == 0 {
+            (pad_top + pad_h).max(max_b + box_node.padding_bottom)
+        } else {
+            pad_top + pad_h
+        };
+        let region_top = if has_desc && min_t < content_top && ex & 0b0001 == 0 {
+            pad_top.min(min_t - box_node.padding_top)
+        } else {
+            pad_top
+        };
+        let sw = (region_right - region_left).max(0.0);
+        let sh = (region_bottom - region_top).max(0.0);
         if let Some(id) = box_node.node_id {
             map.insert(node_id_to_u64(id), (sw, sh));
         }
     }
     let (ccx, ccy) = child_origin(box_node, box_x, box_y);
     for child in &box_node.children {
-        collect_scroll_overflows(child, ccx, ccy, map);
+        collect_scroll_overflows(child, ccx, ccy, map, masks);
     }
 }
 
@@ -426,21 +535,33 @@ fn is_scroll_container(box_node: &LayoutBox) -> bool {
         || matches!(box_node.overflow_y, OverflowClip::Hidden | OverflowClip::Scroll)
 }
 
-/// k217：子树绝对右/下边界递归（max(x+w, y+h)；含匿名/伪元素盒——030 页 ::before 经
-/// zw-pseudo 元素盒（R1307 臂）在 children 内）。scroll container 子代裁剪：其
-/// scrollable overflow 被自身 padding box 裁剪不上溯（css-overflow-3 §scrollable），
-/// 祖先聚合只计其 border-box 面。
-fn subtree_extent(box_node: &LayoutBox, abs_x: f32, abs_y: f32, max_r: &mut f32, max_b: &mut f32) {
+/// k217：子树绝对边界递归（后代边界收集——k38445 起四向：右/下取 max(x+w, y+h)、
+/// 左/上取 min(x, y) 承 row-reverse/vertical-rl 反向流 start 侧溢出；**不含调用方
+/// padding box 基底**，由 [`collect_scroll_overflows`] 按侧合并；含匿名/伪元素盒——
+/// 030 页 ::before 经 zw-pseudo 元素盒（R1307 臂）在 children 内）。scroll container
+/// 子代裁剪：其 scrollable overflow 被自身 padding box 裁剪不上溯（css-overflow-3
+/// §scrollable），祖先聚合只计其 border-box 面。
+fn subtree_extent(
+    box_node: &LayoutBox,
+    abs_x: f32,
+    abs_y: f32,
+    min_l: &mut f32,
+    max_r: &mut f32,
+    min_t: &mut f32,
+    max_b: &mut f32,
+) {
     let x = abs_x + box_node.x;
     let y = abs_y + box_node.y;
+    *min_l = min_l.min(x);
     *max_r = max_r.max(x + box_node.width);
+    *min_t = min_t.min(y);
     *max_b = max_b.max(y + box_node.height);
     if is_scroll_container(box_node) {
         return;
     }
     let (cx, cy) = child_origin(box_node, x, y);
     for child in &box_node.children {
-        subtree_extent(child, cx, cy, max_r, max_b);
+        subtree_extent(child, cx, cy, min_l, max_r, min_t, max_b);
     }
 }
 
@@ -1259,6 +1380,46 @@ mod tests {
         );
         assert_eq!(map[&node_id_to_u64(y_el)], (100.0, 200.0));
         assert!(!map.contains_key(&node_id_to_u64(body)));
+    }
+
+    /// k38445（css-overflow-3 §scrollable＋CSSOM View §scrollWidth——Chromium oracle
+    /// negative-overflow-002 全矩阵）：inline-flex 容器（border 3＋padding 10＋gap 10，
+    /// 3 子项 min 110×110）真管线聚合——后代四向边界 ∪ padding box、溢出侧补端侧
+    /// padding、区域宽高语义。row/row-reverse（反向流 start 侧左溢）/column-wrap
+    /// 三形期望恒 (370, 130)。
+    #[test]
+    fn scroll_overflow_flex_container_real_pipeline_k38445() {
+        let (doc, layout) = render(
+            r#"<body><div class="c1"><div class="item">1</div><div class="item">2</div><div class="item">3</div></div><div class="c1 c2"><div class="item">1</div><div class="item">2</div><div class="item">3</div></div><div class="c1 c3"><div class="item">1</div><div class="item">2</div><div class="item">3</div></div></body>"#,
+            r#".c1 { width: 100px; height: 100px; overflow: scroll; border: solid 3px; display: inline-flex; padding: 10px; gap: 10px; }
+.c2 { flex-direction: row-reverse; }
+.c3 { flex-direction: column; flex-wrap: wrap; }
+.item { min-width: 110px; min-height: 110px; }"#,
+        );
+        let root = &layout.root;
+        let mut stack: Vec<&LayoutBox> = vec![root];
+        let mut containers: Vec<&LayoutBox> = Vec::new();
+        while let Some(b) = stack.pop() {
+            if b.overflow_x == zero_layout_engine::OverflowClip::Scroll {
+                containers.push(b);
+            }
+            for c in &b.children {
+                stack.push(c);
+            }
+        }
+        assert_eq!(containers.len(), 3, "三个 flex 容器盒在树内");
+        let snap = crate::rect_bridge::new_scroll_overflow_snapshot();
+        let cache = HitTestCache::from_document(&doc, root, &HashMap::new());
+        cache.fill_scroll_overflow_snapshot(&snap);
+        let map = snap.lock().expect("scroll snapshot");
+        for (i, c) in containers.iter().enumerate() {
+            let id = node_id_to_u64(c.node_id.expect("容器 node_id"));
+            assert_eq!(
+                map.get(&id),
+                Some(&(370.0, 130.0)),
+                "容器 #{i} scrollable overflow（row/row-reverse/column-wrap 恒 370×130）"
+            );
+        }
     }
 
     /// k217：嵌套 scroll container 各自聚合（外层溢出边界含内层 scroll container 盒边界，

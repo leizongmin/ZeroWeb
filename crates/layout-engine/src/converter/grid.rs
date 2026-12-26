@@ -23,12 +23,24 @@ pub(super) fn parse_grid_tracks_with_context(
 /// CSS Grid named lines are annotations at track boundaries. Preserve them in Taffy's
 /// parallel line-name list so its named-line resolver can place items by name.
 // https://drafts.csswg.org/css-grid-2/#typedef-line-names
+#[cfg(test)]
 pub(super) fn parse_grid_template_with_context(
     value: &Option<String>,
     font_size: f32,
     vw: f32,
     vh: f32,
     percent_basis: Option<f32>,
+) -> (Vec<taffy::style::GridTemplateComponent<String>>, Vec<Vec<String>>) {
+    parse_grid_template_with_context_and_zoom(value, font_size, vw, vh, percent_basis, 1.0)
+}
+
+pub(super) fn parse_grid_template_with_context_and_zoom(
+    value: &Option<String>,
+    font_size: f32,
+    vw: f32,
+    vh: f32,
+    percent_basis: Option<f32>,
+    zoom: f32,
 ) -> (Vec<taffy::style::GridTemplateComponent<String>>, Vec<Vec<String>>) {
     let Some(value) = value else {
         return (vec![], vec![]);
@@ -46,7 +58,8 @@ pub(super) fn parse_grid_template_with_context(
             continue;
         }
         if let Some(inner) = grid_track_function_inner(&token, "repeat") {
-            let (repeat_tracks, repeat_line_names) = parse_repeat_with_context(inner, font_size, vw, vh, percent_basis);
+            let (repeat_tracks, repeat_line_names) =
+                parse_repeat_with_context_and_zoom(inner, font_size, vw, vh, percent_basis, zoom);
             let auto_repeat = repeat_tracks.len() == 1
                 && matches!(
                     repeat_tracks.first(),
@@ -66,12 +79,13 @@ pub(super) fn parse_grid_template_with_context(
                 line_names.push(Vec::new());
             }
         } else {
-            tracks.push(parse_single_track_with_context(
+            tracks.push(parse_single_track_with_context_and_zoom(
                 &token,
                 font_size,
                 vw,
                 vh,
                 percent_basis,
+                zoom,
             ));
             line_names.push(Vec::new());
         }
@@ -171,12 +185,24 @@ pub(super) fn parse_repeat(inner: &str) -> Vec<taffy::style::GridTemplateCompone
     parse_repeat_with_context(inner, 16.0, 0.0, 0.0, None).0
 }
 
+#[cfg(test)]
 pub(super) fn parse_repeat_with_context(
     inner: &str,
     font_size: f32,
     vw: f32,
     vh: f32,
     percent_basis: Option<f32>,
+) -> (Vec<taffy::style::GridTemplateComponent<String>>, Vec<Vec<String>>) {
+    parse_repeat_with_context_and_zoom(inner, font_size, vw, vh, percent_basis, 1.0)
+}
+
+fn parse_repeat_with_context_and_zoom(
+    inner: &str,
+    font_size: f32,
+    vw: f32,
+    vh: f32,
+    percent_basis: Option<f32>,
+    zoom: f32,
 ) -> (Vec<taffy::style::GridTemplateComponent<String>>, Vec<Vec<String>>) {
     use taffy::style::{GridTemplateComponent, GridTemplateRepetition, RepetitionCount, TrackSizingFunction};
 
@@ -194,7 +220,7 @@ pub(super) fn parse_repeat_with_context(
     let inner_tracks: Vec<TrackSizingFunction> = inner_tokens
         .iter()
         .filter(|token| !is_grid_line_names_token(token))
-        .map(|t| parse_single_track_as_non_repeated(t, font_size, vw, vh, percent_basis))
+        .map(|t| parse_single_track_as_non_repeated_with_zoom(t, font_size, vw, vh, percent_basis, zoom))
         .collect();
     let inner_line_names = parse_grid_line_name_sets(&inner_tokens);
 
@@ -246,12 +272,13 @@ pub(super) fn parse_repeat_with_context(
 /// 将单个 track 值解析为 TrackSizingFunction。
 ///
 /// 用于 repeat() 内部轨道列表的解析。
-pub(super) fn parse_single_track_as_non_repeated(
+pub(super) fn parse_single_track_as_non_repeated_with_zoom(
     s: &str,
     font_size: f32,
     vw: f32,
     vh: f32,
     percent_basis: Option<f32>,
+    zoom: f32,
 ) -> taffy::style::TrackSizingFunction {
     use taffy::style::TrackSizingFunction;
 
@@ -285,11 +312,13 @@ pub(super) fn parse_single_track_as_non_repeated(
         return TrackSizingFunction::from_percent(pct / 100.0);
     }
     if let Some(inner) = grid_track_function_inner(s, "minmax") {
-        return parse_minmax_as_non_repeated_with_context(inner, font_size, vw, vh, percent_basis);
+        return parse_minmax_as_non_repeated_with_context_and_zoom(inner, font_size, vw, vh, percent_basis, zoom);
     }
     // fit-content() 函数
     if let Some(inner) = grid_track_function_inner(s, "fit-content") {
-        if let Some((val, is_pct)) = parse_length_percentage(inner.trim(), font_size, vw, vh, percent_basis) {
+        if let Some((val, is_pct)) =
+            parse_length_percentage_with_zoom(inner.trim(), font_size, vw, vh, percent_basis, zoom)
+        {
             return TrackSizingFunction {
                 min: taffy::style::MinTrackSizingFunction::auto(),
                 max: if is_pct {
@@ -300,7 +329,7 @@ pub(super) fn parse_single_track_as_non_repeated(
             };
         }
     }
-    if let Some((value, is_percent)) = parse_length_percentage(s, font_size, vw, vh, percent_basis) {
+    if let Some((value, is_percent)) = parse_length_percentage_with_zoom(s, font_size, vw, vh, percent_basis, zoom) {
         return if is_percent {
             TrackSizingFunction::from_percent(value)
         } else {
@@ -334,11 +363,22 @@ pub(super) fn parse_grid_auto_tracks(value: &Option<String>) -> Vec<taffy::style
     parse_grid_auto_tracks_with_context(value, 16.0, 0.0, 0.0)
 }
 
+#[cfg(test)]
 pub(super) fn parse_grid_auto_tracks_with_context(
     value: &Option<String>,
     font_size: f32,
     vw: f32,
     vh: f32,
+) -> Vec<taffy::style::TrackSizingFunction> {
+    parse_grid_auto_tracks_with_context_and_zoom(value, font_size, vw, vh, 1.0)
+}
+
+pub(super) fn parse_grid_auto_tracks_with_context_and_zoom(
+    value: &Option<String>,
+    font_size: f32,
+    vw: f32,
+    vh: f32,
+    zoom: f32,
 ) -> Vec<taffy::style::TrackSizingFunction> {
     let Some(value) = value else {
         return vec![];
@@ -351,7 +391,7 @@ pub(super) fn parse_grid_auto_tracks_with_context(
     // https://www.w3.org/TR/css-grid-1/#auto-tracks
     tokenize_track_list(value)
         .into_iter()
-        .map(|token| parse_single_auto_track_with_context(&token, font_size, vw, vh))
+        .map(|token| parse_single_auto_track_with_context_and_zoom(&token, font_size, vw, vh, zoom))
         .collect()
 }
 
@@ -361,11 +401,22 @@ pub(super) fn parse_single_auto_track(s: &str) -> taffy::style::TrackSizingFunct
     parse_single_auto_track_with_context(s, 16.0, 0.0, 0.0)
 }
 
+#[cfg(test)]
 pub(super) fn parse_single_auto_track_with_context(
     s: &str,
     font_size: f32,
     vw: f32,
     vh: f32,
+) -> taffy::style::TrackSizingFunction {
+    parse_single_auto_track_with_context_and_zoom(s, font_size, vw, vh, 1.0)
+}
+
+fn parse_single_auto_track_with_context_and_zoom(
+    s: &str,
+    font_size: f32,
+    vw: f32,
+    vh: f32,
+    zoom: f32,
 ) -> taffy::style::TrackSizingFunction {
     use taffy::style::TrackSizingFunction;
 
@@ -401,9 +452,9 @@ pub(super) fn parse_single_auto_track_with_context(
     if let Some(inner) = grid_track_function_inner(s, "minmax") {
         // k383⑨：grid-auto-* 轨道链不注入 % 基（None＝混型 calc 维持 auto 回退，
         // 与既有 ⑧ echo 通道口径并行；基注入挂账 FIXME(calc-track-mixed) 续）。
-        return parse_minmax_as_non_repeated_with_context(inner, font_size, vw, vh, None);
+        return parse_minmax_as_non_repeated_with_context_and_zoom(inner, font_size, vw, vh, None, zoom);
     }
-    if let Some((value, is_percent)) = parse_length_percentage(s, font_size, vw, vh, None) {
+    if let Some((value, is_percent)) = parse_length_percentage_with_zoom(s, font_size, vw, vh, None, zoom) {
         return if is_percent {
             TrackSizingFunction::from_percent(value)
         } else {
@@ -420,6 +471,7 @@ pub(super) fn parse_minmax_as_non_repeated(inner: &str) -> taffy::style::TrackSi
     parse_minmax_as_non_repeated_with_context(inner, 16.0, 0.0, 0.0, None)
 }
 
+#[cfg(test)]
 pub(super) fn parse_minmax_as_non_repeated_with_context(
     inner: &str,
     font_size: f32,
@@ -427,13 +479,24 @@ pub(super) fn parse_minmax_as_non_repeated_with_context(
     vh: f32,
     percent_basis: Option<f32>,
 ) -> taffy::style::TrackSizingFunction {
+    parse_minmax_as_non_repeated_with_context_and_zoom(inner, font_size, vw, vh, percent_basis, 1.0)
+}
+
+fn parse_minmax_as_non_repeated_with_context_and_zoom(
+    inner: &str,
+    font_size: f32,
+    vw: f32,
+    vh: f32,
+    percent_basis: Option<f32>,
+    zoom: f32,
+) -> taffy::style::TrackSizingFunction {
     let parts: Vec<&str> = inner.split(',').collect();
     if parts.len() != 2 {
         return taffy::style::TrackSizingFunction::AUTO;
     }
 
-    let min = parse_min_track_with_context(parts[0].trim(), font_size, vw, vh, percent_basis);
-    let max = parse_max_track_with_context(parts[1].trim(), font_size, vw, vh, percent_basis);
+    let min = parse_min_track_with_context_and_zoom(parts[0].trim(), font_size, vw, vh, percent_basis, zoom);
+    let max = parse_max_track_with_context_and_zoom(parts[1].trim(), font_size, vw, vh, percent_basis, zoom);
 
     taffy::geometry::MinMax { min, max }
 }
@@ -444,12 +507,24 @@ pub(super) fn parse_single_track(s: &str) -> taffy::style::GridTemplateComponent
     parse_single_track_with_context(s, 16.0, 0.0, 0.0, None)
 }
 
+#[cfg(test)]
 pub(super) fn parse_single_track_with_context(
     s: &str,
     font_size: f32,
     vw: f32,
     vh: f32,
     percent_basis: Option<f32>,
+) -> taffy::style::GridTemplateComponent<String> {
+    parse_single_track_with_context_and_zoom(s, font_size, vw, vh, percent_basis, 1.0)
+}
+
+fn parse_single_track_with_context_and_zoom(
+    s: &str,
+    font_size: f32,
+    vw: f32,
+    vh: f32,
+    percent_basis: Option<f32>,
+    zoom: f32,
 ) -> taffy::style::GridTemplateComponent<String> {
     use taffy::style::TrackSizingFunction;
 
@@ -485,11 +560,13 @@ pub(super) fn parse_single_track_with_context(
         return TrackSizingFunction::from_percent(pct / 100.0).into();
     }
     if let Some(inner) = grid_track_function_inner(s, "minmax") {
-        return parse_minmax_with_context(inner, font_size, vw, vh, percent_basis).into();
+        return parse_minmax_with_context_and_zoom(inner, font_size, vw, vh, percent_basis, zoom).into();
     }
     // fit-content() 函数：映射为 taffy 的 FitContent 轨道尺寸
     if let Some(inner) = grid_track_function_inner(s, "fit-content") {
-        if let Some((val, is_pct)) = parse_length_percentage(inner.trim(), font_size, vw, vh, percent_basis) {
+        if let Some((val, is_pct)) =
+            parse_length_percentage_with_zoom(inner.trim(), font_size, vw, vh, percent_basis, zoom)
+        {
             return taffy::style::GridTemplateComponent::Single(taffy::geometry::MinMax {
                 min: taffy::style::MinTrackSizingFunction::auto(),
                 max: if is_pct {
@@ -501,7 +578,7 @@ pub(super) fn parse_single_track_with_context(
         }
     }
     // 默认尝试解析为长度
-    if let Some((value, is_percent)) = parse_length_percentage(s, font_size, vw, vh, percent_basis) {
+    if let Some((value, is_percent)) = parse_length_percentage_with_zoom(s, font_size, vw, vh, percent_basis, zoom) {
         return if is_percent {
             TrackSizingFunction::from_percent(value).into()
         } else {
@@ -547,12 +624,24 @@ static K38313_AUTOTOKENIZE_FACE: [u8; 29] = *b"ZW-K38313-AUTOTOKENIZE-ARM-01";
 /// k383⑨：`percent_basis` ＝ grid 容器轨道轴 content box 宽（mod 侧
 /// grid_track_percent_basis 注入），供混型 calc 的 % 叶解析（基缺席时混型
 /// 维持 None＝auto 回退）。
+#[cfg(test)]
 pub(super) fn parse_length_percentage(
     s: &str,
     font_size: f32,
     vw: f32,
     vh: f32,
     percent_basis: Option<f32>,
+) -> Option<(f32, bool)> {
+    parse_length_percentage_with_zoom(s, font_size, vw, vh, percent_basis, 1.0)
+}
+
+fn parse_length_percentage_with_zoom(
+    s: &str,
+    font_size: f32,
+    vw: f32,
+    vh: f32,
+    percent_basis: Option<f32>,
+    zoom: f32,
 ) -> Option<(f32, bool)> {
     // css-grid-2 §7.2 `<track-breadth>` 不含 border-width 关键字；共享 parse_length 会把
     // thin/medium/thick 映射为 Px(1/3/5)（CSS 2.1 §8.5.1），按消费方 grammar 排除，
@@ -566,13 +655,16 @@ pub(super) fn parse_length_percentage(
     // 同 computed 页口径；flex-basis length 臂同形先例），LengthValue::Calc
     // 承载走下方维度分型三臂。round()/random() 等其余数学函数维持拒面
     //（random 逐元素求值无按声明缓存，types.rs MATHFN 臂拒口径同源）。
-    let Some(value) = zero_css_parser::values::parse_length(s.trim()).or_else(|| {
+    let Some(mut value) = zero_css_parser::values::parse_length(s.trim()).or_else(|| {
         zero_css_parser::values::parse_calc(s.trim())
             .filter(zero_css_parser::values::calc_expr_is_length_percentage)
             .map(|expr| LengthValue::Calc(Box::new(expr)))
     }) else {
-        return Some((parse_non_negative_number(s)?, false));
+        return Some((parse_non_negative_number(s)? * zoom, false));
     };
+    if zero_style_system::zoom::is_zoomed(zoom) {
+        zero_style_system::zoom::scale_length(&mut value, zoom as f64);
+    }
     if let LengthValue::Percentage(percent) = value {
         return (percent.is_finite() && percent >= 0.0).then_some((percent as f32 / 100.0, true));
     }
@@ -656,6 +748,7 @@ pub(super) fn parse_minmax(inner: &str) -> taffy::style::TrackSizingFunction {
     parse_minmax_with_context(inner, 16.0, 0.0, 0.0, None)
 }
 
+#[cfg(test)]
 pub(super) fn parse_minmax_with_context(
     inner: &str,
     font_size: f32,
@@ -663,13 +756,24 @@ pub(super) fn parse_minmax_with_context(
     vh: f32,
     percent_basis: Option<f32>,
 ) -> taffy::style::TrackSizingFunction {
+    parse_minmax_with_context_and_zoom(inner, font_size, vw, vh, percent_basis, 1.0)
+}
+
+fn parse_minmax_with_context_and_zoom(
+    inner: &str,
+    font_size: f32,
+    vw: f32,
+    vh: f32,
+    percent_basis: Option<f32>,
+    zoom: f32,
+) -> taffy::style::TrackSizingFunction {
     let parts: Vec<&str> = inner.split(',').collect();
     if parts.len() != 2 {
         return taffy::style::TrackSizingFunction::AUTO;
     }
 
-    let min = parse_min_track_with_context(parts[0].trim(), font_size, vw, vh, percent_basis);
-    let max = parse_max_track_with_context(parts[1].trim(), font_size, vw, vh, percent_basis);
+    let min = parse_min_track_with_context_and_zoom(parts[0].trim(), font_size, vw, vh, percent_basis, zoom);
+    let max = parse_max_track_with_context_and_zoom(parts[1].trim(), font_size, vw, vh, percent_basis, zoom);
 
     taffy::geometry::MinMax { min, max }
 }
@@ -682,12 +786,24 @@ pub(super) fn parse_min_track(s: &str) -> taffy::style::MinTrackSizingFunction {
     parse_min_track_with_context(s, 16.0, 0.0, 0.0, None)
 }
 
+#[cfg(test)]
 pub(super) fn parse_min_track_with_context(
     s: &str,
     font_size: f32,
     vw: f32,
     vh: f32,
     percent_basis: Option<f32>,
+) -> taffy::style::MinTrackSizingFunction {
+    parse_min_track_with_context_and_zoom(s, font_size, vw, vh, percent_basis, 1.0)
+}
+
+fn parse_min_track_with_context_and_zoom(
+    s: &str,
+    font_size: f32,
+    vw: f32,
+    vh: f32,
+    percent_basis: Option<f32>,
+    zoom: f32,
 ) -> taffy::style::MinTrackSizingFunction {
     use taffy::style::MinTrackSizingFunction;
 
@@ -701,7 +817,7 @@ pub(super) fn parse_min_track_with_context(
     if s.eq_ignore_ascii_case("max-content") {
         return MinTrackSizingFunction::MAX_CONTENT;
     }
-    if let Some((value, is_percent)) = parse_length_percentage(s, font_size, vw, vh, percent_basis) {
+    if let Some((value, is_percent)) = parse_length_percentage_with_zoom(s, font_size, vw, vh, percent_basis, zoom) {
         return if is_percent {
             MinTrackSizingFunction::percent(value)
         } else {
@@ -720,12 +836,24 @@ pub(super) fn parse_max_track(s: &str) -> taffy::style::MaxTrackSizingFunction {
     parse_max_track_with_context(s, 16.0, 0.0, 0.0, None)
 }
 
+#[cfg(test)]
 pub(super) fn parse_max_track_with_context(
     s: &str,
     font_size: f32,
     vw: f32,
     vh: f32,
     percent_basis: Option<f32>,
+) -> taffy::style::MaxTrackSizingFunction {
+    parse_max_track_with_context_and_zoom(s, font_size, vw, vh, percent_basis, 1.0)
+}
+
+fn parse_max_track_with_context_and_zoom(
+    s: &str,
+    font_size: f32,
+    vw: f32,
+    vh: f32,
+    percent_basis: Option<f32>,
+    zoom: f32,
 ) -> taffy::style::MaxTrackSizingFunction {
     use taffy::style::MaxTrackSizingFunction;
 
@@ -742,7 +870,7 @@ pub(super) fn parse_max_track_with_context(
     if let Some(flex) = parse_non_negative_number_with_suffix(s, "fr") {
         return MaxTrackSizingFunction::from_fr(flex);
     }
-    if let Some((value, is_percent)) = parse_length_percentage(s, font_size, vw, vh, percent_basis) {
+    if let Some((value, is_percent)) = parse_length_percentage_with_zoom(s, font_size, vw, vh, percent_basis, zoom) {
         return if is_percent {
             MaxTrackSizingFunction::percent(value)
         } else {

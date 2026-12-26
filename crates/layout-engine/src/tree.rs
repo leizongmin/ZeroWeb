@@ -1127,7 +1127,15 @@ fn apply_replaced_element_sizing(
             })
             .collect();
         let bbox = crate::svg_default_size::svg_content_bbox(&shape_children);
-        if let Some((dw, dh)) = crate::svg_default_size::svg_default_used_size(elem, computed, bbox) {
+        if let Some((dw_raw, dh_raw)) = crate::svg_default_size::svg_default_used_size(elem, computed, bbox) {
+            let svg_zoom = if zero_style_system::zoom::is_zoomed(computed.effective_zoom) {
+                computed.effective_zoom
+            } else {
+                1.0
+            };
+            // CSS Viewport 1 §4.2: 正像素固有/默认尺寸按 effective_zoom 缩放（负值为比例哨兵，不缩放）。
+            let dw = dw_raw.map(|w| if w > 0.0 { w * svg_zoom } else { w });
+            let dh = if dh_raw > 0.0 { dh_raw * svg_zoom } else { dh_raw };
             // R5047（css-sizing-4 §4.4 + css-sizing-3 §5.1 + CSS2 §10.3.2）：块轴
             // definite（CSS height Px / 可解析 %）+ 比信号（dh<0，宽 auto/%）→ 内联
             // 轴 = 块 × 比定值写入，内联 min/max 不参与——replaced-aspect-ratio-stretch
@@ -1422,12 +1430,20 @@ fn apply_replaced_element_sizing(
     let is_attr_only_replaced = tag == "embed" || tag == "object" || tag == "applet";
 
     // https://html.spec.whatwg.org/multipage/embedded-content.html#dimension-attributes
+    // CSS Viewport 1 §4.2: HTML width/height 固有像素尺寸随 effective_zoom 缩放。
+    let attr_zoom = if zero_style_system::zoom::is_zoomed(computed.effective_zoom) {
+        computed.effective_zoom
+    } else {
+        1.0
+    };
     let attr_w = elem
         .get_attribute("width")
-        .and_then(|v| v.parse::<f32>().ok().filter(|n| n.is_finite()));
+        .and_then(|v| v.parse::<f32>().ok().filter(|n| n.is_finite()))
+        .map(|w| w * attr_zoom);
     let attr_h = elem
         .get_attribute("height")
-        .and_then(|v| v.parse::<f32>().ok().filter(|n| n.is_finite()));
+        .and_then(|v| v.parse::<f32>().ok().filter(|n| n.is_finite()))
+        .map(|h| h * attr_zoom);
 
     // R1683：embed/object/applet 仅消费 HTML width/height 属性；无属性时保持原行为。
     // img/canvas 走 SVG data URI 回退填补缺失侧。

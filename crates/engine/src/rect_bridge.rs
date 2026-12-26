@@ -43,7 +43,7 @@ pub(crate) mod rect_timing {
     fn dump(aggr: &mut HashMap<String, (u64, u64)>) {
         let Some(path) = GATE.as_ref() else { return };
         let mut rows: Vec<_> = aggr.iter().map(|(k, (c, ns))| (k.clone(), *c, *ns)).collect();
-        rows.sort_by(|a, b| b.2.cmp(&a.2));
+        rows.sort_by_key(|a| std::cmp::Reverse(a.2));
         let mut body = String::from("# event count total_ms\n");
         for (k, c, ns) in rows {
             body.push_str(&format!("{k} {c} {:.3}\n", ns as f64 / 1e6));
@@ -68,7 +68,7 @@ pub(crate) mod rect_timing {
             e.0 += 1;
             e.1 += ns;
             let n = EVENTS.fetch_add(1, Ordering::Relaxed) + 1;
-            if n % 500 == 0 {
+            if n.is_multiple_of(500) {
                 dump(&mut aggr);
             }
         }
@@ -581,11 +581,11 @@ pub fn make_effective_dom_rect_handler(
                     while let Some(pid) = cur {
                         match doc.get(pid) {
                             Some(pn) => {
-                                if let zero_dom::NodeKind::Element(e) = &pn.kind {
-                                    if e.local_name() == "svg" {
-                                        inside_svg = true;
-                                        break;
-                                    }
+                                if let zero_dom::NodeKind::Element(e) = &pn.kind
+                                    && e.local_name() == "svg"
+                                {
+                                    inside_svg = true;
+                                    break;
                                 }
                                 cur = pn.parent;
                             }

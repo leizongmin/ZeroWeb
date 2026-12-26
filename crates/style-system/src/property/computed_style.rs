@@ -1111,6 +1111,14 @@ pub struct ComputedStyle {
     /// 才物化（body/h1-h6/p/td/svg 等 per-tag 注入元素才付费；div/span 等零 UA
     /// 段元素恒 `None`）。非可观察 CSS 值：UA 段 per-tag 确定注入，双路径同源。
     pub ua_revert_values: Option<std::sync::Arc<Vec<(String, String)>>>,
+    /// CSS Viewport 1 §4.2（<https://drafts.csswg.org/css-viewport/#zoom-property>）：
+    /// 沿祖先链累乘的有效缩放因子（`parent.effective_zoom * own_zoom`，默认 1.0）。
+    /// 级联与继承期长度字段保持未缩放（供 `inherit` 与 `getComputedStyle()` 使用），
+    /// 布局与绘制前经 [`crate::zoom`] 按本因子缩放物理长度。
+    pub effective_zoom: f32,
+    /// [`crate::zoom::apply_effective_zoom_to_style`] 幂等标记：`true` 表示本样式
+    /// 物理长度已按 `effective_zoom` 缩放，防止布局与绘制重复缩放。
+    pub zoom_applied: bool,
 }
 
 /// `anchor-size()` 尺寸槽声明原文集（css-anchor-position-1 §4；见
