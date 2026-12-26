@@ -314,3 +314,23 @@ env 组合实测（4299/1867 窗）：`apply_collect_none` ×1 与 `collect_none
 **基线更新**：9f 后健康带 **4469-5688ms**（8 有效窗：4981/5721/4989/5027/5123/5710/5634/5688/5555/4469/5088/4955 中可复现区间）vs 9f 前 5175-6311——刀 9f 的 -200-600ms/窗传导方向确认（drain_sync_fail 6→4 的 2 次全量级联免除）。
 
 **下轮**：3_ret 修复前置 = pending/drain 簿记语义定谳（8_q 臂 pending 与链批次的记录-发布-应用时序图）；随后逐臂归因剩余 4 次 drain_sync_fail。
+## 3_ret 簿记地图完成：epoch 边界实锤——sync 战役抵达架构底线（2026-12-27）
+
+**刀 9k 取证**（3_ret 臂补 pending 簿记三值：pend_len/style_version/chain_total）：
+
+- Case 1: cur=171041 back.new=176820 **delta=-5779** | prev_v=983 **style_version=602**（< prev_v！）pend_len=602 records=7 chain_total=8443
+- Case 2: cur=288923 back.new=381348 **delta=-92425** | prev_v=2885 **style_version=1** pend_len=1 records=9 chain_total=11467
+
+**定谳**：style_version < prev_v（队列游标倒退）= **clear+regrow epoch 边界实锤**——快照推送重置队列，槽携带旧 epoch 游标；delta（-5779/-92425）为 epoch 转换的内容面差异，**无变更日志承载**（队列重置即丢失）。跨 epoch 桥接 = 不可能（除非保留跨 epoch 日志——内存无界架构变更）。
+
+**判定**：
+1. **3_ret = epoch 边界症状**，全量重建为正确且不可约的兜底 ✓
+2. **5_ret 同为 epoch 边界症状**——9h 钳制（prev_v < chain_total → prev_v=0 全链重放）在跨 epoch 场景由字节等价锚定保护：锚定匹配 = 序列化等价 = 结构同树 = 重放确定性正确 ✓（9g 的挂死非重放逻辑缺陷——是 outer_html 验证路径的独立问题，未定谳前不重试该形态）
+3. **8_q = 槽 epoch 缺口**（9i 定谳：动态创建内容不在槽 lineage）→ 槽 epoch 重构战线
+4. **sync 战役抵达架构底线**：drain_sync_fail 3 次/窗 = 3_ret 1-2 + 5_ret 0（9h 已修）+ 8_q 1——全部为 epoch 边界/缺口症状，修复均需架构变更（跨 epoch 日志 / 槽 epoch 重构），非有界修复
+
+**乘法关系的再表述**：子树哈希缓存价值 ∝ doc 实例存活率。当前 doc 实例存活 = 增量 sync 成功臂（~6-10 次/窗）+ 同实例 full 级联（diff 臂 ~1 次/窗可增量）——diff 臂使**同实例 full 级联**也可增量（PartialEq oracle），这是 9j 的主要价值（同实例 full = 每窗 15-18 次中除 sync 成功外的全部）。
+
+**loadMs 剩余主项**（下轮优先级）：
+1. **memo 键接入 build_subtree**（蓝图 592400b74 核心增量）：子树哈希缓存已就绪且增量维护已验证（incr 0.16-0.53ms），消费面 = build_subtree 管线查询 memo 键（子树哈希 + css_epoch + img_fp + env_fp + viewport）→ 命中跳过 per-node 管线重跑。**前置确认：同实例 full 级联占多数（diff 臂已使子树哈希在同实例 full 后保持新鲜）→ memo 命中率可观**。
+2. build_subtree 2467 行管线的 memo 化改造（多日专项）。

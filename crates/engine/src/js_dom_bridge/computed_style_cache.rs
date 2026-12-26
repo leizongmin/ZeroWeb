@@ -4315,18 +4315,25 @@ fn sync_handle_view_drain(
                 crate::rect_bridge::rect_timing::count("ens_full/sync_none_3_ret");
                 // 刀 9f 取证：3_ret = 链尾 new_html ≠ 当前 html——链推进落后于请求代际
                 //（pending 批未发布记录 / 调用方 html 超前）。指纹定位缺口批次来源。
+                // 刀 9k 深挖：补 pending 簿记三值（pending 长度 / style_version /
+                // 链累积 mutation 总量）——判定 html 缺口是否由未 drain 队列承载
+                //（3_ret 修复的前置簿记地图：若 pend_len ≈ html-back.new 的变化面，
+                // 则 pending 重放即达 html；若 pend_len=0 而 html 超前，缺口来自
+                // 不经队列的 DOM 写（epoch 缺口）——两者修复路径完全不同）。
                 if std::env::var("ZW_INNERTEXT_STAGE_MS").is_ok() {
                     let bk = records.back().unwrap();
+                    let pend_len = pending_from(0).len();
+                    let chain_total: usize = records.iter().map(|r| r.mutations.len()).sum();
                     let line = format!(
-                        "[sync3ret] cur_html len={} head={:?} tail={:?} | back.new len={} head={:?} tail={:?} | prev_v={} records={}",
+                        "[sync3ret] cur_html len={} | back.new len={} | delta={} | prev_v={} style_version={} pend_len={} records={} chain_total={}",
                         html.len(),
-                        &html.chars().take(48).collect::<String>(),
-                        &html.chars().rev().take(48).collect::<String>(),
                         bk.new_html.len(),
-                        bk.new_html.chars().take(48).collect::<String>(),
-                        bk.new_html.chars().rev().take(48).collect::<String>(),
+                        html.len() as i64 - bk.new_html.len() as i64,
                         prev_v,
+                        style_version,
+                        pend_len,
                         records.len(),
+                        chain_total,
                     );
                     eprintln!("{line}");
                     if let Ok(path) = std::env::var("ZW_INNERTEXT_STAGE_FILE")
