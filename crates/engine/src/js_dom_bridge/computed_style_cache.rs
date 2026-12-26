@@ -6984,6 +6984,7 @@ pub(crate) fn pending_view_selector_rect(
     applied: usize,
     selector: &str,
     pending_from: impl FnMut(usize) -> Vec<DomMutation>,
+    snapshot_node: Option<zero_dom::NodeId>,
 ) -> Option<(f32, f32, f32, f32)> {
     let css = active_external_css();
     let adopted = active_adopted_css();
@@ -7023,13 +7024,25 @@ pub(crate) fn pending_view_selector_rect(
         // 身份通道内部寻址——同 find_by_selector_piercing 注）。
         let nid = {
             let _t = crate::rect_bridge::rect_timing::RTimer::start("view_find");
-            let Some(nid) =
-                super::find_by_selector(doc, selector).or_else(|| super::find_by_selector_piercing(doc, selector))
-            else {
-                crate::rect_bridge::rect_timing::count("viewnone/findmiss");
-                return None;
-            };
-            nid
+            match super::find_by_selector(doc, selector).or_else(|| super::find_by_selector_piercing(doc, selector)) {
+                Some(nid) => nid,
+                None => {
+                    crate::rect_bridge::rect_timing::count("viewnone/findmiss");
+                    // 身份传递（NodeId 稳定性契约，dom/node.rs slotmap：同 doc 唯一稳定、
+                    // 删除不复用）：两 doc 同基座解析 ⇒ 同 id 分配；重放删除的节点 get() 为
+                    // None。仅修复寻址——几何仍取自 pending 应用后的视图布局，write-read 契约
+                    // 不受影响（区别于陈旧快照几何回退）。
+                    if let Some(r) = snapshot_node
+                        && doc.get(r).is_some()
+                        && _hv_is_connected(doc, r)
+                    {
+                        crate::rect_bridge::rect_timing::count("viewfind/idtransfer");
+                        r
+                    } else {
+                        return None;
+                    }
+                }
+            }
         };
         // s437：img 几何排除在现算视图之外——img 布局尺寸携带非 DOM 的资源态
         // （解码固有尺寸，见 [`crate::pipeline::Pipeline::build_img_intrinsic_all`]，

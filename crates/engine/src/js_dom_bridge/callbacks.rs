@@ -1279,6 +1279,8 @@ pub fn register_dom_callbacks(
                         let g = rs_mut.lock().unwrap_or_else(|e| e.into_inner());
                         g[from.min(g.len())..].to_vec()
                     },
+                    // gCS 通道无 renderer 快照解析节点——身份传递面仅 rect 桥启用
+                    None,
                 ) {
                     return format!("{x},{y},{w},{h}");
                 }
@@ -1332,6 +1334,7 @@ pub fn register_dom_callbacks(
                                         let g = rs_mut.lock().unwrap_or_else(|e| e.into_inner());
                                         g[from.min(g.len())..].to_vec()
                                     },
+                                    None,
                                 ) {
                                     return format!("{x},{y},{w},{h}");
                                 }

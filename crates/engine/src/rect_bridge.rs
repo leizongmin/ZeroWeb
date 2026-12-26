@@ -562,6 +562,9 @@ pub fn make_effective_dom_rect_handler(
                         .map(|g| g[from.min(g.len())..].to_vec())
                         .unwrap_or_default()
                 },
+                // 身份传递：renderer 快照 doc 解析的节点（findmiss 时视图 doc 按
+                // NodeId 稳定性契约同址寻址）
+                Some(node_id),
             )
         };
         if let Some(rect) = view_rect {
