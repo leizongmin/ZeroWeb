@@ -147,3 +147,19 @@ env 组合实测（4299/1867 窗）：`apply_collect_none` ×1 与 `collect_none
 **L1-measure 双窗量化**（env 组合，elements 1219/1835）：measure1 段 69.7ms/26 级联 与 97.7ms/24 级联（**均值 ~84ms/窗**）vs 预缓存时代 6-30ms/级联 × 9-27 级联 ≈ 160-800ms/窗——**塌缩 2-10 倍跨变体确认**。match_sum 1094/1073ms 与净 -24% 定稿一致。布局探针并行实测：taffy measure 缓存 hit≈6700/miss≈7100（每代 NodeId 重建致 taffy 内置缓存失效的事实再次确认——内容键控层为唯一补救路径）。
 
 **实施纪要（后续会话避坑）**：三单文件编辑（style-system 静态/engine 发布点/layout-engine 闭包）逐文件验证通过；**layout_probe.rs 的 pub 编辑曾被门禁命令的 checkout 误还原致推送编译破损（ebc977249 补齐）**——教训：多文件提交前核对 `git status` 全集，勿依赖分散 checkout。缓存键初版含 DOM 指纹（每代必变）致零跨代命中——自主抓出后移出键与换代门（text_fp 已覆盖内容正确性）。
+
+## 增量布局 L-a 字段级集成设计（2026-12-26 侦察完成，代码事实）
+
+**代码侦察事实**：单节点转换入口已存在——`converter::computed_style_to_taffy(style, parent_areas, vw, vh) -> taffy::Style`（converter/mod.rs:130，上下文轻量：父 grid areas + viewport）。树构建：`build_layout_tree_with_r109` → `BuildContext::new()`（taffy: TaffyTree::new() + node_map + taffy_to_dom，tree.rs:688-694）→ 递归逐节点转换 + 后处理（replaced sizing/aspect ratio/R109 接线）。extract ~0.7-0.9ms（便宜）。tree_ms 3-4.7ms、taffy compute 9.6-34ms（viewrect_compute 主体）。
+
+**L-a 集成设计（字段级）**：
+
+1. **持久化槽**（layout-engine thread_local，镜像 MEASURE_CONTENT_CACHE 模式）：`PERSISTED_TREE_CTX: Option<{dom_fp, viewport, taffy_tree: TaffyTree<NodeId>, root_id, taffy_to_dom, dom_to_taffy, shadow: HashMap<NodeId, taffy::Style>}>`——shadow 存上一代转换产物供 diff。
+2. **compute_with_img_intrinsic 入口分派**：`dom_fp = fingerprint_dom(doc).0`（引擎侧已算 mcache_dh，透传或重算 ~1ms）；`dom_fp == 持久化.dom_fp` 且 viewport 一致 → **style-diff 增量路径**；否则全量重建 + 替换持久化。
+3. **style-diff 增量路径**：遍历 `styles`，逐节点 `computed_style_to_taffy` 重跑 → 与 `shadow[dom_id]` 比较（taffy::Style 无 PartialEq——逐字段比较或序列化指纹，实现时定）→ 差异者 `taffy_tree.set_style(dom_to_taffy[dom_id], new)`（taffy 内部脏标记）→ 跳过 build_layout_tree → taffy compute（脏区增量）→ extract。converter 成本 ~2µs/节点 × 1900 = ~4ms（vs 全量重建 3-4.7ms+compute 全量 9.6-34ms——**收益主体在 taffy compute 脏区缩减**）。
+4. **结构变更面（v1 回退判据）**：styles 键集与 shadow 键集不一致（新/删节点）→ 全量重建回退。文本变更不影响树结构（文本经 measure 回调读活 doc）——taffy 侧需 mark_dirty 对应叶（node_map 查得）；v1 简化：SetText 类 mutation 的叶节点由 **L1-measure 缓存 miss**（text_fp 变）→ measure 结果变 → taffy 内部……**未定项**：文本变更后 taffy 叶缓存失效机制需验证（taffy 对 measure 回调结果的缓存键含 available space 与节点 id，不含内容——文本变更需显式 mark_dirty，实现时经 drain SetText 记录→node_map→mark_dirty 补齐）。
+5. **与级联的协同**：styles 来自视口槽级联（inc 或 full）——L-a 不关心级联形态，只消费最终 styles ✓ 与增量级联战役正交可叠加。
+
+**验收设计**：layout_probe 的 dom_hash/eq_rate 已就位（同 dom_fp 代际 eq_rate=1.0 的形态可直接复用 L-a）；L-c 对账 = 同输入下增量 extract 与全量 extract 的 LayoutResult 逐位比较（layout_probe.rs 已有 snapshot_text_keys/eq_rate 基建可扩展）。
+
+**实施排期**：持久化槽 + 入口分派 + style-diff 主路径 = 首会话主体（~300-400 行含测试）；SetText mark_dirty 补齐 = 次会话；L-c 对账基建 = 并行。前置设计题（首会话先答）：taffy::Style 逐字段比较的实现方式（derive PartialEq vs 手写）、shadow 的内存占位（1900 × taffy::Style ~数 MB 可接受）。
