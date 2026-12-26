@@ -587,6 +587,8 @@ impl PropertyRegistry {
             // <https://drafts.csswg.org/css-text-4/#hyphens-property>
             "hyphens" => Some(Hyphens(HyphensComputedValue::Manual)),
             "line-clamp" => Some(LineClamp(LineClampComputedValue::None)),
+            "text-box-trim" => Some(TextBoxTrim(super::TextBoxTrimValue::None)),
+            "text-box-edge" => Some(TextBoxEdge(super::TextBoxEdgeValue::Auto)),
 
             // Background Image / Position / Repeat / Size / Attachment / Clip / Origin
             "background-image" => Some(BackgroundImage(BackgroundImageComputedValue::None)),
@@ -819,6 +821,7 @@ impl PropertyRegistry {
                 | "accent-color"
                 | "caret-color"
                 | "text-wrap"
+                | "text-box-edge"
                 | "hyphens"
                 | "text-shadow"
                 | "list-style-image"
@@ -1225,6 +1228,8 @@ impl PropertyRegistry {
             "text-wrap",
             "hyphens",
             "line-clamp",
+            "text-box-trim",
+            "text-box-edge",
             "background-image",
             "background-position",
             "background-position-x",

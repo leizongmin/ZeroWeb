@@ -888,6 +888,10 @@ pub struct ComputedStyle {
     pub hyphens: HyphensComputedValue,
     /// line-clamp 属性。
     pub line_clamp: LineClampComputedValue,
+    /// `text-box-trim` 属性（CSS Inline Layout 3 §4.2，非继承）。
+    pub text_box_trim: super::TextBoxTrimValue,
+    /// `text-box-edge` 属性（CSS Inline Layout 3 §4.2，继承）。
+    pub text_box_edge: super::TextBoxEdgeValue,
 
     /// R3768：line-clamp 值是否来自 legacy `-webkit-line-clamp` 别名。legacy -webkit-box
     /// 语义（逐 flex item clamp，与本仓跨块累计 clamp 不同）下跨块 pass 跳过，避免

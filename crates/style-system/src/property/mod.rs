@@ -25,6 +25,8 @@ pub mod keyword_extras;
 pub mod parse;
 pub mod parse_grid_lanes;
 pub mod registry;
+/// CSS Inline Layout 3 `text-box-trim` / `text-box-edge` / `text-box` 简写。
+pub mod text_box;
 pub mod types;
 
 // Re-export all public items so `pub use property::*` in lib.rs works unchanged.
@@ -34,6 +36,7 @@ pub use inherit::*;
 pub use parse::*;
 pub use parse_grid_lanes::*;
 pub use registry::*;
+pub use text_box::*;
 pub use types::*;
 
 #[cfg(test)]

@@ -205,6 +205,7 @@ fn pending_shorthand_longhands(property: &str) -> Option<&'static [&'static str]
             "text-decoration-thickness",
         ],
         "text-emphasis" => &["text-emphasis-style", "text-emphasis-color"],
+        "text-box" => &["text-box-trim", "text-box-edge"],
         "list-style" => &["list-style-image", "list-style-position", "list-style-type"],
         "outline" => &["outline-width", "outline-style", "outline-color"],
         "columns" => &["column-count", "column-width", "column-height"],
@@ -1048,6 +1049,21 @@ fn expand_one(property: &str, value: &str, important: bool, specificity: (u32, u
         // text-emphasis: <text-emphasis-style> || <text-emphasis-color>
         // R2523：color 与 style 均展开为独立 longhand。
         "text-emphasis" => expand_text_emphasis(value, important, specificity),
+
+        // ── text-box 简写（CSS Inline Layout 3 §4.3）──
+        // https://drafts.csswg.org/css-inline-3/#propdef-text-box
+        "text-box" => {
+            if matches_css_wide_keyword(value) {
+                vec![mk("text-box-trim", value), mk("text-box-edge", value)]
+            } else if let Some((trim, edge)) = crate::property::parse_text_box_shorthand(value) {
+                vec![
+                    mk("text-box-trim", trim.as_css_str()),
+                    mk("text-box-edge", &edge.to_css_string()),
+                ]
+            } else {
+                vec![]
+            }
+        }
 
         // ── list-style 简写 ──
         "list-style" => expand_list_style(value, important, specificity),

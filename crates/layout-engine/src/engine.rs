@@ -2155,11 +2155,16 @@ impl LayoutEngine {
         let __probe_wp = layout_probe::stage_start();
         let mut paint_skip_set: HashSet<NodeId> = HashSet::new();
         let inline_fonts = self.inline_font_context(&font_overrides);
+        let page_has_text_box_trim = styles.values().any(|s| {
+            s.text_box_trim != zero_style_system::TextBoxTrimValue::None
+                && !matches!(s.display, zero_style_system::DisplayValue::Inline)
+        });
         let mut final_inline_context = crate::inline_finalization::FinalInlineContext::new(
             &mut paint_skip_set,
             inline_fonts,
             &positioned_inline_blocks,
-        );
+        )
+        .with_text_box_trim(page_has_text_box_trim);
         compute_final_inline_layouts(
             &mut root_box,
             doc,
@@ -2223,6 +2228,13 @@ impl LayoutEngine {
             self.viewport_height,
             &mut viv_leaf_ifc_set,
         );
+
+        // CSS Inline Layout 3 §4.1-4.2：text-box-trim / text-box-edge 首末行裁剪。
+        // 须在 compute_final 之后（存储行已落盒）、sync_clamped_abspos_geometry 之前
+        // 执行，使 clamped 容器与 OOF 静态位锚定自动读取裁剪后行高。
+        if page_has_text_box_trim {
+            crate::text_box_trim::apply_text_box_trim(&mut root_box, doc, styles, self.font_metric_provider.as_ref());
+        }
 
         // R5432（css-overflow-4 §block-ellipsis × CSS2 §10.3.8）：clamp 容器几何同步
         // ——taffy branch abspos 盒（无 measure 函数）的高/锚不感知 clamp cap，本

@@ -2542,6 +2542,10 @@ pub enum PropertyValue {
     Hyphens(HyphensComputedValue),
     /// line-clamp 值。
     LineClamp(LineClampComputedValue),
+    /// text-box-trim 值（CSS Inline Layout 3 §4.1）。
+    TextBoxTrim(super::TextBoxTrimValue),
+    /// text-box-edge 值（CSS Inline Layout 3 §4.2）。
+    TextBoxEdge(super::TextBoxEdgeValue),
     /// background-image 值。
     BackgroundImage(BackgroundImageComputedValue),
     /// background-position 值（多层 `<position>#`）。

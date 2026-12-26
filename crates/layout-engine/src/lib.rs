@@ -57,6 +57,7 @@ pub mod table_grid;
 pub mod table_shrink;
 pub mod table_types;
 pub mod table_visibility;
+pub(crate) mod text_box_trim;
 pub mod tree;
 pub mod types;
 pub mod vertical_block_flow;

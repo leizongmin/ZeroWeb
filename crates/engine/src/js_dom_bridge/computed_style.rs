@@ -1864,6 +1864,13 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         }
         // 刀 k38371：text-wrap-style 长手 computed 串化（css-text-4 §text-wrap-style）。
         "text-wrap-style" => zero_style_system::property::serialize_text_wrap_style(&style.text_wrap_style),
+        // CSS Inline Layout 3 §4.1-4.3: text-box-trim / text-box-edge / text-box.
+        // https://drafts.csswg.org/css-inline-3/#text-box-trim
+        "text-box-trim" => style.text_box_trim.as_css_str().to_string(),
+        "text-box-edge" => style.text_box_edge.to_css_string(),
+        "text-box" => {
+            zero_style_system::property::serialize_text_box_shorthand(style.text_box_trim, style.text_box_edge)
+        }
         "text-align-last" => text_align_last_to_css(&style.text_align_last),
         "resize" => resize_to_css(&style.resize),
         // 刀 APC（css-ui-4 §appearance-switching aliasing）：'-webkit-appearance'

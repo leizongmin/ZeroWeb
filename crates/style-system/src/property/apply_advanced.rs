@@ -3174,6 +3174,18 @@ pub fn apply_advanced_property_value(
                 return true;
             }
         }
+        "text-box-trim" => {
+            if let Some(v) = super::text_box::TextBoxTrimValue::parse(value) {
+                style.text_box_trim = v;
+                return true;
+            }
+        }
+        "text-box-edge" => {
+            if let Some(v) = super::text_box::TextBoxEdgeValue::parse(value) {
+                style.text_box_edge = v;
+                return true;
+            }
+        }
         // R3768：legacy `-webkit-line-clamp` 别名——值语法同 line-clamp，但附 legacy
         // 标记（-webkit-box 语义下跨块 clamp pass 跳过，见 postprocess）。
         "-webkit-line-clamp" => {

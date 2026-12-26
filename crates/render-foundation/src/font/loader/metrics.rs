@@ -138,9 +138,23 @@ impl FontLoader {
                     return None;
                 }
                 let id = if self.family_aliases.contains(&family) {
-                    self.family_map.get(&family)?.iter().copied().find(|font_id| {
-                        self.font_allows_code_point(*font_id, ' ') && self.font_has_glyph(*font_id, ' ')
-                    })?
+                    let faces = self.family_map.get(&family)?;
+                    // https://drafts.csswg.org/css-fonts-4/#first-available-font
+                    // 优先选择 unicode-range 允许且 cmap 含空格字形的 face；若无 face 含空格字形
+                    // （如 WPT BaselineDiagnostic 字体 cmap 从 U+0021 起），按规范回退到首个
+                    // unicode-range 包含 U+0020 的 face。
+                    faces
+                        .iter()
+                        .copied()
+                        .find(|font_id| {
+                            self.font_allows_code_point(*font_id, ' ') && self.font_has_glyph(*font_id, ' ')
+                        })
+                        .or_else(|| {
+                            faces
+                                .iter()
+                                .copied()
+                                .find(|font_id| self.font_allows_code_point(*font_id, ' '))
+                        })?
                 } else {
                     base_id
                 };
