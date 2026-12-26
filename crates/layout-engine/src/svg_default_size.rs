@@ -104,8 +104,24 @@ pub(crate) fn svg_default_used_size(
             _ => parse_abs(&attr_h),
         };
         if let Some(ah) = explicit_h {
-            let (bw, _) = content_bbox.unwrap_or((SVG_DEFAULT_W, SVG_DEFAULT_H));
-            return Some((Some(bw.min(SVG_DEFAULT_W)), ah));
+            // CSS2 §10.3.2 / CSS Sizing 4 §5.1 (https://drafts.csswg.org/css-sizing-4/#aspect-ratio):
+            // width:auto + 显式 height + 有效固有/CSS 宽高比（非 contain:size）时，
+            // used width = height * ratio（与下方 R5367 width-only 臂对称；replaced-element-001/007/010）。
+            let ratio = if style.contain.has_size() {
+                None
+            } else if style.aspect_ratio_auto {
+                svg_viewbox_ratio(elem).or_else(|| svg_ratio_value(elem, style))
+            } else {
+                svg_ratio_value(elem, style)
+            };
+            let w = match ratio {
+                Some(r) if r.is_finite() && r > 0.0 => ah * r,
+                _ => {
+                    let (bw, _) = content_bbox.unwrap_or((SVG_DEFAULT_W, SVG_DEFAULT_H));
+                    bw.min(SVG_DEFAULT_W)
+                }
+            };
+            return Some((Some(w), ah));
         }
     }
     if parse_abs(&attr_w).is_some() || parse_abs(&attr_h).is_some() || css_abs(&style.width) || css_abs(&style.height) {
@@ -582,5 +598,29 @@ mod tests {
         let (dw, dh) = svg_default_used_size(&elem, &style, Some((200.0, 100.0))).expect("used");
         assert_eq!(dw, Some(200.0), "bbox 宽 200 = min(200, 300)，不被 margin auto 门截走");
         assert_eq!(dh, 50.0, "显式高 attr 50（CSS Px > attr abs 同臂）");
+    }
+
+    /// CSS2 §10.3.2 / CSS Sizing 4 §5.1：height 显式 Px + width:auto + viewBox 固有比时，
+    /// used width 应按 `height * ratio` 推导（replaced-element-001/007/010）。
+    #[test]
+    fn height_only_with_viewbox_derives_width_from_ratio() {
+        let (elem, style) = setup(
+            r#"<html><body><svg viewBox="0 0 1 1"></svg></body></html>"#,
+            "svg { height: 100px }",
+        );
+        assert_eq!(svg_default_used_size(&elem, &style, None), Some((Some(100.0), 100.0)));
+
+        let (elem2, style2) = setup(
+            r#"<html><body><svg viewBox="0 0 2 1"></svg></body></html>"#,
+            "svg { height: 100px }",
+        );
+        assert_eq!(svg_default_used_size(&elem2, &style2, None), Some((Some(200.0), 100.0)));
+
+        // contain:size 禁用 viewBox 固有比，回退默认 300。
+        let (elem3, style3) = setup(
+            r#"<html><body><svg viewBox="0 0 1 1"></svg></body></html>"#,
+            "svg { height: 100px; contain: size }",
+        );
+        assert_eq!(svg_default_used_size(&elem3, &style3, None), Some((Some(300.0), 100.0)));
     }
 }

@@ -4104,6 +4104,10 @@ fn shift_siblings_after_ifc_grow_inner(
     let mut prev_grew = false;
     // R5330：本盒是否为 column 方向 flex 容器——其 flex-grid item 子的主轴（height）由
     // flex 算法定尺，递归下钻时对这类子传入豁免信号（非 item 子/row 容器不受影响）。
+    // CSS Grid 1 §6.5 (https://www.w3.org/TR/css-grid-1/#min-size-auto)：grid item 的
+    // 块轴尺寸由 grid 轨道定尺算法（含固定行轨自动最小尺寸钳制）决定，溢出的子内容不得经
+    // R1743 max-bottom 回填重新把 grid item 撑出其 grid area（grid-minimum-size-grid-
+    // items-010/011/012/016/019/020 实证：taffy 已正确钳制为 100px，回填将其撑回 200px）。
     let self_is_column_flex = box_node.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
         matches!(s.display, DisplayValue::Flex | DisplayValue::InlineFlex)
             && matches!(
@@ -4111,6 +4115,10 @@ fn shift_siblings_after_ifc_grow_inner(
                 FlexDirectionValue::Column | FlexDirectionValue::ColumnReverse
             )
     });
+    let self_is_grid = box_node
+        .node_id
+        .and_then(|id| styles.get(&id))
+        .is_some_and(|s| matches!(s.display, DisplayValue::Grid | DisplayValue::InlineGrid));
     // R5330：column flex 容器对 flex-grid item 子的主轴高回填豁免（css-flexbox-1 §4.1：
     // flexed main size 即 definite used size，内容溢出不回撑 item）。仅限**指定 min-height
     // 非 auto** 的 item——automatic minimum 被显式关闭，主轴高完全由 flex 算法定尺
@@ -4129,17 +4137,18 @@ fn shift_siblings_after_ifc_grow_inner(
     // row 容器 item 的 height 是 cross 轴（内容决定型时回填仍是合法 R1743 修复位），不在
     // 豁免域。kill-switch `ZW_FLEX_COL_ITEM_NO_HEIGHT_BACKFILL=0`（default-on）。
     let is_col_flex_item_no_backfill = |child: &LayoutBox| {
-        self_is_column_flex
-            && child.is_flex_grid_item
-            && child.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
-                !matches!(s.min_height, LengthValue::Auto) || {
-                    // scroll container 判定用传播后 computed pair（§3.1）——任一轴非
-                    // visible/clip（hidden/scroll/auto）即为 scroll container。
-                    let (cx, cy) = crate::converter::computed_overflow_pair(&s.overflow_x, &s.overflow_y);
-                    !matches!(cx, OverflowValue::Visible | OverflowValue::Clip)
-                        || !matches!(cy, OverflowValue::Visible | OverflowValue::Clip)
-                }
-            })
+        (self_is_grid && child.is_flex_grid_item)
+            || (self_is_column_flex
+                && child.is_flex_grid_item
+                && child.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
+                    !matches!(s.min_height, LengthValue::Auto) || {
+                        // scroll container 判定用传播后 computed pair（§3.1）——任一轴非
+                        // visible/clip（hidden/scroll/auto）即为 scroll container。
+                        let (cx, cy) = crate::converter::computed_overflow_pair(&s.overflow_x, &s.overflow_y);
+                        !matches!(cx, OverflowValue::Visible | OverflowValue::Clip)
+                            || !matches!(cy, OverflowValue::Visible | OverflowValue::Clip)
+                    }
+                }))
     };
     // R5095 kill-switch：`ZW_IFC_ATOMIC_PAIR_NO_SHIFT=0` 恢复「atomic inline prev 对
     // atomic inline next 的重叠下推」旧行为。

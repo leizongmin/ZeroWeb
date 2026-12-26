@@ -7398,6 +7398,12 @@
     }
     return this;
   };
+  // 刀k554（wptfyi-html）：close 最小面——thin doc（responseXML/DOMParser 产物）
+  // 的 write 逐 call 即时落位（probe9 C 实证 close 前内容已在），close 无缓冲
+  // 收口语义＝零操作；缺面使 opt-in 页 XHR 案 `doc.close()` TypeError
+  //（step_func_done 内抛＝测试 Fail）。
+  // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-close
+  _zwParsedDoc.prototype.close = function () {};
   // 刀110' 撤桥记录：_zwParsedDoc.prototype → Document.prototype 原型桥两演实证
   // 净负——solo1（模块期桥空转）55F；构造期触发 solo2 64F＝零断言翻绿＋9 新红
   //（html tag-soup localName undefined、parsererror contentType-preserved ×4、
@@ -10786,10 +10792,41 @@
       var url = 'blob:' + origin + '/' + _zwUuidV4();
       _zwBlobStore[url] = obj;
       try {
+        // 刀blobcont（wptfyi-network blob-url-inherits）：快照 doc 链补 last 章
+        // 臂——同步调用方 incumbent 章（_zwCurExecFrameWin）优先；promise 续延
+        // 执行期章已复位（finally 同步窗），last 章（part01 合并体/part05 face
+        // 脚本置位、不复位）接住「页脚本完结后首 execute 边界排水」的续延形
+        //（navigate-parent-to-blob.html bless(...).then 内 createObjectURL）。
+        // https://w3c.github.io/webappsec-csp/#policy-containers
         var _zwBlSnapDoc = (typeof _zwCurExecFrameWin !== 'undefined' && _zwCurExecFrameWin
-          && _zwCurExecFrameWin.document) || globalThis.document || null;
+          && _zwCurExecFrameWin.document)
+          || (typeof _zwLastExecFrameWin !== 'undefined' && _zwLastExecFrameWin
+            && _zwLastExecFrameWin.document)
+          || globalThis.document || null;
         var _zwBlSnap = _zwBlSnapDoc
           ? String(_zwBlSnapDoc._zwCSPMetaRaw || _zwBlSnapDoc._zwCSPHttpRaw || '') : '';
+        // 刀blobcreator（wptfyi-network inheritance-from-initiator blob variant）：
+        // 主文档 meta 政策不落 `_zwCSPMetaRaw` 槽（宿主原生解析，槽仅 shim 解析
+        // 帧文档落）——槽空时扫 creator doc meta 元素补快照（CSP3 policy
+        // container：blob URL 载荷容器继承 creator 完整政策清单，缺读即 chain②
+        // prev doc 误补＝src 臂 'p' 期望面 REJECT 直因）。多 meta \u001e packed，
+        // 与帧槽并集链 `__zwCspImgCheckMeta` 同契约。
+        // https://w3c.github.io/webappsec-csp/#policy-containers
+        if (!_zwBlSnap && _zwBlSnapDoc
+            && typeof _zwBlSnapDoc.getElementsByTagName === 'function') {
+          try {
+            var _zwBlMetas = _zwBlSnapDoc.getElementsByTagName('meta');
+            for (var _zwBlMi = 0; _zwBlMetas && _zwBlMi < _zwBlMetas.length; _zwBlMi++) {
+              var _zwBlM = _zwBlMetas[_zwBlMi];
+              var _zwBlHe = String((_zwBlM.getAttribute
+                && _zwBlM.getAttribute('http-equiv')) || '').toLowerCase();
+              if (_zwBlHe !== 'content-security-policy') continue;
+              var _zwBlCt = String((_zwBlM.getAttribute
+                && _zwBlM.getAttribute('content')) || '').trim();
+              if (_zwBlCt) _zwBlSnap += (_zwBlSnap ? '\u001e' : '') + _zwBlCt;
+            }
+          } catch (_eBlScan) {}
+        }
         if (_zwBlSnap) globalThis._zwBlobPolicyStore[url] = _zwBlSnap;
       } catch (_eBlPol) {}
       return url;

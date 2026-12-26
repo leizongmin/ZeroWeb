@@ -3583,6 +3583,12 @@
     // 树提升路径序列化——docEl innerHTML 双 title 即此根因）。doc.title 读面不
     // 变（headEl 无 title 后全树走查同落空，getter 恒 ''）。
     var doc = _makeDetachedDocument(undefined);
+    // 刀k554（wptfyi-html）：iframe 子文档＝完整文档解析语义（whatwg/dom#831
+    // 收敛：full document parse 物化、inert doc 创建不物化）——srcdoc 源经 body
+    // innerHTML setter 存串，懒解析物化门在 part03 ensureTree 读此章。仅置章不
+    // 触 write face（iframe 文档流不走 doc.write 装载）。
+    // https://github.com/whatwg/dom/issues/831
+    try { doc.__zwDocMaterialize = true; } catch (_eK554Mat) {}
     // 刀ckfunnel（wptfyi-network DC-2 cookies iframe 漏斗刀，2026-12-23）：帧文档
     // 带 browsing context＝活 cookie 文档（HTML spec cookie-averse 文档是
     // implementation-createHTMLDocument/doctype 等无上下文档；iframe/object/embed
@@ -6683,6 +6689,13 @@
     if (tag === 'iframe') {
       var src3 = '';
       try { src3 = String(c.getAttribute('src') || ''); } catch (_eRt3s) {}
+      // 刀auxlocset（wptfyi-network blob-url-inherits）：plain 工厂 iframe 元素
+      // src IDL 赋值不落 attr（zzprobe120 判例：`el.src=…` 后 getAttribute('src')
+      // NULL、setAttribute 形装载正常）——attr 读空回落 IDL 读，与
+      // __zw_reload_iframe 刀120 plain 帧回落同形。
+      if (!src3) {
+        try { src3 = String(c.src || ''); } catch (_eRt3s2) {}
+      }
       if (!src3) return;
       var abs3;
       try { abs3 = new globalThis.URL(src3, base).href; } catch (_eRt3u) { return; }
@@ -8307,6 +8320,20 @@
           set: function (v) { el.setAttribute('rel', v == null ? '' : String(v)); },
         });
       } catch (_e283rel) {}
+      // 刀wopentgt 补4（wptfyi-network inheritance-from-initiator test5 帧工厂
+      // 锚面）：帧工厂 a/area 的 target 反射——K122 IDL proto stub 吞 `.target =`
+      //（probe92 判例：帧工厂 FORM action/method/target attr 全 null），target
+      // attr 缺失 → `__zwAnchorNamedFrameNav` 门（href && target 非空）恒 false
+      // ＝帧内锚 click 落顶层 no-op、test5 挂起直因。plain 反射（href/rel 同形
+      // ——getter 缺省 ''，setter 落 attr）。
+      // https://html.spec.whatwg.org/multipage/semantics.html#dom-a-target
+      try {
+        Object.defineProperty(el, 'target', {
+          configurable: true,
+          get: function () { var v = el.getAttribute('target'); return v == null ? '' : String(v); },
+          set: function (v) { el.setAttribute('target', v == null ? '' : String(v)); },
+        });
+      } catch (_e283tgt) {}
     }
     // k283（wptfyi-html）：帧工厂元素 EventTarget own 注册面——本原型链上
     // addEventListener 解析到 Element.prototype stub（part03 全局桶 _listenerStore
@@ -8400,6 +8427,47 @@
         };
       }
     } catch (_eRptag3gc) {}
+    // 刀wopentgt 补3（wptfyi-network inheritance-from-initiator test6/7 帧工厂
+    // form 面）：帧工厂 FORM 产物 own submit——原型链是 K122 IDL proto stub
+    //（probe53/54 判例：submit-src=`_k122OpBody` stub 静默返 undefined、main-doc
+    // form own face DIFF），`form.submit()` no-op＝test6/7 挂起根因面。own 直落
+    // 遮蔽 stub，桥接 part03 s120 共享面（`__zwFormSubmitPlainFace`，contains/
+    // base/印章与主工厂 own face 同一实现）。reset 面 K122 stub 语义维持（本刀
+    // 需求面只有 submit；既有帧内 reset no-op 账零漂移）。
+    // https://html.spec.whatwg.org/multipage/forms.html#dom-form-submit
+    try {
+      if (local === 'form' && typeof globalThis.__zwFormSubmitPlainFace === 'function') {
+        el.submit = function () {
+          globalThis.__zwFormSubmitPlainFace(el);
+        };
+      }
+    } catch (_eWopenFsf) {}
+    // 刀wopentgt 补4（wptfyi-network inheritance-from-initiator test6/7 帧工厂
+    // form 面）：帧工厂 FORM 的 action/method/target 反射——K122 IDL proto stub
+    // 吞 IDL setter（probe92 判例：`.action=`/`.method=`/`.target=` 后 attr 全
+    // null），s120 面 `getAttribute('target')` 空 → named-frame 扫描门恒 false
+    // ＝submit() 静默 no-op、test6/7 挂起直因。plain 反射（帧工厂 href/rel 同形
+    // ——s120 面 attr 读侧自做 method lower 归一与 action base 解析）。
+    // https://html.spec.whatwg.org/multipage/forms.html#dom-form-action
+    try {
+      if (local === 'form') {
+        Object.defineProperty(el, 'action', {
+          configurable: true,
+          get: function () { var v = el.getAttribute('action'); return v == null ? '' : String(v); },
+          set: function (v) { el.setAttribute('action', v == null ? '' : String(v)); },
+        });
+        Object.defineProperty(el, 'method', {
+          configurable: true,
+          get: function () { var v = el.getAttribute('method'); return v == null ? '' : String(v); },
+          set: function (v) { el.setAttribute('method', v == null ? '' : String(v)); },
+        });
+        Object.defineProperty(el, 'target', {
+          configurable: true,
+          get: function () { var v = el.getAttribute('target'); return v == null ? '' : String(v); },
+          set: function (v) { el.setAttribute('target', v == null ? '' : String(v)); },
+        });
+      }
+    } catch (_eWopenFsf2) {}
     // R207（js-dom M4）：ParentNode 变异族 **append/prepend/replaceChildren**——
     // iframe 工厂元素旧只有 appendChild（WPT Range mega-case 经 R206 子文档脚本
     // 通道执行 common.js 的 setupRangeTests：`paras[5].append('9012')` 直接
@@ -8676,6 +8744,16 @@
   // iframe 脚本」的窗对象盖章近似）。同步执行窗内有效——异步回调期创建的遍历器无章不钳
   //（保守零扰动）。
   var _zwCurExecFrameWin = null;
+  // 刀blobcont（wptfyi-network blob-url-inherits）：last 执行窗章——同章机制但
+  // **不随 finally 复位**（持续保留最近一次帧脚本执行窗）。同步调用方 incumbent
+  // 章（_zwCurExecFrameWin）照旧优先；异步续延（promise .then 回调等）执行期
+  // 章已复位＝blob creator 容器快照落主文档（zzprobe127 url-shared=true + pol=
+  // absent 判例——CSP inheritance navigate-parent-to-blob.html 的
+  // bless(...).then 回调内 createObjectURL 读不到帧 doc meta 政策）。消费方＝
+  // part02 createObjectURL 政策快照兜底（近似语义：上游续延继承创建时 realm，
+  // 单 realm 引擎以「最近执行帧窗」近似——续延通常在页脚本完结后的首个
+  // execute 边界排水，间隔窗 = 同帧）。
+  var _zwLastExecFrameWin = null;
 
   // 刀evframe（wptfyi-network DC-2 unsafe-eval iframe 面）：帧政策 eval 治理
   // 指令解析——按 directive 序扫描原文，script-src 优先、缺席回落 default-src
@@ -8694,6 +8772,10 @@
     }
     return scriptSrc || defaultSrc;
   }
+  // 刀blobcont（wptfyi-network blob-url-inherits）：跨单元发布钩——part14
+  // eval CSP face 按活动帧文档自有政策（_zwCSPHttpRaw）判 eval 门同源复用
+  //（各分片独立 IIFE，跨单元仅 globalThis 通道；k194 物化钩同发布形）。
+  globalThis.__zwFrameEvalDirectiveOf = _zwFrameEvalDirectiveOf;
 
   // 刀inh-origin（wptfyi-network DC-2 inheritance 簇）：文档 origin 推导——URL
   // origin 对本地 scheme 恒 'null'（URL spec：非 special scheme origin opaque），
@@ -8800,6 +8882,20 @@
     } catch (_ePmTopOrigin) {}
     return '';
   }
+  globalThis.__zwDocIsSecureContext = function (doc) {
+    try {
+      if (!doc) return false;
+      var href = String(doc._zwURL || '');
+      if (doc !== globalThis.document && /^(blob|data):/i.test(href)) {
+        var fl = doc.__zwFrameFlags44b || null;
+        if (!fl && typeof globalThis.__zwWebMcpFrameFlagsFor === 'function') {
+          try { fl = globalThis.__zwWebMcpFrameFlagsFor(doc); } catch (_eDocSecFl) { fl = null; }
+        }
+        if (fl && fl.sandboxed && !fl.allowSameOrigin) return false;
+      }
+      return globalThis.isSecureContext === true;
+    } catch (_eDocSec) { return false; }
+  };
   function _zwMakeIframeWin(doc, frameKey, flags, previousWin) {
     flags = flags || {};
     // 刀㊹b（wptfyi-dom s10k44b）face W：sandbox 旗标落 doc 槽——document.write
@@ -9374,8 +9470,16 @@
               || _rlRaw3.slice(0, 5).toLowerCase() === 'data:')
               && typeof _zwLoadIframeEntry === 'function') {
             try {
+              // 刀inhinit（wptfyi-network inheritance-from-initiator data:
+              // variant test2）：location.href 写侧发起者印章——spec data:
+              // 载荷容器继承「who changed it」（执行语境现行帧文档章）。
+              // 章槽在子帧脚本期由执行机置位（execute_script 消息循环＝
+              // 该帧语境）；主窗脚本期章槽空（initiator 缺省＝容器页）。
+              // https://html.spec.whatwg.org/multipage/nav-history-apis.html#placing-projects-in-a-session-history
               _zwLoadIframeEntry(frameKey, String(v),
-                { viaNavigation: true, __zwChildNav: true });
+                { viaNavigation: true, __zwChildNav: true,
+                  __zwNavInitiatorDoc: (typeof globalThis.__zwActiveIframeDoc !== 'undefined'
+                    && globalThis.__zwActiveIframeDoc) || null });
             } catch (_eLocBlobNav) {}
             return;
           }
@@ -9625,6 +9729,7 @@
           }
         }
         _zwCurExecFrameWin = win; // 刀107'v：执行窗盖章（part06 _makeNodeWalker 消费）
+        _zwLastExecFrameWin = win; // 刀blobcont：last 章同步置位（不复位——异步续延 creator 快照）
         try {
           new __zwNativeFunction(
             'window', 'self', 'document', 'navigator', 'XMLHttpRequest',
@@ -10907,6 +11012,42 @@
         doc.__zwB1KeyFace = { del: _b1Delete, armed: false };
         return {
           set_test_context: function () { try { if (doc.__zwB1KeyFace) doc.__zwB1KeyFace.armed = true; } catch (_eK212sa) {} },
+          get_fedcm_dialog_type: function () {
+            if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.getDialogType();
+            return Promise.resolve('');
+          },
+          get_fedcm_dialog_title: function () {
+            if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.getDialogTitle();
+            return Promise.resolve({ title: '' });
+          },
+          get_fedcm_account_list: function () {
+            if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.getAccountList();
+            return Promise.resolve([]);
+          },
+          select_fedcm_account: function (index) {
+            if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.selectAccount(index);
+            return Promise.resolve();
+          },
+          click_fedcm_dialog_button: function (button) {
+            if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.clickButton(button);
+            return Promise.resolve();
+          },
+          cancel_fedcm_dialog: function () {
+            if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.cancelDialog();
+            return Promise.resolve();
+          },
+          fedcm_cancel_dialog: function () {
+            if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.cancelDialog();
+            return Promise.resolve();
+          },
+          set_fedcm_delay_enabled: function () {
+            if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.setDelayEnabled(false);
+            return Promise.resolve();
+          },
+          reset_fedcm_cooldown: function () {
+            if (globalThis.__zwFedCmTestDriver) return globalThis.__zwFedCmTestDriver.resetCooldown();
+            return Promise.resolve();
+          },
           send_keys: function (element, keys) {
             try {
               applyKeys(keys);
@@ -11388,6 +11529,19 @@
     // clone.constructor 回指 wrapper（spec per-realm constructor 语义）。工厂侧配套
     // 路由＝本文件 _zwIframeCreateElement R181 接线臂（known tag 窗表；unknown tag
     // 保持主 HTMLElement.prototype——newtarget assert_equals 面依赖）。
+    try {
+      Object.defineProperty(win, 'isSecureContext', {
+        enumerable: true, configurable: true,
+        get: function () {
+          try {
+            var fl = (flags && flags.sandboxed) ? flags : (doc && doc.__zwFrameFlags44b);
+            var href = String(doc && doc._zwURL || '');
+            if (fl && fl.sandboxed && !fl.allowSameOrigin && /^(blob|data):/i.test(href)) return false;
+          } catch (_eWinSec1) {}
+          try { return globalThis.isSecureContext === true; } catch (_eWinSec2) { return false; }
+        }
+      });
+    } catch (_eWinSecProp) {}
     var _k467WrapCache = {};
     var _k467WinIface = function (ifaceName) {
       if (typeof _k467WrapCache[ifaceName] === 'function') return _k467WrapCache[ifaceName];
@@ -11917,7 +12071,14 @@
     });
     Object.defineProperty(win, 'parent', {
       enumerable: true, configurable: true,
-      get: function () { 'use strict'; _zwK175Recv(this); return _k175Parent; },
+      get: function () {
+        'use strict';
+        _zwK175Recv(this);
+        try {
+          if (globalThis.__zwFrameWinProxyFor) return globalThis.__zwFrameWinProxyFor(win, false);
+        } catch (_eParDyn) {}
+        return _k175Parent;
+      },
       set: function (v) {
         'use strict';
         var _r = _zwK175Recv(this);
@@ -11999,7 +12160,14 @@
       if (typeof globalThis.open === 'function') {
         win.open = function () {
           _zwK175Recv(this);
-          return globalThis.open.apply(globalThis, arguments);
+          var _prevOpenCaller = '__zwOpenCallerWin' in globalThis ? globalThis.__zwOpenCallerWin : undefined;
+          globalThis.__zwOpenCallerWin = this;
+          try {
+            return globalThis.open.apply(globalThis, arguments);
+          } finally {
+            if (_prevOpenCaller === undefined) { try { delete globalThis.__zwOpenCallerWin; } catch (_eOpenCallerD) {} }
+            else globalThis.__zwOpenCallerWin = _prevOpenCaller;
+          }
         };
       }
     } catch (_eWinOpenF) {}
@@ -19226,6 +19394,14 @@
     try {
       Object.defineProperty(el, 'innerHTML', {
         get: function () { return _makeProxy(null, _handle).innerHTML; },
+        // k554（wptfyi-html）：setter 补臂——R5005 只装 getter，非严格模式对
+        // accessor-only 属性赋值静默 no-op，canvas.innerHTML 任意 markup 零落位
+        //（zz-k554-probe7 P1 plain 串 kids=0 定谳＝非 DSR 面）。委托同 handle
+        // trap 代理 setter（s180 子节点操作面同款桥——解析/声明式根物化/mutation
+        // 记账/childNodes 读同视图全继承）。outerHTML 同 face 缺 setter（既有缺口，
+        // 本刀不动）。
+        // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-innerhtml
+        set: function (v) { _makeProxy(null, _handle).innerHTML = v; },
         configurable: true, enumerable: true,
       });
       Object.defineProperty(el, 'outerHTML', {

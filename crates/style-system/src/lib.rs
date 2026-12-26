@@ -564,6 +564,8 @@ pub struct StyleSystem {
     /// 键 = cascade 输入全源声明序列（hints+matching+inline+UA 注入）+ quirks；
     /// 命中判定做完整序列比对，哈希仅桶定位（零碰撞错样式）。见 [`CascadeCache`]。
     cascade_cache: CascadeCache,
+    /// impl-010 键级跳过状态（univ_hinted per-hint-key；persisted 实例跨代）
+    uh_skip: UHSkipState,
     /// s220：自定义属性 gather 组合缓存（帧内复用 gather 纯函数段）。真实站点上
     /// 同 (父表, 自身 `--` 声明组合) 的元素成百上千（github.com 每元素 ~2 条 `--`
     /// 声明 × 3.5k 元素，全部走 gather 深拷贝 ~2.2k 项父表 = 每轮 3.6s），组合数
@@ -726,6 +728,7 @@ impl StyleSystem {
             registered_properties_gen: 0,
             incremental_sheet_cache: Vec::new(),
             sheet_cache_serial: 0,
+            uh_skip: UHSkipState::default(),
         };
         // CHMETRIC：进程级度量兜底注入——独立 StyleSystem 通道（engine gCS
         // `compute_styles_for_doc` 每次 `new()`、pending view 现算布局、全量兜底）
@@ -928,6 +931,70 @@ impl StyleSystem {
     /// # 返回值
     ///
     /// 返回一个 HashMap，键为元素 NodeId，值为对应的 ComputedStyle。
+    /// impl-010：css 指纹换代通知（full cascade 汇点调用；inline `<style>` 变更
+    /// 经表形状指纹同样触发）——置换代旗，下一入口处理全清重观察。
+    pub fn uh_note_css_epoch(&mut self, fp: u64) {
+        if self.uh_skip.last_css != Some(fp) {
+            self.uh_skip.css_changed = true;
+        }
+        self.uh_skip.last_css = Some(fp);
+    }
+
+    /// impl-010：处理上一代 UH_CENSUS → 更新连续零命中 streak / 跳过表 /
+    /// 观察窗轮转。返回 (本代跳过键集, 本代观察键)——探测闭包据此门控。
+    fn uh_process_and_rotate(
+        &mut self,
+    ) -> (
+        std::collections::HashSet<(u8, u64)>,
+        std::collections::HashSet<(u8, u64)>,
+    ) {
+        if !*UH_SKIP_ENABLED {
+            matcher::DFS_DIAG_UH_CENSUS.lock().ok().map(|mut m| m.clear());
+            return (std::collections::HashSet::new(), std::collections::HashSet::new());
+        }
+        if self.uh_skip.css_changed {
+            self.uh_skip.css_changed = false;
+            // 规则集换代：不清跳过表——全量跳过键放入本代观察集重验证一代
+            //（新规则下命中 → 康复出表；仍零命中 → 留在跳过表，无需 K 代重学习）。
+            let obs_keys: std::collections::HashSet<(u8, u64)> = self.uh_skip.skipped.keys().copied().collect();
+            self.uh_skip.obs_probe = obs_keys.clone();
+            matcher::DFS_DIAG_UH_CENSUS.lock().ok().map(|mut m| m.clear());
+            return (std::collections::HashSet::new(), obs_keys);
+        }
+        let census = matcher::DFS_DIAG_UH_CENSUS
+            .lock()
+            .ok()
+            .map(|mut m| std::mem::take(&mut *m))
+            .unwrap_or_default();
+        for (key, (cand, hit, _)) in &census {
+            if *cand == 0 {
+                continue;
+            }
+            if *hit > 0 {
+                self.uh_skip.streaks.insert(*key, 0);
+                self.uh_skip.skipped.remove(key);
+                if self.uh_skip.obs_probe.contains(key) {
+                    self.uh_skip.obs_probe.remove(key);
+                }
+            } else {
+                let st = self.uh_skip.streaks.entry(*key).or_insert(0);
+                *st = st.saturating_add(1);
+                if *st >= UH_SKIP_K {
+                    self.uh_skip.skipped.insert(*key, ());
+                }
+            }
+        }
+        self.uh_skip.generation = self.uh_skip.generation.wrapping_add(1);
+        let mut obs_keys: std::collections::HashSet<(u8, u64)> = std::collections::HashSet::new();
+        if self.uh_skip.generation % UH_SKIP_M == 0 && !self.uh_skip.skipped.is_empty() {
+            let keys: Vec<_> = self.uh_skip.skipped.keys().copied().collect();
+            let k = keys[self.uh_skip.obs_pos % keys.len()];
+            self.uh_skip.obs_pos = self.uh_skip.obs_pos.wrapping_add(1);
+            obs_keys.insert(k);
+        }
+        self.uh_skip.obs_probe = obs_keys.clone();
+        (self.uh_skip.skipped.keys().copied().collect(), obs_keys)
+    }
     pub fn compute_styles(&mut self, doc: &Document, stylesheets: &[Stylesheet]) -> HashMap<NodeId, ComputedStyle> {
         self.compute_styles_with_shadow(doc, stylesheets, &[])
     }
@@ -945,6 +1012,10 @@ impl StyleSystem {
         shadow_scopes: &[ShadowScopeStylesheets],
     ) -> HashMap<NodeId, ComputedStyle> {
         self.invalidate_incremental_sheet_cache();
+        // impl-010 键级跳过：处理上一代 UH_CENSUS 并安装本代探测闭包（skipped
+        // 键不采集候选，观察键放回）——walk 判定量按白费键压缩。
+        let (uh_skipped, uh_obs) = self.uh_process_and_rotate();
+        let _uh_guard = matcher::install_uh_probe(std::rc::Rc::new(uh_skipped), std::rc::Rc::new(uh_obs));
         self.container_context_active = stylesheets_require_container_context(stylesheets)
             || shadow_scopes
                 .iter()
@@ -966,6 +1037,13 @@ impl StyleSystem {
             DFS_DIAG_SRC_IDS.store(0, std::sync::atomic::Ordering::Relaxed);
             DFS_DIAG_SRC_CLASSES.store(0, std::sync::atomic::Ordering::Relaxed);
             DFS_DIAG_SRC_TAGGED.store(0, std::sync::atomic::Ordering::Relaxed);
+            DFS_DIAG_UH_CENSUS.lock().ok().and_then(|mut m| {
+                m.clear();
+                Some(())
+            });
+            for slot in DFS_DIAG_BHITS.iter() {
+                slot.store(0, std::sync::atomic::Ordering::Relaxed);
+            }
             DFS_DIAG_SRC_HINTED.store(0, std::sync::atomic::Ordering::Relaxed);
             DFS_DIAG_SRC_UNIV_HINTED.store(0, std::sync::atomic::Ordering::Relaxed);
             DFS_DIAG_SRC_UNIV_ATTR.store(0, std::sync::atomic::Ordering::Relaxed);
@@ -1200,6 +1278,73 @@ impl StyleSystem {
                 suh,
                 sua
             );
+            // 阶段 3：renderer stderr 由宿主管道消费不转发——同 engine 级联文件面
+            // （ZW_INNERTEXT_STAGE_FILE）供真页装载窗候选普查采集（impl-010 RFC 数据）。
+            if let Ok(path) = std::env::var("ZW_INNERTEXT_STAGE_FILE") {
+                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                    use std::io::Write;
+                    let w = DFS_DIAG_WALK_US.load(std::sync::atomic::Ordering::Relaxed);
+                    let n = DFS_DIAG_ELEMS.load(std::sync::atomic::Ordering::Relaxed);
+                    let c = DFS_DIAG_WALK_CANDS.load(std::sync::atomic::Ordering::Relaxed);
+                    let h = DFS_DIAG_WALK_HITS.load(std::sync::atomic::Ordering::Relaxed);
+                    let su = DFS_DIAG_SRC_UNIVERSAL.load(std::sync::atomic::Ordering::Relaxed);
+                    let si = DFS_DIAG_SRC_IDS.load(std::sync::atomic::Ordering::Relaxed);
+                    let sc = DFS_DIAG_SRC_CLASSES.load(std::sync::atomic::Ordering::Relaxed);
+                    let st = DFS_DIAG_SRC_TAGGED.load(std::sync::atomic::Ordering::Relaxed);
+                    let sh = DFS_DIAG_SRC_HINTED.load(std::sync::atomic::Ordering::Relaxed);
+                    let _ = writeln!(
+                        f,
+                        "[style-dfs] elems={} walk_us={} cand_total={} cand_per_elem={} hit_pct={:.1} src_universal={} src_ids={} src_classes={} src_tagged={} src_hinted={} src_univ_hinted={} src_univ_attr={}",
+                        n,
+                        w,
+                        c,
+                        c.checked_div(n).unwrap_or(0),
+                        if c > 0 { h as f64 * 100.0 / c as f64 } else { 0.0 },
+                        su,
+                        si,
+                        sc,
+                        st,
+                        sh,
+                        suh,
+                        sua
+                    );
+                    let bh: Vec<u64> = DFS_DIAG_BHITS
+                        .iter()
+                        .map(|a| a.load(std::sync::atomic::Ordering::Relaxed))
+                        .collect();
+                    let _ = writeln!(
+                        f,
+                        "[style-dfs-bhits] b_ids={} b_classes={} b_tagged={} b_hinted={} b_univ_hinted={} b_univ_attr={} b_universal={} b_other={}",
+                        bh[1], bh[2], bh[3], bh[4], bh[5], bh[6], bh[7], bh[0]
+                    );
+                    if let Ok(mut m) = DFS_DIAG_UH_CENSUS.lock() {
+                        let mut rows: Vec<_> = m.iter().collect();
+                        rows.sort_by(|x, y| (y.1).0.cmp(&(x.1).0));
+                        for ((tb, hsh), (cand, hit, name)) in rows.iter().take(12) {
+                            let tag = match *tb {
+                                b't' => "tag",
+                                b'c' => "class",
+                                _ => "?",
+                            };
+                            let pct = if *cand > 0 {
+                                *hit as f64 * 100.0 / *cand as f64
+                            } else {
+                                0.0
+                            };
+                            let _ = writeln!(
+                                f,
+                                "[style-dfs-uh] {} hint=0x{:016x} name={:?} cand={} hit={} hit_pct={:.1}",
+                                tag,
+                                hsh,
+                                name.as_deref().unwrap_or("?"),
+                                cand,
+                                hit,
+                                pct
+                            );
+                        }
+                    }
+                }
+            }
         }
         // K3 探针（T105）：compute 出口 flush——分相账 + DOM/样式表指纹逐带落盘。
         probe::flush(doc, stylesheets);
@@ -9654,7 +9799,50 @@ pub(crate) static DFS_DIAG_SRC_TAGGED: std::sync::atomic::AtomicU64 = std::sync:
 pub(crate) static DFS_DIAG_SRC_HINTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// t-g2b impl-010 刀 5：univ_hinted 桶增量（右端 universal 的祖先提示桶）。
 pub(crate) static DFS_DIAG_SRC_UNIV_HINTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+const DFS_DIAG_BHITS_ZERO: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// per-bucket 命中普查（impl-010 RFC：桶 × 命中 → 压缩收益排序）。下标 =
+/// matcher B_* 桶常量（0=其他/root_only）。
+pub(crate) static DFS_DIAG_BHITS: [std::sync::atomic::AtomicU64; 8] = [DFS_DIAG_BHITS_ZERO; 8];
+
 pub(crate) static DFS_DIAG_SRC_UNIV_ATTR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// impl-010 键级跳过开关：**缺省开**（同探针差分定谳 -113ms/次全量级联正收益；
+/// 诊断探针自身开销曾污染跨态对比——探针关后 loadMs 回基线带证实）。`ZW_UH_SKIP=0`
+/// 关闭回退全探测旧行为。
+static UH_SKIP_ENABLED: std::sync::LazyLock<bool> =
+    std::sync::LazyLock::new(|| std::env::var("ZW_UH_SKIP").as_deref() != Ok("0"));
+
+/// univ_hinted 键级跳过连续零命中阈值（代）
+const UH_SKIP_K: u32 = 3;
+/// 跳过键观察窗轮转周期（代）——每 M 代放回一个跳过键探测
+const UH_SKIP_M: u32 = 3;
+
+/// impl-010 键级跳过状态机（univ_hinted per-hint-key）：连续 K 代零命中的
+/// 提示键移入跳过表（候选不采集），每 M 代轮转一个键回观察窗（命中即康复、
+/// 零命中回表——误差有界自愈）。css 指纹换代即全清（规则集换代重观察）。
+struct UHSkipState {
+    streaks: HashMap<(u8, u64), u32>,
+    skipped: HashMap<(u8, u64), ()>,
+    obs_probe: std::collections::HashSet<(u8, u64)>,
+    obs_pos: usize,
+    generation: u32,
+    last_css: Option<u64>,
+    css_changed: bool,
+}
+
+impl Default for UHSkipState {
+    fn default() -> Self {
+        Self {
+            streaks: HashMap::new(),
+            skipped: HashMap::new(),
+            obs_probe: std::collections::HashSet::new(),
+            obs_pos: 0,
+            generation: 0,
+            last_css: None,
+            css_changed: false,
+        }
+    }
+}
 
 /// 组合数上限：超过即清空（防长会话多页累积无界）。真实页面组合数为十级，
 /// 上限仅为病态构造页的兜底。

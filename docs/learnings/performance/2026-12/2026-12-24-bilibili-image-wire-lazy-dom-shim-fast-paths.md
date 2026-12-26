@@ -505,7 +505,6 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 验证面：S11 现有钉测 + 新增 WithVars 6 项（谓词域含 :root/:hover/:focus/:visited 白名单、模式门、`:root{--c}` 解析、`data-t` 覆写分键、内联 `style='--c'` 祖先分键、兄弟位次伪类页 first-child 不串色 + sibling_pos 命中）；bilibili K3 probe `style_cache_hit` 预期 55 → 数千（首个 bilibili On 判定）；bench_batch 3 + A/B 文件交换。
 - 补丁方法教训（本轮反复失败根因）：PS 内联 `node -e` 多行模板字符串含反引号/中文/`&` 均脆弱——大块 Rust 代码改动写 `.cjs` 补丁脚本文件（文本 → 字节 → 字符集 → 拼接），或直接用 edit 工具逐 edit 块走；避免 PS 内联多行 JS。
 
-
 ## 追加：WithVars 模式（var() 页键化）——bilibili 仍 Off 的第二门定谳（:hover/兄弟位次伪类）
 
 - 实施：`StyleKeyCacheMode::WithVars`——在 WithAttrs 键域（引用属性名 ∪ style ∪ presentational 入键 + 父键链）上放开声明域（`--*` 声明与 `var()` 值）。正确性论证入档：声明匹配 = f(元素身份键)，custom props 求值 = f(自身匹配声明 + 祖先求值态)——祖先求值态随祖先键递归携带，键链闭合全部输入。启用门 = tree-counting/random/scope_fn 排除 + **注册表双空**（CSS `@property` 构建集 + JS `CSS.registerProperty` k285 镜像快照均空——注册属性引入键外初始值/继承语义）；`attr()` 函数值保守排除。谓词 `rules_var_key_safe`：选择器域同 attr 门（逻辑伪类参数递归）+ 命名伪类白名单（仅 `:root`——位置/状态无关；:hover 态、:first-child/:nth-* 兄弟位次、:lang 键外均排除）。
@@ -527,17 +526,11 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - 预期收益：bilibili 装载期 style 40-105ms/帧 → 增量 cascade 变更子树 5-15ms/帧，节约 300-600ms；稳态帧（懒加载/轮播）同型收益。
 - 实施量评估：AsyncPageLoad 状态机 + BudgetedRenderSession Parse/Style 步改造 + drain record 管线接线 + 回退兜底 + WPT 全量回归，约 2-3 天多文件架构刀。
 
-
-
-
 ## 追加：S11 元素样式键缓存键域放宽（WithAttrs）——bilibili 判 Off 的量化定谳
 
 - 动机：装载期/稳态帧 style 40-105ms/帧，cascade 缓存已 100% 命中（k3 `ch≈1704 cm=0`）而元素样式键缓存 `style_cache_hit=0`——`stylesheet_cache_safe` 因属性选择器整表禁用。实施 `StyleKeyCacheMode` 三态（Off/Base/WithAttrs）：Base 不安全但放宽谓词（属性选择器 + `:not/:is/:where` 参数内 attr 门）安全时启用 WithAttrs——StyleKey 增 `attrs: Vec<(name,value)>` 字段（键域属性名 = 样式表属性选择器引用名 ∪ `style` ∪ presentational 17 属性集，排除 class/id 独立字段；排序后入键，Base 模式恒空与历史键逐位一致）。父链经 `parent_key` 递归携带祖先属性值；兄弟组合器/伪类（态+兄弟位次）/伪元素/`--*`/`var()`/cq/@container 排除域逐位维持。kill-switch `ZW_STYLE_KEY_ATTR=0`。
 - 验证：`zero-style-system --lib attr_style_key` 3 项（谓词域/模式判定/同构异属性值分键不串色 + 同值跨子树复用 + 伪类页 Off 兜底不串位次）；全量 3229 passed / 5 failed（既有基线同数）；engine `computed_style` 183 项通过；fmt --check 通过；release 重建通过。
 - **bilibili 判 Off 定谳**：`ZW_K3_STYLE_PROBE` 实测 style_cache_hit 仅 55（UA 兜底量级）——根因是 bilibili 主 CSS 含 **1039 处 var() 与 248 条 `--*` 自定义属性声明**，`rules_attr_key_safe` 声明域排除（var 解析依赖继承 custom props，键链不闭合）→ 全表 Off，属性放宽对 bilibili 无效（bench 3 样本 3961-4484 同噪声带，预期内）。attr 放宽对无 var 的属性选择器页（WPT attr 族等）是真实解锁。**后续大刀挂账**：var() 页键化需把「祖先 custom props 求值态」入键（如祖先链 custom-props 哈希随 StyleKey 链累积）——`@property` 注册/JS inline `--x` 写改链面正确性评估量大，非本轮范围。
-
-
-
 
 ## 追加：ExecuteModule 三段侧信道与代理载体体量化（浏览器侧可优化空间定谳）
 
@@ -761,3 +754,92 @@ bilibili 首页在 ZeroBrowser 中 `load` 仍在 8–12 秒区间（Chrome 同�
 - **进程内写路径静态分析穷尽**（runtime.rs with_io）：js_worker 主 transport 的 writer=`Box::new(shared_writer)`（SharedWriter 实例 W1）与 compositor-publish 线程（SharedWriter 实例 W2，from_arc 共享同一 `Arc<Mutex<Box<dyn Write>>>`）——**全部写经同一 Mutex 串行**；write 仅累积各实例独立 frame 缓冲、flush 经 Mutex 原子写出完整帧——**进程内理论无撕裂**（runtime.rs 注释「同一 stdout 锁——patch 帧原子性契约」实证设计意图）。
 - **单次 write 修复后真页复跑仍崩**——撕裂窗口不在 renderer 进程内已证；**剩余候选**：①browser 侧 reader 线程与 browser 写线程的读写竞争（browser PipeTransport 同形——若 browser 的 recv 线程与 send 线程共享 reader/writer 分离实例）②renderer 内非 SharedWriter 的 stdout 直写（C 层/子组件）③**ZW_JHD_FLIP 特有帧路径**（接口层引入后页面触发的新 IPC 帧变体）。
 - **诊断复现计划定稿（下一轮执行）**：`ZW_IPC_VALIDATE=1`（SharedWriter::flush 前帧序校验——「组装点破损 vs fd 级交错」区分，transport.rs 注释原话设计用途）+ `ZW_IPC_TRACE` 双侧逐帧对照联合跑 flip 形态真页 → validate 抓到第一现场即精确定位；validate 全过则错位在 fd 级（browser 读侧）→ 协作线移交升级。**工程解锁**：validate 面的修复（如帧序校验失败时丢弃半帧重同步）可能直接止血。
+
+## 追加：IPC P0 修复验证 PASS——撕裂根因定谳 + 单次 write 修复实证（2026-12-25）
+
+- **修复验证 PASS**（flip 形态真页 ZW_JHD=1+ZW_JHD_FLIP=1+ZW_IPC_VALIDATE=1+ZW_IPC_TRACE 全开）：**err hits=0**——零 frame deserialize failed、零 ipc reader terminated、零 validate malformed（此前每次跑必崩）。trace 尾部 **W/R 序列逐位对称**（CompositorFrame 3 帧连续往返：len 头一致）——帧管线完整。
+- **撕裂根因定谳**：`send_frame` 原两次 write_all（len 前缀+帧体分离）在 renderer 内 compositor-publish 线程与主线程并发写同一管道时交错——中间插入的帧头/帧体碎片使接收端 bincode 枚举 tag 错位（tag=2 无效）。**拼接单次 write 修复消除进程内交错窗口**（SharedWriter Mutex 串行 + 单次 syscall 级写）。
+- **修复提交**：`914dd0e15`（transport.rs + shadow_roundtrip 回环钉测 2/2）。protocol 323 测试全绿。
+- **JHD flip 效应重测开放**：旧三窗/分离后窗 2 数据含断连污染已降级——修复后 flip 形态的干净 loadMs 数据待多窗（≥3 时段）重测（本轮 flip 形态页面完整渲染 elements=1068/pinia=object，功能正常）。
+- **遗留**：bench_cdp.mjs 精简重建版 loadMs 轮询缺陷（本轮 loadMs=0——页面 load 事件轮询时序，快照面有效）——后续补齐完整指标面（byCat/slowest）。
+
+## 追加：JHD flip 三窗 A/B 定谳——干净数据无显著效应，flip 生产决策终局确认（2026-12-26）
+
+- **方法**：IPC P0 修复后首组干净数据。三窗独立批次（新进程+新 profile），每窗 SHIM（无 env）/FLIP（ZW_JHD=1+ZW_JHD_FLIP=1）交错 4+4 共 8 跑，同口径 navigation timing loadEventEnd（含 load handler——绝对值高于旧口径 ~4s 基线，组内对照公平）。24 跑零断连——IPC 修复在 A/B 负载下再确认。
+- **结果**：窗 1 SHIM 4648 / FLIP 4517（delta -130ms）；窗 2 SHIM 4688 / FLIP 4646（delta -42ms）；窗 3 SHIM 4588 / FLIP 4810（delta +221ms）。三窗 delta 符号翻转，合并中位 SHIM ~4645 / FLIP ~4684（+38ms）——全在 ±300ms 散布带内。
+- **定谳**：JHD flip 对 bilibili loadMs **无显著效应**。旧三窗「+457ms 劣化」确认为断连污染伪效应（降级处置正确）。flip 生产决策终局：**维持 opt-in（ZW_JHD_FLIP=1），不作为生产默认**——重页上无收益，此前 RFC §6.3 的缓行判断获干净数据支持。
+- **离群注记**：3 跑 loadMs>5s 与 elements~1130 相关（页面懒加载未完成形态），SHIM/FLIP 两组均有（窗 3 run 3 为 SHIM）——非 flip 特有，为页面/网络波动。
+- **基线注记**：同口径生产 loadMs ~4.6s（navigation timing loadEventEnd）。与 Chrome 的公平对照需同口径复测 Chrome（历史 537-648ms 为旧口径），进行中。
+
+## 追加：Chrome 同口径基线定谳——差距 ~3.97s 终值（2026-12-26）
+
+- **同口径复测**（navigation timing loadEventEnd，与 ZW flip A/B 完全同一 bench_cdp.mjs）：Chrome headless 6 跑 = 685/1191/666/674/699/676，**中位 680ms**（5 跑紧聚 666-699，1 离群 1191）。elements=1488 稳定——页面完整渲染。历史 537-648ms 为旧口径，量级一致。
+- **公平对照终值**：ZW SHIM 中位 ~4645ms vs Chrome 680ms → **差距 ~3.97s**（生产形态，IPC 修复后干净数据）。
+- **决策包终态**：①IPC P0 已修（24 跑 A/B 零断连实证）；②flip A/B 三窗无显著效应（生产维持 SHIM）；③差距本体 = 阶段 3 管线工程（渲染帧 730ms + 连接空窗 ~2s + 线程外成本，四靶点对照表已定稿）或接受现状 ~4.6s——**月级投入，用户级决策**。
+
+## 追加：阶段 3 开工——网络定谳反转 + 布局读路径头号靶点定谳（2026-12-26）
+
+- **网络定谳反转（靶点④关闭）**：fetch_scheduler INFO 日志解析（f3ab 8 跑）——临界路径仅 ~600ms（doc +206ms/160KB、CSS +383ms、6 JS 并行批 ~+600ms 完成、7.0MB/79 请求）。「seg1 ~2s 网络空窗」实为 **renderer 执行窗（零网络活动）**。+4512ms 起的批次 = 视频封面图（bundle 执行完成后懒加载触发）；load 后图片按 ~1.3s 节拍分批。网络传输不是瓶颈。
+- **无绘制窗定谳（新仪器 ZW_WIRE_TIMING）**：compositor 首帧 t=4056ms（shim）/4121ms（flip）——0-4s 零绘制零图片零 IPC。逐回调聚合计时（SHIM loadMs 5944）：**225k 调用 / 3064ms wire 服务时间 ≈ 无绘制窗主体**。
+- **头号靶点 = 布局读路径（~1512ms，窗口近半）**：`__zw_getBoundingClientRect_batch` x52=837ms、`__zw_getBoundingClientRect` x460=189ms、`__zw_get_computed_style` x15=261ms、`__zw_get_computed_style_by_handle` x10=225ms——gBCR/gCS 每次强制 style+layout 重算；与既有「双布局」结构肥肉（worker pending 视图 × 渲染管线 mutationrender 各算一遍）吻合。次席：parent 229ms/75.9k、query_all* ~430ms、child_nodes 176ms。
+- **flip 无效应机理闭合（调用级）**：parent 调用 75,875→46,354（flip 本地字段红利 -30k）但 `gBCR_batch` **837→1165ms 反增**（flip 布局簿记成本反超）——净持平。与三窗 A/B null 定谳互证；flip 优化面与 load 窗成本结构错位（读字段红利 vs 布局读成本）。
+- **仪器改进（随本轮提交）**：①trace_frame 加进程相对时间戳（ZW_IPC_TRACE 窗分布分析）；②`ZW_WIRE_TIMING=<path>` 逐回调类型聚合计时（count+累计 ns，5000 次落盘）——env 门控零成本路径不变。
+- **阶段 3 攻击序列（按本轮数据）**：①布局读路径——双布局统一（worker pending 视图并入渲染管线布局）/ RECT_LAYOUT_CACHE 失效策略收敛 / batch 内单次布局；②wire 调用面 parent/query 批量化；③flip 布局簿记反增面修复后重测。预估杠杆：①≈1.5s 级。
+
+## 追加：阶段 3 攻击①落地——gBCR pending miss 单节点提取（hitfill 262ms→singlerect 0.024ms）（2026-12-26）
+
+- **ZW_RECT_TIMING 分段归因**（ZW_WIRE_TIMING 之上新仪器，事件级聚合）：gBCR handler 1695-1820 次调用内——`view_ensure`（视图槽增量重放）665-816ms/369-441 次 = 最大头；`hitfill`（全量 HitTestCache 填表）2 次 = 233-262ms（130ms/次）；`h_resolve` 67-77ms；`h_clone`（160KB html 克隆/次）9-11ms；`compute`（全量布局）2 次 49-57ms。**布局本体（compute+hitfill）非主成本——视图槽每调用常数成本才是**。
+- **修复①（`379e7037e`）**：pending miss 路径单节点 rect 提取（`find_layout_rect_for_node`，坐标语义与 fill_rect_from_layout_box 同源：inline_reported_rect 消费/匿名块片段盒跳过/child_origin 累计）替代 O(doc) 全量填表；svg 形状子元素（退化布局盒+viewBox 合成，M2-S201）祖先链检测保真回退全量路径。实测 miss 路径 130-262ms → **0.024ms**，h_total 1895→1190ms。loadMs 5711（基线带内，无回归；~260ms 量级收益在 ±300ms 散布带内，多窗确认待后续窗口）。
+- **测试判定**：rect 过滤器 OLD（改动回退）/NEW（修复）失败集完全一致（147 passed/4 failed）——4 项失败为协作者 WIP 脏文件（paint/painter+layout-engine+font）所致，与本次改动无关。
+- **下一靶点（按剩余数据）**：①`view_ensure` 增量重放 665ms——hydration 写读抖动下 mlen 每推进即重放+级联（~1.8ms/次），需增量级联或重放成本削减（深水区）；②gCS handle 路径 370-570ms/19 次（同视图槽，ensure 重放同源）；③h_view 内部未归因 ~305ms（键校验字符串比较等）。
+
+## 追加：阶段 3 攻击②定谳——view_ensure 成本结构拆解，换代全量级联为主体（2026-12-26）
+
+- **ensure 内部细分**（ZW_RECT_TIMING ens_* 探针，`ec0899ef2`）：`ens_cascade_full` **6-7 次 = 514-681ms（86-97ms/次全文档级联）= 视图槽成本主体**；`ens_cascade_inc` 6-7 次 = 278-349ms（增量级联 47-58ms/次）；`ens_pseudo` 16 次 = 154-166ms（伪元素注入 10ms/次——bilibili 有真伪元素面，快路径不触发）；`ens_replay`（mutation 重放）仅 43-54ms——**重放本身便宜，级联才是成本**。
+- **换代全量级联触发机理**：drain 后基座换代使 `chain_prev_v` 条件断（prev_v < applied）→ `can_sync` 门（prev_ap==0 && applied==0）生产恒 false → `same_html_state` 复用检查跳过 → parse_html 全量重建 + compute_styles_for_doc_full（97ms/次）。bilibili hydration 期间每脚本轮 drain → 每轮首读全量重建。
+- **gCS handle 路径定谳**：19 次 = 474-600ms，其中 ensure 全量重建分摊 ~300-450ms（与 gBCR 同源），自身 tail（consult 链 + 串化）~150-200ms；`gcs_echo` = 0（width/height used-value echo 未在装载窗触发——原假设否定）。
+- **伪元素面缺席快路径**（`ec0899ef2`）：inject_pseudo_text_nodes 谓词 O(styles) 判定无 ::before/::after 条目即 no-op——bilibili 有真伪元素面不触发（零收益零回归），对无伪元素页 ~10ms/次红利。pseudo 过滤器 32/32 通过。
+- **下一大项（结构性，高风险需 WPT 背书）**：drain 后首读全量重建的削减——chain/sync 条件深化（same_html_state 复用门的 can_sync 放宽为序列化等价验证已具雏形 2230-2257 行）或 compute_styles_for_doc_full 增量化。该函数为 s168/s402/刀75 正确性雷区，改动须附常驻 WPT/reftest。
+
+## 追加：same_html 复用门放宽实验——等价面零回归，bilibili 结构性不触发（2026-12-26）
+
+- **改动**（`bfeeee7c3`）：①same_html 复用门与 drain-sync 门分治——`css_sources_match`（CSS 源 ptr_eq + scopes 空）取代 `can_sync`（prev_ap==0 && applied==0 过严约束）进入序列化等价检查；②移除外层 `prev_html == html` 字符串相等检查（drain 后基座字符串必然已变——正是 chain 断因，该检查 categorically 阻断 drain 场景；真等价门 = 内层 `pdoc.outer_html(pdoc.root()) == html` 逐字节验证，验证失败回落全量重建兜底不变）。
+- **等价面证明**：全量 engine lib（4993 tests）OLD/NEW/V2 三态失败集完全一致（116 failed/4875 passed——116 项为协作者 WIP 脏文件 + 环境面基线，与本改动无关）。
+- **结构性结论（诚实）**：bilibili 实测 `ens_cascade_full` 放宽前后均 6 次/535-557ms——**复用在 bilibili 结构性不触发**。根因：字节等价复用要求视图 doc 在 drain 时刻已重放全部 pending；bilibili hydration 写读交错下视图总是滞后（写后未读的 mutation 未进视图 doc）→ outer_html 等价验证恒失败 → 全量兜底。放宽门对「读后即写尽」纪律的页面（视图常新鲜）有效，对 bilibili 无效。
+- **500-700ms 杠杆的真实现路径**（下一阶段，均需 WPT 背书）：①drain 时同步视图——drain 通知携带增量，视图 doc 补齐滞后 mutation 后即满足等价（跨线程消息面）；②语义 diff 替代字节等价（DOM 结构 hash 比对，容忍序列化伪差）；③compute_styles_for_doc_full 增量化（全量级联 97ms/次本体削减）。
+
+## 追加：fix① loadMs 同批回退对照 A/B——仪器级 260ms 节省不可分辨（2026-12-26）
+
+- **方法**：二进制级回退对照（同批交错，fix① 三文件 checkout 到 `379e7037e~1` 态重建 vs HEAD 态重建，各 3 窗，同机同时段）。
+- **结果**：OLD（pre-fix①）5871/5794/5447 中位 5794ms；NEW（fix①）5818/5753/5384 中位 5753ms——delta **-41ms，远小于仪器级 260ms 节省，散布带内不可分辨**。
+- **预期校准（重要方法论结论）**：worker CPU 份额节省 ≠ loadMs wall-clock 收敛。hitfill 260ms 节省发生在 2 次 miss 的 worker 处理时间，不在 load 关键路径 wall-clock 上——**load 窗 ~3.9s 的主体是页面 JS 串行执行链上的 wire 调用延迟累积（225k 次 round-trip latency），非 CPU 吞吐**。后续优化以「降低串行链单调用延迟」为准绳（per-call latency vs 批量吞吐），CPU 份额指标仅作次要参考。
+- **推论**：view_ensure/gCS/query 的 per-call 延迟削减（如 view_ensure 2.2ms/次的级联延迟）比总量份额更贴近 loadMs 收敛；批量组包/流水线化（ amortize round-trip ）是结构方向。
+
+## 追加：drain-site 视图同步设计分析（下一大项施工图，未实施）（2026-12-26）
+
+- **drain 架构事实**（callbacks.rs 711-759）：队列 append-only 全史 + `MUT_APPLIED_CURSOR` 脚本间推进（发布点=run_page_scripts/execute_script_with_dom/dispatch_dom_event_inner 等）+ `bump_mut_drain_gen` drain 站点递增（渲染进程 js_worker/user_actions/apply_recorded_mutations）。**drain 与视图槽同线程**（worker）——同步无需跨线程消息（原设想修正）。
+- **同步可行性**：drain 站点时视图槽若活跃，重放 `queue[slot_v..applied]`（已 drain 未进视图的滞后段）+ 增量级联 + 槽键更新（v→applied, g→新 drain_gen）→ 视图 doc == renderer DOM → 次读 same_html 字节等价通过 → 增量重放+增量级联（97ms 全量重建消除）。
+- **复杂度雷区（本会话不施工的原因）**：①drain 后快照 html **异步发布**（re-render 后 SetDomSnapshot）——发布窗内读见旧 html + 新 drain_gen，全量重建路径 parse(旧 html)+重放 [applied..len) 的窗簿记与同步后的槽键交互需重验；②队列 clear+regrow 形态（load_html/脚本边界）与 append-only 形态的分支语义；③s168/s402/刀75/baidu3 既有修复面密集——baidu3 两测试在当前脏树基线即失败（协作者 WIP），须干净树+WPT 循环验证。
+- **施工清单（下会话）**：①干净树采 baidu3/drain 域测试基线；②`sync_view_slot_at_drain` 实装于 bump_mut_drain_gen 权威站点清单；③发布窗语义验证（同批回退对照）；④bilibili 探针复测 ens_cascade_full 归零 + loadMs 多窗。
+
+## 追加：same_html 复用机制首次命中——重放基 applied 化 + 滞后定谳（`bf07e71be`）（2026-12-26）
+
+- **正确性修复**：重放基 `pending_from(0)` → `pending_from(applied)`——修 V2 门放宽引入的 append-only 队列形态双重应用隐患（doc 已含 [0..applied) 效果时从 0 重放会重放全史；clear+regrow 形态 applied==0 行为逐字节不变）。全量 lib 失败集与 116 基线零差异。
+- **复用结果探针定谳**（bilibili 装载窗）：`reuse_attempt` 6 = `reuse_byte_ok` 1 + `reuse_byte_fail` 5——**复用机制本身工作正常（1 次命中走增量成功）**；5 次失败根因 = **视图滞后**（写后未读 mutation 未进视图 doc → 字节等价验证败 → 全量兜底）。
+- **完整收敛路径闭合**：滞后消除 = drain-site 同步（施工图已入档）→ 视图 doc 在 drain 时补齐 → 次读字节等价 → 增量重放+增量级联（重放基已修正）→ 97ms×6 全量重建消除。本轮重放基修正为该路径铺平最后一颗语义钉（append-only 形态正确性）。
+- **本轮 loadMs 5455ms**（基线带内下沿，单窗）。全程改动经全量 lib 116 失败集对比零回归 + guard PASS。
+
+## 追加：drain-site 视图同步实装尝试——真页功能回归，已回退（2026-12-26）
+
+- **实装方案**（未推送，已回退）：`sync_view_slot_at_drain`（重放 [slot_v..recorded.len()] + collect/apply/增量级联/伪元素重注入 + 槽键换代 g→new_gen/v→0/ap→0）+ 主循环线程 stash 移交（drain 站点 page_scripts 在主循环线程，HANDLE_VIEW_CACHE 为 worker 线程 thread_local 直调空槽——首版直调 drainsync 零计数实证）+ ensure 头部单咽喉点弹出 + 槽代邻接防御（*g+1==new_gen）。
+- **结构指标半成功**：drainsync_ok 4/4 命中（24ms/次）；ens_cascade_full 7→4、reuse_byte_fail 7→2——全量重建频次确降。
+- **功能性回归（回退根因）**：真实页 elements **1797-1882 → 1214/1233（2/2 连续）**，loadMs 5853-6030 上升——跨 drain chain 服务了不一致视图（增量级联跨 drain 的样式/几何正确性破缺），页面渲染分支中断。回退后 elements 恢复 1797、loadMs 5685（基线带）。
+- **关键教训**：①**全量 lib 失败集（116 项）未能捕获该回归**——lib 测试不覆盖真页跨 drain 交互模式，**真页 elements 快照必须纳入常驻验收面**（bilibili 装载 elements ~1800 为稳定带）；②baidu3 gen-guard 的存在理由（跨 drain 视图延续语义险恶）获真页实证——gen 换代断链是防御性设计而非可优化冗余。
+- **drain 滞后问题的剩余路径**：①compute_styles_for_doc_full 增量化（97ms/次本体削减，不跨 drain 语义——风险面最小，下会话首选）；②sync 方案需以 per-node 样式校验（不再信任构造等价）重设计——成本高；③接受现状（全量重建为 drain 语义的防御性成本）。
+
+## 追加：目标③定谳——全量级联 97ms = StyleSystem match 残差（既有优化层后）（2026-12-26）
+
+- **级联细分定谳**（新仪器 `ZW_INNERTEXT_STAGE_FILE`，`37b6313fa`；原 stderr 面不转发 browser stderr 实证）：7 次全量级联 = `match_ms` **72-85ms（主体 ~93%）** + `memo_ms` 3-25ms（首代解析+后续克隆，已记忆化）+ `collect_ms` 0——**sheet 解析与收集已优化归零，97ms = persisted StyleSystem 全量级联（选择器匹配+级联）的既有优化层后残差**。
+- **StyleSystem 既有优化层盘点**（style-system/src/lib.rs）：CascadeCache（哈希桶+完整序列比对，容量 8192）、候选提示桶（universal/id/class/tagged/hinted+univ_hinted/univ_attr 普查静态量）、S11 元素样式键缓存三态（perf-mem bilibili 装载轮）、impl-010 压缩方向注释（walk=匹配收集 76%/rest=24%，候选数×单候选判定成本模型）——72-85ms 为这些层之后的残差，进一步削减 = style-system 研究级工程（impl-010 候选压缩方向），非快手术。
+- **目标③结论**：「全量级联增量化」在本仓语境下不成立——级联已带 CascadeCache 与增量变体，97ms 为残差。load 窗 ~3.9s 的 match 段削减移交 style-system RFC 流程（impl-010 候选压缩）。
+- **协作区事故说明**：本轮 `32d4f80ad` 推送将协作者 computed_style.rs 工作树中间态（timeline-trigger 序列化臂删除——其重构进行中）一并带上 main（`git add` 整文件 + cargo fmt 全文件重排所致）。验证：编译自洽、全量 lib 失败集与 116 基线完全一致（timeline-trigger 相应测试基线即失败）。**教训：多会话同仓下 `git add <整文件>` 会连带协作者 WIP——待协作者重构完成后此中间态自然补齐；后续整文件 add 前须 diff 审查非本工位改动。**

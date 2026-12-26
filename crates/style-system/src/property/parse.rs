@@ -2368,6 +2368,24 @@ pub fn parse_flex_basis(value: &str) -> Option<FlexBasisValue> {
     if value.eq_ignore_ascii_case("content") {
         return Some(FlexBasisValue::Content);
     }
+    // 刀k38444（css-sizing-4 §funcdef-width-stretch）：`stretch(<length-percentage
+    // [0,∞]>)` 函数式（`<'width'>` 生产——WPT flex-basis-stretch-function 长手
+    // roundtrip/computed 钉面，k38443 期仅简写文法门外门放行）。内参片段括号
+    // 平衡门承 fit-content() 先例（截断 math 形恒拒）；文法有效性（型别 +
+    // [0,∞] + calc 叶子维度）由 [`flex_basis_length_is_valid`] 与裸长度同门裁决。
+    // https://drafts.csswg.org/css-sizing-4/#funcdef-width-stretch
+    if value.len() >= 9 && value.as_bytes()[..8].eq_ignore_ascii_case(b"stretch(") && value.ends_with(')') {
+        let inner = value[8..value.len() - 1].trim();
+        if inner.matches('(').count() != inner.matches(')').count() {
+            return None;
+        }
+        let inner_len = values::parse_length(inner)
+            .or_else(|| values::parse_math_function(inner).map(|expr| LengthValue::Calc(Box::new(expr))))?;
+        if !flex_basis_length_is_valid(inner, &inner_len) {
+            return None;
+        }
+        return Some(FlexBasisValue::StretchFn(inner_len));
+    }
     // https://drafts.csswg.org/css-flexbox-1/#flex-basis-property
     // <width> 的 <length-percentage> math 形式（如 `flex: 1 calc(100px + 2em)`）。
     let length = values::parse_length(value)
@@ -2419,6 +2437,15 @@ fn flex_basis_length_is_valid(raw: &str, value: &LengthValue) -> bool {
         LengthValue::Stretch => true,
         _ => false,
     }
+}
+
+/// flex 简写 basis 槽文法门（k38443 立，k38444 收编）：[`parse_flex_basis`]
+/// 全集——css-sizing-4 §5.2 `stretch(<length-percentage>)` 函数形已入长手
+/// 文法（[`FlexBasisValue::StretchFn`]），k38443 期手写 stretch() 外门拆除
+/// 单源。
+/// https://drafts.csswg.org/css-sizing-4/#funcdef-width-stretch
+pub fn is_flex_basis_token(value: &str) -> bool {
+    parse_flex_basis(value).is_some()
 }
 
 /// <integer> 文法位数学形求值（CSS Values 4 §10.5：math function 可用于对应

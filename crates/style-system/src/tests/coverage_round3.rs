@@ -818,10 +818,13 @@ fn apply_flex_shrink() {
 }
 
 #[test]
-/// 负值 flex-shrink 非法（CSS Flexbox §7.3.2），apply 拒绝并保留初始值 1.0。
+/// 字面负值 flex-shrink 声明整体无效（css-flexbox-1 §7.1 <number [0,∞)>，
+/// k38443 literal/math 分治——WPT getcomputedstyle flex-shrink-invalid
+/// `flex-shrink: -1` computed 回落初值 1 钉面），apply 拒绝并保留初始值 1.0。
 ///
 /// 负值透传 taffy 会使 scaled shrink factor 为负、`sum > 0` 门控跳过收缩分布，item 不收缩
-/// （flex-shrink-002 FAIL）。拒绝负值 → 保留 default_impl 初始值 1.0 → item 正常收缩。
+/// （flex-shrink-002 FAIL）。
+/// https://drafts.csswg.org/css-flexbox-1/#flex-shrink-property
 fn apply_flex_shrink_negative_rejected() {
     let mut style = ComputedStyle::default();
     assert_eq!(style.flex_shrink, 1.0, "初始值应为 1.0");
@@ -830,11 +833,12 @@ fn apply_flex_shrink_negative_rejected() {
         "flex-shrink",
         "-3"
     ));
-    assert_eq!(style.flex_shrink, 1.0, "负值应被拒绝，保留初始值 1.0");
+    assert_eq!(style.flex_shrink, 1.0, "字面负值应被拒绝，保留初始值 1.0");
 }
 
 #[test]
-/// 负值 flex-grow 非法（CSS Flexbox §7.3.1），apply 拒绝并保留初始值 0.0。
+/// 字面负值 flex-grow 声明整体无效（css-flexbox-1 §7.1，同上 literal/math 分治）。
+/// https://drafts.csswg.org/css-flexbox-1/#flex-grow-property
 fn apply_flex_grow_negative_rejected() {
     let mut style = ComputedStyle::default();
     assert_eq!(style.flex_grow, 0.0);
@@ -843,7 +847,30 @@ fn apply_flex_grow_negative_rejected() {
         "flex-grow",
         "-2"
     ));
-    assert_eq!(style.flex_grow, 0.0, "负值应被拒绝，保留初始值 0.0");
+    assert_eq!(style.flex_grow, 0.0, "字面负值应被拒绝，保留初始值 0.0");
+}
+
+#[test]
+/// math 负值 computed 钳 0（k38443，Chromium 口径——WPT flex-computed
+/// `calc(-1) calc(-1) 0` → `0 0 0px` 钉面：calc 静态不可裁决，computed 面钳形
+/// 而非声明拒收；旧 reject→回落初值形 diverge——grow 初值 0 同形，shrink 初值
+/// 1 异形）。+∞ grow 放行（taffy R5333 分配臂）、shrink ∞ 拒（挂账）。
+/// https://drafts.csswg.org/css-flexbox-1/#flex-property
+fn apply_flex_math_negative_clamped_to_zero_k38443() {
+    let mut style = ComputedStyle::default();
+    assert!(crate::property::apply::apply_property_value(
+        &mut style,
+        "flex-grow",
+        "calc(-1)"
+    ));
+    assert_eq!(style.flex_grow, 0.0, "calc 负值 grow computed 钳 0");
+    let mut style = ComputedStyle::default();
+    assert!(crate::property::apply::apply_property_value(
+        &mut style,
+        "flex-shrink",
+        "calc(-2)"
+    ));
+    assert_eq!(style.flex_shrink, 0.0, "calc 负值 shrink computed 钳 0（非初值 1）");
 }
 
 #[test]

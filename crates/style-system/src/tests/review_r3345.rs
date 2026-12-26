@@ -88,14 +88,17 @@ fn test_flex_grow_normal_values_unchanged_r3345() {
 
 #[test]
 fn test_flex_grow_negative_still_rejected_r3345() {
-    // 负值仍须拒绝（CSS Flexbox §7.3.1）。
+    // r3345 不变量「负值不得透传 taffy」维持——k38443 literal/math 分治后，
+    // 字面负值仍声明级拒收（css-flexbox-1 §7.1 <number [0,∞)>；WPT
+    // getcomputedstyle flex-shrink-invalid 字面负值 computed 回落初值钉面），
+    // math 负值走 computed 钳 0（coverage_round3 k38443 钉测）。
     let mut style = ComputedStyle::default();
     assert!(!apply_property_value(&mut style, "flex-grow", "-1"));
-    assert_eq!(style.flex_grow, 0.0, "flex-grow 负值须拒绝，保持初值 0");
+    assert_eq!(style.flex_grow, 0.0, "flex-grow 字面负值须拒绝，保持初值 0");
     let mut style = ComputedStyle::default();
     assert!(!apply_property_value(&mut style, "flex-shrink", "-0.5"));
     // flex-shrink 初值为 1.0（CSS 初始值）。
-    assert_eq!(style.flex_shrink, 1.0, "flex-shrink 负值须拒绝，保持初值 1");
+    assert_eq!(style.flex_shrink, 1.0, "flex-shrink 字面负值须拒绝，保持初值 1");
 }
 
 #[test]

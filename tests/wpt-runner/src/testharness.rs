@@ -3493,6 +3493,9 @@ fn run_corpus_subdirs(
 pub(crate) fn inject_credentials_sidecar_meta(root: &Path, page_relative: &str, source: &str) -> String {
     let with_csp = inject_csp_sidecar_meta(root, page_relative, source);
     let mut metas = String::new();
+    if page_relative.starts_with("fedcm/") {
+        metas.push_str("<script src=\"/resources/__zw-fedcm-test-support.js\"></script>\n");
+    }
     for (key, value) in wpt_sidecar_headers(root, page_relative) {
         if key.eq_ignore_ascii_case("permissions-policy") && !value.is_empty() {
             let escaped = value.replace('"', "&quot;");
@@ -8674,7 +8677,19 @@ fn strip_wpt_host_prefix(src: &str) -> Option<String> {
     let slash = rest.find('/')?;
     let authority = &rest[..slash];
     let host = authority.split(':').next().unwrap_or(authority);
-    matches!(host, "wpt.test" | "www1.wpt.test" | "www.wpt.test").then(|| rest[slash..].to_string())
+    matches!(
+        host,
+        "wpt.test"
+            | "www1.wpt.test"
+            | "www.wpt.test"
+            | "www2.wpt.test"
+            | "alt.wpt.test"
+            | "www1.alt.wpt.test"
+            | "www2.alt.wpt.test"
+            | "localhost"
+            | "127.0.0.1"
+    )
+    .then(|| rest[slash..].to_string())
 }
 
 /// s267：serve-custom-response.py 端点 stash（上游 wptserve handler 不在语料——
@@ -8809,6 +8824,59 @@ fn wpt_data_script_fetcher_with_stash(
         if src.starts_with("data:") {
             return decode_data_url_script(src)
                 .ok_or_else(|| format!("failed to decode data: module URL: {}", src.get(..72).unwrap_or(src)));
+        }
+        // WebOTP WPT support: otpcredential-helper.js expects Chromium's
+        // MojoJS test API (test-only-api.m.js + /gen/.../webotp_service.mojom.m.js).
+        // Supply a minimal synthetic mock service for credential-management pages.
+        // https://github.com/WICG/WebOTP
+        if page_url.contains("/credential-management/") && src.contains("test-only-api.m.js") {
+            return Ok("export const isChromiumBased = true;\nexport const isWebKitBased = false;\n".to_string());
+        }
+        if src.contains("__zw-fedcm-test-support.js") {
+            return Ok(include_str!("fedcm_test_support.js").to_string());
+        }
+        if (page_url.contains("fedcm/") || case_page_url.contains("/fedcm/"))
+            && (src.contains("/resources/testdriver.js") || src.contains("/resources/testdriver-vendor.js"))
+        {
+            // Keep the frame-wide built-in test_driver (part05) instead of loading
+            // upstream testdriver.js into iframe documents without test_driver_internal.
+            return Ok("\n".to_string());
+        }
+        // wptfyi-network DC-2 blob-url-inherits（2026-12-26）：嵌套文档 testdriver
+        // 文件臂 script-fetcher 通道——companion/plain 帧页（window.open() aux doc
+        // 的 iframe 等）外链 `<script src="/resources/testdriver.js">` 经
+        // `__zw_fetch_script`（ScriptSourceFetcher）取源，不经网络 fetch dispatch
+        //（fetch 臂 route_resources_testdriver_stub 已覆盖网络通道，probe124 判例
+        // 200/stub 体）；语料无此物理文件＝Err→shim unwrap 空串→页面
+        // `test_driver` undefined（zzprobe123 td-ERR 判例）。fedcm 臂维持优先
+        //（帧宽内建 test_driver 面）。
+        if src.contains("/resources/testdriver.js") || src.contains("/resources/testdriver-vendor.js") {
+            return Ok(crate::testharness_py_routes::resources_testdriver_stub_js().to_string());
+        }
+        if src.contains("/storage-access-api/helpers.js") {
+            return Ok(include_str!("fedcm_storage_access_helpers.js").to_string());
+        }
+        if src.contains("webotp_service.mojom.m.js") {
+            return Ok(
+                r#"globalThis.MojoInterfaceInterceptor = class MojoInterfaceInterceptor {
+  constructor(name) { this.interfaceName = name; this.oninterfacerequest = null; }
+  start() {}
+  reset() {}
+};
+const WebOTPService = { $interfaceName: 'blink.mojom.WebOTPService' };
+const SmsStatus = { kSuccess: 0, kUnhandledRequest: 1, kCancelled: 2, kAborted: 3 };
+class WebOTPServiceReceiver {
+  constructor(impl) {
+    this.impl_ = impl;
+    this.$ = { bindHandle: function () {} };
+    globalThis.__zwOtpMockReceivers = globalThis.__zwOtpMockReceivers || [];
+    globalThis.__zwOtpMockReceivers.push(impl);
+  }
+}
+export { SmsStatus, WebOTPService, WebOTPServiceReceiver };
+"#
+                .to_string(),
+            );
         }
         // s338：check-cookie.py 端点仿真（上游 wptserve handler 不在语料——动态
         // import credentials mode 判据面回体 `window.<id> = '<result>';`，result ∈
@@ -11583,6 +11651,45 @@ pub(crate) fn reftest_mutation_fetch_handler(
     wpt_data_fetch_handler_with_stash(wpt_root, None, None, None, None)
 }
 
+fn fedcm_test_fetch_endpoint(
+    req: &zero_engine::fetch_bridge::FetchRequest,
+    state: &std::sync::Arc<std::sync::Mutex<(u32, u32)>>,
+) -> Option<zero_engine::fetch_bridge::FetchResponse> {
+    if req.url.contains("/fedcm/support/client_metadata.py") {
+        let Ok(mut st) = state.lock() else { return None };
+        st.0 = st.0.saturating_add(1);
+        let body = format!("{{\"privacy_policy_url\":\"https://privacypolicy{}.com\"}}", st.0);
+        return Some(zero_engine::fetch_bridge::FetchResponse {
+            status: 200,
+            status_text: "OK".to_string(),
+            headers: vec![
+                ("Content-Type".to_string(), "application/json".to_string()),
+                ("Access-Control-Allow-Origin".to_string(), "*".to_string()),
+            ],
+            body: body.clone(),
+            body_bytes: Some(body.into_bytes()),
+        });
+    }
+    if req.url.contains("/fedcm/support/client_metadata_clear_count.py") {
+        let Ok(mut st) = state.lock() else { return None };
+        st.1 = st.1.saturating_add(1);
+        let body = if st.1 == 1 {
+            st.0 = 0;
+            String::new()
+        } else {
+            st.0.to_string()
+        };
+        return Some(zero_engine::fetch_bridge::FetchResponse {
+            status: 200,
+            status_text: "OK".to_string(),
+            headers: vec![("Content-Type".to_string(), "text/plain".to_string())],
+            body: body.clone(),
+            body_bytes: Some(body.into_bytes()),
+        });
+    }
+    None
+}
+
 fn wpt_data_fetch_handler_with_stash(
     wpt_root: &std::path::Path,
     serve_custom_stash: Option<ServeCustomResponseStash>,
@@ -11706,8 +11813,13 @@ fn wpt_data_fetch_handler_with_stash(
         report_stash,
         case_cache: std::sync::Arc::clone(&case_cache),
     });
+    let fedcm_metadata_state: std::sync::Arc<std::sync::Mutex<(u32, u32)>> = std::sync::Arc::default();
+    let fedcm_metadata_for_base = std::sync::Arc::clone(&fedcm_metadata_state);
     let base: zero_engine::fetch_bridge::FetchHandler =
         std::sync::Arc::new(move |req: &zero_engine::fetch_bridge::FetchRequest| {
+            if let Some(resp) = fedcm_test_fetch_endpoint(req, &fedcm_metadata_for_base) {
+                return Ok(resp);
+            }
             crate::testharness_py_routes::dispatch(&route_ctx, req)
         });
     // 刀initdisp（wptfyi-network inheritance-from-initiator 簇）：dispatcher
@@ -12856,6 +12968,10 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
     pointer_injection: PointerStepInjection,
 ) -> Vec<HarnessSubtestResult> {
     let _adopted_scope = RunnerAdoptedScope::enter();
+    // 泵量子刀补（dir20-seg 判例）：几何读旗页边界复位——sticky 旗跨页残留令前序
+    // 读几何页（history/blob 族）把本轮全部后续页退回逐拍重绘（sw_poll med 57ms/拍
+    // vs solo ~10ms，页悬崖复现）。每页入口清零＝门状态与页生命期同界。
+    zero_engine::js_dom_bridge::reset_geom_read_pending();
     let mut case_timer = HarnessCaseTimer::new(case_name);
     let unsupported = unsupported_testdriver_dependencies(source);
     if !unsupported.is_empty() {
@@ -13313,7 +13429,12 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
         // pending（async/block 计时器未 fire、deferred 未 drain——`__zwSchedPending`）
         // 同条件重试；s157 扩展：stylesheet 取回在飞（`__zwStylesheetFetchPending`
         // ——spec stylesheet 加载 delay the document load event 的 link 臂，
-        // link-load-event 尾随 link 面）同条件重试；就绪 →
+        // link-load-event 尾随 link 面）同条件重试；k556 扩展：parser 网络源
+        // 子帧装载在飞（`__zwIframeLoadPending`——spec「delay the load event」
+        // 的 iframe 臂；链首提前调 `__zwStartParserIframes` 启航。原 load 派发
+        // 位同执行内才启航＝listener 首读 contentDocument 时 fetch 才刚提交，
+        // 恒 fallback about:blank 形——Document-createElementNS/createElement
+        // 前置断言 dom 腿 488F 单根因）同条件重试；就绪 →
         // complete+load+pageshow+pagereveal）。严格序 DCL→load→pageshow 不变（链式
         // setTimeout 保序）；readyState complete 相位随 load 后移（spec the-end：
         // complete 即 fully loaded 相位）。s112：DCL 派发条件化——无 deferred 单元时
@@ -13322,9 +13443,10 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
         // 执行 → 同任务派 DCL，spec the-end 序）。
         // https://html.spec.whatwg.org/multipage/scripting.html#the-end
         &("(function () {var mk = globalThis.__zwMakeTrustedEvent;function protoLink(ev, proto) {try { if (proto && proto.prototype) Object.setPrototypeOf(ev, proto.prototype); } catch (_e5000pl) {}return ev;}function fireSettle5275(skipResets) {try { if (typeof globalThis.__zwFireStaticImgSettle === 'function') globalThis.__zwFireStaticImgSettle(skipResets); } catch (_eIm5275) {}}\
+        try { if (typeof globalThis.__zwStartParserIframes === 'function') globalThis.__zwStartParserIframes(); } catch (_eIfrK556) {}\
         setTimeout(function () {try {globalThis.__zwReadyState='interactive';} catch (_ers8m1) {}try {var rs1 = protoLink(mk ? mk('readystatechange') : new Event('readystatechange'), globalThis.Event);document.dispatchEvent(rs1);} catch (_ers8m1d) {}var _zwDclFire112 = function () {try {if (!globalThis.__zwDclFired112) {globalThis.__zwDclFired112 = true;var dcl = protoLink(mk ? mk('DOMContentLoaded', { bubbles: true }) : new Event('DOMContentLoaded', { bubbles: true }), globalThis.Event);document.dispatchEvent(dcl);}} catch (_edcl112) {}};var _zwHasDef112 = (typeof globalThis.__zwSchedHasDeferred === 'function') && globalThis.__zwSchedHasDeferred();if (_zwHasDef112 && typeof globalThis.__zwSchedArmDrain === 'function') {globalThis.__zwSchedArmDrain(_zwDclFire112);} else {_zwDclFire112();}\
         setTimeout(function () {fireSettle5275();\
-        setTimeout(function () {var loadStep5275 = function () {fireSettle5275(true);try { if ((typeof globalThis.__zwImgLoadBlocked === 'function' && globalThis.__zwImgLoadBlocked()) || (typeof globalThis.__zwScriptFetchPending === 'function' && globalThis.__zwScriptFetchPending()) || (typeof globalThis.__zwSchedPending === 'function' && globalThis.__zwSchedPending()) || (typeof globalThis.__zwStylesheetFetchPending === 'function' && globalThis.__zwStylesheetFetchPending())) { setTimeout(loadStep5275, 100); return; } } catch (_eImBlk) {}try {globalThis.__zwReadyState='complete';} catch (_ers8m2) {}try {var rs2 = protoLink(mk ? mk('readystatechange') : new Event('readystatechange'), globalThis.Event);document.dispatchEvent(rs2);} catch (_ers8m2d) {}var load = protoLink(mk ? mk('load') : new Event('load'), globalThis.Event);try { load._zwTargetOverride = true; load.target = document; } catch (_e5000lt) {}globalThis.dispatchEvent(load);try {if(typeof globalThis.__zwPerfRecordPaintEntries==='function'){globalThis.__zwPerfRecordPaintEntries();}} catch (_e5pt) {}var ps = protoLink(mk ? mk('pageshow', { bubbles: true, cancelable: true }) : new Event('pageshow', { bubbles: true, cancelable: true }), globalThis.PageTransitionEvent);try { ps.persisted = false; } catch (_e5000pp) {}try { ps._zwTargetOverride = true; ps.target = document; } catch (_e5000pt) {}globalThis.dispatchEvent(ps);try {if(!globalThis.__zwPagerevealFired){globalThis.__zwPagerevealFired=true;var pr = protoLink(mk ? mk('pagereveal') : new Event('pagereveal'), globalThis.Event);globalThis.dispatchEvent(pr);}} catch (_ers5pr) {}};loadStep5275();}, 0);\
+        setTimeout(function () {var loadStep5275 = function () {fireSettle5275(true);try { if ((typeof globalThis.__zwImgLoadBlocked === 'function' && globalThis.__zwImgLoadBlocked()) || (typeof globalThis.__zwScriptFetchPending === 'function' && globalThis.__zwScriptFetchPending()) || (typeof globalThis.__zwSchedPending === 'function' && globalThis.__zwSchedPending()) || (typeof globalThis.__zwStylesheetFetchPending === 'function' && globalThis.__zwStylesheetFetchPending()) || (typeof globalThis.__zwIframeLoadPending === 'function' && globalThis.__zwIframeLoadPending())) { setTimeout(loadStep5275, 100); return; } } catch (_eImBlk) {}try {globalThis.__zwReadyState='complete';} catch (_ers8m2) {}try {var rs2 = protoLink(mk ? mk('readystatechange') : new Event('readystatechange'), globalThis.Event);document.dispatchEvent(rs2);} catch (_ers8m2d) {}var load = protoLink(mk ? mk('load') : new Event('load'), globalThis.Event);try { load._zwTargetOverride = true; load.target = document; } catch (_e5000lt) {}globalThis.dispatchEvent(load);try {if(typeof globalThis.__zwPerfRecordPaintEntries==='function'){globalThis.__zwPerfRecordPaintEntries();}} catch (_e5pt) {}var ps = protoLink(mk ? mk('pageshow', { bubbles: true, cancelable: true }) : new Event('pageshow', { bubbles: true, cancelable: true }), globalThis.PageTransitionEvent);try { ps.persisted = false; } catch (_e5000pp) {}try { ps._zwTargetOverride = true; ps.target = document; } catch (_e5000pt) {}globalThis.dispatchEvent(ps);try {if(!globalThis.__zwPagerevealFired){globalThis.__zwPagerevealFired=true;var pr = protoLink(mk ? mk('pagereveal') : new Event('pagereveal'), globalThis.Event);globalThis.dispatchEvent(pr);}} catch (_ers5pr) {}};loadStep5275();}, 0);\
         }, 0);\
         }, 0);\
         })();"
@@ -14597,6 +14719,14 @@ pub(crate) fn inline_local_scripts_with_anchor(
             None
         } else {
             src.and_then(|s| {
+                // FedCM iframe support pages rely on the frame-wide built-in
+                // test_driver (part05) with FedCM forwarding; keep testdriver
+                // tags external for the script fetcher to stub as empty.
+                if case_path.contains("fedcm/")
+                    && (s == "/resources/testdriver.js" || s == "/resources/testdriver-vendor.js")
+                {
+                    return None;
+                }
                 // R4300（html-semantics M2 切片 23）：`/` 根路径（非 `//`、非 http(s):）
                 // 解析为 wpt_root 相对——dialog closedby/canceling 语料以
                 // `/common/top-layer.js`、`/close-watcher/resources/helpers.js` 根路径引用

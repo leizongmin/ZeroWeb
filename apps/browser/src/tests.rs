@@ -3294,14 +3294,16 @@ fn android_fonts_example_html_probe() {
     let mut loader = FontLoader::new();
     let roboto = std::fs::read(&roboto_path).expect("read roboto");
     let roboto_id = loader
-        .load_font_source_at_index(Arc::new(
-            zero_render_foundation::font::loader::FontSource::Owned(roboto),
-        ), 0)
+        .load_font_source_at_index(
+            Arc::new(zero_render_foundation::font::loader::FontSource::Owned(roboto)),
+            0,
+        )
         .expect("load roboto");
     let noto = std::fs::read(&noto_path).expect("read noto");
-    if let Ok(noto_id) = loader.load_font_source_at_index(Arc::new(
-        zero_render_foundation::font::loader::FontSource::Owned(noto),
-    ), 0) {
+    if let Ok(noto_id) = loader.load_font_source_at_index(
+        Arc::new(zero_render_foundation::font::loader::FontSource::Owned(noto)),
+        0,
+    ) {
         loader.set_fallback_chain(vec![noto_id]);
     }
     let resolver = loader.build_font_resolver();
@@ -3321,9 +3323,7 @@ fn android_fonts_example_html_probe() {
         for glyph in shaper.shape_single_line("This domain", 16.0) {
             println!(
                 "shaper c={:?} font={} x_adv={:.2}",
-                glyph.code_point,
-                glyph.font_id.0,
-                glyph.advance_x
+                glyph.code_point, glyph.font_id.0, glyph.advance_x
             );
         }
     }
@@ -3344,7 +3344,14 @@ fn android_fonts_example_html_probe() {
             gap
         );
         prev_x = Some(glyph.x);
-        if result.primitives().glyphs.iter().position(|g| std::ptr::eq(g, glyph)).unwrap() > 40 {
+        if result
+            .primitives()
+            .glyphs
+            .iter()
+            .position(|g| std::ptr::eq(g, glyph))
+            .unwrap()
+            > 40
+        {
             break;
         }
     }

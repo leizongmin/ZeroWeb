@@ -755,6 +755,15 @@ pub(crate) fn gap_rule_shorthand_expand_json(prop: &str, value: &str) -> String 
     if prop.eq_ignore_ascii_case("animation-range") {
         return animation_range_shorthand_expand_json(value);
     }
+    if prop.eq_ignore_ascii_case("timeline-trigger-active-range") {
+        return trigger_range_shorthand_expand_json(value, true);
+    }
+    if prop.eq_ignore_ascii_case("timeline-trigger-activation-range") {
+        return trigger_range_shorthand_expand_json(value, false);
+    }
+    if prop.eq_ignore_ascii_case("timeline-trigger") {
+        return timeline_trigger_shorthand_expand_json(value);
+    }
     // 刀 CS-1：corner 家族共用本站（css-borders-4 §corner-shaping——transition/
     // mask/animation-range 臂同型；家族名判定/展开/自清兜底见本函数域块）。
     if let Some(json) = corner_family_expand_json(prop, value) {
@@ -1000,6 +1009,15 @@ pub(crate) fn gap_rule_shorthand_reconstruct_from_style(raw: &str, prop: &str) -
     if prop.eq_ignore_ascii_case("animation-range") {
         return animation_range_shorthand_reconstruct(raw);
     }
+    if prop.eq_ignore_ascii_case("timeline-trigger-active-range") {
+        return trigger_range_shorthand_reconstruct(raw, true);
+    }
+    if prop.eq_ignore_ascii_case("timeline-trigger-activation-range") {
+        return trigger_range_shorthand_reconstruct(raw, false);
+    }
+    if prop.eq_ignore_ascii_case("timeline-trigger") {
+        return timeline_trigger_shorthand_reconstruct(raw);
+    }
     // 刀 k38365：white-space 简写读重组（写面展开臂对偶——shim readProp 本名
     // miss 后从三长手声明重组 canonical 简写串；css-text-4 shorthand 页
     // `getPropertyValue('white-space')` 断言通道）。
@@ -1020,6 +1038,14 @@ pub(crate) fn gap_rule_shorthand_reconstruct_from_style(raw: &str, prop: &str) -
     // https://drafts.csswg.org/css-flexbox-2/#flex-flow-property
     if prop.eq_ignore_ascii_case("flex-flow") {
         return flex_flow_shorthand_reconstruct(raw);
+    }
+    // 刀 k38443：flex 简写读重组（写面展开臂对偶——shim readProp 本名 miss
+    // 通用兜底回调直达；css-flexbox-1 §7.1 parsing flex-valid 页
+    // test_valid_value 与 flex-serialization-from-longhands 页 specified 面
+    // 断言通道）。
+    // https://drafts.csswg.org/css-flexbox-1/#flex-property
+    if prop.eq_ignore_ascii_case("flex") {
+        return flex_shorthand_reconstruct(raw);
     }
     // 刀 CS-1：corner 家族读重组共用本站（写面展开臂对偶——简写 getter 串化）。
     if let Some(v) = corner_family_reconstruct(raw, prop) {
@@ -1250,6 +1276,70 @@ fn flex_flow_shorthand_reconstruct(raw: &str) -> String {
     }
 }
 
+/// 刀 k38443：flex 简写读重组（shim readProp 本名 miss 通用兜底回调的 flex 臂
+/// ——raw attr 域解析与 flex-flow 臂同源）。cssom-1 §serialize-a-css-shorthand：
+/// specified 串 = 当前三长手声明值 canonical join——缺任一长手 → 空串
+///（flex-serialization-from-longhands `{ }`/grow-only 钉形，无初值补全——补全
+/// 面是 computed 通道 `flex_shorthand_to_css` 单源）；basis 裸零直读存储形
+/// "0px"（写面 expand/normalize 双臂已 canonical，k38443）。无塌缩：`flex:none`
+/// 后改 grow=1.5 → `"1.5 0 auto"`（同页钉形，auto/none 不回叠——Chromium
+/// specified 面按长手现值重组）。css-wide 关键字三槽全等 → 小写单关键字透传
+///（简写展开存储形 roundtrip）；混合 css-wide / 重组串展开失效（长手值非
+/// `||` 文法合法形，如 var() 残留）→ 空串不重组。
+/// https://drafts.csswg.org/cssom-1/#serialize-a-css-shorthand
+fn flex_shorthand_reconstruct(raw: &str) -> String {
+    let decls = style_attr_decls(raw);
+    let get = |name: &str| -> Option<String> {
+        let mut found = None;
+        for d in &decls {
+            if d.prop.eq_ignore_ascii_case(name) {
+                if d.value.is_empty() {
+                    return None;
+                }
+                found = Some(d.value.clone());
+            }
+        }
+        found
+    };
+    let (Some(g), Some(s), Some(b)) = (get("flex-grow"), get("flex-shrink"), get("flex-basis")) else {
+        return String::new();
+    };
+    // css-wide 关键字：三槽全等（case-insensitive）→ 小写单关键字透传；混合
+    // 态不可简写串化 → 空串。
+    let css_wide = |v: &str| {
+        matches!(
+            v.to_ascii_lowercase().as_str(),
+            "inherit" | "initial" | "unset" | "revert" | "revert-layer"
+        )
+    };
+    if css_wide(&g) || css_wide(&s) || css_wide(&b) {
+        return if g.eq_ignore_ascii_case(&s) && s.eq_ignore_ascii_case(&b) {
+            g.to_ascii_lowercase()
+        } else {
+            String::new()
+        };
+    }
+    // 形态单源门：重组串经展开器（expand_flex `||` 文法，k38443）roundtrip 回
+    // 三长手相等 → canonical；展开失效（文法非法/槽型错位/var() 残留）→ 空串。
+    let joined = format!("{} {} {}", g, s, b);
+    let expanded = zero_style_system::expand_shorthands(&[("flex".to_string(), joined.clone(), false, (0, 0, 0))]);
+    let find = |name: &str, list: &[(String, String, bool, (u32, u32, u32))]| -> Option<String> {
+        list.iter().find(|(p, _, _, _)| p == name).map(|(_, v, _, _)| v.clone())
+    };
+    let (Some(eg), Some(es), Some(eb)) = (
+        find("flex-grow", &expanded),
+        find("flex-shrink", &expanded),
+        find("flex-basis", &expanded),
+    ) else {
+        return String::new();
+    };
+    if eg == g && es == s && eb == b {
+        joined
+    } else {
+        String::new()
+    }
+}
+
 /// kc5r87：overflow 家族值（简写 getter 折叠重组／longhand getter 拆槽）。
 /// 槽源优先 `overflow` 简写声明（单 token 双槽同值——含 css-wide keyword 透传，
 /// css-overflow-3 serialization 折叠形；恰双 token 槽0/槽1；>2 token 不可拆 →
@@ -1412,6 +1502,233 @@ fn place_family_value(decls: &[StyleDecl], prop: &str) -> Option<String> {
     } else {
         Some(j)
     }
+}
+
+fn trigger_range_shorthand_names(allow_auto: bool) -> (&'static str, &'static str, &'static str) {
+    if allow_auto {
+        (
+            "timeline-trigger-active-range",
+            "timeline-trigger-active-range-start",
+            "timeline-trigger-active-range-end",
+        )
+    } else {
+        (
+            "timeline-trigger-activation-range",
+            "timeline-trigger-activation-range-start",
+            "timeline-trigger-activation-range-end",
+        )
+    }
+}
+
+fn trigger_range_shorthand_expand_json(value: &str, allow_auto: bool) -> String {
+    let value = value.trim();
+    let (_sh, start_prop, end_prop) = trigger_range_shorthand_names(allow_auto);
+    if matches!(
+        value.to_ascii_lowercase().as_str(),
+        "initial" | "inherit" | "unset" | "revert" | "revert-layer"
+    ) {
+        return serde_json::to_string(&[
+            (start_prop.to_string(), value.to_string()),
+            (end_prop.to_string(), value.to_string()),
+        ])
+        .unwrap_or_default();
+    }
+    if value.is_empty() {
+        return serde_json::to_string(&[
+            (start_prop.to_string(), String::new()),
+            (end_prop.to_string(), String::new()),
+        ])
+        .unwrap_or_default();
+    }
+    let Some((starts, ends)) = zero_css_parser::values::parse_trigger_range_shorthand(value, allow_auto) else {
+        return String::new();
+    };
+    serde_json::to_string(&[
+        (start_prop.to_string(), starts.join(", ")),
+        (end_prop.to_string(), ends.join(", ")),
+    ])
+    .unwrap_or_default()
+}
+
+fn trigger_range_shorthand_reconstruct(raw: &str, allow_auto: bool) -> String {
+    let (_sh, start_prop, end_prop) = trigger_range_shorthand_names(allow_auto);
+    let mut starts: Vec<String> = Vec::new();
+    let mut ends: Vec<String> = Vec::new();
+    let mut raw_shorthand: Option<String> = None;
+    for d in style_attr_decls(raw) {
+        match d.prop.as_str() {
+            p if p == start_prop => {
+                starts = zero_css_parser::values::split_top_level_commas(&d.value)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+            }
+            p if p == end_prop => {
+                ends = zero_css_parser::values::split_top_level_commas(&d.value)
+                    .unwrap_or_default()
+                    .iter()
+                    .map(|s| s.trim().to_string())
+                    .filter(|s| !s.is_empty())
+                    .collect();
+            }
+            p if p == trigger_range_shorthand_names(allow_auto).0 => raw_shorthand = Some(d.value),
+            _ => {}
+        }
+    }
+    if starts.is_empty()
+        && ends.is_empty()
+        && let Some(v) = raw_shorthand
+        && let Some((s, e)) = zero_css_parser::values::parse_trigger_range_shorthand(&v, allow_auto)
+    {
+        return zero_css_parser::values::serialize_trigger_range_shorthand(&s, &e, allow_auto);
+    }
+    if starts.is_empty() && ends.is_empty() {
+        return String::new();
+    }
+    zero_css_parser::values::serialize_trigger_range_shorthand(&starts, &ends, allow_auto)
+}
+
+const TIMELINE_TRIGGER_LONGHANDS: [&str; 6] = [
+    "timeline-trigger-name",
+    "timeline-trigger-source",
+    "timeline-trigger-activation-range-start",
+    "timeline-trigger-activation-range-end",
+    "timeline-trigger-active-range-start",
+    "timeline-trigger-active-range-end",
+];
+
+fn timeline_trigger_shorthand_expand_json(value: &str) -> String {
+    let value = value.trim();
+    if matches!(
+        value.to_ascii_lowercase().as_str(),
+        "initial" | "inherit" | "unset" | "revert" | "revert-layer"
+    ) || value.is_empty()
+    {
+        let pairs: Vec<(String, String)> = TIMELINE_TRIGGER_LONGHANDS
+            .iter()
+            .map(|n| ((*n).to_string(), value.to_string()))
+            .collect();
+        return serde_json::to_string(&pairs).unwrap_or_default();
+    }
+    let Some(sh) = zero_css_parser::values::parse_timeline_trigger_shorthand(value) else {
+        return String::new();
+    };
+    let pairs = [
+        (TIMELINE_TRIGGER_LONGHANDS[0].to_string(), sh.names.join(", ")),
+        (TIMELINE_TRIGGER_LONGHANDS[1].to_string(), sh.sources.join(", ")),
+        (
+            TIMELINE_TRIGGER_LONGHANDS[2].to_string(),
+            sh.activation_starts.join(", "),
+        ),
+        (TIMELINE_TRIGGER_LONGHANDS[3].to_string(), sh.activation_ends.join(", ")),
+        (TIMELINE_TRIGGER_LONGHANDS[4].to_string(), sh.active_starts.join(", ")),
+        (TIMELINE_TRIGGER_LONGHANDS[5].to_string(), sh.active_ends.join(", ")),
+    ];
+    serde_json::to_string(&pairs).unwrap_or_default()
+}
+
+fn timeline_trigger_range_longhand_list(
+    value: &str,
+    side: zero_css_parser::values::AnimationRangeSide,
+    allow_auto: bool,
+) -> Option<Vec<String>> {
+    let parts = zero_css_parser::values::split_top_level_commas(value.trim())?;
+    if parts.is_empty() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(parts.len());
+    for part in parts {
+        let part = part.trim();
+        if part.is_empty() {
+            return None;
+        }
+        let segs = zero_css_parser::values::parse_trigger_range_segments(part, side, allow_auto)?;
+        if segs.len() != 1 {
+            return None;
+        }
+        out.push(segs[0].clone());
+    }
+    Some(out)
+}
+
+fn timeline_trigger_from_longhands(raw: &str) -> Option<String> {
+    let mut names = None;
+    let mut sources = None;
+    let mut act_starts = None;
+    let mut act_ends = None;
+    let mut active_starts = None;
+    let mut active_ends = None;
+    for d in style_attr_decls(raw) {
+        match d.prop.as_str() {
+            "timeline-trigger-name" => {
+                names = Some(zero_css_parser::values::parse_timeline_trigger_name_list(&d.value)?);
+            }
+            "timeline-trigger-source" => {
+                sources = Some(zero_css_parser::values::parse_timeline_trigger_source_list(&d.value)?);
+            }
+            "timeline-trigger-activation-range-start" => {
+                act_starts = Some(timeline_trigger_range_longhand_list(
+                    &d.value,
+                    zero_css_parser::values::AnimationRangeSide::Start,
+                    false,
+                )?);
+            }
+            "timeline-trigger-activation-range-end" => {
+                act_ends = Some(timeline_trigger_range_longhand_list(
+                    &d.value,
+                    zero_css_parser::values::AnimationRangeSide::End,
+                    false,
+                )?);
+            }
+            "timeline-trigger-active-range-start" => {
+                active_starts = Some(timeline_trigger_range_longhand_list(
+                    &d.value,
+                    zero_css_parser::values::AnimationRangeSide::Start,
+                    true,
+                )?);
+            }
+            "timeline-trigger-active-range-end" => {
+                active_ends = Some(timeline_trigger_range_longhand_list(
+                    &d.value,
+                    zero_css_parser::values::AnimationRangeSide::End,
+                    true,
+                )?);
+            }
+            _ => {}
+        }
+    }
+    zero_css_parser::values::serialize_timeline_trigger_shorthand(
+        &names?,
+        &sources?,
+        &act_starts?,
+        &act_ends?,
+        &active_starts?,
+        &active_ends?,
+    )
+}
+
+fn timeline_trigger_shorthand_reconstruct(raw: &str) -> String {
+    if let Some(s) = timeline_trigger_from_longhands(raw) {
+        return s;
+    }
+    for d in style_attr_decls(raw) {
+        if d.prop == "timeline-trigger"
+            && let Some(sh) = zero_css_parser::values::parse_timeline_trigger_shorthand(&d.value)
+            && let Some(s) = zero_css_parser::values::serialize_timeline_trigger_shorthand(
+                &sh.names,
+                &sh.sources,
+                &sh.activation_starts,
+                &sh.activation_ends,
+                &sh.active_starts,
+                &sh.active_ends,
+            )
+        {
+            return s;
+        }
+    }
+    String::new()
 }
 
 /// 刀 AR：animation-range 简写展开（css-scroll-animations-1 §animation-range
@@ -2465,6 +2782,76 @@ fn flex_shorthand_expand_json(value: &str) -> String {
     }
     let pairs: Vec<(String, String)> = expanded.into_iter().map(|(p, v, _, _)| (p, v)).collect();
     serde_json::to_string(&pairs).unwrap_or_default()
+}
+
+/// flex-basis 写面文法门＋canonical（k38444，shim `__zw_flex_basis_normalize_decl`
+/// 委托宿主——grid `__zw_grid_normalize_decl` 臂同型）：css-flexbox-1 §7.2
+/// `<'flex-basis'> = content | <'width'>` 文法单源
+/// [`zero_style_system::parse_flex_basis`]（含 css-sizing-4 §5.2 `stretch(<lp>)`
+/// 函数式）。返回约定（shim 臂消费）：非法 → `"null"`（赋值忽略保留原值，
+/// T47 DF-3 同语义——flex-basis-invalid `none`/`-1px`/`3px 4%` 5 钉 +
+/// stretch/fit-content 函数式非法内参 3+3 钉）；合法 → canonical 文本——裸零
+/// 数字面 → `"0px"`（css-values-4 §serializing-lengths，k38443 原臂语义收编
+/// 单源）、CSS-wide keyword 小写回显（shim `_zwNormalizeDeclValue` ① 同口径）、
+/// var() 保形（声明值替换在级联期，写面不裁内参文法）、其余保形 echo。
+/// 纯函数，无 DOM 状态。
+/// https://drafts.csswg.org/css-flexbox-1/#flex-basis-property
+pub(crate) fn flex_basis_normalize_decl(value: &str) -> String {
+    let t = value.trim();
+    let lower = t.to_ascii_lowercase();
+    // CSS-wide keyword 全属性合法（ASCII 小写回显）。
+    if matches!(
+        lower.as_str(),
+        "inherit" | "initial" | "unset" | "revert" | "revert-layer"
+    ) {
+        return lower;
+    }
+    // var() 替换函数原文保形。
+    if lower.starts_with("var(") {
+        return t.to_string();
+    }
+    // 裸零数字面 canonical "0px"（k38443 原臂语义：十进制数字面且数值 0——
+    // '0'/'0.0'/'-0'/'+0'/'0e2' 归一；hex 字面 CSS 非法不误归）。
+    // https://drafts.csswg.org/css-values-4/#serializing-lengths
+    if is_unitless_zero_number_literal(t) {
+        return "0px".to_string();
+    }
+    if zero_style_system::parse_flex_basis(t).is_none() {
+        return "null".to_string();
+    }
+    t.to_string()
+}
+
+/// 十进制数字面判定（k38443 shim 臂正则 `/^[+-]?[0-9.]*[0-9]([eE][+-]?[0-9]+)?$/`
+/// 的 Rust 侧镜像——尾数字、指数带符可选、全串数字/点/符）：供
+/// [`flex_basis_normalize_decl`] 裸零归一接受面用，`f64` 解析在调用方补
+///（排除 char 类内假阳性已由 parse 精确判零收口）。
+fn is_unitless_zero_number_literal(s: &str) -> bool {
+    let b = s.as_bytes();
+    let mut i = usize::from(matches!(b.first(), Some(b'+') | Some(b'-')));
+    let mut last_was_digit = false;
+    while i < b.len() && (b[i].is_ascii_digit() || b[i] == b'.') {
+        last_was_digit = b[i].is_ascii_digit();
+        i += 1;
+    }
+    if !last_was_digit {
+        return false;
+    }
+    if i < b.len() && (b[i] == b'e' || b[i] == b'E') {
+        i += 1;
+        if matches!(b.get(i), Some(b'+') | Some(b'-')) {
+            i += 1;
+        }
+        let mut exp_digit = false;
+        while i < b.len() && b[i].is_ascii_digit() {
+            exp_digit = true;
+            i += 1;
+        }
+        if !exp_digit {
+            return false;
+        }
+    }
+    i == b.len() && s.parse::<f64>() == Ok(0.0)
 }
 
 /// flex-flow 简写 inline 通道展开（[`flex_shorthand_expand_json`] 同型＋
@@ -4277,6 +4664,40 @@ mod knife_k212_flex_cssom_tests {
     /// basis 非文法）→ `[["flex",""]]` 清键不走 shim 兜底原文落库。
     #[test]
     fn knife_k212_flex_expand_json_verdicts() {
+        // k38444 前置钉：flex-basis 写面文法门 canonical 矩阵（shim
+        // `__zw_flex_basis_normalize_decl` 委托宿主——非法 'null' 拒 / 裸零
+        // '0px' canonical / CSS-wide 小写 / var() 保形 / stretch() 函数式过门）。
+        {
+            use super::flex_basis_normalize_decl;
+            // flex-basis-invalid 5 钉（拒收面——k38443 期原文回显缺口）。
+            for bad in ["none", "auto content", "-1px", "-2%", "3px 4%"] {
+                assert_eq!(flex_basis_normalize_decl(bad), "null", "bad={bad}");
+            }
+            // stretch() 函数式：合法过门保形 / 非法内参拒。
+            assert_eq!(flex_basis_normalize_decl("stretch(10px)"), "stretch(10px)");
+            assert_eq!(
+                flex_basis_normalize_decl("stretch(calc(10% - 0.5em))"),
+                "stretch(calc(10% - 0.5em))"
+            );
+            assert_eq!(flex_basis_normalize_decl("stretch(-10px)"), "null");
+            assert_eq!(flex_basis_normalize_decl("stretch(auto)"), "null");
+            assert_eq!(flex_basis_normalize_decl("stretch()"), "null");
+            // fit-content 函数式非法内参拒（负/auto/空）。
+            assert_eq!(flex_basis_normalize_decl("fit-content(-10px)"), "null");
+            assert_eq!(flex_basis_normalize_decl("fit-content(auto)"), "null");
+            assert_eq!(flex_basis_normalize_decl("fit-content()"), "null");
+            // 裸零数字面 canonical "0px"（k38443 原臂语义收编）。
+            for zero in ["0", "0.0", "-0", "+0", "0e2"] {
+                assert_eq!(flex_basis_normalize_decl(zero), "0px", "zero={zero}");
+            }
+            // CSS-wide 小写回显 / var() 保形 / 合法值保形。
+            assert_eq!(flex_basis_normalize_decl("INHERIT"), "inherit");
+            assert_eq!(flex_basis_normalize_decl("var(--b)"), "var(--b)");
+            assert_eq!(flex_basis_normalize_decl("10px"), "10px");
+            assert_eq!(flex_basis_normalize_decl("fit-content"), "fit-content");
+            // 引擎腿空串入参防护（shim `_fbCore !== ''` 先剥，直调兜底）。
+            assert_eq!(flex_basis_normalize_decl(""), "null");
+        }
         // 目标形：`1 0 stretch`（stretch/parsing.html :33 原样）。
         let j = flex_shorthand_expand_json("1 0 stretch");
         let pairs: Vec<(String, String)> = serde_json::from_str(&j).expect("json");
@@ -4317,9 +4738,20 @@ mod knife_k212_flex_cssom_tests {
                 ("flex-basis".to_string(), "".to_string())
             ]
         );
-        // 非法形：grow 位非 number / shrink 位非 number / basis 非文法
+        // 非法形：basis 位非文法 / 复合被 basis 拆分
         // → `[["flex",""]]` 清键（expand 返回空，不落原文垃圾声明）。
-        assert_eq!(flex_shorthand_expand_json("stretch 1 2"), r#"[["flex",""]]"#);
+        // k38443：`stretch 1 2` 在 `||` 文法下是合法 basis-first 形（stretch 为
+        // basis 分量，number 复合后置），原「grow 位非 number」判读随逐位式实现作废。
+        let js = flex_shorthand_expand_json("stretch 1 2");
+        let ps: Vec<(String, String)> = serde_json::from_str(&js).expect("json-stretch");
+        assert_eq!(
+            ps,
+            vec![
+                ("flex-grow".to_string(), "1".to_string()),
+                ("flex-shrink".to_string(), "2".to_string()),
+                ("flex-basis".to_string(), "stretch".to_string())
+            ]
+        );
         assert_eq!(flex_shorthand_expand_json("1 bogus auto"), r#"[["flex",""]]"#);
         assert_eq!(flex_shorthand_expand_json("1 0 bogus"), r#"[["flex",""]]"#);
     }

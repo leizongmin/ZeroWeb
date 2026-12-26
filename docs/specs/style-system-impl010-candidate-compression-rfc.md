@@ -1,0 +1,63 @@
+# StyleSystem impl-010 候选压缩 RFC（立项请求）
+
+状态：立项请求（待拍板） | 日期：2026-12-26 | 作者：perf 会话（归因数据链见 learnings 2026-12-24 bilibili 卷）
+
+## 问题
+
+bilibili 装载窗每次全量级联 `compute_styles`（persisted StyleSystem）**match 段 72-85ms/次，每 load 发生 6-7 次 ≈ 450-600ms**——load 窗 ~3.9s 的最大可削减单块。经 ZW_INNERTEXT_STAGE_FILE + [style-dfs] 普查（`37b6313fa` 仪器）：
+
+- 元素 1861-1925/代；**候选 15,983/代（8.3/元素）**；walk（匹配收集）48-72ms
+- **候选命中率仅 31.3%**——69%（~11k 次/代）候选判定为白费
+- **来源桶全景（普查展开完成，2026-12-26 补）**：
+  | 桶 | 计数/代 | 占比 |
+  |---|---|---|
+  | **univ_hinted（右端 universal 祖先提示）** | **9,423** | **58.9%** |
+  | hinted | 3,350 | 21.0% |
+  | universal | 1,960 | 12.3% |
+  | tagged | 730 | 4.6% |
+  | classes | 433 | 2.7% |
+  | univ_attr | 156 | 1.0% |
+  | ids | 1 | ~0% |
+
+- **per-bucket hit 率普查（第①步完成二，BHITS 探针）**：universal ~100%（候选≈命中，不可压）、classes 71.2%、tagged 68.9%、hinted 43.2%、ids 0%、**univ_hinted 9.8%**（5,686 候选仅 555 命中）、univ_attr 4.6%——**univ_hinted 桶 90% 判定为白费**，压缩方向定量确认。
+- **per-hint-key 细分（第①步完成三，UH_CENSUS 探针）**：univ_hinted 内部按祖先提示键聚合——**Top-2 class 提示键（0x5ec9dd1948951d39 / 0x7214997f83f34938）合计 8,364 候选/代、命中 0（0.0%）**，占全 walk 判定 ~53%；第 3 键（0xe4f9f7547fdacd73）540 候选 100% 命中（真有效）。白费判定集中度极高——**键级跳过（per-key 负缓存 + 信用制恢复观察窗）可无损覆盖 8.4k 判定/代**。
+- **键名归因（UH_CENSUS 名字捕获，2026-12-26）**：Top-2 零命中键 = **`.win`（5,265 候选 0 命中）与 `.container`（2,780 候选 0 命中）**——bilibili 页面外壳容器的祖先提示族 = **死选择器族**（CSS 中以 .win/.container 为祖先提示的规则从不匹配任何元素）。对照组 `.bili-header` 540 候选 100% 命中（提示机制有效）。其余零命中面：channel-items/header-channel 系容器 class。
+- **语义升级**：per-generation hit=0 的 univ_hinted 键 ≈ **死规则检出**（而非自适应风险跳过）——跳过误差 = CSS 变更复活死规则的迟来首命中（低概率 + 信用制恢复窗覆盖）。impl-010 实装风险较原判进一步下调。
+- **html5ever 0.9s 归因否定（parse 探针实测，2026-12-26）**：parse_html 全量重建路径探针实测 **7 parses/load / 22ms 总量（3.1ms/次）**——旧「线程级 CPU 差分 0.9s = html5ever 解析」归因错误（第二线程 CPU 含快照序列化/其他工作，非纯解析）。**解析不是显著成本块，剩余收敛清单修正**：bundle 串行链 1.6s + view slot 换代重建（parse 22ms + cascade ~600ms，键级跳过后 match 残差）+ StyleSystem match 既有层——「增量解析复用」方向撤销（无 0.9s 可复用）。
+- **uh_note_css_epoch 接线完成**（compute_styles_for_doc_full 汇点）：css 文本指纹 ^ 表数形状 → 跳过表换代全清（规则集 epoch）。全量 lib 116 失败集零差异；真页 elements 1876/loadMs 5606 正常带。
+- **实装定谳（键级跳过 default-ON，2026-12-26）**：UHSkipState 状态机（streaks/skipped/观察窗轮转 + css 指纹换代全清）经 matcher thread_local 探针闭包门控 univ_hinted 采集（compute_styles_with_shadow 入口单咽喉点安装，作用域 Drop 自拆）。三验收面：全量 lib 116 失败集零差异、elements 1832-1869 正常带、Bilibili 探针 `b_univ_hinted` 命中 5,686→544（白费判定消除实证）。
+- **loadMs 同批相邻对照**：default-ON 3 窗 5475/5585/5635（中位 5585）vs default-OFF 3 窗 5725/5621/5565（中位 5621）= **-36ms**——仪器级 -113ms/次级联仅部分转化（部分全量级联在 load 串行链外/瞬态窗），方向正确幅度温和。
+- **重大方法论发现（诊断探针开销污染跨态对比）**：ZW_INNERTEXT_STAGE_MS=1 诊断探针自身开销 ~130-220ms/compute（DFS 计数 + UH_CENSUS Mutex + 文件 IO），曾致三重误判——①跳过态 match 96-186ms 被误读「负优化 vs 基线 72-85ms」（实为**无探针基线 vs 有探针跳过**的错位对比）；②「系统漂移」假说（探针关后 loadMs 回基线证伪）；③drain-sync 实验的 match 判读同受污染。**修正方法论：跨态比较必须同探针态差分**——同探针下跳过 96-186 vs 全探测 209-310 = **-113ms/次级联真实正收益**。生产默认不设诊断 env，探针开销不入生产路径。
+- **epoch 换代频次普查（3 装载窗 × 8 代逐代分类，2026-12-26 补）**：每窗恰 1 次 css epoch 换代（表形状变化——页面动态样式注入）；**换代时点主导装载窗总 match 成本**——W2（gen 8 才换代）总 match 927ms vs W3（gen 4 即换代）1770ms，差 843ms；epoch 后每代回归全探测 +120~200ms。skip 活跃代占比 3/8~7/8 随换代时点浮动。**epoch 粒度细化（规则集 diff 替代全清）杠杆定谳：-300~-600ms/装载窗，与键级跳过同量级**——impl-010 后续主攻方向修正为 epoch 细分（原「cand_build 压缩」降级）。
+- **epoch 细化多窗验证（3 装载窗，2026-12-26 补）**：W1 全 8 代 skip 活跃（total_match 981ms——细化消除换代回归实证）；W2 4/8（epoch gen 5）；W3 2/8 但 **elements=2434（bilibili 大页面变体，match 按元素数等比放大，非回归）**。loadMs 三窗 5825/5984/5957（带内）。**skip 代 match 84-136ms vs 全探测代 201-336ms（同窗同元素差分）= 每代 -117~-200ms 稳定复现** ✓。K2/M2 负优化已回退（M=2 紧轮转重观察成本主导，定谳入档）。
+- **真页 epoch 换代行为复验（uh_note 接线后，2026-12-26）**：装载窗 gen 1-5 跳过稳定（match 101-133ms，univ_hinted hits 544/代恒定——css epoch 未误清 ✓），gen 6-8 **css epoch 换代清除触发 → 回归全探测（match 247-284ms）**——页面动态样式注入（表形状变化）按设计触发规则集 epoch 重观察，正确性优先。跳过收益窗 = 换代前 generations；K=3 重接入需 3 代零命中，窗内是否回跳过取决于后续换代频次。**epoch 清除粒度（全清 → 规则集 diff 细分）为后续可选优化**。
+- **压缩设计具体化（impl-010 主体）**：per-key 信用制——hit=0 持续 K 代 → 该 hint key 移入代际跳过表；每 M 代放 1 个 key 回观察窗（正确性恢复有界）。跳过误差 = 错过迟来首命中（有界恢复覆盖）。工期 ~1 周（状态机 + 观察窗 + 回归面）。
+- **收益估算精化**：univ_hinted 桶精化（更强祖先提示键：后代链指纹/多级键）砍 90% 白费候选 → walk 判定量 -46% → match 段估 **-35~-50ms/次 × 6-7 代 ≈ -250~-350ms/load 窗**（原估 -200~-300ms，上修）。
+- **普查结论（第①步完成）**：`univ_hinted` 桶占候选 **58.9% 绝对主体**——右端 universal 选择器（如 `.x *`、`body *` 族）的祖先提示判定为每元素 5+ 候选的主源。定向压缩收益排序修正：**univ_hinted 精化 ≫ universal 分槽 > 右端过滤**。univ_hinted 判定若命中比例显著低于 31.3% 均值（待 per-bucket hit 细分），压缩杠杆上限 ~9.4k 判定/代。
+
+既有优化层（CascadeCache 哈希桶、候选提示桶、S11 元素键缓存）后的残差——增量削减须动候选生成本体。
+
+## 方向（impl-010：候选压缩）
+
+成本模型：`walk = 候选数 × 单候选判定`。压缩候选数：
+
+1. **univ_hinted/univ_attr 桶普查展开**（先做，数据缺口）：本轮 sink 未拆两桶；若两者占比 >30%，定向压缩收益最大。
+2. **右端过滤强化**：右端为 id/class 的选择器提前按元素指纹剔除（现有 hinted 桶的精化）。
+3. **universal 桶分流**：universal 候选（* / 继承面）按声明是否影响几何/布局分槽，gBCR/gCS 路径跳过非几何槽。
+
+## 预估杠杆
+
+候选压缩 -40%~-60% → walk 同比降 → 全量级联 **-30~-45ms/次 × 6-7 代 ≈ -200~-300ms/load 窗**。叠加 drain 频次不变前提下与增量级联路径正交。
+
+## 风险与验证面
+
+- 选择器匹配正确性：候选压缩漏配 = 错样式（零容忍）。验证面 = WPT 全量 + 全量 lib 失败集对比（116 基线法）+ **真页 elements 快照（~1800 带新增常驻）** + bilibili 探针（ens_cascade/gcs_total 时序）。
+- 工期估：普查展开 1-2 天；右端过滤 1 周；universal 分槽 1-2 周（含验证）。合计 2-3 周。
+
+## 依赖
+
+无外部依赖。`DFS_DIAG_*` 普查静态量已就位（本轮文件面 `32d4f80ad`/`37b6313fa` 已合），普查展开即出数。
+
+## 请求
+
+批准立项 → 按上述三步推进，每步经双验收面（全量 lib 失败集 + 真页 elements）guard PASS 推送 main。

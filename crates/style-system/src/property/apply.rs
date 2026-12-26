@@ -2212,40 +2212,68 @@ pub fn apply_property_value_with_quirks(
             // 12em) * 30)` 应 30（旧 `eval_calc(&e, None)` 无基准整条拒收）。
             // https://drafts.csswg.org/css-values-4/#font-relative-lengths
             let font = super::apply_advanced::own_font_size_px(style);
-            let v = value.parse::<f64>().ok().or_else(|| {
-                zero_css_parser::values::parse_math_function(value).and_then(|e| {
-                    zero_css_parser::values::eval_number_with_font_metrics(
-                        &e,
-                        Some(font),
-                        style.root_font_size.map(f64::from),
-                        super::apply_advanced::math_slot_line_height_px(style, font),
-                        sibling,
-                    )
-                })
-            });
-            // `v >= 0.0` 同时拒负值、-∞ 与 NaN；+∞ 是值域合法上界
-            if let Some(v) = v
-                && v >= 0.0
-            {
-                style.flex_grow = v;
-                return true;
+            // k38443：literal <number> 与 math 分治——字面值静态可裁，负值/NaN
+            // 文法拒（css-flexbox-1 §7.1 <number [0,∞)>；WPT getcomputedstyle
+            // flexbox_computedstyle_flex-shrink-invalid 字面负值声明整体无效、
+            // computed 回落初值钉面）；+∞ literal 维持旧臂 `v >= 0.0` 放行形。
+            if let Ok(v) = value.parse::<f64>() {
+                if v >= 0.0 {
+                    style.flex_grow = v;
+                    return true;
+                }
+            } else if let Some(e) = zero_css_parser::values::parse_math_function(value) {
+                // k312：math 求值随元素真值（sibling/font/root/lh）。
+                // https://drafts.csswg.org/css-values-4/#font-relative-lengths
+                let v = zero_css_parser::values::eval_number_with_font_metrics(
+                    &e,
+                    Some(font),
+                    style.root_font_size.map(f64::from),
+                    super::apply_advanced::math_slot_line_height_px(style, font),
+                    sibling,
+                );
+                // math 静态不可裁决 → computed 钳 0（Chromium 口径，WPT
+                // flex-computed `calc(-1) calc(-1) 0` → `0 0 0px` 钉面；旧
+                // reject→initial 形 diverge——grow 初值 0 同形，shrink 初值 1 异）。
+                // +∞ 是值域合法上界放行（taffy R5333 分配臂）；-∞/NaN 拒。
+                if let Some(v) = v
+                    && (v.is_finite() || v == f64::INFINITY)
+                {
+                    style.flex_grow = v.max(0.0);
+                    return true;
+                }
             }
         }
         "flex-shrink" => {
-            let v = value.parse::<f64>().ok().or_else(|| {
-                zero_css_parser::values::parse_math_function(value)
-                    .and_then(|e| zero_css_parser::values::eval_calc(&e, None))
-            });
-            if let Some(v) = v
-                && v.is_finite()
-                && v >= 0.0
-            {
-                style.flex_shrink = v;
-                return true;
+            // k38443：literal 负值/NaN/∞ 拒（旧臂 is_finite && >= 0 形不动）；
+            // math 负值/NaN computed 钳 0（同 grow 臂 flex-computed 钉面），
+            // ∞ 维持拒（taffy shrink 分配臂 scaled factor ∞/∞ NaN 债，见上挂账）。
+            if let Ok(v) = value.parse::<f64>() {
+                if v.is_finite() && v >= 0.0 {
+                    style.flex_shrink = v;
+                    return true;
+                }
+            } else if let Some(e) = zero_css_parser::values::parse_math_function(value) {
+                let v = zero_css_parser::values::eval_calc(&e, None);
+                if let Some(v) = v
+                    && v.is_finite()
+                {
+                    style.flex_shrink = v.max(0.0);
+                    return true;
+                }
             }
         }
         "flex-basis" => {
             if let Some(v) = parse_flex_basis(value) {
+                // k203/R5508 镜像（css-sizing-3 §5.2）：裸 `fit-content` parser 塌
+                // MaxContent（R1018），与真 max-content 同存储致 gCS 串化无法
+                // 消歧（flex-basis-computed 'fit-content' 钉面 got=max-content）
+                // ——width 臂同构映射 FitContent(100%) 别名（gCS 裸关键字回显
+                // 见 computed_style flex_basis_str 塌缩臂；布局消费走 k230 承载
+                // 槽原文臂，typed 载体不动 = 零布局漂移）。
+                let v = match v {
+                    FlexBasisValue::Length(lv) => FlexBasisValue::Length(map_bare_fit_content_avail(value, lv)),
+                    other => other,
+                };
                 style.flex_basis = v;
                 // k230（css-flexbox-1 §7.1.1）：裸 intrinsic 关键字 flex-basis
                 // 捕获承载槽（converter 关键字塌 length(0) 零布局信息，S2b
@@ -3881,7 +3909,7 @@ static K382_ALL_WRITEGATE_FACE: [u8; 28] = *b"ZW-K382-ALL-WRITEGATE-ARM-01";
 /// （Cascading 4 §7.3 上下文无关）同样放行——例外：`all` 简写文法单关键字独占
 ///（css-cascade-4 §all），白名单内单源裁决。空值 = 声明移除，恒真。
 pub fn validate_decl_value(property: &str, value: &str) -> bool {
-    const VALIDATED_PROPERTIES: [&str; 163] = [
+    const VALIDATED_PROPERTIES: [&str; 174] = [
         "transform",
         "rotate",
         "scale",
@@ -3974,6 +4002,17 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         // [`validate_decl_value`] 中段（animation-duration 臂邻域）。
         "animation-range-start",
         "animation-range-end",
+        "timeline-trigger-active-range-start",
+        "timeline-trigger-active-range-end",
+        "timeline-trigger-activation-range-start",
+        "timeline-trigger-activation-range-end",
+        "timeline-trigger-active-range",
+        "timeline-trigger-activation-range",
+        "timeline-trigger",
+        "timeline-trigger-name",
+        "timeline-trigger-source",
+        "trigger-scope",
+        "animation-trigger",
         // animation-range 简写写面文法门（css-scroll-animations-1
         // §animation-range）：整体单源 [`values::parse_animation_range_shorthand`]
         // 裁决（逗号段列表 + 单段至多两半；start/end longhand 臂同源文法，
@@ -5380,6 +5419,30 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
     // 恒拒，会误拒引擎 store+serialize 路径本已正常的合法值（values corpus v5e
     // progress/calc-mix/random serialize 页 -12 回归根因）。文法断言只对实现面
     // 函数调用生效（引擎实现集见 [`IMPLEMENTED_VALUE_FUNCTIONS`]）。
+    // css-animations-2 §animation-trigger/§timeline-trigger 写面文法门：
+    // 置于未实现函数放行臂之前（rgb()/scroll()/view() 等函数名不在
+    // IMPLEMENTED_VALUE_FUNCTIONS 名单，放行臂会先行误放 invalid 形）。
+    // https://drafts.csswg.org/css-animations-2/#animation-trigger
+    if prop == "timeline-trigger" {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        return values::parse_timeline_trigger_shorthand(v).is_some();
+    }
+    if matches!(
+        prop.as_str(),
+        "timeline-trigger-name" | "timeline-trigger-source" | "trigger-scope" | "animation-trigger"
+    ) {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        return match prop.as_str() {
+            "timeline-trigger-name" => values::parse_timeline_trigger_name_list(v).is_some(),
+            "timeline-trigger-source" => values::parse_timeline_trigger_source_list(v).is_some(),
+            "trigger-scope" => values::parse_trigger_scope_list(v).is_some(),
+            _ => values::parse_animation_trigger_list(v).is_some(),
+        };
+    }
     if value_has_unimplemented_function(v) {
         return true;
     }
@@ -5422,6 +5485,34 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
             values::AnimationRangeSide::End
         };
         return values::parse_animation_range_side(v, side).is_some();
+    }
+    if matches!(
+        prop.as_str(),
+        "timeline-trigger-active-range-start"
+            | "timeline-trigger-active-range-end"
+            | "timeline-trigger-activation-range-start"
+            | "timeline-trigger-activation-range-end"
+    ) {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        let side = if prop.ends_with("-start") {
+            values::AnimationRangeSide::Start
+        } else {
+            values::AnimationRangeSide::End
+        };
+        let allow_auto = prop.starts_with("timeline-trigger-active");
+        return values::parse_trigger_range_segments(v, side, allow_auto).is_some();
+    }
+    if matches!(
+        prop.as_str(),
+        "timeline-trigger-active-range" | "timeline-trigger-activation-range"
+    ) {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        let allow_auto = prop == "timeline-trigger-active-range";
+        return values::parse_trigger_range_shorthand(v, allow_auto).is_some();
     }
     // animation-range 简写写面文法门（css-scroll-animations-1
     // §animation-range）：单源 [`values::parse_animation_range_shorthand`]

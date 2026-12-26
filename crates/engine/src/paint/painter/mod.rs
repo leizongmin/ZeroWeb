@@ -545,14 +545,55 @@ fn layout_canvas_extent(box_node: &LayoutBox, offset_x: f32, offset_y: f32) -> (
     (max_x, max_y)
 }
 
-fn child_paint_sort_key(box_node: &LayoutBox, parent_is_flex_container: bool) -> (u8, i32) {
-    // R5410（css-flexbox-1 #painting）：flex item 的 z-index 在 position:static 下仍生效
-    //（「z-index applies to flex items even if they are position: static」）——负 z-index
-    // item 下沉到常规流内容之下绘制（CSS 2.1 Appendix E step 2 类比）。门：父为 flex
-    // 容器 + item 非 positioned（kill-switch 由调用方折叠进 parent_is_flex_container）。
-    // 正 z-index 建堆叠上下文域无驱动案，另案挂账。
-    if parent_is_flex_container && !is_positioned_child(box_node) && box_node.z_index < 0 {
-        return (0, box_node.z_index);
+/// CSS Flexbox 1 §5.4 (https://www.w3.org/TR/css-flexbox-1/#painting) &
+/// CSS Grid 1 §4.4 (https://www.w3.org/TR/css-grid-1/#z-order):
+/// 父为 flex/grid 容器且子为带显式整数 `z-index` 的非 positioned item 时，
+/// 该 item 即使 `position: static` 也建立堆叠上下文并按 z-index 参与所属
+/// scope 的 step 2/6/7 绘制分层。
+pub(super) fn is_z_indexed_flex_or_grid_item(
+    parent: &LayoutBox,
+    child: &LayoutBox,
+    styles: &HashMap<NodeId, ComputedStyle>,
+) -> bool {
+    if is_positioned_child(child) {
+        return false;
+    }
+    let parent_is_flex_or_grid = parent.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
+        matches!(
+            s.display,
+            DisplayValue::Flex | DisplayValue::InlineFlex | DisplayValue::Grid | DisplayValue::InlineGrid
+        )
+    });
+    if !parent_is_flex_or_grid {
+        return false;
+    }
+    // `::scroll-button` / `::scroll-marker-group` 合成盒复用属主 `node_id`，其 `z-index`
+    // 存于对应伪样式而非属主 `ComputedStyle`（scroll-buttons-layout-parent）。
+    let effective_style: Option<&ComputedStyle> = child.node_id.and_then(|id| styles.get(&id)).and_then(|s| {
+        if child.scroll_button_dir != 255 {
+            s.scroll_buttons
+                .as_deref()
+                .and_then(|v| v.buttons.iter().find(|(d, _)| *d == child.scroll_button_dir))
+                .map(|(_, ps)| ps.as_ref())
+        } else if child.is_scroll_marker_group {
+            s.scroll_marker_group.as_deref().map(|gp| gp.style.as_ref())
+        } else {
+            Some(s)
+        }
+    });
+    effective_style.is_some_and(|s| matches!(s.z_index, zero_style_system::property::types::ZIndexValue::Integer(_)))
+}
+
+fn child_paint_sort_key(box_node: &LayoutBox, parent_is_flex_or_grid_container: bool) -> (u8, i32) {
+    // CSS Flexbox 1 §5.4 / CSS Grid 1 §4.4：flex / grid item 的显式 z-index 在
+    // position:static 下仍生效。
+    if parent_is_flex_or_grid_container && !is_positioned_child(box_node) {
+        if box_node.z_index < 0 {
+            return (0, box_node.z_index);
+        }
+        if box_node.z_index > 0 {
+            return (4, box_node.z_index);
+        }
     }
     if is_positioned_child(box_node) {
         if box_node.z_index < 0 {
@@ -1221,6 +1262,7 @@ fn overflow_clip_radii(
 /// 「最近者优先覆盖」使外层裁剪对迟延 positioned 后代丢失
 /// （clipped-scroller-add-content 1.25% 实证）。kill-switch
 /// `ZW_NESTED_CLIP_INTERSECT=0` 回退最近者优先。
+#[allow(clippy::too_many_arguments)]
 fn collect_positioned_descendants<'a>(
     box_node: &'a LayoutBox,
     abs_x: f32,
@@ -1229,6 +1271,7 @@ fn collect_positioned_descendants<'a>(
     out: &mut Vec<DeferredPositioned<'a>>,
     doc: Option<&zero_dom::Document>,
     transform_phase: bool,
+    flex_grid_z_defer: bool,
 ) {
     collect_positioned_descendants_inner(
         box_node,
@@ -1241,6 +1284,7 @@ fn collect_positioned_descendants<'a>(
         out,
         doc,
         transform_phase,
+        flex_grid_z_defer,
     );
 }
 
@@ -1424,6 +1468,7 @@ fn collect_positioned_descendants_inner<'a>(
     out: &mut Vec<DeferredPositioned<'a>>,
     doc: Option<&zero_dom::Document>,
     transform_phase: bool,
+    flex_grid_z_defer: bool,
 ) {
     let (cx, cy) = child_content_origin(box_node, abs_x, abs_y);
     let needs_clip = compute_needs_clip(box_node, styles, doc);
@@ -1497,6 +1542,18 @@ fn collect_positioned_descendants_inner<'a>(
                 clip_radii: child_radii,
                 container: None,
             });
+        } else if flex_grid_z_defer && is_z_indexed_flex_or_grid_item(box_node, child, styles) {
+            // CSS Flexbox 1 §5.4 / CSS Grid 1 §4.4：带显式整数 z-index 的静态 flex/grid
+            // item 建立堆叠上下文，收集到所属 scope 按 z_index 分 step 2/6/7 绘制（不下钻，
+            // 其自身 creates_stacking_context 负责收集自身后代；裁剪矩形照 relative 保留）。
+            out.push(DeferredPositioned {
+                node: child,
+                abs_x: child_abs_x,
+                abs_y: child_abs_y,
+                clip_rect,
+                clip_radii,
+                container: None,
+            });
         } else if transform_phase && box_paints_in_transform_phase(child, styles) {
             // R5176（css-transforms-1 §4 + App E step 8）：in-flow/float 变换元素与
             // positioned 同属 step 8 组——收集到所属 scope（z_index==0 桶，tree order
@@ -1533,6 +1590,7 @@ fn collect_positioned_descendants_inner<'a>(
                 out,
                 doc,
                 transform_phase,
+                flex_grid_z_defer,
             );
         }
     }
@@ -1603,6 +1661,7 @@ fn collect_mapped_oof_in_multicol<'a>(
                 &mut sub,
                 doc,
                 false,
+                false,
             );
             out.extend(sub.into_iter().filter(|i| subtree_has_mapped_oof(i.node)));
         }
@@ -1614,10 +1673,12 @@ fn collect_mapped_oof_in_multicol<'a>(
 impl Painter {
     pub(crate) fn flex_neg_z_parent_gate(&self, box_node: &LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) -> bool {
         self.flex_item_neg_z_enabled
-            && box_node
-                .node_id
-                .and_then(|id| styles.get(&id))
-                .is_some_and(|s| matches!(s.display, DisplayValue::Flex | DisplayValue::InlineFlex))
+            && box_node.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
+                matches!(
+                    s.display,
+                    DisplayValue::Flex | DisplayValue::InlineFlex | DisplayValue::Grid | DisplayValue::InlineGrid
+                )
+            })
     }
 }
 
@@ -4092,6 +4153,7 @@ impl Painter {
         // R5176：变换子相位重排旗标——与主循环排除同快照（multicol 片段领地不入，
         // 见 multicol_fragment_depth）；collect 与排除集同判保证收集 ≡ 排除。
         let transform_phase_defer = self.transform_paint_phase_enabled && self.multicol_fragment_depth == 0;
+        let flex_grid_z_defer = self.flex_item_neg_z_enabled && self.multicol_fragment_depth == 0;
         if is_scope {
             // R5428：收藏原点经视口平移（collect_abs_*）——被根 scope 认领的
             // positioned/float 后代随文档滚动定位。
@@ -4103,6 +4165,7 @@ impl Painter {
                 &mut collected_positioned,
                 doc,
                 transform_phase_defer,
+                flex_grid_z_defer,
             );
         }
 
@@ -4631,6 +4694,7 @@ impl Painter {
                     paint_as_multicol,
                     defer_abspos,
                     transform_phase_defer,
+                    flex_grid_z_defer,
                     self.flex_neg_z_parent_gate(box_node, styles),
                 );
                 let (offset_x, offset_y) = child_content_origin(box_node, abs_x, abs_y);
@@ -4753,6 +4817,7 @@ impl Painter {
             paint_as_multicol,
             defer_abspos,
             transform_phase_defer,
+            flex_grid_z_defer,
             self.flex_neg_z_parent_gate(box_node, styles),
         );
         // R5420：floats 延迟领地＝本 scope 收集生效（floats_scope_collect）或处于外层
@@ -5188,6 +5253,7 @@ impl Painter {
                                 &mut local_positioned,
                                 doc,
                                 false,
+                                false,
                             );
                             self.flush_fragment_local_positioned(
                                 &local_positioned,
@@ -5304,6 +5370,7 @@ impl Painter {
                         styles,
                         &mut local_positioned,
                         doc,
+                        false,
                         false,
                     );
                     self.flush_fragment_local_positioned(&local_positioned, child, frag_abs_x, frag_abs_y, styles, doc);

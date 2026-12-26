@@ -312,12 +312,16 @@ pub(crate) fn collapse_sweep_in_flow(
     paint_as_multicol: bool,
     defer_abspos: bool,
     transform_phase_defer: bool,
+    flex_grid_z_defer: bool,
     parent_is_flex_container: bool,
 ) -> Vec<usize> {
     ordered_child_indices(&box_node.children, parent_is_flex_container, |child| {
         (!paint_as_multicol || child.column_span_offsets.is_empty())
             && (!defer_abspos || (!child.is_absolute && !child.is_fixed))
             && !is_positioned_child(child)
+            // CSS Flexbox 1 §5.4 / CSS Grid 1 §4.4：带显式整数 z-index 的静态 flex/grid
+            // item 改由所属 scope 的 step 2/6/7 flush 施绘（与 collect_positioned_descendants 镜像）。
+            && !(flex_grid_z_defer && super::is_z_indexed_flex_or_grid_item(box_node, child, styles))
             // R5176：变换子改由 scope 的 step 6 flush 施绘（App E step 8 组）。
             && !(transform_phase_defer && box_paints_in_transform_phase(child, styles))
     })

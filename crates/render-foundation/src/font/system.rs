@@ -228,11 +228,7 @@ fn primary_font_paths() -> &'static [&'static str] {
     {
         &["C:\\Windows\\Fonts\\segoeui.ttf", "C:\\Windows\\Fonts\\arial.ttf"]
     }
-    #[cfg(all(
-        not(target_os = "macos"),
-        not(target_os = "windows"),
-        not(target_os = "android")
-    ))]
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows"), not(target_os = "android")))]
     {
         &[
             "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
@@ -268,11 +264,7 @@ fn bold_font_paths() -> &'static [&'static str] {
     {
         &["C:\\Windows\\Fonts\\arialbd.ttf", "C:\\Windows\\Fonts\\segoeuib.ttf"]
     }
-    #[cfg(all(
-        not(target_os = "macos"),
-        not(target_os = "windows"),
-        not(target_os = "android")
-    ))]
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows"), not(target_os = "android")))]
     {
         &[
             "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -302,11 +294,7 @@ fn bold_regular_font_paths() -> &'static [&'static str] {
     {
         &[] as &[&str]
     }
-    #[cfg(all(
-        not(target_os = "macos"),
-        not(target_os = "windows"),
-        not(target_os = "android")
-    ))]
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows"), not(target_os = "android")))]
     {
         &[
             "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -326,10 +314,7 @@ fn primary_bold_font_paths() -> &'static [&'static str] {
     {
         // primary 族（Roboto-Regular）的同族 Bold face：android 无独立
         // Roboto-Bold，RobotoFlex VF 兜底（w700 精确度以 VF 实例化为准）。
-        &[
-            "/system/fonts/Roboto-Bold.ttf",
-            "/system/fonts/RobotoFlex-Regular.ttf",
-        ]
+        &["/system/fonts/Roboto-Bold.ttf", "/system/fonts/RobotoFlex-Regular.ttf"]
     }
     #[cfg(target_os = "macos")]
     {
@@ -339,11 +324,7 @@ fn primary_bold_font_paths() -> &'static [&'static str] {
     {
         &[] as &[&str]
     }
-    #[cfg(all(
-        not(target_os = "macos"),
-        not(target_os = "windows"),
-        not(target_os = "android")
-    ))]
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows"), not(target_os = "android")))]
     {
         &[
             "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
@@ -371,11 +352,7 @@ fn platform_fallback_font_paths() -> &'static [&'static str] {
     {
         &["C:\\Windows\\Fonts\\msyh.ttc", "C:\\Windows\\Fonts\\seguiemj.ttf"]
     }
-    #[cfg(all(
-        not(target_os = "macos"),
-        not(target_os = "windows"),
-        not(target_os = "android")
-    ))]
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows"), not(target_os = "android")))]
     {
         &[
             "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
@@ -400,11 +377,7 @@ fn generic_family_font_paths() -> &'static [&'static str] {
         // 页 `font-family: sans-serif` 即 primary，零清单亦可。
         &[] as &[&str]
     }
-    #[cfg(all(
-        not(target_os = "macos"),
-        not(target_os = "windows"),
-        not(target_os = "android")
-    ))]
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows"), not(target_os = "android")))]
     {
         &[
             "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",

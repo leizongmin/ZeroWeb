@@ -1948,6 +1948,12 @@ pub enum FlexBasisValue {
     Content,
     /// 长度值。
     Length(LengthValue),
+    /// `stretch(<length-percentage [0,∞]>)` 函数式（css-sizing-4
+    /// §funcdef-width-stretch；k38444）——主轴 stretch-fit 语义同裸关键字，
+    /// 内参为 stretch 不可适用时的 fallback（FIXME(stretch-fn-layout)：
+    /// converter 暂同 keyword percent(1.0) 面，indefinite 主轴 fallback
+    /// 定值挂账）。
+    StretchFn(LengthValue),
 }
 
 /// CSS z-index 值。

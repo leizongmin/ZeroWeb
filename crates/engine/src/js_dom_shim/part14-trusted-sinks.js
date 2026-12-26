@@ -232,6 +232,36 @@
     // 生命周期随文档），不走主文档 meta 指纹缓存。
     var _pdState44b = _zwTtPerDocState44b();
     if (_pdState44b) return _pdState44b;
+    // 刀blobcont（wptfyi-network blob-url-inherits）：本地 scheme 帧继承政策
+    // eval 臂——__zwActiveIframeDoc（合并体同步窗置位，part01 s382 槽）带
+    // _zwCSPHttpRaw（blob:/data:/javascript: 完成臂印 _zwLocalCspSnap，
+    // part01 finish 章槽归一）即按帧自有政策判 eval 门（script-src 回落
+    // default-src，缺 'unsafe-eval' 即阻）。44b 不落册＝继承父容器的口径
+    // 只对无印帧成立；带印帧自有容器（blob creator 冻结）须过帧门——此前
+    // meta 兜底面读主文档 metas（blob 链顶页无 CSP＝恒放行，zzprobe125
+    // "eval allowed" 判例）。与帧 win face 刀evframe（part05 win.eval 门）
+    // 同槽同解析器（__zwFrameEvalDirectiveOf 钩）；companion/plain 帧窗无
+    // face eval 属性，eval 落穿顶层面门＝本臂唯一拦截点。
+    // https://w3c.github.io/webappsec-csp/#policy-containers
+    // https://www.w3.org/TR/CSP3/#directive-script-src
+    try {
+      var _pdBlobDoc = (typeof globalThis.__zwActiveIframeDoc !== 'undefined'
+        && globalThis.__zwActiveIframeDoc) || null;
+      var _pdBlobRaw = _pdBlobDoc ? String(_pdBlobDoc._zwCSPHttpRaw || '') : '';
+      if (_pdBlobRaw && typeof globalThis.__zwFrameEvalDirectiveOf === 'function') {
+        var _pdBlobDir = String(globalThis.__zwFrameEvalDirectiveOf(_pdBlobRaw));
+        if (_pdBlobDir) {
+          return {
+            enforced: false, hasList: false, lists: [], allowDuplicates: false,
+            reportOnly: false, roPolicy: '', enforcePolicy: '', listPolicy: '',
+            scriptSrcPolicy: _pdBlobDir,
+            scriptSrcHasUnsafeEval: String(_pdBlobDir).indexOf("'unsafe-eval'") >= 0,
+            scriptSrcHasTrustedTypesEval: String(_pdBlobDir).indexOf("'trusted-types-eval'") >= 0,
+            upgradeInsecure: false,
+          };
+        }
+      }
+    } catch (_eBlobCont) {}
     // 刀⑳：动态 meta CSP 指纹失效——script-enforcement-013「source was set
     // before TrustedTypes got enabled」face 在页面脚本执行中 insertAdjacentHTML
     // 注入 meta（真实浏览器 meta http-equiv 插入即处理）。原「首调即缓存」

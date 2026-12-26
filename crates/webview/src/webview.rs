@@ -4489,11 +4489,21 @@ impl WebView {
             }
         }
         // s293：bulk 排空后统一补表+重绘（批内 settle 在后续泵轮/timer 载荷前可见）。
-        if self.apply_runtime_image_syncs() > 0 {
+        // 泵量子刀（wptfyi-network，2026-12-26）：重绘双臂按几何读旗门控
+        //（[`zero_engine::js_dom_bridge::geom_read_pending`]）。本方法仅 runner 探测
+        // 泵（`poll_service_worker_runtime_events`）与测试宿主触达，生产 tab_worker
+        // 事件循环不依赖此入口（drain_pending_timers_until_idle 文档同口径）；reftest
+        // 走 `render_to_framebuffer_*` 一次性渲染不经本路径。无几何读页面（CSP 纯
+        // async 断言页）的子帧文档逐拍漂移令指纹门恒开：无门控时每拍付子文档收集
+        // JS eval + 整页 repaint（实测 ~42ms/拍）＝testharness 页悬崖主汇。旗 sticky
+        // 不清零——首个几何读后恢复旧行为（读几何页面零变化）。
+        if self.apply_runtime_image_syncs() > 0 && zero_engine::js_dom_bridge::geom_read_pending() {
             self.repaint_after_runtime_image_sync();
         }
-        // iframe 导航完成通常不改父 HTML。子文档落定后须再收集并重绘。
-        let _ = self.repaint_if_iframe_paint_documents_changed();
+        if zero_engine::js_dom_bridge::geom_read_pending() {
+            // iframe 导航完成通常不改父 HTML。子文档落定后须再收集并重绘。
+            let _ = self.repaint_if_iframe_paint_documents_changed();
+        }
     }
 
     fn drain_next_async_callback_if_pending(&mut self, timeout: std::time::Duration) {
@@ -5382,9 +5392,13 @@ impl WebView {
                             .collect()
                     })
                     .unwrap_or_default();
+                // 刀jspoltgt：第 3 参 '1'＝自有容器帧（网络交付/js: 完成值保留
+                // target 容器）——跳过宿主 `enforced_csp` 前置判，仅并集判 shim
+                // 传入 meta/槽政策（CSP3 策略容器：顶页政策不外溢自有容器帧）。
+                let own_only = args.get(2).is_some_and(|value| value == "1");
                 let page = img_meta_page_url.lock().unwrap_or_else(|e| e.into_inner()).clone();
                 let abs = zero_engine::resolve_document_url(&page, &src);
-                match ctx.check_image_with_meta_policies(&abs, &meta_policies) {
+                match ctx.check_image_with_meta_policies(&abs, &meta_policies, own_only) {
                     Some(violation) => format!(
                         "1\u{1f}{}\u{1f}{}\u{1f}{}",
                         violation.effective_directive, violation.original_policy, violation.blocked_uri

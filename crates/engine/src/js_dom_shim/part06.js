@@ -3824,6 +3824,29 @@
       if (_gnd === 'null') return null;
       return _gnd;
     }
+    // 刀k38444（css-flexbox-1 §7.2 `<'width'>` 文法 + css-sizing-4
+    // §funcdef-width-stretch）：flex-basis 写面文法门＋canonical 委托宿主
+    // `__zw_flex_basis_normalize_decl`（grid/appearance 臂同型）——非法整值
+    // 返 'null' → 拒（赋值忽略保留原值，T47 DF-3 同语义；flex-basis-invalid
+    // `none`/`-1px`/`3px 4%` 等 5 钉 + stretch/fit-content 函数式非法内参
+    // 3+3 钉）；合法返 canonical（裸零单位形 '0px'——k38443 原臂语义收编
+    // 单源，flex-serialization-from-longhands 'A unitless zero flex-basis
+    // serializes as 0px' 钉面；其余保形 echo；CSS-wide 小写 / var() 原文
+    // 保形均在 Rust 侧收口）。setProperty/IDL 双通道同臂，与写面展开臂
+    // basis_canon（k38443）及读重组 join 消费同一存储形。回调未注册（兜底
+    // 链）不校验零漂移。
+    // https://drafts.csswg.org/css-flexbox-1/#flex-basis-property
+    if (propName === 'flex-basis'
+        && typeof globalThis.__zw_flex_basis_normalize_decl === 'function') {
+      var _fbCore = raw.replace(/\s*!\s*important\s*$/i, '').trim();
+      if (_fbCore !== '') {
+        var _fbn = globalThis.__zw_flex_basis_normalize_decl(_fbCore);
+        if (_fbn === 'null') return null;
+        if (_fbn === '') return raw; // 引擎腿缺席（quickjs 空串契约）回落原文零漂移
+        return _fbn;
+      }
+      return raw;
+    }
     // wptfyi-css 组F（css-anchor-position position-area 语法面）：decl 校验 +
     // canonical 序列化整值委托——grid_cssom G1 单实现双通道同型（组F 撞车仲裁
     // 定案：文法/序列化矩阵单点在 dom_bindings::position_area，Rust 侧单测以

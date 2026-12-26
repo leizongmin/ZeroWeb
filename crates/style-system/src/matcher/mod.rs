@@ -4288,6 +4288,8 @@ struct RuleListIndex {
     /// @supports/@container 有内层规则）∪ 空 `@layer` 语句（层序注册副作用）。
     /// Style 规则候选只经桶产生，其下标必在 collect 侧由候选流按序消费。
     walk_ris: Vec<usize>,
+    /// per-bucket hit 普查：规则下标 → 候选来源桶（B_* 常量；0=非候选源）
+    bucket_by_rule: Vec<u8>,
 }
 
 /// 全样式表的选择器索引（compute_styles 每帧构建一次，元素共享）。
@@ -4501,34 +4503,114 @@ fn selector_never_matches(selector: &Selector) -> bool {
 /// 桶；右端无主键但有祖先提示 → univ_hinted 单级桶；否则按主键进平桶（无主键
 /// 无提示 → universal）。每选择器恰进一桶（hinted/univ_hinted 与平桶互斥）→
 /// 候选无重复不变。
-fn push_selector_bucket(b: &mut RuleListBuckets, selector: &Selector, pair: (usize, usize)) {
+/// 候选来源桶常量（per-bucket hit 率普查探针用；0 = 非候选源/未知）
+pub(crate) const B_OTHER: u8 = 0;
+pub(crate) const B_IDS: u8 = 1;
+pub(crate) const B_CLASSES: u8 = 2;
+pub(crate) const B_TAGGED: u8 = 3;
+pub(crate) const B_HINTED: u8 = 4;
+pub(crate) const B_UNIV_HINTED: u8 = 5;
+pub(crate) const B_UNIV_ATTR: u8 = 6;
+pub(crate) const B_UNIVERSAL: u8 = 7;
+
+/// univ_hinted 桶 per-hint-key 普查（impl-010 RFC 第①步细分）：键 = (提示类型,
+/// fnv64)，值 = (候选数, 命中数)。per-generation 快照（compute 入口清零）。
+pub(crate) static DFS_DIAG_UH_CENSUS: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<(u8, u64), (u64, u64, Option<String>)>>,
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
+fn uh_census_cand(key: (u8, u64), n: usize, name: Option<&str>) {
+    if crate::DFS_DIAG_ON.get().copied() == Some(true)
+        && let Ok(mut m) = crate::DFS_DIAG_UH_CENSUS.lock()
+    {
+        let e = m.entry(key).or_insert((0, 0, None));
+        e.0 += n as u64;
+        if e.2.is_none() {
+            e.2 = name.map(str::to_string);
+        }
+    }
+}
+
+fn uh_census_hit(key: (u8, u64)) {
+    if crate::DFS_DIAG_ON.get().copied() == Some(true)
+        && let Ok(mut m) = crate::DFS_DIAG_UH_CENSUS.lock()
+    {
+        m.entry(key).or_insert((0, 0, None)).1 += 1;
+    }
+}
+
+/// impl-010 keyed skip probe data for this generation: (skip-set, observed-key)
+/// snapshot. Installed at compute_styles entry (Rc shared), dropped at scope
+/// end; absent = full probing (old behavior). Direct HashSet contains lookup --
+/// no dynamic Fn dispatch on the probe hot path.
+type UhProbeData = (
+    std::collections::HashSet<(u8, u64)>,
+    std::collections::HashSet<(u8, u64)>,
+);
+thread_local! {
+    static UH_PROBE: std::cell::RefCell<Option<std::rc::Rc<UhProbeData>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+pub(crate) struct UhProbeGuard;
+
+pub(crate) fn install_uh_probe(
+    skipped: std::rc::Rc<std::collections::HashSet<(u8, u64)>>,
+    obs: std::rc::Rc<std::collections::HashSet<(u8, u64)>>,
+) -> UhProbeGuard {
+    UH_PROBE.with(|c| {
+        *c.borrow_mut() = Some(std::rc::Rc::new(((*skipped).clone(), (*obs).clone())));
+    });
+    UhProbeGuard
+}
+
+fn uh_probing(key: (u8, u64)) -> bool {
+    UH_PROBE.with(|c| {
+        if let Some(data) = c.borrow().as_ref() {
+            !data.0.contains(&key) || data.1.contains(&key)
+        } else {
+            true
+        }
+    })
+}
+fn push_selector_bucket(b: &mut RuleListBuckets, selector: &Selector, pair: (usize, usize)) -> u8 {
     if selector_never_matches(selector) {
-        return;
+        return B_OTHER;
     }
     if selector_is_root_only(selector) {
         b.root_only.push(pair);
-        return;
+        return B_OTHER;
     }
     if let Some((right, hint)) = selector_hint_keys(selector) {
         b.hinted.entry(hint).or_default().entry(right).or_default().push(pair);
-        return;
+        return B_HINTED;
     }
     match selector_rightmost_key(selector) {
-        RightmostKey::Id(id) => b.ids.entry(id).or_default().push(pair),
-        RightmostKey::Class(cls) => b.classes.entry(cls).or_default().push(pair),
-        RightmostKey::Tag(tag) => b.tagged.entry(tag).or_default().push(pair),
+        RightmostKey::Id(id) => {
+            b.ids.entry(id).or_default().push(pair);
+            B_IDS
+        }
+        RightmostKey::Class(cls) => {
+            b.classes.entry(cls).or_default().push(pair);
+            B_CLASSES
+        }
+        RightmostKey::Tag(tag) => {
+            b.tagged.entry(tag).or_default().push(pair);
+            B_TAGGED
+        }
         // P-g2b 刀 5/6a：右端无主键时依次尝试祖先提示（univ_hinted）、直属属性
         // 需求（univ_attr）；两者皆无才进平桶。
         RightmostKey::None => {
             if let Some(hint) = selector_univ_hint(selector) {
                 b.univ_hinted.entry(hint).or_default().push(pair);
-                return;
+                return B_UNIV_HINTED;
             }
             if let Some(key) = selector_univ_attr(selector) {
                 b.univ_attr.entry(key).or_default().push(pair);
-                return;
+                return B_UNIV_ATTR;
             }
             b.universal.push(pair);
+            B_UNIVERSAL
         }
     }
 }
@@ -4542,6 +4624,7 @@ fn build_rule_list_index(rules: &[zero_css_parser::ast::Rule]) -> RuleListIndex 
     let mut pseudo_gate_by_tail: FastHashMap<String, RuleListBuckets> = FastHashMap::new();
     let mut nested: FastHashMap<usize, NestedBlock> = FastHashMap::new();
     let mut pseudo_rule_set: Vec<usize> = Vec::new();
+    let mut bucket_by_rule = vec![0u8; rules.len()];
     for (ri, rule) in rules.iter().enumerate() {
         // 带内层规则表的块随走查预建子索引（@media 另预解析查询）。
         match rule {
@@ -4667,7 +4750,10 @@ fn build_rule_list_index(rules: &[zero_css_parser::ast::Rule]) -> RuleListIndex 
             // （旧实现双入主桶+镜像桶，主 pass 每元素白枚举候选后由精确匹配拒绝）；
             // 仅入对应伪元素尾镜像桶供伪元素 pass 收集。
             if tail.is_none() {
-                push_selector_bucket(&mut buckets, selector, (ri, si));
+                let bkt = push_selector_bucket(&mut buckets, selector, (ri, si));
+                if bucket_by_rule[ri] == B_OTHER {
+                    bucket_by_rule[ri] = bkt;
+                }
             }
             // P-g2b：仅伪元素尾选择器入分区桶（键 = 尾名基础名，函数伪元素去参）。
             if let Some(tail) = tail {
@@ -4727,6 +4813,7 @@ fn build_rule_list_index(rules: &[zero_css_parser::ast::Rule]) -> RuleListIndex 
     walk_ris.sort_unstable();
     RuleListIndex {
         buckets,
+        bucket_by_rule,
         pseudo_by_tail,
         pseudo_gate_by_tail,
         nested,
@@ -4779,6 +4866,7 @@ fn fill_media_hits(
         nested,
         media_hits,
         pseudo_rule_set: _,
+        bucket_by_rule: _,
         walk_ris,
     } = idx;
     for (ri, block) in nested.iter_mut() {
@@ -4921,22 +5009,28 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
                     probe_hinted_inner(inner, &rkeys, &mut candidates);
                 }
                 let pre_univ = candidates.len();
-                if let Some(b) = buckets.univ_hinted.get(&tag_hint) {
+                if uh_probing(tag_hint)
+                    && let Some(b) = buckets.univ_hinted.get(&tag_hint)
+                {
                     candidates.extend_from_slice(b);
                 }
                 if cand_diag {
                     univ_added += candidates.len() - pre_univ;
+                    uh_census_cand(tag_hint, candidates.len() - pre_univ, Some(anc.local_name()));
                 }
                 for cls in &anc.class_list {
                     if let Some(inner) = buckets.hinted.get(&(b'c', fnv1a64(cls.as_bytes()))) {
                         probe_hinted_inner(inner, &rkeys, &mut candidates);
                     }
                     let pre_univ = candidates.len();
-                    if let Some(b) = buckets.univ_hinted.get(&(b'c', fnv1a64(cls.as_bytes()))) {
+                    if uh_probing((b'c', fnv1a64(cls.as_bytes())))
+                        && let Some(b) = buckets.univ_hinted.get(&(b'c', fnv1a64(cls.as_bytes())))
+                    {
                         candidates.extend_from_slice(b);
                     }
                     if cand_diag {
                         univ_added += candidates.len() - pre_univ;
+                        uh_census_cand((b'c', fnv1a64(cls.as_bytes())), candidates.len() - pre_univ, Some(cls));
                     }
                 }
             }
@@ -5150,6 +5244,7 @@ fn drain_style_candidate(
     doc: &Document,
     element: NodeId,
     (ri, si): (usize, usize),
+    bucket: u8,
     results: &mut Vec<MatchingDecl>,
     current_layer: Option<usize>,
     pseudo: Option<&str>,
@@ -5172,6 +5267,13 @@ fn drain_style_candidate(
         );
     if cand_diag && matched {
         crate::DFS_DIAG_WALK_HITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        crate::DFS_DIAG_BHITS[(bucket & 7) as usize].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if bucket == crate::B_UNIV_HINTED
+            && let Some(zero_css_parser::ast::Rule::Style(sr)) = rules.get(ri)
+            && let Some(hint) = selector_univ_hint(&sr.selectors[si])
+        {
+            uh_census_hit(hint);
+        }
     }
     if matched {
         *last_matched_rule = ri;
@@ -5254,6 +5356,7 @@ fn collect_from_rules(
                         doc,
                         element,
                         candidates[ci],
+                        idx.bucket_by_rule.get(candidates[ci].0).copied().unwrap_or(B_OTHER),
                         results,
                         current_layer,
                         pseudo,
@@ -5472,6 +5575,7 @@ fn collect_from_rules(
                     doc,
                     element,
                     candidates[ci],
+                    B_OTHER,
                     results,
                     current_layer,
                     pseudo,

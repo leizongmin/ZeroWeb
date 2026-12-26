@@ -212,6 +212,23 @@
       if (doc === globalThis.document) return true;
       var w = _docWindow(doc);
       if (!w) return false;
+      // Credential Management "same-origin with its ancestors": every ancestor
+      // document must share this document's origin, not just the top-level one.
+      var anc = null;
+      try { anc = w.__zwParentWin || null; } catch (_eAnc0) { anc = null; }
+      var ancGuard = 0;
+      while (anc && anc !== w && anc !== globalThis && ancGuard++ < 32) {
+        var ancDoc = null;
+        try { ancDoc = anc.document || null; } catch (_eAncDoc) { ancDoc = null; }
+        if (ancDoc && _docOrigin(ancDoc) !== origin) return false;
+        var ancNext = null;
+        try { ancNext = anc.__zwParentWin || null; } catch (_eAncN) { ancNext = null; }
+        if (!ancNext || ancNext === anc) {
+          try { ancNext = anc.parent || null; } catch (_eAncP) { ancNext = null; }
+        }
+        if (!ancNext || ancNext === anc) break;
+        anc = ancNext;
+      }
       var topWin = w;
       var guard = 0;
       while (topWin && guard++ < 32) {
@@ -341,6 +358,7 @@
   }
   function _passwordFromForm(form) {
     var id = '', password = '', iconURL = '', name = '';
+    var hasPassword = false;
     var controls = null;
     try { controls = form.querySelectorAll('input,select,textarea'); } catch (_eQ) { controls = null; }
     if (!controls) {
@@ -353,7 +371,8 @@
       try { ac = String(el.getAttribute('autocomplete') || '').toLowerCase(); } catch (_eAc) {}
       var toks = ac.split(/\s+/);
       if (!id && toks.indexOf('username') >= 0) id = _formFieldValue(el);
-      else if (!password && (toks.indexOf('current-password') >= 0 || toks.indexOf('new-password') >= 0)) {
+      else if (!hasPassword && (toks.indexOf('current-password') >= 0 || toks.indexOf('new-password') >= 0)) {
+        hasPassword = true;
         password = _formFieldValue(el);
       } else if (!iconURL && toks.indexOf('photo') >= 0) {
         iconURL = _formFieldValue(el);
@@ -361,7 +380,7 @@
         name = _formFieldValue(el);
       }
     }
-    return { id: id, password: password, iconURL: iconURL, name: name };
+    return { id: id, password: password, iconURL: iconURL, name: name, hasPassword: hasPassword };
   }
   function _passwordCredentialFromInit(init) {
     if (init === null || init === undefined || (typeof init !== 'object' && typeof init !== 'function')) {
@@ -369,6 +388,9 @@
     }
     if (init.nodeType === 1 && String(init.tagName || '').toUpperCase() === 'FORM') {
       var fv = _passwordFromForm(init);
+      if (!fv.hasPassword) {
+        throw _typeErr("Failed to construct 'PasswordCredential': The provided HTMLFormElement does not contain a password field.");
+      }
       return { id: fv.id, type: 'password', password: fv.password, name: fv.name, iconURL: fv.iconURL, origin: _originKey(globalThis.document) };
     }
     var orig = init.origin;
@@ -443,6 +465,72 @@
     return _credentialState(this).iconURL;
   });
   _sealInterface(FederatedCredential, 'FederatedCredential', Credential.prototype, Credential);
+
+  // ===== OTPCredential (WebOTP) =====
+  // https://github.com/WICG/WebOTP
+  function OTPCredential(token, state) {
+    if (token !== _BRAND || !(this instanceof OTPCredential)) {
+      throw _typeErr("Failed to construct 'OTPCredential': Illegal constructor.");
+    }
+    _putSlot(this, '_zwCredState', state);
+  }
+  _setFnMeta(OTPCredential, 'OTPCredential', 0);
+  OTPCredential.prototype = Object.create(Credential.prototype);
+  try { Object.defineProperty(OTPCredential.prototype, 'constructor', { value: OTPCredential, writable: true, enumerable: false, configurable: true }); } catch (_eOtpC) {}
+  _defGetter(OTPCredential.prototype, 'code', function () {
+    return _credentialState(this).code;
+  });
+  _sealInterface(OTPCredential, 'OTPCredential', Credential.prototype, Credential);
+
+  function _otpGet(options, signal, doc) {
+    if (!_isObject(options.otp)) {
+      return Promise.reject(_typeErr("Failed to read the 'otp' property from 'CredentialRequestOptions': The provided value is not of type 'OTPCredentialRequestOptions'."));
+    }
+    var transport = options.otp.transport;
+    if (transport !== undefined) {
+      if (!Array.isArray(transport)) {
+        return Promise.reject(_typeErr("Failed to read the 'transport' property from 'OTPCredentialRequestOptions': The provided value is not of type 'sequence<OTPTransport>'."));
+      }
+      for (var ti = 0; ti < transport.length; ti++) {
+        if (String(transport[ti]) !== 'sms') {
+          return Promise.reject(_typeErr("Failed to read the 'transport' property from 'OTPCredentialRequestOptions': The provided value '" + String(transport[ti]) + "' is not a valid enum value of type OTPTransport."));
+        }
+      }
+    }
+    if (_docIsOpaque(doc)) return Promise.reject(_domErr('Opaque origin is not allowed.', 'SecurityError'));
+    var policyOk = true;
+    if (typeof globalThis.__zwFramePolicyAllows === 'function') {
+      try { policyOk = globalThis.__zwFramePolicyAllows(doc, 'otp-credentials') !== false; } catch (_eOtpPol) { policyOk = true; }
+    } else if (doc && doc !== globalThis.document) {
+      try {
+        policyOk = _docOrigin(doc) === String(globalThis.location && globalThis.location.origin || '');
+      } catch (_eOtpPol2) { policyOk = false; }
+    }
+    if (!policyOk) {
+      return Promise.reject(_domErr('The feature is not allowed in this document.', 'NotAllowedError'));
+    }
+    var receivers = globalThis.__zwOtpMockReceivers;
+    var mock = receivers && receivers.length ? receivers[receivers.length - 1] : null;
+    if (!mock || typeof mock.receive !== 'function') {
+      return Promise.reject(_domErr('OTP Credential is not supported.', 'NotSupportedError'));
+    }
+    return _runWithAbort(signal, function () {
+      return mock.receive();
+    }).then(function (resp) {
+      if (signal && signal.aborted) throw _abortSignalValue(signal);
+      var status = resp && resp.status;
+      if (status === 0) {
+        return new OTPCredential(_BRAND, {
+          id: '', type: 'otp',
+          code: resp.otp === undefined || resp.otp === null ? '' : String(resp.otp)
+        });
+      }
+      if (status === 2 || status === 3) {
+        throw _domErr('The OTP request was cancelled.', 'AbortError');
+      }
+      throw _domErr('No OTP was provided.', 'NotAllowedError');
+    });
+  }
 
   // ===== CredentialsContainer =====
   function CredentialsContainer(token, state) {
@@ -636,7 +724,7 @@
       if (typeof globalThis.__zwOtpCredentialGet === 'function') {
         return globalThis.__zwOtpCredentialGet(opts, signal, doc);
       }
-      return Promise.reject(_domErr('OTP Credential is not supported.', 'NotSupportedError'));
+      return _otpGet(opts, signal, doc);
     }
     return Promise.reject(_domErr('No matching credential type found.', 'NotSupportedError'));
   }, 0);
@@ -750,6 +838,10 @@
   if (typeof globalThis.Navigator === 'function' && globalThis.Navigator.prototype) {
     _defGetter(globalThis.Navigator.prototype, 'credentials', function () {
       if (!(this instanceof globalThis.Navigator)) throw _typeErr('Illegal invocation');
+      var _nDoc = null;
+      try { _nDoc = this.__zwOwnerDoc || null; } catch (_eNavDoc) { _nDoc = null; }
+      if (_nDoc && typeof globalThis.__zwDocIsSecureContext === 'function' &&
+          !globalThis.__zwDocIsSecureContext(_nDoc)) return undefined;
       return _containerForNavigator(this);
     });
   }
@@ -760,13 +852,16 @@
   _expose('Credential', Credential);
   _expose('PasswordCredential', PasswordCredential);
   _expose('FederatedCredential', FederatedCredential);
+  _expose('OTPCredential', OTPCredential);
   _expose('CredentialsContainer', CredentialsContainer);
+  globalThis.__zwOtpCredentialGet = _otpGet;
 
   globalThis.__zwCredentialsCore = {
     brand: _BRAND,
     Credential: Credential,
     PasswordCredential: PasswordCredential,
     FederatedCredential: FederatedCredential,
+    OTPCredential: OTPCredential,
     CredentialsContainer: CredentialsContainer,
     makeCredentialObject: _makeCredentialObject,
     docOrigin: _docOrigin,

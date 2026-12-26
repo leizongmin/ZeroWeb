@@ -1557,7 +1557,10 @@ fn _hv_rebuild_from_base(
         Some((base.styles.clone(), base.sheets.clone()))
     })?;
     let scopes = Vec::new();
-    let mut doc = parse_html(html);
+    let mut doc = {
+        let _t = crate::rect_bridge::rect_timing::RTimer::start("htmlparse");
+        parse_html(html)
+    };
     let mut nodes: HashMap<String, NodeId> = HashMap::new();
     let m = pending_from(0);
     let end = style_version.min(m.len());
@@ -1653,6 +1656,7 @@ pub(super) fn computed_style_by_handle(
     // OPTIMIZATION：pending 按 offset 惰性取后缀，视图槽同键命中时不克隆队列；
     // 链式增量仅克隆新增尾段，避免每次 handle gCS 都复制整条 pending 队列
     //（bilibili 装载期队列上千条，重复全量 clone 单次 20–150ms）。
+    let _t_gcs_total = crate::rect_bridge::rect_timing::RTimer::start("gcs_total");
     ensure_handle_view_slot_from(html, drain_gen, style_version, view_gen, applied, &mut pending_from);
     // 三 consult + echo 门预判 + 静态串化 fallback 全在 borrow 内算定——G1b：
     // echo 本体（[`used_size_for_handle`]→[`pending_view_handle_rect`]）须在
@@ -2188,6 +2192,7 @@ fn ensure_handle_view_slot_from(
                     // 伪元素替身不属于文档树（CSS Pseudo-Elements §1）；剥离上一代合成
                     // 节点后再重放/级联，保证选择器位次与重建路径一致且不累积重复替身。
                     // https://www.w3.org/TR/css-pseudo-4/#generating-pseudo-elements
+                    let _t_ens_replay = crate::rect_bridge::rect_timing::RTimer::start("ens_replay");
                     strip_synthetic_pseudo_nodes(&mut doc, &mut styles);
                     let slice = &delta[..expected];
                     #[cfg(feature = "script-runtime")]
@@ -2198,7 +2203,10 @@ fn ensure_handle_view_slot_from(
                     super::apply_dom_mutations_view(&mut doc, slice, &mut nodes, None);
                     chained = true;
                 } else {
-                    doc = parse_html(html);
+                    doc = {
+                        let _t = crate::rect_bridge::rect_timing::RTimer::start("htmlparse");
+                        parse_html(html)
+                    };
                     nodes = HashMap::new();
                 }
             } else if let Some(prev_slot) = slot.take() {
@@ -2225,6 +2233,20 @@ fn ensure_handle_view_slot_from(
                     && Arc::ptr_eq(&prev_entries, &entries)
                     && Arc::ptr_eq(&prev_se, &shadow_entries)
                     && prev_scopes.is_empty();
+                // 阶段 3（视图槽换代全量重建削减）：same_html 序列化等价复用门与
+                // drain-sync 门分治——复用路径的真实安全门 = 旧 doc 剥离合成伪元
+                // 素后 outer_html 与当前基座逐字节等价（等价即当前代基座的同构
+                // doc）+ CSS 源指针同源 + scopes 空 + showing 态双空。prev_ap==0
+                // && applied==0 的既有约束只为 sync_handle_view_drain 游标差分语
+                // 义而设，不阻断「序列化等价 ⇒ 结构等价」复用判定；drain 后首读
+                // （生产 prev_ap>0）由此从 parse_html+全量级联（实测 86-97ms/次）
+                // 降为序列化验证+增量重放+增量级联。风控：等价验证失败即回落全
+                // 量重建（same_html_state=2 既有兜底不变，增量零回归面）。
+                let css_sources_match = Arc::ptr_eq(&prev_css, &css)
+                    && Arc::ptr_eq(&prev_adopted, &adopted)
+                    && Arc::ptr_eq(&prev_entries, &entries)
+                    && Arc::ptr_eq(&prev_se, &shadow_entries)
+                    && prev_scopes.is_empty();
                 let mut prev_parts = Some((prev_doc, prev_nodes, prev_styles, prev_sheets, prev_scopes));
                 // OPTIMIZATION：html 快照字符串未变而代际/版本键已变（典型：主线程
                 // drain 并重放旧 pending 后快照序列化结果不变、脚本边界清队，style_version
@@ -2234,8 +2256,7 @@ fn ensure_handle_view_slot_from(
                 // 时把幻影变更带进视图；showing 态不参与（两侧均为空才启用）。
                 let mut same_html_state = 0u8; // 0=不适用 1=已验证并成功复用 2=已验证但失败需全量兜底
                 let mut same_html_ready: Option<(Vec<NodeId>, Vec<NodeId>)> = None;
-                if prev_html == html
-                    && can_sync
+                if css_sources_match
                     && runner_select_closed
                     && prev_parts
                         .as_ref()
@@ -2243,12 +2264,21 @@ fn ensure_handle_view_slot_from(
                     && !showing_active_now
                     && let Some((pdoc, pnodes, pstyles, psheets, _)) = prev_parts.as_mut()
                 {
+                    crate::rect_bridge::rect_timing::count("reuse_attempt");
                     strip_synthetic_pseudo_nodes(pdoc, pstyles);
-                    if pdoc.outer_html(pdoc.root()) == html {
+                    let byte_eq = pdoc.outer_html(pdoc.root()) == html;
+                    crate::rect_bridge::rect_timing::count(if byte_eq { "reuse_byte_ok" } else { "reuse_byte_fail" });
+                    if byte_eq {
                         same_html_state = 2;
-                        let m = pending_from(0);
-                        let end = style_version.min(m.len());
-                        if end >= style_version {
+                        // 重放基 = applied 游标（队列两形态统一）：clear+regrow 形态
+                        // applied==0 → [0..style_version) 与既有行为逐字节一致；
+                        // append-only 全史形态 applied>0 → [applied..style_version)
+                        // 只重放换代尾段——doc 已含 [0..applied) 效果（上方字节等价
+                        // 验证保证），从 0 重放会双重应用。
+                        let base = applied.min(style_version);
+                        let m = pending_from(base);
+                        let end = style_version - base;
+                        if m.len() >= end {
                             let mut chg = Vec::new();
                             let mut rem = Vec::new();
                             if _hv_apply_drain_slice(pdoc, pnodes, psheets, &m[..end], &mut chg, &mut rem).is_some() {
@@ -2271,7 +2301,10 @@ fn ensure_handle_view_slot_from(
                     incremental_ready = same_html_ready;
                     chained = true;
                 } else if same_html_state == 2 {
-                    doc = parse_html(html);
+                    doc = {
+                        let _t = crate::rect_bridge::rect_timing::RTimer::start("htmlparse");
+                        parse_html(html)
+                    };
                     nodes = HashMap::new();
                 } else if let Some((mut pd, mut pn, mut ps, psh, psc)) = prev_parts.take() {
                     let mut synced = None;
@@ -2299,15 +2332,24 @@ fn ensure_handle_view_slot_from(
                         incremental_ready = Some((changed, removed));
                         chained = true;
                     } else {
-                        doc = parse_html(html);
+                        doc = {
+                            let _t = crate::rect_bridge::rect_timing::RTimer::start("htmlparse");
+                            parse_html(html)
+                        };
                         nodes = HashMap::new();
                     }
                 } else {
-                    doc = parse_html(html);
+                    doc = {
+                        let _t = crate::rect_bridge::rect_timing::RTimer::start("htmlparse");
+                        parse_html(html)
+                    };
                     nodes = HashMap::new();
                 }
             } else {
-                doc = parse_html(html);
+                doc = {
+                    let _t = crate::rect_bridge::rect_timing::RTimer::start("htmlparse");
+                    parse_html(html)
+                };
                 nodes = HashMap::new();
             }
             if !chained {
@@ -2338,7 +2380,10 @@ fn ensure_handle_view_slot_from(
                     // 滞后；重放窗口 [applied..count) 照旧续放 pending 尾。
                     // https://dom.spec.whatwg.org/#dom-element-attachshadow
                     let forest = super::shadow_forest_mutations(&m, start);
-                    doc = parse_html(&super::strip_declarative_shadow_templates(html));
+                    doc = {
+                        let _t = crate::rect_bridge::rect_timing::RTimer::start("htmlparse_decl");
+                        parse_html(&super::strip_declarative_shadow_templates(html))
+                    };
                     // 权威全量 applier：Err = 批内失配（已 apply 前缀保留）——视图近似，
                     // 同批失配面与 drain 路径一致，不掩盖 applier 真 bug（warn 通道在
                     // applier 内部）。两段调用共用 nodes 持久表：切片注册的 handle 供
@@ -2419,6 +2464,7 @@ fn ensure_handle_view_slot_from(
                 };
                 if let Some((changed, removed)) = resolved {
                     if !changed.is_empty() || !removed.is_empty() {
+                        let _t_ens_casc_inc = crate::rect_bridge::rect_timing::RTimer::start("ens_cascade_inc");
                         for nid in removed {
                             styles.remove(&nid);
                         }
@@ -2435,6 +2481,7 @@ fn ensure_handle_view_slot_from(
                 }
             }
             if !incremental_done {
+                let _t_ens_casc_full = crate::rect_bridge::rect_timing::RTimer::start("ens_cascade_full");
                 let (new_styles, new_sheets, new_scopes) =
                     super::computed_style::compute_styles_for_doc_full(&doc, &css);
                 styles = new_styles;
@@ -2454,6 +2501,7 @@ fn ensure_handle_view_slot_from(
             // k178-probe.html 静态臂 selector 通道已翻绿实证双槽分治）。styles 同步入
             // 槽（zw-pseudo 样式条目 = 伪元素槽 clone）；serializer/handle 面按
             // synthetic 标记排除（R1307 既有排除面，JS 零泄漏）。
+            let _t_ens_pseudo = crate::rect_bridge::rect_timing::RTimer::start("ens_pseudo");
             crate::pipeline::inject_pseudo_text_nodes(&mut doc, &mut styles, &sheets);
             apply_intrinsic_size_overrides(&doc, &mut styles);
             // CSSA 声明式 keyframes 喂入（wptfyi-css 刀 E，2026-11-17）——视图槽
@@ -4051,7 +4099,10 @@ pub(super) fn used_size_for_handle(
     if matches!(style.display, DisplayValue::Inline | DisplayValue::None) {
         return None;
     }
-    let rect = pending_view_handle_rect(html, drain_gen, style_version, view_gen, applied, handle, pending)?;
+    let rect = {
+        let _t = crate::rect_bridge::rect_timing::RTimer::start("gcs_echo");
+        pending_view_handle_rect(html, drain_gen, style_version, view_gen, applied, handle, pending)?
+    };
     used_size_from_border_box(rect, prop, style, false)
 }
 
@@ -6685,7 +6736,10 @@ pub(crate) fn pending_view_selector_rect(
     let vw = if vw_raw == 0 { 1280.0 } else { vw_raw as f32 };
     let vh = if vh_raw == 0 { 800.0 } else { vh_raw as f32 };
     // 视图槽填充（同键命中零成本；同代际追加走增量重放）。
-    ensure_handle_view_slot_from(html, drain_gen, style_version, view_gen, applied, pending_from);
+    {
+        let _t = crate::rect_bridge::rect_timing::RTimer::start("view_ensure");
+        ensure_handle_view_slot_from(html, drain_gen, style_version, view_gen, applied, pending_from);
+    }
     HANDLE_VIEW_CACHE.with(|view_cell| {
         let view = view_cell.borrow();
         let (h, g, v, vg, ap, c, a, e, se, doc, _, styles, _, _) = view.as_ref()?;
@@ -6706,7 +6760,10 @@ pub(crate) fn pending_view_selector_rect(
         // 既有节点；结构性 pending 变更下选择器位次语义与 drain 后快照一致）。
         // 刀k512 C 组：shadow 穿透（shadow-internal '#id' 身份封装门 miss 回收，
         // 身份通道内部寻址——同 find_by_selector_piercing 注）。
-        let nid = super::find_by_selector(doc, selector).or_else(|| super::find_by_selector_piercing(doc, selector))?;
+        let nid = {
+            let _t = crate::rect_bridge::rect_timing::RTimer::start("view_find");
+            super::find_by_selector(doc, selector).or_else(|| super::find_by_selector_piercing(doc, selector))?
+        };
         // s437：img 几何排除在现算视图之外——img 布局尺寸携带非 DOM 的资源态
         // （解码固有尺寸，见 [`crate::pipeline::Pipeline::build_img_intrinsic_all`]，
         // 由渲染泵按 image_sizes 注入），视图 re-parse 只有 DOM+CSS，`img` 无
@@ -7823,7 +7880,10 @@ mod mid_insert_remove_incremental_tests {
         initial_handles: &[(&str, &str)],
     ) {
         clear_generation_cache();
-        let mut doc = parse_html(html);
+        let mut doc = {
+            let _t = crate::rect_bridge::rect_timing::RTimer::start("htmlparse");
+            parse_html(html)
+        };
         let (mut styles, sheets, _scopes) = compute_styles_for_doc_full(&doc, "");
         let mut nodes = HashMap::new();
         for &(h, sel) in initial_handles {

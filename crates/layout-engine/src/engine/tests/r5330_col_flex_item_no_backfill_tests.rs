@@ -107,6 +107,24 @@ fn r5330_col_flex_item_auto_min_backfill_survives() {
     );
 }
 
+/// CSS Grid 1 §6.5（grid-minimum-size-grid-items-010 形态）：固定行轨 `grid: 100px / 100px`
+/// 下的 grid item 内含 200×200 溢出子时，R1743 max-bottom 回填不得把 item 撑回 200px。
+#[test]
+fn grid_item_fixed_row_track_clamps_overflowing_child_height() {
+    let html = r#"<html><body style="margin:0">
+<div style="display:grid;grid:100px / 100px;">
+  <div id="item"><div style="width:200px;height:200px;"></div></div>
+</div>
+</body></html>"#;
+    let (doc, root, _) = compute(html);
+    let item = find_id(&root, &doc, "item").expect("grid item");
+    assert!(
+        (item.height - 100.0).abs() < 1.0,
+        "固定行轨 grid item h={:.1} 应保持 100px，不被 R1743 回填撑到溢出子底 200px",
+        item.height
+    );
+}
+
 /// 找指定 tag 名（首个）的 (NodeId, &LayoutBox)。
 fn find_tag<'a>(doc: &'a Document, b: &'a LayoutBox, tag: &str) -> Option<(NodeId, &'a LayoutBox)> {
     if let Some(nid) = b.node_id

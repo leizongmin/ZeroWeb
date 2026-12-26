@@ -265,6 +265,11 @@ fn query_core(
             let mut clock = clock_cell.borrow_mut();
             let mut entries = entries.borrow_mut();
             let clock_id = ensure_anchored(&mut clock, &mut entries, world, identity, &name, style, parent, now)?;
+            let paused = matches!(
+                style.animation_play_state.first(),
+                Some(zero_css_parser::values::AnimationPlayStateValue::Paused)
+            );
+            clock.reconcile_play_state(clock_id, &name, paused, now);
             // k240：sibling ctx 进 tick（关键帧端点 tree-counting 预折——
             // `scale: 0.7 calc(0.2 * sibling-index())` 端点先折 `0.7 0.6`
             // 再进 scale 双分量插值臂，截断面消除）。
@@ -358,6 +363,10 @@ fn ensure_anchored(
         // corpus：CSSOM 注入动画管线不启动）回落 now——active_elapsed =
         // (now - now) - delay = -delay，harness -50s 钉 progress = 50/100 =
         // 0.5（css-animations-1 §animations 负 delay）。
+        let initially_paused = matches!(
+            style.animation_play_state.first(),
+            Some(zero_css_parser::values::AnimationPlayStateValue::Paused)
+        );
         let config = AnimationConfig {
             iteration_composite: false,
             name: name.to_string(),
@@ -379,7 +388,11 @@ fn ensure_anchored(
                 .first()
                 .cloned()
                 .unwrap_or(AnimationFillModeValue::None),
-            current_time: real_start_of(name).unwrap_or(now),
+            current_time: if initially_paused {
+                now
+            } else {
+                real_start_of(name).unwrap_or(now)
+            },
             // 刀 ANIMCOMP S2：动画级合成操作（css-animations-2 §animation-composition；
             // 单动画面 first 对位，空列表回落 replace）
             composition: style

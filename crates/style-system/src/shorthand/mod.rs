@@ -244,6 +244,14 @@ fn pending_shorthand_longhands(property: &str) -> Option<&'static [&'static str]
             "animation-fill-mode",
             "animation-play-state",
         ],
+        "timeline-trigger" => &[
+            "timeline-trigger-name",
+            "timeline-trigger-source",
+            "timeline-trigger-activation-range-start",
+            "timeline-trigger-activation-range-end",
+            "timeline-trigger-active-range-start",
+            "timeline-trigger-active-range-end",
+        ],
         "transition" => &[
             "transition-property",
             "transition-duration",
@@ -915,6 +923,32 @@ fn expand_one(property: &str, value: &str, important: bool, specificity: (u32, u
         // ── animation 简写 ──
         // animation: name duration timing-function delay iteration-count direction fill-mode play-state
         "animation" => expand_animation(value, important, specificity),
+
+        // ── timeline-trigger 简写（css-animations-2）──
+        "timeline-trigger" => {
+            let names = [
+                "timeline-trigger-name",
+                "timeline-trigger-source",
+                "timeline-trigger-activation-range-start",
+                "timeline-trigger-activation-range-end",
+                "timeline-trigger-active-range-start",
+                "timeline-trigger-active-range-end",
+            ];
+            if matches_css_wide_keyword(value) {
+                names.iter().map(|n| mk(n, value.trim())).collect()
+            } else if let Some(sh) = zero_css_parser::values::parse_timeline_trigger_shorthand(value) {
+                vec![
+                    mk(names[0], &sh.names.join(", ")),
+                    mk(names[1], &sh.sources.join(", ")),
+                    mk(names[2], &sh.activation_starts.join(", ")),
+                    mk(names[3], &sh.activation_ends.join(", ")),
+                    mk(names[4], &sh.active_starts.join(", ")),
+                    mk(names[5], &sh.active_ends.join(", ")),
+                ]
+            } else {
+                vec![]
+            }
+        }
 
         // ── Grid placement 简写 ──
         "grid-column" => expand_grid_axis(value, "grid-column-start", "grid-column-end", important, specificity),
@@ -1928,24 +1962,29 @@ fn border_radius_side_group(value: &str) -> Option<String> {
 ///
 /// 语法：`none | auto | initial | [ <'flex-grow'> <'flex-shrink'>? || <'flex-basis'> ]`
 ///
-/// 解析是 **type-based**（非位置式）：裸 `<number>` 计入 grow/shrink，任何
-/// `<width>`/百分比/关键字（auto/content 等）计入 basis。因此：
+/// 解析是 **type-based**（非位置式）：`||` 组合文法允许分量任意序——裸
+/// `<number>`（含 <number> 型 math）按出现序计入 grow、shrink，任何
+/// `<width>`/百分比/关键字（auto/content 等）计入 basis（k38443，旧实现按
+/// parts.len() 逐位判定，与 `flex: 7% 8` 等 reorder 形相悖）。因此：
 /// - `none` → grow: 0, shrink: 0, basis: auto
 /// - `auto` → grow: 1, shrink: 1, basis: auto
 /// - `initial` → grow: 0, shrink: 1, basis: auto
-/// - 单值 `<number>`（如 `flex:1`）→ grow, shrink: 1, basis: 0
-/// - 单值 `<width>`（如 `flex:50%`）→ grow: 0, shrink: 1, basis: <width>
-/// - 双值（如 `flex:1 2`）→ grow, shrink, basis: 0
-/// - 双值（如 `flex:1 100px` / `flex:0 auto`）→ grow, shrink: 1, basis: <width>
-/// - 三值 → grow, shrink, basis
+/// - 单值 `<number>`（如 `flex:1`）→ grow, shrink: 1, basis: 0%
+/// - 单值 `<width>`（如 `flex:50%`）→ grow: 1, shrink: 1, basis: <width>
+///   （k38443，旧实现 grow=0 与 Chromium oracle `flex:100px`→`1 1 100px` 相悖）
+/// - 多值（如 `flex:1 2` / `flex:1 100px` / `flex:0 auto` / `flex:7% 8`）→
+///   number 槽序 + basis；省略 grow/shrink 补 "1"、省略 basis 补 "0%"，
+///   basis 裸零 canonical "0px"
 fn expand_flex(value: &str, important: bool, specificity: (u32, u32, u32)) -> Vec<MatchingDecl> {
     let value = value.trim();
     let mk = |prop: &str, val: &str| -> MatchingDecl { (prop.to_string(), val.to_string(), important, specificity) };
 
     // 判定一个 token 是否为裸 `<number>`（可作 flex-grow/shrink）。
     // `f64::parse` 拒绝带单位的长度/百分比（"100px"/"50%"），但接受 "inf"/"nan"，
-    // 故用 `is_finite()` 排除这两个非有效 CSS 数字的边界。
-    let is_number = |s: &str| s.parse::<f64>().map(|n| n.is_finite()).unwrap_or(false);
+    // 故用 `is_finite()` 排除这两个非有效 CSS 数字的边界；grow/shrink 文法 =
+    // <number [0,∞)>（§7.1）——裸负数拒（k38443，flex-invalid `-2` 钉面；slot
+    // 失位落 basis、parse_flex_basis 负值同拒 → 整条无效）。
+    let is_number = |s: &str| s.parse::<f64>().map(|n| n.is_finite() && n >= 0.0).unwrap_or(false);
     // grow/shrink 槽文法 = <number>（css-values-4 §8.1：math functions 在 <number>
     // 语境合法）——裸数字直解；math 表达式须 <number> 型（calc_expr_is_number 型别
     // 表）：`calc(infinity)`/`calc(1 + 2)` 过门交长手 R5333 臂求值（∞/负值语义拒绝
@@ -1983,53 +2022,75 @@ fn expand_flex(value: &str, important: bool, specificity: (u32, u32, u32)) -> Ve
     let Some(parts) = split_top_level_whitespace(value) else {
         return vec![];
     };
-    match parts.len() {
-        // 单值：<number>（含 <number> 型 math）→ grow；否则（<width>/关键字）→ basis
-        1 => {
-            if is_number_slot(parts[0]) {
-                // R2754：spec §7.1.1 省略 basis 时 flex-basis=0%（百分比，非长度 0）；
-                // Chromium getComputedStyle `flex: 1` → flex-basis "0%"（oracle 核实）。
-                vec![
-                    mk("flex-grow", parts[0]),
-                    mk("flex-shrink", "1"),
-                    mk("flex-basis", "0%"),
-                ]
+    // k38443：`||` 组合文法重序（css-flexbox-1 §7.1，type-based 非逐位）。
+    // `<'flex-grow'> <'flex-shrink'>?` 是 `||` 的**原子复合**——number 槽
+    // （两长手均为 <number>，含 <number> 型 math，R5562 同门）按出现序填充
+    // grow、shrink，整体位于 basis 前**或**后，不得横跨两侧（`1 3px 2` 非法，
+    // flex-invalid 钉面）；非 number 槽唯一 → basis，经 is_flex_basis_token 文法
+    // 单源校验（R4086 sizing 关键字识别＋k206 Stretch 过门臂同源）。第三个
+    // number 槽或第二个非 number 槽 → 整条无效。supports 门（engine
+    // `decl_supported` flex 前置臂）与 shim inline 写面展开臂同源消费本函数
+    // ——无效形必须返回空，否则 CSS.supports 对非法简写形判伪真。
+    // https://drafts.csswg.org/css-flexbox-1/#flex-property
+    let mut nums_before: Vec<&str> = Vec::with_capacity(2);
+    let mut nums_after: Vec<&str> = Vec::with_capacity(2);
+    let mut basis: Option<&str> = None;
+    for part in &parts {
+        if is_number_slot(part) {
+            let slot = if basis.is_some() {
+                &mut nums_after
             } else {
-                vec![mk("flex-grow", "0"), mk("flex-shrink", "1"), mk("flex-basis", parts[0])]
+                &mut nums_before
+            };
+            if slot.len() < 2 {
+                slot.push(part);
+                continue;
             }
-        }
-        // 双值：首值=grow；次值 <number> → shrink，否则 → basis（shrink 默认 1）
-        2 => {
-            let (grow, second) = (parts[0], parts[1]);
-            if is_number(second) {
-                // R2754：同单值，省略 basis → 0%。
-                vec![mk("flex-grow", grow), mk("flex-shrink", second), mk("flex-basis", "0%")]
-            } else {
-                vec![mk("flex-grow", grow), mk("flex-shrink", "1"), mk("flex-basis", second)]
+            // 双 number 槽已满且 basis 缺席：第三槽 unitless zero 双文法消解
+            // 取 basis（§7.1.1 `flex: 1 2 0` → grow 1 shrink 2 basis 0，WPT
+            // flex-valid `'1 2 0'`→`'1 2 0px'` 钉面）；其余第三 number 槽
+            //（`1 2 3`）整条无效。
+            if basis.is_none() && crate::property::parse::parse_flex_basis(part).is_some() {
+                basis = Some(part);
+                continue;
             }
+            return vec![];
+        } else if basis.is_some() || !crate::property::parse::is_flex_basis_token(part) {
+            return vec![];
+        } else {
+            basis = Some(part);
         }
-        // 三值：grow, shrink, basis——逐分量文法门（k212）。`<'flex-grow'>`/
-        // `<'flex-shrink'>` 位须 <number>；`<'flex-basis'>` 位经 parse_flex_basis
-        // 文法单源（R4086 sizing 关键字识别＋k206 Stretch 过门臂同源）。supports
-        // 门（engine `decl_supported` flex 前置臂）与 shim inline 写面展开臂同源
-        // 消费本函数——无效形（`stretch 1 2` grow 位非 number／`1 0 bogus` 基
-        // 非文法）必须返回空，否则 CSS.supports 对非法简写形判伪真。
-        // https://drafts.csswg.org/css-flexbox-1/#flex-property
-        3 => {
-            if !is_number_slot(parts[0])
-                || !is_number_slot(parts[1])
-                || crate::property::parse::parse_flex_basis(parts[2]).is_none()
-            {
-                return vec![];
-            }
-            vec![
-                mk("flex-grow", parts[0]),
-                mk("flex-shrink", parts[1]),
-                mk("flex-basis", parts[2]),
-            ]
-        }
-        _ => vec![],
     }
+    // number 槽横跨 basis 两侧 → grow/shrink 复合被拆分，整条无效。
+    if !nums_before.is_empty() && !nums_after.is_empty() {
+        return vec![];
+    }
+    let nums = if nums_before.is_empty() {
+        &nums_after
+    } else {
+        &nums_before
+    };
+    // §7.1.1 省略规则：grow/shrink 省略 → "1"（单值 basis 形 `flex: 50%` ≡
+    // `1 1 50%`，WPT flex-serialization-from-longhands oracle 钉面）；basis
+    // 省略（纯 number 形）→ "0%"——百分比非长度 0，Chromium getComputedStyle
+    // `flex: 1` → flex-basis "0%"（R2754 oracle 核实）。
+    let grow = nums.first().copied().unwrap_or("1");
+    let shrink = nums.get(1).copied().unwrap_or("1");
+    // basis 裸零单位形 canonical "0px"（css-values-4 §serializing-lengths：
+    // unitless 0 串化 0px；WPT flex-valid `'1 2 0'`→`'1 2 0px'`＋
+    // flex-serialization-from-longhands 'A unitless zero flex-basis serializes
+    // as 0px' 钉面。接受面镜像 parse_length 的 `"" if num == 0.0` 臂，不引入
+    // 新文法）。
+    let basis_canon = match basis {
+        Some(b) if b.parse::<f64>().is_ok_and(|n| n == 0.0) => "0px",
+        Some(b) => b,
+        None => "0%",
+    };
+    vec![
+        mk("flex-grow", grow),
+        mk("flex-shrink", shrink),
+        mk("flex-basis", basis_canon),
+    ]
 }
 
 /// 按空格分割字符串，但保留括号内的内容不分割。

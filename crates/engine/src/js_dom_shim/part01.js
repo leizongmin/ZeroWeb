@@ -7213,7 +7213,7 @@
       // write/close 落初始文档＝继承容器页政策）。旗标使窗内 img settle 走
       // 容器继承并集（part04 settle 臂 `_zwPreLoadTransient` 门），load 派发
       // 三站（9593/9675/9732 loadedOnce 翻转）清除。
-      try { entry.doc._zwPreLoadTransient = true; } catch (_e115tr) {}
+      try { if (!entry._zwJsCompletion48) entry.doc._zwPreLoadTransient = true; } catch (_e115tr) {}
       // 刀rpframe：帧响应 Referrer-Policy 原文落帧 doc 槽（http-rp 交付——
       // _zwRunIframeScripts gen 帧政策门解析消费；空串缺席零触碰）。
       try { if (_zwFrameRpRaw) entry.doc._zwRPHttpRaw = _zwFrameRpRaw; } catch (_eFrameRp) {}
@@ -7255,6 +7255,12 @@
         if (!entry.doc._zwCSPHttpRaw && entry._zwLocalCspSnap) {
           entry.doc._zwCSPHttpRaw = String(entry._zwLocalCspSnap);
         }
+        // 刀wopentgt 定谳容器门印（wptfyi-network inheritance-from-initiator）：
+        // chain① blob store／chain② 发起者印章（含 meta 元素扫描）命中＝spec
+        // 载荷自有政策容器（blob: creator 冻结／data: initiator），part04 settle
+        // parent 并集与宿主臂跳过（union 掩盖＝'p'/'a' 判谳缺口直因）；chain③
+        // host 回落（about:blank/srcdoc 容器继承）不印，settle 语义不变。
+        if (entry._zwLocalCspOwn) entry.doc._zwPolicyContainerOwn = true;
       } catch (_eLocCsp) {}
       // https://html.spec.whatwg.org/multipage/dom.html#dom-document-referrer
       // s431（html-semantics M2 切片 431）：aux 上下文（form target=_blank 提交）
@@ -7321,6 +7327,15 @@
       if (entry.flags && entry.flags.aux) {
         try { entry.win.opener = entry.flags.opener != null ? entry.flags.opener : null; } catch (_eAuxOp) {}
         try { entry.win.close = function () {}; } catch (_eAuxCl) {}
+        // 刀blobcont（wptfyi-network blob-url-inherits）：开窗侧 companion stub
+        // flags 预背书——entry 新建于本 finish 内，脚本期同步 postMessage（blob
+        // 载荷 opener.postMessage）先于导航返回侧 `auxStubWin` 补印（刀auxlocset
+        // 装载后写）＝part06 source 槽 `auxStubWin` 判空落 WindowProxy 壳，
+        // `e.source !== window.open()` 身份门恒失配（zzprobe129 msg 到达 4 次
+        // 全早退＝pending 判例）。flags.auxStub（_zwAuxNavTo 载入）在脚本执行前
+        // 落 entry——source 回 stub、开窗侧 identity 门成立。
+        // https://html.spec.whatwg.org/multipage/web-messaging.html#dom-window-postmessage
+        try { if (entry.flags.auxStub != null) entry.auxStubWin = entry.flags.auxStub; } catch (_eAuxStub2) {}
         // k283（wptfyi-html）：window.open 通道（auxPopup 判别——s431 form
         // target=_blank 通道无 auxPopup 零漂移）装载文档伴生活跃印——dialog
         // show/showModal companion 臂（R5256 域判定豁免，k281）在装载文档上
@@ -7629,7 +7644,7 @@
             while (pw && guard++ < 32) {
               var up = null;
               try { up = pw.__zwParentWin || null; } catch (_ePxUp) {}
-              if (!up || up === pw) break;
+              if (!up || up === pw) { pw = globalThis; break; }
               pw = up;
             }
             target = pw || globalThis;
@@ -7648,6 +7663,12 @@
       var proxy = new Proxy(target, {
         get: function (t, prop) {
           if (prop === 'postMessage') {
+            var _pdesc = null;
+            try { _pdesc = Object.getOwnPropertyDescriptor(t, 'postMessage'); } catch (_ePxDesc) {}
+            if (_pdesc && _pdesc.configurable === false && _pdesc.writable === false &&
+                'value' in _pdesc && typeof _pdesc.value === 'function') {
+              return _pdesc.value;
+            }
             return function () {
               var prevW = '__zwActiveIframeWin' in globalThis ? globalThis.__zwActiveIframeWin : undefined;
               var prevD = '__zwActiveIframeDoc' in globalThis ? globalThis.__zwActiveIframeDoc : undefined;
@@ -7668,6 +7689,12 @@
           return Reflect.get(t, prop);
         }
       });
+      try {
+        if (typeof WeakMap === 'function') {
+          if (!globalThis.__zwFrameWinProxyOwner) globalThis.__zwFrameWinProxyOwner = new WeakMap();
+          globalThis.__zwFrameWinProxyOwner.set(proxy, win);
+        }
+      } catch (_ePxOwner) {}
       list.push({ target: target, proxy: proxy });
       try { if (_zwFrameWinProxies) _zwFrameWinProxies.set(win, list); } catch (_ePxSet) {}
       return proxy;
@@ -7991,6 +8018,8 @@
       out.allowSameOrigin = /(^|[\t\n\f\r ])allow-same-origin(?=$|[\t\n\f\r ])/.test(sbLower);
       out.allowScripts = /(^|[\t\n\f\r ])allow-scripts(?=$|[\t\n\f\r ])/.test(sbLower);
       out.allowPresentation = /(^|[\t\n\f\r ])allow-presentation(?=$|[\t\n\f\r ])/.test(sbLower);
+      if (out.__zwInheritedNoSameOrigin) out.allowSameOrigin = false;
+      if (out.__zwInheritedNoScripts) out.allowScripts = false;
     }
     return out;
   }
@@ -8151,7 +8180,7 @@
         addDep(spec);
         return '';
       });
-      code = code.replace(/^[ \t]*import\s+([^;\n]+?)\s+from\s+(["'])([^"']+)\2\s*;?[ \t]*$/gm, function (_m, clause, _q, spec) {
+      code = code.replace(/^[ \t]*import\s+([\s\S]+?)\s+from\s+(["'])([^"']+)\2\s*;?[ \t]*$/gm, function (_m, clause, _q, spec) {
         var id = addDep(spec);
         var c = String(clause).trim();
         if (c.charAt(0) === '{') {
@@ -8686,9 +8715,29 @@
             'throw new ReferenceError("' + _zsN + ' is not defined");}\n';
         }
       }
-      var _omWrapped = /(^|[^\w.$])on(message|popstate)\s*=[^=]/.test(combined206)
-        ? 'with(window){' + _zwRealmShadow + combined206 + exportSuffix206 + '\n}'
-        : _zwRealmShadow + combined206 + exportSuffix206;
+      // 刀blobcont（wptfyi-network blob-url-inherits）：帧 eval 门裸名影子——
+      // with(window) 包装是**条件形**（on(message|popstate) 内容属性扫描命中才
+      // 包，zzprobe128 判例：blob 载荷脚本无该形＝裸 `eval` 解析落 globalThis
+      // %eval%、win.eval 门（part05 刀evframe _zwMakeIframeWin 尾装）整面绕行）。
+      // doc 政策（_zwCSPHttpRaw——blob:/data:/javascript: 完成臂印＋网络交付头
+      // 刀fa 同槽）治理 eval 且缺 'unsafe-eval' 时前置 `var eval = window.eval`
+      // 函数域影子（门在位＝blocker throws EvalError；门缺席＝原生本体恒等透
+      // 传）——非 with 车道裸名与帧 win eval 面对齐。刀evframe 帧 win eval 门
+      // 语义同源（同槽同解析器）；with 车道裸名本就解析 win.eval 零变化。
+      // https://www.w3.org/TR/CSP3/#directive-script-src
+      var _zwEvalShadow206 = '';
+      try {
+        var _zwEvDir206 = (doc && doc._zwCSPHttpRaw
+          && typeof globalThis.__zwFrameEvalDirectiveOf === 'function')
+          ? String(globalThis.__zwFrameEvalDirectiveOf(doc._zwCSPHttpRaw)) : '';
+        if (_zwEvDir206 && String(_zwEvDir206).indexOf("'unsafe-eval'") < 0) {
+          _zwEvalShadow206 = 'var eval = window.eval;\n';
+        }
+      } catch (_eEvSh206) {}
+      var _omWrapped = _zwEvalShadow206
+        + (/(^|[^\w.$])on(message|popstate)\s*=[^=]/.test(combined206)
+          ? 'with(window){' + _zwRealmShadow + combined206 + exportSuffix206 + '\n}'
+          : _zwRealmShadow + combined206 + exportSuffix206);
       // s432（html-semantics M2 切片 432）：aux 上下文裸 `opener`/`close` 形参。
       // links target_blank_implicit_noopener 端点读**裸** `opener`（form 双胞胎端
       // 点用 window.opener 限定名，R206 既有形参已达——s431 通过而 links 挂的分歧
@@ -8754,6 +8803,7 @@
       // 单 realm 近似＝脚本体执行窗的 win 盖章，part06 _makeNodeWalker 消费）。
       var _zwPrevFrameWin107v = _zwCurExecFrameWin;
       _zwCurExecFrameWin = win;
+      _zwLastExecFrameWin = win; // 刀blobcont：last 章同步置位（不复位——异步续延 creator 快照）
       try {
         fn.apply(
           win,
@@ -9447,23 +9497,59 @@
     // Nested frames created from a frame document inherit that host frame's
     // browsing context as parent and its active sandboxing/CSP sandbox flags.
     try {
-      if (_fsFrameEl && _fsFrameEl.ownerDocument) {
-        var _fsHostDoc = _fsFrameEl.ownerDocument;
+      if (_fsFrameEl && (_fsFrameEl._zwCreatorDoc || _fsFrameEl.ownerDocument)) {
+        var _fsHostDoc = _fsFrameEl._zwCreatorDoc || _fsFrameEl.ownerDocument;
         var _fsHostWin = _fsHostDoc.__zwFrameWin439 || null;
+        if (!_fsHostWin && _fsHostDoc) {
+          try {
+            var _fsFdKeys = Object.keys(_iframeDocCache);
+            for (var _fsFdI = 0; _fsFdI < _fsFdKeys.length; _fsFdI++) {
+              var _fsFdE = _iframeDocCache[_fsFdKeys[_fsFdI]];
+              if (_fsFdE && _fsFdE.doc === _fsHostDoc && _fsFdE.win) { _fsHostWin = _fsFdE.win; break; }
+            }
+          } catch (_eFsFdScan) {}
+        }
         if (!flags.__zwParentWin) {
           if (_fsHostWin) flags.__zwParentWin = _fsHostWin;
-          else if (globalThis.__zwActiveIframeWin) flags.__zwParentWin = globalThis.__zwActiveIframeWin;
+          // 刀cred-parent2（wptfyi-network credentials 回归收口）：兜底臂按宿主
+          // doc defaultView 章槽——`__zwActiveIframeWin` 是"当前执行帧"全局章，
+          // reload/回航装载路径（非 rptag2 面）读到的是旧化身死帧窗（history-
+          // iframe 家族 8P→0P 回归直因）；宿主 doc defaultView 恒指向装载时
+          // 真父窗（主文档=主窗、活帧=帧 win、死帧=null 不章）。
+          // https://html.spec.whatwg.org/multipage/nav-history-apis.html#concept-document-bc
+          else if (_fsHostDoc.defaultView) flags.__zwParentWin = _fsHostDoc.defaultView;
         }
         var _fsParentSandboxed = false;
         var _fsParentAllowSame = true;
         var _fsParentAllowScripts = true;
         var _pfl = _fsHostDoc.__zwFrameFlags44b || null;
+        if (!_pfl && flags.__zwParentWin) {
+          try {
+            var _pdocWin = flags.__zwParentWin.document;
+            if (_pdocWin && _pdocWin.__zwFrameFlags44b) _pfl = _pdocWin.__zwFrameFlags44b;
+          } catch (_ePflPDoc) {}
+        }
+        if (!_pfl && flags.__zwParentWin) {
+          try {
+            var _pwinKey = flags.__zwParentWin.__zwFrameKey439;
+            var _pentry = _pwinKey && _iframeDocCache[String(_pwinKey)];
+            if (_pentry && _pentry.flags) {
+              _pfl = _zwIframeSandboxFlags(String(_pwinKey), _pentry.flags);
+            }
+          } catch (_ePflParentWin) {}
+        }
         if (_pfl && _pfl.sandboxed) {
           _fsParentSandboxed = true;
           _fsParentAllowSame = _pfl.allowSameOrigin === true;
           _fsParentAllowScripts = _pfl.allowScripts === true;
         } else {
           var _fpRaw = String(_fsHostDoc._zwCSPMetaRaw || _fsHostDoc._zwCSPHttpRaw || '');
+          if (!_fpRaw && flags.__zwParentWin) {
+            try {
+              var _fpPDoc = flags.__zwParentWin.document;
+              if (_fpPDoc) _fpRaw = String(_fpPDoc._zwCSPMetaRaw || _fpPDoc._zwCSPHttpRaw || '');
+            } catch (_eFpPDoc) {}
+          }
           if (!_fpRaw && _fsHostDoc === globalThis.document) {
             try {
               if (typeof globalThis.__zwCspSandboxed === 'function' && globalThis.__zwCspSandboxed()) {
@@ -9495,6 +9581,8 @@
           flags.sandboxed = true;
           flags.allowSameOrigin = _fsOwnSame && _fsParentAllowSame;
           flags.allowScripts = _fsOwnScripts && _fsParentAllowScripts;
+          if (!_fsParentAllowSame) flags.__zwInheritedNoSameOrigin = true;
+          if (!_fsParentAllowScripts) flags.__zwInheritedNoScripts = true;
         }
       }
     } catch (_eFsInherit) {}
@@ -9719,6 +9807,22 @@
       // 剥离）＋消息丢失假象；defer 保留取 spec 异步语义。
       // https://html.spec.whatwg.org/multipage/browsing-the-web.html#javascript-protocol
       var _jsNavUrl3 = (_fsPrev && _fsPrev.url) ? _fsPrev.url : 'about:blank';
+      // 刀jspoltgt（wptfyi-network inheritance-from-initiator javascript:
+      // variant）：spec javascript: 完成值文档保留 target 政策容器——槽须先于
+      // finish 落（finish 内 `_zwLocalCspSnap` 消费在子脚本执行前；原延迟块在
+      // finish 之后置位＝脚本期 img settle 读空槽、transient 容器继承并集落
+      // 顶页政策＝'p' 伪值直因）。来源同原延迟块：prev doc 槽（target 帧自身
+      // 旧文档＝keep-target 语义）。`_zwJsCompletion48` 印章使 finish 跳过
+      // transient 旗标（完成值 doc URL=target URL 非容器页，容器继承并集按
+      // 自有槽判——settle 链 parent 并集/host 兜底不再外溢顶页政策）。
+      // https://w3c.github.io/webappsec-csp/#policy-containers
+      try {
+        if (_fsPrev && _fsPrev.doc) {
+          var _jsPolPre3 = String(_fsPrev.doc._zwCSPMetaRaw || _fsPrev.doc._zwCSPHttpRaw || '');
+          if (_jsPolPre3) _r115Entry._zwLocalCspSnap = _jsPolPre3;
+          _r115Entry._zwJsCompletion48 = true;
+        }
+      } catch (_eJsPolPre3) {}
       setTimeout(function () {
         _zwFinishIframeEntry(_r115Entry, frameKey, _jsNavUrl3,
           '200\x1fOK\x1fcontent-type\x1etext/html\x1e\x1f' + _jsRes3);
@@ -9824,22 +9928,76 @@
         // https://w3c.github.io/webappsec-csp/#policy-container
         try {
           var _zwInhSnap43 = '';
+          // 刀wopentgt 定谳容器门印：chain①/② 命中＝载荷容器自有（blob store＝
+          // creator 冻结容器／发起者印章＝initiator 容器，spec 本地 scheme 导航
+          // 继承语义）→ part04 settle 跳过 parent 并集与宿主臂（union 掩盖判谳
+          // 缺口）；chain③ host 回落＝about:blank/srcdoc 容器继承语义，不印。
+          var _zwInhLocalOwn43 = false;
           if (_zwIsBlob43 && typeof globalThis._zwBlobPolicyStore === 'object'
               && globalThis._zwBlobPolicyStore
               && Object.prototype.hasOwnProperty.call(globalThis._zwBlobPolicyStore, _r115Src)) {
             _zwInhSnap43 = String(globalThis._zwBlobPolicyStore[_r115Src] || '');
+            if (_zwInhSnap43) _zwInhLocalOwn43 = true;
           }
-          if (!_zwInhSnap43 && _fsPrev && _fsPrev.doc) {
-            _zwInhSnap43 = String(_fsPrev.doc._zwCSPMetaRaw || _fsPrev.doc._zwCSPHttpRaw || '');
+          // 刀locsnap2（wptfyi-network inheritance-from-initiator data:/blob:
+          // variant）：chain②（换装语境 prev doc 槽）撤除——spec blob:/data:
+          // 载荷容器继承 creator/initiator，prev doc 是 target 帧自身旧文档
+          //（javascript: keep-target 语义误植到 blob/data 面＝src 臂 payload
+          // 槽落 target meta 政策、与 parent 容器并集后全拦＝REJECT 直因）。
+          // blob: 面由 chain① store 快照供给（刀blobcreator meta 扫描兜底）；
+          // data: 面按刀inhinit 发起者印章（location.href 写侧执行语境章）读
+          // initiator 政策，缺印回落 chain③ host 槽＋part04 settle parent 容器
+          // 并集；src 属性写侧不经 location setter＝天然 parent 容器（test1
+          // 'p' 期望面）。window.open/anchor/form 发起者印章（刀wopentgt）与
+          // dispatcher Executor 轮询链同批挂账。
+          // https://w3c.github.io/webappsec-csp/#policy-containers
+          if (!_zwInhSnap43 && flags && flags.__zwNavInitiatorDoc) {
+            try {
+              _zwInhSnap43 = String(flags.__zwNavInitiatorDoc._zwCSPMetaRaw
+                || flags.__zwNavInitiatorDoc._zwCSPHttpRaw || '');
+            } catch (_eInhInit43) {}
+            // 刀wopentgt 补（inheritance-from-initiator 全 variant）：发起者槽
+            // 空扫 meta 元素兜底——网络交付帧政策只在 DOM meta 元素
+            //（iframe-do.sub.html 形），`_zwCSPMetaRaw/_zwCSPHttpRaw` 槽恒空
+            //（槽只落 blob/data/js 完成臂印与响应头刀hdrcsp）。多 meta \u001e
+            // packed 与 `__zwCspImgCheckMeta` 并集链同契约（刀blobcreator
+            // creator doc 扫描同形）。
+            if (!_zwInhSnap43 && typeof flags.__zwNavInitiatorDoc.getElementsByTagName === 'function') {
+              try {
+                var _inhMetas43 = flags.__zwNavInitiatorDoc.getElementsByTagName('meta');
+                for (var _inhMi43 = 0; _inhMetas43 && _inhMi43 < _inhMetas43.length; _inhMi43++) {
+                  var _inhM43 = _inhMetas43[_inhMi43];
+                  var _inhHe43 = String((_inhM43.getAttribute
+                    && _inhM43.getAttribute('http-equiv')) || '').toLowerCase();
+                  if (_inhHe43 !== 'content-security-policy') continue;
+                  var _inhCt43 = String((_inhM43.getAttribute
+                    && _inhM43.getAttribute('content')) || '').trim();
+                  if (_inhCt43) _zwInhSnap43 += (_zwInhSnap43 ? '\u001e' : '') + _inhCt43;
+                }
+              } catch (_eInhMeta43) {}
+            }
+            if (_zwInhSnap43) _zwInhLocalOwn43 = true;
           }
           if (!_zwInhSnap43) {
-            var _inhHost43 = (flags && flags.__zwParentWin && flags.__zwParentWin.document)
-              || (typeof globalThis.document !== 'undefined' ? globalThis.document : null);
+            // 刀wopentgt 门：__zwParentWin 作继承 host 仅限导航形装载
+            //（viaNavigation/__zwChildNav——location.href 写侧／window.open/
+            // 具名帧导航臂）。src 属性面（setAttribute 钩 reload，rptag2 对
+            // 所有 reload 灌 __zwParentWin＝活跃 executor 帧窗——v2 章槽放大后
+            // 把 iframe src=data: 的继承 host 误配成活跃帧文档＝test1 'p'
+            // 期望面 multi 判直因；spec src 属性装载 initiator＝iframe 元素
+            // node document＝容器页）回落主文档。
+            // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#process-the-iframe-attributes
+            var _inhHost43 = ((flags && (flags.viaNavigation || flags.__zwChildNav)
+                && flags.__zwParentWin && flags.__zwParentWin.document)
+              || (typeof globalThis.document !== 'undefined' ? globalThis.document : null));
             if (_inhHost43) {
               _zwInhSnap43 = String(_inhHost43._zwCSPMetaRaw || _inhHost43._zwCSPHttpRaw || '');
             }
           }
-          if (_zwInhSnap43) _r115Entry._zwLocalCspSnap = _zwInhSnap43;
+          if (_zwInhSnap43) {
+            _r115Entry._zwLocalCspSnap = _zwInhSnap43;
+            if (_zwInhLocalOwn43) _r115Entry._zwLocalCspOwn = true;
+          }
         } catch (_eInhSnap43) {}
         // 刀㊺d Face B 印章（wptfyi-dom，DOMParser-parseFromString-regression）：载荷
         // 文档已被本臂**同步 finish**——真浏览器语义里动态插入 iframe 的导航异步
@@ -9978,6 +10136,24 @@
       // 语义是执行后 about:blank，iframe_javascript_url_* 族单列）。
       if (_r115Src && _r115Src.indexOf('javascript:') !== 0) {
         try { _r115Entry.url = _zwResolveIframeSrc(_r115Src); } catch (_e115nsU) {}
+      }
+      // 刀k556（wptfyi-dom createElementNS/createElement 簇）：fetch 不可见窗的
+      // 网络 src 挂重试——prepare 阶段渲染探针（`__zwCollectIframePaintDocs` →
+      // trap get contentDocument → 本函数）先于宿主 run_page_scripts_impl 的
+      // `__zw_fetch` 注册执行，同步臂守卫（上方 `typeof __zw_fetch`）判否落本
+      // 分支，no-src 终态 entry（url 已记账＋空 HTML doc）被后续 getter 兜底臂
+      // 物化成恒 fallback 形（ct=text/html de=HTML tc 空）且永不升级。对解析形
+      // http(s) 的 src 记 `_zwRetrySrc`：part04 getter 升级臂与加载泵探针在
+      // fetch 在场后以本 src 重跑全量加载路径（retarget 换 entry——WindowProxy
+      // 壳随迁＋cache 全槽重映射＋历史继承，reload 同款）。data:/blob: 已被上方
+      // 截臂消费（未命中回落 _zwIframeEntryFallNoSrc43 早期返回不达此）、
+      // about:blank/javascript: 语义单列，均不记。
+      // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#process-the-iframe-attributes
+      if (_r115Src && _r115Src.indexOf('javascript:') !== 0) {
+        try {
+          var _k556Ru = _zwResolveIframeSrc(_r115Src);
+          if (/^https?:/i.test(String(_k556Ru || ''))) _r115Entry._zwRetrySrc = _r115Src;
+        } catch (_eK556rs) {}
       }
       // R130（js-dom M4）：无 src iframe 的 contentDocument —— spec：iframe 初始导航
       // 到 about:blank，contentDocument 是空 Document（非 null）。WPT
@@ -10189,7 +10365,33 @@
     var _rptag2Flags = flags || {};
     try {
       if (!_rptag2Flags.__zwParentWin) {
-        _rptag2Flags.__zwParentWin = ('__zwActiveIframeWin' in globalThis && globalThis.__zwActiveIframeWin) || null;
+        // 刀fixrestore（wptfyi-network postpull 回归）：自发起（发起方=同帧槽
+        // 旧化身）死帧章收口——帧页 history.back()／location 自导航语境 s382
+        // 章槽是帧自身旧化身 win，随 entry 落位后回航/换装 doc 的 parent/top
+        // 经 _zwFrameWinProxyFor 沿 __zwParentWin 链解析到死帧，inline attr
+        // handler 的 top.postMessage 投死窗队列静默丢（history-iframe 八案
+        // 页级 Timeout 根因）。spec：parent=容器 navigable，容器不随自导航/
+        // 回航变——嵌套帧章宿主 doc 的 defaultView（宿主帧 win，rptag2 族
+        // r206:parent=frame-win 判据同值零漂移）；顶帧宿主=主窗＝既有缺省形
+        // 不章（proxyFor target=globalThis）。跨帧发起（宿主页 a-tag 等）保
+        // 持既有发起方章形（referrer 缺省源 7253 臂零漂移）。
+        // https://html.spec.whatwg.org/multipage/nav-history-apis.html#nav-navigable
+        var _rptag2Active = ('__zwActiveIframeWin' in globalThis && globalThis.__zwActiveIframeWin) || null;
+        var _rptag2SelfNav = false;
+        try {
+          _rptag2SelfNav = !!(_rptag2Active && _rptag2Active.__zwFrameKey439 === String(frameKey || ''));
+        } catch (_eRptag2Sn) {}
+        if (_rptag2SelfNav) {
+          var _rptag2HostWin = null;
+          try {
+            _rptag2HostWin = (frame && frame.ownerDocument && frame.ownerDocument.defaultView) || null;
+          } catch (_eRptag2Hw) {}
+          if (_rptag2HostWin && _rptag2HostWin !== globalThis) {
+            _rptag2Flags.__zwParentWin = _rptag2HostWin;
+          }
+        } else {
+          _rptag2Flags.__zwParentWin = _rptag2Active;
+        }
       }
     } catch (_eRptag2pw) {}
     // 刀fa3：装载入口前置元素章——frame-ancestors gate 在 _zwLoadIframeEntry 同步
@@ -10358,25 +10560,37 @@
       var entry = frameKey ? _zwLookupIframeEntry(frameKey, frame.__zwHandle, frame.__zwSelector) : null;
       if (entry && entry._zwInitialPending) {
         try { frame.__zwInitialBlankPending = false; } catch (_eIcClr) {}
-        var _zwIcSrc = '';
-        try {
-          _zwIcSrc = frame.__zwHandle
-            ? __zw_get_attr_handle(frame.__zwHandle, 'src')
-            : ((typeof __zw_get_attr_lw === 'function' && frame.__zwSelector)
-              ? __zw_get_attr_lw(frame.__zwSelector, 'src')
-              : String(frame.getAttribute('src') || ''));
-        } catch (_eIcSrc) { _zwIcSrc = ''; }
-        var _zwIcFlags = {};
-        try {
-          _zwIcFlags = (typeof globalThis.__zwMainNavFlags === 'function'
-            && globalThis.__zwMainNavFlags(frame.__zwSelector || null, frame.__zwHandle || null, null)) || {};
-        } catch (_eIcFl) { _zwIcFlags = {}; }
-        try { _zwIcFlags.__zwFrameEl = frame; } catch (_eIcFe) {}
-        try {
-          entry = _zwLoadIframeEntry(frameKey, _zwIcSrc, _zwIcFlags);
-          try { entry._zwFrameEl = frame; } catch (_eIcEl) {}
-          try { if (!frame.__zwHandle && !frame.__zwSelector) frame.__zwNestedEntry = entry; } catch (_eIcPl) {}
-        } catch (_eIcLd) {}
+        // 刀fixdwtrans（wptfyi-network postpull 回归）：document.open() 的
+        // abort-a-document 步——pending 初始导航取消、文档停留（spec：open 取消
+        // ongoing navigation）。transient about:blank 案（document-write-iframe
+        // case3）：src 已设＋open/write/close 在本 deferred 臂前同步完成（close
+        // 刀121 收口已重建流文档），本臂照常换装即把 write 文档置换＝帧脚本亡、
+        // violation/blocked 消息永缺页级 Timeout。旗在 part03 open face（显式/
+        // 隐式 open 两臂）章 pending entry；见旗跳过换装（close 收口已完成，仅
+        // settle 收口照走）。
+        // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-open-steps
+        // https://html.spec.whatwg.org/multipage/document-lifecycle.html#abort-a-document
+        if (!entry._zwOpenAbort45) {
+          var _zwIcSrc = '';
+          try {
+            _zwIcSrc = frame.__zwHandle
+              ? __zw_get_attr_handle(frame.__zwHandle, 'src')
+              : ((typeof __zw_get_attr_lw === 'function' && frame.__zwSelector)
+                ? __zw_get_attr_lw(frame.__zwSelector, 'src')
+                : String(frame.getAttribute('src') || ''));
+          } catch (_eIcSrc) { _zwIcSrc = ''; }
+          var _zwIcFlags = {};
+          try {
+            _zwIcFlags = (typeof globalThis.__zwMainNavFlags === 'function'
+              && globalThis.__zwMainNavFlags(frame.__zwSelector || null, frame.__zwHandle || null, null)) || {};
+          } catch (_eIcFl) { _zwIcFlags = {}; }
+          try { _zwIcFlags.__zwFrameEl = frame; } catch (_eIcFe) {}
+          try {
+            entry = _zwLoadIframeEntry(frameKey, _zwIcSrc, _zwIcFlags);
+            try { entry._zwFrameEl = frame; } catch (_eIcEl) {}
+            try { if (!frame.__zwHandle && !frame.__zwSelector) frame.__zwNestedEntry = entry; } catch (_eIcPl) {}
+          } catch (_eIcLd) {}
+        }
       }
       if (entry && entry._zwFrameElementLoadQueued) return;
       if (entry) entry._zwFrameElementLoadQueued = true;
@@ -26538,8 +26752,17 @@
   }
   function _zwFireScroll(key, sel, handle) {
     try {
-      if (sel || handle) _dispatchWithBubble(key, sel, handle, _makeEvent('scroll'));
-      else {
+      if (sel || handle) {
+        _dispatchWithBubble(key, sel, handle, _makeEvent('scroll'));
+        // CSSOM View §2.1/§2.2：程序化滚动结束后异步派发 scrollend（listener 常在
+        // scrollTo 调用后才注册，故走 task 位而非同步派发）。
+        // https://drafts.csswg.org/cssom-view-1/#scrolling-events
+        var _fireScrollEnd = function () {
+          try { _dispatchWithBubble(key, sel, handle, _makeEvent('scrollend')); } catch (_eScEnd) {}
+        };
+        if (typeof _zwInternalTask === 'function') _zwInternalTask(_fireScrollEnd);
+        else if (typeof globalThis.setTimeout === 'function') globalThis.setTimeout(_fireScrollEnd, 0);
+      } else {
         // 置位 + task 兜底：rAF drain 无注册时兜底派发（microtask_after_script 页
         // 无 rAF——promise1child 在 promise1 执行时注册，FIFO 序下任何微任务位
         // flush 都会抢在其前，故须落真 task 位晚于全部微任务）。englib 无 host

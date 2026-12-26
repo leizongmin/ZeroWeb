@@ -133,7 +133,57 @@ fn rk503c3_grid_staticpos_justify_end_x_axis_untouched() {
     let (_doc, abs) = layout(html);
     assert!(
         (abs.x - 50.0).abs() < 0.5 && (abs.y - 0.0).abs() < 0.5,
-        "justify-self:end 应 x=50（taffy 域 FIXME）y=0（臂介入），实际 ({},{})",
+        "justify-self:end 应 x=50 y=0，实际 ({},{})",
+        abs.x,
+        abs.y
+    );
+}
+
+/// CSS Box Alignment 3 §align-abspos + CSS Grid 2 §10.2：非 positioned grid 容器含大
+/// border/padding 且声明 `align-items: center / end` 时，静态位 abspos 子继承容器
+/// `align-items` 并在容器 content box 内居中或底对齐（grid-abspos-staticpos-align-items-*）。
+#[test]
+fn grid_staticpos_align_items_center_and_end_with_border_padding() {
+    let html_center = r#"<html><body style="margin:0">
+<div style="display: grid; padding: 13px; padding-top: 74px; padding-bottom: 42px; border: 23px solid black; border-bottom-width: 45px; width: 100px; height: 500px; align-items: center;">
+  <div id="abs" style="position: absolute; width: 50px; height: 100px;"></div>
+</div>
+</body></html>"#;
+    let (_doc, abs_c) = layout(html_center);
+    assert!(
+        (abs_c.y - 200.0).abs() < 0.5,
+        "align-items:center 应在 content box (h=500) 内居中 y=200，实际 {}",
+        abs_c.y
+    );
+
+    let html_end = r#"<html><body style="margin:0">
+<div style="display: grid; padding: 13px; padding-bottom: 42px; border: 23px solid black; border-bottom-width: 45px; width: 100px; height: 100px; align-items: end;">
+  <div id="abs" style="position: absolute; width: 50px; height: 50px;"></div>
+</div>
+</body></html>"#;
+    let (_doc, abs_e) = layout(html_end);
+    assert!(
+        (abs_e.y - 50.0).abs() < 0.5,
+        "align-items:end 应在 content box (h=100) 底对齐 y=50，实际 {}",
+        abs_e.y
+    );
+}
+
+/// CSS Grid 2 §10.2：definite `grid-area: 1 / 1` 的 abspos 子有前驱 in-flow grid item
+/// 兄弟时，不得落入块流兄弟堆叠公式被推到 `prev.y + prev.height`（grid-items-relative-
+/// positioned-containing-block-001 形态）。
+#[test]
+fn grid_abspos_definite_placement_not_stacked_below_inflow_sibling() {
+    let html = r#"<html><body style="margin:0">
+<div style="display: grid; width: 100%; grid-template-columns: 100px; grid-template-rows: 100px;">
+  <div style="position: relative; grid-area: 1 / 1;"></div>
+  <div id="abs" style="position: absolute; width: 100px; height: 100px; grid-area: 1 / 1;"></div>
+</div>
+</body></html>"#;
+    let (_doc, abs) = layout(html);
+    assert!(
+        (abs.x - 0.0).abs() < 0.5 && (abs.y - 0.0).abs() < 0.5,
+        "definite grid-area: 1 / 1 abspos 应保持 (0,0)，不被块流兄弟堆叠推到 y=100，实际 ({},{})",
         abs.x,
         abs.y
     );

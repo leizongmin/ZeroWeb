@@ -1732,6 +1732,47 @@
             }
           } catch (_eS6sweep) {}
         };
+        // 刀k556（wptfyi-html dom 腿，2026-12-26）：window load 等待网络源子帧
+        // 装载在飞（spec
+        // https://html.spec.whatwg.org/multipage/indices.html#event-load
+        // 「delaying the load event」iframe 面——子文档装载完成前 window load
+        // 不派发）。根因＝prepare 阶段渲染探针（`__zwCollectIframePaintDocs`
+        // 宿主注入脚本，先于 run_page_scripts_impl 的 `__zw_fetch` 注册）经 trap
+        // get 触达 src iframe，`_zwLoadIframeEntry` 同步臂守卫判否落 no-src 终态
+        // entry → getter 兜底臂物化恒 fallback 形（ct=text/html tc 空）且永不
+        // 升级（dom/nodes/Document-createElementNS.html 前置断言
+        // documentElement.textContent 恒空，dom 腿 488F 单根因）。修复三面：
+        // ①part01 no-src 分支对解析形 http(s) src 记 `_zwRetrySrc`；②getter
+        // iframe 臂升级臂（fetch 在场后重跑全量加载路径）；③本探针升级泵——
+        // runner 生命周期链首调 __zwStartParserIframes（幂等，
+        // _zwFrameElementLoadQueued 门）＋loadStep 等待循环经本探针 100ms
+        // 重试至排空。settled 判形同 _zwWhenIframeEntrySettled
+        //（state!=='loading'）。
+        globalThis.__zwIframeLoadPending = globalThis.__zwIframeLoadPending || function () {
+          // 刀k556：加载泵探针——runner loadStep 链每 tick 调用。两职：①prepare
+          // 阶段渲染探针中毒 entry（part01 no-src 分支 `_zwRetrySrc` 标记——
+          // `__zwCollectIframePaintDocs` 触达时 `__zw_fetch` 未注册，no-src 终态
+          // 恒 fallback 形）在 fetch 在场后的升级泵：无 getter 读面触碰的页（load
+          // 等待不经 contentDocument）在此重跑全量加载路径（retarget 换 entry，
+          // reload 同款），state 终态后链照常放行；②pending 判定——async 臂
+          // entry（state 'loading'）在场时链继续等。
+          var _k556Pending = false;
+          try {
+            for (var _k556key in _iframeDocCache) {
+              var _k556entry = _iframeDocCache[_k556key];
+              if (!_k556entry) continue;
+              if (_k556entry._zwRetrySrc && _k556entry.state === 'no-src'
+                  && typeof __zw_fetch === 'function') {
+                try {
+                  var _k556up = _zwLoadIframeEntry(_k556key, _k556entry._zwRetrySrc, _k556entry.flags || {});
+                  if (_k556up) _k556entry = _k556up;
+                } catch (_eK556p2) {}
+              }
+              if (_k556entry && _k556entry.state === 'loading') _k556Pending = true;
+            }
+          } catch (_eK556p) {}
+          return _k556Pending;
+        };
         // s403（html-semantics M2 切片 403）：parser 期静态 object[data] 启航——
         // _zwStartConnectedObject 此前仅动态插入钩子（append 链）接线，解析期
         // object 无人启航：嵌套文档脚本（object-handler 的 parent 回调链）永不
@@ -2317,6 +2358,16 @@
             // 'none' 误拦＝document-write-iframe#non-network-scheme 直因）。
             // https://www.w3.org/TR/CSP3/#policy-containers
             var _inhIsLocal = false;
+            // 刀wopentgt 定谳容器门（wptfyi-network inheritance-from-initiator
+            // test2/4-7 面）：blob store／发起者印章链（part01 finish
+            // `_zwLocalCspOwn`）命中＝载荷自有政策容器（blob: creator 冻结／
+            // data: initiator 容器，CSP3 policy container 继承语义）——parent
+            // 并集与宿主两臂按 union 掩盖语义跳过（原形把容器页政策也并进本帧
+            // 判定＝发起者政策被容器页政策掩盖、'a'/'b' 期望判 'p' 直因）；
+            // about:blank/srcdoc/写流等无印帧维持继承替身语义零漂移。
+            // https://www.w3.org/TR/CSP3/#policy-containers
+            var _inhCtnOwn = false;
+            try { if (doc && doc._zwPolicyContainerOwn) _inhCtnOwn = true; } catch (_eInhCtn) {}
             try {
               var _inhDUrl = 'about:blank';
               try {
@@ -2329,7 +2380,7 @@
               // 政策容器（document.write-iframe#non-network-scheme 形不变）。
               try { if (doc && doc._zwPreLoadTransient) _inhIsLocal = true; } catch (_eInhTr) {}
             } catch (_eInhLd) {}
-            if (_inhIsLocal) {
+            if (_inhIsLocal && !_inhCtnOwn) {
               try {
                 var _inhPw = null;
                 try { _inhPw = (doc && doc.defaultView && doc.defaultView.parent) || null; } catch (_eInhPw) {}
@@ -2351,7 +2402,11 @@
             var _inhType = null;
             var _mspChk = '';
             if (_inhMetaPacked && typeof globalThis.__zwCspImgCheckMeta === 'function') {
-              try { _mspChk = String(globalThis.__zwCspImgCheckMeta(_inhAbs, _inhMetaPacked) || ''); } catch (_eMsc) {}
+              // 刀jspoltgt：第 3 参 own 容器旗——非本地容器帧（网络交付/js: 完成
+              // 值保留 target 容器）跳过宿主 enforced_csp 前置判（CSP3 策略容器
+              // 语义：顶页政策不外溢自有容器帧——js: payload 't' 期望面 el 图被
+              // 顶页 img-src 误拦直因）。本地容器帧维持宿主判（容器继承替身）。
+              try { _mspChk = String(globalThis.__zwCspImgCheckMeta(_inhAbs, _inhMetaPacked, (_inhIsLocal && !_inhCtnOwn) ? '' : '1') || ''); } catch (_eMsc) {}
             }
             if (_mspChk.indexOf('1') === 0) {
               _inhType = 'error';
@@ -2374,7 +2429,7 @@
             // 容器＝自身 meta/头槽已在上序并集，顶页政策不得外溢到网络帧——
             // document-write-iframe#non-network-scheme：父 img-src 'none' 帧内
             // pass.png 须 load。网络帧无自有政策时落 available-images/fetch 臂）。
-            } else if (_inhIsLocal && typeof __zwCspImgCheck === 'function' && __zwCspImgCheck(_inhAbs, '', '') === '1') {
+            } else if (_inhIsLocal && !_inhCtnOwn && typeof __zwCspImgCheck === 'function' && __zwCspImgCheck(_inhAbs, '', '') === '1') {
               _inhType = 'error';
             } else {
               var _inhAv = (globalThis._zwAvailableImages || {})[_inhAbs];
@@ -2549,6 +2604,19 @@
         }
         if ((prop === 'contentDocument' || prop === 'contentWindow' || prop === 'getSVGDocument') && _zwIframeTag === 'IFRAME') {
           var _r115Entry = _zwLookupIframeEntry(key, handle, sel);
+          // 刀k556（wptfyi-dom createElementNS/createElement 簇）：前置探针期中毒
+          // entry 升级臂——prepare 阶段渲染探针触达（`__zw_fetch` 未注册）落的
+          // no-src 网络 src entry（part01 no-src 分支 `_zwRetrySrc` 标记），页面
+          // 脚本期 fetch 已在位，重跑全量加载路径替换 fallback 形。retarget 换
+          // entry（WindowProxy 壳随迁＋cache 全槽重映射＋历史继承，reload 同款）；
+          // 升级先行于 k3 物化/k56 discard 臂，两臂按 state 判读不受影响。
+          if (_r115Entry && _r115Entry.state === 'no-src' && _r115Entry._zwRetrySrc
+              && typeof __zw_fetch === 'function') {
+            try {
+              var _r115Up = _zwLoadIframeEntry(key, _r115Entry._zwRetrySrc, _r115Entry.flags || {});
+              if (_r115Up && _r115Up !== _r115Entry) _r115Entry = _r115Up;
+            } catch (_eK556up) {}
+          }
           if (!_r115Entry) {
             var _r115Src = '';
             try { _r115Src = handle ? __zw_get_attr_handle(handle, 'src') : (sel ? __zw_get_attr(sel, 'src') : ''); } catch (_e115s) {}
@@ -9053,7 +9121,34 @@
               else if (block === 'center') newTop = top - vh / 2 + h / 2;
             }
             if (newTop < 0) newTop = 0;
-            globalThis.scrollTo(0, newTop); // behavior: instant（smooth 无动画，headless documented）
+            // 优先滚动最近的 overflow scroll/auto 祖先容器（元素级 scrollIntoView），
+            // 无滚动容器时回落视口 scrollTo。
+            var _sivScrolled = false;
+            try {
+              var _sivSelf = this;
+              var _sivP = _sivSelf && (_sivSelf.parentNode || _sivSelf.parentElement);
+              for (var _sivG = 0; _sivP && _sivP.nodeType === 1 && _sivG < 64; _sivG++) {
+                var _sivCS = (typeof globalThis.getComputedStyle === 'function') ? globalThis.getComputedStyle(_sivP) : null;
+                var _sivOy = _sivCS ? String(_sivCS.getPropertyValue('overflow-y') || _sivCS.overflowY || '') : '';
+                if (_sivOy === 'scroll' || _sivOy === 'auto') {
+                  var _sivSR = _sivP.getBoundingClientRect ? _sivP.getBoundingClientRect() : null;
+                  var _sivER = _sivSelf.getBoundingClientRect ? _sivSelf.getBoundingClientRect() : null;
+                  if (_sivSR && _sivER) {
+                    var _sivVH = Number(_sivP.clientHeight) || Number(_sivSR.height) || vh;
+                    // shim 的 getBoundingClientRect 为未叠加 scrollTop 的静态布局坐标，
+                    // 直接以内容坐标换算目标 scrollTop，不再叠加当前滚动量。
+                    var _sivTop = (_sivER.top - _sivSR.top);
+                    if (block === 'end') _sivTop = (_sivER.bottom - _sivSR.bottom);
+                    else if (block === 'center') _sivTop = (_sivER.top - _sivSR.top) - _sivVH / 2 + (_sivER.height || 0) / 2;
+                    if (_sivTop < 0) _sivTop = 0;
+                    _sivP.scrollTop = _sivTop;
+                    _sivScrolled = true;
+                  }
+                }
+                _sivP = _sivP.parentNode || _sivP.parentElement;
+              }
+            } catch (_eSivScr) {}
+            if (!_sivScrolled) globalThis.scrollTo(0, newTop); // behavior: instant（smooth 无动画，headless documented）
             // s273：滚动唤起面——落位后重验未启动 lazy img（近似 IntersectionObserver
             // 回调：滚动位移后距离门（含 s273 scrollX/Y 折算）放行滚入视口的图）。
             // （s281 video sweep 不在此——script 创建 video 无 rect 快照会在此早退，
@@ -11506,6 +11601,9 @@
             ? _zwCssAnimationsForElement(sel, handle) : [];
           for (var _cai = 0; _cai < _cssAnims.length; _cai++) _out.push(_cssAnims[_cai]);
         } catch (_eCssAnims) {}
+        if (typeof globalThis.__zwCssTriggerApply === 'function') {
+          try { _out = globalThis.__zwCssTriggerApply(this, _out); } catch (_eCssTrigApply) {}
+        }
         return _out;
           };
         }

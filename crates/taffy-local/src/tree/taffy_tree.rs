@@ -172,6 +172,11 @@ pub struct TaffyTree<NodeContext = ()> {
 
     /// Layout mode configuration
     config: TaffyConfig,
+
+    /// Linear `calc(px + pct * basis)` table referenced by opaque index handles
+    /// (`((idx + 1) << 3) as *const ()`) encoded in [`CompactLength::calc`].
+    #[cfg(feature = "calc")]
+    linear_calcs: Vec<(f32, f32)>,
 }
 
 impl Default for TaffyTree {
@@ -406,7 +411,18 @@ where
     }
 
     #[inline(always)]
-    fn resolve_calc_value(&self, _val: *const (), _basis: f32) -> f32 {
+    fn resolve_calc_value(&self, val: *const (), basis: f32) -> f32 {
+        #[cfg(feature = "calc")]
+        {
+            let raw = val as usize;
+            if raw >= 8 && (raw & 0b111) == 0 {
+                let idx = (raw >> 3) - 1;
+                if let Some(&(px, pct)) = self.taffy.linear_calcs.get(idx) {
+                    return px + pct * basis;
+                }
+            }
+        }
+        let _ = (val, basis);
         0.0
     }
 
@@ -576,7 +592,18 @@ impl<NodeContext> TaffyTree<NodeContext> {
             parents: SlotMap::with_capacity(capacity),
             node_context_data: SecondaryMap::with_capacity(capacity),
             config: TaffyConfig::default(),
+            #[cfg(feature = "calc")]
+            linear_calcs: Vec::new(),
         }
+    }
+
+    /// Register a linear `calc(px + pct_fraction * basis)` expression and return
+    /// an 8-byte-aligned opaque handle suitable for `LengthPercentage::calc(...)`.
+    #[cfg(feature = "calc")]
+    pub fn register_linear_calc(&mut self, px: f32, pct_fraction: f32) -> *const () {
+        let idx = self.linear_calcs.len();
+        self.linear_calcs.push((px, pct_fraction));
+        ((idx + 1) << 3) as *const ()
     }
 
     /// Enable rounding of layout values. Rounding is enabled by default.
@@ -633,6 +660,8 @@ impl<NodeContext> TaffyTree<NodeContext> {
         self.nodes.clear();
         self.children.clear();
         self.parents.clear();
+        #[cfg(feature = "calc")]
+        self.linear_calcs.clear();
     }
 
     /// Remove a specific node from the tree and drop it

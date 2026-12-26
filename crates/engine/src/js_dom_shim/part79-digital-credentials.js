@@ -124,16 +124,18 @@
     return undefined;
   }
   function _serializeRequestData(data) {
-    var value = data;
-    if (value && (typeof value === 'object' || typeof value === 'function') &&
-        typeof value.toJSON === 'function') {
-      value = value.toJSON();
-    }
-    if (value === null || value === undefined ||
-        (typeof value !== 'object' && typeof value !== 'function')) {
+    // WebIDL DigitalCredentialRequest data is serialized as JSON with JSON
+    // semantics: toJSON is invoked, BigInt/circular values throw TypeError,
+    // and a thrown value from toJSON propagates unchanged.
+    var json = JSON.stringify(data);
+    if (json === undefined) {
       throw _typeErr('The serialized request data is not an object.');
     }
-    return _cloneJsonValue(value);
+    var value = JSON.parse(json);
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+      throw _typeErr('The serialized request data is not an object.');
+    }
+    return value;
   }
   function _validateProtocolData(protocol, data) {
     if (protocol === 'openid4vp-v1-unsigned') {
@@ -275,6 +277,7 @@
     }
     return false;
   }
+  globalThis.__zwFramePolicyAllows = _framePolicyAllows;
   function _hasActivation() {
     try {
       if (typeof globalThis.__zwUserActivationIsActive === 'function') {

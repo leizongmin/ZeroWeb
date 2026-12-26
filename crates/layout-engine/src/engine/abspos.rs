@@ -1314,17 +1314,14 @@ pub(super) fn fix_abspos_static_position(box_node: &mut LayoutBox, styles: &Hash
     });
     // rk503c3 grid 臂域门：容器 Grid/InlineGrid + 水平 tb + ltr（竖排/rtl 静态位域
     // 轴向镜像由 taffy/R3905 既有链承接，FIXME 挂账扩域）。
-    let (box_is_grid, box_is_htb, box_is_ltr) =
-        box_node
-            .node_id
-            .and_then(|id| styles.get(&id))
-            .map_or((false, false, false), |cs| {
-                (
-                    matches!(cs.display, DisplayValue::Grid | DisplayValue::InlineGrid),
-                    matches!(box_node.writing_mode, zero_style_system::WritingModeValue::HorizontalTb),
-                    matches!(cs.direction, DirectionValue::Ltr),
-                )
-            });
+    let box_style = box_node.node_id.and_then(|id| styles.get(&id));
+    let (box_is_grid, box_is_htb, box_is_ltr) = box_style.map_or((false, false, false), |cs| {
+        (
+            matches!(cs.display, DisplayValue::Grid | DisplayValue::InlineGrid),
+            matches!(box_node.writing_mode, zero_style_system::WritingModeValue::HorizontalTb),
+            matches!(cs.direction, DirectionValue::Ltr),
+        )
+    });
     for (idx, child) in box_node.children.iter().enumerate() {
         // R6941：fixed 纳入（⑭ 前两 pass 的 abs-only 门在块化域把 fixed 静态位
         // 全域留白——探针实证 fixed inner 恒 taffy 原点 (0,0)，同结构 abs inner
@@ -1346,31 +1343,54 @@ pub(super) fn fix_abspos_static_position(box_node: &mut LayoutBox, styles: &Hash
         if child.oof_static_mapped {
             continue;
         }
-        // rk503c3（css-grid-2 §10.2）：grid 容器直接子静态位臂（含 x 轴——块流臂
-        // 只管 y，§10.2 是双轴 content-edge 位）。per-axis 双 auto inset 门 +
-        // start 组 self-alignment 门 + margin 偏移（auto→0）；两轴均不介入时维持
-        // 既有块流臂行为。
-        if box_is_grid && box_is_htb && box_is_ltr && grid_placement_all_auto(style) {
-            let mut handled = false;
-            if matches!(style.top, LengthValue::Auto)
-                && matches!(style.bottom, LengthValue::Auto)
-                && grid_static_start_group_align(&style.align_self)
-                && let Some(dy) = grid_static_margin_offset(&style.margin_top, &style.font_size)
-            {
-                fixes.push((idx, dy));
-                handled = true;
+        // CSS Grid 2 §10.2 (https://www.w3.org/TR/css-grid-2/#static-position) &
+        // CSS Box Alignment 3 §align-abspos (https://drafts.csswg.org/css-align-3/#align-abspos):
+        // grid 容器直接 abspos 子的静态位位于容器 content box（全 auto 落位）或对应
+        // grid area（definite 落位），绝不落入下方「前 in-flow 块兄弟底边」块流堆叠公式
+        //（grid-items-relative-positioned-containing-block-001..006 实证：definite grid-area
+        // 子曾穿透到块流臂被覆写 y=100）。
+        // 全 auto 落位下按有效 align-self/align-items 与 justify-self/justify-items
+        // 在容器 content box 内求 start / center / end 静态位。
+        if box_is_grid {
+            if box_is_htb && box_is_ltr && grid_placement_all_auto(style) {
+                if matches!(style.top, LengthValue::Auto) && matches!(style.bottom, LengthValue::Auto) {
+                    let eff_align = if matches!(style.align_self, AlignmentValue::Auto) {
+                        box_style.map(|bs| &bs.align_items).unwrap_or(&AlignmentValue::Normal)
+                    } else {
+                        &style.align_self
+                    };
+                    if let Some(dy) = grid_static_aligned_offset(
+                        grid_static_align_kind(eff_align),
+                        box_node.content_height,
+                        child.height,
+                        &style.margin_top,
+                        &style.margin_bottom,
+                        &style.font_size,
+                    ) {
+                        fixes.push((idx, dy));
+                    }
+                }
+                if matches!(style.left, LengthValue::Auto) && matches!(style.right, LengthValue::Auto) {
+                    let justify_kind = if matches!(style.justify_self, JustifySelfValue::Auto) {
+                        box_style
+                            .map(|bs| grid_static_justify_items_kind(&bs.justify_items))
+                            .unwrap_or(Some(GridStaticAlignKind::Start))
+                    } else {
+                        grid_static_justify_self_kind(&style.justify_self)
+                    };
+                    if let Some(dx) = grid_static_aligned_offset(
+                        justify_kind,
+                        box_node.content_width,
+                        child.width,
+                        &style.margin_left,
+                        &style.margin_right,
+                        &style.font_size,
+                    ) {
+                        fixes_x.push((idx, dx));
+                    }
+                }
             }
-            if matches!(style.left, LengthValue::Auto)
-                && matches!(style.right, LengthValue::Auto)
-                && grid_static_start_group_justify(&style.justify_self)
-                && let Some(dx) = grid_static_margin_offset(&style.margin_left, &style.font_size)
-            {
-                fixes_x.push((idx, dx));
-                handled = true;
-            }
-            if handled {
-                continue;
-            }
+            continue;
         }
         if !matches!(style.top, LengthValue::Auto) || !matches!(style.bottom, LengthValue::Auto) {
             continue;
@@ -1458,36 +1478,144 @@ pub(super) fn grid_placement_all_auto(style: &ComputedStyle) -> bool {
         && matches!(style.grid_column_end, GridLineValue::Auto)
 }
 
-/// rk503c3：align-self start 组——§10.2 静态位按 start 组 self-alignment 落
-/// content edge；center/end/stretch 语义域 FIXME 挂账扩域。
-fn grid_static_start_group_align(v: &AlignmentValue) -> bool {
-    matches!(
-        v,
-        AlignmentValue::Auto
-            | AlignmentValue::Normal
-            | AlignmentValue::SafeNormal
-            | AlignmentValue::UnsafeNormal
-            | AlignmentValue::Stretch
-            | AlignmentValue::Start
-            | AlignmentValue::SafeStart
-            | AlignmentValue::FlexStart
-            | AlignmentValue::SafeFlexStart
-            | AlignmentValue::UnsafeFlexStart
-    )
+#[derive(Clone, Copy)]
+enum GridStaticAlignKind {
+    Start,
+    Center { safe: bool },
+    End { safe: bool },
 }
 
-/// rk503c3：justify-self start 组——同上，x 轴（Left 属 start 组；Right/Center
-/// 域 FIXME 挂账扩域）。
-fn grid_static_start_group_justify(v: &JustifySelfValue) -> bool {
-    matches!(
-        v,
+/// CSS Box Alignment 3 §align-abspos + CSS Grid 2 §10.2：将有效块轴对齐关键字归类为
+/// content box 内的 start / center / end。
+fn grid_static_align_kind(v: &AlignmentValue) -> Option<GridStaticAlignKind> {
+    match v {
+        AlignmentValue::Auto
+        | AlignmentValue::Normal
+        | AlignmentValue::SafeNormal
+        | AlignmentValue::UnsafeNormal
+        | AlignmentValue::Stretch
+        | AlignmentValue::Start
+        | AlignmentValue::SafeStart
+        | AlignmentValue::FlexStart
+        | AlignmentValue::SafeFlexStart
+        | AlignmentValue::UnsafeFlexStart
+        | AlignmentValue::SelfStart
+        | AlignmentValue::Baseline => Some(GridStaticAlignKind::Start),
+        AlignmentValue::Center | AlignmentValue::UnsafeCenter => Some(GridStaticAlignKind::Center { safe: false }),
+        AlignmentValue::SafeCenter => Some(GridStaticAlignKind::Center { safe: true }),
+        AlignmentValue::End
+        | AlignmentValue::UnsafeEnd
+        | AlignmentValue::FlexEnd
+        | AlignmentValue::UnsafeFlexEnd
+        | AlignmentValue::SelfEnd
+        | AlignmentValue::LastBaseline => Some(GridStaticAlignKind::End { safe: false }),
+        AlignmentValue::SafeEnd | AlignmentValue::SafeFlexEnd | AlignmentValue::SafeSelfEnd => {
+            Some(GridStaticAlignKind::End { safe: true })
+        }
+        _ => None,
+    }
+}
+
+/// CSS Box Alignment 3 §align-abspos：justify-self（水平 LTR）归类。
+fn grid_static_justify_self_kind(v: &JustifySelfValue) -> Option<GridStaticAlignKind> {
+    match v {
         JustifySelfValue::Auto
-            | JustifySelfValue::Normal
-            | JustifySelfValue::Stretch
-            | JustifySelfValue::Start
-            | JustifySelfValue::FlexStart
-            | JustifySelfValue::Left
-    )
+        | JustifySelfValue::Normal
+        | JustifySelfValue::SafeNormal
+        | JustifySelfValue::UnsafeNormal
+        | JustifySelfValue::Stretch
+        | JustifySelfValue::Start
+        | JustifySelfValue::SafeStart
+        | JustifySelfValue::FlexStart
+        | JustifySelfValue::SafeFlexStart
+        | JustifySelfValue::UnsafeFlexStart
+        | JustifySelfValue::SelfStart
+        | JustifySelfValue::Left
+        | JustifySelfValue::SafeLeft
+        | JustifySelfValue::UnsafeLeft
+        | JustifySelfValue::Baseline => Some(GridStaticAlignKind::Start),
+        JustifySelfValue::Center | JustifySelfValue::UnsafeCenter => Some(GridStaticAlignKind::Center { safe: false }),
+        JustifySelfValue::SafeCenter => Some(GridStaticAlignKind::Center { safe: true }),
+        JustifySelfValue::End
+        | JustifySelfValue::FlexEnd
+        | JustifySelfValue::UnsafeFlexEnd
+        | JustifySelfValue::SelfEnd
+        | JustifySelfValue::Right
+        | JustifySelfValue::UnsafeRight
+        | JustifySelfValue::LastBaseline => Some(GridStaticAlignKind::End { safe: false }),
+        JustifySelfValue::SafeEnd | JustifySelfValue::SafeFlexEnd | JustifySelfValue::SafeSelfEnd => {
+            Some(GridStaticAlignKind::End { safe: true })
+        }
+    }
+}
+
+/// CSS Box Alignment 3 §align-abspos：justify-items（水平 LTR）归类。
+fn grid_static_justify_items_kind(
+    v: &zero_style_system::property::types::JustifyItemsValue,
+) -> Option<GridStaticAlignKind> {
+    use zero_style_system::property::types::JustifyItemsValue;
+    match v {
+        JustifyItemsValue::Auto
+        | JustifyItemsValue::Normal
+        | JustifyItemsValue::SafeNormal
+        | JustifyItemsValue::UnsafeNormal
+        | JustifyItemsValue::Legacy
+        | JustifyItemsValue::Stretch
+        | JustifyItemsValue::Start
+        | JustifyItemsValue::SafeStart
+        | JustifyItemsValue::FlexStart
+        | JustifyItemsValue::SafeFlexStart
+        | JustifyItemsValue::UnsafeFlexStart
+        | JustifyItemsValue::SelfStart
+        | JustifyItemsValue::Left
+        | JustifyItemsValue::SafeLeft
+        | JustifyItemsValue::UnsafeLeft
+        | JustifyItemsValue::LegacyLeft
+        | JustifyItemsValue::Baseline => Some(GridStaticAlignKind::Start),
+        JustifyItemsValue::Center | JustifyItemsValue::UnsafeCenter | JustifyItemsValue::LegacyCenter => {
+            Some(GridStaticAlignKind::Center { safe: false })
+        }
+        JustifyItemsValue::SafeCenter => Some(GridStaticAlignKind::Center { safe: true }),
+        JustifyItemsValue::End
+        | JustifyItemsValue::FlexEnd
+        | JustifyItemsValue::UnsafeFlexEnd
+        | JustifyItemsValue::SelfEnd
+        | JustifyItemsValue::Right
+        | JustifyItemsValue::UnsafeRight
+        | JustifyItemsValue::LegacyRight
+        | JustifyItemsValue::LastBaseline => Some(GridStaticAlignKind::End { safe: false }),
+        JustifyItemsValue::SafeEnd | JustifyItemsValue::SafeFlexEnd | JustifyItemsValue::SafeSelfEnd => {
+            Some(GridStaticAlignKind::End { safe: true })
+        }
+    }
+}
+
+/// 在 grid 容器 content box 内按对齐方式计算静态位（相对 content box 原点）。
+fn grid_static_aligned_offset(
+    kind: Option<GridStaticAlignKind>,
+    container_content_size: f32,
+    child_size: f32,
+    margin_start: &LengthValue,
+    margin_end: &LengthValue,
+    font_size: &LengthValue,
+) -> Option<f32> {
+    let kind = kind?;
+    let ms = grid_static_margin_offset(margin_start, font_size)?;
+    match kind {
+        GridStaticAlignKind::Start => Some(ms),
+        GridStaticAlignKind::Center { safe } => {
+            let me = grid_static_margin_offset(margin_end, font_size)?;
+            let free = container_content_size - (child_size + ms + me);
+            let offset = if safe { (free / 2.0).max(0.0) } else { free / 2.0 };
+            Some(offset + ms)
+        }
+        GridStaticAlignKind::End { safe } => {
+            let me = grid_static_margin_offset(margin_end, font_size)?;
+            let free = container_content_size - (child_size + ms + me);
+            let offset = if safe { free.max(0.0) } else { free };
+            Some(offset + ms)
+        }
+    }
 }
 
 /// rk503c3：margin 偏移（CSS2 §10.3.7 inset auto 域 auto margin 取 0）——

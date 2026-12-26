@@ -1763,6 +1763,55 @@ pub fn apply_advanced_property_value(
             }
             return true;
         }
+        "timeline-trigger-active-range-start"
+        | "timeline-trigger-active-range-end"
+        | "timeline-trigger-activation-range-start"
+        | "timeline-trigger-activation-range-end" => {
+            let side = if property.ends_with("-start") {
+                values::AnimationRangeSide::Start
+            } else {
+                values::AnimationRangeSide::End
+            };
+            let allow_auto = property.starts_with("timeline-trigger-active");
+            let Some(segs) = values::parse_trigger_range_segments(value, side, allow_auto) else {
+                return false;
+            };
+            match property {
+                "timeline-trigger-active-range-start" => style.timeline_trigger_active_range_start = segs,
+                "timeline-trigger-active-range-end" => style.timeline_trigger_active_range_end = segs,
+                "timeline-trigger-activation-range-start" => style.timeline_trigger_activation_range_start = segs,
+                _ => style.timeline_trigger_activation_range_end = segs,
+            }
+            return true;
+        }
+        "timeline-trigger-name" => {
+            let Some(list) = values::parse_timeline_trigger_name_list(value) else {
+                return false;
+            };
+            style.timeline_trigger_name = list;
+            return true;
+        }
+        "timeline-trigger-source" => {
+            let Some(list) = values::parse_timeline_trigger_source_list(value) else {
+                return false;
+            };
+            style.timeline_trigger_source = list;
+            return true;
+        }
+        "trigger-scope" => {
+            let Some(list) = values::parse_trigger_scope_list(value) else {
+                return false;
+            };
+            style.trigger_scope = list;
+            return true;
+        }
+        "animation-trigger" => {
+            let Some(list) = values::parse_animation_trigger_list(value) else {
+                return false;
+            };
+            style.animation_trigger = list;
+            return true;
+        }
         // ── Scroll Snap 属性 ──
         "scroll-snap-type" => {
             if let Some(v) = parse_scroll_snap_type_computed(value) {

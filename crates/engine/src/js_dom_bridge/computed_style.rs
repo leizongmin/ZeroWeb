@@ -164,6 +164,17 @@ pub(super) fn compute_styles_for_doc_full(
     // impl-005：持久实例（暖 CascadeCache 跨代命中）替代每代冷启动。
     let mut sys = take_persisted_style_system();
     sys.set_viewport(vw, vh);
+    // impl-010 keyed skip: css fingerprint epoch note -- external css text change
+    // (folded with sheet count) clears the skip table (rule-set epoch).
+    let uh_fp = {
+        let mut h: u64 = 0xcbf2_1b31_9936_2625;
+        for b in css.as_bytes() {
+            h ^= u64::from(*b);
+            h = h.wrapping_mul(0x100_0000_01b3);
+        }
+        h ^ (sheets.len() as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+    };
+    sys.uh_note_css_epoch(uh_fp);
     // s168（html-semantics M2）：shadow 作用域在场 → per-scope 全量级联（CSS
     // Scoping：shadow 表只作用本树）。k131：scopes 全集 = 外链条目 + 文档 shadow
     // 树内联 `<style>`（[`collect_all_shadow_scopes`]）——此前只接外链条目，
@@ -221,7 +232,7 @@ pub(super) fn compute_styles_for_doc_full(
     }
     stash_style_system(sys);
     if *diag {
-        eprintln!(
+        let line = format!(
             "[innertext-stage] cascade memo_ms={} collect_ms={} match_ms={} sheets={} total_ms={}",
             t_memo.as_millis(),
             t_collect.as_millis(),
@@ -229,6 +240,15 @@ pub(super) fn compute_styles_for_doc_full(
             sheets.len(),
             t_all.elapsed().as_millis()
         );
+        eprintln!("{}", line);
+        // renderer stderr 由宿主管道消费、不转发 browser stderr（实测）——补文件面
+        // ZW_INNERTEXT_STAGE_FILE=<path> 供真页装载窗级联细分采集（阶段 3 归因）。
+        if let Ok(path) = std::env::var("ZW_INNERTEXT_STAGE_FILE") {
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                use std::io::Write;
+                let _ = writeln!(f, "{}", line);
+            }
+        }
     }
     (styles, sheets, scopes)
 }
@@ -2282,6 +2302,47 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         "animation-range-end" => {
             animation_range_computed_to_css(&style.animation_range_end, AnimationRangeSide::End, font_size_px)
         }
+        "timeline-trigger-active-range-start" => trigger_range_computed_to_css(
+            &style.timeline_trigger_active_range_start,
+            AnimationRangeSide::Start,
+            true,
+            font_size_px,
+        ),
+        "timeline-trigger-active-range-end" => trigger_range_computed_to_css(
+            &style.timeline_trigger_active_range_end,
+            AnimationRangeSide::End,
+            true,
+            font_size_px,
+        ),
+        "timeline-trigger-activation-range-start" => trigger_range_computed_to_css(
+            &style.timeline_trigger_activation_range_start,
+            AnimationRangeSide::Start,
+            false,
+            font_size_px,
+        ),
+        "timeline-trigger-activation-range-end" => trigger_range_computed_to_css(
+            &style.timeline_trigger_activation_range_end,
+            AnimationRangeSide::End,
+            false,
+            font_size_px,
+        ),
+        "timeline-trigger-name" => string_list_to_css(&style.timeline_trigger_name, "none"),
+        "timeline-trigger-source" => string_list_to_css(&style.timeline_trigger_source, "auto"),
+        "trigger-scope" => string_list_to_css(&style.trigger_scope, "none"),
+        "animation-trigger" => string_list_to_css(&style.animation_trigger, "none"),
+        "timeline-trigger-active-range" => trigger_range_computed_shorthand(
+            &style.timeline_trigger_active_range_start,
+            &style.timeline_trigger_active_range_end,
+            true,
+            font_size_px,
+        ),
+        "timeline-trigger-activation-range" => trigger_range_computed_shorthand(
+            &style.timeline_trigger_activation_range_start,
+            &style.timeline_trigger_activation_range_end,
+            false,
+            font_size_px,
+        ),
+        "timeline-trigger" => timeline_trigger_computed_to_css(style, font_size_px),
         // ── transition/animation-timing-function（R2744）── Vec<TimingFunctionValue>，空→ease（初值）。
         "transition-timing-function" => {
             enum_list_to_css(&style.transition_timing_function, "ease", timing_function_to_css)
@@ -2366,6 +2427,103 @@ fn anchor_family_computed_to_css(style: &ComputedStyle, prop: &str) -> String {
 /// 二次命中，如 'calc(10% - 10%)'→'calc(0%)'→'0%'→省）；裸偏移不省
 ///（computed 页证据 '0%' 保留）；不可变换偏移 fail-soft 保原文。
 /// 空槽 → 初值 normal。
+fn timeline_trigger_computed_to_css(style: &ComputedStyle, font_size_px: f64) -> String {
+    if style.timeline_trigger_name.is_empty()
+        && style.timeline_trigger_source.is_empty()
+        && style.timeline_trigger_activation_range_start.is_empty()
+        && style.timeline_trigger_activation_range_end.is_empty()
+        && style.timeline_trigger_active_range_start.is_empty()
+        && style.timeline_trigger_active_range_end.is_empty()
+    {
+        return "none".to_string();
+    }
+    if style.timeline_trigger_name.is_empty()
+        || style.timeline_trigger_source.is_empty()
+        || style.timeline_trigger_activation_range_start.is_empty()
+        || style.timeline_trigger_activation_range_end.is_empty()
+        || style.timeline_trigger_active_range_start.is_empty()
+        || style.timeline_trigger_active_range_end.is_empty()
+    {
+        return String::new();
+    }
+    let act_starts: Vec<String> = style
+        .timeline_trigger_activation_range_start
+        .iter()
+        .map(|seg| animation_range_computed_to_css(std::slice::from_ref(seg), AnimationRangeSide::Start, font_size_px))
+        .collect();
+    let act_ends: Vec<String> = style
+        .timeline_trigger_activation_range_end
+        .iter()
+        .map(|seg| animation_range_computed_to_css(std::slice::from_ref(seg), AnimationRangeSide::End, font_size_px))
+        .collect();
+    let active_starts: Vec<String> = style
+        .timeline_trigger_active_range_start
+        .iter()
+        .map(|seg| animation_range_computed_to_css(std::slice::from_ref(seg), AnimationRangeSide::Start, font_size_px))
+        .collect();
+    let active_ends: Vec<String> = style
+        .timeline_trigger_active_range_end
+        .iter()
+        .map(|seg| animation_range_computed_to_css(std::slice::from_ref(seg), AnimationRangeSide::End, font_size_px))
+        .collect();
+    zero_css_parser::values::serialize_timeline_trigger_shorthand(
+        &style.timeline_trigger_name,
+        &style.timeline_trigger_source,
+        &act_starts,
+        &act_ends,
+        &active_starts,
+        &active_ends,
+    )
+    .unwrap_or_default()
+}
+
+fn trigger_range_computed_shorthand(starts: &[String], ends: &[String], allow_auto: bool, font_size_px: f64) -> String {
+    let default_value = if allow_auto { "auto" } else { "normal" };
+    let start_segs: Vec<String> = if starts.is_empty() {
+        vec![default_value.to_string()]
+    } else if starts.len() == 1 && starts[0] == "auto" {
+        vec!["auto".to_string()]
+    } else {
+        starts
+            .iter()
+            .map(|seg| {
+                animation_range_computed_to_css(std::slice::from_ref(seg), AnimationRangeSide::Start, font_size_px)
+            })
+            .collect()
+    };
+    let end_segs: Vec<String> = if ends.is_empty() {
+        vec![default_value.to_string()]
+    } else if ends.len() == 1 && ends[0] == "auto" {
+        vec!["auto".to_string()]
+    } else {
+        ends.iter()
+            .map(|seg| {
+                animation_range_computed_to_css(std::slice::from_ref(seg), AnimationRangeSide::End, font_size_px)
+            })
+            .collect()
+    };
+    zero_css_parser::values::serialize_trigger_range_shorthand(&start_segs, &end_segs, allow_auto)
+}
+
+fn trigger_range_computed_to_css(
+    segs: &[String],
+    side: AnimationRangeSide,
+    allow_auto: bool,
+    font_size_px: f64,
+) -> String {
+    if segs.is_empty() {
+        return if allow_auto {
+            "auto".to_string()
+        } else {
+            "normal".to_string()
+        };
+    }
+    if segs.len() == 1 && segs[0] == "auto" {
+        return "auto".to_string();
+    }
+    animation_range_computed_to_css(segs, side, font_size_px)
+}
+
 fn animation_range_computed_to_css(segs: &[String], side: AnimationRangeSide, font_size_px: f64) -> String {
     if segs.is_empty() {
         return "normal".to_string();
@@ -4975,7 +5133,35 @@ fn flex_basis_str(b: &FlexBasisValue, font_size_px: f64) -> String {
     match b {
         FlexBasisValue::Auto => "auto".to_string(),
         FlexBasisValue::Content => "content".to_string(),
-        FlexBasisValue::Length(lv) => length_to_css(lv, font_size_px),
+        FlexBasisValue::Length(lv) => {
+            // css-flexbox-1 §7.2：flex-basis 负值非法——literal 形 parse 期拒
+            //（flex_basis_length_is_valid `v >= 0`），calc 静态负值 parse 期
+            // 不可裁决 → computed 钳 0（Chromium oracle：WPT flex-basis-computed
+            // `calc(10px - 0.5em)` → `0px`、flex-computed `calc(-10em)` → `0px`
+            // 钉面）。% 形无解析基准不钳（负 % used 面在 layout 钳）。
+            // k38444 rebase 修复：37b6313fa（他流 perf 笔）曾塌缩本臂为裸
+            // length_to_css 丢 k38443 钳 0 面（census 既有 P 回归险），冲突解
+            // 保 k38443 语义全集。
+            let mut s = length_to_css(lv, font_size_px);
+            // R5508 裸 fit-content（apply 层 FitContent(100%) 别名存储，k203
+            // 镜像）gCS 回显裸关键字（css-sizing-3 §5.2；Chrome 同形——
+            // sizing_computed_with_slot 同款塌缩；真 `fit-content(100%)` 拼写
+            // 与裸关键字收敛同存储，回显同形）。
+            if s == "fit-content(100%)" {
+                s = "fit-content".to_string();
+            }
+            if s.starts_with('-') && s.ends_with("px") {
+                "0px".to_string()
+            } else {
+                s
+            }
+        }
+        // k38444（css-sizing-4 §funcdef-width-stretch）：stretch(<lp>) 函数式
+        // computed 保留函数壳、内参绝对化（resolve 阶段 calc/相对单位已 px 化
+        // ——WPT flex-basis-stretch-function `stretch(10px)` → `stretch(10px)`、
+        // `stretch(20%)` → `stretch(20%)`、`stretch(calc(10px + 0.5em))`
+        // font 20px → `stretch(20px)` 钉面）。
+        FlexBasisValue::StretchFn(lv) => format!("stretch({})", length_to_css(lv, font_size_px)),
     }
 }
 

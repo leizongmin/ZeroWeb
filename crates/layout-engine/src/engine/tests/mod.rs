@@ -1311,3 +1311,6 @@ mod rk521_flex_basis_content_pin;
 
 /// morning article：pre 内块级 code 长高后，后续兄弟须保留折叠 margin。
 mod morning_pre_grow_margin_tests;
+
+/// CSS Grid 1 §11.1 / CSS Box Alignment 3 §8.3：混合 calc gap 与多行定宽 inline-grid 钉测。
+mod grid_gutters_calc_tests;

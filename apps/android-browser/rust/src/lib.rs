@@ -750,7 +750,8 @@ pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeLatestPageFrame
 
 #[cfg(target_os = "android")]
 fn navigate_renderer(url: &str) -> Result<(), String> {
-    tracing::info!(url, "android navigate_renderer dispatch");    let epoch = ANDROID_NAVIGATION_EPOCH
+    tracing::info!(url, "android navigate_renderer dispatch");
+    let epoch = ANDROID_NAVIGATION_EPOCH
         .fetch_add(1, Ordering::Relaxed)
         .saturating_add(1);
     android_security()
@@ -1093,10 +1094,7 @@ fn encode_page_frame(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
 /// compositor `CompositorSetScroll` 同源状态)。页首（≤0）时宿主才允许下拉刷新。
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativePageScrollY(
-    _env: JNIEnv,
-    _class: JClass,
-) -> jfloat {
+pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativePageScrollY(_env: JNIEnv, _class: JClass) -> jfloat {
     facade::active_tab_slot()
         .ok()
         .flatten()

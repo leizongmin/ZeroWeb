@@ -506,8 +506,19 @@
             var fp = anim.finished;
             if (fp && typeof fp.catch === 'function') fp.catch(function () {});
           } catch (_eEtFp) {}
-          try { anim.cancel(); } catch (_eEtCancel) {}
-          try { anim.play(); } catch (_eEtReplay) {}
+          if (anim.playState === 'idle') {
+            try { anim.play(); } catch (_eEtReplayFirst) {}
+          } else {
+            try { anim.cancel(); } catch (_eEtCancel) {}
+            try { anim.currentTime = 0; } catch (_eEtReset) {}
+            try { anim.play(); } catch (_eEtReplay) {}
+            // 重新触发从下一帧起点开始：避免点击命令往返延迟使“刚复位”的进度反超首个采样。
+            try {
+              var _etTl = anim.timeline;
+              var _etNow = _etTl && _etTl.currentTime;
+              if (typeof _etNow === 'number' && isFinite(_etNow)) anim.startTime = _etNow + 100;
+            } catch (_eEtFuture) {}
+          }
         } else {
           try { anim.play(); } catch (_eEtPlay) {}
         }
@@ -590,6 +601,779 @@
     if (!_hasOwn(this, '_zwTlRanges')) throw _typeErr();
     return this._zwTlRanges.slice();
   });
+  function _zwCssTrigScrollSource(el) {
+    var p = el && (el.parentNode || el.parentElement);
+    for (var g = 0; p && g < 64; g++) {
+      try {
+        var cs = globalThis.getComputedStyle ? globalThis.getComputedStyle(p) : null;
+        var oy = cs ? String(cs.getPropertyValue('overflow-y') || cs.getPropertyValue('overflow') || '') : '';
+        if (oy === 'scroll' || oy === 'auto') return p;
+      } catch (_eTrigScr) {}
+      p = p.parentNode || p.parentElement;
+    }
+    return el;
+  }
+  function _zwCssTrigRefreshRange(range) {
+    if (!range || !range.zwSourceEl) return;
+    if (range.zwTriggerName) {
+      var curName = _zwCssTrigStyle(range.zwSourceEl, 'timeline-trigger-name');
+      if (!curName || curName === 'none' || !_zwCssTrigListContains(curName, range.zwTriggerName)) {
+        range.zwNoTrigger = true;
+        return;
+      }
+    }
+    var spec = _zwCssTrigStyle(range.zwSourceEl, 'timeline-trigger-source');
+    if (!spec || spec === 'none') { range.zwNoTrigger = true; return; }
+    if (spec === 'auto') {
+      range.zwNoTrigger = false;
+      range._zwCssSourceSpec = spec;
+      range.timeline = (globalThis.document && globalThis.document.timeline) || null;
+      return;
+    }
+    if (range._zwCssSourceSpec === spec && range.timeline && !range.zwNoTrigger) return;
+    if (/^view\(/i.test(spec) && globalThis.ViewTimeline) {
+      range.zwNoTrigger = false;
+      range._zwCssSourceSpec = spec;
+      range.timeline = new globalThis.ViewTimeline({ subject: range.zwSourceEl });
+    } else if (/^scroll\(/i.test(spec) && globalThis.ScrollTimeline) {
+      range.zwNoTrigger = false;
+      range._zwCssSourceSpec = spec;
+      range.timeline = new globalThis.ScrollTimeline({ source: _zwCssTrigScrollSource(range.zwSourceEl) });
+    } else if (/^--/.test(spec)) {
+      var namedSpec = _zwCssTrigFirstToken(spec, '');
+      var namedTl = _zwCssTrigResolveNamedTimeline(range.zwSourceEl, namedSpec);
+      if (namedTl) {
+        range.zwNoTrigger = false;
+        range._zwCssSourceSpec = spec;
+        range.timeline = namedTl;
+      }
+    }
+  }
+  function _ttrAlwaysTripped(range) {
+    if (range && range.zwNoTrigger) return false;
+    if (!range || !range.timeline) return true;
+    var tl = range.timeline;
+    if (globalThis.document && tl === globalThis.document.timeline) return true;
+    return !(typeof globalThis.__zwScrollAnimIsTimeline === 'function' && globalThis.__zwScrollAnimIsTimeline(tl));
+  }
+  function _ttrRangeTripped(range) {
+    _zwCssTrigRefreshRange(range);
+    if (range && range.zwNoTrigger) return false;
+    if (_ttrAlwaysTripped(range)) return true;
+    var tl = range.timeline;
+    var geom = globalThis.__zwScrollKfGeom;
+    if (!geom || typeof geom.viewLayout !== 'function' || typeof geom.parseRange !== 'function'
+        || typeof geom.animRange !== 'function') return false;
+    var isView = !!(globalThis.ViewTimeline && tl instanceof globalThis.ViewTimeline);
+    var lay = null;
+    if (isView) {
+      try { lay = geom.viewLayout(tl); } catch (_eTtrL) { lay = null; }
+      if (!lay) return false;
+    }
+    var curObj = null;
+    try { curObj = tl.currentTime; } catch (_eTtrC) { curObj = null; }
+    if (curObj === null || curObj === undefined) return false;
+    var cur = (typeof curObj === 'object' && curObj.value !== undefined) ? Number(curObj.value) : Number(curObj);
+    if (!isFinite(cur)) return false;
+    var _trigVp = lay ? lay.viewport : 0;
+    try {
+      var ps = geom.parseRange(range.activationRangeStart || 'normal', _trigVp);
+      var pe = geom.parseRange(range.activationRangeEnd || 'normal', _trigVp);
+      var coords = geom.animRange({ _timeline: tl, _zwRangeStart: ps, _zwRangeEnd: pe });
+      var lo = Math.min(coords.start, coords.end);
+      var hi = Math.max(coords.start, coords.end);
+      // 激活区间闭区间判定：滚动时间线初始 0% 位于 normal 范围 [0,100] 时应立即触发。
+      return cur >= lo - 1e-9 && cur <= hi + 1e-9;
+    } catch (_eTtrR) { return false; }
+  }
+  function _zwCssTrigForceStyleRead(el) {
+    if (!el) return;
+    if (el.__zwTrigForceGcsPending) return;
+    el.__zwTrigForceGcsPending = true;
+    var run = function () {
+      try {
+        el.__zwTrigForceGcsPending = false;
+        if (el.parentNode && globalThis.getComputedStyle) {
+          globalThis.getComputedStyle(el).getPropertyValue('transform');
+        }
+      } catch (_eTrigForceGcs) {
+        try { el.__zwTrigForceGcsPending = false; } catch (_eTrigForceGcs2) {}
+      }
+    };
+    if (typeof queueMicrotask === 'function') queueMicrotask(run);
+    else if (typeof Promise === 'function') Promise.resolve().then(run);
+    else run();
+  }
+  function _zwCssTrigSyncEnginePlay(el, wantPaused) {
+    if (!el) return;
+    try {
+      var st = el.style;
+      if (!st) return;
+      var cur = st.getPropertyValue ? String(st.getPropertyValue('animation-play-state') || '') : '';
+      var meta = el.__zwTrigInlinePs || null;
+      var changed = false;
+      if (!wantPaused) {
+        if (meta && meta.owned) {
+          if (cur === meta.value) {
+            if (meta.prev) { st.setProperty('animation-play-state', meta.prev); changed = true; }
+            else if (st.removeProperty) { st.removeProperty('animation-play-state'); changed = true; }
+            else { st.animationPlayState = ''; changed = true; }
+          }
+          el.__zwTrigInlinePs = null;
+        }
+        if (changed) _zwCssTrigForceStyleRead(el);
+        return;
+      }
+      if (meta && meta.owned) {
+        if (cur !== meta.value) meta.owned = false;
+        else return;
+      }
+      if (cur === 'paused') return;
+      var prev = cur;
+      el.__zwTrigInlinePs = { owned: true, value: 'paused', prev: prev };
+      if (st.setProperty) st.setProperty('animation-play-state', 'paused');
+      else st.animationPlayState = 'paused';
+      _zwCssTrigForceStyleRead(el);
+    } catch (_eTrigSyncEng) {}
+  }
+  function _ttrUpdate(trigger) {
+    var entries = trigger._zwTlEntries || [];
+    for (var i = 0; i < entries.length; i++) {
+      var e = entries[i];
+      if (!e || !e.animation || typeof e.animation.play !== 'function') continue;
+      if (e.animation.playState === 'idle') {
+        entries.splice(i, 1);
+        i--;
+        if (e.animation._zwTlOwner === trigger) e.animation._zwTlOwner = null;
+        var ai = trigger._zwTlAnims ? trigger._zwTlAnims.indexOf(e.animation) : -1;
+        if (ai >= 0) trigger._zwTlAnims.splice(ai, 1);
+        continue;
+      }
+      var tripped = _ttrRangeTripped(e.range);
+      if (tripped !== e.tripped) {
+        e.tripped = tripped;
+        try {
+          if (tripped) {
+            var _fwdBeh = String(e.forwardBehavior || '');
+            if (!(e.animation.playState === 'finished' && _fwdBeh.indexOf('replay') < 0 && _fwdBeh.indexOf('repeat') < 0)) {
+              e.zwFinishSettled = false;
+              e.animation.play();
+              _zwCssTrigSyncEnginePlay(e.animation.__zwTrigEl, false);
+            }
+          } else if (!(e.range && e.range.zwNoTrigger) && String(e.backwardBehavior || '').indexOf('reset') >= 0) {
+            try {
+              e.animation.pause();
+              e.animation.currentTime = 0;
+              _zwCssTrigSyncEnginePlay(e.animation.__zwTrigEl, true);
+            } catch (_eTtrRst) {}
+          } else if (!(e.range && e.range.zwNoTrigger) && String(e.backwardBehavior || '').indexOf('pause') >= 0) {
+            try {
+              if (e.animation.playState !== 'finished') {
+                e.animation.pause();
+                _zwCssTrigSyncEnginePlay(e.animation.__zwTrigEl, true);
+              }
+            } catch (_eTtrPause) {}
+          } else if (!(e.range && e.range.zwNoTrigger) && String(e.backwardBehavior || '').indexOf('backwards') >= 0) {
+            e.animation.playbackRate = -1;
+            e.animation.play();
+            _zwCssTrigSyncEnginePlay(e.animation.__zwTrigEl, false);
+          }
+        } catch (_eTtrP) {}
+      }
+      try {
+        var _trigDone = e.animation.playState === 'finished';
+        if (!_trigDone) {
+          var _trigCt = Number(e.animation.currentTime);
+          var _trigEff = e.animation.effect;
+          var _trigCtTiming = _trigEff && _trigEff.getComputedTiming ? _trigEff.getComputedTiming() : null;
+          var _trigEnd = _trigCtTiming ? Number(_trigCtTiming.endTime) : NaN;
+          if (isFinite(_trigCt) && isFinite(_trigEnd) && _trigEnd > 0 && _trigCt >= _trigEnd - 0.01) _trigDone = true;
+        }
+        if (!e.zwFinishSettled && _trigDone) {
+          e.zwFinishSettled = true;
+          e.animation.finish();
+        }
+      } catch (_eTtrFin) {}
+    }
+  }
+  var _zwTtrActive = [];
+  var _zwTtrTimer = null;
+  function _zwTtrUpdateAll() {
+    var list = _zwTtrActive.slice();
+    for (var i = 0; i < list.length; i++) {
+      var trig = list[i];
+      if (!trig) continue;
+      try { _ttrUpdate(trig); } catch (_eTtrAll) {}
+      if (!(trig._zwTlEntries && trig._zwTlEntries.length)) {
+        var idx = _zwTtrActive.indexOf(trig);
+        if (idx >= 0) _zwTtrActive.splice(idx, 1);
+      }
+    }
+  }
+  function _zwTtrPump() {
+    if (_zwTtrTimer != null || !_zwTtrActive.length) return;
+    if (typeof globalThis.setTimeout !== 'function') return;
+    _zwTtrTimer = globalThis.setTimeout(function () {
+      _zwTtrTimer = null;
+      _zwTtrUpdateAll();
+      if (_zwTtrActive.length) _zwTtrPump();
+    }, 16);
+  }
+  function _zwTtrUnregister(trigger) {
+    if (!trigger) return;
+    var pos = _zwTtrActive.indexOf(trigger);
+    if (pos >= 0) _zwTtrActive.splice(pos, 1);
+    trigger._zwTlScheduled = false;
+  }
+  function _ttrSchedule(trigger) {
+    if (trigger._zwTlScheduled) return;
+    trigger._zwTlScheduled = true;
+    if (_zwTtrActive.indexOf(trigger) < 0) _zwTtrActive.push(trigger);
+    _zwTtrPump();
+  }
+  _defMethod(TTlProto, 'addAnimation', 2, function (animation, forwardBehavior, backwardBehavior) {
+    if (!_hasOwn(this, '_zwTlRanges')) throw _typeErr();
+    if (!animation || typeof animation.play !== 'function') throw _typeErr();
+    if (animation._zwTlOwner && animation._zwTlOwner !== this) {
+      throw new (globalThis.DOMException || DOMException || Error)('Animation is already attached to another trigger.', 'NotSupportedError');
+    }
+    animation._zwTlOwner = this;
+    if (!this._zwTlAnims) this._zwTlAnims = [];
+    if (!this._zwTlEntries) this._zwTlEntries = [];
+    this._zwTlAnims.push(animation);
+    var ranges = this._zwTlRanges || [];
+    var range = ranges.length ? ranges[0] : null;
+    var tripped = _ttrRangeTripped(range);
+    this._zwTlEntries.push({
+      animation: animation,
+      forwardBehavior: forwardBehavior,
+      backwardBehavior: backwardBehavior,
+      range: range,
+      tripped: tripped
+    });
+    try {
+      if (tripped || _ttrAlwaysTripped(range)) {
+        animation.play();
+      } else {
+        animation.pause();
+        animation.currentTime = 0;
+      }
+      if (range && (!_ttrAlwaysTripped(range) || range.zwSourceEl)) _ttrSchedule(this);
+    } catch (_eTTA) {}
+    return undefined;
+  });
+  _defMethod(TTlProto, 'getAnimations', 0, function () {
+    if (!_hasOwn(this, '_zwTlRanges')) throw _typeErr();
+    var list = this._zwTlAnims || [];
+    return list.filter(function (a) { return a && a.playState !== 'idle'; });
+  });
+
+  // ===== CSS animation-trigger / timeline-trigger runtime bridge =====
+  var _zwCssTrigBound = (typeof WeakSet === 'function') ? new WeakSet() : null;
+  var _zwCssTrigTargets = (typeof WeakMap === 'function') ? new WeakMap() : null;
+  var _zwCssTrigElInit = (typeof WeakSet === 'function') ? new WeakSet() : null;
+  var _zwCssTrigWatchList = [];
+  var _zwCssTrigWatchTimer = null;
+  function _zwCssTrigWatchPump() {
+    if (_zwCssTrigWatchTimer != null || !_zwCssTrigWatchList.length) return;
+    if (typeof globalThis.setTimeout !== 'function') return;
+    _zwCssTrigWatchTimer = globalThis.setTimeout(function () {
+      _zwCssTrigWatchTimer = null;
+      var list = _zwCssTrigWatchList.slice();
+      for (var wi = 0; wi < list.length; wi++) {
+        var w = list[wi];
+        if (!w) continue;
+        var src = null;
+        try { src = _zwCssTrigSourceFor(w.target, w.name); } catch (_eWatchSrc) {}
+        if (!src) continue;
+        var pos = _zwCssTrigWatchList.indexOf(w);
+        if (pos >= 0) _zwCssTrigWatchList.splice(pos, 1);
+        try { _zwCssTrigAttach(w.target, w.animations); } catch (_eWatchAtt) {}
+      }
+      if (_zwCssTrigWatchList.length) _zwCssTrigWatchPump();
+    }, 16);
+  }
+  function _zwCssTrigWatch(target, name, animations) {
+    for (var i = 0; i < _zwCssTrigWatchList.length; i++) {
+      if (_zwCssTrigWatchList[i].target === target) {
+        _zwCssTrigWatchList[i].name = name;
+        _zwCssTrigWatchList[i].animations = animations;
+        _zwCssTrigWatchPump();
+        return;
+      }
+    }
+    _zwCssTrigWatchList.push({ target: target, name: name, animations: animations });
+    _zwCssTrigWatchPump();
+  }
+  try {
+    var _zwTrigEvtDoc = globalThis.document;
+    if (_zwTrigEvtDoc && typeof _zwTrigEvtDoc.addEventListener === 'function') {
+      var _zwTrigEvtUpdate = function () {
+        try { _zwTtrUpdateAll(); } catch (_eTrigEvUpd) {}
+        try { _zwCssTrigWatchTrigger(); } catch (_eTrigEvW) {}
+      };
+      _zwTrigEvtDoc.addEventListener('scroll', _zwTrigEvtUpdate, true);
+      _zwTrigEvtDoc.addEventListener('scrollend', _zwTrigEvtUpdate, true);
+      if (globalThis.addEventListener) {
+        globalThis.addEventListener('scroll', _zwTrigEvtUpdate, true);
+        globalThis.addEventListener('resize', _zwTrigEvtUpdate, true);
+      }
+    }
+  } catch (_eTrigEvtInit) {}
+  function _zwCssTrigWatchTrigger() {
+    if (!_zwCssTrigWatchList.length) return;
+    var list = _zwCssTrigWatchList.slice();
+    for (var i = 0; i < list.length; i++) {
+      var w = list[i];
+      if (!w) continue;
+      var src = null;
+      try { src = _zwCssTrigSourceFor(w.target, w.name); } catch (_eWTSrc) {}
+      if (!src) continue;
+      var pos = _zwCssTrigWatchList.indexOf(w);
+      if (pos >= 0) _zwCssTrigWatchList.splice(pos, 1);
+      try { _zwCssTrigAttach(w.target, w.animations); } catch (_eWTAtt) {}
+    }
+  }
+  function _zwCssTrigDeactivate(target) {
+    if (!_zwCssTrigTargets || !target) return;
+    var old = _zwCssTrigTargets.get(target);
+    if (!old) return;
+    var list = old.triggers || old;
+    for (var ti = 0; ti < list.length; ti++) {
+      try {
+        var ents = list[ti]._zwTlEntries || [];
+        for (var ei = 0; ei < ents.length; ei++) {
+          if (ents[ei] && ents[ei].animation && ents[ei].animation._zwTlOwner === list[ti]) {
+            ents[ei].animation._zwTlOwner = null;
+          }
+        }
+        list[ti]._zwTlEntries = [];
+        list[ti]._zwTlAnims = [];
+        try { _zwTtrUnregister(list[ti]); } catch (_eCssDeactU) {}
+      } catch (_eCssDeact) {}
+    }
+    try { _zwCssTrigTargets.delete(target); } catch (_eCssDel) {}
+  }
+  function _zwCssTrigSeen(a) {
+    if (!a) return true;
+    if (_zwCssTrigBound) { if (_zwCssTrigBound.has(a)) return true; _zwCssTrigBound.add(a); return false; }
+    if (a.__zwCssTriggerBound) return true;
+    try { a.__zwCssTriggerBound = true; } catch (_eCssTrigMk) {}
+    return false;
+  }
+  function _zwCssTrigStyle(el, prop) {
+    try {
+      var cs = globalThis.getComputedStyle ? globalThis.getComputedStyle(el) : null;
+      return cs ? String(cs.getPropertyValue(prop) || '').trim() : '';
+    } catch (_eCssTrigStyle) { return ''; }
+  }
+  function _zwCssTrigListContains(text, name) {
+    if (!text || text === 'none') return false;
+    var parts = text.split(',');
+    for (var i = 0; i < parts.length; i++) {
+      if (parts[i].trim() === name) return true;
+    }
+    return false;
+  }
+  function _zwCssTrigInside(root, node) {
+    if (!root || !node) return false;
+    var p = node;
+    for (var guard = 0; p && guard < 2048; guard++) {
+      if (p === root) return true;
+      p = p.parentNode || p.parentElement || null;
+      if (p && p.nodeType !== 1 && p.nodeType !== 9 && p.nodeType !== 11) break;
+    }
+    return false;
+  }
+  function _zwCssTrigScopeApplies(el, name) {
+    var sc = _zwCssTrigStyle(el, 'trigger-scope');
+    if (!sc || sc === 'none') return false;
+    if (sc === 'all') return true;
+    return _zwCssTrigListContains(sc, name);
+  }
+  function _zwCssTrigScopeOk(target, source, name, all) {
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (!_zwCssTrigScopeApplies(el, name)) continue;
+      var ti = _zwCssTrigInside(el, target);
+      var si = _zwCssTrigInside(el, source);
+      if (ti !== si) return false;
+    }
+    return true;
+  }
+  function _zwCssTrigAllElements(doc) {
+    if (!doc) return [];
+    try {
+      if (typeof doc.getElementsByTagName === 'function') {
+        var live = doc.getElementsByTagName('*');
+        if (live && typeof live.length === 'number') {
+          var arr = [];
+          for (var li = 0; li < live.length; li++) { if (live[li]) arr.push(live[li]); }
+          return arr;
+        }
+      }
+    } catch (_eTrigTagAll) {}
+    var out = [];
+    var root = null;
+    try { root = doc.documentElement || doc.firstElementChild; } catch (_eTrigAllRoot) { root = null; }
+    if (!root) return out;
+    var stack = [root];
+    var guard = 0;
+    while (stack.length && guard++ < 4096) {
+      var n = stack.pop();
+      if (!n || n.nodeType !== 1) continue;
+      out.push(n);
+      var kids = [];
+      var c = null;
+      try { c = n.firstElementChild; } catch (_eTrigAllC) { c = null; }
+      while (c) {
+        kids.push(c);
+        try { c = c.nextElementSibling; } catch (_eTrigAllNx) { c = null; }
+      }
+      for (var i = kids.length - 1; i >= 0; i--) stack.push(kids[i]);
+    }
+    return out;
+  }
+  function _zwCssTrigInlineDecl(el, prop) {
+    try {
+      var st = el && el.style;
+      if (!st) return '';
+      var v = st.getPropertyValue ? st.getPropertyValue(prop) : '';
+      if (!v) {
+        var camel = prop.replace(/-([a-z])/g, function (_m, c) { return c.toUpperCase(); });
+        if (st[camel] != null) v = st[camel];
+      }
+      return String(v == null ? '' : v).trim();
+    } catch (_eTrigInl) { return ''; }
+  }
+  function _zwCssTrigRuleDecl(el, prop) {
+    var out = '';
+    try {
+      var sheets = globalThis.document && globalThis.document.styleSheets || [];
+      for (var si = 0; si < sheets.length; si++) {
+        var rules = null;
+        try { rules = sheets[si].cssRules || []; } catch (_eTrigRl) { rules = []; }
+        for (var ri = 0; ri < rules.length; ri++) {
+          var ru = rules[ri];
+          if (!ru || !ru.selectorText || !ru.style) continue;
+          var hit = false;
+          try { hit = !!(el.matches && el.matches(ru.selectorText)); } catch (_eTrigMt) { hit = false; }
+          if (!hit) continue;
+          var v = ru.style.getPropertyValue ? ru.style.getPropertyValue(prop) : '';
+          if (!v) {
+            var camel = prop.replace(/-([a-z])/g, function (_m, c) { return c.toUpperCase(); });
+            if (ru.style[camel] != null) v = ru.style[camel];
+          }
+          if (v != null && String(v).trim() !== '') out = String(v).trim();
+        }
+      }
+    } catch (_eTrigRd) {}
+    return out;
+  }
+  function _zwCssTrigDecl(el, prop) {
+    var inl = _zwCssTrigInlineDecl(el, prop);
+    if (inl) return inl;
+    return _zwCssTrigRuleDecl(el, prop);
+  }
+  function _zwCssTrigNamesFromText(v) {
+    var out = [];
+    if (!v) return out;
+    var parts = String(v).split(',');
+    for (var i = 0; i < parts.length; i++) {
+      var toks = parts[i].trim().split(/\s+/);
+      for (var j = 0; j < toks.length; j++) {
+        if (/^--[A-Za-z0-9_-]+$/.test(toks[j])) out.push(toks[j]);
+      }
+    }
+    return out;
+  }
+  function _zwCssTrigAxisFromText(v) {
+    if (!v) return '';
+    var parts = String(v).split(',');
+    var toks = parts[0].trim().split(/\s+/);
+    for (var i = 0; i < toks.length; i++) {
+      var t = toks[i].toLowerCase();
+      if (t === 'x' || t === 'y' || t === 'block' || t === 'inline') return t;
+    }
+    return '';
+  }
+  function _zwCssTrigTimelineDeclFor(el, name) {
+    var slName = _zwCssTrigInlineDecl(el, 'scroll-timeline-name');
+    var slShort = _zwCssTrigInlineDecl(el, 'scroll-timeline');
+    var slNames = [];
+    if (slName || slShort) slNames = _zwCssTrigNamesFromText(slName || slShort);
+    else {
+      slName = _zwCssTrigRuleDecl(el, 'scroll-timeline-name');
+      slShort = _zwCssTrigRuleDecl(el, 'scroll-timeline');
+      slNames = _zwCssTrigNamesFromText(slName || slShort);
+    }
+    if (slNames.indexOf(name) >= 0) {
+      var slAxis = _zwCssTrigInlineDecl(el, 'scroll-timeline-axis') || _zwCssTrigRuleDecl(el, 'scroll-timeline-axis');
+      if (!slAxis) slAxis = _zwCssTrigAxisFromText(slShort || _zwCssTrigInlineDecl(el, 'scroll-timeline')) || _zwCssTrigAxisFromText(slShort);
+      return { kind: 'scroll', axis: slAxis || '' };
+    }
+    var vtName = _zwCssTrigInlineDecl(el, 'view-timeline-name');
+    var vtShort = _zwCssTrigInlineDecl(el, 'view-timeline');
+    var vtNames = [];
+    if (vtName || vtShort) vtNames = _zwCssTrigNamesFromText(vtName || vtShort);
+    else {
+      vtName = _zwCssTrigRuleDecl(el, 'view-timeline-name');
+      vtShort = _zwCssTrigRuleDecl(el, 'view-timeline');
+      vtNames = _zwCssTrigNamesFromText(vtName || vtShort);
+    }
+    if (vtNames.indexOf(name) >= 0) return { kind: 'view', axis: '' };
+    return null;
+  }
+  function _zwCssTrigScopeAllows(declEl, sourceEl, name) {
+    var p = declEl;
+    for (var guard = 0; p && guard < 2048; guard++) {
+      var sc = '';
+      try { sc = _zwCssTrigDecl(p, 'timeline-scope'); } catch (_eTrigScp) { sc = ''; }
+      if (sc && sc !== 'none') {
+        var names = _zwCssTrigNamesFromText(sc);
+        if (names.indexOf(name) >= 0 || /\ball\b/.test(sc)) {
+          return _zwCssTrigInside(p, sourceEl);
+        }
+      }
+      p = p.parentNode || p.parentElement || null;
+    }
+    return true;
+  }
+  function _zwCssTrigMakeNamedTimeline(declEl, style, name) {
+    try {
+      if (style && style.kind === 'view') {
+        if (!globalThis.ViewTimeline) return null;
+        return new globalThis.ViewTimeline({ subject: declEl });
+      }
+      if (!globalThis.ScrollTimeline) return null;
+      var opts = { source: declEl };
+      if (style && style.axis) opts.axis = style.axis;
+      return new globalThis.ScrollTimeline(opts);
+    } catch (_eTrigMkN) { return null; }
+  }
+  function _zwCssTrigResolveNamedTimeline(sourceEl, name) {
+    if (!sourceEl || !/^--/.test(name)) return null;
+    var doc = sourceEl.ownerDocument || globalThis.document;
+    if (!doc) return null;
+    var p = sourceEl;
+    for (var guard = 0; p && guard < 2048; guard++) {
+      var style = _zwCssTrigTimelineDeclFor(p, name);
+      if (style && _zwCssTrigScopeAllows(p, sourceEl, name)) return _zwCssTrigMakeNamedTimeline(p, style, name);
+      p = p.parentNode || p.parentElement || null;
+      if (p && p.nodeType !== 1 && p.nodeType !== 9 && p.nodeType !== 11) break;
+    }
+    var all = _zwCssTrigAllElements(doc);
+    if (!all || !all.length) return null;
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (!el) continue;
+      var st = _zwCssTrigTimelineDeclFor(el, name);
+      if (!st) continue;
+      if (!_zwCssTrigScopeAllows(el, sourceEl, name)) continue;
+      return _zwCssTrigMakeNamedTimeline(el, st, name);
+    }
+    return null;
+  }
+  function _zwCssTrigFirstToken(text, fallback) {
+    if (!text) return fallback;
+    var first = String(text).split(',')[0].trim();
+    return first || fallback;
+  }
+  function _zwCssTrigSourceFor(target, name) {
+    var doc = target && (target.ownerDocument || globalThis.document);
+    if (!doc) return null;
+    var all = _zwCssTrigAllElements(doc);
+    if (!all || !all.length) return null;
+    var matches = [];
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (!el) continue;
+      var nm = _zwCssTrigStyle(el, 'timeline-trigger-name');
+      if (!nm || nm === 'none' || !_zwCssTrigListContains(nm, name)) continue;
+      var srcSpec = _zwCssTrigStyle(el, 'timeline-trigger-source');
+      if (!srcSpec) continue;
+      matches.push(el);
+    }
+    var candidates = [];
+    for (var j = 0; j < matches.length; j++) {
+      if (_zwCssTrigScopeOk(target, matches[j], name, all)) candidates.push(matches[j]);
+    }
+    if (!candidates.length) return null;
+    var p = target.parentNode || null;
+    for (var guard = 0; p && guard < 2048; guard++) {
+      if (candidates.indexOf(p) >= 0) return p;
+      p = p.parentNode || null;
+    }
+    return candidates[candidates.length - 1];
+  }
+  function _zwCssTrigAttach(target, animations) {
+    if (_zwCssTrigElInit && target) { try { _zwCssTrigElInit.add(target); } catch (_eTrigInitAdd) {} }
+    if (!animations || !animations.length) return;
+    var at = _zwCssTrigStyle(target, 'animation-trigger');
+    if (!at || at === 'none') { _zwCssTrigDeactivate(target); return; }
+    var spec = at.split(',')[0].trim();
+    var toks = spec.split(/\s+/);
+    if (!toks.length || !/^--/.test(toks[0])) { _zwCssTrigDeactivate(target); return; }
+    var name = toks[0];
+    var source = _zwCssTrigSourceFor(target, name);
+    if (!source) {
+      _zwCssTrigDeactivate(target);
+      for (var na = 0; na < animations.length; na++) {
+        try {
+          if (animations[na] && animations[na].play) {
+            animations[na].pause();
+            animations[na].currentTime = 0;
+          }
+        } catch (_eCssNoSource) {}
+      }
+      _zwCssTrigWatch(target, name, animations);
+      return;
+    }
+    var srcSpec = _zwCssTrigStyle(source, 'timeline-trigger-source');
+    var tl = null;
+    try {
+      if (srcSpec === 'none') {
+        tl = null;
+      } else if (srcSpec === 'auto') {
+        tl = (globalThis.document && globalThis.document.timeline) || null;
+      } else if (/^view\(/i.test(srcSpec)) {
+        if (globalThis.ViewTimeline) tl = new globalThis.ViewTimeline({ subject: source });
+      } else if (/^scroll\(/i.test(srcSpec)) {
+        if (globalThis.ScrollTimeline) tl = new globalThis.ScrollTimeline({ source: _zwCssTrigScrollSource(source) });
+      } else {
+        var namedToken = _zwCssTrigFirstToken(srcSpec, '');
+        tl = _zwCssTrigResolveNamedTimeline(source, namedToken);
+      }
+    } catch (_eCssTl) { tl = null; }
+    if (!tl && srcSpec !== 'none') {
+      _zwCssTrigDeactivate(target);
+      for (var uti = 0; uti < animations.length; uti++) {
+        try {
+          if (animations[uti] && animations[uti].play) {
+            animations[uti].__zwTrigEl = target;
+            animations[uti].pause();
+            animations[uti].currentTime = 0;
+          }
+        } catch (_eCssUnres) {}
+      }
+      _zwCssTrigSyncEnginePlay(target, true);
+      _zwCssTrigWatch(target, name, animations);
+      return;
+    }
+    var actStart = _zwCssTrigFirstToken(_zwCssTrigStyle(source, 'timeline-trigger-activation-range-start'), 'normal');
+    var actEnd = _zwCssTrigFirstToken(_zwCssTrigStyle(source, 'timeline-trigger-activation-range-end'), 'normal');
+    var prevBind = _zwCssTrigTargets ? _zwCssTrigTargets.get(target) : null;
+    var wasTripped = !!(prevBind && prevBind.name === name && prevBind.tripped);
+    var nowTripped = _ttrRangeTripped({
+      timeline: tl,
+      activationRangeStart: actStart,
+      activationRangeEnd: actEnd
+    });
+    _zwCssTrigDeactivate(target);
+    var newTriggers = [];
+    for (var i = 0; i < animations.length; i++) {
+      var anim = animations[i];
+      if (!anim) continue;
+      try {
+        // CSSAnimation 槽时钟按秒换算而 shim perf 时钟为 ms；触发控制链保持真实 1x。
+        if (Math.abs(Number(anim.playbackRate) - 0.001) > 1e-9) anim.playbackRate = 0.001;
+      } catch (_eCssTrigRate) {}
+      var prePaused = false;
+      try { prePaused = anim.playState === 'paused'; } catch (_eCssPre) {}
+      try {
+        var rangeObj = {
+          timeline: tl,
+          activationRangeStart: actStart,
+          activationRangeEnd: actEnd
+        };
+        rangeObj.zwSourceEl = source;
+        rangeObj.zwTriggerName = name;
+        rangeObj._zwCssSourceSpec = srcSpec;
+        if (srcSpec === 'none' || srcSpec === 'auto') {
+          rangeObj.zwNoTrigger = (srcSpec === 'none');
+        }
+        anim.__zwTrigEl = target;
+        var trig = new TimelineTrigger([rangeObj]);
+        if (trig._zwTlRanges && trig._zwTlRanges[0]) {
+          trig._zwTlRanges[0].zwSourceEl = rangeObj.zwSourceEl;
+          trig._zwTlRanges[0].zwTriggerName = rangeObj.zwTriggerName;
+          trig._zwTlRanges[0]._zwCssSourceSpec = rangeObj._zwCssSourceSpec;
+          trig._zwTlRanges[0].zwNoTrigger = !!rangeObj.zwNoTrigger;
+        }
+        trig.addAnimation(anim, toks[1] || 'play-forwards', toks[2] || '');
+        if (nowTripped && wasTripped && prePaused) {
+          try { anim.pause(); anim.currentTime = 0; } catch (_eCssHold) {}
+        }
+        try {
+          var psNow = anim.playState;
+          _zwCssTrigSyncEnginePlay(target, psNow === 'paused' || psNow === 'idle');
+        } catch (_eCssSyncAfter) {}
+        newTriggers.push(trig);
+      } catch (_eCssAttach) {}
+    }
+    if (_zwCssTrigTargets && newTriggers.length) {
+      try {
+        _zwCssTrigTargets.set(target, {
+          source: source,
+          name: name,
+          actStart: actStart,
+          actEnd: actEnd,
+          tripped: nowTripped,
+          triggers: newTriggers
+        });
+      } catch (_eCssStore) {}
+    }
+  }
+  function _zwCssTrigApply(target, animations) {
+    try { _zwCssTrigAttach(target, animations); } catch (_eCssTrigApply) {}
+    return animations;
+  }
+  // 借页面 rAF 帧边界驱动触发器对动态样式/源的响应（不额外消耗 rAF 预算）。
+  (function () {
+    var origRaf = globalThis.requestAnimationFrame;
+    if (typeof origRaf !== 'function' || origRaf.__zwTrigWrapped) return;
+    var wrappedRaf = function (cb) {
+      if (typeof cb !== 'function') return origRaf.apply(globalThis, arguments);
+      var args = Array.prototype.slice.call(arguments);
+      args[0] = function () {
+        try { _zwTtrUpdateAll(); } catch (_eTrigFrameU) {}
+        try { _zwCssTrigWatchTrigger(); } catch (_eTrigFrameW) {}
+        return cb.apply(this, arguments);
+      };
+      return origRaf.apply(globalThis, args);
+    };
+    wrappedRaf.__zwTrigWrapped = true;
+    globalThis.requestAnimationFrame = wrappedRaf;
+    try {
+      if (globalThis.webkitRequestAnimationFrame === origRaf) globalThis.webkitRequestAnimationFrame = wrappedRaf;
+      if (globalThis.mozRequestAnimationFrame === origRaf) globalThis.mozRequestAnimationFrame = wrappedRaf;
+    } catch (_eTrigFrameAlias) {}
+  })();
+  globalThis.__zwCssTriggerApply = _zwCssTrigApply;
+  // animation-trigger CSS 动画由 JS 触发器状态机驱动；抑制引擎原生 AnimationClock 的重复事件，
+  // 并在首个引擎事件到达时补建 CSSAnimation 槽与触发器绑定（无需脚本先调 getAnimations）。
+  var _zwCssTrigEngineOrig = globalThis.__zw_anim_engine_fired;
+  if (typeof _zwCssTrigEngineOrig === 'function') {
+    globalThis.__zw_anim_engine_fired = function (sel, type, name, elOpt) {
+      try {
+        var elE = (elOpt && typeof elOpt === 'object') ? elOpt : null;
+        if (!elE && typeof globalThis.document !== 'undefined' && globalThis.document.querySelector) {
+          try { elE = globalThis.document.querySelector(String(sel)); } catch (_eTrigEngQ) { elE = null; }
+        }
+        if (elE) {
+          var atE = _zwCssTrigStyle(elE, 'animation-trigger');
+          if (atE && atE !== 'none') {
+            if (!_zwCssTrigElInit || !_zwCssTrigElInit.has(elE)) {
+              if (_zwCssTrigElInit) { try { _zwCssTrigElInit.add(elE); } catch (_eTrigEngInit) {} }
+              try { if (typeof elE.getAnimations === 'function') elE.getAnimations(); } catch (_eTrigEngGa) {}
+            }
+            return true;
+          }
+        }
+      } catch (_eTrigEngHook) {}
+      return _zwCssTrigEngineOrig.apply(this, arguments);
+    };
+  }
 
   // ===== Document / ShadowRoot / Element =====
   if (DocumentCtor && DocumentCtor.prototype) {
@@ -630,7 +1414,9 @@
           value: _defMeta(function () {
             if (!this || typeof this !== 'object' || this === ElementCtor.prototype ||
                 (!(this instanceof ElementCtor) && this.nodeType !== 1)) throw _typeErr();
-            return orig.apply(this, arguments);
+            var res = orig.apply(this, arguments);
+            if (m === 'getAnimations') return _zwCssTrigApply(this, res);
+            return res;
           }, m, m === 'animate' ? 1 : 0),
           writable: true, enumerable: true, configurable: true
         });
