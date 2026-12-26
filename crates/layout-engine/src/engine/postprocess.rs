@@ -4747,42 +4747,39 @@ pub(super) fn restretch_abspos_flex_replaced_items(
     }
 }
 
-/// R1411：column-flex **非 stretch** 替换 item 的 main（height）修正。
+/// R4224（css-sizing-4 #stretch-fit-sizing）：flex 替换 item 显式 `stretch` cross 的
+/// main 传递——column + width:stretch / row + height:stretch 的 item，cross = 容器
+/// content cross（margin 后），main = cross_content × 固有比（flexbox-auto-minimum-001/002
+/// 与 flexbox-flex-base-size-001/002：canvas 100×100 属性 + cross:stretch 应 200×200，
+/// taffy 下 converter stretch→auto（R4086）塌 0×0）。
 ///
-/// **根因**：taffy 对 column flex 替换 item 的 main-size aspect-ratio 推导用 flex-line cross
-/// （容器宽）而非 item 自身 cross，且替换 item 经 `new_leaf_with_context`（measure 节点）使
-/// post-hoc taffy style 覆盖无效（measure 返回 0×0，taffy 用 available_space → 容器宽/ratio）。
-/// 结果 item.height = 容器宽 / ratio 而非 item.width / ratio。驱动案
-/// `flex-aspect-ratio-img-column-007`：`.flex{width:200;flex-direction:column;align-items:flex-start}`
-/// 内 `<img>`(20×50, min-width:20%=40) 应 40×100（cross=40, main=40/(20/50)=100），taffy 给
-/// 200/0.4=500（5× 过高）。
-///
-/// **本 pass**（LayoutBox 层 postprocess，绕过 taffy）：对 column/column-reverse flex 容器中
-/// **非 stretch**（item 有效 align-self/align-items 非 Stretch/Auto）的替换 item，按 item 自身
-/// 已解析 cross（width）× 固有 (ih/iw) 修正 main（height）。kill-switch `ZW_FLEX_COL_ASPECT_MAIN`。
-pub(super) fn fix_column_flex_nonstretch_replaced_main(
+/// **历史**：本 pass 原 R1411 非 stretch 臂（auto cross item 按 laid cross × 固有比修
+/// main）已移除——k38448 起 css-flexbox §9.4/§10.4 的 flexed/非 flexed main 解析由
+/// sizing.rs taffy 重跑臂（`ZW_FLEX_CROSS_TRANSFER`）承载，LayoutBox 层按 laid cross
+/// 反推 flexed main 与 §9.4 相悖（image-as-flexitem-size-006 img9/12/14）、htb 轴向
+/// 假设对竖排 item 反向覆写（002v img13），A/B 实证移除后 252P/0F。kill-switch
+/// `ZW_FLEX_COL_ASPECT_MAIN`（现仅辖 R4224 臂）。
+pub(super) fn transfer_flex_replaced_cross_stretch_main(
     box_node: &mut LayoutBox,
     styles: &HashMap<NodeId, ComputedStyle>,
     img_sizes: &HashMap<NodeId, (f32, f32)>,
-    img_no_ratio: &HashMap<NodeId, (Option<f32>, Option<f32>)>,
 ) {
     let enabled = PostprocessEnvFlag::new(postprocess_env_snapshot_enabled(), || {
         std::env::var("ZW_FLEX_COL_ASPECT_MAIN").as_deref() != Ok("0")
     });
-    fix_column_flex_nonstretch_replaced_main_inner(box_node, styles, img_sizes, img_no_ratio, enabled);
+    transfer_flex_replaced_cross_stretch_main_inner(box_node, styles, img_sizes, enabled);
 }
 
-fn fix_column_flex_nonstretch_replaced_main_inner(
+fn transfer_flex_replaced_cross_stretch_main_inner(
     box_node: &mut LayoutBox,
     styles: &HashMap<NodeId, ComputedStyle>,
     img_sizes: &HashMap<NodeId, (f32, f32)>,
-    img_no_ratio: &HashMap<NodeId, (Option<f32>, Option<f32>)>,
     enabled: PostprocessEnvFlag,
 ) {
     use zero_style_system::WritingModeValue;
 
     for child in box_node.children.iter_mut() {
-        fix_column_flex_nonstretch_replaced_main_inner(child, styles, img_sizes, img_no_ratio, enabled);
+        transfer_flex_replaced_cross_stretch_main_inner(child, styles, img_sizes, enabled);
     }
 
     if !enabled.value(|| std::env::var("ZW_FLEX_COL_ASPECT_MAIN").as_deref() != Ok("0")) {
@@ -4799,8 +4796,8 @@ fn fix_column_flex_nonstretch_replaced_main_inner(
         return;
     }
     // column/column-reverse：main = height，cross = width；row/row-reverse：main = width，
-    // cross = height（row 非 stretch 替换 item main 由 restretch_abspos_flex 处理，此处仅
-    // 接 cross-stretch 臂）。
+    // cross = height（本 pass 仅接 cross:stretch 声明臂；非 stretch item 的 main 解析
+    // 归 sizing.rs k38448 重跑臂）。
     let is_column = matches!(
         style.flex_direction,
         FlexDirectionValue::Column | FlexDirectionValue::ColumnReverse
@@ -4875,42 +4872,8 @@ fn fix_column_flex_nonstretch_replaced_main_inner(
             }
             continue;
         }
-        // 既有非 stretch 臂保持 column 语义（main = height）——row 非 stretch 另案。
-        if !is_column {
-            continue;
-        }
-        // item 尺寸 Auto（无 definite CSS 尺寸，taffy 才会用 aspect-ratio 推导出错）。
-        if !matches!(item_style.width, LengthValue::Auto) || !matches!(item_style.height, LengthValue::Auto) {
-            continue;
-        }
-        // 仅非 stretch：stretch 时 cross 由 align-items 拉到容器，main 另案（restretch 谱系）。
-        let eff_align = if matches!(item_style.align_self, AlignmentValue::Auto) {
-            &style.align_items
-        } else {
-            &item_style.align_self
-        };
-        if matches!(eff_align, AlignmentValue::Stretch | AlignmentValue::Auto) {
-            continue;
-        }
-        // item cross（width）须已解析 > 0（由 min-width/content 经 taffy 给出）。
-        if item.width <= 0.0 {
-            continue;
-        }
-        // R5411（CSS2 §10.3.2 + css-sizing-3 §5.1.1）：no-ratio SVG 无固有比——
-        // bogus 解码 pixmap（usvg 默认 100×100，与 no_ratio 信号并存）不得作 ih/iw
-        // 传递（flex-start item w 300 × 1 → h 300，应 default object size 高 150，
-        // taffy 面已给出）。kill-switch 同包 `ZW_FLEX_NO_RATIO_ITEM=0`。
-        if std::env::var("ZW_FLEX_NO_RATIO_ITEM").as_deref() != Ok("0") && img_no_ratio.contains_key(&id) {
-            continue;
-        }
-        // main（height）= cross × (ih/iw)（固有高宽比）。仅当与 taffy 算出的 main 显著不同时修正。
-        let expected_main = (item.width * (ih / iw)).max(0.0);
-        if (item.height - expected_main).abs() > 0.5 {
-            item.height = expected_main;
-            item.content_height =
-                (expected_main - item.padding_top - item.padding_bottom - item.border_top - item.border_bottom)
-                    .max(0.0);
-        }
+        // k38448：非 stretch 替换 item 的 main 解析（§9.4 flexed 无反向回传 / §10.4 非
+        // flexed 单次重解）已移交 sizing.rs taffy 重跑臂，此处不再在 LayoutBox 层反推。
     }
 }
 
@@ -6901,7 +6864,7 @@ mod runtime_flag_tests {
     }
 
     #[test]
-    fn r3640_column_flex_nonstretch_accepts_residual_real_width_gate() {
+    fn r4224_flex_cross_stretch_transfers_main_from_container_cross() {
         let mut doc = Document::new();
         let root = doc.root();
         let flex_id = doc.create_element("div");
@@ -6919,13 +6882,15 @@ mod runtime_flag_tests {
         styles.insert(flex_id, flex_style);
 
         let mut img_style = ComputedStyle::default();
-        img_style.width = LengthValue::Auto;
+        // 显式 cross:stretch（R4224 域）——非 stretch auto 域归 k38448 taffy 重跑臂。
+        img_style.width = LengthValue::Stretch;
         img_style.height = LengthValue::Auto;
         styles.insert(img_id, img_style);
 
         let mut root_box = LayoutBox {
             node_id: Some(flex_id),
             width: 200.0,
+            content_width: 200.0,
             children: vec![LayoutBox {
                 node_id: Some(img_id),
                 is_replaced: true,
@@ -6937,13 +6902,15 @@ mod runtime_flag_tests {
         };
         let img_sizes = HashMap::from([(img_id, (20.0_f32, 50.0_f32))]);
 
-        fix_column_flex_nonstretch_replaced_main(&mut root_box, &styles, &img_sizes, &HashMap::new());
+        transfer_flex_replaced_cross_stretch_main(&mut root_box, &styles, &img_sizes);
 
         let item = &root_box.children[0];
+        // cross = 容器 content cross 200；main = cross × ih/iw = 200 × 2.5 = 500。
         assert_eq!(
-            item.height, 100.0,
-            "residual real container width should allow column flex aspect main correction"
+            item.width, 200.0,
+            "cross:stretch item should take container content cross"
         );
+        assert_eq!(item.height, 500.0, "cross:stretch main should transfer = cross × ih/iw");
     }
 
     /// R5519（k185）：calc 线性树行走——前导负项嵌套 AST 的 px/pct 分量全收。

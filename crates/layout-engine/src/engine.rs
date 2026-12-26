@@ -1066,9 +1066,6 @@ impl LayoutEngine {
             .chain(img_intrinsic_no_ratio.keys())
             .copied()
             .collect();
-        // R5411 副本：no-ratio 权威信号供 R1411 非 stretch 臂跳过 bogus pixmap 传比
-        //（同 R695 复用副本的 move 前克隆口径）。
-        let intrinsic_no_ratio_for_r1411 = img_intrinsic_no_ratio.clone();
         // 1. 构建 taffy 树（含 R109 接线产物，仅 R109_WIRE=1 时非空）
         // T112 探针量测面③：树构建计时（禁用时 None 零开销，下同）。
         // 刀 L-a 前置探针：递归子树哈希增量维护实测（ZW_SUBTREE_HASH_PROBE=文件
@@ -2364,13 +2361,9 @@ impl LayoutEngine {
         if abspos_flex_restretch {
             restretch_abspos_flex_replaced_items(&mut root_box, styles, &intrinsic_for_r695);
         }
-        // R1411：column-flex 非 stretch 替换 item main（height）修正（绕过 taffy，LayoutBox 层）。
-        fix_column_flex_nonstretch_replaced_main(
-            &mut root_box,
-            styles,
-            &intrinsic_for_r695,
-            &intrinsic_no_ratio_for_r1411,
-        );
+        // R4224：flex 替换 item 显式 cross:stretch 的 main 传递（LayoutBox 层）。原 R1411
+        // 非 stretch 臂移除——main 解析归 sizing.rs k38448 重跑臂（`ZW_FLEX_CROSS_TRANSFER`）。
+        transfer_flex_replaced_cross_stretch_main(&mut root_box, styles, &intrinsic_for_r695);
 
         // 11.9 R2062：abspos 垂直 margin:auto 居中（§10.6.4）。taffy 不对 positioned-ancestor-CB
         // 的 definite-height abspos（top+bottom Px + margin:auto）做垂直居中。初始 CB：
@@ -2477,6 +2470,7 @@ impl LayoutEngine {
             &intrinsic_for_r695,
             &mut final_inline_context,
         );
+        layout_probe::stage_end(layout_probe::StageId::WalkPhaseA, __probe_wp);
         // 百分比 max-width 钳宽后的替换盒高度回传。须在 IFC 回写宽高之后，否则
         // fragment 会把固有高盖回去。kill-switch 见 replaced_pct_max。
         crate::replaced_pct_max::apply_replaced_percent_max_width_boxes(
@@ -2485,7 +2479,6 @@ impl LayoutEngine {
             styles,
             &intrinsic_for_r695,
         );
-        layout_probe::stage_end(layout_probe::StageId::WalkPhaseA, __probe_wp);
 
         // 12.0a R5467 缺陷 2¹⁶（css-writing-modes-3 §7.1 viv）：vertical-in-vertical
         // 容器行内轴 extent 塌 ICB（vrl→vrl→单叶 30×20 → inner 高 800 直通）——

@@ -2257,33 +2257,25 @@ fn apply_replaced_element_sizing(
                                     taffy_style.aspect_ratio = None;
                                 }
                             }
-                            taffy_style.size.width = taffy::style::Dimension::length(w);
-                            taffy_style.size.height = taffy::style::Dimension::length(h);
-                            // k38447（css2 §10.4 + css-sizing-4 §5.6）：一轴 max definite +
-                            // 对轴 max auto → 对轴落传送 max（物理轴向；比值 CSS aspect-ratio
-                            // 优先，否则固有）。flex 语境下 taffy 构造期 pre_ar 被本分支的
-                            // definite size 写污染，taffy 比传送门（cand.1067）会把 CSS-auto
-                            // 轴误判 definite 漏钳（001 img9 max-width:10 → 交叉应随比钳 10，
-                            // 渲 16）；此处以 CSS 真值补写。非 flex 语境走 R3800 约束表不接。
-                            if is_flex_row_item || is_flex_col_item {
-                                let max_w = match &computed.max_width {
-                                    LengthValue::Px(mw) if mw.is_finite() && *mw > 0.0 => *mw as f32,
-                                    _ => f32::INFINITY,
-                                };
-                                let max_h = match &computed.max_height {
-                                    LengthValue::Px(mh) if mh.is_finite() && *mh > 0.0 => *mh as f32,
-                                    _ => f32::INFINITY,
-                                };
-                                let xfer_ratio = computed
-                                    .aspect_ratio
-                                    .filter(|r| r.is_finite() && *r > 0.0)
-                                    .unwrap_or(w / h);
-                                if max_w.is_finite() && !max_h.is_finite() {
-                                    taffy_style.max_size.height = taffy::style::Dimension::length(max_w / xfer_ratio);
-                                } else if max_h.is_finite() && !max_w.is_finite() {
-                                    taffy_style.max_size.width = taffy::style::Dimension::length(max_h * xfer_ratio);
-                                }
-                            }
+                            // k38448（css2 §10.3.2 + css-sizing-4 §5.2）：box-sizing:border-box
+                            // 的 both-auto flex item 写 border-box 固有维（content+frame）——
+                            // converter 把 bb 直传 taffy（convert_box_sizing），raw content 值
+                            // 在 bb 语义下被当 border-box 渲染丢 frame（007 img1 16×16 应
+                            // 22×20）。content-box item 原值即 content 维不变（上方「taffy
+                            // ContentBox 下 bb = content + frame」注释的前提对 bb item 不成立）。
+                            let ar_bb_fold = matches!(
+                                computed.box_sizing,
+                                zero_style_system::property::types::BoxSizingValue::BorderBox
+                            );
+                            taffy_style.size.width =
+                                taffy::style::Dimension::length(if ar_bb_fold { w + frame_h } else { w });
+                            taffy_style.size.height =
+                                taffy::style::Dimension::length(if ar_bb_fold { h + frame_v } else { h });
+                            // k38447 一轴 max definite→对轴传送 max 臂已移除：交叉 max 只钳
+                            // 交叉不回钳 flexed main（css-flexbox §9.4；005 img10 应 40×10、
+                            // 006 img9 应 40×10——旧臂把 max 传送成 main 钳与 §9.4 相悖，且
+                            // 物理轴向写法对 column 容器映射反向）。交叉钳收口统一走 sizing.rs
+                            // k38448 臂（`ZW_FLEX_CROSS_TRANSFER`）。
                         }
                     } else {
                         // R3794：min transfer——min 是**地板**只抬不降

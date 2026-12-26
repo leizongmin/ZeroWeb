@@ -2,9 +2,10 @@
 //! 驱动案 css-flexbox/flex-aspect-ratio-img-column-007：`.flex{display:flex;
 //! flex-direction:column; width:200px; align-items:flex-start}` 内 `<img>`(20×50,
 //! min-width 把 cross 解析到 40) 应 40×100（main = cross × ih/iw = 40×(50/20)=100）。
-//! taffy 误用 flex-line cross（容器宽 200）推 main → 200/0.4=500（5× 过高）。本 pass
-//! 在 LayoutBox 层按 item 自身 cross 修正 main。kill-switch `ZW_FLEX_COL_ASPECT_MAIN=0`
-//! 关闭时测试应失败（load-bearing）。
+//! 历史：R1411 曾在 LayoutBox 层 postprocess 按 item 自身 cross 修正 main
+//!（kill-switch `ZW_FLEX_COL_ASPECT_MAIN`）——k38448 起该臂移除，修正语义归
+//! sizing.rs taffy 重跑臂（§9.4 flexed 无反向回传 / §10.4 非 flexed 单次重解，
+//! kill-switch `ZW_FLEX_CROSS_TRANSFER`；此断言由该臂承载，LayoutBox pass 不再反推）。
 
 use crate::engine::LayoutEngine;
 use crate::types::LayoutBox;
