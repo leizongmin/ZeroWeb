@@ -2422,23 +2422,9 @@ impl StyleSystem {
             // 局部进 helper 自己的帧。
             // P-g2b：门禁前置——无 `::first-letter` 规则时 collect-空探测必 None，
             // 跳过逐点等价（探测成本前移到每帧一次的规则扫描）。
-            if has_first_letter_rules
-                && let Some(fl) = self.compute_first_letter_pseudo(
-                    doc,
-                    node,
-                    stylesheets,
-                    rule_index,
-                    &elem_style,
-                    &saved_custom,
-                    quirks_mode,
-                    shadow_view,
-                )
-            {
-                computed.first_letter_pseudo = Some(fl);
-            }
-            // R5258（CSS2 §5.12.1）：`::first-line` 伪样式存储——镜像 ::first-letter 同款
-            // collect-空探测 + color 差异存储 gate（切片 1 只应用 color；bg/font 类挂账）。
-            // P-g2b：同款门禁前置（`::first-line`）。
+            // R5258（CSS2 §5.12.1）：`::first-line` 伪样式先于 `::first-letter` 计算，
+            // 使 `::first-letter` 依 CSS Pseudo-Elements 4 §2.2 从 `::first-line` 继承。
+            // https://drafts.csswg.org/css-pseudo-4/#first-letter-styling
             if has_first_line_rules
                 && let Some(fline) = self.compute_first_line_pseudo(
                     doc,
@@ -2452,6 +2438,21 @@ impl StyleSystem {
                 )
             {
                 computed.first_line_pseudo = Some(fline);
+            }
+            if has_first_letter_rules
+                && let Some(fl) = self.compute_first_letter_pseudo(
+                    doc,
+                    node,
+                    stylesheets,
+                    rule_index,
+                    &elem_style,
+                    computed.first_line_pseudo.as_deref(),
+                    &saved_custom,
+                    quirks_mode,
+                    shadow_view,
+                )
+            {
+                computed.first_letter_pseudo = Some(fl);
             }
             // k136（css-shadow-1 §5.4 缀后伪元素 × css-pseudo-4 异种伪元素 gCS 读面）：
             // ::backdrop/::details-content/::file-selector-button/::grammar-error/
@@ -3077,6 +3078,7 @@ impl StyleSystem {
         stylesheets: &[Stylesheet],
         rule_index: &matcher::StylesheetIndex,
         elem_style: &ComputedStyle,
+        first_line_style: Option<&ComputedStyle>,
         parent_custom: &CustomProperties,
         quirks_mode: QuirksMode,
         // k136：同 [`Self::compute_first_line_pseudo`]——part 通道 plumbing。
@@ -3113,12 +3115,13 @@ impl StyleSystem {
         {
             return None;
         }
+        let inherit_parent = first_line_style.unwrap_or(elem_style);
         let first_letter = *self.compute_element_style_internal(
             doc,
             element,
             stylesheets,
             rule_index,
-            Some(elem_style),
+            Some(inherit_parent),
             parent_custom,
             quirks_mode,
             Some("first-letter"),
@@ -3131,7 +3134,14 @@ impl StyleSystem {
         // k242：font 位同 first-line（font-size/font-weight 差异也存储——gCS
         // 第二参投影读面；paint 消费域不变）。sibling-function-invalidation
         // ::first-letter font 位 driving。
-        (first_letter.color != elem_style.color
+        // css-inline-3：非 normal 的 `initial-letter` 必须保留伪样式供管线合成首字下沉盒。
+        let has_initial_letter = first_letter
+            .keyword_extras
+            .get("initial-letter")
+            .and_then(|v| property::keyword_extras::parse_initial_letter_value(v))
+            .is_some();
+        (has_initial_letter
+            || first_letter.color != elem_style.color
             || first_letter.background_color != elem_style.background_color
             || first_letter.font_size != elem_style.font_size
             || first_letter.font_weight != elem_style.font_weight)

@@ -48,6 +48,9 @@ pub struct ComputedStyle {
     /// 方向等价；本标记保留字形取向/行内方向的区分，供 paint 旋转 −90° CCW + 列内
     /// 自下而上推进消费）。随 writing-mode 继承。
     pub writing_mode_sideways_lr: bool,
+    /// 声明值为 `sideways-rl` 的旁路标记（规范化为 VerticalRl，保留字母基线 vs 居中基线区分）。
+    /// 随 writing-mode 继承。
+    pub writing_mode_sideways_rl: bool,
     /// width 属性。
     pub width: LengthValue,
     /// height 属性。
@@ -1046,6 +1049,10 @@ pub struct ComputedStyle {
     /// paint 侧把块容器首个文本片段的首字符按本样式绘制（不改几何——font/metrics
     /// 类属性需 IFC 分词切片，FIXME 挂账）。伪元素不参与继承传播。
     pub first_letter_pseudo: Option<Box<ComputedStyle>>,
+    /// 管线已为该块容器合成 `initial-letter` 浮动盒（首字母已从正文节点剥离）；
+    /// paint 侧据此跳过常规 `::first-letter` 着色，避免误染剩余正文首字符，同时保留
+    /// `first_letter_pseudo` 供 `getComputedStyle(el, "::first-letter")` 读取。
+    pub initial_letter_synthesized: bool,
     /// R5258（CSS2 §5.12.1）：`::first-line` 伪元素的计算样式。仅当级联存在
     /// `::first-line` 声明且 color 与元素不同时存储（切片 1：color 面；bg/font
     /// 类属性 FIXME 挂账）。paint 侧把块容器首格式行（行组 line_top == 组内最小）

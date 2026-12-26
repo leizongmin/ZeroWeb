@@ -238,6 +238,12 @@ impl RenderPipeline {
                     zero_style_system::probe::set_scope("other");
                     if let Some(doc_mut) = session.doc.as_mut() {
                         inject_pseudo_text_nodes(doc_mut, &mut session.styles, &session.stylesheets);
+                        crate::pipeline::initial_letter::inject_initial_letter_boxes(
+                            doc_mut,
+                            &mut session.styles,
+                            self.font_loader.as_deref(),
+                            &self.font_resolver,
+                        );
                     }
                     // M2-S1b 缺口收口（DC-2/M3）：预算路径与 render_html 同源导出。
                     // 生产导航帧全部经本路径（AsyncPageLoad 分步渲染），此前恒不导出
@@ -491,6 +497,12 @@ impl RenderPipeline {
         let style_ms = style_start.elapsed().as_secs_f64() * 1000.0;
 
         inject_pseudo_text_nodes(&mut doc, &mut styles, &stylesheets);
+        crate::pipeline::initial_letter::inject_initial_letter_boxes(
+            &mut doc,
+            &mut styles,
+            self.font_loader.as_deref(),
+            &self.font_resolver,
+        );
         zero_style_system::zoom::apply_effective_zoom_to_styles(&mut styles);
 
         let layout_start = Instant::now();

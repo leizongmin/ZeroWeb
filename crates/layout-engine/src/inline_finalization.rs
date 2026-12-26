@@ -2056,14 +2056,25 @@ pub(crate) fn compute_final_inline_layouts(
         };
 
     // 递归子节点。CSS float 侵入：祖先 BFC 内的 float 会侵入未建 BFC 的后代 block 的 line box，
-    // 故把（祖先 float + 本容器直接 float）换算到每个子节点 box 坐标系后向其传播。
+    // 故把（祖先 float + 本容器直接 float）换算到每个子节点**内容盒**坐标系后向其传播。
     // **排除子节点自身**：float 不应在自身 IFC 中排除自己（float-005 回归实证）。
     // R5028：x 同步平移到子内容盒坐标系（float band 模型按 min-right/max-left 消费 x）。
-    let transform = |f: &crate::inline::FloatExclusion, child: &LayoutBox| crate::inline::FloatExclusion {
-        y: f.y - child.y,
+    // 注意：own_floats 以 root border-box 为原点，ancestor_floats 已以 root content-box 为原点；
+    // 子节点 IFC 的 line.y / x 以 child content-box 为原点，故须同时扣除 child 的 border+padding。
+    let root_content_dx = root.border_left + root.padding_left;
+    let root_content_dy = root.border_top + root.padding_top;
+    let transform_own = |f: &crate::inline::FloatExclusion, child: &LayoutBox| crate::inline::FloatExclusion {
+        y: f.y - (child.y + child.border_top + child.padding_top),
         height: f.height,
         width: f.width,
-        x: f.x - child.x,
+        x: f.x - (child.x + child.border_left + child.padding_left),
+        is_left: f.is_left,
+    };
+    let transform_ancestor = |f: &crate::inline::FloatExclusion, child: &LayoutBox| crate::inline::FloatExclusion {
+        y: f.y - (child.y + child.border_top + child.padding_top - root_content_dy),
+        height: f.height,
+        width: f.width,
+        x: f.x - (child.x + child.border_left + child.padding_left - root_content_dx),
         is_left: f.is_left,
     };
     for child in &mut root.children {
@@ -2079,8 +2090,8 @@ pub(crate) fn compute_final_inline_layouts(
             own_floats
                 .iter()
                 .filter(|(id, _)| Some(*id) != child.node_id) // 排除子节点自身
-                .map(|(_, f)| transform(f, child))
-                .chain(ancestor_floats.iter().map(|f| transform(f, child)))
+                .map(|(_, f)| transform_own(f, child))
+                .chain(ancestor_floats.iter().map(|f| transform_ancestor(f, child)))
                 .filter(|f| f.y + f.height > 0.0) // 裁掉完全在子节点上方的 float
                 .collect()
         };

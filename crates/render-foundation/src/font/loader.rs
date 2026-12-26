@@ -8,6 +8,7 @@ use std::sync::{Arc, OnceLock};
 mod fallback_metrics;
 mod hmtx;
 mod metrics;
+pub use metrics::InitialLetterGlyphMetrics;
 mod release;
 mod shaping;
 mod unicode_range;
