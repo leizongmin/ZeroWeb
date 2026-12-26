@@ -314,6 +314,13 @@ fn py_routes() -> &'static [PyRoute] {
             matches: PyRouteMatch::Exact("content-security-policy/unsafe-eval/support/echo-eval-with-policy.py"),
             handle: route_fetchsec_echo_eval_policy_py,
         },
+        // 刀304csp（wptfyi-network 304-response 簇）：帧装载页 CSP 头交付 +
+        // 条件重验近似（304-response-should-update-csp 200/304 两臂——首见序
+        // 判定与缓存体重放注记见 fetch_security.rs 臂文档）。
+        PyRoute {
+            matches: PyRouteMatch::Exact("content-security-policy/generic/support/304-response.py"),
+            handle: route_fetchsec_csp_304_response_py,
+        },
         PyRoute {
             matches: PyRouteMatch::Exact("fetch/cross-origin-resource-policy/resources/script.py"),
             handle: route_fetchsec_corp_script_py,
