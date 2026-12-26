@@ -1540,6 +1540,7 @@ impl RenderPipeline {
 
         // 6. 计算布局
         let layout_start = Instant::now();
+        zero_style_system::zoom::apply_effective_zoom_to_styles(&mut styles);
         let (img_sizes, img_ratios, img_no_ratio) = self.build_img_intrinsic_all(&doc);
         let layout_result =
             self.layout_engine
@@ -2183,6 +2184,7 @@ impl RenderPipeline {
         // 子节点，paint_img_element 渲染图片。绕 R109 IFC（见 R2438 child-injection 证伪）。
         self.apply_content_url_replaced_sizing(&doc, &mut styles);
         self.apply_source_dimension_defaults(&doc, &mut styles);
+        zero_style_system::zoom::apply_effective_zoom_to_styles(&mut styles);
 
         // 4. 计算布局
         let layout_start = Instant::now();
@@ -2351,6 +2353,7 @@ impl RenderPipeline {
             .set_viewport(self.viewport_width as f64, self.viewport_height as f64);
         let mut styles = compute_styles_for_doc(&mut self.style_system, doc, stylesheets);
         self.apply_source_dimension_defaults(doc, &mut styles);
+        zero_style_system::zoom::apply_effective_zoom_to_styles(&mut styles);
 
         // 计算布局
         let (img_sizes, img_ratios, img_no_ratio) = self.build_img_intrinsic_all(doc);
@@ -2470,6 +2473,7 @@ impl RenderPipeline {
         self.cached_styles = styles.clone();
         self.invalidate_hit_test_cache();
         self.apply_source_dimension_defaults(doc, &mut styles);
+        zero_style_system::zoom::apply_effective_zoom_to_styles(&mut styles);
 
         // 计算布局
         let (img_sizes, img_ratios, img_no_ratio) = self.build_img_intrinsic_all(doc);
@@ -3236,7 +3240,8 @@ impl RenderPipeline {
         {
             painter.set_compositor_animation_channels(ExportedAnimationSet::channels_from_declarations(declarations));
         }
-        painter.paint(&layout.root, &self.cached_styles, Some(doc));
+        let paint_styles = zero_style_system::zoom::with_effective_zoom(&self.cached_styles);
+        painter.paint(&layout.root, &paint_styles, Some(doc));
         let canvas_images = painter.canvas_images.clone();
         let animation_scopes = painter.take_animation_scopes();
         let primitives = painter.into_primitives();
@@ -3379,7 +3384,8 @@ impl RenderPipeline {
         {
             painter.set_compositor_animation_channels(ExportedAnimationSet::channels_from_declarations(declarations));
         }
-        painter.paint(&layout.root, &self.cached_styles, Some(doc));
+        let paint_styles = zero_style_system::zoom::with_effective_zoom(&self.cached_styles);
+        painter.paint(&layout.root, &paint_styles, Some(doc));
         let canvas_images = painter.canvas_images.clone();
         let animation_scopes = painter.take_animation_scopes();
         let primitives = painter.into_primitives();
@@ -4405,11 +4411,13 @@ pub(crate) fn inject_pseudo_text_nodes(
             doc.get_mut(box_id).expect("just-created node").synthetic = true;
             // 刀109' Face D：伪类名印记（runner 指针重定目标透传面，同上文）。
             doc.set_attribute(box_id, "data-zw-pseudo", if is_before { "::before" } else { "::after" });
+            let pseudo_zoom = pseudo_style.effective_zoom;
             styles.insert(box_id, pseudo_style);
             // img 自身干净替换元素样式（UA img 语义：InlineBlock；border/padding/margin 归零，
             // 边框属外层伪元素盒）——尺寸由 image_sizes 固有注入（build_img_intrinsic_all）。
             let mut img_style = zero_style_system::ComputedStyle::default();
             img_style.display = DisplayValue::InlineBlock;
+            img_style.effective_zoom = pseudo_zoom;
             styles.insert(img_id, img_style);
             box_id
         } else {
@@ -4445,6 +4453,7 @@ pub(crate) fn inject_pseudo_text_nodes(
         doc.get_mut(box_id).expect("just-created node").synthetic = true;
         // 刀109' Face D：伪类名印记（runner 指针重定目标透传面，同上文）。
         doc.set_attribute(box_id, "data-zw-pseudo", if is_before { "::before" } else { "::after" });
+        let pseudo_zoom = pseudo_style.effective_zoom;
         styles.insert(box_id, pseudo_style);
         let mut child_ids: Vec<NodeId> = Vec::new();
         for part in parts {
@@ -4461,6 +4470,7 @@ pub(crate) fn inject_pseudo_text_nodes(
                     // img 自身干净替换元素样式（R3806 同口径），尺寸由 image_sizes 固有注入。
                     let mut img_style = zero_style_system::ComputedStyle::default();
                     img_style.display = DisplayValue::InlineBlock;
+                    img_style.effective_zoom = pseudo_zoom;
                     styles.insert(img_id, img_style);
                     img_id
                 }

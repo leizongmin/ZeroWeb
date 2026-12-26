@@ -137,13 +137,30 @@ pub fn computed_style_to_taffy(
     let vh = viewport_h;
     let grid_font_size =
         zero_style_system::resolve_length(&style.font_size, 16.0, Some(vw as f64), Some(vh as f64)) as f32;
+    let grid_zoom = if zero_style_system::zoom::is_zoomed(style.effective_zoom) {
+        style.effective_zoom
+    } else {
+        1.0
+    };
     // 行轴 % 基＝content box 高、列轴＝content box 宽（§7.2.5 轨道轴基）。
     let rows_basis = grid_track_percent_basis(style, grid_font_size, vw, vh, true);
     let columns_basis = grid_track_percent_basis(style, grid_font_size, vw, vh, false);
-    let (grid_template_rows, grid_template_row_names) =
-        parse_grid_template_with_context(&style.grid_template_rows, grid_font_size, vw, vh, rows_basis);
-    let (grid_template_columns, grid_template_column_names) =
-        parse_grid_template_with_context(&style.grid_template_columns, grid_font_size, vw, vh, columns_basis);
+    let (grid_template_rows, grid_template_row_names) = parse_grid_template_with_context_and_zoom(
+        &style.grid_template_rows,
+        grid_font_size,
+        vw,
+        vh,
+        rows_basis,
+        grid_zoom,
+    );
+    let (grid_template_columns, grid_template_column_names) = parse_grid_template_with_context_and_zoom(
+        &style.grid_template_columns,
+        grid_font_size,
+        vw,
+        vh,
+        columns_basis,
+        grid_zoom,
+    );
 
     // CSS 2.1 §10.3.5: 浮动非替换元素的 margin-left/right: auto 解析为 0
     let is_float = matches!(style.float, FloatValue::Left | FloatValue::Right);
@@ -842,8 +859,20 @@ pub fn computed_style_to_taffy(
         grid_template_columns,
         grid_template_column_names,
         grid_auto_flow: convert_grid_auto_flow(&style.grid_auto_flow),
-        grid_auto_rows: parse_grid_auto_tracks_with_context(&style.grid_auto_rows, grid_font_size, vw, vh),
-        grid_auto_columns: parse_grid_auto_tracks_with_context(&style.grid_auto_columns, grid_font_size, vw, vh),
+        grid_auto_rows: parse_grid_auto_tracks_with_context_and_zoom(
+            &style.grid_auto_rows,
+            grid_font_size,
+            vw,
+            vh,
+            grid_zoom,
+        ),
+        grid_auto_columns: parse_grid_auto_tracks_with_context_and_zoom(
+            &style.grid_auto_columns,
+            grid_font_size,
+            vw,
+            vh,
+            grid_zoom,
+        ),
         grid_row: {
             let rs = resolve_named_area(&style.grid_row_start, parent_areas, "row-start");
             let re = resolve_named_area(&style.grid_row_end, parent_areas, "row-end");

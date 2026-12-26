@@ -34,6 +34,7 @@ pub mod matcher;
 pub mod probe;
 pub mod property;
 pub mod shorthand;
+pub mod zoom;
 
 /// R4264：进程级「存在 scroll 伪样式」快照（单调置真）——style 相位任何
 /// scroll-marker-group / scroll-button 伪样式存储即置位；layout 提取的兄弟
@@ -7004,6 +7005,27 @@ impl StyleSystem {
             // ＝ sibling-function-invalidation 12F 根因）。
             sibling,
         );
+
+        // 6.5 CSS Viewport 1 §4.2（https://drafts.csswg.org/css-viewport/#zoom-property）：
+        // 沿祖先链累乘有效缩放因子（`parent.effective_zoom * own_zoom`）。
+        // 级联与继承期长度保持未缩放，使 `inherit` 与 `getComputedStyle()` 返回未缩放计算值；
+        // 布局与绘制前经 `crate::zoom` 按 `effective_zoom` 缩放物理长度。
+        {
+            let parent_zoom = parent_style.map_or(1.0_f32, |p| p.effective_zoom);
+            let own_zoom = resolved
+                .keyword_extras
+                .get("zoom")
+                .and_then(|s| s.parse::<f32>().ok())
+                .filter(|z| z.is_finite() && *z > 0.0)
+                .unwrap_or(1.0_f32);
+            let eff_zoom = parent_zoom * own_zoom;
+            resolved.effective_zoom = if eff_zoom.is_finite() && eff_zoom > 0.0 {
+                eff_zoom
+            } else {
+                1.0_f32
+            };
+            resolved.zoom_applied = false;
+        }
 
         // 7. Quirks mode 调整（复用步骤 1.7 已提取的 tag_name）
         if quirks_mode == QuirksMode::Quirks {

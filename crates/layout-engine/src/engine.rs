@@ -748,8 +748,35 @@ impl LayoutEngine {
         styles: &HashMap<NodeId, ComputedStyle>,
         mut img_intrinsic_sizes: HashMap<NodeId, (f32, f32)>,
         img_intrinsic_ratios: HashMap<NodeId, f32>,
-        img_intrinsic_no_ratio: HashMap<NodeId, (Option<f32>, Option<f32>)>,
+        mut img_intrinsic_no_ratio: HashMap<NodeId, (Option<f32>, Option<f32>)>,
     ) -> LayoutResult {
+        // CSS Viewport 1 §4.2 (https://drafts.csswg.org/css-viewport/#zoom-property):
+        // 若调用方传入未应用有效缩放的样式（如 getBoundingClientRect / 单测），按需生成缩放副本；
+        // RenderPipeline 已应用 zoom_applied=true 时零分配借用。同时按节点 effective_zoom 缩放替换图固有尺寸。
+        let styles_cow = zero_style_system::zoom::with_effective_zoom(styles);
+        let styles: &HashMap<NodeId, ComputedStyle> = styles_cow.as_ref();
+        for (nid, (w, h)) in &mut img_intrinsic_sizes {
+            if let Some(st) = styles.get(nid)
+                && zero_style_system::zoom::is_zoomed(st.effective_zoom)
+            {
+                let z = st.effective_zoom;
+                *w *= z;
+                *h *= z;
+            }
+        }
+        for (nid, (w_opt, h_opt)) in &mut img_intrinsic_no_ratio {
+            if let Some(st) = styles.get(nid)
+                && zero_style_system::zoom::is_zoomed(st.effective_zoom)
+            {
+                let z = st.effective_zoom;
+                if let Some(w) = w_opt {
+                    *w *= z;
+                }
+                if let Some(h) = h_opt {
+                    *h *= z;
+                }
+            }
+        }
         let _measure_memo_guard = crate::inline_finalization::measure_memo_guard();
         // HTML 渲染 §images-3：失败且带 alt 的 img 按图标+alt 文本给固有尺寸。
         crate::broken_img_alt::fill_broken_img_alt_intrinsic_sizes(
