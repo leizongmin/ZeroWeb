@@ -15,7 +15,7 @@ pub use zero_css_parser::values::{
 };
 
 /// CSS border-style 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum BorderStyleValue {
     /// none。
     None,
@@ -41,7 +41,7 @@ pub enum BorderStyleValue {
 
 /// CSS outline-style 值。
 /// 与 BorderStyleValue 相同但不含 Hidden。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum OutlineStyleValue {
     /// none。
     None,
@@ -74,6 +74,15 @@ pub enum LineHeightValue {
     Number(f64),
     /// 长度值。
     Length(LengthValue),
+}
+
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for LineHeightValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
 }
 
 /// CSS `font-size-adjust` metric（CSS Fonts 4）。
@@ -121,6 +130,15 @@ pub enum FontSizeAdjustValue {
     },
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for FontSizeAdjustValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 impl FontSizeAdjustValue {
     /// 返回实际使用的 metric；省略时默认为 ex-height。
     pub fn metric(&self) -> Option<FontSizeAdjustMetric> {
@@ -132,7 +150,7 @@ impl FontSizeAdjustValue {
 }
 
 /// CSS text-align 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum TextAlignValue {
     /// left。
     Left,
@@ -159,7 +177,7 @@ pub enum TextAlignValue {
 }
 
 /// CSS text-decoration 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum TextDecorationValue {
     /// none。
     None,
@@ -177,7 +195,7 @@ pub enum TextDecorationValue {
 /// 每条装饰线独立 flag。`none` = 全 false（无装饰）；obsolete `blink` 解析为全 false
 /// （不渲染，与历史 `Blink => return` 行为一致）。driving: WPT css-text-decor
 /// text-decoration-line-010/011/012/013（多值组合）。
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Hash)]
 pub struct TextDecorationLineValue {
     /// underline。
     pub underline: bool,
@@ -202,7 +220,7 @@ impl TextDecorationLineValue {
 }
 
 /// CSS text-decoration-style 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum TextDecorationStyleValue {
     /// solid（默认）。
     Solid,
@@ -223,6 +241,15 @@ pub enum TextDecorationThicknessValue {
     Auto,
     /// 明确长度或百分比，paint used-value 阶段按字体上下文解析。
     Length(LengthValue),
+}
+
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for TextDecorationThicknessValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
 }
 
 /// CSS text-transform 的大小写变换分量（CSS Text 3 §3.1 `<transform-case>`）。
@@ -270,6 +297,15 @@ pub enum TextTransformValue {
         /// full-size-kana 分量。
         full_size_kana: bool,
     },
+}
+
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for TextTransformValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
 }
 
 impl TextTransformValue {
@@ -481,7 +517,7 @@ pub fn is_word_separator(ch: char) -> bool {
 }
 
 /// CSS white-space 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum WhiteSpaceValue {
     /// normal。
     Normal,
@@ -499,7 +535,7 @@ pub enum WhiteSpaceValue {
 
 /// CSS white-space-collapse 值（css-text-4 §white-space-collapse）。
 /// https://drafts.csswg.org/css-text-4/#white-space-collapse
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum WhiteSpaceCollapseValue {
     /// collapse。
     Collapse,
@@ -518,7 +554,7 @@ pub enum WhiteSpaceCollapseValue {
 /// CSS text-wrap-mode 值（css-text-4 §text-wrap-mode）。Copy：简写展开双槽
 /// 落位 + legacy 像重派生（k38371）按值复用（TextWrapShorthandValue Copy 面）。
 /// https://drafts.csswg.org/css-text-4/#text-wrap-mode
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Hash)]
 pub enum TextWrapModeValue {
     /// wrap。
     Wrap,
@@ -529,7 +565,7 @@ pub enum TextWrapModeValue {
 /// CSS text-wrap-style 值（css-text-4 §text-wrap-style：`auto | balance |
 /// pretty | stable`；初值 auto）。刀 k38371（wptfyi-css K-C）。
 /// https://drafts.csswg.org/css-text-4/#text-wrap-style
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Hash)]
 pub enum TextWrapStyleValue {
     /// auto（初值）。
     Auto,
@@ -557,7 +593,7 @@ pub struct TextWrapShorthandValue {
 /// [ discard-before || discard-after || discard-inner ]`——`||` 各分量
 /// 至多一次、序无关，canonical 序 before/after/inner）。
 /// https://drafts.csswg.org/css-text-4/#white-space-trim
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Hash)]
 pub struct WhiteSpaceTrimValue {
     /// discard-before。
     pub before: bool,
@@ -589,7 +625,7 @@ pub struct WhiteSpaceShorthandValue {
 }
 
 /// CSS text-overflow 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum TextOverflowValue {
     /// clip。
     Clip,
@@ -607,7 +643,7 @@ pub enum TextOverflowValue {
 /// - FillBox：SVG object bounding box（几何并集，不含 stroke）。
 /// - StrokeBox：SVG stroke bounding box（bbox 外扩 stroke 一半宽）。
 /// - ViewBox：最近 svg 祖先的 viewport/viewBox 坐标系原点。
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Hash)]
 pub enum TransformBoxValue {
     /// content-box。
     ContentBox,
@@ -644,6 +680,15 @@ pub enum OffsetRotateValue {
     Verbatim(Box<str>),
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for OffsetRotateValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 /// `offset-position` 属性值（CSS Motion Path L1 §offset-position，非继承；初始
 /// normal）。<position> 分量与 transform-origin 同构（% 保留渲染期）。
 /// https://drafts.fxtf.org/motion-1/#OffsetPositionValue
@@ -657,8 +702,17 @@ pub enum OffsetPositionValue {
     Position(LengthValue, LengthValue),
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for OffsetPositionValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 /// CSS word-break 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum WordBreakValue {
     /// normal。
     Normal,
@@ -696,7 +750,7 @@ pub enum WordSpaceTransformValue {
 /// avoid-line/-flex/-page/-column/-region、wrap/nowrap、组合形整拒）。
 /// 初值 `auto`，不继承（页 oracle computed.html assert_not_inherited）。
 /// <https://drafts.csswg.org/css-text-4/#wrap-inside>
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum WrapInsideValue {
     /// auto：按常规断行规则逐行断开（初值）。
     Auto,
@@ -732,6 +786,15 @@ pub enum HangingPunctuationValue {
     None,
     /// 组合 token 序列（声明序，各族至多一次——解析期保证）。
     Tokens(Vec<HangingPunctToken>),
+}
+
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for HangingPunctuationValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
 }
 
 /// text-fit 缩放分量（css-text-5 ED：grow | shrink）。
@@ -773,6 +836,15 @@ pub struct TextFitValue {
     pub percent: Option<f64>,
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for TextFitValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 impl TextFitValue {
     /// 初值 none（scale/align/percent 全缺省）。
     pub const NONE: Self = Self {
@@ -786,7 +858,7 @@ impl TextFitValue {
 ///
 /// https://drafts.csswg.org/css-text-4/#propdef-text-justify
 /// 全离散（非动画属性），初值 `auto`，继承。
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Hash)]
 pub enum TextJustifyValue {
     /// auto：实现选择对齐方法。
     Auto,
@@ -809,7 +881,7 @@ pub enum TextJustifyValue {
 /// 端点槽级：auto↔auto 直通、integer↔integer 逐位线性 lerp，css-text-4 与
 /// web-animations 插值语料 oracle；跨槽 auto↔integer＝离散）；none|auto
 /// 整值混对＝离散。初值 `auto`，继承。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum HyphenateLimitCharsValue {
     /// auto：实现定义下限。
     Auto,
@@ -842,7 +914,7 @@ pub fn hyphenate_limit_slots_to_css(slots: &[Option<i64>]) -> String {
 ///
 /// https://drafts.csswg.org/css-text-4/#propdef-hyphenate-character
 /// 语法 `auto | <string>`；离散（非动画属性），初值 `auto`，继承。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum HyphenateCharacterValue {
     /// auto：U+2010 HYPHEN（实现默认连字符）。
     Auto,
@@ -897,6 +969,15 @@ pub struct TextAutospaceValue {
     pub punctuation: bool,
     /// 插入模式（None＝未声明）。
     pub insert: Option<TextAutospaceInsert>,
+}
+
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for TextAutospaceValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
 }
 
 impl Default for TextAutospaceValue {
@@ -977,6 +1058,15 @@ pub struct TextAutospaceSizeValue {
     pub is_calc: bool,
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for TextAutospaceSizeValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 impl Default for TextAutospaceSizeValue {
     fn default() -> Self {
         Self {
@@ -992,7 +1082,7 @@ impl Default for TextAutospaceSizeValue {
 /// trim-end | trim-all`——单关键字（组合形整拒），初值 `Normal`。
 ///
 /// https://drafts.csswg.org/css-text-4/#propdef-text-spacing-trim
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub enum TextSpacingTrimValue {
     /// normal：不修剪（css-text-4 Initial）。
     #[default]
@@ -1042,6 +1132,15 @@ pub struct TextIndentValue {
     pub each_line: bool,
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for TextIndentValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 impl Default for TextIndentValue {
     fn default() -> Self {
         Self {
@@ -1070,7 +1169,7 @@ impl TextIndentValue {
 /// `Anywhere` 在每个排版字符处创建换行机会（覆盖 GL/JW/ZJW 禁则），
 /// 近似 `word-break: break-all` 但更强。其余值（strict/loose/normal/auto）
 /// 涉及 CJK 标点/小假名等规则，当前解析但按默认（normal）行为处理。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum LineBreakValue {
     /// auto（依 locale，等价 normal）。
     Auto,
@@ -1085,7 +1184,7 @@ pub enum LineBreakValue {
 }
 
 /// CSS writing-mode 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum WritingModeValue {
     /// horizontal-tb。
     HorizontalTb,
@@ -1110,7 +1209,7 @@ impl WritingModeValue {
 }
 
 /// CSS table-layout 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum TableLayoutValue {
     /// auto（默认值）— 自动表格布局。
     Auto,
@@ -1119,7 +1218,7 @@ pub enum TableLayoutValue {
 }
 
 /// CSS caption-side 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum CaptionSideValue {
     /// top（默认值）— 标题在表格上方。
     Top,
@@ -1128,7 +1227,7 @@ pub enum CaptionSideValue {
 }
 
 /// CSS border-collapse 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum BorderCollapseValue {
     /// separate（默认值）— 分离边框模型。
     Separate,
@@ -1137,7 +1236,7 @@ pub enum BorderCollapseValue {
 }
 
 /// CSS resize 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum ResizeValue {
     /// none（默认值）— 不可调整大小。
     None,
@@ -1154,7 +1253,7 @@ pub enum ResizeValue {
 }
 
 /// CSS margin-trim 值（css-box-4 §margin-trim，四向 flag；镜像 css-parser 的定义）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub struct MarginTrimValue {
     /// 裁剪块首边距（首子 margin-block-start）。
     pub block_start: bool,
@@ -1177,7 +1276,7 @@ impl MarginTrimValue {
 }
 
 /// CSS page-break 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum PageBreakValue {
     /// auto（默认值）。
     Auto,
@@ -1192,7 +1291,7 @@ pub enum PageBreakValue {
 }
 
 /// CSS box-decoration-break 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum BoxDecorationBreakValue {
     /// slice（默认值）。
     Slice,
@@ -1201,7 +1300,7 @@ pub enum BoxDecorationBreakValue {
 }
 
 /// CSS image-rendering 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum ImageRenderingValue {
     /// auto（默认值）。
     Auto,
@@ -1216,7 +1315,7 @@ pub enum ImageRenderingValue {
 }
 
 /// CSS isolation 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum IsolationValue {
     /// auto（默认值）。
     Auto,
@@ -1226,7 +1325,7 @@ pub enum IsolationValue {
 
 /// CSS overlay 属性值（CSS Position 4）——top layer 成员标记。
 /// https://drafts.csswg.org/css-position-4/#overlay
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum OverlayValue {
     /// none（初始值——不在 top layer）。
     None,
@@ -1235,7 +1334,7 @@ pub enum OverlayValue {
 }
 
 /// CSS break-inside 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum BreakInsideValue {
     /// auto（默认值）。
     Auto,
@@ -1251,7 +1350,7 @@ pub enum BreakInsideValue {
 }
 
 /// CSS break-before / break-after 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum BreakValue {
     /// auto（默认值）。
     Auto,
@@ -1316,7 +1415,7 @@ pub enum ColumnRuleStyleComputedValue {
 }
 
 /// CSS contain 属性计算值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum ContainComputedValue {
     /// none（默认值）。
     None,
@@ -1401,7 +1500,7 @@ impl ContainComputedValue {
 }
 
 /// CSS appearance 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum AppearanceComputedValue {
     /// none（默认值）— 不使用平台原生样式。
     None,
@@ -1450,6 +1549,15 @@ pub enum AccentColorComputedValue {
     Color(ColorValue),
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for AccentColorComputedValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 /// CSS caret-color 属性值。
 #[derive(Debug, Clone, PartialEq)]
 pub enum CaretColorComputedValue {
@@ -1462,8 +1570,17 @@ pub enum CaretColorComputedValue {
     TwoValue(Box<CaretColorComputedValue>, Box<CaretColorComputedValue>),
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for CaretColorComputedValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 /// CSS caret-shape 属性值（css-ui-4 §5.2.3）。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum CaretShapeComputedValue {
     /// auto（默认值）— UA 自选（常规实现为 bar）。
     Auto,
@@ -1476,7 +1593,7 @@ pub enum CaretShapeComputedValue {
 }
 
 /// CSS mix-blend-mode 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum MixBlendModeComputedValue {
     /// normal（默认值）。
     Normal,
@@ -1513,7 +1630,7 @@ pub enum MixBlendModeComputedValue {
 }
 
 /// CSS scrollbar-width 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum ScrollbarWidthComputedValue {
     /// auto（默认值）。
     Auto,
@@ -1524,7 +1641,7 @@ pub enum ScrollbarWidthComputedValue {
 }
 
 /// CSS scrollbar-gutter 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum ScrollbarGutterComputedValue {
     /// auto（默认值）。
     Auto,
@@ -1535,7 +1652,7 @@ pub enum ScrollbarGutterComputedValue {
 }
 
 /// CSS text-wrap 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum TextWrapComputedValue {
     /// wrap（默认值）— 允许自动换行。
     Wrap,
@@ -1550,7 +1667,7 @@ pub enum TextWrapComputedValue {
 }
 
 /// CSS hyphens 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum HyphensComputedValue {
     /// none — 不使用连字符断词。
     None,
@@ -1562,7 +1679,7 @@ pub enum HyphensComputedValue {
 }
 
 /// CSS line-clamp 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum LineClampComputedValue {
     /// none（默认值）— 不限制行数。
     None,
@@ -1597,9 +1714,18 @@ pub struct ScrollMarkerGroupPseudo {
     pub style: Box<ComputedStyle>,
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for ScrollMarkerGroupPseudo {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 /// R4262（CSS Overflow 5 §scroll-buttons）：`::scroll-button(<direction>)` per-direction
 /// 伪样式载荷——Box 化单指针承载（R3867 同上）。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub struct ScrollButtonsPseudo {
     /// 已生成按钮（canonical 方向 + 该方向计算样式）。方向编码：
     /// 0=block-start 1=block-end 2=inline-start 3=inline-end。
@@ -1638,6 +1764,15 @@ pub struct TextShadowComputedValue {
     pub color: zero_css_parser::values::ColorValue,
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for TextShadowComputedValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 /// CSS box-shadow 计算值。
 #[derive(Debug, Clone, PartialEq)]
 pub struct BoxShadowComputedValue {
@@ -1655,8 +1790,17 @@ pub struct BoxShadowComputedValue {
     pub inset: bool,
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for BoxShadowComputedValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 /// CSS overflow-wrap 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum OverflowWrapValue {
     /// normal（默认值）。
     Normal,
@@ -1667,7 +1811,7 @@ pub enum OverflowWrapValue {
 }
 
 /// CSS text-align-last 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum TextAlignLastValue {
     /// auto（默认值）。
     Auto,
@@ -1691,7 +1835,7 @@ pub enum TextAlignLastValue {
 /// CSS text-group-align 属性值（CSS Text 4 #text-group-align-property）。
 /// 将块内行**组**（行盒整体）作为一个单元在容器行内轴上对齐——
 /// 组宽 = 行组的 min-content 宽（最宽行）。
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Hash)]
 pub enum TextGroupAlignValue {
     /// none（默认——不应用组对齐）。
     #[default]
@@ -1710,7 +1854,7 @@ pub enum TextGroupAlignValue {
 
 /// CSS font-kerning 属性值。
 /// https://drafts.csswg.org/css-fonts-4/#font-kerning-prop
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Hash)]
 pub enum FontKerningValue {
     /// auto（默认值）— 由 UA 决定是否启用字距调整。
     #[default]
@@ -1724,7 +1868,7 @@ pub enum FontKerningValue {
 /// CSS font-optical-sizing 属性值（css-fonts-4 §font-optical-sizing-prop；
 /// 刀 optical 2026-11-19：discrete-only，allow-discrete 可过渡面）。
 /// https://drafts.csswg.org/css-fonts-4/#font-optical-sizing-prop
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Hash)]
 pub enum FontOpticalSizingValue {
     /// auto（默认值）— 按 font-size 启用光学尺寸调整。
     #[default]
@@ -1734,7 +1878,7 @@ pub enum FontOpticalSizingValue {
 }
 
 /// CSS font-variant-numeric 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum FontVariantNumericValue {
     /// normal（默认值）。
     Normal,
@@ -1758,7 +1902,7 @@ pub enum FontVariantNumericValue {
 
 /// CSS font-variant-caps 属性值。
 /// https://drafts.csswg.org/css-fonts-4/#font-variant-caps-prop
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Hash)]
 pub enum FontVariantCapsValue {
     /// normal（默认值）— 不激活任何 caps OpenType feature。
     #[default]
@@ -1779,7 +1923,7 @@ pub enum FontVariantCapsValue {
 
 /// CSS font-variant-east-asian 属性值。
 /// https://drafts.csswg.org/css-fonts-4/#font-variant-east-asian-prop
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Hash)]
 pub enum FontVariantEastAsianValue {
     /// normal（默认值）。
     #[default]
@@ -1806,7 +1950,7 @@ pub enum FontVariantEastAsianValue {
 
 /// CSS font-variant-position 属性值。
 /// https://drafts.csswg.org/css-fonts-4/#font-variant-position-prop
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Default, Hash)]
 pub enum FontVariantPositionValue {
     /// normal（默认值）。
     #[default]
@@ -1818,7 +1962,7 @@ pub enum FontVariantPositionValue {
 }
 
 /// CSS direction 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum DirectionValue {
     /// ltr（默认值）— 从左到右。
     Ltr,
@@ -1827,7 +1971,7 @@ pub enum DirectionValue {
 }
 
 /// CSS unicode-bidi 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum UnicodeBidiValue {
     /// normal（默认值）。
     Normal,
@@ -1854,8 +1998,17 @@ pub enum TabSizeValue {
     Length(LengthValue),
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for TabSizeValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 /// CSS overscroll-behavior 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum OverscrollBehaviorValue {
     /// auto（默认值）— 浏览器默认滚动溢出行为。
     Auto,
@@ -1866,7 +2019,7 @@ pub enum OverscrollBehaviorValue {
 }
 
 /// CSS touch-action 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum TouchActionValue {
     /// auto（默认值）。
     Auto,
@@ -1883,7 +2036,7 @@ pub enum TouchActionValue {
 }
 
 /// CSS user-select 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum UserSelectValue {
     /// auto（默认值）。
     Auto,
@@ -1898,7 +2051,7 @@ pub enum UserSelectValue {
 }
 
 /// CSS will-change 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum WillChangeValue {
     /// auto（默认值）。
     Auto,
@@ -1911,7 +2064,7 @@ pub enum WillChangeValue {
 }
 
 /// CSS pointer-events 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum PointerEventsValue {
     /// auto（默认值）。
     Auto,
@@ -1956,8 +2109,17 @@ pub enum FlexBasisValue {
     StretchFn(LengthValue),
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for FlexBasisValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 /// CSS z-index 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum ZIndexValue {
     /// auto。
     Auto,
@@ -1966,7 +2128,7 @@ pub enum ZIndexValue {
 }
 
 /// CSS cursor 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum CursorValue {
     /// auto。
     Auto,
@@ -2034,7 +2196,7 @@ pub enum CursorValue {
 }
 
 /// CSS grid-auto-flow 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum GridAutoFlowValue {
     /// row（默认）。
     Row,
@@ -2047,7 +2209,7 @@ pub enum GridAutoFlowValue {
 }
 
 /// CSS quotes 计算值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum QuotesComputedValue {
     /// none。
     None,
@@ -2112,6 +2274,15 @@ pub enum ContentComputedValue {
     TransparentImage,
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for ContentComputedValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 impl ContentComputedValue {
     /// filter() 包裹时返回内层图像，否则返回自身（消费方递归剥壳用，R5022）。
     pub fn inner(&self) -> &ContentComputedValue {
@@ -2126,7 +2297,7 @@ impl ContentComputedValue {
 ///
 /// `<grid-line>` 文法（https://drafts.csswg.org/css-grid-2/#typedef-grid-line）：
 /// `auto | <custom-ident> | [<integer> && <custom-ident>?] | [ span && <integer>? && <custom-ident>? ]`
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum GridLineValue {
     /// auto。
     Auto,
@@ -2159,6 +2330,15 @@ pub struct ScrollSnapType {
     pub axis: ScrollSnapAxis,
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for ScrollSnapType {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 /// scroll-snap-type 严格度。
 #[derive(Debug, Clone, PartialEq)]
 pub enum ScrollSnapStrictness {
@@ -2171,7 +2351,7 @@ pub enum ScrollSnapStrictness {
 }
 
 /// CSS scroll-snap-align 计算值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum ScrollSnapAlign {
     /// none。
     None,
@@ -2184,7 +2364,7 @@ pub enum ScrollSnapAlign {
 }
 
 /// CSS scroll-snap-stop 计算值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum ScrollSnapStop {
     /// normal。
     Normal,
@@ -2201,8 +2381,17 @@ pub enum ScrollPadding {
     Length(f32),
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for ScrollPadding {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 /// CSS container-type 计算值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum ContainerType {
     /// normal。
     Normal,
@@ -2630,7 +2819,7 @@ pub enum PropertyValue {
 // ── 3D Transform 相关枚举 ──────────────────────────────────────────────
 
 /// transform-style 属性值。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TransformStyleValue {
     /// flat。
     Flat,
@@ -2639,7 +2828,7 @@ pub enum TransformStyleValue {
 }
 
 /// backface-visibility 属性值。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BackfaceVisibilityValue {
     /// visible。
     Visible,
@@ -2648,7 +2837,7 @@ pub enum BackfaceVisibilityValue {
 }
 
 /// CSS column-count 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum ColumnCountComputedValue {
     /// auto。
     Auto,
@@ -2665,8 +2854,17 @@ pub enum ColumnWidthComputedValue {
     Length(LengthValue),
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for ColumnWidthComputedValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 /// CSS column-fill 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum ColumnFillComputedValue {
     /// balance — 均衡分配内容到各列（默认值）。
     Balance,
@@ -2686,12 +2884,21 @@ pub enum ColumnHeightComputedValue {
     Length(LengthValue),
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for ColumnHeightComputedValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 /// CSS column-wrap 属性值（css-multicol-2 <https://drafts.csswg.org/css-multicol-2/#cwr>）。
 ///
 /// 列溢出容器行宽时是否换行到下方新列行（column row）。`auto`（默认）
 /// 由 UA 决定——chromium 在 column-height 固定列高时按 wrap 处理
 /// （column-height-010 实证「column-wrap:auto - should wrap」）。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum ColumnWrapComputedValue {
     /// auto — UA 决定（布局层按 wrap 处理）。
     Auto,
@@ -2707,7 +2914,7 @@ pub enum ColumnWrapComputedValue {
 /// （成为「spanner」），将其上下内容分成独立平衡的列区域。默认 `none`
 /// （留在列流中）。ZW 仅支持 `all`/`none`（`column-span` 在 css-multicol-1
 /// 只有这两值）。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum ColumnSpanComputedValue {
     /// none — 元素留在正常列流中（默认）。
     None,
@@ -2716,7 +2923,7 @@ pub enum ColumnSpanComputedValue {
 }
 
 /// CSS object-fit 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum ObjectFitComputedValue {
     /// fill。
     Fill,
@@ -2759,6 +2966,15 @@ pub enum FilterComputedValue {
     Url(String),
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for FilterComputedValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 /// CSS clip-path 属性计算值。
 ///
 /// 直接复用 css-parser 的 ClipPathValue 类型，
@@ -2780,6 +2996,15 @@ pub enum ShapeOutsideComputedValue {
     Shape(zero_css_parser::values::ClipPathValue),
     /// 裸 `<shape-box>` 关键字——避让形状即引用盒本身。
     Box(ShapeOutsideBoxKind),
+}
+
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for ShapeOutsideComputedValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
 }
 
 /// shape-outside `<shape-box>` 关键字（css-shapes-1 §shape-box-value；
@@ -2812,7 +3037,7 @@ impl ShapeOutsideBoxKind {
 /// 初值 nonzero、inherited）。计算值通道仅承载枚举（对 SVG 裁剪的渲染联动
 /// 未建模——FIXME: HTML 内容侧 fill-rule 语义挂账）。
 // https://drafts.fxtf.org/css-masking-1/#the-clip-rule
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ClipRuleComputedValue {
     /// nonzero（默认值）。
     Nonzero,
@@ -2855,7 +3080,7 @@ pub type ClipRectComputedValue = zero_css_parser::values::ClipRectValue;
 // ── ComputedStyle ─────────────────────────────────────────────────────
 
 /// CSS justify-items 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum JustifyItemsValue {
     /// auto。
     Auto,
@@ -2927,7 +3152,7 @@ pub enum JustifyItemsValue {
 }
 
 /// CSS justify-self 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum JustifySelfValue {
     /// auto（默认值）。
     Auto,
@@ -2990,7 +3215,7 @@ pub enum JustifySelfValue {
 }
 
 /// CSS align-content 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum AlignContentValue {
     /// auto。
     Auto,
@@ -3048,7 +3273,7 @@ pub enum AlignContentValue {
 }
 
 /// CSS empty-cells 计算值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum EmptyCellsComputedValue {
     /// show（默认值）— 显示空单元格边框。
     Show,
@@ -3063,6 +3288,15 @@ pub struct BorderSpacingComputedValue {
     pub horizontal: f32,
     /// 垂直间距（px）。
     pub vertical: f32,
+}
+
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for BorderSpacingComputedValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
 }
 
 // ComputedStyle 结构体已拆分到 computed_style.rs

@@ -400,7 +400,7 @@ pub fn parse_pointer_events(value: &str) -> Option<PointerEventsValue> {
 // ── CSS Counter 值类型 ──────────────────────────────────────────────
 
 /// CSS counter-increment / counter-reset 单个计数器操作值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub struct CounterActionValue {
     /// 计数器名称。
     pub name: String,

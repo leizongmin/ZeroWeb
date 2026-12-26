@@ -1573,7 +1573,7 @@ pub fn parse_mask_image_layers(value: &str) -> Option<Vec<BackgroundImageValue>>
 /// CSS mask-clip / mask-origin 的 `<geometry-box>` 值（css-masking-1 §5.4/§5.5；
 /// 与 CSS Shapes 的 `<shape-box>` 互补——masking 侧含 SVG 几何盒三形）。
 /// https://drafts.fxtf.org/css-masking-1/#valdef-mask-clip-geometry-box
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum MaskGeometryBoxValue {
     /// border-box。
     BorderBox,

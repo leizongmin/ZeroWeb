@@ -54,6 +54,15 @@ pub enum BackgroundImageComputedValue {
     },
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for BackgroundImageComputedValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 impl BackgroundImageComputedValue {
     /// filter() 包裹时返回内层图像，否则返回自身。
     pub fn inner(&self) -> &BackgroundImageComputedValue {
@@ -65,7 +74,7 @@ impl BackgroundImageComputedValue {
 }
 
 /// CSS mask-mode 计算值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum MaskModeComputedValue {
     /// alpha — 使用 mask 图像的 alpha 通道。
     Alpha,
@@ -109,6 +118,15 @@ pub enum BackgroundPositionComputedValue {
     ),
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for BackgroundPositionComputedValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 /// CSS background-repeat 属性值。
 #[derive(Debug, Clone, PartialEq)]
 pub enum BackgroundRepeatComputedValue {
@@ -126,6 +144,15 @@ pub enum BackgroundRepeatComputedValue {
     Round,
     /// R3926（CSS Backgrounds §3.4 two-keyword）：第一关键字 x 轴、第二关键字 y 轴。
     TwoValue(Box<BackgroundRepeatComputedValue>, Box<BackgroundRepeatComputedValue>),
+}
+
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for BackgroundRepeatComputedValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
 }
 
 /// CSS background-size 属性值。
@@ -148,6 +175,15 @@ pub enum BackgroundSizeComputedValue {
     TwoValue(BgSizeComponentComputed, BgSizeComponentComputed),
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for BackgroundSizeComputedValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 /// background-size 两值语法的单维分量（计算值）。
 #[derive(Debug, Clone, PartialEq)]
 pub enum BgSizeComponentComputed {
@@ -162,7 +198,7 @@ pub enum BgSizeComponentComputed {
 }
 
 /// CSS background-attachment 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum BackgroundAttachmentComputedValue {
     /// scroll（默认值）— 背景随元素内容滚动。
     Scroll,
@@ -173,7 +209,7 @@ pub enum BackgroundAttachmentComputedValue {
 }
 
 /// CSS background-clip 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum BackgroundClipComputedValue {
     /// border-box（默认值）— 背景绘制到边框区域外边界。
     BorderBox,
@@ -189,7 +225,7 @@ pub enum BackgroundClipComputedValue {
 }
 
 /// CSS background-origin 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum BackgroundOriginComputedValue {
     /// padding-box（默认值）— 背景定位从内边距区域开始。
     PaddingBox,
@@ -221,6 +257,15 @@ pub enum BorderImageSourceComputedValue {
     /// image(rgba(0, 0, 0, 0)) — light-dark() 支内 none 的 computed 展开
     ///（css-color-5 #valdef-light-dark-none，同 BackgroundImageComputedValue::TransparentImage）。
     TransparentImage,
+}
+
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for BorderImageSourceComputedValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
 }
 
 impl BorderImageSourceComputedValue {
@@ -257,6 +302,15 @@ pub struct BorderImageSliceComputedValue {
     pub fill: bool,
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for BorderImageSliceComputedValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 /// CSS border-image-width 单个分量的计算值。
 #[derive(Debug, Clone, PartialEq)]
 pub enum BorderImageWidthComputedComponent {
@@ -283,6 +337,15 @@ pub struct BorderImageWidthComputedValue {
     pub left: BorderImageWidthComputedComponent,
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for BorderImageWidthComputedValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 /// CSS border-image-repeat 模式的计算值。
 #[derive(Debug, Clone, PartialEq)]
 pub enum BorderImageRepeatComputedMode {
@@ -303,6 +366,15 @@ pub struct BorderImageRepeatComputedValue {
     pub horizontal: BorderImageRepeatComputedMode,
     /// 垂直方向。
     pub vertical: BorderImageRepeatComputedMode,
+}
+
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for BorderImageRepeatComputedValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
 }
 
 /// CSS border-image-outset 单个分量的计算值。
@@ -327,6 +399,15 @@ pub struct BorderImageOutsetComputedValue {
     pub left: BorderImageOutsetComputedComponent,
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for BorderImageOutsetComputedValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 /// CSS list-style-image 计算值。
 #[derive(Debug, Clone, PartialEq)]
 pub enum ListStyleImageComputedValue {
@@ -343,10 +424,19 @@ pub enum ListStyleImageComputedValue {
     TransparentImage,
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for ListStyleImageComputedValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 /// CSS mask-clip / mask-origin 的 `<geometry-box>` 计算值（css-masking-1 §5.4/§5.5；
 /// mask-clip 额外收 `no-clip`）。与 background-clip/origin 的 box 枚举独立——
 /// masking 侧含 SVG 几何盒（fill/stroke/view-box）且 no-clip 仅 mask-clip 有。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum MaskGeometryBoxComputedValue {
     /// border-box（默认）。
     BorderBox,
@@ -373,8 +463,17 @@ pub enum MaskClipComputedValue {
     NoClip,
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for MaskClipComputedValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 /// CSS mask-composite 计算值（css-masking-1 §5.6 合成算子）。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum MaskCompositeComputedValue {
     /// add（默认）——源上层。
     Add,

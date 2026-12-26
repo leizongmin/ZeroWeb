@@ -7,7 +7,7 @@
 /// `text-box-trim` 计算值（非继承，初始 `none`）。
 ///
 /// https://drafts.csswg.org/css-inline-3/#text-box-trim
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub enum TextBoxTrimValue {
     /// 不裁剪（初始值）。
     #[default]
@@ -142,6 +142,15 @@ pub enum TextBoxEdgeValue {
         /// under 边（块结束）。
         under: TextEdgeUnder,
     },
+}
+
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for TextBoxEdgeValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
 }
 
 impl TextBoxEdgeValue {

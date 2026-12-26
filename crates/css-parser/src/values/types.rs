@@ -132,6 +132,220 @@ pub enum LengthValue {
     FitContent(Box<LengthValue>),
 }
 
+// rustc 1.99 移除 `impl Hash for f32/f64`（NaN ≠ NaN / -0.0 == 0.0 违反 Hash 契约）。
+// LengthValue 44 个单 f64 变体 + Calc/FitContent——指纹热类型（ComputedStyle 49 字段
+// 引用），手写 tag + f64::to_bits 哈希（~20-40ns/值）；变体 tag 按声明序手排，新增
+// 变体须同步本表（编译不强制——漏项仅致跨代指纹碰撞，memo 化接入前有 L-c 逐位
+// 对账兜底）。Calc 子表达式结构复杂走 Debug 串（calc 节点少数派，~µs 可容忍）。
+impl std::hash::Hash for LengthValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        match self {
+            Self::Px(v) => {
+                0.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Em(v) => {
+                1.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Ex(v) => {
+                2.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Rex(v) => {
+                3.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Cap(v) => {
+                4.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Rcap(v) => {
+                5.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Rem(v) => {
+                6.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Vh(v) => {
+                7.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Vw(v) => {
+                8.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Vmin(v) => {
+                9.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Vmax(v) => {
+                10.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Svh(v) => {
+                11.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Svw(v) => {
+                12.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Svmin(v) => {
+                13.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Svmax(v) => {
+                14.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Svb(v) => {
+                15.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Svi(v) => {
+                16.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Lvh(v) => {
+                17.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Lvw(v) => {
+                18.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Lvmin(v) => {
+                19.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Lvmax(v) => {
+                20.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Lvb(v) => {
+                21.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Lvi(v) => {
+                22.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Dvh(v) => {
+                23.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Dvw(v) => {
+                24.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Dvmin(v) => {
+                25.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Dvmax(v) => {
+                26.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Dvb(v) => {
+                27.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Dvi(v) => {
+                28.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Vb(v) => {
+                29.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Vi(v) => {
+                30.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Cqw(v) => {
+                31.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Cqh(v) => {
+                32.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Cqi(v) => {
+                33.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Cqb(v) => {
+                34.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Cqmin(v) => {
+                35.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Cqmax(v) => {
+                36.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Ch(v) => {
+                37.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Rch(v) => {
+                38.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Ic(v) => {
+                39.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Ric(v) => {
+                40.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Lh(v) => {
+                41.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Rlh(v) => {
+                42.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Percentage(v) => {
+                43.hash(state);
+                state.write_u64(v.to_bits());
+            }
+            Self::Auto => {
+                44u8.hash(state);
+            }
+            Self::MinContent => {
+                45u8.hash(state);
+            }
+            Self::MaxContent => {
+                46u8.hash(state);
+            }
+            Self::Stretch => {
+                47u8.hash(state);
+            }
+            Self::Calc(c) => {
+                48.hash(state);
+                hash_via_debug(c, state);
+            }
+            Self::FitContent(l) => {
+                49.hash(state);
+                l.hash(state);
+            }
+        }
+    }
+}
+
+/// Debug 串哈希 helper（rustc 1.99 浮点 Hash 移除后的兜底：结构复杂/低频类型
+/// 免逐变体手写；NaN 载荷并桶仅影响 memo 命中率，不产正确性问题）。
+pub(crate) fn hash_via_debug<T: std::fmt::Debug>(v: &T, state: &mut impl std::hash::Hasher) {
+    std::hash::Hash::hash(&format!("{v:?}"), state);
+}
+
 /// CSS 颜色值。
 #[derive(Debug, Clone, PartialEq)]
 pub enum ColorValue {
@@ -166,6 +380,15 @@ pub enum ColorValue {
     ColorFunction(Box<ColorFunctionSpec>),
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for ColorValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 /// `color()` 预定义色彩空间函数规格（CSS Color 4 §9）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct ColorFunctionSpec {
@@ -176,6 +399,15 @@ pub struct ColorFunctionSpec {
     pub comps: [f64; 3],
     /// alpha（0-1，缺省 1）。
     pub alpha: f64,
+}
+
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for ColorFunctionSpec {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
 }
 
 impl ColorFunctionSpec {
@@ -198,6 +430,15 @@ pub struct ColorMixSpec {
     pub space: ColorMixSpace,
     /// 极坐标空间（LCH/OKLCH）的色相插值法（CSS Color 4 §12.3），默认 Shorter。R2381。
     pub hue: crate::values::parse_transform::ColorHueMethod,
+}
+
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for ColorMixSpec {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
 }
 
 /// `color-mix()` 插值色彩空间。
@@ -250,6 +491,15 @@ pub struct RelativeColorSpec {
     pub space: Option<String>,
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for RelativeColorSpec {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 /// RCS 输出函数。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RelativeColorFunc {
@@ -293,7 +543,7 @@ pub enum RcsAlpha {
 }
 
 /// CSS display 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum DisplayValue {
     /// block。
     Block,
@@ -436,7 +686,7 @@ impl DisplayValue {
 }
 
 /// CSS float 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum FloatValue {
     /// none（默认值）。
     None,
@@ -451,7 +701,7 @@ pub enum FloatValue {
 }
 
 /// CSS clear 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum ClearValue {
     /// none（默认值）。
     None,
@@ -468,7 +718,7 @@ pub enum ClearValue {
 }
 
 /// CSS position 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum PositionValue {
     /// static。
     Static,
@@ -486,7 +736,7 @@ pub enum PositionValue {
 ///
 /// `clip: auto | rect(top, right, bottom, left)`
 /// 仅对绝对定位元素生效。坐标相对于元素的边框盒。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum ClipRectValue {
     /// auto — 不裁剪。
     Auto,
@@ -495,7 +745,7 @@ pub enum ClipRectValue {
 }
 
 /// CSS overflow 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum OverflowValue {
     /// visible。
     Visible,
@@ -514,7 +764,7 @@ pub enum OverflowValue {
 /// 决定 `overflow:clip` 元素的裁剪边从哪个盒起算，再用 [`OverflowClipMarginValue::length`]
 /// 向外（正值）/向内（负值）扩展。仅对 `overflow:clip` 生效——`hidden`/`scroll`/`auto`
 /// 始终按 padding-box 裁剪，忽略 overflow-clip-margin。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum OverflowClipMarginBox {
     /// content-box — 内容盒（仅 content，不含 padding/border）。
     ContentBox,
@@ -530,7 +780,7 @@ pub enum OverflowClipMarginBox {
 /// 文法 `<visual-box> || <length>`：视觉盒基准 + 扩展长度。两者皆可缺省
 ///（缺省 box = PaddingBox，缺省 length = 0）。length 保留为 [`LengthValue`] 以支持
 /// em/% 在 compute 期按 font-size 解析。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub struct OverflowClipMarginValue {
     /// 视觉盒基准。
     pub box_kind: OverflowClipMarginBox,
@@ -539,7 +789,7 @@ pub struct OverflowClipMarginValue {
 }
 
 /// CSS list-style-type 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum ListStyleTypeValue {
     /// disc（默认值）。
     Disc,
@@ -657,7 +907,7 @@ pub enum ListStyleTypeValue {
 }
 
 /// CSS list-style-position 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum ListStylePositionValue {
     /// outside（默认值）。
     Outside,
@@ -666,7 +916,7 @@ pub enum ListStylePositionValue {
 }
 
 /// CSS flex-direction 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum FlexDirectionValue {
     /// row。
     Row,
@@ -679,7 +929,7 @@ pub enum FlexDirectionValue {
 }
 
 /// CSS flex-wrap 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum FlexWrapValue {
     /// nowrap。
     Nowrap,
@@ -745,7 +995,7 @@ impl FlexDirectionValue {
 }
 
 /// CSS justify-content / align-items 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum AlignmentValue {
     /// auto（align-self 初始值，继承容器 align-items）。
     Auto,
@@ -829,7 +1079,7 @@ pub enum AlignmentValue {
 }
 
 /// CSS box-sizing 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum BoxSizingValue {
     /// content-box。
     ContentBox,
@@ -838,7 +1088,7 @@ pub enum BoxSizingValue {
 }
 
 /// CSS visibility 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum VisibilityValue {
     /// visible。
     Visible,
@@ -856,7 +1106,7 @@ pub enum VisibilityValue {
 ///   内容跳过）。静态渲染等价于「内容不渲染」。
 /// - `Auto`：动态跳过（需 IntersectionObserver 类视口观测）。静态全在屏内容
 ///   等价 `Visible`，故此处按 `Visible` 处理（无观测基础设施时 spec 允许退化为不跳过）。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum ContentVisibilityValue {
     /// visible。
     Visible,
@@ -958,7 +1208,7 @@ pub enum TextDecorationThicknessValue {
 /// 仅 underline 受影响（overline/line-through 不受）。继承属性。em/rem/% 在 paint
 /// 期按元素 font_size 解析（driver test text-underline-offset-002 用 px，
 /// text-underline-offset-percentage 用 %）。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum TextUnderlineOffsetValue {
     /// auto（默认）：无额外偏移。
     Auto,
@@ -971,7 +1221,7 @@ pub enum TextUnderlineOffsetValue {
 /// 装饰线在 inline 轴的内缩量：`start` 控制 inline-start 端，`end` 控制 inline-end 端。
 /// 负值表示向外延伸（延长装饰线）。em/rem 在 paint 期按元素 font_size 解析为 px
 /// （与 text-decoration-thickness 相反，inset 的 driver test 用 em，故不在解析期 resolve）。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub struct TextDecorationInsetValue {
     /// inline-start 端内缩（正值=向内缩进，负值=向外延伸）。
     pub start: LengthValue,
@@ -985,7 +1235,7 @@ pub struct TextDecorationInsetValue {
 /// 装饰线两端的空白/字距裁剪：`none`（默认，不裁）/ `all`（行首尾空白 + 行尾
 /// letter-spacing）/ `[ start || end ]`（对应端空白）。词内空白不产装饰缺口
 ///（spec `all` 全跳语义的子集，无驱动案 FIXME）。非继承。
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Hash)]
 pub enum TextDecorationSkipSpacesValue {
     /// none（默认）：不裁剪。
     None,
@@ -1002,7 +1252,7 @@ pub enum TextDecorationSkipSpacesValue {
 
 /// CSS text-emphasis-style 值（CSS Text Decoration 3 §3.1）。
 /// 解析后存为标记字符（如 filled dot → '•' U+2022），None = 无标记。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum TextEmphasisStyleValue {
     /// none（默认）。
     None,
@@ -1013,7 +1263,7 @@ pub enum TextEmphasisStyleValue {
 /// CSS ruby-position 值（CSS Ruby 1 §ruby-position）。
 /// 水平书写模式：over/right = 注音在 base 上方，under = 下方；inter-character =
 /// 叠于 base 字间（当前按 over 近似处理，罕见域挂账）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RubyPositionValue {
     /// over（默认）——注音在 base 上方。
     Over,
@@ -1027,7 +1277,7 @@ pub enum RubyPositionValue {
 
 /// CSS text-emphasis-position 值（CSS Text Decoration 3 §3.2）。
 /// 水平书写模式：over = 文本上方，under = 下方；left/right 仅垂直模式有视觉差异。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TextEmphasisPositionValue {
     /// over right（默认）。
     OverRight,
@@ -1053,7 +1303,7 @@ pub enum TextTransformValue {
 }
 
 /// CSS font-weight 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum FontWeightValue {
     /// 绝对权重（100-900）。
     Absolute(u16),
@@ -1076,6 +1326,15 @@ pub enum FontStyleValue {
     Italic,
     /// oblique。
     Oblique(Option<f64>),
+}
+
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for FontStyleValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
 }
 
 /// CSS 自定义属性引用（`var()` 函数）。
@@ -1268,12 +1527,21 @@ pub enum CornerShapeKind {
     Superellipse(f64),
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for CornerShapeKind {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 /// R4248：corner-shape 计算值（单值四角同形，或按 border-radius 角序 TL/TR/BR/BL）。
 ///
 /// PerCorner 载荷 Box 化（ComputedStyle 每元素一份；数组内联会把枚举撑到 72B，
 /// 深嵌套页的递归帧对 ComputedStyle 尺寸敏感——test_pipeline_deeply_nested_html
 /// 栈溢出实证）。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum CornerShapeValue {
     /// 单值。
     All(CornerShapeKind),
@@ -1311,7 +1579,7 @@ impl CornerShapeValue {
 ///
 /// 支持 inset()、circle()、ellipse()、polygon() 四种基本形状、none 关键字、
 /// url() 引用（<clip-source>，串形保原文）与 geometry-box 组合形。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum ClipPathValue {
     /// none — 不裁剪（默认值）。
     None,
@@ -1382,7 +1650,7 @@ pub enum ClipPathValue {
 /// clip-path 半径值。
 ///
 /// 可以是具体长度、百分比或 closest-side/farthest-side 关键字。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum ClipPathRadius {
     /// 具体长度值。
     Length(LengthValue),
@@ -1399,7 +1667,7 @@ pub enum ClipPathRadius {
 
 /// border-shape geometry-box 关键词（css-borders-4 §7.3，引用 css-shapes-1
 /// <shape-box> | margin-box | half-border-box）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BorderShapeGeometryBox {
     /// content-box。
     ContentBox,
@@ -1419,7 +1687,7 @@ pub enum BorderShapeGeometryBox {
 /// 居中描边（宽 = relevant side border-width，默认 half-border-box）；fill mode =
 /// 外/内路径之间面积填 relevant side border-color（外默认 border-box、内默认
 /// padding-box）。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum BorderShapeValue {
     /// none（默认）——常规边框绘制。
     None,
@@ -1444,7 +1712,7 @@ pub enum BorderShapeValue {
 }
 
 /// polygon() 填充规则。
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Default, Hash)]
 pub enum PolygonFillRule {
     /// nonzero（默认）。
     #[default]

@@ -835,6 +835,17 @@ impl LayoutEngine {
         let intrinsic_no_ratio_for_r1411 = img_intrinsic_no_ratio.clone();
         // 1. 构建 taffy 树（含 R109 接线产物，仅 R109_WIRE=1 时非空）
         // T112 探针量测面③：树构建计时（禁用时 None 零开销，下同）。
+        // 刀 L-a 前置探针：递归子树哈希全页成本实测（ZW_SUBTREE_HASH_PROBE=文件
+        // 路径时逐 compute 追加一行，不消费结果——管线 memo 化接入前的成本定谳）。
+        if let Ok(probe_path) = std::env::var("ZW_SUBTREE_HASH_PROBE") {
+            let t0 = std::time::Instant::now();
+            let hashes = crate::subtree_hash::compute_subtree_hashes(doc, styles);
+            let ms = t0.elapsed().as_secs_f64() * 1000.0;
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&probe_path) {
+                use std::io::Write as _;
+                let _ = writeln!(f, "[subtree-hash] nodes={} ms={:.2}", hashes.len(), ms);
+            }
+        }
         let __probe_tree = layout_probe::stage_start();
         let (mut taffy_tree, root_id, taffy_to_dom, r109) = build_layout_tree_with_r109(
             doc,

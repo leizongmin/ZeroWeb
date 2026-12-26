@@ -21,7 +21,7 @@ use super::parse_layout::ColumnRuleStyleValue;
 use super::parse_rule_color::{RuleRepeatCount, parse_rule_repeat_count, split_top_level_commas};
 
 /// 单段：`<line-style>` 或 repeat() 块。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum RuleStyleSegment {
     /// 平样式段。
     Plain(ColumnRuleStyleValue),

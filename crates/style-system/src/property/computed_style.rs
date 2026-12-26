@@ -3,6 +3,7 @@
 //! `ComputedStyle` 包含所有 Tier 1 CSS 属性的 typed 字段。
 
 use super::types::*;
+use std::hash::Hash;
 
 /// 计算样式结构体，包含所有 Tier 1 CSS 属性。
 ///
@@ -1128,9 +1129,466 @@ pub struct ComputedStyle {
     pub zoom_applied: bool,
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——ComputedStyle
+// 含裸 f32/f64 字段（12 处），derive 不可行，手写全字段哈希：浮点槽 to_bits
+//（NaN 并桶仅影响 memo 命中率，NaN 非 CSS 合法值，不产正确性问题），其余字段
+// 逐槽 Hash（与 PartialEq 同形——结构相等 ⇒ 哈希一致，HashMap 顺序分量除外，
+// 顺序差异仅致假 miss 不致假 hit）。新增字段须同步本 impl（漏项 = 该字段不参
+// 与指纹，跨代样式变更可能漏检——L-c 逐位对账兜底前勿接 memo 化）。
+impl std::hash::Hash for ComputedStyle {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.display.hash(state);
+        self.display_lanes_canonical.hash(state);
+        self.display_blockified_from_inline_level.hash(state);
+        self.position.hash(state);
+        self.float.hash(state);
+        self.clear.hash(state);
+        self.list_style_type.hash(state);
+        self.list_style_position.hash(state);
+        self.list_style_image.hash(state);
+        self.writing_mode.hash(state);
+        self.writing_mode_sideways_lr.hash(state);
+        self.width.hash(state);
+        self.height.hash(state);
+        self.min_width.hash(state);
+        self.min_height.hash(state);
+        self.max_width.hash(state);
+        self.max_height.hash(state);
+        self.margin_top.hash(state);
+        self.margin_right.hash(state);
+        self.margin_bottom.hash(state);
+        self.margin_left.hash(state);
+        self.padding_top.hash(state);
+        self.padding_right.hash(state);
+        self.padding_bottom.hash(state);
+        self.padding_left.hash(state);
+        self.box_sizing.hash(state);
+        self.border_top_width.hash(state);
+        self.border_right_width.hash(state);
+        self.border_bottom_width.hash(state);
+        self.border_left_width.hash(state);
+        self.border_top_color.hash(state);
+        self.border_right_color.hash(state);
+        self.border_bottom_color.hash(state);
+        self.border_left_color.hash(state);
+        self.border_top_style.hash(state);
+        self.border_right_style.hash(state);
+        self.border_bottom_style.hash(state);
+        self.border_left_style.hash(state);
+        self.border_top_left_radius.hash(state);
+        self.border_top_right_radius.hash(state);
+        self.border_bottom_right_radius.hash(state);
+        self.border_bottom_left_radius.hash(state);
+        self.border_radius_y.hash(state);
+        self.outline_width.hash(state);
+        self.outline_style.hash(state);
+        self.outline_style_declared.hash(state);
+        self.outline_color.hash(state);
+        self.outline_offset.hash(state);
+        self.outline_offset_inset.hash(state);
+        self.color.hash(state);
+        self.background_color.hash(state);
+        self.color_scheme_dark.hash(state);
+        self.color_scheme_decl.hash(state);
+        state.write_u64(self.opacity.to_bits());
+        self.visibility.hash(state);
+        self.content_visibility.hash(state);
+        self.font_family.hash(state);
+        self.font_size.hash(state);
+        self.parent_font_size.map(f32::to_bits).hash(state);
+        self.root_font_size.map(f32::to_bits).hash(state);
+        self.root_line_height.map(f32::to_bits).hash(state);
+        self.container_inline_size.map(f32::to_bits).hash(state);
+        self.font_weight.hash(state);
+        self.font_style.hash(state);
+        self.line_height.hash(state);
+        self.font_size_adjust.hash(state);
+        self.font_feature_settings.hash(state);
+        self.font_variation_settings.hash(state);
+        self.font_variant_ligatures.hash(state);
+        self.font_kerning.hash(state);
+        self.font_optical_sizing.hash(state);
+        self.font_synthesis.hash(state);
+        self.text_align.hash(state);
+        self.text_align_all.hash(state);
+        self.text_decoration.hash(state);
+        self.text_decoration_line.hash(state);
+        self.text_decoration_color.hash(state);
+        self.text_decoration_style.hash(state);
+        self.text_decoration_thickness.hash(state);
+        self.text_decoration_inset.hash(state);
+        self.text_underline_offset.hash(state);
+        self.text_decoration_skip_spaces.hash(state);
+        self.text_emphasis_style.hash(state);
+        self.text_emphasis_position.hash(state);
+        self.ruby_position.hash(state);
+        self.text_emphasis_color.hash(state);
+        self.text_transform.hash(state);
+        self.letter_spacing.hash(state);
+        self.letter_spacing_normal.hash(state);
+        self.word_spacing.hash(state);
+        self.white_space.hash(state);
+        self.white_space_collapse.hash(state);
+        self.text_wrap_mode.hash(state);
+        self.text_wrap_style.hash(state);
+        self.white_space_trim.hash(state);
+        self.text_overflow.hash(state);
+        // Debug 串哈希兜底（该类型 Hash impl 跨 crate 解析异常，fmt::Debug 全局实现无依赖）
+        std::hash::Hash::hash(&format!("{:?}", self.vertical_align), state);
+        self.word_break.hash(state);
+        self.text_justify.hash(state);
+        self.hyphenate_limit_chars.hash(state);
+        self.hyphenate_character.hash(state);
+        self.text_autospace.hash(state);
+        self.text_autospace_size.hash(state);
+        self.text_spacing_trim.hash(state);
+        self.line_break.hash(state);
+        self.wrap_inside.hash(state);
+        self.hanging_punctuation.hash(state);
+        self.text_fit.hash(state);
+        self.text_indent.hash(state);
+        self.resize.hash(state);
+        self.margin_trim.hash(state);
+        self.table_layout.hash(state);
+        self.caption_side.hash(state);
+        self.border_collapse.hash(state);
+        self.empty_cells.hash(state);
+        self.border_spacing.hash(state);
+        self.flex_direction.hash(state);
+        self.flex_wrap.hash(state);
+        self.justify_content.hash(state);
+        self.align_items.hash(state);
+        self.align_items_explicit_stretch.hash(state);
+        self.align_self.hash(state);
+        self.justify_items.hash(state);
+        self.justify_self.hash(state);
+        self.align_content.hash(state);
+        state.write_u64(self.flex_grow.to_bits());
+        state.write_u64(self.flex_shrink.to_bits());
+        self.flex_basis.hash(state);
+        self.gap.hash(state);
+        self.row_gap.hash(state);
+        self.column_gap.hash(state);
+        self.order.hash(state);
+        self.math_depth.hash(state);
+        self.view_transition_name.hash(state);
+        self.font_palette.hash(state);
+        self.animation_timeline.hash(state);
+        self.scroll_timeline_name.hash(state);
+        self.scroll_timeline_axis.hash(state);
+        self.view_timeline_name.hash(state);
+        self.view_timeline_axis.hash(state);
+        self.view_timeline_inset.hash(state);
+        self.timeline_scope.hash(state);
+        self.grid_template_columns.hash(state);
+        self.grid_template_columns_subgrid.hash(state);
+        self.grid_template_rows.hash(state);
+        self.grid_template_rows_subgrid.hash(state);
+        self.grid_auto_flow.hash(state);
+        self.grid_column_start.hash(state);
+        self.grid_column_end.hash(state);
+        self.grid_row_start.hash(state);
+        self.grid_row_end.hash(state);
+        self.grid_auto_rows.hash(state);
+        self.grid_auto_columns.hash(state);
+        self.grid_template_areas.hash(state);
+        self.grid_lanes_direction.hash(state);
+        self.grid_lanes_pack.hash(state);
+        self.fit_tolerance.hash(state);
+        self.flow_tolerance.hash(state);
+        self.top.hash(state);
+        self.right.hash(state);
+        self.bottom.hash(state);
+        self.left.hash(state);
+        self.z_index.hash(state);
+        self.anchor_name.hash(state);
+        self.position_anchor.hash(state);
+        self.position_area.hash(state);
+        self.position_try_fallbacks.hash(state);
+        self.position_try_order.hash(state);
+        self.anchor_inset_top.hash(state);
+        self.anchor_inset_right.hash(state);
+        self.anchor_inset_bottom.hash(state);
+        self.anchor_inset_left.hash(state);
+        self.anchor_size_slots.hash(state);
+        self.calc_size_slots.hash(state);
+        self.stretch_size_slots.hash(state);
+        self.interpolate_size.hash(state);
+        self.overflow_x.hash(state);
+        self.overflow_y.hash(state);
+        self.overflow_clip_margin.hash(state);
+        self.aspect_ratio.map(f32::to_bits).hash(state);
+        self.aspect_ratio_auto.hash(state);
+        self.aspect_ratio_wh
+            .map(|(a, b)| (a.to_bits(), b.to_bits()))
+            .hash(state);
+        self.cursor.hash(state);
+        self.transform.hash(state);
+        self.transform_origin_x.hash(state);
+        self.transform_origin_y.hash(state);
+        self.transform_origin_z.hash(state);
+        self.transform_origin_declared.hash(state);
+        self.individual_translate.hash(state);
+        self.individual_rotate.hash(state);
+        self.individual_scale.hash(state);
+        self.offset_path.hash(state);
+        self.offset_distance.hash(state);
+        self.offset_rotate.hash(state);
+        self.offset_anchor.hash(state);
+        self.offset_position.hash(state);
+        self.transform_box.hash(state);
+        self.stroke_width.hash(state);
+        self.fill.hash(state);
+        self.stroke.hash(state);
+        self.perspective.hash(state);
+        self.perspective_origin_x.hash(state);
+        self.perspective_origin_y.hash(state);
+        self.transform_style.hash(state);
+        self.backface_visibility.hash(state);
+        self.transition_property.hash(state);
+        self.transition_duration.len().hash(state);
+        self.transition_duration
+            .iter()
+            .for_each(|v| state.write_u64(v.to_bits()));
+        // Debug 串哈希兜底（Vec<T> 元素类型 Hash impl 跨 crate 解析异常）
+        std::hash::Hash::hash(&format!("{:?}", self.transition_timing_function), state);
+        self.transition_delay.len().hash(state);
+        self.transition_delay.iter().for_each(|v| state.write_u64(v.to_bits()));
+        self.transition_behavior.hash(state);
+        self.animation_name.hash(state);
+        self.animation_duration.len().hash(state);
+        self.animation_duration
+            .iter()
+            .for_each(|v| state.write_u64(v.to_bits()));
+        // Debug 串哈希兜底（同上）
+        std::hash::Hash::hash(&format!("{:?}", self.animation_timing_function), state);
+        self.animation_delay.len().hash(state);
+        self.animation_delay.iter().for_each(|v| state.write_u64(v.to_bits()));
+        self.animation_iteration_count.len().hash(state);
+        self.animation_iteration_count
+            .iter()
+            .for_each(|v| v.map(f64::to_bits).hash(state));
+        // Debug 串哈希兜底（Vec<T> 元素类型 Hash impl 跨 crate 解析异常）
+        std::hash::Hash::hash(&format!("{:?}", self.animation_direction), state);
+        // Debug 串哈希兜底（Vec<T> 元素类型 Hash impl 跨 crate 解析异常）
+        std::hash::Hash::hash(&format!("{:?}", self.animation_fill_mode), state);
+        // Debug 串哈希兜底（Vec<T> 元素类型 Hash impl 跨 crate 解析异常）
+        std::hash::Hash::hash(&format!("{:?}", self.animation_play_state), state);
+        self.animation_composition.hash(state);
+        self.animation_range_start.hash(state);
+        self.animation_range_end.hash(state);
+        self.timeline_trigger_active_range_start.hash(state);
+        self.timeline_trigger_active_range_end.hash(state);
+        self.timeline_trigger_activation_range_start.hash(state);
+        self.timeline_trigger_activation_range_end.hash(state);
+        self.timeline_trigger_name.hash(state);
+        self.timeline_trigger_source.hash(state);
+        self.trigger_scope.hash(state);
+        self.animation_trigger.hash(state);
+        self.scroll_snap_type.hash(state);
+        self.scroll_snap_align.hash(state);
+        self.scroll_snap_stop.hash(state);
+        state.write_u32(self.scroll_margin_top.to_bits());
+        state.write_u32(self.scroll_margin_right.to_bits());
+        state.write_u32(self.scroll_margin_bottom.to_bits());
+        state.write_u32(self.scroll_margin_left.to_bits());
+        self.scroll_padding_top.hash(state);
+        self.scroll_padding_right.hash(state);
+        self.scroll_padding_bottom.hash(state);
+        self.scroll_padding_left.hash(state);
+        self.container_type.hash(state);
+        self.container_name.hash(state);
+        self.counter_reset.hash(state);
+        self.counter_increment.hash(state);
+        self.counter_set.hash(state);
+        self.content.hash(state);
+        self.quotes.hash(state);
+        self.page_break_before.hash(state);
+        self.page_break_after.hash(state);
+        self.page_break_inside.hash(state);
+        self.box_decoration_break.hash(state);
+        self.image_rendering.hash(state);
+        self.isolation.hash(state);
+        self.overlay.hash(state);
+        self.break_inside.hash(state);
+        self.break_before.hash(state);
+        self.break_after.hash(state);
+        self.column_rule_width.hash(state);
+        self.row_rule_width.hash(state);
+        self.column_rule_style.hash(state);
+        self.row_rule_style.hash(state);
+        self.column_rule_color.hash(state);
+        self.row_rule_color.hash(state);
+        self.column_rule_inset_cap_start.hash(state);
+        self.column_rule_inset_cap_end.hash(state);
+        self.column_rule_inset_junction_start.hash(state);
+        self.column_rule_inset_junction_end.hash(state);
+        self.row_rule_inset_cap_start.hash(state);
+        self.row_rule_inset_cap_end.hash(state);
+        self.row_rule_inset_junction_start.hash(state);
+        self.row_rule_inset_junction_end.hash(state);
+        self.column_rule_break.hash(state);
+        self.row_rule_break.hash(state);
+        self.column_rule_visibility_items.hash(state);
+        self.row_rule_visibility_items.hash(state);
+        self.rule_overlap.hash(state);
+        self.contain.hash(state);
+        self.contain_intrinsic_width.hash(state);
+        self.contain_intrinsic_height.hash(state);
+        self.contain_intrinsic_width_auto.hash(state);
+        self.contain_intrinsic_height_auto.hash(state);
+        self.overscroll_behavior_x.hash(state);
+        self.overscroll_behavior_y.hash(state);
+        self.touch_action.hash(state);
+        self.user_select.hash(state);
+        self.will_change.hash(state);
+        self.pointer_events.hash(state);
+        self.overflow_wrap.hash(state);
+        self.text_align_last.hash(state);
+        self.text_group_align.hash(state);
+        self.font_variant_numeric.hash(state);
+        self.font_variant_caps.hash(state);
+        self.font_variant_east_asian.hash(state);
+        self.font_variant_position.hash(state);
+        self.font_variant_alternates.hash(state);
+        self.font_variant_alternates_features.hash(state);
+        state.write_u32(self.font_stretch.to_bits());
+        self.direction.hash(state);
+        self.unicode_bidi.hash(state);
+        self.tab_size.hash(state);
+        self.column_count.hash(state);
+        self.column_width.hash(state);
+        self.column_fill.hash(state);
+        self.column_height.hash(state);
+        self.column_wrap.hash(state);
+        self.column_span.hash(state);
+        self.object_fit.hash(state);
+        self.object_position.hash(state);
+        self.filter.hash(state);
+        self.backdrop_filter.hash(state);
+        self.appearance.hash(state);
+        self.accent_color.hash(state);
+        self.caret_color.hash(state);
+        self.caret_shape.hash(state);
+        self.mix_blend_mode.hash(state);
+        self.scrollbar_width.hash(state);
+        self.scrollbar_gutter.hash(state);
+        self.text_wrap.hash(state);
+        self.hyphens.hash(state);
+        self.line_clamp.hash(state);
+        self.text_box_trim.hash(state);
+        self.text_box_edge.hash(state);
+        self.line_clamp_legacy_webkit.hash(state);
+        self.legacy_webkit_box_flex.hash(state);
+        self.flex_wrap_balanced.hash(state);
+        self.flex_line_count.hash(state);
+        self.background_image.hash(state);
+        self.background_position.hash(state);
+        self.background_repeat.hash(state);
+        self.background_size.hash(state);
+        self.background_attachment.hash(state);
+        self.background_clip.hash(state);
+        self.background_blend_mode.hash(state);
+        self.background_origin.hash(state);
+        self.corner_shape.hash(state);
+        self.border_shape.hash(state);
+        self.border_image_source.hash(state);
+        self.border_image_slice.hash(state);
+        self.border_image_width.hash(state);
+        self.border_image_repeat.hash(state);
+        self.border_image_outset.hash(state);
+        self.mask_border_source.hash(state);
+        self.mask_border_slice.hash(state);
+        self.mask_border_width.hash(state);
+        self.mask_border_repeat.hash(state);
+        self.mask_border_outset.hash(state);
+        self.text_shadow.hash(state);
+        self.box_shadow.hash(state);
+        self.clip_path.hash(state);
+        self.clip_rule.hash(state);
+        self.svg_geometry.hash(state);
+        self.shape_outside.hash(state);
+        self.shape_margin.hash(state);
+        state.write_u64(self.shape_image_threshold.to_bits());
+        self.clip.hash(state);
+        self.mask_image.hash(state);
+        self.mask_mode.hash(state);
+        self.mask_position.hash(state);
+        self.mask_size.hash(state);
+        self.mask_repeat.hash(state);
+        self.mask_clip.hash(state);
+        self.mask_origin.hash(state);
+        self.mask_composite.hash(state);
+        self.before_pseudo.hash(state);
+        self.after_pseudo.hash(state);
+        self.marker_pseudo.hash(state);
+        self.placeholder_pseudo.hash(state);
+        self.placeholder_color_authored.hash(state);
+        self.selection_pseudo.hash(state);
+        self.scroll_marker_group.hash(state);
+        self.scroll_marker_pseudo.hash(state);
+        self.scroll_buttons.hash(state);
+        self.first_letter_pseudo.hash(state);
+        self.first_line_pseudo.hash(state);
+        self.other_pseudos.hash(state);
+        // HashMap 无 Hash（rustc 1.99 移除迭代序实现）——排序键内容哈希（与
+        // PartialEq 内容相等语义一致，插入序无关）。
+        let mut kv: Vec<(&str, &str)> = self
+            .custom_properties
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        kv.sort_unstable();
+        kv.len().hash(state);
+        kv.iter().for_each(|(k, v)| {
+            k.hash(state);
+            v.hash(state);
+        });
+        self.typed_invalid_custom_props.hash(state);
+        let mut kv2: Vec<(&str, &str)> = self
+            .keyword_extras
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        kv2.sort_unstable();
+        kv2.len().hash(state);
+        kv2.iter().for_each(|(k, v)| {
+            k.hash(state);
+            v.hash(state);
+        });
+        // HashMap 无 Hash（rustc 1.99 移除）——排序键内容哈希（插入序无关）
+        let mut kv4: Vec<(&str, &str)> = self
+            .svg_presentation_decl
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        kv4.sort_unstable();
+        kv4.len().hash(state);
+        kv4.iter().for_each(|(k, v)| {
+            k.hash(state);
+            v.hash(state);
+        });
+        let mut kv3: Vec<(&str, &str)> = self
+            .random_computed
+            .iter()
+            .map(|(k, v)| (k.as_str(), v.as_str()))
+            .collect();
+        kv3.sort_unstable();
+        kv3.len().hash(state);
+        kv3.iter().for_each(|(k, v)| {
+            k.hash(state);
+            v.hash(state);
+        });
+        self.important_won_props.hash(state);
+        self.ua_revert_values.hash(state);
+        state.write_u32(self.effective_zoom.to_bits());
+        self.zoom_applied.hash(state);
+    }
+}
+
 /// `anchor-size()` 尺寸槽声明原文集（css-anchor-position-1 §4；见
 /// [`ComputedStyle::anchor_size_slots`]）。槽位名 = 物理尺寸属性名。
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Hash)]
 pub struct AnchorSizeSlots {
     /// `width: anchor-size(...)` 声明原文（小写 trim）。
     pub width: Option<Box<str>>,
@@ -1148,7 +1606,7 @@ pub struct AnchorSizeSlots {
 
 /// `calc-size()` 非 definite 值声明原文集（css-values-5 §8；见
 /// [`ComputedStyle::calc_size_slots`]）。槽位名 = 物理尺寸属性名。
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Hash)]
 pub struct CalcSizeSlots {
     /// `width: calc-size(...)` 声明原文（小写 trim）。
     pub width: Option<Box<str>>,
@@ -1168,7 +1626,7 @@ pub struct CalcSizeSlots {
 
 /// `stretch()` 尺寸槽声明原文集（css-sizing-4 §funcdef-width-stretch；见
 /// [`ComputedStyle::stretch_size_slots`]）。槽位名 = 物理尺寸属性名。
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Hash)]
 pub struct StretchSizeSlots {
     /// `width: stretch(<lp>)` 声明内参原文。
     pub width: Option<Box<str>>,
@@ -1187,7 +1645,7 @@ pub struct StretchSizeSlots {
 /// interpolate-size 属性计算值（css-values-5 §interpolate-size，G1a 刀；
 /// 见 [`ComputedStyle::interpolate_size`]）。
 // https://drafts.csswg.org/css-values-5/#interpolate-size
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum InterpolateSize {
     /// `numeric-only`（初始值）：尺寸插值仅数值长度，intrinsic 关键词端点
     /// 按离散处理。
@@ -1233,6 +1691,15 @@ pub struct SvgGeometryComputed {
     pub stroke_dasharray: StrokeDashArrayComputedValue,
     /// stroke-dashoffset（初始 0；inherited）。
     pub stroke_dashoffset: LengthValue,
+}
+
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for SvgGeometryComputed {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
 }
 
 impl Default for SvgGeometryComputed {

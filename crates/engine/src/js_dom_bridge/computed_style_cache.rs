@@ -8411,7 +8411,8 @@ mod mid_insert_remove_incremental_tests {
         for &(h, sel) in initial_handles {
             nodes.insert(h.to_string(), find_by_selector(&doc, sel).expect(sel));
         }
-        let plan = collect_handle_view_changes(&doc, mutations, &nodes, &sheets).expect("collect plan");
+        let plan =
+            collect_handle_view_changes(&doc, mutations, &nodes, &sheets, Some(html)).expect("collect plan");
         if expect_parent_localized {
             let box_id = find_by_selector(&doc, "#box").expect("#box");
             assert!(

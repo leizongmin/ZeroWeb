@@ -553,7 +553,7 @@ pub enum BreakValue {
 }
 
 /// CSS column-rule-width 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum ColumnRuleWidthValue {
     /// medium。
     Medium,
@@ -566,7 +566,7 @@ pub enum ColumnRuleWidthValue {
 }
 
 /// CSS column-rule-style 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum ColumnRuleStyleValue {
     /// none。
     None,
@@ -1059,7 +1059,7 @@ pub fn parse_font_variant_position(value: &str) -> Option<FontVariantPositionVal
 
 /// CSS `font-variant-alternates` 的组合值。
 /// https://drafts.csswg.org/css-fonts-4/#font-variant-alternates-prop
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Hash)]
 pub enum FontVariantAlternatesValue {
     /// normal。
     #[default]
@@ -1069,7 +1069,7 @@ pub enum FontVariantAlternatesValue {
 }
 
 /// `font-variant-alternates` 各独立分量。
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Hash)]
 pub struct FontVariantAlternates {
     /// historical-forms → OpenType `hist`。
     pub historical_forms: bool,
@@ -1190,7 +1190,7 @@ pub fn parse_font_stretch(value: &str) -> Option<f32> {
 }
 
 /// CSS `font-feature-settings` 中的单个 OpenType feature。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FontFeatureSetting {
     /// 四字节 OpenType tag。
     pub tag: [u8; 4],
@@ -1199,7 +1199,7 @@ pub struct FontFeatureSetting {
 }
 
 /// CSS `font-feature-settings` 计算值。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum FontFeatureSettingsValue {
     /// UA/字体默认设置。
     Normal,
@@ -1304,8 +1304,18 @@ pub struct FontVariationSetting {
     pub value: f32,
 }
 
+// rustc 1.99 移除 `impl Hash for f32/f64`（NaN ≠ NaN / -0.0 == 0.0 违反 Hash
+// 契约）。指纹用途下 Debug 串哈希：确定性（shortest-roundtrip 跨运行稳定）且
+// 对本类型字段 injective（-0.0/-0.0e… 与 0.0 文本可区分）；全 NaN 形并桶仅
+// 影响 memo 命中率（NaN 值本身非法 CSS，不产正确性问题）。
+impl std::hash::Hash for FontVariationSetting {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        format!("{self:?}").hash(state);
+    }
+}
+
 /// CSS `font-variation-settings` 计算值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum FontVariationSettingsValue {
     /// 使用字体/高级字体属性决定的默认 axis。
     Normal,
@@ -1406,7 +1416,7 @@ fn split_font_settings_list(value: &str) -> Option<Vec<&str>> {
 }
 
 /// CSS `font-variant-ligatures` 计算值。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub struct FontVariantLigaturesValue {
     /// `liga` / `clig`；`None` 表示 normal。
     pub common: Option<bool>,
@@ -1458,7 +1468,7 @@ pub fn parse_font_variant_ligatures(value: &str) -> Option<FontVariantLigaturesV
 }
 
 /// https://drafts.csswg.org/css-fonts-4/#font-synthesis
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FontSynthesisValue {
     /// Synthesize bold weight.
     pub weight: bool,
