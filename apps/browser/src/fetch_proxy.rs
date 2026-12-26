@@ -944,6 +944,10 @@ fn dns_prefetch(origin: String) -> Receiver<Result<HttpResponse, String>> {
 
 #[cfg(test)]
 mod tests {
+    /// streamed/图片缓存系列测试共用真实 TcpListener mock（非阻塞 accept 轮询 +
+    /// 固定 deadline），并行调度下 writer/reader 时序抖动互相干扰成 flaky
+    /// （单跑全绿、并行漂移失败）——进程级互斥锁串行化。
+    static TCP_MOCK_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     use super::*;
     use std::io::{Read, Write};
     use std::net::{Shutdown, TcpListener};
@@ -1117,6 +1121,7 @@ mod tests {
 
     #[test]
     fn cancel_tab_closes_in_flight_subresource_connection() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // BG-03 M2-S1 回归钉：挂起服务端让 IPC 子资源阻塞在等响应；cancel_tab（导航
         // 时 on_navigate 触发）后底层连接应对端观测到干净 EOF。旧行为只丢应答端点，
         // 连接滞留至 client 级 30s 超时（M1 基线 §DC-3）。
@@ -1162,7 +1167,9 @@ mod tests {
         let mut proxy = TabFetchProxy::new();
         proxy.enqueue(TabId(2), &params(42, "http://127.0.0.1:1/asset.css"));
         let mut done = Vec::new();
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        // 连接失败错误经 reqwest/scheduler 链路传播在本机（安全软件 loopback
+        // 拒绝延迟 ~2s）实测 ~10.5s 才到达——deadline 须远大于裸连接拒绝时延。
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
         while done.is_empty() && std::time::Instant::now() < deadline {
             done.extend(proxy.drain());
             if done.is_empty() {
@@ -1350,6 +1357,7 @@ mod tests {
     /// （https-only 门）不注册——真实回环 HTTP 服务端发 STS 头端到端验证。
     #[test]
     fn drain_document_response_does_not_register_hsts_over_http() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         let server = std::thread::spawn(move || {
@@ -1402,7 +1410,8 @@ mod tests {
         }
         assert_eq!(proxy.pending_count(), 3);
         let mut seen = Vec::new();
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        // 同 drain_delivers：本机连接拒绝延迟 ~2s，错误传播实测 ~10s+/条。
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
         while seen.len() < 3 && std::time::Instant::now() < deadline {
             for item in proxy.drain() {
                 seen.push(item.request_id);
@@ -1498,6 +1507,7 @@ mod tests {
 
     #[test]
     fn preconnect_head_completion_is_not_stamped_document() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // P11 邻近变体：preconnect HEAD 无显式类型头，裸 origin 的 2xx 完成同样
         // 不得推断为 document（与 dns-prefetch 同一污染面）。
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -1546,6 +1556,7 @@ mod tests {
 
     #[test]
     fn service_worker_script_uses_browser_owned_loader() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/sw.js", listener.local_addr().unwrap());
         let server = std::thread::spawn(move || {
@@ -1582,6 +1593,7 @@ mod tests {
 
     #[test]
     fn service_worker_script_cache_mode_bypasses_or_reuses_fresh_entry() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/sw-cache.js", listener.local_addr().unwrap());
         let server = std::thread::spawn(move || {
@@ -1633,6 +1645,7 @@ mod tests {
 
     #[test]
     fn image_stream_waits_for_global_connection_permit() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let url = format!("http://{}/queued.png", listener.local_addr().unwrap());
@@ -1713,6 +1726,7 @@ mod tests {
 
     #[test]
     fn image_stream_forwards_chunks_then_a_final_response() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/image.png", listener.local_addr().unwrap());
         let server = std::thread::spawn(move || {
@@ -1759,6 +1773,7 @@ mod tests {
 
     #[test]
     fn repeated_streamed_image_reuses_fresh_http_cache_entry() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let url = format!("http://{}/cached.png", listener.local_addr().unwrap());
@@ -1833,6 +1848,7 @@ mod tests {
 
     #[test]
     fn streamed_image_disk_cache_survives_loader_recreation_and_is_partitioned() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let url = format!("http://{}/partitioned.png", listener.local_addr().unwrap());
@@ -1852,6 +1868,10 @@ mod tests {
                         Err(error) => panic!("accept failed: {error}"),
                     }
                 };
+                // accepted stream 继承 listener 的 non-blocking 标志：read 会
+                // 在请求字节到达前返回 WouldBlock（Windows 时序必现，Linux 竞态
+                // 侥幸）——恢复阻塞模式再读。
+                stream.set_nonblocking(false).unwrap();
                 let mut request = [0_u8; 2048];
                 let _ = stream.read(&mut request).unwrap();
                 let response = format!(
@@ -1898,6 +1918,7 @@ mod tests {
 
     #[test]
     fn streamed_image_disk_cache_survives_process_restart() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Ok(mode) = std::env::var(STREAMED_IMAGE_CACHE_CHILD_MODE) {
             assert!(mode == "write-cache" || mode == "read-cache");
             let cache_dir = std::path::PathBuf::from(
@@ -1938,6 +1959,7 @@ mod tests {
 
     #[test]
     fn expired_streamed_image_revalidates_and_uses_cached_body_on_304() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let url = format!("http://{}/revalidated.png", listener.local_addr().unwrap());
@@ -2026,6 +2048,7 @@ mod tests {
 
     #[test]
     fn fresh_streamed_image_no_cache_request_revalidates_before_using_body() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let url = format!("http://{}/no-cache.png", listener.local_addr().unwrap());
@@ -2106,6 +2129,7 @@ mod tests {
 
     #[test]
     fn streamed_image_cache_respects_vary_request_headers() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let url = format!("http://{}/vary.png", listener.local_addr().unwrap());
@@ -2157,6 +2181,7 @@ mod tests {
 
     #[test]
     fn streamed_image_cache_isolated_by_top_level_site_and_private_context() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let url = format!("http://{}/partitioned.png", listener.local_addr().unwrap());
@@ -2202,6 +2227,7 @@ mod tests {
 
     #[test]
     fn partial_stream_failure_is_not_cached_and_later_retry_completes() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/interrupted.png", listener.local_addr().unwrap());
         let server = std::thread::spawn(move || {
@@ -2265,6 +2291,7 @@ mod tests {
 
     #[test]
     fn no_store_streamed_image_is_requested_again() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let url = format!("http://{}/no-store.png", listener.local_addr().unwrap());
@@ -2320,6 +2347,7 @@ mod tests {
 
     #[test]
     fn revalidated_304_no_store_does_not_keep_streamed_image_cached() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let url = format!("http://{}/revalidated-no-store.png", listener.local_addr().unwrap());
@@ -2390,6 +2418,7 @@ mod tests {
 
     #[test]
     fn only_if_cached_image_miss_does_not_start_network_request() {
+        let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let url = format!("http://{}/offline.png", listener.local_addr().unwrap());
