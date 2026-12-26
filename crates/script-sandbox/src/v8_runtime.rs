@@ -133,11 +133,13 @@ struct PendingDynamicImport {
     type_attr: String,
 }
 
+// TLS 去 Drop 包装（ManuallyDrop——thread_local 不注册 dtor，省 Android pthread_key；
+// 状态随线程生命周期由 OS 回收，语义不变）。
 thread_local! {
     // s256：延迟回包挂起队列（thread_local——v8::Global 非 Send，不能进
     // DynamicImportState 的 Arc<Mutex>；回调线程与 poll 同在 JS 执行线程，
     // isolate 单线程纪律）。PENDING_REJECTS 同款存放形态。
-    static PENDING_DYNAMIC_IMPORTS: std::cell::RefCell<Vec<PendingDynamicImport>> = const { std::cell::RefCell::new(Vec::new()) };
+    static PENDING_DYNAMIC_IMPORTS: std::cell::RefCell<std::mem::ManuallyDrop<Vec<PendingDynamicImport>>> = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(Vec::new())) };
 }
 
 /// 动态 import() 宿主状态（isolate slot 持有——同线程多 sandbox 状态隔离）。
@@ -708,11 +710,13 @@ fn dynamic_import_source_phase_callback<'s, 'i>(
 // 活槽位（跨实例回调被静默替换）。置 None 的洞不再复用（无 free-list），
 // 表长以线程历史上**不同名字的注册总数**为上界。
 thread_local! {
-    static HOST_CALLBACKS: RefCell<Vec<Option<HostCallback>>> = const { RefCell::new(Vec::new()) };
+    static HOST_CALLBACKS: RefCell<std::mem::ManuallyDrop<Vec<Option<HostCallback>>>> =
+        const { RefCell::new(std::mem::ManuallyDrop::new(Vec::new())) };
     // P105 诊断：与 HOST_CALLBACKS 平行的名字表（同槽位同步置 None）——
     // ZW_HOST_CALL_TRACE 慢宿主调用归因用，invoke 处按 idx 取名。仅诊断读取，
     // 不参与分派语义。
-    static HOST_CALLBACK_NAMES: RefCell<Vec<Option<String>>> = const { RefCell::new(Vec::new()) };
+    static HOST_CALLBACK_NAMES: RefCell<std::mem::ManuallyDrop<Vec<Option<String>>>> =
+        const { RefCell::new(std::mem::ManuallyDrop::new(Vec::new())) };
 }
 
 /// 清空线程局部宿主回调注册表（整表）。
@@ -1119,12 +1123,12 @@ pub type UncaughtReport = (String, u32, u32);
 
 thread_local! {
     // 报告以 `Option` 存储：retraction（见下）置 None，排空时过滤。
-    static UNCAUGHT_REPORTS: std::cell::RefCell<Vec<Option<UncaughtReport>>> = const { std::cell::RefCell::new(Vec::new()) };
+    static UNCAUGHT_REPORTS: std::cell::RefCell<std::mem::ManuallyDrop<Vec<Option<UncaughtReport>>>> = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(Vec::new())) };
     // 待定 rejection 的 promise 身份 → UNCAUGHT_REPORTS 下标。同 execute 内
     // 后挂 handler 时按 promise 身份撤回报告；`take_uncaught_reports` 排空即清，
     // 故跨 execute 才挂 handler 的报告照常上报（Chrome 语义：微任务检查点末
     // 仍无 handler 才上报）。
-    static PENDING_REJECTS: std::cell::RefCell<Vec<(v8::Global<v8::Promise>, usize)>> = const { std::cell::RefCell::new(Vec::new()) };
+    static PENDING_REJECTS: std::cell::RefCell<std::mem::ManuallyDrop<Vec<(v8::Global<v8::Promise>, usize)>>> = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(Vec::new())) };
 }
 
 /// promise-reject 回调入口（值传参，V8 要求）。
@@ -1749,7 +1753,7 @@ impl V8Sandbox {
                 let now = std::time::Instant::now();
                 let mut due = Vec::new();
                 let mut rest = Vec::new();
-                for p in std::mem::take(&mut *queue) {
+                for p in std::mem::take(&mut **queue) {
                     if p.sandbox_key != sandbox_key {
                         rest.push(p);
                     } else if p.due <= now {
@@ -1767,7 +1771,7 @@ impl V8Sandbox {
                         rest.push(p);
                     }
                 }
-                *queue = rest;
+                **queue = rest;
                 due
             });
         if due_items.is_empty() {
@@ -2647,7 +2651,7 @@ impl crate::Sandbox for V8Sandbox {
     fn take_uncaught_reports(&mut self) -> Vec<(String, u32, u32)> {
         // 排空即过检查点：撤回暂存一并清（此后才挂 handler 的 rejection 照常上报）。
         PENDING_REJECTS.with(|p| p.borrow_mut().clear());
-        UNCAUGHT_REPORTS.with(|q| std::mem::take(&mut *q.borrow_mut()).into_iter().flatten().collect())
+        UNCAUGHT_REPORTS.with(|q| std::mem::take(&mut **q.borrow_mut()).into_iter().flatten().collect())
     }
 
     fn config(&self) -> &SandboxConfig {

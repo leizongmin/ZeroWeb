@@ -331,6 +331,20 @@ jobs:
         with:
           tool: cargo-ndk
 
+      # V8 静态库以 NDK r30 编译（android_ndk_version=30 GN 参数）；最终链接与
+      # 随包 libc++_shared.so 必须同版本，否则加载时缺 libc++ 符号直接崩溃。
+      # ANDROID_NDK_HOME 同时被 cargo-ndk（链接）与 app/build.gradle.kts 的
+      # copyCppShared（打包运行时库）识别。
+      - name: Download Android NDK r30
+        run: |
+          set -e
+          curl -fsSL -o "$RUNNER_TEMP/ndk-r30.zip" \
+            "https://dl.google.com/android/repository/android-ndk-r30-linux.zip"
+          unzip -q "$RUNNER_TEMP/ndk-r30.zip" -d "$RUNNER_TEMP/ndk"
+          NDK_DIR="$(echo "$RUNNER_TEMP"/ndk/android-ndk-*)"
+          test -d "$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64"
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
+
       - name: Set up JDK 17
         uses: actions/setup-java@v6
         with:
@@ -357,8 +371,15 @@ jobs:
           restore-keys: |
             android-cargo-
 
+      - name: Install pinned nightly (build-std for native ELF TLS)
+        run: rustup toolchain install nightly-2026-11-09 --profile minimal --component rust-src
+
       # buildRustNative 走 cargo-ndk 直调分支（CI Linux runner 无 WSL）；
-      # android-renderer 已切 quickjs，default features 不含 v8（同 ci.yml android job）。
+      # android-renderer 使用 V8：下载预编译资产（v8-android-150.2.0）后
+      # 经 RUSTY_V8_ARCHIVE / RUSTY_V8_SRC_BINDING_PATH 复用。
+      - name: Prepare prebuilt V8 (Android arm64)
+        run: bash scripts/android/prepare-prebuilt-v8.sh aarch64-linux-android
+
       - name: Assemble arm64 release APK (NDK cross-build via gradle buildRustNative)
         working-directory: apps/android-browser
         run: ./gradlew --no-daemon :app:assembleArm64Release

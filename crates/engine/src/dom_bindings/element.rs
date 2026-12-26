@@ -81,15 +81,20 @@ pub(crate) struct IdentityBridgeMaps {
     pub(crate) handle_selector: crate::rect_bridge::HandleSelectorMap,
 }
 
+// TLS 去 Drop 包装：带 dtor 的 thread_local! 每个 Android 上耗一个 pthread_key
+//（bionic PTHREAD_KEYS_MAX=128 已耗尽 → std rtabort SIGABRT）；状态随线程
+//（≈进程）生命周期结束由 OS 回收，语义不变。
+type TlsMemo<T> = std::mem::ManuallyDrop<Option<T>>;
+
 thread_local! {
-    static IDENTITY_BRIDGE: std::cell::RefCell<Option<std::sync::Arc<IdentityBridgeMaps>>> =
-        const { std::cell::RefCell::new(None) };
+    static IDENTITY_BRIDGE: std::cell::RefCell<TlsMemo<std::sync::Arc<IdentityBridgeMaps>>> =
+        const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// 注入身份桥 map（js_worker bootstrap；Arc 同源共享，renderer 侧更新即时可见）。
 pub fn set_identity_bridge_maps(map: crate::rect_bridge::HandleSelectorMap) {
     IDENTITY_BRIDGE.with(|slot| {
-        *slot.borrow_mut() = Some(std::sync::Arc::new(IdentityBridgeMaps { handle_selector: map }));
+        **slot.borrow_mut() = Some(std::sync::Arc::new(IdentityBridgeMaps { handle_selector: map }));
     });
 }
 
@@ -221,7 +226,7 @@ pub fn set_pending_attr_read_source(
     mutations: std::sync::Arc<std::sync::Mutex<Vec<crate::js_dom_bridge::DomMutation>>>,
 ) {
     PENDING_ATTR_READ_SOURCE.with(|slot| {
-        *slot.borrow_mut() = Some((html, mutations));
+        **slot.borrow_mut() = Some((html, mutations));
     });
 }
 
@@ -231,7 +236,7 @@ pub fn set_pending_attr_read_source(
 /// （webview live-doc 路径/单测）→ 原生写保持本地语义零变化。
 pub fn set_mutation_record_sink(mutations: std::sync::Arc<std::sync::Mutex<Vec<crate::js_dom_bridge::DomMutation>>>) {
     MUTATION_RECORD_SINK.with(|slot| {
-        *slot.borrow_mut() = Some(mutations);
+        **slot.borrow_mut() = Some(mutations);
     });
 }
 
@@ -252,8 +257,8 @@ pub(crate) fn record_mutation(mu: crate::js_dom_bridge::DomMutation) -> bool {
 thread_local! {
     static MUTATION_RECORD_SINK:
         std::cell::RefCell<
-            Option<std::sync::Arc<std::sync::Mutex<Vec<crate::js_dom_bridge::DomMutation>>>>,
-        > = const { std::cell::RefCell::new(None) };
+            TlsMemo<std::sync::Arc<std::sync::Mutex<Vec<crate::js_dom_bridge::DomMutation>>>>,
+        > = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// S-C.0 原生写记录：锚定元素（唯一选择器可派生）→ selector 域变体记录；未锚定
@@ -302,11 +307,11 @@ pub(crate) fn with_pending_attr_read_source<R>(
 thread_local! {
     static PENDING_ATTR_READ_SOURCE:
         std::cell::RefCell<
-            Option<(
+            TlsMemo<(
                 std::sync::Arc<std::sync::Mutex<String>>,
                 std::sync::Arc<std::sync::Mutex<Vec<crate::js_dom_bridge::DomMutation>>>,
             )>,
-        > = const { std::cell::RefCell::new(None) };
+        > = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// per-node 属性 memo 条目（§5.3 增量失效：该 node 的 attr 写时整条移除）。
@@ -319,7 +324,7 @@ struct PendingNodeAttrs {
 thread_local! {
     static PENDING_ATTR_READ_STATE:
         std::cell::RefCell<
-            Option<(
+            TlsMemo<(
                 std::sync::Arc<std::sync::Mutex<String>>,
                 std::sync::Arc<std::sync::Mutex<Vec<crate::js_dom_bridge::DomMutation>>>,
                 usize,
@@ -327,7 +332,7 @@ thread_local! {
                 usize,
                 std::collections::HashMap<u64, PendingNodeAttrs>,
             )>,
-        > = const { std::cell::RefCell::new(None) };
+        > = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// R3030 读后写语义（native-dom-routing-rfc §5.1 B-0）：shim 属性写（mutation 记录）
@@ -368,7 +373,7 @@ fn read_reflected_attr(
                         None => true,
                     };
                     if reset {
-                        *guard = Some((
+                        **guard = Some((
                             std::sync::Arc::clone(h),
                             std::sync::Arc::clone(m),
                             drain_gen,

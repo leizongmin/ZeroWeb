@@ -671,10 +671,19 @@ jobs:
           components: clippy
           targets: aarch64-linux-android, x86_64-linux-android
 
-      - name: Install cargo-ndk
-        uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-ndk
+      # V8 静态库以 NDK r30 编译（android_ndk_version=30 GN 参数）；最终链接与
+      # 随包 libc++_shared.so 必须同版本，否则加载时缺 libc++ 符号直接崩溃。
+      # ANDROID_NDK_HOME 供 app/build.gradle.kts 的 linker wrapper 与
+      # copyCppShared（打包运行时库）识别。
+      - name: Download Android NDK r30
+        run: |
+          set -e
+          curl -fsSL -o "$RUNNER_TEMP/ndk-r30.zip" \
+            "https://dl.google.com/android/repository/android-ndk-r30-linux.zip"
+          unzip -q "$RUNNER_TEMP/ndk-r30.zip" -d "$RUNNER_TEMP/ndk"
+          NDK_DIR="$(echo "$RUNNER_TEMP"/ndk/android-ndk-*)"
+          test -d "$NDK_DIR/toolchains/llvm/prebuilt/linux-x86_64"
+          echo "ANDROID_NDK_HOME=$NDK_DIR" >> "$GITHUB_ENV"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v6
@@ -718,6 +727,12 @@ jobs:
       - name: Run host unit tests
         timeout-minutes: 20
         run: cargo test -p zero-android-browser
+
+      - name: Prepare prebuilt V8 (Android arm64)
+        run: bash scripts/android/prepare-prebuilt-v8.sh aarch64-linux-android
+
+      - name: Install pinned nightly (build-std for native ELF TLS)
+        run: rustup toolchain install nightly-2026-11-09 --profile minimal --component rust-src
 
       - name: Assemble arm64 release APK (NDK cross-build via gradle buildRustNative)
         working-directory: apps/android-browser

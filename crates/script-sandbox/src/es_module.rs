@@ -2877,6 +2877,11 @@ pub fn module_source_has_top_level_await(source: &str) -> bool {
         .any(|statement| statement_scan_has_top_level_await(statement))
 }
 
+// TLS 去 Drop 包装：带 dtor 的 thread_local! 每个 Android 上耗一个 pthread_key
+//（bionic PTHREAD_KEYS_MAX=128 已耗尽 → std rtabort SIGABRT）；状态随线程
+//（≈进程）生命周期结束由 OS 回收，语义不变。
+type TlsMemo<T> = std::mem::ManuallyDrop<Option<T>>;
+
 // s374：动态面 TLA 探针覆写表——文本扫描器深度门漏检裸块 await（test262
 // block-await-expr-* 20 层裸嵌套 31 案簇恒 SyntaxError）。webview `compile_module_contract`
 // 在 V8 回调窗内对依赖图全源跑 [`crate::module_tla_probe`] 预判定后 set（键 =
@@ -2885,18 +2890,18 @@ pub fn module_source_has_top_level_await(source: &str) -> bool {
 // 全局单线程 isolate 语义：转换层纯文本操作不执行 JS，无嵌套重入；set 即全量
 // 替换，异常路径残留由下次 set 覆盖。
 thread_local! {
-    static TLA_OVERRIDES: std::cell::RefCell<Option<StdHashMap<String, bool>>> =
-        const { std::cell::RefCell::new(None) };
+    static TLA_OVERRIDES: std::cell::RefCell<TlsMemo<StdHashMap<String, bool>>> =
+        const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// 注入动态面 TLA 探针预判定表（V8 窗内调用；空表等同 clear）。
 pub fn set_tla_overrides(map: StdHashMap<String, bool>) {
-    TLA_OVERRIDES.with(|cell| *cell.borrow_mut() = Some(map));
+    TLA_OVERRIDES.with(|cell| **cell.borrow_mut() = Some(map));
 }
 
 /// 清除 TLA 覆写表（转换段结束恢复文本扫描器判定路径）。
 pub fn clear_tla_overrides() {
-    TLA_OVERRIDES.with(|cell| *cell.borrow_mut() = None);
+    TLA_OVERRIDES.with(|cell| **cell.borrow_mut() = None);
 }
 
 /// 模块源的 TLA 判定（带 registry 键）：覆写表命中取探针值，未命中退文本

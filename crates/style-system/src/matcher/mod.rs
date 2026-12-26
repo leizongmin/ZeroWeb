@@ -104,11 +104,16 @@ struct AncestorSummaries {
     nodes: FastHashMap<NodeId, Rc<NodeKeySet>>,
 }
 
+// TLS 去 Drop 包装：带 dtor 的 thread_local! 每个 Android 上耗一个 pthread_key
+//（bionic PTHREAD_KEYS_MAX=128 已耗尽 → std rtabort SIGABRT）；缓存随线程
+//（≈进程）生命周期结束由 OS 回收，语义不变。
+type TlsMemo<T> = std::mem::ManuallyDrop<Option<T>>;
+
 thread_local! {
     /// 当前样式计算 pass 的摘要槽。非元素上下文（如裸 probe）不装填 → 预过滤
     /// 旁路，匹配行为与装填前逐位一致。
-    static PASS_ANCESTOR_SUMMARIES: RefCell<Option<Rc<AncestorSummaries>>> =
-        const { RefCell::new(None) };
+    static PASS_ANCESTOR_SUMMARIES: RefCell<TlsMemo<Rc<AncestorSummaries>>> =
+        const { RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// pass 级摘要装填守卫：构造时构建并装入摘要，析构时恢复先前值（嵌套 pass 安全）。
@@ -116,7 +121,7 @@ pub(crate) struct PassSummariesGuard(Option<Rc<AncestorSummaries>>);
 
 impl Drop for PassSummariesGuard {
     fn drop(&mut self) {
-        PASS_ANCESTOR_SUMMARIES.with(|slot| *slot.borrow_mut() = self.0.take());
+        PASS_ANCESTOR_SUMMARIES.with(|slot| **slot.borrow_mut() = self.0.take());
     }
 }
 

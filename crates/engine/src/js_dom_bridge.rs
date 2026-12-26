@@ -922,6 +922,15 @@ pub fn find_by_selector_piercing(doc: &Document, selector: &str) -> Option<NodeI
 // thread_local 即正确归属）。渲染样式面挂账（逐帧重建无注入通道），见 zero-dom
 // `active_element` 字段注记。
 // https://html.spec.whatwg.org/multipage/interaction.html#selector-active
+
+// TLS 去 Drop 包装（Android pthread_key 耗尽）：值类型含 String/Vec/Arc/Rc（needs_drop=true）
+// 的 thread_local! 项带线程退出 dtor——bionic PTHREAD_KEYS_MAX=128，带 dtor 定义每个消耗
+// 一个 pthread key，耗尽即 std rtabort("out of TLS keys") SIGABRT。ManuallyDrop 使
+// needs_drop=false，const-init TLS 走纯静态路径（不分配 key、不注册 dtor）；线程 ≈ 进程
+// 生命周期，退出泄漏可接受（缓存/会话状态随进程终止天然结束）。as_ref/as_mut 经 Deref
+// 链直达内层，整槽赋值/clone 需两层解引用（**x）。
+type TlsMemo<T> = std::mem::ManuallyDrop<Option<T>>;
+
 thread_local! {
     static DOC_ACTIVE_SELECTOR: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
 }
@@ -934,7 +943,8 @@ thread_local! {
 // 在异构文档解析 miss 即降级（同 `:active` 已接受的风险面）。
 // https://github.com/whatwg/html/issues/12050
 thread_local! {
-    static DOC_FILTERED_SELECTORS: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+    static DOC_FILTERED_SELECTORS: std::cell::RefCell<std::mem::ManuallyDrop<Vec<String>>> =
+        const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(Vec::new())) };
 }
 
 // k184（wptfyi-html，2026-12-05）：`document.designMode` 槽——shim setter（part06
@@ -962,14 +972,15 @@ thread_local! {
 // 槽逐代注入（computed_style_cache，同值两通道保持一致）。
 // https://html.spec.whatwg.org/multipage/infra.html#customizable-select
 thread_local! {
-    static DOC_SELECT_OPEN_SELECTOR: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+    static DOC_SELECT_OPEN_SELECTOR: std::cell::RefCell<std::mem::ManuallyDrop<String>> =
+        const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(String::new())) };
 }
 
 /// k509：把 picker 开合槽解析进文档（selector → NodeId，[`find_by_selector`] 求值；
 /// 解析失败 = select 已离开文档视图，按全闭处理）。幂等无条件覆盖（空串 → None
 /// 全闭，镜像 [`sync_active_state`] 通道）。
 fn sync_select_open_state(doc: &mut Document) {
-    let sel = DOC_SELECT_OPEN_SELECTOR.with(|slot| slot.borrow().clone());
+    let sel = DOC_SELECT_OPEN_SELECTOR.with(|slot| (**slot.borrow()).clone());
     let open = if sel.is_empty() {
         None
     } else {
@@ -982,7 +993,7 @@ fn sync_select_open_state(doc: &mut Document) {
 /// ——gCS 计算面槽 + 本查询面槽）。
 pub fn set_doc_select_open_selector(raw: &str) {
     let sel = raw.trim().to_string();
-    DOC_SELECT_OPEN_SELECTOR.with(|slot| *slot.borrow_mut() = sel);
+    DOC_SELECT_OPEN_SELECTOR.with(|slot| **slot.borrow_mut() = sel);
 }
 
 /// k184：把 designMode 槽注入文档（bool 全文档态，无解析失败面；幂等无条件覆盖）。
@@ -996,7 +1007,7 @@ fn sync_design_mode_state(doc: &mut Document) {
 /// 求值；解析失败 = 目标已离开文档视图，跳过该项）。槽空即零成本直返（热路径
 /// 全部既有查询零变化——无 filterable 输入的文档不产生槽写入）。
 fn sync_filtered_state(doc: &mut Document) {
-    let sels = DOC_FILTERED_SELECTORS.with(|slot| slot.borrow().clone());
+    let sels = DOC_FILTERED_SELECTORS.with(|slot| (**slot.borrow()).clone());
     if sels.is_empty() {
         return;
     }
@@ -1292,8 +1303,8 @@ thread_local! {
     /// 同 token ⇒ `with_query_view_doc` 服务同一 `Document` 实例且选择器可观测内容
     /// 未变 ⇒ 索引计数/首匹配与逐查询走查逐值等价。首门调用时 O(n) 走查建一次，
     /// 此后门查 O(1)；刀127 起内容代际精确失效，重变异页不再逐查询重建。
-    static DOC_UNIQ_INDEX: std::cell::RefCell<Option<((usize, u64, u64, u64, u64, bool), std::rc::Rc<DocUniqIndex>)>> =
-        const { std::cell::RefCell::new(None) };
+    static DOC_UNIQ_INDEX: std::cell::RefCell<TlsMemo<((usize, u64, u64, u64, u64, bool), std::rc::Rc<DocUniqIndex>)>> =
+        const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// memo 封顶：溢出整体清空（只损性能不损语义；github 单轮去重 selector 量级 ~1e3）。
@@ -1436,7 +1447,7 @@ fn doc_uniq_index(doc: &Document, ctx: UniqSelCtx) -> std::rc::Rc<DocUniqIndex> 
         return hit;
     }
     let idx = std::rc::Rc::new(build_doc_uniq_index(doc));
-    DOC_UNIQ_INDEX.with(|m| *m.borrow_mut() = Some((token, idx.clone())));
+    DOC_UNIQ_INDEX.with(|m| **m.borrow_mut() = Some((token, idx.clone())));
     idx
 }
 
@@ -5812,7 +5823,7 @@ thread_local! {
     /// 静态解析/extract 序号同一字节流）。归属同 [`HTML_STREAM_SESSIONS`]：
     /// 交付窗与 shim 求值同线程，thread_local 即正确归属；跨文档残留由每文档
     /// 投递起点 publish 复位。
-    static PAGE_SOURCE: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    static PAGE_SOURCE: std::cell::RefCell<TlsMemo<String>> = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
     /// k324：交付抑制界（≥ 此文档序的解析脚本跳过投递——尾合并重解析替代执行；
     /// u32::MAX = 无抑制哨兵）。
     static DOCWRITE_SUPPRESS_FROM: std::cell::Cell<u32> = const { std::cell::Cell::new(u32::MAX) };
@@ -5821,7 +5832,7 @@ thread_local! {
 /// k324：发布投递文档源＋复位抑制界（每文档投递起点一次，跨文档残留清零）。
 pub fn publish_page_source(src: &str) {
     DOCWRITE_SUPPRESS_FROM.with(|t| t.set(u32::MAX));
-    PAGE_SOURCE.with(|p| *p.borrow_mut() = Some(src.to_string()));
+    PAGE_SOURCE.with(|p| **p.borrow_mut() = Some(src.to_string()));
 }
 
 /// k324：写脚本 probe（脚本 RAWTEXT）在投递源中的块定位＋其后源尾切片。
@@ -5830,7 +5841,7 @@ pub fn publish_page_source(src: &str) {
 /// 对齐；原文本体逐块 first-match 全等（CRLF 归一后）才回尾切片。未命中/
 /// 尾空一概 None（fail-closed，调用方退现行扣留回挂臂零变化）。
 pub fn page_source_tail_after_probe(probe: &str) -> Option<String> {
-    let src = PAGE_SOURCE.with(|p| p.borrow().clone())?;
+    let src = PAGE_SOURCE.with(|p| (**p.borrow()).clone())?;
     let blocks = crate::script_source_blocks(&src);
     let want = normalize_source_text(probe);
     for blk in &blocks {

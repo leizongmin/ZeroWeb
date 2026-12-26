@@ -26,7 +26,9 @@ zero-protocol = { workspace = true }
 zero-net = { path = "../../../crates/net" }
 zero-security = { path = "../../../crates/security" }
 tracing-subscriber = { workspace = true }
-# android-renderer 走 QuickJS 后端（default-features 关闭 v8——v8 需 rusty_v8
-# 源码交叉编译四件套，android 无预编译归档；quickjs 为仓库一等配置，CI 矩阵
-# 覆盖 zero-renderer --features quickjs，rquickjs 0.7 纯 C 经 NDK clang 编译）
-zero-renderer = { path = "../../renderer", optional = true, default-features = false, features = ["quickjs"] }
+# android-renderer 使用 V8（zero-renderer 默认 features = ["v8"]）。
+# Android 无 rusty_v8 官方便携预编译归档：由 .github/workflows/build-v8-android.yml
+# 在 CI 从源码交叉编译并发布到 GitHub Release，本仓构建经 RUSTY_V8_ARCHIVE
+# （静态库 .a.gz URL/路径）与 RUSTY_V8_SRC_BINDING_PATH（Android bindgen 绑定）
+# 下载复用，见 ci.yml / release.yml 的 Prepare prebuilt V8 步骤。
+zero-renderer = { path = "../../renderer", optional = true }

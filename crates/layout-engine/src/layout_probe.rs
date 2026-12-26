@@ -126,13 +126,18 @@ struct Accum {
     walk_collapse_us: u64,
 }
 
+// TLS 去 Drop 包装：带 dtor 的 thread_local! 每个 Android 上耗一个 pthread_key
+//（bionic PTHREAD_KEYS_MAX=128 已耗尽 → std rtabort SIGABRT）；缓存随线程
+//（≈进程）生命周期结束由 OS 回收，语义不变。
+type TlsMemo<T> = std::mem::ManuallyDrop<Option<T>>;
+
 thread_local! {
     static ACCUM: RefCell<Accum> = RefCell::new(Accum::default());
     static SCOPE: RefCell<&'static str> = const { RefCell::new("other") };
     /// 当前 measure 调用归属 pass（`None` = 探针未管理的调用点，如增量路径）。
     static MEASURE_PASS: RefCell<Option<Pass>> = const { RefCell::new(None) };
     /// 跨带样式差分前照：同进程上一次 compute 的逐文本节点键向量（文档序）。
-    static SNAPSHOT: RefCell<Option<Vec<TextLayoutKey>>> = const { RefCell::new(None) };
+    static SNAPSHOT: RefCell<TlsMemo<Vec<TextLayoutKey>>> = const { RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// taffy compute 趟次（measure 归桶与 compute/extract 分账共用）。
@@ -410,7 +415,7 @@ pub fn flush(
     let keys = snapshot_text_keys(doc, styles);
     let text_nodes = keys.len() as i64;
     let (eq_nodes, eq_rate) = {
-        let mut prev_opt = SNAPSHOT.with_borrow_mut(std::mem::take);
+        let mut prev_opt = SNAPSHOT.with_borrow_mut(|s| std::mem::take(&mut **s));
         let had_prev = prev_opt.is_some();
         let (eq, rate) = match prev_opt.as_mut() {
             // 节点数不同（DOM 变异窗形态）→ 全不等。
@@ -435,7 +440,7 @@ pub fn flush(
         } else {
             prev_opt = Some(keys);
         }
-        SNAPSHOT.with_borrow_mut(|s| *s = prev_opt);
+        SNAPSHOT.with_borrow_mut(|s| **s = prev_opt);
         (eq, rate)
     };
 
@@ -621,14 +626,14 @@ mod tests {
         assert_eq!(keys.len(), 2, "div 直挂文本 + p 内文本各一键");
 
         // flush 的比对分支直测（不经 env 门）：无前照 → 哨兵；有前照同键 → 全等。
-        SNAPSHOT.with_borrow_mut(|s| *s = None);
-        let prev_opt = SNAPSHOT.with_borrow_mut(std::mem::take);
+        SNAPSHOT.with_borrow_mut(|s| **s = None);
+        let prev_opt = SNAPSHOT.with_borrow_mut(|s| std::mem::take(&mut **s));
         assert!(prev_opt.is_none(), "首照无前照");
         let eq_sentinel = prev_opt.as_ref().map_or((-1i64, true), |_| (0, false));
         assert_eq!(eq_sentinel, (-1, true), "无前照走哨兵分支");
 
-        SNAPSHOT.with_borrow_mut(|s| *s = Some(keys.clone()));
-        let mut prev_opt = SNAPSHOT.with_borrow_mut(std::mem::take);
+        SNAPSHOT.with_borrow_mut(|s| **s = Some(keys.clone()));
+        let mut prev_opt = SNAPSHOT.with_borrow_mut(|s| std::mem::take(&mut **s));
         let prev = prev_opt.as_mut().expect("前照已在槽");
         let eq = prev.iter().zip(keys.iter()).filter(|(p, k)| p == k).count();
         assert_eq!(eq, keys.len(), "同 DOM 同样式 → 逐节点全等");
@@ -638,9 +643,9 @@ mod tests {
         let eq2 = prev.iter().zip(truncated.iter()).filter(|(p, k)| p == k).count();
         assert!(eq2 <= 1);
         // 前照回存语义：take 后写回保持槽非空（flush 两态共同的旋转保证）。
-        SNAPSHOT.with_borrow_mut(|s| *s = prev_opt);
+        SNAPSHOT.with_borrow_mut(|s| **s = prev_opt);
         SNAPSHOT.with_borrow(|s| assert!(s.is_some(), "旋转后槽持有新前照"));
-        SNAPSHOT.with_borrow_mut(|s| *s = None);
+        SNAPSHOT.with_borrow_mut(|s| **s = None);
     }
 
     #[test]

@@ -1672,18 +1672,23 @@ pub struct DefinedTables {
     pub custom: Vec<(String, String)>,
 }
 
+// TLS 去 Drop 包装：带 dtor 的 thread_local! 每个 Android 上耗一个 pthread_key
+//（bionic PTHREAD_KEYS_MAX=128 已耗尽 → std rtabort SIGABRT）；缓存随线程
+//（≈进程）生命周期结束由 OS 回收，语义不变。
+type TlsMemo<T> = std::mem::ManuallyDrop<Option<T>>;
+
 thread_local! {
     /// 查询线程级 `:defined` registry 表（镜像 [`crate::document::Document` active]
     /// 注入同型：per-document 状态逐查询注入，runner 多 job 并发下 thread_local
     /// 即正确归属）。守卫 Drop 复位——宿主回调 `__zw_iframe_computed_style` 在
     /// compute 边界成对。
-    static DEFINED_TABLES: std::cell::RefCell<Option<DefinedTables>> =
-        const { std::cell::RefCell::new(None) };
+    static DEFINED_TABLES: std::cell::RefCell<TlsMemo<DefinedTables>> =
+        const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// 查询期注入 `:defined` registry 表，返回 RAII 守卫（Drop 复位为空）。
 pub fn with_defined_tables(tables: DefinedTables) -> DefinedTablesGuard {
-    DEFINED_TABLES.with(|slot| *slot.borrow_mut() = Some(tables));
+    DEFINED_TABLES.with(|slot| **slot.borrow_mut() = Some(tables));
     DefinedTablesGuard
 }
 
@@ -1692,7 +1697,7 @@ pub struct DefinedTablesGuard;
 
 impl Drop for DefinedTablesGuard {
     fn drop(&mut self) {
-        DEFINED_TABLES.with(|slot| *slot.borrow_mut() = None);
+        DEFINED_TABLES.with(|slot| **slot.borrow_mut() = None);
     }
 }
 

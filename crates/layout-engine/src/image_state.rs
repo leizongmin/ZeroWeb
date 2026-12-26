@@ -15,19 +15,24 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+// TLS 去 Drop 包装：带 dtor 的 thread_local! 每个 Android 上耗一个 pthread_key
+//（bionic PTHREAD_KEYS_MAX=128 已耗尽 → std rtabort SIGABRT）；缓存随线程
+//（≈进程）生命周期结束由 OS 回收，语义不变。
+type TlsMemo<T> = std::mem::ManuallyDrop<Option<T>>;
+
 thread_local! {
-    static BROKEN_IMAGE_SRC_HASHES: std::cell::RefCell<Option<Arc<HashSet<u64>>>> =
-        const { std::cell::RefCell::new(None) };
+    static BROKEN_IMAGE_SRC_HASHES: std::cell::RefCell<TlsMemo<Arc<HashSet<u64>>>> =
+        const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// 发布当前页面确定失败的图像 src 哈希集（键见 [`image_src_hash`]）。
 pub fn set_broken_image_src_hashes(hashes: Arc<HashSet<u64>>) {
-    BROKEN_IMAGE_SRC_HASHES.with(|cell| *cell.borrow_mut() = Some(hashes));
+    BROKEN_IMAGE_SRC_HASHES.with(|cell| **cell.borrow_mut() = Some(hashes));
 }
 
 /// 取当前失败集（无宿主发布过 → 空集，消费臂按未知回落＝替换语义旧行为）。
 pub(crate) fn broken_image_src_hashes() -> Arc<HashSet<u64>> {
-    BROKEN_IMAGE_SRC_HASHES.with(|cell| cell.borrow().clone().unwrap_or_else(|| Arc::new(HashSet::new())))
+    BROKEN_IMAGE_SRC_HASHES.with(|cell| cell.borrow().as_ref().cloned().unwrap_or_else(|| Arc::new(HashSet::new())))
 }
 
 /// 图像 src 槽键：markup 原始串（trim 后）的 djb2 哈希。

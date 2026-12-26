@@ -7,6 +7,7 @@ plugins {
 
 val repositoryRoot = rootProject.projectDir.parentFile.parentFile
 val generatedJniLibs = layout.buildDirectory.dir("generated/jniLibs")
+val cppSharedJniLibs = layout.buildDirectory.dir("generated/cppShared")
 val requestedTasks = gradle.startParameter.taskNames.joinToString(" ")
 val nativeAbis = if (requestedTasks.contains("Emulator")) listOf("x86_64") else listOf("arm64-v8a")
 val useWslRenderer = providers.gradleProperty("useWslRenderer").isPresent
@@ -27,13 +28,48 @@ val releaseSigningReady =
     releaseKeystorePath != null && releaseKeystorePassword != null &&
         rootProject.file(releaseKeystorePath!!).isFile
 
+// NDK 定位与 cargo-ndk 同款规则（优先 ANDROID_NDK_HOME，否则 $ANDROID_HOME/ndk
+// 下最高版本）：copyCppShared 的运行时库与 buildRustNative 的 linker wrapper 同源，
+// 保证 V8 静态库、最终链接与随包 libc++ 全部同 NDK 版本。
+val androidHostTag: String by lazy {
+    when {
+        System.getProperty("os.name").contains("Windows", ignoreCase = true) -> "windows-x86_64"
+        System.getProperty("os.name").contains("Mac", ignoreCase = true) -> "darwin-x86_64"
+        else -> "linux-x86_64"
+    }
+}
+val androidNdkHome: File by lazy {
+    val sdkDir = localProperties.getProperty("sdk.dir")?.let(::File)
+        ?: System.getenv("ANDROID_HOME")?.let(::File)
+        ?: System.getenv("ANDROID_SDK_ROOT")?.let(::File)
+        ?: error("未找到 Android SDK：请设置 sdk.dir 或 ANDROID_HOME")
+    System.getenv("ANDROID_NDK_HOME")?.let(::File)
+        ?: File(sdkDir, "ndk").listFiles { f -> f.isDirectory }
+            ?.maxByOrNull { d -> d.name.split(".").joinToString("") { it.padStart(6, '0') } }
+        ?: error("未找到 NDK：$sdkDir/ndk 为空")
+}
+val abiTriple = mapOf("arm64-v8a" to "aarch64-linux-android", "x86_64" to "x86_64-linux-android")
+
+// V8 静态库使最终 cdylib 依赖 C++ 运行时；cargo-ndk 不会自动把 libc++_shared.so
+// 打进 APK，缺失时应用启动即 UnsatisfiedLinkError。从定位到的 NDK sysroot 随包拷入。
+val cppSharedByAbi: Map<String, File> by lazy {
+    nativeAbis.associateWith { abi ->
+        File(
+            androidNdkHome,
+            "toolchains/llvm/prebuilt/$androidHostTag/sysroot/usr/lib/${abiTriple.getValue(abi)}/libc++_shared.so",
+        ).also { require(it.isFile) { "NDK sysroot 缺少 libc++_shared.so：$it" } }
+    }
+}
+
 android {
     namespace = "com.leizm.zeroweb"
     compileSdk = 36
 
     defaultConfig {
         applicationId = "com.leizm.zeroweb"
-        minSdk = 26
+        // native ELF TLS（rust/targets/ 自定义 target，has-thread-local）需 bionic
+        // ELF TLS 支持（Android 10/API 29+）；低于 29 无法承载 std native TLS。
+        minSdk = 29
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
@@ -88,6 +124,7 @@ android {
 
     sourceSets {
         getByName("main").jniLibs.directories.add(generatedJniLibs.get().asFile.absolutePath)
+        getByName("main").jniLibs.directories.add(cppSharedJniLibs.get().asFile.absolutePath)
     }
 }
 
@@ -105,9 +142,31 @@ val buildRustNative by tasks.registering(Exec::class) {
     workingDir = repositoryRoot
     inputs.dir(repositoryRoot.resolve("apps/android-browser/rust"))
     inputs.file(repositoryRoot.resolve("Cargo.toml"))
+    inputs.file(repositoryRoot.resolve("Cargo.lock"))
+    // workspace 全量 Rust 源：cargo 的增量判定在 gradle 视野外，任何成员源码
+    // 变化（如 crates/engine）都必须触发本任务重跑，否则 APK 打进旧 .so
+    //（2026-12-26 实证：TLS 修复后 .so 仍旧版，crash 复现）。fileTree 排除
+    // gradle/Rust 产物目录（build/、.gradle/、target/——含被锁文件，不可作 input）。
+    inputs.files(
+        project.fileTree(repositoryRoot.resolve("crates")) {
+            exclude("**/target/**", "**/build/**")
+        },
+        listOf("apps/renderer", "apps/browser", "apps/android-browser")
+            .map(repositoryRoot::resolve)
+            .filter { it.isDirectory }
+            .map {
+                project.fileTree(it) {
+                    exclude("**/build/**", "**/.gradle/**", "**/target/**")
+                }
+            },
+    )
     inputs.file(repositoryRoot.resolve("scripts/android/build-native-wsl.ps1"))
     inputs.file(repositoryRoot.resolve("scripts/android/build-native-wsl.sh"))
     inputs.file(repositoryRoot.resolve("scripts/android/patches/rusty-v8-android-bindgen.patch"))
+    // NDK 切换/升级必须重链：V8 静态库（android_ndk_version=30 编译）与运行时
+    // libc++_shared.so 版本须一致。Gradle 对文件 input 默认按内容哈希，环境
+    // 变量本身不参与 fingerprint，需显式声明为 property。
+    inputs.property("androidNdkHome", System.getenv("ANDROID_NDK_HOME") ?: "")
     inputs.property("useWslRenderer", useWslRenderer)
     outputs.dir(generatedJniLibs)
     doFirst {
@@ -142,30 +201,84 @@ val buildRustNative by tasks.registering(Exec::class) {
             )
         }
     } else {
-        environment("V8_FROM_SOURCE", "1")
+        // V8 预编译产物由 CI 的 Prepare prebuilt V8 步骤下载并注入
+        // RUSTY_V8_ARCHIVE（.a.gz URL/路径）+ RUSTY_V8_SRC_BINDING_PATH
+        // （release 资产 v8-android-150.2.0）。
+        //
+        // 直调 nightly cargo + 自定义 target JSON（rust/targets/，native ELF
+        // TLS）：std racy TLS 为每个 thread_local! 定义分配 pthread_key，
+        // bionic PTHREAD_KEYS_MAX=128 在本项目规模下耗尽即 SIGABRT；native
+        // TLS 需 bionic ELF TLS（API 29+，minSdk 29），linker 用 API 29
+        // clang wrapper。build-std 配置见 apps/android-browser/.cargo/config.toml。
+        // cargo-ndk 不支持自定义 target JSON，故弃用；产物拷贝由本任务 doLast 承担。
+        require(nativeAbis.size == 1) { "cargo build runs one ABI at a time" }
+        val triple = abiTriple.getValue(nativeAbis.single())
+        val linkerExe = if (System.getProperty("os.name").contains("Windows", ignoreCase = true)) ".cmd" else ""
+        val linker = androidNdkHome
+            .resolve("toolchains/llvm/prebuilt/$androidHostTag/bin/${triple}29-clang$linkerExe")
+        require(linker.isFile) { "NDK API 29 clang wrapper 不存在：$linker" }
+        val tripleEnv = triple.uppercase().replace('-', '_')
+        environment("CARGO_TARGET_${tripleEnv}_LINKER", linker.absolutePath)
+        // cc-rs 依赖（ring/freetype 等）的 C 编译器：cargo-ndk 原本代设的
+        // CC/AR 环境变量改由本任务注入（同 API 29 wrapper）。
+        environment("CC_$tripleEnv", linker.absolutePath)
+        val ar = androidNdkHome
+            .resolve("toolchains/llvm/prebuilt/$androidHostTag/bin/llvm-ar")
+            .let { if (linkerExe.isNotEmpty()) File("$it.exe") else it }
+        environment("AR_$tripleEnv", ar.absolutePath)
         commandLine(
-            listOf("cargo", "ndk", "-P", "26") +
-                nativeAbis.flatMap { listOf("-t", it) } +
-                listOf(
-                    "-o",
-                    generatedJniLibs.get().asFile.absolutePath,
-                    "build",
-                    "--release",
-                    // R1：renderer 随默认 gradle 出包（QuickJS 后端，绕开 rusty_v8
-                    // android 无预编译的源码交叉四件套）；lib.rs 的
-                    // nativeRendererLinked 据此报告 true
-                    "--features",
-                    "android-renderer",
-                    "-p",
-                    "zero-android-browser",
-                ),
+            listOf(
+                "cargo", "+nightly-2026-11-09",
+                "-Zunstable-options", "-Zjson-target-spec",
+                // build-std 走命令行 -Z（cargo 的 config.toml 搜索基于 cwd，
+                // 本任务 workingDir 是 workspace 根，读不到 android-browser
+                // 子目录的 .cargo/config.toml；命令行传参不污染其他 cargo 调用）。
+                // panic_abort 与 std 成对（std 默认 feature 关闭后依赖 unwind）。
+                "-Zbuild-std=std,panic_abort",
+                "build",
+                "--release",
+                "--target",
+                repositoryRoot.resolve("apps/android-browser/rust/targets/$triple.json").absolutePath,
+                // renderer 随默认 gradle 出包（V8 引擎，经预编译静态库链接）；
+                // lib.rs 的 nativeRendererLinked 据此报告 true
+                "--features",
+                "android-renderer",
+                "-p",
+                "zero-android-browser",
+            ),
         )
+        doLast {
+            // 原 cargo-ndk -o 行为：产物按 ABI 拷入 generatedJniLibs
+            val src = repositoryRoot.resolve("target/$triple/release/libzero_android_browser.so")
+            val dest = generatedJniLibs.get().asFile
+                .resolve(nativeAbis.single())
+                .resolve("libzero_android_browser.so")
+            dest.parentFile.mkdirs()
+            src.copyTo(dest, overwrite = true)
+        }
+    }
+}
+
+val copyCppShared by tasks.registering {
+    group = "build"
+    description = "Package the libc++_shared.so required for linking the V8 static library into the APK."
+    // 来源库随 ANDROID_NDK_HOME 变化（与 buildRustNative 的重链条件一致）
+    inputs.property("androidNdkHome", System.getenv("ANDROID_NDK_HOME") ?: "")
+    outputs.dir(cppSharedJniLibs)
+    doLast {
+        val destDir = cppSharedJniLibs.get().asFile
+        destDir.deleteRecursively()
+        cppSharedByAbi.forEach { (abi, source) ->
+            val dest = destDir.resolve(abi).resolve(source.name)
+            dest.parentFile.mkdirs()
+            source.copyTo(dest, overwrite = true)
+        }
     }
 }
 
 tasks.configureEach {
     if (name.startsWith("merge") && (name.endsWith("NativeLibs") || name.endsWith("JniLibFolders"))) {
-        dependsOn(buildRustNative)
+        dependsOn(buildRustNative, copyCppShared)
     }
 }
 

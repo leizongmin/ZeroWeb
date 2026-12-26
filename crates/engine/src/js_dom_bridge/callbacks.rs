@@ -31,7 +31,7 @@ thread_local! {
     /// 条目持有引用使旧 epoch 的分配地址不可能被复用（ABA 免疫；裸指针键在跨
     /// 注册地址复用时会服务 stale 视图）。
     static VIEW_DOC_CACHE:
-        RefCell<Option<(ViewDocKey, zero_dom::Document)>> = const { RefCell::new(None) };
+        RefCell<TlsMemo<(ViewDocKey, zero_dom::Document)>> = const { RefCell::new(std::mem::ManuallyDrop::new(None)) };
 
     /// 刀178：attr_fresh 模式（[`with_query_view_doc_attr_fresh`]——qSA/matches 查询
     /// 通道，重放集含属性级 SetAttr/RemoveAttr）的**独立**缓存槽。键不含模式字段，
@@ -39,7 +39,7 @@ thread_local! {
     /// 命中臂供给原模式通道（attr map/MO/oldvalue 捕获等 live 臂语义依赖方）——
     /// 属性重放泄漏即 p116/r45 形回归；分槽后命中/链增量/stale 判定天然模式内闭合。
     static VIEW_DOC_CACHE_FRESH:
-        RefCell<Option<(ViewDocKey, zero_dom::Document)>> = const { RefCell::new(None) };
+        RefCell<TlsMemo<(ViewDocKey, zero_dom::Document)>> = const { RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// T13 S4：清空当前线程的查询视图文档缓存槽（文档代际复位收口调用）。
@@ -48,10 +48,10 @@ thread_local! {
 /// 下次同键查询前；导航复位时显式置空提前释放（单槽 cache 语义不变，下次查询重建）。
 pub fn clear_view_doc_cache() {
     VIEW_DOC_CACHE.with(|slot| {
-        *slot.borrow_mut() = None;
+        **slot.borrow_mut() = None;
     });
     VIEW_DOC_CACHE_FRESH.with(|slot| {
-        *slot.borrow_mut() = None;
+        **slot.borrow_mut() = None;
     });
 }
 
@@ -469,7 +469,7 @@ fn with_query_view_doc_mode<R>(
                 .filter(|m| matches!(**m, DomMutation::SetInnerHtml { .. }))
                 .count()
         };
-        *cache_guard = Some((
+        **cache_guard = Some((
             ViewDocKey {
                 dom_arc: Arc::clone(html),
                 mut_arc: Arc::clone(mutations),
@@ -495,8 +495,8 @@ fn with_query_view_doc_mode<R>(
 // 重建 O(N)）。
 thread_local! {
     static TAIL_IAH_SCAN:
-        RefCell<Option<(Arc<std::sync::Mutex<Vec<DomMutation>>>, usize, usize, usize, usize, usize)>> =
-        const { RefCell::new(None) };
+        RefCell<TlsMemo<(Arc<std::sync::Mutex<Vec<DomMutation>>>, usize, usize, usize, usize, usize)>> =
+        const { RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// live_ok 谓词的共享增量计数底座：维护并返回 `(iah, attrs)`——队列 pending 尾
@@ -515,7 +515,7 @@ fn tail_scan_counts(
             Arc::ptr_eq(arc, mutations) && *dgen == drain_gen && *lo <= applied && *hi <= guard.len()
         });
         if !valid {
-            *st = Some((Arc::clone(mutations), drain_gen, applied, applied, 0, 0));
+            **st = Some((Arc::clone(mutations), drain_gen, applied, applied, 0, 0));
         }
         let (_, _, lo, hi, iah, attrs) = st.as_mut().expect("tracker set above");
         // 左侧：applied 推进——剔除 `[lo..applied)` 段计数（一次性补扫，摊销 O(1)）。
@@ -581,8 +581,8 @@ fn tail_attr_pending(
 // 门（见 [`pending_sih_stale_ids`]）：无 SIH 窗口走零扫描快路径，全语料零额外成本。
 thread_local! {
     static TAIL_SIH_SCAN:
-        RefCell<Option<(Arc<std::sync::Mutex<Vec<DomMutation>>>, usize, usize, usize, usize)>> =
-        const { RefCell::new(None) };
+        RefCell<TlsMemo<(Arc<std::sync::Mutex<Vec<DomMutation>>>, usize, usize, usize, usize)>> =
+        const { RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// 刀121 stale 过滤门谓词：pending 尾 `[applied..count)` 存在 `SetInnerHtml`。
@@ -601,7 +601,7 @@ fn tail_sih_present(
             Arc::ptr_eq(arc, mutations) && *dgen == drain_gen && *lo <= applied && *hi <= guard.len()
         });
         if !valid {
-            *st = Some((Arc::clone(mutations), drain_gen, applied, applied, 0));
+            **st = Some((Arc::clone(mutations), drain_gen, applied, applied, 0));
         }
         let (_, _, lo, hi, sih) = st.as_mut().expect("tracker set above");
         // 左侧：applied 推进——剔除 `[lo..applied)` 段计数（一次性补扫，摊销 O(1)）。
@@ -1468,7 +1468,7 @@ pub fn register_dom_callbacks(
             // doc 未发布 / 选择器在活 doc miss（pending 结构变更未落盘的动态元素）
             // → None 回落 drain 时解析旧形，lenient 零回归。
             let (node, doc_instance) = LIVE_QUERY_DOC
-                .with(|slot| slot.borrow().clone())
+                .with(|slot| (**slot.borrow()).clone())
                 .map_or((None, 0), |doc| {
                     let doc = doc.borrow();
                     (crate::js_dom_bridge::find_by_selector(&doc, &sel), doc.instance_id())
@@ -1665,7 +1665,7 @@ pub fn register_dom_callbacks(
                 query_all_tagged_list_doc_cached(doc, ctx, &sel)
             });
             TAGGED_ALL_CACHE.with(|slot| {
-                *slot.borrow_mut() = Some((
+                **slot.borrow_mut() = Some((
                     (Arc::clone(&html), Arc::clone(&m), count, drain_gen, view_gen, sel),
                     payload.clone(),
                 ));
@@ -2843,8 +2843,8 @@ pub fn register_dom_callbacks(
     // css 文本单槽记忆化（镜像 computed_style_cache 的 EXTERNAL_CSS_SHEET_MEMO 形态），
     // 同版本访问零重 parse；css 换版键失配即重算，无 stale 面。
     thread_local! {
-        static EXTERNAL_STYLE_RULES_WIRE_MEMO: RefCell<Option<(std::sync::Arc<str>, std::sync::Arc<String>)>> =
-            const { RefCell::new(None) };
+        static EXTERNAL_STYLE_RULES_WIRE_MEMO: RefCell<TlsMemo<(std::sync::Arc<str>, std::sync::Arc<String>)>> =
+            const { RefCell::new(std::mem::ManuallyDrop::new(None)) };
     }
     sandbox.register_callback(
         "__zw_style_rules_external",
@@ -2860,7 +2860,7 @@ pub fn register_dom_callbacks(
                     return (**wire).clone();
                 }
                 let wire = std::sync::Arc::new(style_rules_text(&css));
-                *cell.borrow_mut() = Some((std::sync::Arc::clone(&css), std::sync::Arc::clone(&wire)));
+                **cell.borrow_mut() = Some((std::sync::Arc::clone(&css), std::sync::Arc::clone(&wire)));
                 (*wire).clone()
             })
         }),
@@ -3051,7 +3051,7 @@ pub fn register_dom_callbacks(
                         && k.5 == applied
                 });
                 if !fresh {
-                    *guard = Some((
+                    **guard = Some((
                         (Arc::clone(&html), Arc::clone(&m), count, drain_gen, view_gen, applied),
                         std::collections::HashMap::new(),
                     ));
@@ -3370,7 +3370,7 @@ pub fn register_dom_callbacks(
                     })
                     .unwrap_or(true);
                 if stale {
-                    *guard = Some((
+                    **guard = Some((
                         (Arc::clone(&html), Arc::clone(&m), count, drain_gen, view_gen),
                         HashMap::new(),
                     ));
@@ -3440,7 +3440,7 @@ pub fn register_dom_callbacks(
                     .map(|(k, _)| !(Arc::ptr_eq(&k.0, &html) && k.1 == view_gen))
                     .unwrap_or(true)
                 {
-                    *guard = Some(((Arc::clone(&html), view_gen), HashMap::new()));
+                    **guard = Some(((Arc::clone(&html), view_gen), HashMap::new()));
                 }
                 guard.as_mut().expect("entry ensured").1.insert(sel, ns.clone());
             });
@@ -5290,7 +5290,7 @@ pub fn register_dom_callbacks(
             } else {
                 raw.split('\u{1f}').map(String::from).collect()
             };
-            DOC_FILTERED_SELECTORS.with(|slot| *slot.borrow_mut() = list);
+            DOC_FILTERED_SELECTORS.with(|slot| **slot.borrow_mut() = list);
             "ok".into()
         }),
     );
@@ -7526,7 +7526,8 @@ thread_local! {
     /// Vec，旧 handle 的读（lit 插值文本 `data`、tagName 等）全空。webview 在每次
     /// apply 前把该批 `recorded` append 进本历史，读回调在当前批 miss 时查询此处
     /// ——语义等价 HEAD 的「未清空 Vec」，且显式、可换代清理（load_html 清）。
-    static MUTATION_HISTORY: std::cell::RefCell<Vec<DomMutation>> = const { std::cell::RefCell::new(Vec::new()) };
+    static MUTATION_HISTORY: std::cell::RefCell<std::mem::ManuallyDrop<Vec<DomMutation>>> =
+        const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(Vec::new())) };
     /// JS 查询回调的 (html, Document) 解析缓存。
     ///
     /// JS 交互时每次 DOM 查询（__zw_query_match/__zw_get_attr 等）都 parse_html(dom_html
@@ -7535,8 +7536,8 @@ thread_local! {
     /// Document 含 Cell（非 Send，见错误 `std::cell::Cell<usize> cannot be shared`——
     /// 事件监听器/observer 存储）→ 只能 thread_local（JS 执行线程内复用，跨线程各自
     /// 缓存；回调闭包 'static 可直接访问静态）。
-    static QUERY_DOC_CACHE: std::cell::RefCell<Option<(Arc<String>, zero_dom::Document)>> =
-        const { std::cell::RefCell::new(None) };
+    static QUERY_DOC_CACHE: std::cell::RefCell<TlsMemo<(Arc<String>, zero_dom::Document)>> =
+        const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
     /// R-baidu2 查询重解析风暴预算（见 [`query_reparse_guard`]）。
     static QUERY_REPARSE: std::cell::RefCell<Option<QueryReparseGuard>> = const { std::cell::RefCell::new(None) };
     /// js-dom M1 L2（R102）：查询回调的 **live Document** 源——pipeline
@@ -7544,8 +7545,8 @@ thread_local! {
     /// 发布 None）。发布后无 pending structural mutation 的查询**直接读 live doc**
     ///（只读 borrow），消 `parse_html(dom_html)` 全文档 re-parse——L2「polyfill 桥读
     /// live Document」的查询层落点。镜像 dom_bindings gc.rs 的 DOM_SOURCE 模式。
-    static LIVE_QUERY_DOC: std::cell::RefCell<Option<Rc<RefCell<zero_dom::Document>>>> =
-        const { std::cell::RefCell::new(None) };
+    static LIVE_QUERY_DOC: std::cell::RefCell<TlsMemo<Rc<RefCell<zero_dom::Document>>>> =
+        const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
     /// js-dom M3 R100：跨 `register_dom_callbacks` 持久的 handle 计数器（见注册处
     /// 文档——防跨注册 `__n{n}` 名碰撞）。`Arc` 承载（AtomicU64 非 Clone，闭包捕获
     /// 需 'static + 每注册共享同一实例）。
@@ -7555,8 +7556,8 @@ thread_local! {
     /// （如 `__zw_get_tag_handle` 的跨 execute 回落）需要正置查询）。生产方
     /// [`publish_forward_handle_map`]（webview 每次 mutation 应用 merge 后发布）。
     /// `RefCell<Option<..>>` 承载（thread_local 值语义不可变，需换柄发布）。
-    static FORWARD_HANDLE_MAP: std::cell::RefCell<Option<Arc<Mutex<HashMap<String, String>>>>> =
-        const { std::cell::RefCell::new(None) };
+    static FORWARD_HANDLE_MAP: std::cell::RefCell<TlsMemo<Arc<Mutex<HashMap<String, String>>>>> =
+        const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// 刀k233（wptfyi-html）：收养句柄分配（`adopt_register_sel` 消费）——同源
@@ -7580,7 +7581,7 @@ pub fn shared_perf_origin() -> std::time::Instant {
 /// `None` 清空——文档换代）。同线程（JS 执行线程）内 publish/读共享同一 Arc。
 pub fn publish_forward_handle_map(map: Option<Arc<Mutex<HashMap<String, String>>>>) {
     FORWARD_HANDLE_MAP.with(|slot| {
-        *slot.borrow_mut() = Some(map.unwrap_or_else(|| Arc::new(Mutex::new(HashMap::new()))));
+        **slot.borrow_mut() = Some(map.unwrap_or_else(|| Arc::new(Mutex::new(HashMap::new()))));
     });
 }
 
@@ -7588,7 +7589,7 @@ pub fn publish_forward_handle_map(map: Option<Arc<Mutex<HashMap<String, String>>
 /// 前调用——pipeline `cached_doc_shared()`；`None` = 文档换代清空）。发布后无 pending
 /// structural mutation 的查询读 live（消 re-parse），未发布/有 pending 走原快照路径。
 pub fn publish_live_query_doc(doc: Option<Rc<RefCell<zero_dom::Document>>>) {
-    LIVE_QUERY_DOC.with(|slot| *slot.borrow_mut() = doc);
+    LIVE_QUERY_DOC.with(|slot| **slot.borrow_mut() = doc);
 }
 
 /// 刀k320：live doc 槽快照（[`publish_live_query_doc`] 发布的同一 Rc 句柄；None =
@@ -7596,7 +7597,7 @@ pub fn publish_live_query_doc(doc: Option<Rc<RefCell<zero_dom::Document>>>) {
 /// 注册点直绑（`__zw_adopt_sel_identity` 臂）消费——与查询回调同源单通道，发布
 /// 生命周期天然一致。
 pub(crate) fn live_query_doc_snapshot() -> Option<Rc<RefCell<zero_dom::Document>>> {
-    LIVE_QUERY_DOC.with(|slot| slot.borrow().clone())
+    LIVE_QUERY_DOC.with(|slot| (**slot.borrow()).clone())
 }
 
 /// js-dom M3 R100：把一批已应用的 mutations append 进线程本地历史（webview apply 前调用）。
@@ -8171,7 +8172,7 @@ pub fn clear_mutation_history() {
     MUTATION_HISTORY.with(|h| h.borrow_mut().clear());
     // t8c 泛化：历史清队同步失效历史状态 memo（水位 ≤ len 兜底只覆盖「清后未重长跨
     // 旧水位」；导航 clear 后同线程静默重长跨旧水位的查询须靠本显式失效）。
-    HISTORY_STATE_MEMO.with(|slot| *slot.borrow_mut() = None);
+    HISTORY_STATE_MEMO.with(|slot| **slot.borrow_mut() = None);
 }
 
 // R100 宿主半边接线（缺陷2，2026-11-04）：renderer automation apply 在 renderer 主线程
@@ -8181,13 +8182,13 @@ pub fn clear_mutation_history() {
 // append 进收件箱，读回调入口经 [`sync_mutation_history_inbox`] 搬运进本线程历史。
 // 未发布宿主（webview 路径 apply 与 JS 同线程、引擎测试）恒 None = 零行为变化。
 thread_local! {
-    static MUTATION_HISTORY_INBOX: std::cell::RefCell<Option<Arc<std::sync::Mutex<Vec<DomMutation>>>>> =
-        const { std::cell::RefCell::new(None) };
+    static MUTATION_HISTORY_INBOX: std::cell::RefCell<TlsMemo<Arc<std::sync::Mutex<Vec<DomMutation>>>>> =
+        const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// 发布本 JS 线程的 mutation 历史收件箱（renderer js_worker 启动时调用，同线程注册站）。
 pub fn publish_mutation_history_inbox(inbox: Arc<std::sync::Mutex<Vec<DomMutation>>>) {
-    MUTATION_HISTORY_INBOX.with(|slot| *slot.borrow_mut() = Some(inbox));
+    MUTATION_HISTORY_INBOX.with(|slot| **slot.borrow_mut() = Some(inbox));
 }
 
 /// 把收件箱中宿主已 append 的应用批搬运进本线程历史（读回调回落前调用；无收件箱或
@@ -8235,7 +8236,7 @@ fn query_history_tag(handle: &str) -> String {
 }
 pub(super) fn sel_handle_map_snapshot() -> Arc<Mutex<HashMap<String, String>>> {
     FORWARD_HANDLE_MAP.with(|slot| {
-        slot.borrow()
+        (**slot.borrow())
             .clone()
             .unwrap_or_else(|| Arc::new(Mutex::new(HashMap::new())))
     })
@@ -8388,7 +8389,7 @@ fn with_query_doc<R>(html: &str, f: impl FnOnce(&zero_dom::Document) -> R) -> R 
                         .get_or_insert_with(|| QueryReparseGuard::new(parse_start))
                         .record(parse_start, cost)
                 });
-                *guard = Some((Arc::new(html.to_string()), doc));
+                **guard = Some((Arc::new(html.to_string()), doc));
             }
         }
         let doc = &guard.as_ref().expect("cache populated").1;
@@ -8427,16 +8428,29 @@ fn with_query_doc_live_aware<R>(html: &str, live_ok: bool, f: impl FnOnce(&zero_
 // 文档遍历）塌缩为每视图一次。R348 重绑换 dom_html Arc / mutation 追加 → 键变化
 // → 旧表整体作废（无跨视图污染）。键存 Arc 克隆（非裸指针）——条目持有引用
 // 使旧 epoch 地址不可复用（ABA 免疫，见 QueryViewEntry 文档）。
+//
+// TLS memo 去 Drop 包装：值类型含 Arc/HashMap（needs_drop=true）会使 thread_local!
+// 项带线程退出 dtor——Android 上该 dtor 注册（std LazyKey lazy_init →
+// __cxa_thread_atexit_impl）在 V8 引擎线程首访 TAG_MEMO 时失败即 SIGABRT
+//（2026-12-26 模拟器 welcome 页实崩，crash 栈 lazy_init → process::abort）。
+// memo 是线程本地单槽缓存，线程 ≈ 页面生命周期，退出泄漏可接受：ManuallyDrop
+// 使 needs_drop=false，const-init TLS 走纯静态路径（不分配 key、不注册 dtor），
+// 读写语义不变（as_ref/as_mut 经 Deref 链直达 Option，赋值处需两层解引用）。
+type TlsMemo<T> = std::mem::ManuallyDrop<Option<T>>;
+
 thread_local! {
     static TAG_MEMO: std::cell::RefCell<
-        Option<((Arc<std::sync::Mutex<String>>, Arc<std::sync::Mutex<Vec<DomMutation>>>, usize, usize, usize), std::collections::HashMap<String, String>)>,
-    > = const { std::cell::RefCell::new(None) };
+        TlsMemo<(
+            (Arc<std::sync::Mutex<String>>, Arc<std::sync::Mutex<Vec<DomMutation>>>, usize, usize, usize),
+            std::collections::HashMap<String, String>,
+        )>,
+    > = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
 
     /// [`__zw_query_all_sub`] 视图代际子树查询备忘：`(视图键, elem_sel→sel→结果)`。
     /// 键 = `(dom_arc, mut_arc, count, drain_gen, view_gen, applied)`（与 TAG_MEMO 同
     /// 恒等式 + 已应用游标）；任一变化即整表作废，单槽有界。
     static SUB_QUERY_ALL_MEMO: std::cell::RefCell<
-        Option<(
+        TlsMemo<(
             (
                 Arc<std::sync::Mutex<String>>,
                 Arc<std::sync::Mutex<Vec<DomMutation>>>,
@@ -8447,7 +8461,7 @@ thread_local! {
             ),
             std::collections::HashMap<String, std::collections::HashMap<String, String>>,
         )>,
-    > = const { RefCell::new(None) };
+    > = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 // `__zw_get_attr_lw` / `__zw_has_attr_lw` 共享热路径备忘（OP-139，T87 bilibili 归因：
@@ -8464,7 +8478,7 @@ thread_local! {
 // 同 [`TAG_MEMO`]。
 thread_local! {
     static ATTR_LW_MEMO: std::cell::RefCell<
-        Option<(
+        TlsMemo<(
             (
                 Arc<std::sync::Mutex<String>>,
                 Arc<std::sync::Mutex<Vec<DomMutation>>>,
@@ -8474,7 +8488,7 @@ thread_local! {
             ),
             std::collections::HashMap<String, std::collections::HashMap<String, Option<String>>>,
         )>,
-    > = const { std::cell::RefCell::new(None) };
+    > = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// [`ATTR_LW_MEMO`] 消费：`__zw_get_attr_lw`/`__zw_has_attr_lw` 共享的 lw 属性值解
@@ -8689,7 +8703,7 @@ fn resolved_attr_lw(
         let mut guard = slot.borrow_mut();
         let stale = guard.as_ref().map(|(k, _)| !key_fresh(k)).unwrap_or(true);
         if stale {
-            *guard = Some((
+            **guard = Some((
                 (Arc::clone(html), Arc::clone(m), count, drain_gen, view_gen),
                 std::collections::HashMap::new(),
             ));
@@ -8725,11 +8739,11 @@ fn resolved_attr_lw(
 // 清队站点自身 bug，见 [`MUT_DRAIN_GEN`] 不变式）。
 thread_local! {
     static HANDLE_TAG_MEMO: std::cell::RefCell<
-        Option<(
+        TlsMemo<(
             (Arc<std::sync::Mutex<Vec<DomMutation>>>, usize, usize, usize),
             std::collections::HashMap<String, String>,
         )>,
-    > = const { std::cell::RefCell::new(None) };
+    > = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// [`HANDLE_TAG_MEMO`] 查询：队列源命中返 `Some(tag)`；`None` = 当前队列无此
@@ -8751,7 +8765,7 @@ fn handle_tag_from_memo(m: &Arc<std::sync::Mutex<Vec<DomMutation>>>, handle: &st
             }
         }
         if !valid {
-            *guard = Some((
+            **guard = Some((
                 (Arc::clone(m), drain_gen, reg_epoch, 0),
                 std::collections::HashMap::new(),
             ));
@@ -8884,15 +8898,15 @@ thread_local! {
     /// 共享队列（当前批）的 [`HandleStateIndex`] memo。键 (mut Arc, drain 代际,
     /// 注册代际, 已扫水位)——语义同 [`HANDLE_TAG_MEMO`]。
     static HANDLE_STATE_MEMO: std::cell::RefCell<
-        Option<(
+        TlsMemo<(
             (Arc<std::sync::Mutex<Vec<DomMutation>>>, usize, usize, usize),
             HandleStateIndex,
         )>,
-    > = const { std::cell::RefCell::new(None) };
+    > = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
     /// 线程本地已应用历史 [`MUTATION_HISTORY`] 的 [`HandleStateIndex`] memo，
     /// 键为已扫水位（历史只 append / 导航 clear——clear 站点同步置 None 失效）。
-    static HISTORY_STATE_MEMO: std::cell::RefCell<Option<(usize, HandleStateIndex)>> =
-        const { std::cell::RefCell::new(None) };
+    static HISTORY_STATE_MEMO: std::cell::RefCell<TlsMemo<(usize, HandleStateIndex)>> =
+        const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// 共享队列 memo 校验 + 增量同步（同 [`handle_tag_from_memo`] 的代际/回缩防御），
@@ -8917,7 +8931,7 @@ fn with_shared_state_index<R>(
             }
         }
         if !valid {
-            *guard = Some(((Arc::clone(m), drain_gen, reg_epoch, 0), HandleStateIndex::default()));
+            **guard = Some(((Arc::clone(m), drain_gen, reg_epoch, 0), HandleStateIndex::default()));
         }
         let entry = guard.as_mut().expect("memo ensured");
         if entry.0.3 < count {
@@ -8940,7 +8954,7 @@ fn with_history_state_index<R>(read: impl FnOnce(&HandleStateIndex) -> R) -> R {
     HISTORY_STATE_MEMO.with(|slot| {
         let mut guard = slot.borrow_mut();
         if !guard.as_ref().is_some_and(|(wm, _)| *wm <= count) {
-            *guard = Some((0, HandleStateIndex::default()));
+            **guard = Some((0, HandleStateIndex::default()));
         }
         let entry = guard.as_mut().expect("memo ensured");
         if entry.0 < count {
@@ -9032,8 +9046,8 @@ fn history_state_attr(handle: &str, name: &str) -> Option<Option<String>> {
 // getElementsByTagName('*')，同视图重枚举免 O(匹配数) 的重复 sel+tag 构建。
 thread_local! {
     static TAGGED_ALL_CACHE: std::cell::RefCell<
-        Option<((Arc<std::sync::Mutex<String>>, Arc<std::sync::Mutex<Vec<DomMutation>>>, usize, usize, usize, String), String)>,
-    > = const { std::cell::RefCell::new(None) };
+        TlsMemo<((Arc<std::sync::Mutex<String>>, Arc<std::sync::Mutex<Vec<DomMutation>>>, usize, usize, usize, String), String)>,
+    > = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 // __zw_get_ns 的 sel→ns 备忘（R-baidu3）：键 = dom_html epoch Arc——R185 语义下 ns
@@ -9042,8 +9056,8 @@ thread_local! {
 // 每元素属性读触发 ns 查询（baidu 单事件 8 万次/事件，旧实现每次 436KB 快照 clone +
 // 全文缓存键比较 → 内存churn 风暴主力之一）。键存 Arc 克隆（ABA 免疫）。
 thread_local! {
-    static NS_MEMO: std::cell::RefCell<Option<((Arc<std::sync::Mutex<String>>, usize), std::collections::HashMap<String, String>)>> =
-        const { std::cell::RefCell::new(None) };
+    static NS_MEMO: std::cell::RefCell<TlsMemo<((Arc<std::sync::Mutex<String>>, usize), std::collections::HashMap<String, String>)>> =
+        const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 #[cfg(test)]

@@ -37,10 +37,15 @@ static WIDTHSHRINK_PB_FACE_MARKER: &str = "WIDTHSHRINK-PB border-box definite wi
 // shrink-to-fit=26.4（=3×0.55em 纯估计））。`LayoutEngine::set_advance_source`
 // /`set_font_resolver` 发布线程本地；未发布（单测/无 pipeline 语境）回落估计。
 // 杀开关 `ZW_INTRINSIC_REAL_ADVANCE=0`。
+// TLS 去 Drop 包装：带 dtor 的 thread_local! 每个 Android 上耗一个 pthread_key
+//（bionic PTHREAD_KEYS_MAX=128 已耗尽 → std rtabort SIGABRT）；缓存随线程
+//（≈进程）生命周期结束由 OS 回收，语义不变。
+type TlsMemo<T> = std::mem::ManuallyDrop<Option<T>>;
+
 thread_local! {
-    static INTRINSIC_ADVANCE: RefCell<Option<crate::inline::AdvanceSourceHandle>> = const { RefCell::new(None) };
-    static INTRINSIC_RESOLVER: RefCell<Option<Rc<HashMap<String, u32>>>> = const { RefCell::new(None) };
-    static INTRINSIC_WIDTH_MEMO: RefCell<Option<HashMap<(usize, u8), f32>>> = const { RefCell::new(None) };
+    static INTRINSIC_ADVANCE: RefCell<TlsMemo<crate::inline::AdvanceSourceHandle>> = const { RefCell::new(std::mem::ManuallyDrop::new(None)) };
+    static INTRINSIC_RESOLVER: RefCell<TlsMemo<Rc<HashMap<String, u32>>>> = const { RefCell::new(std::mem::ManuallyDrop::new(None)) };
+    static INTRINSIC_WIDTH_MEMO: RefCell<TlsMemo<HashMap<(usize, u8), f32>>> = const { RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// 单次 intrinsic sizing pass 内的固有宽度备忘作用域（RAII 恢复外层状态）。
@@ -51,7 +56,7 @@ pub(crate) struct IntrinsicWidthMemoGuard {
 impl Drop for IntrinsicWidthMemoGuard {
     fn drop(&mut self) {
         let prev = self.prev.take();
-        INTRINSIC_WIDTH_MEMO.with(|cell| *cell.borrow_mut() = prev);
+        INTRINSIC_WIDTH_MEMO.with(|cell| **cell.borrow_mut() = prev);
     }
 }
 
@@ -79,8 +84,8 @@ pub fn publish_intrinsic_font_context(advance: crate::inline::AdvanceSourceHandl
     if std::env::var("ZW_INTRINSIC_REAL_ADVANCE").as_deref() == Ok("0") {
         return;
     }
-    INTRINSIC_ADVANCE.with(|cell| *cell.borrow_mut() = Some(advance));
-    INTRINSIC_RESOLVER.with(|cell| *cell.borrow_mut() = Some(resolver));
+    INTRINSIC_ADVANCE.with(|cell| **cell.borrow_mut() = Some(advance));
+    INTRINSIC_RESOLVER.with(|cell| **cell.borrow_mut() = Some(resolver));
 }
 
 /// intrinsic 文本测量：真实 advance 源优先，未注入回落 estimate。

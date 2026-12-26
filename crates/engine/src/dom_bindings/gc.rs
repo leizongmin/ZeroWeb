@@ -16,15 +16,21 @@
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::mem::ManuallyDrop;
 use std::rc::Rc;
 
 use slotmap::{Key, KeyData};
 use zero_dom::{Document, NodeId};
 
+// TLS 去 Drop 包装：带 dtor 的 thread_local! 每个 Android 上耗一个 pthread_key
+//（bionic PTHREAD_KEYS_MAX=128 已耗尽 → std rtabort SIGABRT）；状态随线程
+//（≈进程）生命周期结束由 OS 回收，语义不变。
+type TlsMemo<T> = ManuallyDrop<Option<T>>;
+
 // 原生绑定使用的 DOM 源（`install_dom_bindings` 注入；getter 经 `with_dom` 读）。
 // （doc comment 不附着 thread_local! 宏，用普通注释。）
 thread_local! {
-    static DOM_SOURCE: RefCell<Option<Rc<RefCell<Document>>>> = const { RefCell::new(None) };
+    static DOM_SOURCE: RefCell<TlsMemo<Rc<RefCell<Document>>>> = const { RefCell::new(ManuallyDrop::new(None)) };
     /// NodeId(ffi u64) → V8 对象 **Weak**（JS 对象身份：同 NodeId 返同对象）。
     /// R3133：存 weak 句柄（非 strong Global）——JS 丢弃包装器后 V8 可回收，终结器随之清 LISTENERS
     ///（闭合 R3109 节点 detach 泄漏）。weak 仍活时缓存命中（保身份）；weak 死则 [`get_or_create`]
@@ -32,7 +38,7 @@ thread_local! {
     /// ——监听器跨 detach/重附加保留（spec），仅在包装器真被 GC（JS 也丢）时由终结器回收。
     static NODE_OBJECTS: RefCell<HashMap<u64, v8::Weak<v8::Object>>> = RefCell::new(HashMap::new());
     /// Element ObjectTemplate（含 nodeType/tagName accessor + internal slot[0]）。
-    static ELEMENT_TEMPLATE: RefCell<Option<v8::Global<v8::ObjectTemplate>>> = const { RefCell::new(None) };
+    static ELEMENT_TEMPLATE: RefCell<TlsMemo<v8::Global<v8::ObjectTemplate>>> = const { RefCell::new(ManuallyDrop::new(None)) };
     /// S4 EventTarget 原生（RFC §4 S4）：事件监听器——`(NodeId ffi, 事件类型, capture) → Global<Value>` 列表
     ///（存 Value 句柄，调用时 try_from 降 Function；存 Value 避 Local<Function>→Local<Value> upcast）。
     /// `capture` 标志区分 capture（祖先倒序、CAPTURING_PHASE）vs bubble（祖先正序、BUBBLING_PHASE）监听器
@@ -52,13 +58,13 @@ thread_local! {
         RefCell::new(HashMap::new());
     /// R3112 NamedNodeMap ObjectTemplate（length getter + item/getNamedItem/... + internal slot[0]
     /// = owner element NodeId）。`install_dom_bindings` 建 + 缓存，`attributes` getter 实例化。
-    static NAMEDNODEMAP_TEMPLATE: RefCell<Option<v8::Global<v8::ObjectTemplate>>> =
-        const { RefCell::new(None) };
+    static NAMEDNODEMAP_TEMPLATE: RefCell<TlsMemo<v8::Global<v8::ObjectTemplate>>> =
+        const { RefCell::new(ManuallyDrop::new(None)) };
     /// R3122 Attr 节点属性名 arena（idx → name）。Attr 对象 internal slot[1] 存 idx，getter 经此复原名。
     /// 无 dedup——身份缓存 [`ATTR_OBJECTS`] 按 (owner ffi, name) 去重（R3134 已 weak 化，JS 丢 Attr 即 GC）；
     /// arena 仅供对象读回名，**仍 append-only（仅 reset 清）——残余小泄漏**（attr 名字符串，按 distinct attr
     /// 数 bounded；与 OBJECTS 缓存分离，后续可接 free-list / generation 回收）。
-    static ATTR_NAMES: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    static ATTR_NAMES: RefCell<ManuallyDrop<Vec<String>>> = const { RefCell::new(ManuallyDrop::new(Vec::new())) };
     /// R3122 Attr 节点身份缓存：(owner ffi, attr name) → **Weak**<Object>（同 attr 返同对象，spec identity）。
     /// R3134：weak 化（同 R3133 NODE_OBJECTS / R3112 NNM）——JS 丢 Attr 引用即可 GC（Attr 无辅助状态，
     /// 无需终结器；rebuild 时 insert-overwrite 清死 Weak）。
@@ -66,7 +72,7 @@ thread_local! {
         RefCell::new(HashMap::new());
     /// R3122 Attr ObjectTemplate（nodeType=2 / name / nodeName / value(+setter) / nodeValue / textContent /
     /// ownerElement + internal slot[0]=owner ffi、slot[1]=attr 名 arena idx）。`install_dom_bindings` 建 + 缓存。
-    static ATTR_TEMPLATE: RefCell<Option<v8::Global<v8::ObjectTemplate>>> = const { RefCell::new(None) };
+    static ATTR_TEMPLATE: RefCell<TlsMemo<v8::Global<v8::ObjectTemplate>>> = const { RefCell::new(ManuallyDrop::new(None)) };
     /// R3145 DOMTokenList（`element.classList`）：owner element NodeId(ffi) → **Weak**<Object>，
     /// 保 spec 身份（`el.classList === el.classList` 同对象——polyfill 旧每调新建，native 修正为 spec 合规）。
     /// R3134 同模式 weak 化（同 NNM/ATTR）——JS 丢 classList 引用即可 GC（无辅助状态，无需终结器；
@@ -76,23 +82,23 @@ thread_local! {
     /// R3145 DOMTokenList ObjectTemplate（length/value(+setter) + item/contains/add/remove/toggle/replace/
     /// toString + internal slot[0] = owner element NodeId）。`install_dom_bindings` 建 + 缓存，`classList`
     /// getter 实例化。
-    static DOMTOKENLIST_TEMPLATE: RefCell<Option<v8::Global<v8::ObjectTemplate>>> =
-        const { RefCell::new(None) };
+    static DOMTOKENLIST_TEMPLATE: RefCell<TlsMemo<v8::Global<v8::ObjectTemplate>>> =
+        const { RefCell::new(ManuallyDrop::new(None)) };
     /// R3151 CSSStyleDeclaration（`element.style`）：owner element NodeId(ffi) → **Weak**<Object>，
     /// 保 spec 身份（`el.style === el.style` 同对象）。R3134/R3145 同模式 weak 化——JS 丢 style 引用即可 GC。
     static STYLE_OBJECTS: RefCell<HashMap<u64, v8::Weak<v8::Object>>> = RefCell::new(HashMap::new());
     /// R3151 CSSStyleDeclaration ObjectTemplate（cssText(+setter)/length/item + getPropertyValue/
     /// setProperty/removeProperty + named-property-handler 拦 camelCase 动态属性 + internal slot[0]
     /// = owner element NodeId）。`install_dom_bindings` 建 + 缓存，`style` getter 实例化。
-    static STYLE_TEMPLATE: RefCell<Option<v8::Global<v8::ObjectTemplate>>> =
-        const { RefCell::new(None) };
+    static STYLE_TEMPLATE: RefCell<TlsMemo<v8::Global<v8::ObjectTemplate>>> =
+        const { RefCell::new(ManuallyDrop::new(None)) };
     /// R3152 DOMStringMap（`element.dataset`）：owner element NodeId(ffi) → **Weak**<Object>，
     /// 保 spec 身份（`el.dataset === el.dataset` 同对象）。R3134/R3145/R3151 同模式 weak 化。
     static DATASET_OBJECTS: RefCell<HashMap<u64, v8::Weak<v8::Object>>> = RefCell::new(HashMap::new());
     /// R3152 DOMStringMap ObjectTemplate（named-property-handler 拦 camelCase 动态属性 ↔ `data-*` 属性
     /// + internal slot[0] = owner element NodeId）。`install_dom_bindings` 建 + 缓存，`dataset` getter 实例化。
-    static DATASET_TEMPLATE: RefCell<Option<v8::Global<v8::ObjectTemplate>>> =
-        const { RefCell::new(None) };
+    static DATASET_TEMPLATE: RefCell<TlsMemo<v8::Global<v8::ObjectTemplate>>> =
+        const { RefCell::new(ManuallyDrop::new(None)) };
     /// R3148 当前焦点元素（`document.activeElement` 对）：`element.focus()` 设、`element.blur()` 清。
     /// 线程局部 NodeId（无 ffi 包装——focus 仅 Rust 侧读写，不经 V8 句柄）。polyfill 旧 `_activeElKey`
     /// 纯 JS 状态（不派发 focus/blur 事件）；native 经此追踪 + 真实派发 focus/blur（闭合 polyfill 限制②）。
@@ -105,7 +111,7 @@ thread_local! {
     /// **R3272 栈化**：原单 `Option<NodeId>` 在嵌套 upgrade（ctor body 内 `createElement` 另一个 custom
     /// 元素）时内层 set 覆盖外层 → 外层 super() 读到内层 NodeId 或 None（身份错乱）。改 `Vec<NodeId>` 栈：
     /// 内层 push/pop 不影响外层（栈顶隔离），正确处理嵌套 upgrade。
-    static UPGRADE_NODE_ID: RefCell<Vec<NodeId>> = const { RefCell::new(Vec::new()) };
+    static UPGRADE_NODE_ID: RefCell<ManuallyDrop<Vec<NodeId>>> = const { RefCell::new(ManuallyDrop::new(Vec::new())) };
     /// R3266 S5c custom element 连接态追踪：已连入 document 的 custom 元素 NodeId(ffi) 集合。
     /// native_dom 路径 appendChild/insertBefore/removeChild 经 Rust 直接改 DOM，绕过 polyfill 的
     /// `_ceApplyConn`（基于 sel/handle），故连接态由 Rust 权威追踪。变更（未连→连 / 已连→断）时，
@@ -114,21 +120,21 @@ thread_local! {
     static CONNECTED_CUSTOM: RefCell<HashSet<u64>> = RefCell::new(HashSet::new());
     /// R3159 `document` 对象（单例，无 NodeId 键——synthetic 命名空间对象）：弱缓存保 spec 身份
     ///（`__zw_native_get_document() === __zw_native_get_document()` 同对象）。JS 丢 `document` 引用即可 GC。
-    static DOCUMENT_OBJECT: RefCell<Option<v8::Weak<v8::Object>>> = const { RefCell::new(None) };
+    static DOCUMENT_OBJECT: RefCell<TlsMemo<v8::Weak<v8::Object>>> = const { RefCell::new(ManuallyDrop::new(None)) };
     /// R3159 `document` ObjectTemplate（方法复用 factories 子模块 + getter 读 live Document +
     /// title get/set）。`install_dom_bindings` 建 + 缓存，`__zw_native_get_document` 工厂实例化。
-    static DOCUMENT_TEMPLATE: RefCell<Option<v8::Global<v8::ObjectTemplate>>> =
-        const { RefCell::new(None) };
+    static DOCUMENT_TEMPLATE: RefCell<TlsMemo<v8::Global<v8::ObjectTemplate>>> =
+        const { RefCell::new(ManuallyDrop::new(None)) };
 }
 
 /// 注入 DOM 源 + Element 模板（`install_dom_bindings` 调用）。
 pub(crate) fn set_dom_source(dom: Rc<RefCell<Document>>) {
-    DOM_SOURCE.with(|c| *c.borrow_mut() = Some(dom));
+    DOM_SOURCE.with(|c| **c.borrow_mut() = Some(dom));
 }
 
 /// 缓存 Element ObjectTemplate（供工厂 [`create_native_element`] 实例化）。
 pub(crate) fn set_element_template(scope: &mut v8::PinScope, tmpl: v8::Local<v8::ObjectTemplate>) {
-    ELEMENT_TEMPLATE.with(|c| *c.borrow_mut() = Some(v8::Global::new(scope, tmpl)));
+    ELEMENT_TEMPLATE.with(|c| **c.borrow_mut() = Some(v8::Global::new(scope, tmpl)));
 }
 
 /// 取 Element ObjectTemplate 的 Local（工厂实例化用）。
@@ -143,31 +149,31 @@ pub(crate) fn element_template_local<'s>(
 /// R3334：经 `dom_bindings::reset_native_state`（pub）供 webview Drop 调用（native_dom=true 时），
 /// 闭合 R3332 多 WebView 同线程 disposed-Isolate panic。
 pub(crate) fn reset() {
-    DOM_SOURCE.with(|c| *c.borrow_mut() = None);
+    DOM_SOURCE.with(|c| **c.borrow_mut() = None);
     NODE_OBJECTS.with(|c| c.borrow_mut().clear());
-    ELEMENT_TEMPLATE.with(|c| *c.borrow_mut() = None);
+    ELEMENT_TEMPLATE.with(|c| **c.borrow_mut() = None);
     LISTENERS.with(|c| c.borrow_mut().clear());
     NAMEDNODEMAP_OBJECTS.with(|c| c.borrow_mut().clear());
-    NAMEDNODEMAP_TEMPLATE.with(|c| *c.borrow_mut() = None);
+    NAMEDNODEMAP_TEMPLATE.with(|c| **c.borrow_mut() = None);
     ATTR_NAMES.with(|c| c.borrow_mut().clear());
     ATTR_OBJECTS.with(|c| c.borrow_mut().clear());
-    ATTR_TEMPLATE.with(|c| *c.borrow_mut() = None);
+    ATTR_TEMPLATE.with(|c| **c.borrow_mut() = None);
     DOMTOKENLIST_OBJECTS.with(|c| c.borrow_mut().clear());
-    DOMTOKENLIST_TEMPLATE.with(|c| *c.borrow_mut() = None);
+    DOMTOKENLIST_TEMPLATE.with(|c| **c.borrow_mut() = None);
     STYLE_OBJECTS.with(|c| c.borrow_mut().clear());
-    STYLE_TEMPLATE.with(|c| *c.borrow_mut() = None);
+    STYLE_TEMPLATE.with(|c| **c.borrow_mut() = None);
     DATASET_OBJECTS.with(|c| c.borrow_mut().clear());
-    DATASET_TEMPLATE.with(|c| *c.borrow_mut() = None);
+    DATASET_TEMPLATE.with(|c| **c.borrow_mut() = None);
     ACTIVE_ELEMENT.with(|c| *c.borrow_mut() = None);
     UPGRADE_NODE_ID.with(|c| c.borrow_mut().clear());
     CONNECTED_CUSTOM.with(|c| c.borrow_mut().clear());
-    DOCUMENT_OBJECT.with(|c| *c.borrow_mut() = None);
-    DOCUMENT_TEMPLATE.with(|c| *c.borrow_mut() = None);
+    DOCUMENT_OBJECT.with(|c| **c.borrow_mut() = None);
+    DOCUMENT_TEMPLATE.with(|c| **c.borrow_mut() = None);
 }
 
 /// 缓存 NamedNodeMap ObjectTemplate（`install_dom_bindings` 建 `attributes` 集合模板）。
 pub(crate) fn set_namednodemap_template(scope: &mut v8::PinScope, tmpl: v8::Local<v8::ObjectTemplate>) {
-    NAMEDNODEMAP_TEMPLATE.with(|c| *c.borrow_mut() = Some(v8::Global::new(scope, tmpl)));
+    NAMEDNODEMAP_TEMPLATE.with(|c| **c.borrow_mut() = Some(v8::Global::new(scope, tmpl)));
 }
 
 /// 取 NamedNodeMap ObjectTemplate 的 Local（`attributes` getter 实例化用）。
@@ -195,7 +201,7 @@ pub(crate) fn cache_namednodemap(scope: &mut v8::PinScope, ffi: u64, obj: v8::Lo
 
 /// 缓存 DOMTokenList ObjectTemplate（`install_dom_bindings` 建 `classList` 集合模板）。
 pub(crate) fn set_domtokenlist_template(scope: &mut v8::PinScope, tmpl: v8::Local<v8::ObjectTemplate>) {
-    DOMTOKENLIST_TEMPLATE.with(|c| *c.borrow_mut() = Some(v8::Global::new(scope, tmpl)));
+    DOMTOKENLIST_TEMPLATE.with(|c| **c.borrow_mut() = Some(v8::Global::new(scope, tmpl)));
 }
 
 /// 取 DOMTokenList ObjectTemplate 的 Local（`classList` getter 实例化用）。
@@ -223,7 +229,7 @@ pub(crate) fn cache_domtokenlist(scope: &mut v8::PinScope, ffi: u64, obj: v8::Lo
 
 /// 缓存 CSSStyleDeclaration ObjectTemplate（`install_dom_bindings` 建 `style` 集合模板）。
 pub(crate) fn set_style_template(scope: &mut v8::PinScope, tmpl: v8::Local<v8::ObjectTemplate>) {
-    STYLE_TEMPLATE.with(|c| *c.borrow_mut() = Some(v8::Global::new(scope, tmpl)));
+    STYLE_TEMPLATE.with(|c| **c.borrow_mut() = Some(v8::Global::new(scope, tmpl)));
 }
 
 /// 取 CSSStyleDeclaration ObjectTemplate 的 Local（`style` getter 实例化用）。
@@ -247,7 +253,7 @@ pub(crate) fn cache_style(scope: &mut v8::PinScope, ffi: u64, obj: v8::Local<v8:
 
 /// 缓存 DOMStringMap ObjectTemplate（`install_dom_bindings` 建 `dataset` 集合模板）。
 pub(crate) fn set_dataset_template(scope: &mut v8::PinScope, tmpl: v8::Local<v8::ObjectTemplate>) {
-    DATASET_TEMPLATE.with(|c| *c.borrow_mut() = Some(v8::Global::new(scope, tmpl)));
+    DATASET_TEMPLATE.with(|c| **c.borrow_mut() = Some(v8::Global::new(scope, tmpl)));
 }
 
 /// 取 DOMStringMap ObjectTemplate 的 Local（`dataset` getter 实例化用）。
@@ -273,7 +279,7 @@ pub(crate) fn cache_dataset(scope: &mut v8::PinScope, ffi: u64, obj: v8::Local<v
 
 /// 缓存 `document` ObjectTemplate（`install_dom_bindings` 建）。
 pub(crate) fn set_document_template(scope: &mut v8::PinScope, tmpl: v8::Local<v8::ObjectTemplate>) {
-    DOCUMENT_TEMPLATE.with(|c| *c.borrow_mut() = Some(v8::Global::new(scope, tmpl)));
+    DOCUMENT_TEMPLATE.with(|c| **c.borrow_mut() = Some(v8::Global::new(scope, tmpl)));
 }
 
 /// 取 `document` ObjectTemplate 的 Local（`__zw_native_get_document` 工厂实例化用）。
@@ -290,7 +296,7 @@ pub(crate) fn cached_document<'s>(scope: &mut v8::PinScope<'s, '_>) -> Option<v8
 
 /// 缓存 `document` 对象（单例 **Weak**——JS 丢引用即可 GC，下次取重建）。
 pub(crate) fn cache_document(scope: &mut v8::PinScope, obj: v8::Local<v8::Object>) {
-    DOCUMENT_OBJECT.with(|c| *c.borrow_mut() = Some(v8::Weak::new(scope, obj)));
+    DOCUMENT_OBJECT.with(|c| **c.borrow_mut() = Some(v8::Weak::new(scope, obj)));
 }
 
 // ── R3122 Attr 节点状态 ───────────────────────────────────────────
@@ -312,7 +318,7 @@ pub(crate) fn attr_name(idx: u32) -> Option<String> {
 
 /// 缓存 Attr ObjectTemplate（`install_dom_bindings` 建）。
 pub(crate) fn set_attr_template(scope: &mut v8::PinScope, tmpl: v8::Local<v8::ObjectTemplate>) {
-    ATTR_TEMPLATE.with(|c| *c.borrow_mut() = Some(v8::Global::new(scope, tmpl)));
+    ATTR_TEMPLATE.with(|c| **c.borrow_mut() = Some(v8::Global::new(scope, tmpl)));
 }
 
 /// 取 Attr ObjectTemplate 的 Local（getNamedItem/item 实例化用）。
@@ -352,7 +358,7 @@ pub(crate) fn with_dom<R>(f: impl FnOnce(&Document) -> R) -> Option<R> {
     if let Some(html) = super::take_pending_dom_refresh() {
         set_dom_source(Rc::new(RefCell::new(zero_dom::parse_html(&html))));
     }
-    let rc = DOM_SOURCE.with(|c| c.borrow().clone())?;
+    let rc = DOM_SOURCE.with(|c| c.borrow().as_ref().cloned())?;
     let doc = rc.borrow();
     // 仅 `&self` 读操作（node_type / get / get_element_by_id）；无嵌套 borrow_mut，
     // 无 JS 回调再入，RefCell borrow 安全。
@@ -368,7 +374,7 @@ pub(crate) fn with_dom_mut<R>(f: impl FnOnce(&mut Document) -> R) -> Option<R> {
     if let Some(html) = super::take_pending_dom_refresh() {
         set_dom_source(Rc::new(RefCell::new(zero_dom::parse_html(&html))));
     }
-    let rc = DOM_SOURCE.with(|c| c.borrow().clone())?;
+    let rc = DOM_SOURCE.with(|c| c.borrow().as_ref().cloned())?;
     let mut doc = rc.borrow_mut();
     Some(f(&mut doc))
 }

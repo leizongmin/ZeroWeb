@@ -139,6 +139,11 @@ pub fn refresh_dom_source_from_html(html: &str) {
     gc::set_dom_source(Rc::new(RefCell::new(zero_dom::parse_html(html))));
 }
 
+// TLS 去 Drop 包装：带 dtor 的 thread_local! 每个 Android 上耗一个 pthread_key
+//（bionic PTHREAD_KEYS_MAX=128 已耗尽 → std rtabort SIGABRT）；状态随线程
+//（≈进程）生命周期结束由 OS 回收，语义不变。
+type TlsMemo<T> = std::mem::ManuallyDrop<Option<T>>;
+
 thread_local! {
     /// 惰性 DOM 源刷新（perf-mem bilibili 装载轮）：worker 快照换代本应每代
     /// `refresh_dom_source_from_html` 全量 parse 170KB HTML（装载期 ~10 次快照
@@ -146,23 +151,25 @@ thread_local! {
     /// 进入时才 parse 换入——两次换代间无原生绑定读时零 parse 成本，有读时读前
     /// 刷新（语义与 eager 逐位一致）。`reset()` 清空（复位后读回落 None 旧行为）；
     /// `install_dom_bindings_from_html` 装入时清空（同 HTML 双 parse 免除）。
-    static PENDING_DOM_HTML: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+    static PENDING_DOM_HTML: std::cell::RefCell<TlsMemo<String>> = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// 惰性 DOM 源刷新的登记侧（见 [`PENDING_DOM_HTML`]）。kill-switch
 /// `ZW_DOM_LAZY_REFRESH=0` 时由调用方回退 eager 路径，本函数不被调用。
 pub fn defer_dom_source_refresh(html: impl Into<String>) {
-    PENDING_DOM_HTML.with(|c| *c.borrow_mut() = Some(html.into()));
+    PENDING_DOM_HTML.with(|c| **c.borrow_mut() = Some(html.into()));
 }
 
 /// 进入原生 DOM 源访问前消费待刷新文本（无待刷/已同源零成本）。
 pub(crate) fn take_pending_dom_refresh() -> Option<String> {
-    PENDING_DOM_HTML.with(|c| c.borrow_mut().take())
+    // 显式 mem::take 到内层 Option（`.take()` 方法会静默命中 ManuallyDrop::take——
+    // 掏走包装值后槽位留 undefined 态，后续读 UB）。
+    PENDING_DOM_HTML.with(|c| std::mem::take(&mut **c.borrow_mut()))
 }
 
 /// 清空待刷新登记（`reset` / install 装入时调用——装入即同源，双 parse 免除）。
 pub(crate) fn clear_pending_dom_refresh() {
-    PENDING_DOM_HTML.with(|c| *c.borrow_mut() = None);
+    PENDING_DOM_HTML.with(|c| **c.borrow_mut() = None);
 }
 
 /// 在当前原生 DOM 源上执行只读闭包（未安装/已复位返回 `None`）。

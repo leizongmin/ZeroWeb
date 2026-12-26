@@ -2,6 +2,44 @@
 
 mod facade;
 
+/// Android panic 取证：panic=abort 的 cdylib stderr 不进 logcat，std 内部
+/// rtabort（如 TLS key 注册失败 LazyKey::lazy_init rtassert）的消息经
+/// `__android_log_write` 落 logcat（tag ZW-PANIC），供 `adb logcat -s ZW-PANIC`
+/// 取证（2026-12-26 renderer SIGABRT 排查引入）。主进程（load_profile）与
+/// 角色进程（nativeRunRole）入口各调一次 install，幂等。
+#[cfg(target_os = "android")]
+pub(crate) mod panic_logcat {
+    use std::sync::OnceLock;
+
+    #[link(name = "log")]
+    unsafe extern "C" {
+        fn __android_log_write(
+            prio: std::ffi::c_int,
+            tag: *const std::ffi::c_char,
+            text: *const std::ffi::c_char,
+        ) -> std::ffi::c_int;
+    }
+
+    const ANDROID_LOG_ERROR: std::ffi::c_int = 6;
+
+    pub fn install() {
+        static INSTALLED: OnceLock<()> = OnceLock::new();
+        INSTALLED.get_or_init(|| {
+            std::panic::set_hook(Box::new(|info| {
+                let tag = b"ZW-PANIC\0";
+                let payload = format!("{info}\0");
+                unsafe {
+                    __android_log_write(
+                        ANDROID_LOG_ERROR,
+                        tag.as_ptr() as *const std::ffi::c_char,
+                        payload.as_ptr() as *const std::ffi::c_char,
+                    );
+                }
+            }));
+        });
+    }
+}
+
 use jni::JNIEnv;
 use jni::objects::{JClass, JString};
 use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jstring};
@@ -403,6 +441,9 @@ pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeRunRole(
     _slot: jni::sys::jint,
     fd: jni::sys::jint,
 ) -> jboolean {
+    // 角色进程（renderer 等）首个 JNI 入口：panic=abort 的 rtabort 消息经
+    // logcat 取证（2026-12-26 renderer SIGABRT 排查），幂等。
+    panic_logcat::install();
     let Ok(role) = env.get_string(&role) else {
         close_android_fd(fd);
         return JNI_FALSE;

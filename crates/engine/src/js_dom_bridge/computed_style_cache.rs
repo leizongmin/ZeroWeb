@@ -62,6 +62,11 @@ use super::{
 };
 use crate::pipeline::collect_stylesheets_with_parsed_external;
 
+// TLS 去 Drop 包装：带 dtor 的 thread_local! 每个 Android 上耗一个 pthread_key
+//（bionic PTHREAD_KEYS_MAX=128 已耗尽 → std rtabort SIGABRT）；缓存线程退出
+// 泄漏可接受（线程≈进程生命周期）。
+type TlsMemo<T> = std::mem::ManuallyDrop<Option<T>>;
+
 /// drain 应用记录（t6）：`apply_recorded_mutations` 成功路径发布，gCS 代际缓存于
 /// js 线程消费——把「cached doc + 本批 drained mutations」推进到新代，免全量 re-parse
 ///（轮询站点每 tick 结构性写 DOM → 快照重序列化 → html 键必变 → 旧实现每 tick 全量
@@ -187,14 +192,14 @@ thread_local! {
     ///（adopted reftest 案用裸 `div` 选择器，若经进程级槽，脚本窗口内会污染并行案的
     /// 渲染级联、本案值也会被并行案的首清截断）。生产路径恒 `None`（仅 wpt-runner
     /// 调用 [`set_active_adopted_css_render_override`]），读进程级槽（D1 共享语义）。
-    static ADOPTED_CSS_RENDER_OVERRIDE: RefCell<Option<Arc<str>>> = const { RefCell::new(None) };
+    static ADOPTED_CSS_RENDER_OVERRIDE: RefCell<TlsMemo<Arc<str>>> = const { RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// reftest harness（wpt-runner）case 级装填：`Some(text)` = 本线程后续 gCS 合成与
 /// collect 级联的 adopted 源；`None` = 清除（case 首尾清空），回落进程级
 /// [`ACTIVE_ADOPTED_CSS`]。线程局部 ⇒ 并行 reftest case 天然隔离。
 pub fn set_active_adopted_css_render_override(css: Option<&str>) {
-    ADOPTED_CSS_RENDER_OVERRIDE.with(|cell| *cell.borrow_mut() = css.map(Arc::from));
+    ADOPTED_CSS_RENDER_OVERRIDE.with(|cell| **cell.borrow_mut() = css.map(Arc::from));
 }
 
 /// 本代 adopted 样式表规则文本（constructable stylesheets）的**进程级共享槽**
@@ -219,7 +224,7 @@ thread_local! {
     /// 执行（同 [`ACTIVE_EXTERNAL_CSS`] 单线程模型），串行或 rayon 并行下各 case
     /// 互不可见、跨案零残留（并行硬前置：进程槽会被并行案互覆写）。`None` =
     /// 生产/非 runner 形态，读写均走进程槽（行为不变）。
-    static RUNNER_LOCAL_ADOPTED: RefCell<Option<Arc<str>>> = const { RefCell::new(None) };
+    static RUNNER_LOCAL_ADOPTED: RefCell<TlsMemo<Arc<str>>> = const { RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// testharness runner case 首进入线程局部 adopted 作用域（初始空表 = 新建 WebView
@@ -230,12 +235,12 @@ thread_local! {
 /// override 由 reftest harness 直装文本，本作用域内仍由页面脚本经
 /// `__zw_set_adopted_css` 动态写。
 pub fn enter_runner_adopted_scope() {
-    RUNNER_LOCAL_ADOPTED.with(|cell| *cell.borrow_mut() = Some(Arc::from("")));
+    RUNNER_LOCAL_ADOPTED.with(|cell| **cell.borrow_mut() = Some(Arc::from("")));
 }
 
 /// 退出线程局部 adopted 作用域并清槽，读写回落进程级 [`ACTIVE_ADOPTED_CSS`]。
 pub fn exit_runner_adopted_scope() {
-    RUNNER_LOCAL_ADOPTED.with(|cell| *cell.borrow_mut() = None);
+    RUNNER_LOCAL_ADOPTED.with(|cell| **cell.borrow_mut() = None);
 }
 
 /// js worker `__zw_set_adopted_css` 回调：装本代 adopted 规则文本。无条件覆盖
@@ -247,7 +252,7 @@ pub fn set_active_adopted_css(css: &str) {
         let mut slot = cell.borrow_mut();
         if slot.is_some() {
             if !slot.as_ref().is_some_and(|cur| cur.as_ref() == css) {
-                *slot = Some(Arc::from(css));
+                **slot = Some(Arc::from(css));
             }
             true
         } else {
@@ -269,10 +274,10 @@ pub fn set_active_adopted_css(css: &str) {
 /// 作用域槽（testharness runner，见 [`RUNNER_LOCAL_ADOPTED`]），否则进程级槽。
 /// 空串 = 无 adopted 表。
 pub(crate) fn active_adopted_css() -> Arc<str> {
-    if let Some(v) = ADOPTED_CSS_RENDER_OVERRIDE.with(|cell| cell.borrow().clone()) {
+    if let Some(v) = ADOPTED_CSS_RENDER_OVERRIDE.with(|cell| (**cell.borrow()).clone()) {
         return v;
     }
-    if let Some(v) = RUNNER_LOCAL_ADOPTED.with(|cell| cell.borrow().clone()) {
+    if let Some(v) = RUNNER_LOCAL_ADOPTED.with(|cell| (**cell.borrow()).clone()) {
         return v;
     }
     ACTIVE_ADOPTED_CSS
@@ -341,7 +346,7 @@ thread_local! {
 // auto/visible，solo 全绿/并行 sweep 红）。thread_local 按线程归属隔离（webview
 // 单线程执行序保证）。`None` = 非 runner 环境（真渲染路径）→ 注入零干扰。
 thread_local! {
-    static RUNNER_MODAL_SELECTORS: RefCell<Option<Arc<Vec<String>>>> = const { RefCell::new(None) };
+    static RUNNER_MODAL_SELECTORS: RefCell<TlsMemo<Arc<Vec<String>>>> = const { RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// `__zw_set_modal_state` 宿主回调（shim showModal/close/reset 同步点调用）：
@@ -355,7 +360,7 @@ pub fn set_runner_modal_dialog_selectors(raw: &str) {
         .map(str::to_string)
         .collect();
     RUNNER_MODAL_SELECTORS.with(|slot| {
-        *slot.borrow_mut() = Some(Arc::new(list));
+        **slot.borrow_mut() = Some(Arc::new(list));
     });
 }
 
@@ -381,7 +386,7 @@ fn apply_runner_modal_state(
     drain_gen: usize,
     style_version: usize,
 ) {
-    let Some(sels) = RUNNER_MODAL_SELECTORS.with(|slot| slot.borrow().clone()) else {
+    let Some(sels) = RUNNER_MODAL_SELECTORS.with(|slot| (**slot.borrow()).clone()) else {
         return; // 非 runner 环境（真渲染路径走 pipeline 注入）→ 零干扰
     };
     let key = (Arc::as_ptr(&sels) as usize, drain_gen, style_version);
@@ -445,7 +450,7 @@ thread_local! {
     /// 同 turn gCS 断言、拍间轮询恒 stale）；thread_local 按线程归属隔离同 s377
     ///（runner 并行 jobs 下全局槽跨 job 串台）。`None` = 非 runner 环境（真渲染
     /// 路径）→ 注入零干扰。
-    static RUNNER_POPOVER_SHOWING_SELECTORS: RefCell<Option<Arc<Vec<String>>>> = const { RefCell::new(None) };
+    static RUNNER_POPOVER_SHOWING_SELECTORS: RefCell<TlsMemo<Arc<Vec<String>>>> = const { RefCell::new(std::mem::ManuallyDrop::new(None)) };
     /// 已注入代际键 `(Arc 指针, drain_gen, style_version)`：同键跳过重注入；
     /// showing 态变化写新 `Arc`（指针变）或槽 doc 换代（gen 前进）均使键失配 →
     /// 重注入。NodeId 随 doc 换代失效，故键含 gen 分量（镜像
@@ -478,7 +483,7 @@ pub fn set_runner_popover_showing_selectors(raw: &str) {
             #[cfg(feature = "script-runtime")]
             super::callbacks::bump_dom_view_gen();
         }
-        *slot.borrow_mut() = Some(Arc::new(list));
+        **slot.borrow_mut() = Some(Arc::new(list));
     });
 }
 
@@ -486,15 +491,15 @@ thread_local! {
     /// 刀k215：上次快照刷新已承载的 showing 集（[`mark_runner_showing_snapshot_synced`]
     /// 写入——webview `refresh_runtime_state` 在 render＋布局矩形快照刷新后回写）。
     /// 与 [`RUNNER_POPOVER_SHOWING_SELECTORS`] 的内容差 = 快照滞后面（gBCR 现算臂门）。
-    static RUNNER_SHOWING_SYNCED_SELS: RefCell<Option<Arc<Vec<String>>>> = const { RefCell::new(None) };
+    static RUNNER_SHOWING_SYNCED_SELS: RefCell<TlsMemo<Arc<Vec<String>>>> = const { RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// 刀k215：快照刷新回写（webview `refresh_runtime_state` 在 render＋布局矩形快照
 /// 刷新后调用——调用方均先推 pipeline 注入源再刷新）——此后 gBCR 快照路径恢复
 /// 权威，现算臂门关（[`runner_showing_rect_face_stale`] 返 false）。
 pub fn mark_runner_showing_snapshot_synced() {
-    let cur = RUNNER_POPOVER_SHOWING_SELECTORS.with(|slot| slot.borrow().clone());
-    RUNNER_SHOWING_SYNCED_SELS.with(|slot| *slot.borrow_mut() = cur);
+    let cur = RUNNER_POPOVER_SHOWING_SELECTORS.with(|slot| (**slot.borrow()).clone());
+    RUNNER_SHOWING_SYNCED_SELS.with(|slot| **slot.borrow_mut() = cur);
 }
 
 /// 刀k215：快照滞后面判定——bridge showing 集（`__zw_set_popover_showing_state`
@@ -502,8 +507,8 @@ pub fn mark_runner_showing_snapshot_synced() {
 /// 探测环刷新晚于同 turn gBCR 读）。现算臂门：gBCR 回调 selector 路径消费（CSSOM
 /// View：rect 读须先 update the style and layout steps）。
 pub(super) fn runner_showing_rect_face_stale() -> bool {
-    let cur = RUNNER_POPOVER_SHOWING_SELECTORS.with(|slot| slot.borrow().clone());
-    let synced = RUNNER_SHOWING_SYNCED_SELS.with(|slot| slot.borrow().clone());
+    let cur = RUNNER_POPOVER_SHOWING_SELECTORS.with(|slot| (**slot.borrow()).clone());
+    let synced = RUNNER_SHOWING_SYNCED_SELS.with(|slot| (**slot.borrow()).clone());
     let cur_list = cur.as_deref().cloned().unwrap_or_default();
     let synced_list = synced.as_deref().cloned().unwrap_or_default();
     cur_list != synced_list
@@ -532,7 +537,7 @@ fn apply_runner_popover_showing_state(
     drain_gen: usize,
     style_version: usize,
 ) {
-    let Some(sels) = RUNNER_POPOVER_SHOWING_SELECTORS.with(|slot| slot.borrow().clone()) else {
+    let Some(sels) = RUNNER_POPOVER_SHOWING_SELECTORS.with(|slot| (**slot.borrow()).clone()) else {
         return; // 非 runner 环境（真渲染路径走 pipeline 注入）→ 零干扰
     };
     let key = (Arc::as_ptr(&sels) as usize, drain_gen, style_version);
@@ -587,7 +592,7 @@ thread_local! {
     /// 断言、拍间轮询恒 stale）；单开注册表语义由推送侧保证（`_zwSelPickerSetOpen`
     /// 单开挤旧）。thread_local 按线程归属隔离同 s377（runner 并行 jobs 下全局槽
     /// 跨 job 串台）；`None` = 非 runner 环境（真渲染路径）→ 注入零干扰。
-    static RUNNER_SELECT_OPEN_SELECTOR: RefCell<Option<Arc<String>>> = const { RefCell::new(None) };
+    static RUNNER_SELECT_OPEN_SELECTOR: RefCell<TlsMemo<Arc<String>>> = const { RefCell::new(std::mem::ManuallyDrop::new(None)) };
     /// 已注入代际键 `(Arc 指针, drain_gen, style_version)`：同键跳过重注入；
     /// 开合态变化写新 `Arc`（指针变）或槽 doc 换代（gen 前进）均使键失配 →
     /// 重注入（镜像 APPLIED_RUNNER_POPOVER_KEY）。
@@ -610,7 +615,7 @@ pub fn set_runner_select_open_selector(raw: &str) {
             #[cfg(feature = "script-runtime")]
             super::callbacks::bump_dom_view_gen();
         }
-        *slot.borrow_mut() = Some(Arc::new(sel));
+        **slot.borrow_mut() = Some(Arc::new(sel));
     });
 }
 
@@ -636,7 +641,7 @@ fn apply_runner_select_open_state(
     drain_gen: usize,
     style_version: usize,
 ) {
-    let Some(sel) = RUNNER_SELECT_OPEN_SELECTOR.with(|slot| slot.borrow().clone()) else {
+    let Some(sel) = RUNNER_SELECT_OPEN_SELECTOR.with(|slot| (**slot.borrow()).clone()) else {
         return; // 非 runner 环境（真渲染路径走 pipeline 注入）→ 零干扰
     };
     let key = (Arc::as_ptr(&sel) as usize, drain_gen, style_version);
@@ -682,8 +687,8 @@ thread_local! {
     /// 重建每代重跑 [`collect_stylesheets`]，css 文本不变也重复 tokenize+parse
     /// （200KB 量级 parse ~9ms/代 → 代际耗时 4.9x 超阈值；克隆 AST ~1ms）。按精确
     /// css 文本存单份解析结果，命中克隆注入。与 ACTIVE_EXTERNAL_CSS 同架构。
-    static EXTERNAL_CSS_SHEET_MEMO: RefCell<Option<(Arc<str>, Arc<zero_css_parser::Stylesheet>)>> =
-        const { RefCell::new(None) };
+    static EXTERNAL_CSS_SHEET_MEMO: RefCell<TlsMemo<(Arc<str>, Arc<zero_css_parser::Stylesheet>)>> =
+        const { RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// 取（或建立）css 文本对应的已解析外部表：命中克隆 AST，未命中解析并存档再克隆
@@ -704,7 +709,7 @@ pub(crate) fn memoized_external_sheet(css: &str) -> Option<zero_css_parser::Styl
             return Some((**sheet).clone());
         }
         let sheet = Arc::new(zero_css_parser::Parser::parse_stylesheet(css));
-        *memo = Some((Arc::from(css), Arc::clone(&sheet)));
+        **memo = Some((Arc::from(css), Arc::clone(&sheet)));
         Some((*sheet).clone())
     })
 }
@@ -1262,8 +1267,8 @@ thread_local! {
     /// 条目的派生缓存（随 sheets 同步重建，非键）。非 `Send` 类型（`Document`）仅存
     /// 于创建线程（js worker），无跨线程共享。
     static GENERATION_CACHE: RefCell<
-        Option<(String, usize, usize, Document, HashMap<NodeId, ComputedStyle>, Vec<Stylesheet>, Arc<str>, Arc<str>, Arc<Vec<(String, String)>>, Arc<Vec<(String, String, String)>>, Vec<ShadowScopeStylesheets>)>,
-    > = const { RefCell::new(None) };
+        TlsMemo<(String, usize, usize, Document, HashMap<NodeId, ComputedStyle>, Vec<Stylesheet>, Arc<str>, Arc<str>, Arc<Vec<(String, String)>>, Arc<Vec<(String, String, String)>>, Vec<ShadowScopeStylesheets>)>,
+    > = const { RefCell::new(std::mem::ManuallyDrop::new(None)) };
 
     /// 测试观测点：本线程换代重算次数（全量或增量；仅 `cfg(test)` 编译，生产零开销）。
     /// `clear_generation_cache` 的直接单测靠它判定「清槽后同键查询重算」——计数与
@@ -1337,15 +1342,15 @@ pub(crate) fn chase_gcs_id_rename(doc: &Document, selector: &str) -> Option<Node
 /// `register_dom_callbacks` 注册时调用：新注册装新快照，旧代际一律不复用
 ///（覆盖 webview 就地 clear 不 bump drain_gen 的例外与同线程多沙箱隔离）。
 pub fn clear_generation_cache() {
-    GENERATION_CACHE.with(|cell| *cell.borrow_mut() = None);
+    GENERATION_CACHE.with(|cell| **cell.borrow_mut() = None);
     // 刀k436：id 改名 journal 同点清空——旧页 selector 迁移史对新页无意义
     //（pipeline `clear_sel_renames` 同契约）。
     GCS_ID_RENAMES.with(|cell| cell.borrow_mut().clear());
-    HANDLE_VIEW_CACHE.with(|cell| *cell.borrow_mut() = None);
-    HANDLE_VIEW_BASE.with(|cell| *cell.borrow_mut() = None);
-    HANDLE_RECT_CACHE.with(|cell| *cell.borrow_mut() = None);
-    GEN_RECT_CACHE.with(|cell| *cell.borrow_mut() = None);
-    GRID_RESOLVED_CACHE.with(|cell| *cell.borrow_mut() = None);
+    HANDLE_VIEW_CACHE.with(|cell| **cell.borrow_mut() = None);
+    HANDLE_VIEW_BASE.with(|cell| **cell.borrow_mut() = None);
+    HANDLE_RECT_CACHE.with(|cell| **cell.borrow_mut() = None);
+    GEN_RECT_CACHE.with(|cell| **cell.borrow_mut() = None);
+    GRID_RESOLVED_CACHE.with(|cell| **cell.borrow_mut() = None);
     // impl-005：持久 StyleSystem 一并复位——页面导航/沙盒重注册回到冷启动，
     // 防长会话跨页面累积缓存（CascadeCache 键虽跨文档正确，复位成本一次冷启动）。
     super::computed_style::PERSISTED_STYLE_SYSTEM.with(|cell| *cell.borrow_mut() = None);
@@ -1390,7 +1395,7 @@ struct HandleViewBase {
 }
 
 thread_local! {
-    static HANDLE_VIEW_BASE: RefCell<Option<HandleViewBase>> = const { RefCell::new(None) };
+    static HANDLE_VIEW_BASE: RefCell<TlsMemo<HandleViewBase>> = const { RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 fn _hv_store_base(
@@ -1414,7 +1419,7 @@ fn _hv_store_base(
         styles: styles.clone(),
         sheets: sheets.to_vec(),
     };
-    HANDLE_VIEW_BASE.with(|cell| *cell.borrow_mut() = Some(base));
+    HANDLE_VIEW_BASE.with(|cell| **cell.borrow_mut() = Some(base));
 }
 
 /// 收集 `split=handle` 形式的引用节点（`__nNNN`）在旧视图 doc 的解析：handle 经
@@ -1584,7 +1589,7 @@ thread_local! {
     /// [`GENERATION_CACHE`] 同架构（host 回调仅 js worker 单线程执行，thread_local
     /// 规避 `Document` 非 `Send`），独立成槽：静态路径不重放 handle 链（R51c），两
     /// 视图 doc 内容不同，不得互占。
-    static HANDLE_VIEW_CACHE: RefCell<Option<HandleViewSlot>> = const { RefCell::new(None) };
+    static HANDLE_VIEW_CACHE: RefCell<TlsMemo<HandleViewSlot>> = const { RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// s161：动态元素（`createElement` 产物，`__zwHandle` 身份，无 `__zwSelector`）的
@@ -2101,7 +2106,7 @@ fn ensure_handle_view_slot_from(
     HANDLE_VIEW_CACHE.with(|cell| {
         let mut slot = cell.borrow_mut();
         let same = matches!(
-            &*slot,
+            &**slot,
             Some((h, g, v, vg, ap, c, a, e, se, ..))
                 if h == html
                     && *g == drain_gen
@@ -2391,7 +2396,7 @@ fn ensure_handle_view_slot_from(
             // showing 只在 shim 栈；无条件注入（含空集——close 清态）。selector 解析
             // 对 stale 容忍（popover 已移除等静默落空，同
             // `apply_runner_popover_showing_state` 注记）。
-            if let Some(sels) = RUNNER_POPOVER_SHOWING_SELECTORS.with(|slot| slot.borrow().clone()) {
+            if let Some(sels) = RUNNER_POPOVER_SHOWING_SELECTORS.with(|slot| (**slot.borrow()).clone()) {
                 let ids: Vec<NodeId> = sels
                     .iter()
                     .filter_map(|sel| doc.query_selector(doc.root(), sel))
@@ -2461,7 +2466,7 @@ fn ensure_handle_view_slot_from(
             // 视图 doc 仅作级联/布局缓存，从不交付 MutationObserver；重放与合成伪元素
             // 注入持续记账会使链式复用下 pending 记录随 style_version 累积，丢弃。
             let _ = doc.take_mutation_records();
-            *slot = Some((
+            **slot = Some((
                 html.to_string(),
                 drain_gen,
                 style_version,
@@ -3839,7 +3844,7 @@ thread_local! {
     ///（auto 几何随视口走——rect_bridge `RECT_LAYOUT_CACHE` 同键理由）。换代（导航/
     /// 新注册）经 [`clear_generation_cache`] 清空。
     static HANDLE_RECT_CACHE: RefCell<
-        Option<(
+        TlsMemo<(
             String,
             usize,
             usize,
@@ -3853,7 +3858,7 @@ thread_local! {
             Arc<Vec<(String, String, String)>>,
             HashMap<u64, (f32, f32, f32, f32)>,
         )>,
-    > = const { RefCell::new(None) };
+    > = const { RefCell::new(std::mem::ManuallyDrop::new(None)) };
 
     /// gCS used-value echo（CALC-SIZE-RESOLVED-S1，2026-11-21）：selector 通道
     /// rect 表——代际槽（[`GENERATION_CACHE`]）doc 的 `NodeId(u64) → border-box
@@ -3863,7 +3868,7 @@ thread_local! {
     /// `RECT_LAYOUT_CACHE` 同键理由）；同代际第二次 width/height 查询起 O(1) 查表。
     /// 换代经 [`clear_generation_cache`] 清空。
     static GEN_RECT_CACHE: RefCell<
-        Option<(
+        TlsMemo<(
             String,
             usize,
             usize,
@@ -3875,7 +3880,7 @@ thread_local! {
             Arc<Vec<(String, String, String)>>,
             HashMap<u64, (f32, f32, f32, f32)>,
         )>,
-    > = const { RefCell::new(None) };
+    > = const { RefCell::new(std::mem::ManuallyDrop::new(None)) };
 
     /// gCS grid-template-* resolved used-value echo（刀 A'，css-grid 81 页盘子）：
     /// selector 通道 grid 轨道串表——代际槽 doc 的 `NodeId(u64) → (columns, rows)`
@@ -3884,7 +3889,7 @@ thread_local! {
     ///（auto/1fr/% 轨道 used 尺寸随容器/内容），换代经 [`clear_generation_cache`]
     /// 清空。
     static GRID_RESOLVED_CACHE: RefCell<
-        Option<(
+        TlsMemo<(
             String,
             usize,
             usize,
@@ -3896,7 +3901,7 @@ thread_local! {
             Arc<Vec<(String, String, String)>>,
             HashMap<u64, (Option<String>, Option<String>)>,
         )>,
-    > = const { RefCell::new(None) };
+    > = const { RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
 /// s421：进程内 webview 布局 viewport 真值装填——pending 视图布局与渲染管线同视口
@@ -4201,7 +4206,7 @@ fn gen_rect_for_selector(
         let map = guard.clone();
         result = map.get(&key).copied();
         GEN_RECT_CACHE.with(|cell| {
-            *cell.borrow_mut() = Some((
+            **cell.borrow_mut() = Some((
                 html.to_string(),
                 drain_gen,
                 style_version,
@@ -4269,7 +4274,7 @@ pub(crate) fn with_generation_rects_for_selector<T>(
                 };
                 let map = guard.clone();
                 GEN_RECT_CACHE.with(|cell| {
-                    *cell.borrow_mut() = Some((
+                    **cell.borrow_mut() = Some((
                         html.to_string(),
                         drain_gen,
                         style_version,
@@ -4689,7 +4694,7 @@ pub(crate) fn grid_resolved_for_selector(
             })
             .collect::<HashMap<u64, (Option<String>, Option<String>)>>();
         GRID_RESOLVED_CACHE.with(|cell| {
-            *cell.borrow_mut() = Some((
+            **cell.borrow_mut() = Some((
                 html.to_string(),
                 drain_gen,
                 style_version,
@@ -6552,7 +6557,7 @@ pub(super) fn pending_view_handle_rect(
         crate::hit_test::fill_layout_rect_snapshot_from_root(doc, &layout.root, &store);
         let map = store.lock().ok()?.clone();
         HANDLE_RECT_CACHE.with(|cell| {
-            *cell.borrow_mut() = Some((
+            **cell.borrow_mut() = Some((
                 html.to_string(),
                 drain_gen,
                 style_version,
@@ -6766,7 +6771,7 @@ pub(crate) fn pending_view_selector_rect(
         let map = store.lock().ok()?.clone();
         let rect = map.get(&key).copied().unwrap_or((0.0, 0.0, 0.0, 0.0));
         HANDLE_RECT_CACHE.with(|cell| {
-            *cell.borrow_mut() = Some((
+            **cell.borrow_mut() = Some((
                 html.to_string(),
                 drain_gen,
                 style_version,
@@ -6914,7 +6919,7 @@ pub(super) fn pending_view_path_rect(
         crate::hit_test::fill_layout_rect_snapshot_from_root(doc, &layout.root, &store);
         let map = store.lock().ok()?.clone();
         HANDLE_RECT_CACHE.with(|cell| {
-            *cell.borrow_mut() = Some((
+            **cell.borrow_mut() = Some((
                 html.to_string(),
                 drain_gen,
                 style_version,
@@ -7010,7 +7015,7 @@ pub(crate) fn with_pending_view_rects_for_handle<T>(
                 let store = crate::rect_bridge::new_layout_rect_snapshot();
                 crate::hit_test::fill_layout_rect_snapshot_from_root(doc, &layout.root, &store);
                 let map = store.lock().ok()?.clone();
-                *cell.borrow_mut() = Some((
+                **cell.borrow_mut() = Some((
                     html.to_string(),
                     drain_gen,
                     style_version,
@@ -7096,7 +7101,7 @@ pub(crate) fn generation_cache_matches(html: &str, drain_gen: usize, style_versi
     let shadow_entries = active_shadow_css_entries();
     GENERATION_CACHE.with(|cell| {
         matches!(
-            &*cell.borrow(),
+            &**cell.borrow(),
             Some((h, g, v, .., c, a, e, se, _)) if h == html && *g == drain_gen && *v == style_version && Arc::ptr_eq(c, &css) && Arc::ptr_eq(a, &adopted) && Arc::ptr_eq(e, &entries) && Arc::ptr_eq(se, &shadow_entries)
         )
     })
@@ -7175,13 +7180,13 @@ pub fn with_cached_document_styles<T>(
         {
             let mut slot = cell.borrow_mut();
             let same_gen = matches!(
-                &*slot,
+                &**slot,
                 Some((h, g, v, .., c, a, e, se, _)) if h == html && *g == drain_gen && *v == style_version && Arc::ptr_eq(c, &css) && Arc::ptr_eq(a, &adopted) && Arc::ptr_eq(e, &entries) && Arc::ptr_eq(se, &shadow_entries)
             );
             if !same_gen {
                 #[cfg(test)]
                 GENERATION_RECOMPUTE_COUNT.with(|c| c.set(c.get() + 1));
-                let advanced = if matches!(&*slot, Some((h, ..)) if h == html) {
+                let advanced = if matches!(&**slot, Some((h, ..)) if h == html) {
                     // html 同、键前进（drain_gen / style_version / 外部 CSS / adopted）：
                     // 幂等 replay pending 收集变更节点 → 增量换代。css 变化由
                     // finish_generation_update 的 css 对比判 sheets 脏（重收集 + 根全文档重算）。
@@ -7286,7 +7291,7 @@ pub fn with_cached_document_styles<T>(
                     super::registered_properties::note_stylesheets(&sheets);
                     // k131：scopes 全集 = 外链条目 + 内联表（同 :740 换代臂）。
                     let shadow_scopes = crate::pipeline::collect_all_shadow_scopes(&doc, &shadow_entries, &css);
-                    *slot = Some((html.to_string(), drain_gen, style_version, doc, styles, sheets, css, adopted, entries, shadow_entries, shadow_scopes));
+                    **slot = Some((html.to_string(), drain_gen, style_version, doc, styles, sheets, css, adopted, entries, shadow_entries, shadow_scopes));
                 }
             }
         }

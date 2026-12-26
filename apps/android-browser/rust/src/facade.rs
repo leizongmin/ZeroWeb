@@ -45,6 +45,9 @@ fn browser() -> &'static Mutex<Option<AndroidBrowser>> {
 fn init_file_tracing(root: &std::path::Path) {
     static INIT: OnceLock<()> = OnceLock::new();
     INIT.get_or_init(|| {
+        // panic=abort 进程（cdylib）stderr 不进 logcat；renderer 等角色进程不经过
+        // load_profile，故 hook 统一走 logcat（liblog），见 lib.rs panic_logcat。
+        crate::panic_logcat::install();
         // load_profile 时点 profile 目录可能尚未建立（首启 ProfilePaths 惰性创建），
         // 显式兜底。
         if std::fs::create_dir_all(root).is_err() {
