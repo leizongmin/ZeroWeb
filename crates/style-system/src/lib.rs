@@ -1645,6 +1645,7 @@ impl StyleSystem {
                         &s,
                         Some(std::sync::Arc::clone(&parent_custom)),
                         element_attrs_snapshot(doc, cid),
+                        parent_style.as_ref(),
                     ))
                 } else {
                     None
@@ -1890,6 +1891,7 @@ impl StyleSystem {
                     &*computed,
                     Some(std::sync::Arc::clone(&computed.custom_properties)),
                     element_attrs_snapshot(doc, node),
+                    parent_style,
                 ));
             }
             let media_ctx = match (self.viewport_width, self.viewport_height) {
@@ -1957,6 +1959,7 @@ impl StyleSystem {
                     &elem_style,
                     Some(std::sync::Arc::clone(&elem_style.custom_properties)),
                     element_attrs_snapshot(doc, node),
+                    parent_style,
                 ));
             }
             // OPTIMIZATION：页含任一伪元素规则即 has_pseudo_rules=true，旧路径对每元素
@@ -2849,6 +2852,7 @@ impl StyleSystem {
                     // R5114：current_custom 已是共享 Arc，直传（旧径在此处克隆全量 map）。
                     Some(std::sync::Arc::clone(&current_custom)),
                     element_attrs_snapshot(doc, node),
+                    parent_style,
                 ))
             })
             .flatten();
@@ -10460,13 +10464,15 @@ fn scan_structural_sensitivity_selector(sel: &zero_css_parser::ast::Selector, s:
 
 /// R4124/R4127：从元素的 computed style 构造容器链条目（最近查询容器信息）。
 ///
-/// content 尺寸静态推导：显式 Px 声明（Px 即 content，BorderBox 减可解析框），否则
+/// content 尺寸静态推导：显式 Px 声明（Px 即 content，BorderBox 减可解析框）；
+/// 块级 auto width 由父 content Px 减自身 margin/frame 推导；否则
 /// None（unknown 轴 → 条件 false，规范行为）；container-type: inline-size 的高度轴恒
 /// None。供 compute_styles_recursive 的子树入链与伪元素求值的自身入链共用。
 fn container_entry_for(
     style: &ComputedStyle,
     custom: Option<std::sync::Arc<HashMap<String, String>>>,
     attrs: Option<std::sync::Arc<HashMap<String, String>>>,
+    parent_style: Option<&ComputedStyle>,
 ) -> matcher::ContainerEntry {
     let resolve_axis = |v: &zero_css_parser::values::LengthValue| -> Option<f64> {
         match v {
@@ -10493,6 +10499,43 @@ fn container_entry_for(
         .unwrap_or(0.0);
     let mut w = resolve_axis(&style.width).map(|w| if border_box { w - frame_x } else { w });
     let mut h = resolve_axis(&style.height).map(|h| if border_box { h - frame_y } else { h });
+    // css-conditional-5 §container-queries / CSS2 §10.3.3：块级 auto width 的
+    // used content 宽度 = 包含块 content 宽 − 自身 margin/border/padding；容器
+    // 查询以 used 尺寸求值（#container { container-type:size } 无显式 width 时
+    // 仍须随父级宽度变化）。仅静态可推父 content Px 时生效，百分比/未知父宽
+    // 保持 None（unknown → 条件 false）。
+    if w.is_none()
+        && matches!(style.width, zero_css_parser::values::LengthValue::Auto)
+        && matches!(
+            style.display,
+            zero_css_parser::values::DisplayValue::Block
+                | zero_css_parser::values::DisplayValue::Flow
+                | zero_css_parser::values::DisplayValue::FlowRoot
+                | zero_css_parser::values::DisplayValue::ListItem
+                | zero_css_parser::values::DisplayValue::Flex
+                | zero_css_parser::values::DisplayValue::Grid
+                | zero_css_parser::values::DisplayValue::Table
+        )
+        && let Some(parent) = parent_style
+        && let zero_css_parser::values::LengthValue::Px(pw) = parent.width
+        && pw.is_finite()
+    {
+        let parent_frame_x = resolve_axis(&parent.padding_left)
+            .and_then(|pl| resolve_axis(&parent.padding_right).map(|pr| pl + pr))
+            .map(|p| {
+                p + resolve_axis(&parent.border_left_width).unwrap_or(0.0)
+                    + resolve_axis(&parent.border_right_width).unwrap_or(0.0)
+            })
+            .unwrap_or(0.0);
+        let parent_content_w = if matches!(parent.box_sizing, zero_css_parser::values::BoxSizingValue::BorderBox) {
+            pw - parent_frame_x
+        } else {
+            pw
+        };
+        let margin_x = resolve_axis(&style.margin_left).unwrap_or(0.0)
+            + resolve_axis(&style.margin_right).unwrap_or(0.0);
+        w = Some((parent_content_w - margin_x - frame_x).max(0.0));
+    }
     // k160（css-contain-3 §inline-size containment）：inline-size 遏制仅 inline 轴
     // 已知、block 轴恒 unknown——vertical 容器（vertical-rl/lr）inline 轴＝高，
     // 故遏制轴随书写模式（horizontal 封高度、vertical 封宽度）。
