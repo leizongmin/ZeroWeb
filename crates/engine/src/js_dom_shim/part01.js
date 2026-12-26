@@ -24768,6 +24768,7 @@
         // 派发前重结算 mutation 驱动的瞬态悬停跨界（真实浏览器在渲染机会重算 hover
         // 并派边界事件）。无瞬态时零成本。
         if (typeof __zw_mut_hover_sync_settle === 'function') { try { __zw_mut_hover_sync_settle(); } catch (_eMhs8) {} }
+        if (typeof globalThis.__zwDrvFrameTick === 'function') { try { globalThis.__zwDrvFrameTick(); } catch (_eDrvFt1) {} }
         // 刀k295（wptfyi-html）：F8 同帧 turn-stamp——同一脚本同步注册的回调属同
         // 一帧队列，共享同一帧起点时间（spec run the animation frame callbacks；
         // same-dispatch-time 双回调 a===b 钉面）。k294 注册点逐回调现取现发各读各
@@ -24818,6 +24819,7 @@
     if (!globalThis.__ZW_RAF_FRAME_DRIVEN) return;
     // 尾簇 8：帧驱动的渲染边界同步结算（同 requestAnimationFrame OFF 路径注记）。
     if (typeof __zw_mut_hover_sync_settle === 'function') { try { __zw_mut_hover_sync_settle(); } catch (_eMhs8b) {} }
+    if (typeof globalThis.__zwDrvFrameTick === 'function') { try { globalThis.__zwDrvFrameTick(); } catch (_eDrvFt2) {} }
     if (typeof globalThis.__zwCssAnimEventsTick === 'function') { try { globalThis.__zwCssAnimEventsTick(); } catch (_eCssEvT2) {} }
     var cbs = _rafPending; _rafPending = {}; // 本帧快照、清空（rAF 内重注册入下一帧队列）
     for (var id in cbs) {

@@ -31013,7 +31013,7 @@
   }
   // CSS animation 对象面主入口：返本元素（sel/handle 身份）当前 CSS 动画
   // Animation 对象数组。槽位注册表保身份；timing/frames 每调用刷新。
-  function _zwCssAnimationsForElement(sel, handle, pseudo) {
+  function _zwCssAnimationsForElementImpl(sel, handle, pseudo) {
     var key = _elKey(sel, handle);
     if (!key) return [];
     if (pseudo) key += '::' + pseudo;
@@ -31472,6 +31472,9 @@
               var nv = (v == null) ? null : _zwCssAnimNumVal(v);
               if (slot.internal || nv == null) { this._currentTime = nv; return; }
               slot.api = true;
+              if (!_zwCssAnimTlProgress(this._timeline) && typeof globalThis.__zw_css_anim_seek === 'function') {
+                try { globalThis.__zw_css_anim_seek(String(sel || ''), String(handle || ''), String(slot.idx || 0), String(nv)); } catch (_eCssSeek) {}
+              }
               var nSs = (typeof _perfNow === 'function') ? _perfNow() : 0;
               _zwCssAnimArmPhase(slot, nSs);
               slot.anchorCt = nv;
@@ -31721,6 +31724,19 @@
     return out;
   }
 
+  function _zwCssAnimationsForElement(sel, handle, pseudo) {
+    var _preStamp = '';
+    try { if (typeof __zw_dom_view_stamp === 'function') _preStamp = String(__zw_dom_view_stamp() || ''); } catch (_eAnimPreSt) {}
+    try {
+      return _zwCssAnimationsForElementImpl(sel, handle, pseudo);
+    } finally {
+      try {
+        if (typeof globalThis.__zwDrvSyncStampAfterInternalMutation === 'function') {
+          globalThis.__zwDrvSyncStampAfterInternalMutation(_preStamp);
+        }
+      } catch (_eAnimPostSt) {}
+    }
+  }
   // 动画值进 gCS 刀：keyframes 数组形规范为注册 spec（camelCase → kebab-case，
   // -- 自定义属性保形；cssOffset/cssFloat 特名还原；offset 缺省均匀分布）。
   function _zwWaapiPropKebab(name) {

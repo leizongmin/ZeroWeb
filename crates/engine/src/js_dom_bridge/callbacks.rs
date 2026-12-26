@@ -4527,6 +4527,21 @@ pub fn register_dom_callbacks(
             String::new()
         }),
     );
+    sandbox.register_callback(
+        "__zw_css_anim_seek",
+        Box::new(move |args| {
+            if args.len() < 4 {
+                return String::new();
+            }
+            let idx = args[2].parse::<usize>().unwrap_or(0);
+            let local_ms = args[3].parse::<f64>().unwrap_or(0.0);
+            if super::cssa_registry::seek_current_time(&args[0], &args[1], idx, local_ms) {
+                "1".to_string()
+            } else {
+                String::new()
+            }
+        }),
+    );
     // k321/R6911（wptfyi-css，2026-12-06）：KeyframeEffect.setKeyframes 换帧重登记
     //——shim 传 (id, kfSpecJSON)，同注册表槽换 clock 面活跃实例 keyframes 克隆。
     // 返回 '1' = 已换帧；空串 = 未登记/构建失败（shim 维持 JS 面更新）。

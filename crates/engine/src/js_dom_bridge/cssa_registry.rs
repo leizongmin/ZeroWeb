@@ -105,6 +105,28 @@ pub fn clear_entries() {
 /// 刀 k38434：元素动画条目在场探测（shim DC-2 plain 抢答让位门，见
 /// part01.js gCS proxy getPropertyValue 同名刀注）。两 world 同 identity 键
 /// 任一在场即真。
+/// CSSAnimation.currentTime setter 同步：按 (sel/handle, idx) 找到 CSSA 条目并
+/// 将其动画时钟 seek 到局部毫秒（见 [`AnimationClock::seek_local_time`]）。
+pub fn seek_current_time(sel: &str, handle: &str, idx: usize, local_ms: f64) -> bool {
+    let local_s = local_ms / 1000.0;
+    let try_one = |world: World, id: &str| -> bool {
+        if id.is_empty() {
+            return false;
+        }
+        let clock_id = ENTRIES.with(|entries| {
+            entries
+                .borrow()
+                .get(&(world, id.to_string()))
+                .and_then(|list| list.get(idx))
+                .and_then(|e| e.as_ref())
+                .map(|e| e.clock_id)
+        });
+        let Some(cid) = clock_id else { return false };
+        CLOCK.with(|clock| clock.borrow_mut().seek_local_time(cid, local_s))
+    };
+    try_one(World::Gen, sel) || try_one(World::View, handle)
+}
+
 pub fn has_entry_for(identity: &str) -> bool {
     ENTRIES.with(|cell| {
         let entries = cell.borrow();
