@@ -348,8 +348,12 @@ fn parse_single_animation(entry: &str) -> Option<(String, String, String, String
             continue;
         }
 
-        // 时间值（duration/delay）
-        if is_time_value(t) {
+        // 时间值（duration/delay）；css-animations-2 §propdef-animation-duration
+        // 允许 `auto` 独占 duration 位（delay 位仍仅 <time>）。
+        if t.eq_ignore_ascii_case("auto") && found_time_count == 0 {
+            found_time_count = 1;
+            duration = "auto".to_string();
+        } else if is_time_value(t) {
             found_time_count += 1;
             if found_time_count == 1 {
                 // R3882：第一个时间位是 duration——非负（CSS Animations/Transitions：

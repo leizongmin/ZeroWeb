@@ -6193,7 +6193,7 @@ fn animation_shorthand_to_css(style: &ComputedStyle) -> String {
                 .map(animation_play_state_str)
                 .unwrap_or_else(|| "running".to_string());
             let mut parts = Vec::new();
-            if dur != "0s" {
+            if dur != "0s" || delay != "0s" {
                 parts.push(dur);
             }
             if tf != "ease" {

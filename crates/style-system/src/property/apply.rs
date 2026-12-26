@@ -2450,7 +2450,14 @@ pub fn apply_property_value_with_quirks(
             // canonical 串化由 parse_scroll_timeline 单源裁决；替换函数形
             // 已由写面门放行，此处按实际替换产物解析。
             // <https://drafts.csswg.org/css-scroll-animations-1/#animation-timeline>
-            let Some(list) = values::parse_scroll_timeline::parse_animation_timeline_list(value) else {
+            let Some(mapped) = super::ident::resolve_ident_list_items(
+                value,
+                sibling,
+                Some(super::apply_advanced::own_font_size_px(style)),
+            ) else {
+                return false;
+            };
+            let Some(list) = values::parse_scroll_timeline::parse_animation_timeline_list(&mapped) else {
                 return false;
             };
             style.animation_timeline = list.join(", ");
@@ -4912,7 +4919,10 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         if value_has_substitution_function(v) {
             return true;
         }
-        return values::parse_scroll_timeline::parse_animation_timeline_list(v).is_some();
+        let Some(stub) = super::ident::timeline_list_ident_placeholders(v) else {
+            return false;
+        };
+        return values::parse_scroll_timeline::parse_animation_timeline_list(&stub).is_some();
     }
     if matches!(
         prop.as_str(),
@@ -4926,15 +4936,18 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         if value_has_substitution_function(v) {
             return true;
         }
+        let Some(stub) = super::ident::timeline_list_ident_placeholders(v) else {
+            return false;
+        };
         return match prop.as_str() {
             "scroll-timeline-name" | "view-timeline-name" => {
-                values::parse_scroll_timeline::parse_timeline_name_list(v).is_some()
+                values::parse_scroll_timeline::parse_timeline_name_list(&stub).is_some()
             }
             "scroll-timeline-axis" | "view-timeline-axis" => {
-                values::parse_scroll_timeline::parse_timeline_axis_list(v).is_some()
+                values::parse_scroll_timeline::parse_timeline_axis_list(&stub).is_some()
             }
-            "view-timeline-inset" => values::parse_scroll_timeline::parse_view_timeline_inset_list(v).is_some(),
-            _ => values::parse_scroll_timeline::parse_timeline_scope_list(v).is_some(),
+            "view-timeline-inset" => values::parse_scroll_timeline::parse_view_timeline_inset_list(&stub).is_some(),
+            _ => values::parse_scroll_timeline::parse_timeline_scope_list(&stub).is_some(),
         };
     }
     if prop == "scroll-timeline" {

@@ -389,6 +389,56 @@ pub(crate) fn is_serialized_ident_form(s: &str) -> bool {
         .all(|&c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
 }
 
+/// 列表属性（animation-timeline / scroll-timeline-name / view-timeline-name /
+/// timeline-scope）的 ident() 项求值：逐顶层逗号项，若为全值 `ident(...)`
+/// 则按 computed 期 `<ident-arg>+` 求值拼接；否则保留原文。
+pub(crate) fn resolve_ident_list_items(
+    value: &str,
+    sibling: Option<(u64, u64)>,
+    font_px: Option<f64>,
+) -> Option<String> {
+    let segs = zero_css_parser::values::split_top_level_commas(value)?;
+    let mut out = Vec::with_capacity(segs.len());
+    for seg in segs {
+        let t = seg.trim();
+        if t.is_empty() {
+            return None;
+        }
+        if let Some(inner) = ident_call_outer_args(t) {
+            out.push(eval_ident_concat(inner, sibling, font_px)?);
+        } else if t.to_ascii_lowercase().contains("ident(") {
+            return None;
+        } else {
+            out.push(t.to_string());
+        }
+    }
+    Some(out.join(", "))
+}
+
+/// 写面文法校验占位：合法全值 ident() 项替换为 `--zwident`，供 timeline 列表
+/// 文法 parser 校验形状；非法 ident 外壳/混排返回 None。
+pub(crate) fn timeline_list_ident_placeholders(value: &str) -> Option<String> {
+    let segs = zero_css_parser::values::split_top_level_commas(value)?;
+    let mut out = Vec::with_capacity(segs.len());
+    for seg in segs {
+        let t = seg.trim();
+        if t.is_empty() {
+            return None;
+        }
+        if let Some(inner) = ident_call_outer_args(t) {
+            if !ident_declaration_value_valid(inner) {
+                return None;
+            }
+            out.push("--zwident".to_string());
+        } else if t.to_ascii_lowercase().contains("ident(") {
+            return None;
+        } else {
+            out.push(t.to_string());
+        }
+    }
+    Some(out.join(", "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
