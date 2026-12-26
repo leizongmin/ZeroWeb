@@ -870,7 +870,10 @@ fn underlying_cascade_value(style: &ComputedStyle, name: &str) -> Option<String>
         "font-size" => len(&style.font_size),
         "letter-spacing" => len(&style.letter_spacing),
         "word-spacing" => len(&style.word_spacing),
-        "opacity" => Some(format!("{:.4}", style.opacity)),
+        // 计算 opacity 序列化精度：WPT view-timeline functional notation 期望
+        // 1/3≈0.33333（approx ±1e-5），4 位小数 0.3333 误差超限；统一走
+        // gCS 数字格式（≤6 位、trim）保持与 computed 串化一致。
+        "opacity" => Some(crate::js_dom_bridge::computed_style::format_num(style.opacity, "")),
         // R5191（css-animations-1 §keyframes：隐式边界帧 = underlying value）：
         // transform 计算值序列化（函数列表，js_dom_bridge 同款 spec-correct 形态）。
         // 缺失即 from-only/to-only keyframes 的空边界帧补 underlying——注册层给单点
@@ -2495,7 +2498,7 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         "opacity" | "fill-opacity" | "flood-opacity" | "stop-opacity" | "stroke-opacity" => {
             let from_f = parse_svg_opacity(from).unwrap_or(1.0);
             let to_f = parse_svg_opacity(to).unwrap_or(1.0);
-            format!("{:.4}", lerp(from_f, to_f, t))
+            crate::js_dom_bridge::computed_style::format_num(lerp(from_f, to_f, t), "")
         }
         // R3882：`background` 简写常见于 @keyframes（如 `from { background: green }`），
         // 键名按声明原名进插值——颜色臂须含简写名（css-backgrounds-3 §background 简写
@@ -4303,7 +4306,7 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
         "opacity" | "fill-opacity" | "flood-opacity" | "stop-opacity" | "stroke-opacity" => {
             let fa = parse_svg_opacity(from)?;
             let ta = parse_svg_opacity(to)?;
-            Some(format!("{:.4}", lerp(fa, ta, t)))
+            Some(crate::js_dom_bridge::computed_style::format_num(lerp(fa, ta, t), ""))
         }
         "stroke-dasharray" => interpolate_dasharray(from, to, t),
         "stroke-miterlimit" => {
