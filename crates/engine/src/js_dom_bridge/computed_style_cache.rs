@@ -6999,7 +6999,10 @@ pub(crate) fn pending_view_selector_rect(
     }
     HANDLE_VIEW_CACHE.with(|view_cell| {
         let view = view_cell.borrow();
-        let (h, g, v, vg, ap, c, a, e, se, doc, _, styles, _, _) = view.as_ref()?;
+        let Some((h, g, v, vg, ap, c, a, e, se, doc, _, styles, _, _)) = view.as_ref() else {
+            crate::rect_bridge::rect_timing::count("viewnone/noslot");
+            return None;
+        };
         // 防御键比对（视图槽换代竞态理论上同线程同步不可达；键漂移即弃读不误供给）。
         if h != html
             || *g != drain_gen
@@ -7011,6 +7014,7 @@ pub(crate) fn pending_view_selector_rect(
             || **e != *entries
             || **se != *shadow_entries
         {
+            crate::rect_bridge::rect_timing::count("viewnone/keydrift");
             return None;
         }
         // selector 在视图 doc 解析（基座既有元素——重放只叠加 pending 效果，不灭
@@ -7019,7 +7023,13 @@ pub(crate) fn pending_view_selector_rect(
         // 身份通道内部寻址——同 find_by_selector_piercing 注）。
         let nid = {
             let _t = crate::rect_bridge::rect_timing::RTimer::start("view_find");
-            super::find_by_selector(doc, selector).or_else(|| super::find_by_selector_piercing(doc, selector))?
+            let Some(nid) =
+                super::find_by_selector(doc, selector).or_else(|| super::find_by_selector_piercing(doc, selector))
+            else {
+                crate::rect_bridge::rect_timing::count("viewnone/findmiss");
+                return None;
+            };
+            nid
         };
         // s437：img 几何排除在现算视图之外——img 布局尺寸携带非 DOM 的资源态
         // （解码固有尺寸，见 [`crate::pipeline::Pipeline::build_img_intrinsic_all`]，
@@ -7033,6 +7043,7 @@ pub(crate) fn pending_view_selector_rect(
             doc.get(nid).map(|n| &n.kind),
             Some(zero_dom::NodeKind::Element(e)) if e.local_name() == "img"
         ) {
+            crate::rect_bridge::rect_timing::count("viewnone/img");
             return None;
         }
         // k229：content-visibility:hidden（skipped 渲染）目标排除现算视图——
@@ -7048,6 +7059,7 @@ pub(crate) fn pending_view_selector_rect(
             .get(&nid)
             .is_some_and(|cs| cs.content_visibility_hidden_effective())
         {
+            crate::rect_bridge::rect_timing::count("viewnone/cvhidden");
             return None;
         }
         let key = crate::hit_test::node_id_to_u64(nid);

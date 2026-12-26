@@ -507,6 +507,31 @@ pub fn make_effective_dom_rect_handler(
             let snap = snapshot.lock().ok()?;
             return snap.get(&node_id_to_u64(node_id)).copied();
         }
+        // s437-follow：img 目标 pending 期直接取渲染快照真值。视图 re-parse 只有
+        // DOM+CSS、无解码固有尺寸（渲染泵 image_sizes 注入面），img 会在视图臂被
+        // 排除（s437）→ 回落 selector 槽：代际变更即全量 parse+cascade（归因实测
+        // ~150ms/次、装载窗 2 次 ≈ 300ms），且视图估计是占位满填。快照 = 上个渲染
+        // 布局 = LRS 语义（css-sizing-4 #last-remembered），与无 pending 快路径同
+        // 答案，O(1) 查表。同源规格依据见 pending_view_selector_rect s437 注释。
+        {
+            // 判定源 = RECT_DOC_CACHE 的渲染快照解析树（上方 resolve 刚填充，同线程同键）
+            let is_img = RECT_DOC_CACHE.with(|cache| {
+                cache.borrow().as_ref().is_some_and(|(_, doc)| {
+                    matches!(
+                        doc.get(node_id).map(|n| &n.kind),
+                        Some(zero_dom::NodeKind::Element(e)) if e.local_name() == "img"
+                    )
+                })
+            });
+            if is_img {
+                let snap = snapshot.lock().ok()?;
+                if let Some(rect) = snap.get(&node_id_to_u64(node_id)).copied() {
+                    rect_timing_count("img_snap_hit");
+                    return Some(rect);
+                }
+                rect_timing_count("img_snap_miss");
+            }
+        }
         // pending：worker 侧有效视图布局。视口取宿主共享 cell（renderer SetViewportHint 同步；
         // 0 未同步 → shim 缺省 1280x800 同源回落）。
         let (vw_raw, vh_raw) = *viewport.lock().ok()?;
