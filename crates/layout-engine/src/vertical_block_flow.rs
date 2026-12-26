@@ -199,7 +199,7 @@ pub fn apply_vertical_block_flow(
         .map(|(c, pre)| c.x - *pre)
         .collect();
     let vrl_anchor_dx = anchor_vrl_root_box(root, icb_width);
-    anchor_slr_root_children(root, icb_height);
+    anchor_slr_root_children(root, styles, icb_height);
     // R4454：slr 链上 auto 高容器块子底锚（R4444 根层臂的链上推广；extent 已终局
     // ——本 pass 在全量正交臂之后调用）。
     if slr_chain_anchor {
@@ -675,11 +675,18 @@ fn rollback_icb_abspos_x_after_child_anchor(b: &mut LayoutBox, styles: &HashMap<
 /// 锚定式：child.y = ICB 高 − child.margin_bottom − child.height（各子独立底对齐，
 /// 底缘共享 ICB 底边）。仅根层（深层 sideways-lr 容器 auto 高 shrink-wrap，底/顶锚
 /// 等价 no-op）；RL 根不适用（vrl 行内起点 = 顶边）。`ZW_VIV_SIZING` 同族 kill-switch。
-fn anchor_slr_root_children(root: &mut LayoutBox, icb_height: f32) {
+fn anchor_slr_root_children(root: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>, icb_height: f32) {
     if std::env::var("ZW_VIV_SIZING").as_deref() == Ok("0") {
         return;
     }
-    if root.writing_mode != WritingModeValue::VerticalLr || !root.writing_mode_sideways_lr {
+    let root_is_rtl = root
+        .node_id
+        .and_then(|id| styles.get(&id))
+        .is_some_and(|s| matches!(s.direction, DirectionValue::Rtl));
+    // CSS Writing Modes 4：垂直块流下 inline-start 为底边当且仅当 (sideways-lr XOR rtl)。
+    let inline_start_bottom =
+        root.writing_mode.is_vertical_block_flow() && (root.writing_mode_sideways_lr ^ root_is_rtl);
+    if !inline_start_bottom {
         return;
     }
     for c in &mut root.children {
@@ -739,13 +746,12 @@ fn anchor_slr_chain_walk(b: &mut LayoutBox, styles: &HashMap<NodeId, ComputedSty
 
 /// 单盒锚定臂（[`anchor_slr_chain_walk`] 逐子调用）。
 fn anchor_slr_chain_arm(b: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>, chain_vertical: bool) {
-    if !chain_vertical
-        || b.writing_mode != WritingModeValue::VerticalLr
-        || !b.writing_mode_sideways_lr
-        || b.is_absolute
-        || b.is_fixed
-        || !matches!(b.float, FloatValue::None)
-    {
+    let b_is_rtl = b
+        .node_id
+        .and_then(|id| styles.get(&id))
+        .is_some_and(|s| matches!(s.direction, DirectionValue::Rtl));
+    let inline_start_bottom = b.writing_mode.is_vertical_block_flow() && (b.writing_mode_sideways_lr ^ b_is_rtl);
+    if !chain_vertical || !inline_start_bottom || b.is_absolute || b.is_fixed || !matches!(b.float, FloatValue::None) {
         return;
     }
     let height_auto = b
@@ -2157,7 +2163,7 @@ fn apply_inner(
                     .node_id
                     .and_then(|id| styles.get(&id))
                     .is_some_and(|s| matches!(s.direction, DirectionValue::Rtl))
-                    || c.writing_mode_sideways_lr);
+                    ^ c.writing_mode_sideways_lr);
             if child_inline_start_bottom {
                 let new_y = (b.content_height - c.margin_bottom - c.height).max(0.0);
                 layout.child_offsets[k].1 = new_y - c.margin_top;

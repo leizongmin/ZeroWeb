@@ -332,6 +332,111 @@ pub(super) fn adjust_fixed_to_viewport(
     }
 }
 
+/// CSS Position 3 §staticpos-rect：top-layer 盒（显示中 popover / 模态 dialog /
+/// `overlay: auto`）的静态位置矩形为初始包含块（ICB，即视口），而非其 DOM 流内位置。
+///
+/// 在所有流内与垂直书写模式重定位 pass（含 `apply_vertical_block_flow`）之后运行，
+/// 按 `:root` 的 `writing-mode` / `writing_mode_sideways_lr` / `direction` 确定 ICB 的
+/// `(block-start, inline-start)` 角，仅对 `is_fixed` 且对应轴 inset 全为 `auto` 的
+/// top-layer 盒写入视口相对静态坐标。
+///
+/// https://drafts.csswg.org/css-position-3/#staticpos-rect
+pub(super) fn adjust_top_layer_icb_static_position(
+    root: &mut LayoutBox,
+    doc: &zero_dom::Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    viewport_width: f32,
+    viewport_height: f32,
+) {
+    use zero_style_system::WritingModeValue;
+    use zero_style_system::property::types::{DirectionValue, OverlayValue};
+
+    // 确定 ICB 书写模式与方向（取根元素 `:root` 的计算样式）。
+    let root_style = root.node_id.and_then(|id| styles.get(&id));
+    let (wm, sideways_lr, is_rtl) = root_style.map_or((WritingModeValue::HorizontalTb, false, false), |s| {
+        (
+            s.writing_mode.clone(),
+            s.writing_mode_sideways_lr,
+            matches!(s.direction, DirectionValue::Rtl),
+        )
+    });
+
+    // 按 CSS Writing Modes 4 物理映射求 ICB 的 (block-start, inline-start) 物理角：
+    // - horizontal-tb: block-start=top, inline-start=left(ltr)/right(rtl)
+    // - vertical-rl / sideways-rl: block-start=right, inline-start=top(ltr)/bottom(rtl)
+    // - vertical-lr: block-start=left, inline-start=top(ltr)/bottom(rtl)
+    // - sideways-lr: block-start=left, inline-start=bottom(ltr)/top(rtl)
+    let x_at_right = match wm {
+        WritingModeValue::HorizontalTb => is_rtl,
+        WritingModeValue::VerticalRl => true,
+        WritingModeValue::VerticalLr => false,
+    };
+    let y_at_bottom = match wm {
+        WritingModeValue::HorizontalTb => false,
+        WritingModeValue::VerticalRl => is_rtl,
+        WritingModeValue::VerticalLr => {
+            if sideways_lr {
+                !is_rtl
+            } else {
+                is_rtl
+            }
+        }
+    };
+
+    struct IcbStaticCtx<'a> {
+        doc: &'a zero_dom::Document,
+        styles: &'a HashMap<NodeId, ComputedStyle>,
+        viewport_width: f32,
+        viewport_height: f32,
+        x_at_right: bool,
+        y_at_bottom: bool,
+    }
+
+    fn walk(box_node: &mut LayoutBox, parent_content_x: f32, parent_content_y: f32, ctx: &IcbStaticCtx<'_>) {
+        let is_top_layer = box_node.is_fixed
+            && box_node.node_id.is_some_and(|id| {
+                ctx.doc.is_popover_showing(id)
+                    || ctx.doc.is_modal_dialog(id)
+                    || ctx.doc.get_attribute(id, "popover").is_some()
+                    || ctx.styles.get(&id).is_some_and(|s| s.overlay == OverlayValue::Auto)
+            });
+        if is_top_layer && (box_node.fixed_x_insets_all_auto || box_node.fixed_y_insets_all_auto) {
+            if box_node.fixed_x_insets_all_auto {
+                let target_vx = if ctx.x_at_right {
+                    (ctx.viewport_width - box_node.width).max(0.0)
+                } else {
+                    0.0
+                };
+                box_node.x = target_vx - parent_content_x;
+            }
+            if box_node.fixed_y_insets_all_auto {
+                let target_vy = if ctx.y_at_bottom {
+                    (ctx.viewport_height - box_node.height).max(0.0)
+                } else {
+                    0.0
+                };
+                box_node.y = target_vy - parent_content_y;
+            }
+        }
+
+        let next_content_x = parent_content_x + box_node.x + box_node.border_left + box_node.padding_left;
+        let next_content_y = parent_content_y + box_node.y + box_node.border_top + box_node.padding_top;
+        for child in &mut box_node.children {
+            walk(child, next_content_x, next_content_y, ctx);
+        }
+    }
+
+    let ctx = IcbStaticCtx {
+        doc,
+        styles,
+        viewport_width,
+        viewport_height,
+        x_at_right,
+        y_at_bottom,
+    };
+    walk(root, 0.0, 0.0, &ctx);
+}
+
 /// 将没有 positioned ancestor 的 absolute 元素修正为相对于初始包含块。
 ///
 /// 仅对 `position:absolute` 且路径上不存在 `position != static` 祖先的元素生效。
@@ -2811,5 +2916,70 @@ fn fix_abspos_static_after_inline_content_walk(
     }
     for child in box_node.children.iter_mut() {
         fix_abspos_static_after_inline_content_walk(child, doc, styles);
+    }
+}
+
+#[cfg(test)]
+mod top_layer_icb_tests {
+    use super::*;
+    use zero_style_system::WritingModeValue;
+    use zero_style_system::property::types::DirectionValue;
+
+    #[test]
+    fn test_top_layer_icb_static_position_all_writing_modes() {
+        let cases = [
+            (WritingModeValue::HorizontalTb, false, DirectionValue::Ltr, 0.0, 0.0),
+            (WritingModeValue::HorizontalTb, false, DirectionValue::Rtl, 700.0, 0.0),
+            (WritingModeValue::VerticalLr, false, DirectionValue::Ltr, 0.0, 0.0),
+            (WritingModeValue::VerticalLr, false, DirectionValue::Rtl, 0.0, 500.0),
+            (WritingModeValue::VerticalRl, false, DirectionValue::Ltr, 700.0, 0.0),
+            (WritingModeValue::VerticalRl, false, DirectionValue::Rtl, 700.0, 500.0),
+            (WritingModeValue::VerticalLr, true, DirectionValue::Ltr, 0.0, 500.0),
+            (WritingModeValue::VerticalLr, true, DirectionValue::Rtl, 0.0, 0.0),
+        ];
+
+        for (wm, slr, dir, expected_x, expected_y) in cases {
+            let mut doc = zero_dom::Document::new();
+            let html = doc.create_element("html");
+            let pop = doc.create_element("div");
+            doc.set_attribute(pop, "popover", "");
+
+            let mut styles = HashMap::new();
+            let mut root_style = ComputedStyle::default();
+            root_style.writing_mode = wm.clone();
+            root_style.writing_mode_sideways_lr = slr;
+            root_style.direction = dir;
+            styles.insert(html, root_style);
+
+            let mut pop_box = LayoutBox::default();
+            pop_box.node_id = Some(pop);
+            pop_box.x = 50.0;
+            pop_box.y = 100.0;
+            pop_box.width = 100.0;
+            pop_box.height = 100.0;
+            pop_box.is_fixed = true;
+            pop_box.fixed_x_insets_all_auto = true;
+            pop_box.fixed_y_insets_all_auto = true;
+
+            let mut root = LayoutBox::default();
+            root.node_id = Some(html);
+            root.x = if matches!(wm, WritingModeValue::VerticalRl) {
+                700.0
+            } else {
+                0.0
+            };
+            root.width = 100.0;
+            root.height = 600.0;
+            root.children.push(pop_box);
+
+            adjust_top_layer_icb_static_position(&mut root, &doc, &styles, 800.0, 600.0);
+
+            let abs_x = root.x + root.children[0].x;
+            let abs_y = root.y + root.children[0].y;
+            assert!(
+                (abs_x - expected_x).abs() < 0.01 && (abs_y - expected_y).abs() < 0.01,
+                "wm={wm:?} slr={slr} expected=({expected_x},{expected_y}) got=({abs_x},{abs_y})"
+            );
+        }
     }
 }

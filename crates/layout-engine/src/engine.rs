@@ -2594,6 +2594,16 @@ impl LayoutEngine {
         // 载体 x 终值确定后重定）。kill-switch ZW_FLOAT_CB_BLOCK=0。
         crate::float_positioning::fix_inline_carrier_right_float_abs(&mut root_box, 0.0, None, styles);
 
+        // CSS Position 3 §staticpos-rect：top-layer 盒使用初始包含块（ICB）作为静态位置矩形。
+        // 须在 apply_vertical_block_flow 等全部重定位 pass 之后运行，确保父链绝对坐标已终态。
+        abspos::adjust_top_layer_icb_static_position(
+            &mut root_box,
+            doc,
+            styles,
+            self.viewport_width,
+            self.viewport_height,
+        );
+
         // R1999/R2000 Phase P1a：Print 媒体分页（独立 post-process，在所有重定位之后）。
         // gate = media_type==Print + env ZW_PRINT_PAGINATE（default-on；=0 紧急关闭）。
         // Screen 路径（默认）双重 gate 跳过 → LayoutResult 逐字段不变（零回归）。
@@ -2818,6 +2828,13 @@ impl LayoutEngine {
         crate::multicol::adjust_multicol_layout(&mut root_box, styles, doc, inline_fonts);
         crate::multicol::restack_siblings_after_multicol_shrink(&mut root_box, styles);
         sort_children_by_css_order(&mut root_box, styles);
+        abspos::adjust_top_layer_icb_static_position(
+            &mut root_box,
+            doc,
+            styles,
+            self.viewport_width,
+            self.viewport_height,
+        );
         // taffy 已在 layout.location 中包含 position:relative 的 inset 偏移，无需额外后处理
 
         // R1999/R2000 Phase P1a：Print 媒体分页（与全量路径同 gate）。
