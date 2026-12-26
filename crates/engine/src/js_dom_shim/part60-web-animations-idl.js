@@ -1088,11 +1088,22 @@
     }
     return false;
   }
+  function _zwCssTrigSameNode(a, b) {
+    if (a === b) return true;
+    if (!a || !b) return false;
+    try {
+      var ha = a.__zwHandle, hb = b.__zwHandle;
+      if (ha && hb && String(ha) === String(hb)) return true;
+      var sa = a.__zwSelector, sb = b.__zwSelector;
+      if (sa && sb && String(sa) === String(sb)) return true;
+    } catch (_eTrigSame) {}
+    return false;
+  }
   function _zwCssTrigInside(root, node) {
     if (!root || !node) return false;
     var p = node;
     for (var guard = 0; p && guard < 2048; guard++) {
-      if (p === root) return true;
+      if (_zwCssTrigSameNode(p, root)) return true;
       p = p.parentNode || p.parentElement || null;
       if (p && p.nodeType !== 1 && p.nodeType !== 9 && p.nodeType !== 11) break;
     }
@@ -1312,11 +1323,18 @@
       if (_zwCssTrigScopeOk(target, matches[j], name, all)) candidates.push(matches[j]);
     }
     if (!candidates.length) return null;
-    var p = target.parentNode || null;
-    for (var guard = 0; p && guard < 2048; guard++) {
-      if (candidates.indexOf(p) >= 0) return p;
-      p = p.parentNode || null;
+    var best = null, bestDepth = -1;
+    for (var ci = 0; ci < candidates.length; ci++) {
+      var cand = candidates[ci];
+      if (!_zwCssTrigInside(cand, target)) continue;
+      var depth = 0, up = cand;
+      for (var dg = 0; up && dg < 2048; dg++) {
+        depth++;
+        up = up.parentNode || up.parentElement || null;
+      }
+      if (depth > bestDepth) { bestDepth = depth; best = cand; }
     }
+    if (best) return best;
     return candidates[candidates.length - 1];
   }
   function _zwCssTrigAttach(target, animations) {
@@ -1382,7 +1400,8 @@
       timeline: tl,
       activationRangeStart: actStart,
       activationRangeEnd: actEnd,
-      _zwCssSourceSpec: srcSpec
+      _zwCssSourceSpec: srcSpec,
+      zwNoTrigger: (srcSpec === 'none')
     });
     _zwCssTrigDeactivate(target);
     var newTriggers = [];

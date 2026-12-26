@@ -1812,6 +1812,48 @@ pub fn apply_advanced_property_value(
             style.animation_trigger = list;
             return true;
         }
+        "scroll-timeline-name" => {
+            let Some(list) = values::parse_scroll_timeline::parse_timeline_name_list(value) else {
+                return false;
+            };
+            style.scroll_timeline_name = list;
+            return true;
+        }
+        "scroll-timeline-axis" => {
+            let Some(list) = values::parse_scroll_timeline::parse_timeline_axis_list(value) else {
+                return false;
+            };
+            style.scroll_timeline_axis = list;
+            return true;
+        }
+        "view-timeline-name" => {
+            let Some(list) = values::parse_scroll_timeline::parse_timeline_name_list(value) else {
+                return false;
+            };
+            style.view_timeline_name = list;
+            return true;
+        }
+        "view-timeline-axis" => {
+            let Some(list) = values::parse_scroll_timeline::parse_timeline_axis_list(value) else {
+                return false;
+            };
+            style.view_timeline_axis = list;
+            return true;
+        }
+        "view-timeline-inset" => {
+            let Some(list) = values::parse_scroll_timeline::parse_view_timeline_inset_list(value) else {
+                return false;
+            };
+            style.view_timeline_inset = list;
+            return true;
+        }
+        "timeline-scope" => {
+            let Some(list) = values::parse_scroll_timeline::parse_timeline_scope_list(value) else {
+                return false;
+            };
+            style.timeline_scope = list;
+            return true;
+        }
         // ── Scroll Snap 属性 ──
         "scroll-snap-type" => {
             if let Some(v) = parse_scroll_snap_type_computed(value) {

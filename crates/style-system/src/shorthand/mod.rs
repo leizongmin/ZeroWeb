@@ -252,6 +252,8 @@ fn pending_shorthand_longhands(property: &str) -> Option<&'static [&'static str]
             "timeline-trigger-active-range-start",
             "timeline-trigger-active-range-end",
         ],
+        "scroll-timeline" => &["scroll-timeline-name", "scroll-timeline-axis"],
+        "view-timeline" => &["view-timeline-name", "view-timeline-axis", "view-timeline-inset"],
         "transition" => &[
             "transition-property",
             "transition-duration",
@@ -944,6 +946,36 @@ fn expand_one(property: &str, value: &str, important: bool, specificity: (u32, u
                     mk(names[3], &sh.activation_ends.join(", ")),
                     mk(names[4], &sh.active_starts.join(", ")),
                     mk(names[5], &sh.active_ends.join(", ")),
+                ]
+            } else {
+                vec![]
+            }
+        }
+
+        // ── scroll-timeline / view-timeline 简写（css-scroll-animations-1）──
+        "scroll-timeline" => {
+            let names = ["scroll-timeline-name", "scroll-timeline-axis"];
+            if matches_css_wide_keyword(value) {
+                names.iter().map(|n| mk(n, value.trim())).collect()
+            } else if let Some((timeline_names, axes)) =
+                zero_css_parser::values::parse_scroll_timeline::parse_scroll_timeline_shorthand(value)
+            {
+                vec![mk(names[0], &timeline_names.join(", ")), mk(names[1], &axes.join(", "))]
+            } else {
+                vec![]
+            }
+        }
+        "view-timeline" => {
+            let names = ["view-timeline-name", "view-timeline-axis", "view-timeline-inset"];
+            if matches_css_wide_keyword(value) {
+                names.iter().map(|n| mk(n, value.trim())).collect()
+            } else if let Some((timeline_names, axes, insets)) =
+                zero_css_parser::values::parse_scroll_timeline::parse_view_timeline_shorthand(value)
+            {
+                vec![
+                    mk(names[0], &timeline_names.join(", ")),
+                    mk(names[1], &axes.join(", ")),
+                    mk(names[2], &insets.join(", ")),
                 ]
             } else {
                 vec![]

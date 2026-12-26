@@ -764,6 +764,12 @@ pub(crate) fn gap_rule_shorthand_expand_json(prop: &str, value: &str) -> String 
     if prop.eq_ignore_ascii_case("timeline-trigger") {
         return timeline_trigger_shorthand_expand_json(value);
     }
+    if prop.eq_ignore_ascii_case("scroll-timeline") {
+        return scroll_timeline_shorthand_expand_json(value);
+    }
+    if prop.eq_ignore_ascii_case("view-timeline") {
+        return view_timeline_shorthand_expand_json(value);
+    }
     // 刀 CS-1：corner 家族共用本站（css-borders-4 §corner-shaping——transition/
     // mask/animation-range 臂同型；家族名判定/展开/自清兜底见本函数域块）。
     if let Some(json) = corner_family_expand_json(prop, value) {
@@ -1017,6 +1023,12 @@ pub(crate) fn gap_rule_shorthand_reconstruct_from_style(raw: &str, prop: &str) -
     }
     if prop.eq_ignore_ascii_case("timeline-trigger") {
         return timeline_trigger_shorthand_reconstruct(raw);
+    }
+    if prop.eq_ignore_ascii_case("scroll-timeline") {
+        return scroll_timeline_shorthand_reconstruct(raw);
+    }
+    if prop.eq_ignore_ascii_case("view-timeline") {
+        return view_timeline_shorthand_reconstruct(raw);
     }
     // 刀 k38365：white-space 简写读重组（写面展开臂对偶——shim readProp 本名
     // miss 后从三长手声明重组 canonical 简写串；css-text-4 shorthand 页
@@ -1727,6 +1739,126 @@ fn timeline_trigger_shorthand_reconstruct(raw: &str) -> String {
         {
             return s;
         }
+    }
+    String::new()
+}
+
+fn timeline_shorthand_is_wide(value: &str) -> bool {
+    matches!(
+        value.trim().to_ascii_lowercase().as_str(),
+        "initial" | "inherit" | "unset" | "revert" | "revert-layer"
+    )
+}
+
+fn scroll_timeline_shorthand_expand_json(value: &str) -> String {
+    let value = value.trim();
+    if value.is_empty() || timeline_shorthand_is_wide(value) {
+        return serde_json::to_string(&[
+            ("scroll-timeline-name".to_string(), value.to_string()),
+            ("scroll-timeline-axis".to_string(), value.to_string()),
+        ])
+        .unwrap_or_default();
+    }
+    let Some((names, axes)) = zero_css_parser::values::parse_scroll_timeline::parse_scroll_timeline_shorthand(value)
+    else {
+        return String::new();
+    };
+    serde_json::to_string(&[
+        ("scroll-timeline-name".to_string(), names.join(", ")),
+        ("scroll-timeline-axis".to_string(), axes.join(", ")),
+    ])
+    .unwrap_or_default()
+}
+
+fn scroll_timeline_shorthand_reconstruct(raw: &str) -> String {
+    let decls = style_attr_decls(raw);
+    let mut name_raw: Option<String> = None;
+    let mut axis_raw: Option<String> = None;
+    let mut shorthand_raw: Option<String> = None;
+    for d in &decls {
+        match d.prop.as_str() {
+            "scroll-timeline-name" => name_raw = Some(d.value.clone()),
+            "scroll-timeline-axis" => axis_raw = Some(d.value.clone()),
+            "scroll-timeline" => shorthand_raw = Some(d.value.clone()),
+            _ => {}
+        }
+    }
+    if let (Some(n), Some(a)) = (name_raw, axis_raw) {
+        let names = zero_css_parser::values::parse_scroll_timeline::parse_timeline_name_list(&n);
+        let axes = zero_css_parser::values::parse_scroll_timeline::parse_timeline_axis_list(&a);
+        return match (names, axes) {
+            (Some(names), Some(axes)) => {
+                zero_css_parser::values::parse_scroll_timeline::serialize_scroll_timeline_shorthand(&names, &axes)
+            }
+            _ => String::new(),
+        };
+    }
+    if let Some(v) = shorthand_raw
+        && let Some((names, axes)) = zero_css_parser::values::parse_scroll_timeline::parse_scroll_timeline_shorthand(&v)
+    {
+        return zero_css_parser::values::parse_scroll_timeline::serialize_scroll_timeline_shorthand(&names, &axes);
+    }
+    String::new()
+}
+
+fn view_timeline_shorthand_expand_json(value: &str) -> String {
+    let value = value.trim();
+    if value.is_empty() || timeline_shorthand_is_wide(value) {
+        return serde_json::to_string(&[
+            ("view-timeline-name".to_string(), value.to_string()),
+            ("view-timeline-axis".to_string(), value.to_string()),
+            ("view-timeline-inset".to_string(), value.to_string()),
+        ])
+        .unwrap_or_default();
+    }
+    let Some((names, axes, insets)) =
+        zero_css_parser::values::parse_scroll_timeline::parse_view_timeline_shorthand(value)
+    else {
+        return String::new();
+    };
+    serde_json::to_string(&[
+        ("view-timeline-name".to_string(), names.join(", ")),
+        ("view-timeline-axis".to_string(), axes.join(", ")),
+        ("view-timeline-inset".to_string(), insets.join(", ")),
+    ])
+    .unwrap_or_default()
+}
+
+fn view_timeline_shorthand_reconstruct(raw: &str) -> String {
+    let decls = style_attr_decls(raw);
+    let mut name_raw: Option<String> = None;
+    let mut axis_raw: Option<String> = None;
+    let mut inset_raw: Option<String> = None;
+    let mut shorthand_raw: Option<String> = None;
+    for d in &decls {
+        match d.prop.as_str() {
+            "view-timeline-name" => name_raw = Some(d.value.clone()),
+            "view-timeline-axis" => axis_raw = Some(d.value.clone()),
+            "view-timeline-inset" => inset_raw = Some(d.value.clone()),
+            "view-timeline" => shorthand_raw = Some(d.value.clone()),
+            _ => {}
+        }
+    }
+    if let (Some(n), Some(a), Some(i)) = (name_raw, axis_raw, inset_raw) {
+        let names = zero_css_parser::values::parse_scroll_timeline::parse_timeline_name_list(&n);
+        let axes = zero_css_parser::values::parse_scroll_timeline::parse_timeline_axis_list(&a);
+        let insets = zero_css_parser::values::parse_scroll_timeline::parse_view_timeline_inset_list(&i);
+        return match (names, axes, insets) {
+            (Some(names), Some(axes), Some(insets)) => {
+                zero_css_parser::values::parse_scroll_timeline::serialize_view_timeline_shorthand(
+                    &names, &axes, &insets,
+                )
+            }
+            _ => String::new(),
+        };
+    }
+    if let Some(v) = shorthand_raw
+        && let Some((names, axes, insets)) =
+            zero_css_parser::values::parse_scroll_timeline::parse_view_timeline_shorthand(&v)
+    {
+        return zero_css_parser::values::parse_scroll_timeline::serialize_view_timeline_shorthand(
+            &names, &axes, &insets,
+        );
     }
     String::new()
 }
