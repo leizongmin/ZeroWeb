@@ -139,3 +139,11 @@ env 组合实测（4299/1867 窗）：`apply_collect_none` ×1 与 `collect_none
 **验收面**：全量 lib 失败集对比（4874/131 基线）+ 真页多窗 elements 快照 + layout_probe 逐代 rect 对账 + ZW_RECT_TIMING（viewrect_compute 应随 L-a 命中率下降）。预估收益：若 L-a 命中率 ≥ 50%（style-only mutation 占比），view_rect_miss 252 → ~100-130ms/窗。
 
 **工期**：L-a 首层 1-2 周（converter 单节点重跑接口 + 持久化生命周期 + L-c 对账），L-b 1-2 周。立项后首会话从「持久化生命周期（谁持有/何时失效）+ converter 单节点重跑接口签名」两个设计题开始。
+
+## L1-measure 净收益量化定稿 + 门禁复核（2026-12-26，ebc977249）
+
+**门禁复核**：ebc977249 HEAD 全量 lib 4873/132 → 复跑 + `test_pi_attribute_layer_r123` 单测隔离通过——**flaky 翻转确认，基线 4874/131 等价成立**（该 flaky 属协作者 animation 活跃区间，与本战役改动无关）。
+
+**L1-measure 双窗量化**（env 组合，elements 1219/1835）：measure1 段 69.7ms/26 级联 与 97.7ms/24 级联（**均值 ~84ms/窗**）vs 预缓存时代 6-30ms/级联 × 9-27 级联 ≈ 160-800ms/窗——**塌缩 2-10 倍跨变体确认**。match_sum 1094/1073ms 与净 -24% 定稿一致。布局探针并行实测：taffy measure 缓存 hit≈6700/miss≈7100（每代 NodeId 重建致 taffy 内置缓存失效的事实再次确认——内容键控层为唯一补救路径）。
+
+**实施纪要（后续会话避坑）**：三单文件编辑（style-system 静态/engine 发布点/layout-engine 闭包）逐文件验证通过；**layout_probe.rs 的 pub 编辑曾被门禁命令的 checkout 误还原致推送编译破损（ebc977249 补齐）**——教训：多文件提交前核对 `git status` 全集，勿依赖分散 checkout。缓存键初版含 DOM 指纹（每代必变）致零跨代命中——自主抓出后移出键与换代门（text_fp 已覆盖内容正确性）。
