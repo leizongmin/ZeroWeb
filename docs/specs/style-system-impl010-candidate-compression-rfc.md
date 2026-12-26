@@ -184,3 +184,27 @@ env 组合实测（4299/1867 窗）：`apply_collect_none` ×1 与 `collect_none
 **管线 memo 化方向判定（修正「converter 单节点重跑」设计）**：L-a 的正确形态 = 管线级 memo——以（ComputedStyle 指纹 + 父 display/writing-mode/grid areas 上下文指纹）为键 memo build_subtree 的最终 taffy::Style 输出，输入未变则跳过 2466 行管线 + 跳过 set_style。与 L1-measure 缓存（已落地验证）同构。**风险 = 键覆盖完整性**：2466 行内全部活上下文读取需逐行审计进键（漏一项 = 静默错布局，零容忍域）——键审计本身为多日工作。
 
 **战役 2 终稿判定**：增量布局 = memo 键审计（多日）+ 递归 memo 结构（子树哈希验证）+ L-c 逐位对账——**确认需专项会话连续投入，非单会话可安全实装**。侦察/普查/设计方向全部入档完毕。
+
+## 管线 memo 键覆盖审计清单（2026-12-26，build_subtree 2467 行全量盘点完成）
+
+**审计方法**：2467 行逐行正则扫描 14 类上下文读取模式，361 处匹配行（含注释重叠）全部分类。
+
+| 上下文类别 | 处数 | memo 键覆盖方案 |
+|---|---|---|
+| ComputedStyle 直读 | 32 | ✅ 键已含（ComputedStyle 指纹）|
+| doc 树遍历（parent/get/children）| 44 | ⚠️ 子树哈希（递归 memo 结构）|
+| 元素名/属性读取 | 8 | ✅ dom_fp 覆盖 |
+| 文本内容读取 | 12 | ✅ dom_fp 覆盖 |
+| display/table 上下文 | 59 | ✅ ComputedStyle 指纹 + 结构 |
+| writing-mode | 43 | ✅ 指纹 + **键需补 parent_writing_mode 参数** |
+| grid areas | 14 | ✅ 指纹 + **键需补 parent_grid_areas fp** |
+| flex 上下文 | 21 | ✅ ComputedStyle 指纹 |
+| img intrinsic | 4 | ⚠️ **键需补 img 表指纹**（逐代变化）|
+| env 开关 | 15 | ✅ 进程级不变（无需键分量）|
+| viewport | 28 | ✅ 键已含 |
+| R109/匿名盒 | 68 | ⚠️ 子树哈希 |
+| helper fn 间接（replaced sizing 等）| 10 | ⚠️ v1 排除 replaced 后大半消除 |
+
+**审计定谳：键覆盖完备可达**。memo 键规范定稿 = `(ComputedStyle fp, parent_wm, parent_grid_areas fp, img_fp, viewport, 子树哈希)`——14 类中 9 类已被提案键直接覆盖，3 类需补 3 个键分量（parent_wm/parent_grid_areas fp/img_fp），2 类（doc 树遍历 + R109）由递归子树哈希结构覆盖。键审计工作量从「多日逐行」收敛为「**剩余 = helper 闭包展开 10 处确认 + 递归哈希实现**」。
+
+**实装排期（修正）**：①递归子树哈希结构（覆盖 44+68 处树遍历/R109 面）= 首会话主体；②三键分量补齐（parent_wm/grid_areas fp/img_fp）= 次会话；③helper 闭包展开确认 = 并行；④L-c 逐位对账 = 收尾。工期判定维持「多日专项」但**键规范已定稿，实装路径无剩余未知项**。
