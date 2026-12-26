@@ -363,6 +363,18 @@ pub(crate) fn internal_page_html(url: &str) -> Result<Option<String>, String> {
     let browser = state
         .as_ref()
         .ok_or_else(|| "Android browser profile is not initialized".to_string())?;
+    let history_len = browser.shell.history().len();
+    let hosts: Vec<String> = browser
+        .shell
+        .history()
+        .iter()
+        .map(|entry| entry.url().to_string())
+        .collect();
+    tracing::info!(
+        count = history_len,
+        urls = ?hosts,
+        "welcome html generated (tile source diagnosis)"
+    );
     Ok(Some(generate_welcome_html(
         browser.shell.history(),
         browser.shell.settings().search_engine,

@@ -76,12 +76,13 @@ class MainActivity : ComponentActivity() {
     private var pendingRestoreUrl: String? = null
     /** 恢复尝试节流：单标签连续 3 次未成功即停，防止 renderer 反复死亡引发循环重绑。 */
     private var restoreAttempts = 0
-    /** 恢复挂起的自动重试（Chrome 切回即自动重载语义）：3s 间隔、上限 5 次，
+    /** 恢复挂起的自动重试（Chrome 切回即自动重载语义）：3s 间隔、上限 12 次
+     *  （快速连发新标签会耗尽同步 rebind 额度，12×3s≈36s 覆盖 LRU 重绑窗口），
      *  超限停止并保留横幅由用户手动触发。用户主动导航/attach 成功时归零。 */
     private var restoreAutoRetries = 0
     private val restoreRetryHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val restoreRetryRunnable = Runnable {
-        if (pendingRestoreUrl != null && restoreAutoRetries < 5) {
+        if (pendingRestoreUrl != null && restoreAutoRetries < 12) {
             restoreAutoRetries += 1
             android.util.Log.i("ZeroWebRole", "auto retry renderer restore #$restoreAutoRetries")
             restoreAttempts = 0
@@ -336,6 +337,8 @@ class MainActivity : ComponentActivity() {
         }
         if (restoreAttempts >= 3) {
             android.util.Log.e("ZeroWebRole", "renderer restore exceeded attempts")
+            // 同 rebindRenderer：同步额度耗尽后挂起态由自动重试兜底续试。
+            scheduleRestoreRetry()
             return
         }
         if (NativeBridge.nativeLoadActiveTab()) {
@@ -549,6 +552,9 @@ class MainActivity : ComponentActivity() {
         if (restoreAttempts >= 3) {
             android.util.Log.e("ZeroWebRole", "renderer rebind exceeded attempts for slot $slot")
             browserError = getString(R.string.error_renderer_restore_failed)
+            // 快速连发场景（连续 + 新标签）会耗尽同步重试额度——挂起态交给
+            // 自动重试兜底（3s 间隔重置 attempts 续试，上限 5 次）。
+            scheduleRestoreRetry()
             return
         }
         restoreAttempts += 1
@@ -628,16 +634,31 @@ class MainActivity : ComponentActivity() {
             return
         }
         val targetSlot = slot ?: 0
-        listOf(1_000L, 5_000L, 10_000L).forEach { delayMillis ->
+        // 递归拉取直至帧就绪或超次：此前固定 1s/5s/10s 三点拉取，LRU 恢复装载
+        // 慢于 10s 时 rendererPreview 永久停留上一标签旧帧（2026-12-26 帧陈旧
+        // 定位——磁贴显示已清历史的浏览记录即此因）。
+        fun pullFrame(attempt: Int) {
             window.decorView.postDelayed({
                 pageLoading = false
-                rendererPreview = NativeBridge.nativeLatestPageFrame(targetSlot)?.toPageBitmap()
-                if (rendererPreview == null) android.util.Log.e("ZeroWebRole", "renderer page frame unavailable")
-                else android.util.Log.i("ZeroWebRole", "renderer page frame ready")
-                // 无新帧（如 attachment 下载接管后停留原页）时快照仍刷新，驱动下载通知
-                refreshBrowserSnapshot()
-            }, delayMillis)
+                val frame = NativeBridge.nativeLatestPageFrame(targetSlot)?.toPageBitmap()
+                if (frame != null) {
+                    rendererPreview = frame
+                    android.util.Log.i("ZeroWebRole", "renderer page frame ready")
+                    // 无新帧（如 attachment 下载接管后停留原页）时快照仍刷新，驱动下载通知
+                    refreshBrowserSnapshot()
+                } else if (attempt < 10) {
+                    android.util.Log.e(
+                        "ZeroWebRole",
+                        "renderer page frame unavailable (attempt $attempt)",
+                    )
+                    pullFrame(attempt + 1)
+                } else {
+                    rendererPreview = null
+                    android.util.Log.e("ZeroWebRole", "renderer page frame gave up after retries")
+                }
+            }, if (attempt == 0) 1_000L else 3_000L)
         }
+        pullFrame(0)
     }
 
     private fun scrollPage(deltaY: Float) {
