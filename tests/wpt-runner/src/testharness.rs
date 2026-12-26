@@ -15138,7 +15138,27 @@ pub(crate) fn inline_local_scripts_with_anchor(
                 output.push_str(&format!(
                     "<script{id_attr}{nonce_attr}{nomodule_attr}{type_attr}{async_attr}{onload_attr}{onerror_attr}{unit_attr}{other_attr} data-zw-inlined data-inline=\""
                 ));
-                output.push_str(&combined);
+                // 刀sdq（wptfyi-network script-src strict_dynamic 分片，2026-12-26）：
+                // data-inline 标签补回原始 src 查询串——s100 的查询剥离只服务路径归一
+                // 与语料读盘（读面只对路径段，fixture 仿真按 src_query 独立消费），标签
+                // 承载「原始外链 URL」语义面：webview CSP 门 blockedURI（spec violation
+                // resource URL = 全 URL 含查询——strict_dynamic parser_inserted_module
+                // 族 blockedURI.includes('simpleSourcedModule.js?markup-module') 判据，
+                // 剥离即 SPV 到达而过滤失配 → 测试 pending 恒 1 页面 Timeout）、模块
+                // 自身 URL（import.meta.url search——modulepreload allowed 臂
+                // postMessage 判据）、RT 条目名同面。CSP 源匹配 host/path/self 在
+                // `?` 截断、查询不参与（csp.rs url_path_of/split_url_origin），标签补
+                // 查询零匹配面漂移。`&`/`"` HTML 属性转义——标签读取侧
+                // extract_script_csp_info 走解析 DOM get_attribute（entity 解码回原文），
+                // 帧合并臂 raw 正则读形仅做 /testharness/ 检测不受转义影响。
+                // https://w3c.github.io/webappsec-csp/#create-violation-for-global
+                let inline_label = match src.as_deref().and_then(|s| s.split_once('?')) {
+                    Some((_, q)) if !q.is_empty() => {
+                        format!("{combined}?{}", q.replace('&', "&amp;").replace('"', "&quot;"))
+                    }
+                    _ => combined.clone(),
+                };
+                output.push_str(&inline_label);
                 output.push_str("\">");
                 if let Some((sched_body_343, delay_343)) = module_async_sched_343 {
                     let tail_343 = script_event_dispatch_tail_el("load", "_zwEl");
