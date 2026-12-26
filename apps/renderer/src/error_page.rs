@@ -50,6 +50,16 @@ pub fn generate_error_page(url: &str, error: &str) -> String {
     )
 }
 
+/// file:// 导航不支持的场景说明（Android Chrome 对齐：拒绝本地文件导航；
+/// 双语随环境，替代 reqwest 的 builder error 技术文案）。
+pub fn local_file_unsupported_message() -> &'static str {
+    if preferred_lang_is_zh() {
+        "此设备暂不支持打开本地文件"
+    } else {
+        "Opening local files is not supported on this device yet"
+    }
+}
+
 /// 与 browser-shell `UiLanguage::detect_from_env` 同规则的中文环境判定。
 fn preferred_lang_is_zh() -> bool {
     let configured = zero_runtime_config::optional_string("ZERO_BROWSER_UI_LANG");

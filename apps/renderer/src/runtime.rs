@@ -3866,6 +3866,15 @@ return JSON.stringify({{action:action,name:name,val:val}});\
                 initiator: self.current_url.clone(),
             }));
         }
+        // Android Chrome 对齐：file:// 本地文件导航不打开（Chrome Android 同样拒绝，
+        // 避免 renderer 无差别直读本地文件的安全面）；也不送 reqwest（builder error
+        // 技术性文案对用户无意义）——渲染专属双语说明页（2026-12-26）。
+        if params.url.starts_with("file://") {
+            return self.show_error_page(
+                &params.url,
+                crate::error_page::local_file_unsupported_message(),
+            );
+        }
         tracing::info!("导航到: {} ({})", params.url, method);
         // T91 导航相 mark（ZW_JS_WORKER_CENSUS sink 模式）：nav begin = 导航提交处锚
         // （POST 扣压与 zero:// 转交已在其上早退，不落 mark）——载入相（nav→首个
