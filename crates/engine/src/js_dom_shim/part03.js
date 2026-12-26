@@ -40274,6 +40274,9 @@
           var fn152 = new __zwNativeFunction('event', 'with(document) { with(this) { ' + inlineCode + ' } }');
           // s90：求值换基（同 _zwCallHandlerDocBase——体内 import() 用当前文档基 URL）。
           try { _zwCallHandlerDocBase(fn152, node, ev); } catch (_e152i) {}
+          // 刀k558：onclick 已直执 → click 派发事件打章（fireStation s186/R519 臂
+          // 章门跳过，防嵌套 plain 父形态派发站经刀115 getter 回落再执行一次）。
+          try { ev.__zwK558InlDone = true; } catch (_eK558mk) {}
           globalThis.__zwAttrClear = false;
         } catch (_e152c) { globalThis.__zwAttrClear = false; }
       } else {
@@ -40306,7 +40309,7 @@
         var _r155Nk = (node.__zwHandle ? node.__zwHandle : String(node)) + '\u0001' + evType;
         if (!globalThis.__zwR155InlGen) globalThis.__zwR155InlGen = 0;
         if (!globalThis.__zwR155InlTab) globalThis.__zwR155InlTab = {};
-        if (globalThis.__zwR155InlTab[_r155Nk] === globalThis.__zwR155InlGen) return;
+        if (globalThis.__zwR155InlTab[_r155Nk] === globalThis.__zwR155InlGen) return false;
         globalThis.__zwR155InlTab[_r155Nk] = globalThis.__zwR155InlGen;
         var code = node.getAttribute && node.getAttribute(attrName);
         if (code) {
@@ -40314,13 +40317,28 @@
             var f = new __zwNativeFunction('event', 'with(document) { with(this) { ' + code + ' } }');
             // s90：求值换基（同 _zwCallHandlerDocBase——体内 import() 用当前文档基 URL）。
             try { _zwCallHandlerDocBase(f, node, _makeEvent(evType, { bubbles: true })); } catch (_ei) {}
+            return true; // 刀k558：已直执——调用方给 dispatch 事件打章
           } catch (_ec) {}
         }
+        return false;
       };
-      _r155Inl('oninput', 'input');
-      node.dispatchEvent(_makeEvent('input', { bubbles: true }));
-      _r155Inl('onchange', 'change');
-      node.dispatchEvent(_makeEvent('change', { bubbles: true }));
+      // 刀k558：_r155Inl 返回「已直执」→ 紧随的 dispatch 事件打 `__zwK558InlDone`
+      // 章（fireStation s186/R519 臂章门跳过）。旧无章形：R155 直执 + 派发站
+      // `node['on'+t]` 经刀115 getter 内容属性回落再编译执行＝嵌套 plain 父形态
+      // oninput/onchange 双执行（WPT Event-dispatch-single-activation-behavior 33F
+      // 「expected 1, got 2」根因；平铺 proxy 父形态刀115 ownerDocument 门 miss 恰
+      // 单发）。章只打在点击链产出的两事件对象上，页面手派同型事件照常触发。
+      // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-content-attributes
+      var _r155InEv = _makeEvent('input', { bubbles: true });
+      if (_r155Inl('oninput', 'input')) {
+        try { _r155InEv.__zwK558InlDone = true; } catch (_eK558mi) {}
+      }
+      node.dispatchEvent(_r155InEv);
+      var _r155ChEv = _makeEvent('change', { bubbles: true });
+      if (_r155Inl('onchange', 'change')) {
+        try { _r155ChEv.__zwK558InlDone = true; } catch (_eK558mc) {}
+      }
+      node.dispatchEvent(_r155ChEv);
     }
     // 宿主 form 的 submit / reset（INPUT[submit/image/reset] + BUTTON[submit/reset]——
     // spec 激活 = 「form owner 的提交/复位」；detached 树按最近 form 祖先近似）。
@@ -40871,7 +40889,14 @@
         // dispatched"：onclick 属性处理器旧在 dispatchEvent 不激活）。AT_TARGET
         // bubble pass 补激活（captureOnly!==true 每次派发恰一次；注册 listener
         // 之后——属性赋值序近似，语料无同型竞争 listener）。任意 on<type> 通用。
-        if (captureOnly !== true) {
+        // 刀k558：`__zwK558InlDone` 章门——_zwMElClick R152/R155 已直执本型 inline
+        // handler 的 click/input/change 派发（章打在同事件对象上），派发站不再经
+        // 刀115 getter 内容属性回落／R519 属性编译重执行（嵌套 plain 父形态双执行
+        // 消除）。帧工厂元素 dispatchEvent 是 generic ET 臂（无本站章门消费面），
+        // 直执面不重复。章只在点击链产出的三事件对象上，页面手派同型事件照常触发
+        // inline handler（spec：内容属性 handler＝派发时按 listener 语义激活）。
+        // https://html.spec.whatwg.org/multipage/webappapis.html#event-handler-content-attributes
+        if (captureOnly !== true && !(ev && ev.__zwK558InlDone === true)) {
           var _h186 = node['on' + t];
           if (typeof _h186 === 'function') {
             try {
