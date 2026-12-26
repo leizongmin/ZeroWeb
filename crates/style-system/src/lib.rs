@@ -1319,8 +1319,8 @@ impl StyleSystem {
                         .collect();
                     let _ = writeln!(
                         f,
-                        "[style-dfs-bhits] b_ids={} b_classes={} b_tagged={} b_hinted={} b_univ_hinted={} b_univ_attr={} b_universal={} b_other={}",
-                        bh[1], bh[2], bh[3], bh[4], bh[5], bh[6], bh[7], bh[0]
+                        "[style-dfs-bhits] b_ids={} b_classes={} b_tagged={} b_hinted={} b_univ_hinted={} b_univ_attr={} b_universal={} b_other={} b_univ_always={} b_univ_dir={} b_pc_first={} b_pc_last={} b_hint_attr={}",
+                        bh[1], bh[2], bh[3], bh[4], bh[5], bh[6], bh[7], bh[0], bh[8], bh[9], bh[10], bh[11], bh[12]
                     );
                     if let Ok(m) = DFS_DIAG_UH_CENSUS.lock() {
                         let mut rows: Vec<_> = m.iter().collect();
