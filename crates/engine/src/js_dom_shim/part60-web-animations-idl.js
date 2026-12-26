@@ -1170,9 +1170,13 @@
       return String(v == null ? '' : v).trim();
     } catch (_eTrigInl) { return ''; }
   }
-  function _zwCssTrigRuleMatchEl(el, selText) {
+  function _zwCssTrigRuleMatchEl(el, selText, allowPseudo) {
     if (!el || typeof el.matches !== 'function' || !selText) return false;
     try { if (el.matches(selText)) return true; } catch (_eTrigMt0) {}
+    // timeline-scope 的伪元素声明只作用于伪元素自身（css-scroll-animations-1
+    // §timeline-scope）：宿主元素/兄弟查询不得把 `.host::before` 的 scope 当成
+    // 宿主 scope（timeline-scope-on-pseudo）。
+    if (allowPseudo === false) return false;
     // pseudo-element / pseudo-like part rule（::after、input::file-selector-button、
     // ::part() 等）：element.matches 不接受伪元素选择器，按 originating element
     // 的 base selector 匹配（scroll-timeline 声明附着在宿主元素源上）。
@@ -1187,7 +1191,7 @@
     } catch (_eTrigMt2) {}
     return false;
   }
-  function _zwCssTrigRuleDecl(el, prop) {
+  function _zwCssTrigRuleDecl(el, prop, allowPseudo) {
     var out = '';
     try {
       var sheets = globalThis.document && globalThis.document.styleSheets || [];
@@ -1197,7 +1201,7 @@
         for (var ri = 0; ri < rules.length; ri++) {
           var ru = rules[ri];
           if (!ru || !ru.selectorText || !ru.style) continue;
-          var hit = _zwCssTrigRuleMatchEl(el, ru.selectorText);
+          var hit = _zwCssTrigRuleMatchEl(el, ru.selectorText, allowPseudo);
           if (!hit) continue;
           var v = ru.style.getPropertyValue ? ru.style.getPropertyValue(prop) : '';
           if (!v) {
@@ -1233,7 +1237,9 @@
   function _zwCssTrigScopeDecl(el) {
     var v = _zwCssTrigComputedDecl(el, 'timeline-scope');
     if (v && v !== 'none') return v;
-    return _zwCssTrigDecl(el, 'timeline-scope') || '';
+    var inl = _zwCssTrigInlineDecl(el, 'timeline-scope');
+    if (inl) return inl;
+    return _zwCssTrigRuleDecl(el, 'timeline-scope', false) || '';
   }
   function _zwCssTrigNamesFromText(v) {
     var out = [];
