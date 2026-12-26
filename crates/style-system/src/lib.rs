@@ -9827,8 +9827,8 @@ pub(crate) static DFS_DIAG_SRC_HINTED: std::sync::atomic::AtomicU64 = std::sync:
 pub(crate) static DFS_DIAG_SRC_UNIV_HINTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// per-bucket 命中普查（impl-010 RFC：桶 × 命中 → 压缩收益排序）。下标 =
 /// matcher B_* 桶常量（0=其他/root_only）。
-pub(crate) static DFS_DIAG_BHITS: [std::sync::atomic::AtomicU64; 8] =
-    [const { std::sync::atomic::AtomicU64::new(0) }; 8];
+pub(crate) static DFS_DIAG_BHITS: [std::sync::atomic::AtomicU64; 16] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 16];
 
 pub(crate) static DFS_DIAG_SRC_UNIV_ATTR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
