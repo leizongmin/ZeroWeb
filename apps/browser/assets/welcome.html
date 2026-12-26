@@ -80,17 +80,17 @@ body {
   margin-bottom: 8px;
 }
 
-/* Chrome NTP 快捷方式磁贴：卡片网格（flex wrap，3 列桌面 / 2 列移动）。 */
+/* Chrome NTP 快捷方式磁贴：2 列等宽网格（引擎 grid 实测支持良好，
+   根治 flex wrap 首行单卡微差；2026-12-26 probe 验证）。 */
 .links {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
 }
 
 .link-tile {
   display: block;
   box-sizing: border-box;
-  width: 152px;
   min-height: 68px;
   padding: 14px 14px 12px;
   border-radius: 12px;
