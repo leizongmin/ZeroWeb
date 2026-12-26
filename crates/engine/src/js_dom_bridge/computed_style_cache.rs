@@ -4040,9 +4040,17 @@ fn _hv_apply_drain_slice(
     if slice.is_empty() {
         return Some(());
     }
-    let plan = collect_handle_view_changes(doc, slice, nodes, sheets)?;
+    // 刀 9c 归因：apply 失败位点二分（sync_none_6_q/8_q 的真实原因）——collect 的
+    // 选择器 miss（视图 doc 无该身份）vs finalize 的收口失败
+    let Some(plan) = collect_handle_view_changes(doc, slice, nodes, sheets) else {
+        crate::rect_bridge::rect_timing::count("ens_full/apply_collect_none");
+        return None;
+    };
     super::apply_dom_mutations_view(doc, slice, nodes, None);
-    let (changed, removed) = finalize_handle_view_changes(doc, nodes, sheets, plan)?;
+    let Some((changed, removed)) = finalize_handle_view_changes(doc, nodes, sheets, plan) else {
+        crate::rect_bridge::rect_timing::count("ens_full/apply_finalize_none");
+        return None;
+    };
     changed_acc.extend(changed);
     removed_acc.extend(removed);
     Some(())
