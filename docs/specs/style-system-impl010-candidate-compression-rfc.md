@@ -334,3 +334,27 @@ env 组合实测（4299/1867 窗）：`apply_collect_none` ×1 与 `collect_none
 **loadMs 剩余主项**（下轮优先级）：
 1. **memo 键接入 build_subtree**（蓝图 592400b74 核心增量）：子树哈希缓存已就绪且增量维护已验证（incr 0.16-0.53ms），消费面 = build_subtree 管线查询 memo 键（子树哈希 + css_epoch + img_fp + env_fp + viewport）→ 命中跳过 per-node 管线重跑。**前置确认：同实例 full 级联占多数（diff 臂已使子树哈希在同实例 full 后保持新鲜）→ memo 命中率可观**。
 2. build_subtree 2467 行管线的 memo 化改造（多日专项）。
+## ZW_INCREMENTAL_LAYOUT 默认启用评估：A/B 多窗中位数（2026-12-27）
+
+**前置**：parity 收口三波（9n 四终末 pass+grid 表 / 9q sizing 16 pass 套件+authority+merge 重跑 / 9o L1 text_fp 修复+set_style 接线）——incremental_parity_experiment **2/2 绿**、subtree_hash **5/5 绿**、layout-engine 失败清单提取/镜像前后逐项一致（19 项预存红不变）。
+
+**协议**：ABAB 交错 ×5（控制时间漂移）；tarpit 剔除（loadMs>15s 或 elements<100）；中位数比较。
+
+**结果**（10 窗全有效，零剔除）：
+
+| 指标 | INCR（ZW_INCREMENTAL_LAYOUT=1） | BASE（全量臂） |
+|------|------|------|
+| 中位数 loadMs | **5488ms** | **5505ms** |
+| 均值 loadMs | 5544ms | 5666ms |
+| elements | 1227/1881/1179/1181/1845 | 1068/1190/1179/1315/1816 |
+
+**中位数差 -0.3%**（噪声带内，样本 std ~400ms）——增量臂 parity 收口后**正确（elements 同带）且性能中性**。
+
+**中性原因（三段分解）**：
+1. bridge 路径仅 ~10/24 次 compute/窗走增量（渲染管线 compute 仍走全量臂）；
+2. structural full-recalc 12/21（feed 风暴）——mark_dirty 无法表达树形变化 → 全量重算；
+3. sizing 套件在增量臂每次 compute 都重跑（sizing_targets 为 style 位标，值写代际同样 fire）——增量代际成本从 0.5ms 升至 ~5-10ms，抵消部分收益。
+
+**决策**：**默认启用推迟**——当前形态正确性已达（elements 同带 + parity 测试绿）但性能中性，生产默认切换的条件 = structural taffy 增量树变异（④）落地使 structural full-recalc 12→0，或渲染管线接入增量臂使增量覆盖 ~24/24。此前维持 env 门控（实验继续可复现）。
+
+**下轮序**：④structural taffy 增量树变异（add/remove 节点，feed 风暴 12 fulls/窗 → 0，预期释放 ~600ms/窗 full-recalc + 使 bridge 全部 10 次走快路径）→ 届时 A/B 复测预期显著正值 → 默认启用决策重开。
