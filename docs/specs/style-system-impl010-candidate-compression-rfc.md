@@ -276,3 +276,27 @@ env 组合实测（4299/1867 窗）：`apply_collect_none` ×1 与 `collect_none
 3. **管线 memo 化**（传递闭包审计 v2 前置 = helper 传递闭包展开）：多日。
 
 **下轮开局**：mutation 目标级身份映射（战役 1 先行项，1-2 天有界）——collect 8 个 selmiss 位点的基线 parse 同址寻址回退（刀 9e 的 selmiss_droppable 位点转换模式直接复用）。
+
+## ComputedStyle Hash 基建 + 子树哈希真页成本定谳（2026-12-26 深夜 II）
+
+**基建落地**：rustc 1.99 移除 `impl Hash for f32/f64/HashMap`（NaN/-0.0 与迭代序违反 Hash 契约的实现被工具链剔除）——ComputedStyle 全字段指纹的廉价通道需自建：
+
+- ~160 个 css-parser/style-system 值类型补齐 Hash：非浮点类型 derive；浮点载荷类型（TransformFunction 24 变体/ColorValue/FontStyleValue 等）Debug 串哈希；**LengthValue（49 字段引用的热类型）手写 tag + f64::to_bits**（~20-40ns/值）；HashMap 字段排序键内容哈希（与 PartialEq 内容相等语义一致，插入序无关）。
+- ComputedStyle 自身含 12 处裸浮点字段——derive 不可行，**手写 384 字段逐槽哈希**（浮点槽 to_bits、3 个 map 字段排序键、6 个字段 Debug 串兜底）。新增字段须同步 impl（漏项 = 指纹漏检，L-c 对账兜底前勿接 memo 化）。
+- layout-engine 新增 `subtree_hash` 模块：后序 O(n) 递归子树哈希（结构/属性/文本/ComputedStyle 全字段/子哈希序列）+ StyleHasher（FNV-1a Hasher）+ 3 单测（确定性/文本传播/空文档）。
+
+**真页成本定谳**（ZW_SUBTREE_HASH_PROBE 直写文件，bilibili 装载窗）：
+
+| 指标 | 实测 |
+|---|---|
+| styles 节点数 | 1463-2184 |
+| 全页哈希成本 | **40-100ms/代**（首代小页 5.29ms） |
+| 每节点成本 | ~26-48µs（远超 ~1µs 目标） |
+
+**判定**：全页每代重哈希 **净负确凿**（40-100ms ≥ 布局重建 15-19ms）——memo 键**必须走增量维护路径**（级联 changed set 定位改节点 → 仅改节点 + 祖先链重哈希 ~1.5-3.5ms/代 量级，祖先链用「own hash 缓存 + 子哈希序列 FNV」把重算成本压到 ~1µs/祖先）。此项测量把 RFC v2 的「递归子树哈希」分量从估算变为实测约束：**禁止全页重哈希，增量维护为唯一可行形态**。
+
+**Debug 兜底字段的成本占比**：6 个 Debug 串兜底字段（vertical_align/timing_function×2/animation vec×3）约 6-12µs/节点（~25-40%）——增量路径下仅改节点付此成本可容忍；若后续成为热点，可手写 tag+bits 收敛。
+
+**验收**：matcher 399/2 基线 ✓、全量 lib 4874/131 零漂移 ✓（附带修复刀 9e 漏改的 collect 测试调用点——lib 编译不含 tests 的盲区，后续提交含签名变更时须跑 `cargo check --tests`）、真页 5175-6311/1168-1184 健康 ✓。
+
+**下轮**：级联 changed set → subtree_hash 增量维护接线（own-hash/子树-hash 双层缓存），memo 键接入 build_subtree。
