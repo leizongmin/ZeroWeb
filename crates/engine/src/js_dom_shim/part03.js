@@ -31625,6 +31625,13 @@
               _zwCssAnimArmPhase(slot, nSt);
               this._timeline = v;
               slot.noTl = (v == null);
+              if (v == null) {
+                // web-animations-1 §setting-timeline：timeline=null 立即进入
+                // idle，无 pending play 任务；清 ready-pending/初始 pending 标志。
+                slot._zwReadyPending = false;
+                this._pending = false;
+                try { _zwAnimResolveReady(this); } catch (_eTlNullRdy) {}
+              }
               _zwCssAnimQueueTransition(slot);
             },
             configurable: true,

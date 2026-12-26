@@ -150,7 +150,29 @@
       }
       var state = _zwDrv.states ? _zwDrv.states.get(elt) : (elt.__zwDrvSt || null);
       if (state && elt) { try { elt.__zwDrvSt = state; } catch (_eDrvStSync) {} }
-      if (_drvPending && state) return;
+      if (_drvPending && state) {
+        // 帧快照冻结仅适用于 driver 自写 inline animation-* 仍完整在场时；
+        // 作者 style='' / style.animationPlayState 等在帧内重写 inline 覆盖时
+        // 旧冻结值已失效（会被清空或优先级变化），立即按新样式重算而非提前返回。
+        var _ownedIntact = true;
+        if (state.owned) {
+          try {
+            if (state.lastDelayStr != null
+                && _zwDrvReadInline(elt, 'animation-delay') !== state.lastDelayStr) _ownedIntact = false;
+            if (state.lastPlayStr != null
+                && (_zwDrvReadInline(elt, 'animation-play-state') !== state.lastPlayStr
+                    || _zwDrvReadInlinePri(elt, 'animation-play-state') !== (state.lastPlayPri || 'important'))) {
+              _ownedIntact = false;
+            }
+            if (state.durOwned && state.lastDurStr != null
+                && _zwDrvReadInline(elt, 'animation-duration') !== state.lastDurStr) _ownedIntact = false;
+            if (state.fillOwned && state.lastFillStr != null
+                && _zwDrvReadInline(elt, 'animation-fill-mode') !== state.lastFillStr) _ownedIntact = false;
+          } catch (_eDrvIntChk) {}
+        }
+        if (_ownedIntact) return;
+        _drvPending = false;
+      }
       if (!hasNonAuto) {
         if (state && state.activePrev) {
           // scroll/view/none timeline -> document timeline：保留旧时间线的当前
