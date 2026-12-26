@@ -30502,6 +30502,7 @@
   }
   function _zwCssAnimKeyframesRule(name) {
     var low = String(name).toLowerCase();
+    var cssMatch = null;
     var sheets = _zwCssAnimRuleSheets();
     if (sheets && sheets.length) {
       for (var si = 0; si < sheets.length; si++) {
@@ -30513,10 +30514,13 @@
           var isKf = (typeof globalThis.CSSKeyframesRule === 'function')
             ? (r instanceof globalThis.CSSKeyframesRule)
             : (r && r.name != null && r.cssRules != null && r.selectorText === undefined);
-          if (isKf && r.name != null && String(r.name).toLowerCase() === low) return r;
+          if (isKf && r.name != null && String(r.name).toLowerCase() === low) { cssMatch = r; break; }
         }
+        if (cssMatch) break;
       }
     }
+    // CSSOM KeyframesRule 解析会丢弃命名范围选择器（cover 100% / entry 0% 等）；
+    // 检测原始 <style> 文本中存在命名选择器时优先使用文本解析结果。
     try {
       var styles = globalThis.document && globalThis.document.querySelectorAll
         ? globalThis.document.querySelectorAll('style') : null;
@@ -30525,11 +30529,19 @@
           var txtS = String(styles[stI] && styles[stI].textContent || '');
           if (txtS.indexOf('@keyframes') < 0) continue;
           var kf = _zwCssAnimKeyframesFromStyleText(txtS, low);
-          if (kf) return kf;
+          if (kf) {
+            for (var kfi = 0; kf.cssRules && kfi < kf.cssRules.length; kfi++) {
+              var kt = String(kf.cssRules[kfi] && kf.cssRules[kfi].keyText || '');
+              if (/(?:^|,)\s*(?:cover|contain|entry|exit|entry-crossing|exit-crossing|scroll)\s+-?(?:\d|\.)/i.test(kt)) {
+                return kf;
+              }
+            }
+            if (!cssMatch) cssMatch = kf;
+          }
         }
       }
     } catch (_eKfText) {}
-    return null;
+    return cssMatch;
   }
   // keyText → offset 数组（from→0 / to→1 / N%→N/100；非法选择器跳过——
   // css-animations-1 §keyframe-selectors）。
@@ -30540,9 +30552,14 @@
       var t = parts[i].replace(/^\s+|\s+$/g, '').toLowerCase();
       if (t === 'from') offs.push(0);
       else if (t === 'to') offs.push(1);
-      else if (/%$/.test(t)) {
-        var n = parseFloat(t);
-        if (!isNaN(n)) offs.push(n / 100);
+      else {
+        var rm = /^(cover|contain|entry|exit|entry-crossing|exit-crossing|scroll)\s+(-?(?:\d+(?:\.\d+)?|\.\d+))%\s*$/.exec(t);
+        if (rm) {
+          offs.push({ rangeName: rm[1], percent: Number(rm[2]) });
+        } else if (/%$/.test(t)) {
+          var n = parseFloat(t);
+          if (!isNaN(n)) offs.push(n / 100);
+        }
       }
     }
     return offs;
@@ -30585,8 +30602,11 @@
   function _zwCssAnimFramesFor(name, elemEasing, gcsUnderlying, gcsVar) {
     var rule = _zwCssAnimKeyframesRule(name);
     if (!rule) return null;
-    // ① 逐规则条目展开（rule 序）。
+    // ① 逐规则条目展开（rule 序）。命名范围 keyframe 偏移（cover 0%/entry 100% 等）
+    // 进入 timeline 帧组，普通数字偏移走既有数值 tier 路径。
     var entries = [];
+    var tlRaw = [];
+    var hasTimeline = false;
     var krs = rule.cssRules;
     for (var ki = 0; krs && ki < krs.length; ki++) {
       var kr = krs[ki];
@@ -30613,7 +30633,18 @@
       }
       if (!animatable.length) continue; // 仅 timing/composition/非可动画 → 跳过
       for (var oi = 0; oi < offs.length; oi++) {
-        entries.push({ off: offs[oi], eas: easRaw, comp: compRaw, decls: animatable });
+        if (typeof offs[oi] === 'number') {
+          entries.push({ off: offs[oi], eas: easRaw, comp: compRaw, decls: animatable });
+        } else {
+          hasTimeline = true;
+          tlRaw.push({
+            rangeName: offs[oi].rangeName,
+            percent: offs[oi].percent,
+            eas: easRaw,
+            comp: compRaw,
+            decls: animatable
+          });
+        }
       }
     }
     // ② offset 分层 + (easing 等价类, composite) 分组合并（组内后声明覆盖）。
@@ -30689,11 +30720,15 @@
       mkFrame(off, elemEasing || 'ease', 'replace', canonProps(props));
     };
     // 全部 offset（显式层 + 缺位端点隐式层）升序发射——隐式帧按 offset 归位
-    //（anim-omit-from-to：[0 replace][0.5 auto][1 replace] 序）。
+    //（anim-omit-from-to：[0 replace][0.5 auto][1 replace] 序）。时间线命名偏移
+    // 存在时隐式端点推迟到 getKeyframes materialize（依赖时间线解析 computedOffset）。
+    var deferImplicit = hasTimeline && tlRaw.length > 0;
     var allOffs = tierOrder.slice();
     var implicitOffs = {};
-    if (tiers[0] == null) { implicitOffs[0] = true; allOffs.push(0); }
-    if (tiers[1] == null) { implicitOffs[1] = true; allOffs.push(1); }
+    if (!deferImplicit) {
+      if (tiers[0] == null) { implicitOffs[0] = true; allOffs.push(0); }
+      if (tiers[1] == null) { implicitOffs[1] = true; allOffs.push(1); }
+    }
     allOffs.sort(function (a, b) { return a - b; });
     for (var ti2 = 0; ti2 < allOffs.length; ti2++) {
       var off2 = allOffs[ti2];
@@ -30709,7 +30744,227 @@
         mkFrame(off2, g.eas !== '' ? g.eas : (elemEasing || 'ease'), g.comp, canonProps(props2));
       }
     }
+    if (deferImplicit) {
+      var tlGroups = [];
+      var tlMap = {};
+      for (var tri = 0; tri < tlRaw.length; tri++) {
+        var tr = tlRaw[tri];
+        var trEas = tr.eas !== '' ? _zwCssAnimCanonicalEasing(tr.eas) : '';
+        var trComp = tr.comp !== '' ? String(tr.comp).replace(/^\s+|\s+$/g, '') : 'auto';
+        var trKey = tr.rangeName + '\u0000' + tr.percent + '\u0000' + trEas + '\u0000' + trComp;
+        var grp = tlMap[trKey];
+        if (grp) {
+          for (var tri2 = 0; tri2 < tr.decls.length; tri2++) grp.props[tr.decls[tri2].p] = tr.decls[tri2].v;
+          var oldIdx = tlGroups.indexOf(grp);
+          if (oldIdx >= 0) tlGroups.splice(oldIdx, 1);
+          tlGroups.push(grp);
+        } else {
+          grp = { rangeName: tr.rangeName, percent: tr.percent, eas: trEas, comp: trComp, props: {} };
+          for (var tri3 = 0; tri3 < tr.decls.length; tri3++) grp.props[tr.decls[tri3].p] = tr.decls[tri3].v;
+          tlMap[trKey] = grp;
+          tlGroups.push(grp);
+        }
+      }
+      var tlCanon = [];
+      for (var tci = 0; tci < tlGroups.length; tci++) {
+        var tg = tlGroups[tci];
+        tlCanon.push({
+          rangeName: tg.rangeName,
+          percent: tg.percent,
+          easing: tg.eas !== '' ? tg.eas : (elemEasing || 'ease'),
+          composite: tg.comp,
+          props: canonProps(tg.props)
+        });
+      }
+      var meta = {
+        numericExplicit: frames,
+        hasTier0: tiers[0] != null,
+        hasTier1: tiers[1] != null,
+        timeline: tlCanon,
+        elemEasing: elemEasing || 'ease',
+        underlying: function (prop) { try { return gcsUnderlying(prop); } catch (_eUn) { return ''; } },
+        canonProps: canonProps
+      };
+      try {
+        Object.defineProperty(frames, '_zwCssKfMeta', { value: meta, writable: true, configurable: true, enumerable: false });
+      } catch (_eKfMeta) {}
+    }
     return frames;
+  }
+  function _zwCssAnimCamelToKebab(k) {
+    if (String(k).slice(0, 2) === '--') return String(k);
+    return String(k).replace(/[A-Z]/g, function (m) { return '-' + m.toLowerCase(); });
+  }
+  // 时间线命名偏移 keyframe 的 getKeyframes materialize：computedOffset 按当前
+  // 动画时间线/range 动态解析（document timeline/未解析 view timeline → null），
+  // 隐式端点帧按已解析偏移的边界缺失逐属性合成，时间线帧按 computedOffset 排序。
+  function _zwCssAnimMaterializeKf(anim, slot, meta) {
+    // 同步当前 CSS animation-timeline（类切换后 getKeyframes 直接调用无 getAnimations 刷新）
+    try {
+      if (slot && !slot._zwTlOverrideSet && slot._gcs) {
+        var _atAll = String(slot._gcs('animation-timeline') || '');
+        var _atParts = _zwCssSplitList(_atAll);
+        var _atNow = (_atParts.length ? _atParts[(slot.idx || 0) % _atParts.length] : 'auto').trim() || 'auto';
+        if (_atNow !== slot._zwAtSpec) {
+          var _rtlNow = undefined;
+          if (_atNow !== 'auto' && typeof globalThis.__zwCssAnimTimelineFor === 'function') {
+            try { _rtlNow = globalThis.__zwCssAnimTimelineFor(slot.target, _atNow, slot.idx || 0); } catch (_eMatAt) { _rtlNow = undefined; }
+          }
+          if (_rtlNow === undefined) _rtlNow = _zwGetDocumentTimeline();
+          slot._zwAtSpec = _atNow;
+          slot._zwAtObj = _rtlNow;
+          anim._timeline = _rtlNow;
+          slot.noTl = (_rtlNow === null);
+        }
+      }
+    } catch (_eMatAtSync) {}
+    var G = globalThis.__zwScrollKfGeom;
+    try { if (anim && anim._zwSyncCssRanges) anim._zwSyncCssRanges(); } catch (_eMatSync) {}
+    var tl = null;
+    try { tl = anim && anim.timeline; } catch (_eMatTl) { tl = anim && anim._timeline; }
+    var isScroll = !!(tl && typeof globalThis.ScrollTimeline === 'function' && tl instanceof globalThis.ScrollTimeline);
+    var isView = !!(isScroll && typeof globalThis.ViewTimeline === 'function' && tl instanceof globalThis.ViewTimeline);
+    var rg = null;
+    if (isScroll && G && anim) {
+      try { rg = G.animRange(anim); } catch (_eMatRg) { rg = null; }
+    }
+    function resolveTlOffset(rangeName, percent) {
+      if (!isScroll || !G || !rg) return null;
+      if (!isFinite(rg.span) || Math.abs(rg.span) < 1e-9) return NaN;
+      if (isView) {
+        var lay = null;
+        try { lay = G.viewLayout(tl); } catch (_eMatLay) { lay = null; }
+        if (!lay) return null;
+        try { if (tl.currentTime == null) return null; } catch (_eMatCt) { return null; }
+        var cover = lay.endOffset - lay.startOffset;
+        if (!(cover > 0)) return null;
+        var base = null;
+        try { base = G.basePx(lay, rangeName); } catch (_eMatBase) { base = null; }
+        if (!base) return null;
+        var pos = base[0] + (percent / 100) * (base[1] - base[0]);
+        var offPct = ((pos - lay.startOffset) / cover) * 100;
+        return (offPct - rg.start) / rg.span;
+      }
+      if (rangeName !== 'cover' && rangeName !== 'scroll' && rangeName !== 'normal') return null;
+      return (percent - rg.start) / rg.span;
+    }
+    function pctObj(v) {
+      try { if (globalThis.CSS && typeof globalThis.CSS.percent === 'function') return globalThis.CSS.percent(v); } catch (_eMatPct) {}
+      return { value: v, unit: 'percent' };
+    }
+    var tlFrames = [];
+    var tlSrc = (meta && meta.timeline) || [];
+    if (meta && !meta._lastResolved) meta._lastResolved = {};
+    for (var ti = 0; ti < tlSrc.length; ti++) {
+      var tg = tlSrc[ti];
+      var compOff = resolveTlOffset(tg.rangeName, tg.percent);
+      var _offKey = tg.rangeName + '\u0000' + tg.percent;
+      if (compOff != null && isFinite(compOff) && meta && meta._lastResolved) meta._lastResolved[_offKey] = compOff;
+      var _boundOff = compOff;
+      if (_boundOff == null && isScroll && meta && meta._lastResolved && meta._lastResolved[_offKey] != null) {
+        _boundOff = meta._lastResolved[_offKey];
+      }
+      var propsCamel = {};
+      for (var pk in tg.props) {
+        if (Object.prototype.hasOwnProperty.call(tg.props, pk)) propsCamel[_zwCssAnimCamel(pk)] = tg.props[pk];
+      }
+      tlFrames.push({
+        _tg: tg,
+        computedOffset: compOff,
+        _boundaryOffset: _boundOff,
+        offset: { rangeName: tg.rangeName, offset: pctObj(tg.percent) },
+        propsCamel: propsCamel
+      });
+    }
+    var propOffsets = {};
+    function noteProps(frameProps, off) {
+      if (off == null || !isFinite(off)) return;
+      for (var k in frameProps) {
+        if (!Object.prototype.hasOwnProperty.call(frameProps, k)) continue;
+        if (k === 'offset' || k === 'computedOffset' || k === 'easing' || k === 'composite') continue;
+        var pkb = _zwCssAnimCamelToKebab(k);
+        if (!propOffsets[pkb]) propOffsets[pkb] = [];
+        propOffsets[pkb].push(Number(off));
+      }
+    }
+    var numeric = [];
+    var numSrc = (meta && meta.numericExplicit) || [];
+    for (var ni = 0; ni < numSrc.length; ni++) {
+      numeric.push(numSrc[ni]);
+      noteProps(numSrc[ni], numSrc[ni].computedOffset);
+    }
+    for (var tfi = 0; tfi < tlFrames.length; tfi++) {
+      var _bo = tlFrames[tfi]._boundaryOffset;
+      if (_bo == null) _bo = tlFrames[tfi].computedOffset;
+      noteProps(tlFrames[tfi].propsCamel, _bo);
+    }
+    var covered0 = !!(meta && meta.hasTier0);
+    var covered1 = !!(meta && meta.hasTier1);
+    for (var tfi2 = 0; tfi2 < tlFrames.length; tfi2++) {
+      var co = tlFrames[tfi2]._boundaryOffset;
+      if (co == null) co = tlFrames[tfi2].computedOffset;
+      if (co != null && isFinite(co)) {
+        if (Math.abs(co) <= 1e-6) covered0 = true;
+        if (Math.abs(co - 1) <= 1e-6) covered1 = true;
+      }
+    }
+    function makeImplicit(off, boundary) {
+      var props = {};
+      for (var pkb in propOffsets) {
+        if (!Object.prototype.hasOwnProperty.call(propOffsets, pkb)) continue;
+        var offs = propOffsets[pkb];
+        var need = false;
+        for (var oi = 0; oi < offs.length; oi++) {
+          if (boundary === 0) {
+            if (offs[oi] <= 1e-6) { need = false; break; }
+            need = true;
+          } else {
+            if (offs[oi] >= 1 - 1e-6) { need = false; break; }
+            need = true;
+          }
+        }
+        if (need) {
+          var val = (meta && meta.underlying) ? meta.underlying(pkb) : '';
+          if (val !== '') props[pkb] = val;
+        }
+      }
+      if (!Object.keys(props).length) return null;
+      var canon = (meta && meta.canonProps) ? meta.canonProps(props) : props;
+      var f = { offset: off, computedOffset: off, easing: (meta && meta.elemEasing) || 'ease', composite: 'replace' };
+      for (var ck in canon) {
+        if (Object.prototype.hasOwnProperty.call(canon, ck)) f[_zwCssAnimCamel(ck)] = canon[ck];
+      }
+      return f;
+    }
+    if (!covered0) { var imp0 = makeImplicit(0, 0); if (imp0) numeric.push(imp0); }
+    if (!covered1) { var imp1 = makeImplicit(1, 1); if (imp1) numeric.push(imp1); }
+    numeric.sort(function (a, b) { return Number(a.computedOffset) - Number(b.computedOffset); });
+    var out = [];
+    for (var ni2 = 0; ni2 < numeric.length; ni2++) {
+      var nfO = numeric[ni2];
+      var copy = { offset: nfO.offset, computedOffset: nfO.computedOffset, easing: nfO.easing, composite: nfO.composite };
+      for (var nk in nfO) {
+        if (!Object.prototype.hasOwnProperty.call(nfO, nk)) continue;
+        if (nk === 'offset' || nk === 'computedOffset' || nk === 'easing' || nk === 'composite') continue;
+        copy[nk] = nfO[nk];
+      }
+      out.push(copy);
+    }
+    var allResolved = true;
+    for (var tfi3 = 0; tfi3 < tlFrames.length; tfi3++) {
+      if (tlFrames[tfi3].computedOffset == null) { allResolved = false; break; }
+    }
+    var tlOrder = tlFrames.slice();
+    if (allResolved) tlOrder.sort(function (a, b) { return Number(a.computedOffset) - Number(b.computedOffset); });
+    for (var toi = 0; toi < tlOrder.length; toi++) {
+      var tfo = tlOrder[toi];
+      var tf = { offset: tfo.offset, computedOffset: tfo.computedOffset, easing: tfo._tg.easing, composite: tfo._tg.composite };
+      for (var tk in tfo.propsCamel) {
+        if (Object.prototype.hasOwnProperty.call(tfo.propsCamel, tk)) tf[tk] = tfo.propsCamel[tk];
+      }
+      out.push(tf);
+    }
+    return out;
   }
   // CSS animation 对象面主入口：返本元素（sel/handle 身份）当前 CSS 动画
   // Animation 对象数组。槽位注册表保身份；timing/frames 每调用刷新。
@@ -30992,6 +31247,13 @@
               if (_rGct) return _rGct;
             }
             return _zwBaseGctCss.call(this);
+          };
+          var _zwBaseGkCss = eff.getKeyframes;
+          eff.getKeyframes = function () {
+            if (this._keyframes && this._keyframes._zwCssKfMeta) {
+              return _zwCssAnimMaterializeKf(anim, slot, this._keyframes._zwCssKfMeta);
+            }
+            return _zwBaseGkCss.call(this);
           };
           // 刀76：槽位状态写回 + API 突变事件面（css-animations-2 §5.1——相位
           // 状态机 helpers 见 _zwCssAnim* 族；闭包只持 slot，timing 经 slot.t
