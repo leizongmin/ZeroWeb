@@ -225,6 +225,10 @@ val buildRustNative by tasks.registering(Exec::class) {
         require(linker.isFile) { "NDK API 29 clang wrapper 不存在：$linker" }
         val tripleEnv = triple.uppercase().replace('-', '_')
         environment("CARGO_TARGET_${tripleEnv}_LINKER", linker.absolutePath)
+        // 16KB 内存页对齐（Android 15+ 部分真机为 16KB page 设备，未对齐 .so
+        // 会被 ROM 拒绝加载/dlopen 失败——2026-12-26 荣耀 Android 17 实报）。
+        // build-std 的 std 链接同样收到该参数，无害。
+        environment("RUSTFLAGS", "-C link-arg=-Wl,-z,max-page-size=16384")
         // cc-rs 依赖（ring/freetype 等）的 C 编译器：cargo-ndk 原本代设的
         // CC/AR 环境变量改由本任务注入（同 API 29 wrapper）。
         environment("CC_$tripleEnv", linker.absolutePath)

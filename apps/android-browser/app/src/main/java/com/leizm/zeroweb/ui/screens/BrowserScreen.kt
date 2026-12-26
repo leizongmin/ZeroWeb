@@ -10,6 +10,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import com.leizm.zeroweb.NativeBridge
+import org.json.JSONObject
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -145,7 +147,13 @@ internal fun BrowserScreen(
                     page = BrowserPage.BROWSE
                 },
                 onHome = {
-                    onNewTab()
+                    // 设置页主页网址（settings.json home_url）优先；未配置回落
+                    // 新建标签（zero://newtab，与旧行为一致）
+                    val homeUrl = runCatching {
+                        org.json.JSONObject(NativeBridge.nativeGetSettingsJson())
+                            .optString("homeUrl", "")
+                    }.getOrDefault("")
+                    if (homeUrl.isNotEmpty()) onNavigate(homeUrl) else onNewTab()
                     page = BrowserPage.BROWSE
                 },
                 onOpenMenu = { showMenu = true },
