@@ -3840,6 +3840,37 @@ impl LayoutEngine {
                     child.x = content_w - child.x - child.width;
                 }
             }
+            // 刀 k38446（css-writing-modes-3 §2/§5 + css-flexbox-1 §5.1/§9.3）：行内轴
+            // 镜像——竖排根内翻译后 CSS column 族（taffy Row 族，cross = 物理竖直 =
+            // CSS 行内轴）的 cross 几何随行内基向：rtl（vrl/vlr）或 sideways-lr+ltr
+            // 行内基向自底向上，taffy 中性 Ltr 的 cross-start 恒物理顶，行内项对齐
+            // ＋wrap 线堆叠全落错侧（negative-overflow oracle：vrl/vlr rtl column 族
+            // 溢出顶侧真实可达、slr ltr 同向；原口径项锚顶/线向下堆 → 溢出落
+            // scroll origin 不可达侧）。镜像 y 到内容盒对称位（y' = content_h − y − h；
+            // 上方 RL 行序镜像同构，纯几何：线序镜像＝堆叠翻边、行内项位镜像＝对齐
+            // 侧翻边，wrap-reverse 语义随几何自洽）。margin 槽位不镜像（R5468 同律，
+            // 同上 RL 臂口径）；abspos/fixed 由 fix_vertical_mode_abs_pos 通道接管。
+            // 门：inline_up = rtl != sideways_lr（tree.rs R4443 同式谓词——slr 行内
+            // 基向反转，ltr 行内自底向上）；slr+rtl 行内自顶向下不翻（oracle slr-rtl
+            // column 臂）。上方 x 镜像（RL 行序，块轴）与本臂（行内轴）轴位正交，
+            // 双臂可同时作用。
+            if is_r6922_flex_root
+                && computed.is_some_and(|s| {
+                    matches!(s.direction, zero_style_system::DirectionValue::Rtl) != s.writing_mode_sideways_lr
+                })
+                && matches!(
+                    taffy.style(taffy_id).map(|s| s.flex_direction),
+                    Ok(taffy::style::FlexDirection::Row | taffy::style::FlexDirection::RowReverse)
+                )
+            {
+                let content_h = (height - border_top - border_bottom - padding_top - padding_bottom).max(0.0);
+                for child in &mut children_boxes {
+                    if child.is_absolute || child.is_fixed || !matches!(child.float, FloatValue::None) {
+                        continue;
+                    }
+                    child.y = content_h - child.y - child.height;
+                }
+            }
             // 刀 k38394（css-writing-modes-3 §7.1 + css-align-3 #content-distribution）：
             // own-vertical-rl grid 行序镜像——k38391 转置域（父 htb＋自身竖排＋grid
             // 容器＋非 R6922 zone）内 taffy 行轴（转置帧 Y 槽＝物理 X）按 LR 语义分

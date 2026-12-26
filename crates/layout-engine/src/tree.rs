@@ -5152,8 +5152,9 @@ fn build_subtree(
         // taffy 交叉翻边落错轴（RL row+rtl 双翻：taffy 已右锚、镜像再翻回 0，
         // 探针实证 taffy loc x=40→extract 0），LR row+rtl 则 taffy 交叉翻边把 css
         // 块轴交叉（rtl 不触及）错翻。方向语义全部由本映射（主轴翻边）＋输出侧
-        // RL 镜像（交叉翻边）表达，taffy 侧必须中性。column 族 rtl 翻**交叉**（行内）
-        // 轴的对齐侧无语料/pin 驱动，FIXME(R6922) 暂缺。
+        // RL 镜像（交叉翻边）表达，taffy 侧必须中性。column 族翻**交叉**（行内）
+        // 轴——rtl/slr 行内基向反转的对齐侧——k38446 起由输出侧行内镜像臂统一
+        // 表达（engine.rs extract_layout，negative-overflow oracle 驱动）。
         let rtl = matches!(computed.direction, zero_style_system::DirectionValue::Rtl);
         taffy_style.flex_direction = match computed.writing_mode {
             WritingModeValue::VerticalRl => match taffy_style.flex_direction {
@@ -5184,24 +5185,12 @@ fn build_subtree(
                 }
             }
         };
-        // R4443 slr column 族 flex 线堆叠随行内基向（css-flexbox-1 §9.3 线自
-        // cross-start 起）：slr+ltr 行内起点在物理底 → 线自底起，taffy Row 族
-        //（翻译后 CSS column 族，cross = 物理竖直）Wrap↔WrapReverse 换槽表达；
-        // slr+rtl 行内自顶起维持原口径（slr-rtl column 族 ref 同构实证）。
-        // vertical-lr+rtl 行内向上的线堆翻边无语料/pin 驱动，FIXME(R6922) 暂缺。
-        if computed.writing_mode_sideways_lr
-            && !rtl
-            && matches!(
-                taffy_style.flex_direction,
-                taffy::style::FlexDirection::Row | taffy::style::FlexDirection::RowReverse
-            )
-        {
-            taffy_style.flex_wrap = match taffy_style.flex_wrap {
-                taffy::style::FlexWrap::Wrap => taffy::style::FlexWrap::WrapReverse,
-                taffy::style::FlexWrap::WrapReverse => taffy::style::FlexWrap::Wrap,
-                other => other,
-            };
-        }
+        // k38446：slr column 族线堆叠／rtl（vlr）线堆翻边不再在 taffy 输入侧表达
+        //（原 R4443 Wrap↔WrapReverse 换槽只覆盖线堆、漏行内对齐侧，且 wrap-reverse
+        // 换槽连带翻行内项对齐与 CSS 语义不合）——翻译后 CSS column 族（taffy
+        // Row 族，cross = 物理竖直）的行内轴翻边统一由输出侧镜像臂表达（engine.rs
+        // extract_layout，`rtl != writing_mode_sideways_lr` 门，negative-overflow
+        // oracle 16 臂 + slr ref 驱动）。taffy 输入侧保持 neutral-Ltr 原口径。
         taffy_style.direction = taffy::style::Direction::Ltr;
         // R6922（css-align-3 §5.3）：justify-content 物理 left/right 随方向翻译
         // 重映射为 flex 相对——taffy 对 Left/Right 无物理分化（alignment.rs

@@ -135,7 +135,10 @@ pub struct HitTestCache {
 /// negative-overflow 全矩阵定谳）。flex 主轴反转翻转相应轴侧（row-reverse 翻 inline
 /// 轴、column-reverse 翻 block 轴；轴位随写向映射——vrl/vlr 的 inline=纵/block=横）。
 /// wrap-reverse 不翻（oracle 全 wrap-reverse 容器行堆叠向下、底/右溢出真实可达计入
-/// ——交叉轴反转不并入 scroll origin）。
+/// ——交叉轴反转不并入 scroll origin）。k38446：sideways-lr（归一 VerticalLr＋
+/// `writing_mode_sideways_lr` 旁路旗标，R1785）行内基向反转——ltr 行内自底向上、
+/// rtl 自顶向下（css-writing-modes-3 §5），inline-start 物理侧对调（oracle
+/// slr-ltr 行溢出顶侧可达 / slr-rtl 行溢出底侧不可达定谳）。
 fn scroll_origin_excludes_mask(style: &ComputedStyle) -> u8 {
     let vertical = !matches!(style.writing_mode, WritingModeValue::HorizontalTb);
     // 轴侧位掩码（bit0=top、bit1=right、bit2=bottom、bit3=left）。
@@ -151,8 +154,12 @@ fn scroll_origin_excludes_mask(style: &ComputedStyle) -> u8 {
     let inline_start = match (&style.direction, vertical) {
         (DirectionValue::Ltr, false) => 0b1000, // left
         (DirectionValue::Rtl, false) => 0b0010, // right
-        (DirectionValue::Ltr, true) => 0b0001,  // top
-        (DirectionValue::Rtl, true) => 0b0100,  // bottom
+        // sideways-lr 行内基向反转（css-writing-modes-3 §5）：ltr 自底起 →
+        // inline-start = 物理底；rtl 自顶起 → 物理顶。
+        (DirectionValue::Ltr, true) if style.writing_mode_sideways_lr => 0b0100, // bottom
+        (DirectionValue::Rtl, true) if style.writing_mode_sideways_lr => 0b0001, // top
+        (DirectionValue::Ltr, true) => 0b0001,                                   // top
+        (DirectionValue::Rtl, true) => 0b0100,                                   // bottom
     };
     let mut m = block_start | inline_start;
     match style.flex_direction {
@@ -1380,6 +1387,69 @@ mod tests {
         );
         assert_eq!(map[&node_id_to_u64(y_el)], (100.0, 200.0));
         assert!(!map.contains_key(&node_id_to_u64(body)));
+    }
+
+    /// k38446（css-writing-modes-3 §2/§5 × css-flexbox-1 §5/§9.3——Chromium oracle
+    /// negative-overflow-002/003/004）：竖排×direction 九臂真管线——vertical-rl/lr、
+    /// sideways-lr × {ltr,rtl} × {row,column} × {nowrap,wrap} 的 origin 掩码与
+    /// scrollable overflow 契约。行内基向自底向上（rtl ⊕ sideways-lr）时 column 族
+    /// cross 翻边（输出侧行内镜像臂）＋掩码 inline-start 对调。
+    #[test]
+    fn scroll_overflow_vertical_direction_matrix_k38446() {
+        let doc = zero_dom::parse_html(
+            r#"<body><div class="c1"><div class="item">1</div><div class="item">2</div><div class="item">3</div></div><div class="c1 c2"><div class="item">1</div><div class="item">2</div><div class="item">3</div></div><div class="c1 c3"><div class="item">1</div><div class="item">2</div><div class="item">3</div></div><div class="c1 c4"><div class="item">1</div><div class="item">2</div><div class="item">3</div></div><div class="c1 c5"><div class="item">1</div><div class="item">2</div><div class="item">3</div></div><div class="c1 c6"><div class="item">1</div><div class="item">2</div><div class="item">3</div></div><div class="c1 c7"><div class="item">1</div><div class="item">2</div><div class="item">3</div></div><div class="c1 c8"><div class="item">1</div><div class="item">2</div><div class="item">3</div></div><div class="c1 c9"><div class="item">1</div><div class="item">2</div><div class="item">3</div></div></body>"#,
+        );
+        let stylesheets = vec![Parser::parse_stylesheet(
+            r#".c1 { width: 100px; height: 100px; overflow: scroll; border: solid 3px; display: inline-flex; padding: 10px; gap: 10px; writing-mode: vertical-rl; }
+.c2 { direction: rtl; flex-direction: column; }
+.c3 { direction: rtl; flex-direction: column; flex-wrap: wrap; }
+.c4 { direction: rtl; flex-direction: row; }
+.c5 { writing-mode: sideways-lr; flex-direction: row; }
+.c6 { writing-mode: sideways-lr; flex-direction: column; }
+.c7 { writing-mode: sideways-lr; direction: rtl; flex-direction: row; }
+.c8 { writing-mode: sideways-lr; direction: rtl; flex-direction: column; }
+.c9 { writing-mode: vertical-lr; direction: rtl; flex-direction: column; }
+.item { min-width: 110px; min-height: 110px; }"#,
+        )];
+        let mut style_system = StyleSystem::new();
+        style_system.set_viewport(800.0, 600.0);
+        let styles = style_system.compute_styles(&doc, &stylesheets);
+        let mut layout_engine = LayoutEngine::new(800.0, 600.0);
+        let layout = layout_engine.compute(&doc, &styles);
+        let root = &layout.root;
+        // 前序 DFS（子代逆序入栈）＝DOM 序。
+        let mut stack: Vec<&LayoutBox> = vec![root];
+        let mut containers: Vec<&LayoutBox> = Vec::new();
+        while let Some(b) = stack.pop() {
+            if b.overflow_x == zero_layout_engine::OverflowClip::Scroll {
+                containers.push(b);
+            }
+            for c in b.children.iter().rev() {
+                stack.push(c);
+            }
+        }
+        let cache = HitTestCache::from_document(&doc, root, &styles);
+        let snap = crate::rect_bridge::new_scroll_overflow_snapshot();
+        cache.fill_scroll_overflow_snapshot(&snap);
+        let map = snap.lock().expect("scroll snapshot");
+        assert_eq!(containers.len(), 9, "九个 scroll 容器按 DOM 序");
+        // (origin 掩码, (scrollWidth, scrollHeight))——oracle data-expected 值。
+        let expected: [(u8, (f32, f32)); 9] = [
+            (3, (130.0, 370.0)),  // c1 vertical-rl ltr row nowrap
+            (6, (370.0, 130.0)),  // c2 vertical-rl rtl column nowrap
+            (6, (130.0, 370.0)),  // c3 vertical-rl rtl column wrap
+            (6, (130.0, 370.0)),  // c4 vertical-rl rtl row nowrap
+            (12, (130.0, 370.0)), // c5 sideways-lr ltr row nowrap
+            (12, (370.0, 130.0)), // c6 sideways-lr ltr column nowrap
+            (9, (130.0, 370.0)),  // c7 sideways-lr rtl row nowrap
+            (9, (370.0, 130.0)),  // c8 sideways-lr rtl column nowrap
+            (12, (370.0, 130.0)), // c9 vertical-lr rtl column nowrap
+        ];
+        for (i, c) in containers.iter().enumerate() {
+            let id = node_id_to_u64(c.node_id.expect("容器 node_id"));
+            assert_eq!(cache.scroll_origin_masks[&id], expected[i].0, "容器 #{i} origin 掩码");
+            assert_eq!(map[&id], expected[i].1, "容器 #{i} scrollable overflow");
+        }
     }
 
     /// k38445（css-overflow-3 §scrollable＋CSSOM View §scrollWidth——Chromium oracle
