@@ -7079,7 +7079,11 @@ pub(crate) fn pending_view_selector_rect(
             return cached;
         }
         // miss → 视图布局（渲染管线同相位）+ rect 填表（生产渲染同语义）。
-        let layout = compute_bridge_layout(doc, styles, (vw, vh));
+        // 归因插桩：h_view − view_ensure − view_find − cache_hit O(1) 的残差主体
+        let layout = {
+            let _t = crate::rect_bridge::rect_timing::RTimer::start("view_rect_miss");
+            compute_bridge_layout(doc, styles, (vw, vh))
+        };
         let store = crate::rect_bridge::new_layout_rect_snapshot();
         crate::hit_test::fill_layout_rect_snapshot_from_root(doc, &layout.root, &store);
         let map = store.lock().ok()?.clone();

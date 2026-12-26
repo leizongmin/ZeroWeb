@@ -543,6 +543,7 @@ pub fn make_effective_dom_rect_handler(
             rect_timing_count("view_hit");
             return Some(rect);
         }
+        let _t_hsel = RTimer::start("h_sel_slot");
         RECT_LAYOUT_CACHE.with(|slot| {
             {
                 let s = slot.borrow();
