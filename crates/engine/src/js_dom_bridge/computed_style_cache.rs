@@ -4351,9 +4351,20 @@ fn compute_bridge_layout(
     viewport: (f32, f32),
 ) -> zero_layout_engine::LayoutResult {
     let snap = crate::pipeline::active_img_resource_snapshot();
-    let (sizes, ratios, no_ratio) = crate::pipeline::build_img_intrinsic_tables(doc, &snap);
-    let mut engine = zero_layout_engine::LayoutEngine::new(viewport.0, viewport.1);
-    let mut layout = engine.compute_with_img_intrinsic(doc, styles, sizes, ratios, no_ratio);
+    // 刀 L1 分段归因：view_rect_miss（~15-19ms/代）的内部构成——img 表构建 /
+    // 引擎构造 / 布局计算三段（RTimer 门控，ZW_RECT_TIMING 未设时零开销）
+    let (sizes, ratios, no_ratio) = {
+        let _t = crate::rect_bridge::rect_timing::RTimer::start("viewrect_imgtab");
+        crate::pipeline::build_img_intrinsic_tables(doc, &snap)
+    };
+    let mut engine = {
+        let _t = crate::rect_bridge::rect_timing::RTimer::start("viewrect_new");
+        zero_layout_engine::LayoutEngine::new(viewport.0, viewport.1)
+    };
+    let mut layout = {
+        let _t = crate::rect_bridge::rect_timing::RTimer::start("viewrect_compute");
+        engine.compute_with_img_intrinsic(doc, styles, sizes, ratios, no_ratio)
+    };
     if crate::paint::painter::sticky::has_sticky_box(&layout.root) {
         apply_sticky_offsets_with_runner_scroll(
             doc,
