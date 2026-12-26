@@ -407,13 +407,26 @@
     _autoPadCache.set(scroller, { key: key, start: startV, end: endV });
     return side === 'start' ? startV : endV;
   };
+  function _scrollClientPx(el, physical) {
+    var v = 0;
+    try { v = physical === 'x' ? (Number(el.clientWidth) || 0) : (Number(el.clientHeight) || 0); } catch (_eScCli0) {}
+    try {
+      var doc = globalThis.document;
+      if (doc && doc.compatMode === 'BackCompat' && el === doc.body && doc.documentElement) {
+        var rv = physical === 'x' ? (Number(doc.documentElement.clientWidth) || 0)
+          : (Number(doc.documentElement.clientHeight) || 0);
+        if (rv > 0) return rv;
+      }
+    } catch (_eScCli1) {}
+    return v;
+  }
   globalThis.__zwScrollSourceAtEnd = function (tl) {
     try {
       var src = tl && tl.source;
       if (!_isScroller(src)) return false;
       var physical = _resolveAxis(src, tl.axis || 'block');
       var size = _fullSize(src, physical === 'x' ? 'width' : 'height');
-      var client = physical === 'x' ? (Number(src.clientWidth) || 0) : (Number(src.clientHeight) || 0);
+      var client = _scrollClientPx(src, physical);
       var max = size - client, off = physical === 'x' ? (Number(src.scrollLeft) || 0) : (Number(src.scrollTop) || 0);
       if (_axisInverted(src, physical)) off = -off;
       return max > 0 && off >= max - 1;
@@ -435,7 +448,7 @@
       ? tl._zwResolvedAxis : _resolveAxis(source, tl.axis || 'block');
     if (!_axisScrollable(source, physical)) return null;
     var size = _fullSize(source, physical === 'x' ? 'width' : 'height');
-    var client = physical === 'x' ? (Number(source.clientWidth) || 0) : (Number(source.clientHeight) || 0);
+    var client = _scrollClientPx(source, physical);
     var range = size - client;
     if (!(range > 0)) return null;
     var off = physical === 'x' ? (Number(source.scrollLeft) || 0) : (Number(source.scrollTop) || 0);

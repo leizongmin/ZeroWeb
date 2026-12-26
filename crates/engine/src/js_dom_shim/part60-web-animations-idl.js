@@ -1241,12 +1241,26 @@
     }
     return '';
   }
+  function _zwCssTrigSplitTopCommas(v) {
+    var out = [], cur = '', depth = 0;
+    var s = String(v == null ? '' : v);
+    for (var i = 0; i < s.length; i++) {
+      var ch = s.charAt(i);
+      if (ch === '(') depth++;
+      else if (ch === ')' && depth > 0) depth--;
+      if (ch === ',' && depth === 0) { out.push(cur); cur = ''; }
+      else cur += ch;
+    }
+    out.push(cur);
+    return out;
+  }
   function _zwCssTrigNthListValue(v, idx, dflt) {
     if (!v) return dflt;
-    var parts = String(v).split(',');
+    var parts = _zwCssTrigSplitTopCommas(v);
     if (parts.length) {
       // 列表属性值不足时按 CSS 列表语义复用最后一个值（view-timeline-axis/
-      // inset 单值配多名字，WPT view-timeline-used-values）。
+      // inset 单值配多名字，WPT view-timeline-used-values）。顶层逗号切分
+      // 保留 calc()/max() 内逗号。
       var use = (idx >= 0 && idx < parts.length) ? idx : (parts.length - 1);
       var s = parts[use].trim();
       if (s) return s;
