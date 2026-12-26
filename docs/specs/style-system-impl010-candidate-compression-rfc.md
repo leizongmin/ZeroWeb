@@ -262,3 +262,17 @@ env 组合实测（4299/1867 窗）：`apply_collect_none` ×1 与 `collect_none
 **增量 ④：L-c 逐位对账**：layout_probe 扩展——同 dom_fp 代际对，增量 extract 与全量 extract 的 LayoutResult 快照逐位比较（eq 逐节点）——零容忍门禁
 
 **排期**：①②④ = 首会话（有界，~400 行）；③ = 后续会话核心（tree.rs 2466 行管线提取）。①②④ 先落地后，③ 的管线 fn 化改造有 ①② 的增量路径作为差分验证基座（L-c 对账逐位兜底）。
+
+## L-a 实装前置缺口定谳（2026-12-26 深夜）：廉价样式指纹为架构前置
+
+**实装尝试与回滚**：L-a 首层实装尝试（引擎实例 thread_local 复用 + style-diff）经分析后回滚——style-diff 需要逐节点比较级联产物（taffy::Style）以避免 set_style 全量脏化，而 taffy::Style 无 PartialEq（百字段结构体，逐字段比较实现 + Debug 格式哈希 ~10-40ms/代 ≥ 全量重建收益 → **净负**）。定向字段哈希需枚举 converter 全部输入字段（零容忍域漏字段 = 静默错布局）——**廉价样式指纹（per-node ComputedStyle 指纹 ~1µs/节点）为 L-a 的架构前置**。
+
+**前置方案**：①ComputedStyle derive Hash（结构体百字段 derive 全量 Hash，级联产出时缓存哈希值——零容忍 ✓ 廉价 ✓）；②级联产出侧缓存 per-node 指纹（inc cascade 已有 changed set——指纹仅在变更节点重算）。①② 后 L-a style-diff 的比较成本 → ~µs/节点 ✓ 净正。
+
+**战役优先级重排（侦察定稿后）**：
+
+1. **mutation 目标级身份映射**（增量级联战役先行项）：记录切片 mutation 选择器在视图 doc 的同址寻址（基线 parse 确定性解析对齐，同 L-a 侦察确认的 NodeId 分配确定性）——apply selmiss ~1 次/窗 ≈ 70-130ms/次全量回转。**有界**：基线 parse 同址寻址 + Element 校验模式已由刀 9e 验证（非零容忍漏键——转错目标 = 明显视觉异常，真页即捕）。**预估 1-2 天**。
+2. **增量布局 L-a**（前置 = 廉价样式指纹）：①② 后 L-a style-diff 可实装。**预估 1-2 周**。
+3. **管线 memo 化**（传递闭包审计 v2 前置 = helper 传递闭包展开）：多日。
+
+**下轮开局**：mutation 目标级身份映射（战役 1 先行项，1-2 天有界）——collect 8 个 selmiss 位点的基线 parse 同址寻址回退（刀 9e 的 selmiss_droppable 位点转换模式直接复用）。
