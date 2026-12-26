@@ -1170,6 +1170,23 @@
       return String(v == null ? '' : v).trim();
     } catch (_eTrigInl) { return ''; }
   }
+  function _zwCssTrigRuleMatchEl(el, selText) {
+    if (!el || typeof el.matches !== 'function' || !selText) return false;
+    try { if (el.matches(selText)) return true; } catch (_eTrigMt0) {}
+    // pseudo-element / pseudo-like part rule（::after、input::file-selector-button、
+    // ::part() 等）：element.matches 不接受伪元素选择器，按 originating element
+    // 的 base selector 匹配（scroll-timeline 声明附着在宿主元素源上）。
+    try {
+      var parts = String(selText).split(',');
+      for (var pi = 0; pi < parts.length; pi++) {
+        var base = parts[pi].replace(/::[A-Za-z-]+(?:\([^)]*\))?\s*$/, '')
+          .replace(/:(?:before|after|first-line|first-letter)\s*$/i, '').trim();
+        if (!base || base === parts[pi].trim()) continue;
+        try { if (el.matches(base)) return true; } catch (_eTrigMt1) {}
+      }
+    } catch (_eTrigMt2) {}
+    return false;
+  }
   function _zwCssTrigRuleDecl(el, prop) {
     var out = '';
     try {
@@ -1180,8 +1197,7 @@
         for (var ri = 0; ri < rules.length; ri++) {
           var ru = rules[ri];
           if (!ru || !ru.selectorText || !ru.style) continue;
-          var hit = false;
-          try { hit = !!(el.matches && el.matches(ru.selectorText)); } catch (_eTrigMt) { hit = false; }
+          var hit = _zwCssTrigRuleMatchEl(el, ru.selectorText);
           if (!hit) continue;
           var v = ru.style.getPropertyValue ? ru.style.getPropertyValue(prop) : '';
           if (!v) {

@@ -24763,6 +24763,7 @@
         // steps 先于 run the animation frame callbacks——update-the-rendering 页
         // ['autofocus','scroll','animationFrame'] 序钉面）。
         if (typeof _zwFireWinScrollFlush === 'function') { try { _zwFireWinScrollFlush(); } catch (_eK295sf) {} }
+        if (typeof globalThis.__zwCssAnimEventsTick === 'function') { try { globalThis.__zwCssAnimEventsTick(); } catch (_eCssEvT) {} }
         // uievents-compat 尾簇 8：rAF 回调 = 「update the rendering」边界近似——回调
         // 派发前重结算 mutation 驱动的瞬态悬停跨界（真实浏览器在渲染机会重算 hover
         // 并派边界事件）。无瞬态时零成本。
@@ -24817,6 +24818,7 @@
     if (!globalThis.__ZW_RAF_FRAME_DRIVEN) return;
     // 尾簇 8：帧驱动的渲染边界同步结算（同 requestAnimationFrame OFF 路径注记）。
     if (typeof __zw_mut_hover_sync_settle === 'function') { try { __zw_mut_hover_sync_settle(); } catch (_eMhs8b) {} }
+    if (typeof globalThis.__zwCssAnimEventsTick === 'function') { try { globalThis.__zwCssAnimEventsTick(); } catch (_eCssEvT2) {} }
     var cbs = _rafPending; _rafPending = {}; // 本帧快照、清空（rAF 内重注册入下一帧队列）
     for (var id in cbs) {
       try { cbs[id](ts); } catch (_eK453raf2) {
