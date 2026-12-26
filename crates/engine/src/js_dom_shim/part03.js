@@ -30363,6 +30363,7 @@
     var dirs = _zwCssSplitList(gcs('animation-direction'));
     var pss = _zwCssSplitList(gcs('animation-play-state'));
     var easings = _zwCssSplitList(gcs('animation-timing-function'));
+    var ats = _zwCssSplitList(gcs('animation-timeline'));
     var pick = function (arr, i, dflt) {
       return (arr && arr.length) ? arr[i % arr.length] : dflt;
     };
@@ -30461,7 +30462,18 @@
           eff._keyframes = frames;
           eff._zwNoAutoReg = true;
           if (pseudoArg) eff._timing.pseudoElement = '::' + pseudoArg;
-          anim = new Animation(eff, timeline);
+          var atSpec = pick(ats, i3, 'auto');
+          var slotTl = timeline;
+          if (typeof globalThis.__zwCssAnimTimelineFor === 'function') {
+            try {
+              var rtl0 = globalThis.__zwCssAnimTimelineFor(targetWrap, atSpec, i3);
+              if (rtl0 !== undefined) slotTl = rtl0;
+            } catch (_eAt0) {}
+          }
+          anim = new Animation(eff, slotTl);
+          slot._zwAtSpec = atSpec;
+          slot._zwAtObj = slotTl;
+          slot.noTl = (slotTl === null);
           slot.anim = anim;
           // startTime 为 timeline 秒（_zwTlSec：getComputedTiming localTime 毫秒口径换算）。
           anim._zwTlSec = true;
@@ -30755,6 +30767,18 @@
             try { anim._effect._timing[tk] = timing[tk]; } catch (_eTm) {}
           }
           try { anim._effect._keyframes = frames; } catch (_eFk) {}
+          var atSpecU = pick(ats, i3, 'auto');
+          if (atSpecU !== slot._zwAtSpec) {
+            slot._zwAtSpec = atSpecU;
+            var rtlU;
+            if (typeof globalThis.__zwCssAnimTimelineFor === 'function') {
+              try { rtlU = globalThis.__zwCssAnimTimelineFor(targetWrap, atSpecU, i3); } catch (_eAtU) {}
+            }
+            if (rtlU === undefined) rtlU = timeline;
+            slot._zwAtObj = rtlU;
+            anim._timeline = rtlU;
+            slot.noTl = (rtlU === null);
+          }
           if (slot.startTime == null) {
             _defer(function () {
               if (slot.canceled) return;
