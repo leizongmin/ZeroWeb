@@ -810,7 +810,8 @@ p[lang] { color: pink; }
     let index = build_stylesheet_index(&sheets);
 
     // 桶形状：univ_attr 键域恰四——hidden/type/data-x/aria-expanded（小写化）；
-    // 平桶恰三——:is/:where 参数形态、裸星（`*::before` 只入 before 镜像桶）。
+    // 平桶恰二——:is/:where 参数形态（裸星 `*` 刀 7 入 universal_always 直判桶，
+    // `*::before` 只入 before 镜像桶）。
     let top = &index.sheets[0].buckets;
     let ak = |name: &str| super::super::fnv1a64_ascii_lower(name.as_bytes());
     assert_eq!(
@@ -826,7 +827,12 @@ p[lang] { color: pink; }
         },
         "univ_attr 键域不符"
     );
-    assert_eq!(top.universal.len(), 3, "平桶应恰留三条无属性需求选择器");
+    assert_eq!(top.universal.len(), 2, "平桶应恰留两条无属性需求选择器（裸星已入直判桶）");
+    assert_eq!(
+        top.universal_always.len(),
+        1,
+        "裸 `*` 应恰一条入 universal_always 直判桶"
+    );
     assert!(
         top.univ_attr.get(&ak("hidden")).is_some_and(|v| v.len() == 2),
         "[hidden] 与 [hidden][disabled]（首个属性键）应同入 hidden 键"

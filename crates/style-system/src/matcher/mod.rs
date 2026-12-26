@@ -4200,6 +4200,12 @@ struct RuleListBuckets {
     tagged: FastHashMap<String, Vec<(usize, usize)>>,
     /// 无 id/class/tag 主键 → 任意元素候选。
     universal: Vec<(usize, usize)>,
+    /// P-g2b 刀 7（t-g2b impl-010）：裸 `*` 直判桶——单 compound、无子类
+    /// （attr/pc/pe 皆无）、右端 `TypeSelector::Universal`/隐式空 ⇒ 匹配恒真。
+    /// drain 期免 `matches_selector`（普查：universal 系候选占 66%、命中率
+    /// 1.4%，walk 主项）；与 univ_hinted/univ_attr/universal 互斥（每选择器
+    /// 恰进一桶）。判据见 [`selector_is_bare_universal`]。
+    universal_always: Vec<(usize, usize)>,
     /// P-g2b 第二级：右端键 × 祖先提示复合桶。两级键（外层提示 → 内层右端），
     /// 种别 `b'c'` = class / `b't'` = tag（小写），名称压缩为 u64（见 [`fnv1a64`]）。
     /// 仅 descendant/child 组合器且前置复合含 class 或 tag 时入桶（判据见
@@ -4333,6 +4339,25 @@ fn selector_rightmost_key(selector: &zero_css_parser::ast::Selector) -> Rightmos
         Some(TypeSelector::Namespaced { name, .. }) if !name.is_empty() => RightmostKey::Tag(name.to_ascii_lowercase()),
         Some(TypeSelector::Universal) | Some(TypeSelector::Namespaced { .. }) | None => RightmostKey::None,
     }
+}
+
+/// P-g2b 刀 7：裸 `*` 判据——单 compound、无子类、右端 Universal/隐式空
+/// （Namespaced 空名）。真值 ⇒ 匹配恒真（drain 直判免匹配）；Namespaced
+/// 非空名不入（namespace 过滤语义保守保留全匹配路径）。
+fn selector_is_bare_universal(selector: &zero_css_parser::ast::Selector) -> bool {
+    use zero_css_parser::ast::TypeSelector;
+    let parts = &selector.complex.parts;
+    if parts.len() != 1 {
+        return false;
+    }
+    let compound = &parts[0].0;
+    let universal_ty = match &compound.type_selector {
+        None => true,
+        Some(TypeSelector::Universal) => true,
+        Some(TypeSelector::Namespaced { name, .. }) if name.is_empty() => true,
+        _ => false,
+    };
+    universal_ty && compound.subclass_selectors.is_empty()
 }
 
 /// FNV-1a 64 位字符串压缩（进程内稳定、无分配、无 hasher 构造开销）——hinted
@@ -4512,6 +4537,7 @@ pub(crate) const B_HINTED: u8 = 4;
 pub(crate) const B_UNIV_HINTED: u8 = 5;
 pub(crate) const B_UNIV_ATTR: u8 = 6;
 pub(crate) const B_UNIVERSAL: u8 = 7;
+pub(crate) const B_UNIVERSAL_ALWAYS: u8 = 8;
 
 /// univ_hinted 桶 per-hint-key 普查（impl-010 RFC 第①步细分）：键 = (提示类型,
 /// fnv64)，值 = (候选数, 命中数)。per-generation 快照（compute 入口清零）。
@@ -4601,6 +4627,11 @@ fn push_selector_bucket(b: &mut RuleListBuckets, selector: &Selector, pair: (usi
         // P-g2b 刀 5/6a：右端无主键时依次尝试祖先提示（univ_hinted）、直属属性
         // 需求（univ_attr）；两者皆无才进平桶。
         RightmostKey::None => {
+            // 刀 7：裸 `*` 直判桶优先（最特异形状；hint/attr 判据对单 compound 恒 None）
+            if selector_is_bare_universal(selector) {
+                b.universal_always.push(pair);
+                return B_UNIVERSAL_ALWAYS;
+            }
             if let Some(hint) = selector_univ_hint(selector) {
                 b.univ_hinted.entry(hint).or_default().push(pair);
                 return B_UNIV_HINTED;
@@ -5081,6 +5112,7 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
     if !buckets.root_only.is_empty() && is_root_element(doc, element) {
         candidates.extend_from_slice(&buckets.root_only);
     }
+    candidates.extend_from_slice(buckets.universal_always.as_slice());
     candidates.extend_from_slice(buckets.universal.as_slice());
     if cand_diag {
         crate::DFS_DIAG_SRC_UNIVERSAL.fetch_add(buckets.universal.len() as u64, std::sync::atomic::Ordering::Relaxed);
@@ -5118,7 +5150,8 @@ impl StylesheetIndex {
                 + b.tagged.values().map(Vec::len).sum::<usize>()
                 + b.universal.len()
                 + b.univ_hinted.values().map(Vec::len).sum::<usize>()
-                + b.univ_attr.values().map(Vec::len).sum::<usize>();
+                + b.univ_attr.values().map(Vec::len).sum::<usize>()
+                + b.universal_always.len();
             acc.1 += b.universal.len();
             acc.2 += b.classes.len();
             acc.3 += b.ids.len();
@@ -5256,15 +5289,22 @@ fn drain_style_candidate(
     // t-g2b impl-010：命中计数诊断（候选拒绝率 = (cands-matched)/cands）。
     let cand_diag = crate::DFS_DIAG_ON.get().copied() == Some(true);
     let matched = ri != *last_matched_rule
-        && collect_style_rule_decls(
-            doc,
-            element,
-            style_rule,
-            &style_rule.selectors[si],
-            results,
-            current_layer,
-            pseudo,
-        );
+        && if bucket == crate::B_UNIVERSAL_ALWAYS && pseudo.is_none() {
+            // 刀 7：裸 `*` 直判——匹配恒真，免 matches_selector；声明照常出栈
+            //（specificity/级联序不受影响）。pseudo 臂不入（裸 `*` 无伪元素尾）。
+            push_style_rule_decls(style_rule, &style_rule.selectors[si], results, current_layer);
+            true
+        } else {
+            collect_style_rule_decls(
+                doc,
+                element,
+                style_rule,
+                &style_rule.selectors[si],
+                results,
+                current_layer,
+                pseudo,
+            )
+        };
     if cand_diag && matched {
         crate::DFS_DIAG_WALK_HITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         crate::DFS_DIAG_BHITS[(bucket & 7) as usize].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -5575,7 +5615,7 @@ fn collect_from_rules(
                     doc,
                     element,
                     candidates[ci],
-                    B_OTHER,
+                    idx.bucket_by_rule.get(candidates[ci].0).copied().unwrap_or(B_OTHER),
                     results,
                     current_layer,
                     pseudo,
