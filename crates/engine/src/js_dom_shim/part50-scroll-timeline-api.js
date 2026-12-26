@@ -54,6 +54,7 @@
       return false;
     }
     if (physical === 'y') {
+      if (vertical && _direction(el) === 'rtl') return true;
       if (wm === 'sideways-lr') return true;
       return false;
     }
@@ -299,15 +300,51 @@
     return Math.max(0, Math.round(kind === 'width' ? sw : sh));
   }
   var _autoPadCache = new WeakMap();
-  function _padPx(token, viewport) {
-    var m = /^(-?(?:\d+\.?\d*|\.\d+))(px|%)$/i.exec(String(token || '').trim());
-    if (!m) return null;
-    return m[2] === '%' ? Number(m[1]) * (viewport || 0) / 100 : Number(m[1]);
+  function _evalPadCalc(expr, viewport, fontSize) {
+    var s = String(expr || '').trim();
+    if (!/^calc\(/i.test(s) || s.charAt(s.length - 1) !== ')') return null;
+    s = s.slice(5, -1).trim();
+    var i = 0, n = s.length, total = 0, first = true;
+    while (i < n) {
+      while (i < n && /\s/.test(s.charAt(i))) i++;
+      if (i >= n) break;
+      var sign = 1;
+      if (s.charAt(i) === '+' || s.charAt(i) === '-') {
+        if (s.charAt(i) === '-') sign = -1;
+        i++;
+        while (i < n && /\s/.test(s.charAt(i))) i++;
+      } else if (!first) return null;
+      first = false;
+      var m = /^(\d+(?:\.\d+)?|\.\d+)(px|%|em|rem)/i.exec(s.slice(i));
+      if (!m) return null;
+      var num = Number(m[1]), unit = m[2].toLowerCase();
+      i += m[0].length;
+      var term = unit === '%' ? num * (viewport || 0) / 100
+        : (unit === 'em' || unit === 'rem') ? num * (fontSize || 16) : num;
+      total += sign * term;
+    }
+    return first ? null : total;
   }
-  function _padTokenFromText(text, side, viewport) {
-    var toks = String(text || '').trim().split(/\s+/);
+  function _padPx(token, viewport, fontSize) {
+    var txt = String(token || '').trim();
+    var m = /^(-?(?:\d+\.?\d*|\.\d+))(px|%)$/i.exec(txt);
+    if (m) return m[2] === '%' ? Number(m[1]) * (viewport || 0) / 100 : Number(m[1]);
+    if (/^calc\(/i.test(txt)) return _evalPadCalc(txt, viewport, fontSize);
+    return null;
+  }
+  function _padTokenFromText(text, side, viewport, fontSize) {
+    var src = String(text || '').trim(), toks = [], cur = '', depth = 0;
+    for (var ti = 0; ti < src.length; ti++) {
+      var tc = src.charAt(ti);
+      if (tc === '(') depth++;
+      else if (tc === ')' && depth > 0) depth--;
+      if (/\s/.test(tc) && depth === 0) {
+        if (cur) { toks.push(cur); cur = ''; }
+      } else cur += tc;
+    }
+    if (cur) toks.push(cur);
     if (!toks.length || !toks[0]) return null;
-    return _padPx(side === 'start' ? toks[0] : (toks[1] || toks[0]), viewport);
+    return _padPx(side === 'start' ? toks[0] : (toks[1] || toks[0]), viewport, fontSize);
   }
   function _ruleMatchesEl(el, sel) {
     try { if (typeof el.matches === 'function') return el.matches(sel); } catch (_eM) {}
@@ -319,7 +356,7 @@
       return cls.length > 0;
     } catch (_eM2) { return false; }
   }
-  function _padFromStyleElementText(scroller, logical, side, props, viewport) {
+  function _padFromStyleElementText(scroller, logical, side, props, viewport, fontSize) {
     var val = null;
     try {
       var styles = (globalThis.document && globalThis.document.querySelectorAll)
@@ -345,9 +382,9 @@
             var prop = decls[di].slice(0, ci).trim().toLowerCase();
             var raw = decls[di].slice(ci + 1).trim();
             if (!raw || raw === 'auto') continue;
-            if (prop === 'scroll-padding-' + logical) val = _padTokenFromText(raw, side, viewport);
-            else if (prop === 'scroll-padding-' + logical + '-' + side) val = _padPx(raw, viewport);
-            else if (prop === props[0] || prop === props[1]) val = _padPx(raw, viewport);
+            if (prop === 'scroll-padding-' + logical) val = _padTokenFromText(raw, side, viewport, fontSize);
+            else if (prop === 'scroll-padding-' + logical + '-' + side) val = _padPx(raw, viewport, fontSize);
+            else if (prop === props[0] || prop === props[1]) val = _padPx(raw, viewport, fontSize);
           }
         }
       }
@@ -358,25 +395,27 @@
     var wm = _writingMode(scroller);
     var vertical = wm.indexOf('vertical') === 0 || wm.indexOf('sideways') === 0;
     var logical = (physical === 'x') ? (vertical ? 'block' : 'inline') : (vertical ? 'inline' : 'block');
-    var props = physical === 'x'
-      ? ['scroll-padding-inline-' + side, 'scroll-padding-' + (side === 'start' ? 'left' : 'right')]
-      : ['scroll-padding-block-' + side, 'scroll-padding-' + (side === 'start' ? 'top' : 'bottom')];
+    var physSide = physical === 'x'
+      ? (side === 'start' ? 'left' : 'right')
+      : (side === 'start' ? 'top' : 'bottom');
+    var props = ['scroll-padding-' + logical + '-' + side, 'scroll-padding-' + physSide];
+    var fontSize = parseFloat(_cs(scroller, 'font-size')) || 16;
     var val = null;
     for (var pi = 0; pi < props.length && val == null; pi++) {
       var raw = _cs(scroller, props[pi]);
-      if (raw && raw !== 'auto') val = _padPx(raw, viewport);
+      if (raw && raw !== 'auto') val = _padPx(raw, viewport, fontSize);
       if (val == null) {
-        try { var inl = scroller.style.getPropertyValue(props[pi]); if (inl && inl !== 'auto') val = _padPx(inl, viewport); } catch (_eIp) {}
+        try { var inl = scroller.style.getPropertyValue(props[pi]); if (inl && inl !== 'auto') val = _padPx(inl, viewport, fontSize); } catch (_eIp) {}
       }
     }
     if (val == null) {
       var sh1 = _cs(scroller, 'scroll-padding-' + logical);
-      if (sh1) val = _padTokenFromText(sh1, side, viewport);
+      if (sh1) val = _padTokenFromText(sh1, side, viewport, fontSize);
       if (val == null) {
-        try { var shI = scroller.style.getPropertyValue('scroll-padding-' + logical); if (shI) val = _padTokenFromText(shI, side, viewport); } catch (_eShI) {}
+        try { var shI = scroller.style.getPropertyValue('scroll-padding-' + logical); if (shI) val = _padTokenFromText(shI, side, viewport, fontSize); } catch (_eShI) {}
       }
       if (val == null) {
-        try { var sh = scroller.style.getPropertyValue('scroll-padding'); if (sh) val = _padTokenFromText(sh, side, viewport); } catch (_eSh) {}
+        try { var sh = scroller.style.getPropertyValue('scroll-padding'); if (sh) val = _padTokenFromText(sh, side, viewport, fontSize); } catch (_eSh) {}
       }
     }
     if (val == null) {
@@ -388,17 +427,17 @@
             var ru = rules[ri], rs = ru && ru.style;
             if (!ru || !rs || !ru.selectorText || !_ruleMatchesEl(scroller, ru.selectorText)) continue;
             var rv = rs.getPropertyValue('scroll-padding-' + logical);
-            if (rv && rv !== 'auto') val = _padTokenFromText(rv, side, viewport);
+            if (rv && rv !== 'auto') val = _padTokenFromText(rv, side, viewport, fontSize);
             var rs1 = rs.getPropertyValue('scroll-padding-' + logical + '-' + side);
-            if (rs1 && rs1 !== 'auto') val = _padPx(rs1, viewport);
+            if (rs1 && rs1 !== 'auto') val = _padPx(rs1, viewport, fontSize);
             var rp1 = rs.getPropertyValue(props[0]), rp2 = rs.getPropertyValue(props[1]);
-            if (rp1 && rp1 !== 'auto') val = _padPx(rp1, viewport);
-            if (rp2 && rp2 !== 'auto') val = _padPx(rp2, viewport);
+            if (rp1 && rp1 !== 'auto') val = _padPx(rp1, viewport, fontSize);
+            if (rp2 && rp2 !== 'auto') val = _padPx(rp2, viewport, fontSize);
           }
         }
       } catch (_eRules) {}
     }
-    if (val == null) val = _padFromStyleElementText(scroller, logical, side, props, viewport);
+    if (val == null) val = _padFromStyleElementText(scroller, logical, side, props, viewport, fontSize);
     return val == null ? 0 : val;
   }
   globalThis.__zwScrollAutoPad = function (scroller, side, physical, viewport) {
