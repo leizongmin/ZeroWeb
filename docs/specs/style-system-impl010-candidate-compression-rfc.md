@@ -208,3 +208,17 @@ env 组合实测（4299/1867 窗）：`apply_collect_none` ×1 与 `collect_none
 **审计定谳：键覆盖完备可达**。memo 键规范定稿 = `(ComputedStyle fp, parent_wm, parent_grid_areas fp, img_fp, viewport, 子树哈希)`——14 类中 9 类已被提案键直接覆盖，3 类需补 3 个键分量（parent_wm/parent_grid_areas fp/img_fp），2 类（doc 树遍历 + R109）由递归子树哈希结构覆盖。键审计工作量从「多日逐行」收敛为「**剩余 = helper 闭包展开 10 处确认 + 递归哈希实现**」。
 
 **实装排期（修正）**：①递归子树哈希结构（覆盖 44+68 处树遍历/R109 面）= 首会话主体；②三键分量补齐（parent_wm/grid_areas fp/img_fp）= 次会话；③helper 闭包展开确认 = 并行；④L-c 逐位对账 = 收尾。工期判定维持「多日专项」但**键规范已定稿，实装路径无剩余未知项**。
+
+## 管线 memo 键覆盖审计 v2（2026-12-26 深夜）：兄弟面发现与键规范修正
+
+**v1 审计缺陷自纠**：4dcdebdec 的正则审计为**首级**——漏检**兄弟读取面**（`br_parent_has_following_inflow_sibling(doc, styles, child)` @ tree.rs:6005/6120 在 build_subtree 内读后续兄弟的 styles——兄弟不在节点子树哈希覆盖内）与 **helper 传递闭包**（首级正则不含 helper fn 体内的间接读取）。「实装路径无剩余未知项」声明**撤回**。
+
+**键规范 v2（修正定稿）**：memo 键 = `(子树哈希, 父 children-seq 指纹, 父自身 ctx fp, css_epoch, img_fp, env_fp, viewport)`——
+- **子树哈希**：节点自身 + 全部后代（结构/文本/属性/各自 ComputedStyle）自底向上单遍 O(n) 计算
+- **父 children-seq 指纹**：父节点全部子树的哈希序列（覆盖兄弟读取面 ✓——含后续兄弟的 styles）
+- 父 ctx fp：parent ComputedStyle（父 display/wm 直读面）——由父子树哈希头部覆盖或单列
+- css_epoch/img_fp/env_fp/viewport：跨代失效分量
+
+**传递闭包要求（实装前必过）**：build_subtree 调用的全部 helper fn（`br_parent_has_following_inflow_sibling`、`is_flex_grid_item`、`in_content_sized_subtree`、`apply_replaced_element_sizing` 等）的上下文读取需逐一映射进键分量——传递闭包展开 = **多日审计**（2467 行 + helper 闭包，零容忍域）。此审计未完成前 memo 不可启用（默认关 + L-c 逐位对账验证后方可开）。
+
+**战役 2 状态修正**：管线 memo 化从「实装路径无剩余未知项」修正为「**键规范 v2 已定稿，传递闭包审计（多日）为实装前置**」——与 L-b 结构增量、L-c 对账并列的实施前置项。工期判定不变（多日专项）。
