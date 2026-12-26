@@ -3289,6 +3289,7 @@ pub fn register_dom_callbacks(
     sandbox.register_callback(
         "__zw_parent",
         Box::new(move |args| {
+            let _t_cb = crate::rect_bridge::rect_timing::RTimer::start("parent_time");
             let elem_sel = args.first().map(String::from).unwrap_or_default();
             crate::rect_bridge::rect_timing::count("parent");
             with_query_view_doc(&html, &m, |doc, served_stale| {
@@ -4742,6 +4743,7 @@ pub fn register_dom_callbacks(
     sandbox.register_callback(
         "__zw_has_attr_lw",
         Box::new(move |args| {
+            let _t_cb = crate::rect_bridge::rect_timing::RTimer::start("has_attr_lw_time");
             if args.len() < 2 {
                 return "0".to_string();
             }
@@ -5131,6 +5133,7 @@ pub fn register_dom_callbacks(
     sandbox.register_callback(
         "__zw_has_attr_handle",
         Box::new(move |args| {
+            let _t_cb = crate::rect_bridge::rect_timing::RTimer::start("has_attr_handle_time");
             if args.len() < 2 {
                 return "0".to_string();
             }

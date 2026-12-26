@@ -2273,6 +2273,7 @@ fn ensure_handle_view_slot_from(
                     super::apply_dom_mutations_view(&mut doc, slice, &mut nodes, None);
                     chained = true;
                 } else {
+                    crate::rect_bridge::rect_timing::count("ens_full/delta_short");
                     doc = {
                         let _t = crate::rect_bridge::rect_timing::RTimer::start("htmlparse");
                         parse_html(html)
@@ -2376,6 +2377,7 @@ fn ensure_handle_view_slot_from(
                         parse_html(html)
                     };
                     nodes = HashMap::new();
+                    crate::rect_bridge::rect_timing::count("ens_full/reuse_byte_fail");
                 } else if let Some((mut pd, mut pn, mut ps, psh, psc)) = prev_parts.take() {
                     let mut synced = None;
                     if can_sync {
@@ -2402,6 +2404,7 @@ fn ensure_handle_view_slot_from(
                         incremental_ready = Some((changed, removed));
                         chained = true;
                     } else {
+                        crate::rect_bridge::rect_timing::count("ens_full/drain_sync_fail");
                         doc = {
                             let _t = crate::rect_bridge::rect_timing::RTimer::start("htmlparse");
                             parse_html(html)
@@ -2409,6 +2412,7 @@ fn ensure_handle_view_slot_from(
                         nodes = HashMap::new();
                     }
                 } else {
+                    crate::rect_bridge::rect_timing::count("ens_full/css_or_gate_mismatch");
                     doc = {
                         let _t = crate::rect_bridge::rect_timing::RTimer::start("htmlparse");
                         parse_html(html)
@@ -2421,6 +2425,7 @@ fn ensure_handle_view_slot_from(
                     parse_html(html)
                 };
                 nodes = HashMap::new();
+                crate::rect_bridge::rect_timing::count("ens_full/first_ensure");
             }
             if !chained {
                 let m = pending_from(0);
@@ -2549,6 +2554,13 @@ fn ensure_handle_view_slot_from(
                     }
                     incremental_done = true;
                 }
+            }
+            if chained && runner_showing_active {
+                crate::rect_bridge::rect_timing::count("ens_full/inc_gate_showing");
+            } else if chained && !scopes.is_empty() {
+                crate::rect_bridge::rect_timing::count("ens_full/inc_gate_scopes");
+            } else if chained {
+                crate::rect_bridge::rect_timing::count("ens_full/inc_set_empty");
             }
             if !incremental_done {
                 let _t_ens_casc_full = crate::rect_bridge::rect_timing::RTimer::start("ens_cascade_full");
