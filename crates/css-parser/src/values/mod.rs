@@ -26,6 +26,7 @@ pub mod parse_rule_color;
 pub mod parse_rule_inset;
 pub mod parse_rule_style;
 pub mod parse_rule_width;
+pub mod parse_scroll_timeline;
 pub mod parse_transform;
 pub mod parse_transform_origin;
 pub mod random;

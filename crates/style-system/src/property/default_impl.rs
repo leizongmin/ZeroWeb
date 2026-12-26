@@ -223,6 +223,12 @@ impl Default for ComputedStyle {
             // <https://drafts.csswg.org/css-fonts-4/#font-palette-prop>
             font_palette: "normal".to_string(),
             animation_timeline: "auto".to_string(),
+            scroll_timeline_name: vec![],
+            scroll_timeline_axis: vec![],
+            view_timeline_name: vec![],
+            view_timeline_axis: vec![],
+            view_timeline_inset: vec![],
+            timeline_scope: vec![],
 
             // Grid
             grid_template_columns: None,

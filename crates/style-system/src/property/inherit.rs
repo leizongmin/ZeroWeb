@@ -50,6 +50,37 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
             child.font_palette = parent.font_palette.clone();
             true
         }
+        // css-scroll-animations-1：显式 `inherit` 关键字通道（这些属性本身
+        // 不隐式继承；inherit/unset 级联关键字按父计算值拷贝）。
+        // <https://drafts.csswg.org/css-scroll-animations-1/#animation-timeline>
+        "animation-timeline" => {
+            child.animation_timeline = parent.animation_timeline.clone();
+            true
+        }
+        "scroll-timeline-name" => {
+            child.scroll_timeline_name = parent.scroll_timeline_name.clone();
+            true
+        }
+        "scroll-timeline-axis" => {
+            child.scroll_timeline_axis = parent.scroll_timeline_axis.clone();
+            true
+        }
+        "view-timeline-name" => {
+            child.view_timeline_name = parent.view_timeline_name.clone();
+            true
+        }
+        "view-timeline-axis" => {
+            child.view_timeline_axis = parent.view_timeline_axis.clone();
+            true
+        }
+        "view-timeline-inset" => {
+            child.view_timeline_inset = parent.view_timeline_inset.clone();
+            true
+        }
+        "timeline-scope" => {
+            child.timeline_scope = parent.timeline_scope.clone();
+            true
+        }
         // css-values-5 §interpolate-size Inherited: yes（wptfyi-css k182 刀）。
         // 隐式继承（无级联值拷父链）在 inheritance.rs 补臂——本属性不在
         // known_properties 白名单，上方填充循环不可达；本臂服务显式
@@ -1785,6 +1816,30 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
         // <https://drafts.csswg.org/css-scroll-animations-1/#animation-timeline>
         "animation-timeline" => {
             style.animation_timeline = default_style.animation_timeline.clone();
+            true
+        }
+        "scroll-timeline-name" => {
+            style.scroll_timeline_name = default_style.scroll_timeline_name.clone();
+            true
+        }
+        "scroll-timeline-axis" => {
+            style.scroll_timeline_axis = default_style.scroll_timeline_axis.clone();
+            true
+        }
+        "view-timeline-name" => {
+            style.view_timeline_name = default_style.view_timeline_name.clone();
+            true
+        }
+        "view-timeline-axis" => {
+            style.view_timeline_axis = default_style.view_timeline_axis.clone();
+            true
+        }
+        "view-timeline-inset" => {
+            style.view_timeline_inset = default_style.view_timeline_inset.clone();
+            true
+        }
+        "timeline-scope" => {
+            style.timeline_scope = default_style.timeline_scope.clone();
             true
         }
         // Grid

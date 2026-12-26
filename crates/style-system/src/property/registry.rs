@@ -242,6 +242,11 @@ impl PropertyRegistry {
             // @property 兜底。
             // <https://drafts.csswg.org/css-scroll-animations-1/#animation-timeline>
             "animation-timeline" => Some(OptionalString(Some("auto".to_string()))),
+            // css-scroll-animations-1 滚动/视图时间线属性（scroll/view timeline）
+            "scroll-timeline-name" | "view-timeline-name" => Some(OptionalString(Some("none".to_string()))),
+            "scroll-timeline-axis" | "view-timeline-axis" => Some(OptionalString(Some("block".to_string()))),
+            "view-timeline-inset" => Some(OptionalString(Some("auto".to_string()))),
+            "timeline-scope" => Some(OptionalString(Some("none".to_string()))),
 
             // 定位
             // CSS 2.1 §9.3.2: top/right/bottom/left 的初始值为 auto，不是 0px
@@ -1013,6 +1018,12 @@ impl PropertyRegistry {
             // +1（cascade-precheck watch 第 5 采样点）。animation 简写
             // 静态展开清单（shorthand）不含本属性＝零扰动。
             "animation-timeline",
+            "scroll-timeline-name",
+            "scroll-timeline-axis",
+            "view-timeline-name",
+            "view-timeline-axis",
+            "view-timeline-inset",
+            "timeline-scope",
             "top",
             "right",
             "bottom",

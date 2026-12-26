@@ -374,6 +374,20 @@ pub struct ComputedStyle {
     /// scroll()/view() 原文（长度叶直接求值后）。
     /// <https://drafts.csswg.org/css-scroll-animations-1/#animation-timeline>
     pub animation_timeline: String,
+    /// scroll-timeline-name 属性（css-scroll-animations-1 §scroll-timeline-name：
+    /// `none | <dashed-ident>#`，Inherited: no，Initial: none）。
+    pub scroll_timeline_name: Vec<String>,
+    /// scroll-timeline-axis 属性（`<axis>#`，Initial: block）。
+    pub scroll_timeline_axis: Vec<String>,
+    /// view-timeline-name 属性（Initial: none）。
+    pub view_timeline_name: Vec<String>,
+    /// view-timeline-axis 属性（Initial: block）。
+    pub view_timeline_axis: Vec<String>,
+    /// view-timeline-inset 属性（`[auto | <length-percentage>]{1,2}#`，
+    /// Initial: auto；逐段 canonical 指定文本）。
+    pub view_timeline_inset: Vec<String>,
+    /// timeline-scope 属性（`none | all | <dashed-ident>#`，Initial: none）。
+    pub timeline_scope: Vec<String>,
 
     // ── Grid ──
     /// grid-template-columns 属性。

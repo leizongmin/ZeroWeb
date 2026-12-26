@@ -1555,11 +1555,29 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         // random_computed 表前置查询承接，不落字段）。
         // <https://drafts.csswg.org/css-fonts-4/#font-palette-prop>
         "font-palette" => style.font_palette.clone(),
-        // css-scroll-animations-1 §animation-timeline（kc5r95 刀）：字段原文
-        // 回显（keyword/--dashed-ident/scroll()/view() 直求值形；random 保留
-        // 形由 :390 random_computed 表前置查询承接，不落字段）。
+        // css-scroll-animations-1 §animation-timeline：列表 canonical 串化
+        //（view() 内 em/calc 长度按 font-size 求值——computed 页
+        // `view(2em calc(1% + 1em))` → `view(32px calc(1% + 16px))`）。
         // <https://drafts.csswg.org/css-scroll-animations-1/#animation-timeline>
-        "animation-timeline" => style.animation_timeline.clone(),
+        "animation-timeline" => {
+            let resolver = |tok: &str| animation_range_offset_computed(tok, font_size_px);
+            zero_css_parser::values::parse_scroll_timeline::animation_timeline_computed_css(
+                &style.animation_timeline,
+                &resolver,
+            )
+        }
+        "scroll-timeline-name" => string_list_to_css(&style.scroll_timeline_name, "none"),
+        "scroll-timeline-axis" => string_list_to_css(&style.scroll_timeline_axis, "block"),
+        "view-timeline-name" => string_list_to_css(&style.view_timeline_name, "none"),
+        "view-timeline-axis" => string_list_to_css(&style.view_timeline_axis, "block"),
+        "view-timeline-inset" => {
+            let resolver = |tok: &str| animation_range_offset_computed(tok, font_size_px);
+            zero_css_parser::values::parse_scroll_timeline::view_timeline_inset_computed_css(
+                &style.view_timeline_inset.join(", "),
+                &resolver,
+            )
+        }
+        "timeline-scope" => string_list_to_css(&style.timeline_scope, "none"),
         "flex-basis" => flex_basis_str(&style.flex_basis, font_size_px),
         // ── flex / flex-flow 简写（R2754）── flex="<grow> <shrink> <basis>"（恒 3 段）；
         // flex-flow="<direction> <wrap>"（恒 2 段，wrap 分量按 k38416 最短形——
