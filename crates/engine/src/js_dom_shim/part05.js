@@ -954,7 +954,7 @@
                 var _curY = (typeof globalThis.scrollY === 'number') ? globalThis.scrollY : (_winScroll ? _winScroll.top : 0);
                 globalThis.scrollTo(p === 'scrollLeft' ? _svv : _curX, p === 'scrollTop' ? _svv : _curY);
                 try { if (typeof globalThis.__zwScrollAnimTick === 'function') globalThis.__zwScrollAnimTick(); } catch (_eScTk) {}
-                return;
+                return true;
               }
             } catch (_eVSs) {}
           }

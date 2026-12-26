@@ -524,7 +524,7 @@
     _brand(this, ViewTimeline, 'currentTime');
     var lay = _viewTimelineLayout(this);
     if (!lay) return null;
-    if (!(lay.viewport > 0)) return _pct(0);
+    if (!(lay.viewport > 0)) return null;
     var range = lay.endOffset - lay.startOffset;
     if (!(range > 0)) return null;
     var scrollOff = _viewScrollOffset(lay);

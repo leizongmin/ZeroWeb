@@ -8,7 +8,24 @@
   //    active time = local time - delay（css-animations-2 §animation-delay）。
   //    活动期边界加极小正 epsilon，避免引擎把迭代端点归到上一迭代末帧。
   var _zwDrv = { busy: false, states: (typeof WeakMap === 'function') ? new WeakMap() : null,
-    timelines: (typeof WeakMap === 'function') ? new WeakMap() : null, stamp: '' };
+    timelines: (typeof WeakMap === 'function') ? new WeakMap() : null, stamp: '',
+    byKey: (typeof Map === 'function') ? new Map() : null };
+  function _zwDrvKey(sel, handle) {
+    return handle ? ('@' + String(handle)) : String(sel == null ? '' : sel);
+  }
+  globalThis.__zwDrvBaseTimingFor = function (sel, handle, prop) {
+    try {
+      if (!_zwDrv.byKey) return null;
+      var k = _zwDrvKey(sel, handle);
+      var st = _zwDrv.byKey.get(k);
+      if (!st) return null;
+      if (prop === 'animation-duration' && st.baseDurs) return st.baseDurs.join(', ');
+      if (prop === 'animation-delay' && st.baseDelays) return st.baseDelays.join(', ');
+      if (prop === 'animation-play-state' && st.basePlays) return st.basePlays.join(', ');
+      if (prop === 'animation-fill-mode' && st.baseFills) return st.baseFills.join(', ');
+    } catch (_eBaseTiming) {}
+    return null;
+  };
   var _ZW_DRV_EPS_MS = 0.0001;
   function _zwDrvTimeline(elt, spec, idx) {
     // DOM 视图戳不变时复用 timeline 对象（滚动本身不产生 mutation，时间线
@@ -80,6 +97,7 @@
       }
     } catch (_eDrvRest) {}
     if (_zwDrv.states) _zwDrv.states.delete(elt);
+    try { if (state.key && _zwDrv.byKey) _zwDrv.byKey.delete(state.key); } catch (_eBykDel) {}
   }
   globalThis.__zwDriveScrollCssAnimFor = function (elt, sel, handle, pseudo) {
     if (_zwDrv.busy || !elt || pseudo) return;
@@ -105,6 +123,7 @@
         if (ats[ai] && ats[ai] !== 'auto') { hasNonAuto = true; break; }
       }
       var state = _zwDrv.states ? _zwDrv.states.get(elt) : (elt.__zwDrvSt || null);
+      if (state && elt) { try { elt.__zwDrvSt = state; } catch (_eDrvStSync) {} }
       if (!hasNonAuto) {
         if (state && state.owned) _zwDrvRestore(elt, state);
         return;
@@ -122,9 +141,11 @@
       // 原作者值，改用首次占有前缓存的基础计算列表（用户后来改写 inline 则刷新）。
       var rawDelayInline = _zwDrvReadInline(elt, 'animation-delay');
       var rawPlayInline = _zwDrvReadInline(elt, 'animation-play-state');
+      var rawPlayPri = _zwDrvReadInlinePri(elt, 'animation-play-state');
       var rawFillInline = _zwDrvReadInline(elt, 'animation-fill-mode');
       var ownedDelay = !!(state && state.owned && state.lastDelayStr != null && rawDelayInline === state.lastDelayStr);
-      var ownedPlay = !!(state && state.owned && state.lastPlayStr != null && rawPlayInline === state.lastPlayStr);
+      var ownedPlay = !!(state && state.owned && state.lastPlayStr != null && rawPlayInline === state.lastPlayStr
+        && rawPlayPri === (state.lastPlayPri || ''));
       var ownedFill = !!(state && state.owned && state.lastFillStr != null && rawFillInline === state.lastFillStr);
       var delays = (ownedDelay && state.baseDelays)
         ? state.baseDelays.slice() : _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-delay'));
@@ -134,7 +155,11 @@
         ? state.baseFills.slice() : _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-fill-mode'));
       if (state && state.owned) {
         if (!ownedDelay) { state.orig.delay = rawDelayInline; state.orig.delayPri = _zwDrvReadInlinePri(elt, 'animation-delay'); }
-        if (!ownedPlay) { state.orig.play = rawPlayInline; state.orig.playPri = _zwDrvReadInlinePri(elt, 'animation-play-state'); }
+        if (!ownedPlay) {
+          state.orig.play = rawPlayInline;
+          state.orig.playPri = rawPlayPri;
+          state.sig = '';
+        }
         if (!ownedFill) { state.orig.fill = rawFillInline; state.orig.fillPri = _zwDrvReadInlinePri(elt, 'animation-fill-mode'); }
       }
       var durs = _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-duration'));
@@ -157,17 +182,27 @@
       var autoDurMap = {};
       var zeroDurMap = {};
       var anyFillOvr = false;
+      var newFreezeP = {};
+      var wasDurOwnedBefore = !!(state && state.durOwned && usingOwnedDur);
       for (var i = 0; i < names.length; i++) {
         var spec = _zwDrvPick(ats, i, 'auto');
         var origDelay = _zwDrvPick(delays, i, '0s');
         var origPlay = _zwDrvPick(plays, i, 'running');
         var baseFill = _zwDrvPick(fills, i, 'none');
         var apiFill = '';
+        var apiDelayRaw = '';
+        var apiEndDelayRaw = '';
         try {
           if (typeof globalThis.__zwCssAnimApiTimingOverride === 'function') {
             apiFill = String(globalThis.__zwCssAnimApiTimingOverride(sel, handle, i, 'fill') || '');
+            apiDelayRaw = String(globalThis.__zwCssAnimApiTimingOverride(sel, handle, i, 'delay') || '');
+            apiEndDelayRaw = String(globalThis.__zwCssAnimApiTimingOverride(sel, handle, i, 'endDelay') || '');
           }
         } catch (_eDrvApiFill) {}
+        var apiDelayPct = /%$/.test(apiDelayRaw) ? parseFloat(apiDelayRaw) : null;
+        var apiEndDelayPct = /%$/.test(apiEndDelayRaw) ? parseFloat(apiEndDelayRaw) : null;
+        var hasPctDelay = (apiDelayPct != null && isFinite(apiDelayPct))
+          || (apiEndDelayPct != null && isFinite(apiEndDelayPct));
         if (apiFill === 'auto') apiFill = 'none';
         if (apiFill) anyFillOvr = true;
         outFill.push(apiFill || baseFill);
@@ -215,13 +250,29 @@
               if (lay) vp = Number(lay.viewport) || 0;
             }
           } catch (_eDrvLay) {}
-          var rsRaw = _zwDrvPick(rangeSs, i, 'normal');
-          var reRaw = _zwDrvPick(rangeEs, i, 'normal');
+          var apiRsRaw = '';
+          var apiReRaw = '';
+          try {
+            if (typeof globalThis.__zwCssAnimRangeFor === 'function') {
+              apiRsRaw = String(globalThis.__zwCssAnimRangeFor(sel, handle, i, 'start') || '');
+              apiReRaw = String(globalThis.__zwCssAnimRangeFor(sel, handle, i, 'end') || '');
+            }
+          } catch (_eDrvRangeFor) {}
+          var rsRaw = apiRsRaw || _zwDrvPick(rangeSs, i, 'normal');
+          var reRaw = apiReRaw || _zwDrvPick(rangeEs, i, 'normal');
           var ps = (typeof geom.parseRange === 'function') ? geom.parseRange(rsRaw, vp) : { rangeName: 'normal', offset: null };
           var pe = (typeof geom.parseRange === 'function') ? geom.parseRange(reRaw, vp) : { rangeName: 'normal', offset: null };
           var rg = geom.animRange({ _timeline: tl, _zwRangeStart: ps, _zwRangeEnd: pe });
           if (rg && isFinite(rg.span) && Math.abs(rg.span) > 1e-9) p = (pct - rg.start) / rg.span;
           else if (rg) p = pct >= rg.start ? 1 : -1;
+        }
+        // 源 CSS animation-play-state:paused 冻结进度（scroll 变化不改宽度/当前值）。
+        var basePlayI = String(_zwDrvPick(plays, i, 'running')).trim();
+        if (basePlayI === 'paused') {
+          if (state && state.freezeP && typeof state.freezeP[i] === 'number') p = state.freezeP[i];
+          else newFreezeP[i] = p;
+        } else if (state && state.freezeP && Object.prototype.hasOwnProperty.call(state.freezeP, i)) {
+          try { delete state.freezeP[i]; } catch (_eFrzDel) {}
         }
         var iterTok = String(_zwDrvPick(iters, i, '1'));
         var iterInfinite = /^infinite$/i.test(iterTok);
@@ -249,8 +300,31 @@
         } else if (zeroDur) {
           // 0s duration：合成 1ms 活动期，p>=0 落入 after 相位（fill forwards 取末帧）。
           activeTimeMs = (p >= 0) ? (1 + _ZW_DRV_EPS_MS) : -_ZW_DRV_EPS_MS;
+        } else if (hasPctDelay) {
+          // progress-based delay/endDelay 百分比（updateTiming CSSNumberish）：
+          // 时间线范围进度 p→local 0..100%；auto duration 活动期 = 100% −
+          // delay% − endDelay%（下限 0）。映射到合成 1s 引擎时长，保留
+          // before/after 相位供 fill 模式决定回退或端点。
+          var localPct = p * 100;
+          var delayPct = (apiDelayPct != null && isFinite(apiDelayPct)) ? apiDelayPct
+            : (_zwDrvTimeMs(origDelay) / 10);
+          var endDelayPct = (apiEndDelayPct != null && isFinite(apiEndDelayPct)) ? apiEndDelayPct : 0;
+          var activeDurPct = 100 - delayPct - endDelayPct;
+          if (!(activeDurPct > 0)) {
+            activeTimeMs = (localPct < delayPct) ? -1 : (1000 + 1);
+          } else {
+            var activePct = localPct - delayPct;
+            if (activePct < 0) activeTimeMs = -1;
+            else if (activePct > activeDurPct) activeTimeMs = 1000 + 1;
+            else {
+              activeTimeMs = (activePct / activeDurPct) * 1000;
+              if (activeTimeMs >= 0 && activeTimeMs < 1000 - 1e-9) activeTimeMs += _ZW_DRV_EPS_MS;
+              else if (Math.abs(activeTimeMs - 1000) <= 1e-9) activeTimeMs -= _ZW_DRV_EPS_MS;
+            }
+          }
         } else {
-          var delayMs = _zwDrvTimeMs(origDelay);
+          var delayMs = (apiDelayRaw && !/%$/.test(apiDelayRaw) && isFinite(Number(apiDelayRaw)))
+            ? Number(apiDelayRaw) : _zwDrvTimeMs(origDelay);
           var activeDurMs = effDurMs * iterV;
           var totalMs = delayMs + activeDurMs;
           var localMs = p * totalMs;
@@ -309,7 +383,10 @@
           state.lastFillStr = null;
         }
         if (elt.style.getPropertyValue('animation-delay') !== dStr) elt.style.setProperty('animation-delay', dStr);
-        if (elt.style.getPropertyValue('animation-play-state') !== pStr) elt.style.setProperty('animation-play-state', pStr);
+        if (elt.style.getPropertyValue('animation-play-state') !== pStr
+            || elt.style.getPropertyPriority('animation-play-state') !== 'important') {
+          elt.style.setProperty('animation-play-state', pStr, 'important');
+        }
       } catch (_eDrvSet) {}
       try {
         if (typeof globalThis.__zw_css_anim_reset === 'function') globalThis.__zw_css_anim_reset();
@@ -320,8 +397,17 @@
       state.baseDelays = delays;
       state.basePlays = plays;
       state.baseFills = fills;
+      if (!state.baseDurs || !wasDurOwnedBefore) state.baseDurs = durs.slice();
+      state.key = _zwDrvKey(sel, handle);
+      try { if (_zwDrv.byKey) _zwDrv.byKey.set(state.key, state); } catch (_eBykSet) {}
       state.lastDelayStr = dStr;
       state.lastPlayStr = pStr;
+      state.lastPlayPri = 'important';
+      if (!state.freezeP) state.freezeP = {};
+      for (var _fzk in newFreezeP) {
+        if (Object.prototype.hasOwnProperty.call(newFreezeP, _fzk)) state.freezeP[_fzk] = newFreezeP[_fzk];
+      }
+      try { elt.__zwDrvSt = state; } catch (_eDrvStSet) {}
       state.sig = sig;
     } catch (_eDrvAll) {} finally {
       try {

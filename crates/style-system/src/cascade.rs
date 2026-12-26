@@ -1480,6 +1480,10 @@ fn cascade_slow_key(order: &CascadeOrder) -> (bool, u8, u8, u64, (u32, u32, u32)
 /// driving：keywords-000（`background: "red"` string 值 apply 拒绝 → 丢，下个合法 green 胜出）。
 /// 未知属性 apply 亦返 false → 丢（CSS：未知属性忽略；ZW 原本 apply 也忽略，渲染不变）。
 fn is_cascade_value_valid(property: &str, value: &str, quirks: bool, dummy: &mut ComputedStyle) -> bool {
+    // animation-range 简写展开内部哨兵（normal 混排长手经简写整体合法）。
+    if value.starts_with("\u{1}zw-ar-internal\u{1}") {
+        return true;
+    }
     // k277（SVG 2 Appendix M presentation attributes）：无 typed 槽子集——
     // 承载通道属性，声明值级联面不裁（apply 无臂 oracle 必拒；gCS 暴露面吃
     // 指定值 echo，合法性域=值域外的 token 流保形）。var()/CSS-wide 同口径

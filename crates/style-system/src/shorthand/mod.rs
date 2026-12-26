@@ -244,6 +244,9 @@ fn pending_shorthand_longhands(property: &str) -> Option<&'static [&'static str]
             "animation-fill-mode",
             "animation-play-state",
         ],
+        // css-scroll-animations-1 §animation-range：`<single-animation-range>#`
+        // 展开为 start/end 长手列表（逗号段逐段对位）。
+        "animation-range" => &["animation-range-start", "animation-range-end"],
         "timeline-trigger" => &[
             "timeline-trigger-name",
             "timeline-trigger-source",
@@ -925,6 +928,29 @@ fn expand_one(property: &str, value: &str, important: bool, specificity: (u32, u
         // ── animation 简写 ──
         // animation: name duration timing-function delay iteration-count direction fill-mode play-state
         "animation" => expand_animation(value, important, specificity),
+
+        // ── animation-range 简写（css-scroll-animations-1 §animation-range）──
+        "animation-range" => {
+            let names = ["animation-range-start", "animation-range-end"];
+            if matches_css_wide_keyword(value) {
+                names.iter().map(|n| mk(n, value.trim())).collect()
+            } else if let Some((starts, ends)) =
+                zero_css_parser::values::parse_animation_range_shorthand(value)
+            {
+                // 简写段可合法含 normal（如 `normal, cover`），而长手直写文法
+                // 拒 normal 混排（WPT longhand invalid 页）。内部哨兵标记简写
+                // 展开产物让级联校验放行，apply 存储前剥离。
+                const AR_INT: &str = "\u{1}zw-ar-internal\u{1}";
+                let sv = format!("{}{}", AR_INT, starts.join(", "));
+                let ev = format!("{}{}", AR_INT, ends.join(", "));
+                vec![
+                    mk("animation-range-start", &sv),
+                    mk("animation-range-end", &ev),
+                ]
+            } else {
+                vec![]
+            }
+        }
 
         // ── timeline-trigger 简写（css-animations-2）──
         "timeline-trigger" => {
