@@ -4163,6 +4163,22 @@ fn sync_handle_view_drain(
         for j in start..records.len().saturating_sub(1) {
             if records[j].new_html.as_ref() != records[j + 1].old_html.as_ref() {
                 crate::rect_bridge::rect_timing::count("ens_full/sync_none_2_ret");
+                // 刀 9d 取证：断链对的快照指纹（长度差 + 首尾 48 字节）——定位发布侧
+                // 不一致机制（并发 drain 交错 / 调用方 html 滞后 / 代际边界）
+                if std::env::var("ZW_INNERTEXT_STAGE_MS").is_ok() {
+                    let nh = records[j].new_html.as_ref();
+                    let no = records[j + 1].old_html.as_ref();
+                    eprintln!(
+                        "[sync2ret] j={} lens {} vs {} (diff {}) | j.new_head={:?} | j1.old_head={:?} | j.new_tail={:?}",
+                        j,
+                        nh.len(),
+                        no.len(),
+                        no.len() as i64 - nh.len() as i64,
+                        &nh.chars().take(48).collect::<String>(),
+                        &no.chars().take(48).collect::<String>(),
+                        &nh.chars().rev().take(48).collect::<String>(),
+                    );
+                }
                 return None;
             }
         }
