@@ -309,6 +309,13 @@ use crate::dirty::LayoutDirtyTracker;
 use crate::layout_probe;
 use crate::tree::{R109Wiring, build_layout_tree_with_r109};
 
+/// b5b6cd2e9 memo 前置的 measure 内容缓存状态类型——type 别名收口 clippy
+/// type_complexity（thread_local! 宏体仅接受 static 条目，别名置于块外）。
+type MeasureContentCacheState = Option<(
+    u64,
+    std::collections::HashMap<(u64, u64, u64, u64, u64, u64), (taffy::geometry::Size<f32>, MeasureBaselines)>,
+)>;
+
 thread_local! {
     /// 刀 L1-measure：文本测量内容缓存——键 = (text_fp, css_epoch, style_fp,
     /// kd_fp, av_fp, dom_id)，值 = (Size, MeasureBaselines)（leaf_first_
@@ -318,15 +325,8 @@ thread_local! {
     /// 背景：taffy 内置 measure 缓存因每代树重建（NodeId 全新）失效，而文
     /// 本跨级联 eq_rate ~100%——内容键控层补救（measure 段占 compute1 的
     /// 40-70%）。
-    static MEASURE_CONTENT_CACHE: std::cell::RefCell<
-        Option<(
-            u64,
-            std::collections::HashMap<
-                (u64, u64, u64, u64, u64, u64),
-                (taffy::geometry::Size<f32>, MeasureBaselines),
-            >,
-        )>,
-    > = const { std::cell::RefCell::new(None) };
+    static MEASURE_CONTENT_CACHE: std::cell::RefCell<MeasureContentCacheState> =
+        const { std::cell::RefCell::new(None) };
 }
 
 use crate::types::{GridResolvedTracks, LayoutBox, LayoutResult, OverflowClip};
