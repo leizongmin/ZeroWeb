@@ -26,8 +26,9 @@ $env:ANDROID_HOME = if ($env:ANDROID_HOME) { $env:ANDROID_HOME }
 $env:LIBCLANG_PATH = if ($env:LIBCLANG_PATH) { $env:LIBCLANG_PATH } else { "C:\Program Files\LLVM\bin" }
 
 if (-not $env:ANDROID_NDK_HOME) {
-    # Version-key sort handles both sdkmanager names ("27.0.12077973") and
-    # extracted zips ("android-ndk-r30"); string sort would pick the wrong one.
+    # Version-key sort: sdkmanager names ("27.0.12077973") and extracted zips
+    # ("android-ndk-r30") must both parse; a naive [int] split silently fails
+    # on the latter and picks the wrong NDK (r27 libc++ breaks dlopen).
     $versionOf = {
         param($dir)
         $name = $dir.Name
@@ -39,6 +40,7 @@ if (-not $env:ANDROID_NDK_HOME) {
         Sort-Object $versionOf | Select-Object -Last 1
     if ($ndk) { $env:ANDROID_NDK_HOME = $ndk.FullName }
 }
+Write-Output "ANDROID_NDK_HOME = $env:ANDROID_NDK_HOME"
 if (-not $env:ANDROID_NDK_HOME) { throw "ANDROID_NDK_HOME not set and no NDK found under $($env:ANDROID_HOME)\ndk" }
 
 # android package builds need nightly (build-std, native ELF TLS) - see
