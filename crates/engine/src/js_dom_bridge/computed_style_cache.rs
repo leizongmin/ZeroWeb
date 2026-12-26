@@ -2199,8 +2199,12 @@ fn ensure_handle_view_slot_from(
                     && Arc::ptr_eq(se, &shadow_entries)
         );
         if same {
+            // 归因：同键早退计数——判据两通道（rect/gCS）是否共享槽工作分摊
+            //（早退占多数 = 无双付，ensure 成本为真实代际工作；≈0 = 键失效）
+            crate::rect_bridge::rect_timing::count("ens_early_exit");
             return;
         }
+        crate::rect_bridge::rect_timing::count("ens_work_enter");
         let showing_active_now =
             RUNNER_POPOVER_SHOWING_SELECTORS.with(|slot| slot.borrow().as_ref().is_some_and(|sels| !sels.is_empty()));
         let runner_select_closed =
