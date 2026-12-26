@@ -655,8 +655,10 @@ pub enum DrawOp {
     Glyph(usize),
     /// `filters` 中的索引
     Filter(usize),
-    /// `blend_modes` 中的索引
+    /// `blend_modes` 中的索引（开启混合/隔离图层）
     BlendMode(usize),
+    /// 结束最近开启的混合/隔离图层并合成回父图层
+    BlendModeEnd,
     /// `transforms` 中的索引
     Transform(usize),
     /// `clips` 中的索引
@@ -835,6 +837,16 @@ impl RenderPrimitives {
         let idx = self.blend_modes.len();
         self.blend_modes.push(blend);
         self.draw_order.push(DrawOp::BlendMode(idx));
+    }
+
+    /// 以作用域方式包裹 `[draw_before..]` 区间的混合/隔离图层（CSS Compositing-1 §3.1）：
+    /// 在 `draw_before` 前插入 `DrawOp::BlendMode(idx)` 并在末尾追加 `DrawOp::BlendModeEnd`。
+    pub fn wrap_blend_mode(&mut self, blend: BlendModePrimitive, draw_before: usize) {
+        let idx = self.blend_modes.len();
+        self.blend_modes.push(blend);
+        let pos = draw_before.min(self.draw_order.len());
+        self.draw_order.insert(pos, DrawOp::BlendMode(idx));
+        self.draw_order.push(DrawOp::BlendModeEnd);
     }
 
     /// 图元总数

@@ -1999,8 +1999,16 @@ impl super::Painter {
         });
     }
 
-    /// 应用 CSS mix-blend-mode。
-    pub(super) fn apply_blend_mode(&mut self, box_node: &LayoutBox, abs_x: f32, abs_y: f32, style: &ComputedStyle) {
+    /// 应用 CSS mix-blend-mode（CSS Compositing-1 §3.1：作用域包裹 `[draw_before..]`，
+    /// 使元素及其整个子树绘制到独立离屏层后再与背景混合）。
+    pub(super) fn apply_blend_mode(
+        &mut self,
+        box_node: &LayoutBox,
+        abs_x: f32,
+        abs_y: f32,
+        style: &ComputedStyle,
+        draw_before: usize,
+    ) {
         let mode = match style.mix_blend_mode {
             MixBlendModeComputedValue::Normal => return,
             MixBlendModeComputedValue::Multiply => BlendMode::Multiply,
@@ -2020,7 +2028,15 @@ impl super::Painter {
             MixBlendModeComputedValue::Luminosity => BlendMode::Luminosity,
         };
         let rect = Rect::new(abs_x, abs_y, box_node.width, box_node.height);
-        self.primitives.add_blend_mode(BlendModePrimitive { rect, mode });
+        self.primitives
+            .wrap_blend_mode(BlendModePrimitive { rect, mode }, draw_before);
+        let pos = draw_before as u32;
+        for scope in &mut self.animation_scopes {
+            if scope.draw_begin >= pos {
+                scope.draw_begin += 1;
+                scope.draw_end += 1;
+            }
+        }
     }
 
     /// 绘制 resize 手柄指示器。

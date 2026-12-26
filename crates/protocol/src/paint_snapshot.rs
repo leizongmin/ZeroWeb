@@ -544,8 +544,10 @@ pub enum IpcDrawOp {
     Transform(usize),
     /// `filters` 索引。
     Filter(usize),
-    /// `blend_modes` 索引。
+    /// `blend_modes` 索引（开启混合/隔离图层）。
     BlendMode(usize),
+    /// 结束最近开启的混合/隔离图层并合成回父图层。
+    BlendModeEnd,
     /// `glyphs` 索引。
     Glyph(usize),
 }

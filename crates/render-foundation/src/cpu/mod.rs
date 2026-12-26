@@ -643,26 +643,54 @@ fn render_draw_order(
         })
     };
 
-    // P2-7 mix-blend-mode：painter 在元素图元之前 push DrawOp::BlendMode 标记，
-    // 标记之后的图元画到独立源缓冲（元素层），循环结束后按 blend rect 与
-    // 主帧（背景层）逐区域合成（effects::composite_blend）。嵌套/兄弟 blend 共享
-    // 同一源缓冲、各自 rect 分别合成（rect 不重叠时正确；嵌套近似二次合成）。
+    // CSS Compositing-1 §3.1 / P2-7 mix-blend-mode：
+    // - 作用域模式（draw_order 含 DrawOp::BlendModeEnd）：用 blend_stack 为每个混合/隔离
+    //   图层分配透明离屏缓冲，遇到 BlendModeEnd 时弹出并通过 composite_blend_layer 合成回
+    //   父层（支持嵌套混合、溢出子元素、半透明源及隔离堆叠上下文）。
+    // - 兼容旧路径（无 BlendModeEnd，如历史单测直接手写 DrawOp::BlendMode）：保持既有
+    //   单源缓冲 + R5266 兄弟回贴语义。
+    let has_scoped_blend = primitives
+        .draw_order
+        .iter()
+        .any(|op| matches!(op, DrawOp::BlendModeEnd));
+    let mut blend_stack: Vec<(crate::primitive::BlendMode, FrameBuffer)> = Vec::new();
     let mut blend_src: Option<FrameBuffer> = None;
     let mut blend_list: Vec<crate::primitive::BlendModePrimitive> = Vec::new();
 
     for op in &primitives.draw_order {
         if let DrawOp::BlendMode(i) = op {
             if let Some(p) = primitives.blend_modes.get(*i) {
-                if blend_src.is_none() {
-                    blend_src = Some(FrameBuffer::new(fb.width, fb.height));
+                if has_scoped_blend {
+                    blend_stack.push((p.mode, FrameBuffer::new(fb.width, fb.height)));
+                } else {
+                    if blend_src.is_none() {
+                        blend_src = Some(FrameBuffer::new(fb.width, fb.height));
+                    }
+                    blend_list.push(p.clone());
                 }
-                blend_list.push(p.clone());
             }
             continue;
         }
-        let target: &mut FrameBuffer = match blend_src.as_mut() {
-            Some(src) => src,
-            None => fb,
+        if matches!(op, DrawOp::BlendModeEnd) {
+            if let Some((mode, src)) = blend_stack.pop() {
+                let dst: &mut FrameBuffer = match blend_stack.last_mut() {
+                    Some((_, parent_buf)) => parent_buf,
+                    None => fb,
+                };
+                effects::composite_blend_layer(dst, &src, mode);
+            }
+            continue;
+        }
+        let target: &mut FrameBuffer = if has_scoped_blend {
+            match blend_stack.last_mut() {
+                Some((_, src)) => src,
+                None => fb,
+            }
+        } else {
+            match blend_src.as_mut() {
+                Some(src) => src,
+                None => fb,
+            }
         };
         match op {
             DrawOp::Shadow(i) => {
@@ -764,7 +792,7 @@ fn render_draw_order(
                     effects::apply_filter(target, p, scale, image_cache.as_deref_mut());
                 }
             }
-            DrawOp::BlendMode(_) => unreachable!("BlendMode 已在循环头处理"),
+            DrawOp::BlendMode(_) | DrawOp::BlendModeEnd => unreachable!("BlendMode 已在循环头处理"),
             DrawOp::Transform(i) => {
                 if let Some(p) = primitives.transforms.get(*i) {
                     apply_transform_post(target, p, scale);
@@ -778,7 +806,16 @@ fn render_draw_order(
         }
     }
 
-    // 源层与背景层合成（P2-7）
+    // 兜底：若作用域栈有未闭合层，按栈序合成回主帧
+    while let Some((mode, src)) = blend_stack.pop() {
+        let dst: &mut FrameBuffer = match blend_stack.last_mut() {
+            Some((_, parent_buf)) => parent_buf,
+            None => fb,
+        };
+        effects::composite_blend_layer(dst, &src, mode);
+    }
+
+    // 源层与背景层合成（P2-7 兼容旧路径）
     if let Some(src) = blend_src {
         // R5266：blend 标记之后、全部 blend rect 之外的图元（后续兄弟内容）按
         // src-over 回贴主帧（css-compositing-2：混合只作用于元素自身子树组）。
@@ -1339,20 +1376,43 @@ fn blend_pixel(fb: &mut FrameBuffer, x: u32, y: u32, color: Color, alpha: u8) {
     // S4：直接读写 data 切片（免 get_pixel/set_pixel 调用与重复索引计算）
     let idx = ((y * fb.width + x) * 4) as usize;
     let src_a = alpha as f32 / 255.0 * (color.a as f32 / 255.0);
+    if src_a <= 0.0 {
+        return;
+    }
     let inv_a = 1.0 - src_a;
-    let (r, g, b) = {
-        let d = &fb.data[idx..idx + 4];
-        (
-            color.r as f32 * src_a + d[0] as f32 * inv_a,
-            color.g as f32 * src_a + d[1] as f32 * inv_a,
-            color.b as f32 * src_a + d[2] as f32 * inv_a,
-        )
-    };
     let d = &mut fb.data[idx..idx + 4];
-    d[0] = r.round() as u8;
-    d[1] = g.round() as u8;
-    d[2] = b.round() as u8;
-    d[3] = 255;
+    if d[3] == 255 {
+        // 不透明主帧快路径
+        let r = color.r as f32 * src_a + d[0] as f32 * inv_a;
+        let g = color.g as f32 * src_a + d[1] as f32 * inv_a;
+        let b = color.b as f32 * src_a + d[2] as f32 * inv_a;
+        d[0] = r.round() as u8;
+        d[1] = g.round() as u8;
+        d[2] = b.round() as u8;
+        d[3] = 255;
+    } else if d[3] == 0 {
+        // 透明离屏层：保留直通 alpha，避免 opacity 源与黑底预乘失真
+        d[0] = color.r;
+        d[1] = color.g;
+        d[2] = color.b;
+        d[3] = (src_a * 255.0).round().clamp(0.0, 255.0) as u8;
+    } else {
+        let dst_a = d[3] as f32 / 255.0;
+        let out_a = src_a + dst_a * inv_a;
+        if out_a > 0.0 {
+            let da_inv = dst_a * inv_a;
+            d[0] = ((color.r as f32 * src_a + d[0] as f32 * da_inv) / out_a)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            d[1] = ((color.g as f32 * src_a + d[1] as f32 * da_inv) / out_a)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            d[2] = ((color.b as f32 * src_a + d[2] as f32 * da_inv) / out_a)
+                .round()
+                .clamp(0.0, 255.0) as u8;
+            d[3] = (out_a * 255.0).round().clamp(0.0, 255.0) as u8;
+        }
+    }
 }
 
 /// 渲染图片图元 — 将 RGBA 像素数据合成到帧缓冲。

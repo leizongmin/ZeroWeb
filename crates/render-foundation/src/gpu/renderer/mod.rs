@@ -1284,10 +1284,18 @@ impl GpuRenderer {
                     match op {
                         DrawOp::BlendMode(i) => {
                             if let Some(b) = primitives.blend_modes.get(*i) {
+                                if !current_main.is_empty() {
+                                    segments.push(Seg::Main(std::mem::take(&mut current_main)));
+                                }
                                 if let Some(sec) = current_blend.take() {
                                     segments.push(Seg::Blend(sec.0, sec.1));
                                 }
                                 current_blend = Some((b.clone(), Vec::new()));
+                            }
+                        }
+                        DrawOp::BlendModeEnd => {
+                            if let Some(sec) = current_blend.take() {
+                                segments.push(Seg::Blend(sec.0, sec.1));
                             }
                         }
                         _ => match &mut current_blend {
@@ -1299,7 +1307,9 @@ impl GpuRenderer {
                 if let Some(sec) = current_blend {
                     segments.push(Seg::Blend(sec.0, sec.1));
                 }
-                segments.insert(0, Seg::Main(current_main));
+                if !current_main.is_empty() {
+                    segments.push(Seg::Main(current_main));
+                }
                 // R3254-F9：多 blend 段的源层语义——GPU 每段独立清源纹理重画（各段仅含
                 // 自身内容，更接近 CSS Compositing-1 §5.1 语义）；CPU（cpu/mod.rs blend 段）
                 // 所有段共享一个累积源缓冲、最后逐 rect 合成（rect 交叠时结果含其他段
@@ -1324,7 +1334,9 @@ impl GpuRenderer {
                             DrawOp::PathStroke(i) => (7, *i),
                             DrawOp::Glyph(i) => (8, *i),
                             DrawOp::Clip(i) => (9, *i),
-                            DrawOp::Filter(_) | DrawOp::Transform(_) | DrawOp::BlendMode(_) => continue,
+                            DrawOp::Filter(_) | DrawOp::Transform(_) | DrawOp::BlendMode(_) | DrawOp::BlendModeEnd => {
+                                continue;
+                            }
                         };
                         if let Some(last) = batches.last_mut()
                             && last.0 == tag

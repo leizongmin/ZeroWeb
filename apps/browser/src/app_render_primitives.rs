@@ -40,7 +40,7 @@ pub(crate) fn compositor_frame_primitives(
         clip: None,
         source: None,
         clip_radius: None,
-        });
+    });
     transform_webview_primitives_extra(&source, x_offset, y_offset, scale, Some(clip_viewport))
 }
 
@@ -656,6 +656,7 @@ fn transform_webview_primitives_impl(
                 DrawOp::Transform(i) => transform_map.get(i).copied().flatten().map(DrawOp::Transform),
                 DrawOp::Filter(i) => filter_map.get(i).copied().flatten().map(DrawOp::Filter),
                 DrawOp::BlendMode(i) => blend_map.get(i).copied().flatten().map(DrawOp::BlendMode),
+                DrawOp::BlendModeEnd => Some(DrawOp::BlendModeEnd),
             };
             if let Some(mapped) = mapped {
                 out.draw_order.push(mapped);
@@ -686,12 +687,9 @@ mod compositor_frame_tests {
         let viewport = ViewportClip::new(25.0, 30.0, 100.0, 90.0);
 
         let primitives = compositor_frame_primitives(
-            &frame,
-            20.0,  // viewport x - horizontal scroll
+            &frame, 20.0,  // viewport x - horizontal scroll
             -10.0, // viewport y - vertical scroll
-            2.0,
-            viewport,
-            false,
+            2.0, viewport, false,
         );
 
         assert_eq!(primitives.images.len(), 1);

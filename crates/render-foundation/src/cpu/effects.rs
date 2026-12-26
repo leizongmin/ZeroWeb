@@ -765,25 +765,59 @@ pub fn composite_outside_blend_rects(
     }
 }
 
+/// 作用域混合合成（CSS Compositing-1 §3.1 / §5.2）：将整个独立源层 `src` 中所有非透明
+/// 像素（`alpha > 0`）按 `mode` 合成回目标层 `dst`，支持溢出子元素、变换与隔离堆叠上下文。
+pub fn composite_blend_layer(dst: &mut FrameBuffer, src: &FrameBuffer, mode: BlendMode) {
+    let pixel_count = (dst.width as usize * dst.height as usize).min(src.width as usize * src.height as usize);
+    for p in 0..pixel_count {
+        let si = p * 4;
+        if src.data[si + 3] == 0 {
+            continue;
+        }
+        let s = [src.data[si], src.data[si + 1], src.data[si + 2], src.data[si + 3]];
+        let d = [dst.data[si], dst.data[si + 1], dst.data[si + 2], dst.data[si + 3]];
+        let out = blend_rgba(s, d, mode);
+        dst.data[si..si + 4].copy_from_slice(&out);
+    }
+}
+
 /// 单个像素的 CSS 混合（RGB 通道按模式公式，alpha 走 src-over 合成；
-/// CSS Compositing-1 §5.1 B(Cb,Cs) + §5.2 simple alpha compositing）。
+/// CSS Compositing-1 §5.1 B(Cb,Cs) + §5.2 simple alpha compositing：
+/// https://drafts.fxtf.org/compositing-1/#blending）。
 pub fn blend_rgba(src: [u8; 4], dst: [u8; 4], mode: BlendMode) -> [u8; 4] {
-    if matches!(mode, BlendMode::Normal) {
+    if src[3] == 0 {
+        return dst;
+    }
+    if dst[3] == 0 {
         return src;
     }
-    let cs = [src[0] as f32 / 255.0, src[1] as f32 / 255.0, src[2] as f32 / 255.0];
-    let cb = [dst[0] as f32 / 255.0, dst[1] as f32 / 255.0, dst[2] as f32 / 255.0];
-    let mixed: [f32; 3] = blend_channels(cb, cs, mode);
-    let out: [u8; 3] = [
-        (mixed[0].clamp(0.0, 1.0) * 255.0).round() as u8,
-        (mixed[1].clamp(0.0, 1.0) * 255.0).round() as u8,
-        (mixed[2].clamp(0.0, 1.0) * 255.0).round() as u8,
-    ];
-    // alpha：src-over（CSS §5.2）——混合后的 alpha 由合成贡献
+    if matches!(mode, BlendMode::Normal) && src[3] == 255 {
+        return src;
+    }
     let sa = src[3] as f32 / 255.0;
     let da = dst[3] as f32 / 255.0;
+    let cs = [src[0] as f32 / 255.0, src[1] as f32 / 255.0, src[2] as f32 / 255.0];
+    let cb = [dst[0] as f32 / 255.0, dst[1] as f32 / 255.0, dst[2] as f32 / 255.0];
+    let mixed: [f32; 3] = if matches!(mode, BlendMode::Normal) {
+        cs
+    } else {
+        blend_channels(cb, cs, mode)
+    };
     let out_a = (sa + da * (1.0 - sa)).clamp(0.0, 1.0);
-    [out[0], out[1], out[2], (out_a * 255.0).round() as u8]
+    let inv_sa = 1.0 - sa;
+    let inv_da = 1.0 - da;
+    let mut out = [0u8; 4];
+    for i in 0..3 {
+        let cs_prime = inv_da * cs[i] + da * mixed[i].clamp(0.0, 1.0);
+        let co = if out_a > 0.0 {
+            (sa * cs_prime + da * inv_sa * cb[i]) / out_a
+        } else {
+            0.0
+        };
+        out[i] = (co.clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
+    out[3] = (out_a * 255.0).round() as u8;
+    out
 }
 
 /// 16 种混合模式公式（CSS Compositing-1 §5.1）。B(Cb, Cs)：Cb=背景（目标），
@@ -1135,9 +1169,13 @@ mod tests {
         // 红×灰128：R=255×0.502=128；G=0（红×灰=0）；左半红色区
         let p = fb.get_pixel(2, 4);
         assert_eq!(p, [128, 0, 0, 255], "multiply(红, 灰) 应 (128,0,0)，got {p:?}");
-        // 右半（源透明 0,0,0,0）：multiply(0, 128) = 0 → 黑
+        // 右半（源透明 alpha=0）：CSS Compositing-1 §5.2 简单 alpha 合成下 sa=0 保留背景灰
         let p = fb.get_pixel(6, 4);
-        assert_eq!(p, [0, 0, 0, 255], "multiply(透明源=0, 灰) 应黑，got {p:?}");
+        assert_eq!(
+            p,
+            [128, 128, 128, 255],
+            "multiply(透明源 alpha=0, 灰) 应保留背景灰，got {p:?}"
+        );
     }
 }
 
