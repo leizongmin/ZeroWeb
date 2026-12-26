@@ -9827,6 +9827,17 @@ pub(crate) static DFS_DIAG_SRC_HINTED: std::sync::atomic::AtomicU64 = std::sync:
 pub(crate) static DFS_DIAG_SRC_UNIV_HINTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// per-bucket 命中普查（impl-010 RFC：桶 × 命中 → 压缩收益排序）。下标 =
 /// matcher B_* 桶常量（0=其他/root_only）。
+/// 刀 L1-measure：最近一次全量级联的 css epoch 指纹（布局 measure 内容缓存
+/// 的 css 分量键——css 文本变更 ⇒ epoch 变更 ⇒ 缓存键失效，字体等级联产物
+/// 变更无损覆盖）。发布点 = engine 侧全量级联汇点（uh_fp 同源）。
+pub static LAST_CASCADE_CSS_EPOCH: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// 刀 L1-measure：读取最近全量级联的 css epoch 指纹（布局侧 measure 缓存
+/// 键分量）。
+pub fn current_cascade_css_epoch() -> u64 {
+    LAST_CASCADE_CSS_EPOCH.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub(crate) static DFS_DIAG_BHITS: [std::sync::atomic::AtomicU64; 16] =
     [const { std::sync::atomic::AtomicU64::new(0) }; 16];
 
