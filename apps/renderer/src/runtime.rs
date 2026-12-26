@@ -4827,7 +4827,17 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             | IpcMessageKind::CompositorPatchUpdate { .. }
             | IpcMessageKind::CompositorPatchDestroy { .. } => Ok(()),
             IpcMessageKind::Navigate(params) => self.handle_navigate(params),
-            IpcMessageKind::LoadHtml(params) => self.handle_load_html(params),
+            IpcMessageKind::LoadHtml(params) => {
+                // 可观测性探针：Android 帧陈旧排查（__android_log_write tag ZW-RENDERER）。
+                #[cfg(target_os = "android")]
+                crate::zw_android_log(&format!(
+                    "LoadHtml url={:?} html_len={} epoch={}",
+                    params.url,
+                    params.html.len(),
+                    params.navigation_epoch,
+                ));
+                self.handle_load_html(params)
+            }
             IpcMessageKind::SetViewport(params) => self.handle_set_viewport(params),
             IpcMessageKind::SetColorScheme(params) => self.handle_set_color_scheme(params),
             IpcMessageKind::SetMediaType(params) => self.handle_set_media_type(params),
@@ -5460,6 +5470,12 @@ fn publish_render_with_layout(
     paint.font_payloads = font_payloads;
     let frame_id = publish_state.next_frame_id;
     publish_state.next_frame_id += 1;
+    // 取证探针：Android 帧陈旧排查（__android_log_write tag ZW-RENDERER）。
+    #[cfg(target_os = "android")]
+    crate::zw_android_log(&format!(
+        "frame published surface={} epoch={} frame={frame_id}",
+        publish_state.surface_id, paint.navigation_epoch,
+    ));
     if *FRAME_PUBLISH_TRACE {
         let mode = match publish_state.mode {
             FramePublishMode::Legacy => "legacy",

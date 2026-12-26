@@ -31,6 +31,22 @@ mod text_metrics;
 // M3-S1a：页面真线程 worker 宿主（ZW_THREADED_WORKERS flag 门控装填）。
 mod worker_host;
 
+/// Android 角色进程取证日志（__android_log_write，tag ZW-RENDERER；stderr 在
+/// 非 shell 进程不进 logcat，显式写入才能取证——2026-12-26 帧陈旧排查引入）。
+#[cfg(target_os = "android")]
+pub fn zw_android_log(text: &str) {
+    use std::os::raw::{c_char, c_int};
+    #[link(name = "log")]
+    unsafe extern "C" {
+        fn __android_log_write(prio: c_int, tag: *const c_char, text: *const c_char) -> c_int;
+    }
+    let mut payload = text.as_bytes().to_vec();
+    payload.push(0);
+    let tag = b"ZW-RENDERER\0";
+    unsafe {
+        __android_log_write(4, tag.as_ptr() as *const c_char, payload.as_ptr() as *const c_char);
+    }
+}
 pub use runtime::{parse_renderer_launch, run_desktop_role};
 // 生产编码入口导出：集成测试钉住「renderer 编码 → IPC 图元快照 → browser 解码」
 // 边界保真（多进程/单进程一致性常驻断言，见 tests/integration clearfix_multiprocess_parity）。

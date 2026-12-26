@@ -30,6 +30,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.content.FileProvider
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import com.leizm.zeroweb.ui.screens.BrowserScreen
 import com.leizm.zeroweb.ui.theme.ZeroWebTheme
 import java.io.File
@@ -114,6 +118,10 @@ class MainActivity : ComponentActivity() {
     private var compositorPreview by mutableStateOf<Bitmap?>(null)
     private var rendererPreview by mutableStateOf<Bitmap?>(null)
     private var compositorAttached = false
+    /** 帧轮询状态（帧到达事件驱动）：当前槽 / 已消费版本号 / 轮询协程。 */
+    private var framePollSlot = -1
+    private var framePollVersion = -1L
+    private var framePollJob: kotlinx.coroutines.Job? = null
     /** 页面 IME 托管视图（预览下方 1dp 隐形槽），键盘开关时接管软键盘。 */
     private var pageInputView: PageInputView? = null
     private var keyboardRequested by mutableStateOf(false)
@@ -631,34 +639,45 @@ class MainActivity : ComponentActivity() {
         val slot = if (snapshot == null) 0 else snapshot.activeRendererSlot
         if (snapshot != null && slot == null) {
             rendererPreview = null
+            stopFramePolling()
             return
         }
         val targetSlot = slot ?: 0
-        // 递归拉取直至帧就绪或超次：此前固定 1s/5s/10s 三点拉取，LRU 恢复装载
-        // 慢于 10s 时 rendererPreview 永久停留上一标签旧帧（2026-12-26 帧陈旧
-        // 定位——磁贴显示已清历史的浏览记录即此因）。
-        fun pullFrame(attempt: Int) {
-            window.decorView.postDelayed({
-                pageLoading = false
-                val frame = NativeBridge.nativeLatestPageFrame(targetSlot)?.toPageBitmap()
-                if (frame != null) {
-                    rendererPreview = frame
-                    android.util.Log.i("ZeroWebRole", "renderer page frame ready")
-                    // 无新帧（如 attachment 下载接管后停留原页）时快照仍刷新，驱动下载通知
-                    refreshBrowserSnapshot()
-                } else if (attempt < 10) {
-                    android.util.Log.e(
-                        "ZeroWebRole",
-                        "renderer page frame unavailable (attempt $attempt)",
-                    )
-                    pullFrame(attempt + 1)
-                } else {
-                    rendererPreview = null
-                    android.util.Log.e("ZeroWebRole", "renderer page frame gave up after retries")
+        // 帧到达事件驱动（根治固定延迟拉帧窗口竞态）：轮询槽帧版本号（300ms，
+        // 仅读原子计数），版本变化才拉像素上屏——LRU 恢复慢于任何窗口时帧一到
+        // 即更新（2026-12-26 帧陈旧根治）。
+        if (framePollSlot != targetSlot) {
+            stopFramePolling()
+            framePollSlot = targetSlot
+            framePollVersion = -1
+            framePollJob = lifecycleScope.launch {
+                while (isActive) {
+                    val version = NativeBridge.nativePageFrameVersion(targetSlot)
+                    if (version >= 0 && version != framePollVersion) {
+                        framePollVersion = version
+                        val frame = NativeBridge.nativeLatestPageFrame(targetSlot)?.toPageBitmap()
+                        if (frame != null) {
+                            pageLoading = false
+                            rendererPreview = frame
+                            android.util.Log.i(
+                                "ZeroWebRole",
+                                "renderer page frame ready (slot=$targetSlot v$version)",
+                            )
+                            // 无新帧（如 attachment 下载接管后停留原页）时快照仍刷新，驱动下载通知
+                            refreshBrowserSnapshot()
+                        }
+                    }
+                    delay(300)
                 }
-            }, if (attempt == 0) 1_000L else 3_000L)
+            }
         }
-        pullFrame(0)
+    }
+
+    private fun stopFramePolling() {
+        framePollJob?.cancel()
+        framePollJob = null
+        framePollSlot = -1
+        framePollVersion = -1
     }
 
     private fun scrollPage(deltaY: Float) {

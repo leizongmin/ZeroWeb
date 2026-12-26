@@ -157,6 +157,41 @@ fn android_page_frame(slot: usize) -> Option<&'static Mutex<Option<Vec<u8>>>> {
     frames.get(slot)
 }
 
+/// 各槽最新页面帧的版本号（帧到达即递增）：Kotlin 轻量轮询此值判定新帧，
+/// 变化才拉 nativeLatestPageFrame——替代固定延迟拉帧的窗口竞态，帧到达
+/// 300ms 内上屏（2026-12-26 帧陈旧根治）。
+#[cfg(target_os = "android")]
+fn android_page_frame_version() -> &'static [std::sync::atomic::AtomicU64] {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static VERSION: std::sync::OnceLock<[AtomicU64; facade::RENDERER_SLOT_COUNT]> =
+        std::sync::OnceLock::new();
+    VERSION.get_or_init(|| std::array::from_fn(|_| AtomicU64::new(0)))
+}
+
+#[cfg(target_os = "android")]
+fn bump_page_frame_version(slot: usize) {
+    if let Some(version) = android_page_frame_version().get(slot) {
+        version.fetch_add(1, std::sync::atomic::Ordering::Release);
+    }
+}
+
+/// Kotlin 轮询入口：读槽帧版本号（帧到达即递增；越界槽返回 -1）。
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativePageFrameVersion(
+    _env: JNIEnv,
+    _class: JClass,
+    slot: jni::sys::jint,
+) -> jni::sys::jlong {
+    match renderer_slot_id(slot) {
+        Ok(id) => android_page_frame_version()
+            .get(id as usize)
+            .map(|version| version.load(std::sync::atomic::Ordering::Acquire))
+            .unwrap_or(0) as jni::sys::jlong,
+        Err(_) => -1,
+    }
+}
+
 #[cfg(target_os = "android")]
 fn android_page_meta(slot: usize) -> Option<&'static Mutex<Option<AndroidPageMeta>>> {
     let metas = ANDROID_PAGE_META.get_or_init(|| (0..facade::RENDERER_SLOT_COUNT).map(|_| Mutex::new(None)).collect());
@@ -1393,6 +1428,9 @@ fn forward_renderer_frame(
         .lock()
         .map_err(|_| "Android page metadata lock poisoned".to_string())? =
         Some((surface_id, navigation_epoch, frame_id, 0.0));
+    // 帧到达即递增槽版本号：Kotlin 轮询感知后拉 nativeLatestPageFrame 上屏
+    // （帧陈旧根治——事件驱动替代固定延迟拉帧窗口）。
+    bump_page_frame_version(surface_id as usize);
     Ok(())
 }
 

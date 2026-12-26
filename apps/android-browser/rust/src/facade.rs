@@ -738,7 +738,9 @@ fn generate_welcome_html(history: &History, search_engine: SearchEngine) -> Stri
     let recent = if tiles.is_empty() {
         String::new()
     } else {
-        format!(r#"<div class="links" style="margin-bottom:14px;">{tiles}</div>"#)
+        format!(
+            r#"<section class="section"><h2 class="section-title">继续阅读 · Continue reading</h2><div class="links" style="margin-bottom:14px;">{tiles}</div></section>"#
+        )
     };
     let (greeting, date_line) = welcome_greeting_and_date();
     // 「<!-- greeting -->欢迎回来」整体替换：静态回退文案即替换目标（桌面同语义）。
@@ -1117,6 +1119,29 @@ mod tests {
     /// R3：欢迎页 HTML 生成——搜索引擎表单、历史站点瓦片（host 去重、上限 5、
     /// 仅 http/https）、模板占位符全部替换。纯函数，不触 BROWSER。
     #[test]
+    fn tmp_len_probe() {
+        let root = std::env::temp_dir().join(format!("zw-tmp-probe-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let mut shell = zero_browser_shell::BrowserShell::load_profile(&zero_browser_shell::ProfilePaths::new(root));
+        shell.history_mut().record("https://a.example/page", "A 示例");
+        shell.history_mut().record("https://a.example/other", "A 重复 host");
+        shell.history_mut().record("zero://newtab", "内部页不入瓦片");
+        let html = generate_welcome_html(shell.history(), shell.settings().search_engine);
+        eprintln!(
+            "TMP_PROBE len={} a_example={} link_tile={} recent_section={} history_len={}",
+            html.len(),
+            html.matches("a.example").count(),
+            html.matches("link-tile").count(),
+            html.contains("section-title"),
+            shell.history().len(),
+        );
+        let urls: Vec<String> = shell.history().iter().map(|e| e.url().to_string()).collect();
+        eprintln!("TMP_URLS: {urls:?}");
+        let idx = html.find("a.example").map(|i| i.saturating_sub(120)).unwrap_or(0);
+        eprintln!("TMP_CONTEXT: {}", &html[idx..(idx + 260).min(html.len())]);
+    }
+
+    #[test]
     fn welcome_html_injects_search_form_recent_sites_and_greeting() {
         let root = std::env::temp_dir().join(format!(
             "zeroweb-facade-welcome-{}-{}",
@@ -1129,20 +1154,24 @@ mod tests {
         shell.history_mut().record("https://a.example/other", "A 重复 host");
         shell.history_mut().record("zero://newtab", "内部页不入瓦片");
         let html = generate_welcome_html(shell.history(), shell.settings().search_engine);
-        // 搜索框以当前引擎为 action（默认 Google）
-        assert!(html.contains(r#"<form class="search-form" action="https://www.google.com/search" method="get">"#));
-        // 同 host 去重：a.example 只出现一次；zero:// 历史不注入瓦片
-        //（模板自带的 zero://settings 默认快捷方式不在此列）
-        assert_eq!(html.matches(r#"href="https://a.example"#).count(), 1);
+        // 搜索框以当前引擎为 action（默认 Bing，2026-12-26 起）
+        assert!(html.contains(r#"<form class="search-form" action="https://www.bing.com/search" method="get">"#));
+        // 同 host 去重：a.example 只注入最新一条（完整 URL href）；zero:// 历史不入瓦片
+        assert_eq!(html.matches(r#"href="https://a.example/"#).count(), 1);
         assert!(
             !html.contains(r#"href="zero://newtab""#),
             "zero:// 历史不入瓦片：{html}"
         );
-        // 模板占位符全部替换完成
+        // 模板占位符全部替换完成；静态示例磁贴（Rust/GitHub/Settings 等）已随
+        // 模板重构移除——仅剩动态注入的瓦片（2026-12-26）
         assert!(!html.contains("<!-- greeting -->"));
         assert!(!html.contains("<!-- greeting-date -->"));
         assert!(!html.contains("<!-- search-box -->"));
         assert!(!html.contains("<!-- recent-sites -->"));
+        assert!(
+            !html.contains("rust-lang.org"),
+            "模板静态示例磁贴已移除，不应残留：{html}"
+        );
         // 问候语为四时段文案之一
         assert!(
             ["早上好", "中午好", "下午好", "晚上好"]

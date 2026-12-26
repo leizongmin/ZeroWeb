@@ -90,6 +90,10 @@ object NativeBridge {
     @JvmStatic
     external fun nativeLatestPageFrame(slot: Int): ByteArray?
 
+    /** 槽最新帧版本号（帧到达即递增）：轮询感知新帧再拉像素，避免固定延迟窗口竞态。 */
+    @JvmStatic
+    external fun nativePageFrameVersion(slot: Int): Long
+
     /** 活动标签当前滚动偏移（宿主驱动滚动状态；页首 ≤0 允许下拉刷新）。 */
     @JvmStatic
     external fun nativePageScrollY(): Float

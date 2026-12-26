@@ -1055,7 +1055,9 @@ pub fn generate_welcome_html(
     let recent = if tiles.is_empty() {
         String::new()
     } else {
-        format!(r#"<div class="links" style="margin-bottom:14px;">{tiles}</div>"#)
+        format!(
+            r#"<section class="section"><h2 class="section-title">继续阅读 · Continue reading</h2><div class="links" style="margin-bottom:14px;">{tiles}</div></section>"#
+        )
     };
     let (greeting, date_line) = welcome_greeting_and_date();
     // 「<!-- greeting -->欢迎回来」整体替换：静态回退文案即替换目标，
@@ -2174,8 +2176,9 @@ mod tests {
         assert!(html.contains("https://example.com/first"));
         assert!(!html.contains("https://example.com/second"));
         assert!(html.contains("https://www.rust-lang.org/"));
-        // 默认快捷方式仍保留在下方。
-        assert!(html.contains("https://github.com/leizongmin/ZeroWeb"));
+        // 静态示例磁贴已移除（2026-12-26：误导用户以为存在浏览记录）——
+        // 磁贴区仅含动态注入条目。
+        assert!(!html.contains("https://github.com/leizongmin/ZeroWeb"));
     }
 
     #[test]
@@ -2194,10 +2197,13 @@ mod tests {
         let history = zero_browser_shell::History::default();
         let html = generate_welcome_html(&history, zero_browser_shell::SearchEngine::Google);
         // 无历史时 recent-sites 占位符替换为空串（不出现占位注释残留），
-        // 默认快捷方式与中央搜索框保留。
+        // 中央搜索框保留；磁贴区不渲染（静态示例磁贴已移除）。
         assert!(!html.contains("recent-sites"), "占位注释必须被替换");
         assert!(html.contains(r#"class="search-form""#));
-        assert!(html.contains("https://github.com/leizongmin/ZeroWeb"));
+        assert!(
+            !html.contains(r#"<a class="link-tile""#),
+            "无历史时不渲染磁贴区"
+        );
     }
 
     #[test]
