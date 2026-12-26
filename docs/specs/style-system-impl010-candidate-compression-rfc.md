@@ -237,3 +237,28 @@ env 组合实测（4299/1867 窗）：`apply_collect_none` ×1 与 `collect_none
 - sensitivity（_hv_sensitivity）：engine 侧独立管线（match sensitivity 面不在 build_subtree 闭包内）n/a
 
 **实装排期定稿（无剩余未知项）**：①env_fp 聚合哈希 fn（~30 行）②递归子树哈希（~60 行）③持久化槽 + 入口分派 + build_subtree memo 查/插（主体）④L-c 逐位对账（layout_probe 扩展）。①②为有界可并行件，③为多日主体，④为验收基建。全部判据与设计已入档，实施可开工。
+
+## 增量布局 L-a 实装蓝图（2026-12-26，集成点精确化）
+
+**侦察确认**：build_subtree（tree.rs:3952-6418，2467 行）的逐节点管线在 converter（4007）后有大量活上下文后处理（flex-basis content 4019-4039、writing-mode pct_base 4048-4054、margin inside 4068-4075、table 上下文 4077+、replaced sizing 999/4591……），逐块读 doc.parent/styles.get(父)/grid areas/env。管线提取（幂等 fn 化）= 实装核心难点，确认多日规模。
+
+**实装蓝图（四个增量，每增量独立可验收）**：
+
+**增量 ①：持久化槽 + 覆盖检查**（~150 行，零行为变更）：
+- layout-engine engine.rs thread_local `PERSISTED_TREE_CTX: Option<PersistedTreeCtx>`——PersistedTreeCtx = {dom_fp, html_fp, viewport, taffy_tree: TaffyTree<NodeId>, root_id, taffy_to_dom, dom_to_taffy, r109: R109Wiring, grid_areas: HashMap<NodeId, GridAreaMap>, shadow: HashMap<NodeId, taffy::Style>, root_cb_wm}
+- compute_with_img_intrinsic 入口：dom_fp = fingerprint_dom(doc).0 → 与持久化 dom_fp 一致 → 增量路径；否则全量重建 → 重建后写入持久化槽
+- 验收：全量 lib 基线 + 真页（行为零变更——增量路径先只做覆盖检查，miss 即全量）
+
+**增量 ②：style-diff 增量路径**（~200 行）：
+- 覆盖通过（doc 元素全集 ⊆ dom_to_taffy 且计数一致 = 结构未变）→ 逐节点管线重跑（管线 fn = 增量①提取的幂等管线）→ 与 shadow[dom_id] 比较 → 差异者 taffy_tree.set_style(dom_to_taffy[dom_id], new)（taffy 内部脏标记）→ 跳过 build_layout_tree_with_r109 → 直接进 compute passes（现有 ②③ 步骤原样在复用树上运行）→ extract
+- 结构变更面（元素增删/管线上下文无法满足）→ 全量回退（替换持久化）
+- 验收：layout_probe eq_rate（同 dom_fp 代际 eq_rate=1.0 形态复用 L-a 判定）+ ZW_RECT_TIMING viewrect_compute 下降 + 真页多窗
+
+**增量 ③：管线提取（多日核心）**：
+- build_subtree 4007 起的逐节点后处理管线提取为幂等 fn：`fn run_node_style_pipeline(computed, doc, styles, dom_id, parent_grid_areas, parent_wm, viewport_w, viewport_h, img_ctx) -> taffy::Style`——读 doc.parent/styles.get(父)/env 开关（活上下文在增量路径同源可得 ✓）
+- build_subtree 递归改为调用该 fn（行为零变更验证）→ 增量②直接复用 ✓
+- 验收：全量 lib 零漂移 + 真页 elements 快照逐位一致
+
+**增量 ④：L-c 逐位对账**：layout_probe 扩展——同 dom_fp 代际对，增量 extract 与全量 extract 的 LayoutResult 快照逐位比较（eq 逐节点）——零容忍门禁
+
+**排期**：①②④ = 首会话（有界，~400 行）；③ = 后续会话核心（tree.rs 2466 行管线提取）。①②④ 先落地后，③ 的管线 fn 化改造有 ①② 的增量路径作为差分验证基座（L-c 对账逐位兜底）。
