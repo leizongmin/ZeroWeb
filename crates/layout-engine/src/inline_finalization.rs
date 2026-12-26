@@ -3231,6 +3231,12 @@ fn measure_memo_active() -> bool {
     MEASURE_MEMO_DEPTH.with(|depth| depth.get() > 0)
 }
 
+/// 刀 L1b 诊断：measure memo 命中/未命中计数（env 组合窗读数定位 measure 段余
+/// 量——miss 占比高 = 每代 DOM 变异致键变化（真测量），无廉价余量；miss 低 =
+/// memo 门未覆盖（可扩容收割））。进程级累积，env 组合窗起点读差值。
+pub(crate) static MEASURE_MEMO_HITS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub(crate) static MEASURE_MEMO_MISSES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
 #[allow(clippy::too_many_arguments)] // 与被包装函数同参
 pub(crate) fn measure_text_content_with_baseline(
     doc: &Document,
@@ -3270,7 +3276,11 @@ pub(crate) fn measure_text_content_with_baseline(
     };
     if memo_active && let Some(hit) = MEASURE_MEMO.with(|slot| slot.borrow().get(&key).copied()) {
         crate::layout_probe::note_measure(__probe_t);
+        MEASURE_MEMO_HITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         return hit;
+    }
+    if memo_active {
+        MEASURE_MEMO_MISSES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     }
     let __probe_r = measure_text_content_with_baseline_inner(
         doc,
