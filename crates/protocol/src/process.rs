@@ -42,9 +42,18 @@ fn spawn_stderr_reader(
     mut stderr: ChildStderr,
     tail: Arc<Mutex<VecDeque<u8>>>,
 ) -> Result<JoinHandle<()>, ProtocolError> {
-    // ZW_RENDERER_STDERR_ECHO=1 诊断（T2 丢字形排查，2026-10-13）：renderer 子进程
-    // stderr 平时只留 16KB crash tail；排查时透传到 browser stderr 便于对账。
-    let echo = std::env::var("ZW_RENDERER_STDERR_ECHO").as_deref() == Ok("1");
+    // ZW_RENDERER_STDERR_ECHO：renderer 子进程 stderr 透传到 browser stderr（平时只
+    // 留 16KB crash tail）。默认分层（T2 丢字形排查，2026-10-13；2026-12-26 默认化）：
+    // - debug 构建（debug_assertions）默认**开**——静默崩溃诊断盲区消除（BHITS 越界
+    //   崩溃曾因盲区多轮根因）；`=0` 显式关闭（噪音抑制）。
+    // - release 构建默认关（生产日志音量控制），`=1` 显式开启（诊断）。
+    #[allow(unused_assignments)]
+    let mut echo = cfg!(debug_assertions);
+    match std::env::var("ZW_RENDERER_STDERR_ECHO").as_deref() {
+        Ok("1") => echo = true,
+        Ok("0") => echo = false,
+        _ => {}
+    }
     std::thread::Builder::new()
         .name(format!("renderer-{id}-stderr"))
         .spawn(move || {
