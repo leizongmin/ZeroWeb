@@ -657,6 +657,7 @@
     return !(typeof globalThis.__zwScrollAnimIsTimeline === 'function' && globalThis.__zwScrollAnimIsTimeline(tl));
   }
   function _ttrRangeTripped(range) {
+    if (range) range._zwTimelineInactive = false;
     _zwCssTrigRefreshRange(range);
     if (range && range.zwNoTrigger) return false;
     if (_ttrAlwaysTripped(range)) return true;
@@ -668,13 +669,13 @@
     var lay = null;
     if (isView) {
       try { lay = geom.viewLayout(tl); } catch (_eTtrL) { lay = null; }
-      if (!lay) return false;
+      if (!lay) { if (range) range._zwTimelineInactive = true; return false; }
     }
     var curObj = null;
     try { curObj = tl.currentTime; } catch (_eTtrC) { curObj = null; }
-    if (curObj === null || curObj === undefined) return false;
+    if (curObj === null || curObj === undefined) { if (range) range._zwTimelineInactive = true; return false; }
     var cur = (typeof curObj === 'object' && curObj.value !== undefined) ? Number(curObj.value) : Number(curObj);
-    if (!isFinite(cur)) return false;
+    if (!isFinite(cur)) { if (range) range._zwTimelineInactive = true; return false; }
     var _trigVp = lay ? lay.viewport : 0;
     try {
       var ps = geom.parseRange(range.activationRangeStart || 'normal', _trigVp);
@@ -777,6 +778,7 @@
         }
       } catch (_eExtSync) {}
       var tripped = _ttrRangeTripped(e.range);
+      if (e.range && e.range._zwTimelineInactive) continue;
       if (tripped !== e.tripped) {
         e.tripped = tripped;
         try {
@@ -842,7 +844,15 @@
           e.zwFinishSettled = true;
           var _finNegTrig = Number(e.animation.playbackRate) < 0;
           e.animation.finish();
-          if (_finNegTrig) _zwCssTrigSyncEnginePlay(e.animation.__zwTrigEl, true, true);
+          if (_finNegTrig) {
+            _zwCssTrigSyncEnginePlay(e.animation.__zwTrigEl, true, true);
+            if (!e.animation._zwTlSec && typeof e.animation._applyEndState === 'function') {
+              try {
+                e.animation._committed = false;
+                e.animation._applyEndState(false);
+              } catch (_eNegEndState) {}
+            }
+          }
         }
       } catch (_eTtrFin) {}
     }

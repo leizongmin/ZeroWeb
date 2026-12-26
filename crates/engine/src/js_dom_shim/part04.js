@@ -11433,6 +11433,7 @@
                       duration: durMs, direction: 'normal', easing: te,
                     };
                     var eff = new KeyframeEffect(targetWrap, [kf0, kf1], timing);
+                    eff._zwNoAutoReg = true;
                     var anim = new Animation(eff, _zwGetDocumentTimeline());
                     try { Object.defineProperty(anim, Symbol.toStringTag, { value: 'CSSTransition' }); } catch (_eTt) {}
                     Object.defineProperty(anim, 'transitionProperty', {

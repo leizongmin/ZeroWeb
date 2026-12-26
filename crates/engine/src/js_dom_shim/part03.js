@@ -27711,6 +27711,22 @@
     this._zwAutoPlay = false;
     this._cancelled = false;
     this._committed = false;
+    try {
+      var _regTarget = this._effect && this._effect._timing ? this._effect._timing.target : null;
+      if (_regTarget && typeof _regTarget === 'object' && _regTarget.nodeType === 1
+          && !(this._effect && this._effect._zwNoAutoReg)) {
+        var _regIds = _zwAnimTargetIds(_regTarget);
+        if (_regIds.sel || _regIds.hnd) {
+          this._sel = _regIds.sel || null;
+          this._handle = _regIds.hnd || null;
+          var _regKey = _elKey(this._sel, this._handle);
+          if (_regKey && typeof _elementAnimations === 'object') {
+            (_elementAnimations[_regKey] || (_elementAnimations[_regKey] = [])).push(this);
+            this._zwAutoRegistered = true;
+          }
+        }
+      }
+    } catch (_eAutoReg) {}
     this.onfinish = null;
     this.oncancel = null;
     this.onremove = null;
@@ -28693,7 +28709,11 @@
     }
     anim.play();
     var _akey = _elKey(sel, handle);
-    (_elementAnimations[_akey] || (_elementAnimations[_akey] = [])).push(anim);
+    if (_elementAnimations[_akey] && _elementAnimations[_akey].indexOf(anim) >= 0) {
+      /* already auto-registered by Animation constructor */
+    } else {
+      (_elementAnimations[_akey] || (_elementAnimations[_akey] = [])).push(anim);
+    }
     anim._zwSeq = ++_zwJsaSeq;
     // wptfyi-css 动画值进 gCS 刀（2026-11-15）：JS 动画引擎侧登记——harness
     // Web Animations 方法 `animate(...)→pause()→currentTime=t` 后同步 gCS 读值
@@ -30376,6 +30396,7 @@
         if (!anim) {
           var eff = new KeyframeEffect(targetWrap, [], timing);
           eff._keyframes = frames;
+          eff._zwNoAutoReg = true;
           if (pseudoArg) eff._timing.pseudoElement = '::' + pseudoArg;
           anim = new Animation(eff, timeline);
           slot.anim = anim;
@@ -30722,8 +30743,11 @@
           }
         }
         // finished 且非填充（forwards/both）→ 移出 getAnimations 面
-        //（css-animations §finished animations 排除语义）。
-        if (ps === 'finished' && !(fillV === 'forwards' || fillV === 'both')) return;
+        //（css-animations §finished animations 排除语义）；带 animation-trigger
+        // 的动画即使 fill:none 也保留暴露（未触发时不应被当作自然 finished 隐藏）。
+        var _trigPropCss = String(gcs('animation-trigger') || '').trim();
+        if (ps === 'finished' && !(fillV === 'forwards' || fillV === 'both')
+            && (!_trigPropCss || _trigPropCss === 'none')) return;
         out.push(anim);
       })(outSlots[oi2]);
     }

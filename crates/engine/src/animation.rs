@@ -9027,6 +9027,16 @@ impl AnimationClock {
         }
     }
 
+    /// 清除活跃动画的 finished 标志，使按时间 seek/倒退后的下一次 tick 可重新
+    /// 计算相位（fill 端点/反向播放；js_anim_registry 在每次求值前调用）。
+    pub fn reset_finished(&mut self, element_id: u64) {
+        if let Some(animations) = self.active_animations.get_mut(&element_id) {
+            for anim in animations.iter_mut() {
+                anim.finished = false;
+            }
+        }
+    }
+
     /// WAAPI JS 动画注册表 play 重锚通道：设定 start_time（时钟域秒）——
     /// running 求值 elapsed = now − start_time（宿主墙钟时基）。
     pub fn set_start_time(&mut self, element_id: u64, start: f64) {
