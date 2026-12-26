@@ -308,6 +308,26 @@ use crate::dirty::LayoutDirtyTracker;
 use crate::layout_probe;
 use crate::tree::{R109Wiring, build_layout_tree_with_r109};
 
+thread_local! {
+    /// 刀 L1-measure：文本测量内容缓存——键 = (text_fp, css_epoch, style_fp,
+    /// kd_fp, av_fp, dom_id)，值 = (Size, MeasureBaselines)（leaf_first_
+    /// baseline 前的原始基线）。css_epoch 变更（css 文本变更）或容量超限
+    /// （16384）即整表重置。style_fp = ComputedStyle Debug 全量指纹（覆盖
+    /// 字体/继承/全部样式字段——r1855 教训：text_fp 单独不覆盖字体变更）。
+    /// 背景：taffy 内置 measure 缓存因每代树重建（NodeId 全新）失效，而文
+    /// 本跨级联 eq_rate ~100%——内容键控层补救（measure 段占 compute1 的
+    /// 40-70%）。
+    static MEASURE_CONTENT_CACHE: std::cell::RefCell<
+        Option<(
+            u64,
+            std::collections::HashMap<
+                (u64, u64, u64, u64, u64, u64),
+                (taffy::geometry::Size<f32>, MeasureBaselines),
+            >,
+        )>,
+    > = const { std::cell::RefCell::new(None) };
+}
+
 use crate::types::{GridResolvedTracks, LayoutBox, LayoutResult, OverflowClip};
 
 use zero_style_system::WritingModeValue;
@@ -856,6 +876,9 @@ impl LayoutEngine {
         let inline_fonts = self.inline_font_context(&font_overrides);
 
         // T112 探针量测面①②：首趟 compute 计时 + measure 归桶（First）。
+        // 刀 L1-measure 先验：css epoch（每 compute 一次），measure 闭包内
+        // 缓存判定复用。kd/av 指纹在闭包内按调用计算（约束/空间为闭包参数）。
+        let mcache_epoch = zero_style_system::current_cascade_css_epoch();
         let __probe_c1 = layout_probe::stage_start();
         layout_probe::set_measure_pass(Some(layout_probe::Pass::First));
         let _ = taffy_tree.compute_layout_with_measure(
@@ -911,6 +934,74 @@ impl LayoutEngine {
                         );
                     }
                 }
+                // 刀 L1-measure：内容键控测量缓存——键覆盖全部测量输入（文本内容+run-in
+                // 前缀→text_fp；ComputedStyle Debug 全量指纹→style_fp 覆盖字体/继承/全部
+                // 样式字段（r1855 教训）；css_epoch 覆盖 css 变更；约束/空间/dom_id 逐项），
+                // 命中免字体度量（measure 段占 compute1 40-70%；taffy 内置缓存因每代树
+                // 重建 NodeId 全新而失效——内容键控补救）。
+                let text_fp = {
+                    let mut h: u64 = 0xcbf29ce484222325;
+                    if let Some(node) = doc.get(dom_id) {
+                        match &node.kind {
+                            zero_dom::NodeKind::Text(tx) => {
+                                for byte in tx.content.as_bytes() {
+                                    h = (h ^ *byte as u64).wrapping_mul(0x100000001b3);
+                                }
+                            }
+                            zero_dom::NodeKind::Element(el) => {
+                                for byte in el.local_name().as_bytes() {
+                                    h = (h ^ *byte as u64).wrapping_mul(0x100000001b3);
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                    if let Some(pfx) = r109.run_in_prepended.get(&dom_id) {
+                        let pfx_bits = pfx.as_ffi().to_le_bytes();
+                        for byte in pfx_bits {
+                            h = (h ^ u64::from(byte)).wrapping_mul(0x100000001b3);
+                        }
+                    }
+                    h
+                };
+                let style_fp = {
+                    let mut h: u64 = 0xcbf29ce484222325;
+                    if let Some(cs) = styles.get(&dom_id) {
+                        for byte in format!("{cs:?}").as_bytes() {
+                            h = (h ^ *byte as u64).wrapping_mul(0x100000001b3);
+                        }
+                    }
+                    h
+                };
+                let mcache_kdh = {
+                    let mut h: u64 = 0xcbf29ce484222325;
+                    for byte in format!("{known_dimensions:?}").as_bytes() {
+                        h = (h ^ u64::from(*byte)).wrapping_mul(0x100000001b3);
+                    }
+                    h
+                };
+                let mcache_avh = {
+                    let mut h: u64 = 0xcbf29ce484222325;
+                    for byte in format!("{available_space:?}").as_bytes() {
+                        h = (h ^ u64::from(*byte)).wrapping_mul(0x100000001b3);
+                    }
+                    h
+                };
+                let mcache_key = (text_fp, style_fp, mcache_epoch, mcache_kdh, mcache_avh, dom_id.as_ffi());
+                let mcache_hit: Option<(taffy::geometry::Size<f32>, MeasureBaselines)> = MEASURE_CONTENT_CACHE
+                    .with_borrow(|cache| {
+                        cache.as_ref().and_then(|(ep0, map)| {
+                            if *ep0 == mcache_epoch {
+                                map.get(&mcache_key).cloned()
+                            } else {
+                                None
+                            }
+                        })
+                    });
+                if let Some((size, baselines_raw)) = mcache_hit {
+                    let leaf_base = leaf_first_baseline_border_relative(styles, dom_id, baselines_raw);
+                    return (size, leaf_base);
+                }
                 let (size, baselines) = measure_text_content_with_baseline(
                     doc,
                     styles,
@@ -924,6 +1015,22 @@ impl LayoutEngine {
                     // 刀k531：taffy 侧生效固有比（img 叶 content 高传送）。
                     _style.aspect_ratio,
                 );
+                // 刀 L1-measure：测量结果入内容缓存（css_epoch 变更换代重置，容量
+                // 16384 上限防积累）
+                MEASURE_CONTENT_CACHE.with_borrow_mut(|slot| match slot.as_mut() {
+                    Some((ep0, map)) if *ep0 == mcache_epoch => {
+                        map.insert(mcache_key, (size, baselines));
+                        if map.len() > 16384 {
+                            map.clear();
+                        }
+                    }
+                    _ => {
+                        *slot = Some((
+                            mcache_epoch,
+                            std::collections::HashMap::from([(mcache_key, (size, baselines))]),
+                        ));
+                    }
+                });
                 let leaf_base = leaf_first_baseline_border_relative(styles, dom_id, baselines);
                 (size, leaf_base)
             },
