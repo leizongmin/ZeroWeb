@@ -189,7 +189,12 @@ impl HttpClient {
     where
         F: FnMut(&[u8]),
     {
-        let client = async_client(timeout_secs)?;
+        let mut client = async_client(timeout_secs)?;
+        // h2→http1 协议降级（与 send_async_with_config 同型）：子资源（CSS/JS/
+        // 图片）加载走本路径，部分站点对 HTTP/2 连接直接重置（真机 baidu.com
+        // 子资源失败致页面 loading 卡住，2026-12-26）——换 http1-only 客户端
+        // 重发一次。仅 GET（子资源均为 GET，幂等安全）。
+        let mut h2_downgraded = false;
         let mut current_url = request.url.clone();
         let mut method = request.method.clone();
         let mut body = request.body.clone();
@@ -204,7 +209,23 @@ impl HttpClient {
             if let Some(body) = body.clone() {
                 builder = builder.body(body);
             }
-            let mut response = builder.send().await.map_err(map_reqwest_error)?;
+            let mut response = match builder.send().await {
+                Ok(response) => response,
+                Err(error) => {
+                    let mapped = map_reqwest_error(error);
+                    let h2_fallback = matches!(mapped, NetError::Network(_))
+                        && !h2_downgraded
+                        && crate::connect::http2_enabled()
+                        && redirect_count == 0
+                        && method == crate::HttpMethod::Get;
+                    if !h2_fallback {
+                        return Err(mapped);
+                    }
+                    h2_downgraded = true;
+                    client = async_client_http1(timeout_secs)?;
+                    continue;
+                }
+            };
             let status_code = response.status().as_u16();
             if matches!(status_code, 301 | 302 | 303 | 307 | 308) {
                 redirect_count += 1;
