@@ -1273,7 +1273,9 @@
     try {
       if (style && style.kind === 'view') {
         if (!globalThis.ViewTimeline) return null;
-        return new globalThis.ViewTimeline({ subject: declEl });
+        var vopts = { subject: declEl };
+        if (style.axis) vopts.axis = style.axis;
+        return new globalThis.ViewTimeline(vopts);
       }
       if (!globalThis.ScrollTimeline) return null;
       var opts = { source: declEl };
