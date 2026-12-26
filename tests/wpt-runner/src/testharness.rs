@@ -4344,7 +4344,7 @@ fn security_case_skipped(relative: &str, source: &str) -> bool {
 /// 三页簇解锁——eval 门 TT enforce/RO/CSP face＋source-file 溯源成熟后
 /// （刀㉙/刀㊾/rpcsp-tt），without/report_only 6F＋2 脸 pending 与 with_require
 /// 无政策伪过均为交付缺席面；strict-dynamic 族刀sdprop2 整族开闸（modulepreload
-/// 页维持收窄——信任语义未实现）；sri_hash 缺口面维持收窄逐簇解锁。
+/// 页刀mpre 信任传递落地后开闸）；sri_hash 缺口面维持收窄逐簇解锁。
 fn inject_csp_sidecar_meta_gen_http_rp(root: &Path, page_relative: &str, source: &str) -> String {
     if !(page_relative.starts_with("content-security-policy/gen/top.http-rp/")
         || page_relative.starts_with("content-security-policy/script-src/script-src-trusted_types_eval")
@@ -4355,9 +4355,9 @@ fn inject_csp_sidecar_meta_gen_http_rp(root: &Path, page_relative: &str, source:
         // 刀sdprop（wptfyi-network DC-2）：strict-dynamic 传播＋丢弃语义落地后整族
         // 开闸（刀rpsde 时传播缺口在案故收窄两页）——parser_inserted（document.write
         // parser-inserted 快照 wire arg 14）、module 动态臂门（__zwCspScriptSrcCheck）、
-        // 外链 integrity hash（CSP3 §6.6.2.3）随本刀齐备。modulepreload 页维持收窄：
-        // `<link rel=modulepreload>` 信任传递语义未实现（开闸后「modulepreloaded
-        // module is allowed」判据出真 F，净信号为负）——挂账随 modulepreload 实现。
+        // 外链 integrity hash（CSP3 §6.6.2.3）随本刀齐备。modulepreload 页刀mpre
+        // 开闸：`<link rel=modulepreload>` 信任传递（webview dispatch 面 URL 精确
+        // 匹配 → creator 传播通道）落地，无收窄面。
         // https://w3c.github.io/webappsec-csp/#strict-dynamic-usage
         || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_eval.html"
         || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_new_function.html"
@@ -4377,6 +4377,11 @@ fn inject_csp_sidecar_meta_gen_http_rp(root: &Path, page_relative: &str, source:
         || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_parser_inserted_correct_nonce.html"
         || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_parser_inserted_module.html"
         || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_parser_inserted_module_empty_hash.html"
+        // 刀mpre：modulepreload 信任传递判据页开闸——sidecar CSP
+        // `script-src 'strict-dynamic' 'nonce-dummy'` 此前零投递（三臂无政策全
+        // 空转：同 URL 臂伪过、generic preload/异 URL 两臂脚本未检伪过），信任
+        // 规则落地后三臂可达（同 URL 放行、两臂 SPV script-src-elem）。
+        || page_relative == "content-security-policy/script-src/script-src-strict_dynamic_modulepreload_parser_inserted_module.html"
         // 刀sridom（wptfyi-network DC-2）：sri_hash 两页解锁（「sri_hash 缺口面
         // 维持收窄逐簇解锁」本簇收口）——integrity 放行道（check_script_hashes
         // 外链候选全量命中）、源端口 `*` 通配、s116 扁平化子域恢复
@@ -18826,7 +18831,7 @@ mod tests {
 
     // 刀rpcsp-tt2（wptfyi-network（二十六）根 B）：trusted_types_eval 三页簇解锁
     // 钉面——前缀门放行 script-src/trusted_types_eval 页（enforce＋RO 双 meta 注入，
-    // report_only 页 sidecar 形态）；同目录非簇页维持收窄原样零变化。
+    // report_only 页 sidecar 形态）；刀mpre 追加钉 modulepreload 判据页开闸注入形。
     #[test]
     fn csp_sidecar_channel_trusted_types_eval_cluster_gate() {
         let root = std::env::temp_dir().join(format!("zw-csp-sidecar-tte-{}", std::process::id()));
@@ -18850,14 +18855,25 @@ mod tests {
         assert!(injected.contains(
             r#"<meta http-equiv="Content-Security-Policy-Report-Only" content="require-trusted-types-for 'script';">"#
         ));
-        // 同目录非簇页（刀sdprop2 后维持收窄＝modulepreload 信任语义未实现页）
-        // 前缀门先回，sidecar 不读。
-        let untouched = inject_csp_sidecar_meta_gen_http_rp(
+        // 同目录 modulepreload 判据页刀mpre 开闸（语料 .headers 形）：strict-dynamic
+        // sidecar 转注入到位，信任规则（webview dispatch 面）据此消费。
+        let mpre_name = "script-src-strict_dynamic_modulepreload_parser_inserted_module.html";
+        std::fs::write(
+            page_dir.join(format!("{mpre_name}.headers")),
+            "Content-Security-Policy: script-src 'strict-dynamic' 'nonce-dummy'\n",
+        )
+        .unwrap();
+        let mpre_injected = inject_csp_sidecar_meta_gen_http_rp(
             &root,
-            "content-security-policy/script-src/script-src-strict_dynamic_modulepreload_parser_inserted_module.html",
+            &format!("content-security-policy/script-src/{mpre_name}"),
             &source,
         );
-        assert_eq!(untouched, source);
+        assert!(
+            mpre_injected.contains(
+                r#"<meta http-equiv="Content-Security-Policy" content="script-src 'strict-dynamic' 'nonce-dummy'">"#
+            ),
+            "modulepreload 判据页 sidecar 开闸后 meta 到位"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 

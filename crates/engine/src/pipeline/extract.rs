@@ -2266,6 +2266,38 @@ pub fn extract_meta_csp_report_only_policies(html: &str) -> Vec<String> {
     policies
 }
 
+/// 提取 `<link rel~=modulepreload>` 的 href 列表（刀mpre，wptfyi-network
+/// strict-dynamic modulepreload 判据页），文档序、href 原文（相对/绝对均可能，
+/// 归一与源匹配在消费侧按 script src 同链解析）。
+///
+/// rel 按空白分词后任意 token 等于 `modulepreload`（ASCII 大小写不敏感——HTML
+/// rel token 语义）即命中；generic `rel=preload`（含 `as=script`）不命中——
+/// 只有 modulepreload 进入 module map，是 strict-dynamic 下 parser-inserted
+/// module 的放行依据（generic preload 是 classic fetch，不产 module map 条目；
+/// 异 URL modulepreload 亦不放行——精确 URL 匹配在消费侧做）。
+/// https://html.spec.whatwg.org/multipage/links.html#link-type-modulepreload
+/// https://w3c.github.io/webappsec-csp/#strict-dynamic-usage
+pub fn extract_modulepreload_urls(html: &str) -> Vec<String> {
+    let doc = zero_dom::parse_html(html);
+    let mut urls = Vec::new();
+    for link_id in doc.get_elements_by_tag_name("link") {
+        let rel = doc.get_attribute(link_id, "rel").unwrap_or_default();
+        if !rel
+            .split_ascii_whitespace()
+            .any(|token| token.eq_ignore_ascii_case("modulepreload"))
+        {
+            continue;
+        }
+        if let Some(href) = doc.get_attribute(link_id, "href") {
+            let href = href.trim();
+            if !href.is_empty() {
+                urls.push(href.to_string());
+            }
+        }
+    }
+    urls
+}
+
 /// 首个生效 CSP meta 元素开标签结束位（刀rpcsp-ss）——`>` 后一位；无 CSP meta 返
 /// None。
 ///
@@ -3274,10 +3306,10 @@ fn attr_value_span_from_open_tag(open_tag: &str, name: &str) -> Option<(usize, u
 mod tests {
     use super::{
         MediaResourceElementKind, PageScript, extract_media_resources, extract_meta_csp_policies,
-        extract_meta_csp_report_only_policies, extract_page_scripts_indexed, extract_script_before_csp_meta_flags,
-        extract_script_csp_info, extract_script_first_code_lines, extract_script_referrer_policies,
-        extract_script_source_positions, extract_style_attribute_elements_csp, extract_style_elements_csp,
-        open_tag_has_attr, script_effective_base_urls,
+        extract_meta_csp_report_only_policies, extract_modulepreload_urls, extract_page_scripts_indexed,
+        extract_script_before_csp_meta_flags, extract_script_csp_info, extract_script_first_code_lines,
+        extract_script_referrer_policies, extract_script_source_positions, extract_style_attribute_elements_csp,
+        extract_style_elements_csp, open_tag_has_attr, script_effective_base_urls,
     };
 
     const BASE_PAGE: &str = "https://wpt.test/a/b/page.html";
@@ -3843,6 +3875,29 @@ mod tests {
             extract_meta_csp_policies(html),
             vec!["script-src 'self'"],
             "enforce 面不收 RO meta——双通道不混并"
+        );
+    }
+
+    /// modulepreload link 提取（刀mpre）：只收 rel~=modulepreload 的 href（大小写
+    /// 不敏感、多 token rel 命中）；generic `preload as=script` 与非 link 元素不收。
+    #[test]
+    fn extract_modulepreload_urls_rel_token_gate_mpre() {
+        let html = "<html><head>\
+            <link rel=\"modulepreload\" href=\"module.js?modulepreloaded-module\">\
+            <link rel=\"preload\" as=\"script\" href=\"classic.js?preload-as-script\">\
+            <link REL=\"ModulePreload\" href=\"/abs/other.js?modulepreloaded-other\">\
+            <link rel=\"preload modulepreload\" href=\"multi-token.js\">\
+            <link rel=\"modulepreload\">\
+            <link rel=\"modulepreload\" href=\"   \">\
+            </head><body></body></html>";
+        assert_eq!(
+            extract_modulepreload_urls(html),
+            vec![
+                "module.js?modulepreloaded-module",
+                "/abs/other.js?modulepreloaded-other",
+                "multi-token.js",
+            ],
+            "只收 modulepreload token 的 href（含大小写/多 token 形）；generic preload、空/缺 href 忽略"
         );
     }
 
