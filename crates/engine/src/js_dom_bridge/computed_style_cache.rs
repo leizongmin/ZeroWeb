@@ -3183,7 +3183,9 @@ fn defer_view_insert(doc: &Document, plan: &mut HandleViewChangeSet, parent: Nod
 /// 右端无主键（位置链/nth 系）miss 可能是身份漂移的活节点，保守不丢弃。
 /// 冷路径：仅 collect miss 时解析一次（实测 ~1 次/装载窗）。
 fn selmiss_droppable(selector: &str) -> bool {
-    zero_style_system::matcher::selector_str_rightmost_keyed(selector)
+    // BISECT（r1855 归因）：丢弃禁用——全部 selmiss 回 None（pre-9c 行为）
+    let _ = selector;
+    false
 }
 
 fn collect_handle_view_changes(
@@ -3192,6 +3194,9 @@ fn collect_handle_view_changes(
     nodes: &HashMap<String, NodeId>,
     sheets: &[Stylesheet],
 ) -> Option<HandleViewChangeSet> {
+    // 刀 9e：基线 parse 惰性缓存（selmiss 身份传递用；同串确定性解析 →
+    // NodeId 与视图 doc 基节点同址对齐，仅首次 selmiss 回退时付出 parse）
+    let mut base_doc_cache: Option<zero_dom::Document> = None;
     let mut plan = HandleViewChangeSet::default();
     let mut sens_cache: Option<zero_style_system::StructuralMutationSensitivity> = None;
     let mut created_non_elements: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -3203,15 +3208,26 @@ fn collect_handle_view_changes(
             | DomMutation::SetStyle { selector, .. }
             | DomMutation::RemoveStyle { selector, .. }
             | DomMutation::SetText { selector, .. } => {
-                let Some(nid) = super::find_by_selector(doc, selector) else {
+                let mut nid = super::find_by_selector(doc, selector);
+                if nid.is_none() {
                     crate::rect_bridge::rect_timing::count("ens_full/collect_none_selmiss");
-                    if selmiss_droppable(selector) {
+                    // 刀 9e：基线 parse 身份传递——同串确定性解析 NodeId 同址对齐，
+                    // 转移节点须为活 Element（漂移拒绝，保守健全）
+                    if let Some(bd) = base_doc_cache.as_ref()
+                        && let Some(nid_base) = super::find_by_selector(bd, selector)
+                        && matches!(doc.get(nid_base).map(|x| &x.kind), Some(zero_dom::NodeKind::Element(_)),)
+                    {
+                        crate::rect_bridge::rect_timing::count("ens_full/selmiss_transferred");
+                        nid = Some(nid_base);
+                    } else if selmiss_droppable(selector) {
                         crate::rect_bridge::rect_timing::count("ens_full/selmiss_dropped");
                         // 右端主键选择器 miss = 零匹配元素 = 目标已移除的 void 写
                         continue;
+                    } else {
+                        return None;
                     }
-                    return None;
-                };
+                }
+                let Some(nid) = nid else { return None };
                 if is_style_or_meta(doc, nid)
                     || !_hv_is_element(doc, Some(nid)).unwrap_or_else(|| {
                         crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
@@ -3228,15 +3244,26 @@ fn collect_handle_view_changes(
                 }
             }
             DomMutation::SetChildText { parent_selector, .. } => {
-                let Some(nid) = super::find_by_selector(doc, parent_selector) else {
+                let mut nid = super::find_by_selector(doc, parent_selector);
+                if nid.is_none() {
                     crate::rect_bridge::rect_timing::count("ens_full/collect_none_selmiss");
-                    if selmiss_droppable(parent_selector) {
+                    // 刀 9e：基线 parse 身份传递——同串确定性解析 NodeId 同址对齐，
+                    // 转移节点须为活 Element（漂移拒绝，保守健全）
+                    if let Some(bd) = base_doc_cache.as_ref()
+                        && let Some(nid_base) = super::find_by_selector(bd, parent_selector)
+                        && matches!(doc.get(nid_base).map(|x| &x.kind), Some(zero_dom::NodeKind::Element(_)),)
+                    {
+                        crate::rect_bridge::rect_timing::count("ens_full/selmiss_transferred");
+                        nid = Some(nid_base);
+                    } else if selmiss_droppable(parent_selector) {
                         crate::rect_bridge::rect_timing::count("ens_full/selmiss_dropped");
                         // 右端主键选择器 miss = 零匹配元素 = 目标已移除的 void 写
                         continue;
+                    } else {
+                        return None;
                     }
-                    return None;
-                };
+                }
+                let Some(nid) = nid else { return None };
                 if is_style_or_meta(doc, nid)
                     || !_hv_is_element(doc, Some(nid)).unwrap_or_else(|| {
                         crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
@@ -3252,15 +3279,26 @@ fn collect_handle_view_changes(
                 parent_selector,
                 child_index,
             } => {
-                let Some(nid) = super::find_by_selector(doc, parent_selector) else {
+                let mut nid = super::find_by_selector(doc, parent_selector);
+                if nid.is_none() {
                     crate::rect_bridge::rect_timing::count("ens_full/collect_none_selmiss");
-                    if selmiss_droppable(parent_selector) {
+                    // 刀 9e：基线 parse 身份传递——同串确定性解析 NodeId 同址对齐，
+                    // 转移节点须为活 Element（漂移拒绝，保守健全）
+                    if let Some(bd) = base_doc_cache.as_ref()
+                        && let Some(nid_base) = super::find_by_selector(bd, parent_selector)
+                        && matches!(doc.get(nid_base).map(|x| &x.kind), Some(zero_dom::NodeKind::Element(_)),)
+                    {
+                        crate::rect_bridge::rect_timing::count("ens_full/selmiss_transferred");
+                        nid = Some(nid_base);
+                    } else if selmiss_droppable(parent_selector) {
                         crate::rect_bridge::rect_timing::count("ens_full/selmiss_dropped");
                         // 右端主键选择器 miss = 零匹配元素 = 目标已移除的 void 写
                         continue;
+                    } else {
+                        return None;
                     }
-                    return None;
-                };
+                }
+                let Some(nid) = nid else { return None };
                 if is_style_or_meta(doc, nid)
                     || !_hv_is_element(doc, Some(nid)).unwrap_or_else(|| {
                         crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
@@ -3326,15 +3364,26 @@ fn collect_handle_view_changes(
                 position,
                 text,
             } => {
-                let Some(nid) = super::find_by_selector(doc, selector) else {
+                let mut nid = super::find_by_selector(doc, selector);
+                if nid.is_none() {
                     crate::rect_bridge::rect_timing::count("ens_full/collect_none_selmiss");
-                    if selmiss_droppable(selector) {
+                    // 刀 9e：基线 parse 身份传递——同串确定性解析 NodeId 同址对齐，
+                    // 转移节点须为活 Element（漂移拒绝，保守健全）
+                    if let Some(bd) = base_doc_cache.as_ref()
+                        && let Some(nid_base) = super::find_by_selector(bd, selector)
+                        && matches!(doc.get(nid_base).map(|x| &x.kind), Some(zero_dom::NodeKind::Element(_)),)
+                    {
+                        crate::rect_bridge::rect_timing::count("ens_full/selmiss_transferred");
+                        nid = Some(nid_base);
+                    } else if selmiss_droppable(selector) {
                         crate::rect_bridge::rect_timing::count("ens_full/selmiss_dropped");
                         // 右端主键选择器 miss = 零匹配元素 = 目标已移除的 void 写
                         continue;
+                    } else {
+                        return None;
                     }
-                    return None;
-                };
+                }
+                let Some(nid) = nid else { return None };
                 if is_style_or_meta(doc, nid)
                     || !_hv_is_element(doc, Some(nid)).unwrap_or_else(|| {
                         crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
@@ -3376,15 +3425,26 @@ fn collect_handle_view_changes(
                 parent_selector,
                 child_handle,
             } => {
-                let Some(p) = super::find_by_selector(doc, parent_selector) else {
+                let mut p = super::find_by_selector(doc, parent_selector);
+                if p.is_none() {
                     crate::rect_bridge::rect_timing::count("ens_full/collect_none_selmiss");
-                    if selmiss_droppable(parent_selector) {
+                    // 刀 9e：基线 parse 身份传递——同串确定性解析 NodeId 同址对齐，
+                    // 转移节点须为活 Element（漂移拒绝，保守健全）
+                    if let Some(bd) = base_doc_cache.as_ref()
+                        && let Some(nid_base) = super::find_by_selector(bd, parent_selector)
+                        && matches!(doc.get(nid_base).map(|x| &x.kind), Some(zero_dom::NodeKind::Element(_)),)
+                    {
+                        crate::rect_bridge::rect_timing::count("ens_full/selmiss_transferred");
+                        p = Some(nid_base);
+                    } else if selmiss_droppable(parent_selector) {
                         crate::rect_bridge::rect_timing::count("ens_full/selmiss_dropped");
                         // 右端主键选择器 miss = 零匹配元素 = 目标已移除的 void 写
                         continue;
+                    } else {
+                        return None;
                     }
-                    return None;
-                };
+                }
+                let Some(p) = p else { return None };
                 if is_style_or_meta(doc, p)
                     || !_hv_is_element(doc, Some(p)).unwrap_or_else(|| {
                         crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
@@ -3415,15 +3475,26 @@ fn collect_handle_view_changes(
                 child_handle,
                 ref_selector,
             } => {
-                let Some(p) = super::find_by_selector(doc, parent_selector) else {
+                let mut p = super::find_by_selector(doc, parent_selector);
+                if p.is_none() {
                     crate::rect_bridge::rect_timing::count("ens_full/collect_none_selmiss");
-                    if selmiss_droppable(parent_selector) {
+                    // 刀 9e：基线 parse 身份传递——同串确定性解析 NodeId 同址对齐，
+                    // 转移节点须为活 Element（漂移拒绝，保守健全）
+                    if let Some(bd) = base_doc_cache.as_ref()
+                        && let Some(nid_base) = super::find_by_selector(bd, parent_selector)
+                        && matches!(doc.get(nid_base).map(|x| &x.kind), Some(zero_dom::NodeKind::Element(_)),)
+                    {
+                        crate::rect_bridge::rect_timing::count("ens_full/selmiss_transferred");
+                        p = Some(nid_base);
+                    } else if selmiss_droppable(parent_selector) {
                         crate::rect_bridge::rect_timing::count("ens_full/selmiss_dropped");
                         // 右端主键选择器 miss = 零匹配元素 = 目标已移除的 void 写
                         continue;
+                    } else {
+                        return None;
                     }
-                    return None;
-                };
+                }
+                let Some(p) = p else { return None };
                 if is_style_or_meta(doc, p)
                     || !_hv_is_element(doc, Some(p)).unwrap_or_else(|| {
                         crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
@@ -3485,15 +3556,26 @@ fn collect_handle_view_changes(
                 child_handle,
                 child_index,
             } => {
-                let Some(p) = super::find_by_selector(doc, parent_selector) else {
+                let mut p = super::find_by_selector(doc, parent_selector);
+                if p.is_none() {
                     crate::rect_bridge::rect_timing::count("ens_full/collect_none_selmiss");
-                    if selmiss_droppable(parent_selector) {
+                    // 刀 9e：基线 parse 身份传递——同串确定性解析 NodeId 同址对齐，
+                    // 转移节点须为活 Element（漂移拒绝，保守健全）
+                    if let Some(bd) = base_doc_cache.as_ref()
+                        && let Some(nid_base) = super::find_by_selector(bd, parent_selector)
+                        && matches!(doc.get(nid_base).map(|x| &x.kind), Some(zero_dom::NodeKind::Element(_)),)
+                    {
+                        crate::rect_bridge::rect_timing::count("ens_full/selmiss_transferred");
+                        p = Some(nid_base);
+                    } else if selmiss_droppable(parent_selector) {
                         crate::rect_bridge::rect_timing::count("ens_full/selmiss_dropped");
                         // 右端主键选择器 miss = 零匹配元素 = 目标已移除的 void 写
                         continue;
+                    } else {
+                        return None;
                     }
-                    return None;
-                };
+                }
+                let Some(p) = p else { return None };
                 if is_style_or_meta(doc, p)
                     || !_hv_is_element(doc, Some(p)).unwrap_or_else(|| {
                         crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
@@ -3697,15 +3779,26 @@ fn collect_handle_view_changes(
                 }
             }
             DomMutation::Remove { selector } => {
-                let Some(t) = super::find_by_selector(doc, selector) else {
+                let mut t = super::find_by_selector(doc, selector);
+                if t.is_none() {
                     crate::rect_bridge::rect_timing::count("ens_full/collect_none_selmiss");
-                    if selmiss_droppable(selector) {
+                    // 刀 9e：基线 parse 身份传递——同串确定性解析 NodeId 同址对齐，
+                    // 转移节点须为活 Element（漂移拒绝，保守健全）
+                    if let Some(bd) = base_doc_cache.as_ref()
+                        && let Some(nid_base) = super::find_by_selector(bd, selector)
+                        && matches!(doc.get(nid_base).map(|x| &x.kind), Some(zero_dom::NodeKind::Element(_)),)
+                    {
+                        crate::rect_bridge::rect_timing::count("ens_full/selmiss_transferred");
+                        t = Some(nid_base);
+                    } else if selmiss_droppable(selector) {
                         crate::rect_bridge::rect_timing::count("ens_full/selmiss_dropped");
                         // 右端主键选择器 miss = 零匹配元素 = 目标已移除的 void 写
                         continue;
+                    } else {
+                        return None;
                     }
-                    return None;
-                };
+                }
+                let Some(t) = t else { return None };
                 let Some(p) = doc.parent_node(t) else {
                     crate::rect_bridge::rect_timing::count("ens_full/collect_none_parentmiss");
                     return None;
