@@ -14266,9 +14266,9 @@ fn harness_nonce_attr(case_source: &str) -> String {
 /// 前移一位，`getElementsByTagName('script')[N]` 位置取元素案（execution-timing
 /// 056 族）取错目标），其后脚本在装配后文档的 script 序号前移——gate 的
 /// script_index 与 shim getElementsByTagName 序号都在 prepared 空间，位置表必须
-/// 同空间。本函数从原始 case 源提取位置，再按「被移除标签剔除」重映射（扫描口径
-/// 与 [`zero_engine::extract_script_source_positions`] 一致：逐 `<script` 开标签、
-/// 无 `>` 即止）。
+/// 同空间。本函数从原始 case 源提取位置，再按「被移除标签剔除」重映射（扫描
+/// 口径与 [`zero_engine::script_open_tag_spans`] 一致：tokenizer 走位——注释/
+/// RAWTEXT 体/脚本体字符串字面量内的 `<script` 不占位，刀nonceline）。
 fn csp_script_positions_prepared(source: &str) -> Vec<(u32, u32)> {
     remap_prepared_scripts(source, zero_engine::extract_script_source_positions(source).into_iter()).collect()
 }
@@ -14283,21 +14283,19 @@ fn csp_script_first_code_lines_prepared(source: &str) -> Vec<u32> {
 }
 
 /// 被移除标签（testdriver-vendor / testdriver-actions 整标签移除）剔除重映射——
-/// 按 `<script` 原文扫描序过滤，返回 prepared ordinal 空间序列（扫描口径与
-/// [`zero_engine::extract_script_source_positions`] 一致：逐 `<script` 开标签、
-/// 无 `>` 即止）。
+/// 按 [`zero_engine::script_open_tag_spans`] 同一走位序过滤，返回 prepared
+/// ordinal 空间序列（与 engine 侧 positions/first_code_lines/dup 扫描同源同序，
+/// 刀nonceline）。
 fn remap_prepared_scripts<T: Copy>(source: &str, per_script: impl Iterator<Item = T>) -> impl Iterator<Item = T> {
     const REMOVED_SRC_MARKERS: [&str; 2] = ["/resources/testdriver-vendor.js", "/resources/testdriver-actions.js"];
-    let mut rest = source;
+    let mut spans = zero_engine::script_open_tag_spans(source).into_iter();
     let mut next = per_script;
     std::iter::from_fn(move || {
         loop {
             let value = next.next()?;
-            let start = rest.find("<script")?;
-            let gt = rest[start..].find('>')?;
-            let open_tag = &rest[start..=start + gt];
+            let (open_at, content_at) = spans.next()?;
+            let open_tag = &source[open_at..content_at];
             let is_removed = REMOVED_SRC_MARKERS.iter().any(|m| open_tag.contains(m));
-            rest = &rest[start + gt + 1..];
             if !is_removed {
                 return Some(value);
             }

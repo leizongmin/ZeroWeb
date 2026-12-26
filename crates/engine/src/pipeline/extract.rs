@@ -2469,7 +2469,9 @@ pub struct ScriptElementCsp {
     /// Nonceable，nonce 源不采信，nonce-only 政策下阻断）。true = 属性标记序列
     /// 可被走私进 nonce 政策面（markup 拼接注入形态），真浏览器同拒（本地
     /// chromium oracle 实证：`data="<script"`/`"<sCRIpt"`/`"<style"`/`"<link"`
-    /// 均抑制执行，`"aaa<scri"`/`"xyz"` 不抑制）。
+    /// 均抑制执行，`"aaa<scri"`/`"xyz"` 不抑制）。或开标签含**重复属性名**
+    /// （duplicate-attribute parse error——DOM 丢弃重名视图，回原文开标签区判，
+    /// 刀nonceline 臂）→ true。
     /// https://w3c.github.io/webappsec-csp/#is-element-nonceable
     pub nonce_poisoned: bool,
 }
@@ -2483,9 +2485,14 @@ pub struct ScriptElementCsp {
 /// 无需改 [`extract_page_scripts`] 返回形状。
 pub fn extract_script_csp_info(html: &str) -> Vec<ScriptElementCsp> {
     let doc = zero_dom::parse_html(html);
+    // 刀nonceline：重复属性名臂（CSP3 §6.7.3.1 第 3 步）——DOM 已丢弃重名属性，
+    // 下方 marker 扫描只见存活属性；重名形态（scriptTest8/9 判据）回原文开标签
+    // 区判（序号口径 = script_open_tag_spans 扫描序 = DOM script 文档序）。
+    let duplicate_attrs = extract_script_duplicate_attributes(html);
     doc.get_elements_by_tag_name("script")
         .into_iter()
-        .map(|script_id| ScriptElementCsp {
+        .enumerate()
+        .map(|(script_ord, script_id)| ScriptElementCsp {
             nonce: doc
                 .get_attribute(script_id, "nonce")
                 .map(|n| n.trim().to_string())
@@ -2516,7 +2523,7 @@ pub fn extract_script_csp_info(html: &str) -> Vec<ScriptElementCsp> {
                     poisoned(&name) || poisoned(&a.value)
                 }),
                 _ => false,
-            }),
+            }) || duplicate_attrs.get(script_ord).copied().unwrap_or(false),
         })
         .collect()
 }
@@ -2567,70 +2574,237 @@ pub fn extract_script_credentials(html: &str) -> Vec<Option<String>> {
         .collect()
 }
 
+/// `<script>` 开标签 tokenizer 走位 span（刀nonceline——四消费面共用扫描序）：
+/// 返回（开标签 `<` 偏移, `>` 后内容起点偏移）按文档序。
+///
+/// 与 [`extract_script_before_csp_meta_flags`] 同构走位：注释体（`<!--`→`-->`）、
+/// doctype/处理指令（`<!`/`<?`→`>`）、普通开标签（引号感知跳 `>`——属性值内
+/// `>` 不闭合标签）整段跳读；`<script`/`<style` 开标签（tag-name 边界感知）记录
+/// 后按 RAWTEXT 体跳读（`</script`/`</style` 边界感知——`</scriptx` 字母后续仍是
+/// 体）。脚本体**字符串字面量**中的 `<script`（nonce-enforce-blocked 判据形）不构
+/// 成开标签——旧全局 find 逐体字面量幻影插表，吞掉后续真开标签的序位（位置表
+/// 行号错位判例）。消费面：[`extract_script_source_positions`]、
+/// [`extract_script_first_code_lines`]、[`extract_script_duplicate_attributes`] 与
+/// runner `remap_prepared_scripts`（runner prepared 序号空间同源）。
+/// **序号口径 = 原文 `<script` 开标签文档序**，与 [`extract_page_scripts_indexed`]
+/// 的 DOM 全量 script 序号对齐（分歧仅在 template/textarea-title RCDATA 体等病态
+/// 形态——FIXME：遇到时按 DOM 源偏移改表）。
+/// https://html.spec.whatwg.org/multipage/parsing.html#script-data-state
+pub fn script_open_tag_spans(html: &str) -> Vec<(usize, usize)> {
+    let lower = html.to_ascii_lowercase();
+    let bl = lower.as_bytes();
+    let len = bl.len();
+    let skip_to_gt = |mut k: usize| -> usize {
+        let mut quote = 0u8;
+        while k < len {
+            let c = bl[k];
+            if quote != 0 {
+                if c == quote {
+                    quote = 0;
+                }
+            } else if c == b'"' || c == b'\'' {
+                quote = c;
+            } else if c == b'>' {
+                return k + 1;
+            }
+            k += 1;
+        }
+        len
+    };
+    let name_boundary = |k: usize| -> bool {
+        bl.get(k)
+            .is_some_and(|&c| matches!(c, b' ' | b'\t' | b'\n' | b'\r' | b'\x0C' | b'/' | b'>'))
+    };
+    // raw text 体跳读：`</tag` 边界感知（`</scriptx` 字母后续仍是 RAWTEXT，tokenizer
+    // end-tag 名全等语义）。闭合找不到（文档截断）→ 扫描毕。
+    let skip_rawtext = |body_at: usize, close: &str| -> Option<usize> {
+        let mut search_at = body_at;
+        loop {
+            let rc = lower[search_at..].find(close)?;
+            let at = search_at + rc;
+            let after = lower[at + close.len()..].chars().next();
+            if !after.is_some_and(|c| c.is_ascii_alphanumeric()) {
+                return Some(at);
+            }
+            search_at = at + close.len();
+        }
+    };
+    let mut spans = Vec::new();
+    let mut i = 0usize;
+    while i < len {
+        if bl[i] != b'<' {
+            i += 1;
+            continue;
+        }
+        let rest = &lower[i..];
+        if rest.starts_with("<!--") {
+            // 注释体无元素开标签：跳到 "-->" 之后。
+            i = match lower[i + 4..].find("-->") {
+                Some(rc) => i + 4 + rc + 3,
+                None => len,
+            };
+            continue;
+        }
+        if rest.starts_with("<!") || rest.starts_with("<?") {
+            i = match bl[i + 2..].iter().position(|&c| c == b'>') {
+                Some(p) => i + 2 + p + 1,
+                None => len,
+            };
+            continue;
+        }
+        let nb1 = bl.get(i + 1).copied();
+        let is_letter = nb1.is_some_and(|c| c.is_ascii_alphabetic());
+        if is_letter && len - i >= 7 && bl[i..i + 7].eq_ignore_ascii_case(b"<script") && name_boundary(i + 7) {
+            // 内容起点 = 引号感知 `>` 后首字符。
+            let content_at = skip_to_gt(i);
+            spans.push((i, content_at));
+            i = match skip_rawtext(content_at, "</script") {
+                Some(at) => match lower[at..].find('>') {
+                    Some(cgt) => at + cgt + 1,
+                    None => len,
+                },
+                None => len,
+            };
+            continue;
+        }
+        if is_letter && len - i >= 6 && bl[i..i + 6].eq_ignore_ascii_case(b"<style") && name_boundary(i + 6) {
+            let body_at = skip_to_gt(i);
+            i = match skip_rawtext(body_at, "</style") {
+                Some(at) => match lower[at..].find('>') {
+                    Some(cgt) => at + cgt + 1,
+                    None => len,
+                },
+                None => len,
+            };
+            continue;
+        }
+        if is_letter {
+            // 普通开标签：整标签跳读（属性值字面量 `<script` 同被跳过）。
+            i = skip_to_gt(i);
+            continue;
+        }
+        if nb1 == Some(b'/') {
+            i = match bl[i + 2..].iter().position(|&c| c == b'>') {
+                Some(p) => i + 2 + p + 1,
+                None => len,
+            };
+            continue;
+        }
+        i += 1;
+    }
+    spans
+}
+
+/// 每个 `<script>` 开标签是否含**重复属性名**（tokenizer 原文走读，DOM 侧不可见）。
+///
+/// HTML 解析对重名属性首现生效、后续丢弃——DOM `attributes` 已无重名视图，
+/// CSP3 §6.7.3.1 第 3 步（duplicate-attribute parse error → Not Nonceable）只能
+/// 回原文开标签区判。属性名态走读：名段止于 ASCII 空白/`/`/`>`/`=`（ASCII 小写
+/// 归一判重）；`=` 后取值区按 tokenizer 三态整段跳（双/单引号至配对引号，无引号
+/// 止于空白/eof），引号内 `=`/空白不误开新属性名。序号口径 =
+/// [`script_open_tag_spans`] 同一扫描序。判据形：non-nonceable-elements
+/// scriptTest8/9（`attribute attribute` 重名形）——DOM 形态丢重名恒漏判，
+/// 本表补原文臂。
+/// https://html.spec.whatwg.org/multipage/parsing.html#attribute-name-state
+/// https://w3c.github.io/webappsec-csp/#is-element-nonceable
+pub fn extract_script_duplicate_attributes(html: &str) -> Vec<bool> {
+    script_open_tag_spans(html)
+        .into_iter()
+        .map(|(open_at, content_at)| {
+            // 属性区 = 开标签名后至 `>` 前（content_at 指向 `>` 后首字符）。
+            let region = &html.as_bytes()[open_at + 7..content_at.saturating_sub(1)];
+            let mut seen: Vec<String> = Vec::new();
+            let mut k = 0usize;
+            while k < region.len() {
+                // before-attribute-name 态：空白与 `/` 丢弃。
+                if matches!(region[k], b' ' | b'\t' | b'\n' | b'\r' | b'\x0C' | b'/') {
+                    k += 1;
+                    continue;
+                }
+                // 属性名态：名段止于空白/`/`/`>`/`=`（`>` 已排除出区域）。
+                let start = k;
+                while k < region.len() && !matches!(region[k], b'=' | b' ' | b'\t' | b'\n' | b'\r' | b'\x0C' | b'/') {
+                    k += 1;
+                }
+                let name = String::from_utf8_lossy(&region[start..k]).to_ascii_lowercase();
+                if seen.contains(&name) {
+                    return true;
+                }
+                seen.push(name);
+                if k < region.len() && region[k] == b'=' {
+                    k += 1;
+                    // before-attribute-value 态：空白丢弃。
+                    while k < region.len() && matches!(region[k], b' ' | b'\t' | b'\n' | b'\r' | b'\x0C') {
+                        k += 1;
+                    }
+                    if k < region.len() && (region[k] == b'"' || region[k] == b'\'') {
+                        let quote = region[k];
+                        k += 1;
+                        while k < region.len() && region[k] != quote {
+                            k += 1;
+                        }
+                        if k < region.len() {
+                            k += 1; // 配对引号
+                        }
+                    } else {
+                        // 无引号值态：止于空白/eof（'>' 不在区域内）。
+                        while k < region.len() && !matches!(region[k], b' ' | b'\t' | b'\n' | b'\r' | b'\x0C') {
+                            k += 1;
+                        }
+                    }
+                }
+            }
+            false
+        })
+        .collect()
+}
+
 /// 提取每个 `<script>` 元素**内容起始位置**的 1-based 行/列号（security-hardening
 /// M2-s2）——CSP 违规事件 `lineNumber`/`columnNumber` 源（spec CSP3
-/// §securitypolicyviolationevent：被阻止的内联脚本位置 = 内容首字符在文档源的行列）。
+/// §create-violation-for-global 第 2 步：正在执行脚本且可提取时设置——被阻内联
+/// 脚本位置 = 内容首字符在文档源的行列）。
 ///
-/// 朴素原文扫描：按文档序找第 n 个 `<script` 开标签的 `>` 后首字符（内容起点），
-/// 换算 1-based 行/列。**序号口径 = 原文 `<script` 出现序**，与
-/// [`extract_page_scripts_indexed`] 的 DOM 全量 script 序号对齐（同一解析器同一文档
-/// 序；分歧仅在 template 内容含脚本等 DOM/原文计数不一致形态——FIXME：遇到时改用
-/// DOM 源偏移）。向量含全部 `<script` 出现（含非 JS），与 this_idx 口径一致。
+/// 走 [`script_open_tag_spans`]（tokenizer 走位——脚本体字符串字面量/注释/RAWTEXT
+/// 体内 `<script` 不占表位；引号内 `>` 不闭合开标签）。**序号口径 = 原文开标签
+/// 文档序**，与 [`extract_page_scripts_indexed`] 的 DOM 全量 script 序号对齐
+/// （分歧仅在 template/textarea-title RCDATA 体等病态形态——FIXME：遇到时按 DOM
+/// 源偏移改表）。向量含全部 `<script>`（含非 JS），与 this_idx 口径一致。
 pub fn extract_script_source_positions(html: &str) -> Vec<(u32, u32)> {
-    let mut positions = Vec::new();
-    let mut rest = html;
-    let mut offset = 0;
-    while let Some(start) = rest.find("<script") {
-        let abs_start = offset + start;
-        // 内容起点 = 开标签 `>` 后首字符（引号内 '>' 的病态形态可忽略——属性含 '>'
-        // 时开标签扫描止于第一个 '>'，与 html5ever 行为分歧仅在病态源）。
-        let Some(rel_gt) = rest[start..].find('>') else {
-            break;
-        };
-        let content_abs = abs_start + rel_gt + 1;
-        // 1-based 行 = 前缀 '\n' 计数 + 1；1-based 列 = 行内偏移 + 1。
-        let prefix = &html[..content_abs];
-        let line = prefix.bytes().filter(|b| *b == b'\n').count() as u32 + 1;
-        let line_start = prefix.rfind('\n').map(|i| i + 1).unwrap_or(0);
-        let column = (content_abs - line_start) as u32 + 1;
-        positions.push((line, column));
-        offset = content_abs;
-        rest = &html[content_abs..];
-    }
-    positions
+    script_open_tag_spans(html)
+        .into_iter()
+        .map(|(_open_at, content_abs)| {
+            // 1-based 行 = 前缀 '\n' 计数 + 1；1-based 列 = 行内偏移 + 1。
+            let prefix = &html[..content_abs];
+            let line = prefix.bytes().filter(|b| *b == b'\n').count() as u32 + 1;
+            let line_start = prefix.rfind('\n').map(|i| i + 1).unwrap_or(0);
+            let column = (content_abs - line_start) as u32 + 1;
+            (line, column)
+        })
+        .collect()
 }
 
 /// 每个 `<script>` 开标签内**内容首非空白字符**的文档行（1-based，与
-/// [`extract_script_source_positions`] 同一原文 `<script` 扫描序）。
+/// [`extract_script_source_positions`] 同一 [`script_open_tag_spans`] 扫描序）。
 ///
 /// k270（s336 报告位置保真）：strict 车道编译源 = trim 后脚本内容——V8 message
 /// 行是 trim 后内容相对坐标，catch 片换算文档行需「内容首非空白字符」所在文档行
 /// 作基（内容起点自身可能是换行/空白，首码行 ≠ 内容起点行）。全空白/空内容取
-/// 内容起点行（不被 strict 车道编译，无消费面）。病态形态（属性内 '>'）与
-/// [`extract_script_source_positions`] 同口径近似。
+/// 内容起点行（不被 strict 车道编译，无消费面）。
 pub fn extract_script_first_code_lines(html: &str) -> Vec<u32> {
-    let mut lines = Vec::new();
-    let mut rest = html;
-    let mut offset = 0;
-    while let Some(start) = rest.find("<script") {
-        let abs_start = offset + start;
-        let Some(rel_gt) = rest[start..].find('>') else {
-            break;
-        };
-        let content_abs = abs_start + rel_gt + 1;
-        // 内容起点行（1-based）+ 起点至首非空白字符间换行数 = 首码行。
-        let prefix = &html[..content_abs];
-        let line = prefix.bytes().filter(|b| *b == b'\n').count() as u32 + 1;
-        let leading_newlines = html[content_abs..]
-            .bytes()
-            .take_while(|b| b.is_ascii_whitespace())
-            .filter(|b| *b == b'\n')
-            .count() as u32;
-        lines.push(line + leading_newlines);
-        offset = content_abs;
-        rest = &html[content_abs..];
-    }
-    lines
+    script_open_tag_spans(html)
+        .into_iter()
+        .map(|(_open_at, content_abs)| {
+            // 内容起点行（1-based）+ 起点至首非空白字符间换行数 = 首码行。
+            let prefix = &html[..content_abs];
+            let line = prefix.bytes().filter(|b| *b == b'\n').count() as u32 + 1;
+            let leading_newlines = html[content_abs..]
+                .bytes()
+                .take_while(|b| b.is_ascii_whitespace())
+                .filter(|b| *b == b'\n')
+                .count() as u32;
+            line + leading_newlines
+        })
+        .collect()
 }
 
 /// 每个 `<script>` 元素（DOM 文档序）位置生效的文档基 URL（绝对；无 `<base>` → 页面 URL）。
@@ -3101,9 +3275,9 @@ mod tests {
     use super::{
         MediaResourceElementKind, PageScript, extract_media_resources, extract_meta_csp_policies,
         extract_meta_csp_report_only_policies, extract_page_scripts_indexed, extract_script_before_csp_meta_flags,
-        extract_script_csp_info, extract_script_referrer_policies, extract_script_source_positions,
-        extract_style_attribute_elements_csp, extract_style_elements_csp, open_tag_has_attr,
-        script_effective_base_urls,
+        extract_script_csp_info, extract_script_first_code_lines, extract_script_referrer_policies,
+        extract_script_source_positions, extract_style_attribute_elements_csp, extract_style_elements_csp,
+        open_tag_has_attr, script_effective_base_urls,
     };
 
     const BASE_PAGE: &str = "https://wpt.test/a/b/page.html";
@@ -3440,6 +3614,58 @@ mod tests {
             (4, 9),
             "<script> 8 字符 → 内容起点列 9（blockeduri-inline 形态）"
         );
+    }
+
+    /// 刀nonceline：脚本体**字符串字面量** `<script` 不占位置表位
+    /// （nonce-enforce-blocked 判据形——旧全局 find 幻影插表吞真开标签序位，
+    /// 行号断言错位判例）。
+    #[test]
+    fn extract_script_source_positions_skips_body_string_literal_open_tags() {
+        let html = "<p>1</p>\n<script>\nvar s = \"'<script' literal\";\n</script>\n<script>alert(2)</script>\n";
+        assert_eq!(extract_script_source_positions(html), vec![(2, 9), (5, 9)]);
+    }
+
+    /// 引号属性区内 `>` 不闭合开标签——内容起点 = 真 `>` 后（引号感知跳读，
+    /// 与 flags walk 同构）。
+    #[test]
+    fn extract_script_source_positions_quote_aware_gt() {
+        let html = "<script data-x=\"a>b\">1;</script>";
+        assert_eq!(extract_script_source_positions(html), vec![(1, 22)]);
+    }
+
+    /// 注释体与 style RAWTEXT 体内 `<script` 不占位。
+    #[test]
+    fn extract_script_source_positions_skips_comment_and_style_bodies() {
+        let html = "<!-- <script>hidden</script> -->\n<style>a <script>nope</script></style>\n<script>ok;</script>";
+        assert_eq!(extract_script_source_positions(html), vec![(3, 9)]);
+    }
+
+    /// 首码行同一走位序：字面量形态不占位（与 positions 联动钉）。
+    #[test]
+    fn extract_script_first_code_lines_skips_body_string_literal_open_tags() {
+        let html = "<script>\n\nvar x = '<script';\n</script>\n<script>\n\treal();\n</script>\n";
+        assert_eq!(extract_script_first_code_lines(html), vec![3, 6]);
+    }
+
+    /// 重复属性名臂（CSP3 §6.7.3.1 第 3 步）：DOM 丢弃重名属性后 marker 扫描
+    /// 不可见——重名判定回原文开标签区（scriptTest8/9 判据形；#2 标记 `<style`
+    /// 恰在被 DOM 丢弃的重名属性值上，仅原文臂可见）。值标记臂（#3，DOM 存活
+    /// 形）不受影响。
+    #[test]
+    fn extract_script_csp_info_nonce_poisoned_duplicate_attribute_names() {
+        let html = concat!(
+            "<script nonce='abc'>1;</script>",                               // 0 干净
+            "<script attribute attribute nonce='abc'>1;</script>",           // 1 重名
+            "<script attribute attribute=<style nonce='abc'>1;</script>",    // 2 重名＋标记属性被 DOM 丢弃
+            "<script data-x='<script' nonce='abc'>1;</script>",              // 3 值标记（DOM 存活）
+            "<script src='/x.js' nonce='abc'></script>",                     // 4 外链干净
+            "<script src='/x.js' attribute attribute nonce='abc'></script>", // 5 外链重名
+        );
+        let flags: Vec<bool> = extract_script_csp_info(html)
+            .into_iter()
+            .map(|i| i.nonce_poisoned)
+            .collect();
+        assert_eq!(flags, vec![false, true, true, true, false, true]);
     }
 
     /// style 元素 CSP 输入提取（security-hardening M2-s3）：nonce 提取 + 内容 span

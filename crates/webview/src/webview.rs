@@ -7243,7 +7243,28 @@ impl WebView {
             let _ = sandbox.execute(&scan_js);
             if let Some(violation) = csp_violation {
                 let document_uri = self.current_url.clone().unwrap_or_else(|| "about:blank".to_string());
-                let (line, column) = script_positions.get(script_index).copied().unwrap_or((0, 0));
+                // 刀nonceline：line/column 只对真内联形态取位置表——CSP3
+                // §create-violation-for-global 第 2 步（「正在执行脚本且可提取」才
+                // 设置）：内联阻断时 = 内容首字符文档行列；外链 script 的阻断发生
+                // 在取回门（create-violation-for-request 路径，无脚本在执行）→
+                // 行列保持 0（Chrome 同形；nonce-enforce-blocked 外链臂按
+                // e.lineNumber 假值走 blockedURI URL 分支）。runner 投递把外链页
+                // 脚本内联化（data-zw-inlined，s261——检查路径按 inlined_src 原始
+                // src 走同一外链 URL 门），违规面同取回门 → 与外链同 (0,0)；判据
+                // 与上方检查分支 external_src.or(inlined_src) 对齐，不用枚举形
+                //（solo111 判例：投递形态枚举 = Inline，行号断言 75 误入内联分支）。
+                // https://w3c.github.io/webappsec-csp/#create-violation-for-global
+                let inline_sementics = matches!(
+                    &script,
+                    zero_engine::pipeline::PageScript::Inline(_) | zero_engine::pipeline::PageScript::InlineModule(_)
+                ) && script_csp_info
+                    .get(script_index)
+                    .is_none_or(|i| i.inlined_src.is_none());
+                let (line, column) = if inline_sementics {
+                    script_positions.get(script_index).copied().unwrap_or((0, 0))
+                } else {
+                    (0, 0)
+                };
                 let snippet = script_dispatch_securitypolicyviolation(
                     script_index,
                     &document_uri,
@@ -7265,7 +7286,20 @@ impl WebView {
             // https://www.w3.org/TR/CSP3/#report-violation
             if let Some(violation) = ro_script_violation {
                 let document_uri = self.current_url.clone().unwrap_or_else(|| "about:blank".to_string());
-                let (line, column) = script_positions.get(script_index).copied().unwrap_or((0, 0));
+                // 刀nonceline：外链语义面（枚举外链或 s261 投递内联化）行列保持 0
+                // （同上 enforce 面——§2.4.1 第 2 步「正在执行脚本」约束对 RO 违规
+                // 生成点同构）。
+                let inline_sementics = matches!(
+                    &script,
+                    zero_engine::pipeline::PageScript::Inline(_) | zero_engine::pipeline::PageScript::InlineModule(_)
+                ) && script_csp_info
+                    .get(script_index)
+                    .is_none_or(|i| i.inlined_src.is_none());
+                let (line, column) = if inline_sementics {
+                    script_positions.get(script_index).copied().unwrap_or((0, 0))
+                } else {
+                    (0, 0)
+                };
                 let snippet = script_dispatch_securitypolicyviolation_report(
                     script_index,
                     &document_uri,
