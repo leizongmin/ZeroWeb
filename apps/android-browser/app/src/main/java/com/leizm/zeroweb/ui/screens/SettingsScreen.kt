@@ -1,5 +1,7 @@
 package com.leizm.zeroweb.ui.screens
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -53,6 +55,7 @@ fun SettingsScreen(
     var settings by remember { mutableStateOf(readSettings()) }
     var searchDialog by remember { mutableStateOf(false) }
     var themeDialog by remember { mutableStateOf(false) }
+    var aboutDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
 
     val apply: (String, Any?) -> Unit = { key, value ->
@@ -230,6 +233,16 @@ fun SettingsScreen(
                 color = MaterialTheme.colorScheme.primary,
             )
         }
+        HorizontalDivider(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            color = MaterialTheme.colorScheme.outlineVariant,
+        )
+        // 关于 ZeroWeb：介绍 + 官网/项目地址
+        SettingsRow(
+            label = stringResource(R.string.about_title),
+            value = stringResource(R.string.about_row_subtitle),
+            onClick = { aboutDialog = true },
+        )
 
         if (searchDialog) {
             RadioOptionDialog(
@@ -264,12 +277,74 @@ fun SettingsScreen(
                 onDismiss = { themeDialog = false },
             )
         }
+        if (aboutDialog) {
+            AboutDialog(onDismiss = { aboutDialog = false })
+        }
     }
 }
 
 private fun readSettings(): JSONObject = runCatching {
     JSONObject(NativeBridge.nativeGetSettingsJson())
 }.getOrDefault(JSONObject())
+
+/** 关于 ZeroWeb 对话框：项目介绍 + 官网/仓库链接（系统浏览器打开）。 */
+@Composable
+private fun AboutDialog(onDismiss: () -> Unit) {
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(text = stringResource(R.string.about_title), fontSize = 16.sp) },
+        text = {
+            Column {
+                Text(
+                    text = stringResource(R.string.about_body),
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.about_disclaimer),
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 8.dp),
+                )
+                AboutLinkRow(
+                    label = stringResource(R.string.about_website_label),
+                    url = stringResource(R.string.about_website_url),
+                )
+                AboutLinkRow(
+                    label = stringResource(R.string.about_repo_label),
+                    url = stringResource(R.string.about_repo_url),
+                )
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_cancel))
+            }
+        },
+    )
+}
+
+/** 关于对话框链接行：ACTION_VIEW 交给系统打开，无需应用内导航回调。 */
+@Composable
+private fun AboutLinkRow(label: String, url: String) {
+    val context = LocalContext.current
+    Text(
+        text = "$label · $url",
+        fontSize = 13.sp,
+        fontWeight = FontWeight.Medium,
+        color = MaterialTheme.colorScheme.primary,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 40.dp)
+            .clickable {
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                }
+            }
+            .padding(vertical = 10.dp),
+    )
+}
 
 /** 单选对话框（Quiet 列表行样式）：value 为写回设置的键值，label 为显示文本。 */
 @Composable

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import kotlinx.coroutines.Job
@@ -26,6 +27,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -77,6 +79,7 @@ internal fun BrowserScreen(
     keyboardRequested: Boolean,
     tabThumbnails: Map<Long, ImageBitmap>,
     onNavigate: (String) -> Unit,
+    onGoBack: () -> Unit,
     onGoForward: () -> Unit,
     onReload: () -> Unit,
     onNewTab: () -> Unit,
@@ -106,7 +109,16 @@ internal fun BrowserScreen(
             else -> page = BrowserPage.BROWSE
         }
     }
+    // URL 驱动设置页：地址栏/历史列表的 zero://settings 导航切到 Compose 设置页
+    //（welcome 占位页面在上层被设置页覆盖；返回键回浏览页，FR-007 页级层）
     val activeTab = snapshot.tabs.firstOrNull { it.id == snapshot.activeTabId }
+    LaunchedEffect(activeTab?.url) {
+        android.util.Log.d("ZW-PAGE", "url effect: ${activeTab?.url}")
+        if (activeTab?.url == "zero://settings") {
+            android.util.Log.d("ZW-PAGE", "switching page -> SETTINGS")
+            page = BrowserPage.SETTINGS
+        }
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -128,6 +140,7 @@ internal fun BrowserScreen(
                 onNewTab = onNewTab,
                 onToggleBookmark = onToggleBookmark,
                 onReloadPage = onReload,
+                onGoBack = onGoBack,
                 onPageScroll = onPageScroll,
                 onPageTap = onPageTap,
                 onPageInputViewCreated = onPageInputViewCreated,
@@ -279,6 +292,7 @@ private fun BrowsePane(
     onNewTab: () -> Unit,
     onToggleBookmark: () -> Unit,
     onReloadPage: () -> Unit,
+    onGoBack: () -> Unit,
     pageScrollY: Float,
     onPageScroll: (Float) -> Unit,
     onPageTap: (Float, Float) -> Unit,
@@ -299,6 +313,16 @@ private fun BrowsePane(
             onToggleBookmark = onToggleBookmark,
             modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 6.dp),
         )
+        // 导航加载反馈（Chrome 式顶部通栏进度条）：导航派发到页面帧就绪期间显示
+        if (isLoading) {
+            androidx.compose.material3.LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            )
+        }
         ErrorBanner(error)
         // 内容视口：设计稿 2dp 顶距 / 8dp 侧距 / 顶部 14dp 圆角浮起
         Box(
@@ -394,6 +418,26 @@ private fun BrowsePane(
                                 )
                             }
                             .pointerInput(Unit) {
+                                // 左缘侧滑返回手势（对齐系统手势导航）：起点在左缘
+                                // 40px 内、水平拖过 120px 松手即返回（不做跟手动画的
+                                // 简化版；纯水平滑出阈值，斜滑仍由垂直滚动消费）。
+                                var startX = 0f
+                                var totalX = 0f
+                                detectHorizontalDragGestures(
+                                    onDragStart = { offset ->
+                                        startX = offset.x
+                                        totalX = 0f
+                                    },
+                                    onHorizontalDrag = { change, amount ->
+                                        totalX += amount
+                                        change.consume()
+                                    },
+                                    onDragEnd = {
+                                        if (startX < 40f && totalX > 120f) onGoBack()
+                                    },
+                                )
+                            }
+                            .pointerInput(Unit) {
                                 // 点击坐标按显示区归一化，native 侧映射回页面视口（RFC M3 触摸）
                                 detectTapGestures { offset ->
                                     if (previewSize.width > 0 && previewSize.height > 0) {
@@ -437,6 +481,8 @@ private fun BrowsePane(
         }
         QuietBottomBar(
             tabCount = snapshot.tabs.size,
+            canGoBack = snapshot.canGoBack,
+            onGoBack = onGoBack,
             onHome = onNewTab, // facade 无独立 home 动作：主页槽位执行新标签（RFC IF-001「主页/新标签」合一）
             onOpenTabs = onOpenOverview,
             onOpenMenu = onOpenMenu,

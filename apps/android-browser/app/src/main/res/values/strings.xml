@@ -48,6 +48,7 @@
     <string name="empty_history">No history yet</string>
     <string name="empty_downloads">No downloads yet</string>
     <string name="empty_tabs">No tabs yet</string>
+    <string name="desc_back">Back</string>
     <string name="desc_home">Home</string>
     <string name="desc_tabs">Tabs</string>
     <string name="desc_menu">Menu</string>
@@ -69,4 +70,12 @@
     <string name="action_open">Open</string>
     <string name="error_download_export_failed">Failed to export download</string>
     <string name="error_download_missing">Download file is missing</string>
+    <string name="about_title">About ZeroWeb</string>
+    <string name="about_row_subtitle">Intro, website &amp; repository</string>
+    <string name="about_body">ZeroWeb is an experimental cross-platform browser written from scratch in Rust (macOS / Linux / Windows / Android). The page engine - HTML, CSS, layout, rendering, JavaScript and network - is implemented in this repository. It is also an AI-first engineering experiment: humans handle design, key decisions and verification, while nearly all code is written by AI.</string>
+    <string name="about_disclaimer">Experimental project, not a daily-use browser - for learning, research and engineering exploration.</string>
+    <string name="about_website_label">Website</string>
+    <string name="about_website_url">https://zeroweb.leizm.com</string>
+    <string name="about_repo_label">Project</string>
+    <string name="about_repo_url">https://github.com/leizongmin/ZeroWeb</string>
 </resources>

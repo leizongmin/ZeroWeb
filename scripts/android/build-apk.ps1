@@ -29,16 +29,18 @@ if (-not $env:ANDROID_NDK_HOME) {
     # Version-key sort: sdkmanager names ("27.0.12077973") and extracted zips
     # ("android-ndk-r30") must both parse; a naive [int] split silently fails
     # on the latter and picks the wrong NDK (r27 libc++ breaks dlopen).
-    $versionOf = {
-        param($dir)
+    # Explicit foreach: Sort-Object scriptblock param() does not bind ($_ does),
+    # which silently degraded every key to 0.0 and picked by enumeration order.
+    $best = $null
+    $bestV = [version]"0.0"
+    foreach ($dir in (Get-ChildItem "$($env:ANDROID_HOME)\ndk" -Directory -ErrorAction SilentlyContinue)) {
         $name = $dir.Name
-        if ($name -match 'r(\d+)$') { [version]"$($matches[1]).0" }
-        elseif ($name -as [version]) { $name -as [version] }
-        else { [version]"0.0" }
+        $v = if ($name -match 'r(\d+)$') { [version]"$($matches[1]).0" }
+            elseif ($name -as [version]) { $name -as [version] }
+            else { [version]"0.0" }
+        if ($v -gt $bestV) { $bestV = $v; $best = $dir }
     }
-    $ndk = Get-ChildItem "$($env:ANDROID_HOME)\ndk" -Directory -ErrorAction SilentlyContinue |
-        Sort-Object $versionOf | Select-Object -Last 1
-    if ($ndk) { $env:ANDROID_NDK_HOME = $ndk.FullName }
+    if ($best) { $env:ANDROID_NDK_HOME = $best.FullName }
 }
 Write-Output "ANDROID_NDK_HOME = $env:ANDROID_NDK_HOME"
 if (-not $env:ANDROID_NDK_HOME) { throw "ANDROID_NDK_HOME not set and no NDK found under $($env:ANDROID_HOME)\ndk" }

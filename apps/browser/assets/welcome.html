@@ -49,24 +49,26 @@ body {
 
 .search-form {
   display: flex;
+  justify-content: center;
 }
 
 .search-input {
   /* 固定 px 宽：width:100% 百分宽下引擎输入框文本/占位渲染异常（input-probe 实测）。 */
-  width: 480px;
-  height: 44px;
-  padding: 0 20px;
+  width: 560px;
+  height: 48px;
+  padding: 0 24px;
   font-size: 15px;
-  color: #1b1a18;
-  background: #ffffff;
-  border: 1px solid rgba(27, 26, 24, 0.09);
-  border-radius: 22px;
+  /* Chrome NTP 灰底无边框胶囊；line-height 补引擎输入框文字垂直居中。 */
+  line-height: 48px;
+  color: #202124;
+  background: #f1f3f4;
+  border: none;
+  border-radius: 24px;
   outline: none;
 }
 
 .search-input:focus {
-  border-color: #1b1a18;
-  box-shadow: 0 0 0 3px rgba(27, 26, 24, 0.05);
+  box-shadow: 0 0 0 3px rgba(26, 115, 232, 0.3);
 }
 
 .section-title {

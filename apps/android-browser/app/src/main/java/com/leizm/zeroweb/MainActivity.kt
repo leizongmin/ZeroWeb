@@ -150,6 +150,10 @@ class MainActivity : ComponentActivity() {
                     keyboardRequested = keyboardRequested,
                     tabThumbnails = tabThumbnails,
                     onNavigate = ::navigate,
+                    onGoBack = {
+                        NativeBridge.nativeGoBack()
+                        refreshBrowserSnapshot()
+                    },
                     onGoForward = ::goForward,
                     onReload = ::reloadActiveTab,
                     onNewTab = ::newTab,
@@ -289,9 +293,15 @@ class MainActivity : ComponentActivity() {
      * 并挂起补装载。
      */
     private fun restoreActiveTabRenderer() {
-        if (!NativeBridge.nativeRendererLinked()) return
         val snapshot = browserState ?: return
         val url = snapshot.tabs.firstOrNull { it.id == snapshot.activeTabId }?.url ?: return
+        if (!NativeBridge.nativeRendererLinked()) {
+            // 冷启动竞态：loadProfile 先于 renderer 服务连接执行（onCreate 顺序），
+            // 恢复装载挂起到 attachRendererIfReady 补做；否则地址栏已显示恢复 URL
+            // 而页面不装载（2026-12-26 恢复同步修复）。
+            pendingRestoreUrl = url
+            return
+        }
         val slot = snapshot.activeRendererSlot
         if (slot != null && NativeBridge.nativeIsRendererAttached(slot)) {
             // 槽在：有帧直接刷新预览；无帧（attach 后从未加载本标签内容）补装载

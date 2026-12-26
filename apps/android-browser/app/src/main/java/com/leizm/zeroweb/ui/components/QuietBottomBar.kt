@@ -30,12 +30,15 @@ import androidx.compose.ui.unit.sp
 import com.leizm.zeroweb.R
 
 /**
- * Quiet 底部条（设计稿 56dp 三区纯图标）：主页（新标签） / 标签计数卡（进概览） / ⋮（菜单）。
- * 触摸目标（NFR-007 ≥48dp）：每区 = 1/3 屏宽（320dp 屏下 ≈106dp）× 56dp 高。
+ * Quiet 底部条（对齐 Chrome 移动版四区）：返回（不可返回置灰） / 主页（新标签） /
+ * 标签计数卡（进概览） / ⋮（菜单）。触摸目标（NFR-007 ≥48dp）：每区 = 1/4 屏宽
+ * × 56dp 高。侧滑返回手势（BrowserScreen 左缘拖拽）与返回按钮同走 onGoBack。
  */
 @Composable
 fun QuietBottomBar(
     tabCount: Int,
+    canGoBack: Boolean,
+    onGoBack: () -> Unit,
     onHome: () -> Unit,
     onOpenTabs: () -> Unit,
     onOpenMenu: () -> Unit,
@@ -49,7 +52,28 @@ fun QuietBottomBar(
                 .height(56.dp) // 设计稿底部条固定 56dp（含顶部发丝线）
                 .navigationBarsPadding(),
         ) {
-            // 主页/新标签：命中区 1/3 屏宽 × 56dp（≥48dp）
+            // 返回：Chrome 移动版底栏第一位；不可返回时置灰（点击无效）
+            val backDesc = stringResource(R.string.desc_back)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clickable(enabled = canGoBack, onClick = onGoBack)
+                    .semantics { contentDescription = backDesc },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_arrow_back),
+                    contentDescription = null, // 语义由 contentDescription 承载
+                    modifier = Modifier.size(24.dp),
+                    tint = if (canGoBack) {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    } else {
+                        MaterialTheme.colorScheme.outlineVariant
+                    },
+                )
+            }
+            // 主页/新标签：命中区 1/4 屏宽 × 56dp（≥48dp）
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -77,7 +101,7 @@ fun QuietBottomBar(
             ) {
                 TabCountCard(count = tabCount)
             }
-            // ⋮ 菜单：命中区 1/3 屏宽 × 56dp（≥48dp）
+            // ⋮ 菜单：命中区 1/4 屏宽 × 56dp（≥48dp）
             Box(
                 modifier = Modifier
                     .weight(1f)
