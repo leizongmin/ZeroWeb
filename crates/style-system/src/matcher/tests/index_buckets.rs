@@ -1071,3 +1071,34 @@ fn cut9_univ_hinted_shape_census() {
         eprintln!("[cut9] shape {} x {} = {}", pk, rk, cnt);
     }
 }
+
+#[test]
+fn cut9_repro_candidate_walk() {
+    let Ok(css_path) = std::env::var("ZW_P11_UNIV_CENSUS_CSS") else {
+        return;
+    };
+    let Ok(html_path) = std::env::var("ZW_P11_UNIV_CENSUS_HTML") else {
+        return;
+    };
+    let Ok(css) = std::fs::read_to_string(&css_path) else {
+        return;
+    };
+    let Ok(html) = std::fs::read_to_string(&html_path) else {
+        return;
+    };
+    let sheet = Parser::parse_stylesheet(&css);
+    let index = build_stylesheet_index(&vec![sheet]);
+    let doc = parse_html(&html);
+    // 全元素候选走查（走 cut 9 新探针路径：sibling 先验 + pc/attr 分桶探测）
+    let mut stack = vec![doc.root()];
+    let mut count = 0usize;
+    while let Some(n) = stack.pop() {
+        if let Some(zero_dom::NodeKind::Element(_)) = doc.get(n).map(|x| &x.kind) {
+            count += index.candidate_count(&doc, n);
+        }
+        for c in doc.child_nodes(n) {
+            stack.push(c);
+        }
+    }
+    eprintln!("[cut9-repro] walked ok, candidate_sum={}", count);
+}

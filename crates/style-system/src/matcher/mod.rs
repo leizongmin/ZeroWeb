@@ -4212,6 +4212,16 @@ struct RuleListBuckets {
     /// matches_selector；键 = [`prefix_compound_hint`] 与 univ_hinted 同源，
     /// 路由互斥（每选择器恰进一桶）。判据见 [`selector_univ_hint_direct`]。
     univ_hint_direct: FastHashMap<HintKey, Vec<(usize, usize)>>,
+    /// P-g2b 刀 9（t-g2b impl-010）：univ_hinted 预筛分流——尾部直属
+    /// `:first-child`/`:only-child` 伪类的条目（元素为首个元素子 = 匹配必要
+    /// 条件，探针期先验）。普查（cut9 普查，bilibili 393KB 真 CSS）：uni_pc 系
+    /// 占 univ_hinted 形状 78%，命中率 ~7%。
+    univ_hinted_pc_first: FastHashMap<HintKey, Vec<(usize, usize)>>,
+    /// 刀 9：尾部 `:last-child`/`:only-child`（元素为末个元素子 = 必要条件）。
+    univ_hinted_pc_last: FastHashMap<HintKey, Vec<(usize, usize)>>,
+    /// 刀 9：尾部直属 `Attribute` 子类（键 = hint × attr 名，元素自身属性名
+    /// miss 即免全匹配；univ_attr 同款元素侧枚举探针，双门控版）。
+    univ_hinted_attr: FastHashMap<HintKey, FastHashMap<u64, Vec<(usize, usize)>>>,
     /// P-g2b 第二级：右端键 × 祖先提示复合桶。两级键（外层提示 → 内层右端），
     /// 种别 `b'c'` = class / `b't'` = tag（小写），名称压缩为 u64（见 [`fnv1a64`]）。
     /// 仅 descendant/child 组合器且前置复合含 class 或 tag 时入桶（判据见
@@ -4532,6 +4542,50 @@ fn selector_univ_hint_direct(selector: &Selector) -> Option<HintKey> {
     None
 }
 
+/// P-g2b 刀 9：尾部预筛种别——右端 compound 直属伪类/属性中可提取的元素侧
+/// 必要条件。`:first-child`/`:only-child` ⇒ FirstChild（only-child 蕴含
+/// first，必要条件成立）；`:last-child`/`:only-child` ⇒ LastChild；首个
+/// 直属 `Attribute` ⇒ Attr(attr 名键)。仅扫右端 compound（univ_hinted 的
+/// 右端无主键面）；中间 compound 的伪类不预筛（保守）。无种别返 None。
+fn selector_tail_prescreen(selector: &Selector) -> Option<TailPrescreen> {
+    use zero_css_parser::ast::SubclassSelector;
+    let right = &selector.complex.parts.last()?.0;
+    let mut first_like = false;
+    let mut last_like = false;
+    for sub in &right.subclass_selectors {
+        if let SubclassSelector::PseudoClass(pc) = sub {
+            if let zero_css_parser::ast::PseudoClassSelector::Simple(name) = pc {
+                let n = name.as_str();
+                if n.eq_ignore_ascii_case("first-child") || n.eq_ignore_ascii_case("only-child") {
+                    first_like = true;
+                }
+                if n.eq_ignore_ascii_case("last-child") || n.eq_ignore_ascii_case("only-child") {
+                    last_like = true;
+                }
+            }
+        }
+    }
+    if first_like {
+        return Some(TailPrescreen::FirstChild);
+    }
+    if last_like {
+        return Some(TailPrescreen::LastChild);
+    }
+    for sub in &right.subclass_selectors {
+        if let SubclassSelector::Attribute(a) = sub {
+            return Some(TailPrescreen::Attr(fnv1a64_ascii_lower(a.name.as_bytes())));
+        }
+    }
+    None
+}
+
+/// 刀 9：尾部预筛种别（[`selector_tail_prescreen`] 返回值）。
+enum TailPrescreen {
+    FirstChild,
+    LastChild,
+    Attr(u64),
+}
+
 /// 右端复合直接含 `:root`/`:scope`（静态匹配等价文档根元素，见
 /// `matches_pseudo_class`）的选择器：只有根元素可能匹配；非根元素直接跳过候选。
 /// 链式多复合选择器同样只对根元素投候选（精确匹配裁定链式不可能形态）。
@@ -4587,6 +4641,9 @@ pub(crate) const B_UNIV_ATTR: u8 = 6;
 pub(crate) const B_UNIVERSAL: u8 = 7;
 pub(crate) const B_UNIVERSAL_ALWAYS: u8 = 8;
 pub(crate) const B_UNIV_HINT_DIRECT: u8 = 9;
+pub(crate) const B_UNIV_HINTED_PC_FIRST: u8 = 10;
+pub(crate) const B_UNIV_HINTED_PC_LAST: u8 = 11;
+pub(crate) const B_UNIV_HINTED_ATTR: u8 = 12;
 
 /// univ_hinted 桶 per-hint-key 普查（impl-010 RFC 第①步细分）：键 = (提示类型,
 /// fnv64)，值 = (候选数, 命中数)。per-generation 快照（compute 入口清零）。
@@ -4684,6 +4741,29 @@ fn push_selector_bucket(b: &mut RuleListBuckets, selector: &Selector, pair: (usi
                 if let Some(hint) = selector_univ_hint_direct(selector) {
                     b.univ_hint_direct.entry(hint).or_default().push(pair);
                     return B_UNIV_HINT_DIRECT;
+                    // 刀 9：预筛分流——尾部结构伪类/直属 attr 的条目带元素侧必要条件，
+                    // 探针期先验（miss 免候选进表）
+                    if let Some(pre) = selector_tail_prescreen(selector) {
+                        match pre {
+                            TailPrescreen::FirstChild => {
+                                b.univ_hinted_pc_first.entry(hint).or_default().push(pair);
+                                return B_UNIV_HINTED_PC_FIRST;
+                            }
+                            TailPrescreen::LastChild => {
+                                b.univ_hinted_pc_last.entry(hint).or_default().push(pair);
+                                return B_UNIV_HINTED_PC_LAST;
+                            }
+                            TailPrescreen::Attr(attr_k) => {
+                                b.univ_hinted_attr
+                                    .entry(hint)
+                                    .or_default()
+                                    .entry(attr_k)
+                                    .or_default()
+                                    .push(pair);
+                                return B_UNIV_HINTED_ATTR;
+                            }
+                        }
+                    }
                 }
             }
             if let Some(hint) = selector_univ_hint(selector) {
@@ -5086,6 +5166,18 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
             rkeys.push((b't', fnv1a64_ascii_lower(elem_tag.as_bytes())));
         }
         let mut univ_added: usize = 0;
+        // 刀 9 预筛先验：元素为首个/末个元素子（O(1) 兄弟检查，元素不变量）
+        let (elem_is_first, elem_is_last) = match doc.parent_node(element) {
+            None => (false, false),
+            Some(parent) => {
+                let kids: Vec<NodeId> = doc
+                    .child_nodes(parent)
+                    .into_iter()
+                    .filter(|&k| matches!(doc.get(k).map(|n| &n.kind), Some(zero_dom::NodeKind::Element(_))))
+                    .collect();
+                (kids.first() == Some(&element), kids.last() == Some(&element))
+            }
+        };
         let mut cur = doc.parent_node(element);
         while let Some(a) = cur {
             if let Some(NodeKind::Element(anc)) = doc.get(a).map(|n| &n.kind) {
@@ -5099,8 +5191,26 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
                 {
                     candidates.extend_from_slice(b);
                 }
+                // 刀 9 预筛：元素侧先验通过才投候选（miss 免进表）
+                if elem_is_first && let Some(b) = buckets.univ_hinted_pc_first.get(&tag_hint) {
+                    candidates.extend_from_slice(b);
+                }
+                if elem_is_last && let Some(b) = buckets.univ_hinted_pc_last.get(&tag_hint) {
+                    candidates.extend_from_slice(b);
+                }
                 if let Some(b) = buckets.univ_hint_direct.get(&tag_hint) {
                     candidates.extend_from_slice(b);
+                }
+                // 刀 9 attr 双门控：祖先 hint 命中 × 元素自身属性名（miss 免候选）
+                if let Some(inner) = buckets.univ_hinted_attr.get(&tag_hint) {
+                    if let Some(NodeKind::Element(el)) = doc.get(element).map(|n| &n.kind) {
+                        for a in &el.attributes {
+                            let ak = fnv1a64_ascii_lower(a.name.local.as_bytes());
+                            if let Some(list) = inner.get(&ak) {
+                                candidates.extend_from_slice(list);
+                            }
+                        }
+                    }
                 }
                 if cand_diag {
                     univ_added += candidates.len() - pre_univ;
@@ -5116,8 +5226,25 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
                     {
                         candidates.extend_from_slice(b);
                     }
+                    if elem_is_first && let Some(b) = buckets.univ_hinted_pc_first.get(&(b'c', fnv1a64(cls.as_bytes())))
+                    {
+                        candidates.extend_from_slice(b);
+                    }
+                    if elem_is_last && let Some(b) = buckets.univ_hinted_pc_last.get(&(b'c', fnv1a64(cls.as_bytes()))) {
+                        candidates.extend_from_slice(b);
+                    }
                     if let Some(b) = buckets.univ_hint_direct.get(&(b'c', fnv1a64(cls.as_bytes()))) {
                         candidates.extend_from_slice(b);
+                    }
+                    if let Some(inner) = buckets.univ_hinted_attr.get(&(b'c', fnv1a64(cls.as_bytes()))) {
+                        if let Some(NodeKind::Element(el)) = doc.get(element).map(|n| &n.kind) {
+                            for a in &el.attributes {
+                                let ak = fnv1a64_ascii_lower(a.name.local.as_bytes());
+                                if let Some(list) = inner.get(&ak) {
+                                    candidates.extend_from_slice(list);
+                                }
+                            }
+                        }
                     }
                     if cand_diag {
                         univ_added += candidates.len() - pre_univ;
@@ -5212,6 +5339,12 @@ impl StylesheetIndex {
                 + b.univ_hinted.values().map(Vec::len).sum::<usize>()
                 + b.univ_attr.values().map(Vec::len).sum::<usize>()
                 + b.univ_hint_direct.values().map(Vec::len).sum::<usize>()
+                + b.univ_hinted_pc_first.values().map(Vec::len).sum::<usize>()
+                + b.univ_hinted_pc_last.values().map(Vec::len).sum::<usize>()
+                + b.univ_hinted_attr
+                    .values()
+                    .map(|m| m.values().map(Vec::len).sum::<usize>())
+                    .sum::<usize>()
                 + b.universal_always.len();
             acc.1 += b.universal.len();
             acc.2 += b.classes.len();
