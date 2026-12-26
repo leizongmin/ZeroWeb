@@ -356,7 +356,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun newTab() {
-        if (NativeBridge.nativeNewTab()) refreshBrowserSnapshot()
+        if (NativeBridge.nativeNewTab()) {
+            refreshBrowserSnapshot()
+            // 新标签 renderer 装载：槽位在则补装载（nativeLoadActiveTab 不推
+            // 重复历史），LRU 换槽则挂起补做——否则 compositor 停留上一标签
+            // 旧帧、地址栏已切新标签（2026-12-26 fuzz A4 探索发现）。
+            restoreActiveTabRenderer()
+        }
     }
 
     /** 概览「撤销关闭」恢复：以原 URL 新建标签并恢复渲染（不恢复历史栈）。 */

@@ -662,6 +662,10 @@ fn normalize_url(input: &str, shell: &BrowserShell) -> String {
 // ── 欢迎页（zero://newtab）HTML 生成 ────────────────────────────────────────
 // 生成逻辑移植自 apps/browser/src/pages.rs `generate_welcome_html`；HTML 模板
 // 直接编译期复用桌面资产文件（单一事实源，桌面 411px 移动端适配即时生效）。
+// 2026-12-26：welcome 最近站点卡片化（Chrome NTP 磁贴）——注意 buildRustNative
+// 的 gradle inputs 含 apps/browser fileTree（内容哈希），但 include_str 链路上
+// cargo 依赖 mtime，拷贝恢复文件保留旧 mtime 会导致漏编（本轮实证），改动后
+// 需 touch facade.rs 保证 APK 带上最新模板。
 
 const WELCOME_HTML: &str = include_str!("../../../browser/assets/welcome.html");
 
