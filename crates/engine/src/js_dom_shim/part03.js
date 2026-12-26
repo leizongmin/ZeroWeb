@@ -29623,6 +29623,29 @@
   // FIXME(css-animations-2): 伪元素动画浮出与 animation-timeline 槽位。
   // https://drafts.csswg.org/css-animations-2/#cssanimation
   var _zwCssAnimSlots = {};
+  // css-animations-2 §updateTiming：effect timing API 覆盖（_zwOvr）经引擎 CSSA
+  // 驱动（part81）同步到 inline animation-*。按计算后动画索引定位槽；未覆盖返 ''。
+  globalThis.__zwCssAnimApiTimingOverride = function (sel, handle, idx, prop) {
+    try {
+      var k = (typeof _elKey === 'function') ? _elKey(sel, handle) : null;
+      if (!k) return '';
+      var slots = _zwCssAnimSlots[k] || [];
+      for (var i = 0; i < slots.length; i++) {
+        var sl = slots[i];
+        if (!sl || sl.canceled || sl.idx !== idx || !sl.anim) continue;
+        var eff = sl.anim._effect;
+        if (!eff || !eff._timing) continue;
+        var ov = eff._timing._zwOvr;
+        if (ov && ov[prop]) {
+          var v = eff._timing[prop];
+          if (typeof v === 'number') return isFinite(v) ? String(v) : (v === Infinity ? 'infinite' : '');
+          return String(v == null ? '' : v);
+        }
+        return '';
+      }
+    } catch (_eApiOvr) {}
+    return '';
+  };
   globalThis.__zwCssAnimInvalidateForElement = function (sel, handle) {
     try {
       var _inK = (typeof _elKey === 'function') ? _elKey(sel, handle) : null;

@@ -4,13 +4,20 @@
   // ── CSS scroll/view timeline 动画进度驱动（CSSA 仍按 DocumentTimeline 计算，
   //    以 inline animation-play-state:paused + 负 animation-delay 将每项动画定格
   //    在时间线映射后的局部时刻；驱动前在 getComputedStyle 入口同步刷新）──
+  //    时间线进度 p 按 effect end（delay + active duration）映射为 local time，
+  //    active time = local time - delay（css-animations-2 §animation-delay）。
+  //    活动期边界加极小正 epsilon，避免引擎把迭代端点归到上一迭代末帧。
   var _zwDrv = { busy: false, states: (typeof WeakMap === 'function') ? new WeakMap() : null,
-    timelines: (typeof WeakMap === 'function') ? new WeakMap() : null };
+    timelines: (typeof WeakMap === 'function') ? new WeakMap() : null, stamp: '' };
+  var _ZW_DRV_EPS_MS = 0.0001;
   function _zwDrvTimeline(elt, spec, idx) {
-    var m = _zwDrv.timelines ? _zwDrv.timelines.get(elt) : null;
+    // DOM 视图戳不变时复用 timeline 对象（滚动本身不产生 mutation，时间线
+    // currentTime 动态读取）；戳变化（类名/inline/timeline-scope 增删）后由
+    // 调用入口重置 WeakMap 重解析。
+    var m = (_zwDrv.stamp && _zwDrv.timelines) ? _zwDrv.timelines.get(elt) : null;
     if (m && Object.prototype.hasOwnProperty.call(m, spec)) return m[spec];
     var tl = globalThis.__zwCssAnimTimelineFor(elt, spec, idx);
-    if (_zwDrv.timelines) {
+    if (_zwDrv.stamp && _zwDrv.timelines) {
       if (!m) { m = {}; _zwDrv.timelines.set(elt, m); }
       m[spec] = tl;
     }
@@ -28,6 +35,12 @@
       }
     } catch (_eDrvGet) {}
     return '';
+  }
+  function _zwDrvReadInline(elt, prop) {
+    try { return String(elt.style.getPropertyValue(prop) || ''); } catch (_eDrvIn) { return ''; }
+  }
+  function _zwDrvReadInlinePri(elt, prop) {
+    try { return String(elt.style.getPropertyPriority(prop) || ''); } catch (_eDrvInPri) { return ''; }
   }
   function _zwDrvSplit(v) {
     return String(v == null ? '' : v).split(',').map(function (s) { return s.trim(); });
@@ -61,6 +74,10 @@
         if (state.orig.dur) elt.style.setProperty('animation-duration', state.orig.dur, state.orig.durPri || '');
         else elt.style.removeProperty('animation-duration');
       }
+      if (state.fillOwned) {
+        if (state.orig.fill) elt.style.setProperty('animation-fill-mode', state.orig.fill, state.orig.fillPri || '');
+        else elt.style.removeProperty('animation-fill-mode');
+      }
     } catch (_eDrvRest) {}
     if (_zwDrv.states) _zwDrv.states.delete(elt);
   }
@@ -68,6 +85,15 @@
     if (_zwDrv.busy || !elt || pseudo) return;
     _zwDrv.busy = true;
     try {
+      try {
+        if (typeof __zw_dom_view_stamp === 'function') {
+          var _drvStamp = String(__zw_dom_view_stamp() || '');
+          if (_drvStamp !== _zwDrv.stamp) {
+            _zwDrv.stamp = _drvStamp;
+            _zwDrv.timelines = (typeof WeakMap === 'function') ? new WeakMap() : null;
+          }
+        }
+      } catch (_eDrvStamp) {}
       try {
         var _g0 = globalThis.__zwScrollKfGeom;
         if (_g0 && _g0.beginViewCache) _g0.beginViewCache();
@@ -92,51 +118,84 @@
         if (state && state.owned) _zwDrvRestore(elt, state);
         return;
       }
-      var foundName = false;
-      for (var fi = 0; fi < names.length; fi++) {
-        if (names[fi] && names[fi] !== 'none') { foundName = true; break; }
+      // 读取基础 timing 列表；driver 自身写入的 inline 值（按上次原串识别）不当作
+      // 原作者值，改用首次占有前缓存的基础计算列表（用户后来改写 inline 则刷新）。
+      var rawDelayInline = _zwDrvReadInline(elt, 'animation-delay');
+      var rawPlayInline = _zwDrvReadInline(elt, 'animation-play-state');
+      var rawFillInline = _zwDrvReadInline(elt, 'animation-fill-mode');
+      var ownedDelay = !!(state && state.owned && state.lastDelayStr != null && rawDelayInline === state.lastDelayStr);
+      var ownedPlay = !!(state && state.owned && state.lastPlayStr != null && rawPlayInline === state.lastPlayStr);
+      var ownedFill = !!(state && state.owned && state.lastFillStr != null && rawFillInline === state.lastFillStr);
+      var delays = (ownedDelay && state.baseDelays)
+        ? state.baseDelays.slice() : _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-delay'));
+      var plays = (ownedPlay && state.basePlays)
+        ? state.basePlays.slice() : _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-play-state'));
+      var fills = (ownedFill && state.baseFills)
+        ? state.baseFills.slice() : _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-fill-mode'));
+      if (state && state.owned) {
+        if (!ownedDelay) { state.orig.delay = rawDelayInline; state.orig.delayPri = _zwDrvReadInlinePri(elt, 'animation-delay'); }
+        if (!ownedPlay) { state.orig.play = rawPlayInline; state.orig.playPri = _zwDrvReadInlinePri(elt, 'animation-play-state'); }
+        if (!ownedFill) { state.orig.fill = rawFillInline; state.orig.fillPri = _zwDrvReadInlinePri(elt, 'animation-fill-mode'); }
       }
       var durs = _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-duration'));
-      var delays = _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-delay'));
-      var plays = _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-play-state'));
       var iters = _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-iteration-count'));
       var rangeSs = _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-range-start'));
       var rangeEs = _zwDrvSplit(_zwDrvGet(sel, handle, 'animation-range-end'));
-      var rawDurInline = '';
-      try { rawDurInline = String(elt.style.getPropertyValue('animation-duration') || ''); } catch (_eDrvRawDur) {}
+      var rawDurInline = _zwDrvReadInline(elt, 'animation-duration');
       var usingOwnedDur = false;
       if (state && state.durOwned && rawDurInline === state.lastDurStr) {
         rawDurInline = state.orig.dur || '';
         usingOwnedDur = true;
+      } else if (state && state.durOwned) {
+        state.orig.dur = rawDurInline;
+        state.orig.durPri = _zwDrvReadInlinePri(elt, 'animation-duration');
       }
       var rawDurs = _zwDrvSplit(rawDurInline);
       var geom = globalThis.__zwScrollKfGeom;
-      var outD = [], outP = [], outDur = [];
+      var outD = [], outP = [], outDur = [], outFill = [];
       var needDur = false;
       var autoDurMap = {};
+      var zeroDurMap = {};
+      var anyFillOvr = false;
       for (var i = 0; i < names.length; i++) {
         var spec = _zwDrvPick(ats, i, 'auto');
         var origDelay = _zwDrvPick(delays, i, '0s');
         var origPlay = _zwDrvPick(plays, i, 'running');
+        var baseFill = _zwDrvPick(fills, i, 'none');
+        var apiFill = '';
+        try {
+          if (typeof globalThis.__zwCssAnimApiTimingOverride === 'function') {
+            apiFill = String(globalThis.__zwCssAnimApiTimingOverride(sel, handle, i, 'fill') || '');
+          }
+        } catch (_eDrvApiFill) {}
+        if (apiFill === 'auto') apiFill = 'none';
+        if (apiFill) anyFillOvr = true;
+        outFill.push(apiFill || baseFill);
         var durTok = _zwDrvPick(durs, i, '0s');
         var rawDurTok = _zwDrvPick(rawDurs, i, '');
+        var autoDur = !!(usingOwnedDur && state && state.autoDurMap && state.autoDurMap[i])
+          || /^auto$/i.test(rawDurTok)
+          || (_zwDrvTimeMs(durTok) === 0 && !/^0(?:\.0+)?m?s$/i.test(String(rawDurTok || '').trim()));
+        var zeroDur = !!(usingOwnedDur && state && state.zeroDurMap && state.zeroDurMap[i])
+          || (!autoDur && _zwDrvTimeMs(durTok) === 0);
+        if (autoDur) autoDurMap[i] = true;
+        if (zeroDur) zeroDurMap[i] = true;
+        if (autoDur || zeroDur) needDur = true;
+        outDur.push(autoDur ? '1s' : (zeroDur ? '1ms' : durTok));
         if (!spec || spec === 'auto') {
           outD.push(origDelay);
           outP.push(origPlay);
-          outDur.push(durTok);
           continue;
         }
         if (spec === 'none') {
           outD.push('0s');
           outP.push('paused');
-          outDur.push(durTok);
           continue;
         }
         var tl = _zwDrvTimeline(elt, spec, i);
         if (!tl) {
           outD.push('100000s');
           outP.push('paused');
-          outDur.push(durTok);
           continue;
         }
         var pct = null;
@@ -164,44 +223,66 @@
           if (rg && isFinite(rg.span) && Math.abs(rg.span) > 1e-9) p = (pct - rg.start) / rg.span;
           else if (rg) p = pct >= rg.start ? 1 : -1;
         }
-        var autoDur = !!(usingOwnedDur && state && state.autoDurMap && state.autoDurMap[i])
-          || /^auto$/i.test(rawDurTok)
-          || (_zwDrvTimeMs(durTok) === 0 && !/^0(?:\.0+)?m?s$/i.test(String(rawDurTok || '').trim()));
-        if (autoDur) autoDurMap[i] = true;
-        var durMs = autoDur ? 1000 : _zwDrvTimeMs(durTok);
-        if (autoDur) needDur = true;
-        outDur.push(autoDur ? '1s' : durTok);
         var iterTok = String(_zwDrvPick(iters, i, '1'));
-        var iterV = /^infinite$/i.test(iterTok) ? 1 : (parseFloat(iterTok) || 0);
+        var iterInfinite = /^infinite$/i.test(iterTok);
+        var iterV = iterInfinite ? Infinity : (parseFloat(iterTok) || 0);
         if (iterV === 0) {
-          outD.push('0s');
+          // 0 iterations：forwards/both 的终值应为迭代 0 进度（首帧）；引擎在
+          // 活动期 0 + forwards 下取末帧，改以 before 相位 + backwards 取首帧。
+          if (outFill[i] === 'forwards' || outFill[i] === 'both') {
+            outFill[i] = 'both';
+            anyFillOvr = true;
+            outD.push('1s');
+          } else {
+            outD.push('0s');
+          }
           outP.push('paused');
           continue;
         }
-        var activeDur = durMs > 0 ? durMs * iterV : 0;
-        var localMs = p * activeDur;
-        outD.push(_zwDrvFormatSec(-localMs));
+        var effDurMs = autoDur ? 1000 : (zeroDur ? 1 : _zwDrvTimeMs(durTok));
+        var baseDurMs = autoDur ? 1000 : (zeroDur ? 0 : effDurMs);
+        var activeTimeMs;
+        if (iterInfinite) {
+          // infinite iterations：活动期无界，时间线进度 p>0 落到首轮迭代末
+          //（引擎无法以有限 delay 表示无穷活动期；WPT progress 用例期望终态）。
+          activeTimeMs = (p > 0) ? (baseDurMs - _ZW_DRV_EPS_MS) : 0;
+        } else if (zeroDur) {
+          // 0s duration：合成 1ms 活动期，p>=0 落入 after 相位（fill forwards 取末帧）。
+          activeTimeMs = (p >= 0) ? (1 + _ZW_DRV_EPS_MS) : -_ZW_DRV_EPS_MS;
+        } else {
+          var delayMs = _zwDrvTimeMs(origDelay);
+          var activeDurMs = effDurMs * iterV;
+          var totalMs = delayMs + activeDurMs;
+          var localMs = p * totalMs;
+          activeTimeMs = localMs - delayMs;
+          // 内部活动期加 epsilon 使精确迭代边界归入下一迭代 0%；活动期末
+          // （p==1）保持原值，fill:none 的端点仍取末帧（WPT view-timeline）。
+          if (activeTimeMs >= 0 && activeTimeMs < activeDurMs - 1e-9) activeTimeMs += _ZW_DRV_EPS_MS;
+          else if (Math.abs(activeTimeMs - activeDurMs) <= 1e-9) activeTimeMs -= _ZW_DRV_EPS_MS;
+        }
+        outD.push(_zwDrvFormatSec(-activeTimeMs));
         outP.push('paused');
       }
       var dStr = outD.join(', ');
       var pStr = outP.join(', ');
       var durStr = outDur.join(', ');
-      var sig = dStr + '|' + pStr + '|' + (needDur ? durStr : '');
+      var fillStr = outFill.join(', ');
+      var sig = dStr + '|' + pStr + '|' + (needDur ? durStr : '') + '|' + (anyFillOvr ? fillStr : '');
+      if (state && state.sig === sig && state.owned) return;
       if (!state) {
         state = { orig: {}, owned: false, sig: '' };
         if (_zwDrv.states) _zwDrv.states.set(elt, state);
         else elt.__zwDrvSt = state;
       }
-      if (state.sig === sig && state.owned) return;
       if (!state.owned) {
-        try {
-          state.orig.delay = elt.style.getPropertyValue('animation-delay');
-          state.orig.delayPri = elt.style.getPropertyPriority('animation-delay');
-          state.orig.play = elt.style.getPropertyValue('animation-play-state');
-          state.orig.playPri = elt.style.getPropertyPriority('animation-play-state');
-          state.orig.dur = elt.style.getPropertyValue('animation-duration');
-          state.orig.durPri = elt.style.getPropertyPriority('animation-duration');
-        } catch (_eDrvOrig) { state.orig = { delay: '', delayPri: '', play: '', playPri: '', dur: '', durPri: '' }; }
+        state.orig.delay = rawDelayInline;
+        state.orig.delayPri = _zwDrvReadInlinePri(elt, 'animation-delay');
+        state.orig.play = rawPlayInline;
+        state.orig.playPri = _zwDrvReadInlinePri(elt, 'animation-play-state');
+        state.orig.dur = _zwDrvReadInline(elt, 'animation-duration');
+        state.orig.durPri = _zwDrvReadInlinePri(elt, 'animation-duration');
+        state.orig.fill = rawFillInline;
+        state.orig.fillPri = _zwDrvReadInlinePri(elt, 'animation-fill-mode');
         state.owned = true;
       }
       try {
@@ -213,14 +294,34 @@
             if (state.orig.dur) elt.style.setProperty('animation-duration', state.orig.dur, state.orig.durPri || '');
             else elt.style.removeProperty('animation-duration');
           } catch (_eDrvDurRest) {}
-          state.durOwned = false;
-          state.lastDurStr = '';
+          state.lastDurStr = null;
+        }
+        if (anyFillOvr) {
+          if (elt.style.getPropertyValue('animation-fill-mode') !== fillStr) elt.style.setProperty('animation-fill-mode', fillStr);
+          state.fillOwned = true;
+          state.lastFillStr = fillStr;
+        } else if (state.fillOwned) {
+          try {
+            if (state.orig.fill) elt.style.setProperty('animation-fill-mode', state.orig.fill, state.orig.fillPri || '');
+            else elt.style.removeProperty('animation-fill-mode');
+          } catch (_eDrvFillRest) {}
+          state.fillOwned = false;
+          state.lastFillStr = null;
         }
         if (elt.style.getPropertyValue('animation-delay') !== dStr) elt.style.setProperty('animation-delay', dStr);
         if (elt.style.getPropertyValue('animation-play-state') !== pStr) elt.style.setProperty('animation-play-state', pStr);
       } catch (_eDrvSet) {}
+      try {
+        if (typeof globalThis.__zw_css_anim_reset === 'function') globalThis.__zw_css_anim_reset();
+      } catch (_eDrvAnimReset) {}
       state.durOwned = needDur;
       state.autoDurMap = autoDurMap;
+      state.zeroDurMap = zeroDurMap;
+      state.baseDelays = delays;
+      state.basePlays = plays;
+      state.baseFills = fills;
+      state.lastDelayStr = dStr;
+      state.lastPlayStr = pStr;
       state.sig = sig;
     } catch (_eDrvAll) {} finally {
       try {

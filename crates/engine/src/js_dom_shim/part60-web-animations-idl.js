@@ -1214,6 +1214,11 @@
     } catch (_eTrigComp) {}
     return '';
   }
+  function _zwCssTrigScopeDecl(el) {
+    var v = _zwCssTrigComputedDecl(el, 'timeline-scope');
+    if (v && v !== 'none') return v;
+    return _zwCssTrigDecl(el, 'timeline-scope') || '';
+  }
   function _zwCssTrigNamesFromText(v) {
     var out = [];
     if (!v) return out;
@@ -1236,18 +1241,35 @@
     }
     return '';
   }
+  function _zwCssTrigNthListValue(v, idx, dflt) {
+    if (!v) return dflt;
+    var parts = String(v).split(',');
+    if (idx >= 0 && idx < parts.length) {
+      var s = parts[idx].trim();
+      if (s) return s;
+    }
+    return dflt;
+  }
   function _zwCssTrigTimelineDeclFor(el, name) {
     // Computed style 优先（模板内 <style> 克隆到 body 后 document.styleSheets
-    // 可能不可见，但引擎 gCS 已解析并支持全部 timeline 长手）。
+    // 可能不可见，但引擎 gCS 已解析并支持全部 timeline 长手）。多名列表按
+    // name 所在索引对位取 axis/inset（computed 长手为逗号分隔列表）。
     var cslName = _zwCssTrigComputedDecl(el, 'scroll-timeline-name');
-    if (cslName && cslName !== 'none' && _zwCssTrigNamesFromText(cslName).indexOf(name) >= 0) {
-      var cslAxis = _zwCssTrigComputedDecl(el, 'scroll-timeline-axis');
-      return { kind: 'scroll', axis: cslAxis && cslAxis !== 'block' ? cslAxis : (cslAxis || 'block') };
+    var cslNames = (cslName && cslName !== 'none') ? _zwCssTrigNamesFromText(cslName) : [];
+    var cslIdx = cslNames.indexOf(name);
+    if (cslIdx >= 0) {
+      var cslAxisFull = _zwCssTrigComputedDecl(el, 'scroll-timeline-axis');
+      var cslAxis = _zwCssTrigNthListValue(cslAxisFull, cslIdx, 'block');
+      return { kind: 'scroll', axis: cslAxis || 'block' };
     }
     var cvtName = _zwCssTrigComputedDecl(el, 'view-timeline-name');
-    if (cvtName && cvtName !== 'none' && _zwCssTrigNamesFromText(cvtName).indexOf(name) >= 0) {
-      var cvtAxis = _zwCssTrigComputedDecl(el, 'view-timeline-axis');
-      var cvtInset = _zwCssTrigComputedDecl(el, 'view-timeline-inset');
+    var cvtNames = (cvtName && cvtName !== 'none') ? _zwCssTrigNamesFromText(cvtName) : [];
+    var cvtIdx = cvtNames.indexOf(name);
+    if (cvtIdx >= 0) {
+      var cvtAxisFull = _zwCssTrigComputedDecl(el, 'view-timeline-axis');
+      var cvtAxis = _zwCssTrigNthListValue(cvtAxisFull, cvtIdx, 'block');
+      var cvtInsetFull = _zwCssTrigComputedDecl(el, 'view-timeline-inset');
+      var cvtInset = _zwCssTrigNthListValue(cvtInsetFull, cvtIdx, '');
       if (cvtInset === 'auto') cvtInset = '';
       return { kind: 'view', axis: cvtAxis || 'block', inset: cvtInset || '' };
     }
@@ -1291,7 +1313,7 @@
     var p = declEl;
     for (var guard = 0; p && guard < 2048; guard++) {
       var sc = '';
-      try { sc = _zwCssTrigDecl(p, 'timeline-scope'); } catch (_eTrigScp) { sc = ''; }
+      try { sc = _zwCssTrigScopeDecl(p); } catch (_eTrigScp) { sc = ''; }
       if (sc && sc !== 'none') {
         var names = _zwCssTrigNamesFromText(sc);
         if (names.indexOf(name) >= 0 || /\ball\b/.test(sc)) {
@@ -1679,6 +1701,7 @@
   // animation-timeline 的 none / 命名时间线 / scroll() / view() 映射为
   // ScrollTimeline/ViewTimeline 元数据对象（驱动样式进度仍由引擎侧处理）。
   var _zwCssAnimNamedCache = (typeof WeakMap === 'function') ? new WeakMap() : null;
+  var _zwCssAnimNamedMeta = (typeof WeakMap === 'function') ? new WeakMap() : null;
 
   function _zwCssAnimRootScroller(doc) {
     if (!doc) return null;
@@ -1725,7 +1748,7 @@
     var p = sourceEl, guard = 0;
     while (p && guard++ < 2048) {
       var sc = '';
-      try { sc = _zwCssTrigDecl(p, 'timeline-scope'); } catch (_eCarSc1) { sc = ''; }
+      try { sc = _zwCssTrigScopeDecl(p); } catch (_eCarSc1) { sc = ''; }
       if (sc && sc !== 'none') {
         var names = _zwCssTrigNamesFromText(sc);
         if (names.indexOf(name) >= 0 || /\ball\b/.test(sc)) {
@@ -1743,13 +1766,16 @@
     var makeCached = function (declEl, st) {
       if (!declEl || !st) return null;
       if (!_zwCssAnimScopeOk(sourceEl, declEl, name)) return null;
-      var key = name + '\u0000' + st.kind + '\u0000' + st.axis;
+      var key = name + '\u0000' + st.kind + '\u0000' + st.axis + '\u0000' + (st.inset || '');
       var m = _zwCssAnimNamedCache ? _zwCssAnimNamedCache.get(declEl) : null;
       if (m && m[key]) return m[key];
       var tl = _zwCssTrigMakeNamedTimeline(declEl, st, name);
       if (tl && _zwCssAnimNamedCache) {
         if (!m) { m = {}; _zwCssAnimNamedCache.set(declEl, m); }
         m[key] = tl;
+        if (_zwCssAnimNamedMeta) {
+          _zwCssAnimNamedMeta.set(tl, { declEl: declEl, name: name, kind: st.kind, axis: st.axis || '', inset: st.inset || '' });
+        }
       }
       return tl;
     };
@@ -1795,6 +1821,22 @@
     return out;
   }
 
+  // 命名 timeline 缓存校验（driver 缓存跨 getComputedStyle 保留，但声明元素
+  // 被移出文档/改名/axis·inset 变化/scope 屏蔽时必须失效重解析）。
+  globalThis.__zwCssAnimVerifyNamedTimeline = function (sourceEl, specItem, tl) {
+    try {
+      if (!tl) return false;
+      var meta = _zwCssAnimNamedMeta ? _zwCssAnimNamedMeta.get(tl) : null;
+      if (!meta) return false;
+      var doc = (sourceEl && sourceEl.ownerDocument) || globalThis.document;
+      if (doc && doc.documentElement && !_zwCssTrigInside(doc.documentElement, meta.declEl)) return false;
+      var st = _zwCssTrigTimelineDeclFor(meta.declEl, meta.name);
+      if (!st) return false;
+      if (st.kind !== meta.kind || (st.axis || '') !== meta.axis || (st.inset || '') !== meta.inset) return false;
+      if (!_zwCssAnimScopeOk(sourceEl, meta.declEl, meta.name)) return false;
+      return true;
+    } catch (_eCarVerify) { return false; }
+  };
   globalThis.__zwCssAnimTimelineFor = function (el, specItem, index) {
     try {
       var t = String(specItem == null ? '' : specItem).trim();
