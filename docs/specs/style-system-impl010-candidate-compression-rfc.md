@@ -163,3 +163,16 @@ env 组合实测（4299/1867 窗）：`apply_collect_none` ×1 与 `collect_none
 **验收设计**：layout_probe 的 dom_hash/eq_rate 已就位（同 dom_fp 代际 eq_rate=1.0 的形态可直接复用 L-a）；L-c 对账 = 同输入下增量 extract 与全量 extract 的 LayoutResult 逐位比较（layout_probe.rs 已有 snapshot_text_keys/eq_rate 基建可扩展）。
 
 **实施排期**：持久化槽 + 入口分派 + style-diff 主路径 = 首会话主体（~300-400 行含测试）；SetText mark_dirty 补齐 = 次会话；L-c 对账基建 = 并行。前置设计题（首会话先答）：taffy::Style 逐字段比较的实现方式（derive PartialEq vs 手写）、shadow 的内存占位（1900 × taffy::Style ~数 MB 可接受）。
+
+## L-a 实装侦察：converter 上下文依赖面映射（2026-12-26，实施前置定谳）
+
+**逐节点 converter 重跑的上下文依赖面映射**（1478bd98f 设计的实施前置核查）：
+
+- `parent_areas`（父 grid named-areas）：**仅影响 GridLineValue::Name 解析**（converter/mod.rs:878-887）——非 named-area 元素 None 等价 ✓ 窄。named-area 子元素需父映射透传（可持久化）。
+- **replaced sizing 后处理**（tree.rs 逐节点：apply_replaced_element_sizing / aspect_ratio / grid replaced stretch）：依赖 img intrinsic tables（随图片加载态逐代变化）+ 节点 kind——style-diff 路径不重跑 → **img 渐进加载期 sizing 陈旧风险**（bilibili img 密集）。规避 = v1 声明 replaced 元素不增量（replaced → 全量回退）。
+- **R109 接线 / 匿名盒合成**：结构性面（同前判）——style-only 变更不触及 ✓。
+- **zoom 副本**（compute 入口 with_effective_zoom）：styles 级 ✓ 无额外依赖。
+
+**窄化后的 v1 声明域**：非 replaced、非 named-area、非 R109 元素的 style-only 变更。bilibili img 密集 → v1 命中率显著缩水（replaced 元素装载期高频）。
+
+**结论修正**：L-a 首层的「converter 单节点重跑」在 replaced 元素面不健全（sizing 陈旧），健全实现需 per-node 后处理管线复用 = tree.rs 构建器内部重构（393KB 文件的增量模式改造，**原判 1-2 周成立且为本战役核心难点**）。实施仍需专项会话连续投入；侦察结论与依赖面映射已入档供设计会话使用。
