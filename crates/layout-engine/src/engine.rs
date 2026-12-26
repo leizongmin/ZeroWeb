@@ -696,9 +696,7 @@ impl LayoutEngine {
         // DOM 多 tag DFS 兜底（is_replaced_element_tag 同表）。
         if !t.ar_source {
             t.ar_source = !doc
-                .get_elements_by_tag_names(&[
-                    "img", "video", "iframe", "embed", "object", "svg", "canvas", "applet",
-                ])
+                .get_elements_by_tag_names(&["img", "video", "iframe", "embed", "object", "svg", "canvas", "applet"])
                 .is_empty();
         }
         t
@@ -2886,12 +2884,9 @@ impl LayoutEngine {
                         .and_then(|p| styles.get(&p))
                         .and_then(|pcs| pcs.grid_template_areas.as_ref())
                         .map(|s| parse_grid_template_areas(s));
-                    let new_style = computed_style_to_taffy(
-                        cs,
-                        parent_areas.as_ref(),
-                        self.viewport_width,
-                        self.viewport_height,
-                    );                    let _ = cached.taffy.set_style(taffy_id, new_style);
+                    let new_style =
+                        computed_style_to_taffy(cs, parent_areas.as_ref(), self.viewport_width, self.viewport_height);
+                    let _ = cached.taffy.set_style(taffy_id, new_style);
                 }
                 let _ = cached.taffy.mark_dirty(taffy_id);
                 marked_count += 1;
@@ -2940,11 +2935,8 @@ impl LayoutEngine {
             },
         );
 
-        // 刀 9n parity：grid resolved tracks/gap geometry 收集（同全量路径刀 A'/R-k500
-        // ——taffy 树中间态未改动，detailed info 同源可收集）。
-        let grid_resolved_tracks = collect_grid_resolved_tracks(&cached.taffy, &cached.taffy_to_dom);
-        let grid_gap_geometry = collect_grid_gap_geometry(&cached.taffy, &cached.taffy_to_dom);
-
+        // 刀 9n parity：grid resolved tracks/gap geometry 收集——移至 sizing 重跑后
+        //（刀 9p：sizing pass 改写 taffy style + 重跑会改变轨道解，收集须在后）。
         // 提取布局结果
         let mut root_box = Self::extract_layout(
             &cached.taffy,
@@ -2957,6 +2949,286 @@ impl LayoutEngine {
             false,
             false,
         );
+
+        // 刀 9p parity：R695/R2091 sizing pass 套件镜像（全量路径二趟——style→taffy
+        // 重写族 + authority 收敛循环 + merge 重跑 + 重新 extract）。与全量实现为
+        // 复制（合并留待实验臂转正后）。ratio_signal_ids 缺席（img_intrinsic_ratios
+        // 未传增量臂）→ R5408 清洗 no-op（intrinsic_for_clamp = intrinsic_for_r695）。
+        let sizing_targets = Self::compute_sizing_targets(doc, styles, false);
+        let mut intrinsic_for_r695 = img_intrinsic_sizes.clone();
+        let gathered_html_attr: HashMap<zero_dom::NodeId, (f32, f32)> =
+            Self::gather_replaced_html_attr_intrinsic(doc, &root_box);
+        let gathered_html_attr_ids: HashSet<NodeId> = gathered_html_attr.keys().copied().collect();
+        for (nid, size) in gathered_html_attr {
+            intrinsic_for_r695.entry(nid).or_insert(size);
+        }
+        let intrinsic_for_clamp = intrinsic_for_r695.clone();
+        let changed_r695 = if sizing_targets.pct_height || !intrinsic_for_r695.is_empty() {
+            Self::apply_indefinite_percent_height_to_auto(
+                &mut cached.taffy,
+                &root_box,
+                &cached.dom_to_taffy,
+                styles,
+                &intrinsic_for_r695,
+                self.viewport_width,
+                self.viewport_height,
+                matches!(doc.quirks_mode(), zero_dom::QuirksMode::Quirks),
+                &gathered_html_attr_ids,
+            )
+        } else {
+            false
+        };
+        let changed_pct_padding = if sizing_targets.pct_box_side {
+            Self::resolve_percentage_padding(
+                &mut cached.taffy,
+                &root_box,
+                &cached.dom_to_taffy,
+                styles,
+                self.viewport_width,
+            )
+        } else {
+            false
+        };
+        let changed_ratio_img = if sizing_targets.ar_source {
+            Self::apply_flex_aspect_ratio_item_size(
+                &mut cached.taffy,
+                &root_box,
+                &cached.dom_to_taffy,
+                styles,
+                doc,
+                &intrinsic_for_clamp,
+            ) || Self::apply_grid_aspect_ratio_item_size(&mut cached.taffy, &root_box, &cached.dom_to_taffy, styles)
+        } else {
+            false
+        };
+        let changed_flex_collapse_strut = if sizing_targets.flex_collapse_wrap {
+            apply_flex_collapsed_strut_migration(&mut cached.taffy, &root_box, &cached.dom_to_taffy, styles)
+        } else {
+            false
+        };
+        let changed_intrinsic = if sizing_targets.intrinsic_kw_or_auto_float {
+            Self::apply_intrinsic_content_sizing(
+                &mut cached.taffy,
+                &root_box,
+                &cached.dom_to_taffy,
+                styles,
+                doc,
+                &intrinsic_for_r695,
+            )
+        } else {
+            false
+        };
+        let changed_replaced_stretch = if sizing_targets.replaced_stretch {
+            Self::apply_replaced_stretch_transfer(
+                &mut cached.taffy,
+                &root_box,
+                &cached.dom_to_taffy,
+                styles,
+                &intrinsic_for_r695,
+            )
+        } else {
+            false
+        };
+        let changed_abspos_shrink = if sizing_targets.abspos {
+            Self::apply_abspos_shrink_to_fit_width(&mut cached.taffy, &root_box, &cached.dom_to_taffy, styles, doc)
+        } else {
+            false
+        };
+        let changed_caption_shrink = if sizing_targets.caption {
+            Self::apply_caption_shrink_to_fit_width(&mut cached.taffy, &root_box, &cached.dom_to_taffy, styles, doc)
+        } else {
+            false
+        };
+        let changed_vertical = if sizing_targets.vertical_wm {
+            crate::vertical_block_flow::apply_vertical_block_flow_sizing(
+                &mut cached.taffy,
+                &root_box,
+                &cached.dom_to_taffy,
+                styles,
+            )
+        } else {
+            false
+        };
+        let changed_ar_container = if sizing_targets.ar_source {
+            Self::apply_aspect_ratio_container_cross_size(&mut cached.taffy, &root_box, &cached.dom_to_taffy, styles)
+        } else {
+            false
+        };
+        let changed_ar_flex_cross = if sizing_targets.ar_source {
+            Self::apply_flex_cross_from_flexed_main(&mut cached.taffy, &root_box, &cached.dom_to_taffy, styles)
+                || Self::apply_flex_auto_ratio_content_transfer(
+                    &mut cached.taffy,
+                    &root_box,
+                    &cached.dom_to_taffy,
+                    styles,
+                )
+        } else {
+            false
+        };
+        let changed_block_kw = if sizing_targets.block_kw {
+            Self::apply_block_axis_content_sizing(
+                &mut cached.taffy,
+                &root_box,
+                &cached.dom_to_taffy,
+                styles,
+                doc,
+                &intrinsic_for_r695,
+                |dom_id, known, available| {
+                    measure_text_content(
+                        doc,
+                        styles,
+                        dom_id,
+                        known,
+                        available,
+                        &intrinsic_for_r695,
+                        inline_fonts,
+                        cached.r109.run_in_prepended.get(&dom_id).copied(),
+                    )
+                },
+            )
+        } else {
+            false
+        };
+        let changed_hoisted_item = Self::apply_hoisted_atomic_item_main_size(
+            &mut cached.taffy,
+            &root_box,
+            &cached.dom_to_taffy,
+            styles,
+            doc,
+            |dom_id, known, available| {
+                measure_text_content(
+                    doc,
+                    styles,
+                    dom_id,
+                    known,
+                    available,
+                    &intrinsic_for_r695,
+                    inline_fonts,
+                    cached.r109.run_in_prepended.get(&dom_id).copied(),
+                )
+            },
+        );
+        let changed_calc_size = if sizing_targets.calc_size {
+            Self::apply_calc_size_basis_resolution(
+                &mut cached.taffy,
+                &root_box,
+                &cached.dom_to_taffy,
+                styles,
+                doc,
+                self.font_metric_provider.as_ref(),
+                self.viewport_width,
+                self.viewport_height,
+            )
+        } else {
+            false
+        };
+        let changed_stretch_func = if sizing_targets.stretch_func {
+            Self::apply_stretch_func_resolution(
+                &mut cached.taffy,
+                &root_box,
+                &cached.dom_to_taffy,
+                styles,
+                self.viewport_width,
+                self.viewport_height,
+            )
+        } else {
+            false
+        };
+        // R54xx authority 收敛循环（≤3 轮）。
+        for _ in 0..3 {
+            if !Self::apply_flex_item_base_authority(&mut cached.taffy, &root_box, &cached.dom_to_taffy, styles, doc) {
+                break;
+            }
+            let _ = cached.taffy.compute_layout_with_measure(
+                cached.root_id,
+                available_space,
+                |known_dimensions, available_space, _node_id, context, _style| {
+                    let dom_id = match context {
+                        Some(id) => *id,
+                        None => return (Size::ZERO, MeasureBaselines::NONE),
+                    };
+                    let (size, baselines) = measure_text_content_with_baseline(
+                        doc,
+                        styles,
+                        dom_id,
+                        known_dimensions,
+                        available_space,
+                        img_intrinsic_sizes,
+                        inline_fonts,
+                        cached.r109.run_in_prepended.get(&dom_id).copied(),
+                        _style.aspect_ratio,
+                    );
+                    (size, leaf_first_baseline_border_relative(styles, dom_id, baselines))
+                },
+            );
+            root_box = Self::extract_layout(
+                &cached.taffy,
+                cached.root_id,
+                &cached.taffy_to_dom,
+                styles,
+                &root_cb_wm,
+                doc,
+                &cached.r109,
+                false,
+                false,
+            );
+        }
+        // merge 重跑：任一 pass fire → taffy 重算（set_style+mark_dirty 后统一重跑）。
+        if changed_r695
+            || changed_pct_padding
+            || changed_ratio_img
+            || changed_flex_collapse_strut
+            || changed_intrinsic
+            || changed_abspos_shrink
+            || changed_caption_shrink
+            || changed_vertical
+            || changed_ar_container
+            || changed_ar_flex_cross
+            || changed_block_kw
+            || changed_replaced_stretch
+            || changed_hoisted_item
+            || changed_calc_size
+            || changed_stretch_func
+        {
+            let _ = cached.taffy.compute_layout_with_measure(
+                cached.root_id,
+                available_space,
+                |known_dimensions, available_space, _node_id, context, _style| {
+                    let dom_id = match context {
+                        Some(id) => *id,
+                        None => return (Size::ZERO, MeasureBaselines::NONE),
+                    };
+                    let (size, baselines) = measure_text_content_with_baseline(
+                        doc,
+                        styles,
+                        dom_id,
+                        known_dimensions,
+                        available_space,
+                        img_intrinsic_sizes,
+                        inline_fonts,
+                        cached.r109.run_in_prepended.get(&dom_id).copied(),
+                        _style.aspect_ratio,
+                    );
+                    (size, leaf_first_baseline_border_relative(styles, dom_id, baselines))
+                },
+            );
+            root_box = Self::extract_layout(
+                &cached.taffy,
+                cached.root_id,
+                &cached.taffy_to_dom,
+                styles,
+                &root_cb_wm,
+                doc,
+                &cached.r109,
+                false,
+                false,
+            );
+        }
+
+        // 刀 9n parity：grid resolved tracks/gap geometry 收集——sizing 重跑后收集
+        //（轨道解随 sizing pass 改写变化，收集须在后）。
+        let grid_resolved_tracks = collect_grid_resolved_tracks(&cached.taffy, &cached.taffy_to_dom);
+        let grid_gap_geometry = collect_grid_gap_geometry(&cached.taffy, &cached.taffy_to_dom);
         // R4122：增量路径同 containment-CB 门控（与全量路径 step 4 一致）。
         let root_under_containment = std::env::var("ZW_CONTAIN_FIXED_CB").as_deref() != Ok("0")
             && root_box
