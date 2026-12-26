@@ -2,6 +2,36 @@
 
 mod facade;
 
+/// 新版 bionic（Android 14+/API 34+ 逐步移除）不再导出 `__clear_cache`，而
+/// 预编译 V8 静态库（aarch64）的 JIT 代码仍带该 UND 引用——真机 dlopen 时
+/// 缺符号直接闪退（UnsatisfiedLinkError，2026-12-26 荣耀 FAP-AN00/Android 17
+/// 实证；x86_64 无此引用不受影响）。导出同语义实现：逐 64B cache line
+/// `dc cvau`（数据缓存清理到 PoU）+ `ic ivau`（指令缓存失效），`dsb ish` /
+/// `isb` 收尾——bionic/glibc `__aarch64_sync_cache_range` 同款序列。
+#[cfg(all(target_os = "android", target_arch = "aarch64"))]
+mod clear_cache_shim {
+    #[unsafe(no_mangle)]
+    unsafe extern "C" fn __clear_cache(begin: *mut u8, end: *mut u8) {
+        let start = (begin as usize) & !63;
+        let stop = end as usize;
+        if stop <= start {
+            return;
+        }
+        let mut line = start;
+        while line < stop {
+            core::arch::asm!(
+                "dc cvau, {addr}",
+                "ic ivau, {addr}",
+                addr = in(reg) line,
+                options(nostack, preserves_flags)
+            );
+            line += 64;
+        }
+        core::arch::asm!("dsb ish", options(nostack));
+        core::arch::asm!("isb", options(nostack));
+    }
+}
+
 /// Android panic 取证：panic=abort 的 cdylib stderr 不进 logcat，std 内部
 /// rtabort（如 TLS key 注册失败 LazyKey::lazy_init rtassert）的消息经
 /// `__android_log_write` 落 logcat（tag ZW-PANIC），供 `adb logcat -s ZW-PANIC`
