@@ -2187,6 +2187,7 @@ pub fn apply_property_value_with_quirks(
         }
         "align-items" => {
             if let Some(v) = values::parse_alignment_for("align-items", value) {
+                style.align_items_explicit_stretch = matches!(v, AlignmentValue::Stretch);
                 style.align_items = v;
                 return true;
             }

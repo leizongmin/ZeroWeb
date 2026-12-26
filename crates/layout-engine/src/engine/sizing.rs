@@ -3130,11 +3130,14 @@ impl LayoutEngine {
                     _ => None,
                 };
                 use taffy::style::AlignItemsKeyword;
-                // 仅**显式** stretch 关键字触发（normal/auto 在 inline 轴经 ratio 传递，
-                // 不作为 track 拉伸——css-sizing-4「block-axis stretch preferred over
-                // inline-axis normal」028/029；inline-axis stretch 对称 030）。
-                let align_stretch = matches!(st.align_self.map(|a| a.keyword), Some(AlignItemsKeyword::Stretch));
-                let justify_stretch = matches!(st.justify_self.map(|j| j.keyword), Some(AlignItemsKeyword::Stretch));
+                // 仅**显式** stretch 关键字且无该轴 auto margin 时触发（CSS Grid 1 §11.7 / CSSWG #5713：
+                // auto margin 吸收剩余空间并取消该轴拉伸；normal/auto 在 inline 轴经 ratio 传递）。
+                let align_stretch = matches!(st.align_self.map(|a| a.keyword), Some(AlignItemsKeyword::Stretch))
+                    && !matches!(item_style.margin_top, LengthValue::Auto)
+                    && !matches!(item_style.margin_bottom, LengthValue::Auto);
+                let justify_stretch = matches!(st.justify_self.map(|j| j.keyword), Some(AlignItemsKeyword::Stretch))
+                    && !matches!(item_style.margin_left, LengthValue::Auto)
+                    && !matches!(item_style.margin_right, LengthValue::Auto);
                 let item_overflowing_row = row_definite.is_some_and(|r| (b.height - r).abs() > 0.5);
                 let item_overflowing_col = col_definite.is_some_and(|c| (b.width - c).abs() > 0.5);
                 // R3861：block-stretch + inline **definite 长度**（px 或 %→col track）→
@@ -3442,6 +3445,10 @@ impl LayoutEngine {
             // 直属父（= 壳，height:auto），不可达链上块容器（见 self_is_inline_cb_
             // transparent 注）。
             cb_through_inline: bool,
+            // CSS Grid 1 §6.6 (https://drafts.csswg.org/css-grid-1/#grid-item-sizing):
+            // 父容器为 Grid 且具备确定行轨道（fixed length）时，grid item 的包含块（grid area）
+            // 高度是确定的，即使 grid 容器自身 height:auto。
+            parent_grid_definite_rows: bool,
         ) -> bool {
             // 垂直书写模式块轴为 X，高度语义不同——保守跳过整棵子树。
             // R4197（css-sizing-3 §percentage-sizing，intrinsic-percent-replaced-029）：
@@ -3506,6 +3513,7 @@ impl LayoutEngine {
                 // 不入此 gate → 百分比正常解析。kill-switch `ZW_GRID_REPLACED_PCT_INDEFINITE=0`。
                 let is_html_attr_intrinsic_replaced = b.node_id.is_some_and(|id| html_attr_intrinsic_ids.contains(&id));
                 let grid_replaced_pct_indefinite = parent_is_flex_grid
+                    && !parent_grid_definite_rows
                     && is_html_attr_intrinsic_replaced
                     && cb_definite.is_none()
                     && matches!(s.height, LengthValue::Percentage(_))
@@ -3746,6 +3754,8 @@ impl LayoutEngine {
                                             }
                                             // 替换元素补设固有绝对尺寸：taffy 需要绝对值才能
                                             // 在两侧 auto 时定尺寸（aspect_ratio 只够推导比例）。
+                                            // 若宽度非 auto（如 width:200%），height 保持 auto 由
+                                            // taffy 按 aspect_ratio 从解析宽度推导（CSS Sizing 4 §4.1）。
                                             // k531：树构建已解（length/auto+ar）不补设，见上方
                                             // height_unresolved 注。
                                             if b.is_replaced
@@ -3756,8 +3766,8 @@ impl LayoutEngine {
                                                 let ih = ih.max(1.0);
                                                 if matches!(s.width, LengthValue::Auto) {
                                                     st.size.width = taffy::style::Dimension::length(iw);
+                                                    st.size.height = taffy::style::Dimension::length(ih);
                                                 }
-                                                st.size.height = taffy::style::Dimension::length(ih);
                                                 if st.aspect_ratio.is_none() {
                                                     st.aspect_ratio = Some(iw / ih);
                                                 }
@@ -3931,6 +3941,49 @@ impl LayoutEngine {
                 my_definite = Some(content_h);
             }
 
+            // CSS Grid 1 §6.6：父为具备确定行轨道的 Grid 容器时，被拉伸到确定 grid area 的
+            // height:auto grid item 对其后代的百分比高度提供明确包含块。
+            if my_definite.is_none()
+                && parent_grid_definite_rows
+                && let Some(s) = style
+                && !matches!(s.position, PositionValue::Absolute | PositionValue::Fixed)
+                && matches!(s.height, LengthValue::Auto)
+                && !matches!(s.margin_top, LengthValue::Auto)
+                && !matches!(s.margin_bottom, LengthValue::Auto)
+                && matches!(
+                    s.align_self,
+                    zero_css_parser::values::AlignmentValue::Auto
+                        | zero_css_parser::values::AlignmentValue::Normal
+                        | zero_css_parser::values::AlignmentValue::Stretch
+                )
+                && b.height > 0.5
+            {
+                let pb = b.padding_top + b.padding_bottom + b.border_top + b.border_bottom;
+                my_definite = Some((b.height - pb).max(0.0));
+            }
+
+            // 判定本盒是否为具备确定固定长度行轨道的 Grid 容器（供子代 grid item 判定包含块高度确定性）。
+            let child_parent_grid_definite_rows = style
+                .is_some_and(|s| matches!(s.display, DisplayValue::Grid | DisplayValue::InlineGrid))
+                && b.node_id
+                    .and_then(|id| dom_to_taffy.get(&id))
+                    .and_then(|&tid| taffy_tree.style(tid).ok())
+                    .is_some_and(|st| {
+                        let is_fixed_fn = |t: &taffy::style::TrackSizingFunction| {
+                            t.min.into_raw().tag() == taffy::style::CompactLength::LENGTH_TAG
+                                && t.max.into_raw().tag() == taffy::style::CompactLength::LENGTH_TAG
+                        };
+                        let tpl_fixed = !st.grid_template_rows.is_empty()
+                            && st.grid_template_rows.iter().all(|c| match c {
+                                taffy::style::GridTemplateComponent::Single(t) => is_fixed_fn(t),
+                                taffy::style::GridTemplateComponent::Repeat(rep) => {
+                                    !rep.tracks.is_empty() && rep.tracks.iter().all(is_fixed_fn)
+                                }
+                            });
+                        let auto_fixed = !st.grid_auto_rows.is_empty() && st.grid_auto_rows.iter().all(is_fixed_fn);
+                        tpl_fixed || auto_fixed
+                    });
+
             // 子元素是否为 flex/grid item（其 %height 走独立语义，本 pass 跳过）。
             // R2170：复用 self_is_flex_grid（本盒为 flex/grid → 子代为 flex/grid item）。
             let child_parent_flex_grid = self_is_flex_grid;
@@ -3988,6 +4041,7 @@ impl LayoutEngine {
                     html_attr_intrinsic_ids,
                     own_wm.clone(),
                     child_cb_through_inline,
+                    child_parent_grid_definite_rows,
                 );
             }
             changed
@@ -4014,6 +4068,7 @@ impl LayoutEngine {
             img_intrinsic_sizes,
             html_attr_intrinsic_ids,
             WritingModeValue::HorizontalTb,
+            false,
             false,
         )
     }

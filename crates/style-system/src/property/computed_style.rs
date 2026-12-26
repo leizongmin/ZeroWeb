@@ -328,6 +328,9 @@ pub struct ComputedStyle {
     pub justify_content: AlignmentValue,
     /// align-items 属性。
     pub align_items: AlignmentValue,
+    /// 是否由样式显式声明了 `align-items: stretch`（区分 CSS 初始值 `normal` 与显式 `stretch`，
+    /// 供替换元素 Grid item 拉伸判定使用：CSS Box Alignment 3 §6.1）。
+    pub align_items_explicit_stretch: bool,
     /// align-self 属性。
     pub align_self: AlignmentValue,
     /// justify-items 属性。

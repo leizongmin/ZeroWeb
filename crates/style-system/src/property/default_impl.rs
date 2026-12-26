@@ -205,6 +205,7 @@ impl Default for ComputedStyle {
             flex_line_count: 1,
             justify_content: AlignmentValue::FlexStart,
             align_items: AlignmentValue::Stretch,
+            align_items_explicit_stretch: false,
             align_self: AlignmentValue::Auto,
             justify_items: JustifyItemsValue::Normal,
             justify_self: JustifySelfValue::Auto,

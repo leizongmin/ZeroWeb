@@ -808,3 +808,72 @@ fn test_sticky_static_case_equals_relative() {
         "relative control must still shift by top:10px (got relative y={r_y}, static y={st_y})"
     );
 }
+
+/// CSS Grid 1 §6.6 / §11.7 + CSSWG #5713:
+/// 替换元素作 grid item 时的显式 stretch 对齐与 auto margin 取消规则。
+#[test]
+fn test_grid_replaced_explicit_stretch_and_auto_margin() {
+    fn layout_sizes(html: &str) -> Vec<(String, f32, f32)> {
+        let doc = zero_dom::parse_html(html);
+        let mut ss = StyleSystem::new();
+        ss.set_viewport(800.0, 600.0);
+        let styles = ss.compute_styles(&doc, &[]);
+        let mut eng = LayoutEngine::new(800.0, 600.0);
+        let result = eng.compute(&doc, &styles);
+        let mut out = Vec::new();
+        let mut stack: Vec<&LayoutBox> = vec![&result.root];
+        while let Some(n) = stack.pop() {
+            if let Some(nid) = n.node_id
+                && let Some(dn) = doc.get(nid)
+                && let zero_dom::NodeKind::Element(e) = &dn.kind
+                && let Some(id) = e.get_attribute("id")
+            {
+                out.push((id.to_string(), n.width, n.height));
+            }
+            stack.extend(n.children.iter().rev());
+        }
+        out
+    }
+
+    // 1. 无纵横比替换元素（<svg> 默认 300×150）在 350×250 grid 中的 4 种对齐组合
+    let svg_sizes = layout_sizes(
+        r#"<html><body style="margin:0">
+        <div style="display:grid;width:350px;height:250px"><svg id="both" style="align-self:stretch;justify-self:stretch"></svg></div>
+        <div style="display:grid;width:350px;height:250px"><svg id="align" style="align-self:stretch"></svg></div>
+        <div style="display:grid;width:350px;height:250px"><svg id="justify" style="justify-self:stretch"></svg></div>
+        <div style="display:grid;width:350px;height:250px"><svg id="none"></svg></div>
+        </body></html>"#,
+    );
+    assert_eq!(
+        svg_sizes,
+        vec![
+            ("both".into(), 350.0, 250.0),
+            ("align".into(), 300.0, 250.0),
+            ("justify".into(), 350.0, 150.0),
+            ("none".into(), 300.0, 150.0),
+        ]
+    );
+
+    // 2. 带纵横比替换元素（<canvas width=25 height=50>）双轴 stretch 忽略纵横比，auto margin 取消单轴 stretch
+    let ar_sizes = layout_sizes(
+        r#"<html><body style="margin:0">
+        <div style="display:grid;grid-template:100px / 100px;width:100px;height:100px">
+          <canvas id="both" width="25" height="50" style="align-self:stretch;justify-self:stretch"></canvas>
+        </div>
+        <div style="display:grid;grid-template:100px / 500px;width:100px;height:100px">
+          <canvas id="mr" width="50" height="50" style="align-self:stretch;justify-self:stretch;margin-right:auto"></canvas>
+        </div>
+        <div style="display:inline-grid;grid-template-rows:100px">
+          <canvas id="pct" width="10" height="10" style="height:100%"></canvas>
+        </div>
+        </body></html>"#,
+    );
+    assert_eq!(
+        ar_sizes,
+        vec![
+            ("both".into(), 100.0, 100.0),
+            ("mr".into(), 100.0, 100.0),
+            ("pct".into(), 100.0, 100.0),
+        ]
+    );
+}

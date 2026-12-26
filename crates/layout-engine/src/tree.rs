@@ -1281,9 +1281,19 @@ fn apply_replaced_element_sizing(
             };
             // default（无来源）路径不与 viewBox 比复合（chromium 006：300×150 非 300×300）。
             // % + 比路径保留比；% 无比（dh=-150 哨兵）路径清比防 150×ratio 膨胀。
-            if dw == Some(SVG_DEFAULT_W_SENTINEL) || (dw.is_none() && dh < 0.0 && svg_ratio_cleared(dh)) {
+            let svg_no_ratio =
+                dw == Some(SVG_DEFAULT_W_SENTINEL) || (dw.is_none() && dh < 0.0 && svg_ratio_cleared(dh));
+            if svg_no_ratio {
                 taffy_style.aspect_ratio = None;
             }
+            let svg_eff_ratio = if svg_no_ratio {
+                computed.aspect_ratio.filter(|r| r.is_finite() && *r > 0.0)
+            } else {
+                taffy_style
+                    .aspect_ratio
+                    .or_else(|| crate::svg_default_size::svg_ratio_value(elem, computed))
+            };
+            apply_grid_replaced_stretch_override(taffy_style, computed, doc, styles, dom_id, svg_eff_ratio);
             return;
         }
         // R5106（css-sizing-4 §4.1 + csswg #623）：svg 带 HTML width/height attr 且 CSS
@@ -2608,6 +2618,133 @@ fn apply_replaced_element_sizing(
         img_intrinsic_sizes,
         img_intrinsic_no_ratio,
     );
+    let grid_eff_ratio = if no_ratio_fired {
+        computed.aspect_ratio.filter(|r| r.is_finite() && *r > 0.0)
+    } else {
+        taffy_style
+            .aspect_ratio
+            .or_else(|| computed.aspect_ratio.filter(|r| r.is_finite() && *r > 0.0))
+            .or_else(|| {
+                img_intrinsic_ratios
+                    .get(&dom_id)
+                    .copied()
+                    .filter(|r| r.is_finite() && *r > 0.0)
+            })
+            .or_else(|| {
+                img_intrinsic_sizes
+                    .get(&dom_id)
+                    .and_then(|&(iw, ih)| (iw > 0.0 && ih > 0.0).then_some(iw / ih))
+            })
+            .or_else(|| {
+                attr_w
+                    .zip(attr_h)
+                    .and_then(|(aw, ah)| (aw > 0.0 && ah > 0.0).then_some(aw / ah))
+            })
+    };
+    apply_grid_replaced_stretch_override(taffy_style, computed, doc, styles, dom_id, grid_eff_ratio);
+}
+
+/// CSS Grid 1 §6.6 / §11.7 + CSS Box Alignment 3 §6.1 + CSSWG #5713
+/// (https://drafts.csswg.org/css-grid-1/#grid-item-sizing, https://github.com/w3c/csswg-drafts/issues/5713):
+/// 替换元素作为 grid item 且显式声明 `stretch` 对齐时，保留拉伸轴为 `auto` 让 taffy 拉伸填满网格区域：
+/// - 双轴显式 stretch（均无 auto margin）：双轴置 `auto` 且清除 `aspect_ratio`（按 CSSWG #5713 忽略纵横比）。
+/// - 单轴显式 stretch：拉伸轴置 `auto`；若存在有效纵横比（非 no-ratio），另一 `auto` 轴也置 `auto` 由
+///   taffy 按比从拉伸轴推导，并把未显式指定（auto/normal）的对轴对齐设为 `Start`（替换元素 `normal`
+///   表现为 `start` 而非 `stretch`）；若无纵横比，另一轴保持固有/默认定值。
+fn apply_grid_replaced_stretch_override(
+    taffy_style: &mut taffy::Style,
+    computed: &ComputedStyle,
+    doc: &Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    dom_id: NodeId,
+    effective_ratio: Option<f32>,
+) {
+    use zero_css_parser::values::{AlignmentValue, DisplayValue};
+    use zero_style_system::property::types::{JustifyItemsValue, JustifySelfValue};
+
+    if matches!(computed.position, PositionValue::Absolute | PositionValue::Fixed) || computed.contain.has_size() {
+        return;
+    }
+    let Some(parent_style) = doc.parent_node(dom_id).and_then(|p| styles.get(&p)) else {
+        return;
+    };
+    if !matches!(parent_style.display, DisplayValue::Grid | DisplayValue::InlineGrid)
+        || parent_style.writing_mode.is_vertical_block_flow()
+    {
+        return;
+    }
+
+    let explicit_justify_stretch = match computed.justify_self {
+        JustifySelfValue::Stretch => true,
+        JustifySelfValue::Auto => matches!(parent_style.justify_items, JustifyItemsValue::Stretch),
+        _ => false,
+    };
+    let explicit_align_stretch = match computed.align_self {
+        AlignmentValue::Stretch => true,
+        AlignmentValue::Auto => parent_style.align_items_explicit_stretch,
+        _ => false,
+    };
+    let horiz_no_auto_margin =
+        !matches!(computed.margin_left, LengthValue::Auto) && !matches!(computed.margin_right, LengthValue::Auto);
+    let vert_no_auto_margin =
+        !matches!(computed.margin_top, LengthValue::Auto) && !matches!(computed.margin_bottom, LengthValue::Auto);
+
+    let stretch_w = explicit_justify_stretch && matches!(computed.width, LengthValue::Auto) && horiz_no_auto_margin;
+    let stretch_h = explicit_align_stretch && matches!(computed.height, LengthValue::Auto) && vert_no_auto_margin;
+    if !stretch_w && !stretch_h {
+        return;
+    }
+
+    if stretch_w && stretch_h {
+        taffy_style.size.width = taffy::style::Dimension::auto();
+        taffy_style.size.height = taffy::style::Dimension::auto();
+        taffy_style.aspect_ratio = None;
+        taffy_style.justify_self = Some(taffy::style::AlignSelf::STRETCH);
+        taffy_style.align_self = Some(taffy::style::AlignSelf::STRETCH);
+    } else if stretch_w {
+        taffy_style.size.width = taffy::style::Dimension::auto();
+        taffy_style.justify_self = Some(taffy::style::AlignSelf::STRETCH);
+        let align_is_normal_like = match computed.align_self {
+            AlignmentValue::Normal => true,
+            AlignmentValue::Auto => {
+                !parent_style.align_items_explicit_stretch
+                    && matches!(
+                        parent_style.align_items,
+                        AlignmentValue::Auto | AlignmentValue::Normal | AlignmentValue::Stretch
+                    )
+            }
+            _ => false,
+        };
+        if align_is_normal_like || !vert_no_auto_margin {
+            taffy_style.align_self = Some(taffy::style::AlignSelf::START);
+        }
+        if matches!(computed.height, LengthValue::Auto)
+            && let Some(r) = effective_ratio.filter(|r| r.is_finite() && *r > 0.0)
+        {
+            taffy_style.size.height = taffy::style::Dimension::auto();
+            taffy_style.aspect_ratio = Some(r);
+        }
+    } else {
+        taffy_style.size.height = taffy::style::Dimension::auto();
+        taffy_style.align_self = Some(taffy::style::AlignSelf::STRETCH);
+        let justify_is_normal_like = match computed.justify_self {
+            JustifySelfValue::Normal => true,
+            JustifySelfValue::Auto => matches!(
+                parent_style.justify_items,
+                JustifyItemsValue::Auto | JustifyItemsValue::Normal
+            ),
+            _ => false,
+        };
+        if justify_is_normal_like || !horiz_no_auto_margin {
+            taffy_style.justify_self = Some(taffy::style::AlignSelf::START);
+        }
+        if matches!(computed.width, LengthValue::Auto)
+            && let Some(r) = effective_ratio.filter(|r| r.is_finite() && *r > 0.0)
+        {
+            taffy_style.size.width = taffy::style::Dimension::auto();
+            taffy_style.aspect_ratio = Some(r);
+        }
+    }
 }
 
 /// R3800（CSS2 §10.4）：替换元素 min/max 约束违反解析表。

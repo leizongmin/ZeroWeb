@@ -1756,6 +1756,7 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
         }
         "align-items" => {
             style.align_items = default_style.align_items;
+            style.align_items_explicit_stretch = false;
             true
         }
         "align-self" => {
