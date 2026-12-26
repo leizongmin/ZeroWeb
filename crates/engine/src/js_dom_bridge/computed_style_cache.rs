@@ -4514,8 +4514,32 @@ fn sync_handle_view_drain(
     // Arc 共享），有界。
     // 刀 L-a：增量级联成功臂发布样式面变更集（布局侧 subtree_hash 增量维护的
     // 改节点输入——NodeIds ffi u64，跨线程 Mutex 通道）。
-    zero_style_system::publish_cascade_changed(changed.iter().map(|n| n.as_ffi()).collect::<Vec<_>>().as_slice());
+    // 刀 9m：结构变体分类——批内任一 mutation 改变树形状（create/append/insert/
+    // remove/innerhtml 系）→ 发布 full 重算语义（布局侧 mark_dirty 无法表达树形
+    // 变化，fail-safe）。removed 非空亦然（节点移除 = 树形变化）。
+    let structural = !removed.is_empty()
+        || chain
+            .iter()
+            .any(|r| r.mutations.iter().any(|mm| !mm.is_tree_value_write()))
+        || m[..end].iter().any(|mm| !mm.is_tree_value_write());
+    if structural {
+        zero_style_system::publish_cascade_changed_full();
+    } else {
+        zero_style_system::publish_cascade_changed(changed.iter().map(|n| n.as_ffi()).collect::<Vec<_>>().as_slice());
+    }
+    // 刀 9m②：bridge 专用槽（LAST_SYNC_DIRTY，同线程 RefCell）——全局 Mutex 通道
+    // 会被渲染管线的 compute_with_img_intrinsic 探针抢先 drain（实测 dirty=0 竞
+    // 争），bridge 侧增量臂需要专用直写槽（同线程无竞争）。
+    LAST_SYNC_DIRTY.with(|cell| {
+        *cell.borrow_mut() = Some((changed.iter().map(|n| n.as_ffi()).collect::<Vec<_>>(), structural));
+    });
     Some((changed, removed))
+}
+
+thread_local! {
+    /// 刀 9m②：bridge 增量臂专用脏槽——sync 成功臂直写、compute_bridge_layout
+    /// 入口取走（同线程 RefCell，无跨线程竞争）。值 = (changed u64s, structural)。
+    static LAST_SYNC_DIRTY: RefCell<Option<(Vec<u64>, bool)>> = const { RefCell::new(None) };
 }
 
 thread_local! {
@@ -4636,6 +4660,75 @@ fn compute_bridge_layout(
         let _t = crate::rect_bridge::rect_timing::RTimer::start("viewrect_imgtab");
         crate::pipeline::build_img_intrinsic_tables(doc, &snap)
     };
+    // 刀 L-a 生产实验臂（ZW_INCREMENTAL_LAYOUT=1 门控）：持久引擎 +
+    // compute_incremental——同实例复用 cached taffy 树，级联 changed set 经
+    // mark_dirty 只重算脏子树。structural 批（树形变化）→ 发布侧已置 full 语义
+    // → full_recalc 兜底。viewport 变化 → set_viewport（invalidate_cache → 全量
+    // 兜底）。已知 parity 缺口（增量臂缺失的 pass，见 RFC aad1647c3 后记）：
+    // R695/R2091 二趟重写、AR clamp、BFC float 晚 containment、quirks fill、
+    // grid_resolved_tracks/paint_skip/viv 空——实验臂专测成本面，正确性面以
+    // 全量臂为准。
+    thread_local! {
+        static PERSISTED_ENGINE: RefCell<Option<(u64, zero_layout_engine::LayoutEngine)>> =
+            const { RefCell::new(None) };
+    }
+    let incremental_on = std::env::var("ZW_INCREMENTAL_LAYOUT").is_ok();
+    if incremental_on {
+        // 刀 9m②：消费 bridge 专用槽（sync 成功臂直写，同线程）——None = 自上次
+        // bridge compute 后无 sync（同代际复用，dirty=0 恒安全：无变化 = 旧布局
+        // 仍有效）。
+        let sync_dirty = LAST_SYNC_DIRTY.with(|cell| cell.borrow_mut().take());
+        let instance = doc.instance_id();
+        let result = PERSISTED_ENGINE.with(|cell| {
+            let mut slot = cell.borrow_mut();
+            let reuse = matches!(&*slot, Some((i, _)) if *i == instance);
+            if !reuse {
+                *slot = Some((instance, zero_layout_engine::LayoutEngine::new(viewport.0, viewport.1)));
+            }
+            let (_, engine) = slot.as_mut().expect("just ensured");
+            if engine.viewport_width != viewport.0 || engine.viewport_height != viewport.1 {
+                engine.set_viewport(viewport.0, viewport.1);
+            }
+            let mut tracker = zero_layout_engine::LayoutDirtyTracker::new();
+            let (ids, structural) = sync_dirty.unwrap_or_default();
+            if structural {
+                tracker.mark_full_recalc();
+            }
+            for v in &ids {
+                tracker.mark_dirty(zero_dom::NodeId::from_ffi(*v));
+            }
+            let (result, stats) = engine.compute_incremental(doc, styles, &mut tracker, &sizes);
+            if let Ok(path) = std::env::var("ZW_INCREMENTAL_LAYOUT") {
+                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                    use std::io::Write as _;
+                    let _ = writeln!(
+                        f,
+                        "[incr-layout] dirty={} full={} layout_ms={:.2}",
+                        stats.dirty_node_count, stats.was_full_recalc, stats.layout_ms
+                    );
+                }
+            } else {
+                let line = format!(
+                    "[incr-layout] dirty={} full={} layout_ms={:.2}",
+                    stats.dirty_node_count, stats.was_full_recalc, stats.layout_ms
+                );
+                eprintln!("{line}");
+            }
+            result
+        });
+        if crate::paint::painter::sticky::has_sticky_box(&result.root) {
+            let mut r = result;
+            apply_sticky_offsets_with_runner_scroll(
+                doc,
+                styles,
+                std::sync::Arc::make_mut(&mut r.root),
+                viewport.0,
+                viewport.1,
+            );
+            return r;
+        }
+        return result;
+    }
     let mut engine = {
         let _t = crate::rect_bridge::rect_timing::RTimer::start("viewrect_new");
         zero_layout_engine::LayoutEngine::new(viewport.0, viewport.1)
