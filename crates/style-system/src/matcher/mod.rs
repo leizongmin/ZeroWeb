@@ -4365,6 +4365,22 @@ fn selector_rightmost_key(selector: &zero_css_parser::ast::Selector) -> Rightmos
 /// P-g2b 刀 7：裸 `*` 判据——单 compound、无子类、右端 Universal/隐式空
 /// （Namespaced 空名）。真值 ⇒ 匹配恒真（drain 直判免匹配）；Namespaced
 /// 非空名不入（namespace 过滤语义保守保留全匹配路径）。
+/// P-g2b 刀 9c：选择器串的右端主键判定（id/class/tag → 位置无关匹配语义）。
+/// 供引擎侧 collect selmiss 丢弃判定使用（冷路径：仅 collect miss 时解析一次）。
+/// 右端有主键的选择器 miss = 视图 doc 内零匹配元素 = 目标已移除的 void 写，
+/// 可安全跳过；右端无主键（位置链/nth 系）miss 可能是身份漂移的活节点，
+/// 保守不丢弃（返回 false 走全量兜底）。解析失败同保守。
+pub fn selector_str_rightmost_keyed(css_selector: &str) -> bool {
+    let sheet = zero_css_parser::Parser::parse_stylesheet(&format!("{css_selector}{{}}"));
+    let Some(zero_css_parser::ast::Rule::Style(sr)) = sheet.rules.first() else {
+        return false;
+    };
+    let Some(sel) = sr.selectors.first() else {
+        return false;
+    };
+    !matches!(selector_rightmost_key(sel), RightmostKey::None,)
+}
+
 fn selector_is_bare_universal(selector: &zero_css_parser::ast::Selector) -> bool {
     use zero_css_parser::ast::TypeSelector;
     let parts = &selector.complex.parts;
