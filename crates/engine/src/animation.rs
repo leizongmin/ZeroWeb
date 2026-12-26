@@ -9039,6 +9039,9 @@ impl AnimationClock {
         any
     }
 
+    /// 活跃动画冻结通道：`Some(t)` 把该元素全部动画的 paused_at 钉在时钟域秒
+    /// `t`（后续求值按暂停冻结），`None` 解除冻结回运行态（seek_local_time 同
+    /// 语义但以局部时间锚定）。
     pub fn set_hold(&mut self, element_id: u64, hold: Option<f64>) {
         if let Some(animations) = self.active_animations.get_mut(&element_id) {
             for anim in animations.iter_mut() {

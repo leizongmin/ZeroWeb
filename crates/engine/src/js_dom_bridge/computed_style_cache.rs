@@ -3205,10 +3205,10 @@ fn collect_handle_view_changes(
     let mut created_non_elements: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut created_tags: HashMap<String, String> = HashMap::new();
     // 刀 9e：基线 parse 惰性初始化（首次 selmiss 回退时 parse；同串确定性解析）
-    if base_doc_cache.is_none() {
-        if let Some(bh) = base_html {
-            base_doc_cache = Some(zero_dom::parse_html(bh));
-        }
+    if base_doc_cache.is_none()
+        && let Some(bh) = base_html
+    {
+        base_doc_cache = Some(zero_dom::parse_html(bh));
     }
     for m in slice {
         match m {
@@ -3236,7 +3236,7 @@ fn collect_handle_view_changes(
                         return None;
                     }
                 }
-                let Some(nid) = nid else { return None };
+                let nid = nid?;
                 if is_style_or_meta(doc, nid)
                     || !_hv_is_element(doc, Some(nid)).unwrap_or_else(|| {
                         crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
@@ -3272,7 +3272,7 @@ fn collect_handle_view_changes(
                         return None;
                     }
                 }
-                let Some(nid) = nid else { return None };
+                let nid = nid?;
                 if is_style_or_meta(doc, nid)
                     || !_hv_is_element(doc, Some(nid)).unwrap_or_else(|| {
                         crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
@@ -3307,7 +3307,7 @@ fn collect_handle_view_changes(
                         return None;
                     }
                 }
-                let Some(nid) = nid else { return None };
+                let nid = nid?;
                 if is_style_or_meta(doc, nid)
                     || !_hv_is_element(doc, Some(nid)).unwrap_or_else(|| {
                         crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
@@ -3392,7 +3392,7 @@ fn collect_handle_view_changes(
                         return None;
                     }
                 }
-                let Some(nid) = nid else { return None };
+                let nid = nid?;
                 if is_style_or_meta(doc, nid)
                     || !_hv_is_element(doc, Some(nid)).unwrap_or_else(|| {
                         crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
@@ -3453,7 +3453,7 @@ fn collect_handle_view_changes(
                         return None;
                     }
                 }
-                let Some(p) = p else { return None };
+                let p = p?;
                 if is_style_or_meta(doc, p)
                     || !_hv_is_element(doc, Some(p)).unwrap_or_else(|| {
                         crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
@@ -3503,7 +3503,7 @@ fn collect_handle_view_changes(
                         return None;
                     }
                 }
-                let Some(p) = p else { return None };
+                let p = p?;
                 if is_style_or_meta(doc, p)
                     || !_hv_is_element(doc, Some(p)).unwrap_or_else(|| {
                         crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
@@ -3584,7 +3584,7 @@ fn collect_handle_view_changes(
                         return None;
                     }
                 }
-                let Some(p) = p else { return None };
+                let p = p?;
                 if is_style_or_meta(doc, p)
                     || !_hv_is_element(doc, Some(p)).unwrap_or_else(|| {
                         crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
@@ -3807,7 +3807,7 @@ fn collect_handle_view_changes(
                         return None;
                     }
                 }
-                let Some(t) = t else { return None };
+                let t = t?;
                 let Some(p) = doc.parent_node(t) else {
                     crate::rect_bridge::rect_timing::count("ens_full/collect_none_parentmiss");
                     return None;
@@ -4295,9 +4295,9 @@ fn sync_handle_view_drain(
                             nh.len(),
                             no.len(),
                             no.len() as i64 - nh.len() as i64,
-                            &nh.chars().take(48).collect::<String>(),
-                            &no.chars().take(48).collect::<String>(),
-                            &nh.chars().rev().take(48).collect::<String>(),
+                            nh.chars().take(48).collect::<String>(),
+                            no.chars().take(48).collect::<String>(),
+                            nh.chars().rev().take(48).collect::<String>(),
                         );
                         eprintln!("{line}");
                         // STAGE FILE 直写（stderr 透传易失，文件捕获确定）
@@ -4377,8 +4377,8 @@ fn sync_handle_view_drain(
                     "[sync1q] prev_v={} slot_html len={} head={:?} tail={:?} | records={} | rec0.old len={} head={:?} | rec0.new head={:?} | back.old head={:?} | back.new len={} head={:?}",
                     prev_v,
                     old_html.len(),
-                    &old_html.chars().take(48).collect::<String>(),
-                    &old_html.chars().rev().take(48).collect::<String>(),
+                    old_html.chars().take(48).collect::<String>(),
+                    old_html.chars().rev().take(48).collect::<String>(),
                     records.len(),
                     f0.map(|r| r.old_html.len()).unwrap_or(0),
                     f0.map(|r| r.old_html.chars().take(48).collect::<String>())

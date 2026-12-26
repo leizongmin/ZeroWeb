@@ -2359,7 +2359,6 @@ pub fn extract_script_before_csp_meta_flags(html: &str) -> Vec<bool> {
     };
     let lower = html.to_ascii_lowercase();
     let mut flags = Vec::new();
-    let mut cursor = 0usize;
     // 刀nonceable：tokenizer 走位扫描（与 extract_style_elements_csp 同构）——
     // `<script`/`<style` 开标签只在「注释/doctype/其他开标签（含其引号属性区）/
     // RAWTEXT 体外」可达。旧全局 find 把属性值内字面量（non-nonceable-elements

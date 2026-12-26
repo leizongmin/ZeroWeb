@@ -1027,9 +1027,9 @@ fn cut9_univ_hinted_shape_census() {
         }
     }
 
-    let mut shape_acc: std::collections::HashMap<(String, String), usize> = std::collections::HashMap::new();
-    let mut part_acc: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
-    let mut total = 0usize;
+    let shape_acc: std::collections::HashMap<(String, String), usize> = std::collections::HashMap::new();
+    let part_acc: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+    let total = 0usize;
     fn walk(
         rules: &[zero_css_parser::ast::Rule],
         idx: &crate::matcher::RuleListIndex,
@@ -1109,7 +1109,7 @@ fn cut9_repro_candidate_walk() {
         return;
     };
     let sheet = Parser::parse_stylesheet(&css);
-    let index = build_stylesheet_index(&vec![sheet]);
+    let index = build_stylesheet_index(&[sheet]);
     let doc = parse_html(&html);
     // 全元素候选走查（走 cut 9 新探针路径：sibling 先验 + pc/attr 分桶探测）
     let mut stack = vec![doc.root()];

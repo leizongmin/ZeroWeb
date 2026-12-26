@@ -4574,15 +4574,13 @@ fn selector_tail_prescreen(selector: &Selector) -> Option<TailPrescreen> {
     let mut first_like = false;
     let mut last_like = false;
     for sub in &right.subclass_selectors {
-        if let SubclassSelector::PseudoClass(pc) = sub {
-            if let zero_css_parser::ast::PseudoClassSelector::Simple(name) = pc {
-                let n = name.as_str();
-                if n.eq_ignore_ascii_case("first-child") || n.eq_ignore_ascii_case("only-child") {
-                    first_like = true;
-                }
-                if n.eq_ignore_ascii_case("last-child") || n.eq_ignore_ascii_case("only-child") {
-                    last_like = true;
-                }
+        if let SubclassSelector::PseudoClass(zero_css_parser::ast::PseudoClassSelector::Simple(name)) = sub {
+            let n = name.as_str();
+            if n.eq_ignore_ascii_case("first-child") || n.eq_ignore_ascii_case("only-child") {
+                first_like = true;
+            }
+            if n.eq_ignore_ascii_case("last-child") || n.eq_ignore_ascii_case("only-child") {
+                last_like = true;
             }
         }
     }
@@ -4736,6 +4734,9 @@ fn uh_probing(key: (u8, u64)) -> bool {
         }
     })
 }
+// 刀 7 裸 `*` 直判桶先行 `return B_UNIVERSAL_ALWAYS` 后，刀 8/9 分流臂按「先到先
+// 路由互斥」泊存于树（留 probe 复线与桶字段编译面）；unreachable 告警按泊存意图豁免。
+#[allow(unreachable_code)]
 fn push_selector_bucket(b: &mut RuleListBuckets, selector: &Selector, pair: (usize, usize)) -> u8 {
     if selector_never_matches(selector) {
         return B_OTHER;
@@ -5219,9 +5220,7 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
         // 刀 9b nth 先验：元素同 tag 位次（1-indexed；matches_nth_of_type 同语义
         // 口径），一次计算 O(兄弟数)，全部 nth-of-type 候选复用
         let elem_nth_index: Option<u32> = (|| {
-            let Some(tag) = element_local_name(doc, element) else {
-                return None;
-            };
+            let tag = element_local_name(doc, element)?;
             let parent = doc.parent_node(element)?;
             let children = doc.children_slice(parent);
             let mut idx = 0u32;
