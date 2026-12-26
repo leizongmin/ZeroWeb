@@ -280,7 +280,11 @@
             if (cr.top < minTop) minTop = cr.top;
           }
         }
-        walk(c, depth + 1, hasPosAnc || (cpos50 !== 'static' && cpos50 !== ''));
+        // 内嵌滚动容器自身裁剪其内容（css-overflow-3 §3.1）：祖先滚动区只计其
+        // 边框盒，不把内层 overflow 内容传播到外层 scrollWidth/scrollHeight。
+        if (!_isScroller(c)) {
+          walk(c, depth + 1, hasPosAnc || (cpos50 !== 'static' && cpos50 !== ''));
+        }
       }
     }
     walk(el, 0, rootPos50 !== '' && rootPos50 !== 'static');

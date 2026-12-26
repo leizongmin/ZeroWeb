@@ -17178,6 +17178,10 @@
         if (!am) { c.unsupported = true; break; }
         c.attrs.push(am); i = end + 1;
       } else if (/\s/.test(ch)) {
+        // compound 不接受顶层空白/组合器：内部空白（后续仍有非空片段）即
+        // complex selector，交 _parseComplexOf/_zwOverlayChainAll 消费，
+        // 不能把 `.a .b` 误当同元素双 class 的 compound（R322/R309 查询 null）。
+        if (text.slice(i).trim() !== '') { c.unsupported = true; break; }
         i++;
       } else {
         var tg = _readCompoundToken(text, i);
@@ -23806,7 +23810,7 @@
     if (!sel || typeof __zw_child_nodes !== 'function') return [];
     if (!handle) {
       var cached = _zwChildBaseCache.get(sel);
-      if (cached) return _zwOverlayPendingChildNodes(cached, sel, _wrapSelector(sel));
+      if (cached) return _zwOverlayPendingChildNodes(cached, sel, _wrapSelector(sel), null);
     }
     try {
       var arr = JSON.parse(__zw_child_nodes(sel) || '[]');
@@ -23821,7 +23825,7 @@
         if (_zwChildBaseCache.size > 512) _zwChildBaseCache.clear();
         _zwChildBaseCache.set(sel, out);
       }
-      return _zwOverlayPendingChildNodes(out, sel, parent);
+      return _zwOverlayPendingChildNodes(out, sel, parent, handle || null);
     } catch (_e) { return []; }
   }
   // s324（html-semantics M2 切片 324）：**sel 域融合 textContent 拼串**——R380 同款
@@ -23953,7 +23957,7 @@
   // WPT dom/common.js indexOf 等 identity 循环依赖「parentNode.childNodes 含本节点」：
   // pending added（_zwNodeParent 反向链父 sel 匹配）按 nextSibling 定位插入；pending removed
   // 剔除。无匹配 nextSibling（append 到尾 / nextSibling 也是 pending）→ 尾部追加（保守）。
-  function _zwOverlayPendingChildNodes(out, sel, parent) {
+  function _zwOverlayPendingChildNodes(out, sel, parent, handle) {
     // T84（perf-mem bilibili hydration 归因轮，2026-11-19）：种子源 token——R5273 命中
     // 时记录种子条目 identity + nodes 长度（part04 R5356b live-list 同步会对 nodes
     // 原地 splice/push 而不换条目对象，长度是唯一廉价结构信号），供下方 `_oc` 增量
@@ -24252,7 +24256,17 @@
         link = nd._zwSelPendingParent;
       }
       if (!nd || !link) continue;
-      if (link.parentSel !== sel) continue;
+      // 父链匹配：sel 父按 parentSel；handle-only 父（sel==null）按 parentHandle。
+      // 旧条件仅在 sel!=null 时正确——handle 父下 sel==null 使所有带 parentSel:null
+      // 的后代 pending 条目（孙代 parentHandle 不同）全数误并，children/qS 视图把
+      // 孙代当直接子（nested-scope/template append 实证）。
+      if (sel != null) {
+        if (link.parentSel !== sel) continue;
+      } else if (handle != null) {
+        if (link.parentHandle != null && link.parentHandle !== handle) continue;
+      } else {
+        continue;
+      }
       // R382（editing-compat D2 簇）：apply+换代后被快照收编的 handle ghost 条目不并入
       // ——live 列表已随 fused-view 重同步重建为快照包装，本条目 seen 恒 miss，照旧并入
       // 即双计（CE join 探针实证 div1 双 span；R380 桶级代际门被 R322 查询物化的桶
