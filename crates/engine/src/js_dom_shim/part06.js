@@ -29847,6 +29847,34 @@
           return;
         }
         try { if (typeof _zwResolveFetchUrl === 'function') _abs = _zwResolveFetchUrl(_abs); } catch (_eTsR) {}
+        // 刀msc-track（wptfyi-network）：track 检索 media-src CSP 装载门——http(s)
+        // 取回前查 `__zwCspMediaCheck`（与 audio/video 动态候选 settle 前检查同源
+        // 语义，check_media 注释已含 track 装载门口径）：阻止 → violation（document
+        // 站，blockedURI 随 check_media spec 形——http(s) 全 URL）+ error settle
+        //（track onerror——media-src-7_3_2 断言面：blockedURI == trackURL + onerror
+        // 触发）。放行臂零变化（无政策文档回调恒 '0'）；data:/blob: 内联面不入门。
+        // https://www.w3.org/TR/CSP3/#directive-media-src
+        if (_abs.indexOf('http://') === 0 || _abs.indexOf('https://') === 0) {
+          var _tkCspChk = null;
+          try {
+            if (typeof __zwCspMediaCheck === 'function') _tkCspChk = __zwCspMediaCheck(_abs);
+          } catch (_eTkCsp) {}
+          if (_tkCspChk != null && String(_tkCspChk).indexOf('1') === 0) {
+            var _tkCspParts = String(_tkCspChk).split('\u001f');
+            try {
+              if (typeof __zw_dispatch_securitypolicyviolation === 'function') {
+                __zw_dispatch_securitypolicyviolation({
+                  documentURI: (typeof _zwCurrentHref === 'function' ? String(_zwCurrentHref() || '') : ''),
+                  effectiveDirective: _tkCspParts[1] || 'media-src',
+                  originalPolicy: _tkCspParts[2] || '',
+                  blockedURI: _tkCspParts[3] || ''
+                });
+              }
+            } catch (_eTkSpv) {}
+            _zwSettleResourceKey(key, sel, handle, 'track', _abs, 'error', 0, 0);
+            return;
+          }
+        }
         // M3 扩批 XV：解析分派——data:text/vtt 走既有内联解析；http(s) 走同步
         // `__zw_fetch` 取文本后 `_zwParseVtt`。`_zwParseVtt` 返 null = 非 WEBVTT 头
         //（error settle）；返回数组（可为空）= 解析成功（空 VTT 文件合法）。
@@ -30087,7 +30115,13 @@
         }
         if (!raw) continue;
         var resolved = raw;
-        if (pageUrl && raw.indexOf('://') < 0 && raw.indexOf('data:') !== 0 &&
+        // 相对性判定锚定 scheme 起始（wptfyi-network 刀redir-commit 根因）：query
+        // 内含 '://'（`redirect.py?location=http://…` 形——media-src-redir-bug 语料）
+        // 的相对 src 旧判定误走绝对臂，解析值停在相对串、与宿主 commit 的绝对
+        // URL 恒不等 → 候选 settle 静默丢失（readyState 恒 0、loadeddata 不派）。
+        // scheme 正则兼含 `data:` 前缀面（data: 是合法 scheme，旧 data: 特判并入）。
+        var _rawAbs = /^[a-zA-Z][a-zA-Z0-9+.\-]*:/.test(raw);
+        if (pageUrl && !_rawAbs &&
             typeof __zw_parse_url === 'function') {
           try {
             var parsed = JSON.parse(__zw_parse_url(raw, pageUrl));

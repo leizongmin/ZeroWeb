@@ -63,3 +63,10 @@ for tmpl in script.js.template worker.js.template shared-worker.js.template \
             font.css.template svg.css.template svg.embedded.template; do
   ensure_corpus_file "common/security-features/subresource/template/${tmpl}"
 done
+
+# 刀msc-track（wptfyi-network）：media-src track 装载门簇判据面——media-src-7_3
+# （track src http://www.wpt.test:8000/media/foo.vtt allowed 臂）依赖的 VTT 夹具，
+# v1.10 裁剪子集未打包 media/foo.vtt（缺失时 track 取回 404 → onerror 假红）。
+# 按需从上游 WPT 单文件补入。
+echo "检查 media VTT 夹具..."
+ensure_corpus_file media/foo.vtt

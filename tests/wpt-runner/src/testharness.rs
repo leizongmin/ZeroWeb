@@ -13622,7 +13622,79 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
         committed
     }
 
+    /// 刀dynsrc（wptfyi-network）：动态 `<source>` 候选的 media-src 阻断臂——脚本
+    /// 赋值 `source.src=`（media-src-7_1_2 形态）此前零候选处理：extract_media_
+    /// resources 只读初始 HTML（markup 形态归静态臂）、register_dynamic_media_
+    /// sources 只扫 audio/video 自身 src——blocked 候选既不派 error 也不派
+    /// violation → source_test 与 t_spv 双挂 → 页 Timeout。spec 资源选择：候选
+    /// source 经 potentially-allowed 判定，blocked → fire violation + 候选失败
+    ///（error 派在 source 元素上；全候选耗尽后父级 error 由 shim `__zw_commit`
+    /// source error 臂既有 allFailed 判定承载）。放行候选维持既有零处理（headless
+    /// 近似面，零回归）。seen 去重集跨静态/动态两车道共享（tick 重扫同 URL 幂等）。
+    /// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
+    fn commit_dynamic_blocked_media_sources(
+        webview: &mut WebView,
+        page_url: &str,
+        seen: &mut std::collections::HashSet<String>,
+    ) {
+        // 页面侧快照：无 src 属性 audio/video 的直属 source 子候选 raw src（'S'
+        // 前缀——父有 src 时子候选不是资源选择候选，spec 同口径跳过；childNodes
+        // 过滤直接子防嵌套 media 祖先误收——redir-bug 嵌套形态实证面）。
+        let snapshot = webview
+            .execute_script(
+                "(function(){\
+                   var out=[];\
+                   var els=document.querySelectorAll('audio,video');\
+                   for (var i=0;i<els.length;i++){\
+                     var pa=els[i].getAttribute('src');\
+                     if (pa && String(pa).replace(/^\\s+/g,'').replace(/\\s+$/g,'')) continue;\
+                     var kids=els[i].childNodes||[];\
+                     for (var j=0;j<kids.length;j++){\
+                       var k=kids[j];\
+                       if (!k || k.nodeType!==1) continue;\
+                       if (String(k.tagName||'').toLowerCase()!=='source') continue;\
+                       var ss=k.getAttribute('src');\
+                       if (ss && String(ss).replace(/^\\s+/g,'').replace(/\\s+$/g,'')) out.push('S'+ss);\
+                     }\
+                   }\
+                   return out.join('|');\
+                 })()",
+            )
+            .unwrap_or_default();
+        for entry in snapshot.split('|') {
+            let Some(raw) = entry.strip_prefix('S') else {
+                continue;
+            };
+            let resolved = zero_engine::resolve_document_url(page_url, raw);
+            if !seen.insert(resolved.clone()) {
+                continue;
+            }
+            let Some(violation) = webview.security_context().check_media(&resolved) else {
+                continue; // 放行候选——维持既有零处理面（headless 近似）
+            };
+            let _ = webview.execute_script(&zero_engine::script_commit_resource_element_state(
+                "source", &resolved, "error", 0, 0, None,
+            ));
+            let _ = webview.execute_script(&zero_engine::script_dispatch_securitypolicyviolation(
+                usize::MAX,
+                page_url,
+                &violation.effective_directive,
+                &violation.original_policy,
+                &violation.blocked_uri,
+                0,
+                0,
+                None,
+                0,
+                None,
+            ));
+        }
+    }
+
     case_timer.done("setup");
+    // 刀dynsrc（wptfyi-network）：source 候选派发去重集（静态/动态两车道共享——
+    // 同 URL violation/error 提交不二次派发；静态臂标记 markup 形态，动态臂只补
+    // 脚本赋值形态）。
+    let mut media_source_seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     if script_result.is_ok() {
         // 静态标记登记（初始 extract——DOM 快照此时尚未含脚本赋值）+ 首轮动态登记。
         // settle 提交（readyState/duration 真值链）随登记产出提交。
@@ -13630,6 +13702,11 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
             std::collections::HashMap::new();
         for resource in zero_engine::extract_media_resources(&html) {
             let resolved = zero_engine::resolve_document_url(&page_url, &resource.src);
+            // 刀dynsrc：静态 source 候选登记 seen（阻断臂与放行臂都标记——动态
+            // blocked 臂对同 URL 不二次派发）。
+            if resource.kind == zero_engine::MediaResourceElementKind::Source {
+                media_source_seen.insert(resolved.clone());
+            }
             // 刀rpcsp-media（wptfyi-network）：静态 media src CSP 检查点（media-src/
             // default-src 源匹配——`__zwCspMediaCheck` 同源语义直查 security_context）。
             // 阻止候选不登记字节、commit 'error' 走下一候选（spec resource selection
@@ -13723,6 +13800,9 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
             }
         }
         let _ = register_dynamic_media_sources(&mut webview, wpt_root, &mut media_byte_cache);
+        // 刀dynsrc：脚本赋值 `source.src=` 的 blocked 候选补处理（setup 首轮——
+        // 页脚本 turn 内赋值形态；后续 tick 由循环臂续扫）。
+        commit_dynamic_blocked_media_sources(&mut webview, &page_url, &mut media_source_seen);
         // M3 扩批 LI（2026-09-05）：静态提交链的 setTimeout 链集中排空——单次 execute 的
         // 20ms drain 窗口可能未及排空整链（线程 send 与 pending 计数竞态），媒体任务
         // （canplaythrough 等）滞留队列使「静态 src 无动态交互」形态的 handler 永不触发
@@ -13821,6 +13901,9 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
                 duration_ms,
             ));
         }
+        // 刀dynsrc：blocked source 候选逐 tick 续扫（脚本异步赋值形态——handler/
+        // timer turn 内落 attr；seen 集幂等，同 URL 不二次派发）。
+        commit_dynamic_blocked_media_sources(&mut webview, &page_url, &mut media_source_seen);
         if Instant::now() >= deadline {
             let mut results = map_harness_results(partial_results);
             results.push(HarnessSubtestResult {
