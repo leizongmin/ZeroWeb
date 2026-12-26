@@ -4397,7 +4397,15 @@ fn inject_csp_sidecar_meta_gen_http_rp(root: &Path, page_relative: &str, source:
         //（part01 刀uir-frame）齐备后政策头可达（两页 .html.headers 携
         // CSP-Report-Only＋upgrade-insecure-requests 双头）。
         || page_relative == "content-security-policy/securitypolicyviolation/img-src-redirect-upgrade-reporting.https.html"
-        || page_relative == "content-security-policy/securitypolicyviolation/upgrade-insecure-requests-reporting.https.html")
+        || page_relative == "content-security-policy/securitypolicyviolation/upgrade-insecure-requests-reporting.https.html"
+        // 刀rpscr（wptfyi-network report-only 静态 script 门）：RO script 判据两页
+        // 开闸——sidecar `Content-Security-Policy-Report-Only` → meta 转注入（刀㉖
+        // 通道既有）＋静态 script 门 RO 判定（extract RO 快照 → check_script_
+        // report_only → disposition='report' 派发不执法）齐备。hash 页：`executed
+        // = true;` 无 nonce，enforce 靠 hash 放行执行、RO 靠 nonce 无 hash 上报；
+        // external-hash 页：外链脚本经 enforce integrity 放行执行、RO 派 report。
+        || page_relative == "content-security-policy/script-src/script-src-report-only-policy-works-with-hash-policy.html"
+        || page_relative == "content-security-policy/script-src/script-src-report-only-policy-works-with-external-hash-policy.html")
     {
         return source.to_string();
     }
