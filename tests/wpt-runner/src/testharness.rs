@@ -4428,7 +4428,21 @@ fn inject_csp_sidecar_meta_gen_http_rp(root: &Path, page_relative: &str, source:
         // 同 {{$id}} 键）断 blocked-uri=eval。两页 body script 均 nonce/inline
         // 合法形，静态 script 门不涉。
         || page_relative == "content-security-policy/generic/eval-typecheck-callout-order.html"
-        || page_relative == "content-security-policy/script-src/eval-allowed-in-report-only-mode-and-sends-report.html")
+        || page_relative == "content-security-policy/script-src/eval-allowed-in-report-only-mode-and-sends-report.html"
+        // 刀chm106（wptfyi-network 刀chmdup 改道）：meta/ 合并语义判据页 sidecar
+        // 开闸——header 臂（.sub.headers `script-src 'self' 'unsafe-inline';
+        // connect-src 'self'; style-src 'self'`）此前零投递（收窄面不含 meta/），
+        // 页内 meta 仅 img-src 'none'，style-src-elem SPV 无政策源恒缺席（期望
+        // 三日志缺一，t_log 恒 F；失败消息形随负载时序漂移——dup TC 先到＝
+        // TC-unexpected、2s 超时先到＝Logging-timeout——full57/58/59 三代
+        // battery 逐字节同账实查无代差，非本刀前任何引擎回归）。注入后双 meta
+        // 并集（extract_meta_csp_policies 多政策提取既有）：inline style 阻断 →
+        // style-src-elem，img 阻断 → error＋img-src，三日志齐 → set 空 t_log
+        // Pass；img error 的 load 边界再派发（dup TC）后到，testharness.js
+        // step() 首行 phase 门对 COMPLETE 测试静默 return，无害。主判据
+        // （getComputedStyle color）只断默认色不断 background，注入前即 Pass，
+        // 零扰动。
+        || page_relative == "content-security-policy/meta/combine-header-and-meta-policies.sub.html")
     {
         return source.to_string();
     }

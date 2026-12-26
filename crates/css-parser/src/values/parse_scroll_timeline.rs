@@ -223,13 +223,12 @@ fn canonical_scroll_function(inner: &str) -> Option<String> {
                 return None;
             }
             axis = Some(a);
-        } else if let Some(s) = parse_scroller_keyword(tok) {
+        } else {
+            let s = parse_scroller_keyword(tok)?;
             if scroller.is_some() {
                 return None;
             }
             scroller = Some(s);
-        } else {
-            return None;
         }
     }
     let mut parts = Vec::new();
@@ -346,7 +345,7 @@ pub fn animation_timeline_computed_css<F: Fn(&str) -> String>(v: &str, resolve_l
     }
 }
 
-fn shorthand_name_and_rest<'a>(seg: &'a str) -> Option<(String, Vec<&'a str>)> {
+fn shorthand_name_and_rest(seg: &str) -> Option<(String, Vec<&str>)> {
     let toks = super::parse_animation_range::split_ws_outside_parens(seg.trim());
     let first = *toks.first()?;
     let name = if first.eq_ignore_ascii_case("none") {

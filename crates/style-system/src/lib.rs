@@ -10521,8 +10521,8 @@ fn container_entry_for(
         } else {
             pw
         };
-        let margin_x = resolve_axis(&style.margin_left).unwrap_or(0.0)
-            + resolve_axis(&style.margin_right).unwrap_or(0.0);
+        let margin_x =
+            resolve_axis(&style.margin_left).unwrap_or(0.0) + resolve_axis(&style.margin_right).unwrap_or(0.0);
         w = Some((parent_content_w - margin_x - frame_x).max(0.0));
     }
     // k160（css-contain-3 §inline-size containment）：inline-size 遏制仅 inline 轴

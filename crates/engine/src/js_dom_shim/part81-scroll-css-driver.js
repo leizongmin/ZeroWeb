@@ -150,7 +150,29 @@
       }
       var state = _zwDrv.states ? _zwDrv.states.get(elt) : (elt.__zwDrvSt || null);
       if (state && elt) { try { elt.__zwDrvSt = state; } catch (_eDrvStSync) {} }
-      if (_drvPending && state) return;
+      if (_drvPending && state) {
+        // 帧快照冻结仅适用于 driver 自写 inline animation-* 仍完整在场时；
+        // 作者 style='' / style.animationPlayState 等在帧内重写 inline 覆盖时
+        // 旧冻结值已失效（会被清空或优先级变化），立即按新样式重算而非提前返回。
+        var _ownedIntact = true;
+        if (state.owned) {
+          try {
+            if (state.lastDelayStr != null
+                && _zwDrvReadInline(elt, 'animation-delay') !== state.lastDelayStr) _ownedIntact = false;
+            if (state.lastPlayStr != null
+                && (_zwDrvReadInline(elt, 'animation-play-state') !== state.lastPlayStr
+                    || _zwDrvReadInlinePri(elt, 'animation-play-state') !== (state.lastPlayPri || 'important'))) {
+              _ownedIntact = false;
+            }
+            if (state.durOwned && state.lastDurStr != null
+                && _zwDrvReadInline(elt, 'animation-duration') !== state.lastDurStr) _ownedIntact = false;
+            if (state.fillOwned && state.lastFillStr != null
+                && _zwDrvReadInline(elt, 'animation-fill-mode') !== state.lastFillStr) _ownedIntact = false;
+          } catch (_eDrvIntChk) {}
+        }
+        if (_ownedIntact) return;
+        _drvPending = false;
+      }
       if (!hasNonAuto) {
         if (state && state.activePrev) {
           // scroll/view/none timeline -> document timeline：保留旧时间线的当前
@@ -271,11 +293,12 @@
       var zeroDurMap = {};
       var anyFillOvr = false;
       var newFreezeP = {};
-      var itemKinds = [], itemActiveMs = [];
+      var itemKinds = [], itemActiveMs = [], itemP = [];
       var wasDurOwnedBefore = !!(state && state.durOwned && usingOwnedDur);
       for (var i = 0; i < names.length; i++) {
         itemKinds[i] = 'auto';
         itemActiveMs[i] = null;
+        itemP[i] = null;
         var spec = _zwDrvPick(ats, i, 'auto');
         var origDelay = _zwDrvPick(delays, i, '0s');
         var origPlay = _zwDrvPick(plays, i, 'running');
@@ -328,20 +351,18 @@
           anyFillOvr = true;
           continue;
         }
+        var _noneSpec = false;
         if (!_apiTlInfo && spec === 'none') {
-          // animation-timeline:none = 动画无关联时间线、不产生效果（不能按
-          // 0s 起点应用首帧；fill 一并压成 none 防 backwards 端点生效）。
-          itemKinds[i] = 'unresolved';
-          outD.push('100000s');
-          outP.push('paused');
-          outFill[i] = 'none';
-          anyFillOvr = true;
-          continue;
+          // animation-timeline:none：时间线无关（无关联时间线）但动画仍以
+          // currentTime=0 保持首帧（css-animations-2 §animation-timeline；
+          // WPT animation-timeline-none「holds current time at zero」）；后续按
+          // progress p=0 冻结到 0 相位，不进入 unresolved 无效果分支。
+          _noneSpec = true;
         }
         var tl = null;
         if (_apiTlInfo && _apiTlInfo.mode === 'timeline') tl = _apiTlInfo.tl;
-        else if (!_apiTlInfo) tl = _zwDrvTimeline(elt, spec, i);
-        if (!tl && !(_apiTlInfo && _apiTlInfo.mode === 'frozen')) {
+        else if (!_apiTlInfo && !_noneSpec) tl = _zwDrvTimeline(elt, spec, i);
+        if (!tl && !_noneSpec && !(_apiTlInfo && _apiTlInfo.mode === 'frozen')) {
           itemKinds[i] = 'unresolved';
           outD.push('100000s');
           outP.push('paused');
@@ -359,8 +380,10 @@
             }
           }
         } catch (_eDrvCt) { pct = null; }
-        var p = -0.001;
-        if (_apiTlInfo && _apiTlInfo.mode === 'frozen') {
+        var p = _noneSpec ? 0 : -0.001;
+        if (_noneSpec) {
+          // hold at currentTime 0（不应用时间线范围）。
+        } else if (_apiTlInfo && _apiTlInfo.mode === 'frozen') {
           p = Number(_apiTlInfo.p);
           if (!isFinite(p)) p = 0;
         } else if (pct != null && isFinite(pct) && geom && typeof geom.animRange === 'function') {
@@ -391,10 +414,16 @@
         var basePlayI = String(_zwDrvPick(plays, i, 'running')).trim();
         if (basePlayI === 'paused') {
           if (state && state.freezeP && typeof state.freezeP[i] === 'number') p = state.freezeP[i];
-          else newFreezeP[i] = p;
+          else if (state && state.lastP && typeof state.lastP[i] === 'number') {
+            // 作者在帧内把 animation-play-state 改成 paused（帧戳 pending 冻结
+            // 期结束后才求值）：保留上一显示进度的 p，不能冻结到新滚动位置。
+            p = state.lastP[i];
+            newFreezeP[i] = p;
+          } else newFreezeP[i] = p;
         } else if (state && state.freezeP && Object.prototype.hasOwnProperty.call(state.freezeP, i)) {
           try { delete state.freezeP[i]; } catch (_eFrzDel) {}
         }
+        itemP[i] = p;
         var iterTok = String(_zwDrvPick(iters, i, '1'));
         var iterInfinite = /^infinite$/i.test(iterTok);
         var iterV = iterInfinite ? Infinity : (parseFloat(iterTok) || 0);
@@ -556,6 +585,7 @@
       state.activePrev = true;
       state.lastKinds = itemKinds;
       state.lastActiveMs = itemActiveMs;
+      state.lastP = itemP;
       if (!state.baseDurs || !wasDurOwnedBefore) state.baseDurs = durs.slice();
       state.key = _zwDrvKey(sel, handle);
       try { if (_zwDrv.byKey) _zwDrv.byKey.set(state.key, state); } catch (_eBykSet) {}
