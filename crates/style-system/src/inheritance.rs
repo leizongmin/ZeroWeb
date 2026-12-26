@@ -617,7 +617,30 @@ pub fn compute_inherited_style_with_quirks(
     // §overlapping-aliases）；与物理槽位的竞争判定逐条独立，排序不影响该判定。
     deferred_logical.sort_by_key(|(property, _)| cascade_orders.get(*property).cloned());
     for (property, resolution) in deferred_logical {
-        let physical_slot = logical_alias_physical_slot(property, &style, frame_vertical);
+        let mut frame_vertical_sizing = frame_vertical;
+        if frame_vertical
+            && !crate::cascade::logical_size_deferred_enabled()
+            && matches!(
+                property,
+                "inline-size"
+                    | "block-size"
+                    | "min-inline-size"
+                    | "min-block-size"
+                    | "max-inline-size"
+                    | "max-block-size"
+            )
+        {
+            // 默认（全局逻辑尺寸延迟关闭）下正交根/auto 尺寸父的交换帧须保持 htb
+            // 槽约定（css-sizing div-*-orthogonal-* 回归）；仅父级物理宽高均为定值
+            // Px 的竖排容器启用按元素自身 writing-mode 交换映射（scroll x/y 用例）。
+            let parent_definite_px = parent_style.is_some_and(|p| {
+                matches!((&p.width, &p.height), (LengthValue::Px(w), LengthValue::Px(h)) if w.is_finite() && h.is_finite() && *w > 0.0 && *h > 0.0)
+            });
+            if !parent_definite_px {
+                frame_vertical_sizing = false;
+            }
+        }
+        let physical_slot = logical_alias_physical_slot(property, &style, frame_vertical_sizing);
         if let Some(physical_slot) = physical_slot.as_ref()
             && let Some(phys_order) = cascade_orders.get(physical_slot)
             && let Some(logical_order) = cascade_orders.get(property)
