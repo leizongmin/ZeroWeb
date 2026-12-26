@@ -5824,7 +5824,11 @@ pub fn run_desktop_role(renderer_id: u64) -> Result<(), String> {
 /// reader thread and the shared outbound writer then use the same runtime,
 /// message router and page pipeline as desktop stdio.
 #[cfg(target_os = "android")]
-pub fn run_android_role(renderer_id: u64, fd: std::os::unix::io::RawFd) -> Result<(), String> {
+pub fn run_android_role(
+    renderer_id: u64,
+    fd: std::os::unix::io::RawFd,
+    javascript_enabled: bool,
+) -> Result<(), String> {
     use std::os::unix::io::FromRawFd;
 
     if fd < 0 {
@@ -5840,6 +5844,8 @@ pub fn run_android_role(renderer_id: u64, fd: std::os::unix::io::RawFd) -> Resul
         let (inbound_rx, inbound_thread) = ipc_indexed_db::spawn_ipc_inbound(reader);
         let mut runtime =
             RendererRuntime::with_io(renderer_id, FramePublishMode::Compositor, Box::new(writer), inbound_rx);
+        // Android 设置页 JS 开关：renderer 启动参数注入（变更经 renderer 重启生效）
+        runtime.javascript_enabled = javascript_enabled;
         runtime.inbound_threads.push(inbound_thread);
         runtime.run()
     })?

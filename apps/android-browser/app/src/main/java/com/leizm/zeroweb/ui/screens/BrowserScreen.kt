@@ -197,7 +197,8 @@ internal fun BrowserScreen(
         if (showUrlInput) {
             // 全屏覆盖层盖住所有页面内容（FR-007 第一层）
             UrlInputOverlay(
-                initialUrl = activeTab?.url.orEmpty(),
+                pageTitle = activeTab?.title.orEmpty(),
+                pageUrl = activeTab?.url.orEmpty(),
                 history = snapshot.history,
                 bookmarks = snapshot.bookmarks,
                 onDismiss = { showUrlInput = false },

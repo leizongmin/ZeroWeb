@@ -45,7 +45,13 @@ val androidNdkHome: File by lazy {
         ?: error("未找到 Android SDK：请设置 sdk.dir 或 ANDROID_HOME")
     System.getenv("ANDROID_NDK_HOME")?.let(::File)
         ?: File(sdkDir, "ndk").listFiles { f -> f.isDirectory }
-            ?.maxByOrNull { d -> d.name.split(".").joinToString("") { it.padStart(6, '0') } }
+            // 版本键排序需兼容 sdkmanager 名（"27.0.12077973"）与解压 zip 名
+            //（"android-ndk-r30"）——字符串排序对混合命名会选错 NDK，拷错
+            // libc++_shared.so 版本（r27 缺 V8 需要的符号）。
+            ?.maxByOrNull { d ->
+                Regex("""r(\d+)$""").find(d.name)?.groupValues?.get(1)?.let { it.padStart(10, '0') }
+                    ?: d.name.split(".").joinToString(".") { it.padStart(10, '0') }
+            }
         ?: error("未找到 NDK：$sdkDir/ndk 为空")
 }
 val abiTriple = mapOf("arm64-v8a" to "aarch64-linux-android", "x86_64" to "x86_64-linux-android")
@@ -265,8 +271,11 @@ val copyCppShared by tasks.registering {
     // 来源库随 ANDROID_NDK_HOME 变化（与 buildRustNative 的重链条件一致）；
     // ABI 变化（flavor 切换）同样强制重跑——doLast 只写当前 ABI 子目录，
     // 切 flavor 后输出目录缺另一 ABI 的库，up-to-date 跳过会打出缺 .so 的 APK。
+    // libc++_shared.so 以内容哈希为 input：NDK 目录切换（同路径不同版本文件）
+    // 自动触发重拷（2026-12-26 r27/r30 误拷实证）。
     inputs.property("androidNdkHome", System.getenv("ANDROID_NDK_HOME") ?: "")
     inputs.property("abis", nativeAbis.joinToString(","))
+    cppSharedByAbi.values.forEach { inputs.file(it) }
     outputs.dir(cppSharedJniLibs)
     doLast {
         val destDir = cppSharedJniLibs.get().asFile

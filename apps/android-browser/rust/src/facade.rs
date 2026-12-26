@@ -4,6 +4,9 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
+use jni::objects::{JClass, JString};
+use jni::sys::{jboolean, jstring, JNI_FALSE, JNI_TRUE};
+use jni::JNIEnv;
 use serde_json::{Value, json};
 use zero_browser_shell::{BrowserShell, History, ProfilePaths, SearchEngine, TabId};
 
@@ -804,6 +807,110 @@ fn welcome_greeting_and_date() -> (&'static str, String) {
     let weekday = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"][weekday_index(days)];
     let (_, month, day) = civil_from_days(days);
     (greeting, format!("{month} 月 {day} 日 {weekday}"))
+}
+
+/// 设置 JSON 汇总（Android Settings 页数据面）：Android 可配子集（搜索引擎 /
+/// 深色三态 / 页面缩放 / JS 开关 / 主页）。键与 `apply_settings_json` 的可
+/// 接受键一致；引擎枚举以 `from_name`/`display_name` 回路对齐 UI。
+#[cfg(target_os = "android")]
+pub(crate) fn settings_json() -> Result<String, String> {
+    use zero_browser_shell::ColorThemePreference;
+    let guard = browser().lock().map_err(|_| "browser lock poisoned".to_string())?;
+    let ab = guard.as_ref().ok_or("browser profile not loaded")?;
+    let settings = ab.shell.settings();
+    let value = json!({
+        "searchEngine": settings.search_engine.display_name(),
+        "colorTheme": match settings.color_theme {
+            ColorThemePreference::Auto => "auto",
+            ColorThemePreference::Light => "light",
+            ColorThemePreference::Dark => "dark",
+        },
+        "pageZoom": settings.default_zoom,
+        "javascriptEnabled": settings.javascript_enabled,
+        "homeUrl": settings.home_url,
+    });
+    Ok(value.to_string())
+}
+
+/// 设置补丁：只覆盖 JSON 中出现的键，经 `BrowserShell::apply_settings` 生效
+/// 并落盘（内部自动持久化 settings.json）；值域非法时静默忽略该键（与
+/// `from_name` 的宽松解析一致）。
+#[cfg(target_os = "android")]
+pub(crate) fn apply_settings_json(json: &str) -> Result<(), String> {
+    use zero_browser_shell::BrowserSettings;
+    let value: Value =
+        serde_json::from_str(json).map_err(|e| format!("invalid settings json: {e}"))?;
+    let mut guard = browser().lock().map_err(|_| "browser lock poisoned".to_string())?;
+    let ab = guard.as_mut().ok_or("browser profile not loaded")?;
+    ab.shell.apply_settings(|settings| {
+        if let Some(name) = value.get("searchEngine").and_then(Value::as_str) {
+            if let Some(engine) = SearchEngine::from_name(name) {
+                settings.search_engine = engine;
+            }
+        }
+        if let Some(theme) = value.get("colorTheme").and_then(Value::as_str) {
+            if let Some(pref) = zero_browser_shell::ColorThemePreference::from_name(theme) {
+                settings.color_theme = pref;
+            }
+        }
+        if let Some(zoom) = value.get("pageZoom").and_then(Value::as_f64) {
+            settings.default_zoom = (zoom as f32).clamp(
+                BrowserSettings::DEFAULT_ZOOM_MIN,
+                BrowserSettings::DEFAULT_ZOOM_MAX,
+            );
+        }
+        if let Some(js) = value.get("javascriptEnabled").and_then(Value::as_bool) {
+            settings.javascript_enabled = js;
+        }
+        if let Some(home) = value.get("homeUrl").and_then(Value::as_str) {
+            settings.home_url = home.to_string();
+        }
+    });
+    Ok(())
+}
+
+/// 设置页 JS 开关的 renderer 启动值（browser 未加载时默认允许）。
+#[cfg(target_os = "android")]
+pub(crate) fn javascript_enabled_setting() -> bool {
+    browser()
+        .lock()
+        .ok()
+        .and_then(|guard| guard.as_ref().map(|ab| ab.shell.settings().javascript_enabled))
+        .unwrap_or(true)
+}
+
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeGetSettingsJson(
+    env: JNIEnv,
+    _class: JClass,
+) -> jstring {
+    let json = settings_json().unwrap_or_else(|error| {
+        tracing::warn!("settings json: {error}");
+        "{}".to_string()
+    });
+    env.new_string(json)
+        .map(|s| s.into_raw())
+        .unwrap_or(std::ptr::null_mut())
+}
+
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeApplySettingsJson(
+    mut env: JNIEnv,
+    _class: JClass,
+    json: JString,
+) -> jboolean {
+    let Ok(java_str) = env.get_string(&json) else {
+        return JNI_FALSE;
+    };
+    let Ok(text) = java_str.to_str() else {
+        return JNI_FALSE;
+    };
+    let Ok(()) = apply_settings_json(text) else {
+        return JNI_FALSE;
+    };
+    JNI_TRUE
 }
 
 #[cfg(test)]

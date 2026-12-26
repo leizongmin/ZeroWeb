@@ -1,11 +1,12 @@
-# 本地出 Android APK 的入口脚本（开发辅助；CI 不走此脚本，走 workflow 内步骤）。
-# 用法：powershell -File scripts/android/build-apk.ps1 -Flavor Emulator|Arm64
+# Local Android APK build entry (dev helper; CI uses workflow steps instead).
+# Usage: powershell -File scripts/android/build-apk.ps1 -Flavor Emulator|Arm64
 #
-# 环境（均可被同名环境变量覆盖，缺省按 Windows 标准位置探测）：
+# Environment (all overridable via same-name env vars, Windows defaults probed):
 #   JAVA_HOME / ANDROID_HOME / ANDROID_NDK_HOME / LIBCLANG_PATH
-# NDK 未显式指定时取 $ANDROID_HOME/ndk 下最高版本——须与 V8 静态库的编译
-# NDK（android_ndk_version=30，见 .github/workflows/build-v8-android.yml）一致，
-# 否则运行时缺 libc++ 符号（详见 apps/android-browser/app/build.gradle.kts 注释）。
+# When ANDROID_NDK_HOME is unset, the highest version under $ANDROID_HOME/ndk
+# is picked. It MUST match the NDK that built the V8 static library
+# (android_ndk_version=30, see .github/workflows/build-v8-android.yml),
+# otherwise the runtime lacks libc++ symbols (see app/build.gradle.kts).
 param(
     [Parameter(Mandatory = $true)]
     [ValidateSet("Emulator", "Arm64")]
@@ -25,15 +26,23 @@ $env:ANDROID_HOME = if ($env:ANDROID_HOME) { $env:ANDROID_HOME }
 $env:LIBCLANG_PATH = if ($env:LIBCLANG_PATH) { $env:LIBCLANG_PATH } else { "C:\Program Files\LLVM\bin" }
 
 if (-not $env:ANDROID_NDK_HOME) {
+    # Version-key sort handles both sdkmanager names ("27.0.12077973") and
+    # extracted zips ("android-ndk-r30"); string sort would pick the wrong one.
+    $versionOf = {
+        param($dir)
+        $name = $dir.Name
+        if ($name -match 'r(\d+)$') { [version]"$($matches[1]).0" }
+        elseif ($name -as [version]) { $name -as [version] }
+        else { [version]"0.0" }
+    }
     $ndk = Get-ChildItem "$($env:ANDROID_HOME)\ndk" -Directory -ErrorAction SilentlyContinue |
-        Sort-Object { ($_.Name -split "\." | ForEach-Object { [int]$_ }) -join "," } -ErrorAction SilentlyContinue |
-        Select-Object -Last 1
+        Sort-Object $versionOf | Select-Object -Last 1
     if ($ndk) { $env:ANDROID_NDK_HOME = $ndk.FullName }
 }
 if (-not $env:ANDROID_NDK_HOME) { throw "ANDROID_NDK_HOME not set and no NDK found under $($env:ANDROID_HOME)\ndk" }
 
-# 本地 cargo 出包入口：rustup 默认工具链由仓库 rust-toolchain.toml 管理，
-# android 出包需 nightly（build-std，native ELF TLS），见 app/build.gradle.kts。
+# android package builds need nightly (build-std, native ELF TLS) - see
+# app/build.gradle.kts. Ensure rust-src is present on the pinned nightly.
 $nightly = "nightly-2026-11-09"
 $hasNightlyRustSrc = & rustup component list --toolchain $nightly 2>$null |
     Select-String "^rust-src \(installed\)"
@@ -41,12 +50,15 @@ if (-not $hasNightlyRustSrc) { & rustup component add rust-src --toolchain $nigh
 
 $target = if ($Flavor -eq "Arm64") { "aarch64-linux-android" } else { "x86_64-linux-android" }
 $v8base = "https://github.com/leizongmin/ZeroWeb/releases/download/v8-android-150.2.0"
-# RUSTY_V8_ARCHIVE 指本地文件：rusty_v8 build.rs 自带的 python/curl 下载在
-# gradle 派生进程环境里不可靠。归档缓存用固定目录（TEMP 会被系统清理，
-# 用户要求长期保留供本地开发复用）；缺档时从 Release 补下。
+# RUSTY_V8_ARCHIVE points to a local file: rusty_v8 build.rs downloads via
+# python/curl which are not reliably available in the gradle-spawned env.
+# Cache lives in a stable dir (TEMP gets wiped by OS cleanup); prefers an
+# unpacked .a (copied from a previous target/ build) over the .a.gz download
+# (GitHub may be unreachable without proxy). Downloads only when both absent.
 $v8Cache = Join-Path $env:LOCALAPPDATA "zeroweb\v8-android-150.2.0"
 New-Item -ItemType Directory -Force -Path $v8Cache | Out-Null
-$arch = Join-Path $v8Cache "librusty_v8_release_$target.a.gz"
+$arch = Join-Path $v8Cache "librusty_v8_release_$target.a"
+if (-not (Test-Path $arch)) { $arch = Join-Path $v8Cache "librusty_v8_release_$target.a.gz" }
 if (-not (Test-Path $arch)) { & curl.exe -sSL --retry 3 -o $arch "$v8base/librusty_v8_release_$target.a.gz" }
 $env:RUSTY_V8_ARCHIVE = $arch
 $bind = Join-Path $v8Cache "src_binding_release_$target.rs"
@@ -67,7 +79,8 @@ if ($LASTEXITCODE -ne 0) {
     exit 1
 }
 
-# 产物校验：必须含 libc++_shared.so（V8 静态链接的 C++ 运行时）
+# Verify APK native libs (must include libc++_shared.so: C++ runtime required
+# by the statically linked V8).
 $apkDir = if ($Flavor -eq "Arm64") { "arm64" } else { "emulator" }
 $apkPath = Join-Path $androidDir "app\build\outputs\apk\$apkDir\debug\app-$apkDir-debug.apk"
 if (-not (Test-Path $apkPath)) { Write-Output "APK missing: $apkPath"; exit 1 }

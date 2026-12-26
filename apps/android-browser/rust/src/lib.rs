@@ -481,10 +481,15 @@ pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeRunRole(
     match role.to_str().ok() {
         #[cfg(feature = "android-renderer")]
         Some("renderer") => match renderer_slot_id(_slot) {
-            Ok(renderer_id) => std::thread::Builder::new()
-                .name("android-renderer".to_string())
-                .spawn(move || zero_renderer::run_android_role(renderer_id, fd))
-                .map_or(JNI_FALSE, |_| JNI_TRUE),
+            Ok(renderer_id) => {
+                // JS 开关（设置页）经 renderer 启动参数注入；变更后 renderer
+                // 重启（断连重绑/杀进程重建）时生效。
+                let js_enabled = facade::javascript_enabled_setting();
+                std::thread::Builder::new()
+                    .name("android-renderer".to_string())
+                    .spawn(move || zero_renderer::run_android_role(renderer_id, fd, js_enabled))
+                    .map_or(JNI_FALSE, |_| JNI_TRUE)
+            }
             Err(_) => {
                 close_android_fd(fd);
                 JNI_FALSE

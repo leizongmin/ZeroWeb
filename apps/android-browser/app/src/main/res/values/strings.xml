@@ -24,10 +24,24 @@
     <string name="url_input_hint">Search or type URL</string>
     <string name="url_input_hint_footer">Type a web address, search terms, or a bookmark match</string>
     <string name="filter_tabs_hint">Filter tabs</string>
+    <string name="action_share">Share</string>
+    <string name="action_copy_link">Copy link</string>
+    <string name="action_edit_url">Edit</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="settings_search_engine">Search engine</string>
+    <string name="settings_color_theme">Dark mode</string>
+    <string name="settings_theme_auto">Follow system</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_page_zoom">Page zoom</string>
+    <string name="settings_javascript">JavaScript</string>
+    <string name="settings_home_url">Homepage</string>
+    <string name="settings_clear_history">Clear browsing history</string>
+    <string name="settings_engine_baidu">百度</string>
+
     <string name="no_matching_tabs">No matching tabs</string>
     <string name="row_version">Version</string>
     <string name="row_service_status">Service status</string>
-    <string name="settings_empty">No configurable settings yet — the native bridge does not expose settings APIs</string>
     <string name="tab_untitled">New tab</string>
     <string name="tab_closed_snackbar">Tab closed</string>
     <string name="empty_bookmarks">No bookmarks yet</string>

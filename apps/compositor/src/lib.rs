@@ -1187,8 +1187,16 @@ pub fn run_role<C: IpcChannel>(transport: &mut C) {
                 scroll_y,
             } => {
                 if let Some(surface) = surfaces.get_mut(&surface_id) {
+                    // 文档边界钳制：scroll_y 超出「文档高 - 视口高」后平移绘制会拉出
+                    // 空白（2026-12-26 真机实报：滚到底仍可继续拖动一整屏）。均为 CSS
+                    // 逻辑像素；paint 未就绪或文档高无效（≤视口，如合成测试帧）时
+                    // 保持原值，不改变既有行为。
+                    let clamped_y = surface.paint.as_ref().and_then(|paint| {
+                        let max_y = paint.document_height - paint.viewport_height as f32;
+                        (max_y > 0.0).then(|| scroll_y.clamp(0.0, max_y))
+                    });
                     surface.scroll_x = scroll_x;
-                    surface.scroll_y = scroll_y;
+                    surface.scroll_y = clamped_y.unwrap_or(scroll_y);
                 }
                 let resp = IpcMessage {
                     id: msg.id,

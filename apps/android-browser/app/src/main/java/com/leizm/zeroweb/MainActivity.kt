@@ -111,11 +111,15 @@ class MainActivity : ComponentActivity() {
             if (uri != null && entry != null) exportDownloadTo(entry, uri)
         }
 
+    /** 深色三态覆盖（设置页 colorTheme："light"/"dark"/null=跟随系统）。 */
+    private var themeOverride by androidx.compose.runtime.mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         createDownloadNotificationChannel()
-        pushColorScheme()
         loadBrowserProfile()
+        themeOverride = readThemeOverride()
+        pushColorScheme()
         handleExternalIntent(intent)
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -129,7 +133,13 @@ class MainActivity : ComponentActivity() {
         })
         bindBootstrapRoles()
         setContent {
-            ZeroWebTheme {
+            ZeroWebTheme(
+                darkTheme = when (themeOverride) {
+                    "dark" -> true
+                    "light" -> false
+                    else -> androidx.compose.foundation.isSystemInDarkTheme()
+                },
+            ) {
                 BrowserScreen(
                     snapshot = browserState,
                     error = browserError,
@@ -176,12 +186,39 @@ class MainActivity : ComponentActivity() {
         pushColorScheme(newConfig)
     }
 
-    /** 上报当前 uimode 深浅色到 native（广播到所有已附着 renderer 槽）。 */
+    /** 设置页修改深色三态后，onResume 重新读取并同步 native 与 Compose 主题。 */
+    override fun onResume() {
+        super.onResume()
+        val newOverride = runCatching {
+            org.json.JSONObject(NativeBridge.nativeGetSettingsJson())
+                .optString("colorTheme", "auto")
+                .takeIf { it == "light" || it == "dark" }
+        }.getOrNull()
+        if (newOverride != themeOverride) {
+            themeOverride = newOverride
+            pushColorScheme()
+        }
+    }
+
+    /** 上报当前 uimode 深浅色到 native（广播到所有已附着 renderer 槽）。设置页
+     * 深色三态覆盖系统值（light/dark 固定，auto 跟随系统）。 */
     private fun pushColorScheme(config: android.content.res.Configuration = resources.configuration) {
-        val dark = (config.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val dark = when (themeOverride) {
+            "dark" -> true
+            "light" -> false
+            else -> (config.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+                android.content.res.Configuration.UI_MODE_NIGHT_YES
+        }
         NativeBridge.nativeSetColorScheme(dark)
     }
+
+    /** 从设置 JSON 读深色三态（profile 未加载/解析失败时 null=跟随系统）。 */
+    private fun readThemeOverride(): String? =
+        runCatching {
+            org.json.JSONObject(NativeBridge.nativeGetSettingsJson())
+                .optString("colorTheme", "auto")
+                .takeIf { it == "light" || it == "dark" }
+        }.getOrNull()
 
     private fun bindBootstrapRoles() {
         listOf(
@@ -446,7 +483,10 @@ class MainActivity : ComponentActivity() {
             rendererConnectionRole = roleService
             pendingRendererBindSlot = rendererSlotIndex
         }
-        bindService(Intent(this, roleService), connection, Context.BIND_AUTO_CREATE)
+        // BIND_IMPORTANT：前台期间把渲染进程优先级提到与主进程同级（Chrome 的
+        // SandboxedProcessService 同款保活思路）——荣耀 fmps 后台管理此前会在
+        // 切后台数秒内杀掉仅 BIND_AUTO_CREATE 的渲染进程。
+        bindService(Intent(this, roleService), connection, Context.BIND_AUTO_CREATE or Context.BIND_IMPORTANT)
     }
 
     /** renderer 断连/换槽后的重绑：关旧 socket、解绑旧连接、按槽重新走 bind → socketpair → attach。 */
@@ -476,16 +516,27 @@ class MainActivity : ComponentActivity() {
      * 1:1 物理像素；2026-12-25 起，此前 1280 钳制致帧上屏放大插值发虚）。协议/合成
      * 帧硬上界 4096（lib.rs MAX_COMPOSITOR_SURFACE_DIMENSION）、IPC 帧 64MB——
      * 1079×2397×4 ≈ 10.3MB RGBA/帧（峰值含 compositor 缓存/序列化约 2-3 份）。
+     * 设置页"页面缩放"（default_zoom）乘进 density：CSS 视口按 1/zoom 缩小（内容
+     * 等比放大，Chrome 移动版缩放语义），帧像素上限不变。
      */
     private fun computePageViewport(): Triple<Int, Int, Float> {
         val metrics = resources.displayMetrics
         val widthPx = metrics.widthPixels.coerceAtLeast(1)
         val heightPx = metrics.heightPixels.coerceAtLeast(1)
-        val cssWidth = (widthPx / metrics.density).coerceIn(320f, 480f)
+        val zoom = readPageZoom()
+        val cssWidth = (widthPx / metrics.density / zoom).coerceIn(320f, 480f)
         val cssHeight = (cssWidth * heightPx / widthPx).coerceIn(320f, 1024f)
-        val density = minOf(metrics.density, 2560f / cssWidth, 2560f / cssHeight).coerceIn(1f, 3f)
+        val density = minOf(metrics.density * zoom, 2560f / cssWidth, 2560f / cssHeight).coerceIn(1f, 3f)
         return Triple(cssWidth.toInt(), cssHeight.toInt(), density)
     }
+
+    /** 设置页"页面缩放"（default_zoom，0.25–5.0；读不到时 1.0）。 */
+    private fun readPageZoom(): Float = runCatching {
+        org.json.JSONObject(NativeBridge.nativeGetSettingsJson())
+            .optDouble("pageZoom", 1.0)
+            .toFloat()
+            .coerceIn(0.25f, 5f)
+    }.getOrDefault(1f)
 
     private fun attachRendererIfReady() {
         val socket = rendererSocket ?: return
@@ -499,7 +550,9 @@ class MainActivity : ComponentActivity() {
         }
         rendererSocket = null
         // 断连/换槽恢复链：attach 完成即补装载被挂起的 URL（shell 侧已记账，走
-        // 恢复装载口不推重复条目；如为空则刷新预览）
+        // 恢复装载口不推重复条目；如为空则刷新预览）。恢复完成即清"渲染进程恢复中"
+        // 横幅——此前 browserError 一旦设置无人清除，横幅常驻（2026-12-26 真机实报）。
+        browserError = null
         val restoreUrl = pendingRestoreUrl
         pendingRestoreUrl = null
         if (restoreUrl != null) {

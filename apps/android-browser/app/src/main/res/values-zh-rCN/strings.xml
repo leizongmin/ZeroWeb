@@ -24,10 +24,24 @@
     <string name="url_input_hint">搜索或输入网址</string>
     <string name="url_input_hint_footer">输入网址、搜索词或书签匹配</string>
     <string name="filter_tabs_hint">过滤标签页</string>
+    <string name="action_share">分享</string>
+    <string name="action_copy_link">复制链接</string>
+    <string name="action_edit_url">编辑</string>
+    <string name="action_cancel">取消</string>
+    <string name="settings_search_engine">搜索引擎</string>
+    <string name="settings_color_theme">深色模式</string>
+    <string name="settings_theme_auto">跟随系统</string>
+    <string name="settings_theme_light">亮色</string>
+    <string name="settings_theme_dark">暗色</string>
+    <string name="settings_page_zoom">页面缩放</string>
+    <string name="settings_javascript">JavaScript</string>
+    <string name="settings_home_url">主页网址</string>
+    <string name="settings_clear_history">清除浏览历史</string>
+    <string name="settings_engine_baidu">百度</string>
+
     <string name="no_matching_tabs">无匹配标签</string>
     <string name="row_version">版本</string>
     <string name="row_service_status">服务状态</string>
-    <string name="settings_empty">暂无可配置项——原生桥未暴露设置接口</string>
     <string name="tab_untitled">新标签</string>
     <string name="tab_closed_snackbar">标签页已关闭</string>
     <string name="empty_bookmarks">暂无书签</string>

@@ -111,4 +111,12 @@ object NativeBridge {
 
     @JvmStatic
     external fun nativeProbeCompositor(fd: Int): Boolean
+
+    /** 设置 JSON 汇总（搜索引擎/深色三态/页面缩放/JS 开关/主页；Android 可配子集）。 */
+    @JvmStatic
+    external fun nativeGetSettingsJson(): String
+
+    /** 设置补丁（JSON 只含要改的键），经 shell.apply_settings 生效并落盘。 */
+    @JvmStatic
+    external fun nativeApplySettingsJson(json: String): Boolean
 }

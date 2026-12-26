@@ -716,6 +716,50 @@ fn compositor_scroll_metadata_round_trips() {
     assert!((frame.scroll_y - 48.0).abs() < f32::EPSILON);
 }
 
+/// 文档边界钳制：scroll_y 超出「文档高 - 视口高」被钳到边界（2026-12-26 真机
+/// 实报：滚到底仍可继续拖动一整屏空白）。文档高无效（≤视口）时保持原值。
+#[test]
+fn compositor_scroll_clamps_to_document_bounds() {
+    let (mut transport, _comp) = spawn_compositor_with_env(&[("ZW_COMPOSITOR_SCROLL_TRANSFORM", "0")]);
+    let frame = PaintSnapshotParams {
+        viewport_width: 32,
+        viewport_height: 4,
+        document_height: 12.0,
+        ..make_frame(32, 4, [128, 64, 32, 255])
+    };
+    assert_eq!(submit_frame(&mut transport, 1, 9, 1, 1, frame), (9, 1, 1));
+
+    // 超出上界：max = 12 - 4 = 8
+    transport
+        .send(IpcMessage {
+            id: 2,
+            kind: IpcMessageKind::CompositorSetScroll {
+                surface_id: 9,
+                scroll_x: 0.0,
+                scroll_y: 500.0,
+            },
+        })
+        .expect("set scroll over max");
+    let _: IpcMessage = transport.recv().expect("scroll ack");
+    let clamped = get_frame(&mut transport, 3, 9, 1, 1);
+    assert!((clamped.scroll_y - 8.0).abs() < f32::EPSILON, "got {}", clamped.scroll_y);
+
+    // 超出下界：钳到 0
+    transport
+        .send(IpcMessage {
+            id: 4,
+            kind: IpcMessageKind::CompositorSetScroll {
+                surface_id: 9,
+                scroll_x: 0.0,
+                scroll_y: -5.0,
+            },
+        })
+        .expect("set scroll under 0");
+    let _: IpcMessage = transport.recv().expect("scroll ack");
+    let clamped_low = get_frame(&mut transport, 5, 9, 1, 1);
+    assert!((clamped_low.scroll_y - 0.0).abs() < f32::EPSILON, "got {}", clamped_low.scroll_y);
+}
+
 /// RFC 4.2-S2：scroll 变换以文档图元重光栅化，不能平移首屏位图。
 #[test]
 fn compositor_scroll_transform_rasterizes_content_beyond_initial_viewport() {

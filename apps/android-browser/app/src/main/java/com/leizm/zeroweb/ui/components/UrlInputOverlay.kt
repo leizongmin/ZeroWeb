@@ -37,16 +37,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.Intent
 import com.leizm.zeroweb.BrowserEntry
 import com.leizm.zeroweb.R
 
@@ -90,12 +94,15 @@ internal fun buildUrlSuggestions(
 }
 
 /**
- * 地址输入覆盖层（全屏 surface 底）：顶行 back + 聚焦输入框（自动聚焦，IME 依焦点弹起）
- * + 清除钮；建议列表分型展示。系统返回关闭覆盖层（FR-007 第一层）。
+ * 地址输入覆盖层（全屏 surface 底），交互对齐 Chrome 移动版：点击地址栏进入时
+ * 输入框**默认空**（占位符提示），当前页以独立条目列于其下（站点图标 + 标题 +
+ * 域名，行尾分享/复制链接/编辑三个操作——编辑才把当前地址填入输入框）。输入后
+ * 切换为常规建议列表（历史/书签/URL/搜索词）。系统返回关闭覆盖层（FR-007 第一层）。
  */
 @Composable
 fun UrlInputOverlay(
-    initialUrl: String,
+    pageTitle: String,
+    pageUrl: String,
     history: List<BrowserEntry>,
     bookmarks: List<BrowserEntry>,
     onDismiss: () -> Unit,
@@ -103,7 +110,8 @@ fun UrlInputOverlay(
 ) {
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
-    var text by remember { mutableStateOf(initialUrl) }
+    // Chrome 模式：进入编辑态输入框为空，当前地址经"当前页"条目或编辑按钮进入
+    var text by remember { mutableStateOf("") }
     val suggestions = remember(text, history, bookmarks) {
         buildUrlSuggestions(text.trim(), history, bookmarks)
     }
@@ -202,6 +210,21 @@ fun UrlInputOverlay(
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp, vertical = 4.dp),
         ) {
+            if (text.isEmpty() && pageUrl.isNotEmpty()) {
+                // Chrome 模式的"当前页"条目：行内点击=重开当前地址，行尾
+                // 分享/复制链接/编辑三个操作（编辑才把地址填入输入框）
+                item {
+                    CurrentPageRow(
+                        pageTitle = pageTitle,
+                        pageUrl = pageUrl,
+                        onOpen = {
+                            focusManager.clearFocus()
+                            onSubmit(pageUrl)
+                        },
+                        onEdit = { text = pageUrl },
+                    )
+                }
+            }
             items(count = suggestions.size) { index ->
                 val suggestion = suggestions[index]
                 SuggestionRow(
@@ -223,6 +246,82 @@ fun UrlInputOverlay(
                 .padding(bottom = 10.dp),
             textAlign = TextAlign.Center,
         )
+    }
+}
+
+/** 域名副行显示：剥掉 scheme 前缀（Chrome 当前页条目同款域名显示）。 */
+private fun displayHost(url: String): String =
+    url.removePrefix("https://").removePrefix("http://")
+
+@Composable
+private fun CurrentPageRow(
+    pageTitle: String,
+    pageUrl: String,
+    onOpen: () -> Unit,
+    onEdit: () -> Unit,
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    // 行高 ≥48dp 命中（NFR-007）
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clickable(onClick = onOpen)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SuggestionIcon(kind = SuggestionKind.URL)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = pageTitle.ifEmpty { displayHost(pageUrl) },
+                fontSize = 14.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = displayHost(pageUrl),
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(
+            onClick = {
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, pageUrl)
+                }
+                context.startActivity(Intent.createChooser(send, null))
+            },
+            modifier = Modifier.size(40.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_share),
+                contentDescription = stringResource(R.string.action_share),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        IconButton(
+            onClick = { clipboard.setText(AnnotatedString(pageUrl)) },
+            modifier = Modifier.size(40.dp),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_copy),
+                contentDescription = stringResource(R.string.action_copy_link),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        IconButton(onClick = onEdit, modifier = Modifier.size(40.dp)) {
+            Icon(
+                painter = painterResource(R.drawable.ic_edit),
+                contentDescription = stringResource(R.string.action_edit_url),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
