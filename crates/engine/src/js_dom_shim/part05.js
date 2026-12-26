@@ -29995,7 +29995,16 @@
       _zwDocTagCollCache.tok = tok;
       _zwDocTagCollCache.map = new Map();
     }
-    var key = (htmlCtx ? '1' : '0') + '\x1f' + _zwAsciiLower(String(input));
+    // 刀k560：键用输入**原值**——旧键 asciiLower 折叠把大小写不同的查询并成同一
+    // 缓存条目（'st'/'ST'、'te:st'/'te:ST'、'AÇ'/'aÇ' 六形同撞），而 R120 匹配核对
+    // 非 HTML ns 元素恒精确比较：前测 lowercase 查询的集合被 uppercase 查询假命中
+    //（WPT Document-getElementsByTagName 非 HTML ns 簇 6F：小写名测试 'ST' 查询
+    // got [st 元素] 应 []；大写名测试 'ST' 查询 got [] 应 [ST 元素]——集合由 'st'
+    // 查询构建、live 维护按 matches('st') 拒收 ST 元素）。HTML 文档大小写折叠属
+    // **匹配语义**（过滤器按元素 ns 分臂），不属缓存身份——同视图不同原值查询
+    // 结果可不同，键必须区分。同页同 tag 重复查询主消费面（bilibili gETB('meta')）
+    // 原值恒同，命中面不受影响。
+    var key = (htmlCtx ? '1' : '0') + '\x1f' + String(input);
     var hit = _zwDocTagCollCache.map.get(key);
     if (hit !== undefined) return hit;
     var out = _zwFilterByTagNameNS(_zwDocAllElements(), input, undefined, htmlCtx);
