@@ -29975,22 +29975,83 @@
     return out;
   }
   // @keyframes 规则按名查找（document.styleSheets cssRules——刀 KF 物化面）。
+  function _zwCssAnimKeyframesFromStyleText(txt, low) {
+    var src = String(txt || '').replace(/\/\*[\s\S]*?\*\//g, '');
+    var i = 0, n = src.length;
+    while (i < n) {
+      var at = src.indexOf('@keyframes', i);
+      if (at < 0) return null;
+      if (at > 0 && /[A-Za-z0-9_-]/.test(src.charAt(at - 1))) { i = at + 10; continue; }
+      var j = at + 10;
+      while (j < n && /\s/.test(src.charAt(j))) j++;
+      var ns = j;
+      while (j < n && !/[\s{]/.test(src.charAt(j))) j++;
+      var nm = src.slice(ns, j).replace(/^['"]|['"]$/g, '');
+      while (j < n && src.charAt(j) !== '{') j++;
+      if (j >= n) return null;
+      var depth = 1, k = j + 1;
+      while (k < n && depth > 0) {
+        var ch = src.charAt(k);
+        if (ch === '{') depth++;
+        else if (ch === '}') depth--;
+        k++;
+      }
+      var body = src.slice(j + 1, k - 1);
+      if (nm.toLowerCase() === low) {
+        var frames = [];
+        var p = 0, bl = body.length;
+        while (p < bl) {
+          while (p < bl && /\s/.test(body.charAt(p))) p++;
+          if (p >= bl) break;
+          var ob = body.indexOf('{', p);
+          if (ob < 0) break;
+          var keyText = body.slice(p, ob).trim();
+          var d2 = 1, q = ob + 1;
+          while (q < bl && d2 > 0) {
+            var c2 = body.charAt(q);
+            if (c2 === '{') d2++;
+            else if (c2 === '}') d2--;
+            q++;
+          }
+          var cssText = body.slice(ob + 1, q - 1);
+          frames.push({ keyText: keyText, style: { cssText: cssText }, cssText: keyText + '{' + cssText + '}' });
+          p = q;
+        }
+        return { name: nm, cssRules: frames };
+      }
+      i = k;
+    }
+    return null;
+  }
   function _zwCssAnimKeyframesRule(name) {
-    var sheets = _zwCssAnimRuleSheets();
-    if (!sheets || !sheets.length) return null;
     var low = String(name).toLowerCase();
-    for (var si = 0; si < sheets.length; si++) {
-      var rules = null;
-      try { rules = sheets[si].cssRules; } catch (_eR) { continue; }
-      if (!rules) continue;
-      for (var ri = 0; ri < rules.length; ri++) {
-        var r = rules[ri];
-        var isKf = (typeof globalThis.CSSKeyframesRule === 'function')
-          ? (r instanceof globalThis.CSSKeyframesRule)
-          : (r && r.name != null && r.cssRules != null && r.selectorText === undefined);
-        if (isKf && r.name != null && String(r.name).toLowerCase() === low) return r;
+    var sheets = _zwCssAnimRuleSheets();
+    if (sheets && sheets.length) {
+      for (var si = 0; si < sheets.length; si++) {
+        var rules = null;
+        try { rules = sheets[si].cssRules; } catch (_eR) { continue; }
+        if (!rules) continue;
+        for (var ri = 0; ri < rules.length; ri++) {
+          var r = rules[ri];
+          var isKf = (typeof globalThis.CSSKeyframesRule === 'function')
+            ? (r instanceof globalThis.CSSKeyframesRule)
+            : (r && r.name != null && r.cssRules != null && r.selectorText === undefined);
+          if (isKf && r.name != null && String(r.name).toLowerCase() === low) return r;
+        }
       }
     }
+    try {
+      var styles = globalThis.document && globalThis.document.querySelectorAll
+        ? globalThis.document.querySelectorAll('style') : null;
+      if (styles) {
+        for (var stI = 0; stI < styles.length; stI++) {
+          var txtS = String(styles[stI] && styles[stI].textContent || '');
+          if (txtS.indexOf('@keyframes') < 0) continue;
+          var kf = _zwCssAnimKeyframesFromStyleText(txtS, low);
+          if (kf) return kf;
+        }
+      }
+    } catch (_eKfText) {}
     return null;
   }
   // keyText → offset 数组（from→0 / to→1 / N%→N/100；非法选择器跳过——
@@ -30181,10 +30242,12 @@
     if (pseudo) key += '::' + pseudo;
     var pseudoArg = pseudo || '';
     var gcs = function (prop) {
+      var selVal = '';
       if (sel != null && sel !== '' && typeof __zw_get_computed_style === 'function') {
         try {
-          return String((pseudoArg ? __zw_get_computed_style(String(sel), prop, pseudoArg)
+          selVal = String((pseudoArg ? __zw_get_computed_style(String(sel), prop, pseudoArg)
             : __zw_get_computed_style(String(sel), prop)) || '');
+          if (selVal !== '') return selVal;
         } catch (_eG) {}
       }
       if (handle != null && handle !== '' && typeof __zw_get_computed_style_by_handle === 'function') {
@@ -30193,7 +30256,7 @@
             : __zw_get_computed_style_by_handle(String(handle), prop)) || '');
         } catch (_eG2) {}
       }
-      return '';
+      return selVal;
     };
     if (pseudoArg.indexOf('part(') === 0) {
       var partName = pseudoArg.slice(5, -1).trim().toLowerCase();
