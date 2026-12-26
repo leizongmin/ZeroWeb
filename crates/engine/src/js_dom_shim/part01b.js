@@ -1825,6 +1825,17 @@
               && globalThis.__zwAuxOpenByName[_zwTargetName]) {
             _k283 = globalThis.__zwAuxOpenByName[_zwTargetName].key;
           }
+          // 刀auxdoc283（wptfyi-network history.sub 跨源臂勘根，2026-12-26）：
+          // keyless blank 印回查臂——同 _zwAuxNavKey 第三臂。此前缺失＝装载后
+          // popup.document 恒读初始 blank 壳（_zwAuxKey 判例恒 null、named 判否
+          // → _doc283 回落 _zwOpenDoc）——真 entry doc（跨源 http://alt. 装载
+          // sync wire 全链 done、hasDoc=true 直证）不可达：body 注入/readyState
+          // 判定落壳。同源臂此前「过」系壳 doc 恰可注入 img 且 CSP 阻断的巧合
+          // 面（blank 壳经开窗侧继承印 img-src none——非真装载面）。
+          if (_k283 == null && _zwOpenDoc
+              && String(_zwOpenDoc._zwOwnerFrameKey || '').indexOf('__zwAuxBlank:') === 0) {
+            _k283 = String(_zwOpenDoc._zwOwnerFrameKey);
+          }
           if (_k283 != null && typeof _iframeDocCache !== 'undefined'
               && _iframeDocCache[_k283] && _iframeDocCache[_k283].doc) {
             _doc283 = _iframeDocCache[_k283].doc;
@@ -1966,9 +1977,20 @@
       // browsing context 级；initial about:blank 不入史 → 开窗后 0，每次真导航
       // +1——history.sub 断导航 2 后 `popup.history.length == 2`）。装载文档
       // 闭包 history 恒重置单 entry（__zw_reset_history），转发臂 length 恒 1
-      // 伪值，故本地计数。FIXME(companion history): back/forward/pushState
-      // 方法面未实现（history.sub 只断 length）。
-      var _zwAuxHistLen = 0;
+      // 伪值，故本地计数。
+      // 刀auxhistgo（wptfyi-network history.sub popup traverse）：序列＋遍历面
+      // back/forward/go——此前裸 length 对象无方法（FIXME 挂账），装载文档
+      // `history.back()` TypeError 静默死（message-opener-and-navigate-back 同步
+      // 尾行），顶层 step_wait 恒超时。遍历＝重装载目标 entry（同 _zwAuxNavTo
+      // 装载参数；blob URL 从 store 恢复、about:blank 重建——CSP 继承随装载链
+      // 重放＝history.sub 核心断言「reloaded from history has the original
+      // CSPs」）。序列与 length 单一事实源（push 节奏＝原计数 ++，getter 读
+      // length 零漂移）；遍历只移索引不 push。越界 no-op（spec #dom-history-go
+      // 无对应 entry 不导航）；go(0) 重装载当前 entry（reload 面）。
+      // FIXME(companion history): pushState/replaceState/state/scrollRestoration
+      // 面未实现。
+      var _zwAuxHistSeq = [];
+      var _zwAuxHistIdx = -1;
       var _zwAuxNavKey = function () {
         if (_zwAuxKey != null) return _zwAuxKey;
         try {
@@ -2009,10 +2031,50 @@
                 _iframeDocCache[_zwSetKey].auxStubWin = _zwOpenWin;
               }
             } catch (_eSetStub) {}
-            try { _zwOUrl = new URL(_zwSetHref); } catch (_eK188ou) {}
-            _zwAuxHistLen++;
+            try {
+              // 刀auxsynctail：同步装载完成后基取 entry 现 URL——装载内部
+              // history 遍历（message-opener-and-navigate-back 页脚本同步
+              // history.back() → __zwAuxIframeReload → about:blank 重装载＋
+              // __zwAuxUrlSync）已改写 stub 基时，无条件回写目标 URL 会抹掉
+              // 遍历结果（history.sub 跨源臂 back-wait 恒超时＝stub href 停
+              // nav3 URL 判例）。async pending（state 'loading'）基仍写目标
+              // ——装载未完成时 location.href 反映导航目标（真浏览器同形，
+              // nav2 step_wait href 判航依赖此）。
+              // https://html.spec.whatwg.org/multipage/nav-history-apis.html#session-history-traversal
+              var _zwTailE = _iframeDocCache[_zwSetKey];
+              _zwOUrl = new URL(_zwTailE && _zwTailE.state === 'done' && _zwTailE.url
+                ? String(_zwTailE.url) : _zwSetHref);
+            } catch (_eK188ou) {}
+            _zwAuxHistSeq.push(_zwSetHref);
+            _zwAuxHistIdx = _zwAuxHistSeq.length - 1;
           }
         } catch (_eK188sh) {}
+      };
+      // 刀auxhistgo：companion session history 遍历导航——重装载目标 entry
+      //（装载参数同 _zwAuxNavTo；不 push 序列、只移索引面）。
+      var _zwAuxHistGo = function (delta) {
+        try {
+          var _zwGIdx = _zwAuxHistIdx + delta;
+          if (_zwGIdx < 0 || _zwGIdx >= _zwAuxHistSeq.length) return;
+          var _zwGKey = _zwAuxNavKey();
+          if (_zwGKey == null || typeof _zwLoadIframeEntry !== 'function') return;
+          _zwAuxHistIdx = _zwGIdx;
+          var _zwGUrl = _zwAuxHistSeq[_zwGIdx];
+          _zwLoadIframeEntry(_zwGKey, _zwGUrl,
+            { aux: true, opener: globalThis, auxPopup: _zwPopup, auxGeom: _zwGeom188,
+              auxStub: _zwOpenWin,
+              targetName: _zwTargetName !== '' ? _zwTargetName : undefined });
+          try {
+            if (typeof _iframeDocCache !== 'undefined' && _iframeDocCache[_zwGKey]) {
+              _iframeDocCache[_zwGKey].auxStubWin = _zwOpenWin;
+            }
+          } catch (_eGStub) {}
+          try {
+            var _zwGTailE = _iframeDocCache[_zwGKey];
+            _zwOUrl = new URL(_zwGTailE && _zwGTailE.state === 'done' && _zwGTailE.url
+              ? String(_zwGTailE.url) : _zwGUrl);
+          } catch (_eGUrl) {}
+        } catch (_eAuxGo) {}
       };
       try {
         var _zwOUrl = new URL(_zwOpenHref);
@@ -2041,12 +2103,27 @@
       try {
         var _zwCompanionHist = {};
         Object.defineProperty(_zwCompanionHist, 'length',
-          { configurable: true, enumerable: true, get: function () { return _zwAuxHistLen; } });
+          { configurable: true, enumerable: true, get: function () { return _zwAuxHistSeq.length; } });
+        _zwCompanionHist.go = function (delta) { _zwAuxHistGo(delta | 0); };
+        _zwCompanionHist.back = function () { _zwAuxHistGo(-1); };
+        _zwCompanionHist.forward = function () { _zwAuxHistGo(1); };
         Object.defineProperty(_zwOpenWin, 'history', {
           configurable: true, enumerable: true,
           get: function () { return _zwCompanionHist; }
         });
       } catch (_eAuxHist) {}
+      // 刀auxhistgo：遍历重装载 URL 同步钩——装载链（__zwAuxIframeReload）完成
+      // 后调，stub location getter 基（_zwOUrl）反映 entry 新 URL（history.sub
+      // 顶层 step_wait 读 popup.location.href 判航；named 臂读 entry.url 不经
+      // 此）。方法名 __zw 前缀避页面可枚举消费面。
+      try {
+        Object.defineProperty(_zwOpenWin, '__zwAuxUrlSync', {
+          configurable: true, writable: true,
+          value: function (u) {
+            try { _zwOUrl = new URL(String(u)); } catch (_eAuxSyn) { _zwOUrl = null; }
+          }
+        });
+      } catch (_eAuxSynD) {}
       // named 复用导航后 companion href 反映 entry 当前 URL（window-open-noopener
       // ?indexed 断 `w1.location.href !== 'about:blank'`——同 navigable 装载语义）
       try {

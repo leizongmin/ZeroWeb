@@ -10179,6 +10179,35 @@
     }
     return _r115Entry;
   }
+  // 刀auxhistgo（wptfyi-network history.sub popup traverse）：companion aux 帧
+  // 跨代遍历重装载入口——part05 帧工厂 history.go 跨代臂（iframeReload）对无
+  // iframe 元素的 aux 帧调用（companion 无 DOM 元素＝_proxyCache 无 key，
+  // 原路 no-op）。装载参数从 entry.flags 现装（auxPopup/auxGeom/auxStub/
+  // targetName——_zwAuxNavTo 同形）；完成后 auxStub.__zwAuxUrlSync 同步
+  // companion location getter 基（顶层 step_wait 读 popup.location.href 判航）。
+  // 返回 true＝装载已触发（调用方收口）；非 aux 帧 false 走普通帧旧路。
+  globalThis.__zwAuxIframeReload = function (key, url) {
+    try {
+      var _arE = _iframeDocCache[key];
+      if (!_arE || !_arE.flags || !_arE.flags.aux) return false;
+      if (typeof _zwLoadIframeEntry !== 'function') return false;
+      var _arF = _arE.flags;
+      _zwLoadIframeEntry(key, url, {
+        aux: true, opener: _arF.opener || globalThis,
+        auxPopup: _arF.auxPopup, auxGeom: _arF.auxGeom, auxStub: _arF.auxStub,
+        targetName: _arF.targetName
+      });
+      try {
+        if (_iframeDocCache[key]) _iframeDocCache[key].auxStubWin = _arF.auxStub;
+      } catch (_eArS) {}
+      try {
+        if (_arF.auxStub && typeof _arF.auxStub.__zwAuxUrlSync === 'function') {
+          _arF.auxStub.__zwAuxUrlSync(url);
+        }
+      } catch (_eArU) {}
+      return true;
+    } catch (_eAr) { return false; }
+  };
   // 刀㊸（wptfyi-dom s10k43）：data:/blob: 臂未命中回落体——R130 no-src 旧账
   // 原样抽出复用（url 记账 + 空文档；行为与主 else 分支逐字节同义）。
   function _zwIframeEntryFallNoSrc43(entry, src) {
