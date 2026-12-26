@@ -1638,17 +1638,18 @@ impl BrowserApp {
             return None;
         }
         let glyphs = self.page_glyphs(tab_id)?;
-        // advance 与 paint 布局同源：字形 font_id 先映射 browser 本地 registry
-        //（@font-face 走 page_font_imports，系统字体共享同一 ID 空间）再实测。
-        let text = GlyphSelection::selected_text(&glyphs, sel, |glyph, ch| {
-            let font_id = self
-                .page_font_imports
-                .get(&glyph.font_id.0)
-                .copied()
-                .unwrap_or(glyph.font_id.0);
-            self.font_loader.measure_advance(font_id, ch, glyph.font_size)
-        });
+        let text = GlyphSelection::selected_text(&glyphs, sel, |glyph, ch| self.measure_page_glyph_advance(glyph, ch));
         if text.is_empty() { None } else { Some(text) }
+    }
+
+    /// 用浏览器本地字体 ID 量取页面字形 advance，供复制与查找恢复布局省略的空格。
+    fn measure_page_glyph_advance(&self, glyph: &zero_render_foundation::primitive::GlyphPrimitive, ch: char) -> f32 {
+        let font_id = self
+            .page_font_imports
+            .get(&glyph.font_id.0)
+            .copied()
+            .unwrap_or(glyph.font_id.0);
+        self.font_loader.measure_advance(font_id, ch, glyph.font_size)
     }
 
     fn page_doc_point(&self, x_f: f32, y_f: f32) -> Option<(TabId, f32, f32)> {

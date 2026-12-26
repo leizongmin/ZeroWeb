@@ -65,7 +65,7 @@ fn append_source_run(text: &mut String, sources: &mut Vec<&GlyphSource>) {
 /// 行内折行把词间空格消费为片段间推进、不发射 glyph（字形序列只剩前进间隙），
 /// 复制文本时按「超出前字形 advance 的富余量 ≈ 空格宽度」补插一个空格：
 /// 下限避开 kerning/字距噪声，上限避开无关元素同行摆放的布局级大间隙。
-fn glyph_gap_has_space(previous: &GlyphPrimitive, previous_advance: f32, current: &GlyphPrimitive) -> bool {
+pub(crate) fn glyph_gap_has_space(previous: &GlyphPrimitive, previous_advance: f32, current: &GlyphPrimitive) -> bool {
     // 仅同一行基线（基线 y 相同）且 x 前进的相邻字形之间补插；换行与 RTL 视觉序不适用。
     if current.x <= previous.x || (current.y - previous.y).abs() > 0.5 {
         return false;

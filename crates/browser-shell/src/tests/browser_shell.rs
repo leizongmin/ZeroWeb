@@ -536,6 +536,22 @@ fn test_find_next_with_zero_matches_is_noop() {
 }
 
 #[test]
+fn test_find_match_index_stays_in_range_when_page_changes() {
+    let mut shell = BrowserShell::new();
+    shell.find_start("test");
+    shell.find_set_matches(3);
+    shell.find_previous();
+    assert_eq!(shell.find_state().current_match(), 3);
+
+    shell.find_set_matches(2);
+    assert_eq!(shell.find_state().current_match(), 2);
+    shell.find_set_matches(0);
+    assert_eq!(shell.find_state().current_match(), 0);
+    shell.find_set_matches(2);
+    assert_eq!(shell.find_state().current_match(), 1);
+}
+
+#[test]
 fn test_find_previous_with_zero_matches_is_noop() {
     let mut shell = BrowserShell::new();
     shell.new_tab(Some("https://example.com"));
