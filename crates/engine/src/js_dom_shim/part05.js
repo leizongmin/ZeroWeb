@@ -6557,6 +6557,12 @@
       if (!codeXo.replace(/^\s+|\s+$/g, '')) return;
       var nonceXo = '';
       try { nonceXo = String(el.getAttribute('nonce') || ''); } catch (_eXoNc) {}
+      // 刀nonceable：CSP3 §6.7.3.1——任一属性名/值含 '<script'/'<style'/'<link'
+      //（ASCII 大小写不敏感）→ Not Nonceable，nonce 不采信（helper 见 part06）。
+      // https://w3c.github.io/webappsec-csp/#is-element-nonceable
+      if (nonceXo !== '' && typeof _zwElementNonceable === 'function' && !_zwElementNonceable(el)) {
+        nonceXo = '';
+      }
       var gateXo = '1';
       try {
         if (typeof globalThis.__zwCspInlineScriptAllowed === 'function') {

@@ -8214,6 +8214,12 @@
       if (typeof globalThis.__zwCspInlineScriptAllowed === 'function') {
         var _cspN109 = '';
         try { _cspN109 = String(el.getAttribute('nonce') || ''); } catch (_eCspN109) {}
+        // 刀nonceable：CSP3 §6.7.3.1——任一属性名/值含 '<script'/'<style'/'<link'
+        //（ASCII 大小写不敏感）→ Not Nonceable，nonce 不采信（helper 见 part06）。
+        // https://w3c.github.io/webappsec-csp/#is-element-nonceable
+        if (_cspN109 !== '' && typeof _zwElementNonceable === 'function' && !_zwElementNonceable(el)) {
+          _cspN109 = '';
+        }
         // 刀sdprop：wire arg 2 = 创建者信任态——读 _zwScriptMaybeStartDynamic
         // 入口同步段快照（el.__zwCspCreatorTrusted；document.currentScript 在
         // 延迟段恒空不可直接读）。setTimeout(0) tick 的 prepare 处本入口时点

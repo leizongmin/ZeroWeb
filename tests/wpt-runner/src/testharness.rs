@@ -8351,8 +8351,22 @@ fn wpt_data_image_fetcher(
         // stylesheet 全丢（style-src-star-allowed / stylesheet-nonce-allowed
         // margin 0px 判例；net-api 页无图片源故 :8000 形从未暴露）。带端口形须
         // 先于无端口形 strip。
+        // 刀dnci：www1/www2 子域——directive-name-case-insensitive 语料 img
+        // src = http://www1.wpt.test:8000（IMg-sRC 放行臂），旧清单缺该 host →
+        // strip miss 回退网络恒 Err → onerror 误判 CSP 阻断（探针实证：无 spv +
+        // naturalWidth 0 = 取回面失败非政策面）。host 集对齐外链脚本取回器
+        // [`strip_wpt_host_prefix`] 的 wpt 子域面（alt 族无语料驱动暂缓，FIXME
+        // (wptfyi-network)）；带端口形仍先于无端口形（刀rpcsp-ss3 长前缀优先）。
         let path_part = url
-            .strip_prefix("https://www.wpt.test:8000")
+            .strip_prefix("https://www1.wpt.test:8000")
+            .or_else(|| url.strip_prefix("http://www1.wpt.test:8000"))
+            .or_else(|| url.strip_prefix("https://www1.wpt.test"))
+            .or_else(|| url.strip_prefix("http://www1.wpt.test"))
+            .or_else(|| url.strip_prefix("https://www2.wpt.test:8000"))
+            .or_else(|| url.strip_prefix("http://www2.wpt.test:8000"))
+            .or_else(|| url.strip_prefix("https://www2.wpt.test"))
+            .or_else(|| url.strip_prefix("http://www2.wpt.test"))
+            .or_else(|| url.strip_prefix("https://www.wpt.test:8000"))
             .or_else(|| url.strip_prefix("http://www.wpt.test:8000"))
             .or_else(|| url.strip_prefix("https://www.wpt.test"))
             .or_else(|| url.strip_prefix("http://www.wpt.test"))

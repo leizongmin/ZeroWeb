@@ -16069,6 +16069,13 @@
               if (typeof globalThis.__zwCspInlineScriptAllowed === 'function') {
                 var _dwsNcsp = '';
                 try { _dwsNcsp = String(_dwsEl.getAttribute('nonce') || ''); } catch (_eDwNcsp) {}
+                // 刀nonceable：CSP3 §6.7.3.1——任一属性名/值含 '<script'/'<style'
+                // /'<link'（ASCII 大小写不敏感）→ Not Nonceable，nonce 不采信
+                //（helper 同文件 _zwElementNonceable）。
+                // https://w3c.github.io/webappsec-csp/#is-element-nonceable
+                if (_dwsNcsp !== '' && typeof _zwElementNonceable === 'function' && !_zwElementNonceable(_dwsEl)) {
+                  _dwsNcsp = '';
+                }
                 var _dwsVcsp = String(globalThis.__zwCspInlineScriptAllowed(_dwsNcsp, _dwsExecText, '0', '1'));
                 if (_dwsVcsp !== '1') {
                   _dwsDone[_dwsWm] = true;
@@ -36796,6 +36803,28 @@ function _zwCaretFromSelText(sel, end) {
       if (tok.charAt(0) === "'") return false;
       if (tok.charCodeAt(tok.length - 1) === 58 && tok.indexOf('//') < 0) return tok.slice(0, -1) === scheme;
       return _zwCspHostSourceMatch(tok, scheme, host, port, portExp, path);
+    };
+    // 刀nonceable：CSP3 §6.7.3.1 is-element-nonceable（script 元素动态道共享面）
+    // ——任一属性**名或值**含 ASCII 大小写不敏感 '<script'/'<style'/'<link' →
+    // Not Nonceable（nonce 源不采信，nonce-only 政策下阻断）。调用方在 nonce 非
+    // 空时置 nonce 空串即走既有「无 nonce」阻断臂，零新增派发面。attributes 缺席
+    // 的轻量视图按 Nonceable（空属性表＝无走私面）。静态解析道同面在 Rust 侧
+    //（extract.rs ScriptElementCsp.nonce_poisoned）。
+    // https://w3c.github.io/webappsec-csp/#is-element-nonceable
+    var _zwElementNonceable = function (el) {
+      try {
+        var as = el && el.attributes;
+        if (!as || !as.length) return true;
+        for (var i = 0; i < as.length; i++) {
+          var nm = String(as[i].name || '').toLowerCase();
+          var vl = String(as[i].value || '').toLowerCase();
+          if (nm.indexOf('<script') >= 0 || nm.indexOf('<style') >= 0 || nm.indexOf('<link') >= 0 ||
+              vl.indexOf('<script') >= 0 || vl.indexOf('<style') >= 0 || vl.indexOf('<link') >= 0) {
+            return false;
+          }
+        }
+      } catch (_eNn) { return true; }
+      return true;
     };
     // 刀㉖（rpcsp-wss 扩臂）：CSP connect-src 全形态检查——活扫 head meta（promise_setup
     // 动态注入政策同刻可见：blockeduri-ws-wss-scheme 语料形态；宿主 security_context

@@ -218,8 +218,7 @@ pub fn note_stylesheets(stylesheets: &[zero_css_parser::Stylesheet]) {
             entries.retain(|_, list| {
                 for slot in list.iter_mut() {
                     let keep = slot.as_ref().is_some_and(|e| {
-                        keyframes.iter().any(|kf| kf.name == e.anim_name)
-                            && !changed.iter().any(|n| n == &e.anim_name)
+                        keyframes.iter().any(|kf| kf.name == e.anim_name) && !changed.iter().any(|n| n == &e.anim_name)
                     });
                     if !keep {
                         *slot = None;
@@ -420,9 +419,8 @@ fn ensure_anchored(
     let composition = cyc_idx(style.animation_composition.len(), idx)
         .and_then(|i| style.animation_composition.get(i).cloned())
         .unwrap_or(AnimationCompositionValue::Replace);
-    let style_sig = format!(
-        "{idx}|{dur:?}|{delay:?}|{timing:?}|{iter_count:?}|{direction:?}|{fill_mode:?}|{composition:?}"
-    );
+    let style_sig =
+        format!("{idx}|{dur:?}|{delay:?}|{timing:?}|{iter_count:?}|{direction:?}|{fill_mode:?}|{composition:?}");
     let key = (world, identity.to_string());
     let list = entries.entry(key).or_default();
     if list.len() <= idx {

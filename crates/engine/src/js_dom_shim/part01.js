@@ -8507,6 +8507,14 @@
         if (_zwSdCsp36) {
           var _sdNm = /\bnonce\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(attrs);
           var _sdN = _sdNm ? (_sdNm[2] != null ? _sdNm[2] : (_sdNm[3] != null ? _sdNm[3] : (_sdNm[4] || ''))) : '';
+          // 刀nonceable：srcdoc 原文形无 DOM 元素——按属性区原文同判（CSP3
+          // §6.7.3.1：任一属性名/值含 '<script'/'<style'/'<link'（ASCII 大小写
+          // 不敏感）→ Not Nonceable，nonce 不采信；标记序列只出现在属性名/值内，
+          // 原文扫描 ≈ 逐属性判定）。
+          // https://w3c.github.io/webappsec-csp/#is-element-nonceable
+          if (_sdN !== '' && /<script|<style|<link/i.test(attrs)) {
+            _sdN = '';
+          }
           // 刀cspreport：blob/data 继承政策槽透传（wire arg 5——Face B 快照落
           // doc 槽；宿主即席解析，注记见 webview __zwCspInlineScriptAllowed）。
           // srcdoc 维持空串＝主窗政策链旧形零漂移（srcdoc 语料继承政策与主窗
