@@ -216,12 +216,15 @@ fun TabOverviewScreen(
         }
         QuietBottomBar(
             tabCount = snapshot.tabs.size,
-            canGoBack = snapshot.canGoBack,
-            onGoBack = onBack, // 概览页底栏返回 = 回到浏览页
-            // 底部条主页（新标签）：同样作废撤销记录
+            // 底部条主页：回浏览页（同样作废撤销记录）
             onHome = {
                 lastClosedTab = null
                 onHome()
+            },
+            // 新标签（+）：作废撤销记录后新建（与概览页既有 + 按钮同语义）
+            onNewTab = {
+                lastClosedTab = null
+                onNewTab()
             },
             onOpenTabs = { /* 已在概览页 */ },
             onOpenMenu = onOpenMenu,

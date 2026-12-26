@@ -25,21 +25,21 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.leizm.zeroweb.R
 
 /**
- * Quiet 底部条（对齐 Chrome 移动版四区）：返回（不可返回置灰） / 主页（新标签） /
+ * 底部条（对齐 Chrome 移动版四区，2026-12-26 参考截图）：主页 / 新标签（+） /
  * 标签计数卡（进概览） / ⋮（菜单）。触摸目标（NFR-007 ≥48dp）：每区 = 1/4 屏宽
- * × 56dp 高。侧滑返回手势（BrowserScreen 左缘拖拽）与返回按钮同走 onGoBack。
+ * × 56dp 高。页面返回走左缘侧滑手势与系统返回键（Chrome 移动版底栏无返回键）。
  */
 @Composable
 fun QuietBottomBar(
     tabCount: Int,
-    canGoBack: Boolean,
-    onGoBack: () -> Unit,
     onHome: () -> Unit,
+    onNewTab: () -> Unit,
     onOpenTabs: () -> Unit,
     onOpenMenu: () -> Unit,
     modifier: Modifier = Modifier,
@@ -49,31 +49,10 @@ fun QuietBottomBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(56.dp) // 设计稿底部条固定 56dp（含顶部发丝线）
+                .height(56.dp) // 底部条固定 56dp（含顶部发丝线）
                 .navigationBarsPadding(),
         ) {
-            // 返回：Chrome 移动版底栏第一位；不可返回时置灰（点击无效）
-            val backDesc = stringResource(R.string.desc_back)
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clickable(enabled = canGoBack, onClick = onGoBack)
-                    .semantics { contentDescription = backDesc },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_arrow_back),
-                    contentDescription = null, // 语义由 contentDescription 承载
-                    modifier = Modifier.size(24.dp),
-                    tint = if (canGoBack) {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    } else {
-                        MaterialTheme.colorScheme.outlineVariant
-                    },
-                )
-            }
-            // 主页/新标签：命中区 1/4 屏宽 × 56dp（≥48dp）
+            // 主页：命中区 1/4 屏宽 × 56dp（≥48dp）
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -88,7 +67,24 @@ fun QuietBottomBar(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            // 标签计数卡：视觉 24×19dp 描边方块，命中区 = 整个分区（48×56dp 起）；
+            // 新标签（+）：Chrome 移动版底栏第二位
+            val newTabDesc = stringResource(R.string.desc_new_tab)
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .clickable(onClick = onNewTab)
+                    .semantics { contentDescription = newTabDesc },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(R.drawable.ic_add),
+                    contentDescription = null, // 语义由 contentDescription 承载
+                    modifier = Modifier.size(24.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            // 标签计数卡：视觉 24×20dp 描边方块，命中区 = 整个分区（48×56dp 起）；
             // 纯图形控件，TalkBack 语义由 contentDescription 承载
             val tabsDesc = stringResource(R.string.desc_tabs)
             Box(
@@ -120,19 +116,23 @@ fun QuietBottomBar(
     }
 }
 
-/** Chrome 式标签计数卡：底部条唯一带数字控件；视觉 24×19dp、6dp 圆角、1.5dp 墨色描边。 */
+/** Chrome 式标签计数卡：底部条唯一带数字控件；视觉 24×20dp、6dp 圆角、1.5dp 描边。 */
 @Composable
 private fun TabCountCard(count: Int) {
     Box(
         modifier = Modifier
             .widthIn(min = 24.dp)
-            .height(19.dp)
+            .height(20.dp)
             .border(1.5.dp, MaterialTheme.colorScheme.primary, RoundedCornerShape(6.dp)),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = count.toString(),
-            fontSize = 11.sp,
+            fontSize = 12.sp,
+            // 行高收紧到字号：默认行高含字体 ascent/descent 留白，19-20dp 框内
+            // 数字视觉偏上（2026-12-26 用户反馈不居中）。
+            lineHeight = 12.sp,
+            textAlign = TextAlign.Center,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
             modifier = Modifier.padding(horizontal = 5.dp),

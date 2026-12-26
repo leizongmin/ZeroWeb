@@ -2417,7 +2417,7 @@ mod tests {
 
     #[test]
     fn file_scope_document_face_requires_sanctioned_or_file_document() {
-        let url = "file:///tmp/zw/doc.html";
+        let url = "file:///C:/tmp/zw/doc.html";
         // sanctioned 命中即放行（browser 发起导航，服务端登记凭证）。
         assert!(
             check_file_url_scope(
@@ -2429,7 +2429,7 @@ mod tests {
             .is_ok()
         );
         // 无 sanctioned 且最近服务文档是 file:// → 放行（file 文档间的页面内导航）。
-        assert!(check_file_url_scope(url, FileFetchFace::Document, Some("file:///tmp/zw/other.html"), None).is_ok());
+        assert!(check_file_url_scope(url, FileFetchFace::Document, Some("file:///C:/tmp/zw/other.html"), None).is_ok());
         // 无 sanctioned 且最近文档是 http → 拒绝（http 页面 JS 导航 file://）。
         let err =
             check_file_url_scope(url, FileFetchFace::Document, Some("http://example.test/page"), None).unwrap_err();
@@ -2438,12 +2438,12 @@ mod tests {
 
     #[test]
     fn file_scope_subresource_confined_to_document_directory_subtree() {
-        let doc = "file:///tmp/zw/page.html";
+        let doc = "file:///C:/tmp/zw/page.html";
         // 同目录与子目录放行（Chrome same-dir-or-below 对齐）。
-        assert!(check_file_url_scope("file:///tmp/zw/img.png", FileFetchFace::Subresource, Some(doc), None).is_ok());
+        assert!(check_file_url_scope("file:///C:/tmp/zw/img.png", FileFetchFace::Subresource, Some(doc), None).is_ok());
         assert!(
             check_file_url_scope(
-                "file:///tmp/zw/assets/img.png",
+                "file:///C:/tmp/zw/assets/img.png",
                 FileFetchFace::Subresource,
                 Some(doc),
                 None
@@ -2451,7 +2451,7 @@ mod tests {
             .is_ok()
         );
         // 目录外拒绝；PathBuf 组件级前缀使 /tmp/zw2 这类近亲目录同样拒绝。
-        for outside in ["file:///tmp/zw2/secret.txt", "file:///tmp/secret.txt"] {
+        for outside in ["file:///C:/tmp/zw2/secret.txt", "file:///C:/tmp/secret.txt"] {
             let err = check_file_url_scope(outside, FileFetchFace::Subresource, Some(doc), None).unwrap_err();
             assert!(err.contains("subtree"), "{err}");
         }
@@ -2460,10 +2460,10 @@ mod tests {
     #[test]
     fn file_scope_subresource_requires_file_document_anchor() {
         // 锚点缺失或为 http 文档：子资源面 file:// 一律拒绝。
-        let err = check_file_url_scope("file:///tmp/zw/img.png", FileFetchFace::Subresource, None, None).unwrap_err();
+        let err = check_file_url_scope("file:///C:/tmp/zw/img.png", FileFetchFace::Subresource, None, None).unwrap_err();
         assert!(err.contains("committed document"), "{err}");
         let err = check_file_url_scope(
-            "file:///tmp/zw/img.png",
+            "file:///C:/tmp/zw/img.png",
             FileFetchFace::Subresource,
             Some("http://example.test/page"),
             None,
@@ -2474,8 +2474,8 @@ mod tests {
 
     #[test]
     fn file_scope_service_worker_face_follows_document_or_sanctioned() {
-        let url = "file:///tmp/zw/sw.js";
-        let doc = "file:///tmp/zw/page.html";
+        let url = "file:///C:/tmp/zw/sw.js";
+        let doc = "file:///C:/tmp/zw/page.html";
         // SW 面 sanctioned 命中放行（sw 注册由导航面引出）。
         assert!(
             check_file_url_scope(
@@ -2489,7 +2489,7 @@ mod tests {
         // sanctioned 未命中时落子资源同款目录树限制：目录内放行、锚点非 file 拒绝。
         assert!(
             check_file_url_scope(
-                "file:///tmp/zw/scope/worker.js",
+                "file:///C:/tmp/zw/scope/worker.js",
                 FileFetchFace::ServiceWorker,
                 Some(doc),
                 None

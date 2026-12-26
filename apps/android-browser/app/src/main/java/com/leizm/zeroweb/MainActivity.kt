@@ -154,6 +154,7 @@ class MainActivity : ComponentActivity() {
                         NativeBridge.nativeGoBack()
                         refreshBrowserSnapshot()
                     },
+                    onHome = ::openHome,
                     onGoForward = ::goForward,
                     onReload = ::reloadActiveTab,
                     onNewTab = ::newTab,
@@ -339,6 +340,18 @@ class MainActivity : ComponentActivity() {
             refreshRendererPreview()
         } else {
             refreshRendererPreview()
+        }
+    }
+
+    /** 底栏主页键：导航到设置的主页 URL（空/缺失回落新标签欢迎页）。 */
+    private fun openHome() {
+        val home = runCatching {
+            org.json.JSONObject(NativeBridge.nativeGetSettingsJson()).optString("homeUrl", "")
+        }.getOrDefault("").trim()
+        if (home.isEmpty() || home == "zero://newtab") {
+            newTab()
+        } else {
+            navigate(home)
         }
     }
 

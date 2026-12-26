@@ -80,6 +80,8 @@ internal fun BrowserScreen(
     tabThumbnails: Map<Long, ImageBitmap>,
     onNavigate: (String) -> Unit,
     onGoBack: () -> Unit,
+    /** 底栏主页键：导航到设置的主页 URL（Chrome home 键语义）。 */
+    onHome: () -> Unit,
     onGoForward: () -> Unit,
     onReload: () -> Unit,
     onNewTab: () -> Unit,
@@ -141,6 +143,7 @@ internal fun BrowserScreen(
                 onToggleBookmark = onToggleBookmark,
                 onReloadPage = onReload,
                 onGoBack = onGoBack,
+                onHome = onHome,
                 onPageScroll = onPageScroll,
                 onPageTap = onPageTap,
                 onPageInputViewCreated = onPageInputViewCreated,
@@ -293,6 +296,8 @@ private fun BrowsePane(
     onToggleBookmark: () -> Unit,
     onReloadPage: () -> Unit,
     onGoBack: () -> Unit,
+    /** 底栏主页键：导航到设置的主页 URL。 */
+    onHome: () -> Unit,
     pageScrollY: Float,
     onPageScroll: (Float) -> Unit,
     onPageTap: (Float, Float) -> Unit,
@@ -481,9 +486,8 @@ private fun BrowsePane(
         }
         QuietBottomBar(
             tabCount = snapshot.tabs.size,
-            canGoBack = snapshot.canGoBack,
-            onGoBack = onGoBack,
-            onHome = onNewTab, // facade 无独立 home 动作：主页槽位执行新标签（RFC IF-001「主页/新标签」合一）
+            onHome = onHome,
+            onNewTab = onNewTab,
             onOpenTabs = onOpenOverview,
             onOpenMenu = onOpenMenu,
         )

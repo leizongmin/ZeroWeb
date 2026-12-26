@@ -49,6 +49,7 @@
     <string name="empty_downloads">暂无下载</string>
     <string name="empty_tabs">暂无标签页</string>
     <string name="desc_back">返回</string>
+    <string name="desc_new_tab">新标签页</string>
     <string name="desc_home">主页</string>
     <string name="desc_tabs">标签页</string>
     <string name="desc_menu">菜单</string>

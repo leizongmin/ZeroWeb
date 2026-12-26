@@ -49,6 +49,7 @@
     <string name="empty_downloads">No downloads yet</string>
     <string name="empty_tabs">No tabs yet</string>
     <string name="desc_back">Back</string>
+    <string name="desc_new_tab">New tab</string>
     <string name="desc_home">Home</string>
     <string name="desc_tabs">Tabs</string>
     <string name="desc_menu">Menu</string>
