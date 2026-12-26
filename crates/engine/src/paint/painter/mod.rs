@@ -492,21 +492,23 @@ fn is_text_entry_control(box_node: &LayoutBox, doc: Option<&Document>) -> bool {
     is_text_entry_node(node_id, doc)
 }
 
-/// R5176（css-transforms-1 §4 + CSS 2.1 Appendix E step 8）：变换元素（transform ≠
-/// none，必然建立堆叠上下文——engine.rs `style_creates_stacking_context`）与 positioned
-/// 后代同属 step 8 绘制组，须按 tree order 混排，而非 steps 3/4/5 in-flow 相位。
+/// R5176（css-transforms-1 §4 + CSS 2.1 Appendix E step 8）&
+/// CSS Compositing-1 §3.1 (https://drafts.fxtf.org/compositing-1/#mix-blend-mode)：
+/// 变换元素（transform ≠ none）与非 normal `mix-blend-mode` 元素均建立堆叠上下文，
+/// 与 positioned 后代同属 step 6/8 绘制组，须按 tree order 混排，而非 steps 3/4/5
+/// in-flow 相位（mix-blend-mode-blending-with-sibling：普通流兄弟先绘，再由
+/// mix-blend-mode 堆叠上下文叠绘混合）。
 /// collect_positioned_descendants 与主循环排除必须同判（收集集 ≡ 排除集，否则双绘/漏绘）。
 /// 门：非 positioned；z_index == 0（非 positioned 元素的 z-index 不参与堆叠，v1 保守
-/// 留 legacy 相位）；有样式且 transform ≠ none。multicol 片段领地由调用方
-/// `multicol_fragment_depth == 0` 快照另门（cso 子树无收集器可达）。
+/// 留 legacy 相位）；有样式且 transform ≠ none 或 mix-blend-mode ≠ normal。multicol 片段
+/// 领地由调用方 `multicol_fragment_depth == 0` 快照另门（cso 子树无收集器可达）。
 fn box_paints_in_transform_phase(box_node: &LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) -> bool {
     if is_positioned_child(box_node) || box_node.z_index != 0 {
         return false;
     }
-    box_node
-        .node_id
-        .and_then(|id| styles.get(&id))
-        .is_some_and(|s| !matches!(s.transform, TransformValue::None))
+    box_node.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
+        !matches!(s.transform, TransformValue::None) || !matches!(s.mix_blend_mode, MixBlendModeComputedValue::Normal)
+    })
 }
 
 /// R5139：子树内是否存在列流映射 OOF（含自身）。multicol 片段循环用其分流迟延
@@ -1322,7 +1324,11 @@ fn splice_range_state_safe(ops: &[DrawOp], from: usize, to: usize, has_animation
         && !ops[from..to].iter().any(|op| {
             matches!(
                 op,
-                DrawOp::BlendMode(_) | DrawOp::Transform(_) | DrawOp::Clip(_) | DrawOp::Filter(_)
+                DrawOp::BlendMode(_)
+                    | DrawOp::BlendModeEnd
+                    | DrawOp::Transform(_)
+                    | DrawOp::Clip(_)
+                    | DrawOp::Filter(_)
             )
         })
 }
@@ -2563,6 +2569,23 @@ impl Painter {
             }
         }
         self.paint_node(layout, styles, 0.0, 0.0, doc, true);
+        // CSS Compositing-1 §3.1 (https://drafts.fxtf.org/compositing-1/#rootgroup):
+        // 文档内存在 mix-blend-mode 时，根元素组（含传播到画布的 html/body 背景）以透明
+        // backdrop 隔离合成，结束后再 src-over 回默认白色画布（mix-blend-mode-root-element-group）。
+        if !self.primitives.blend_modes.is_empty() {
+            let root_rect = Rect::new(0.0, 0.0, self.viewport_w, self.viewport_h);
+            self.primitives.wrap_blend_mode(
+                zero_render_foundation::primitive::BlendModePrimitive {
+                    rect: root_rect,
+                    mode: zero_render_foundation::primitive::BlendMode::Normal,
+                },
+                0,
+            );
+            for scope in &mut self.animation_scopes {
+                scope.draw_begin += 1;
+                scope.draw_end += 1;
+            }
+        }
         // 只旁路绘制已定稿（region 就绪）的 isolate——门禁⑤⑦拦截的丢弃 = legacy。
         let specs: Vec<IsolateSpec> = std::mem::take(&mut self.isolate_specs);
         for spec in &specs {
@@ -6120,12 +6143,39 @@ impl Painter {
             self.apply_mask_image(box_node, abs_x, abs_y, style, &counts_before);
         }
 
-        // CSS mix-blend-mode — 对元素及其子元素产生的图元应用混合模式
+        // CSS mix-blend-mode & isolated stacking contexts
+        // (CSS Compositing-1 §3.1: https://drafts.fxtf.org/compositing-1/#isolation)
+        // - 自身声明非 normal mix-blend-mode：以作用域方式包裹 [draw_before..]，将本元素与
+        //   子树绘制到透明离屏层后再与背景混合；
+        // - 非根堆叠上下文且子树内出现过 mix-blend-mode：包裹一层 BlendMode::Normal 隔离
+        //   图层，阻止后代混合穿透该堆叠上下文（isolation:isolate / z-index / opacity / transform）。
         if let Some(node_id) = box_node.node_id
             && let Some(style) = styles.get(&node_id)
-            && !matches!(style.mix_blend_mode, MixBlendModeComputedValue::Normal)
         {
-            self.apply_blend_mode(box_node, abs_x, abs_y, style);
+            if !matches!(style.mix_blend_mode, MixBlendModeComputedValue::Normal) {
+                self.apply_blend_mode(box_node, abs_x, abs_y, style, draw_before as usize);
+            } else if box_node.creates_stacking_context && self.primitives.blend_modes.len() > blend_modes_before {
+                let is_html_root = doc.and_then(|d| d.get(node_id)).is_some_and(
+                    |n| matches!(&n.kind, NodeKind::Element(e) if e.local_name().eq_ignore_ascii_case("html")),
+                );
+                if !is_html_root {
+                    let rect = Rect::new(abs_x, abs_y, box_node.width, box_node.height);
+                    self.primitives.wrap_blend_mode(
+                        zero_render_foundation::primitive::BlendModePrimitive {
+                            rect,
+                            mode: zero_render_foundation::primitive::BlendMode::Normal,
+                        },
+                        draw_before as usize,
+                    );
+                    let pos = draw_before;
+                    for scope in &mut self.animation_scopes {
+                        if scope.draw_begin >= pos {
+                            scope.draw_begin += 1;
+                            scope.draw_end += 1;
+                        }
+                    }
+                }
+            }
         }
 
         // CSS resize — 绘制调整大小手柄指示器

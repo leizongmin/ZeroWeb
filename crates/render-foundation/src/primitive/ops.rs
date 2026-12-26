@@ -535,6 +535,7 @@ impl RenderPrimitives {
                     // clips/glyphs/blend_modes 全保留，索引不变
                     DrawOp::Glyph(i) => Some(DrawOp::Glyph(*i)),
                     DrawOp::BlendMode(i) => Some(DrawOp::BlendMode(*i)),
+                    DrawOp::BlendModeEnd => Some(DrawOp::BlendModeEnd),
                     DrawOp::Clip(i) => Some(DrawOp::Clip(*i)),
                 };
                 if mapped.is_some() {

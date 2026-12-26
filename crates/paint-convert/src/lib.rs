@@ -173,6 +173,7 @@ fn ipc_draw_op_to_draw_op(op: IpcDrawOp) -> DrawOp {
         IpcDrawOp::Transform(i) => DrawOp::Transform(i),
         IpcDrawOp::Filter(i) => DrawOp::Filter(i),
         IpcDrawOp::BlendMode(i) => DrawOp::BlendMode(i),
+        IpcDrawOp::BlendModeEnd => DrawOp::BlendModeEnd,
         IpcDrawOp::Glyph(i) => DrawOp::Glyph(i),
     }
 }

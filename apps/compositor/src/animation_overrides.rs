@@ -187,7 +187,11 @@ impl AlphaFactors {
             // 不做 opacity 烘焙（engine clip.rs `apply_opacity_to_new_primitives`），
             // 镜像同集合保无覆盖帧逐字节等价。
             IpcDrawOp::Image(_) | IpcDrawOp::PathFill(_) | IpcDrawOp::PathStroke(_) => {}
-            IpcDrawOp::Clip(_) | IpcDrawOp::Transform(_) | IpcDrawOp::Filter(_) | IpcDrawOp::BlendMode(_) => {}
+            IpcDrawOp::Clip(_)
+            | IpcDrawOp::Transform(_)
+            | IpcDrawOp::Filter(_)
+            | IpcDrawOp::BlendMode(_)
+            | IpcDrawOp::BlendModeEnd => {}
         }
     }
 

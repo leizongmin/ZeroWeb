@@ -1742,6 +1742,92 @@ fn blend_marker_does_not_swallow_following_sibling_outside_rect() {
     assert_eq!(fb.get_pixel(5, 5), [255, 0, 0, 255]);
 }
 
+/// CSS Compositing-1 §3.1 / §5.2：作用域 BlendMode/BlendModeEnd 将元素子树画到透明离屏层
+/// 后再与隔离父层混合；溢出父盒区域因父层 backdrop 为透明而保留源色（不与页面白底混合）。
+#[test]
+fn scoped_blend_mode_blends_difference_and_isolates_stacking_context() {
+    let mut primitives = RenderPrimitives::new();
+    // 隔离父层（Normal）：[0..10, 0..10] 绘蓝底 #00F
+    primitives.add_fill(Rect::new(0.0, 0.0, 10.0, 10.0), Color::BLUE);
+    // 混合子层（Difference）：[0..20, 0..10] 绘青色 #0FF（右侧 [10..20] 溢出父蓝底）
+    let child_before = primitives.draw_order.len();
+    primitives.add_fill(Rect::new(0.0, 0.0, 20.0, 10.0), Color::rgb(0, 255, 255));
+    primitives.wrap_blend_mode(
+        BlendModePrimitive {
+            rect: Rect::new(0.0, 0.0, 20.0, 10.0),
+            mode: BlendMode::Difference,
+        },
+        child_before,
+    );
+    // 外层隔离组（Normal）包裹整组
+    primitives.wrap_blend_mode(
+        BlendModePrimitive {
+            rect: Rect::new(0.0, 0.0, 20.0, 10.0),
+            mode: BlendMode::Normal,
+        },
+        0,
+    );
+
+    let font_loader = FontLoader::new();
+    let mut glyph_cache = GlyphCache::new(64);
+    let fb = render_full_scene(
+        20,
+        10,
+        1.0,
+        &primitives,
+        &font_loader,
+        &mut glyph_cache,
+        None,
+        &[],
+        &[],
+        &[],
+        &[],
+    );
+    // [0..10]：difference(#00F, #0FF) = #0F0（绿）
+    assert_eq!(fb.get_pixel(5, 5), [0, 255, 0, 255]);
+    // [10..20]：隔离组透明背景 + difference(transparent, #0FF) = #0FF（青，而非与白底混合成红）
+    assert_eq!(fb.get_pixel(15, 5), [0, 255, 255, 255]);
+}
+
+/// CSS Compositing-1 §5.2：半透明源（opacity: 0.5）在透明离屏层保留直通 alpha，再按简单
+/// alpha 合成公式与背景混合（不因透明底黑预乘失真）。
+#[test]
+fn scoped_blend_mode_preserves_semi_transparent_alpha() {
+    let mut primitives = RenderPrimitives::new();
+    primitives.add_fill(Rect::new(0.0, 0.0, 10.0, 10.0), Color::rgb(0, 255, 255));
+    let before = primitives.draw_order.len();
+    primitives.add_fill(Rect::new(0.0, 0.0, 10.0, 10.0), Color::rgba(255, 0, 0, 230));
+    primitives.wrap_blend_mode(
+        BlendModePrimitive {
+            rect: Rect::new(0.0, 0.0, 10.0, 10.0),
+            mode: BlendMode::Multiply,
+        },
+        before,
+    );
+
+    let font_loader = FontLoader::new();
+    let mut glyph_cache = GlyphCache::new(64);
+    let fb = render_full_scene(
+        10,
+        10,
+        1.0,
+        &primitives,
+        &font_loader,
+        &mut glyph_cache,
+        None,
+        &[],
+        &[],
+        &[],
+        &[],
+    );
+    // sa = 230/255 ≈ 0.902, B(aqua, red) = 0, Co = 0.098 * (0, 255, 255) ≈ (0, 25, 25)
+    let px = fb.get_pixel(5, 5);
+    assert_eq!(px[0], 0);
+    assert!((px[1] as i32 - 25).abs() <= 1, "g should be ~25, got {}", px[1]);
+    assert!((px[2] as i32 - 25).abs() <= 1, "b should be ~25, got {}", px[2]);
+    assert_eq!(px[3], 255);
+}
+
 #[test]
 fn full_scene_renders_multiple_primitives() {
     let mut primitives = RenderPrimitives::new();
