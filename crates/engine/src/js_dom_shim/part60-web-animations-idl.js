@@ -793,15 +793,22 @@
               if ((_desiredNeg && _curRate >= 0) || (!_desiredNeg && _curRate <= 0)) {
                 try { e.animation.playbackRate = _fwdRate; } catch (_eFwdRate) {}
               }
+              if (_fwdBeh.indexOf('replay') >= 0 || _fwdBeh.indexOf('repeat') >= 0) {
+                try { e.animation.currentTime = 0; } catch (_eTtrReplayCt) {}
+              }
               e.zwFinishSettled = false;
               e.animation.play();
               _zwCssTrigSyncEnginePlay(e.animation.__zwTrigEl, false);
             }
           } else if (!(e.range && e.range.zwNoTrigger) && String(e.backwardBehavior || '').indexOf('reset') >= 0) {
             try {
-              e.animation.pause();
-              e.animation.currentTime = 0;
-              _zwCssTrigSyncEnginePlay(e.animation.__zwTrigEl, true);
+              if (typeof e.animation._zwTrigReset === 'function') {
+                e.animation._zwTrigReset();
+              } else {
+                e.animation.pause();
+                e.animation.currentTime = 0;
+              }
+              _zwCssTrigSyncEnginePlay(e.animation.__zwTrigEl, true, true);
             } catch (_eTtrRst) {}
           } else if (!(e.range && e.range.zwNoTrigger) && String(e.backwardBehavior || '').indexOf('pause') >= 0) {
             try {
@@ -833,7 +840,9 @@
         }
         if (!e.zwExtPaused && !e.zwFinishSettled && _trigDone) {
           e.zwFinishSettled = true;
+          var _finNegTrig = Number(e.animation.playbackRate) < 0;
           e.animation.finish();
+          if (_finNegTrig) _zwCssTrigSyncEnginePlay(e.animation.__zwTrigEl, true, true);
         }
       } catch (_eTtrFin) {}
     }

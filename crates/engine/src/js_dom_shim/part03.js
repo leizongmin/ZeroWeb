@@ -30428,6 +30428,8 @@
               slot.hold = false;
               slot.pendingPlay = true;
               slot._zwPendingHold = null;
+              slot.phase = 'before';
+              slot.prevIter = 0;
             } else if (slot.hold) {
               // hold 恢复：anchorCt 保持（暂停点/seek 后续播），仅解冻；
               // 注意 paused seek 时 anchorAt 为 null，不能误判为未锚定。
@@ -30473,6 +30475,11 @@
               slot.hold = true;
               slot.pendingPlay = false;
               slot.styleOvr = true;
+              if (_finNeg) {
+                if (slot.phase !== 'before') slot.q.push({ ty: 'animationend', el: 0 });
+                slot.phase = 'before';
+                slot.prevIter = 0;
+              }
               slot.anchorCt = _finNeg ? 0 : tF.totalMs;
               slot.anchorAt = nSf;
               // spec finish()：seek 活跃期末（localTime = delay + activeDuration——
@@ -30508,6 +30515,37 @@
             slot.hold = false;
             slot.internal = true;
             try { Animation.prototype.cancel.call(this); } finally { slot.internal = false; }
+            _zwCssAnimScheduleFlush();
+          };
+          anim._zwTrigReset = function () {
+            slot.api = true;
+            var nRz = (typeof _perfNow === 'function') ? _perfNow() : 0;
+            _zwCssAnimArmPhase(slot, nRz);
+            var tRz = slot.t;
+            var prevPhaseRz = slot.phase;
+            var ctRz = _zwCssAnimCtMs(slot, nRz);
+            slot.finishedX = false;
+            slot.canceled = false;
+            slot.paused = true;
+            slot.hold = true;
+            slot.pendingPlay = false;
+            slot.anchorCt = 0;
+            slot.anchorAt = null;
+            this._currentTime = 0;
+            this._playState = 'paused';
+            if (tRz) {
+              var actDurRz = tRz.durMs * tRz.iterV;
+              var iSRz = Math.max(Math.min(-tRz.delayMs, actDurRz), 0);
+              var iERz = Math.max(Math.min(tRz.totalMs - tRz.delayMs, actDurRz), 0);
+              if (prevPhaseRz === 'after') {
+                slot.q.push({ ty: 'animationstart', el: iSRz / 1000 });
+                slot.q.push({ ty: 'animationend', el: iERz / 1000 });
+              } else if (prevPhaseRz === 'active' || (ctRz > 0 && prevPhaseRz !== 'before' && prevPhaseRz !== 'idle')) {
+                slot.q.push({ ty: 'animationend', el: iERz / 1000 });
+              }
+            }
+            slot.phase = 'before';
+            slot.prevIter = 0;
             _zwCssAnimScheduleFlush();
           };
           // 接管面访问器（实例 defineProperty 影子原型）：currentTime seek（arm +
