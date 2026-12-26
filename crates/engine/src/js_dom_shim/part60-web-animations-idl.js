@@ -1199,6 +1199,21 @@
     if (inl) return inl;
     return _zwCssTrigRuleDecl(el, prop);
   }
+  function _zwCssTrigComputedDecl(el, prop) {
+    try {
+      var sel = el && el.__zwSelector;
+      if (sel && typeof __zw_get_computed_style === 'function') {
+        var v = String(__zw_get_computed_style(String(sel), prop) || '');
+        if (v) return v.trim();
+      }
+      var h = el && el.__zwHandle;
+      if (h && typeof __zw_get_computed_style_by_handle === 'function') {
+        var v2 = String(__zw_get_computed_style_by_handle(String(h), prop) || '');
+        if (v2) return v2.trim();
+      }
+    } catch (_eTrigComp) {}
+    return '';
+  }
   function _zwCssTrigNamesFromText(v) {
     var out = [];
     if (!v) return out;
@@ -1222,6 +1237,20 @@
     return '';
   }
   function _zwCssTrigTimelineDeclFor(el, name) {
+    // Computed style 优先（模板内 <style> 克隆到 body 后 document.styleSheets
+    // 可能不可见，但引擎 gCS 已解析并支持全部 timeline 长手）。
+    var cslName = _zwCssTrigComputedDecl(el, 'scroll-timeline-name');
+    if (cslName && cslName !== 'none' && _zwCssTrigNamesFromText(cslName).indexOf(name) >= 0) {
+      var cslAxis = _zwCssTrigComputedDecl(el, 'scroll-timeline-axis');
+      return { kind: 'scroll', axis: cslAxis && cslAxis !== 'block' ? cslAxis : (cslAxis || 'block') };
+    }
+    var cvtName = _zwCssTrigComputedDecl(el, 'view-timeline-name');
+    if (cvtName && cvtName !== 'none' && _zwCssTrigNamesFromText(cvtName).indexOf(name) >= 0) {
+      var cvtAxis = _zwCssTrigComputedDecl(el, 'view-timeline-axis');
+      var cvtInset = _zwCssTrigComputedDecl(el, 'view-timeline-inset');
+      if (cvtInset === 'auto') cvtInset = '';
+      return { kind: 'view', axis: cvtAxis || 'block', inset: cvtInset || '' };
+    }
     var slName = _zwCssTrigInlineDecl(el, 'scroll-timeline-name');
     var slShort = _zwCssTrigInlineDecl(el, 'scroll-timeline');
     var slNames = [];
@@ -1250,7 +1279,11 @@
       if (!vtAxis) {
         vtAxis = _zwCssTrigAxisFromText(vtShort || _zwCssTrigInlineDecl(el, 'view-timeline')) || _zwCssTrigAxisFromText(vtShort);
       }
-      return { kind: 'view', axis: vtAxis || '' };
+      var vtInset = _zwCssTrigComputedDecl(el, 'view-timeline-inset')
+        || _zwCssTrigInlineDecl(el, 'view-timeline-inset')
+        || _zwCssTrigRuleDecl(el, 'view-timeline-inset');
+      if (vtInset === 'auto') vtInset = '';
+      return { kind: 'view', axis: vtAxis || '', inset: vtInset || '' };
     }
     return null;
   }
@@ -1275,6 +1308,7 @@
         if (!globalThis.ViewTimeline) return null;
         var vopts = { subject: declEl };
         if (style.axis) vopts.axis = style.axis;
+        if (style.inset) vopts.inset = style.inset;
         return new globalThis.ViewTimeline(vopts);
       }
       if (!globalThis.ScrollTimeline) return null;
@@ -1784,4 +1818,5 @@
     } catch (_eCarFn) { return null; }
     return undefined;
   };
+
 })();

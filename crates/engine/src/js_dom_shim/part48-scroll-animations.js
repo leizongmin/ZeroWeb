@@ -66,7 +66,7 @@
       if (u === 'pc') return val * 16;
       throw _typeErr('Relative units are not supported in inset/range');
     }
-    if (/^calc\(/i.test(s) || /[+\-*/]/.test(s)) {
+    if (/^calc\(/i.test(s) || /[+\-*/]/.test(s) || /(?:max|min|clamp)\s*\(/i.test(s)) {
       if (/[a-z]+(?:em|rem|vh|vw|vmin|vmax|ex|ch)/i.test(s) && !/calc\(/i.test(s)) {
         throw _typeErr('Relative units are not supported');
       }
@@ -79,7 +79,8 @@
         var factor = u1 === 'px' ? 1 : u1 === 'in' ? 96 : u1 === 'cm' ? 96 / 2.54 : u1 === 'mm' ? 96 / 25.4 : u1 === 'pt' ? 96 / 72 : u1 === 'pc' ? 16 : 1;
         return '(' + (Number(n1) * factor) + ')';
       });
-      if (!/^[\d\s+\-*/().]+$/.test(expr)) throw _typeErr('Invalid calc expression');
+      expr = expr.replace(/\bmax\s*\(/gi, 'Math.max(').replace(/\bmin\s*\(/gi, 'Math.min(');
+      if (!/^[\d\s+\-*/().,A-Za-z]+$/.test(expr)) throw _typeErr('Invalid calc expression');
       try {
         var fn = new Function('return (' + expr + ');');
         var res = fn();
@@ -116,6 +117,18 @@
     throw _typeErr('Invalid CSS numeric value');
   }
   function _computed(el, prop) {
+    try {
+      var sel = el && el.__zwSelector;
+      var hnd = el && el.__zwHandle;
+      if (sel && typeof __zw_get_computed_style === 'function') {
+        var hv = String(__zw_get_computed_style(String(sel), prop) || '');
+        if (hv) return hv.trim();
+      }
+      if (hnd && typeof __zw_get_computed_style_by_handle === 'function') {
+        var hhv = String(__zw_get_computed_style_by_handle(String(hnd), prop) || '');
+        if (hhv) return hhv.trim();
+      }
+    } catch (_eCh1) {}
     try {
       var cs = globalThis.getComputedStyle(el);
       if (!cs) return '';
@@ -280,6 +293,7 @@
         if (/em|rem|vh|vw|vmin|vmax|ex|ch/i.test(ts)) throw _typeErr('Relative units are not supported');
         var pm = /^(-?(?:\d+\.?\d*|\.\d+))%$/.exec(ts);
         if (pm) return { kind: 'percent', value: Number(pm[1]) };
+        if (/calc\(/i.test(ts) || /(?:max|min|clamp)\s*\(/i.test(ts)) return { kind: 'raw', text: ts };
         var px = _toPxNumber(ts, viewport);
         return { kind: 'px', value: px };
       }
@@ -308,9 +322,16 @@
     if (!spec || spec.kind === 'auto') return fallback;
     if (spec.kind === 'px') return spec.value;
     if (spec.kind === 'percent') return spec.value * viewport / 100;
+    if (spec.kind === 'raw') {
+      try {
+        var rv = _toPxNumber(spec.text, viewport);
+        if (rv != null && isFinite(rv)) return rv;
+      } catch (_eRip) {}
+      return fallback;
+    }
     return 0;
   }
-  function _viewTimelineLayout(tl) {
+  function _viewTimelineLayoutUncached(tl) {
     var subject = tl._zwSubject;
     if (!subject || !_isElement(subject) || !_isConnected(subject)) return null;
     if (_computed(subject, 'display').toLowerCase() === 'none') return null;
@@ -346,6 +367,13 @@
       startOffset: targetPos - viewport + endSide,
       endOffset: targetPos + targetSize - startSide
     };
+  }
+  var _zwViewLayCache = null;
+  function _viewTimelineLayout(tl) {
+    if (_zwViewLayCache && _zwViewLayCache.has(tl)) return _zwViewLayCache.get(tl);
+    var r = _viewTimelineLayoutUncached(tl);
+    if (_zwViewLayCache) _zwViewLayCache.set(tl, r);
+    return r;
   }
   function _setProto(ctor, name, parentProto, parentCtor, length) {
     try { Object.setPrototypeOf(ctor.prototype, parentProto || Object.prototype); } catch (_e1) {}
@@ -2016,7 +2044,9 @@
       _expose('Animation', ScrollAwareAnimation);
     }
   } catch (_eWrap) {}
-  globalThis.__zwScrollKfGeom = { animRange: _animRangeCoords, viewLayout: _viewTimelineLayout, basePx: _rangeBasePx, parseRange: _parseRangeOption };
+  globalThis.__zwScrollKfGeom = { animRange: _animRangeCoords, viewLayout: _viewTimelineLayout, basePx: _rangeBasePx, parseRange: _parseRangeOption,
+    beginViewCache: function () { _zwViewLayCache = (typeof Map === 'function') ? new Map() : null; },
+    endViewCache: function () { _zwViewLayCache = null; } };
   // Expose constructors non-enumerably.
   _expose('ScrollTimeline', ScrollTimeline);
   _expose('ViewTimeline', ViewTimeline);

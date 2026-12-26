@@ -25354,6 +25354,11 @@
       base.sort(function(a, b) { return a < b ? -1 : (a > b ? 1 : 0); });
       return base;
     };
+    try {
+      if (typeof globalThis.__zwDriveScrollCssAnimFor === 'function') {
+        globalThis.__zwDriveScrollCssAnimFor(elt, selK436 || sel, hdl, pseudoElt);
+      }
+    } catch (_eDrvHook) {}
     return new Proxy({}, {
       // DC-2 次批（css-color computed-testcommon 断言链第一步
       // `assert_true(property in getComputedStyle(target))`）：无 has 陷阱时

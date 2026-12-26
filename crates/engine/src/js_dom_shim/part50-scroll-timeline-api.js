@@ -17,6 +17,18 @@
 
   function _isEl(v) { return !!(v && typeof v === 'object' && (v.nodeType === 1 || v.nodeType === 9)); }
   function _cs(el, prop) {
+    try {
+      var sel = el && el.__zwSelector;
+      var hnd = el && el.__zwHandle;
+      if (sel && typeof __zw_get_computed_style === 'function') {
+        var hv = String(__zw_get_computed_style(String(sel), prop) || '');
+        if (hv) return hv.trim();
+      }
+      if (hnd && typeof __zw_get_computed_style_by_handle === 'function') {
+        var hhv = String(__zw_get_computed_style_by_handle(String(hnd), prop) || '');
+        if (hhv) return hhv.trim();
+      }
+    } catch (_eCs0) {}
     try { return String(globalThis.getComputedStyle(el).getPropertyValue(prop) || ''); } catch (_eCs) { return ''; }
   }
   function _pxProp(el, prop) {
@@ -297,6 +309,41 @@
       return cls.length > 0;
     } catch (_eM2) { return false; }
   }
+  function _padFromStyleElementText(scroller, logical, side, props, viewport) {
+    var val = null;
+    try {
+      var styles = (globalThis.document && globalThis.document.querySelectorAll)
+        ? globalThis.document.querySelectorAll('style') : [];
+      for (var si = 0; si < styles.length; si++) {
+        var txt = String((styles[si] && styles[si].textContent) || '').replace(/\/\*[\s\S]*?\*\//g, '');
+        if (!/scroll-padding/.test(txt)) continue;
+        var re = /([^{}]+)\{([^{}]*)\}/g;
+        var m;
+        while ((m = re.exec(txt))) {
+          var sels = String(m[1] || '').split(',');
+          var hit = false;
+          for (var s = 0; s < sels.length; s++) {
+            var sel = sels[s].trim();
+            if (!sel || sel.charAt(0) === '@') continue;
+            if (_ruleMatchesEl(scroller, sel)) { hit = true; break; }
+          }
+          if (!hit) continue;
+          var decls = String(m[2] || '').split(';');
+          for (var di = 0; di < decls.length; di++) {
+            var ci = decls[di].indexOf(':');
+            if (ci <= 0) continue;
+            var prop = decls[di].slice(0, ci).trim().toLowerCase();
+            var raw = decls[di].slice(ci + 1).trim();
+            if (!raw || raw === 'auto') continue;
+            if (prop === 'scroll-padding-' + logical) val = _padTokenFromText(raw, side, viewport);
+            else if (prop === 'scroll-padding-' + logical + '-' + side) val = _padPx(raw, viewport);
+            else if (prop === props[0] || prop === props[1]) val = _padPx(raw, viewport);
+          }
+        }
+      }
+    } catch (_ePadStyle) {}
+    return val;
+  }
   function _computeAutoPad(scroller, side, physical, viewport) {
     var wm = _writingMode(scroller);
     var vertical = wm.indexOf('vertical') === 0 || wm.indexOf('sideways') === 0;
@@ -341,6 +388,7 @@
         }
       } catch (_eRules) {}
     }
+    if (val == null) val = _padFromStyleElementText(scroller, logical, side, props, viewport);
     return val == null ? 0 : val;
   }
   globalThis.__zwScrollAutoPad = function (scroller, side, physical, viewport) {
