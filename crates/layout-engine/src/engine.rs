@@ -2906,6 +2906,11 @@ impl LayoutEngine {
             },
         );
 
+        // 刀 9n parity：grid resolved tracks/gap geometry 收集（同全量路径刀 A'/R-k500
+        // ——taffy 树中间态未改动，detailed info 同源可收集）。
+        let grid_resolved_tracks = collect_grid_resolved_tracks(&cached.taffy, &cached.taffy_to_dom);
+        let grid_gap_geometry = collect_grid_gap_geometry(&cached.taffy, &cached.taffy_to_dom);
+
         // 提取布局结果
         let mut root_box = Self::extract_layout(
             &cached.taffy,
@@ -2965,10 +2970,35 @@ impl LayoutEngine {
 
         let layout_ms = use_start.elapsed().as_secs_f64() * 1000.0;
 
+        // 刀 9n parity：R5061 AR 终值钳镜像（全量路径序：clamp_ar → inline_wrapper
+        // → bfc → replaced_zero → quirks——增量臂此前全部缺位，R5061/R5399/k227/
+        // R4443 四面在增量结果上无效应）。
+        // R5061：definite-width plain block + ar 传递高 max-height 终值钳（须在全部
+        // auto 块高改写 pass 之后；fieldset 除外——form 域内容高语义；kill-switch 同
+        // ZW_AR_TRANSFER）。
+        crate::aspect_ratio_transfer::clamp_ar_definite_width_max_height(&mut root_box, doc, styles);
+
         // R5300：R2156 虚拟 inline 包装合成盒终末回填——须在全部盒几何/行位同步
         // pass 之后（中途插入会破坏按「原子盒为容器直子」约定的同步钩子，
         // R4234/R4941），见 engine/inline_wrapper_box.rs 模块文档。
         inline_wrapper_box::synthesize_inline_wrapper_boxes_final(&mut root_box, doc, styles);
+
+        // 刀 9n parity：R5399 BFC root auto 高终末 float 包含补扩镜像。
+        postprocess::bfc_float_containment_late(&mut root_box);
+
+        // 刀 9n parity：k227 替换元素零 preferred/cap 槽终值窄臂镜像（inline atomic
+        // replaced 几何由 inline finalization 回填，主 walk 被绕过；终末 pass）。
+        let mut intrinsic_for_r695 = img_intrinsic_sizes.clone();
+        let gathered_html_attr: HashMap<zero_dom::NodeId, (f32, f32)> =
+            Self::gather_replaced_html_attr_intrinsic(doc, &root_box);
+        for (nid, size) in gathered_html_attr {
+            intrinsic_for_r695.entry(nid).or_insert(size);
+        }
+        crate::aspect_ratio_transfer::resolve_replaced_zero_constraints(&mut root_box, styles, &intrinsic_for_r695);
+
+        // 刀 9n parity：R4443（CSS 2.1 §10.6.7）quirks html/body auto 高 fills ICB
+        // 镜像（standards mode no-op——bilibili standards，零成本护栏）。
+        crate::quirks_body_fill::apply_quirks_body_fill(&mut root_box, doc, styles, self.viewport_height);
 
         let result = LayoutResult {
             root: std::sync::Arc::new(root_box),
@@ -2978,9 +3008,10 @@ impl LayoutEngine {
             paint_skip_node_ids: HashSet::new(),
             // 增量路径不重跑 mixed walk，2¹⁹ viv 叶标记集恒空（同 paint_skip 口径）。
             viv_leaf_ifc_unconstrained_node_ids: HashSet::new(),
-            // 刀 A' 表仅全量 compute 刷新（消费面＝gCS 静态桥重建臂恒走全量路径）。
-            grid_resolved_tracks: HashMap::new(),
-            grid_gap_geometry: HashMap::new(),
+            // 刀 9n parity：grid 表同全量路径收集（此前恒空——gCS grid echo 走
+            // 静态重建臂；now 同源增量收集）。
+            grid_resolved_tracks,
+            grid_gap_geometry,
         };
 
         (
