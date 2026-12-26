@@ -3831,7 +3831,7 @@
           ? __zw_has_attr_lw(cur, 'popovertarget')
           : (typeof __zw_has_attr === 'function' ? __zw_has_attr(cur, 'popovertarget') : '0');
         if (has === '1' || _popoverTargetEl[curKey]) { trigger = cur; break; }
-        try { cur = __zw_parent(cur); } catch (_e) { cur = ''; }
+        try { cur = typeof __zw_parent_site === 'function' ? __zw_parent_site('popover', cur) : __zw_parent(cur); } catch (_e) { cur = ''; }
         if (!cur) break;
       }
     }
@@ -4150,7 +4150,7 @@
           ? __zw_has_attr_lw(cur, 'commandfor')
           : (typeof __zw_has_attr === 'function' ? __zw_has_attr(cur, 'commandfor') : '0');
         if (has === '1') { triggerSel = cur; break; }
-        try { cur = __zw_parent(cur); } catch (_e) { cur = ''; }
+        try { cur = typeof __zw_parent_site === 'function' ? __zw_parent_site('command', cur) : __zw_parent(cur); } catch (_e) { cur = ''; }
         if (!cur) break;
       }
     } else if (handle && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
@@ -5019,7 +5019,7 @@
       if (_cvPvGate) {
         try { if (_zwPvHiddenByState(cur)) return false; } catch (_eK497cv) {}
       }
-      try { cur = __zw_parent(cur); } catch (_e) { cur = ''; }
+      try { cur = typeof __zw_parent_site === 'function' ? __zw_parent_site('visibility', cur) : __zw_parent(cur); } catch (_e) { cur = ''; }
       if (!cur) break;
     }
     return true;
