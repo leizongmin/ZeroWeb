@@ -575,7 +575,7 @@
         if (_axisInverted(src, axis)) off0 = -off0;
         return _pct((off0 / range0) * 100);
       }
-      if (!/^(cover|contain|entry|exit|entry-crossing|exit-crossing)$/.test(rn)) return null;
+      if (!/^(cover|contain|entry-crossing|exit-crossing|entry|exit)$/.test(rn)) return null;
       var G = globalThis.__zwScrollKfGeom;
       var lay = null;
       try { lay = G && G.viewLayout ? G.viewLayout(this) : null; } catch (_eLay) {}

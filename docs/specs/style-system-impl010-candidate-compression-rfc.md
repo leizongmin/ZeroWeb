@@ -222,3 +222,57 @@ env 组合实测（4299/1867 窗）：`apply_collect_none` ×1 与 `collect_none
 **传递闭包要求（实装前必过）**：build_subtree 调用的全部 helper fn（`br_parent_has_following_inflow_sibling`、`is_flex_grid_item`、`in_content_sized_subtree`、`apply_replaced_element_sizing` 等）的上下文读取需逐一映射进键分量——传递闭包展开 = **多日审计**（2467 行 + helper 闭包，零容忍域）。此审计未完成前 memo 不可启用（默认关 + L-c 逐位对账验证后方可开）。
 
 **战役 2 状态修正**：管线 memo 化从「实装路径无剩余未知项」修正为「**键规范 v2 已定稿，传递闭包审计（多日）为实装前置**」——与 L-b 结构增量、L-c 对账并列的实施前置项。工期判定不变（多日专项）。
+
+## 管线 memo 传递闭包审计完成（2026-12-26，42 helper 全量映射）
+
+**审计方法**：build_subtree 递归闭包（含 shadow children 递归回 build_subtree）的 fn 调用名全量收集（82 去重）→ 本文件 helper fn 42 个逐一映射函数体的上下文读取类别（14 类正则）+ 一阶传递展开（helper→helper 递归调用图）。
+
+**定谳：键规范 v2 经传递闭包验证完备**——42 helper 的全部上下文读取均可映射进键分量：
+
+- 子树哈希：doc 树遍历（44+68 处 R109/匿名盒面）、元素名、文本、display、styles（自身+后代 ComputedStyle）——递归子树哈希结构覆盖 ✓
+- 父 children-seq 指纹：兄弟读取面（inflow_sibling 等）✓
+- 父 ctx fp：父 display/writing-mode 直读 ✓
+- **css_epoch/img_fp/env_fp/viewport：✓ 已在 v2 键**
+- **新增发现**：**env_fp 需聚合 15 个 env 开关 fn**（vm_pct_inline_base/vm_margin_inside/select_options_suppress/implicit_cell_margin_suppress/table_row_text_anon/body_overflow_visible/grid_last_baseline/webkit_box_align_self/inline_cb_pct_width 等）——实现 = env_fp 聚合哈希 fn（FNV 遍历各开关返回值，~30 行）✓ 有界
+- sensitivity（_hv_sensitivity）：engine 侧独立管线（match sensitivity 面不在 build_subtree 闭包内）n/a
+
+**实装排期定稿（无剩余未知项）**：①env_fp 聚合哈希 fn（~30 行）②递归子树哈希（~60 行）③持久化槽 + 入口分派 + build_subtree memo 查/插（主体）④L-c 逐位对账（layout_probe 扩展）。①②为有界可并行件，③为多日主体，④为验收基建。全部判据与设计已入档，实施可开工。
+
+## 增量布局 L-a 实装蓝图（2026-12-26，集成点精确化）
+
+**侦察确认**：build_subtree（tree.rs:3952-6418，2467 行）的逐节点管线在 converter（4007）后有大量活上下文后处理（flex-basis content 4019-4039、writing-mode pct_base 4048-4054、margin inside 4068-4075、table 上下文 4077+、replaced sizing 999/4591……），逐块读 doc.parent/styles.get(父)/grid areas/env。管线提取（幂等 fn 化）= 实装核心难点，确认多日规模。
+
+**实装蓝图（四个增量，每增量独立可验收）**：
+
+**增量 ①：持久化槽 + 覆盖检查**（~150 行，零行为变更）：
+- layout-engine engine.rs thread_local `PERSISTED_TREE_CTX: Option<PersistedTreeCtx>`——PersistedTreeCtx = {dom_fp, html_fp, viewport, taffy_tree: TaffyTree<NodeId>, root_id, taffy_to_dom, dom_to_taffy, r109: R109Wiring, grid_areas: HashMap<NodeId, GridAreaMap>, shadow: HashMap<NodeId, taffy::Style>, root_cb_wm}
+- compute_with_img_intrinsic 入口：dom_fp = fingerprint_dom(doc).0 → 与持久化 dom_fp 一致 → 增量路径；否则全量重建 → 重建后写入持久化槽
+- 验收：全量 lib 基线 + 真页（行为零变更——增量路径先只做覆盖检查，miss 即全量）
+
+**增量 ②：style-diff 增量路径**（~200 行）：
+- 覆盖通过（doc 元素全集 ⊆ dom_to_taffy 且计数一致 = 结构未变）→ 逐节点管线重跑（管线 fn = 增量①提取的幂等管线）→ 与 shadow[dom_id] 比较 → 差异者 taffy_tree.set_style(dom_to_taffy[dom_id], new)（taffy 内部脏标记）→ 跳过 build_layout_tree_with_r109 → 直接进 compute passes（现有 ②③ 步骤原样在复用树上运行）→ extract
+- 结构变更面（元素增删/管线上下文无法满足）→ 全量回退（替换持久化）
+- 验收：layout_probe eq_rate（同 dom_fp 代际 eq_rate=1.0 形态复用 L-a 判定）+ ZW_RECT_TIMING viewrect_compute 下降 + 真页多窗
+
+**增量 ③：管线提取（多日核心）**：
+- build_subtree 4007 起的逐节点后处理管线提取为幂等 fn：`fn run_node_style_pipeline(computed, doc, styles, dom_id, parent_grid_areas, parent_wm, viewport_w, viewport_h, img_ctx) -> taffy::Style`——读 doc.parent/styles.get(父)/env 开关（活上下文在增量路径同源可得 ✓）
+- build_subtree 递归改为调用该 fn（行为零变更验证）→ 增量②直接复用 ✓
+- 验收：全量 lib 零漂移 + 真页 elements 快照逐位一致
+
+**增量 ④：L-c 逐位对账**：layout_probe 扩展——同 dom_fp 代际对，增量 extract 与全量 extract 的 LayoutResult 快照逐位比较（eq 逐节点）——零容忍门禁
+
+**排期**：①②④ = 首会话（有界，~400 行）；③ = 后续会话核心（tree.rs 2466 行管线提取）。①②④ 先落地后，③ 的管线 fn 化改造有 ①② 的增量路径作为差分验证基座（L-c 对账逐位兜底）。
+
+## L-a 实装前置缺口定谳（2026-12-26 深夜）：廉价样式指纹为架构前置
+
+**实装尝试与回滚**：L-a 首层实装尝试（引擎实例 thread_local 复用 + style-diff）经分析后回滚——style-diff 需要逐节点比较级联产物（taffy::Style）以避免 set_style 全量脏化，而 taffy::Style 无 PartialEq（百字段结构体，逐字段比较实现 + Debug 格式哈希 ~10-40ms/代 ≥ 全量重建收益 → **净负**）。定向字段哈希需枚举 converter 全部输入字段（零容忍域漏字段 = 静默错布局）——**廉价样式指纹（per-node ComputedStyle 指纹 ~1µs/节点）为 L-a 的架构前置**。
+
+**前置方案**：①ComputedStyle derive Hash（结构体百字段 derive 全量 Hash，级联产出时缓存哈希值——零容忍 ✓ 廉价 ✓）；②级联产出侧缓存 per-node 指纹（inc cascade 已有 changed set——指纹仅在变更节点重算）。①② 后 L-a style-diff 的比较成本 → ~µs/节点 ✓ 净正。
+
+**战役优先级重排（侦察定稿后）**：
+
+1. **mutation 目标级身份映射**（增量级联战役先行项）：记录切片 mutation 选择器在视图 doc 的同址寻址（基线 parse 确定性解析对齐，同 L-a 侦察确认的 NodeId 分配确定性）——apply selmiss ~1 次/窗 ≈ 70-130ms/次全量回转。**有界**：基线 parse 同址寻址 + Element 校验模式已由刀 9e 验证（非零容忍漏键——转错目标 = 明显视觉异常，真页即捕）。**预估 1-2 天**。
+2. **增量布局 L-a**（前置 = 廉价样式指纹）：①② 后 L-a style-diff 可实装。**预估 1-2 周**。
+3. **管线 memo 化**（传递闭包审计 v2 前置 = helper 传递闭包展开）：多日。
+
+**下轮开局**：mutation 目标级身份映射（战役 1 先行项，1-2 天有界）——collect 8 个 selmiss 位点的基线 parse 同址寻址回退（刀 9e 的 selmiss_droppable 位点转换模式直接复用）。
