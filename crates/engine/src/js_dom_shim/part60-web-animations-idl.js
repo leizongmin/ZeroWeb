@@ -750,6 +750,7 @@
     for (var i = 0; i < entries.length; i++) {
       var e = entries[i];
       if (!e || !e.animation || typeof e.animation.play !== 'function') continue;
+      _zwTtrMaybeCancelUnslotted(e.animation);
       if (e.animation.playState === 'idle') {
         entries.splice(i, 1);
         i--;
@@ -886,6 +887,50 @@
     if (pos >= 0) _zwTtrActive.splice(pos, 1);
     trigger._zwTlScheduled = false;
   }
+  function _zwTtrIsUnslotted(el) {
+    try {
+      var host = el && el.parentNode;
+      if (!host || !host.shadowRoot) return false;
+      var slotName = '';
+      try { slotName = el.getAttribute ? String(el.getAttribute('slot') || '') : String(el.slot || ''); } catch (_eUnslSn) {}
+      var root = host.shadowRoot;
+      var slots = [];
+      try {
+        if (root && typeof root.querySelectorAll === 'function') {
+          var arr = root.querySelectorAll('slot');
+          for (var i = 0; i < arr.length; i++) slots.push(arr[i]);
+        }
+      } catch (_eUnslQ) {}
+      if (!slots.length) {
+        var stack = [root];
+        var guard = 0;
+        while (stack.length && guard++ < 512) {
+          var node = stack.pop();
+          if (!node || node.nodeType !== 1) continue;
+          if (String(node.tagName || '').toLowerCase() === 'slot') slots.push(node);
+          var ch = null;
+          try { ch = node.firstElementChild; } catch (_eUnslC) { ch = null; }
+          while (ch) { stack.push(ch); try { ch = ch.nextElementSibling; } catch (_eUnslN) { ch = null; } }
+        }
+      }
+      for (var si = 0; si < slots.length; si++) {
+        var nm = '';
+        try { nm = slots[si].getAttribute ? String(slots[si].getAttribute('name') || '') : String(slots[si].name || ''); } catch (_eUnslNm) {}
+        if (nm === slotName) return false;
+      }
+      return true;
+    } catch (_eUnslAll) { return false; }
+  }
+  function _zwTtrMaybeCancelUnslotted(anim) {
+    try {
+      if (!anim || !anim._zwTlSec) return false;
+      var eff = anim.effect || anim._effect;
+      var tgt = eff && eff._timing ? eff._timing.target : null;
+      if (!tgt || !_zwTtrIsUnslotted(tgt)) return false;
+      if (anim.playState !== 'idle') anim.cancel();
+      return true;
+    } catch (_eCancelUnsl) { return false; }
+  }
   function _ttrSchedule(trigger) {
     if (trigger._zwTlScheduled) return;
     trigger._zwTlScheduled = true;
@@ -926,7 +971,14 @@
   _defMethod(TTlProto, 'getAnimations', 0, function () {
     if (!_hasOwn(this, '_zwTlRanges')) throw _typeErr();
     var list = this._zwTlAnims || [];
-    return list.filter(function (a) { return a && a.playState !== 'idle'; });
+    var out = [];
+    for (var i = 0; i < list.length; i++) {
+      var a = list[i];
+      if (!a) continue;
+      _zwTtrMaybeCancelUnslotted(a);
+      if (a.playState !== 'idle') out.push(a);
+    }
+    return out;
   });
 
   // ===== CSS animation-trigger / timeline-trigger runtime bridge =====
