@@ -28585,7 +28585,9 @@
   // 页面 #11,12 open/closed 双证）。
   function _zwOffsetParentSelFlat(sel, handle, st) {
     var guard = 0;
-    var isFixed = _zwOffsetGcs(sel, handle, 'position') === 'fixed';
+    var selfPos = _zwOffsetGcs(sel, handle, 'position');
+    var isFixed = selfPos === 'fixed';
+    var isStatic = !selfPos || selfPos === 'static';
     var sawFixedShadow = false;
     var sawEstablisher = false;
     var i;
@@ -28622,7 +28624,9 @@
           if (pos && pos !== 'static') cand = true;
         }
         if (!cand && _zwOffsetCbEstablisher(curSel, curHandle)) cand = true;
-        if (!cand && (pTag === 'TD' || pTag === 'TH' || pTag === 'TABLE')) cand = true;
+        // CSSOM View §6 offsetParent (https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetparent):
+        // td/th/table 仅在元素自身 position 为 static 时充当 offsetParent。
+        if (!cand && isStatic && (pTag === 'TD' || pTag === 'TH' || pTag === 'TABLE')) cand = true;
         if (cand) { hitWrap = (curSel ? _wrapSelector(curSel) : _wrapHandle(curHandle)); break; }
       }
       var par = (typeof _parentNodeFor === 'function') ? _parentNodeFor(curSel, curHandle, true) : null;
@@ -28712,7 +28716,9 @@
     var curSel = sel || null;
     var curHandle = handle || null;
     var guard = 0;
-    var isFixed = _zwOffsetGcs(curSel, curHandle, 'position') === 'fixed';
+    var selfPos = _zwOffsetGcs(curSel, curHandle, 'position');
+    var isFixed = selfPos === 'fixed';
+    var isStatic = !selfPos || selfPos === 'static';
     while ((curSel || curHandle) && guard++ < 64) {
       // 刀k512b-r2：游标为影根句柄 → 换宿主身份续链（同 _zwOffsetParentSelFlat
       // 循环头注——旧 walk 同断链形：cur=影根时 _parentNodeFor 恒 null，
@@ -28799,7 +28805,9 @@
         if (pos && pos !== 'static') return par;
       }
       if (_zwOffsetCbEstablisher(pSel, pHandle)) return par;
-      if (pTag === 'TD' || pTag === 'TH' || pTag === 'TABLE') return par;
+      // CSSOM View §6 offsetParent (https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetparent):
+      // td/th/table 仅在元素自身 position 为 static 时充当 offsetParent。
+      if (isStatic && (pTag === 'TD' || pTag === 'TH' || pTag === 'TABLE')) return par;
       curSel = pSel;
       curHandle = pHandle;
     }

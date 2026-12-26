@@ -1838,6 +1838,15 @@ pub fn register_dom_callbacks(
         }),
     );
 
+    // CSS Position 3 §3.3：同步 JS 侧滚动偏移至宿主，供 sticky 元素 offsetTop/offsetLeft/gBCR 使用。
+    sandbox.register_callback(
+        "__zw_set_scroll_offsets",
+        Box::new(|args: &[String]| -> String {
+            crate::js_dom_bridge::set_runner_scroll_offsets(args.first().map(String::as_str).unwrap_or(""));
+            "1".into()
+        }),
+    );
+
     // 刀k215：popover showing selector 集合同步（runner 面 gCS 通道）——shim
     // showPopover()/hidePopover()/reset 同步点全量推送 `_zwPopShowingAllSels()` 现值；
     // gCS 代际槽 compute 前消费（apply_runner_popover_showing_state，

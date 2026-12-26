@@ -437,6 +437,14 @@ thread_local! {
         const { RefCell::new(None) };
 }
 
+/// 滚动偏移变更时失效当前线程的 pending rect 布局缓存，使 `position: sticky` 几何读回最新位置。
+#[cfg(feature = "script-runtime")]
+pub(crate) fn invalidate_rect_layout_cache() {
+    RECT_LAYOUT_CACHE.with(|slot| {
+        *slot.borrow_mut() = None;
+    });
+}
+
 /// 缺陷1（M3）修复入口：gBCR 反映 pending 样式写。
 ///
 /// CSSOM View `getBoundingClientRect` 须先 run the update style and layout steps——即返回前
@@ -567,10 +575,21 @@ pub fn make_effective_dom_rect_handler(
                 |doc, styles| {
                     // f 体纯计算（无 JS/宿主回流）——满足代际缓存「f 不得重入」契约。
                     let mut engine = zero_layout_engine::LayoutEngine::new(vw, vh);
-                    let layout = {
+                    let mut layout = {
                         let _t = RTimer::start("compute");
                         engine.compute(doc, styles)
                     };
+                    // CSS Position 3 §3.3 (https://www.w3.org/TR/css-position-3/#sticky-pos):
+                    // 让 offsetTop/offsetLeft/getBoundingClientRect 反映当前滚动下的粘性定位偏移。
+                    if crate::paint::painter::sticky::has_sticky_box(&layout.root) {
+                        crate::js_dom_bridge::apply_sticky_offsets_with_runner_scroll(
+                            doc,
+                            styles,
+                            std::sync::Arc::make_mut(&mut layout.root),
+                            vw,
+                            vh,
+                        );
+                    }
                     // 阶段 3（布局读路径）：单节点 rect 提取替代 O(doc) 全量填表——
                     // hydration 写读抖动下单槽缓存摊销率≈0（实测 miss 摊销 <1%），
                     // 每 miss 只取查询节点 rect。svg 形状子元素布局盒为退化体（视觉

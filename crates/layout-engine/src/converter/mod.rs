@@ -345,9 +345,10 @@ pub fn computed_style_to_taffy(
             }
         },
         position: convert_position(&style.position),
-        inset: if is_static {
-            // static 定位：inset 全 Auto，taffy（Relative + Auto inset）不偏移，
-            // 与 static 正常流语义一致（R689）。
+        inset: if is_static || matches!(style.position, PositionValue::Sticky) {
+            // static 与 sticky 定位（CSS Position 3 §3.3, https://www.w3.org/TR/css-position-3/#sticky-pos）：
+            // 布局期 inset 全 Auto，保持正常流静态位置；sticky 的滚动视口钳制偏移在 paint 期
+            // 由 `painter::sticky::apply_sticky_offsets` 按最近滚动容器计算，不在布局期按 relative 预偏移。
             taffy::geometry::Rect {
                 left: taffy::style::LengthPercentageAuto::auto(),
                 right: taffy::style::LengthPercentageAuto::auto(),

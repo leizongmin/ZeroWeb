@@ -347,6 +347,76 @@ thread_local! {
 // 单线程执行序保证）。`None` = 非 runner 环境（真渲染路径）→ 注入零干扰。
 thread_local! {
     static RUNNER_MODAL_SELECTORS: RefCell<TlsMemo<Arc<Vec<String>>>> = const { RefCell::new(std::mem::ManuallyDrop::new(None)) };
+    /// JS 侧 `_scrollOffsets` / `_winScroll` 的同步镜像（`__zw_set_scroll_offsets` 推送），
+    /// 供 `offsetTop`/`offsetLeft`/`getBoundingClientRect` 对 `position: sticky` 元素
+    /// 按当前滚动位置求值。无 sticky 盒的页面零查询成本。
+    static RUNNER_SCROLL_OFFSETS: RefCell<Vec<(String, f32, f32)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// `__zw_set_scroll_offsets` 宿主回调：接收 `__zw_dump_scroll_offsets()` 的 JSON 数组
+///（空串 = 导航重置清空），变更时失效 rect 布局缓存以使 sticky 几何读回最新滚动位置。
+pub fn set_runner_scroll_offsets(raw_json: &str) {
+    let parsed: Vec<(String, f32, f32)> = if raw_json.trim().is_empty() {
+        Vec::new()
+    } else {
+        serde_json::from_str::<Vec<serde_json::Value>>(raw_json)
+            .ok()
+            .map(|items| {
+                items
+                    .into_iter()
+                    .filter_map(|v| {
+                        let sel = v.get("selector")?.as_str()?.to_string();
+                        let left = v.get("scroll_left").and_then(|x| x.as_f64()).unwrap_or(0.0) as f32;
+                        let top = v.get("scroll_top").and_then(|x| x.as_f64()).unwrap_or(0.0) as f32;
+                        if left.is_finite() && top.is_finite() && (left != 0.0 || top != 0.0) {
+                            Some((sel, left, top))
+                        } else {
+                            None
+                        }
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let changed = RUNNER_SCROLL_OFFSETS.with(|slot| {
+        let mut cur = slot.borrow_mut();
+        if *cur == parsed {
+            false
+        } else {
+            *cur = parsed;
+            true
+        }
+    });
+    if changed {
+        HANDLE_RECT_CACHE.with(|cell| **cell.borrow_mut() = None);
+        GEN_RECT_CACHE.with(|cell| **cell.borrow_mut() = None);
+        #[cfg(feature = "script-runtime")]
+        crate::rect_bridge::invalidate_rect_layout_cache();
+    }
+}
+
+/// CSS Position 3 §3.3 (https://www.w3.org/TR/css-position-3/#sticky-pos):
+/// 在布局树上按当前 JS 同步滚动偏移应用 `position: sticky` 偏移，使 `offsetTop`/
+/// `offsetLeft`/`getBoundingClientRect` 与渲染帧一致；无 sticky 盒时 O(N) 早退零分配。
+pub(crate) fn apply_sticky_offsets_with_runner_scroll(
+    doc: &Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    root: &mut zero_layout_engine::LayoutBox,
+    vw: f32,
+    vh: f32,
+) {
+    if !crate::paint::painter::sticky::has_sticky_box(root) {
+        return;
+    }
+    let mut scroll_map: HashMap<NodeId, (f32, f32)> = HashMap::new();
+    RUNNER_SCROLL_OFFSETS.with(|slot| {
+        for (sel, left, top) in slot.borrow().iter() {
+            if let Some(id) = super::find_by_selector(doc, sel) {
+                scroll_map.insert(id, (*left, *top));
+            }
+        }
+    });
+    crate::paint::painter::sticky::apply_sticky_offsets(root, styles, &scroll_map, None, None, vw, vh);
 }
 
 /// `__zw_set_modal_state` 宿主回调（shim showModal/close/reset 同步点调用）：
@@ -3993,7 +4063,17 @@ fn compute_bridge_layout(
     let snap = crate::pipeline::active_img_resource_snapshot();
     let (sizes, ratios, no_ratio) = crate::pipeline::build_img_intrinsic_tables(doc, &snap);
     let mut engine = zero_layout_engine::LayoutEngine::new(viewport.0, viewport.1);
-    engine.compute_with_img_intrinsic(doc, styles, sizes, ratios, no_ratio)
+    let mut layout = engine.compute_with_img_intrinsic(doc, styles, sizes, ratios, no_ratio);
+    if crate::paint::painter::sticky::has_sticky_box(&layout.root) {
+        apply_sticky_offsets_with_runner_scroll(
+            doc,
+            styles,
+            std::sync::Arc::make_mut(&mut layout.root),
+            viewport.0,
+            viewport.1,
+        );
+    }
+    layout
 }
 
 /// k303 width 塌 0 让位（eval 内联前置）电池指纹（bin 字节锚——`#[used]`
@@ -7068,7 +7148,16 @@ pub(crate) fn with_pending_view_rects_for_handle<T>(
             });
             if !fresh {
                 let mut engine = zero_layout_engine::LayoutEngine::new(vw, vh);
-                let layout = engine.compute(doc, styles);
+                let mut layout = engine.compute(doc, styles);
+                if crate::paint::painter::sticky::has_sticky_box(&layout.root) {
+                    apply_sticky_offsets_with_runner_scroll(
+                        doc,
+                        styles,
+                        std::sync::Arc::make_mut(&mut layout.root),
+                        vw,
+                        vh,
+                    );
+                }
                 let store = crate::rect_bridge::new_layout_rect_snapshot();
                 crate::hit_test::fill_layout_rect_snapshot_from_root(doc, &layout.root, &store);
                 let map = store.lock().ok()?.clone();

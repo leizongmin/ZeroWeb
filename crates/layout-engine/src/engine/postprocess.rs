@@ -5726,7 +5726,7 @@ pub(super) fn compensate_block_relpos_flow_inflation(root: &mut LayoutBox, style
                 let Some(style) = c.node_id.and_then(|id| styles.get(&id)) else {
                     continue;
                 };
-                if !c.is_relative || c.is_absolute || c.is_fixed || !c.is_block_level {
+                if !c.is_relative || c.is_sticky || c.is_absolute || c.is_fixed || !c.is_block_level {
                     continue;
                 }
                 let dy = match &style.top {
@@ -5889,6 +5889,7 @@ pub(super) fn apply_block_relative_percent_insets(
         // ★ R1044：移除 is_block_level 门控——inline relative（如 R109-split span）的 top/bottom %
         // 同样被 taffy 丢弃，须一并补（position-relative-001：inline span top:100% 未应用）。
         if b.is_relative
+            && !b.is_sticky
             && !b.is_absolute
             && !b.is_fixed
             && let Some(style) = style
