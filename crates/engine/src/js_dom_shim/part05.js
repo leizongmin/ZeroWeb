@@ -12254,8 +12254,23 @@
       _zwK175Recv(this);
       if (!event || !event.type) throw new TypeError('Invalid event');
       var previousEvent = globalThis.event;
-      _zwEvSetM(event, 'target', win);
-      _zwEvSetM(event, 'currentTarget', win);
+      // 刀k565：target/currentTarget 定 **WindowProxy 壳**（spec contentWindow/frames/
+      // parent 皆返 WindowProxy；页面脚本唯壳可达、本体仅引擎闭包可见——error report
+      // 臂按 callback realm 印记（win 本体）定向派发后，Event-dispatch-throwing-
+      // multiple-globals 断言 `errorEvent.target === contentWindow`（壳）恒不等：
+      // 探针实证 w.self===w/w.window===w/w.frames===w 三判 true 且 !== 本体，本体
+      // 与壳共享 doc/location。活体解析与 _zwIframeProxy43 get trap 同构
+      //（__zwFrameKey439 → _iframeDocCache → shell43），键孤/壳缺席回落 win 本体
+      // （引擎内直调面零漂移）。
+      // https://html.spec.whatwg.org/multipage/nav-history-apis.html#windowproxy
+      var _k565T = win;
+      try {
+        var _k565Key = win.__zwFrameKey439;
+        var _k565E = _k565Key && _iframeDocCache[String(_k565Key)];
+        if (_k565E && _k565E.shell43) _k565T = _k565E.shell43;
+      } catch (_eK565t) {}
+      _zwEvSetM(event, 'target', _k565T);
+      _zwEvSetM(event, 'currentTarget', _k565T);
       // R372（js-dom M4）：**不覆盖外层 in-flight**——嵌套上报（listener 异常的 report
       // 在一级 dispatch 的 per-realm 窗口内）时主槽保持外层 in-flight（WPT
       // event-global-is-still-set-when-reporting-exception-onerror 的 d 断言
