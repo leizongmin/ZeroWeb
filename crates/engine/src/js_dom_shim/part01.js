@@ -8533,6 +8533,27 @@
         '/* s339 iframe module window-scope bridge (+s340 credentials slot) */\n' +
         '(function () {\n' +
         '  var _zwPT = promise_test, _zwT = test, _zwAT = async_test;\n' +
+        // 刀fa-nested（wptfyi-network frame-ancestors-nested 21 页 spinner 簇，
+        // 2026-12-26）：帧自载 harness 时注册委托换帧自有注册表。合并体段 1 的
+        // raw testharness.js IIFE 收 `self` 形参（R206 帧面）＝帧 win——其
+        // expose 把 test/async_test/promise_test 落帧 win 自有槽（帧本地注册表，
+        // 上游 per-realm 隔离语义）；本桥此前无条件捕获**全局**注册函数，把帧页
+        // 自建 async_test 错落顶页被轮询注册表，且 corpus 帧 loader（iframeLoaded
+        // 只 postMessage 不调自己 test.done）使该测试 pending 永不归零 → 顶页
+        // completion 恒不满足 → 页级 Timeout 假行（frame-in-frame.sub.html 帧页
+        // probe5 判例：终态 pending:1 tests:2）。委托帧 win 在场注册函数＝帧测试
+        // 归帧 harness，runner 只收顶页测试（上游 wptrunner 同口径）。顶页/
+        // 无自载 harness 帧此臂缺席（self.async_test 为继承全局值或本新暴露值
+        // ——顶页合并体 self=globalThis 时恰为本 harness 新函数＝与既有委托
+        // 全局同一目标，零漂移）。
+        // https://html.spec.whatwg.org/multipage/webappapis.html#realm-settings-objects
+        '  try {\n' +
+        '    if (self && typeof self === "object") {\n' +
+        '      if (typeof self.async_test === "function") _zwAT = self.async_test;\n' +
+        '      if (typeof self.test === "function") _zwT = self.test;\n' +
+        '      if (typeof self.promise_test === "function") _zwPT = self.promise_test;\n' +
+        '    }\n' +
+        '  } catch (_eFasl339) {}\n' +
         '  function _zwScopeBody(fn) {\n' +
         '    if (typeof fn !== "function") return fn;\n' +
         // s340：注册窗捕获段前置复位行已置的 credentials mode（promise_test(f)
