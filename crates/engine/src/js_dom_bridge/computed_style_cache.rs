@@ -2555,14 +2555,17 @@ fn ensure_handle_view_slot_from(
                     incremental_done = true;
                 }
             }
-            if chained && runner_showing_active {
-                crate::rect_bridge::rect_timing::count("ens_full/inc_gate_showing");
-            } else if chained && !scopes.is_empty() {
-                crate::rect_bridge::rect_timing::count("ens_full/inc_gate_scopes");
-            } else if chained {
-                crate::rect_bridge::rect_timing::count("ens_full/inc_set_empty");
-            }
             if !incremental_done {
+                if chained && runner_showing_active {
+                    crate::rect_bridge::rect_timing::count("ens_full/gate_showing");
+                } else if chained && !scopes.is_empty() {
+                    crate::rect_bridge::rect_timing::count("ens_full/gate_scopes");
+                } else if chained {
+                    crate::rect_bridge::rect_timing::count("ens_full/inc_resolve_none");
+                } else {
+                    crate::rect_bridge::rect_timing::count("ens_full/full_not_chained");
+                }
+                crate::rect_bridge::rect_timing::count("ens_cascade_full_enter");
                 let _t_ens_casc_full = crate::rect_bridge::rect_timing::RTimer::start("ens_cascade_full");
                 let (new_styles, new_sheets, new_scopes) =
                     super::computed_style::compute_styles_for_doc_full(&doc, &css);
@@ -3182,8 +3185,17 @@ fn collect_handle_view_changes(
             | DomMutation::SetStyle { selector, .. }
             | DomMutation::RemoveStyle { selector, .. }
             | DomMutation::SetText { selector, .. } => {
-                let nid = super::find_by_selector(doc, selector)?;
-                if is_style_or_meta(doc, nid) || !_hv_is_element(doc, Some(nid))? {
+                let Some(nid) = super::find_by_selector(doc, selector) else {
+                    crate::rect_bridge::rect_timing::count("ens_full/collect_none_selmiss");
+                    return None;
+                };
+                if is_style_or_meta(doc, nid)
+                    || !_hv_is_element(doc, Some(nid)).unwrap_or_else(|| {
+                        crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
+                        false
+                    })
+                {
+                    crate::rect_bridge::rect_timing::count("ens_full/collect_none_1");
                     return None;
                 }
                 _hv_push_changed(doc, &mut plan.changed, nid);
@@ -3193,8 +3205,17 @@ fn collect_handle_view_changes(
                 }
             }
             DomMutation::SetChildText { parent_selector, .. } => {
-                let nid = super::find_by_selector(doc, parent_selector)?;
-                if is_style_or_meta(doc, nid) || !_hv_is_element(doc, Some(nid))? {
+                let Some(nid) = super::find_by_selector(doc, parent_selector) else {
+                    crate::rect_bridge::rect_timing::count("ens_full/collect_none_selmiss");
+                    return None;
+                };
+                if is_style_or_meta(doc, nid)
+                    || !_hv_is_element(doc, Some(nid)).unwrap_or_else(|| {
+                        crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
+                        false
+                    })
+                {
+                    crate::rect_bridge::rect_timing::count("ens_full/collect_none_2");
                     return None;
                 }
                 _hv_push_changed(doc, &mut plan.changed, nid);
@@ -3203,8 +3224,17 @@ fn collect_handle_view_changes(
                 parent_selector,
                 child_index,
             } => {
-                let nid = super::find_by_selector(doc, parent_selector)?;
-                if is_style_or_meta(doc, nid) || !_hv_is_element(doc, Some(nid))? {
+                let Some(nid) = super::find_by_selector(doc, parent_selector) else {
+                    crate::rect_bridge::rect_timing::count("ens_full/collect_none_selmiss");
+                    return None;
+                };
+                if is_style_or_meta(doc, nid)
+                    || !_hv_is_element(doc, Some(nid)).unwrap_or_else(|| {
+                        crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
+                        false
+                    })
+                {
+                    crate::rect_bridge::rect_timing::count("ens_full/collect_none_3");
                     return None;
                 }
                 let sens = _hv_sensitivity(&mut sens_cache, sheets);
@@ -3221,6 +3251,7 @@ fn collect_handle_view_changes(
                     if let Some(child) = child
                         && !_hv_collect_removed_subtree(doc, child, &mut plan.removed)
                     {
+                        crate::rect_bridge::rect_timing::count("ens_full/collect_none_4");
                         return None;
                     }
                 }
@@ -3238,6 +3269,7 @@ fn collect_handle_view_changes(
                     continue;
                 };
                 if is_style_or_meta(doc, nid) {
+                    crate::rect_bridge::rect_timing::count("ens_full/collect_none_5");
                     return None;
                 }
                 if _hv_is_element(doc, Some(nid))? {
@@ -3247,6 +3279,7 @@ fn collect_handle_view_changes(
                     }
                 } else if let Some(p) = doc.parent_node(nid) {
                     if is_style_or_meta(doc, p) {
+                        crate::rect_bridge::rect_timing::count("ens_full/collect_none_6");
                         return None;
                     }
                     let sens = _hv_sensitivity(&mut sens_cache, sheets);
@@ -3260,12 +3293,22 @@ fn collect_handle_view_changes(
                 position,
                 text,
             } => {
-                let nid = super::find_by_selector(doc, selector)?;
-                if is_style_or_meta(doc, nid) || !_hv_is_element(doc, Some(nid))? {
+                let Some(nid) = super::find_by_selector(doc, selector) else {
+                    crate::rect_bridge::rect_timing::count("ens_full/collect_none_selmiss");
+                    return None;
+                };
+                if is_style_or_meta(doc, nid)
+                    || !_hv_is_element(doc, Some(nid)).unwrap_or_else(|| {
+                        crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
+                        false
+                    })
+                {
+                    crate::rect_bridge::rect_timing::count("ens_full/collect_none_7");
                     return None;
                 }
                 let parent = doc.parent_node(nid);
                 if parent.is_some_and(|p| is_style_or_meta(doc, p)) {
+                    crate::rect_bridge::rect_timing::count("ens_full/collect_none_8");
                     return None;
                 }
                 // OPTIMIZATION：插入文本节点只可能改变插入容器的 `:empty`（以及
@@ -3295,13 +3338,26 @@ fn collect_handle_view_changes(
                 parent_selector,
                 child_handle,
             } => {
-                let p = super::find_by_selector(doc, parent_selector)?;
-                if is_style_or_meta(doc, p) || !_hv_is_element(doc, Some(p))? {
+                let Some(p) = super::find_by_selector(doc, parent_selector) else {
+                    crate::rect_bridge::rect_timing::count("ens_full/collect_none_selmiss");
+                    return None;
+                };
+                if is_style_or_meta(doc, p)
+                    || !_hv_is_element(doc, Some(p)).unwrap_or_else(|| {
+                        crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
+                        false
+                    })
+                {
+                    crate::rect_bridge::rect_timing::count("ens_full/collect_none_9");
                     return None;
                 }
                 let sens = _hv_sensitivity(&mut sens_cache, sheets);
                 let non_el = _hv_handle_is_non_element(doc, nodes, child_handle, &created_non_elements);
-                if !_hv_plan_append(doc, Some(p), child_handle, non_el, nodes, sens, &mut plan)? {
+                let Some(planned) = _hv_plan_append(doc, Some(p), child_handle, non_el, nodes, sens, &mut plan) else {
+                    crate::rect_bridge::rect_timing::count("ens_full/collect_none_planappend");
+                    return None;
+                };
+                if !planned {
                     _hv_push_changed(doc, &mut plan.changed, p);
                     if let Some(&c) = nodes.get(child_handle)
                         && let Some(op) = doc.parent_node(c)
@@ -3316,8 +3372,17 @@ fn collect_handle_view_changes(
                 child_handle,
                 ref_selector,
             } => {
-                let p = super::find_by_selector(doc, parent_selector)?;
-                if is_style_or_meta(doc, p) || !_hv_is_element(doc, Some(p))? {
+                let Some(p) = super::find_by_selector(doc, parent_selector) else {
+                    crate::rect_bridge::rect_timing::count("ens_full/collect_none_selmiss");
+                    return None;
+                };
+                if is_style_or_meta(doc, p)
+                    || !_hv_is_element(doc, Some(p)).unwrap_or_else(|| {
+                        crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
+                        false
+                    })
+                {
+                    crate::rect_bridge::rect_timing::count("ens_full/collect_none_10");
                     return None;
                 }
                 let ref_nid = resolve_ref_node(doc, nodes, ref_selector).filter(|&r| doc.parent_node(r) == Some(p));
@@ -3326,7 +3391,12 @@ fn collect_handle_view_changes(
                 if trailing {
                     let sens = _hv_sensitivity(&mut sens_cache, sheets);
                     let non_el = _hv_handle_is_non_element(doc, nodes, child_handle, &created_non_elements);
-                    if _hv_plan_append(doc, Some(p), child_handle, non_el, nodes, sens, &mut plan)? {
+                    let Some(planned) = _hv_plan_append(doc, Some(p), child_handle, non_el, nodes, sens, &mut plan)
+                    else {
+                        crate::rect_bridge::rect_timing::count("ens_full/collect_none_planappend");
+                        return None;
+                    };
+                    if planned {
                         continue;
                     }
                 }
@@ -3367,14 +3437,28 @@ fn collect_handle_view_changes(
                 child_handle,
                 child_index,
             } => {
-                let p = super::find_by_selector(doc, parent_selector)?;
-                if is_style_or_meta(doc, p) || !_hv_is_element(doc, Some(p))? {
+                let Some(p) = super::find_by_selector(doc, parent_selector) else {
+                    crate::rect_bridge::rect_timing::count("ens_full/collect_none_selmiss");
+                    return None;
+                };
+                if is_style_or_meta(doc, p)
+                    || !_hv_is_element(doc, Some(p)).unwrap_or_else(|| {
+                        crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
+                        false
+                    })
+                {
+                    crate::rect_bridge::rect_timing::count("ens_full/collect_none_11");
                     return None;
                 }
                 if _hv_tail_are_non_elements(doc, p, *child_index) {
                     let sens = _hv_sensitivity(&mut sens_cache, sheets);
                     let non_el = _hv_handle_is_non_element(doc, nodes, child_handle, &created_non_elements);
-                    if _hv_plan_append(doc, Some(p), child_handle, non_el, nodes, sens, &mut plan)? {
+                    let Some(planned) = _hv_plan_append(doc, Some(p), child_handle, non_el, nodes, sens, &mut plan)
+                    else {
+                        crate::rect_bridge::rect_timing::count("ens_full/collect_none_planappend");
+                        return None;
+                    };
+                    if planned {
                         continue;
                     }
                 }
@@ -3413,7 +3497,12 @@ fn collect_handle_view_changes(
                 let parent_opt = nodes.get(parent_handle).copied();
                 let sens = _hv_sensitivity(&mut sens_cache, sheets);
                 let non_el = _hv_handle_is_non_element(doc, nodes, child_handle, &created_non_elements);
-                if !_hv_plan_append(doc, parent_opt, child_handle, non_el, nodes, sens, &mut plan)? {
+                let Some(planned) = _hv_plan_append(doc, parent_opt, child_handle, non_el, nodes, sens, &mut plan)
+                else {
+                    crate::rect_bridge::rect_timing::count("ens_full/collect_none_planappend");
+                    return None;
+                };
+                if !planned {
                     plan.deferred_targets.push(parent_handle.clone());
                     if let Some(&c) = nodes.get(child_handle)
                         && let Some(op) = doc.parent_node(c)
@@ -3442,7 +3531,12 @@ fn collect_handle_view_changes(
                     if trailing {
                         let sens = _hv_sensitivity(&mut sens_cache, sheets);
                         let non_el = _hv_handle_is_non_element(doc, nodes, child_handle, &created_non_elements);
-                        if _hv_plan_append(doc, Some(p), child_handle, non_el, nodes, sens, &mut plan)? {
+                        let Some(planned) = _hv_plan_append(doc, Some(p), child_handle, non_el, nodes, sens, &mut plan)
+                        else {
+                            crate::rect_bridge::rect_timing::count("ens_full/collect_none_planappend");
+                            return None;
+                        };
+                        if planned {
                             optimized = true;
                         }
                     }
@@ -3503,7 +3597,12 @@ fn collect_handle_view_changes(
                     if trailing {
                         let sens = _hv_sensitivity(&mut sens_cache, sheets);
                         let non_el = _hv_handle_is_non_element(doc, nodes, child_handle, &created_non_elements);
-                        if _hv_plan_append(doc, Some(p), child_handle, non_el, nodes, sens, &mut plan)? {
+                        let Some(planned) = _hv_plan_append(doc, Some(p), child_handle, non_el, nodes, sens, &mut plan)
+                        else {
+                            crate::rect_bridge::rect_timing::count("ens_full/collect_none_planappend");
+                            return None;
+                        };
+                        if planned {
                             optimized = true;
                         }
                     }
@@ -3545,15 +3644,28 @@ fn collect_handle_view_changes(
                 }
             }
             DomMutation::Remove { selector } => {
-                let t = super::find_by_selector(doc, selector)?;
-                let p = doc.parent_node(t)?;
-                if is_style_or_meta(doc, p) || !_hv_is_element(doc, Some(p))? {
+                let Some(t) = super::find_by_selector(doc, selector) else {
+                    crate::rect_bridge::rect_timing::count("ens_full/collect_none_selmiss");
+                    return None;
+                };
+                let Some(p) = doc.parent_node(t) else {
+                    crate::rect_bridge::rect_timing::count("ens_full/collect_none_parentmiss");
+                    return None;
+                };
+                if is_style_or_meta(doc, p)
+                    || !_hv_is_element(doc, Some(p)).unwrap_or_else(|| {
+                        crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
+                        false
+                    })
+                {
+                    crate::rect_bridge::rect_timing::count("ens_full/collect_none_12");
                     return None;
                 }
                 let sens = _hv_sensitivity(&mut sens_cache, sheets);
                 if !_hv_try_plan_remove_child(doc, p, t, sens, &mut plan) {
                     _hv_push_changed(doc, &mut plan.changed, p);
                     if !_hv_collect_removed_subtree(doc, t, &mut plan.removed) {
+                        crate::rect_bridge::rect_timing::count("ens_full/collect_none_13");
                         return None;
                     }
                 }
@@ -3562,14 +3674,24 @@ fn collect_handle_view_changes(
                 if let Some(&t) = nodes.get(handle)
                     && _hv_is_connected(doc, t)
                 {
-                    let p = doc.parent_node(t)?;
-                    if is_style_or_meta(doc, p) || !_hv_is_element(doc, Some(p))? {
+                    let Some(p) = doc.parent_node(t) else {
+                        crate::rect_bridge::rect_timing::count("ens_full/collect_none_parentmiss");
+                        return None;
+                    };
+                    if is_style_or_meta(doc, p)
+                        || !_hv_is_element(doc, Some(p)).unwrap_or_else(|| {
+                            crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
+                            false
+                        })
+                    {
+                        crate::rect_bridge::rect_timing::count("ens_full/collect_none_14");
                         return None;
                     }
                     let sens = _hv_sensitivity(&mut sens_cache, sheets);
                     if !_hv_try_plan_remove_child(doc, p, t, sens, &mut plan) {
                         _hv_push_changed(doc, &mut plan.changed, p);
                         if !_hv_collect_removed_subtree(doc, t, &mut plan.removed) {
+                            crate::rect_bridge::rect_timing::count("ens_full/collect_none_15");
                             return None;
                         }
                     }
@@ -3577,12 +3699,19 @@ fn collect_handle_view_changes(
             }
             DomMutation::SetInnerHtmlOnHandle { handle, .. } => {
                 if let Some(&t) = nodes.get(handle) {
-                    if is_style_or_meta(doc, t) || !_hv_is_element(doc, Some(t))? {
+                    if is_style_or_meta(doc, t)
+                        || !_hv_is_element(doc, Some(t)).unwrap_or_else(|| {
+                            crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
+                            false
+                        })
+                    {
+                        crate::rect_bridge::rect_timing::count("ens_full/collect_none_16");
                         return None;
                     }
                     _hv_push_changed(doc, &mut plan.changed, t);
                     for c in doc.child_nodes(t) {
                         if !_hv_collect_removed_subtree(doc, c, &mut plan.removed) {
+                            crate::rect_bridge::rect_timing::count("ens_full/collect_none_17");
                             return None;
                         }
                     }
@@ -3595,6 +3724,7 @@ fn collect_handle_view_changes(
             DomMutation::BindHandleByPath { .. } | DomMutation::BindHandleToSel { .. } => {}
             DomMutation::CreateElement { handle, tag } => {
                 if tag.eq_ignore_ascii_case("style") || tag.eq_ignore_ascii_case("meta") {
+                    crate::rect_bridge::rect_timing::count("ens_full/collect_none_18");
                     return None;
                 }
                 created_tags.insert(handle.clone(), tag.clone());
@@ -3604,6 +3734,7 @@ fn collect_handle_view_changes(
             } => {
                 let local = qualified_name.rsplit(':').next().unwrap_or("");
                 if local.eq_ignore_ascii_case("style") || local.eq_ignore_ascii_case("meta") {
+                    crate::rect_bridge::rect_timing::count("ens_full/collect_none_19");
                     return None;
                 }
                 created_tags.insert(handle.clone(), local.to_string());
@@ -3632,6 +3763,21 @@ fn finalize_handle_view_changes(
     doc: &Document,
     nodes: &HashMap<String, NodeId>,
     sheets: &[Stylesheet],
+    plan: HandleViewChangeSet,
+) -> Option<(Vec<NodeId>, Vec<NodeId>)> {
+    let r = finalize_handle_view_changes_inner(doc, nodes, sheets, plan);
+    crate::rect_bridge::rect_timing::count(if r.is_some() {
+        "ens_full/finalize_ok"
+    } else {
+        "ens_full/finalize_none"
+    });
+    r
+}
+
+fn finalize_handle_view_changes_inner(
+    doc: &Document,
+    nodes: &HashMap<String, NodeId>,
+    sheets: &[Stylesheet],
     mut plan: HandleViewChangeSet,
 ) -> Option<(Vec<NodeId>, Vec<NodeId>)> {
     let mut changed = Vec::new();
@@ -3643,6 +3789,7 @@ fn finalize_handle_view_changes(
     for h in plan.deferred_targets {
         let Some(&nid) = nodes.get(&h) else { continue };
         if is_style_or_meta(doc, nid) {
+            crate::rect_bridge::rect_timing::count("ens_full/finalize_style_meta");
             return None;
         }
         if _hv_is_element(doc, Some(nid))? {
@@ -3653,6 +3800,7 @@ fn finalize_handle_view_changes(
             && let Some(p) = doc.parent_node(nid)
         {
             if is_style_or_meta(doc, p) {
+                crate::rect_bridge::rect_timing::count("ens_full/finalize_style_meta");
                 return None;
             }
             _hv_push_changed(doc, &mut changed, p);
@@ -3910,21 +4058,28 @@ fn sync_handle_view_drain(
 ) -> Option<(Vec<NodeId>, Vec<NodeId>)> {
     let chain: Vec<Arc<GcsDrainRecord>> = {
         let records = HANDLE_DRAIN_RECORDS.lock().ok()?;
-        let start = records.iter().position(|r| r.old_html.as_ref() == old_html)?;
+        let Some(start) = records.iter().position(|r| r.old_html.as_ref() == old_html) else {
+            crate::rect_bridge::rect_timing::count("ens_full/sync_none_1_q");
+            return None;
+        };
         for j in start..records.len().saturating_sub(1) {
             if records[j].new_html.as_ref() != records[j + 1].old_html.as_ref() {
+                crate::rect_bridge::rect_timing::count("ens_full/sync_none_2_ret");
                 return None;
             }
         }
         if records.back()?.new_html.as_ref() != html {
+            crate::rect_bridge::rect_timing::count("ens_full/sync_none_3_ret");
             return None;
         }
         records.iter().skip(start).cloned().collect()
     };
     if chain.is_empty() {
+        crate::rect_bridge::rect_timing::count("ens_full/sync_none_4_ret");
         return None;
     }
     if prev_v > chain[0].mutations.len() {
+        crate::rect_bridge::rect_timing::count("ens_full/sync_none_5_ret");
         return None;
     }
     let mut changed = Vec::new();
@@ -3935,14 +4090,21 @@ fn sync_handle_view_drain(
         } else {
             &rec.mutations[..]
         };
-        _hv_apply_drain_slice(doc, nodes, sheets, slice, &mut changed, &mut removed)?;
+        let Some(_) = _hv_apply_drain_slice(doc, nodes, sheets, slice, &mut changed, &mut removed) else {
+            crate::rect_bridge::rect_timing::count("ens_full/sync_none_6_q");
+            return None;
+        };
     }
     let m = pending_from(0);
     let end = style_version.min(m.len());
     if end < style_version {
+        crate::rect_bridge::rect_timing::count("ens_full/sync_none_7_ret");
         return None;
     }
-    _hv_apply_drain_slice(doc, nodes, sheets, &m[..end], &mut changed, &mut removed)?;
+    let Some(_) = _hv_apply_drain_slice(doc, nodes, sheets, &m[..end], &mut changed, &mut removed) else {
+        crate::rect_bridge::rect_timing::count("ens_full/sync_none_8_q");
+        return None;
+    };
     let changed = _hv_prune_changed(doc, changed);
     removed.sort_unstable();
     removed.dedup();
