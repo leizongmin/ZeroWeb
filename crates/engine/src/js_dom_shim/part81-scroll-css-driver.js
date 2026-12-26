@@ -25,7 +25,6 @@
         var nowStamp = String(__zw_dom_view_stamp() || '');
         _zwDrv.frameStamp = nowStamp;
         _zwDrv.stamp = nowStamp;
-        _zwDrv.timelines = (typeof WeakMap === 'function') ? new WeakMap() : null;
       }
     } catch (_eDrvIntMut) {}
   };
@@ -53,7 +52,9 @@
     var m = (_zwDrv.stamp && _zwDrv.timelines) ? _zwDrv.timelines.get(elt) : null;
     if (m && Object.prototype.hasOwnProperty.call(m, spec)) return m[spec];
     var tl = globalThis.__zwCssAnimTimelineFor(elt, spec, idx);
-    if (_zwDrv.stamp && _zwDrv.timelines) {
+    // 不缓存 null 未解析结果：同一帧后段布局/样式就绪或下一帧应能重新解析；
+    // 已解析时间线对象在 DOM/样式 mutation 改戳时整体失效重建。
+    if (tl != null && _zwDrv.stamp && _zwDrv.timelines) {
       if (!m) { m = {}; _zwDrv.timelines.set(elt, m); }
       m[spec] = tl;
     }
@@ -121,6 +122,7 @@
   globalThis.__zwDriveScrollCssAnimFor = function (elt, sel, handle, pseudo) {
     if (_zwDrv.busy || !elt || pseudo) return;
     _zwDrv.busy = true;
+    var _drvPending = false;
     try {
       var _drvStamp = '';
       try {
@@ -135,7 +137,7 @@
       // 帧快照语义：DOM/style mutation 与上次 rAF tick 之间，时间线保持上一帧
       // 快照。已有驱动状态直接冻结（保留 inline 定时），新元素/新时间线按未解析
       // 处理（无动画效果），下一帧 tick 后恢复实时求值。
-      var _drvPending = _zwDrv.frameStamp != null && _drvStamp !== _zwDrv.frameStamp;
+      _drvPending = _zwDrv.frameStamp != null && _drvStamp !== _zwDrv.frameStamp;
       try {
         var _g0 = globalThis.__zwScrollKfGeom;
         if (_g0 && _g0.beginViewCache) _g0.beginViewCache();
@@ -456,9 +458,18 @@
           // 舍入到上一格（reverse 20% steps(10,end) 得 170 而非 180）；负向
           // 0.1ms 对齐边界且保留 p=0/p=1 的相位端点。
           var _epsMs = (/reverse$/.test(_dirTok)) ? -0.1 : _ZW_DRV_EPS_MS;
-          if (activeTimeMs > 0 && activeTimeMs < activeDurMs - 1e-9) activeTimeMs += _epsMs;
-          else if (activeTimeMs >= 0 && activeTimeMs < activeDurMs - 1e-9 && _epsMs > 0) activeTimeMs += _epsMs;
-          else if (Math.abs(activeTimeMs - activeDurMs) <= 1e-9) {
+          if (/reverse$/.test(_dirTok)) {
+            if (activeTimeMs > 0 && activeTimeMs < activeDurMs - 1e-9) activeTimeMs += _epsMs;
+            else if (activeTimeMs >= 0 && activeTimeMs < activeDurMs - 1e-9 && _epsMs > 0) activeTimeMs += _epsMs;
+          } else if (activeTimeMs > 0 && activeTimeMs < activeDurMs - 1e-9 && iterV > 1 && effDurMs > 0) {
+            // 正向仅迭代内部边界需要正 epsilon（引擎 iteration_progress 整点 fract==0
+            // 会归到上一迭代末帧）；单迭代/非边界保持精确 local time，避免布局
+            // 1/64px 量子化把整像素动画值上取整（如 40px -> 40.015625px）。
+            var _iterAt = activeTimeMs / effDurMs;
+            var _iterNear = Math.abs(_iterAt - Math.round(_iterAt)) * effDurMs;
+            if (Math.round(_iterAt) > 0 && _iterNear < 1e-6) activeTimeMs += _epsMs;
+          }
+          if (Math.abs(activeTimeMs - activeDurMs) <= 1e-9) {
             var _endFill = String(outFill[i] || baseFill || 'none').toLowerCase();
             if (_endFill.indexOf('forwards') < 0 && _endFill.indexOf('both') < 0) {
               outFill[i] = 'forwards';
@@ -547,6 +558,20 @@
       try { elt.__zwDrvSt = state; } catch (_eDrvStSet) {}
       state.sig = sig;
     } catch (_eDrvAll) {} finally {
+      // driver 自写 inline animation-* 会推进 DOM 戳；本次进入时并无外部
+      // mutation（!_drvPending）时同步帧戳，避免同一帧后续 gCS/API 把自身
+      // 写入误判成外部 mutation 而冻结旧 inline 定时。
+      if (!_drvPending) {
+        try {
+          if (typeof __zw_dom_view_stamp === 'function') {
+            var _drvOwnNow = String(__zw_dom_view_stamp() || '');
+            if (_drvOwnNow !== _drvStamp) {
+              _zwDrv.frameStamp = _drvOwnNow;
+              _zwDrv.stamp = _drvOwnNow;
+            }
+          }
+        } catch (_eDrvOwnSync) {}
+      }
       try {
         var _g1 = globalThis.__zwScrollKfGeom;
         if (_g1 && _g1.endViewCache) _g1.endViewCache();

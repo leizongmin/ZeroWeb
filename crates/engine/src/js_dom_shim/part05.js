@@ -16490,7 +16490,10 @@
       }
       if (cur == null) return true;
       var got = String(cur);
-      var want = a.flag === 'i' ? String(a.val).toLowerCase() : String(a.val);
+      // 刀k561：复验值先 CSS 反解再比对（k39 层与宿主权威面对齐——原串比对把
+      // 宿主反解命中的转义属性值查询误判 violated；i 标志按解码后值小写）。
+      var wantRaw = _zwCssUnescapeSelStr(a.val);
+      var want = a.flag === 'i' ? wantRaw.toLowerCase() : wantRaw;
       if (a.flag === 'i') got = got.toLowerCase();
       switch (a.op) {
         case null: break;

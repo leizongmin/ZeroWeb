@@ -14,6 +14,8 @@ use std::ops::Range;
 
 use zero_render_foundation::primitive::GlyphPrimitive;
 
+use crate::page_selection::glyph_gap_has_space;
+
 /// 单个查找匹配：glyph 区间 + 文档坐标包围盒 `(x, top, w, h)`。
 #[derive(Debug, Clone, PartialEq)]
 pub struct PageFindMatch {
@@ -28,12 +30,13 @@ const GLYPH_WIDTH_FACTOR: f32 = 0.55;
 
 /// 在 glyph 序列中查找 `query` 的全部出现（默认大小写不敏感；`whole_word` 时要求
 /// 匹配两端为词边界——见 [`is_separated`] 的边界信号说明）。连续 glyph 逐一取
-/// 源码点组成匹配文本。
+/// 源码点组成匹配文本，并识别布局省略的词间空格。
 pub fn find_matches(
     glyphs: &[GlyphPrimitive],
     query: &str,
     case_sensitive: bool,
     whole_word: bool,
+    measure_advance: impl Fn(&GlyphPrimitive, char) -> f32,
 ) -> Vec<PageFindMatch> {
     if query.is_empty() || glyphs.is_empty() {
         return Vec::new();
@@ -49,16 +52,10 @@ pub fn find_matches(
         .collect();
 
     let mut matches = Vec::new();
-    let last_start = chars.len().saturating_sub(needle.len());
-    for start in 0..=last_start {
-        if chars[start..start + needle.len()]
-            .iter()
-            .zip(&needle)
-            .any(|(got, want)| *got != Some(*want))
-        {
+    for start in 0..chars.len() {
+        let Some(end) = match_end(glyphs, &chars, &needle, start, &measure_advance) else {
             continue;
-        }
-        let end = start + needle.len();
+        };
         if whole_word && (!is_word_start(glyphs, &chars, start) || !is_word_end(glyphs, &chars, end)) {
             continue;
         }
@@ -68,6 +65,49 @@ pub fn find_matches(
         });
     }
     matches
+}
+
+fn match_end(
+    glyphs: &[GlyphPrimitive],
+    chars: &[Option<char>],
+    needle: &[char],
+    start: usize,
+    measure_advance: &impl Fn(&GlyphPrimitive, char) -> f32,
+) -> Option<usize> {
+    let mut index = start;
+    let mut query = needle.iter().copied().peekable();
+    while let Some(want) = query.next() {
+        let current = chars.get(index).copied().flatten()?;
+        if current == want {
+            index += 1;
+            continue;
+        }
+        // 省略的空格只在两个匹配字形之间消费一次，不占用 glyph 下标。
+        if want != ' ' || index == start || query.peek() != Some(&current) {
+            return None;
+        }
+        if !has_unpainted_space(&glyphs[index - 1], &glyphs[index], measure_advance) {
+            return None;
+        }
+    }
+    Some(index)
+}
+
+fn has_unpainted_space(
+    previous: &GlyphPrimitive,
+    current: &GlyphPrimitive,
+    measure_advance: &impl Fn(&GlyphPrimitive, char) -> f32,
+) -> bool {
+    if let (Some(left), Some(right)) = (&previous.source, &current.source)
+        && left.same_text_run(right)
+    {
+        return left
+            .text
+            .get(left.end as usize..right.start as usize)
+            .is_some_and(|gap| !gap.is_empty() && gap.chars().all(char::is_whitespace));
+    }
+    char::from_u32(previous.glyph_id)
+        .is_some_and(|ch| glyph_gap_has_space(previous, measure_advance(previous, ch), current))
 }
 
 fn is_wordish(c: Option<char>) -> bool {
@@ -149,6 +189,15 @@ mod tests {
     use super::*;
     use zero_render_foundation::color::Color;
     use zero_render_foundation::primitive::FontId;
+
+    fn find_matches(
+        glyphs: &[GlyphPrimitive],
+        query: &str,
+        case_sensitive: bool,
+        whole_word: bool,
+    ) -> Vec<PageFindMatch> {
+        super::find_matches(glyphs, query, case_sensitive, whole_word, |_, _| 8.0)
+    }
 
     fn glyph(x: f32, y: f32, c: char) -> GlyphPrimitive {
         GlyphPrimitive {
@@ -245,6 +294,19 @@ mod tests {
             glyph(16.0, 60.0, 't'),
         ];
         assert_eq!(find_matches(&glyphs, "cat", false, true).len(), 2);
+    }
+
+    #[test]
+    fn finds_phrase_across_unpainted_word_space() {
+        let glyphs = stream_without_spaces("redfox", &[8.0, 8.0, 13.0, 8.0, 8.0]);
+        let matches = find_matches(&glyphs, "red fox", false, false);
+        assert_eq!(matches.len(), 1);
+        assert_eq!(matches[0].glyph_range, 0..6);
+        assert!(find_matches(&glyphs, "red  fox", false, false).is_empty());
+
+        let separate_columns = stream_without_spaces("redfox", &[8.0, 8.0, 70.0, 8.0, 8.0]);
+        assert!(find_matches(&separate_columns, "red fox", false, false).is_empty());
+        assert!(find_matches(&glyphs, "red foxes", false, false).is_empty());
     }
 
     #[test]

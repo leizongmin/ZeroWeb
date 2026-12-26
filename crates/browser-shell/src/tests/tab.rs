@@ -369,11 +369,10 @@ fn test_tab_manager_close_first_of_three() {
     let mut manager = TabManager::new();
     let id1 = manager.create_tab(Some("https://a.com"));
     let _id2 = manager.create_tab(Some("https://b.com"));
-    let _id3 = manager.create_tab(Some("https://c.com"));
-    // Close first tab — should switch to adjacent
+    let id3 = manager.create_tab(Some("https://c.com"));
     manager.close_tab(id1);
     assert_eq!(manager.len(), 2);
-    assert!(manager.active_tab().is_some());
+    assert_eq!(manager.active_tab_id(), Some(id3));
 }
 
 #[test]
@@ -381,11 +380,10 @@ fn test_tab_manager_close_middle_tab() {
     let mut manager = TabManager::new();
     let _id1 = manager.create_tab(Some("https://a.com"));
     let id2 = manager.create_tab(Some("https://b.com"));
-    let _id3 = manager.create_tab(Some("https://c.com"));
-    // Close middle tab
+    let id3 = manager.create_tab(Some("https://c.com"));
     manager.close_tab(id2);
     assert_eq!(manager.len(), 2);
-    assert!(manager.active_tab().is_some());
+    assert_eq!(manager.active_tab_id(), Some(id3));
 }
 
 #[test]

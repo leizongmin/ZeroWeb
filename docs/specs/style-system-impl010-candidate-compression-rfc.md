@@ -139,3 +139,86 @@ env 组合实测（4299/1867 窗）：`apply_collect_none` ×1 与 `collect_none
 **验收面**：全量 lib 失败集对比（4874/131 基线）+ 真页多窗 elements 快照 + layout_probe 逐代 rect 对账 + ZW_RECT_TIMING（viewrect_compute 应随 L-a 命中率下降）。预估收益：若 L-a 命中率 ≥ 50%（style-only mutation 占比），view_rect_miss 252 → ~100-130ms/窗。
 
 **工期**：L-a 首层 1-2 周（converter 单节点重跑接口 + 持久化生命周期 + L-c 对账），L-b 1-2 周。立项后首会话从「持久化生命周期（谁持有/何时失效）+ converter 单节点重跑接口签名」两个设计题开始。
+
+## L1-measure 净收益量化定稿 + 门禁复核（2026-12-26，ebc977249）
+
+**门禁复核**：ebc977249 HEAD 全量 lib 4873/132 → 复跑 + `test_pi_attribute_layer_r123` 单测隔离通过——**flaky 翻转确认，基线 4874/131 等价成立**（该 flaky 属协作者 animation 活跃区间，与本战役改动无关）。
+
+**L1-measure 双窗量化**（env 组合，elements 1219/1835）：measure1 段 69.7ms/26 级联 与 97.7ms/24 级联（**均值 ~84ms/窗**）vs 预缓存时代 6-30ms/级联 × 9-27 级联 ≈ 160-800ms/窗——**塌缩 2-10 倍跨变体确认**。match_sum 1094/1073ms 与净 -24% 定稿一致。布局探针并行实测：taffy measure 缓存 hit≈6700/miss≈7100（每代 NodeId 重建致 taffy 内置缓存失效的事实再次确认——内容键控层为唯一补救路径）。
+
+**实施纪要（后续会话避坑）**：三单文件编辑（style-system 静态/engine 发布点/layout-engine 闭包）逐文件验证通过；**layout_probe.rs 的 pub 编辑曾被门禁命令的 checkout 误还原致推送编译破损（ebc977249 补齐）**——教训：多文件提交前核对 `git status` 全集，勿依赖分散 checkout。缓存键初版含 DOM 指纹（每代必变）致零跨代命中——自主抓出后移出键与换代门（text_fp 已覆盖内容正确性）。
+
+## 增量布局 L-a 字段级集成设计（2026-12-26 侦察完成，代码事实）
+
+**代码侦察事实**：单节点转换入口已存在——`converter::computed_style_to_taffy(style, parent_areas, vw, vh) -> taffy::Style`（converter/mod.rs:130，上下文轻量：父 grid areas + viewport）。树构建：`build_layout_tree_with_r109` → `BuildContext::new()`（taffy: TaffyTree::new() + node_map + taffy_to_dom，tree.rs:688-694）→ 递归逐节点转换 + 后处理（replaced sizing/aspect ratio/R109 接线）。extract ~0.7-0.9ms（便宜）。tree_ms 3-4.7ms、taffy compute 9.6-34ms（viewrect_compute 主体）。
+
+**L-a 集成设计（字段级）**：
+
+1. **持久化槽**（layout-engine thread_local，镜像 MEASURE_CONTENT_CACHE 模式）：`PERSISTED_TREE_CTX: Option<{dom_fp, viewport, taffy_tree: TaffyTree<NodeId>, root_id, taffy_to_dom, dom_to_taffy, shadow: HashMap<NodeId, taffy::Style>}>`——shadow 存上一代转换产物供 diff。
+2. **compute_with_img_intrinsic 入口分派**：`dom_fp = fingerprint_dom(doc).0`（引擎侧已算 mcache_dh，透传或重算 ~1ms）；`dom_fp == 持久化.dom_fp` 且 viewport 一致 → **style-diff 增量路径**；否则全量重建 + 替换持久化。
+3. **style-diff 增量路径**：遍历 `styles`，逐节点 `computed_style_to_taffy` 重跑 → 与 `shadow[dom_id]` 比较（taffy::Style 无 PartialEq——逐字段比较或序列化指纹，实现时定）→ 差异者 `taffy_tree.set_style(dom_to_taffy[dom_id], new)`（taffy 内部脏标记）→ 跳过 build_layout_tree → taffy compute（脏区增量）→ extract。converter 成本 ~2µs/节点 × 1900 = ~4ms（vs 全量重建 3-4.7ms+compute 全量 9.6-34ms——**收益主体在 taffy compute 脏区缩减**）。
+4. **结构变更面（v1 回退判据）**：styles 键集与 shadow 键集不一致（新/删节点）→ 全量重建回退。文本变更不影响树结构（文本经 measure 回调读活 doc）——taffy 侧需 mark_dirty 对应叶（node_map 查得）；v1 简化：SetText 类 mutation 的叶节点由 **L1-measure 缓存 miss**（text_fp 变）→ measure 结果变 → taffy 内部……**未定项**：文本变更后 taffy 叶缓存失效机制需验证（taffy 对 measure 回调结果的缓存键含 available space 与节点 id，不含内容——文本变更需显式 mark_dirty，实现时经 drain SetText 记录→node_map→mark_dirty 补齐）。
+5. **与级联的协同**：styles 来自视口槽级联（inc 或 full）——L-a 不关心级联形态，只消费最终 styles ✓ 与增量级联战役正交可叠加。
+
+**验收设计**：layout_probe 的 dom_hash/eq_rate 已就位（同 dom_fp 代际 eq_rate=1.0 的形态可直接复用 L-a）；L-c 对账 = 同输入下增量 extract 与全量 extract 的 LayoutResult 逐位比较（layout_probe.rs 已有 snapshot_text_keys/eq_rate 基建可扩展）。
+
+**实施排期**：持久化槽 + 入口分派 + style-diff 主路径 = 首会话主体（~300-400 行含测试）；SetText mark_dirty 补齐 = 次会话；L-c 对账基建 = 并行。前置设计题（首会话先答）：taffy::Style 逐字段比较的实现方式（derive PartialEq vs 手写）、shadow 的内存占位（1900 × taffy::Style ~数 MB 可接受）。
+
+## L-a 实装侦察：converter 上下文依赖面映射（2026-12-26，实施前置定谳）
+
+**逐节点 converter 重跑的上下文依赖面映射**（1478bd98f 设计的实施前置核查）：
+
+- `parent_areas`（父 grid named-areas）：**仅影响 GridLineValue::Name 解析**（converter/mod.rs:878-887）——非 named-area 元素 None 等价 ✓ 窄。named-area 子元素需父映射透传（可持久化）。
+- **replaced sizing 后处理**（tree.rs 逐节点：apply_replaced_element_sizing / aspect_ratio / grid replaced stretch）：依赖 img intrinsic tables（随图片加载态逐代变化）+ 节点 kind——style-diff 路径不重跑 → **img 渐进加载期 sizing 陈旧风险**（bilibili img 密集）。规避 = v1 声明 replaced 元素不增量（replaced → 全量回退）。
+- **R109 接线 / 匿名盒合成**：结构性面（同前判）——style-only 变更不触及 ✓。
+- **zoom 副本**（compute 入口 with_effective_zoom）：styles 级 ✓ 无额外依赖。
+
+**窄化后的 v1 声明域**：非 replaced、非 named-area、非 R109 元素的 style-only 变更。bilibili img 密集 → v1 命中率显著缩水（replaced 元素装载期高频）。
+
+**结论修正**：L-a 首层的「converter 单节点重跑」在 replaced 元素面不健全（sizing 陈旧），健全实现需 per-node 后处理管线复用 = tree.rs 构建器内部重构（393KB 文件的增量模式改造，**原判 1-2 周成立且为本战役核心难点**）。实施仍需专项会话连续投入；侦察结论与依赖面映射已入档供设计会话使用。
+
+## build_subtree 管线普查定稿（2026-12-26，增量布局战役 2 侦察终稿）
+
+单节点管线全段实测：`build_subtree`（tree.rs:3952-6418）= **2466 行**——converter（4007）后接大量活上下文后处理（flex-basis content、writing-mode 百分比基、margin collapse/inside、table 上下文、replaced sizing、R109……），逐块读取 doc.parent/styles.get(父)/grid areas/env 开关等活上下文。
+
+**管线 memo 化方向判定（修正「converter 单节点重跑」设计）**：L-a 的正确形态 = 管线级 memo——以（ComputedStyle 指纹 + 父 display/writing-mode/grid areas 上下文指纹）为键 memo build_subtree 的最终 taffy::Style 输出，输入未变则跳过 2466 行管线 + 跳过 set_style。与 L1-measure 缓存（已落地验证）同构。**风险 = 键覆盖完整性**：2466 行内全部活上下文读取需逐行审计进键（漏一项 = 静默错布局，零容忍域）——键审计本身为多日工作。
+
+**战役 2 终稿判定**：增量布局 = memo 键审计（多日）+ 递归 memo 结构（子树哈希验证）+ L-c 逐位对账——**确认需专项会话连续投入，非单会话可安全实装**。侦察/普查/设计方向全部入档完毕。
+
+## 管线 memo 键覆盖审计清单（2026-12-26，build_subtree 2467 行全量盘点完成）
+
+**审计方法**：2467 行逐行正则扫描 14 类上下文读取模式，361 处匹配行（含注释重叠）全部分类。
+
+| 上下文类别 | 处数 | memo 键覆盖方案 |
+|---|---|---|
+| ComputedStyle 直读 | 32 | ✅ 键已含（ComputedStyle 指纹）|
+| doc 树遍历（parent/get/children）| 44 | ⚠️ 子树哈希（递归 memo 结构）|
+| 元素名/属性读取 | 8 | ✅ dom_fp 覆盖 |
+| 文本内容读取 | 12 | ✅ dom_fp 覆盖 |
+| display/table 上下文 | 59 | ✅ ComputedStyle 指纹 + 结构 |
+| writing-mode | 43 | ✅ 指纹 + **键需补 parent_writing_mode 参数** |
+| grid areas | 14 | ✅ 指纹 + **键需补 parent_grid_areas fp** |
+| flex 上下文 | 21 | ✅ ComputedStyle 指纹 |
+| img intrinsic | 4 | ⚠️ **键需补 img 表指纹**（逐代变化）|
+| env 开关 | 15 | ✅ 进程级不变（无需键分量）|
+| viewport | 28 | ✅ 键已含 |
+| R109/匿名盒 | 68 | ⚠️ 子树哈希 |
+| helper fn 间接（replaced sizing 等）| 10 | ⚠️ v1 排除 replaced 后大半消除 |
+
+**审计定谳：键覆盖完备可达**。memo 键规范定稿 = `(ComputedStyle fp, parent_wm, parent_grid_areas fp, img_fp, viewport, 子树哈希)`——14 类中 9 类已被提案键直接覆盖，3 类需补 3 个键分量（parent_wm/parent_grid_areas fp/img_fp），2 类（doc 树遍历 + R109）由递归子树哈希结构覆盖。键审计工作量从「多日逐行」收敛为「**剩余 = helper 闭包展开 10 处确认 + 递归哈希实现**」。
+
+**实装排期（修正）**：①递归子树哈希结构（覆盖 44+68 处树遍历/R109 面）= 首会话主体；②三键分量补齐（parent_wm/grid_areas fp/img_fp）= 次会话；③helper 闭包展开确认 = 并行；④L-c 逐位对账 = 收尾。工期判定维持「多日专项」但**键规范已定稿，实装路径无剩余未知项**。
+
+## 管线 memo 键覆盖审计 v2（2026-12-26 深夜）：兄弟面发现与键规范修正
+
+**v1 审计缺陷自纠**：4dcdebdec 的正则审计为**首级**——漏检**兄弟读取面**（`br_parent_has_following_inflow_sibling(doc, styles, child)` @ tree.rs:6005/6120 在 build_subtree 内读后续兄弟的 styles——兄弟不在节点子树哈希覆盖内）与 **helper 传递闭包**（首级正则不含 helper fn 体内的间接读取）。「实装路径无剩余未知项」声明**撤回**。
+
+**键规范 v2（修正定稿）**：memo 键 = `(子树哈希, 父 children-seq 指纹, 父自身 ctx fp, css_epoch, img_fp, env_fp, viewport)`——
+- **子树哈希**：节点自身 + 全部后代（结构/文本/属性/各自 ComputedStyle）自底向上单遍 O(n) 计算
+- **父 children-seq 指纹**：父节点全部子树的哈希序列（覆盖兄弟读取面 ✓——含后续兄弟的 styles）
+- 父 ctx fp：parent ComputedStyle（父 display/wm 直读面）——由父子树哈希头部覆盖或单列
+- css_epoch/img_fp/env_fp/viewport：跨代失效分量
+
+**传递闭包要求（实装前必过）**：build_subtree 调用的全部 helper fn（`br_parent_has_following_inflow_sibling`、`is_flex_grid_item`、`in_content_sized_subtree`、`apply_replaced_element_sizing` 等）的上下文读取需逐一映射进键分量——传递闭包展开 = **多日审计**（2467 行 + helper 闭包，零容忍域）。此审计未完成前 memo 不可启用（默认关 + L-c 逐位对账验证后方可开）。
+
+**战役 2 状态修正**：管线 memo 化从「实装路径无剩余未知项」修正为「**键规范 v2 已定稿，传递闭包审计（多日）为实装前置**」——与 L-b 结构增量、L-c 对账并列的实施前置项。工期判定不变（多日专项）。

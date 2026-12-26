@@ -832,6 +832,10 @@ COVERAGE_GROUP_KEYS = (
 # 坏快照不覆盖上一份，artifact（if: always()）仍保留现场。
 GUARD_DROP_RATIO = 0.2
 GUARD_DROP_FLOOR = 1000
+# 绝对跌幅兜底：超体量目录（如 encoding 115 万子测试）单分片 503 丢失 ~17 万子测试
+# 仅占 14.7%，会钻过 20% 相对阈值污染 main 快照（303026db5 实证）。单 topdir 净跌
+# ≥ 15,000 子测试即触发护栏。
+GUARD_ABS_DROP_FLOOR = 15000
 GUARD_EXIT = 3
 
 
@@ -983,7 +987,9 @@ def guard_against_previous(out_md: Path, groups: dict[str, dict]) -> list[str]:
         if old_passes <= 0:
             continue
         drop = old_passes - new_tops[topdir]["zw_passes"]
-        if drop >= GUARD_DROP_FLOOR and drop >= old_passes * GUARD_DROP_RATIO:
+        if drop >= GUARD_ABS_DROP_FLOOR or (
+            drop >= GUARD_DROP_FLOOR and drop >= old_passes * GUARD_DROP_RATIO
+        ):
             regressions.append(
                 f"{topdir}: {old_passes}→{new_tops[topdir]['zw_passes']}"
                 f"（−{drop}，跌幅 {drop / old_passes:.0%}）"

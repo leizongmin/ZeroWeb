@@ -87,6 +87,12 @@ pub(crate) enum AddressBarPageKind {
 /// 页面内查找单条匹配缓存：glyph 区间 + 文档坐标包围盒 `(x, top, w, h)`。
 pub(crate) type FindMatchRange = (std::ops::Range<usize>, (f32, f32, f32, f32));
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FindPaintRevision {
+    Direct(u64),
+    Compositor(crate::tab_snapshot::CompositorSubmission),
+}
+
 include!("app_types.rs");
 
 /// 浏览器应用状态
@@ -326,11 +332,10 @@ pub struct BrowserApp {
     download_panel_open: bool,
     /// 最近一次「在文件夹中显示」动作打开的目录（演示流断言面）。
     last_opened_download_dir: Option<String>,
-    /// 页面内查找（Ctrl+F）匹配缓存：glyph 区间 + 文档坐标包围盒，与
-    /// `find_matches_query` 同步失效（导航/关栏/换词）。
+    /// 页面内查找（Ctrl+F）匹配缓存：glyph 区间 + 当前页面快照的文档坐标包围盒。
     find_match_ranges: Vec<FindMatchRange>,
-    /// 匹配缓存对应的查询词。
-    find_matches_query: String,
+    /// 匹配缓存对应的标签页和最近一次页面快照序号。
+    find_matches_snapshot: Option<(TabId, FindPaintRevision)>,
     /// T20：崩溃恢复候选会话（启动读到 `clean_exit=false` 时保留，
     /// 气泡「恢复标签」/「关闭」后清空）。
     pending_session_restore: Option<SessionState>,
@@ -509,7 +514,7 @@ impl BrowserApp {
             download_panel_open: false,
             last_opened_download_dir: None,
             find_match_ranges: Vec::new(),
-            find_matches_query: String::new(),
+            find_matches_snapshot: None,
             pending_session_restore: None,
             session_restore_prompt_visible: false,
             session_startup_handled: false,
@@ -688,8 +693,12 @@ impl BrowserApp {
                 self.shell.set_tab_needs_attention(tab_id, true);
             }
         }
-        if self.shell.find_state().is_active() && !self.find_input.is_empty() && self.find_match_ranges.is_empty() {
-            // 查找栏开着时页面（重）加载完成：对新内容重算匹配。
+        if self.shell.find_state().is_active()
+            && !self.find_input.is_empty()
+            && let Some(tab_id) = self.shell.active_tab_id()
+            && self.find_matches_snapshot != Some((tab_id, self.find_paint_revision(tab_id)))
+        {
+            // 新快照可能来自视口变化或页面重排，旧的查找高亮坐标不能继续使用。
             self.refresh_find_matches();
         }
         for (tab_id, error) in self.tabs.take_page_error_events() {
@@ -2611,7 +2620,7 @@ impl BrowserApp {
         self.autocomplete.clear();
         // 导航后页面内容更替，查找匹配缓存失效（查找栏若仍开着，加载完成后重算）。
         self.find_match_ranges.clear();
-        self.find_matches_query.clear();
+        self.find_matches_snapshot = None;
 
         let tab_id = match self.shell.active_tab_id() {
             Some(id) => id,
@@ -2860,12 +2869,16 @@ impl BrowserApp {
         if self.tabs.has_tab(tab_id) {
             return;
         }
-        self.init_default_tab();
+        self.ensure_webview(tab_id);
+        self.scroll.insert(tab_id, TabScrollState::default());
         // CLI 位置参数作为启动 URL（对齐 Chrome `zero-browser <url>` 行为）：走
         // 地址栏同一 navigate_to 路径，normalize_url 的 scheme 启发式对其同样生效。
         if let Some(url) = self.startup_url.take() {
             self.navigate_from_ui(&url);
+        } else if self.shell.active_tab().and_then(|t| t.url()).is_none() {
+            self.load_welcome_page(tab_id);
         }
+        self.needs_redraw = true;
     }
 
     /// T20：启动时会话恢复检查。
@@ -3042,18 +3055,6 @@ impl BrowserApp {
     }
 
     /// 初始化 Shell 默认标签页（仅创建 WebView，不额外开 tab）
-    fn init_default_tab(&mut self) {
-        let Some(tab_id) = self.shell.active_tab_id() else {
-            return;
-        };
-        self.ensure_webview(tab_id);
-        if self.shell.active_tab().and_then(|t| t.url()).is_none() {
-            self.load_welcome_page(tab_id);
-        }
-        self.scroll.insert(tab_id, TabScrollState::default());
-        self.needs_redraw = true;
-    }
-
     /// 创建新标签页
     pub fn new_tab(&mut self, url: Option<&str>) {
         let tab_id = self.shell.new_tab(url);
@@ -3133,22 +3134,23 @@ impl BrowserApp {
 
     /// 关闭指定 ID 的标签页
     fn close_tab_by_id(&mut self, id: TabId) {
+        let was_active = self.shell.active_tab_id() == Some(id);
         self.tabs.remove_tab(id);
         self.scroll.remove(&id);
         self.scroll_anim.remove(&id);
         self.background_tab_titles.remove(&id);
         self.shell.close_tab(id);
         self.on_tab_closed_show_undo_toast(id);
-        // 与 close_active_tab 同款地址栏失焦（Chrome 行为，见该处注释）。
-        self.address_bar_focused = false;
-        self.address_bar_ime_preedit.clear();
-        self.autocomplete.clear();
-
-        if self.shell.is_empty() {
-            self.new_tab(None);
+        if was_active {
+            // 与 close_active_tab 同款地址栏失焦（Chrome 行为，见该处注释）。
+            self.address_bar_focused = false;
+            self.address_bar_ime_preedit.clear();
+            self.autocomplete.clear();
+            if self.shell.is_empty() {
+                self.new_tab(None);
+            }
+            self.update_address_bar_from_active_tab();
         }
-
-        self.update_address_bar_from_active_tab();
         self.needs_redraw = true;
     }
 
@@ -3799,18 +3801,29 @@ impl BrowserApp {
         dir
     }
 
+    fn find_paint_revision(&self, tab_id: TabId) -> FindPaintRevision {
+        // 查找消费 renderer 提交的 glyph 图元，合成器单独呈现或回读位图不改变匹配坐标。
+        self.tabs
+            .snapshot(tab_id)
+            .and_then(|snapshot| snapshot.compositor_submission)
+            .map_or_else(
+                || FindPaintRevision::Direct(self.tabs.snapshot_seq(tab_id)),
+                FindPaintRevision::Compositor,
+            )
+    }
+
     /// 重新计算页面内查找匹配（查找栏键入/切换选项/页面加载后调用）。
     /// 匹配数写回 find_state（计数 UI 数据源），glyph 区间缓存供高亮与滚动定位。
     pub(crate) fn refresh_find_matches(&mut self) {
         if !self.shell.find_state().is_active() {
             self.find_match_ranges.clear();
-            self.find_matches_query.clear();
+            self.find_matches_snapshot = None;
             return;
         }
         let query = self.find_input.clone();
         if query.is_empty() {
             self.find_match_ranges.clear();
-            self.find_matches_query.clear();
+            self.find_matches_snapshot = None;
             self.shell.find_set_matches(0);
             self.needs_redraw = true;
             return;
@@ -3821,13 +3834,16 @@ impl BrowserApp {
             self.shell.find_set_matches(0);
             return;
         };
+        self.find_matches_snapshot = Some((tab_id, self.find_paint_revision(tab_id)));
         let Some(glyphs) = self.page_glyphs(tab_id) else {
+            self.find_match_ranges.clear();
             self.shell.find_set_matches(0);
             return;
         };
-        let matches = crate::page_find::find_matches(&glyphs, &query, case_sensitive, whole_word);
+        let matches = crate::page_find::find_matches(&glyphs, &query, case_sensitive, whole_word, |glyph, ch| {
+            self.measure_page_glyph_advance(glyph, ch)
+        });
         self.shell.find_set_matches(matches.len());
-        self.find_matches_query = query;
         self.find_match_ranges = matches.into_iter().map(|m| (m.glyph_range, m.rect)).collect();
         self.needs_redraw = true;
     }

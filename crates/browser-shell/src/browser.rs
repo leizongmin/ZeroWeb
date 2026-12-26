@@ -837,9 +837,11 @@ impl BrowserShell {
     /// 更新查找匹配数。
     pub fn find_set_matches(&mut self, total: usize) {
         self.find_state.total_matches = total;
-        if total > 0 && self.find_state.current_match == 0 {
-            self.find_state.current_match = 1;
-        }
+        self.find_state.current_match = if total == 0 {
+            0
+        } else {
+            self.find_state.current_match.clamp(1, total)
+        };
     }
 
     /// 切换「区分大小写」选项。切换后重置匹配计数（实际匹配由渲染层重新计算）。

@@ -25077,7 +25077,7 @@
     // 落下方 inline style → UA 表回落链（跨批 handle 等边界，见回调侧 FIXME）。
     var hdl = !sel && elt && elt.__zwHandle;
     var hasHost = sel && typeof __zw_get_computed_style === 'function';
-    var query = function(prop) {
+    var _zwGcsQueryRaw = function(prop) {
       if (pseudoElt && typeof globalThis.__zwPseudoAnimQuery === 'function') {
         var _zwPav = null;
         try { _zwPav = globalThis.__zwPseudoAnimQuery(elt, sel, hdl, pseudoElt, prop); } catch (_ePav) { _zwPav = null; }
@@ -25335,6 +25335,22 @@
         }
       }
       return '';
+    };
+    // 读取计算值会触发引擎内部样式/动画同步（推进视图戳）；包一层帧戳同步，
+    // 避免同一帧后续 gCS 将内部推进误判成外部 DOM/style mutation。若本次
+    // 读取前已有外部 mutation（pre != frameStamp），同步函数保持不生效。
+    var query = function(prop) {
+      var _gqPre = '';
+      try { if (typeof __zw_dom_view_stamp === 'function') _gqPre = String(__zw_dom_view_stamp() || ''); } catch (_eGqPre) {}
+      try {
+        return _zwGcsQueryRaw(prop);
+      } finally {
+        try {
+          if (typeof globalThis.__zwDrvSyncStampAfterInternalMutation === 'function') {
+            globalThis.__zwDrvSyncStampAfterInternalMutation(_gqPre);
+          }
+        } catch (_eGqSync) {}
+      }
     };
     // slice24：display 的 UA 默认回落。host 查询只覆盖 **sel 注册元素**（host snapshot
     // 内）；innerHTML 解析产物 / createElement 未落 host 前的 plain 元素（无
