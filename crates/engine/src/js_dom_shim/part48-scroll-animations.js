@@ -245,10 +245,18 @@
     return 'y';
   }
   function _axisInverted(el, physical) {
+    var wm = _writingMode(el);
+    var vertical = wm.indexOf('vertical') === 0 || wm.indexOf('sideways') === 0;
     if (physical === 'x') {
-      var wm = _writingMode(el);
-      if (_direction(el) === 'rtl') return true;
+      // direction 只控制行内轴；vertical 下 x 是块轴，仅 rl 模式反向。
+      if (!vertical && _direction(el) === 'rtl') return true;
       if (wm === 'vertical-rl' || wm === 'sideways-rl') return true;
+      return false;
+    }
+    if (physical === 'y') {
+      if (vertical && _direction(el) === 'rtl') return true;
+      if (wm === 'sideways-lr') return true;
+      return false;
     }
     return false;
   }
@@ -371,7 +379,13 @@
       viewport = scroller.clientWidth || (sRect.width - _borderPx(scroller, 'left') - _borderPx(scroller, 'right'));
       targetSize = tRect.width;
       targetPos = tRect.left - sRect.left - _borderPx(scroller, 'left');
-      if (_axisInverted(scroller, 'x')) targetPos = (_scrollSize(scroller, 'width') - viewport) - targetPos;
+      // rtl/vertical-rl 负向滚动坐标：布局把溢出内容左移（raw target 为负），
+      // 视图时间线偏移坐标应加 max scroll range 归一到正向 scrollOff 坐标。
+      if (_axisInverted(scroller, 'x')) {
+        var _mxSzInv = (typeof globalThis.__zwScrollAnimScrollSize === 'function')
+          ? globalThis.__zwScrollAnimScrollSize(scroller, 'width') : _scrollSize(scroller, 'width');
+        targetPos = targetPos + (_mxSzInv - viewport);
+      }
     } else {
       viewport = scroller.clientHeight || (sRect.height - _borderPx(scroller, 'top') - _borderPx(scroller, 'bottom'));
       targetSize = tRect.height;
@@ -537,7 +551,7 @@
     var sc = lay.scroller, isX = lay.axis === 'x';
     var off = 0;
     try { off = isX ? (Number(sc.scrollLeft) || 0) : (Number(sc.scrollTop) || 0); } catch (_eVso) {}
-    if (isX && _axisInverted(sc, 'x')) off = -off;
+    if (_axisInverted(sc, isX ? 'x' : 'y')) off = -off;
     var szFn = (typeof globalThis.__zwScrollAnimScrollSize === 'function') ? globalThis.__zwScrollAnimScrollSize : _scrollSize;
     var mx = szFn(sc, isX ? 'width' : 'height') - (isX ? (Number(sc.clientWidth) || 0) : (Number(sc.clientHeight) || 0));
     if (mx >= 0) off = Math.max(0, Math.min(off, mx));

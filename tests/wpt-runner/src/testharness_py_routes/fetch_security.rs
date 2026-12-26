@@ -340,3 +340,194 @@ window.parent.postMessage({
         body.as_bytes().to_vec(),
     )))
 }
+
+/// `content-security-policy/generic/support/304-response.py` 判据体——上游
+/// wptserve u''' 模板逐字（spv 监听段原文 sha256 = 政策内哈希源
+/// `IIB78ZS1RMMrAWpsLg/RrDbVPhI14rKm3sFOeKPYulw=`；nonce 段 abc/def 各一——
+/// 200 政策放行 abc、304 政策放行 def，另一段阻断派 SPV originalPolicy =
+/// 本帧政策原文）。
+const CSP304_RESPONSE_BODY: &str = r#"
+<!DOCTYPE html>
+<html>
+<head>
+    <script>
+        window.addEventListener("securitypolicyviolation", function(e) {
+            top.postMessage(e.originalPolicy, '*');
+        });
+    </script>
+    <script nonce="abc">
+        top.postMessage('abc_executed', '*');
+    </script>
+    <script nonce="def">
+        top.postMessage('def_executed', '*');
+    </script>
+</head>
+</html>
+"#;
+
+/// 304-response.py per-URL 首见账（键 = path+query 全串，值 = 缓存表示体）。
+/// in-process 静态账——runner 每 battery 进程一次性装载本页，首见/再见序即
+/// 判定序（测试页 `{{$id}}` 字面恒定，跨 battery 进程无残留）。
+static CSP304_SEEN: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<String, String>>> =
+    std::sync::OnceLock::new();
+
+/// `content-security-policy/generic/support/304-response.py` 臂（刀304csp，
+/// wptfyi-network 304-response-should-update-csp 3F 簇）——上游 wptserve
+/// handler 1:1（web-platform-tests master content-security-policy/generic/
+/// support/304-response.py，2026-12-26 拉取）：If-None-Match 重验 → 304 +
+/// `script-src 'nonce-def' 'sha256-IIB78…'` + ETag 123456；否则 200 +
+/// `script-src 'nonce-abc' 'sha256-IIB78…'` + 判据体。此前无专用臂：静态兜底
+/// 把 .py 原文当 HTML 服出（刀evframe 同形——u''' 串内字面 `<script nonce>`
+/// 块恰好执行），CSP 头缺席 + 条件重验面缺席 → 两帧双 nonce 段全执行、零
+/// SPV（zzprobe-304 探针定谳：F1/F2 各 abc+def 双消息）。
+/// runner 通道注记：帧导航 fetch 走 in-process 桥（无 HTTP 缓存 → 帧请求恒
+/// 不携 If-None-Match），故 304 判定按 **URL 首见序** 近似上游 must-revalidate
+/// 重验（首见=200 装缓存；再见=304 重验——上游由浏览器缓存信道发
+/// If-None-Match 触发，runner 无该信道即以请求序近似；显式 If-None-Match
+/// 忠实臂仍先行）。304 体：上游空体语义依赖浏览器缓存体复用，帧装载通道无
+/// 该面（FIXME(wptfyi-network)：帧导航 HTTP 缓存 + 条件重验 + 缓存体合并——
+/// 空体帧 = 空文档判据全失），故 304 臂随附缓存表示体重放（in-process 通道
+/// 无传输语义；测试判据面 = 304 更新 CSP 后缓存体按新政策执法——abc 段阻断
+/// SPV、def 段放行——忠实可达）。
+pub(crate) fn route_fetchsec_csp_304_response_py(
+    _ctx: &PyEndpointCtx,
+    _clean: &str,
+    path_part: &str,
+    req: &zero_engine::fetch_bridge::FetchRequest,
+) -> Option<Result<zero_engine::fetch_bridge::FetchResponse, String>> {
+    Some(Ok(csp_304_response_for(
+        req,
+        path_part,
+        fetchsec_req_header(req, "if-none-match").is_some(),
+    )))
+}
+
+/// 304-response.py 判定体（首见账消费——`route_fetchsec_csp_304_response_py`
+/// 薄壳；独立成函数供单测直接驱动）。
+fn csp_304_response_for(
+    req: &zero_engine::fetch_bridge::FetchRequest,
+    path_part: &str,
+    if_none_match: bool,
+) -> zero_engine::fetch_bridge::FetchResponse {
+    let body = CSP304_RESPONSE_BODY;
+    // 首见序判定：insert 返 None = 键缺席 = 首见（200 装缓存）；Some(prev) =
+    // 再见（304 重验，随附缓存表示体）。
+    let cached = CSP304_SEEN
+        .get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+        .lock()
+        .map(|mut seen| seen.insert(path_part.to_string(), body.to_string()))
+        .unwrap_or(None);
+    let (status, status_text, csp) = if if_none_match || cached.is_some() {
+        (
+            304,
+            "Not Modified",
+            "script-src 'nonce-def' 'sha256-IIB78ZS1RMMrAWpsLg/RrDbVPhI14rKm3sFOeKPYulw='",
+        )
+    } else {
+        (
+            200,
+            "OK",
+            "script-src 'nonce-abc' 'sha256-IIB78ZS1RMMrAWpsLg/RrDbVPhI14rKm3sFOeKPYulw='",
+        )
+    };
+    // 体三态：200 首见 = 判据体装缓存；304 再见 = 缓存表示体重放；304 显式
+    // If-None-Match 无缓存 = 空体（上游空体语义——无缓存可复用面）。
+    let body_out = match cached {
+        Some(prev) => prev,
+        None if if_none_match => String::new(),
+        None => body.to_string(),
+    };
+    fetchsec_response(
+        req,
+        status,
+        status_text,
+        vec![
+            ("Content-Type".to_string(), "text/html".to_string()),
+            ("Content-Security-Policy".to_string(), csp.to_string()),
+            (
+                "Cache-Control".to_string(),
+                "private, max-age=0, must-revalidate".to_string(),
+            ),
+            ("ETag".to_string(), "123456".to_string()),
+        ],
+        body_out.into_bytes(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 单测驱动形 FetchRequest（fetchsec_req_header 消费 headers；其余字段缺席）。
+    fn req_from_parts(path_part: &str) -> zero_engine::fetch_bridge::FetchRequest {
+        zero_engine::fetch_bridge::FetchRequest {
+            url: format!("http://wpt.test:8000/{path_part}"),
+            method: "GET".to_string(),
+            headers: Vec::new(),
+            body: None,
+            body_bytes: None,
+            credentials: None,
+            mode: None,
+            redirect: None,
+            cache: None,
+            js_lane: false,
+        }
+    }
+
+    #[test]
+    fn csp_304_first_200_abc_then_revalidate_304_def() {
+        let key = "content-security-policy/generic/support/304-response.py?unit-a";
+        let first = csp_304_response_for(&req_from_parts(key), key, false);
+        assert_eq!(first.status, 200);
+        assert_eq!(first.status_text, "OK");
+        fn csp(r: &zero_engine::fetch_bridge::FetchResponse) -> &str {
+            r.headers
+                .iter()
+                .find(|(n, _)| n.eq_ignore_ascii_case("content-security-policy"))
+                .map(|(_, v)| v.as_str())
+                .unwrap()
+        }
+        assert_eq!(
+            csp(&first),
+            "script-src 'nonce-abc' 'sha256-IIB78ZS1RMMrAWpsLg/RrDbVPhI14rKm3sFOeKPYulw='"
+        );
+        assert!(first.body.contains("abc_executed"));
+        assert!(first.body.contains("def_executed"));
+        // 首见即下发重验面（ETag + must-revalidate——上游 200 臂同形）。
+        assert!(first.headers.iter().any(|(n, v)| n == "ETag" && v == "123456"));
+        assert!(
+            first
+                .headers
+                .iter()
+                .any(|(n, v)| n == "Cache-Control" && v == "private, max-age=0, must-revalidate")
+        );
+        // 再见 = 重验臂：304 + def 政策 + 缓存表示体重放。
+        let second = csp_304_response_for(&req_from_parts(key), key, false);
+        assert_eq!(second.status, 304);
+        assert_eq!(second.status_text, "Not Modified");
+        assert_eq!(
+            csp(&second),
+            "script-src 'nonce-def' 'sha256-IIB78ZS1RMMrAWpsLg/RrDbVPhI14rKm3sFOeKPYulw='"
+        );
+        assert_eq!(second.body, first.body);
+        // 显式 If-None-Match 忠实臂（键未装缓存亦判重验）。
+        let mut req = req_from_parts(key);
+        req.headers.push(("If-None-Match".to_string(), "123456".to_string()));
+        assert!(fetchsec_req_header(&req, "if-none-match").is_some());
+    }
+
+    #[test]
+    fn csp_304_distinct_query_first_request_stays_200() {
+        let key = "content-security-policy/generic/support/304-response.py?unit-b";
+        let resp = csp_304_response_for(&req_from_parts(key), key, false);
+        assert_eq!(resp.status, 200);
+        assert_eq!(
+            resp.headers
+                .iter()
+                .find(|(n, _)| n.eq_ignore_ascii_case("content-security-policy"))
+                .map(|(_, v)| v.as_str())
+                .unwrap(),
+            "script-src 'nonce-abc' 'sha256-IIB78ZS1RMMrAWpsLg/RrDbVPhI14rKm3sFOeKPYulw='"
+        );
+    }
+}

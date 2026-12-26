@@ -9019,6 +9019,23 @@ impl AnimationClock {
     /// WAAPI JS 动画注册表（js_dom_bridge::js_anim_registry）seek 通道：直接设定
     /// 冻结求值点（时钟域秒，local time 含 delay）——`currentTime = t` 后的同步
     /// gCS 读值经 paused_at 求值（M2-S3b 同语义）。`None` = 解除冻结（running）。
+    /// CSS Animations API currentTime seek（decorative shim 桥）：把冻结/运行态
+    /// 动画的局部时间设为 `local_time` 秒（相对 start_time，含 delay 前相位）。
+    /// paused_at 写为 start_time+local_time，下一 query 的 reconcile/tick 自动
+    /// 按暂停冻结或运行续播处理（同 set_hold 语义但基于局部时间）。
+    pub fn seek_local_time(&mut self, element_id: u64, local_time: f64) -> bool {
+        let Some(animations) = self.active_animations.get_mut(&element_id) else {
+            return false;
+        };
+        let mut any = false;
+        for anim in animations.iter_mut() {
+            anim.paused_at = Some(anim.start_time + local_time);
+            anim.finished = false;
+            any = true;
+        }
+        any
+    }
+
     pub fn set_hold(&mut self, element_id: u64, hold: Option<f64>) {
         if let Some(animations) = self.active_animations.get_mut(&element_id) {
             for anim in animations.iter_mut() {

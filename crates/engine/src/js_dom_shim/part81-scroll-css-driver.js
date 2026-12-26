@@ -9,7 +9,26 @@
   //    活动期边界加极小正 epsilon，避免引擎把迭代端点归到上一迭代末帧。
   var _zwDrv = { busy: false, states: (typeof WeakMap === 'function') ? new WeakMap() : null,
     timelines: (typeof WeakMap === 'function') ? new WeakMap() : null, stamp: '',
-    byKey: (typeof Map === 'function') ? new Map() : null };
+    frameStamp: null, byKey: (typeof Map === 'function') ? new Map() : null };
+  try {
+    if (typeof __zw_dom_view_stamp === 'function') _zwDrv.frameStamp = String(__zw_dom_view_stamp() || '');
+  } catch (_eDrvInitStamp) {}
+  globalThis.__zwDrvFrameTick = function () {
+    try {
+      if (typeof __zw_dom_view_stamp === 'function') _zwDrv.frameStamp = String(__zw_dom_view_stamp() || '');
+    } catch (_eDrvFrameStamp) {}
+  };
+  globalThis.__zwDrvSyncStampAfterInternalMutation = function (preStamp) {
+    try {
+      if (typeof __zw_dom_view_stamp !== 'function') return;
+      if (_zwDrv.frameStamp != null && String(preStamp || '') === _zwDrv.frameStamp) {
+        var nowStamp = String(__zw_dom_view_stamp() || '');
+        _zwDrv.frameStamp = nowStamp;
+        _zwDrv.stamp = nowStamp;
+        _zwDrv.timelines = (typeof WeakMap === 'function') ? new WeakMap() : null;
+      }
+    } catch (_eDrvIntMut) {}
+  };
   function _zwDrvKey(sel, handle) {
     return handle ? ('@' + String(handle)) : String(sel == null ? '' : sel);
   }
@@ -103,15 +122,20 @@
     if (_zwDrv.busy || !elt || pseudo) return;
     _zwDrv.busy = true;
     try {
+      var _drvStamp = '';
       try {
         if (typeof __zw_dom_view_stamp === 'function') {
-          var _drvStamp = String(__zw_dom_view_stamp() || '');
+          _drvStamp = String(__zw_dom_view_stamp() || '');
           if (_drvStamp !== _zwDrv.stamp) {
             _zwDrv.stamp = _drvStamp;
             _zwDrv.timelines = (typeof WeakMap === 'function') ? new WeakMap() : null;
           }
         }
       } catch (_eDrvStamp) {}
+      // 帧快照语义：DOM/style mutation 与上次 rAF tick 之间，时间线保持上一帧
+      // 快照。已有驱动状态直接冻结（保留 inline 定时），新元素/新时间线按未解析
+      // 处理（无动画效果），下一帧 tick 后恢复实时求值。
+      var _drvPending = _zwDrv.frameStamp != null && _drvStamp !== _zwDrv.frameStamp;
       try {
         var _g0 = globalThis.__zwScrollKfGeom;
         if (_g0 && _g0.beginViewCache) _g0.beginViewCache();
@@ -124,6 +148,7 @@
       }
       var state = _zwDrv.states ? _zwDrv.states.get(elt) : (elt.__zwDrvSt || null);
       if (state && elt) { try { elt.__zwDrvSt = state; } catch (_eDrvStSync) {} }
+      if (_drvPending && state) return;
       if (!hasNonAuto) {
         if (state && state.activePrev) {
           // scroll/view/none timeline -> document timeline：保留旧时间线的当前
@@ -292,6 +317,14 @@
           outP.push(origPlay);
           continue;
         }
+        if (_drvPending) {
+          itemKinds[i] = 'unresolved';
+          outD.push('100000s');
+          outP.push('paused');
+          outFill[i] = 'none';
+          anyFillOvr = true;
+          continue;
+        }
         if (!_apiTlInfo && spec === 'none') {
           // animation-timeline:none = 动画无关联时间线、不产生效果（不能按
           // 0s 起点应用首帧；fill 一并压成 none 防 backwards 端点生效）。
@@ -309,6 +342,8 @@
           itemKinds[i] = 'unresolved';
           outD.push('100000s');
           outP.push('paused');
+          outFill[i] = 'none';
+          anyFillOvr = true;
           continue;
         }
         var pct = null;

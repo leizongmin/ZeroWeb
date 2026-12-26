@@ -8432,10 +8432,20 @@
     // blob/data 槽缺席＝无政策继承恒放行——无政策继承页零路径变化）。
     // https://html.spec.whatwg.org/multipage/document-lifecycle.html#initialize-a-document
     // https://w3c.github.io/webappsec-csp/#policy-container-inheritance
+    // 刀304csp（wptfyi-network 304-response 簇）：网络交付帧自有政策容器落门
+    //——响应头（doc._zwCSPHttpRaw，刀evframe finish 内槽钩）或 meta
+    //（doc._zwCSPMetaRaw，刀jsnav3 head 扫描）政策槽在场的帧，内联段按槽
+    // 即席解析执法（wire 第 5 参——304-response 帧 200/304 两臂 CSP 头：
+    // nonce 段按槽放行/阻断，SPV originalPolicy = 帧自有政策原文；spv 监听
+    // 段按政策内 sha256 哈希源放行）。槽缺席 = 无政策交付 = 不落门（零路径
+    // 变化）；header 优先 meta 单通道近似（spec 两交付并联全执法——
+    // FIXME: 多政策并联面）。
+    // https://w3c.github.io/webappsec-csp/#policy-containers
     var _zwSdCsp36 = doc
       && (String(doc._zwURL || '') === 'about:srcdoc'
         || /^data:/i.test(String(doc._zwURL || ''))
-        || /^blob:/i.test(String(doc._zwURL || '')))
+        || /^blob:/i.test(String(doc._zwURL || ''))
+        || String(doc._zwCSPHttpRaw || doc._zwCSPMetaRaw || '') !== '')
       && typeof globalThis.__zwCspInlineScriptAllowed === 'function';
     // s340（iframe 子文档 credentials 穿面）：每段 script 元素 `crossorigin` 推导
     // 的 credentials mode 槽（'include'=use-credentials / ''=缺省 same-origin），
@@ -8518,9 +8528,10 @@
           // 刀cspreport：blob/data 继承政策槽透传（wire arg 5——Face B 快照落
           // doc 槽；宿主即席解析，注记见 webview __zwCspInlineScriptAllowed）。
           // srcdoc 维持空串＝主窗政策链旧形零漂移（srcdoc 语料继承政策与主窗
-          // 政策同源）。
-          var _sdPol47 = /^(blob|data):/i.test(String(doc._zwURL || ''))
-            ? String(doc._zwCSPHttpRaw || doc._zwCSPMetaRaw || '') : '';
+          // 政策同源）。刀304csp：网络交付帧携自有政策槽（_zwCSPHttpRaw/_zwCSPMetaRaw
+          // 在场——gate 条件同源），透传即席解析＝帧自有政策容器执法。
+          var _sdPol47 = String(doc._zwURL || '') === 'about:srcdoc'
+            ? '' : String(doc._zwCSPHttpRaw || doc._zwCSPMetaRaw || '');
           var _sdV = '1';
           try { _sdV = String(globalThis.__zwCspInlineScriptAllowed(_sdN, code, '0', '1', _sdPol47)); } catch (_eSdCsp) { _sdV = '1'; }
           if (_sdV.indexOf('0\x1f') === 0) {
@@ -24768,6 +24779,7 @@
         // 派发前重结算 mutation 驱动的瞬态悬停跨界（真实浏览器在渲染机会重算 hover
         // 并派边界事件）。无瞬态时零成本。
         if (typeof __zw_mut_hover_sync_settle === 'function') { try { __zw_mut_hover_sync_settle(); } catch (_eMhs8) {} }
+        if (typeof globalThis.__zwDrvFrameTick === 'function') { try { globalThis.__zwDrvFrameTick(); } catch (_eDrvFt1) {} }
         // 刀k295（wptfyi-html）：F8 同帧 turn-stamp——同一脚本同步注册的回调属同
         // 一帧队列，共享同一帧起点时间（spec run the animation frame callbacks；
         // same-dispatch-time 双回调 a===b 钉面）。k294 注册点逐回调现取现发各读各
@@ -24818,6 +24830,7 @@
     if (!globalThis.__ZW_RAF_FRAME_DRIVEN) return;
     // 尾簇 8：帧驱动的渲染边界同步结算（同 requestAnimationFrame OFF 路径注记）。
     if (typeof __zw_mut_hover_sync_settle === 'function') { try { __zw_mut_hover_sync_settle(); } catch (_eMhs8b) {} }
+    if (typeof globalThis.__zwDrvFrameTick === 'function') { try { globalThis.__zwDrvFrameTick(); } catch (_eDrvFt2) {} }
     if (typeof globalThis.__zwCssAnimEventsTick === 'function') { try { globalThis.__zwCssAnimEventsTick(); } catch (_eCssEvT2) {} }
     var cbs = _rafPending; _rafPending = {}; // 本帧快照、清空（rAF 内重注册入下一帧队列）
     for (var id in cbs) {

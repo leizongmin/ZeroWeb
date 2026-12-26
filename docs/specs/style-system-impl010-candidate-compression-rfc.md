@@ -117,3 +117,25 @@ env 组合实测（4299/1867 窗）：`apply_collect_none` ×1 与 `collect_none
 早前入档的「start_v 跨 crate 契约 ~70ms/窗」设计基于误读，本轮澄清：渲染器 mutation 队列为 **drain 整队清空 + regrow 型**（`apply_recorded_mutations` 的 `drain(..)`），每批 drain 记录的 mutations 都从当 epoch 队列 0 起算——slot 的 prev_v 与 chain[0].mutations.len() 仅在**同 epoch** 内可比较；跨 epoch 时 prev_v（旧 epoch 计数）> len（新 epoch 批量）恒成立，sync 回全量级联是**语义正确的跨代兜底**（slot doc 的重放状态属旧 epoch，增量同步不可能）。start_v 偏移对齐无法弥合 epoch 不可比性——**该位点不是性能杠杆，移出路线图**。残存 ~1 次/窗 × 全量兜底（~70-130ms）为语义正确成本。
 
 **修正后的增量级联覆盖率路线**：剩余全量回退 6 次/窗的构成 = 1_q 时序窗×2-3（槽推进先于 drain 发布，行为正确性所需、不可约）+ 5_ret 跨 epoch 正确兜底×1（不可约，见上）+ 3_ret 链未达×1（**唯一存疑位点**：需代际边界感知记录标记，有界但收益 ~70-130ms/次、触发 1 次/窗，ROI 待 2_ret 取证插桩（cf4577b18）自然命中后联判）+ apply selmiss void 丢弃（**已由刀 9c 修复闭合**，apply_collect_none 清零实测）。
+
+## 增量布局架构战役立项书（2026-12-26 深夜，代码事实接地）
+
+**侦察结论（本轮实测）**：view_rect_miss ~252ms/窗（15 次 × 16.8ms）的三段分解 = compute 250.1ms（99.1%）+ imgtab 1.1ms + engine new 0.002ms——**布局计算本体独占**，引擎持久化无收益。根因 = 每代 `build_layout_tree` 从零重建 TaffyTree（`BuildContext.taffy: TaffyTree::new()`，tree.rs:693），taffy 原生脏子树增量能力（mark_dirty → compute 只重算脏区）被整树重建抵消。
+
+**设计核心（三层递进）**：
+
+1. **L-a（style-only 增量，首层）**：持久化 `BuildContext` 产物（taffy 树 + node_map + taffy_to_dom）跨代复用；drain 批次的 style 类 mutation（SetStyle/SetAttr class 系/RemoveStyle——v1 sync-safe 白名单已存在）→ converter 重跑单节点 → taffy set_style（taffy NodeId 经 node_map 查得）→ taffy 脏传播 → `taffy.compute()` 只重算脏区。**结构类 mutation（Append/Remove/Insert）→ 整树重建回退**（首层不做结构增量——converter 的匿名盒合成是难点）。
+2. **L-b（结构增量，二层）**：AppendChild/RemoveChild 的 taffy add/remove leaf——前置 compound 单 class/tag + 尾裸（同刀 8/9 形状学）限定安全形状，其余回退整树重建。
+3. **L-c（验证）**：真页 elements 快照 + 全量 lib + 布局探针（layout_probe.rs 已存在）逐代 rect 对账——增量结果与全量重建逐位等价（零容忍）。
+
+**关键依赖与风险**：
+
+- `node_map` 现为 flags 门控（`record_node_map()`）——增量路径需常开（内存：taffy Node × 元素数，~1900 元素可忽略）
+- converter 重跑单节点需 styles 就位（来自视口槽级联 ✓ 已有）
+- img intrinsic 表随 img 加载变化 → imgtab 段 1.1ms 可接受每代重跑
+- taffy 版本的增量语义验证（taffy compute 的脏传播正确性）——taffy 上游已广泛用于生产 web（较可信），仍需 L-c 逐位对账
+- **最大风险 = 结构 mutation 频率**：bilibili 装载期结构写占比高时 L-a 命中率低——首层实测确定（探针已就位：mutation 分桶计数可复用）
+
+**验收面**：全量 lib 失败集对比（4874/131 基线）+ 真页多窗 elements 快照 + layout_probe 逐代 rect 对账 + ZW_RECT_TIMING（viewrect_compute 应随 L-a 命中率下降）。预估收益：若 L-a 命中率 ≥ 50%（style-only mutation 占比），view_rect_miss 252 → ~100-130ms/窗。
+
+**工期**：L-a 首层 1-2 周（converter 单节点重跑接口 + 持久化生命周期 + L-c 对账），L-b 1-2 周。立项后首会话从「持久化生命周期（谁持有/何时失效）+ converter 单节点重跑接口签名」两个设计题开始。
