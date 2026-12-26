@@ -45973,8 +45973,8 @@
       // 外溢即错域。主文档/HTML doc 无 tok 章＝惰性零变化。
       // https://dom.spec.whatwg.org/#interface-cdatasection
       var _k381dv = String(entry.v == null ? '' : entry.v);
-      var _k381dt = parent && parent.childNodes && !parent._zwTplContentKids
-        ? parent.__zwCdTok114 : undefined;
+      var _k381dt = parent && !parent.__zwTplContentViewSlot && !parent.__zwTplContentKids
+        && parent.childNodes ? parent.__zwCdTok114 : undefined;
       if (_k381dt) {
         var _k381dsegs = _zwCdSplitText114(_k381dv, _k381dt);
         if (_k381dsegs) {
@@ -46080,8 +46080,8 @@
       // https://dom.spec.whatwg.org/#interface-cdatasection
       if (entry.to == null && entry.f == null) {
         var _k381tv2 = String(entry.v == null ? '' : entry.v);
-        var _k381tt2 = parent && parent.childNodes && !parent._zwTplContentKids
-          ? parent.__zwCdTok114 : undefined;
+        var _k381tt2 = parent && !parent.__zwTplContentViewSlot && !parent.__zwTplContentKids
+          && parent.childNodes ? parent.__zwCdTok114 : undefined;
         if (_k381tt2) {
           var _k381segs2 = _zwCdSplitText114(_k381tv2, _k381tt2);
           if (_k381segs2) {
