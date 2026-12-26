@@ -827,7 +827,11 @@ p[lang] { color: pink; }
         },
         "univ_attr 键域不符"
     );
-    assert_eq!(top.universal.len(), 2, "平桶应恰留两条无属性需求选择器（裸星已入直判桶）");
+    assert_eq!(
+        top.universal.len(),
+        2,
+        "平桶应恰留两条无属性需求选择器（裸星已入直判桶）"
+    );
     assert_eq!(
         top.universal_always.len(),
         1,
