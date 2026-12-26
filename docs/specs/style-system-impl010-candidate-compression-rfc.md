@@ -111,3 +111,9 @@ uni_pc 尾伪类细分（393KB 真 CSS，60 条 univ_hinted 条目）：**:nth-o
 env 组合实测（4299/1867 窗）：`apply_collect_none` ×1 与 `collect_none_selmiss` ×1 同窗 1:1 对应——**apply 失败原因 = selmiss（记录切片 mutation 的选择器在视图 doc 解析 miss）**，编号显式分支（collect_none_1..19）零触发、style/meta 零触发。与查询路径 findmiss 同族（身份漂移），但**修复路径不同**：查询侧身份传递（88%）作用于查询选择器；记录切片的 mutation 目标选择器派生自旧 doc 结构，replay 结构变异后身份链漂移——修复需 **mutation 目标级身份映射**（replay 前后 NodeId 对应表），属架构深水区（≈70-130ms/窗的全量回退保留，语义正确）。
 
 **归因链闭合判定**：drain_sync_fail 7 次/窗的构成为 1_q 时序窗×3（不可约）+ 5_ret epoch 残留×1（start_v 契约靶面，跨 crate）+ 3_ret×1 + apply selmiss×1（身份漂移深水区）+ 8_q×1。**全部位点已归因且语义正确**（全量回退 = 行为正确的兜底，非 bug）。增量级联覆盖率提升的剩余空间 = start_v 契约 + mutation 身份映射两项架构工程，候选压缩战役（刀 5-9b）在该面的可达成削减已全部落地。
+
+## sync_none_5 判定修正（2026-12-26 终局）：start_v 契约非杠杆，移出路线图
+
+早前入档的「start_v 跨 crate 契约 ~70ms/窗」设计基于误读，本轮澄清：渲染器 mutation 队列为 **drain 整队清空 + regrow 型**（`apply_recorded_mutations` 的 `drain(..)`），每批 drain 记录的 mutations 都从当 epoch 队列 0 起算——slot 的 prev_v 与 chain[0].mutations.len() 仅在**同 epoch** 内可比较；跨 epoch 时 prev_v（旧 epoch 计数）> len（新 epoch 批量）恒成立，sync 回全量级联是**语义正确的跨代兜底**（slot doc 的重放状态属旧 epoch，增量同步不可能）。start_v 偏移对齐无法弥合 epoch 不可比性——**该位点不是性能杠杆，移出路线图**。残存 ~1 次/窗 × 全量兜底（~70-130ms）为语义正确成本。
+
+**修正后的增量级联覆盖率路线**：剩余全量回退 6 次/窗的构成 = 1_q 时序窗×2-3（槽推进先于 drain 发布，行为正确性所需、不可约）+ 5_ret 跨 epoch 正确兜底×1（不可约，见上）+ 3_ret 链未达×1（**唯一存疑位点**：需代际边界感知记录标记，有界但收益 ~70-130ms/次、触发 1 次/窗，ROI 待 2_ret 取证插桩（cf4577b18）自然命中后联判）+ apply selmiss void 丢弃（**已由刀 9c 修复闭合**，apply_collect_none 清零实测）。

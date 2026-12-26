@@ -30113,6 +30113,44 @@
       if (_inK && _zwCssAnimSlots[_inK]) delete _zwCssAnimSlots[_inK];
     } catch (_eCssInv) {}
   };
+  // scroll/view timeline CSSAnimation 进度相位事件（scroll-animations-1
+  // §animation-events）：animationstart 在进入活动区间（0 <= p < 1），animationend
+  // 在到达/越过结束边界（p >= 1）；before<->after 跨越按 start→end 顺序派发。
+  // 由 rAF tick 每帧驱动（滚动改变不保证伴随 getComputedStyle）。
+  globalThis.__zwCssAnimEventsTick = function () {
+    try {
+      for (var _evKey in _zwCssAnimSlots) {
+        var _evSlots = _zwCssAnimSlots[_evKey];
+        if (!_evSlots || !_evSlots.length) continue;
+        for (var _evI = 0; _evI < _evSlots.length; _evI++) {
+          var _evS = _evSlots[_evI];
+          if (!_evS || _evS.canceled || !_evS.anim) continue;
+          var _evA = _evS.anim;
+          var _evTl = _evA._timeline || _evS._zwAtObj;
+          if (!_zwCssAnimTlProgress(_evTl)) continue;
+          var _evT = _zwCssAnimTlPct(_evTl);
+          if (_evT == null) continue;
+          var _evRg = _zwCssAnimRangeCoords(_evA);
+          if (!_evRg || !isFinite(_evRg.span) || Math.abs(_evRg.span) < 1e-9) continue;
+          var _evP = (_evT - _evRg.start) / _evRg.span;
+          var _evPh = (_evP < 0) ? 'before' : (_evP >= 1 ? 'after' : 'active');
+          var _evPrev = _evS._zwEvPhase;
+          if (_evPrev == null) { _evS._zwEvPhase = _evPh; continue; }
+          if (_evPrev !== _evPh) {
+            if (_evPrev === 'before' && _evPh === 'after') {
+              _zwCssAnimEmit(_evS, { ty: 'animationstart', el: 0 });
+              _zwCssAnimEmit(_evS, { ty: 'animationend', el: 0 });
+            } else if ((_evPrev === 'before' || _evPrev === 'after') && _evPh === 'active') {
+              _zwCssAnimEmit(_evS, { ty: 'animationstart', el: 0 });
+            } else if (_evPrev === 'active' && _evPh === 'after') {
+              _zwCssAnimEmit(_evS, { ty: 'animationend', el: 0 });
+            }
+            _evS._zwEvPhase = _evPh;
+          }
+        }
+      }
+    } catch (_eCssEvTick) {}
+  };
   var _zwCssAnimProbe = null;
   // 刀78（css-animations-2 §disassociation）：free 动画注册表——槽产物被样式
   // 解除关联（animation-name 列表收缩/清空 → 槽回写丢弃）后 play() 重启即转
