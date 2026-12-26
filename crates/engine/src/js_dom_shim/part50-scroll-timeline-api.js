@@ -249,7 +249,9 @@
     if (!(ch > 0)) ch = Math.max(0, r.height - bt - bb);
     var maxRight = r.left + bl + cw, maxBottom = r.top + bt + ch;
     var minLeft = maxRight, minTop = maxBottom;
-    function walk(node, depth) {
+    var rootPos50 = '';
+    try { rootPos50 = String(_cs(el, 'position') || 'static').toLowerCase(); } catch (_eRp50) {}
+    function walk(node, depth, hasPosAnc) {
       if (depth > 16 || !node) return;
       var kids = null;
       try { kids = node.children; } catch (_eK) {}
@@ -260,6 +262,10 @@
         var c = null;
         try { c = kids[i]; } catch (_eCi) {}
         if (!c) continue;
+        var cpos50 = 'static';
+        try { cpos50 = String(_cs(c, 'position') || 'static').toLowerCase(); } catch (_eCp50) {}
+        var out50 = (cpos50 === 'absolute' || cpos50 === 'fixed');
+        if (out50 && (cpos50 === 'fixed' || !hasPosAnc)) continue;
         var cr = null;
         try { cr = c.getBoundingClientRect(); } catch (_eCr) {}
         if (cr) {
@@ -274,10 +280,10 @@
             if (cr.top < minTop) minTop = cr.top;
           }
         }
-        walk(c, depth + 1);
+        walk(c, depth + 1, hasPosAnc || (cpos50 !== 'static' && cpos50 !== ''));
       }
     }
-    walk(el, 0);
+    walk(el, 0, rootPos50 !== '' && rootPos50 !== 'static');
     var sw = Math.max(cw, maxRight - (r.left + bl), (r.left + bl + cw) - minLeft, r.width);
     var sh = Math.max(ch, maxBottom - (r.top + bt), (r.top + bt + ch) - minTop, r.height);
     try {
@@ -401,13 +407,26 @@
     _autoPadCache.set(scroller, { key: key, start: startV, end: endV });
     return side === 'start' ? startV : endV;
   };
+  function _scrollClientPx(el, physical) {
+    var v = 0;
+    try { v = physical === 'x' ? (Number(el.clientWidth) || 0) : (Number(el.clientHeight) || 0); } catch (_eScCli0) {}
+    try {
+      var doc = globalThis.document;
+      if (doc && doc.compatMode === 'BackCompat' && el === doc.body && doc.documentElement) {
+        var rv = physical === 'x' ? (Number(doc.documentElement.clientWidth) || 0)
+          : (Number(doc.documentElement.clientHeight) || 0);
+        if (rv > 0) return rv;
+      }
+    } catch (_eScCli1) {}
+    return v;
+  }
   globalThis.__zwScrollSourceAtEnd = function (tl) {
     try {
       var src = tl && tl.source;
       if (!_isScroller(src)) return false;
       var physical = _resolveAxis(src, tl.axis || 'block');
       var size = _fullSize(src, physical === 'x' ? 'width' : 'height');
-      var client = physical === 'x' ? (Number(src.clientWidth) || 0) : (Number(src.clientHeight) || 0);
+      var client = _scrollClientPx(src, physical);
       var max = size - client, off = physical === 'x' ? (Number(src.scrollLeft) || 0) : (Number(src.scrollTop) || 0);
       if (_axisInverted(src, physical)) off = -off;
       return max > 0 && off >= max - 1;
@@ -429,7 +448,7 @@
       ? tl._zwResolvedAxis : _resolveAxis(source, tl.axis || 'block');
     if (!_axisScrollable(source, physical)) return null;
     var size = _fullSize(source, physical === 'x' ? 'width' : 'height');
-    var client = physical === 'x' ? (Number(source.clientWidth) || 0) : (Number(source.clientHeight) || 0);
+    var client = _scrollClientPx(source, physical);
     var range = size - client;
     if (!(range > 0)) return null;
     var off = physical === 'x' ? (Number(source.scrollLeft) || 0) : (Number(source.scrollTop) || 0);

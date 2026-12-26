@@ -1244,6 +1244,42 @@ impl ContentSecurityPolicy {
         )
     }
 
+    /// prefetch 并集臂（wptfyi-network 刀prefetch-union）：本政策内任一显式
+    /// fetch 指令源列表允许该 URL → true。default-src 不入并集（语料
+    /// blocked-multiple 页 policy2 default-src 'self' 放行仍被 policy1 拦——
+    /// default-src 只做逐政策兜底，见 context.rs `check_prefetch`）；已废弃
+    /// `prefetch-src` 全局忽略（spec 已移除、语料 ignores-prefetch-src 判据）；
+    /// base-uri 不辖 prefetch。指令集按语料 prefetch-generate-directives 判据表
+    /// ＋ script-src-elem/style-src-elem（CSP3 fetch 指令族 elem 分支）。
+    /// https://www.w3.org/TR/CSP3/#directives-fetch
+    pub fn is_prefetch_union_allowed(&self, url: &str, document_origin: Option<&Origin>) -> bool {
+        const UNION_DIRECTIVES: [&str; 13] = [
+            "script-src",
+            "script-src-elem",
+            "style-src",
+            "style-src-elem",
+            "img-src",
+            "connect-src",
+            "object-src",
+            "font-src",
+            "manifest-src",
+            "media-src",
+            "child-src",
+            "frame-src",
+            "worker-src",
+        ];
+        UNION_DIRECTIVES.iter().any(|name| {
+            self.find_directive_index(name).is_some_and(|idx| {
+                self.check_source_list(
+                    self.summary_for(idx),
+                    &self.directives[idx].values,
+                    url,
+                    document_origin,
+                )
+            })
+        })
+    }
+
     /// 检查 font-src（@font-face、CSS Font Loading API）。
     ///
     /// 回退到 default-src。

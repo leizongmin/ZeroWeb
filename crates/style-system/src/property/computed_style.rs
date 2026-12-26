@@ -328,6 +328,9 @@ pub struct ComputedStyle {
     pub justify_content: AlignmentValue,
     /// align-items 属性。
     pub align_items: AlignmentValue,
+    /// 是否由样式显式声明了 `align-items: stretch`（区分 CSS 初始值 `normal` 与显式 `stretch`，
+    /// 供替换元素 Grid item 拉伸判定使用：CSS Box Alignment 3 §6.1）。
+    pub align_items_explicit_stretch: bool,
     /// align-self 属性。
     pub align_self: AlignmentValue,
     /// justify-items 属性。
@@ -885,6 +888,10 @@ pub struct ComputedStyle {
     pub hyphens: HyphensComputedValue,
     /// line-clamp 属性。
     pub line_clamp: LineClampComputedValue,
+    /// `text-box-trim` 属性（CSS Inline Layout 3 §4.2，非继承）。
+    pub text_box_trim: super::TextBoxTrimValue,
+    /// `text-box-edge` 属性（CSS Inline Layout 3 §4.2，继承）。
+    pub text_box_edge: super::TextBoxEdgeValue,
 
     /// R3768：line-clamp 值是否来自 legacy `-webkit-line-clamp` 别名。legacy -webkit-box
     /// 语义（逐 flex item clamp，与本仓跨块累计 clamp 不同）下跨块 pass 跳过，避免

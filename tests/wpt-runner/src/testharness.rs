@@ -4405,7 +4405,30 @@ fn inject_csp_sidecar_meta_gen_http_rp(root: &Path, page_relative: &str, source:
         // = true;` 无 nonce，enforce 靠 hash 放行执行、RO 靠 nonce 无 hash 上报；
         // external-hash 页：外链脚本经 enforce integrity 放行执行、RO 派 report。
         || page_relative == "content-security-policy/script-src/script-src-report-only-policy-works-with-hash-policy.html"
-        || page_relative == "content-security-policy/script-src/script-src-report-only-policy-works-with-external-hash-policy.html")
+        || page_relative == "content-security-policy/script-src/script-src-report-only-policy-works-with-external-hash-policy.html"
+        // 刀cspreport②（wptfyi-network report-uri POST 通道）：base-uri 判据页开闸
+        // ——sidecar CSP `img-src 'none'` 转注入前从未到达引擎（收窄面缺 base-uri/，
+        // probe 复刻页 IMGLOAD 定谳），img 恒加载 → t1 onerror / t2 SPV listener /
+        // reportTest 三面全空转（t1 unreached 形 handler 只创建未调用，img 加载后
+        // 恒 pending 非 Fail）。开闸后静态 img 门阻断 → error 事件＋SPV（img-src）
+        // 派发；report-uri 绝对路径形对文档 URL 解析落 report.py 端点（part06
+        // 刀cspreport② 同刀）。`<base href>` 不影响 img src（全绝对 URL）与
+        // report-uri（不受 base 影响＝本页判据点）；sidecar CSP reportID 与
+        // Set-Cookie 值全链同 `{{$id}}` 字面（cookie bootstrap 归一）。
+        || page_relative == "content-security-policy/base-uri/report-uri-does-not-respect-base-uri.sub.html"
+        // 刀evro（wptfyi-network eval 双臂）：eval CSP 门两判据页开闸。callout
+        // 页：sidecar `script-src 'nonce-abc'`（plain .headers 形）白名单缺页＝
+        // meta 零投递，eval 门 meta 兜底 scriptSrcPolicy='' 恒放行不抛——开闸后
+        // meta 到位，门原生 enforce 臂（scriptSrcPolicy≠'' && !unsafe-eval）
+        // throw EvalError，断言无须 shim 改动。sends-report 页：RO sidecar
+        // `script-src 'unsafe-inline' 'self'; report-uri …{{$id}}`，shim eval 门
+        // 新增 RO 监测臂（part14 刀evro）解析 roPolicy 的 script-src 无
+        // 'unsafe-eval' → disposition='report' 派发不执法，SPV 经
+        // __zwCspReportDeliver 通道 PUT 落 stash，checkReport（cookie bootstrap
+        // 同 {{$id}} 键）断 blocked-uri=eval。两页 body script 均 nonce/inline
+        // 合法形，静态 script 门不涉。
+        || page_relative == "content-security-policy/generic/eval-typecheck-callout-order.html"
+        || page_relative == "content-security-policy/script-src/eval-allowed-in-report-only-mode-and-sends-report.html")
     {
         return source.to_string();
     }
@@ -6078,6 +6101,24 @@ fn csp_frame_ancestors_case_uses_http_page(case_name: &str) -> bool {
 /// error）。http :8000 锚下混合门退出，script-src/img-src 门接管执法面。
 fn csp_generic_case_uses_http_page(case_name: &str) -> bool {
     case_name.starts_with("content-security-policy/generic/")
+}
+
+/// 刀rpcsp-nns：scriptnonce-specified-source 单页锚 http :8000——connect-src/
+/// style-src 同先例，但收窄单页：script-src 目录余页为 location.protocol 自适应
+/// 形（sri_hash `if (location.protocol === "https:") port = {{ports[https][0]}}`）
+/// 或无 http 判据，缺省 https 锚下全 Pass，目录级翻转无收益纯加漂移面。本页判据
+/// URL 硬编码 `http://{{host}}:{{ports[http][0]}}/content-security-policy/support/
+/// alert-pass.js` ×2（政策 `script-src {{host}}:{{ports[http][0]}} 'nonce-specified'`
+/// ＝host-source `wpt.test:8000` scheme 缺省 + nonce 源）：https 锚下页 origin
+/// https://wpt.test，http 判据先吃 mixed-content 门恒 onerror（探针 zzprobe-rpnnt2
+/// 五形分型判谳——http 绝对形全 Fail、https 形 Pass、alert count=2）→ 两 async_test
+/// unreached『Script should load correctly』Fail + T3 alert 计数 pending 页级
+/// Timeout。http :8000 锚下页 origin 与判据 URL 同源，mixed 门退出；政策
+/// host-source（csp.rs ParsedOriginExpr scheme 缺省无约束 + host/port 精确比对）
+/// 放行 notspecified 臂、nonce 源放行 specified 臂，SPV 零派发。
+/// https://www.w3.org/TR/CSP3/#match-request-to-source-list
+fn csp_scriptnonce_specified_source_case_uses_http_page(case_name: &str) -> bool {
+    case_name.ends_with("script-src/scriptnonce-specified-source.sub.html")
 }
 
 /// 刀srcdoc：base-uri_iframe_sandbox 页锚端口化谓词——页锚 wpt.test:8000
@@ -7917,6 +7958,7 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
         || csp_style_src_case_uses_http_page(case_name)
         || csp_frame_ancestors_case_uses_http_page(case_name)
         || csp_generic_case_uses_http_page(case_name)
+        || csp_scriptnonce_specified_source_case_uses_http_page(case_name)
         || navigator_secure_context_case_uses_http_page(case_name)
         || webusb_case_uses_http_page(case_name)
         || self_origin_case_uses_http_page(case_name)
@@ -7990,6 +8032,13 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
         // 刀wildpath：generic 目录 :8000 锚——location.port 拼接的 wildcard 族
         // 判据 URL 与 {{ports[http][0]}} 替换值同口（谓词注释见
         // csp_generic_case_uses_http_page）。
+        "wpt.test:8000"
+    } else if csp_scriptnonce_specified_source_case_uses_http_page(case_name) {
+        // 刀rpcsp-nns：scriptnonce-specified-source 单页 :8000 锚——判据 URL 硬编码
+        // `http://{{host}}:{{ports[http][0]}}`（非 sri_hash 的 protocol 自适应形），
+        // https 锚下先吃 mixed-content 门恒 onerror；http 锚下与政策 host-source
+        // `wpt.test:8000` 同 origin，script-src 门接管（谓词注释见
+        // csp_scriptnonce_specified_source_case_uses_http_page）。
         "wpt.test:8000"
     } else if csp_baseuri_iframe_case_uses_ported_origin(case_name) {
         // 刀srcdoc：base-uri_iframe_sandbox 页锚 :8000（谓词注释见
@@ -8141,7 +8190,14 @@ pub(crate) fn apply_wpt_substitutions(source: &str) -> String {
         // WS 栈，`?wpt_flags=h2` 变体排除，token 只落排除分支）。
         .replace("{{ports[ws][0]}}", &crate::ws_fixture::fixture_ws_port().to_string())
         .replace("{{ports[wss][0]}}", &crate::ws_fixture::fixture_wss_port().to_string())
-        .replace("{{ports[h2][0]}}", &crate::ws_fixture::fixture_ws_port().to_string());
+        .replace("{{ports[h2][0]}}", &crate::ws_fixture::fixture_ws_port().to_string())
+        // 刀wt：webtransport-h3 常量端口（上游 wptserve webtransport h3 服务端口族
+        // [9443]）——语料三页 connect-src-webtransport-* 判据 URL 与 meta 政策源共用
+        // 同 token（放行臂 host-source 匹配须两形同端口）。此前字面残留令 URL 端口段
+        // `{{ports…}` 非法 → 构造点 SyntaxError（语料 catch 臂 `e.name !=
+        // "WebTransportError"` 即 rethrow）。跨源判定/文件解析按 host 段，端口值不
+        // 消费——同 :8000/:8444 先例注释。
+        .replace("{{ports[webtransport-h3][0]}}", "9443");
     // 刀fetch-metadata-module：`{{uuid()}}` per-occurrence 替换——上游 wptserve
     // Templater 每次出现独立 uuid4（str(uuid.uuid4())）。此前字面常量键令
     // fetch/metadata generated module 簇同形 module src 跨脸全等：引擎 module
@@ -12609,8 +12665,29 @@ pub(crate) fn wpt_add_fetch_metadata(
 /// split_once 形把 append 旗标并入 value（cors-cookies 语料 header(Set-Cookie,
 /// a=1,True) → Set-Cookie: "a=1,True"——cookie 值污染 + max-age 属性 "0,True"
 /// 解析失败 → 清理 cookie 永不过期 → 跨腿 jar 泄漏）。
+/// `pipe` 查询参数原样值提取＋wptserve `parse_qs` 解码序（wptfyi-network 刀
+/// prefetch-union 根因①）：query 值先 `'+'`→空格折叠再 percent-decode——页面侧
+/// helper 以 `url.searchParams.set` 拼 pipe（URLSearchParams 把空格编成 `'+'`、
+/// 字面 `'+'` 编成 `%2B`），直接 percent-decode 会把空格位留在 `'+'`（如
+/// `header(Access-Control-Allow-Origin, +*)`——ACAO 值永 ≠ `*`，跨源 cors 臂
+/// 全簇假拦）。折叠序在 decode 前：字面 `%2B` 不受影响。status/trickle/headers
+/// 三个 pipe 消费端同参同序。
+fn wpt_pipe_query_value(query: &str) -> Option<String> {
+    query.split('&').find_map(|pair| {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        if key != "pipe" {
+            return None;
+        }
+        Some(
+            percent_encoding::percent_decode_str(&value.replace('+', " "))
+                .decode_utf8_lossy()
+                .to_string(),
+        )
+    })
+}
+
 pub(crate) fn wpt_pipe_headers(query: &str) -> Vec<(String, String)> {
-    let Some(pipe) = wpt_query_value(query, "pipe") else {
+    let Some(pipe) = wpt_pipe_query_value(query) else {
         return Vec::new();
     };
     wpt_pipe_commands(&pipe)
@@ -12685,7 +12762,7 @@ fn wpt_pipe_commands(pipe: &str) -> Vec<(String, Vec<String>)> {
 }
 
 pub(crate) fn wpt_pipe_status(query: &str) -> Option<u16> {
-    let pipe = wpt_query_value(query, "pipe")?;
+    let pipe = wpt_pipe_query_value(query)?;
     wpt_pipe_commands(&pipe)
         .into_iter()
         .filter(|(name, _)| name == "status")
@@ -12704,7 +12781,7 @@ pub(crate) fn wpt_pipe_status(query: &str) -> Option<u16> {
 /// 5s 护栏：语料最大 d0.5，防病态 query 吃满 guard 墙钟（本地 runner 非信
 /// 任面输入仅此一道，非安全边界）。
 pub(crate) fn wpt_pipe_trickle_delay(query: &str) -> std::time::Duration {
-    let Some(pipe) = wpt_query_value(query, "pipe") else {
+    let Some(pipe) = wpt_pipe_query_value(query) else {
         return std::time::Duration::ZERO;
     };
     wpt_pipe_commands(&pipe)
@@ -13552,7 +13629,79 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
         committed
     }
 
+    /// 刀dynsrc（wptfyi-network）：动态 `<source>` 候选的 media-src 阻断臂——脚本
+    /// 赋值 `source.src=`（media-src-7_1_2 形态）此前零候选处理：extract_media_
+    /// resources 只读初始 HTML（markup 形态归静态臂）、register_dynamic_media_
+    /// sources 只扫 audio/video 自身 src——blocked 候选既不派 error 也不派
+    /// violation → source_test 与 t_spv 双挂 → 页 Timeout。spec 资源选择：候选
+    /// source 经 potentially-allowed 判定，blocked → fire violation + 候选失败
+    ///（error 派在 source 元素上；全候选耗尽后父级 error 由 shim `__zw_commit`
+    /// source error 臂既有 allFailed 判定承载）。放行候选维持既有零处理（headless
+    /// 近似面，零回归）。seen 去重集跨静态/动态两车道共享（tick 重扫同 URL 幂等）。
+    /// https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
+    fn commit_dynamic_blocked_media_sources(
+        webview: &mut WebView,
+        page_url: &str,
+        seen: &mut std::collections::HashSet<String>,
+    ) {
+        // 页面侧快照：无 src 属性 audio/video 的直属 source 子候选 raw src（'S'
+        // 前缀——父有 src 时子候选不是资源选择候选，spec 同口径跳过；childNodes
+        // 过滤直接子防嵌套 media 祖先误收——redir-bug 嵌套形态实证面）。
+        let snapshot = webview
+            .execute_script(
+                "(function(){\
+                   var out=[];\
+                   var els=document.querySelectorAll('audio,video');\
+                   for (var i=0;i<els.length;i++){\
+                     var pa=els[i].getAttribute('src');\
+                     if (pa && String(pa).replace(/^\\s+/g,'').replace(/\\s+$/g,'')) continue;\
+                     var kids=els[i].childNodes||[];\
+                     for (var j=0;j<kids.length;j++){\
+                       var k=kids[j];\
+                       if (!k || k.nodeType!==1) continue;\
+                       if (String(k.tagName||'').toLowerCase()!=='source') continue;\
+                       var ss=k.getAttribute('src');\
+                       if (ss && String(ss).replace(/^\\s+/g,'').replace(/\\s+$/g,'')) out.push('S'+ss);\
+                     }\
+                   }\
+                   return out.join('|');\
+                 })()",
+            )
+            .unwrap_or_default();
+        for entry in snapshot.split('|') {
+            let Some(raw) = entry.strip_prefix('S') else {
+                continue;
+            };
+            let resolved = zero_engine::resolve_document_url(page_url, raw);
+            if !seen.insert(resolved.clone()) {
+                continue;
+            }
+            let Some(violation) = webview.security_context().check_media(&resolved) else {
+                continue; // 放行候选——维持既有零处理面（headless 近似）
+            };
+            let _ = webview.execute_script(&zero_engine::script_commit_resource_element_state(
+                "source", &resolved, "error", 0, 0, None,
+            ));
+            let _ = webview.execute_script(&zero_engine::script_dispatch_securitypolicyviolation(
+                usize::MAX,
+                page_url,
+                &violation.effective_directive,
+                &violation.original_policy,
+                &violation.blocked_uri,
+                0,
+                0,
+                None,
+                0,
+                None,
+            ));
+        }
+    }
+
     case_timer.done("setup");
+    // 刀dynsrc（wptfyi-network）：source 候选派发去重集（静态/动态两车道共享——
+    // 同 URL violation/error 提交不二次派发；静态臂标记 markup 形态，动态臂只补
+    // 脚本赋值形态）。
+    let mut media_source_seen: std::collections::HashSet<String> = std::collections::HashSet::new();
     if script_result.is_ok() {
         // 静态标记登记（初始 extract——DOM 快照此时尚未含脚本赋值）+ 首轮动态登记。
         // settle 提交（readyState/duration 真值链）随登记产出提交。
@@ -13560,6 +13709,11 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
             std::collections::HashMap::new();
         for resource in zero_engine::extract_media_resources(&html) {
             let resolved = zero_engine::resolve_document_url(&page_url, &resource.src);
+            // 刀dynsrc：静态 source 候选登记 seen（阻断臂与放行臂都标记——动态
+            // blocked 臂对同 URL 不二次派发）。
+            if resource.kind == zero_engine::MediaResourceElementKind::Source {
+                media_source_seen.insert(resolved.clone());
+            }
             // 刀rpcsp-media（wptfyi-network）：静态 media src CSP 检查点（media-src/
             // default-src 源匹配——`__zwCspMediaCheck` 同源语义直查 security_context）。
             // 阻止候选不登记字节、commit 'error' 走下一候选（spec resource selection
@@ -13653,6 +13807,9 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
             }
         }
         let _ = register_dynamic_media_sources(&mut webview, wpt_root, &mut media_byte_cache);
+        // 刀dynsrc：脚本赋值 `source.src=` 的 blocked 候选补处理（setup 首轮——
+        // 页脚本 turn 内赋值形态；后续 tick 由循环臂续扫）。
+        commit_dynamic_blocked_media_sources(&mut webview, &page_url, &mut media_source_seen);
         // M3 扩批 LI（2026-09-05）：静态提交链的 setTimeout 链集中排空——单次 execute 的
         // 20ms drain 窗口可能未及排空整链（线程 send 与 pending 计数竞态），媒体任务
         // （canplaythrough 等）滞留队列使「静态 src 无动态交互」形态的 handler 永不触发
@@ -13751,6 +13908,9 @@ pub(crate) fn run_testharness_html_with_pointer_injection(
                 duration_ms,
             ));
         }
+        // 刀dynsrc：blocked source 候选逐 tick 续扫（脚本异步赋值形态——handler/
+        // timer turn 内落 attr；seen 集幂等，同 URL 不二次派发）。
+        commit_dynamic_blocked_media_sources(&mut webview, &page_url, &mut media_source_seen);
         if Instant::now() >= deadline {
             let mut results = map_harness_results(partial_results);
             results.push(HarnessSubtestResult {

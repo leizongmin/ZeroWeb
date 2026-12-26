@@ -205,6 +205,7 @@ fn pending_shorthand_longhands(property: &str) -> Option<&'static [&'static str]
             "text-decoration-thickness",
         ],
         "text-emphasis" => &["text-emphasis-style", "text-emphasis-color"],
+        "text-box" => &["text-box-trim", "text-box-edge"],
         "list-style" => &["list-style-image", "list-style-position", "list-style-type"],
         "outline" => &["outline-width", "outline-style", "outline-color"],
         "columns" => &["column-count", "column-width", "column-height"],
@@ -244,6 +245,9 @@ fn pending_shorthand_longhands(property: &str) -> Option<&'static [&'static str]
             "animation-fill-mode",
             "animation-play-state",
         ],
+        // css-scroll-animations-1 §animation-range：`<single-animation-range>#`
+        // 展开为 start/end 长手列表（逗号段逐段对位）。
+        "animation-range" => &["animation-range-start", "animation-range-end"],
         "timeline-trigger" => &[
             "timeline-trigger-name",
             "timeline-trigger-source",
@@ -926,6 +930,24 @@ fn expand_one(property: &str, value: &str, important: bool, specificity: (u32, u
         // animation: name duration timing-function delay iteration-count direction fill-mode play-state
         "animation" => expand_animation(value, important, specificity),
 
+        // ── animation-range 简写（css-scroll-animations-1 §animation-range）──
+        "animation-range" => {
+            let names = ["animation-range-start", "animation-range-end"];
+            if matches_css_wide_keyword(value) {
+                names.iter().map(|n| mk(n, value.trim())).collect()
+            } else if let Some((starts, ends)) = zero_css_parser::values::parse_animation_range_shorthand(value) {
+                // 简写段可合法含 normal（如 `normal, cover`），而长手直写文法
+                // 拒 normal 混排（WPT longhand invalid 页）。内部哨兵标记简写
+                // 展开产物让级联校验放行，apply 存储前剥离。
+                const AR_INT: &str = "\u{1}zw-ar-internal\u{1}";
+                let sv = format!("{}{}", AR_INT, starts.join(", "));
+                let ev = format!("{}{}", AR_INT, ends.join(", "));
+                vec![mk("animation-range-start", &sv), mk("animation-range-end", &ev)]
+            } else {
+                vec![]
+            }
+        }
+
         // ── timeline-trigger 简写（css-animations-2）──
         "timeline-trigger" => {
             let names = [
@@ -1027,6 +1049,21 @@ fn expand_one(property: &str, value: &str, important: bool, specificity: (u32, u
         // text-emphasis: <text-emphasis-style> || <text-emphasis-color>
         // R2523：color 与 style 均展开为独立 longhand。
         "text-emphasis" => expand_text_emphasis(value, important, specificity),
+
+        // ── text-box 简写（CSS Inline Layout 3 §4.3）──
+        // https://drafts.csswg.org/css-inline-3/#propdef-text-box
+        "text-box" => {
+            if matches_css_wide_keyword(value) {
+                vec![mk("text-box-trim", value), mk("text-box-edge", value)]
+            } else if let Some((trim, edge)) = crate::property::parse_text_box_shorthand(value) {
+                vec![
+                    mk("text-box-trim", trim.as_css_str()),
+                    mk("text-box-edge", &edge.to_css_string()),
+                ]
+            } else {
+                vec![]
+            }
+        }
 
         // ── list-style 简写 ──
         "list-style" => expand_list_style(value, important, specificity),

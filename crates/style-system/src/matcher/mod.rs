@@ -4200,6 +4200,28 @@ struct RuleListBuckets {
     tagged: FastHashMap<String, Vec<(usize, usize)>>,
     /// 无 id/class/tag 主键 → 任意元素候选。
     universal: Vec<(usize, usize)>,
+    /// P-g2b 刀 7（t-g2b impl-010）：裸 `*` 直判桶——单 compound、无子类
+    /// （attr/pc/pe 皆无）、右端 `TypeSelector::Universal`/隐式空 ⇒ 匹配恒真。
+    /// drain 期免 `matches_selector`（普查：universal 系候选占 66%、命中率
+    /// 1.4%，walk 主项）；与 univ_hinted/univ_attr/universal 互斥（每选择器
+    /// 恰进一桶）。判据见 [`selector_is_bare_universal`]。
+    universal_always: Vec<(usize, usize)>,
+    /// P-g2b 刀 8（t-g2b impl-010）：直判充分型桶——descendant 组合器 + 前置
+    /// 复合恰一 class/tag + 尾裸 universal（`.a *`/`div *` 形状）。探针命中即
+    /// 匹配（descendant 语义下「任一祖先持该键」= 匹配充要条件），drain 免
+    /// matches_selector；键 = [`prefix_compound_hint`] 与 univ_hinted 同源，
+    /// 路由互斥（每选择器恰进一桶）。判据见 [`selector_univ_hint_direct`]。
+    univ_hint_direct: FastHashMap<HintKey, Vec<(usize, usize)>>,
+    /// P-g2b 刀 9（t-g2b impl-010）：univ_hinted 预筛分流——尾部直属
+    /// `:first-child`/`:only-child` 伪类的条目（元素为首个元素子 = 匹配必要
+    /// 条件，探针期先验）。普查（cut9 普查，bilibili 393KB 真 CSS）：uni_pc 系
+    /// 占 univ_hinted 形状 78%，命中率 ~7%。
+    univ_hinted_pc_first: FastHashMap<HintKey, Vec<(usize, usize)>>,
+    /// 刀 9：尾部 `:last-child`/`:only-child`（元素为末个元素子 = 必要条件）。
+    univ_hinted_pc_last: FastHashMap<HintKey, Vec<(usize, usize)>>,
+    /// 刀 9：尾部直属 `Attribute` 子类（键 = hint × attr 名，元素自身属性名
+    /// miss 即免全匹配；univ_attr 同款元素侧枚举探针，双门控版）。
+    univ_hinted_attr: FastHashMap<HintKey, FastHashMap<u64, Vec<(usize, usize)>>>,
     /// P-g2b 第二级：右端键 × 祖先提示复合桶。两级键（外层提示 → 内层右端），
     /// 种别 `b'c'` = class / `b't'` = tag（小写），名称压缩为 u64（见 [`fnv1a64`]）。
     /// 仅 descendant/child 组合器且前置复合含 class 或 tag 时入桶（判据见
@@ -4335,6 +4357,25 @@ fn selector_rightmost_key(selector: &zero_css_parser::ast::Selector) -> Rightmos
     }
 }
 
+/// P-g2b 刀 7：裸 `*` 判据——单 compound、无子类、右端 Universal/隐式空
+/// （Namespaced 空名）。真值 ⇒ 匹配恒真（drain 直判免匹配）；Namespaced
+/// 非空名不入（namespace 过滤语义保守保留全匹配路径）。
+fn selector_is_bare_universal(selector: &zero_css_parser::ast::Selector) -> bool {
+    use zero_css_parser::ast::TypeSelector;
+    let parts = &selector.complex.parts;
+    if parts.len() != 1 {
+        return false;
+    }
+    let compound = &parts[0].0;
+    let universal_ty = match &compound.type_selector {
+        None => true,
+        Some(TypeSelector::Universal) => true,
+        Some(TypeSelector::Namespaced { name, .. }) if name.is_empty() => true,
+        _ => false,
+    };
+    universal_ty && compound.subclass_selectors.is_empty()
+}
+
 /// FNV-1a 64 位字符串压缩（进程内稳定、无分配、无 hasher 构造开销）——hinted
 /// 桶键的名称压缩。t-g2b impl-010 刀 1：cand_build 主项是每对 (右端键, 提示)
 /// 组合的 String clone + 全串哈希（github 每元素 ~900 对探测），压缩为 u64 后
@@ -4459,6 +4500,92 @@ fn selector_univ_attr(selector: &Selector) -> Option<u64> {
     })
 }
 
+/// P-g2b 刀 8：直判充分型判据——`parts == 2`、descendant 组合器、尾裸
+/// universal、前置 compound 恰一 class 或恰一 tag。descendant 语义下「任一
+/// 祖先持该键」= 匹配充要条件——查询侧祖先遍历探针命中即直判，免
+/// matches_selector。child 组合器不入（全祖先探测对 child 过包含，直判会
+/// 误匹配）。键 = [`prefix_compound_hint`] 同源（univ_hinted 路由互斥）。
+fn selector_univ_hint_direct(selector: &Selector) -> Option<HintKey> {
+    use zero_css_parser::ast::{Combinator, SubclassSelector, TypeSelector};
+    let parts = &selector.complex.parts;
+    if parts.len() != 2 {
+        return None;
+    }
+    if parts[0].1 != Some(Combinator::Descendant) {
+        return None;
+    }
+    let tail = &parts[1].0;
+    let tail_universal = match &tail.type_selector {
+        None => true,
+        Some(TypeSelector::Universal) => true,
+        Some(TypeSelector::Namespaced { name, .. }) if name.is_empty() => true,
+        _ => false,
+    };
+    if !tail_universal || !tail.subclass_selectors.is_empty() {
+        return None;
+    }
+    let prev = &parts[0].0;
+    let exact_one_class = prev.type_selector.is_none()
+        && prev.subclass_selectors.len() == 1
+        && matches!(&prev.subclass_selectors[0], SubclassSelector::Class(_));
+    let exact_one_tag = matches!(&prev.type_selector, Some(TypeSelector::Tag(_))) && prev.subclass_selectors.is_empty();
+    if exact_one_class {
+        if let SubclassSelector::Class(cl) = &prev.subclass_selectors[0] {
+            return Some((b'c', fnv1a64(cl.as_bytes())));
+        }
+    }
+    if exact_one_tag {
+        if let Some(TypeSelector::Tag(tag)) = &prev.type_selector {
+            return Some((b't', fnv1a64_ascii_lower(tag.as_bytes())));
+        }
+    }
+    None
+}
+
+/// P-g2b 刀 9：尾部预筛种别——右端 compound 直属伪类/属性中可提取的元素侧
+/// 必要条件。`:first-child`/`:only-child` ⇒ FirstChild（only-child 蕴含
+/// first，必要条件成立）；`:last-child`/`:only-child` ⇒ LastChild；首个
+/// 直属 `Attribute` ⇒ Attr(attr 名键)。仅扫右端 compound（univ_hinted 的
+/// 右端无主键面）；中间 compound 的伪类不预筛（保守）。无种别返 None。
+fn selector_tail_prescreen(selector: &Selector) -> Option<TailPrescreen> {
+    use zero_css_parser::ast::SubclassSelector;
+    let right = &selector.complex.parts.last()?.0;
+    let mut first_like = false;
+    let mut last_like = false;
+    for sub in &right.subclass_selectors {
+        if let SubclassSelector::PseudoClass(pc) = sub {
+            if let zero_css_parser::ast::PseudoClassSelector::Simple(name) = pc {
+                let n = name.as_str();
+                if n.eq_ignore_ascii_case("first-child") || n.eq_ignore_ascii_case("only-child") {
+                    first_like = true;
+                }
+                if n.eq_ignore_ascii_case("last-child") || n.eq_ignore_ascii_case("only-child") {
+                    last_like = true;
+                }
+            }
+        }
+    }
+    if first_like {
+        return Some(TailPrescreen::FirstChild);
+    }
+    if last_like {
+        return Some(TailPrescreen::LastChild);
+    }
+    for sub in &right.subclass_selectors {
+        if let SubclassSelector::Attribute(a) = sub {
+            return Some(TailPrescreen::Attr(fnv1a64_ascii_lower(a.name.as_bytes())));
+        }
+    }
+    None
+}
+
+/// 刀 9：尾部预筛种别（[`selector_tail_prescreen`] 返回值）。
+enum TailPrescreen {
+    FirstChild,
+    LastChild,
+    Attr(u64),
+}
+
 /// 右端复合直接含 `:root`/`:scope`（静态匹配等价文档根元素，见
 /// `matches_pseudo_class`）的选择器：只有根元素可能匹配；非根元素直接跳过候选。
 /// 链式多复合选择器同样只对根元素投候选（精确匹配裁定链式不可能形态）。
@@ -4512,6 +4639,11 @@ pub(crate) const B_HINTED: u8 = 4;
 pub(crate) const B_UNIV_HINTED: u8 = 5;
 pub(crate) const B_UNIV_ATTR: u8 = 6;
 pub(crate) const B_UNIVERSAL: u8 = 7;
+pub(crate) const B_UNIVERSAL_ALWAYS: u8 = 8;
+pub(crate) const B_UNIV_HINT_DIRECT: u8 = 9;
+pub(crate) const B_UNIV_HINTED_PC_FIRST: u8 = 10;
+pub(crate) const B_UNIV_HINTED_PC_LAST: u8 = 11;
+pub(crate) const B_UNIV_HINTED_ATTR: u8 = 12;
 
 /// univ_hinted 桶 per-hint-key 普查（impl-010 RFC 第①步细分）：键 = (提示类型,
 /// fnv64)，值 = (候选数, 命中数)。per-generation 快照（compute 入口清零）。
@@ -4601,6 +4733,39 @@ fn push_selector_bucket(b: &mut RuleListBuckets, selector: &Selector, pair: (usi
         // P-g2b 刀 5/6a：右端无主键时依次尝试祖先提示（univ_hinted）、直属属性
         // 需求（univ_attr）；两者皆无才进平桶。
         RightmostKey::None => {
+            // 刀 7：裸 `*` 直判桶优先（最特异形状；hint/attr 判据对单 compound 恒 None）
+            if selector_is_bare_universal(selector) {
+                b.universal_always.push(pair);
+                return B_UNIVERSAL_ALWAYS;
+                // 刀 8：直判充分型桶次优先（与 univ_hinted 同键域，先到先路由互斥）
+                if let Some(hint) = selector_univ_hint_direct(selector) {
+                    b.univ_hint_direct.entry(hint).or_default().push(pair);
+                    return B_UNIV_HINT_DIRECT;
+                    // 刀 9：预筛分流——尾部结构伪类/直属 attr 的条目带元素侧必要条件，
+                    // 探针期先验（miss 免候选进表）
+                    if let Some(pre) = selector_tail_prescreen(selector) {
+                        match pre {
+                            TailPrescreen::FirstChild => {
+                                b.univ_hinted_pc_first.entry(hint).or_default().push(pair);
+                                return B_UNIV_HINTED_PC_FIRST;
+                            }
+                            TailPrescreen::LastChild => {
+                                b.univ_hinted_pc_last.entry(hint).or_default().push(pair);
+                                return B_UNIV_HINTED_PC_LAST;
+                            }
+                            TailPrescreen::Attr(attr_k) => {
+                                b.univ_hinted_attr
+                                    .entry(hint)
+                                    .or_default()
+                                    .entry(attr_k)
+                                    .or_default()
+                                    .push(pair);
+                                return B_UNIV_HINTED_ATTR;
+                            }
+                        }
+                    }
+                }
+            }
             if let Some(hint) = selector_univ_hint(selector) {
                 b.univ_hinted.entry(hint).or_default().push(pair);
                 return B_UNIV_HINTED;
@@ -5001,6 +5166,18 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
             rkeys.push((b't', fnv1a64_ascii_lower(elem_tag.as_bytes())));
         }
         let mut univ_added: usize = 0;
+        // 刀 9 预筛先验：元素为首个/末个元素子（O(1) 兄弟检查，元素不变量）
+        let (elem_is_first, elem_is_last) = match doc.parent_node(element) {
+            None => (false, false),
+            Some(parent) => {
+                let kids: Vec<NodeId> = doc
+                    .child_nodes(parent)
+                    .into_iter()
+                    .filter(|&k| matches!(doc.get(k).map(|n| &n.kind), Some(zero_dom::NodeKind::Element(_))))
+                    .collect();
+                (kids.first() == Some(&element), kids.last() == Some(&element))
+            }
+        };
         let mut cur = doc.parent_node(element);
         while let Some(a) = cur {
             if let Some(NodeKind::Element(anc)) = doc.get(a).map(|n| &n.kind) {
@@ -5013,6 +5190,27 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
                     && let Some(b) = buckets.univ_hinted.get(&tag_hint)
                 {
                     candidates.extend_from_slice(b);
+                }
+                // 刀 9 预筛：元素侧先验通过才投候选（miss 免进表）
+                if elem_is_first && let Some(b) = buckets.univ_hinted_pc_first.get(&tag_hint) {
+                    candidates.extend_from_slice(b);
+                }
+                if elem_is_last && let Some(b) = buckets.univ_hinted_pc_last.get(&tag_hint) {
+                    candidates.extend_from_slice(b);
+                }
+                if let Some(b) = buckets.univ_hint_direct.get(&tag_hint) {
+                    candidates.extend_from_slice(b);
+                }
+                // 刀 9 attr 双门控：祖先 hint 命中 × 元素自身属性名（miss 免候选）
+                if let Some(inner) = buckets.univ_hinted_attr.get(&tag_hint) {
+                    if let Some(NodeKind::Element(el)) = doc.get(element).map(|n| &n.kind) {
+                        for a in &el.attributes {
+                            let ak = fnv1a64_ascii_lower(a.name.local.as_bytes());
+                            if let Some(list) = inner.get(&ak) {
+                                candidates.extend_from_slice(list);
+                            }
+                        }
+                    }
                 }
                 if cand_diag {
                     univ_added += candidates.len() - pre_univ;
@@ -5027,6 +5225,26 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
                         && let Some(b) = buckets.univ_hinted.get(&(b'c', fnv1a64(cls.as_bytes())))
                     {
                         candidates.extend_from_slice(b);
+                    }
+                    if elem_is_first && let Some(b) = buckets.univ_hinted_pc_first.get(&(b'c', fnv1a64(cls.as_bytes())))
+                    {
+                        candidates.extend_from_slice(b);
+                    }
+                    if elem_is_last && let Some(b) = buckets.univ_hinted_pc_last.get(&(b'c', fnv1a64(cls.as_bytes()))) {
+                        candidates.extend_from_slice(b);
+                    }
+                    if let Some(b) = buckets.univ_hint_direct.get(&(b'c', fnv1a64(cls.as_bytes()))) {
+                        candidates.extend_from_slice(b);
+                    }
+                    if let Some(inner) = buckets.univ_hinted_attr.get(&(b'c', fnv1a64(cls.as_bytes()))) {
+                        if let Some(NodeKind::Element(el)) = doc.get(element).map(|n| &n.kind) {
+                            for a in &el.attributes {
+                                let ak = fnv1a64_ascii_lower(a.name.local.as_bytes());
+                                if let Some(list) = inner.get(&ak) {
+                                    candidates.extend_from_slice(list);
+                                }
+                            }
+                        }
                     }
                     if cand_diag {
                         univ_added += candidates.len() - pre_univ;
@@ -5081,6 +5299,7 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
     if !buckets.root_only.is_empty() && is_root_element(doc, element) {
         candidates.extend_from_slice(&buckets.root_only);
     }
+    candidates.extend_from_slice(buckets.universal_always.as_slice());
     candidates.extend_from_slice(buckets.universal.as_slice());
     if cand_diag {
         crate::DFS_DIAG_SRC_UNIVERSAL.fetch_add(buckets.universal.len() as u64, std::sync::atomic::Ordering::Relaxed);
@@ -5118,7 +5337,15 @@ impl StylesheetIndex {
                 + b.tagged.values().map(Vec::len).sum::<usize>()
                 + b.universal.len()
                 + b.univ_hinted.values().map(Vec::len).sum::<usize>()
-                + b.univ_attr.values().map(Vec::len).sum::<usize>();
+                + b.univ_attr.values().map(Vec::len).sum::<usize>()
+                + b.univ_hint_direct.values().map(Vec::len).sum::<usize>()
+                + b.univ_hinted_pc_first.values().map(Vec::len).sum::<usize>()
+                + b.univ_hinted_pc_last.values().map(Vec::len).sum::<usize>()
+                + b.univ_hinted_attr
+                    .values()
+                    .map(|m| m.values().map(Vec::len).sum::<usize>())
+                    .sum::<usize>()
+                + b.universal_always.len();
             acc.1 += b.universal.len();
             acc.2 += b.classes.len();
             acc.3 += b.ids.len();
@@ -5256,18 +5483,30 @@ fn drain_style_candidate(
     // t-g2b impl-010：命中计数诊断（候选拒绝率 = (cands-matched)/cands）。
     let cand_diag = crate::DFS_DIAG_ON.get().copied() == Some(true);
     let matched = ri != *last_matched_rule
-        && collect_style_rule_decls(
-            doc,
-            element,
-            style_rule,
-            &style_rule.selectors[si],
-            results,
-            current_layer,
-            pseudo,
-        );
+        && if (bucket == crate::B_UNIVERSAL_ALWAYS || bucket == crate::B_UNIV_HINT_DIRECT)
+            && pseudo.is_none()
+            // bucket_by_rule 为 per-rule 单值：同规则多选择器跨桶时桶标签不可信，
+            // 直判仅对单选择器规则生效（多选择器回落全匹配路径，无损正确性）
+            && style_rule.selectors.len() == 1
+        {
+            // 刀 7/8：裸 `*` 与直判充分型——匹配恒真，免 matches_selector；声明
+            // 照常出栈（specificity/级联序不受影响）。pseudo 臂不入（裸 `*` 无尾）。
+            push_style_rule_decls(style_rule, &style_rule.selectors[si], results, current_layer);
+            true
+        } else {
+            collect_style_rule_decls(
+                doc,
+                element,
+                style_rule,
+                &style_rule.selectors[si],
+                results,
+                current_layer,
+                pseudo,
+            )
+        };
     if cand_diag && matched {
         crate::DFS_DIAG_WALK_HITS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-        crate::DFS_DIAG_BHITS[(bucket & 7) as usize].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        crate::DFS_DIAG_BHITS[(bucket & 15) as usize].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         if bucket == crate::B_UNIV_HINTED
             && let Some(zero_css_parser::ast::Rule::Style(sr)) = rules.get(ri)
             && let Some(hint) = selector_univ_hint(&sr.selectors[si])
@@ -5575,7 +5814,7 @@ fn collect_from_rules(
                     doc,
                     element,
                     candidates[ci],
-                    B_OTHER,
+                    idx.bucket_by_rule.get(candidates[ci].0).copied().unwrap_or(B_OTHER),
                     results,
                     current_layer,
                     pseudo,

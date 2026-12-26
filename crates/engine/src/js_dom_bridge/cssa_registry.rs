@@ -59,9 +59,10 @@ thread_local! {
     /// 声明式动画时钟（keyframes registry + active animations；喂入面唯一写者）。
     static CLOCK: RefCell<AnimationClock> = RefCell::new(AnimationClock::new());
 
-    /// per-(world, identity) 当前动画条目——同名动画只锚一次（多次读不重锚，
-    /// elapsed 自然推进）；动画名变更（harness 逐 at 换名）即换代重锚。
-    static ENTRIES: RefCell<HashMap<(World, String), CssaEntry>> = RefCell::new(HashMap::new());
+    /// per-(world, identity) 当前动画条目列表（按 animation-name 列表索引对位）——
+    /// 每个动画名独立锚定/推进；名单项缺位或同名换内容则对应槽重锚。
+    static ENTRIES: RefCell<HashMap<(World, String), Vec<Option<CssaEntry>>>> =
+        RefCell::new(HashMap::new());
 
     /// k333：管线真实 start 注册表（animation name → 记录瞬间本侧时间基秒
     /// [`MONOTONIC_START`] elapsed）。渲染管线 `start_from_computed_style`
@@ -107,8 +108,12 @@ pub fn clear_entries() {
 pub fn has_entry_for(identity: &str) -> bool {
     ENTRIES.with(|cell| {
         let entries = cell.borrow();
-        entries.contains_key(&(World::Gen, identity.to_string()))
-            || entries.contains_key(&(World::View, identity.to_string()))
+        let has = |w: World| {
+            entries
+                .get(&(w, identity.to_string()))
+                .is_some_and(|v| v.iter().any(|e| e.is_some()))
+        };
+        has(World::Gen) || has(World::View)
     })
 }
 
@@ -210,8 +215,17 @@ pub fn note_stylesheets(stylesheets: &[zero_css_parser::Stylesheet]) {
         if keyframes.is_empty() {
             entries.clear();
         } else {
-            entries.retain(|_, e| {
-                keyframes.iter().any(|kf| kf.name == e.anim_name) && !changed.iter().any(|n| n == &e.anim_name)
+            entries.retain(|_, list| {
+                for slot in list.iter_mut() {
+                    let keep = slot.as_ref().is_some_and(|e| {
+                        keyframes.iter().any(|kf| kf.name == e.anim_name)
+                            && !changed.iter().any(|n| n == &e.anim_name)
+                    });
+                    if !keep {
+                        *slot = None;
+                    }
+                }
+                list.iter().any(|e| e.is_some())
             });
         }
     });
@@ -265,6 +279,10 @@ pub(crate) fn query_override_for_handle(
 /// 锚点推进），tick 产出匹配属性 → canonicalize（apply + gCS 串化往返，applier
 /// 未覆盖/恒等 None 回落）。keyframes 未注册（`start_animation_with_underlying`
 /// 返 false）→ 无条目无产出。
+fn cyc_idx(len: usize, idx: usize) -> Option<usize> {
+    if len == 0 { None } else { Some(idx % len) }
+}
+
 fn query_core(
     world: World,
     identity: &str,
@@ -276,47 +294,63 @@ fn query_core(
     if style.animation_name.is_empty() {
         return None;
     }
-    let now = MONOTONIC_START.elapsed().as_secs_f64();
-    // 动画名列表首名为准（harness 单名形态；多名列表现实罕见，逐名对位见
-    // pipeline start_from_computed_style——v1 取首名，FIXME(cssa-multi-name)）。
     if prop.starts_with("animation-") || prop.starts_with("__zw_") {
         return None;
     }
-    let name = style
-        .animation_name
-        .iter()
-        .find(|n| !n.is_empty() && n.as_str() != "none")?
-        .clone();
-
+    let now = MONOTONIC_START.elapsed().as_secs_f64();
     CLOCK.with(|clock_cell| {
-        ENTRIES.with(|entries| {
+        ENTRIES.with(|entries_cell| {
             let mut clock = clock_cell.borrow_mut();
-            let mut entries = entries.borrow_mut();
-            let clock_id = ensure_anchored(&mut clock, &mut entries, world, identity, &name, style, parent, now)?;
-            let paused = matches!(
-                style.animation_play_state.first(),
-                Some(zero_css_parser::values::AnimationPlayStateValue::Paused)
-            );
-            clock.reconcile_play_state(clock_id, &name, paused, now);
-            // k240：sibling ctx 进 tick（关键帧端点 tree-counting 预折——
-            // `scale: 0.7 calc(0.2 * sibling-index())` 端点先折 `0.7 0.6`
-            // 再进 scale 双分量插值臂，截断面消除）。
-            let tick = clock.tick_ctx(clock_id, now, sibling);
-            // 刀 k38349（wptfyi-css，2026-12-19）：死简写查询名逐长手合成。
-            // keyframes 经 ingest 展开为长手 points（[`crate::animation::
-            // block_to_points`] 同名单刀），tick 产长手名流——简写查询名
-            // 按名匹配恒 miss（探针 d 实证：marginTop 读出动画值而
-            // getPropertyValue('margin') 恒级联基值）→ 动画值不进简写读出
-            // ＝ANIM/WAI 通道 interpolation 页全死根因。简写名展开逐长手
-            // 收集 tick 产出 → 逐长手施值进基样式 clone → gCS 简写臂
-            //（`box_4_to_css`/R2738 corner 臂）由长手槽合成读出——镜像
-            // transition_registry `query_core` 同刀 CT 求值端批量合成形。
-            // 命中空集（动画不含该简写任一长手）→ 原循环原路（零回归方向）。
-            // https://drafts.csswg.org/css-animations-1/#animations
+            let mut entries = entries_cell.borrow_mut();
+            let mut all_tick: Vec<InterpolatedProperty> = Vec::new();
+            let mut any = false;
+            for (idx, name_os) in style.animation_name.iter().enumerate() {
+                if name_os.is_empty() || name_os.as_str() == "none" {
+                    continue;
+                }
+                let Some(clock_id) = ensure_anchored(
+                    &mut clock,
+                    &mut entries,
+                    world,
+                    identity,
+                    idx,
+                    name_os.as_str(),
+                    style,
+                    parent,
+                    now,
+                ) else {
+                    continue;
+                };
+                any = true;
+                let paused = cyc_idx(style.animation_play_state.len(), idx).is_some_and(|i| {
+                    matches!(
+                        style.animation_play_state.get(i),
+                        Some(zero_css_parser::values::AnimationPlayStateValue::Paused)
+                    )
+                });
+                clock.reconcile_play_state(clock_id, name_os.as_str(), paused, now);
+                let tick = clock.tick_ctx(clock_id, now, sibling);
+                all_tick.extend(tick);
+            }
+            let key = (world, identity.to_string());
+            let mut empty = false;
+            if let Some(list) = entries.get_mut(&key) {
+                list.truncate(style.animation_name.len());
+                while list.last().is_some_and(|e| e.is_none()) {
+                    list.pop();
+                }
+                empty = list.is_empty();
+            }
+            if empty {
+                entries.remove(&key);
+            }
+            if !any {
+                return None;
+            }
             if crate::animation::is_animation_dead_shorthand(prop)
                 && let Some(longhands) = crate::animation::dead_shorthand_longhands(prop)
             {
-                let hits: Vec<InterpolatedProperty> = tick
+                let hits: Vec<InterpolatedProperty> = all_tick
                     .iter()
                     .filter(|p| longhands.contains(&p.name.as_str()))
                     .cloned()
@@ -337,16 +371,12 @@ fn query_core(
                     return (ser1 != ser0).then_some(ser1);
                 }
             }
-            for p in tick {
+            for p in all_tick.iter().rev() {
                 if p.name != prop {
                     continue;
                 }
-                // k240：raw 回退臂/fill/单帧产物仍可能携叶（插值臂未覆盖的
-                // 属性形原样透传）→ 串级预折后进 canonicalize。
                 let raw = super::tree_counting::resolve_tree_counting_str(&p.value, sibling)
                     .unwrap_or_else(|| p.value.clone());
-                // canonicalize：apply + gCS 串化往返（js_anim 共享——applier 未覆盖
-                // 或施前后串化恒等返 None 回落级联，零回归方向）。
                 if let Some(v) = canonicalize(prop, &raw, style, sibling) {
                     return Some(v);
                 }
@@ -356,33 +386,49 @@ fn query_core(
     })
 }
 
-/// 首咨询锚定辅助（r72 抽取，2026-11-24）：首咨询按 style.animation_* 字段
-/// start、同名不重锚（elapsed 自然推进）；动画名变更（harness 逐 at 换名）即
-/// 换代重锚。返回 clock_id；keyframes 未注册（喂入面无该名）→ None。
-/// [`query_core`] 与 pair 探针共享——锚定幂等（同轮先后调用不双 start：条目
-/// 已在且同名即直取 clock_id）。
+/// 首咨询锚定辅助（r72 抽取，2026-11-24；多动画列表按 idx 独立条目）：
+/// 按 style.animation_* 字段逐项循环取值 start、同名同配置不重锚（elapsed 自然
+/// 推进）；动画名或该索引时序字段变化即换代重锚。keyframes 未注册 → None。
 fn ensure_anchored(
     clock: &mut AnimationClock,
-    entries: &mut HashMap<(World, String), CssaEntry>,
+    entries: &mut HashMap<(World, String), Vec<Option<CssaEntry>>>,
     world: World,
     identity: &str,
+    idx: usize,
     name: &str,
     style: &ComputedStyle,
     parent: Option<&ComputedStyle>,
     now: f64,
 ) -> Option<u64> {
-    let key = (world, identity.to_string());
+    let dur = cyc_idx(style.animation_duration.len(), idx)
+        .map(|i| style.animation_duration[i])
+        .unwrap_or(0.0);
+    let delay = cyc_idx(style.animation_delay.len(), idx)
+        .map(|i| style.animation_delay[i])
+        .unwrap_or(0.0);
+    let timing = cyc_idx(style.animation_timing_function.len(), idx)
+        .and_then(|i| style.animation_timing_function.get(i).cloned())
+        .unwrap_or(zero_css_parser::values::TimingFunctionValue::Ease);
+    let iter_count = cyc_idx(style.animation_iteration_count.len(), idx)
+        .and_then(|i| style.animation_iteration_count.get(i).copied().flatten());
+    let direction = cyc_idx(style.animation_direction.len(), idx)
+        .and_then(|i| style.animation_direction.get(i).cloned())
+        .unwrap_or(AnimationDirectionValue::Normal);
+    let fill_mode = cyc_idx(style.animation_fill_mode.len(), idx)
+        .and_then(|i| style.animation_fill_mode.get(i).cloned())
+        .unwrap_or(AnimationFillModeValue::None);
+    let composition = cyc_idx(style.animation_composition.len(), idx)
+        .and_then(|i| style.animation_composition.get(i).cloned())
+        .unwrap_or(AnimationCompositionValue::Replace);
     let style_sig = format!(
-        "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
-        style.animation_duration,
-        style.animation_delay,
-        style.animation_timing_function,
-        style.animation_iteration_count,
-        style.animation_direction,
-        style.animation_fill_mode,
-        style.animation_composition
+        "{idx}|{dur:?}|{delay:?}|{timing:?}|{iter_count:?}|{direction:?}|{fill_mode:?}|{composition:?}"
     );
-    let need_start = match entries.get(&key) {
+    let key = (world, identity.to_string());
+    let list = entries.entry(key).or_default();
+    if list.len() <= idx {
+        list.resize(idx + 1, None);
+    }
+    let need_start = match list.get(idx).and_then(|e| e.as_ref()) {
         Some(e) => e.anim_name != name || e.style_sig != style_sig,
         None => true,
     };
@@ -392,70 +438,42 @@ fn ensure_anchored(
             cell.set(v + 1);
             v
         });
-        // 配置从 ComputedStyle animation-* 字段对位读取（管线
-        // start_from_computed_style 同映射）。current_time 锚 start：
-        // k333 两级——管线已真实启动的动画（note_real_start 在案）按真实 start
-        // 锚：异步页（stylesheet 声明动画 + animationend 读点）首咨询时
-        // elapsed = 咨询时刻 − 真实 start ≥ duration → fill 终态 = to 端点
-        //（css-fonts font-palette 两小页判据，Chromium 一致）；查无（同步
-        // corpus：CSSOM 注入动画管线不启动）回落 now——active_elapsed =
-        // (now - now) - delay = -delay，harness -50s 钉 progress = 50/100 =
-        // 0.5（css-animations-1 §animations 负 delay）。
-        let initially_paused = matches!(
-            style.animation_play_state.first(),
-            Some(zero_css_parser::values::AnimationPlayStateValue::Paused)
-        );
+        let initially_paused = cyc_idx(style.animation_play_state.len(), idx).is_some_and(|i| {
+            matches!(
+                style.animation_play_state.get(i),
+                Some(zero_css_parser::values::AnimationPlayStateValue::Paused)
+            )
+        });
         let config = AnimationConfig {
             iteration_composite: false,
             name: name.to_string(),
-            duration: style.animation_duration.first().copied().unwrap_or(0.0),
-            delay: style.animation_delay.first().copied().unwrap_or(0.0),
-            timing_function: style
-                .animation_timing_function
-                .first()
-                .cloned()
-                .unwrap_or(zero_css_parser::values::TimingFunctionValue::Ease),
-            iteration_count: style.animation_iteration_count.first().and_then(|v| *v),
-            direction: style
-                .animation_direction
-                .first()
-                .cloned()
-                .unwrap_or(AnimationDirectionValue::Normal),
-            fill_mode: style
-                .animation_fill_mode
-                .first()
-                .cloned()
-                .unwrap_or(AnimationFillModeValue::None),
+            duration: dur,
+            delay,
+            timing_function: timing,
+            iteration_count: iter_count,
+            direction,
+            fill_mode,
             current_time: if initially_paused {
                 now
             } else {
                 real_start_of(name).unwrap_or(now)
             },
-            // 刀 ANIMCOMP S2：动画级合成操作（css-animations-2 §animation-composition；
-            // 单动画面 first 对位，空列表回落 replace）
-            composition: style
-                .animation_composition
-                .first()
-                .cloned()
-                .unwrap_or(AnimationCompositionValue::Replace),
+            composition,
             underlying_values: std::collections::HashMap::new(),
         };
-        // 刀 K1：parent 沿 gCS 读点（doc+styles 在场）传入——'inherit'
-        // 端点解析为父 computed（interpolation corpus CSS Animations
-        // 半面 50F 主靶）；None 回落 initial（E5 同式）。
         if !clock.start_animation_with_underlying(clock_id, &config, Some(style), parent) {
-            return None; // keyframes 未注册（喂入面无该名）
+            if let Some(slot) = list.get_mut(idx) {
+                *slot = None;
+            }
+            return None;
         }
-        entries.insert(
-            key.clone(),
-            CssaEntry {
-                anim_name: name.to_string(),
-                style_sig,
-                clock_id,
-            },
-        );
+        list[idx] = Some(CssaEntry {
+            anim_name: name.to_string(),
+            style_sig,
+            clock_id,
+        });
     }
-    entries.get(&key).map(|e| e.clock_id)
+    list.get(idx).and_then(|e| e.as_ref()).map(|e| e.clock_id)
 }
 
 /// KC-5-r72 pair 端点对咨询（handle 通道，2026-11-24）：锚定与 [`query_core`]
@@ -497,17 +515,28 @@ fn pair_core(
         return None;
     }
     let now = MONOTONIC_START.elapsed().as_secs_f64();
-    let name = style
+    let (first_idx, name) = style
         .animation_name
         .iter()
-        .find(|n| !n.is_empty() && n.as_str() != "none")?
-        .clone();
+        .enumerate()
+        .find(|(_, n)| !n.is_empty() && n.as_str() != "none")
+        .map(|(i, n)| (i, n.clone()))?;
     CLOCK
         .with(|clock_cell| {
             ENTRIES.with(|entries| {
                 let mut clock = clock_cell.borrow_mut();
                 let mut entries = entries.borrow_mut();
-                let anchored = ensure_anchored(&mut clock, &mut entries, world, identity, &name, style, parent, now);
+                let anchored = ensure_anchored(
+                    &mut clock,
+                    &mut entries,
+                    world,
+                    identity,
+                    first_idx,
+                    &name,
+                    style,
+                    parent,
+                    now,
+                );
                 let clock_id = anchored?;
                 clock.peek_sizing_interp_pair(clock_id, prop, now)
             })

@@ -3824,15 +3824,23 @@
     // 找最近含 popovertarget 内容属性**或**编程式 popoverTargetElement（R3073）的祖先（含自身）。
     var trigger = '', triggerHnd = null;
     if (sel) {
-      var cur = sel;
-      while (cur) {
-        var curKey = _elKey(cur, null);
-        var has = typeof __zw_has_attr_lw === 'function'
-          ? __zw_has_attr_lw(cur, 'popovertarget')
-          : (typeof __zw_has_attr === 'function' ? __zw_has_attr(cur, 'popovertarget') : '0');
-        if (has === '1' || _popoverTargetEl[curKey]) { trigger = cur; break; }
-        try { cur = typeof __zw_parent_site === 'function' ? __zw_parent_site('popover', cur) : __zw_parent(cur); } catch (_e) { cur = ''; }
-        if (!cur) break;
+      if (typeof __zw_find_ancestor_with_attr === 'function') {
+        // bundle RFC 路径 2：一次往返走查（含自身）替代逐层 parent+has_attr；
+        // 边缘差异（程序化 popoverTargetElement 映射比 attr 更近）走下方兜底面。
+        try { trigger = __zw_find_ancestor_with_attr('popover', sel, 'popovertarget', 64) || ''; } catch (_eFA111) { trigger = ''; }
+      }
+      if (!trigger) {
+        // 旧走查兜底：批量回调 miss/缺宿主时覆盖 memo 命中面
+        var cur = sel;
+        while (cur) {
+          var curKey = _elKey(cur, null);
+          var has = typeof __zw_has_attr_lw === 'function'
+            ? __zw_has_attr_lw(cur, 'popovertarget')
+            : (typeof __zw_has_attr === 'function' ? __zw_has_attr(cur, 'popovertarget') : '0');
+          if (has === '1' || _popoverTargetEl[curKey]) { trigger = cur; break; }
+          try { cur = typeof __zw_parent_site === 'function' ? __zw_parent_site('popover', cur) : __zw_parent(cur); } catch (_e) { cur = ''; }
+          if (!cur) break;
+        }
       }
     }
     if (!trigger && handle) {
@@ -4144,14 +4152,21 @@
     }
     var triggerSel = null, triggerHnd = null;
     if (sel) {
-      var cur = sel;
-      while (cur) {
-        var has = typeof __zw_has_attr_lw === 'function'
-          ? __zw_has_attr_lw(cur, 'commandfor')
-          : (typeof __zw_has_attr === 'function' ? __zw_has_attr(cur, 'commandfor') : '0');
-        if (has === '1') { triggerSel = cur; break; }
-        try { cur = typeof __zw_parent_site === 'function' ? __zw_parent_site('command', cur) : __zw_parent(cur); } catch (_e) { cur = ''; }
-        if (!cur) break;
+      if (typeof __zw_find_ancestor_with_attr === 'function') {
+        // bundle RFC 路径 2：一次往返走查（含自身）替代逐层 parent+has_attr。
+        try { triggerSel = __zw_find_ancestor_with_attr('command', sel, 'commandfor', 64) || ''; } catch (_eFA112) { triggerSel = ''; }
+      }
+      if (!triggerSel) {
+        // 旧走查兜底：批量回调 miss/缺宿主时覆盖
+        var cur = sel;
+        while (cur) {
+          var has = typeof __zw_has_attr_lw === 'function'
+            ? __zw_has_attr_lw(cur, 'commandfor')
+            : (typeof __zw_has_attr === 'function' ? __zw_has_attr(cur, 'commandfor') : '0');
+          if (has === '1') { triggerSel = cur; break; }
+          try { cur = typeof __zw_parent_site === 'function' ? __zw_parent_site('command', cur) : __zw_parent(cur); } catch (_e) { cur = ''; }
+          if (!cur) break;
+        }
       }
     } else if (handle && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
       var curH = handle;
@@ -5057,6 +5072,11 @@
     }
     return out;
   };
+  function _zwSyncScrollOffsets() {
+    if (typeof __zw_set_scroll_offsets === 'function') {
+      try { __zw_set_scroll_offsets(JSON.stringify(globalThis.__zw_dump_scroll_offsets())); } catch (_eScSync) {}
+    }
+  }
   // reflected 字符串/数值属性（title/lang/dir/tabindex）per-element-key 缓存。同 _inputValues/_classCache
   // 动机——`__zw_set_attr` 仅入队 mutation（异步 apply），同步 set→get 往返须客户端缓存（get 优先读缓存）。
   // 值结构：{ title?: string, lang?: string, dir?: string, tabindex?: number }。
@@ -12115,6 +12135,11 @@
   // 影响（期望 error 案语义不变）。FIXME(compat)：crossorigin 属性形态的
   // stylesheet 仍应走 CORS check（语料无该形态，未分型）。
   var _zwStylesheetChannelDepth = 0;
+  // 刀prefetch-union（wptfyi-network resource-hints 分片）：`<link rel=prefetch>`
+  // 内部取归通道旗标（s153 同构 IIFE 局部旗标——part03 prefetch 臂 fetch() 调用
+  // 窗置位/清位，_zwFetchMainImpl 同步段快照；wire arg 12 传 'prefetch' 供宿主
+  // CSP 门按语料并集语义分流，不走 connect-src/default-src 常规门）。
+  var _zwPrefetchChannelDepth = 0;
   // 刀nosniff-corp：Cross-Origin-Resource-Policy 判定（fetch spec cross-origin
   // resource policy check 的消费面，settleFetch 每跳响应调用）。policy 整值
   // 大小写敏感比较（HTTP wire 已剥 OWS；合法 token 集合 {same-origin,
@@ -13353,6 +13378,8 @@
       // s153：stylesheet 内部取回通道快照（调用窗旗标在 fetch() 同步段读定，
       // 闭包捕获后 trickle/delay 等 setTimeout 异步取回臂同样豁免 CORS 检查）。
       var _zwSsChannel = _zwStylesheetChannelDepth > 0;
+      // 刀prefetch-union：prefetch 内部取归通道快照（s153 同构同步段读定）。
+      var _zwPrefetchChannel = _zwPrefetchChannelDepth > 0;
       // s247：img 内部取回通道快照（同型——运行时 img no-cors 语义豁免）。
       var _zwImgChannel = _zwImgNoCorsChannelDepth > 0;
       // 刀mixed-2：img/媒体取回车道快照（no-cors 旗标 ∪ 全形态豁免窗 / 媒体窗）
@@ -14144,10 +14171,15 @@
             // 发零异常。
             //   https://w3c.github.io/webappsec-csp/#report-violation
             var _cspIsScriptLane1 = _errWireTag.indexOf('csp-script-src-blocked') === 0;
-            if ((_cspIsScriptLane1 || _errWireTag.indexOf('csp-connect-src-blocked') === 0)
+            // 刀prefetch-union：prefetch 车道阻止 tag 同臂即派（violation 三字段
+            // wire；上报口径 default-src 兜底臂面，语料无 effectiveDirective 断言）。
+            var _cspIsPrefetchLane1 = _errWireTag.indexOf('csp-prefetch-blocked') === 0;
+            if ((_cspIsScriptLane1 || _cspIsPrefetchLane1 ||
+                 _errWireTag.indexOf('csp-connect-src-blocked') === 0)
                 && typeof globalThis.__zw_dispatch_securitypolicyviolation === 'function') {
               var _cspSegS1 = _errWireTag.split('\u001f');
-              var _cspDefDir1 = _cspIsScriptLane1 ? 'script-src-elem' : 'connect-src';
+              var _cspDefDir1 = _cspIsScriptLane1 ? 'script-src-elem'
+                : (_cspIsPrefetchLane1 ? 'default-src' : 'connect-src');
               setTimeout(function () {
                 try {
                   var duC1 = '';
@@ -14625,7 +14657,9 @@
                   // 301 目标 www1 漏检 → take=allowed 假过、violation 零事件）。
                   // connect 车道旗标空串＝既有逐跳 check_connect 面零变化。
                   //   https://fetch.spec.whatwg.org/#main-fetch
-                  _zwSflHint);
+                  // 刀prefetch-union：prefetch 车道旗标逐跳同透传（重定向产出的
+                  // 新请求复过 prefetch 并集门）。
+                  _zwSflHint || (_zwPrefetchChannel ? 'prefetch' : ''));
                 // 同步返回契约（headless webview fetch_handler 直返 wire）——本跳就地结算；
                 // 异步契约（fetch_bridge 返 ""）→ 等 __zwResolveCallback。双结算由 settled 防护。
                 if (typeof hopSync === 'string' &&
@@ -14854,8 +14888,9 @@
             // 刀sdprop2：index 14 = parser-inserted 态（document.write 产物快照）；
             // index 15 = 元素 nonce 槽（script-src nonce 源匹配，''＝缺席）。
             // 刀sridom：index 16 = 元素 integrity 元数据（外链 integrity 放行道
-            // 候选，''＝缺席）。
-            _zwSflHint,
+            // 候选，''＝缺席）。刀prefetch-union：prefetch 取归窗快照同位传
+            // 'prefetch'（宿主门分流；与 script 旗标互斥窗）。
+            _zwSflHint || (_zwPrefetchChannel ? 'prefetch' : ''),
             _zwSfcTrusted ? '1' : '',
             _zwSfcParser ? '1' : '',
             _zwSfcNonce,
@@ -24652,7 +24687,7 @@
   // M2 RFC s1（FR-10）：锁态/激活 per-page 清理——_pl*（含 _plUnadjusted）+ _fs*（fullscreen
   // 同族跨导航泄漏，用户 2026-10-19 确认随修）+ 瞬态激活双旗。导航后新文档无锁、无激活；
   // 清零不派事件（文档已替换，无监听面意义）。
-  globalThis.__zw_reset_form_state = function() { _inputValues = {}; globalThis.__zwTdVisibleTargets = {}; _inputValuesSet = {}; _inputDefault = {}; _inputDefaultDirty = {}; _boolDefault = {}; _boolDefaultDirty = {}; _checkedDirtyState = {}; _optSelectedDirty = {}; _optSelectedClean = {}; _optSelAttrDefault = {}; _inputFiles = {}; _classCache = {}; _customValidity = {}; _userEdited = {}; _s128ChgBase = {}; _indeterminate = {}; _indeterminateDirty = {}; _textSelection = {}; _numberEditor = {}; _outputDefault = {}; _outputValue = {}; _resourceStates = {}; _shadowRoots = {}; _shadowHandles = {}; _shadowHandleMeta = {}; _handleChildren = {}; _expando = {}; _scrollOffsets = {}; _winScroll = { top: 0, left: 0 }; _elementAnimations = {}; _pointerCapture = {}; _zwTopLayer = {}; _zwPvMode = {}; _zwPvHintStackParent = null; _zwPvHiding = {}; _zwPopoverLdDown = undefined; _popoverTargetEl = {}; _zwInvokerTargetEl = {}; _zwCanvasCtx = {}; _zwDialogModal = {}; _zwDialogModalStack = []; if (typeof __zw_set_modal_state === 'function') { try { __zw_set_modal_state(''); } catch (_eMsR) {} } if (typeof _zwK215PushShowing === 'function') { try { _zwK215PushShowing(); } catch (_eK215R) {} } _zwDialogInvokerSourceR4400 = {}; if (typeof _zwDetailsToggleQ4009 !== 'undefined') _zwDetailsToggleQ4009 = {}; if (typeof _zwDetailsToggleSourceR4400 !== 'undefined') _zwDetailsToggleSourceR4400 = {}; _zwPopoverInvokerSourceR4400 = {}; _plKey = null; _plSel = null; _plHandle = null; _plTarget = null; _plUnadjusted = false; _fsStack = []; _fsKey = null; _fsSel = null; _fsHandle = null; _zwTransientActive = false; _zwActiveEver = false; if (typeof globalThis.__zwDetailsInitOpen5254 !== 'undefined') globalThis.__zwDetailsInitOpen5254 = {}; if (typeof globalThis.__zwDetailsInitOpenMark5254 === 'function') globalThis.__zwDetailsInitOpenMark5254(); if (typeof globalThis.__zw_pointer_reset === 'function') globalThis.__zw_pointer_reset(); };
+  globalThis.__zw_reset_form_state = function() { _inputValues = {}; globalThis.__zwTdVisibleTargets = {}; _inputValuesSet = {}; _inputDefault = {}; _inputDefaultDirty = {}; _boolDefault = {}; _boolDefaultDirty = {}; _checkedDirtyState = {}; _optSelectedDirty = {}; _optSelectedClean = {}; _optSelAttrDefault = {}; _inputFiles = {}; _classCache = {}; _customValidity = {}; _userEdited = {}; _s128ChgBase = {}; _indeterminate = {}; _indeterminateDirty = {}; _textSelection = {}; _numberEditor = {}; _outputDefault = {}; _outputValue = {}; _resourceStates = {}; _shadowRoots = {}; _shadowHandles = {}; _shadowHandleMeta = {}; _handleChildren = {}; _expando = {}; _scrollOffsets = {}; _winScroll = { top: 0, left: 0 }; _elementAnimations = {}; _pointerCapture = {}; _zwTopLayer = {}; _zwPvMode = {}; _zwPvHintStackParent = null; _zwPvHiding = {}; _zwPopoverLdDown = undefined; _popoverTargetEl = {}; _zwInvokerTargetEl = {}; _zwCanvasCtx = {}; _zwDialogModal = {}; _zwDialogModalStack = []; if (typeof __zw_set_modal_state === 'function') { try { __zw_set_modal_state(''); } catch (_eMsR) {} } if (typeof __zw_set_scroll_offsets === 'function') { try { __zw_set_scroll_offsets(''); } catch (_eScR) {} } if (typeof _zwK215PushShowing === 'function') { try { _zwK215PushShowing(); } catch (_eK215R) {} } _zwDialogInvokerSourceR4400 = {}; if (typeof _zwDetailsToggleQ4009 !== 'undefined') _zwDetailsToggleQ4009 = {}; if (typeof _zwDetailsToggleSourceR4400 !== 'undefined') _zwDetailsToggleSourceR4400 = {}; _zwPopoverInvokerSourceR4400 = {}; _plKey = null; _plSel = null; _plHandle = null; _plTarget = null; _plUnadjusted = false; _fsStack = []; _fsKey = null; _fsSel = null; _fsHandle = null; _zwTransientActive = false; _zwActiveEver = false; if (typeof globalThis.__zwDetailsInitOpen5254 !== 'undefined') globalThis.__zwDetailsInitOpen5254 = {}; if (typeof globalThis.__zwDetailsInitOpenMark5254 === 'function') globalThis.__zwDetailsInitOpenMark5254(); if (typeof globalThis.__zw_pointer_reset === 'function') globalThis.__zw_pointer_reset(); };
 
   // 现代动态 reftest 常用模式：`requestAnimationFrame(() => requestAnimationFrame(() => { …setup…; takeScreenshot(); }))`
   // 把 DOM setup 延迟到「布局/绘制后」。harness 在脚本+load 派发后才截图，故 rAF
@@ -26855,6 +26890,7 @@
     } catch (_eK295sf2) {}
   }
   function _zwFireScroll(key, sel, handle) {
+    _zwSyncScrollOffsets();
     try {
       if (sel || handle) {
         _dispatchWithBubble(key, sel, handle, _makeEvent('scroll'));

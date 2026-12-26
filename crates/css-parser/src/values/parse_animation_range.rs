@@ -45,6 +45,8 @@ pub enum AnimationRangeName {
     EntryCrossing,
     /// exit-crossing。
     ExitCrossing,
+    /// scroll（view timeline 的滚动范围；css-scroll-animations-1 §timeline-range）。
+    Scroll,
 }
 
 impl AnimationRangeName {
@@ -57,6 +59,7 @@ impl AnimationRangeName {
             "exit" => Some(Self::Exit),
             "entry-crossing" => Some(Self::EntryCrossing),
             "exit-crossing" => Some(Self::ExitCrossing),
+            "scroll" => Some(Self::Scroll),
             _ => None,
         }
     }
@@ -70,6 +73,7 @@ impl AnimationRangeName {
             Self::Exit => "exit",
             Self::EntryCrossing => "entry-crossing",
             Self::ExitCrossing => "exit-crossing",
+            Self::Scroll => "scroll",
         }
     }
 }

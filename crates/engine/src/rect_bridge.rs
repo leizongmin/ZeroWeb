@@ -437,6 +437,14 @@ thread_local! {
         const { RefCell::new(None) };
 }
 
+/// 滚动偏移变更时失效当前线程的 pending rect 布局缓存，使 `position: sticky` 几何读回最新位置。
+#[cfg(feature = "script-runtime")]
+pub(crate) fn invalidate_rect_layout_cache() {
+    RECT_LAYOUT_CACHE.with(|slot| {
+        *slot.borrow_mut() = None;
+    });
+}
+
 /// 缺陷1（M3）修复入口：gBCR 反映 pending 样式写。
 ///
 /// CSSOM View `getBoundingClientRect` 须先 run the update style and layout steps——即返回前
@@ -499,6 +507,31 @@ pub fn make_effective_dom_rect_handler(
             let snap = snapshot.lock().ok()?;
             return snap.get(&node_id_to_u64(node_id)).copied();
         }
+        // s437-follow：img 目标 pending 期直接取渲染快照真值。视图 re-parse 只有
+        // DOM+CSS、无解码固有尺寸（渲染泵 image_sizes 注入面），img 会在视图臂被
+        // 排除（s437）→ 回落 selector 槽：代际变更即全量 parse+cascade（归因实测
+        // ~150ms/次、装载窗 2 次 ≈ 300ms），且视图估计是占位满填。快照 = 上个渲染
+        // 布局 = LRS 语义（css-sizing-4 #last-remembered），与无 pending 快路径同
+        // 答案，O(1) 查表。同源规格依据见 pending_view_selector_rect s437 注释。
+        {
+            // 判定源 = RECT_DOC_CACHE 的渲染快照解析树（上方 resolve 刚填充，同线程同键）
+            let is_img = RECT_DOC_CACHE.with(|cache| {
+                cache.borrow().as_ref().is_some_and(|(_, doc)| {
+                    matches!(
+                        doc.get(node_id).map(|n| &n.kind),
+                        Some(zero_dom::NodeKind::Element(e)) if e.local_name() == "img"
+                    )
+                })
+            });
+            if is_img {
+                let snap = snapshot.lock().ok()?;
+                if let Some(rect) = snap.get(&node_id_to_u64(node_id)).copied() {
+                    rect_timing_count("img_snap_hit");
+                    return Some(rect);
+                }
+                rect_timing_count("img_snap_miss");
+            }
+        }
         // pending：worker 侧有效视图布局。视口取宿主共享 cell（renderer SetViewportHint 同步；
         // 0 未同步 → shim 缺省 1280x800 同源回落）。
         let (vw_raw, vh_raw) = *viewport.lock().ok()?;
@@ -529,12 +562,16 @@ pub fn make_effective_dom_rect_handler(
                         .map(|g| g[from.min(g.len())..].to_vec())
                         .unwrap_or_default()
                 },
+                // 身份传递：renderer 快照 doc 解析的节点（findmiss 时视图 doc 按
+                // NodeId 稳定性契约同址寻址）
+                Some(node_id),
             )
         };
         if let Some(rect) = view_rect {
             rect_timing_count("view_hit");
             return Some(rect);
         }
+        let _t_hsel = RTimer::start("h_sel_slot");
         RECT_LAYOUT_CACHE.with(|slot| {
             {
                 let s = slot.borrow();
@@ -567,10 +604,21 @@ pub fn make_effective_dom_rect_handler(
                 |doc, styles| {
                     // f 体纯计算（无 JS/宿主回流）——满足代际缓存「f 不得重入」契约。
                     let mut engine = zero_layout_engine::LayoutEngine::new(vw, vh);
-                    let layout = {
+                    let mut layout = {
                         let _t = RTimer::start("compute");
                         engine.compute(doc, styles)
                     };
+                    // CSS Position 3 §3.3 (https://www.w3.org/TR/css-position-3/#sticky-pos):
+                    // 让 offsetTop/offsetLeft/getBoundingClientRect 反映当前滚动下的粘性定位偏移。
+                    if crate::paint::painter::sticky::has_sticky_box(&layout.root) {
+                        crate::js_dom_bridge::apply_sticky_offsets_with_runner_scroll(
+                            doc,
+                            styles,
+                            std::sync::Arc::make_mut(&mut layout.root),
+                            vw,
+                            vh,
+                        );
+                    }
                     // 阶段 3（布局读路径）：单节点 rect 提取替代 O(doc) 全量填表——
                     // hydration 写读抖动下单槽缓存摊销率≈0（实测 miss 摊销 <1%），
                     // 每 miss 只取查询节点 rect。svg 形状子元素布局盒为退化体（视觉

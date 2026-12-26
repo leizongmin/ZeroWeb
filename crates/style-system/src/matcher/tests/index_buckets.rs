@@ -810,7 +810,8 @@ p[lang] { color: pink; }
     let index = build_stylesheet_index(&sheets);
 
     // 桶形状：univ_attr 键域恰四——hidden/type/data-x/aria-expanded（小写化）；
-    // 平桶恰三——:is/:where 参数形态、裸星（`*::before` 只入 before 镜像桶）。
+    // 平桶恰二——:is/:where 参数形态（裸星 `*` 刀 7 入 universal_always 直判桶，
+    // `*::before` 只入 before 镜像桶）。
     let top = &index.sheets[0].buckets;
     let ak = |name: &str| super::super::fnv1a64_ascii_lower(name.as_bytes());
     assert_eq!(
@@ -826,7 +827,16 @@ p[lang] { color: pink; }
         },
         "univ_attr 键域不符"
     );
-    assert_eq!(top.universal.len(), 3, "平桶应恰留三条无属性需求选择器");
+    assert_eq!(
+        top.universal.len(),
+        2,
+        "平桶应恰留两条无属性需求选择器（裸星已入直判桶）"
+    );
+    assert_eq!(
+        top.universal_always.len(),
+        1,
+        "裸 `*` 应恰一条入 universal_always 直判桶"
+    );
     assert!(
         top.univ_attr.get(&ak("hidden")).is_some_and(|v| v.len() == 2),
         "[hidden] 与 [hidden][disabled]（首个属性键）应同入 hidden 键"
@@ -936,4 +946,159 @@ fn root_only_selectors_bucket_matches_root_and_skips_others() {
         let full = full_scan(&doc, el, &sheets, None, None, None);
         assert_eq!(indexed, full, "root_only 桶路由后索引结果须与全量逐声明一致");
     }
+}
+
+// ── 刀 9 前置：univ_hinted 桶剩余条目形状普查（scratch，ZW_P11_UNIV_CENSUS_CSS 门控）──
+// 8540 候选 / 611 命中（92.9% 浪费）的形状频率分布 → 定直判/预筛扩展面
+#[test]
+fn cut9_univ_hinted_shape_census() {
+    use zero_css_parser::ast::{Combinator, SubclassSelector, TypeSelector};
+
+    let Ok(css_path) = std::env::var("ZW_P11_UNIV_CENSUS_CSS") else {
+        eprintln!("ZW_P11_UNIV_CENSUS_CSS not set; skip");
+        return;
+    };
+    let Ok(css) = std::fs::read_to_string(&css_path) else {
+        eprintln!("read failed");
+        return;
+    };
+    let sheet = Parser::parse_stylesheet(&css);
+    let sheets = vec![sheet];
+    let index = build_stylesheet_index(&sheets);
+
+    fn right_kind(right: &zero_css_parser::ast::CompoundSelector) -> &'static str {
+        let pe = right
+            .subclass_selectors
+            .iter()
+            .any(|s| matches!(s, SubclassSelector::PseudoElement(_)));
+        if pe {
+            return "pe_tail";
+        }
+        let attr = right
+            .subclass_selectors
+            .iter()
+            .any(|s| matches!(s, SubclassSelector::Attribute(_)));
+        let pc = right
+            .subclass_selectors
+            .iter()
+            .any(|s| matches!(s, SubclassSelector::PseudoClass(_)));
+        let universal_ty = match &right.type_selector {
+            None => true,
+            Some(TypeSelector::Universal) => true,
+            Some(TypeSelector::Namespaced { name, .. }) if name.is_empty() => true,
+            _ => false,
+        };
+        if universal_ty {
+            match (attr, pc) {
+                (true, _) => "uni_attr",
+                (false, true) => "uni_pc",
+                (false, false) => "uni_bare",
+            }
+        } else {
+            match (attr, pc) {
+                (true, _) => "tag_attr",
+                (false, true) => "tag_pc",
+                (false, false) => "tag_only",
+            }
+        }
+    }
+    fn prefix_kind(prev: &zero_css_parser::ast::CompoundSelector) -> &'static str {
+        let classes = prev
+            .subclass_selectors
+            .iter()
+            .filter(|s| matches!(s, SubclassSelector::Class(_)))
+            .count();
+        let others = prev.subclass_selectors.len() - classes;
+        let has_ty = prev.type_selector.is_some();
+        match (classes, others, has_ty) {
+            (1, 0, false) => "pfx_1class",
+            (0, 0, true) => "pfx_1tag",
+            (1, 0, true) => "pfx_tag1class",
+            (2.., 0, _) => "pfx_multiclass",
+            (_, _, _) => "pfx_mixed",
+        }
+    }
+
+    let mut shape_acc: std::collections::HashMap<(String, String), usize> = std::collections::HashMap::new();
+    let mut part_acc: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
+    let mut total = 0usize;
+    fn walk(
+        rules: &[zero_css_parser::ast::Rule],
+        idx: &crate::matcher::RuleListIndex,
+        shape_acc: &mut std::collections::HashMap<(String, String), usize>,
+        part_acc: &mut std::collections::HashMap<usize, usize>,
+        total: &mut usize,
+    ) {
+        let b = &idx.buckets;
+        for list in b.univ_hinted.values() {
+            for &(ri, si) in list {
+                let Some(zero_css_parser::ast::Rule::Style(style_rule)) = rules.get(ri) else {
+                    continue;
+                };
+                let Some(sel) = style_rule.selectors.get(si) else {
+                    continue;
+                };
+                let parts = &sel.complex.parts;
+                *total += 1;
+                *part_acc.entry(parts.len()).or_default() += 1;
+                if parts.len() >= 2 {
+                    let rk = right_kind(&parts[parts.len() - 1].0);
+                    let pk = prefix_kind(&parts[parts.len() - 2].0);
+                    *shape_acc.entry((pk.to_string(), rk.to_string())).or_default() += 1;
+                }
+            }
+        }
+        for (ri, nb) in &idx.nested {
+            if let Some(inner) = super::super::nested_block_inner_rules(&rules[*ri]) {
+                walk(inner, &nb.index, shape_acc, part_acc, total);
+            }
+        }
+    }
+    let mut shape_acc2 = std::collections::HashMap::new();
+    let mut part_acc2 = std::collections::HashMap::new();
+    let mut total2 = 0usize;
+    for (si, sheet_i) in index.sheets.iter().enumerate() {
+        walk(&sheets[si].rules, sheet_i, &mut shape_acc2, &mut part_acc2, &mut total2);
+    }
+
+    eprintln!("[cut9] univ_hinted_total={} css_bytes={}", total2, css.len());
+    let mut pv: Vec<_> = part_acc2.iter().collect();
+    pv.sort();
+    eprintln!("[cut9] part_counts={:?}", pv);
+    let mut sv: Vec<_> = shape_acc2.iter().collect();
+    sv.sort_by(|a, b| b.1.cmp(a.1));
+    for ((pk, rk), cnt) in &sv {
+        eprintln!("[cut9] shape {} x {} = {}", pk, rk, cnt);
+    }
+}
+
+#[test]
+fn cut9_repro_candidate_walk() {
+    let Ok(css_path) = std::env::var("ZW_P11_UNIV_CENSUS_CSS") else {
+        return;
+    };
+    let Ok(html_path) = std::env::var("ZW_P11_UNIV_CENSUS_HTML") else {
+        return;
+    };
+    let Ok(css) = std::fs::read_to_string(&css_path) else {
+        return;
+    };
+    let Ok(html) = std::fs::read_to_string(&html_path) else {
+        return;
+    };
+    let sheet = Parser::parse_stylesheet(&css);
+    let index = build_stylesheet_index(&vec![sheet]);
+    let doc = parse_html(&html);
+    // 全元素候选走查（走 cut 9 新探针路径：sibling 先验 + pc/attr 分桶探测）
+    let mut stack = vec![doc.root()];
+    let mut count = 0usize;
+    while let Some(n) = stack.pop() {
+        if let Some(zero_dom::NodeKind::Element(_)) = doc.get(n).map(|x| &x.kind) {
+            count += index.candidate_count(&doc, n);
+        }
+        for c in doc.child_nodes(n) {
+            stack.push(c);
+        }
+    }
+    eprintln!("[cut9-repro] walked ok, candidate_sum={}", count);
 }

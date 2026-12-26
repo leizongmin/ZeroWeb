@@ -378,3 +378,46 @@ pub fn parent_chain_for_doc_cached(
     }
     parts.join("|")
 }
+/// impl-010 follow (bundle RFC path 2): one-round-trip walk up the ancestor
+/// chain checking `attr` per level, INCLUDING the start element itself --
+/// same semantics as the shim's original per-level parent+has_attr walk
+/// (part01 popovertarget/commandfor sites). Returns the nearest element
+/// carrying `attr` (root element bare `html`; identity same source as
+/// [`parent_chain_for_doc_cached`]). Empty string = no match within
+/// max_depth or walk fail (shim falls back to its own walk, which also
+/// covers the programmatic popoverTargetElement map the Rust side cannot
+/// see).
+pub fn find_ancestor_with_attr_for_doc_cached(
+    doc: &Document,
+    ctx: UniqSelCtx,
+    elem_sel: &str,
+    attr: &str,
+    max_depth: usize,
+) -> String {
+    let find = |sel: &str| find_by_selector_cached(doc, ctx, sel);
+    let uniq = |node: NodeId| unique_selector_for_node_cached(doc, ctx, node);
+    let Some(mut cur) = find(elem_sel) else {
+        return String::new();
+    };
+    for _ in 0..=max_depth {
+        let cur_is_doc_elem = doc.get(cur).is_some_and(|n| n.parent == Some(doc.root()));
+        if doc.get_attribute(cur, attr).is_some() {
+            return if cur_is_doc_elem {
+                String::from("html")
+            } else {
+                uniq(cur)
+                    .or_else(|| shadow_content_entry_selector(doc, cur))
+                    .unwrap_or_default()
+            };
+        }
+        if cur_is_doc_elem {
+            // root checked and clean -- walk ends
+            return String::new();
+        }
+        let Some(p) = element_parent(doc, cur) else {
+            return String::new();
+        };
+        cur = p;
+    }
+    String::new()
+}

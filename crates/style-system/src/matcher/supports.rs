@@ -25,6 +25,10 @@ pub(super) fn extended_visual_or_layout_property_supported(property: &str, value
         // 字 parse 恒等覆盖，`auto` 别名与组合形自此受理＝computed 页前置门开闸）。
         "text-wrap" => crate::property::parse_text_wrap_shorthand(value).is_some(),
         "text-wrap-style" => crate::property::parse_text_wrap_style(value).is_some(),
+        // https://drafts.csswg.org/css-inline-3/#text-box-trim
+        "text-box-trim" => crate::property::TextBoxTrimValue::parse(value).is_some(),
+        "text-box-edge" => crate::property::TextBoxEdgeValue::parse(value).is_some(),
+        "text-box" => crate::property::parse_text_box_shorthand(value).is_some(),
         "hyphens" => values::parse_hyphens(value).is_some(),
         "overflow-wrap" => values::parse_overflow_wrap(value).is_some(),
         "tab-size" => values::parse_tab_size(value).is_some(),

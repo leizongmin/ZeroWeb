@@ -205,6 +205,7 @@ impl Default for ComputedStyle {
             flex_line_count: 1,
             justify_content: AlignmentValue::FlexStart,
             align_items: AlignmentValue::Stretch,
+            align_items_explicit_stretch: false,
             align_self: AlignmentValue::Auto,
             justify_items: JustifyItemsValue::Normal,
             justify_self: JustifySelfValue::Auto,
@@ -516,6 +517,8 @@ impl Default for ComputedStyle {
             // <https://drafts.csswg.org/css-text-4/#hyphens-property>
             hyphens: HyphensComputedValue::Manual,
             line_clamp: LineClampComputedValue::None,
+            text_box_trim: super::TextBoxTrimValue::None,
+            text_box_edge: super::TextBoxEdgeValue::Auto,
             line_clamp_legacy_webkit: false,
             legacy_webkit_box_flex: false,
             scroll_marker_group: None,

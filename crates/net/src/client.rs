@@ -418,8 +418,7 @@ impl HttpClient {
                         && redirect_count == 0
                         && method == crate::HttpMethod::Get;
                     // h2 协议降级优先于本地重试（换协议重建连接更可能根治）
-                    let h2_fallback =
-                        connect_level && !h2_downgraded && crate::connect::http2_enabled();
+                    let h2_fallback = connect_level && !h2_downgraded && crate::connect::http2_enabled();
                     let retriable = connect_level && body.is_none() && !h2_fallback;
                     if !retriable && !h2_fallback {
                         return Err(mapped);

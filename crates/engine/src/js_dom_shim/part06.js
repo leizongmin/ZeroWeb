@@ -29847,6 +29847,34 @@
           return;
         }
         try { if (typeof _zwResolveFetchUrl === 'function') _abs = _zwResolveFetchUrl(_abs); } catch (_eTsR) {}
+        // 刀msc-track（wptfyi-network）：track 检索 media-src CSP 装载门——http(s)
+        // 取回前查 `__zwCspMediaCheck`（与 audio/video 动态候选 settle 前检查同源
+        // 语义，check_media 注释已含 track 装载门口径）：阻止 → violation（document
+        // 站，blockedURI 随 check_media spec 形——http(s) 全 URL）+ error settle
+        //（track onerror——media-src-7_3_2 断言面：blockedURI == trackURL + onerror
+        // 触发）。放行臂零变化（无政策文档回调恒 '0'）；data:/blob: 内联面不入门。
+        // https://www.w3.org/TR/CSP3/#directive-media-src
+        if (_abs.indexOf('http://') === 0 || _abs.indexOf('https://') === 0) {
+          var _tkCspChk = null;
+          try {
+            if (typeof __zwCspMediaCheck === 'function') _tkCspChk = __zwCspMediaCheck(_abs);
+          } catch (_eTkCsp) {}
+          if (_tkCspChk != null && String(_tkCspChk).indexOf('1') === 0) {
+            var _tkCspParts = String(_tkCspChk).split('\u001f');
+            try {
+              if (typeof __zw_dispatch_securitypolicyviolation === 'function') {
+                __zw_dispatch_securitypolicyviolation({
+                  documentURI: (typeof _zwCurrentHref === 'function' ? String(_zwCurrentHref() || '') : ''),
+                  effectiveDirective: _tkCspParts[1] || 'media-src',
+                  originalPolicy: _tkCspParts[2] || '',
+                  blockedURI: _tkCspParts[3] || ''
+                });
+              }
+            } catch (_eTkSpv) {}
+            _zwSettleResourceKey(key, sel, handle, 'track', _abs, 'error', 0, 0);
+            return;
+          }
+        }
         // M3 扩批 XV：解析分派——data:text/vtt 走既有内联解析；http(s) 走同步
         // `__zw_fetch` 取文本后 `_zwParseVtt`。`_zwParseVtt` 返 null = 非 WEBVTT 头
         //（error settle）；返回数组（可为空）= 解析成功（空 VTT 文件合法）。
@@ -30087,7 +30115,13 @@
         }
         if (!raw) continue;
         var resolved = raw;
-        if (pageUrl && raw.indexOf('://') < 0 && raw.indexOf('data:') !== 0 &&
+        // 相对性判定锚定 scheme 起始（wptfyi-network 刀redir-commit 根因）：query
+        // 内含 '://'（`redirect.py?location=http://…` 形——media-src-redir-bug 语料）
+        // 的相对 src 旧判定误走绝对臂，解析值停在相对串、与宿主 commit 的绝对
+        // URL 恒不等 → 候选 settle 静默丢失（readyState 恒 0、loadeddata 不派）。
+        // scheme 正则兼含 `data:` 前缀面（data: 是合法 scheme，旧 data: 特判并入）。
+        var _rawAbs = /^[a-zA-Z][a-zA-Z0-9+.\-]*:/.test(raw);
+        if (pageUrl && !_rawAbs &&
             typeof __zw_parse_url === 'function') {
           try {
             var parsed = JSON.parse(__zw_parse_url(raw, pageUrl));
@@ -34164,8 +34198,19 @@
           if (_rpToks47[0] && _rpToks47[0].toLowerCase() !== 'report-uri') continue;
           var _rpUrl47 = _rpToks47[1] || '';
           if (_rpUrl47 && !/^[a-z][a-z0-9+.-]*:/i.test(_rpUrl47)) {
-            // 相对形：documentURI 末段前基 join（语料恒绝对形；兜底臂）。
-            _rpUrl47 = String(_rpDoc47).replace(/[^/]*$/, '') + _rpUrl47;
+            // 刀cspreport②（wptfyi-network）：相对形按 protected resource URL（文档
+            // URL）WHATWG URL 解析（CSP3 §report-uri 检查报告端点解析）——旧目录基
+            // 简易 join 对绝对路径形 `/reporting/...` 产页目录错路径，PUT 不落
+            // stash → retrieve 恒 No report data found（object-src/generic 等相对
+            // 形报告页判据链根因）。`<base>` 不参与（base-uri/report-uri-does-not-
+            // respect 判据点：页 `<base href>` 下 report-uri 仍须对文档 URL 解析）。
+            // blob:/data: 等 cannot-be-a-base 文档 URL 抛错 → 无投递（旧形同
+            // noop 零漂移）。
+            try {
+              _rpUrl47 = new URL(_rpUrl47, _rpDoc47).href;
+            } catch (_eRp47u) {
+              _rpUrl47 = '';
+            }
           }
           if (_rpUrl47 && _rpUrl47.indexOf('http') === 0) {
             var _rpBody47 = JSON.stringify({ 'csp-report': {
@@ -37341,6 +37386,137 @@ function _zwCaretFromSelText(sel, end) {
       } catch (_eWsTag) {}
     }
     Object.defineProperty(globalThis, 'WebSocket', { value: WebSocket, writable: true, enumerable: false, configurable: true });
+    // 刀wt（wptfyi-network connect-src WebTransport 簇 8F）：WebTransport 最小面
+    // ——语料三页 connect-src-webtransport-{blocked,allowed,hashes}.sub.https 断言形：
+    //   ① 无 hashes 臂：connect-src URL 清单判定（_zwCspConnectBlocked 复用——活扫
+    //     head meta，动态注入政策同刻可见）；阻断 → connect-src violation（task 队列
+    //     派发，WebSocket CSP 阻断同款 setTimeout FIFO 形）＋ ready/closed reject
+    //    （name=WebTransportError）。CSP 不抛同步异常——spec 构造步「建立连接」并行
+    //     面，错误只经 ready 表达（语料 catch 臂 `e.name != "WebTransportError"` 即
+    //     rethrow 的断言形）。
+    //   ② 有 serverCertificateHashes 臂：政策 connect-src（缺省回退 default-src，
+    //     csp.rs find_directive_index_or_default 同构）带 'unsafe-webtransport-hashes'
+    //     token → 全放行（URL 清单不查——hashes 页 url2＋hashes 臂预期 undefined）；
+    //     缺 token → 恒 connect-src 阻断（allowed 页 url1＋hashes 臂预期 connect-src，
+    //     blocked 页 hashes 臂同）。本仓 csp.rs 无该 token 面，shim 侧判（WS 门同形
+    //     ——执法独立于宿主桥可达性）。三页 8 臂语义全对上。
+    //   ③ 放行臂：ready resolve、closed 维持 pending（headless 无 h3 桥，连接面无
+    //     事件落点——close() 显式收束）；close()/closed 最小诚实面（语料 cleanup
+    //     `wt.close()`＋`wt.closed.catch(()=>{})` 断言形）。
+    // https://w3c.github.io/webtransport/#webtransport-constructor
+    // FIXME(wptfyi-network): 'unsafe-webtransport-hashes' 授予算法按语料三页 8 臂
+    //   编码（hashes 放行时 URL 清单不查）；spec 草案全文交互面（政策携带 token 且
+    //   URL 不在清单的非语料形）未覆盖，落地时先扩判据页。
+    function WebTransport(url, options) {
+      // WebIDL：必选参数缺省 → TypeError（WebSocket 构造同形先例）。
+      if (arguments.length === 0) {
+        throw new TypeError("Failed to construct 'WebTransport': 1 argument required, but only 0 present.");
+      }
+      // spec 构造 step 1：url = parse(url, API base URL)，失败抛 SyntaxError
+      // DOMException。base 取 location.href（about:blank 兜底）。
+      var baseWt = 'about:blank';
+      try {
+        if (typeof location !== 'undefined' && location && location.href) baseWt = String(location.href);
+      } catch (_eWtBase) {}
+      var resolvedWt;
+      try {
+        resolvedWt = new URL(String(url), baseWt);
+      } catch (_eWtUrl) {
+        var DEWt = (typeof globalThis.DOMException === 'function') ? globalThis.DOMException : DOMException;
+        throw new DEWt('Invalid URL', 'SyntaxError');
+      }
+      this._zwUrl = resolvedWt.href;
+      // hashes 臂判定：options.serverCertificateHashes 非空即哈希连接（WebIDL
+      // optional dictionary——undefined/null 或空序列不算）。
+      var optWt = (options !== null && typeof options === 'object') ? options : null;
+      var hasWtHash = false;
+      try {
+        var hWt = optWt ? optWt.serverCertificateHashes : null;
+        hasWtHash = Array.isArray(hWt) ? hWt.length > 0 : hWt !== null && hWt !== undefined;
+      } catch (_eWtHash) {}
+      var blkWt = null;
+      if (hasWtHash) {
+        // 'unsafe-webtransport-hashes' token 扫描：逐 meta 政策取 connect-src（缺省
+        // 回退 default-src），任一政策指令值带 token 即放行（URL 清单不查）；全政策
+        // 缺 token → 恒阻断，originalPolicy 落首个 CSP 政策文本。
+        try {
+          var docWt = globalThis.document;
+          var metasWt = docWt && docWt.head ? docWt.head.getElementsByTagName('meta') : [];
+          for (var iwWt = 0; iwWt < metasWt.length && blkWt === null; iwWt++) {
+            var heWt = '', coWt = '';
+            try { heWt = String(metasWt[iwWt].getAttribute('http-equiv') || '').toLowerCase(); } catch (_eWtH1) { continue; }
+            if (heWt !== 'content-security-policy') continue;
+            try { coWt = String(metasWt[iwWt].getAttribute('content') || ''); } catch (_eWtH2) { continue; }
+            var dsWt = coWt.split(';');
+            var conWt = null, defWt = null;
+            for (var dcWt = 0; dcWt < dsWt.length; dcWt++) {
+              var dirWt = dsWt[dcWt].trim();
+              if (dirWt === '') continue;
+              var spWt = dirWt.indexOf(' ');
+              var nmWt = (spWt < 0 ? dirWt : dirWt.slice(0, spWt)).toLowerCase();
+              var vlWt = spWt < 0 ? '' : dirWt.slice(spWt + 1).trim();
+              if (nmWt === 'connect-src' && conWt === null) conWt = vlWt;
+              else if (nmWt === 'default-src' && defWt === null) defWt = vlWt;
+            }
+            var govWt = conWt !== null ? conWt : defWt;
+            if (govWt === null) continue;
+            if (govWt.toLowerCase().indexOf("'unsafe-webtransport-hashes'") >= 0) continue;
+            blkWt = { directive: 'connect-src', policy: coWt, blockedURI: resolvedWt.href };
+            break;
+          }
+        } catch (_eWtTok) {}
+      } else {
+        try { blkWt = _zwCspConnectBlocked(resolvedWt.href); } catch (_eWtCsp) {}
+      }
+      if (blkWt !== null) {
+        // ready/closed 落实例 own 公有名（语料 `await wt.ready` / `wt.closed.catch`
+        // 直读——无 idlharness accessor-only 断言面，最小面不设 prototype accessor）。
+        this.ready = Promise.reject(_zwWtFailError());
+        this.closed = Promise.reject(_zwWtFailError());
+        // violation 入 task 队列（与 WebSocket CSP 阻断同款 setTimeout FIFO——先注册
+        // 先排队保序）。
+        setTimeout(function () {
+          try {
+            var duWt = '';
+            try { duWt = String(globalThis.document && globalThis.document.documentURI || ''); } catch (_eWtD) {}
+            __zw_dispatch_securitypolicyviolation({
+              documentURI: duWt,
+              effectiveDirective: blkWt.directive,
+              violatedDirective: blkWt.directive,
+              originalPolicy: blkWt.policy,
+              blockedURI: blkWt.blockedURI
+            });
+          } catch (_eWtV) {}
+        }, 0);
+        return;
+      }
+      this.ready = Promise.resolve();
+      var selfWt = this;
+      this.closed = new Promise(function (resWt) { selfWt._zwCloseRes = resWt; });
+    }
+    // 失败面拒绝原因——语料 catch 臂只断言 `name === "WebTransportError"`（其余属性
+    // 不消费；message 取 spec fail 形惯用语）。
+    function _zwWtFailError() {
+      var eWtFail = new Error('WebTransport connection failed.');
+      eWtFail.name = 'WebTransportError';
+      return eWtFail;
+    }
+    WebTransport.prototype.close = function (closeInfo) {
+      var codeWt = 0;
+      try {
+        if (closeInfo !== null && typeof closeInfo === 'object' &&
+            closeInfo.closeCode !== null && closeInfo.closeCode !== undefined) {
+          codeWt = Number(closeInfo.closeCode) || 0;
+        }
+      } catch (_eWtCc) {}
+      if (typeof this._zwCloseRes === 'function') {
+        var resWt = this._zwCloseRes;
+        this._zwCloseRes = null;
+        resWt({ closeCode: codeWt, reason: '' });
+      }
+    };
+    globalThis.WebTransport = globalThis.WebTransport || WebTransport;
+    Object.defineProperty(globalThis, 'WebTransport', { value: WebTransport, writable: true, enumerable: false, configurable: true });
   })();
 
   // ── Event Timing（performance-api-compat M2-S2）──

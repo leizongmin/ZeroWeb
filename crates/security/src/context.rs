@@ -589,6 +589,45 @@ impl SecurityContext {
         None
     }
 
+    /// prefetch 检查点（wptfyi-network 刀prefetch-union）——`<link rel=prefetch>`
+    /// 取回门。语义与常规 fetch 门不同（resource-hints 语料全簇判据＋本地
+    /// chromium oracle 佐证 evidence/xmsp19/oracle-pf/）：
+    /// 1. 并集臂——任一政策的任一显式 fetch 指令允许该 URL → 放行（跨政策并
+    ///    集；conflicting-permissive 页 policy1 img-src * 压过 policy2 img-src
+    ///    'none'，chromium pf-d 同证）。指令集见 csp.rs
+    ///    [`ContentSecurityPolicy::is_prefetch_union_allowed`]。
+    /// 2. 兜底臂——并集臂未命中时逐政策走 connect-src/default-src 标准判定，
+    ///    任一政策阻止即拦（blocked-by-default 族、blocked-multiple 页 policy1
+    ///    default-src 'unsafe-inline' 拦过 policy2 default-src 'self'，chromium
+    ///    pf-e 同证）。
+    /// 上报口径同 [`Self::check_connect`]（显式 connect-src → "connect-src"，
+    /// 否则 "default-src"）；并集臂命中放行无 violation 面。
+    pub fn check_prefetch(&self, resolved_url: &str) -> Option<CspViolation> {
+        for (policy, _) in &self.enforced_csp {
+            if policy.is_prefetch_union_allowed(resolved_url, self.page_origin.as_ref()) {
+                return None;
+            }
+        }
+        for (policy, original) in &self.enforced_csp {
+            // 无 connect-src 且无 default-src → 无政策约束放行。
+            if !policy.has_directive("connect-src") && !policy.has_directive("default-src") {
+                continue;
+            }
+            if !policy.is_connect_allowed(resolved_url, self.page_origin.as_ref()) {
+                return Some(CspViolation {
+                    effective_directive: if policy.has_directive("connect-src") {
+                        "connect-src".to_string()
+                    } else {
+                        "default-src".to_string()
+                    },
+                    blocked_uri: resolved_url.to_string(),
+                    original_policy: original.clone(),
+                });
+            }
+        }
+        None
+    }
+
     /// media 检查点（刀rpcsp-media）——<audio>/<video>/<track> 资源装载门。
     ///
     /// 多政策并集语义同 [`Self::check_script`]：任一政策阻止即返回该政策的

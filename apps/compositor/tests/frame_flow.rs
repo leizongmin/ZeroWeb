@@ -742,7 +742,11 @@ fn compositor_scroll_clamps_to_document_bounds() {
         .expect("set scroll over max");
     let _: IpcMessage = transport.recv().expect("scroll ack");
     let clamped = get_frame(&mut transport, 3, 9, 1, 1);
-    assert!((clamped.scroll_y - 8.0).abs() < f32::EPSILON, "got {}", clamped.scroll_y);
+    assert!(
+        (clamped.scroll_y - 8.0).abs() < f32::EPSILON,
+        "got {}",
+        clamped.scroll_y
+    );
 
     // 超出下界：钳到 0
     transport
@@ -757,7 +761,11 @@ fn compositor_scroll_clamps_to_document_bounds() {
         .expect("set scroll under 0");
     let _: IpcMessage = transport.recv().expect("scroll ack");
     let clamped_low = get_frame(&mut transport, 5, 9, 1, 1);
-    assert!((clamped_low.scroll_y - 0.0).abs() < f32::EPSILON, "got {}", clamped_low.scroll_y);
+    assert!(
+        (clamped_low.scroll_y - 0.0).abs() < f32::EPSILON,
+        "got {}",
+        clamped_low.scroll_y
+    );
 }
 
 /// RFC 4.2-S2：scroll 变换以文档图元重光栅化，不能平移首屏位图。

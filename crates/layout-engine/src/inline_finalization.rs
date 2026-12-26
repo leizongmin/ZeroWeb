@@ -126,6 +126,8 @@ pub(crate) struct FinalInlineContext<'a> {
     /// stored IFC 跑完后把 `InlineFormattingContext::oof_static_positions` 并入此表，
     /// engine 据此跑 `fix_abspos_inline_static_position`。
     pub(crate) oof_static_positions: NodeIdMap<(NodeId, f32, f32)>,
+    /// 当前页面是否存在任意非 `none` 的 `text-box-trim` 声明（驱动非 Ahem 盒落盘 stored IFC）。
+    page_has_text_box_trim: bool,
 }
 
 impl<'a> FinalInlineContext<'a> {
@@ -139,7 +141,14 @@ impl<'a> FinalInlineContext<'a> {
             inline_fonts,
             finalized_inline_blocks,
             oof_static_positions: NodeIdMap::default(),
+            page_has_text_box_trim: false,
         }
+    }
+
+    /// 启用 `text-box-trim` 页面级 stored IFC 存储开关。
+    pub(crate) fn with_text_box_trim(mut self, enabled: bool) -> Self {
+        self.page_has_text_box_trim = enabled;
+        self
     }
 }
 
@@ -2676,7 +2685,10 @@ pub(crate) fn compute_final_inline_layouts(
         // chromium oracle 单/多行同模型——float 行盒归属自身 IFC 不分行数）。
         || (is_floated
             && inline_ctx.lines.len() > 1
-            && crate::inline::float_multiline_store_enabled());
+            && crate::inline::float_multiline_store_enabled())
+        // CSS Inline Layout 3 §4.1：页面存在 text-box-trim 时允许非 Ahem 水平普通容器落盘
+        // stored IFC，供 text_box_trim pass 裁剪并由 paint 复用裁剪后的基线与行高。
+        || (context.page_has_text_box_trim && !root.is_multicol && !root.writing_mode.is_vertical_block_flow());
     if (!is_pure_ahem && !allow_non_ahem_store)
         || (is_floated && inline_ctx.lines.len() > 1 && !crate::inline::float_multiline_store_enabled())
         // R6942：multicol 宿主片段盒的 IFC 仅为锚采集（见上方 multicol 早退豁免）——

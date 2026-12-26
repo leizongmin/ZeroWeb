@@ -2155,11 +2155,16 @@ impl LayoutEngine {
         let __probe_wp = layout_probe::stage_start();
         let mut paint_skip_set: HashSet<NodeId> = HashSet::new();
         let inline_fonts = self.inline_font_context(&font_overrides);
+        let page_has_text_box_trim = styles.values().any(|s| {
+            s.text_box_trim != zero_style_system::TextBoxTrimValue::None
+                && !matches!(s.display, zero_style_system::DisplayValue::Inline)
+        });
         let mut final_inline_context = crate::inline_finalization::FinalInlineContext::new(
             &mut paint_skip_set,
             inline_fonts,
             &positioned_inline_blocks,
-        );
+        )
+        .with_text_box_trim(page_has_text_box_trim);
         compute_final_inline_layouts(
             &mut root_box,
             doc,
@@ -2223,6 +2228,13 @@ impl LayoutEngine {
             self.viewport_height,
             &mut viv_leaf_ifc_set,
         );
+
+        // CSS Inline Layout 3 §4.1-4.2：text-box-trim / text-box-edge 首末行裁剪。
+        // 须在 compute_final 之后（存储行已落盒）、sync_clamped_abspos_geometry 之前
+        // 执行，使 clamped 容器与 OOF 静态位锚定自动读取裁剪后行高。
+        if page_has_text_box_trim {
+            crate::text_box_trim::apply_text_box_trim(&mut root_box, doc, styles, self.font_metric_provider.as_ref());
+        }
 
         // R5432（css-overflow-4 §block-ellipsis × CSS2 §10.3.8）：clamp 容器几何同步
         // ——taffy branch abspos 盒（无 measure 函数）的高/锚不感知 clamp cap，本
@@ -3838,6 +3850,37 @@ impl LayoutEngine {
                         continue;
                     }
                     child.x = content_w - child.x - child.width;
+                }
+            }
+            // 刀 k38446（css-writing-modes-3 §2/§5 + css-flexbox-1 §5.1/§9.3）：行内轴
+            // 镜像——竖排根内翻译后 CSS column 族（taffy Row 族，cross = 物理竖直 =
+            // CSS 行内轴）的 cross 几何随行内基向：rtl（vrl/vlr）或 sideways-lr+ltr
+            // 行内基向自底向上，taffy 中性 Ltr 的 cross-start 恒物理顶，行内项对齐
+            // ＋wrap 线堆叠全落错侧（negative-overflow oracle：vrl/vlr rtl column 族
+            // 溢出顶侧真实可达、slr ltr 同向；原口径项锚顶/线向下堆 → 溢出落
+            // scroll origin 不可达侧）。镜像 y 到内容盒对称位（y' = content_h − y − h；
+            // 上方 RL 行序镜像同构，纯几何：线序镜像＝堆叠翻边、行内项位镜像＝对齐
+            // 侧翻边，wrap-reverse 语义随几何自洽）。margin 槽位不镜像（R5468 同律，
+            // 同上 RL 臂口径）；abspos/fixed 由 fix_vertical_mode_abs_pos 通道接管。
+            // 门：inline_up = rtl != sideways_lr（tree.rs R4443 同式谓词——slr 行内
+            // 基向反转，ltr 行内自底向上）；slr+rtl 行内自顶向下不翻（oracle slr-rtl
+            // column 臂）。上方 x 镜像（RL 行序，块轴）与本臂（行内轴）轴位正交，
+            // 双臂可同时作用。
+            if is_r6922_flex_root
+                && computed.is_some_and(|s| {
+                    matches!(s.direction, zero_style_system::DirectionValue::Rtl) != s.writing_mode_sideways_lr
+                })
+                && matches!(
+                    taffy.style(taffy_id).map(|s| s.flex_direction),
+                    Ok(taffy::style::FlexDirection::Row | taffy::style::FlexDirection::RowReverse)
+                )
+            {
+                let content_h = (height - border_top - border_bottom - padding_top - padding_bottom).max(0.0);
+                for child in &mut children_boxes {
+                    if child.is_absolute || child.is_fixed || !matches!(child.float, FloatValue::None) {
+                        continue;
+                    }
+                    child.y = content_h - child.y - child.height;
                 }
             }
             // 刀 k38394（css-writing-modes-3 §7.1 + css-align-3 #content-distribution）：

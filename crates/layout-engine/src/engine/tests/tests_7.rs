@@ -761,11 +761,9 @@ fn test_r362_float_intrusion_propagates_to_sibling_block_ifc() {
     );
 }
 
-/// DC-11 position:sticky 静态基线钉死：无滚动（scroll_offset=0）时 sticky 须与 relative
-/// 产生**相同**布局位置（converter `PositionValue::Sticky|Relative|Static => taffy Relative`，
-/// engine inset 解析对 sticky/relative 同路径）。sticky 的动态 clamp 行为需 host-layer scroll
-/// offset（DC-11 动态部分，display 环境，本测试覆盖不到）；本测试守静态基线，防未来动态实现
-/// 误改静态映射，并为动态实现提供回归对照（动态只应在 scroll_offset!=0 时偏离 relative）。
+/// CSS Position 3 §3.3 (https://www.w3.org/TR/css-position-3/#sticky-pos):
+/// `position: sticky` 在布局阶段保持正常流（`static`）位置，不按 `position: relative`
+/// 预施加 `top`/`left` 偏移；粘性偏移由 paint 阶段结合最近滚动容器视口动态计算。
 #[test]
 fn test_sticky_static_case_equals_relative() {
     fn pos_of_t(position: &str) -> (f32, f32, bool) {
@@ -795,14 +793,87 @@ fn test_sticky_static_case_equals_relative() {
         panic!("#t not found for position:{position}");
     }
     let (s_x, s_y, s_is_sticky) = pos_of_t("sticky");
-    let (r_x, r_y, _) = pos_of_t("relative");
+    let (st_x, st_y, _) = pos_of_t("static");
+    let (_, r_y, _) = pos_of_t("relative");
     // sticky 标志须正确（is_sticky=true 区分于 relative）。
     assert!(s_is_sticky, "sticky #t must carry is_sticky=true");
-    // 静态位置须与 relative 字节一致（同一 taffy Relative 映射 + 同 inset 解析路径）。
+    // 布局期 sticky 保持正常流位置（y=40，与 static 一致），不按 relative 预偏移到 y=50。
     assert_eq!(
         (s_x, s_y),
-        (r_x, r_y),
-        "sticky static-case must equal relative position (same taffy Relative mapping); \
-         got sticky=({s_x},{s_y}) relative=({r_x},{r_y})"
+        (st_x, st_y),
+        "sticky layout position must match static normal flow (got sticky=({s_x},{s_y}), static=({st_x},{st_y}))"
+    );
+    assert!(
+        (r_y - st_y - 10.0).abs() < 0.5,
+        "relative control must still shift by top:10px (got relative y={r_y}, static y={st_y})"
+    );
+}
+
+/// CSS Grid 1 §6.6 / §11.7 + CSSWG #5713:
+/// 替换元素作 grid item 时的显式 stretch 对齐与 auto margin 取消规则。
+#[test]
+fn test_grid_replaced_explicit_stretch_and_auto_margin() {
+    fn layout_sizes(html: &str) -> Vec<(String, f32, f32)> {
+        let doc = zero_dom::parse_html(html);
+        let mut ss = StyleSystem::new();
+        ss.set_viewport(800.0, 600.0);
+        let styles = ss.compute_styles(&doc, &[]);
+        let mut eng = LayoutEngine::new(800.0, 600.0);
+        let result = eng.compute(&doc, &styles);
+        let mut out = Vec::new();
+        let mut stack: Vec<&LayoutBox> = vec![&result.root];
+        while let Some(n) = stack.pop() {
+            if let Some(nid) = n.node_id
+                && let Some(dn) = doc.get(nid)
+                && let zero_dom::NodeKind::Element(e) = &dn.kind
+                && let Some(id) = e.get_attribute("id")
+            {
+                out.push((id.to_string(), n.width, n.height));
+            }
+            stack.extend(n.children.iter().rev());
+        }
+        out
+    }
+
+    // 1. 无纵横比替换元素（<svg> 默认 300×150）在 350×250 grid 中的 4 种对齐组合
+    let svg_sizes = layout_sizes(
+        r#"<html><body style="margin:0">
+        <div style="display:grid;width:350px;height:250px"><svg id="both" style="align-self:stretch;justify-self:stretch"></svg></div>
+        <div style="display:grid;width:350px;height:250px"><svg id="align" style="align-self:stretch"></svg></div>
+        <div style="display:grid;width:350px;height:250px"><svg id="justify" style="justify-self:stretch"></svg></div>
+        <div style="display:grid;width:350px;height:250px"><svg id="none"></svg></div>
+        </body></html>"#,
+    );
+    assert_eq!(
+        svg_sizes,
+        vec![
+            ("both".into(), 350.0, 250.0),
+            ("align".into(), 300.0, 250.0),
+            ("justify".into(), 350.0, 150.0),
+            ("none".into(), 300.0, 150.0),
+        ]
+    );
+
+    // 2. 带纵横比替换元素（<canvas width=25 height=50>）双轴 stretch 忽略纵横比，auto margin 取消单轴 stretch
+    let ar_sizes = layout_sizes(
+        r#"<html><body style="margin:0">
+        <div style="display:grid;grid-template:100px / 100px;width:100px;height:100px">
+          <canvas id="both" width="25" height="50" style="align-self:stretch;justify-self:stretch"></canvas>
+        </div>
+        <div style="display:grid;grid-template:100px / 500px;width:100px;height:100px">
+          <canvas id="mr" width="50" height="50" style="align-self:stretch;justify-self:stretch;margin-right:auto"></canvas>
+        </div>
+        <div style="display:inline-grid;grid-template-rows:100px">
+          <canvas id="pct" width="10" height="10" style="height:100%"></canvas>
+        </div>
+        </body></html>"#,
+    );
+    assert_eq!(
+        ar_sizes,
+        vec![
+            ("both".into(), 100.0, 100.0),
+            ("mr".into(), 100.0, 100.0),
+            ("pct".into(), 100.0, 100.0),
+        ]
     );
 }

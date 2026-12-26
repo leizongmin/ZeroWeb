@@ -2187,6 +2187,7 @@ pub fn apply_property_value_with_quirks(
         }
         "align-items" => {
             if let Some(v) = values::parse_alignment_for("align-items", value) {
+                style.align_items_explicit_stretch = matches!(v, AlignmentValue::Stretch);
                 style.align_items = v;
                 return true;
             }
@@ -3898,7 +3899,7 @@ static K382_ALL_WRITEGATE_FACE: [u8; 28] = *b"ZW-K382-ALL-WRITEGATE-ARM-01";
 /// （Cascading 4 §7.3 上下文无关）同样放行——例外：`all` 简写文法单关键字独占
 ///（css-cascade-4 §all），白名单内单源裁决。空值 = 声明移除，恒真。
 pub fn validate_decl_value(property: &str, value: &str) -> bool {
-    const VALIDATED_PROPERTIES: [&str; 183] = [
+    const VALIDATED_PROPERTIES: [&str; 186] = [
         "transform",
         "rotate",
         "scale",
@@ -4375,6 +4376,11 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         "grid-template-rows",
         "grid-auto-columns",
         "grid-auto-rows",
+        // CSS Inline Layout 3 §4.1-4.3: text-box-trim / text-box-edge / text-box shorthand.
+        // https://drafts.csswg.org/css-inline-3/#text-box-trim
+        "text-box-trim",
+        "text-box-edge",
+        "text-box",
     ];
     let prop = property.trim().to_ascii_lowercase();
     // sibling-index()/sibling-count() 写面门（CSS Values 5 §tree-counting，
@@ -5286,6 +5292,26 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
             return true;
         }
         return matches!(v.to_ascii_lowercase().as_str(), "normal" | "size" | "inline-size");
+    }
+    // CSS Inline Layout 3 §4.1-4.3: text-box-trim / text-box-edge / text-box.
+    // https://drafts.csswg.org/css-inline-3/#text-box-trim
+    if prop == "text-box-trim" {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        return super::TextBoxTrimValue::parse(v).is_some();
+    }
+    if prop == "text-box-edge" {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        return super::TextBoxEdgeValue::parse(v).is_some();
+    }
+    if prop == "text-box" {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        return super::parse_text_box_shorthand(v).is_some();
     }
     if prop == "container-name" {
         if value_has_substitution_function(v) {

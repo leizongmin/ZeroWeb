@@ -62,3 +62,28 @@ bilibili 装载窗每次全量级联 `compute_styles`（persisted StyleSystem）
 ## 请求
 
 批准立项 → 按上述三步推进，每步经双验收面（全量 lib 失败集 + 真页 elements）guard PASS 推送 main。
+
+## 补充归因（2026-12-26 bilibili 装载窗实测，ZeroWeb-2 副本）
+
+本节为后续会话提供 2026-12-26 真页数据弹药（ZW_INNERTEXT_STAGE_MS=1 + ZW_INNERTEXT_STAGE_FILE 采集，loadMs 4585 / elements 1873 窗）：
+
+**级联分段（11 次全量级联逐次）**：match_ms = 1/68/100/133/130/97/244/182/268/308/247（合计 **1778ms**），memo_ms ≤14、collect_ms ≈0——**match 独占级联成本**，且随元素增长单调上行（68→308ms/次）。inc 级联另有 ~300ms。级联总盘 ~2.1s/窗。
+
+**walk 内部（style-dfs 诊断）**：elems 670-677、walk_us ≈33.7ms/cascade、cand_per_elem 6-8、**hit_pct 仅 37-54%**（候选评估一半 miss）。候选桶构成：src_universal 706-713、**src_univ_hinted 1313→3224 暴涨**（刀 5 提取生效面）、src_hinted 1525、src_tagged 365-378、src_classes 130。uh 普查样本：`win` cand=1911 hit=4（0.2%——键级跳过轮转面）、`bili-header` 350/350（100% 真 hit）。
+
+**两通道 ensure 无双付（同日定谳）**：`ens_early_exit` 2886 vs `ens_work_enter` 22——rect/gCS 两通道同槽共享正常，每代际只付一次重建（gcs_ensure 387ms = gCS 先到的代际分摊；view_ensure 488ms = rect 先到部分）。**gcs_ensure 578ms"双付"假说证伪**，~900ms/窗 ensure = 每代际级联+重放真实本体。gcs_lookup 仅 0.034ms/22 次——串化/解析可忽略。
+
+**视图身份传递（5ae022cc7）**：viewnone/findmiss 49 次 → idtransfer 43 次（88%，NodeId slotmap 稳定性契约：同基座解析同 id 分配、删除不复用）；h_sel_slot 58 → 7 次。几何仍取 pending 应用后视图布局——write-read 契约不受影响。
+
+**对三步路径的修正意见**：match 独占 + universal 系候选占 66%（src_universal+univ_hinted / cand_total）+ hit_pct<55% 三项数据支持把「右端过滤」与「universal 分槽」合并推进——universal 平桶剩余 ~706 条（无右端主键可提取，普查测试 `p_g2b_univ_hint_census` 已分类形状）为 walk 主项的最后一块。drain 每候选 matches_selector 全匹配（1.4% 命中率）是下一步削减的直接靶面。
+
+## 刀 7/8 后 bhits 归因（2026-12-26 第二批实测，elems 1880 全量级联）
+
+刀 7（裸 `*` 直判）+ 刀 8（直判充分型）落地后的分桶命中普查（BHITS 16 槽）：
+
+- **flat universal 桶近乎清空**：src_universal 706 → **36**（刀 5 提取 + 刀 7 直判分流生效）✓
+- **univ_hinted 桶成为绝对主项**：src_univ_hinted **8540-9070（占候选 58%）**，命中仅 607-620——**命中率 ~7%，92.9% 候选评估纯浪费**（每全量级联 ~7900 次 matches_selector 白跑）。刀 9 直接靶面。
+- hinted 桶次之：3193-3301 候选 / 1446-1449 命中（~55% 浪费）。
+- match_ms 286ms/次 @ elems 1880（cut 7 前 308 @ 1873——刀 7/8 合计温和削减 ~10-15%）。
+
+**刀 9 设计输入**：univ_hinted 剩余形状 = 刀 8 充分型（`.a *` 系）之外的多 compound / prefix 多子类 / 尾非裸形态——hint 命中（祖先必要条件满足）后全匹配仍失败的**失败原因分布**未普查。下一步 = 以 `p_g2b_univ_hint_census` 扩展 univ_hinted 桶剩余条目的 sub_kind 分类（真 CSS 393KB 已存 `target/bili-main.css`），按形状频率定直判/预筛扩展面。管道面（BHITS 16 槽、直判 drain 通道、单选择器守卫）刀 7/8 已全部就位，新桶即插即用。

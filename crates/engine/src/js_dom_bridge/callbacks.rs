@@ -1279,6 +1279,8 @@ pub fn register_dom_callbacks(
                         let g = rs_mut.lock().unwrap_or_else(|e| e.into_inner());
                         g[from.min(g.len())..].to_vec()
                     },
+                    // gCS 通道无 renderer 快照解析节点——身份传递面仅 rect 桥启用
+                    None,
                 ) {
                     return format!("{x},{y},{w},{h}");
                 }
@@ -1332,6 +1334,7 @@ pub fn register_dom_callbacks(
                                         let g = rs_mut.lock().unwrap_or_else(|e| e.into_inner());
                                         g[from.min(g.len())..].to_vec()
                                     },
+                                    None,
                                 ) {
                                     return format!("{x},{y},{w},{h}");
                                 }
@@ -3289,10 +3292,92 @@ pub fn register_dom_callbacks(
     sandbox.register_callback(
         "__zw_parent",
         Box::new(move |args| {
+            let _t_cb = crate::rect_bridge::rect_timing::RTimer::start("parent_time");
             let elem_sel = args.first().map(String::from).unwrap_or_default();
+            crate::rect_bridge::rect_timing::count("parent");
             with_query_view_doc(&html, &m, |doc, served_stale| {
                 let ctx = uniq_sel_ctx(&html, &m, doc, served_stale);
                 parent_selector_for_doc_cached(doc, ctx, &elem_sel)
+            })
+        }),
+    );
+
+    // impl-010 follow：__zw_parent_site 位点计数（popover/command/visibility 三
+    // shim 走查位点的归因数据；独立静态量）。
+    static PARENT_SITE_POPOVER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    static PARENT_SITE_COMMAND: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    static PARENT_SITE_VISIBILITY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    static PARENT_SITE_OTHER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    // impl-010 follow（bundle RFC 路径 2 前置）：per-site 计数 + 批量祖先链。
+    // `__zw_parent_site(site, sel)`——与 __zw_parent 同逻辑，按 shim 调用位点
+    // 计数（位点归因数据）。
+    // `__zw_parent_chain(sel, max_depth)`——一次往返返回最多 max_depth 层的祖先
+    // 身份链（`|` 分隔；根元素落裸名 `html`；空段=链断）。bundle RFC 路径 2：
+    // popovertarget/commandfor 祖先走查批量化（可见性链走查的 display/gCS 面
+    // 需 style system，本原型只供身份链，后续扩展）。
+    let html = Arc::clone(dom_html);
+    let m = Arc::clone(mutations);
+    sandbox.register_callback(
+        "__zw_parent_site",
+        Box::new(move |args| {
+            let site = args.first().map(String::from).unwrap_or_default();
+            let elem_sel = args.get(1).map(String::from).unwrap_or_default();
+            let counter: &'static std::sync::atomic::AtomicU64 = match site.as_str() {
+                "popover" => &PARENT_SITE_POPOVER,
+                "command" => &PARENT_SITE_COMMAND,
+                "visibility" => &PARENT_SITE_VISIBILITY,
+                _ => &PARENT_SITE_OTHER,
+            };
+            counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            crate::rect_bridge::rect_timing::count(match site.as_str() {
+                "popover" => "parent_site/popover",
+                "command" => "parent_site/command",
+                "visibility" => "parent_site/visibility",
+                _ => "parent_site/other",
+            });
+            with_query_view_doc(&html, &m, |doc, served_stale| {
+                let ctx = uniq_sel_ctx(&html, &m, doc, served_stale);
+                parent_selector_for_doc_cached(doc, ctx, &elem_sel)
+            })
+        }),
+    );
+    let html = Arc::clone(dom_html);
+    let m = Arc::clone(mutations);
+    sandbox.register_callback(
+        "__zw_parent_chain",
+        Box::new(move |args| {
+            let elem_sel = args.first().map(String::from).unwrap_or_default();
+            let max_depth = args.get(1).and_then(|s| s.parse::<usize>().ok()).unwrap_or(0).min(64);
+            crate::rect_bridge::rect_timing::count("parent_chain");
+            with_query_view_doc(&html, &m, |doc, served_stale| {
+                let ctx = uniq_sel_ctx(&html, &m, doc, served_stale);
+                parent_chain_for_doc_cached(doc, ctx, &elem_sel, max_depth)
+            })
+        }),
+    );
+    let html = Arc::clone(dom_html);
+    let m = Arc::clone(mutations);
+    sandbox.register_callback(
+        "__zw_find_ancestor_with_attr",
+        Box::new(move |args| {
+            let site = args.first().map(String::from).unwrap_or_default();
+            let elem_sel = args.get(1).map(String::from).unwrap_or_default();
+            let attr = args.get(2).map(String::from).unwrap_or_default();
+            let max_depth = args.get(3).and_then(|s| s.parse::<usize>().ok()).unwrap_or(0).min(64);
+            let counter: &'static std::sync::atomic::AtomicU64 = match site.as_str() {
+                "popover" => &PARENT_SITE_POPOVER,
+                "command" => &PARENT_SITE_COMMAND,
+                _ => &PARENT_SITE_OTHER,
+            };
+            counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            crate::rect_bridge::rect_timing::count(match site.as_str() {
+                "popover" => "find_ancestor/popover",
+                "command" => "find_ancestor/command",
+                _ => "find_ancestor/other",
+            });
+            with_query_view_doc(&html, &m, |doc, served_stale| {
+                let ctx = uniq_sel_ctx(&html, &m, doc, served_stale);
+                find_ancestor_with_attr_for_doc_cached(doc, ctx, &elem_sel, &attr, max_depth)
             })
         }),
     );
@@ -4632,6 +4717,7 @@ pub fn register_dom_callbacks(
                 return "0".to_string();
             }
             if with_query_view_doc(&html, &m, |doc, _| {
+                crate::rect_bridge::rect_timing::count("has_attr");
                 find_by_selector(doc, &args[0])
                     .map(|n| doc.get_attribute(n, &args[1]).is_some())
                     .unwrap_or(false)
@@ -4653,10 +4739,12 @@ pub fn register_dom_callbacks(
     sandbox.register_callback(
         "__zw_has_attr_lw",
         Box::new(move |args| {
+            let _t_cb = crate::rect_bridge::rect_timing::RTimer::start("has_attr_lw_time");
             if args.len() < 2 {
                 return "0".to_string();
             }
             if resolved_attr_lw(&html, &m, &args[0], &args[1]).is_some() {
+                crate::rect_bridge::rect_timing::count("has_attr_lw");
                 "1".into()
             } else {
                 "0".into()
@@ -5041,10 +5129,12 @@ pub fn register_dom_callbacks(
     sandbox.register_callback(
         "__zw_has_attr_handle",
         Box::new(move |args| {
+            let _t_cb = crate::rect_bridge::rect_timing::RTimer::start("has_attr_handle_time");
             if args.len() < 2 {
                 return "0".to_string();
             }
             // t8c 泛化：当前批增量索引（语义同原逆序扫 latest-wins）。
+            crate::rect_bridge::rect_timing::count("has_attr_handle");
             if let Some(record) = shared_state_attr(&m, &args[0], &args[1]) {
                 return if record.is_some() {
                     "1".to_string()

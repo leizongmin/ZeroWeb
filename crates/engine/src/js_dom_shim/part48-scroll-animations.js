@@ -140,6 +140,17 @@
   function _isElement(v) {
     return !!v && typeof v === 'object' && v.nodeType === 1;
   }
+  // 伪元素包装（ZW-PSEUDO，chrome 内部槽）不得经公开 timeline.source/subject
+  // 暴露：返回其 originating element（css-scroll-animations-1 §ScrollTimeline.source）。
+  function _zwTimelinePublicEl(el) {
+    try {
+      if (el && el.nodeType === 1 && String(el.tagName || '').toUpperCase() === 'ZW-PSEUDO') {
+        var p = el.parentNode || null;
+        if (p && p.nodeType === 1) return p;
+      }
+    } catch (_eTlPub) {}
+    return el;
+  }
   function _isConnected(el) {
     try { return el.isConnected !== false; } catch (_eIc) { return false; }
   }
@@ -158,7 +169,9 @@
     if (!(clientH > 0)) clientH = r.height - _borderPx(el, 'top') - _borderPx(el, 'bottom');
     var maxRight = r.left + _borderPx(el, 'left') + clientW;
     var maxBottom = r.top + _borderPx(el, 'top') + clientH;
-    function walk(node, depth) {
+    var rootPos = '';
+    try { rootPos = (_computed(el, 'position') || 'static').toLowerCase(); } catch (_eRp) {}
+    function walk(node, depth, hasPosAnc) {
       if (depth > 16 || !node) return;
       var kids = null;
       try { kids = node.children; } catch (_eCh) {}
@@ -169,6 +182,12 @@
         var c = null;
         try { c = kids[i]; } catch (_eK) {}
         if (!c) continue;
+        var cpos = 'static';
+        try { cpos = (_computed(c, 'position') || 'static').toLowerCase(); } catch (_eCp) {}
+        var outOfFlow = (cpos === 'absolute' || cpos === 'fixed');
+        // fixed 不参与任意元素滚动溢出；absolute 仅在滚动元素自身/链上存在
+        // 定位包含块时计入滚动溢出（否则其包含块在滚动元素外）。
+        if (outOfFlow && (cpos === 'fixed' || !hasPosAnc)) continue;
         var cr = null;
         try { cr = c.getBoundingClientRect(); } catch (_eCr) {}
         if (cr) {
@@ -183,10 +202,10 @@
             if (bot > maxBottom) maxBottom = bot;
           }
         }
-        walk(c, depth + 1);
+        walk(c, depth + 1, hasPosAnc || (cpos !== 'static' && cpos !== ''));
       }
     }
-    walk(el, 0);
+    walk(el, 0, rootPos !== '' && rootPos !== 'static');
     var padLeft = _borderPx(el, 'left'), padTop = _borderPx(el, 'top');
     var sw = Math.max(clientW, maxRight - (r.left + padLeft));
     var sh = Math.max(clientH, maxBottom - (r.top + padTop));
@@ -449,7 +468,7 @@
   _setProto(ScrollTimeline, 'ScrollTimeline', AnimationTimelineCtor.prototype, AnimationTimelineCtor, 0);
   _defGetter(ScrollTimeline.prototype, 'source', function () {
     _brand(this, ScrollTimeline, 'source');
-    return this._zwSource || null;
+    return _zwTimelinePublicEl(this._zwSource) || null;
   });
   _defGetter(ScrollTimeline.prototype, 'axis', function () {
     _brand(this, ScrollTimeline, 'axis');
@@ -492,7 +511,7 @@
   });
   _defGetter(ViewTimeline.prototype, 'subject', function () {
     _brand(this, ViewTimeline, 'subject');
-    return this._zwSubject || null;
+    return _zwTimelinePublicEl(this._zwSubject) || null;
   });
   _defGetter(ViewTimeline.prototype, 'axis', function () {
     _brand(this, ViewTimeline, 'axis');
@@ -524,7 +543,7 @@
     _brand(this, ViewTimeline, 'currentTime');
     var lay = _viewTimelineLayout(this);
     if (!lay) return null;
-    if (!(lay.viewport > 0)) return _pct(0);
+    if (!(lay.viewport > 0)) return null;
     var range = lay.endOffset - lay.startOffset;
     if (!(range > 0)) return null;
     var scrollOff = _viewScrollOffset(lay);

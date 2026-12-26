@@ -432,6 +432,14 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
             child.hyphens = parent.hyphens.clone();
             true
         }
+        "text-box-trim" => {
+            child.text_box_trim = parent.text_box_trim;
+            true
+        }
+        "text-box-edge" => {
+            child.text_box_edge = parent.text_box_edge;
+            true
+        }
         "text-shadow" => {
             child.text_shadow = parent.text_shadow.clone();
             true
@@ -1756,6 +1764,7 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
         }
         "align-items" => {
             style.align_items = default_style.align_items;
+            style.align_items_explicit_stretch = false;
             true
         }
         "align-self" => {
@@ -2696,6 +2705,14 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
             style.scroll_marker_group = default_style.scroll_marker_group;
             style.scroll_marker_pseudo = default_style.scroll_marker_pseudo;
             style.scroll_buttons = default_style.scroll_buttons;
+            true
+        }
+        "text-box-trim" => {
+            style.text_box_trim = default_style.text_box_trim;
+            true
+        }
+        "text-box-edge" => {
+            style.text_box_edge = default_style.text_box_edge;
             true
         }
         "background-image" => {

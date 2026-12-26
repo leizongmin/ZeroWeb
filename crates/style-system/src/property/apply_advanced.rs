@@ -1767,7 +1767,25 @@ pub fn apply_advanced_property_value(
             } else {
                 values::AnimationRangeSide::End
             };
-            let Some(segs) = values::animation_range_segments(value, side) else {
+            let internal = value.starts_with("\u{1}zw-ar-internal\u{1}");
+            let value = value.strip_prefix("\u{1}zw-ar-internal\u{1}").unwrap_or(value);
+            let segs_opt = if internal {
+                let mut all: Vec<String> = Vec::new();
+                let mut ok = true;
+                for part in value.split(',') {
+                    match values::animation_range_segments(part.trim(), side) {
+                        Some(mut segs) => all.append(&mut segs),
+                        None => {
+                            ok = false;
+                            break;
+                        }
+                    }
+                }
+                if ok { Some(all) } else { None }
+            } else {
+                values::animation_range_segments(value, side)
+            };
+            let Some(segs) = segs_opt else {
                 return false;
             };
             if side == values::AnimationRangeSide::Start {
@@ -3153,6 +3171,18 @@ pub fn apply_advanced_property_value(
                     zero_css_parser::values::LineClampValue::Count(n) => LineClampComputedValue::Count(n),
                     zero_css_parser::values::LineClampValue::Auto => LineClampComputedValue::Auto,
                 };
+                return true;
+            }
+        }
+        "text-box-trim" => {
+            if let Some(v) = super::text_box::TextBoxTrimValue::parse(value) {
+                style.text_box_trim = v;
+                return true;
+            }
+        }
+        "text-box-edge" => {
+            if let Some(v) = super::text_box::TextBoxEdgeValue::parse(value) {
+                style.text_box_edge = v;
                 return true;
             }
         }

@@ -11,6 +11,7 @@ mod effects;
 mod effects_indicators;
 mod gap_rules;
 mod gap_rules_grid;
+pub(crate) mod sticky;
 pub(crate) mod text;
 mod text_image;
 
@@ -1274,6 +1275,9 @@ fn collect_positioned_descendants<'a>(
     doc: Option<&zero_dom::Document>,
     transform_phase: bool,
     flex_grid_z_defer: bool,
+    scroll_offsets: &HashMap<NodeId, (f32, f32)>,
+    viewport_w: f32,
+    viewport_h: f32,
 ) {
     collect_positioned_descendants_inner(
         box_node,
@@ -1287,6 +1291,11 @@ fn collect_positioned_descendants<'a>(
         doc,
         transform_phase,
         flex_grid_z_defer,
+        scroll_offsets,
+        viewport_w,
+        viewport_h,
+        (0.0, 0.0),
+        (0.0, 0.0),
     );
 }
 
@@ -1364,8 +1373,24 @@ fn collect_floats_descendants<'a>(
     out: &mut Vec<DeferredPositioned<'a>>,
     doc: Option<&zero_dom::Document>,
     transform_phase: bool,
+    scroll_offsets: &HashMap<NodeId, (f32, f32)>,
+    viewport_w: f32,
+    viewport_h: f32,
 ) {
-    collect_floats_descendants_inner(box_node, abs_x, abs_y, styles, None, None, out, doc, transform_phase);
+    collect_floats_descendants_inner(
+        box_node,
+        abs_x,
+        abs_y,
+        styles,
+        None,
+        None,
+        out,
+        doc,
+        transform_phase,
+        scroll_offsets,
+        viewport_w,
+        viewport_h,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1379,8 +1404,14 @@ fn collect_floats_descendants_inner<'a>(
     out: &mut Vec<DeferredPositioned<'a>>,
     doc: Option<&zero_dom::Document>,
     transform_phase: bool,
+    scroll_offsets: &HashMap<NodeId, (f32, f32)>,
+    viewport_w: f32,
+    viewport_h: f32,
 ) {
-    let (cx, cy) = child_content_origin(box_node, abs_x, abs_y);
+    let (raw_cx, raw_cy) = child_content_origin(box_node, abs_x, abs_y);
+    let scroll_entry = box_node.node_id.and_then(|id| scroll_offsets.get(&id)).copied();
+    let (sdx, sdy) = scroll_paint_delta(box_node, styles, scroll_entry, false, viewport_w, viewport_h);
+    let (cx, cy) = (raw_cx - sdx, raw_cy - sdy);
     let needs_clip = compute_needs_clip(box_node, styles, doc);
     // R3922：本节点自身即 overflow 裁剪祖先 → 更新携带矩形（沿途交集，R5391）。
     // **与 positioned 收集器的差异点**：line_clamp_clip（R3790 隐式裁剪）**入携带**
@@ -1458,6 +1489,9 @@ fn collect_floats_descendants_inner<'a>(
             out,
             doc,
             transform_phase,
+            scroll_offsets,
+            viewport_w,
+            viewport_h,
         );
     }
 }
@@ -1475,8 +1509,26 @@ fn collect_positioned_descendants_inner<'a>(
     doc: Option<&zero_dom::Document>,
     transform_phase: bool,
     flex_grid_z_defer: bool,
+    scroll_offsets: &HashMap<NodeId, (f32, f32)>,
+    viewport_w: f32,
+    viewport_h: f32,
+    scope_scroll: (f32, f32),
+    non_cb_scroll: (f32, f32),
 ) {
-    let (cx, cy) = child_content_origin(box_node, abs_x, abs_y);
+    let (raw_cx, raw_cy) = child_content_origin(box_node, abs_x, abs_y);
+    let scroll_entry = box_node.node_id.and_then(|id| scroll_offsets.get(&id)).copied();
+    let (sdx, sdy) = scroll_paint_delta(box_node, styles, scroll_entry, false, viewport_w, viewport_h);
+    let (cx, cy) = (raw_cx - sdx, raw_cy - sdy);
+    let self_positioned = is_positioned_child(box_node);
+    // 区分两类滚动容器：scope 根自身（positioned）为其 abspos 后代的 CB，其滚动同步作用于
+    // abspos（仅 fixed 例外）；中间层非定位滚动容器不是 abspos CB，其滚动仅作用于
+    // in-flow/relative/sticky/transform 后代，abspos/fixed 收集时加回 non_cb_scroll 抵消。
+    let next_scope_scroll = (scope_scroll.0 + sdx, scope_scroll.1 + sdy);
+    let next_non_cb_scroll = if !self_positioned {
+        (non_cb_scroll.0 + sdx, non_cb_scroll.1 + sdy)
+    } else {
+        non_cb_scroll
+    };
     let needs_clip = compute_needs_clip(box_node, styles, doc);
     // R3922：本节点自身即 overflow 裁剪祖先 → 更新携带矩形（最近者优先覆盖外层）。
     // line_clamp_clip（R3790 隐式裁剪）**不**进入携带矩形——其 clamp 语义由布局期
@@ -1516,7 +1568,6 @@ fn collect_positioned_descendants_inner<'a>(
         (clip_rect, clip_radii)
     };
     let clip_is_scope_root = if css_overflow_clips { clip_is_scope_root } else { false };
-    let self_positioned = is_positioned_child(box_node);
     let is_multicol = box_node.is_multicol;
     let defer_abspos = needs_clip && !self_positioned && !is_multicol;
     for child in &box_node.children {
@@ -1538,12 +1589,20 @@ fn collect_positioned_descendants_inner<'a>(
             } else {
                 (clip_rect, clip_radii)
             };
+            // fixed 不随任何容器滚动；CB 在非定位滚动容器之上的 abspos 不随中间层非定位容器滚动。
+            let (adj_x, adj_y) = if child.is_fixed {
+                (child_abs_x + next_scope_scroll.0, child_abs_y + next_scope_scroll.1)
+            } else if child.is_absolute {
+                (child_abs_x + next_non_cb_scroll.0, child_abs_y + next_non_cb_scroll.1)
+            } else {
+                (child_abs_x, child_abs_y)
+            };
             // 所有 positioned（z-index:auto pseudo-SC + real-SC）收集到所属 scope，
             // 不下钻（positioned 自成 scope），flush 时按 z_index 分 step 2/6/7。
             out.push(DeferredPositioned {
                 node: child,
-                abs_x: child_abs_x,
-                abs_y: child_abs_y,
+                abs_x: adj_x,
+                abs_y: adj_y,
                 clip_rect: child_clip,
                 clip_radii: child_radii,
                 container: None,
@@ -1597,6 +1656,11 @@ fn collect_positioned_descendants_inner<'a>(
                 doc,
                 transform_phase,
                 flex_grid_z_defer,
+                scroll_offsets,
+                viewport_w,
+                viewport_h,
+                next_scope_scroll,
+                next_non_cb_scroll,
             );
         }
     }
@@ -1656,6 +1720,7 @@ fn collect_mapped_oof_in_multicol<'a>(
             let mut sub: Vec<DeferredPositioned> = Vec::new();
             // R5176：multicol 片段领地内变换子不入相位重排（领地主循环不排除，收集会
             // 双绘）——transform_phase 恒 false；变换子树内的映射 OOF 留 legacy 域。
+            let empty_scroll = HashMap::new();
             collect_positioned_descendants_inner(
                 child,
                 child_abs_x,
@@ -1668,6 +1733,11 @@ fn collect_mapped_oof_in_multicol<'a>(
                 doc,
                 false,
                 false,
+                &empty_scroll,
+                0.0,
+                0.0,
+                (0.0, 0.0),
+                (0.0, 0.0),
             );
             out.extend(sub.into_iter().filter(|i| subtree_has_mapped_oof(i.node)));
         }
@@ -2568,7 +2638,23 @@ impl Painter {
                 );
             }
         }
-        self.paint_node(layout, styles, 0.0, 0.0, doc, true);
+        // CSS Position 3 §3.3 (https://www.w3.org/TR/css-position-3/#sticky-pos):
+        // 仅当布局树含 position:sticky 节点时克隆并计算粘性偏移；无 sticky 节点零开销直通。
+        if sticky::has_sticky_box(layout) {
+            let mut sticky_layout = layout.clone();
+            sticky::apply_sticky_offsets(
+                &mut sticky_layout,
+                styles,
+                &self.scroll_offsets,
+                self.viewport_scroll,
+                self.viewport_scroll_node,
+                self.viewport_w,
+                self.viewport_h,
+            );
+            self.paint_node(&sticky_layout, styles, 0.0, 0.0, doc, true);
+        } else {
+            self.paint_node(layout, styles, 0.0, 0.0, doc, true);
+        }
         // CSS Compositing-1 §3.1 (https://drafts.fxtf.org/compositing-1/#rootgroup):
         // 文档内存在 mix-blend-mode 时，根元素组（含传播到画布的 html/body 背景）以透明
         // backdrop 隔离合成，结束后再 src-over 回默认白色画布（mix-blend-mode-root-element-group）。
@@ -4189,6 +4275,9 @@ impl Painter {
                 doc,
                 transform_phase_defer,
                 flex_grid_z_defer,
+                &self.scroll_offsets,
+                self.viewport_w,
+                self.viewport_h,
             );
         }
 
@@ -4219,6 +4308,9 @@ impl Painter {
                 &mut collected_floats,
                 doc,
                 transform_phase_defer,
+                &self.scroll_offsets,
+                self.viewport_w,
+                self.viewport_h,
             );
         }
 
@@ -5277,6 +5369,9 @@ impl Painter {
                                 doc,
                                 false,
                                 false,
+                                &self.scroll_offsets,
+                                self.viewport_w,
+                                self.viewport_h,
                             );
                             self.flush_fragment_local_positioned(
                                 &local_positioned,
@@ -5395,6 +5490,9 @@ impl Painter {
                         doc,
                         false,
                         false,
+                        &self.scroll_offsets,
+                        self.viewport_w,
+                        self.viewport_h,
                     );
                     self.flush_fragment_local_positioned(&local_positioned, child, frag_abs_x, frag_abs_y, styles, doc);
 

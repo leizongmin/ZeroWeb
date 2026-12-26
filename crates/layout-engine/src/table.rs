@@ -382,7 +382,17 @@ fn adjust_table_layout_inner(
                         child_cb_content_h,
                         child_cb_content_w,
                     );
-                    reflow_siblings_after_table_height_change(root, run_start, old_height, true, styles);
+                    let parent_height_definite = root
+                        .node_id
+                        .and_then(|id| styles.get(&id))
+                        .is_some_and(|s| matches!(s.height, zero_css_parser::values::LengthValue::Px(_)));
+                    reflow_siblings_after_table_height_change(
+                        root,
+                        run_start,
+                        old_height,
+                        !parent_height_definite,
+                        styles,
+                    );
                     for child in &mut root.children[run_start].children {
                         adjust_table_layout_inner(
                             child,
@@ -419,7 +429,13 @@ fn adjust_table_layout_inner(
                     styles,
                     inline_fonts,
                 );
-                reflow_siblings_after_table_height_change(root, idx, old_height, true, styles);
+                // R5208：父高 definite Px（如固定高滚动容器内的直接 <table>）不得被内表收缩
+                // delta 击穿为负高/零高（与下方递归臂同口径）。
+                let parent_height_definite = root
+                    .node_id
+                    .and_then(|id| styles.get(&id))
+                    .is_some_and(|s| matches!(s.height, zero_css_parser::values::LengthValue::Px(_)));
+                reflow_siblings_after_table_height_change(root, idx, old_height, !parent_height_definite, styles);
                 // R2061：abspos table 内容高确定后按 §10.3.7 重算垂直 auto-margin 居中
                 //（old_height = taffy stretch 高 = CB 可用）。在调用方调用覆盖 build_grid
                 // 空表早返路径与正常路径；非 abspos table 经 recenter 内部 gate no-op。
@@ -3668,8 +3684,8 @@ fn position_cells(
         let mut row_rel_dx = 0.0f32;
         let mut row_rel_dy = 0.0f32;
 
-        // 行自身的 relative 偏移（不包括行组的）
-        if row_box.is_relative {
+        // 行自身的 relative 偏移（不包括行组的；position:sticky 在 paint 期按滚动视口计算，不预偏移）
+        if row_box.is_relative && !row_box.is_sticky {
             row_rel_dx = resolve_length_inset(row_box, styles, true);
             row_rel_dy = resolve_length_inset(row_box, styles, false);
         }
@@ -3813,7 +3829,7 @@ fn position_cells(
             // table-cell 由 table.rs 定位，不经 taffy 正常流的 relative-inset 应用
             // （taffy 的 layout.location 仅对正常流 block 生效），故此处须显式应用
             // 单元格自身的 relative inset（镜像行/行组的 row_rel_dx/dy 处理）。
-            let (cell_rel_dx, cell_rel_dy) = if cell_box.is_relative {
+            let (cell_rel_dx, cell_rel_dy) = if cell_box.is_relative && !cell_box.is_sticky {
                 (
                     resolve_length_inset(cell_box, styles, true),
                     resolve_length_inset(cell_box, styles, false),
@@ -4967,10 +4983,10 @@ fn update_row_group_positions(
             total_h -= spacing_y;
         }
 
-        // 行组的 relative 偏移
+        // 行组的 relative 偏移（position:sticky 在 paint 期按滚动视口计算，不预偏移）
         let mut rel_dx = 0.0f32;
         let mut rel_dy = 0.0f32;
-        if row_group.is_relative {
+        if row_group.is_relative && !row_group.is_sticky {
             rel_dx = resolve_length_inset(row_group, styles, true);
             rel_dy = resolve_length_inset(row_group, styles, false);
         }
