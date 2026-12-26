@@ -934,19 +934,14 @@ fn expand_one(property: &str, value: &str, important: bool, specificity: (u32, u
             let names = ["animation-range-start", "animation-range-end"];
             if matches_css_wide_keyword(value) {
                 names.iter().map(|n| mk(n, value.trim())).collect()
-            } else if let Some((starts, ends)) =
-                zero_css_parser::values::parse_animation_range_shorthand(value)
-            {
+            } else if let Some((starts, ends)) = zero_css_parser::values::parse_animation_range_shorthand(value) {
                 // 简写段可合法含 normal（如 `normal, cover`），而长手直写文法
                 // 拒 normal 混排（WPT longhand invalid 页）。内部哨兵标记简写
                 // 展开产物让级联校验放行，apply 存储前剥离。
                 const AR_INT: &str = "\u{1}zw-ar-internal\u{1}";
                 let sv = format!("{}{}", AR_INT, starts.join(", "));
                 let ev = format!("{}{}", AR_INT, ends.join(", "));
-                vec![
-                    mk("animation-range-start", &sv),
-                    mk("animation-range-end", &ev),
-                ]
+                vec![mk("animation-range-start", &sv), mk("animation-range-end", &ev)]
             } else {
                 vec![]
             }

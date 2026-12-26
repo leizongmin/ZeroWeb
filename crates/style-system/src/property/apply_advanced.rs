@@ -1768,16 +1768,17 @@ pub fn apply_advanced_property_value(
                 values::AnimationRangeSide::End
             };
             let internal = value.starts_with("\u{1}zw-ar-internal\u{1}");
-            let value = value
-                .strip_prefix("\u{1}zw-ar-internal\u{1}")
-                .unwrap_or(value);
+            let value = value.strip_prefix("\u{1}zw-ar-internal\u{1}").unwrap_or(value);
             let segs_opt = if internal {
                 let mut all: Vec<String> = Vec::new();
                 let mut ok = true;
                 for part in value.split(',') {
                     match values::animation_range_segments(part.trim(), side) {
                         Some(mut segs) => all.append(&mut segs),
-                        None => { ok = false; break; }
+                        None => {
+                            ok = false;
+                            break;
+                        }
                     }
                 }
                 if ok { Some(all) } else { None }
