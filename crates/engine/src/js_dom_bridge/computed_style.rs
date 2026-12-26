@@ -179,6 +179,8 @@ pub(super) fn compute_styles_for_doc_full(
     // css 分量键——css 文本变更 ⇒ epoch 变更 ⇒ 缓存键失效，字体等级联产物变更无
     // 损覆盖）。
     zero_style_system::LAST_CASCADE_CSS_EPOCH.store(uh_fp, std::sync::atomic::Ordering::Relaxed);
+    // 刀 L-a：全量级联 → 布局侧子树哈希缓存整体重建语义发布（增量维护的全量臂）。
+    zero_style_system::publish_cascade_changed_full();
     // s168（html-semantics M2）：shadow 作用域在场 → per-scope 全量级联（CSS
     // Scoping：shadow 表只作用本树）。k131：scopes 全集 = 外链条目 + 文档 shadow
     // 树内联 `<style>`（[`collect_all_shadow_scopes`]）——此前只接外链条目，

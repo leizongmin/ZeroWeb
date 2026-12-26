@@ -9852,6 +9852,46 @@ pub fn current_cascade_css_epoch() -> u64 {
     LAST_CASCADE_CSS_EPOCH.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// 刀 L-a（增量布局战役）：最近一次级联的样式变更集（NodeId ffi u64 列表）。
+///
+/// 发布/消费契约：
+/// - **增量级联成功臂**（engine 侧 sync/incremental 路径）发布本次样式面实际
+///   变更的节点集合——布局侧 subtree_hash 增量维护据此只重算改节点 own 层
+///   + 祖先链 sub 层（~1-5ms/代，vs 全页重哈希 40-100ms 净负）。
+/// - **全量级联**（css 文本换代等）发布空表 + `take_cascade_changed_full()`
+///   置位——布局侧整体 `build_full` 重建缓存。
+/// - 消费面 `take_cascade_changed()` 取走并清空（`drain` 语义）——未消费时
+///   跨代际累积由发布侧 `clear_cascade_changed()` 代际清空兜底。
+///
+/// 跨线程（renderer drain → js worker 布局咨询）经由 `Mutex`。
+static LAST_CASCADE_CHANGED: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
+static LAST_CASCADE_CHANGED_FULL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// 增量级联成功臂发布：样式面变更节点集（NodeId ffi u64）。
+pub fn publish_cascade_changed(ids: &[u64]) {
+    if let Ok(mut q) = LAST_CASCADE_CHANGED.lock() {
+        q.extend_from_slice(ids);
+    }
+}
+
+/// 全量级联发布：变更集语义失效（布局侧整体重建子树哈希缓存）。
+pub fn publish_cascade_changed_full() {
+    if let Ok(mut q) = LAST_CASCADE_CHANGED.lock() {
+        q.clear();
+    }
+    LAST_CASCADE_CHANGED_FULL.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// 布局侧消费：取走变更集 + full 标志（drain 语义——消费即清空）。
+pub fn take_cascade_changed() -> (Vec<u64>, bool) {
+    let ids = LAST_CASCADE_CHANGED
+        .lock()
+        .map(|mut q| std::mem::take(&mut *q))
+        .unwrap_or_default();
+    let full = LAST_CASCADE_CHANGED_FULL.swap(false, std::sync::atomic::Ordering::Relaxed);
+    (ids, full)
+}
+
 pub(crate) static DFS_DIAG_BHITS: [std::sync::atomic::AtomicU64; 16] =
     [const { std::sync::atomic::AtomicU64::new(0) }; 16];
 

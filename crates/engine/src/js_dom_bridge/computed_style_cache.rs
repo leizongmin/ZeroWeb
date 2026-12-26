@@ -4505,6 +4505,9 @@ fn sync_handle_view_drain(
     // rposition 最新匹配（跨 epoch 重复快照取最新）+ 容量 256 淘汰 +
     // clear_generation_cache 文档代际清理。内存增量 = mutation 批 Vec（快照串
     // Arc 共享），有界。
+    // 刀 L-a：增量级联成功臂发布样式面变更集（布局侧 subtree_hash 增量维护的
+    // 改节点输入——NodeIds ffi u64，跨线程 Mutex 通道）。
+    zero_style_system::publish_cascade_changed(changed.iter().map(|n| n.as_ffi()).collect::<Vec<_>>().as_slice());
     Some((changed, removed))
 }
 
