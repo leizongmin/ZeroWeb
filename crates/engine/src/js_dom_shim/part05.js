@@ -9313,9 +9313,6 @@
     }
     function iframeReload(flags) {
       if (!frameKey || typeof globalThis.__zw_reload_iframe !== 'function') return;
-      var frame = null;
-      try { frame = _proxyCache[frameKey] || null; } catch (_eFrame) {}
-      if (!frame) return;
       var targetUrl = doc && doc._zwURL ? doc._zwURL : '';
       if (flags && flags.history) {
         try {
@@ -9325,6 +9322,21 @@
           }
         } catch (_eHistTarget) {}
       }
+      // 刀auxhistgo（wptfyi-network history.sub popup traverse）：companion aux
+      // 帧无 iframe 元素（_proxyCache 无 key）——跨代遍历重装载走 aux 装载链
+      //（宿主钩按 entry.flags.aux 判定＋现装参数；history.sub 装载文档
+      // message-opener-and-navigate-back 的 `history.back()` 原落 no-op＝顶层
+      // step_wait 恒超时）。普通帧无 aux 旗零变化。
+      try {
+        var _rlAuxEntry = frameKey && _iframeDocCache[frameKey];
+        if (_rlAuxEntry && _rlAuxEntry.flags && _rlAuxEntry.flags.aux
+            && typeof globalThis.__zwAuxIframeReload === 'function') {
+          if (globalThis.__zwAuxIframeReload(frameKey, targetUrl)) return;
+        }
+      } catch (_eAuxRl) {}
+      var frame = null;
+      try { frame = _proxyCache[frameKey] || null; } catch (_eFrame) {}
+      if (!frame) return;
       var _rlFlags = flags || {};
       // navigation-compat M3-S4：子发起标记——replace-before-load「置换前载入」
       // 仅作用于子文档自导航（location/history 面）；父层 src 属性更替维持 push
@@ -12038,6 +12050,18 @@
       if (t === win || t === globalThis ||
           (t !== null && (typeof t === 'object' || typeof t === 'function') &&
             _zwK174WinSet.has(t))) return t;
+      // 刀k557（wptfyi-html dom 腿）：WindowProxy 壳接收者——contentWindow/命名
+      // 全局读经壳 get trap 转发本帧自有门 fn 后 this=壳调用（spec WindowProxy
+      // [[Get]] 返目标属性且方法接收者即 WindowProxy 本体；WebIDL this 检查接受
+      // 同一浏览上下文的 WindowProxy）。反查本帧壳恒等放行（解析真 win 供
+      // w.EventTarget.prototype.call(壳) 等 cross-realm 形消费）；任意
+      // Proxy(win)/派生对象仍照旧抛（operation-throws 面门形不松动）。
+      // https://webidl.spec.whatwg.org/#create-operation-function
+      try {
+        if (t !== null && typeof t === 'object' &&
+            typeof _zwIframeShellForWin43 === 'function' &&
+            _zwIframeShellForWin43(win) === t) return win;
+      } catch (_eK557sh) {}
       throw new TypeError('Illegal invocation');
     };
     var _k175Hist = win.history;
@@ -12699,6 +12723,16 @@
           } else if (_k311Old && 'value' in _k311Old) {
             var _k311Val = _k311Old.value;
             _k311Get = function () { return _k311Val; };
+          } else if (_k311A === 'opener' && flags && flags.aux && flags.opener != null) {
+            // aux popup 跨源 face opener 缺席键捕获真值：CrossOriginProperties
+            // 含 opener——跨源 WindowProxy 的 opener 读返回开窗器 WindowProxy，
+            // 非缺省 null（history.sub nav1 ready 面：child onload
+            // `opener.postMessage` 依赖此值；accessor configurable:false 挡
+            // finish 期赋值，值须在工厂期预置）。iframe 非_aux 路径 flags.aux
+            // 缺席 → 缺省 null 零漂移。
+            // https://html.spec.whatwg.org/multipage/browsers.html#crossorigingetownpropertyhelper-(-o,-p-)
+            var _k311Op = flags.opener;
+            _k311Get = function () { return _k311Op; };
           } else {
             // 缺席键缺省：closed false / opener null / length 0（FIXME(k311):
             // live 帧计数未接）；window/self/top/parent 缺省 = 自身 WindowProxy。

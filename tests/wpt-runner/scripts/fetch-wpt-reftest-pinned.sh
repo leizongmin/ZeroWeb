@@ -18,7 +18,7 @@ WPT_REPO="${WPT_REFTEST_REPO:-https://github.com/web-platform-tests/wpt.git}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 TARGET_DIR="${WPT_REFTEST_PINNED_DIR:-${REPO_ROOT}/tests/wpt-runner/wpt-data-reftest-pinned}"
-MARKER="${TARGET_DIR}/.reftest-pinned-${WPT_REV}"
+MARKER="${TARGET_DIR}/.reftest-pinned-${WPT_REV}-v2"
 
 if [[ "${FORCE:-0}" != "1" && -f "${MARKER}" ]]; then
   echo "wpt-data-reftest-pinned 已就绪 (${TARGET_DIR}, rev=${WPT_REV:0:10})；强制刷新请设 FORCE=1"
@@ -31,6 +31,7 @@ SPARSE_DIRS=(
   images
   resources
   css
+  html/canvas
   html/rendering
   html/semantics
   html-ruby-extensions
@@ -38,6 +39,7 @@ SPARSE_DIRS=(
   png
   selection
   shadow-dom
+  svg
 )
 
 TMP_DIR="$(mktemp -d "${TARGET_DIR}.tmp.XXXXXX")"
@@ -57,7 +59,7 @@ echo "fetch WPT reftest pinned corpus @ ${WPT_REV:0:10} → ${TARGET_DIR}"
   git checkout -q FETCH_HEAD
   rm -rf .git
 )
-: > "${TMP_DIR}/.reftest-pinned-${WPT_REV}"
+: > "${TMP_DIR}/.reftest-pinned-${WPT_REV}-v2"
 
 # 仅在临时目录完整拉取并 checkout 成功后才替换目标目录（失败由 trap 清理 TMP_DIR，不动旧目录）。
 BACKUP_DIR=""

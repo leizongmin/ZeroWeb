@@ -564,6 +564,7 @@ fn pair_core(prop: &str, matching: impl Fn(&JsAnimEntry) -> bool) -> Option<(Str
                     }
                     now
                 };
+                clock.reset_finished(e.clock_id);
                 let prog = if e.dur_s > 0.0 { (t - e.delay_s) / e.dur_s } else { 1.0 };
                 if !(prog > 0.0 && prog < 1.0) {
                     continue;
@@ -647,6 +648,7 @@ fn point_fallback(e: &JsAnimEntry, name: &str, value: &str, prog: f64, open_inte
 /// 抽取供死简写批量合成共用（同式单源）。k320/R6910 revert 补解析在调用侧
 ///（base 相关，仅咨询路径）。
 fn entry_eval_time(clock: &mut AnimationClock, e: &JsAnimEntry, now: f64) -> f64 {
+    clock.reset_finished(e.clock_id);
     if let Some(h) = e.hold_time {
         clock.set_start_time(e.clock_id, 0.0);
         clock.set_hold(e.clock_id, Some(h));

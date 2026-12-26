@@ -27711,6 +27711,22 @@
     this._zwAutoPlay = false;
     this._cancelled = false;
     this._committed = false;
+    try {
+      var _regTarget = this._effect && this._effect._timing ? this._effect._timing.target : null;
+      if (_regTarget && typeof _regTarget === 'object' && _regTarget.nodeType === 1
+          && !(this._effect && this._effect._zwNoAutoReg)) {
+        var _regIds = _zwAnimTargetIds(_regTarget);
+        if (_regIds.sel || _regIds.hnd) {
+          this._sel = _regIds.sel || null;
+          this._handle = _regIds.hnd || null;
+          var _regKey = _elKey(this._sel, this._handle);
+          if (_regKey && typeof _elementAnimations === 'object') {
+            (_elementAnimations[_regKey] || (_elementAnimations[_regKey] = [])).push(this);
+            this._zwAutoRegistered = true;
+          }
+        }
+      }
+    } catch (_eAutoReg) {}
     this.onfinish = null;
     this.oncancel = null;
     this.onremove = null;
@@ -28693,7 +28709,11 @@
     }
     anim.play();
     var _akey = _elKey(sel, handle);
-    (_elementAnimations[_akey] || (_elementAnimations[_akey] = [])).push(anim);
+    if (_elementAnimations[_akey] && _elementAnimations[_akey].indexOf(anim) >= 0) {
+      /* already auto-registered by Animation constructor */
+    } else {
+      (_elementAnimations[_akey] || (_elementAnimations[_akey] = [])).push(anim);
+    }
     anim._zwSeq = ++_zwJsaSeq;
     // wptfyi-css 动画值进 gCS 刀（2026-11-15）：JS 动画引擎侧登记——harness
     // Web Animations 方法 `animate(...)→pause()→currentTime=t` 后同步 gCS 读值
@@ -29955,22 +29975,83 @@
     return out;
   }
   // @keyframes 规则按名查找（document.styleSheets cssRules——刀 KF 物化面）。
+  function _zwCssAnimKeyframesFromStyleText(txt, low) {
+    var src = String(txt || '').replace(/\/\*[\s\S]*?\*\//g, '');
+    var i = 0, n = src.length;
+    while (i < n) {
+      var at = src.indexOf('@keyframes', i);
+      if (at < 0) return null;
+      if (at > 0 && /[A-Za-z0-9_-]/.test(src.charAt(at - 1))) { i = at + 10; continue; }
+      var j = at + 10;
+      while (j < n && /\s/.test(src.charAt(j))) j++;
+      var ns = j;
+      while (j < n && !/[\s{]/.test(src.charAt(j))) j++;
+      var nm = src.slice(ns, j).replace(/^['"]|['"]$/g, '');
+      while (j < n && src.charAt(j) !== '{') j++;
+      if (j >= n) return null;
+      var depth = 1, k = j + 1;
+      while (k < n && depth > 0) {
+        var ch = src.charAt(k);
+        if (ch === '{') depth++;
+        else if (ch === '}') depth--;
+        k++;
+      }
+      var body = src.slice(j + 1, k - 1);
+      if (nm.toLowerCase() === low) {
+        var frames = [];
+        var p = 0, bl = body.length;
+        while (p < bl) {
+          while (p < bl && /\s/.test(body.charAt(p))) p++;
+          if (p >= bl) break;
+          var ob = body.indexOf('{', p);
+          if (ob < 0) break;
+          var keyText = body.slice(p, ob).trim();
+          var d2 = 1, q = ob + 1;
+          while (q < bl && d2 > 0) {
+            var c2 = body.charAt(q);
+            if (c2 === '{') d2++;
+            else if (c2 === '}') d2--;
+            q++;
+          }
+          var cssText = body.slice(ob + 1, q - 1);
+          frames.push({ keyText: keyText, style: { cssText: cssText }, cssText: keyText + '{' + cssText + '}' });
+          p = q;
+        }
+        return { name: nm, cssRules: frames };
+      }
+      i = k;
+    }
+    return null;
+  }
   function _zwCssAnimKeyframesRule(name) {
-    var sheets = _zwCssAnimRuleSheets();
-    if (!sheets || !sheets.length) return null;
     var low = String(name).toLowerCase();
-    for (var si = 0; si < sheets.length; si++) {
-      var rules = null;
-      try { rules = sheets[si].cssRules; } catch (_eR) { continue; }
-      if (!rules) continue;
-      for (var ri = 0; ri < rules.length; ri++) {
-        var r = rules[ri];
-        var isKf = (typeof globalThis.CSSKeyframesRule === 'function')
-          ? (r instanceof globalThis.CSSKeyframesRule)
-          : (r && r.name != null && r.cssRules != null && r.selectorText === undefined);
-        if (isKf && r.name != null && String(r.name).toLowerCase() === low) return r;
+    var sheets = _zwCssAnimRuleSheets();
+    if (sheets && sheets.length) {
+      for (var si = 0; si < sheets.length; si++) {
+        var rules = null;
+        try { rules = sheets[si].cssRules; } catch (_eR) { continue; }
+        if (!rules) continue;
+        for (var ri = 0; ri < rules.length; ri++) {
+          var r = rules[ri];
+          var isKf = (typeof globalThis.CSSKeyframesRule === 'function')
+            ? (r instanceof globalThis.CSSKeyframesRule)
+            : (r && r.name != null && r.cssRules != null && r.selectorText === undefined);
+          if (isKf && r.name != null && String(r.name).toLowerCase() === low) return r;
+        }
       }
     }
+    try {
+      var styles = globalThis.document && globalThis.document.querySelectorAll
+        ? globalThis.document.querySelectorAll('style') : null;
+      if (styles) {
+        for (var stI = 0; stI < styles.length; stI++) {
+          var txtS = String(styles[stI] && styles[stI].textContent || '');
+          if (txtS.indexOf('@keyframes') < 0) continue;
+          var kf = _zwCssAnimKeyframesFromStyleText(txtS, low);
+          if (kf) return kf;
+        }
+      }
+    } catch (_eKfText) {}
     return null;
   }
   // keyText → offset 数组（from→0 / to→1 / N%→N/100；非法选择器跳过——
@@ -30161,10 +30242,12 @@
     if (pseudo) key += '::' + pseudo;
     var pseudoArg = pseudo || '';
     var gcs = function (prop) {
+      var selVal = '';
       if (sel != null && sel !== '' && typeof __zw_get_computed_style === 'function') {
         try {
-          return String((pseudoArg ? __zw_get_computed_style(String(sel), prop, pseudoArg)
+          selVal = String((pseudoArg ? __zw_get_computed_style(String(sel), prop, pseudoArg)
             : __zw_get_computed_style(String(sel), prop)) || '');
+          if (selVal !== '') return selVal;
         } catch (_eG) {}
       }
       if (handle != null && handle !== '' && typeof __zw_get_computed_style_by_handle === 'function') {
@@ -30173,7 +30256,7 @@
             : __zw_get_computed_style_by_handle(String(handle), prop)) || '');
         } catch (_eG2) {}
       }
-      return '';
+      return selVal;
     };
     if (pseudoArg.indexOf('part(') === 0) {
       var partName = pseudoArg.slice(5, -1).trim().toLowerCase();
@@ -30376,6 +30459,7 @@
         if (!anim) {
           var eff = new KeyframeEffect(targetWrap, [], timing);
           eff._keyframes = frames;
+          eff._zwNoAutoReg = true;
           if (pseudoArg) eff._timing.pseudoElement = '::' + pseudoArg;
           anim = new Animation(eff, timeline);
           slot.anim = anim;
@@ -30428,6 +30512,8 @@
               slot.hold = false;
               slot.pendingPlay = true;
               slot._zwPendingHold = null;
+              slot.phase = 'before';
+              slot.prevIter = 0;
             } else if (slot.hold) {
               // hold 恢复：anchorCt 保持（暂停点/seek 后续播），仅解冻；
               // 注意 paused seek 时 anchorAt 为 null，不能误判为未锚定。
@@ -30473,6 +30559,11 @@
               slot.hold = true;
               slot.pendingPlay = false;
               slot.styleOvr = true;
+              if (_finNeg) {
+                if (slot.phase !== 'before') slot.q.push({ ty: 'animationend', el: 0 });
+                slot.phase = 'before';
+                slot.prevIter = 0;
+              }
               slot.anchorCt = _finNeg ? 0 : tF.totalMs;
               slot.anchorAt = nSf;
               // spec finish()：seek 活跃期末（localTime = delay + activeDuration——
@@ -30510,6 +30601,37 @@
             try { Animation.prototype.cancel.call(this); } finally { slot.internal = false; }
             _zwCssAnimScheduleFlush();
           };
+          anim._zwTrigReset = function () {
+            slot.api = true;
+            var nRz = (typeof _perfNow === 'function') ? _perfNow() : 0;
+            _zwCssAnimArmPhase(slot, nRz);
+            var tRz = slot.t;
+            var prevPhaseRz = slot.phase;
+            var ctRz = _zwCssAnimCtMs(slot, nRz);
+            slot.finishedX = false;
+            slot.canceled = false;
+            slot.paused = true;
+            slot.hold = true;
+            slot.pendingPlay = false;
+            slot.anchorCt = 0;
+            slot.anchorAt = null;
+            this._currentTime = 0;
+            this._playState = 'paused';
+            if (tRz) {
+              var actDurRz = tRz.durMs * tRz.iterV;
+              var iSRz = Math.max(Math.min(-tRz.delayMs, actDurRz), 0);
+              var iERz = Math.max(Math.min(tRz.totalMs - tRz.delayMs, actDurRz), 0);
+              if (prevPhaseRz === 'after') {
+                slot.q.push({ ty: 'animationstart', el: iSRz / 1000 });
+                slot.q.push({ ty: 'animationend', el: iERz / 1000 });
+              } else if (prevPhaseRz === 'active' || (ctRz > 0 && prevPhaseRz !== 'before' && prevPhaseRz !== 'idle')) {
+                slot.q.push({ ty: 'animationend', el: iERz / 1000 });
+              }
+            }
+            slot.phase = 'before';
+            slot.prevIter = 0;
+            _zwCssAnimScheduleFlush();
+          };
           // 接管面访问器（实例 defineProperty 影子原型）：currentTime seek（arm +
           // 锚点写入 + flush 排队）、playbackRate（finished 域置负 → 立即排队
           // animationstart(intervalEnd)——web-animations-1 §5.7.6 离开 finished
@@ -30540,7 +30662,7 @@
             enumerable: true, configurable: true,
           });
           Object.defineProperty(anim, 'playbackRate', {
-            get: function () { return slot.rate; },
+            get: function () { return this.__zwTrigRateScaled ? slot.rate * 1000 : slot.rate; },
             set: function (v) {
               var nv = Number(v);
               if (nv !== nv) nv = 1;
@@ -30552,7 +30674,8 @@
               var wasFinished = slot.finishedX || (tR && tR.iterV !== Infinity && liveCt >= tR.totalMs);
               slot.anchorCt = liveCt;
               slot.anchorAt = nSr;
-              slot.rate = nv;
+              var _intRate = this.__zwTrigRateScaled ? nv * 0.001 : nv;
+              slot.rate = _intRate;
               this._playbackRate = nv;
               if (wasFinished && nv < 0 && tR) {
                 // finished 域置负：离开 finished 播放态自端点倒放——立即排队
@@ -30683,8 +30806,11 @@
           }
         }
         // finished 且非填充（forwards/both）→ 移出 getAnimations 面
-        //（css-animations §finished animations 排除语义）。
-        if (ps === 'finished' && !(fillV === 'forwards' || fillV === 'both')) return;
+        //（css-animations §finished animations 排除语义）；带 animation-trigger
+        // 的动画即使 fill:none 也保留暴露（未触发时不应被当作自然 finished 隐藏）。
+        var _trigPropCss = String(gcs('animation-trigger') || '').trim();
+        if (ps === 'finished' && !(fillV === 'forwards' || fillV === 'both')
+            && (!_trigPropCss || _trigPropCss === 'none')) return;
         out.push(anim);
       })(outSlots[oi2]);
     }
@@ -45973,8 +46099,8 @@
       // 外溢即错域。主文档/HTML doc 无 tok 章＝惰性零变化。
       // https://dom.spec.whatwg.org/#interface-cdatasection
       var _k381dv = String(entry.v == null ? '' : entry.v);
-      var _k381dt = parent && parent.childNodes && !parent._zwTplContentKids
-        ? parent.__zwCdTok114 : undefined;
+      var _k381dt = parent && !parent.__zwTplContentViewSlot && !parent.__zwTplContentKids
+        && parent.childNodes ? parent.__zwCdTok114 : undefined;
       if (_k381dt) {
         var _k381dsegs = _zwCdSplitText114(_k381dv, _k381dt);
         if (_k381dsegs) {
@@ -46080,8 +46206,8 @@
       // https://dom.spec.whatwg.org/#interface-cdatasection
       if (entry.to == null && entry.f == null) {
         var _k381tv2 = String(entry.v == null ? '' : entry.v);
-        var _k381tt2 = parent && parent.childNodes && !parent._zwTplContentKids
-          ? parent.__zwCdTok114 : undefined;
+        var _k381tt2 = parent && !parent.__zwTplContentViewSlot && !parent.__zwTplContentKids
+          && parent.childNodes ? parent.__zwCdTok114 : undefined;
         if (_k381tt2) {
           var _k381segs2 = _zwCdSplitText114(_k381tv2, _k381tt2);
           if (_k381segs2) {

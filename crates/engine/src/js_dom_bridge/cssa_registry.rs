@@ -48,6 +48,9 @@ static MONOTONIC_START: std::sync::LazyLock<Instant> = std::sync::LazyLock::new(
 struct CssaEntry {
     /// 当前动画名（style.animation_name 逐名对位；名变即换代重锚）。
     anim_name: String,
+    /// 影响时序的样式签名（duration/delay/easing/iterations/direction/fill/composition）。
+    /// 仅 animation-play-state 变化时签名不变，保留动画时钟进度以支持暂停/续播。
+    style_sig: String,
     /// AnimationClock 内的动画键（per-entry 独立 clock_id，互不串扰）。
     clock_id: u64,
 }
@@ -92,6 +95,12 @@ pub fn clear_all() {
     FEED_HASHES.with(|cell| cell.borrow_mut().clear());
 }
 
+/// 清除活跃动画锚定条目（保留 keyframes 注册表）——CSS animation-trigger 初始
+/// 未触发暂停时重置引擎时钟进度，下一次 gCS 查询按 paused 样式以当前时刻重锚。
+pub fn clear_entries() {
+    ENTRIES.with(|cell| cell.borrow_mut().clear());
+}
+
 /// 刀 k38434：元素动画条目在场探测（shim DC-2 plain 抢答让位门，见
 /// part01.js gCS proxy getPropertyValue 同名刀注）。两 world 同 identity 键
 /// 任一在场即真。
@@ -106,7 +115,7 @@ pub fn has_entry_for(identity: &str) -> bool {
 /// k333：喂入驱动的真实 start 失效——逐名内容指纹比对，内容换代的名字移除其
 /// 记录（sync harness 每 at 同名重注入锚回 now；pump 级重建重喂同内容零动作，
 /// 异步页 load 时刻记录幸存）。首见名不失效（喂入序晚于管线 start 的页不丢）。
-fn invalidate_real_starts_on_feed(rules: &[zero_css_parser::ast::KeyframesRule]) {
+fn invalidate_real_starts_on_feed(rules: &[zero_css_parser::ast::KeyframesRule]) -> Vec<String> {
     let mut changed: Vec<String> = Vec::new();
     FEED_HASHES.with(|cell| {
         let mut hashes = cell.borrow_mut();
@@ -127,6 +136,7 @@ fn invalidate_real_starts_on_feed(rules: &[zero_css_parser::ast::KeyframesRule])
             }
         });
     }
+    changed
 }
 
 /// k333：keyframes 规则内容指纹——Debug 结构串 DefaultHasher（AST 类型含 f64
@@ -173,23 +183,38 @@ pub fn note_stylesheets(stylesheets: &[zero_css_parser::Stylesheet]) {
     // testharness DOM 噪声触发的代际重建会抹掉 load 时刻记录且管线已活跃
     // 同名跳过＝记录不可再生→锚定回落 now＝异步负 delay 页锚定错位复发；
     // 改按名内容指纹失效（同内容重喂＝记录幸存，内容换代才失效该名）。
-    ENTRIES.with(|cell| cell.borrow_mut().clear());
     // k333 性能门：仅 CLOCK 有注册 keyframes 才收集失效——flatten_conditional_rules
     // 整树克隆，零动画页每 feed 白付全量克隆（该页零 keyframes＝零失效需求，
     // 直通）。OPTIMIZATION：注记 work-avoidance 门，css-fonts/test_font_family_parsing
     // 60s 电池窗超时与克隆无关（b0 电池同页 RC=124 同形——页面 70-85s CPU 超
     // 窗本身，双侧 VOID 复跑取代，见 k333 收账）。
     let has_keyframes = CLOCK.with(|cell| !cell.borrow().registered_keyframe_names().is_empty());
-    if has_keyframes {
-        let keyframes: Vec<_> = crate::pipeline::flatten_conditional_rules(stylesheets, &media_ctx)
+    let keyframes: Vec<_> = if has_keyframes {
+        crate::pipeline::flatten_conditional_rules(stylesheets, &media_ctx)
             .into_iter()
             .filter_map(|rule| match rule {
                 zero_css_parser::ast::Rule::Keyframes(kf) => Some(kf),
                 _ => None,
             })
-            .collect();
-        invalidate_real_starts_on_feed(&keyframes);
-    }
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let changed = if keyframes.is_empty() {
+        Vec::new()
+    } else {
+        invalidate_real_starts_on_feed(&keyframes)
+    };
+    ENTRIES.with(|cell| {
+        let mut entries = cell.borrow_mut();
+        if keyframes.is_empty() {
+            entries.clear();
+        } else {
+            entries.retain(|_, e| {
+                keyframes.iter().any(|kf| kf.name == e.anim_name) && !changed.iter().any(|n| n == &e.anim_name)
+            });
+        }
+    });
 }
 
 /// k157：shadow 作用域 `@keyframes` 喂入——声明值已由 style-system 注册站
@@ -207,7 +232,7 @@ pub fn note_keyframes_literalized(rules: &[zero_css_parser::ast::KeyframesRule])
     ENTRIES.with(|cell| cell.borrow_mut().clear());
     // k333：REAL_STARTS 按名内容指纹失效（语义同 [`note_stylesheets`] 注释——
     // shadow 表喂入同样会因 DOM 噪声重建重放，全清抹掉不可再生的 load 记录）。
-    invalidate_real_starts_on_feed(rules);
+    let _changed = invalidate_real_starts_on_feed(rules);
 }
 
 /// selector 通道咨询（callbacks.rs gCS per-selector 命中/重算两路径）。
@@ -254,6 +279,9 @@ fn query_core(
     let now = MONOTONIC_START.elapsed().as_secs_f64();
     // 动画名列表首名为准（harness 单名形态；多名列表现实罕见，逐名对位见
     // pipeline start_from_computed_style——v1 取首名，FIXME(cssa-multi-name)）。
+    if prop.starts_with("animation-") || prop.starts_with("__zw_") {
+        return None;
+    }
     let name = style
         .animation_name
         .iter()
@@ -344,8 +372,18 @@ fn ensure_anchored(
     now: f64,
 ) -> Option<u64> {
     let key = (world, identity.to_string());
+    let style_sig = format!(
+        "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+        style.animation_duration,
+        style.animation_delay,
+        style.animation_timing_function,
+        style.animation_iteration_count,
+        style.animation_direction,
+        style.animation_fill_mode,
+        style.animation_composition
+    );
     let need_start = match entries.get(&key) {
-        Some(e) => e.anim_name != name,
+        Some(e) => e.anim_name != name || e.style_sig != style_sig,
         None => true,
     };
     if need_start {
@@ -412,6 +450,7 @@ fn ensure_anchored(
             key.clone(),
             CssaEntry {
                 anim_name: name.to_string(),
+                style_sig,
                 clock_id,
             },
         );

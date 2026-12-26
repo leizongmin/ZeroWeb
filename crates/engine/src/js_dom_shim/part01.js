@@ -6770,6 +6770,20 @@
     } catch (_e43fw) {}
     return null;
   }
+  // 刀k557（wptfyi-html dom 腿）：壳反查真 win——k174/k175 品牌门的 WindowProxy 壳
+  // 接收者放行臂（part01b _zwK174WinRecv 共享门消费；part05 帧闭包门走
+  // _zwIframeShellForWin43 直比对不经此处）。壳未建/非壳接收者返 null（门侧
+  // 照旧抛 Illegal invocation——operation-throws 面门形不松动）。
+  globalThis.__zwFrameWinOfShell43 = function (t) {
+    try {
+      var keys43 = Object.keys(_iframeDocCache);
+      for (var i43 = 0; i43 < keys43.length; i43++) {
+        var e43 = _iframeDocCache[keys43[i43]];
+        if (e43 && e43.shell43 === t) return e43.win || null;
+      }
+    } catch (_e43ws) {}
+    return null;
+  };
   // WebMCP source identity: resolve the stable WindowProxy shell for an inner
   // frame window (creating it lazily like iframe.contentWindow does).
   globalThis.__zwIframeProxyForWin43 = function (win) {
@@ -8519,6 +8533,27 @@
         '/* s339 iframe module window-scope bridge (+s340 credentials slot) */\n' +
         '(function () {\n' +
         '  var _zwPT = promise_test, _zwT = test, _zwAT = async_test;\n' +
+        // 刀fa-nested（wptfyi-network frame-ancestors-nested 21 页 spinner 簇，
+        // 2026-12-26）：帧自载 harness 时注册委托换帧自有注册表。合并体段 1 的
+        // raw testharness.js IIFE 收 `self` 形参（R206 帧面）＝帧 win——其
+        // expose 把 test/async_test/promise_test 落帧 win 自有槽（帧本地注册表，
+        // 上游 per-realm 隔离语义）；本桥此前无条件捕获**全局**注册函数，把帧页
+        // 自建 async_test 错落顶页被轮询注册表，且 corpus 帧 loader（iframeLoaded
+        // 只 postMessage 不调自己 test.done）使该测试 pending 永不归零 → 顶页
+        // completion 恒不满足 → 页级 Timeout 假行（frame-in-frame.sub.html 帧页
+        // probe5 判例：终态 pending:1 tests:2）。委托帧 win 在场注册函数＝帧测试
+        // 归帧 harness，runner 只收顶页测试（上游 wptrunner 同口径）。顶页/
+        // 无自载 harness 帧此臂缺席（self.async_test 为继承全局值或本新暴露值
+        // ——顶页合并体 self=globalThis 时恰为本 harness 新函数＝与既有委托
+        // 全局同一目标，零漂移）。
+        // https://html.spec.whatwg.org/multipage/webappapis.html#realm-settings-objects
+        '  try {\n' +
+        '    if (self && typeof self === "object") {\n' +
+        '      if (typeof self.async_test === "function") _zwAT = self.async_test;\n' +
+        '      if (typeof self.test === "function") _zwT = self.test;\n' +
+        '      if (typeof self.promise_test === "function") _zwPT = self.promise_test;\n' +
+        '    }\n' +
+        '  } catch (_eFasl339) {}\n' +
         '  function _zwScopeBody(fn) {\n' +
         '    if (typeof fn !== "function") return fn;\n' +
         // s340：注册窗捕获段前置复位行已置的 credentials mode（promise_test(f)
@@ -10165,6 +10200,35 @@
     }
     return _r115Entry;
   }
+  // 刀auxhistgo（wptfyi-network history.sub popup traverse）：companion aux 帧
+  // 跨代遍历重装载入口——part05 帧工厂 history.go 跨代臂（iframeReload）对无
+  // iframe 元素的 aux 帧调用（companion 无 DOM 元素＝_proxyCache 无 key，
+  // 原路 no-op）。装载参数从 entry.flags 现装（auxPopup/auxGeom/auxStub/
+  // targetName——_zwAuxNavTo 同形）；完成后 auxStub.__zwAuxUrlSync 同步
+  // companion location getter 基（顶层 step_wait 读 popup.location.href 判航）。
+  // 返回 true＝装载已触发（调用方收口）；非 aux 帧 false 走普通帧旧路。
+  globalThis.__zwAuxIframeReload = function (key, url) {
+    try {
+      var _arE = _iframeDocCache[key];
+      if (!_arE || !_arE.flags || !_arE.flags.aux) return false;
+      if (typeof _zwLoadIframeEntry !== 'function') return false;
+      var _arF = _arE.flags;
+      _zwLoadIframeEntry(key, url, {
+        aux: true, opener: _arF.opener || globalThis,
+        auxPopup: _arF.auxPopup, auxGeom: _arF.auxGeom, auxStub: _arF.auxStub,
+        targetName: _arF.targetName
+      });
+      try {
+        if (_iframeDocCache[key]) _iframeDocCache[key].auxStubWin = _arF.auxStub;
+      } catch (_eArS) {}
+      try {
+        if (_arF.auxStub && typeof _arF.auxStub.__zwAuxUrlSync === 'function') {
+          _arF.auxStub.__zwAuxUrlSync(url);
+        }
+      } catch (_eArU) {}
+      return true;
+    } catch (_eAr) { return false; }
+  };
   // 刀㊸（wptfyi-dom s10k43）：data:/blob: 臂未命中回落体——R130 no-src 旧账
   // 原样抽出复用（url 记账 + 空文档；行为与主 else 分支逐字节同义）。
   function _zwIframeEntryFallNoSrc43(entry, src) {
