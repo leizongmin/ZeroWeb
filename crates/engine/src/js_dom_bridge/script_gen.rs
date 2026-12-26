@@ -992,6 +992,68 @@ pub fn script_dispatch_securitypolicyviolation(
     status_code: u16,
     sample: Option<&str>,
 ) -> String {
+    script_dispatch_securitypolicyviolation_impl(
+        script_ordinal,
+        document_uri,
+        effective_directive,
+        original_policy,
+        blocked_uri,
+        line,
+        column,
+        source_file,
+        status_code,
+        sample,
+        None,
+    )
+}
+
+/// 刀rpscr（wptfyi-network report-only 静态 script 门）：RO 违规派发变体——形同
+/// [`script_dispatch_securitypolicyviolation`]，追加 `disposition:'report'` 字段
+///（CSP3 §report-violation：RO 政策违规只上报不执法；shim 派发器缺省 'enforce'，
+/// img/frame RO 通道同字段先例）。脚本照常执行，消费侧不 continue。
+pub fn script_dispatch_securitypolicyviolation_report(
+    script_ordinal: usize,
+    document_uri: &str,
+    effective_directive: &str,
+    original_policy: &str,
+    blocked_uri: &str,
+    line: u32,
+    column: u32,
+    source_file: Option<&str>,
+    status_code: u16,
+    sample: Option<&str>,
+) -> String {
+    script_dispatch_securitypolicyviolation_impl(
+        script_ordinal,
+        document_uri,
+        effective_directive,
+        original_policy,
+        blocked_uri,
+        line,
+        column,
+        source_file,
+        status_code,
+        sample,
+        Some("report"),
+    )
+}
+
+/// 派发 snippet 生成共用体（enforce/RO 双面）——`disposition` 缺省省略字段（shim
+/// 侧缺省 'enforce'，既有调用方字节级零变化）。
+#[allow(clippy::too_many_arguments)]
+fn script_dispatch_securitypolicyviolation_impl(
+    script_ordinal: usize,
+    document_uri: &str,
+    effective_directive: &str,
+    original_policy: &str,
+    blocked_uri: &str,
+    line: u32,
+    column: u32,
+    source_file: Option<&str>,
+    status_code: u16,
+    sample: Option<&str>,
+    disposition: Option<&str>,
+) -> String {
     let esc_doc_uri = escape_js_string(document_uri);
     let esc_directive = escape_js_string(effective_directive);
     let esc_policy = escape_js_string(original_policy);
@@ -1002,6 +1064,9 @@ pub fn script_dispatch_securitypolicyviolation(
     let sample_field = sample
         .map(|s| format!(",sample:'{}'", escape_js_string(s)))
         .unwrap_or_default();
+    let disposition_field = disposition
+        .map(|d| format!(",disposition:'{}'", escape_js_string(d)))
+        .unwrap_or_default();
     format!(
         "(function(){{try{{\
 if(typeof __zw_dispatch_securitypolicyviolation!=='function')return;\
@@ -1011,7 +1076,7 @@ documentURI:'{esc_doc_uri}',\
 effectiveDirective:'{esc_directive}',\
 originalPolicy:'{esc_policy}',\
 blockedURI:'{esc_blocked}',\
-lineNumber:{line},columnNumber:{column},statusCode:{status_code}{src_field}{sample_field}}});\
+lineNumber:{line},columnNumber:{column},statusCode:{status_code}{src_field}{sample_field}{disposition_field}}});\
 }}catch(_eSpv){{}}}})()"
     )
 }

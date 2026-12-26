@@ -4397,7 +4397,15 @@ fn inject_csp_sidecar_meta_gen_http_rp(root: &Path, page_relative: &str, source:
         //（part01 刀uir-frame）齐备后政策头可达（两页 .html.headers 携
         // CSP-Report-Only＋upgrade-insecure-requests 双头）。
         || page_relative == "content-security-policy/securitypolicyviolation/img-src-redirect-upgrade-reporting.https.html"
-        || page_relative == "content-security-policy/securitypolicyviolation/upgrade-insecure-requests-reporting.https.html")
+        || page_relative == "content-security-policy/securitypolicyviolation/upgrade-insecure-requests-reporting.https.html"
+        // 刀rpscr（wptfyi-network report-only 静态 script 门）：RO script 判据两页
+        // 开闸——sidecar `Content-Security-Policy-Report-Only` → meta 转注入（刀㉖
+        // 通道既有）＋静态 script 门 RO 判定（extract RO 快照 → check_script_
+        // report_only → disposition='report' 派发不执法）齐备。hash 页：`executed
+        // = true;` 无 nonce，enforce 靠 hash 放行执行、RO 靠 nonce 无 hash 上报；
+        // external-hash 页：外链脚本经 enforce integrity 放行执行、RO 派 report。
+        || page_relative == "content-security-policy/script-src/script-src-report-only-policy-works-with-hash-policy.html"
+        || page_relative == "content-security-policy/script-src/script-src-report-only-policy-works-with-external-hash-policy.html")
     {
         return source.to_string();
     }
@@ -14508,7 +14516,10 @@ fn replace_script_source(source: &str, script_src: &str, replacement: &str) -> S
     let mut output = String::with_capacity(source.len() + replacement.len());
     let mut remaining = source;
     loop {
-        let Some(start) = remaining.find("<script") else {
+        // 刀rpnnt2：锚点发现注释感知（见 next_top_level_script）——裸 find 先命中
+        // 注释内 `<script` 字面量时，passthrough 区间吞掉其后首个真 harness 标签，
+        // 替换层整体失配（nonce-with-trailing-characters-blocked 页首注释实证）。
+        let Some(start) = next_top_level_script(remaining) else {
             output.push_str(remaining);
             break;
         };
@@ -14562,7 +14573,11 @@ fn replace_script_source_fidelity(source: &str, script_src: &str, marker_attrs: 
     let mut output = String::with_capacity(source.len() + body.len() + marker_attrs.len() + 64);
     let mut remaining = source;
     loop {
-        let Some(start) = remaining.find("<script") else {
+        // 刀rpnnt2：锚点发现注释感知（见 next_top_level_script）——裸 find 先命中
+        // 注释内 `<script` 字面量时，passthrough 区间吞掉其后首个真 harness 标签，
+        // completion patch/markers 替换层整体失配（nonce-with-trailing-characters-
+        // blocked 页首注释实证：裸 harness 内联无完成通道 → 页级 Timeout）。
+        let Some(start) = next_top_level_script(remaining) else {
             output.push_str(remaining);
             break;
         };
@@ -14628,6 +14643,34 @@ pub(crate) fn inline_local_scripts(html: &str, wpt_root: &Path, case_path: &str,
     inline_local_scripts_with_anchor(html, wpt_root, case_path, doc_encoding, None)
 }
 
+/// 刀rpnnt2（wptfyi-network CSP）：顶层 `<script` 锚点发现的注释感知——HTML 注释
+/// 体非标记（tokenizer comment state），注释内 `<script` 字面量不得当脚本锚。
+/// nonce-with-trailing-characters-blocked 页首注释含 `<script nonce="abc">` 说明
+/// 文字，裸 find 假锚把注释体连同其后 meta/harness 标签整段吞作假内联体改写
+/// → testharness 缺席页级 Timeout 零测试行。顶层扫描遇 `<!--` 跳 `-->`，形制同
+/// extract_script_before_csp_meta_flags（`--!>` 结尾等 tokenizer 病态形不在本面，
+/// 注释残差同该处注记）。
+/// https://html.spec.whatwg.org/multipage/parsing.html#comment-state
+fn next_top_level_script(rest: &str) -> Option<usize> {
+    let mut offset = 0usize;
+    loop {
+        let script = rest[offset..].find("<script").map(|s| offset + s);
+        let comment = rest[offset..].find("<!--").map(|c| offset + c);
+        match (script, comment) {
+            (Some(s), Some(c)) if s < c => return Some(s),
+            (Some(s), None) => return Some(s),
+            (Some(_), Some(c)) | (None, Some(c)) => {
+                // 注释体无开标签界：跳闭合序列之后；未闭合（文档截断）→ 余下全文皆注释体。
+                let Some(rc) = rest[c + 4..].find("-->") else {
+                    return None;
+                };
+                offset = c + 4 + rc + 3;
+            }
+            (None, None) => return None,
+        }
+    }
+}
+
 /// 刀fa3：dispatch serve 通道变体——`req_anchor` = 被服务页自身的请求锚
 ///（scheme, authority）。`.sub.js` 内联臂的 location token 替换按 **请求 URL**
 /// 上下文取值（上游 wptserve per-request templater 语义）；None（顶页预
@@ -14687,7 +14730,7 @@ pub(crate) fn inline_local_scripts_with_anchor(
     // 标签扫描不透明），探测视图与 transform 自身一致。
     let defer_route_343 = page_has_deferred_module(html);
     loop {
-        let Some(start) = remaining.find("<script") else {
+        let Some(start) = next_top_level_script(remaining) else {
             output.push_str(remaining);
             break;
         };
@@ -15306,7 +15349,9 @@ fn script_sched_unit(open: &str, raw_src: &str) -> Option<(&'static str, u64)> {
 /// https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
 fn page_has_deferred_module(html: &str) -> bool {
     let mut rest = html;
-    while let Some(start) = rest.find("<script") {
+    // 刀rpnnt2：锚点发现与主循环同构（注释感知，见 next_top_level_script）——
+    // s343 探测视图须与 transform 自身一致。
+    while let Some(start) = next_top_level_script(rest) {
         let Some(open_end) = rest[start..].find('>') else {
             return false;
         };

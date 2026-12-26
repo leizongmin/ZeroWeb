@@ -28,6 +28,9 @@ impl Default for ComputedStyle {
             // k320/R6910：UA 段声明原文对（缺省 None——compute 尾段 UA 段非空才
             // 物化，关键帧 revert 端点回退数据源）。
             ua_revert_values: Default::default(),
+            // CSS Viewport 1 §4.2：有效缩放因子（缺省 1.0，布局/绘制前按需缩放）。
+            effective_zoom: 1.0,
+            zoom_applied: false,
             // 盒模型
             display: DisplayValue::Inline,
             // k383⑭：display 的 grid-lanes 域 canonical 串（display 缺省 Inline，

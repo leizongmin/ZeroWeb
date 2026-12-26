@@ -250,6 +250,9 @@ pub(super) fn expand_animation(value: &str, important: bool, specificity: (u32, 
                 "animation-direction",
                 "animation-fill-mode",
                 "animation-play-state",
+                "animation-timeline",
+                "animation-range-start",
+                "animation-range-end",
             ],
             important,
             specificity,
@@ -267,6 +270,9 @@ pub(super) fn expand_animation(value: &str, important: bool, specificity: (u32, 
             mk("animation-direction", "normal"),
             mk("animation-fill-mode", "none"),
             mk("animation-play-state", "running"),
+            mk("animation-timeline", "auto"),
+            mk("animation-range-start", "normal"),
+            mk("animation-range-end", "normal"),
         ];
     }
 
@@ -307,6 +313,9 @@ pub(super) fn expand_animation(value: &str, important: bool, specificity: (u32, 
         mk("animation-direction", &directions.join(", ")),
         mk("animation-fill-mode", &fill_modes.join(", ")),
         mk("animation-play-state", &play_states.join(", ")),
+        mk("animation-timeline", "auto"),
+        mk("animation-range-start", "normal"),
+        mk("animation-range-end", "normal"),
     ]
 }
 
@@ -339,8 +348,12 @@ fn parse_single_animation(entry: &str) -> Option<(String, String, String, String
             continue;
         }
 
-        // 时间值（duration/delay）
-        if is_time_value(t) {
+        // 时间值（duration/delay）；css-animations-2 §propdef-animation-duration
+        // 允许 `auto` 独占 duration 位（delay 位仍仅 <time>）。
+        if t.eq_ignore_ascii_case("auto") && found_time_count == 0 {
+            found_time_count = 1;
+            duration = "auto".to_string();
+        } else if is_time_value(t) {
             found_time_count += 1;
             if found_time_count == 1 {
                 // R3882：第一个时间位是 duration——非负（CSS Animations/Transitions：

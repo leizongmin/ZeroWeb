@@ -2224,6 +2224,48 @@ pub fn extract_meta_csp_policies(html: &str) -> Vec<String> {
     policies
 }
 
+/// 提取文档级 Report-Only CSP 政策源（刀rpscr，wptfyi-network report-only 静态
+/// script 门）——`<meta http-equiv="content-security-policy-report-only"
+/// content="...">` 的 content 值，文档序。判定链同 [`extract_meta_csp_policies`]（
+/// 仅 head 内 meta 生效、大小写不敏感、多政策并集），与 enforce 面独立通道不混并
+///（enforce 提取器只认 `content-security-policy` 键）。RO 违规仅上报不执法，
+/// disposition='report' 由消费侧（webview 静态 script 门）负责。
+/// https://www.w3.org/TR/CSP3/#report-only
+pub fn extract_meta_csp_report_only_policies(html: &str) -> Vec<String> {
+    let doc = zero_dom::parse_html(html);
+    let head_ids: Vec<zero_dom::NodeId> = doc.get_elements_by_tag_name("head");
+    let mut policies = Vec::new();
+    for meta_id in doc.get_elements_by_tag_name("meta") {
+        let http_equiv = doc.get_attribute(meta_id, "http-equiv").unwrap_or_default();
+        if !http_equiv
+            .trim()
+            .eq_ignore_ascii_case("content-security-policy-report-only")
+        {
+            continue;
+        }
+        let in_head = head_ids.iter().any(|head_id| {
+            let mut cur = Some(meta_id);
+            while let Some(id) = cur {
+                if *head_id == id {
+                    return true;
+                }
+                cur = doc.parent_node(id);
+            }
+            false
+        });
+        if !in_head {
+            continue;
+        }
+        if let Some(content) = doc.get_attribute(meta_id, "content") {
+            let content = content.trim();
+            if !content.is_empty() {
+                policies.push(content.to_string());
+            }
+        }
+    }
+    policies
+}
+
 /// 首个生效 CSP meta 元素开标签结束位（刀rpcsp-ss）——`>` 后一位；无 CSP meta 返
 /// None。
 ///
@@ -2877,9 +2919,10 @@ fn attr_value_span_from_open_tag(open_tag: &str, name: &str) -> Option<(usize, u
 mod tests {
     use super::{
         MediaResourceElementKind, PageScript, extract_media_resources, extract_meta_csp_policies,
-        extract_page_scripts_indexed, extract_script_before_csp_meta_flags, extract_script_csp_info,
-        extract_script_referrer_policies, extract_script_source_positions, extract_style_attribute_elements_csp,
-        extract_style_elements_csp, open_tag_has_attr, script_effective_base_urls,
+        extract_meta_csp_report_only_policies, extract_page_scripts_indexed, extract_script_before_csp_meta_flags,
+        extract_script_csp_info, extract_script_referrer_policies, extract_script_source_positions,
+        extract_style_attribute_elements_csp, extract_style_elements_csp, open_tag_has_attr,
+        script_effective_base_urls,
     };
 
     const BASE_PAGE: &str = "https://wpt.test/a/b/page.html";
@@ -3291,6 +3334,29 @@ mod tests {
             extract_meta_csp_policies(html),
             vec!["script-src 'self'", "img-src 'none'"],
             "head 内两个政策按文档序提取；body 内 / 非 CSP / 空 content 忽略"
+        );
+    }
+
+    /// RO meta CSP 政策提取（刀rpscr）：enforce 键不串道、head 作用域与大小写不敏感
+    /// 同 enforce 提取器。
+    #[test]
+    fn extract_meta_csp_report_only_policies_channel_isolated_rpscr() {
+        let html = "<html><head>\
+            <meta http-equiv=\"Content-Security-Policy\" content=\"script-src 'self'\">\
+            <meta http-equiv=\"Content-Security-Policy-Report-Only\" content=\"script-src 'nonce-abc'\">\
+            <meta HTTP-EQUIV=\"content-security-policy-report-only\" content=\"img-src https:\">\
+            </head><body>\
+            <meta http-equiv=\"content-security-policy-report-only\" content=\"default-src 'none'\">\
+            </body></html>";
+        assert_eq!(
+            extract_meta_csp_report_only_policies(html),
+            vec!["script-src 'nonce-abc'", "img-src https:"],
+            "head 内两 RO 政策按文档序；enforce 键与 body 内 RO 忽略"
+        );
+        assert_eq!(
+            extract_meta_csp_policies(html),
+            vec!["script-src 'self'"],
+            "enforce 面不收 RO meta——双通道不混并"
         );
     }
 

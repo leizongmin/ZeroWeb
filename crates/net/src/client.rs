@@ -48,9 +48,17 @@ where
 }
 
 fn async_client(timeout_secs: u64) -> Result<reqwest::Client, NetError> {
+    async_client_with_protocol(timeout_secs, crate::connect::http2_enabled())
+}
+
+/// http1-only 客户端（h2 连接被站点重置时的降级重试用，真机 baidu 实报）。
+fn async_client_http1(timeout_secs: u64) -> Result<reqwest::Client, NetError> {
+    async_client_with_protocol(timeout_secs, false)
+}
+
+fn async_client_with_protocol(timeout_secs: u64, http2: bool) -> Result<reqwest::Client, NetError> {
     static CLIENTS: OnceLock<Mutex<AsyncClientCache>> = OnceLock::new();
     let no_proxy = crate::connect::no_proxy_enabled();
-    let http2 = crate::connect::http2_enabled();
     let clients = CLIENTS.get_or_init(|| Mutex::new(HashMap::new()));
     let mut clients = clients.lock().expect("async HTTP client cache lock");
     if let Some(client) = clients.get(&(timeout_secs, no_proxy, http2)) {
@@ -181,7 +189,12 @@ impl HttpClient {
     where
         F: FnMut(&[u8]),
     {
-        let client = async_client(timeout_secs)?;
+        let mut client = async_client(timeout_secs)?;
+        // h2→http1 协议降级（与 send_async_with_config 同型）：子资源（CSS/JS/
+        // 图片）加载走本路径，部分站点对 HTTP/2 连接直接重置（真机 baidu.com
+        // 子资源失败致页面 loading 卡住，2026-12-26）——换 http1-only 客户端
+        // 重发一次。仅 GET（子资源均为 GET，幂等安全）。
+        let mut h2_downgraded = false;
         let mut current_url = request.url.clone();
         let mut method = request.method.clone();
         let mut body = request.body.clone();
@@ -196,7 +209,23 @@ impl HttpClient {
             if let Some(body) = body.clone() {
                 builder = builder.body(body);
             }
-            let mut response = builder.send().await.map_err(map_reqwest_error)?;
+            let mut response = match builder.send().await {
+                Ok(response) => response,
+                Err(error) => {
+                    let mapped = map_reqwest_error(error);
+                    let h2_fallback = matches!(mapped, NetError::Network(_))
+                        && !h2_downgraded
+                        && crate::connect::http2_enabled()
+                        && redirect_count == 0
+                        && method == crate::HttpMethod::Get;
+                    if !h2_fallback {
+                        return Err(mapped);
+                    }
+                    h2_downgraded = true;
+                    client = async_client_http1(timeout_secs)?;
+                    continue;
+                }
+            };
             let status_code = response.status().as_u16();
             if matches!(status_code, 301 | 302 | 303 | 307 | 308) {
                 redirect_count += 1;
@@ -354,7 +383,12 @@ impl HttpClient {
         max_redirects: usize,
         request: HttpRequest,
     ) -> Result<AsyncHttpResponse, NetError> {
-        let client = async_client(timeout_secs)?;
+        let mut client = async_client(timeout_secs)?;
+        // h2→http1 协议降级标记：部分站点对 HTTP/2 连接直接重置（真机
+        // baidu.com ConnectionAborted → 白屏实报，2026-12-26）；连接级错误且
+        // 尚未降级过时换 http1-only 客户端重建连接重发。仅 GET（幂等，与下方
+        // 本地重试同一重复提交考量）；降级后本次请求全程使用 http1 客户端。
+        let mut h2_downgraded = false;
         let mut current_url = request.url.clone();
         let mut method = request.method.clone();
         let mut body = request.body.clone();
@@ -380,12 +414,20 @@ impl HttpClient {
                 Ok(response) => response,
                 Err(error) => {
                     let mapped = map_reqwest_error(error);
-                    let retriable = matches!(mapped, NetError::Network(_))
+                    let connect_level = matches!(mapped, NetError::Network(_))
                         && redirect_count == 0
-                        && method == crate::HttpMethod::Get
-                        && body.is_none();
-                    if !retriable {
+                        && method == crate::HttpMethod::Get;
+                    // h2 协议降级优先于本地重试（换协议重建连接更可能根治）
+                    let h2_fallback =
+                        connect_level && !h2_downgraded && crate::connect::http2_enabled();
+                    let retriable = connect_level && body.is_none() && !h2_fallback;
+                    if !retriable && !h2_fallback {
                         return Err(mapped);
+                    }
+                    if h2_fallback {
+                        h2_downgraded = true;
+                        client = async_client_http1(timeout_secs)?;
+                        continue;
                     }
                     let mut response = None;
                     let mut last = mapped;

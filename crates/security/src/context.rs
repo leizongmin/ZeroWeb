@@ -263,6 +263,39 @@ impl SecurityContext {
         None
     }
 
+    /// 刀rpscr（wptfyi-network report-only 静态 script 门）：RO 政策面 script 检查点
+    /// ——判定链与 [`Self::check_script_in`] 逐字同构（透传复用），政策源换 RO meta
+    /// 快照：`ro_policies` 为 raw 政策串列表（webview 从 delivery_html 提取，
+    /// [`extract_meta_csp_report_only_policies`] 同源），逐条 parse 后走
+    /// [`Self::check_script_in`] 首违规即返（img/frame RO 判定先例
+    /// [`Self::check_image_report_only_with_meta_policies`] 同形）。调用方在
+    /// enforce 放行后判定；违规仅上报不执法，disposition='report' 派发由调用方
+    /// 负责（CSP3 §report-violation）。
+    /// https://www.w3.org/TR/CSP3/#report-only
+    pub fn check_script_report_only_with_meta_policies(
+        &self,
+        ro_policies: &[String],
+        nonce: Option<&str>,
+        inline_hashes: &[&str],
+        resolved_url: Option<&str>,
+        parser_inserted: bool,
+        creator_trusted: bool,
+    ) -> Option<CspViolation> {
+        let parsed: Vec<(ContentSecurityPolicy, String)> = ro_policies
+            .iter()
+            .filter(|raw| !raw.is_empty())
+            .map(|raw| (ContentSecurityPolicy::parse(raw), raw.clone()))
+            .collect();
+        self.check_script_in(
+            &parsed,
+            nonce,
+            inline_hashes,
+            resolved_url,
+            parser_inserted,
+            creator_trusted,
+        )
+    }
+
     /// image 检查点（security-hardening M2-s2）。
     ///
     /// 多政策并集语义同 [`Self::check_script`]：任一政策阻止即返回该政策的

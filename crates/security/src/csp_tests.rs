@@ -341,7 +341,9 @@ fn test_ascii_whitespace_and_non_ascii_directive_drop_hdrcsp2() {
 }
 
 // 刀hdrcsp3（wptfyi-network only-valid-whitespaces VT-in-value 双臂）：CSP3
-// §parse-serialized-source-list「任一源表达式解析失败 → 丢整指令」回归锁定。
+// §parse-serialized-source-list 非 ASCII whitespace 毒化形「丢整指令」回归锁定。
+// 刀rpnnt（nonce 尾随字符簇）收窄——引号开头残缺 token 跳过保留指令（下方
+// 刀rpnnt 群断言），非引号非法形维持 fatal-drop。
 
 #[test]
 fn test_invalid_source_expression_drops_directive_hdrcsp3() {
@@ -360,21 +362,19 @@ fn test_invalid_source_expression_drops_directive_hdrcsp3() {
             .is_resource_allowed("img", img, None),
         "坏 token 须丢整指令，'self' 不幸存"
     );
-    // 丢指令后回退 default-src（CSP3 §parse-serialized-policy continue 语义）。
+    // 丢指令后回退 default-src——刀rpnnt 收窄后仅控制字符/非引号非法形保此语义；
+    // 引号形残缺 token 走跳过保留（下方引号形群）。
     let origin = crate::origin::Origin::parse("https://wpt.test").unwrap();
     assert!(
-        ContentSecurityPolicy::parse("img-src 'bogus!'; default-src 'self'").is_resource_allowed(
+        ContentSecurityPolicy::parse("img-src http://:8080; default-src 'self'").is_resource_allowed(
             "img",
             img,
             Some(&origin)
         ),
-        "img-src 丢弃后须回退 default-src"
+        "img-src（非引号非法形）丢弃后须回退 default-src"
     );
-    // 其余非法形 → 指令整条丢弃。
+    // 非引号非法形 → 指令整条丢弃（hdrcsp3 语义保真）。
     for (policy, why) in [
-        ("img-src 'bogus!'", "裸非法词"),
-        ("img-src 'script'", "非法关键字"),
-        ("script-src 'nonce-driver' 'nonce-abc'X", "nonce 尾随字符"),
         ("img-src http://:8080", "空 host"),
         ("img-src https://example.com?a=b", "host 含 ?"),
         ("img-src http://example.com:", "空 port"),
@@ -384,6 +384,28 @@ fn test_invalid_source_expression_drops_directive_hdrcsp3() {
             "{why} 须丢整指令: {policy}"
         );
     }
+    // 刀rpnnt：引号开头残缺 token（keyword/hash/nonce 源形）→ 跳过 token、保留
+    // 指令（nonce-with-trailing-characters-blocked 判据——'nonce-driver' 须幸存，
+    // 丢整指令＝零政策全放行假 Timeout）。指令幸存但残缺 token 不参与匹配：
+    // 'nonce-abc'X 不匹配 nonce abc；'bogus!' 不匹配任何源＝img-src 全阻断（无
+    // default-src 回退——指令在场）。
+    let origin_kept = crate::origin::Origin::parse("https://wpt.test").unwrap();
+    let pol = ContentSecurityPolicy::parse("img-src 'bogus!'; default-src 'self'");
+    assert_eq!(pol.directives.len(), 2, "引号形残缺 token 不丢指令");
+    assert!(
+        !pol.is_resource_allowed("img", img, Some(&origin_kept)),
+        "'bogus!' 幸存后 img-src 全阻断（无 default-src 回退）"
+    );
+    let pol = ContentSecurityPolicy::parse("script-src 'nonce-driver' 'nonce-abc'X");
+    assert_eq!(pol.directives.len(), 1, "nonce 尾随字符 token 不丢指令");
+    assert!(
+        !pol.is_inline_script_allowed_hashes(Some("abc"), &[]),
+        "'nonce-abc'X 尾随字符不注册 nonce abc"
+    );
+    assert!(
+        pol.is_inline_script_allowed_hashes(Some("driver"), &[]),
+        "'nonce-driver' 幸存照常注册"
+    );
     // 语料合法形保全（任一误判都会把现行 Pass 面翻成放行）。
     for policy in [
         "img-src 'trusted-types-eval'",

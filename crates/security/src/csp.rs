@@ -380,10 +380,13 @@ fn is_valid_host_part(h: &str) -> bool {
         .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'%' | b'_'))
 }
 
-/// 刀hdrcsp3（wptfyi-network only-valid-whitespaces VT-in-value 双臂）：CSP3
-/// 「解析序列化源列表」任一源表达式解析失败 → 整条源列表按 error 处理，
-/// 上层「解析序列化 CSP」丢弃该指令（policy 无此指令 → 回退 default-src/
-/// 放行）。VT (U+000B) 非 ASCII whitespace，`img-src
+/// 刀hdrcsp3（wptfyi-network only-valid-whitespaces VT-in-value 双臂）＋刀rpnnt
+///（nonce 尾随字符簇）收窄：CSP3「解析序列化源列表」源表达式语法非法面。消费侧
+/// 仅 `parse` 的 fatal-drop 门，且**引号开头 token 不入死**（刀rpnnt——
+/// nonce-with-trailing-characters-blocked 判据：`'nonce-abc'X` 尾随字符＝无效
+/// nonce 源被忽略、`'nonce-driver'` 幸存，现代 spec skip-invalid-item 语义）；
+/// 本谓词的死判只服务**非引号**非法形（VT-in-value 等 chromium block-all 毒化
+/// 簇）。VT (U+000B) 非 ASCII whitespace，`img-src
 /// http://example.com\u{b}http://example2.com` 经 token 化后是含 VT 的单个
 /// host-source token——host-part 字符集不含 VT → 解析失败 → 丢指令 →
 /// 放行（WPT「U+000B VT should not be parsed inside directive value」
@@ -568,12 +571,22 @@ impl ContentSecurityPolicy {
                 if values.iter().any(|v| !v.is_ascii()) {
                     return None;
                 }
-                // 刀hdrcsp3：源列表指令任一源表达式语法解析失败 → 丢整指令
-                //（CSP3 §parse-serialized-policy「source list parse 为 error →
-                // continue 跳过该指令」；本机 chromium oracle 定谳该 WPT 判据
-                // 面期望 fatal-drop 形，见 is_valid_source_expression 注）。
+                // 刀hdrcsp3：源列表指令语法非法源表达式的指令丢弃门。刀rpnnt
+                //（wptfyi-network nonce 尾随字符簇）收窄——非法 token 分两群：
+                // ① **引号开头** token（keyword/hash/nonce 源形）语法残缺 →
+                // **跳过 token、保留指令**（nonce-with-trailing-characters-blocked
+                // 判据——上游 WPT Chrome-green：`'nonce-abc'X` 尾随字符＝无效
+                // nonce 源被忽略，`'nonce-driver'` 必须幸存，丢整指令＝零政策
+                // ＝页面全放行假 Timeout；spec CSP3 §parse-serialized-source-list
+                // 现代「skip invalid item」语义）；② 其余非法形维持 fatal-drop
+                //（only-valid-whitespaces VT-in-value 簇 chromium block-all 毒化
+                // 语义，hdrcsp3 oracle 判例）。
                 // https://www.w3.org/TR/CSP3/#parse-serialized-source-list
-                if is_source_list_directive(&name) && values.iter().any(|v| !is_valid_source_expression(v)) {
+                if is_source_list_directive(&name)
+                    && values
+                        .iter()
+                        .any(|v| !v.starts_with('\'') && !is_valid_source_expression(v))
+                {
                     return None;
                 }
                 Some(CspDirective { name, values })

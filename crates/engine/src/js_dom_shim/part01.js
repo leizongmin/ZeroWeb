@@ -25332,6 +25332,28 @@
       // 缺省——未知元素不特判，inline 兜底）。
       return 'inline';
     };
+    // CSSOM-1 §CSSStyleDeclaration 枚举面：gCS 已有 part10
+    // __zwOmComputedEnumSource 名单（computedStyleMap keys 同源）；再补本线
+    // 新注册的 scroll/view-timeline 与 animation-timeline 属性，供 Array.from /
+    // length/item/索引读取（test_computed_value 的枚举断言）。
+    var _zwGcsEnumList = function() {
+      var base = (typeof globalThis.__zwOmComputedEnumSource === 'function')
+        ? globalThis.__zwOmComputedEnumSource().slice() : [];
+      var extra = [
+        'animation-timeline',
+        'scroll-timeline-name',
+        'scroll-timeline-axis',
+        'view-timeline-name',
+        'view-timeline-axis',
+        'view-timeline-inset',
+        'timeline-scope',
+      ];
+      for (var ei = 0; ei < extra.length; ei++) {
+        if (base.indexOf(extra[ei]) < 0) base.push(extra[ei]);
+      }
+      base.sort(function(a, b) { return a < b ? -1 : (a > b ? 1 : 0); });
+      return base;
+    };
     return new Proxy({}, {
       // DC-2 次批（css-color computed-testcommon 断言链第一步
       // `assert_true(property in getComputedStyle(target))`）：无 has 陷阱时
@@ -25352,6 +25374,14 @@
       },
       get: function(_t, prop) {
         var p = String(prop);
+        if (typeof prop === 'string') {
+          if (p === 'length') return _zwGcsEnumList().length;
+          if (/^(0|[1-9][0-9]*)$/.test(p)) {
+            var _idxEnum = Number(p);
+            var _enumL = _zwGcsEnumList();
+            return _idxEnum < _enumL.length ? _enumL[_idxEnum] : undefined;
+          }
+        }
         if (p === 'getPropertyValue') {
           return function(name) {
             // css-variables-1：自定义属性名 case-sensitive——`--` 起始名禁 kebab 归一（R5114）。
@@ -25522,8 +25552,13 @@
             return _csGV;
           };
         }
-        if (p === 'getPropertyPriority' || p === 'item') return function() { return ''; };
-        if (p === 'length') return 0;
+        if (p === 'item') return function(i) {
+          var idx = Number(i);
+          var list = _zwGcsEnumList();
+          return idx >= 0 && idx < list.length ? list[idx] : '';
+        };
+        if (p === 'getPropertyPriority') return function() { return ''; };
+        if (p === 'length') return _zwGcsEnumList().length;
         if (p === 'parentRule') return null;
         if (p === 'cssText') return '';
         // OM-10（css-typed-om-1 §computed-stylepropertymapreadonly-objects；
@@ -25535,7 +25570,7 @@
         // sandbox 无 part10 时空迭代器兜底（零漂移）。
         if (typeof prop !== 'string' && prop === Symbol.iterator) {
           return function () {
-            var srcI = (typeof globalThis.__zwOmComputedEnumSource === 'function') ? globalThis.__zwOmComputedEnumSource() : [];
+            var srcI = _zwGcsEnumList();
             var idxI = 0;
             var itI = { next: function () { return idxI < srcI.length ? { value: srcI[idxI++], done: false } : { value: undefined, done: true }; } };
             itI[Symbol.iterator] = function () { return itI; };
