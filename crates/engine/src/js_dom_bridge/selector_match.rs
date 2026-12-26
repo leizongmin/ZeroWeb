@@ -1814,3 +1814,38 @@ where
         })
         .unwrap_or_default()
 }
+
+/// impl-010 follow (bundle RFC path 2): one-round-trip ancestor identity chain
+/// -- per-level identity same source as [`parent_selector_for_doc_cached`] (root
+/// element bare `html`; shadow falls back to shadow_content_entry_selector).
+/// `|`-separated; empty segment = chain break. Visibility (display/opacity)
+/// belongs to the style system -- not judged here (prototype: identity chain
+/// first; visibility chain extends via the gCS channel later).
+pub fn parent_chain_for_doc_cached(doc: &Document, ctx: UniqSelCtx, elem_sel: &str, max_depth: usize) -> String {
+    let find = |sel: &str| find_by_selector_cached(doc, ctx, sel);
+    let uniq = |node: NodeId| unique_selector_for_node_cached(doc, ctx, node);
+    let mut parts: Vec<String> = Vec::new();
+    let mut cur = match find(elem_sel) {
+        Some(n) => n,
+        None => return String::new(),
+    };
+    for _ in 0..max_depth {
+        let Some(p) = element_parent(doc, cur) else {
+            break;
+        };
+        let p_is_doc_elem = doc.get(p).is_some_and(|n| n.parent == Some(doc.root()));
+        let id = if p_is_doc_elem {
+            String::from("html")
+        } else {
+            uniq(p)
+                .or_else(|| shadow_content_entry_selector(doc, p))
+                .unwrap_or_default()
+        };
+        if id.is_empty() {
+            break;
+        }
+        parts.push(id);
+        cur = p;
+    }
+    parts.join("|")
+}
