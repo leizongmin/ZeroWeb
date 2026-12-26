@@ -222,3 +222,18 @@ env 组合实测（4299/1867 窗）：`apply_collect_none` ×1 与 `collect_none
 **传递闭包要求（实装前必过）**：build_subtree 调用的全部 helper fn（`br_parent_has_following_inflow_sibling`、`is_flex_grid_item`、`in_content_sized_subtree`、`apply_replaced_element_sizing` 等）的上下文读取需逐一映射进键分量——传递闭包展开 = **多日审计**（2467 行 + helper 闭包，零容忍域）。此审计未完成前 memo 不可启用（默认关 + L-c 逐位对账验证后方可开）。
 
 **战役 2 状态修正**：管线 memo 化从「实装路径无剩余未知项」修正为「**键规范 v2 已定稿，传递闭包审计（多日）为实装前置**」——与 L-b 结构增量、L-c 对账并列的实施前置项。工期判定不变（多日专项）。
+
+## 管线 memo 传递闭包审计完成（2026-12-26，42 helper 全量映射）
+
+**审计方法**：build_subtree 递归闭包（含 shadow children 递归回 build_subtree）的 fn 调用名全量收集（82 去重）→ 本文件 helper fn 42 个逐一映射函数体的上下文读取类别（14 类正则）+ 一阶传递展开（helper→helper 递归调用图）。
+
+**定谳：键规范 v2 经传递闭包验证完备**——42 helper 的全部上下文读取均可映射进键分量：
+
+- 子树哈希：doc 树遍历（44+68 处 R109/匿名盒面）、元素名、文本、display、styles（自身+后代 ComputedStyle）——递归子树哈希结构覆盖 ✓
+- 父 children-seq 指纹：兄弟读取面（inflow_sibling 等）✓
+- 父 ctx fp：父 display/writing-mode 直读 ✓
+- **css_epoch/img_fp/env_fp/viewport：✓ 已在 v2 键**
+- **新增发现**：**env_fp 需聚合 15 个 env 开关 fn**（vm_pct_inline_base/vm_margin_inside/select_options_suppress/implicit_cell_margin_suppress/table_row_text_anon/body_overflow_visible/grid_last_baseline/webkit_box_align_self/inline_cb_pct_width 等）——实现 = env_fp 聚合哈希 fn（FNV 遍历各开关返回值，~30 行）✓ 有界
+- sensitivity（_hv_sensitivity）：engine 侧独立管线（match sensitivity 面不在 build_subtree 闭包内）n/a
+
+**实装排期定稿（无剩余未知项）**：①env_fp 聚合哈希 fn（~30 行）②递归子树哈希（~60 行）③持久化槽 + 入口分派 + build_subtree memo 查/插（主体）④L-c 逐位对账（layout_probe 扩展）。①②为有界可并行件，③为多日主体，④为验收基建。全部判据与设计已入档，实施可开工。
