@@ -31,8 +31,9 @@ pub use self::float::{Clear, Float, FloatDirection};
 #[cfg(feature = "grid")]
 pub use self::grid::{
     GenericGridPlacement, GenericGridTemplateComponent, GenericRepetition, GridAutoFlow, GridAutoTracks,
-    GridContainerStyle, GridItemStyle, GridPlacement, GridTemplateComponent, GridTemplateRepetition,
-    GridTemplateTracks, MaxTrackSizingFunction, MinTrackSizingFunction, RepetitionCount, TrackSizingFunction,
+    GridContainerStyle, GridItemStyle, GridLanesAxis, GridLanesTolerance, GridPlacement, GridTemplateComponent,
+    GridTemplateRepetition, GridTemplateTracks, MaxTrackSizingFunction, MinTrackSizingFunction, RepetitionCount,
+    TrackSizingFunction,
 };
 #[cfg(feature = "grid")]
 pub(crate) use self::grid::{GridAreaAxis, GridAreaEnd};
@@ -489,6 +490,18 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     /// grid-placement/fit-tolerance 页实证），placement 对这类容器保 css-grid-1 §8.5
     /// step 4 回绕界。converter 按 fit_tolerance 解析串置位。默认 false。
     pub grid_lanes_fit_tolerance_zero: bool,
+    /// CSS Grid 3 `grid-lanes-direction` 轨道轴。
+    #[cfg(feature = "grid")]
+    pub grid_lanes_axis: GridLanesAxis,
+    /// CSS Grid 3 `grid-lanes-direction` 的 `track-reverse` 标志。
+    pub grid_lanes_track_reverse: bool,
+    /// CSS Grid 3 `grid-lanes-direction` 的 `fill-reverse` 标志。
+    pub grid_lanes_fill_reverse: bool,
+    /// CSS Grid 3 `grid-lanes-pack: dense`（或 `grid-auto-flow: dense`）。
+    pub grid_lanes_dense: bool,
+    /// CSS Grid 3 `fit-tolerance` / `flow-tolerance` 解析值。
+    #[cfg(feature = "grid")]
+    pub grid_lanes_tolerance: GridLanesTolerance,
     /// ZW R6922（css-writing-modes-3 §5.2 + §7.1）：正交 flex/grid 根（htb 父块 +
     /// vertical 写向 flex 容器，taffy 物理帧翻译臂置位）。块布局不得把父 stretch
     /// 宽当 known 传下——正交子盒块轴 extent = fit-content，column 族翻译后主轴
@@ -694,6 +707,13 @@ impl<S: CheapCloneStr> Style<S> {
         grid_space_transpose: false,
         grid_is_lanes: false,
         grid_lanes_fit_tolerance_zero: false,
+        #[cfg(feature = "grid")]
+        grid_lanes_axis: GridLanesAxis::Normal,
+        grid_lanes_track_reverse: false,
+        grid_lanes_fill_reverse: false,
+        grid_lanes_dense: false,
+        #[cfg(feature = "grid")]
+        grid_lanes_tolerance: GridLanesTolerance::Px(16.0),
         orthogonal_flex_root: false,
         zone_align_baseline_last: false,
         line_clamp_max_lines: None,
@@ -1362,6 +1382,31 @@ impl<S: CheapCloneStr> GridContainerStyle for Style<S> {
     }
 
     #[inline(always)]
+    fn grid_lanes_axis(&self) -> GridLanesAxis {
+        self.grid_lanes_axis
+    }
+
+    #[inline(always)]
+    fn grid_lanes_track_reverse(&self) -> bool {
+        self.grid_lanes_track_reverse
+    }
+
+    #[inline(always)]
+    fn grid_lanes_fill_reverse(&self) -> bool {
+        self.grid_lanes_fill_reverse
+    }
+
+    #[inline(always)]
+    fn grid_lanes_dense(&self) -> bool {
+        self.grid_lanes_dense
+    }
+
+    #[inline(always)]
+    fn grid_lanes_tolerance(&self) -> GridLanesTolerance {
+        self.grid_lanes_tolerance
+    }
+
+    #[inline(always)]
     #[cfg(feature = "grid")]
     fn grid_template_areas(&self) -> Option<Self::GridTemplateAreas<'_>> {
         Some(self.grid_template_areas.iter().cloned())
@@ -1480,6 +1525,26 @@ impl<T: GridContainerStyle> GridContainerStyle for &'_ T {
     fn grid_lanes_fit_tolerance_zero(&self) -> bool {
         (*self).grid_lanes_fit_tolerance_zero()
     }
+    #[inline(always)]
+    fn grid_lanes_axis(&self) -> GridLanesAxis {
+        (*self).grid_lanes_axis()
+    }
+    #[inline(always)]
+    fn grid_lanes_track_reverse(&self) -> bool {
+        (*self).grid_lanes_track_reverse()
+    }
+    #[inline(always)]
+    fn grid_lanes_fill_reverse(&self) -> bool {
+        (*self).grid_lanes_fill_reverse()
+    }
+    #[inline(always)]
+    fn grid_lanes_dense(&self) -> bool {
+        (*self).grid_lanes_dense()
+    }
+    #[inline(always)]
+    fn grid_lanes_tolerance(&self) -> GridLanesTolerance {
+        (*self).grid_lanes_tolerance()
+    }
 }
 
 #[cfg(feature = "grid")]
@@ -1572,6 +1637,13 @@ mod tests {
             grid_space_transpose: false,
             grid_is_lanes: false,
             grid_lanes_fit_tolerance_zero: false,
+            #[cfg(feature = "grid")]
+            grid_lanes_axis: GridLanesAxis::Normal,
+            grid_lanes_track_reverse: false,
+            grid_lanes_fill_reverse: false,
+            grid_lanes_dense: false,
+            #[cfg(feature = "grid")]
+            grid_lanes_tolerance: GridLanesTolerance::Px(16.0),
             orthogonal_flex_root: false,
             zone_align_baseline_last: false,
             line_clamp_max_lines: None,

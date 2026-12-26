@@ -308,6 +308,65 @@ pub fn computed_style_to_taffy(
         // '-0px' → '0px'，'0%' 原样；normal/infinite/正长/%/calc 形不属零形
         // （calc 求零形需字体上下文，parked k38418）。
         grid_lanes_fit_tolerance_zero: matches!(style.fit_tolerance.as_deref(), Some("0px") | Some("0%")),
+        grid_lanes_axis: {
+            match style.grid_lanes_direction.as_deref() {
+                Some(dir) => {
+                    let mut axis = taffy::style::GridLanesAxis::Normal;
+                    for tok in dir.split_ascii_whitespace() {
+                        if tok.eq_ignore_ascii_case("row") {
+                            axis = taffy::style::GridLanesAxis::Row;
+                        } else if tok.eq_ignore_ascii_case("column") {
+                            axis = taffy::style::GridLanesAxis::Column;
+                        }
+                    }
+                    axis
+                }
+                None => taffy::style::GridLanesAxis::Normal,
+            }
+        },
+        grid_lanes_track_reverse: style.grid_lanes_direction.as_deref().is_some_and(|d| {
+            d.split_ascii_whitespace()
+                .any(|t| t.eq_ignore_ascii_case("track-reverse"))
+        }),
+        grid_lanes_fill_reverse: style.grid_lanes_direction.as_deref().is_some_and(|d| {
+            d.split_ascii_whitespace()
+                .any(|t| t.eq_ignore_ascii_case("fill-reverse"))
+        }),
+        grid_lanes_dense: style
+            .grid_lanes_pack
+            .as_deref()
+            .is_some_and(|p| p.trim().eq_ignore_ascii_case("dense"))
+            || matches!(
+                style.grid_auto_flow,
+                zero_style_system::GridAutoFlowValue::RowDense | zero_style_system::GridAutoFlowValue::ColumnDense
+            ),
+        grid_lanes_tolerance: {
+            let em_px = match style.font_size {
+                LengthValue::Px(v) if v.is_finite() && v > 0.0 => v as f32,
+                _ => 16.0,
+            };
+            let raw = style.flow_tolerance.as_deref().or(style.fit_tolerance.as_deref());
+            match raw.map(str::trim) {
+                None | Some("normal") => taffy::style::GridLanesTolerance::Px(em_px),
+                Some(s) if s.eq_ignore_ascii_case("infinite") => taffy::style::GridLanesTolerance::Infinite,
+                Some(s) => {
+                    let lower = s.to_ascii_lowercase();
+                    if let Some(v) = lower.strip_suffix("px").and_then(|n| n.trim().parse::<f32>().ok()) {
+                        taffy::style::GridLanesTolerance::Px(v.max(0.0))
+                    } else if let Some(v) = lower.strip_suffix('%').and_then(|n| n.trim().parse::<f32>().ok()) {
+                        taffy::style::GridLanesTolerance::Percent((v * 0.01).max(0.0))
+                    } else if let Some(v) = lower.strip_suffix("rem").and_then(|n| n.trim().parse::<f32>().ok()) {
+                        taffy::style::GridLanesTolerance::Px((v * 16.0).max(0.0))
+                    } else if let Some(v) = lower.strip_suffix("em").and_then(|n| n.trim().parse::<f32>().ok()) {
+                        taffy::style::GridLanesTolerance::Px((v * em_px).max(0.0))
+                    } else if let Ok(v) = lower.parse::<f32>() {
+                        taffy::style::GridLanesTolerance::Px(v.max(0.0))
+                    } else {
+                        taffy::style::GridLanesTolerance::Px(em_px)
+                    }
+                }
+            }
+        },
         overflow: taffy::geometry::Point {
             x: convert_overflow_computed(&overflow_x_computed, &style.overflow_x),
             y: convert_overflow_computed(&overflow_y_computed, &style.overflow_y),
@@ -829,7 +888,16 @@ pub fn computed_style_to_taffy(
                 bottom: border_lp(&style.border_bottom_width, &style.border_bottom_style),
             }
         },
-        align_items: convert_alignment_to_align_items(&style.align_items),
+        align_items: if style.display_lanes_canonical.is_some()
+            && (matches!(style.align_items, AlignmentValue::Normal | AlignmentValue::Auto)
+                || (matches!(style.align_items, AlignmentValue::Stretch) && !style.align_items_explicit_stretch))
+        {
+            // grid-lanes 堆叠轴初始对齐为 start，不能把 CSS 初始 normal（内部存为
+            // Stretch）误当显式 stretch；显式 stretch 才交给 lanes 算法拉伸。
+            None
+        } else {
+            convert_alignment_to_align_items(&style.align_items)
+        },
         align_self: convert_alignment_to_align_self(&style.align_self, &style.position),
         align_content: convert_align_content(&style.align_content),
         justify_content: grid_justify_content(&style.justify_content, &style.display, style),
