@@ -8190,7 +8190,14 @@ pub(crate) fn apply_wpt_substitutions(source: &str) -> String {
         // WS 栈，`?wpt_flags=h2` 变体排除，token 只落排除分支）。
         .replace("{{ports[ws][0]}}", &crate::ws_fixture::fixture_ws_port().to_string())
         .replace("{{ports[wss][0]}}", &crate::ws_fixture::fixture_wss_port().to_string())
-        .replace("{{ports[h2][0]}}", &crate::ws_fixture::fixture_ws_port().to_string());
+        .replace("{{ports[h2][0]}}", &crate::ws_fixture::fixture_ws_port().to_string())
+        // 刀wt：webtransport-h3 常量端口（上游 wptserve webtransport h3 服务端口族
+        // [9443]）——语料三页 connect-src-webtransport-* 判据 URL 与 meta 政策源共用
+        // 同 token（放行臂 host-source 匹配须两形同端口）。此前字面残留令 URL 端口段
+        // `{{ports…}` 非法 → 构造点 SyntaxError（语料 catch 臂 `e.name !=
+        // "WebTransportError"` 即 rethrow）。跨源判定/文件解析按 host 段，端口值不
+        // 消费——同 :8000/:8444 先例注释。
+        .replace("{{ports[webtransport-h3][0]}}", "9443");
     // 刀fetch-metadata-module：`{{uuid()}}` per-occurrence 替换——上游 wptserve
     // Templater 每次出现独立 uuid4（str(uuid.uuid4())）。此前字面常量键令
     // fetch/metadata generated module 簇同形 module src 跨脸全等：引擎 module
