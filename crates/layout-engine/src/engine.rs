@@ -303,6 +303,7 @@ fn pre_size_float_tables(
     }
 }
 
+use crate::converter::{computed_style_to_taffy, parse_grid_template_areas};
 use crate::dirty::LayoutDirtyTracker;
 
 use crate::layout_probe;
@@ -1052,6 +1053,15 @@ impl LayoutEngine {
                             }
                             zero_dom::NodeKind::Element(el) => {
                                 for byte in el.local_name().as_bytes() {
+                                    h = (h ^ *byte as u64).wrapping_mul(0x100000001b3);
+                                }
+                                // 刀 9p：子树文本内容纳入键——元素文本测量的实际输入是
+                                // 其 inline 文本（含后代 inline 元素文本），仅 local_name
+                                // 会使文本变更后 L1 命中陈旧测量（18px 旧值实测——生产
+                                // 布局陈旧 bug，r1855 同类键缺失）。text_content O(subtree)
+                                // 每测量调用 ~20-50µs（body ~20KB 文本），可接受。
+                                let text = doc.text_content(dom_id).unwrap_or_default();
+                                for byte in text.as_bytes() {
                                     h = (h ^ *byte as u64).wrapping_mul(0x100000001b3);
                                 }
                             }
@@ -2859,6 +2869,24 @@ impl LayoutEngine {
         let dirty_nodes = dirty_tracker.drain_dirty();
         for dom_id in &dirty_nodes {
             if let Some(&taffy_id) = cached.dom_to_taffy.get(dom_id) {
+                // 刀 9o：taffy style 快照更新（M3-S9 后续专项落地）——mark_dirty 只重
+                // 排不更新 taffy style（树构建时快照），样式变更增量会保留旧值。此处
+                // 经 converter 重跑 taffy style + set_style（parent_grid_areas 按需从
+                // styles map 现算：父节点 grid_template_areas 解析——纯函数零缓存）。
+                // 无样式条目（匿名 text item）只 mark_dirty。
+                if let Some(cs) = styles.get(dom_id) {
+                    let parent_areas = doc
+                        .parent_node(*dom_id)
+                        .and_then(|p| styles.get(&p))
+                        .and_then(|pcs| pcs.grid_template_areas.as_ref())
+                        .map(|s| parse_grid_template_areas(s));
+                    let new_style = computed_style_to_taffy(
+                        cs,
+                        parent_areas.as_ref(),
+                        self.viewport_width,
+                        self.viewport_height,
+                    );                    let _ = cached.taffy.set_style(taffy_id, new_style);
+                }
                 let _ = cached.taffy.mark_dirty(taffy_id);
                 marked_count += 1;
             }

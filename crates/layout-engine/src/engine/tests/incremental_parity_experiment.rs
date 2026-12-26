@@ -23,11 +23,13 @@ use zero_style_system::StyleSystem;
 use crate::dirty::LayoutDirtyTracker;
 use crate::engine::LayoutEngine;
 
-/// 样式变更（改 #a height）后的已知边界：增量布局**保留 taffy 快照旧值**（与全量
-/// 不一致）。这决定 M3-S9 增量布局的适用边界——样式属性变更须全量（taffy style
-/// 单节点更新为后续专项）。本测试文档化该边界（断言旧值保留，不断言一致性）。
+/// 样式变更（改 #a height）后：增量 vs 全量一致性。
+///
+/// 刀 9o：taffy style 快照更新接线（compute_incremental 内 converter 重跑 +
+/// `taffy set_style`）修复了 M3-S9 文档化的「增量保留 taffy 快照旧值」边界——
+/// 样式属性变更现为可增量，本测试断言增量 == 全量。
 #[test]
-fn style_change_incremental_keeps_old_taffy_style_boundary() {
+fn style_change_incremental_matches_full() {
     let html = r#"<html><body><div id="a" style="width:100px;height:50px;background:red">A</div><div id="b" style="width:200px;height:100px;background:blue">B</div><div id="c">C</div></body></html>"#;
     let mut doc = parse_html(html);
     let mut sys = StyleSystem::new();
@@ -49,14 +51,14 @@ fn style_change_incremental_keeps_old_taffy_style_boundary() {
     let (incr_result, stats) =
         incr_engine.compute_incremental(&doc, &styles_v2, &mut tracker, &std::collections::HashMap::new());
     assert!(!stats.was_full_recalc, "should be incremental");
-    // 样式已更新（120）但增量布局保留 taffy 快照旧值（50）——已知边界。
     assert_eq!(
         styles_v2.get(&a).map(|s| s.height.clone()),
         Some(zero_css_parser::values::LengthValue::Px(120.0))
     );
+    // 刀 9o：set_style 接线后增量采用新 taffy style（120px）——边界已修复。
     assert!(
-        incr_result.snapshot().contains("size=(100.00,50.00)"),
-        "incremental keeps old taffy style (boundary): {}",
+        incr_result.snapshot().contains("size=(100.00,120.00)"),
+        "incremental applies new taffy style: {}",
         incr_result.snapshot()
     );
 }
