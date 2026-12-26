@@ -6864,8 +6864,29 @@
       Promise.resolve().then(function () { applyWire(cached); });
       return;
     }
+    // 刀mx-imgfr（wptfyi-network DC-2 mixed gen 帧族）：帧 img 取回车道分流——
+    // picture 父形入阻止窗、裸 img 形入豁免窗（part03 取回点同款分流）。
+    // 帧工厂 createElement 不走 part03 取回臂（刀frimg 判据①帧工厂层），本
+    // fetch 此前车道零置位 → 混合门 http 初始臂落 UIR 空政策 reject
+    // （mixed gen upgraded 判据全臂 judge blocked 的根因）。车道窗仅覆盖
+    // fetch 调用同步段（part01 _zwFetchMainImpl 同步段快照读定）；CORS 车道
+    // _zwImgNoCorsChannelDepth 不置位——升级面目标 origin 同源、blob 解码面
+    // 不变，跨源 img 帧 CORS 语义零变化。
+    //   https://fetch.spec.whatwg.org/#http-fetch
+    var _frPicMixed = false;
     try {
-      win.fetch(abs).then(function (res) { return res.blob(); }).then(function (blob) {
+      // 帧工厂元素 parentElement 恒 null（part05 工厂面只有 parentNode 活链，
+      // 连接检查同款）——父探测走 parentNode＋nodeType 1 守卫（parentElement
+      // 与「parentNode 为元素」恒等价）。
+      var _frImgPar = el.parentNode || null;
+      _frPicMixed = !!(_frImgPar && _frImgPar.nodeType === 1
+        && String(_frImgPar.localName || '').toLowerCase() === 'picture');
+    } catch (_eRt3pic) {}
+    try {
+      if (_frPicMixed) _zwPicMixedGateDepth++; else _zwImgMixedGateDepth++;
+      var _frFetchP;
+      try { _frFetchP = win.fetch(abs); } finally { if (_frPicMixed) _zwPicMixedGateDepth--; else _zwImgMixedGateDepth--; }
+      _frFetchP.then(function (res) { return res.blob(); }).then(function (blob) {
         var wire = '';
         try {
           var bytes = _zw_blobBytes(blob);
