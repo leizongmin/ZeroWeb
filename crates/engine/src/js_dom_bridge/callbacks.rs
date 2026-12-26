@@ -1838,15 +1838,6 @@ pub fn register_dom_callbacks(
         }),
     );
 
-    // CSS Position 3 §3.3：同步 JS 侧滚动偏移至宿主，供 sticky 元素 offsetTop/offsetLeft/gBCR 使用。
-    sandbox.register_callback(
-        "__zw_set_scroll_offsets",
-        Box::new(|args: &[String]| -> String {
-            crate::js_dom_bridge::set_runner_scroll_offsets(args.first().map(String::as_str).unwrap_or(""));
-            "1".into()
-        }),
-    );
-
     // 刀k215：popover showing selector 集合同步（runner 面 gCS 通道）——shim
     // showPopover()/hidePopover()/reset 同步点全量推送 `_zwPopShowingAllSels()` 现值；
     // gCS 代际槽 compute 前消费（apply_runner_popover_showing_state，
@@ -3349,6 +3340,27 @@ pub fn register_dom_callbacks(
             with_query_view_doc(&html, &m, |doc, served_stale| {
                 let ctx = uniq_sel_ctx(&html, &m, doc, served_stale);
                 parent_chain_for_doc_cached(doc, ctx, &elem_sel, max_depth)
+            })
+        }),
+    );
+    let html = Arc::clone(dom_html);
+    let m = Arc::clone(mutations);
+    sandbox.register_callback(
+        "__zw_find_ancestor_with_attr",
+        Box::new(move |args| {
+            let site = args.first().map(String::from).unwrap_or_default();
+            let elem_sel = args.get(1).map(String::from).unwrap_or_default();
+            let attr = args.get(2).map(String::from).unwrap_or_default();
+            let max_depth = args.get(3).and_then(|s| s.parse::<usize>().ok()).unwrap_or(0).min(64);
+            let counter: &'static std::sync::atomic::AtomicU64 = match site.as_str() {
+                "popover" => &PARENT_SITE_POPOVER,
+                "command" => &PARENT_SITE_COMMAND,
+                _ => &PARENT_SITE_OTHER,
+            };
+            counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            with_query_view_doc(&html, &m, |doc, served_stale| {
+                let ctx = uniq_sel_ctx(&html, &m, doc, served_stale);
+                find_ancestor_with_attr_for_doc_cached(doc, ctx, &elem_sel, &attr, max_depth)
             })
         }),
     );

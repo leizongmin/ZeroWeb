@@ -3824,15 +3824,23 @@
     // 找最近含 popovertarget 内容属性**或**编程式 popoverTargetElement（R3073）的祖先（含自身）。
     var trigger = '', triggerHnd = null;
     if (sel) {
-      var cur = sel;
-      while (cur) {
-        var curKey = _elKey(cur, null);
-        var has = typeof __zw_has_attr_lw === 'function'
-          ? __zw_has_attr_lw(cur, 'popovertarget')
-          : (typeof __zw_has_attr === 'function' ? __zw_has_attr(cur, 'popovertarget') : '0');
-        if (has === '1' || _popoverTargetEl[curKey]) { trigger = cur; break; }
-        try { cur = typeof __zw_parent_site === 'function' ? __zw_parent_site('popover', cur) : __zw_parent(cur); } catch (_e) { cur = ''; }
-        if (!cur) break;
+      if (typeof __zw_find_ancestor_with_attr === 'function') {
+        // bundle RFC 路径 2：一次往返走查（含自身）替代逐层 parent+has_attr；
+        // 边缘差异（程序化 popoverTargetElement 映射比 attr 更近）走下方兜底面。
+        try { trigger = __zw_find_ancestor_with_attr('popover', sel, 'popovertarget', 64) || ''; } catch (_eFA111) { trigger = ''; }
+      }
+      if (!trigger) {
+        // 旧走查兜底：批量回调 miss/缺宿主时覆盖 memo 命中面
+        var cur = sel;
+        while (cur) {
+          var curKey = _elKey(cur, null);
+          var has = typeof __zw_has_attr_lw === 'function'
+            ? __zw_has_attr_lw(cur, 'popovertarget')
+            : (typeof __zw_has_attr === 'function' ? __zw_has_attr(cur, 'popovertarget') : '0');
+          if (has === '1' || _popoverTargetEl[curKey]) { trigger = cur; break; }
+          try { cur = typeof __zw_parent_site === 'function' ? __zw_parent_site('popover', cur) : __zw_parent(cur); } catch (_e) { cur = ''; }
+          if (!cur) break;
+        }
       }
     }
     if (!trigger && handle) {
@@ -4144,14 +4152,21 @@
     }
     var triggerSel = null, triggerHnd = null;
     if (sel) {
-      var cur = sel;
-      while (cur) {
-        var has = typeof __zw_has_attr_lw === 'function'
-          ? __zw_has_attr_lw(cur, 'commandfor')
-          : (typeof __zw_has_attr === 'function' ? __zw_has_attr(cur, 'commandfor') : '0');
-        if (has === '1') { triggerSel = cur; break; }
-        try { cur = typeof __zw_parent_site === 'function' ? __zw_parent_site('command', cur) : __zw_parent(cur); } catch (_e) { cur = ''; }
-        if (!cur) break;
+      if (typeof __zw_find_ancestor_with_attr === 'function') {
+        // bundle RFC 路径 2：一次往返走查（含自身）替代逐层 parent+has_attr。
+        try { triggerSel = __zw_find_ancestor_with_attr('command', sel, 'commandfor', 64) || ''; } catch (_eFA112) { triggerSel = ''; }
+      }
+      if (!triggerSel) {
+        // 旧走查兜底：批量回调 miss/缺宿主时覆盖
+        var cur = sel;
+        while (cur) {
+          var has = typeof __zw_has_attr_lw === 'function'
+            ? __zw_has_attr_lw(cur, 'commandfor')
+            : (typeof __zw_has_attr === 'function' ? __zw_has_attr(cur, 'commandfor') : '0');
+          if (has === '1') { triggerSel = cur; break; }
+          try { cur = typeof __zw_parent_site === 'function' ? __zw_parent_site('command', cur) : __zw_parent(cur); } catch (_e) { cur = ''; }
+          if (!cur) break;
+        }
       }
     } else if (handle && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
       var curH = handle;
