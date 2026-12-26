@@ -123,7 +123,7 @@ fun SettingsScreen(
         // 搜索引擎（单选：Google / Bing / DuckDuckGo / 百度）
         SettingsRow(
             label = stringResource(R.string.settings_search_engine),
-            value = settings.optString("searchEngine", "Google"),
+            value = settings.optString("searchEngine", "Bing"),
             onClick = { searchDialog = true },
         )
         HorizontalDivider(
@@ -253,7 +253,7 @@ fun SettingsScreen(
                     "DuckDuckGo" to "DuckDuckGo",
                     "Baidu" to stringResource(R.string.settings_engine_baidu),
                 ),
-                selected = settings.optString("searchEngine", "Google"),
+                selected = settings.optString("searchEngine", "Bing"),
                 onSelect = { value ->
                     searchDialog = false
                     apply("searchEngine", value)

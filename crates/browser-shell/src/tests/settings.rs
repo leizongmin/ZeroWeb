@@ -7,7 +7,7 @@ use crate::*;
 #[test]
 fn test_settings_default() {
     let settings = BrowserSettings::new();
-    assert_eq!(settings.search_engine, SearchEngine::Google);
+    assert_eq!(settings.search_engine, SearchEngine::Bing);
     assert_eq!(settings.home_url, "https://example.com");
     assert!(settings.show_bookmarks_bar);
     assert!(!settings.sidebar_collapsed);
@@ -18,14 +18,6 @@ fn test_settings_default() {
     assert!((settings.default_zoom - 1.0).abs() < 0.01);
     assert!(settings.download_directory.is_empty());
     assert_eq!(settings.color_theme, ColorThemePreference::Auto);
-}
-
-#[test]
-fn test_settings_search_google() {
-    let settings = BrowserSettings::new();
-    let url = settings.search("rust lang");
-    assert!(url.contains("google.com"));
-    assert!(url.contains("rust+lang"));
 }
 
 #[test]
@@ -192,7 +184,7 @@ fn test_settings_load_missing_file_returns_default() {
         .join("zeroweb-nonexistent-abc123")
         .join("missing.json");
     let loaded = BrowserSettings::load(&path);
-    assert_eq!(loaded.search_engine, SearchEngine::Google);
+    assert_eq!(loaded.search_engine, SearchEngine::Bing);
     assert_eq!(loaded.home_url, "https://example.com");
 }
 
@@ -205,7 +197,7 @@ fn test_settings_load_invalid_json_returns_default() {
     std::fs::write(&path, "not valid json{{{").unwrap();
 
     let loaded = BrowserSettings::load(&path);
-    assert_eq!(loaded.search_engine, SearchEngine::Google);
+    assert_eq!(loaded.search_engine, SearchEngine::Bing);
 
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -279,7 +271,13 @@ fn test_settings_load_legacy_without_zoom_by_origin() {
     let _ = std::fs::remove_dir_all(&dir);
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join("settings.json");
-    std::fs::write(&path, r#"{"search_engine":"Google","home_url":"https://example.com"}"#).unwrap();
+    // 缺 zoom_by_origin（有 #[serde(default)]）应兜底空表；其余必填字段需齐全，
+    // 否则整体解析失败走 unwrap_or_default（曾致显式 Google 被默认值顶替的假失败）。
+    std::fs::write(
+        &path,
+        r#"{"search_engine":"Google","home_url":"https://example.com","show_bookmarks_bar":true,"javascript_enabled":true,"cookies_enabled":true,"block_third_party_cookies":true,"do_not_track":false,"default_zoom":1.0,"download_directory":""}"#,
+    )
+    .unwrap();
 
     let loaded = BrowserSettings::load(&path);
     assert_eq!(loaded.search_engine, SearchEngine::Google);

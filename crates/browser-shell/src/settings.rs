@@ -161,7 +161,8 @@ pub struct BrowserSettings {
 impl Default for BrowserSettings {
     fn default() -> Self {
         Self {
-            search_engine: SearchEngine::Google,
+            // 默认 Bing：国内可直连（Google 不可达），2026-12-26 用户指定。
+            search_engine: SearchEngine::Bing,
             home_url: "https://example.com".to_string(),
             show_bookmarks_bar: true,
             sidebar_collapsed: false,
