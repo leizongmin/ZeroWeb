@@ -105,3 +105,9 @@ uni_pc 尾伪类细分（393KB 真 CSS，60 条 univ_hinted 条目）：**:nth-o
 **增量级联覆盖率评估（立项替代方案）**：增量级联架构**已存在**（chained ensure 路径：ens_cascade_inc ~40-50ms/次 vs 全量 70-130ms/次）——当前覆盖率 = inc 5-8 次 / 工作 ensure 22 次中全量 9-10 次。**剩余全量回退位点普查**（rposition 修复后）：`sync_none_1_q` ×3 = 槽推进与下一批 drain 发布之间的时序窗（行为正确性所需，**判定：基本不可约**——除非 eager drain 行为变更）；`sync_none_3_ret` ×1 = 链未达当前快照；`sync_none_6_q`/`8_q` 各 ×1 = `_hv_apply_drain_slice` 应用失败（**根因未查——下一个有界靶面**）。预估：6_q/8_q/3_ret 修复后 3-5 次全量转增量 ≈ **+150-350ms/窗**。
 
 **下一有界靶面**：`_hv_apply_drain_slice` 返回 None 的失败原因（6_q/8_q 两位点）——在位点加原因计数即可定位（返回 None 的分支枚举）。univ_hinted 剩余候选为 nth-of-type 结构本体（普查已定谳预筛 ROI 低），不再投入。
+
+## apply_collect_none 根因定谳（2026-12-26 深夜，归因链闭合）
+
+env 组合实测（4299/1867 窗）：`apply_collect_none` ×1 与 `collect_none_selmiss` ×1 同窗 1:1 对应——**apply 失败原因 = selmiss（记录切片 mutation 的选择器在视图 doc 解析 miss）**，编号显式分支（collect_none_1..19）零触发、style/meta 零触发。与查询路径 findmiss 同族（身份漂移），但**修复路径不同**：查询侧身份传递（88%）作用于查询选择器；记录切片的 mutation 目标选择器派生自旧 doc 结构，replay 结构变异后身份链漂移——修复需 **mutation 目标级身份映射**（replay 前后 NodeId 对应表），属架构深水区（≈70-130ms/窗的全量回退保留，语义正确）。
+
+**归因链闭合判定**：drain_sync_fail 7 次/窗的构成为 1_q 时序窗×3（不可约）+ 5_ret epoch 残留×1（start_v 契约靶面，跨 crate）+ 3_ret×1 + apply selmiss×1（身份漂移深水区）+ 8_q×1。**全部位点已归因且语义正确**（全量回退 = 行为正确的兜底，非 bug）。增量级联覆盖率提升的剩余空间 = start_v 契约 + mutation 身份映射两项架构工程，候选压缩战役（刀 5-9b）在该面的可达成削减已全部落地。
