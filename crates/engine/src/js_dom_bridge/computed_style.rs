@@ -175,10 +175,6 @@ pub(super) fn compute_styles_for_doc_full(
         h ^ (sheets.len() as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15)
     };
     sys.uh_note_css_epoch(uh_fp);
-    // 刀 L1-measure：当前全量级联的 css epoch 指纹发布（布局侧 measure 内容缓存的
-    // css 分量键——css 文本变更 ⇒ epoch 变更 ⇒ 缓存键失效，字体等级联产物变更无
-    // 损覆盖）。
-    zero_style_system::LAST_CASCADE_CSS_EPOCH.store(uh_fp, std::sync::atomic::Ordering::Relaxed);
     // s168（html-semantics M2）：shadow 作用域在场 → per-scope 全量级联（CSS
     // Scoping：shadow 表只作用本树）。k131：scopes 全集 = 外链条目 + 文档 shadow
     // 树内联 `<style>`（[`collect_all_shadow_scopes`]）——此前只接外链条目，
