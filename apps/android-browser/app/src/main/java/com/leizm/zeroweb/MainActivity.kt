@@ -76,6 +76,28 @@ class MainActivity : ComponentActivity() {
     private var pendingRestoreUrl: String? = null
     /** 恢复尝试节流：单标签连续 3 次未成功即停，防止 renderer 反复死亡引发循环重绑。 */
     private var restoreAttempts = 0
+    /** 恢复挂起的自动重试（Chrome 切回即自动重载语义）：3s 间隔、上限 5 次，
+     *  超限停止并保留横幅由用户手动触发。用户主动导航/attach 成功时归零。 */
+    private var restoreAutoRetries = 0
+    private val restoreRetryHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val restoreRetryRunnable = Runnable {
+        if (pendingRestoreUrl != null && restoreAutoRetries < 5) {
+            restoreAutoRetries += 1
+            android.util.Log.i("ZeroWebRole", "auto retry renderer restore #$restoreAutoRetries")
+            restoreAttempts = 0
+            restoreActiveTabRenderer()
+        }
+    }
+
+    private fun scheduleRestoreRetry() {
+        restoreRetryHandler.removeCallbacks(restoreRetryRunnable)
+        restoreRetryHandler.postDelayed(restoreRetryRunnable, 3000)
+    }
+
+    private fun cancelRestoreRetry() {
+        restoreRetryHandler.removeCallbacks(restoreRetryRunnable)
+        restoreAutoRetries = 0
+    }
     /** 正在绑定中的 renderer 槽号（onServiceConnected 到达前防重复触发 rebind）。 */
     private var pendingRendererBindSlot: Int? = null
 
@@ -267,6 +289,7 @@ class MainActivity : ComponentActivity() {
         if (NativeBridge.nativeNavigate(url)) {
             pageLoading = true
             restoreAttempts = 0
+            cancelRestoreRetry()
             pendingRestoreUrl = null
             refreshBrowserSnapshot()
             syncPageScrollY()
@@ -282,6 +305,7 @@ class MainActivity : ComponentActivity() {
                 pendingRestoreUrl = url
                 rebindRenderer(slot)
                 browserError = getString(R.string.error_renderer_restoring)
+                scheduleRestoreRetry()
             } else {
                 browserError = getString(R.string.error_invalid_url)
             }
@@ -301,6 +325,7 @@ class MainActivity : ComponentActivity() {
             // 恢复装载挂起到 attachRendererIfReady 补做；否则地址栏已显示恢复 URL
             // 而页面不装载（2026-12-26 恢复同步修复）。
             pendingRestoreUrl = url
+            scheduleRestoreRetry()
             return
         }
         val slot = snapshot.activeRendererSlot
@@ -327,6 +352,7 @@ class MainActivity : ComponentActivity() {
             } else {
                 rebindRenderer(newSlot)
             }
+            scheduleRestoreRetry()
         }
     }
 
@@ -578,6 +604,8 @@ class MainActivity : ComponentActivity() {
             return
         }
         rendererSocket = null
+        // 恢复装载成功即清恢复横幅与挂起的自动重试（横幅此前无人清除会常驻）
+        cancelRestoreRetry()
         // 断连/换槽恢复链：attach 完成即补装载被挂起的 URL（shell 侧已记账，走
         // 恢复装载口不推重复条目；如为空则刷新预览）。恢复完成即清"渲染进程恢复中"
         // 横幅——此前 browserError 一旦设置无人清除，横幅常驻（2026-12-26 真机实报）。
