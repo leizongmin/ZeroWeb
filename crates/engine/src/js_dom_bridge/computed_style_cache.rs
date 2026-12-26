@@ -4168,7 +4168,7 @@ fn sync_handle_view_drain(
                 if std::env::var("ZW_INNERTEXT_STAGE_MS").is_ok() {
                     let nh = records[j].new_html.as_ref();
                     let no = records[j + 1].old_html.as_ref();
-                    eprintln!(
+                    let line = format!(
                         "[sync2ret] j={} lens {} vs {} (diff {}) | j.new_head={:?} | j1.old_head={:?} | j.new_tail={:?}",
                         j,
                         nh.len(),
@@ -4178,6 +4178,14 @@ fn sync_handle_view_drain(
                         &no.chars().take(48).collect::<String>(),
                         &nh.chars().rev().take(48).collect::<String>(),
                     );
+                    eprintln!("{line}");
+                    // STAGE FILE 直写（stderr 透传易失，文件捕获确定）
+                    if let Ok(path) = std::env::var("ZW_INNERTEXT_STAGE_FILE")
+                        && let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path)
+                    {
+                        use std::io::Write;
+                        let _ = writeln!(f, "{line}");
+                    }
                 }
                 return None;
             }
