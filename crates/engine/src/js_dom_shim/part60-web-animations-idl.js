@@ -682,8 +682,13 @@
       var coords = geom.animRange({ _timeline: tl, _zwRangeStart: ps, _zwRangeEnd: pe });
       var lo = Math.min(coords.start, coords.end);
       var hi = Math.max(coords.start, coords.end);
-      // 激活区间闭区间判定：滚动时间线初始 0% 位于 normal 范围 [0,100] 时应立即触发。
-      return cur >= lo - 1e-9 && cur <= hi + 1e-9;
+      // normal 范围（默认 [0,100]）起点 inclusive；显式范围保持起点开区间语义。
+      var _trigStartTok = String((range && range.activationRangeStart) || 'normal').trim();
+      var _trigEndTok = String((range && range.activationRangeEnd) || 'normal').trim();
+      var _trigSpec = String((range && (range._zwCssSourceSpec || (range.zwSourceEl && range._zwCssSourceSpec))) || '');
+      var _trigFullNormal = (_trigStartTok === 'normal' && _trigEndTok === 'normal' && /^--/.test(_trigSpec));
+      if (_trigFullNormal) return cur >= lo - 1e-9 && cur <= hi + 1e-9;
+      return cur > lo && cur <= hi;
     } catch (_eTtrR) { return false; }
   }
   function _zwCssTrigForceStyleRead(el) {
@@ -704,7 +709,7 @@
     else if (typeof Promise === 'function') Promise.resolve().then(run);
     else run();
   }
-  function _zwCssTrigSyncEnginePlay(el, wantPaused) {
+  function _zwCssTrigSyncEnginePlay(el, wantPaused, resetEntries) {
     if (!el) return;
     try {
       var st = el.style;
@@ -733,6 +738,9 @@
       el.__zwTrigInlinePs = { owned: true, value: 'paused', prev: prev };
       if (st.setProperty) st.setProperty('animation-play-state', 'paused');
       else st.animationPlayState = 'paused';
+      if (resetEntries && typeof globalThis.__zw_css_anim_reset === 'function') {
+        try { globalThis.__zw_css_anim_reset(); } catch (_eTrigAnimReset) {}
+      }
       _zwCssTrigForceStyleRead(el);
     } catch (_eTrigSyncEng) {}
   }
@@ -749,6 +757,25 @@
         if (ai >= 0) trigger._zwTlAnims.splice(ai, 1);
         continue;
       }
+      try {
+        var trEl = e.animation && e.animation.__zwTrigEl;
+        var curPs = '';
+        if (trEl && trEl.style) curPs = String(trEl.style.getPropertyValue('animation-play-state') || '').trim();
+        var metaPs = trEl ? trEl.__zwTrigInlinePs : null;
+        var trigOwnedPause = !!(metaPs && metaPs.owned && curPs === metaPs.value);
+        var extPaused = (curPs === 'paused' && !trigOwnedPause);
+        if (extPaused) {
+          if (!e.zwExtPaused && e.animation.playState !== 'paused' && e.animation.playState !== 'finished') {
+            e.zwExtPaused = true;
+            try { e.animation.pause(); } catch (_eExtPause) {}
+          }
+        } else if (e.zwExtPaused) {
+          e.zwExtPaused = false;
+          if (curPs !== 'paused' && e.animation.playState === 'paused') {
+            try { e.animation.play(); } catch (_eExtResume) {}
+          }
+        }
+      } catch (_eExtSync) {}
       var tripped = _ttrRangeTripped(e.range);
       if (tripped !== e.tripped) {
         e.tripped = tripped;
@@ -781,7 +808,7 @@
         } catch (_eTtrP) {}
       }
       try {
-        var _trigDone = e.animation.playState === 'finished';
+        var _trigDone = !e.zwExtPaused && e.animation.playState === 'finished';
         if (!_trigDone) {
           var _trigCt = Number(e.animation.currentTime);
           var _trigEff = e.animation.effect;
@@ -789,7 +816,7 @@
           var _trigEnd = _trigCtTiming ? Number(_trigCtTiming.endTime) : NaN;
           if (isFinite(_trigCt) && isFinite(_trigEnd) && _trigEnd > 0 && _trigCt >= _trigEnd - 0.01) _trigDone = true;
         }
-        if (!e.zwFinishSettled && _trigDone) {
+        if (!e.zwExtPaused && !e.zwFinishSettled && _trigDone) {
           e.zwFinishSettled = true;
           e.animation.finish();
         }
@@ -1226,6 +1253,7 @@
           }
         } catch (_eCssNoSource) {}
       }
+      _zwCssTrigSyncEnginePlay(target, true, true);
       _zwCssTrigWatch(target, name, animations);
       return;
     }
@@ -1256,7 +1284,7 @@
           }
         } catch (_eCssUnres) {}
       }
-      _zwCssTrigSyncEnginePlay(target, true);
+      _zwCssTrigSyncEnginePlay(target, true, true);
       _zwCssTrigWatch(target, name, animations);
       return;
     }
@@ -1267,7 +1295,8 @@
     var nowTripped = _ttrRangeTripped({
       timeline: tl,
       activationRangeStart: actStart,
-      activationRangeEnd: actEnd
+      activationRangeEnd: actEnd,
+      _zwCssSourceSpec: srcSpec
     });
     _zwCssTrigDeactivate(target);
     var newTriggers = [];
@@ -1306,7 +1335,8 @@
         }
         try {
           var psNow = anim.playState;
-          _zwCssTrigSyncEnginePlay(target, psNow === 'paused' || psNow === 'idle');
+          var wasPausedNow = (psNow === 'paused' || psNow === 'idle');
+          _zwCssTrigSyncEnginePlay(target, wasPausedNow, wasPausedNow);
         } catch (_eCssSyncAfter) {}
         newTriggers.push(trig);
       } catch (_eCssAttach) {}
@@ -1328,6 +1358,34 @@
     try { _zwCssTrigAttach(target, animations); } catch (_eCssTrigApply) {}
     return animations;
   }
+  function _zwCssTrigInitialScan() {
+    try {
+      var doc = globalThis.document;
+      if (!doc) return;
+      var all = _zwCssTrigAllElements(doc);
+      for (var i = 0; i < all.length; i++) {
+        var el = all[i];
+        if (!el) continue;
+        var at = '';
+        try { at = _zwCssTrigStyle(el, 'animation-trigger'); } catch (_eTrigScanStyle) { at = ''; }
+        if (!at || at === 'none') continue;
+        if (_zwCssTrigElInit && _zwCssTrigElInit.has(el)) continue;
+        try { if (typeof el.getAnimations === 'function') el.getAnimations(); } catch (_eTrigScanGa) {}
+      }
+    } catch (_eTrigScanAll) {}
+  }
+  try {
+    if (typeof globalThis.addEventListener === 'function') {
+      globalThis.addEventListener('DOMContentLoaded', _zwCssTrigInitialScan);
+      globalThis.addEventListener('load', _zwCssTrigInitialScan);
+    }
+    if (globalThis.document && globalThis.document.readyState === 'complete') _zwCssTrigInitialScan();
+    if (typeof queueMicrotask === 'function') queueMicrotask(_zwCssTrigInitialScan);
+    else if (typeof Promise === 'function') Promise.resolve().then(_zwCssTrigInitialScan);
+    if (typeof globalThis.setTimeout === 'function') {
+      try { globalThis.setTimeout(_zwCssTrigInitialScan, 0); } catch (_eTrigScanTo) {}
+    }
+  } catch (_eTrigScanInit) {}
   // 借页面 rAF 帧边界驱动触发器对动态样式/源的响应（不额外消耗 rAF 预算）。
   (function () {
     var origRaf = globalThis.requestAnimationFrame;
