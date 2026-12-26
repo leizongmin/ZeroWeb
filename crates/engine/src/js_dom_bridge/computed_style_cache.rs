@@ -4195,11 +4195,13 @@ fn _hv_apply_drain_slice(
     // 选择器 miss（视图 doc 无该身份）vs finalize 的收口失败
     let Some(plan) = collect_handle_view_changes(doc, slice, nodes, sheets, Some(base_html)) else {
         crate::rect_bridge::rect_timing::count("ens_full/apply_collect_none");
-        // 刀 9c 深挖：dump 失败批次的 selector 型 mutation（身份漂移模式分析；
-        // 冷路径仅失败时执行，ZW_INNERTEXT_STAGE_MS 门控 + stderr 透传可见）
+        // 刀 9c 深挖：dump 失败批次的 mutation 变体指纹（身份漂移模式分析；
+        // 冷路径仅失败时执行，ZW_INNERTEXT_STAGE_MS 门控 + stderr 透传可见）。
+        // 刀 9i：全变体覆盖——selector 型记 selector，其余记截断 Debug（r1855 二分
+        // 遗留的 selmiss_droppable=false 期失效批次须可归因到具体 selector/变体）。
         if std::env::var("ZW_INNERTEXT_STAGE_MS").is_ok() {
             for m in slice {
-                let selector = match m {
+                let tag = match m {
                     DomMutation::SetAttr { selector, .. }
                     | DomMutation::RemoveAttr { selector, .. }
                     | DomMutation::SetStyle { selector, .. }
@@ -4209,17 +4211,30 @@ fn _hv_apply_drain_slice(
                         parent_selector: selector,
                         ..
                     }
-                    | DomMutation::InsertAdjacentText { selector, .. } => Some(selector),
-                    _ => None,
-                };
-                if let Some(sel) = selector {
-                    eprintln!("[apply-selmiss] {sel}");
-                    if let Ok(path) = std::env::var("ZW_INNERTEXT_STAGE_FILE")
-                        && let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path)
-                    {
-                        use std::io::Write;
-                        let _ = writeln!(f, "[apply-selmiss] {sel}");
+                    | DomMutation::InsertAdjacentText { selector, .. }
+                    | DomMutation::RemoveChildAt {
+                        parent_selector: selector,
+                        ..
+                    } => format!("sel {selector}"),
+                    DomMutation::SetAttrOnHandle { handle, .. }
+                    | DomMutation::RemoveAttrOnHandle { handle, .. }
+                    | DomMutation::SetTextOnHandle { handle, .. }
+                    | DomMutation::SetStyleOnHandle { handle, .. }
+                    | DomMutation::RemoveStyleOnHandle { handle, .. } => format!("handle {handle}"),
+                    DomMutation::SetInnerHtml { selector, html, .. } => {
+                        format!("sel {selector} innerhtml_len={}", html.len())
                     }
+                    _ => {
+                        let dbg = format!("{m:?}");
+                        dbg.chars().take(72).collect()
+                    }
+                };
+                eprintln!("[apply-selmiss] {tag}");
+                if let Ok(path) = std::env::var("ZW_INNERTEXT_STAGE_FILE")
+                    && let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path)
+                {
+                    use std::io::Write;
+                    let _ = writeln!(f, "[apply-selmiss] {tag}");
                 }
             }
         }
