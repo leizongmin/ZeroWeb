@@ -63,23 +63,33 @@ shards:
     # 7200（r3–r5 derived_bits_length 楔死，6a10ddaf8）随 deriveBits
     # [EnforceRange] 根因修复回落 3600：r6 全语料本地实证 238s（2026-11-10）。
     time_limit: 3600
-  - name: html-sem
-    suites: "html-semantics web-components"
-    # 2026-12-08 批三十五：九根冻结缺口解冻语料入列（fetch 步只拉本清单、runner
-    # 直跑不经过 Makefile 套件依赖——批十五同款纪律；67 脚本摘标记深挖缺啥补啥）。
-    # 2026-12-17 批三十六：post-pin 语料波（69 脚本，weekly aligned rev c154e12b61）
-    # 入列——k419 semantics 355 文件波的 CI 复现通道（此前经临时脚本落盘无 goal
-    # 通道，fresh checkout 零入账）＋ browsers/webappapis/editing/infra claimed 缺口。
-    # 2026-12-22 批三十九：post-pin 语料波第二波（72 脚本 @378208ebc4）入列——
-    # semantics 九根递归域 96 缺文件（interestfor/popovers/permission-element/
-    # menu-tentative 等），Makefile fetch-wpt-html-semantics 依赖链同刀追加。
-    # 2026-12-23 批四十一（刀k526）：补 fetch-wpt-html-helper-refresh（74 脚本
-    # @378208ebc4）——the-template-element 两页绝对引用 /html/dom/reflection.js，
-    # web-components 套件消费该 helper（A/B +39×2 全绿）。
-    fetch: "fetch-wpt-html-semantics fetch-wpt-web-components fetch-wpt-html-semantics-thaw fetch-wpt-html-postpin fetch-wpt-html-postpin2 fetch-wpt-html-helper-refresh"
+  # 2026-12-26：原 html-sem 合并 html-semantics 九域 + web-components 连续在 CI 撞
+  # 6GB 单进程内存上限（6298800 KB > 6291456 KB，run 51887485468 / 51908846438 /
+  # 51932995846 全挂，丢失 ~13k 通过子测试）。按子域拆为 html-sem-a（forms +
+  # embedded-content）、html-sem-b（其余 7 域）与独立 web-components 三片，单进程
+  # RSS 减半。
+  - name: html-sem-a
+    suites: "html-semantics"
+    fetch: "fetch-wpt-html-semantics fetch-wpt-html-semantics-thaw fetch-wpt-html-postpin fetch-wpt-html-postpin2 fetch-wpt-html-helper-refresh"
     fetch_scripts: ""
+    filter: "html/semantics/forms|html/semantics/embedded-content"
+    result_tag: hsa
     script_timeout: 300000
     time_limit: 10800
+  - name: html-sem-b
+    suites: "html-semantics"
+    fetch: "fetch-wpt-html-semantics fetch-wpt-html-semantics-thaw fetch-wpt-html-postpin fetch-wpt-html-postpin2 fetch-wpt-html-helper-refresh"
+    fetch_scripts: ""
+    filter: "html/semantics/document-metadata|html/semantics/grouping-content|html/semantics/text-level-semantics|html/semantics/tabular-data|html/semantics/interactive-elements|html/semantics/scripting-1|html/semantics/links"
+    result_tag: hsb
+    script_timeout: 300000
+    time_limit: 10800
+  - name: web-components
+    suites: "web-components"
+    fetch: "fetch-wpt-web-components fetch-wpt-html-helper-refresh"
+    fetch_scripts: ""
+    script_timeout: 300000
+    time_limit: 7200
   # 2026-11-11 wptfyi-editing DC-2 扩面：selection 移出 ui-edit 独立成片——
   # 旧 fetch-selection-subset.sh 显式清单 ~60 案只入账 31/231 覆盖文件（11-10
   # 快照 2,821 过）；fetch-wpt-selection 已切 23 号 lib.sh deep 拉取（~184 案 +
@@ -628,21 +638,42 @@ shards:
     script_timeout: 600000
     case_timeout: 3600
     time_limit: 10800
-  - name: editing-run-8
+  # 2026-12-26：editing-run-8 连续撞 6GB 单进程内存上限（6314480 KB > 6291456 KB，
+  # run 51887485468 / 51908846438 / 51932995846 全挂），editing-run-9 同为 4 大文件
+  # 重片。均拆分为两片，压低单进程 RSS 峰值。
+  - name: editing-run-8a
     suites: "editing-run"
     fetch: "fetch-wpt-editing"
     fetch_scripts: ""
-    filter: "editing/run/bold.html|editing/run/inserttext.html|editing/run/outdent.html"
-    result_tag: er8
+    filter: "editing/run/bold.html|editing/run/outdent.html"
+    result_tag: er8a
     script_timeout: 600000
     case_timeout: 3600
     time_limit: 10800
-  - name: editing-run-9
+  - name: editing-run-8b
     suites: "editing-run"
     fetch: "fetch-wpt-editing"
     fetch_scripts: ""
-    filter: "editing/run/justifyleft.html|editing/run/strikethrough.html|editing/run/underline.html|editing/run/italic.html"
-    result_tag: er9
+    filter: "editing/run/inserttext.html"
+    result_tag: er8b
+    script_timeout: 600000
+    case_timeout: 3600
+    time_limit: 10800
+  - name: editing-run-9a
+    suites: "editing-run"
+    fetch: "fetch-wpt-editing"
+    fetch_scripts: ""
+    filter: "editing/run/justifyleft.html|editing/run/strikethrough.html"
+    result_tag: er9a
+    script_timeout: 600000
+    case_timeout: 3600
+    time_limit: 10800
+  - name: editing-run-9b
+    suites: "editing-run"
+    fetch: "fetch-wpt-editing"
+    fetch_scripts: ""
+    filter: "editing/run/underline.html|editing/run/italic.html"
+    result_tag: er9b
     script_timeout: 600000
     case_timeout: 3600
     time_limit: 10800

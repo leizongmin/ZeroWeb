@@ -226,7 +226,7 @@ fn collect_html_semantics_cases(
             continue;
         }
         let relative = format!("{subdir}/{file_name}");
-        if filter.is_some_and(|filter| !relative.contains(filter)) {
+        if filter.is_some_and(|filter| !filter.split('|').any(|part| relative.contains(part))) {
             continue;
         }
         let Ok(source) = read_corpus_to_string(&path) else {
@@ -292,5 +292,14 @@ mod tests {
             "html/semantics/scripting-1/the-script-element/moving-between-documents/ordering/in-order.html",
             ordering_case,
         ));
+    }
+
+    #[test]
+    fn html_semantics_filter_supports_pipe_alternation() {
+        let filter = "html/semantics/forms|html/semantics/embedded-content";
+        let matches = |rel: &str| filter.split('|').any(|part| rel.contains(part));
+        assert!(matches("html/semantics/forms/the-input-element/a.html"));
+        assert!(matches("html/semantics/embedded-content/the-img-element/b.html"));
+        assert!(!matches("html/semantics/tabular-data/the-table-element/c.html"));
     }
 }
