@@ -34164,8 +34164,19 @@
           if (_rpToks47[0] && _rpToks47[0].toLowerCase() !== 'report-uri') continue;
           var _rpUrl47 = _rpToks47[1] || '';
           if (_rpUrl47 && !/^[a-z][a-z0-9+.-]*:/i.test(_rpUrl47)) {
-            // 相对形：documentURI 末段前基 join（语料恒绝对形；兜底臂）。
-            _rpUrl47 = String(_rpDoc47).replace(/[^/]*$/, '') + _rpUrl47;
+            // 刀cspreport②（wptfyi-network）：相对形按 protected resource URL（文档
+            // URL）WHATWG URL 解析（CSP3 §report-uri 检查报告端点解析）——旧目录基
+            // 简易 join 对绝对路径形 `/reporting/...` 产页目录错路径，PUT 不落
+            // stash → retrieve 恒 No report data found（object-src/generic 等相对
+            // 形报告页判据链根因）。`<base>` 不参与（base-uri/report-uri-does-not-
+            // respect 判据点：页 `<base href>` 下 report-uri 仍须对文档 URL 解析）。
+            // blob:/data: 等 cannot-be-a-base 文档 URL 抛错 → 无投递（旧形同
+            // noop 零漂移）。
+            try {
+              _rpUrl47 = new URL(_rpUrl47, _rpDoc47).href;
+            } catch (_eRp47u) {
+              _rpUrl47 = '';
+            }
           }
           if (_rpUrl47 && _rpUrl47.indexOf('http') === 0) {
             var _rpBody47 = JSON.stringify({ 'csp-report': {

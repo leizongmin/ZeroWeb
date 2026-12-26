@@ -4405,7 +4405,17 @@ fn inject_csp_sidecar_meta_gen_http_rp(root: &Path, page_relative: &str, source:
         // = true;` 无 nonce，enforce 靠 hash 放行执行、RO 靠 nonce 无 hash 上报；
         // external-hash 页：外链脚本经 enforce integrity 放行执行、RO 派 report。
         || page_relative == "content-security-policy/script-src/script-src-report-only-policy-works-with-hash-policy.html"
-        || page_relative == "content-security-policy/script-src/script-src-report-only-policy-works-with-external-hash-policy.html")
+        || page_relative == "content-security-policy/script-src/script-src-report-only-policy-works-with-external-hash-policy.html"
+        // 刀cspreport②（wptfyi-network report-uri POST 通道）：base-uri 判据页开闸
+        // ——sidecar CSP `img-src 'none'` 转注入前从未到达引擎（收窄面缺 base-uri/，
+        // probe 复刻页 IMGLOAD 定谳），img 恒加载 → t1 onerror / t2 SPV listener /
+        // reportTest 三面全空转（t1 unreached 形 handler 只创建未调用，img 加载后
+        // 恒 pending 非 Fail）。开闸后静态 img 门阻断 → error 事件＋SPV（img-src）
+        // 派发；report-uri 绝对路径形对文档 URL 解析落 report.py 端点（part06
+        // 刀cspreport② 同刀）。`<base href>` 不影响 img src（全绝对 URL）与
+        // report-uri（不受 base 影响＝本页判据点）；sidecar CSP reportID 与
+        // Set-Cookie 值全链同 `{{$id}}` 字面（cookie bootstrap 归一）。
+        || page_relative == "content-security-policy/base-uri/report-uri-does-not-respect-base-uri.sub.html")
     {
         return source.to_string();
     }
