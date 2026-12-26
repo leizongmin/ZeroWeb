@@ -1730,6 +1730,7 @@ pub(super) fn computed_style_by_handle(
     // 链式增量仅克隆新增尾段，避免每次 handle gCS 都复制整条 pending 队列
     //（bilibili 装载期队列上千条，重复全量 clone 单次 20–150ms）。
     let _t_gcs_total = crate::rect_bridge::rect_timing::RTimer::start("gcs_total");
+    let _t_gcs_ensure = crate::rect_bridge::rect_timing::RTimer::start("gcs_ensure");
     ensure_handle_view_slot_from(html, drain_gen, style_version, view_gen, applied, &mut pending_from);
     // 三 consult + echo 门预判 + 静态串化 fallback 全在 borrow 内算定——G1b：
     // echo 本体（[`used_size_for_handle`]→[`pending_view_handle_rect`]）须在
@@ -1742,6 +1743,7 @@ pub(super) fn computed_style_by_handle(
         let Some((.., doc, nodes, styles, _, _)) = binding.as_ref() else {
             return (None, None, String::new());
         };
+        let _t_gcs_lookup = crate::rect_bridge::rect_timing::RTimer::start("gcs_lookup");
         let nid = {
             // k135：shadow 地址解析最优先——shim innerHTML 物化子元素（t8r
             // detached 双子）的 handle 在视图 nodes 表命中的是双子自身（假源，
@@ -1780,6 +1782,7 @@ pub(super) fn computed_style_by_handle(
                 }
             }
         };
+        drop(_t_gcs_lookup);
         match styles.get(&nid) {
             Some(s) => {
                 // k134（CSSOM-1 第二参透传）：伪元素读形直接投影——伪样式不参与
