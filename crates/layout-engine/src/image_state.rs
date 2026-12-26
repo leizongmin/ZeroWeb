@@ -32,7 +32,12 @@ pub fn set_broken_image_src_hashes(hashes: Arc<HashSet<u64>>) {
 
 /// 取当前失败集（无宿主发布过 → 空集，消费臂按未知回落＝替换语义旧行为）。
 pub(crate) fn broken_image_src_hashes() -> Arc<HashSet<u64>> {
-    BROKEN_IMAGE_SRC_HASHES.with(|cell| cell.borrow().as_ref().cloned().unwrap_or_else(|| Arc::new(HashSet::new())))
+    BROKEN_IMAGE_SRC_HASHES.with(|cell| {
+        cell.borrow()
+            .as_ref()
+            .cloned()
+            .unwrap_or_else(|| Arc::new(HashSet::new()))
+    })
 }
 
 /// 图像 src 槽键：markup 原始串（trim 后）的 djb2 哈希。

@@ -4,9 +4,9 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
-use jni::objects::{JClass, JString};
-use jni::sys::{jboolean, jstring, JNI_FALSE, JNI_TRUE};
 use jni::JNIEnv;
+use jni::objects::{JClass, JString};
+use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jstring};
 use serde_json::{Value, json};
 use zero_browser_shell::{BrowserShell, History, ProfilePaths, SearchEngine, TabId};
 
@@ -838,8 +838,7 @@ pub(crate) fn settings_json() -> Result<String, String> {
 #[cfg(target_os = "android")]
 pub(crate) fn apply_settings_json(json: &str) -> Result<(), String> {
     use zero_browser_shell::BrowserSettings;
-    let value: Value =
-        serde_json::from_str(json).map_err(|e| format!("invalid settings json: {e}"))?;
+    let value: Value = serde_json::from_str(json).map_err(|e| format!("invalid settings json: {e}"))?;
     let mut guard = browser().lock().map_err(|_| "browser lock poisoned".to_string())?;
     let ab = guard.as_mut().ok_or("browser profile not loaded")?;
     ab.shell.apply_settings(|settings| {
@@ -854,10 +853,8 @@ pub(crate) fn apply_settings_json(json: &str) -> Result<(), String> {
             }
         }
         if let Some(zoom) = value.get("pageZoom").and_then(Value::as_f64) {
-            settings.default_zoom = (zoom as f32).clamp(
-                BrowserSettings::DEFAULT_ZOOM_MIN,
-                BrowserSettings::DEFAULT_ZOOM_MAX,
-            );
+            settings.default_zoom =
+                (zoom as f32).clamp(BrowserSettings::DEFAULT_ZOOM_MIN, BrowserSettings::DEFAULT_ZOOM_MAX);
         }
         if let Some(js) = value.get("javascriptEnabled").and_then(Value::as_bool) {
             settings.javascript_enabled = js;
