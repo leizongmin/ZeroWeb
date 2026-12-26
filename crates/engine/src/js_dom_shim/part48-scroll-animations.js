@@ -202,7 +202,11 @@
             if (bot > maxBottom) maxBottom = bot;
           }
         }
-        walk(c, depth + 1, hasPosAnc || (cpos !== 'static' && cpos !== ''));
+        // 内嵌滚动容器自身裁剪其内容（css-overflow-3 §3.1）：祖先滚动区只计其
+        // 边框盒，不把内层滚动溢出内容传播到外层 scrollWidth/scrollHeight。
+        if (!_isScrollContainer(c)) {
+          walk(c, depth + 1, hasPosAnc || (cpos !== 'static' && cpos !== ''));
+        }
       }
     }
     walk(el, 0, rootPos !== '' && rootPos !== 'static');

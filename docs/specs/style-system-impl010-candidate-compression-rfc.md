@@ -87,3 +87,14 @@ bilibili 装载窗每次全量级联 `compute_styles`（persisted StyleSystem）
 - match_ms 286ms/次 @ elems 1880（cut 7 前 308 @ 1873——刀 7/8 合计温和削减 ~10-15%）。
 
 **刀 9 设计输入**：univ_hinted 剩余形状 = 刀 8 充分型（`.a *` 系）之外的多 compound / prefix 多子类 / 尾非裸形态——hint 命中（祖先必要条件满足）后全匹配仍失败的**失败原因分布**未普查。下一步 = 以 `p_g2b_univ_hint_census` 扩展 univ_hinted 桶剩余条目的 sub_kind 分类（真 CSS 393KB 已存 `target/bili-main.css`），按形状频率定直判/预筛扩展面。管道面（BHITS 16 槽、直判 drain 通道、单选择器守卫）刀 7/8 已全部就位，新桶即插即用。
+
+## 环境事件记录（2026-12-26 晚）：env 诊断组合崩溃时序敏感
+
+ZW_INNERTEXT_STAGE_MS=1（诊断路径）+ bilibili 真页装载在当前 HEAD 稳定触发渲染进程静默死亡（IPC `failed to fill whole buffer`，无 panic 行——renderer stderr 未转发）：4/4 失败；无探针同代码 2/2 成功（5007/1883、4536/1867）。**控制实验**：还原至刀 8 态（不含刀 9）+ env 同样失败——与刀 9/8 代码无关。判读：诊断计时开销改变线程交错 → 当前 HEAD 潜在竞态显形（协作者 animation/text-box 批次嫌疑最大，其行为测试存在 2 项预存红）。**后续会话前置任务**：渲染进程 stderr 转发（诊断盲区）+ 竞态定位。刀 9 代码本身经 matcher 差分（398/2 基线）+ 全量 lib（4871/131）+ 无探针真页多窗验证健康。
+
+
+## 刀 9 pc 种别普查（2026-12-26）：univ_hinted 预筛空间收割完毕的判据
+
+uni_pc 尾伪类细分（393KB 真 CSS，60 条 univ_hinted 条目）：**:nth-of-type(N) 47 条（78%）**（b 偏移 5-35 各式 + 负 a 循环形）+ :first-child 1 条 + uni_attr 5 条 + uni_bare 8 条。nth-of-type 匹配需元素同 tag 位次计算（O(兄弟数)）——无廉价充分条件（位次计算成本抵消跳过收益），**预筛 ROI 判定为低，直判/预筛空间已收割完毕**。
+
+**战役结论**：impl010 候选压缩在 univ_hinted 面的可达削减已由刀 5（hint 提取 411/930）+ 刀 8（充分型直判）+ 刀 9（pc/attr 预筛分流）完成；剩余 3565 候选为 nth-of-type 结构评估本体 + 多 compound 全匹配本体——进一步削减需增量级联/增量布局架构工程（另立战役）。match 本体 131ms/次 × ~13 级联 ≈ 1.7s/窗的下一阶段 = 级联调度层（跨代 diff 增量级联）。

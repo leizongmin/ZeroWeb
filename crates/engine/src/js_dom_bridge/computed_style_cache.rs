@@ -4068,7 +4068,11 @@ fn sync_handle_view_drain(
 ) -> Option<(Vec<NodeId>, Vec<NodeId>)> {
     let chain: Vec<Arc<GcsDrainRecord>> = {
         let records = HANDLE_DRAIN_RECORDS.lock().ok()?;
-        let Some(start) = records.iter().position(|r| r.old_html.as_ref() == old_html) else {
+        // 刀 9b（t-g2b impl-010）：rposition 取**最新**匹配——快照串在页面 JS 循环
+        // DOM 状态时会跨 regrow epoch 重复，position 命中陈旧小批次（prev_v 跨
+        // epoch 不可比 → prev_v > len 恒败 = sync_none_5 主源）；最新匹配的后续
+        // 记录才是正确的续链起点。
+        let Some(start) = records.iter().rposition(|r| r.old_html.as_ref() == old_html) else {
             crate::rect_bridge::rect_timing::count("ens_full/sync_none_1_q");
             return None;
         };

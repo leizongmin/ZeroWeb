@@ -966,7 +966,10 @@ fn cut9_univ_hinted_shape_census() {
     let sheets = vec![sheet];
     let index = build_stylesheet_index(&sheets);
 
-    fn right_kind(right: &zero_css_parser::ast::CompoundSelector) -> &'static str {
+    fn right_kind(
+        right: &zero_css_parser::ast::CompoundSelector,
+        pc_names: &mut std::collections::HashMap<String, usize>,
+    ) -> &'static str {
         let pe = right
             .subclass_selectors
             .iter()
@@ -982,6 +985,11 @@ fn cut9_univ_hinted_shape_census() {
             .subclass_selectors
             .iter()
             .any(|s| matches!(s, SubclassSelector::PseudoClass(_)));
+        for sub in &right.subclass_selectors {
+            if let SubclassSelector::PseudoClass(pc) = sub {
+                *pc_names.entry(format!("{:?}", pc)).or_default() += 1;
+            }
+        }
         let universal_ty = match &right.type_selector {
             None => true,
             Some(TypeSelector::Universal) => true,
@@ -1026,6 +1034,7 @@ fn cut9_univ_hinted_shape_census() {
         rules: &[zero_css_parser::ast::Rule],
         idx: &crate::matcher::RuleListIndex,
         shape_acc: &mut std::collections::HashMap<(String, String), usize>,
+        pc_names: &mut std::collections::HashMap<String, usize>,
         part_acc: &mut std::collections::HashMap<usize, usize>,
         total: &mut usize,
     ) {
@@ -1042,7 +1051,7 @@ fn cut9_univ_hinted_shape_census() {
                 *total += 1;
                 *part_acc.entry(parts.len()).or_default() += 1;
                 if parts.len() >= 2 {
-                    let rk = right_kind(&parts[parts.len() - 1].0);
+                    let rk = right_kind(&parts[parts.len() - 1].0, pc_names);
                     let pk = prefix_kind(&parts[parts.len() - 2].0);
                     *shape_acc.entry((pk.to_string(), rk.to_string())).or_default() += 1;
                 }
@@ -1050,21 +1059,34 @@ fn cut9_univ_hinted_shape_census() {
         }
         for (ri, nb) in &idx.nested {
             if let Some(inner) = super::super::nested_block_inner_rules(&rules[*ri]) {
-                walk(inner, &nb.index, shape_acc, part_acc, total);
+                walk(inner, &nb.index, shape_acc, pc_names, part_acc, total);
             }
         }
     }
     let mut shape_acc2 = std::collections::HashMap::new();
     let mut part_acc2 = std::collections::HashMap::new();
+    let mut pc_names: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
     let mut total2 = 0usize;
     for (si, sheet_i) in index.sheets.iter().enumerate() {
-        walk(&sheets[si].rules, sheet_i, &mut shape_acc2, &mut part_acc2, &mut total2);
+        walk(
+            &sheets[si].rules,
+            sheet_i,
+            &mut shape_acc2,
+            &mut pc_names,
+            &mut part_acc2,
+            &mut total2,
+        );
     }
 
     eprintln!("[cut9] univ_hinted_total={} css_bytes={}", total2, css.len());
     let mut pv: Vec<_> = part_acc2.iter().collect();
     pv.sort();
     eprintln!("[cut9] part_counts={:?}", pv);
+    let mut pcv: Vec<_> = pc_names.iter().collect();
+    pcv.sort_by(|a, b| b.1.cmp(a.1));
+    for (name, cnt) in &pcv {
+        eprintln!("[cut9] pc {} x {}", name, cnt);
+    }
     let mut sv: Vec<_> = shape_acc2.iter().collect();
     sv.sort_by(|a, b| b.1.cmp(a.1));
     for ((pk, rk), cnt) in &sv {

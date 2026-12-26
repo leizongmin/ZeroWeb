@@ -1319,8 +1319,8 @@ impl StyleSystem {
                         .collect();
                     let _ = writeln!(
                         f,
-                        "[style-dfs-bhits] b_ids={} b_classes={} b_tagged={} b_hinted={} b_univ_hinted={} b_univ_attr={} b_universal={} b_other={}",
-                        bh[1], bh[2], bh[3], bh[4], bh[5], bh[6], bh[7], bh[0]
+                        "[style-dfs-bhits] b_ids={} b_classes={} b_tagged={} b_hinted={} b_univ_hinted={} b_univ_attr={} b_universal={} b_other={} b_univ_always={} b_univ_dir={} b_pc_first={} b_pc_last={} b_hint_attr={}",
+                        bh[1], bh[2], bh[3], bh[4], bh[5], bh[6], bh[7], bh[0], bh[8], bh[9], bh[10], bh[11], bh[12]
                     );
                     if let Ok(m) = DFS_DIAG_UH_CENSUS.lock() {
                         let mut rows: Vec<_> = m.iter().collect();
@@ -9827,8 +9827,8 @@ pub(crate) static DFS_DIAG_SRC_HINTED: std::sync::atomic::AtomicU64 = std::sync:
 pub(crate) static DFS_DIAG_SRC_UNIV_HINTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 /// per-bucket 命中普查（impl-010 RFC：桶 × 命中 → 压缩收益排序）。下标 =
 /// matcher B_* 桶常量（0=其他/root_only）。
-pub(crate) static DFS_DIAG_BHITS: [std::sync::atomic::AtomicU64; 8] =
-    [const { std::sync::atomic::AtomicU64::new(0) }; 8];
+pub(crate) static DFS_DIAG_BHITS: [std::sync::atomic::AtomicU64; 16] =
+    [const { std::sync::atomic::AtomicU64::new(0) }; 16];
 
 pub(crate) static DFS_DIAG_SRC_UNIV_ATTR: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 

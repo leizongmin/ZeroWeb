@@ -4622,10 +4622,27 @@
               // 桶残留随换代清空，R333 门（mutation 容器 === 作用域容器）继续防跨容器。
               // sel 桶 matches 保持 catch-all（t8e 树序族守卫；t6 判据收窄见 handle 分支
               // 注记——sel 域批记账切片前，此处收窄曾断 t8e 四用例）。
+              var _r318Direct = function (el358c) {
+                if (!el358c || el358c.nodeType !== 1) return false;
+                // pending 桶 added 含整棵插入子树的扁平孙代（_zwHCLiveInvalidate）；
+                // sel 父集合并入时按 mutation-time 父反链过滤非直接子（同 handle 臂
+                // t6 谓词；sel-parsed 子无 handle 反链保守放行）。
+                try {
+                  if (el358c.__zwHandle && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
+                    var _lk358c = _zwNodeParent[el358c.__zwHandle];
+                    if (_lk358c) {
+                      if (_lk358c.parentSel != null) {
+                        if (String(_lk358c.parentSel) !== String(sel)) return false;
+                      } else if (_lk358c.parentHandle != null) {
+                        return false;
+                      }
+                    }
+                  }
+                } catch (_eLK358c) {}
+                return true;
+              };
               var _r318Coll = _zwMakeCollection(_r318ek, true, {
-                matches: function (el358c) {
-                  return !!el358c && el358c.nodeType === 1;
-                },
+                matches: _r318Direct,
                 scopeHandle: null,
                 scopeSel: sel || null,
               });
@@ -4639,7 +4656,20 @@
           if (sel && typeof __zw_element_children === 'function') {
             var _chFb = _zwMakeCollection(_splitSelectors(__zw_element_children(sel)), true, {
               matches: function (el358f) {
-                return !!el358f && el358f.nodeType === 1;
+                if (!el358f || el358f.nodeType !== 1) return false;
+                try {
+                  if (el358f.__zwHandle && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
+                    var _lk358f = _zwNodeParent[el358f.__zwHandle];
+                    if (_lk358f) {
+                      if (_lk358f.parentSel != null) {
+                        if (String(_lk358f.parentSel) !== String(sel)) return false;
+                      } else if (_lk358f.parentHandle != null) {
+                        return false;
+                      }
+                    }
+                  }
+                } catch (_eLK358f) {}
+                return true;
               },
               scopeHandle: null,
               scopeSel: sel || null,
