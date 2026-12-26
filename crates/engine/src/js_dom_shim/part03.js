@@ -11236,6 +11236,23 @@
       };
       // mixed 阻断：不 fetch 直接 error（spec blocked fetch → link error 事件）。
       if (_ssMixed) {
+        // 刀prefetch-union（wptfyi-network resource-hints 分片）：prefetch mixed
+        // 阻断面补发零尺寸 RT 条目——resource-hints helper `try_to_prefetch` 以
+        // PerformanceObserver 条目驱动（helper 注「CSP failures generate resource
+        // timing entries」——blocked prefetch 亦须 requestStart>0、body 尺寸 0 的
+        // 条目），无条目则 promise 永挂＝prefetch-ignores-prefetch-src 页 timeout
+        // 根因。漏斗常规臂的 CSP 阻止经 fetch wrapper reject 面零 meta 条目到账，
+        // 本门先行于漏斗须自补。meta null → 各尺寸 0。身份印记同 fetch 臂
+        // `_zwSsFiredMap`（href setter／crossorigin setter／插入多触发点逐次过本
+        // 门——无印记则同 URL 多条目，chromium 单条目面）。
+        if (_ssIsPrefetch && (_ssKey == null || _zwSsFiredMap[_ssKey] !== _ssAbs)) {
+          if (_ssKey != null) _zwSsFiredMap[_ssKey] = _ssAbs;
+          if (typeof __zwEmitResourceTiming === 'function') {
+            try {
+              __zwEmitResourceTiming(_ssAbs, 'link', _perfNow(), _perfNow(), null);
+            } catch (_eMixRt) {}
+          }
+        }
         setTimeout(function () { _ssFire('error'); }, 0);
         return;
       }
@@ -11292,11 +11309,19 @@
         var _ssPfXo = _ssReadAttr('crossorigin');
         var _ssPfMode = (_ssPfXo === 'anonymous' || _ssPfXo === 'use-credentials')
           ? { mode: 'cors' } : { mode: 'no-cors' };
-        fetch(_ssAbs, _ssPfMode).then(function () {
-          _ssFire('load');
-        }, function () {
-          _ssFire('error');
-        });
+        // 刀prefetch-union：prefetch 取归窗置位（s153 同构——_zwFetchMainImpl 同步
+        // 段快照进闭包，wire arg 12 传 'prefetch' 走宿主并集门；finally 清位防泄
+        // 后续 fetch）。
+        _zwPrefetchChannelDepth++;
+        try {
+          fetch(_ssAbs, _ssPfMode).then(function () {
+            _ssFire('load');
+          }, function () {
+            _ssFire('error');
+          });
+        } finally {
+          _zwPrefetchChannelDepth--;
+        }
         return;
       }
       // 刀rpcsp-ss2：动态 stylesheet link CSP 门（spec should style-src-elem

@@ -12658,8 +12658,29 @@ pub(crate) fn wpt_add_fetch_metadata(
 /// split_once 形把 append 旗标并入 value（cors-cookies 语料 header(Set-Cookie,
 /// a=1,True) → Set-Cookie: "a=1,True"——cookie 值污染 + max-age 属性 "0,True"
 /// 解析失败 → 清理 cookie 永不过期 → 跨腿 jar 泄漏）。
+/// `pipe` 查询参数原样值提取＋wptserve `parse_qs` 解码序（wptfyi-network 刀
+/// prefetch-union 根因①）：query 值先 `'+'`→空格折叠再 percent-decode——页面侧
+/// helper 以 `url.searchParams.set` 拼 pipe（URLSearchParams 把空格编成 `'+'`、
+/// 字面 `'+'` 编成 `%2B`），直接 percent-decode 会把空格位留在 `'+'`（如
+/// `header(Access-Control-Allow-Origin, +*)`——ACAO 值永 ≠ `*`，跨源 cors 臂
+/// 全簇假拦）。折叠序在 decode 前：字面 `%2B` 不受影响。status/trickle/headers
+/// 三个 pipe 消费端同参同序。
+fn wpt_pipe_query_value(query: &str) -> Option<String> {
+    query.split('&').find_map(|pair| {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        if key != "pipe" {
+            return None;
+        }
+        Some(
+            percent_encoding::percent_decode_str(&value.replace('+', " "))
+                .decode_utf8_lossy()
+                .to_string(),
+        )
+    })
+}
+
 pub(crate) fn wpt_pipe_headers(query: &str) -> Vec<(String, String)> {
-    let Some(pipe) = wpt_query_value(query, "pipe") else {
+    let Some(pipe) = wpt_pipe_query_value(query) else {
         return Vec::new();
     };
     wpt_pipe_commands(&pipe)
@@ -12734,7 +12755,7 @@ fn wpt_pipe_commands(pipe: &str) -> Vec<(String, Vec<String>)> {
 }
 
 pub(crate) fn wpt_pipe_status(query: &str) -> Option<u16> {
-    let pipe = wpt_query_value(query, "pipe")?;
+    let pipe = wpt_pipe_query_value(query)?;
     wpt_pipe_commands(&pipe)
         .into_iter()
         .filter(|(name, _)| name == "status")
@@ -12753,7 +12774,7 @@ pub(crate) fn wpt_pipe_status(query: &str) -> Option<u16> {
 /// 5s 护栏：语料最大 d0.5，防病态 query 吃满 guard 墙钟（本地 runner 非信
 /// 任面输入仅此一道，非安全边界）。
 pub(crate) fn wpt_pipe_trickle_delay(query: &str) -> std::time::Duration {
-    let Some(pipe) = wpt_query_value(query, "pipe") else {
+    let Some(pipe) = wpt_pipe_query_value(query) else {
         return std::time::Duration::ZERO;
     };
     wpt_pipe_commands(&pipe)

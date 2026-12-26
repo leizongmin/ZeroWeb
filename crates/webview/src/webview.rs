@@ -6014,6 +6014,11 @@ impl WebView {
                     // 槽已补（刀sdprop2 wire arg 15）。
                     // https://www.w3.org/TR/CSP3/#directive-script-src-elem
                     let is_script_lane = args.get(12).is_some_and(|value| value == "script");
+                    // 刀prefetch-union（wptfyi-network resource-hints 分片）：wire
+                    // arg 12 = 'prefetch'——`<link rel=prefetch>` 取归车道按语料
+                    // 并集语义分流（csp.rs is_prefetch_union_allowed＋context.rs
+                    // check_prefetch 注），不落 connect-src/default-src 常规门。
+                    let is_prefetch_lane = args.get(12).is_some_and(|value| value == "prefetch");
                     // 刀sdprop：wire arg 13 = 创建者信任态（shim s110 臂按
                     // document.currentScript 非空快照——HTML spec 传播锚＝当前
                     // 正在运行的经典脚本；被 CSP 阻止的脚本不会成为 currentScript）。
@@ -6056,6 +6061,9 @@ impl WebView {
                                     creator_trusted,
                                 )
                             }
+                            // 刀prefetch-union：prefetch 车道并集语义门（先并集臂
+                            // 后逐政策兜底臂，check_prefetch 注）。
+                            Some(ctx) if is_prefetch_lane => ctx.check_prefetch(&abs),
                             Some(ctx) => ctx.check_connect(&abs),
                             None => None,
                         };
@@ -6075,6 +6083,16 @@ impl WebView {
                             if is_script_lane {
                                 return format!(
                                     "__zw_fetch_error:csp-script-src-blocked\u{1f}{}\u{1f}{}\u{1f}{}",
+                                    violation.effective_directive, violation.original_policy, violation.blocked_uri,
+                                );
+                            }
+                            // 刀prefetch-union：prefetch 车道同款 shim 即时派发
+                            // 契约（违规三字段 wire，settleFetch 认 tag 后派 SPV
+                            // ＋reject——语料 helper 以 RT 条目判 blocked 面，事件
+                            // 面并行语义不缺）。
+                            if is_prefetch_lane {
+                                return format!(
+                                    "__zw_fetch_error:csp-prefetch-blocked\u{1f}{}\u{1f}{}\u{1f}{}",
                                     violation.effective_directive, violation.original_policy, violation.blocked_uri,
                                 );
                             }
