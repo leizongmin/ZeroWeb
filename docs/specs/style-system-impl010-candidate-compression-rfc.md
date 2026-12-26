@@ -176,3 +176,11 @@ env 组合实测（4299/1867 窗）：`apply_collect_none` ×1 与 `collect_none
 **窄化后的 v1 声明域**：非 replaced、非 named-area、非 R109 元素的 style-only 变更。bilibili img 密集 → v1 命中率显著缩水（replaced 元素装载期高频）。
 
 **结论修正**：L-a 首层的「converter 单节点重跑」在 replaced 元素面不健全（sizing 陈旧），健全实现需 per-node 后处理管线复用 = tree.rs 构建器内部重构（393KB 文件的增量模式改造，**原判 1-2 周成立且为本战役核心难点**）。实施仍需专项会话连续投入；侦察结论与依赖面映射已入档供设计会话使用。
+
+## build_subtree 管线普查定稿（2026-12-26，增量布局战役 2 侦察终稿）
+
+单节点管线全段实测：`build_subtree`（tree.rs:3952-6418）= **2466 行**——converter（4007）后接大量活上下文后处理（flex-basis content、writing-mode 百分比基、margin collapse/inside、table 上下文、replaced sizing、R109……），逐块读取 doc.parent/styles.get(父)/grid areas/env 开关等活上下文。
+
+**管线 memo 化方向判定（修正「converter 单节点重跑」设计）**：L-a 的正确形态 = 管线级 memo——以（ComputedStyle 指纹 + 父 display/writing-mode/grid areas 上下文指纹）为键 memo build_subtree 的最终 taffy::Style 输出，输入未变则跳过 2466 行管线 + 跳过 set_style。与 L1-measure 缓存（已落地验证）同构。**风险 = 键覆盖完整性**：2466 行内全部活上下文读取需逐行审计进键（漏一项 = 静默错布局，零容忍域）——键审计本身为多日工作。
+
+**战役 2 终稿判定**：增量布局 = memo 键审计（多日）+ 递归 memo 结构（子树哈希验证）+ L-c 逐位对账——**确认需专项会话连续投入，非单会话可安全实装**。侦察/普查/设计方向全部入档完毕。
