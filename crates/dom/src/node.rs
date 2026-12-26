@@ -35,7 +35,6 @@ impl NodeId {
     /// 有效节点——消费方须 `Document::get` 校验）。
     #[inline]
     pub fn from_ffi(data: u64) -> Self {
-        use slotmap::Key;
         Self::from(slotmap::KeyData::from_ffi(data))
     }
 }

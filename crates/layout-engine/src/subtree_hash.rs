@@ -156,6 +156,15 @@ pub fn build_full(
 }
 
 impl SubtreeHashCache {
+    /// 刀 9j：空缓存（per-instance LRU 槽新建态——instance 守卫失配触发 bootstrap）。
+    pub fn empty() -> Self {
+        Self {
+            own: HashMap::new(),
+            sub: HashMap::new(),
+            instance: 0,
+        }
+    }
+
     /// 增量维护：`changed` 内节点重算 own 层（仅改节点付 ~26-48µs），祖先链
     /// 传播重算 sub 层（~1µs/祖先）+ 收敛早退（重算值不变即停止上行）。
     ///

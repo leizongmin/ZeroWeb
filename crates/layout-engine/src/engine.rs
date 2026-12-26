@@ -839,27 +839,97 @@ impl LayoutEngine {
         // 路径时逐 compute 追加一行）。消费级联 changed set（style-system Mutex
         // 通道）→ 双层缓存增量维护（改节点 own 层 + 祖先链 sub 层）——管线 memo
         // 键的子树哈希分量成本定谳。
+        //
+        // 刀 9j：全量级联臂 diff-based——样式快照（每文档实例一次性克隆）+
+        // PartialEq oracle（快照 vs 新 map 逐节点比较）产生真实变更集，替代
+        // build_full 全页重哈希（40-160ms → diff+维护 ~6-11ms）。快照仅在变更
+        // 节点写新值（克隆 ~改节点数 ≈ 0.3ms）——self-maintaining。
         thread_local! {
-            static SUBTREE_CACHE: std::cell::RefCell<
-                Option<crate::subtree_hash::SubtreeHashCache>,
-            > = const { std::cell::RefCell::new(None) };
+            // 刀 9j：per-instance LRU——gcs/rect 双通道各持不同 Document 实例，
+            // 单槽缓存会在交替计算时互相踢出（instance 守卫抖动 → 每次 compute
+            // bootstrap ~70-110ms 实测）。按实例保留暖缓存（容量 4，FIFO 淘汰）。
+            static SUBTREE_STATE: std::cell::RefCell<
+                std::collections::VecDeque<(
+                    u64,
+                    crate::subtree_hash::SubtreeHashCache,
+                    std::collections::HashMap<zero_dom::NodeId, zero_style_system::property::ComputedStyle>,
+                )>,
+            > = const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
         }
+        const SUBTREE_STATE_CAP: usize = 4;
         if let Ok(probe_path) = std::env::var("ZW_SUBTREE_HASH_PROBE") {
             let (ids, full) = zero_style_system::take_cascade_changed();
             let instance = doc.instance_id();
             let t0 = std::time::Instant::now();
-            let (nodes_n, mode) = SUBTREE_CACHE.with(|cell| {
-                let mut slot = cell.borrow_mut();
-                let need_full = full || slot.as_ref().is_none_or(|c| c.instance() != instance);
-                if need_full {
-                    *slot = Some(crate::subtree_hash::build_full(doc, styles));
-                    (doc.node_count(), "full")
-                } else {
-                    let cache = slot.as_mut().expect("need_full false implies entry");
-                    let changed: Vec<zero_dom::NodeId> = ids.into_iter().map(zero_dom::NodeId::from_ffi).collect();
-                    cache.update_changed(doc, styles, &changed);
-                    (changed.len(), "incr")
+            let (nodes_n, mode) = SUBTREE_STATE.with(|cell| {
+                let mut slots = cell.borrow_mut();
+                // 命中实例槽（否则新建并 LUI 淘汰最老）
+                let pos = slots.iter().position(|(i, ..)| *i == instance);
+                let entry = match pos {
+                    Some(p) => {
+                        let e = slots.remove(p).expect("position implies entry");
+                        slots.push_back(e);
+                        let idx = slots.len() - 1;
+                        Some(idx)
+                    }
+                    None => {
+                        slots.push_back((
+                            instance,
+                            crate::subtree_hash::SubtreeHashCache::empty(),
+                            Default::default(),
+                        ));
+                        while slots.len() > SUBTREE_STATE_CAP {
+                            slots.pop_front();
+                        }
+                        let idx = slots.len() - 1;
+                        Some(idx)
+                    }
+                };
+                let (_, cache, snap) = slots.get_mut(entry.expect("just pushed")).expect("index in range");
+                let invalid = cache.instance() != instance;
+                if invalid {
+                    // bootstrap：每文档实例一次性（build_full 全页 own/sub + 快照克隆）
+                    *cache = crate::subtree_hash::build_full(doc, styles);
+                    *snap = styles.clone();
+                    return (doc.node_count(), "bootstrap");
                 }
+                let mut changed: Vec<zero_dom::NodeId> = if full {
+                    // 全量级联臂：PartialEq oracle——快照 vs 新 map 的真实变更集
+                    //（full cascade 重算全量但有效差异通常仅少数节点）。
+                    let mut ch: Vec<zero_dom::NodeId> = styles
+                        .iter()
+                        .filter(|(nid, cs)| snap.get(nid) != Some(*cs))
+                        .map(|(nid, _)| *nid)
+                        .collect();
+                    let seen: std::collections::HashSet<zero_dom::NodeId> = ch.iter().copied().collect();
+                    for v in ids {
+                        let nid = zero_dom::NodeId::from_ffi(v);
+                        if !seen.contains(&nid) {
+                            ch.push(nid);
+                        }
+                    }
+                    ch
+                } else {
+                    ids.into_iter().map(zero_dom::NodeId::from_ffi).collect()
+                };
+                // 快照移除面：孤儿快照项清理（doc 已不含的节点）
+                if full {
+                    let removed: Vec<zero_dom::NodeId> =
+                        snap.keys().filter(|k| !styles.contains_key(k)).copied().collect();
+                    for nid in &removed {
+                        snap.remove(nid);
+                    }
+                }
+                changed.retain(|nid| doc.get(*nid).is_some());
+                let n = changed.len();
+                cache.update_changed(doc, styles, &changed);
+                // 快照维护：变更节点写新值（仅改节点克隆——self-maintaining）
+                for nid in &changed {
+                    if let Some(cs) = styles.get(nid) {
+                        snap.insert(*nid, cs.clone());
+                    }
+                }
+                (n, if full { "diff" } else { "incr" })
             });
             let ms = t0.elapsed().as_secs_f64() * 1000.0;
             if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&probe_path) {
