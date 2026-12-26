@@ -243,11 +243,11 @@ pub(super) fn compute_styles_for_doc_full(
         eprintln!("{}", line);
         // renderer stderr 由宿主管道消费、不转发 browser stderr（实测）——补文件面
         // ZW_INNERTEXT_STAGE_FILE=<path> 供真页装载窗级联细分采集（阶段 3 归因）。
-        if let Ok(path) = std::env::var("ZW_INNERTEXT_STAGE_FILE") {
-            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-                use std::io::Write;
-                let _ = writeln!(f, "{}", line);
-            }
+        if let Ok(path) = std::env::var("ZW_INNERTEXT_STAGE_FILE")
+            && let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path)
+        {
+            use std::io::Write;
+            let _ = writeln!(f, "{}", line);
         }
     }
     (styles, sheets, scopes)
