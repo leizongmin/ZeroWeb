@@ -4253,36 +4253,67 @@ fn sync_handle_view_drain(
     style_version: usize,
     pending_from: &mut impl FnMut(usize) -> Vec<DomMutation>,
 ) -> Option<(Vec<NodeId>, Vec<NodeId>)> {
-    let chain: Vec<Arc<GcsDrainRecord>> = {
+    let (chain, chain_uptodate): (Vec<Arc<GcsDrainRecord>>, bool) = {
         let records = HANDLE_DRAIN_RECORDS.lock().ok()?;
         // 刀 9b（t-g2b impl-010）：rposition 取**最新**匹配——快照串在页面 JS 循环
         // DOM 状态时会跨 regrow epoch 重复，position 命中陈旧小批次（prev_v 跨
         // epoch 不可比 → prev_v > len 恒败 = sync_none_5 主源）；最新匹配的后续
         // 记录才是正确的续链起点。
-        let Some(start) = records.iter().rposition(|r| r.old_html.as_ref() == old_html) else {
-            crate::rect_bridge::rect_timing::count("ens_full/sync_none_1_q");
-            return None;
-        };
-        for j in start..records.len().saturating_sub(1) {
-            if records[j].new_html.as_ref() != records[j + 1].old_html.as_ref() {
-                crate::rect_bridge::rect_timing::count("ens_full/sync_none_2_ret");
-                // 刀 9d 取证：断链对的快照指纹（长度差 + 首尾 48 字节）——定位发布侧
-                // 不一致机制（并发 drain 交错 / 调用方 html 滞后 / 代际边界）
+        // 刀 9f：old_html 锚定失败时改锚 new_html（槽基线命中某记录**末端态**）——
+        // 命中链尾且 == 当前 html = 槽已完全同步 → 空链成功（仅当前代 pending）。
+        // 真页 1_q 取证实锤：槽 prev_html == back.new_html 逐字节同串，「已同步」
+        // 态被旧实现误判链断 → 每窗 4 次全量 parse+cascade 白付（~103-131ms/次）。
+        let resolved: (Vec<Arc<GcsDrainRecord>>, bool) = if let Some(start) =
+            records.iter().rposition(|r| r.old_html.as_ref() == old_html)
+        {
+            for j in start..records.len().saturating_sub(1) {
+                if records[j].new_html.as_ref() != records[j + 1].old_html.as_ref() {
+                    crate::rect_bridge::rect_timing::count("ens_full/sync_none_2_ret");
+                    // 刀 9d 取证：断链对的快照指纹（长度差 + 首尾 48 字节）——定位发布侧
+                    // 不一致机制（并发 drain 交错 / 调用方 html 滞后 / 代际边界）
+                    if std::env::var("ZW_INNERTEXT_STAGE_MS").is_ok() {
+                        let nh = records[j].new_html.as_ref();
+                        let no = records[j + 1].old_html.as_ref();
+                        let line = format!(
+                            "[sync2ret] j={} lens {} vs {} (diff {}) | j.new_head={:?} | j1.old_head={:?} | j.new_tail={:?}",
+                            j,
+                            nh.len(),
+                            no.len(),
+                            no.len() as i64 - nh.len() as i64,
+                            &nh.chars().take(48).collect::<String>(),
+                            &no.chars().take(48).collect::<String>(),
+                            &nh.chars().rev().take(48).collect::<String>(),
+                        );
+                        eprintln!("{line}");
+                        // STAGE FILE 直写（stderr 透传易失，文件捕获确定）
+                        if let Ok(path) = std::env::var("ZW_INNERTEXT_STAGE_FILE")
+                            && let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path)
+                        {
+                            use std::io::Write;
+                            let _ = writeln!(f, "{line}");
+                        }
+                    }
+                    return None;
+                }
+            }
+            if records.back()?.new_html.as_ref() != html {
+                crate::rect_bridge::rect_timing::count("ens_full/sync_none_3_ret");
+                // 刀 9f 取证：3_ret = 链尾 new_html ≠ 当前 html——链推进落后于请求代际
+                //（pending 批未发布记录 / 调用方 html 超前）。指纹定位缺口批次来源。
                 if std::env::var("ZW_INNERTEXT_STAGE_MS").is_ok() {
-                    let nh = records[j].new_html.as_ref();
-                    let no = records[j + 1].old_html.as_ref();
+                    let bk = records.back().unwrap();
                     let line = format!(
-                        "[sync2ret] j={} lens {} vs {} (diff {}) | j.new_head={:?} | j1.old_head={:?} | j.new_tail={:?}",
-                        j,
-                        nh.len(),
-                        no.len(),
-                        no.len() as i64 - nh.len() as i64,
-                        &nh.chars().take(48).collect::<String>(),
-                        &no.chars().take(48).collect::<String>(),
-                        &nh.chars().rev().take(48).collect::<String>(),
+                        "[sync3ret] cur_html len={} head={:?} tail={:?} | back.new len={} head={:?} tail={:?} | prev_v={} records={}",
+                        html.len(),
+                        &html.chars().take(48).collect::<String>(),
+                        &html.chars().rev().take(48).collect::<String>(),
+                        bk.new_html.len(),
+                        bk.new_html.chars().take(48).collect::<String>(),
+                        bk.new_html.chars().rev().take(48).collect::<String>(),
+                        prev_v,
+                        records.len(),
                     );
                     eprintln!("{line}");
-                    // STAGE FILE 直写（stderr 透传易失，文件捕获确定）
                     if let Ok(path) = std::env::var("ZW_INNERTEXT_STAGE_FILE")
                         && let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path)
                     {
@@ -4292,33 +4323,88 @@ fn sync_handle_view_drain(
                 }
                 return None;
             }
-        }
-        if records.back()?.new_html.as_ref() != html {
-            crate::rect_bridge::rect_timing::count("ens_full/sync_none_3_ret");
+            (records.iter().skip(start).cloned().collect(), false)
+        } else if let Some(k) = records.iter().rposition(|r| r.new_html.as_ref() == old_html) {
+            // 刀 9f：new_html 锚定——槽 doc 已含 records[k] 及之前全部批效果。
+            // 中段命中 → 后续记录全量重放；链尾命中且 == 当前 html → 完全同步。
+            for j in k..records.len().saturating_sub(1) {
+                if records[j].new_html.as_ref() != records[j + 1].old_html.as_ref() {
+                    crate::rect_bridge::rect_timing::count("ens_full/sync_none_2_ret");
+                    return None;
+                }
+            }
+            if records[k].new_html.as_ref() != html {
+                crate::rect_bridge::rect_timing::count("ens_full/sync_none_3_ret");
+                return None;
+            }
+            if k + 1 == records.len() {
+                // 槽 == 链尾 == 当前 html：完全同步——空链成功（仅当前代 pending）
+                crate::rect_bridge::rect_timing::count("ens_full/sync_uptodate_hit");
+                (Vec::new(), true)
+            } else {
+                (records.iter().skip(k + 1).cloned().collect(), false)
+            }
+        } else {
+            crate::rect_bridge::rect_timing::count("ens_full/sync_none_1_q");
+            // 刀 9f 取证：1_q = 槽 prev_html 不匹配任何记录 old/new——定位两串
+            // 来源分歧（宿主快照 vs 文档序列化的规范化差异 / 槽基线超前链首）。
+            if std::env::var("ZW_INNERTEXT_STAGE_MS").is_ok() {
+                let f0 = records.front();
+                let bk = records.back();
+                let line = format!(
+                    "[sync1q] prev_v={} slot_html len={} head={:?} tail={:?} | records={} | rec0.old len={} head={:?} | rec0.new head={:?} | back.old head={:?} | back.new len={} head={:?}",
+                    prev_v,
+                    old_html.len(),
+                    &old_html.chars().take(48).collect::<String>(),
+                    &old_html.chars().rev().take(48).collect::<String>(),
+                    records.len(),
+                    f0.map(|r| r.old_html.len()).unwrap_or(0),
+                    f0.map(|r| r.old_html.chars().take(48).collect::<String>())
+                        .unwrap_or_default(),
+                    f0.map(|r| r.new_html.chars().take(48).collect::<String>())
+                        .unwrap_or_default(),
+                    bk.map(|r| r.old_html.chars().take(48).collect::<String>())
+                        .unwrap_or_default(),
+                    bk.map(|r| r.new_html.len()).unwrap_or(0),
+                    bk.map(|r| r.new_html.chars().take(48).collect::<String>())
+                        .unwrap_or_default(),
+                );
+                eprintln!("{line}");
+                if let Ok(path) = std::env::var("ZW_INNERTEXT_STAGE_FILE")
+                    && let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path)
+                {
+                    use std::io::Write;
+                    let _ = writeln!(f, "{line}");
+                }
+            }
             return None;
-        }
-        records.iter().skip(start).cloned().collect()
+        };
+        resolved
     };
-    if chain.is_empty() {
-        crate::rect_bridge::rect_timing::count("ens_full/sync_none_4_ret");
-        return None;
-    }
-    if prev_v > chain[0].mutations.len() {
-        crate::rect_bridge::rect_timing::count("ens_full/sync_none_5_ret");
-        return None;
-    }
     let mut changed = Vec::new();
     let mut removed = Vec::new();
-    for (idx, rec) in chain.iter().enumerate() {
-        let slice: &[DomMutation] = if idx == 0 {
-            &rec.mutations[prev_v..]
-        } else {
-            &rec.mutations[..]
-        };
-        let Some(_) = _hv_apply_drain_slice(doc, nodes, sheets, slice, &mut changed, &mut removed, old_html) else {
-            crate::rect_bridge::rect_timing::count("ens_full/sync_none_6_q");
+    if chain_uptodate {
+        // 刀 9f：槽已完全同步（链尾 == 槽基线 == 当前 html）——零链重放，仅当前代 pending。
+    } else {
+        if chain.is_empty() {
+            crate::rect_bridge::rect_timing::count("ens_full/sync_none_4_ret");
             return None;
-        };
+        }
+        if prev_v > chain[0].mutations.len() {
+            crate::rect_bridge::rect_timing::count("ens_full/sync_none_5_ret");
+            return None;
+        }
+        for (idx, rec) in chain.iter().enumerate() {
+            let slice: &[DomMutation] = if idx == 0 {
+                &rec.mutations[prev_v..]
+            } else {
+                &rec.mutations[..]
+            };
+            let Some(_) = _hv_apply_drain_slice(doc, nodes, sheets, slice, &mut changed, &mut removed, old_html) else {
+                crate::rect_bridge::rect_timing::count("ens_full/sync_none_6_q");
+                return None;
+            };
+        }
     }
     let m = pending_from(0);
     let end = style_version.min(m.len());
@@ -8314,6 +8400,39 @@ mod drain_record_retention_tests {
     }
 
     #[test]
+    fn sync_uptodate_new_html_anchor_succeeds_without_chain_replay() {
+        // 刀 9f：槽基线 == 链尾 new_html（「已同步」态）——旧实现 1_q 误判链断 →
+        // 全量 parse+cascade 白付（真页 4 次/窗）。新实现 new_html 锚定 → 空链成功。
+        let html0 = "<html><body><div id=\"zw-9f\">x</div></body></html>";
+        let html1 = "<html><body><div id=\"zw-9f\" class=\"n\">x</div></body></html>";
+        let mutation = DomMutation::SetAttr {
+            selector: "#zw-9f".into(),
+            name: "class".into(),
+            value: "n".into(),
+        };
+        let mut verified = false;
+        for _ in 0..8 {
+            clear_generation_cache();
+            let rec = Arc::new(GcsDrainRecord {
+                old_html: Arc::from(html0),
+                new_html: Arc::from(html1),
+                mutations: vec![mutation.clone()],
+            });
+            HANDLE_DRAIN_RECORDS.lock().unwrap().push_back(Arc::clone(&rec));
+            // 槽基线 = html1（链尾末端态）；当前请求 html 也 = html1；prev_v 与旧
+            // 语义不可比（真实场景为跨代游标）——新锚定不消费 prev_v。
+            let mut doc = parse_html(html1);
+            let mut nodes = HashMap::new();
+            let ok = sync_handle_view_drain(html1, 999, &mut doc, &mut nodes, &[], html1, 0, &mut |_| Vec::new());
+            if ok.is_some() {
+                verified = true;
+                break;
+            }
+        }
+        assert!(verified, "up-to-date 槽基线（链尾 new_html）应空链成功而非 1_q 链断");
+    }
+
+    #[test]
     fn handle_drain_failure_keeps_records_and_success_preserves_newer() {
         let html0 = "<html><body><div id=\"zw-ret0\">x</div><style>#zw-ret0 { color: red }</style></body></html>";
         let html1 =
@@ -8411,8 +8530,7 @@ mod mid_insert_remove_incremental_tests {
         for &(h, sel) in initial_handles {
             nodes.insert(h.to_string(), find_by_selector(&doc, sel).expect(sel));
         }
-        let plan =
-            collect_handle_view_changes(&doc, mutations, &nodes, &sheets, Some(html)).expect("collect plan");
+        let plan = collect_handle_view_changes(&doc, mutations, &nodes, &sheets, Some(html)).expect("collect plan");
         if expect_parent_localized {
             let box_id = find_by_selector(&doc, "#box").expect("#box");
             assert!(
