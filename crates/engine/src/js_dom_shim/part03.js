@@ -30058,6 +30058,7 @@
     Object.defineProperty(anim, 'pending', {
       configurable: true, enumerable: true,
       get: function () {
+        if (slot._zwReadyPending) return true;
         if (!_zwCssAnimTlProgress(this._timeline)) return !!this._pending;
         var src = _zwCssAnimSourcePlayState(this, slot);
         if (src === 'paused' && slot._zwLastSrcPlay !== 'paused') {
@@ -31222,6 +31223,8 @@
             } catch (_eAt0) {}
           }
           anim = new Animation(eff, slotTl);
+          _zwAnimNewReady(anim);
+          slot._zwReadyPending = true;
           slot._zwAtSpec = atSpec;
           slot._zwAtObj = slotTl;
           slot.noTl = (slotTl === null);
@@ -31561,10 +31564,12 @@
                 slot.internal = true;
                 try { anim.currentTime = 0; } finally { slot.internal = false; }
               }
-              try { anim._resolveReady(anim); } catch (_eRdy) {}
+              slot._zwReadyPending = false;
+              try { _zwAnimResolveReady(anim); } catch (_eRdy) {}
             });
           } else {
-            try { anim._resolveReady(anim); } catch (_eRdy2) {}
+            slot._zwReadyPending = false;
+            try { _zwAnimResolveReady(anim); } catch (_eRdy2) {}
           }
         } else {
           // 身份保持：timing/frames 刷新（duration 改写面）。API 覆盖字段
@@ -31600,7 +31605,8 @@
                 slot.internal = true;
                 try { anim.currentTime = 0; } finally { slot.internal = false; }
               }
-              try { anim._resolveReady(anim); } catch (_eRdy3) {}
+              slot._zwReadyPending = false;
+              try { _zwAnimResolveReady(anim); } catch (_eRdy3) {}
             });
           }
         }
