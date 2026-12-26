@@ -1896,7 +1896,7 @@
       var s = v.trim();
       if (!s) throw _typeErr('Invalid range');
       if (/^normal$/i.test(s)) return { rangeName: 'normal', offset: null };
-      var m = /^(cover|contain|entry|exit|entry-crossing|exit-crossing|scroll)\s*(.*)$/.exec(s);
+      var m = /^(cover|contain|entry-crossing|exit-crossing|entry|exit|scroll)\s*(.*)$/.exec(s);
       if (!m) {
         if (/^calc\(/i.test(s) || /^-?(?:\d+\.?\d*|\.\d+)(?:%|px|in|cm|mm|pt|pc)$/i.test(s)) {
           return { rangeName: null, offset: _rangeOffsetValue(s, vp) };
@@ -1916,7 +1916,7 @@
         return { rangeName: null, offset: _rangeOffsetValue(v, vp) };
       }
       var rn = (v.rangeName !== undefined && v.rangeName !== null) ? String(v.rangeName) : null;
-      if (rn && !/^(cover|contain|entry|exit|entry-crossing|exit-crossing|scroll)$/.test(rn)) throw _typeErr('Invalid range name');
+      if (rn && !/^(cover|contain|entry-crossing|exit-crossing|entry|exit|scroll)$/.test(rn)) throw _typeErr('Invalid range name');
       var off = (v.offset !== undefined && v.offset !== null) ? _rangeOffsetValue(v.offset, vp) : null;
       return { rangeName: rn, offset: off };
     }

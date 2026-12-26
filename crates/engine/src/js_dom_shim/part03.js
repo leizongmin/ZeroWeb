@@ -30616,7 +30616,7 @@
           if (kf) {
             for (var kfi = 0; kf.cssRules && kfi < kf.cssRules.length; kfi++) {
               var kt = String(kf.cssRules[kfi] && kf.cssRules[kfi].keyText || '');
-              if (/(?:^|,)\s*(?:cover|contain|entry|exit|entry-crossing|exit-crossing|scroll)\s+-?(?:\d|\.)/i.test(kt)) {
+              if (/(?:^|,)\s*(?:cover|contain|entry-crossing|exit-crossing|entry|exit|scroll)\s+-?(?:\d|\.)/i.test(kt)) {
                 return kf;
               }
             }
@@ -30637,7 +30637,7 @@
       if (t === 'from') offs.push(0);
       else if (t === 'to') offs.push(1);
       else {
-        var rm = /^(cover|contain|entry|exit|entry-crossing|exit-crossing|scroll)\s+(-?(?:\d+(?:\.\d+)?|\.\d+))%\s*$/.exec(t);
+        var rm = /^(cover|contain|entry-crossing|exit-crossing|entry|exit|scroll)\s+(-?(?:\d+(?:\.\d+)?|\.\d+))%\s*$/.exec(t);
         if (rm) {
           offs.push({ rangeName: rm[1], percent: Number(rm[2]) });
         } else if (/%$/.test(t)) {

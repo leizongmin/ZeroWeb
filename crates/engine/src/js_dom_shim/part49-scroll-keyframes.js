@@ -67,9 +67,9 @@
     }
     if (typeof raw === 'string') {
       var s = raw.trim();
-      var m = /^(cover|contain|entry|exit|entry-crossing|exit-crossing)\s+([+-]?(?:\d+\.?\d*|\.\d+))%$/.exec(s);
+      var m = /^(cover|contain|entry-crossing|exit-crossing|entry|exit)\s+([+-]?(?:\d+\.?\d*|\.\d+))%$/.exec(s);
       if (m) return { kind: 'timeline', rangeName: m[1], percent: Number(m[2]) };
-      if (/(cover|contain|entry|exit|entry-crossing|exit-crossing)\b/.test(s)) throw _err('Invalid timeline offset');
+      if (/(cover|contain|entry-crossing|exit-crossing|entry|exit)\b/.test(s)) throw _err('Invalid timeline offset');
     }
     var plain = _numOrNull(raw);
     if (!isFinite(plain) || plain < 0 || plain > 1) throw _err('offset must be in the range [0, 1]');
@@ -249,7 +249,7 @@
   function _offsetHasTimeline(v) {
     if (v == null) return false;
     if (Array.isArray(v)) { for (var i = 0; i < v.length; i++) if (_offsetHasTimeline(v[i])) return true; return false; }
-    if (typeof v === 'string') return /^(cover|contain|entry|exit|entry-crossing|exit-crossing)\s+/.test(v.trim());
+    if (typeof v === 'string') return /^(cover|contain|entry-crossing|exit-crossing|entry|exit)\s+/.test(v.trim());
     if (typeof v === 'object') return v.rangeName !== undefined && v.rangeName !== null;
     return false;
   }
