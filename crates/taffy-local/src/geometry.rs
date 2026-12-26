@@ -598,6 +598,36 @@ impl Size<Option<f32>> {
             None => self,
         }
     }
+
+    /// k38447（css-sizing-4 §aspect-ratio-size-transfers + css2 §10.4）：比传送约束
+    /// 只填 **本轴 CSS auto（ratio-dependent）** 的轴，且直接同轴 min/max 恒优先
+    ///（css2 §10.4 违反表按本轴约束解析，不吃对轴传送值；image-as-flexitem-size-003
+    /// img13：min-width:30 不得被 min-height:0 的传送 0 遮蔽，img16：definite
+    /// width:30 不吃传送 max 主轴 10）。transfer_into_* 由调用方按轴向与拉伸域
+    /// 给出：css-flexbox-1 §9.4 拉伸 definite 的交叉轴不吃传送（img14：max-width
+    /// 传送 10 落拉伸 40 交叉 → 假钳 10×10）。
+    pub fn maybe_apply_aspect_ratio_for_constraints(
+        self,
+        aspect_ratio: Option<f32>,
+        transfer_into_width: bool,
+        transfer_into_height: bool,
+    ) -> Size<Option<f32>> {
+        match aspect_ratio {
+            Some(ratio) => Size {
+                width: match self.width {
+                    Some(width) => Some(width),
+                    None if transfer_into_width => self.height.map(|height| height * ratio),
+                    None => None,
+                },
+                height: match self.height {
+                    Some(height) => Some(height),
+                    None if transfer_into_height => self.width.map(|width| width / ratio),
+                    None => None,
+                },
+            },
+            None => self,
+        }
+    }
 }
 
 impl<T> Size<Option<T>> {

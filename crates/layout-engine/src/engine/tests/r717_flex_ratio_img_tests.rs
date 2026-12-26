@@ -726,9 +726,11 @@ fn r1366_flex_item_aspect_ratio_main_from_stretched_cross() {
     );
 }
 
-/// R3616：flex transferred auto-min 扣 item cross padding 时也要解析 residual real length。
-/// direct `ComputedStyle` 下 `padding-top/bottom:1em;font-size:20px` 会让 100px cross 的
-/// content cross 变成 60px；旧逻辑只扣 `Px` padding，误按 100px transferred floor。
+/// R3616/k38447：显式 `min-width:0` 禁用 css-flexbox-1 §4.5 automatic minimum
+///（"disabled automatic minimum size"）——容器传送地板不得再抬 shrink 残值，
+/// flex base 200 shrink 至容器主轴 50。chromium oracle（2026-12-26，200×200 固有 +
+/// padding 2em@20px + 容器 50×100）：50×100。旧期望 60 为 §4.5 门前的引擎行为
+///（taffy min 直写传送 60 兜住 shrink），门后与 spec/Chromium 对齐。
 #[test]
 fn r3616_flex_transferred_min_subtracts_relative_cross_padding() {
     let html = r#"<html><body style="margin:0">
@@ -756,8 +758,45 @@ fn r3616_flex_transferred_min_subtracts_relative_cross_padding() {
     let (w, _h) = find_box(&result.root, img).expect("img box found");
 
     assert!(
+        (w - 50.0).abs() < 8.0,
+        "R3616: min-width:0 显式禁用 §4.5 自动最小，img 应 shrink 至容器主轴 50，got {w}"
+    );
+}
+
+/// R3616 原初覆盖（k38447 后由本变体承接）：min **auto** 时 §4.5 transferred size
+/// suggestion 仍扣 item cross 向 padding——direct `ComputedStyle` 下
+/// `padding-top/bottom:1em;font-size:20px` 使 100px cross 的 content cross 变 60px，
+/// 传送地板 60×ratio(1)=60 兜住 shrink（旧逻辑只扣 `Px` padding，误按 100px floor）。
+/// chromium oracle（2026-12-26，同形无 min-width）：60×100。
+#[test]
+fn r3616_flex_transferred_min_auto_subtracts_relative_cross_padding() {
+    let html = r#"<html><body style="margin:0">
+<div id="container" style="display:flex; width:50px; height:100px;">
+  <img id="img" src="200x200-green.png">
+</div>
+</body></html>"#;
+    let doc = zero_dom::parse_html(html);
+    let mut sys = StyleSystem::new();
+    sys.set_viewport(800.0, 600.0);
+    let mut styles = sys.compute_styles(&doc, &[]);
+    let container = doc.get_element_by_id("container").expect("container");
+    let img = doc.get_element_by_id("img").expect("img");
+    let container_style = styles.get_mut(&container).expect("container style");
+    container_style.font_size = LengthValue::Px(20.0);
+    let img_style = styles.get_mut(&img).expect("img style");
+    img_style.font_size = LengthValue::Px(20.0);
+    img_style.padding_top = LengthValue::Em(1.0);
+    img_style.padding_bottom = LengthValue::Em(1.0);
+
+    let mut sizes = HashMap::new();
+    sizes.insert(img, (200.0_f32, 200.0_f32));
+    let mut engine = LayoutEngine::new(800.0, 600.0);
+    let result = engine.compute_with_img_sizes(&doc, &styles, sizes, HashMap::new());
+    let (w, _h) = find_box(&result.root, img).expect("img box found");
+
+    assert!(
         (w - 60.0).abs() < 8.0,
-        "R3616: img width 应按 content cross 100-2em@20px 推 = 60，got {w}"
+        "R3616: min auto 时传送地板按 content cross 100-2em@20px 推 = 60，got {w}"
     );
 }
 

@@ -783,23 +783,40 @@ fn generate_anonymous_flex_items(
                     align_self
                 }
             };
+            // k38447：min/max 比传送只落本轴 CSS auto 的轴，直接同轴值恒优先
+            //（cand.1067 maybe_apply_aspect_ratio_for_constraints 注记）。交叉轴若
+            // 将由 §9.4 拉伸落定（stretchy + 交叉 CSS auto + 容器交叉 definite +
+            // 单行 nowrap，与 tree.rs 交付域同口径）则不吃主轴传送——img14：
+            // max-width:10 传送 10 落拉伸 40 交叉被假钳 10×10。
+            let size_pre_ar =
+                child_style.size().maybe_resolve(constants.node_inner_size, |val, basis| tree.calc(val, basis));
+            let cross_stretch_definite = item_align_self.keyword == AlignItemsKeyword::Stretch
+                && !constants.is_wrap
+                && if constants.is_row {
+                    size_pre_ar.height.is_none() && constants.node_inner_size.height.is_some()
+                } else {
+                    size_pre_ar.width.is_none() && constants.node_inner_size.width.is_some()
+                };
+            let (transfer_into_width, transfer_into_height) = if constants.is_row {
+                (size_pre_ar.width.is_none(), size_pre_ar.height.is_none() && !cross_stretch_definite)
+            } else {
+                (size_pre_ar.width.is_none() && !cross_stretch_definite, size_pre_ar.height.is_none())
+            };
             FlexItem {
                 node: child,
                 order: index as u32,
-                size: child_style
-                    .size()
-                    .maybe_resolve(constants.node_inner_size, |val, basis| tree.calc(val, basis))
+                size: size_pre_ar
                     .maybe_apply_aspect_ratio(aspect_ratio)
                     .maybe_add(box_sizing_adjustment),
                 min_size: child_style
                     .min_size()
                     .maybe_resolve(constants.node_inner_size, |val, basis| tree.calc(val, basis))
-                    .maybe_apply_aspect_ratio(aspect_ratio)
+                    .maybe_apply_aspect_ratio_for_constraints(aspect_ratio, transfer_into_width, transfer_into_height)
                     .maybe_add(box_sizing_adjustment),
                 max_size: child_style
                     .max_size()
                     .maybe_resolve(constants.node_inner_size, |val, basis| tree.calc(val, basis))
-                    .maybe_apply_aspect_ratio(aspect_ratio)
+                    .maybe_apply_aspect_ratio_for_constraints(aspect_ratio, transfer_into_width, transfer_into_height)
                     .maybe_add(box_sizing_adjustment),
 
                 inset: child_style.inset().zip_size(constants.node_inner_size, |p, s| {
@@ -1041,8 +1058,16 @@ fn determine_flex_base_size(
                 if let Some(cross_bb) = injected_cross {
                     let r = tree.get_flexbox_child_style(child.node).aspect_ratio();
                     if let Some(r) = r.filter(|r| *r > 0.0 && r.is_finite()) {
+                        // k38447（css-flexbox-1 §9.2.2.B + §9.4）：传递操作数 = **假想交叉
+                        // 尺寸**——注入交叉先经 item min/max cross 钳（min 胜 max；构造期
+                        // min/max 已摊 style 定值并随比传送交叉分量）。image-as-flexitem
+                        // -size-003 max-height:10：拉伸目标 40 钳到 10 → base 10（旧径直传
+                        // 容器 40 → 40×10 假宽）。
+                        let clamped_cross = cross_bb
+                            .maybe_min(child.max_size.cross(dir))
+                            .maybe_max(child.min_size.cross(dir));
                         let pb_cross = child.padding.cross_axis_sum(dir) + child.border.cross_axis_sum(dir);
-                        let inner_cross = (cross_bb - pb_cross).max(0.0);
+                        let inner_cross = (clamped_cross - pb_cross).max(0.0);
                         let transferred = if constants.is_row { inner_cross * r } else { inner_cross / r };
                         break 'flex_basis transferred;
                     }

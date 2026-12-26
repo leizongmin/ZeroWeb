@@ -2245,7 +2245,17 @@ impl LayoutEngine {
                         cross_resolved * ratio
                     };
                     // 仅当 cross 已解析（>0）且 main 与推导值显著不同（collapsed 或不一致）时改写。
-                    if cross_resolved > 0.0 && (main_resolved - expected_main).abs() > 0.5 {
+                    // k38447：双 auto 交付臂（tree.rs ar_stretch_handoff）的 item——taffy
+                    // main 留 auto 由 flex 算法原生求解（刀⑱ 传递 + 拉伸 + min/max 钳），
+                    // 本兜底臂的容器交叉传递会顶穿 flex-basis/max 钳（003 img4 flex-basis:30
+                    // 应 30×40，兜底写 40×40）——按「replaced 叶 + taffy main auto + 解码固有
+                    // 在场」识别交付面让路（ratio-only SVG 域不在解码固有表，仍走本臂）。
+                    let k38447_handoff = b.is_replaced
+                        && intrinsic_sizes.contains_key(&id)
+                        && (if is_column { st.size.height } else { st.size.width })
+                            .into_option()
+                            .is_none();
+                    if !k38447_handoff && cross_resolved > 0.0 && (main_resolved - expected_main).abs() > 0.5 {
                         if is_column {
                             st.size.height = taffy::style::Dimension::length(expected_main.max(0.5));
                         } else {

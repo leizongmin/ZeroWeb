@@ -2204,38 +2204,87 @@ fn apply_replaced_element_sizing(
                             &computed.border_bottom_width,
                             &computed.border_bottom_style,
                         );
-                        if frame_h > 0.5 || frame_v > 0.5 {
-                            // size 保持 content-box 固有维（taffy ContentBox 下 bb = content + frame）；
-                            // 仅剥 ratio——传递语义由 min.main 内容建议（set_replaced_content_suggestion_min）
-                            // 承载。例外：cross 轴将被**拉伸到 definite 容器 cross**（align-stretchy +
-                            // 容器 cross definite）时保留 ratio——R1364 的 cross 替换 / taffy stretch
-                            // 依赖它写 used cross 与 main 传递（flex-minimum-height-flex-items-022：
-                            // column 容器 width:100 + border-bottom 99 img，剥 ratio 会让 R1364 缺席、
-                            // cross 停在固有宽 1；chromium 拉伸到 100）。
-                            let parent_style_for_stretch = doc.parent_node(dom_id).and_then(|p| styles.get(&p));
-                            let cross_stretch_definite = parent_style_for_stretch.is_some_and(|ps| {
-                                use zero_css_parser::values::AlignmentValue;
-                                let stretchy = match computed.align_self {
-                                    AlignmentValue::Stretch => true,
-                                    AlignmentValue::Auto => matches!(
-                                        ps.align_items,
-                                        AlignmentValue::Auto | AlignmentValue::Normal | AlignmentValue::Stretch
-                                    ),
-                                    _ => false,
+                        // k38447：stretch 前提判定（align-stretchy ∧ 容器交叉轴 definite）
+                        // 提升到 frame 检查外——双 auto 交付门（下方）同用此谓词。
+                        let parent_style_for_stretch = doc.parent_node(dom_id).and_then(|p| styles.get(&p));
+                        let cross_stretch_definite = parent_style_for_stretch.is_some_and(|ps| {
+                            use zero_css_parser::values::AlignmentValue;
+                            let stretchy = match computed.align_self {
+                                AlignmentValue::Stretch => true,
+                                AlignmentValue::Auto => matches!(
+                                    ps.align_items,
+                                    AlignmentValue::Auto | AlignmentValue::Normal | AlignmentValue::Stretch
+                                ),
+                                _ => false,
+                            };
+                            let container_cross_definite = if is_flex_col_item {
+                                resolve_tree_definite_real_length(&ps.width, ps)
+                            } else {
+                                resolve_tree_definite_real_length(&ps.height, ps)
+                            };
+                            stretchy && container_cross_definite.is_some()
+                        });
+                        // k38447（css-flexbox-1 §9.2.2.B + §9.4 + css-sizing-4 §aspect-ratio
+                        // -size-transfers）：htb flex item 双 auto + 比（固有或 CSS）+
+                        // align-stretch + 容器交叉轴 definite + 单行（nowrap）——size 双轴留
+                        // auto、仅保留比：stretch 由 taffy §9.4 落交叉，flex base 由 刀⑱
+                        // §9.2.2.B 自注入交叉传递（image-as-flexitem-size 003/004 全族：
+                        // 40×40 容器 16×16 img 应 40×40）。旧径双轴写 definite 16×16 阻断
+                        // stretch/传递，靠引擎 R1364 兜底臂按容器交叉补偿——min/max 通道被
+                        // 容器值顶穿（003 max-height:10 应 10×10 渲 40×10）；taffy 原生钳链
+                        //（hypothetical main min/max、stretch 钳、刀⑱ 交叉钳）逐通道规范
+                        // 对位。flex-start 域不交付：§10.4 联立表解析（001 img7 min{30,34}
+                        // 应 34×34）靠旧 definite 写路径承载，taffy 原生通道缺 preferred
+                        // 联立传送（实测 001/002 扩展净红）。wrap 多线容器拉伸目标=线交叉
+                        // 非容器交叉，同维持旧 definite 路径。kill-switch `ZW_FLEX_AR_STRETCH=0`。
+                        let ar_stretch_handoff = cross_stretch_definite
+                            && (is_flex_row_item || is_flex_col_item)
+                            && taffy_style.aspect_ratio.is_some()
+                            && parent_style_for_stretch.is_some_and(|ps| {
+                                matches!(ps.flex_wrap, zero_css_parser::values::FlexWrapValue::Nowrap)
+                            })
+                            && std::env::var("ZW_FLEX_AR_STRETCH").as_deref() != Ok("0");
+                        if !ar_stretch_handoff {
+                            if frame_h > 0.5 || frame_v > 0.5 {
+                                // size 保持 content-box 固有维（taffy ContentBox 下 bb = content + frame）；
+                                // 仅剥 ratio——传递语义由 min.main 内容建议（set_replaced_content_suggestion_min）
+                                // 承载。例外：cross 轴将被**拉伸到 definite 容器 cross**（align-stretchy +
+                                // 容器 cross definite）时保留 ratio——R1364 的 cross 替换 / taffy stretch
+                                // 依赖它写 used cross 与 main 传递（flex-minimum-height-flex-items-022：
+                                // column 容器 width:100 + border-bottom 99 img，剥 ratio 会让 R1364 缺席、
+                                // cross 停在固有宽 1；chromium 拉伸到 100）。
+                                if !cross_stretch_definite {
+                                    taffy_style.aspect_ratio = None;
+                                }
+                            }
+                            taffy_style.size.width = taffy::style::Dimension::length(w);
+                            taffy_style.size.height = taffy::style::Dimension::length(h);
+                            // k38447（css2 §10.4 + css-sizing-4 §5.6）：一轴 max definite +
+                            // 对轴 max auto → 对轴落传送 max（物理轴向；比值 CSS aspect-ratio
+                            // 优先，否则固有）。flex 语境下 taffy 构造期 pre_ar 被本分支的
+                            // definite size 写污染，taffy 比传送门（cand.1067）会把 CSS-auto
+                            // 轴误判 definite 漏钳（001 img9 max-width:10 → 交叉应随比钳 10，
+                            // 渲 16）；此处以 CSS 真值补写。非 flex 语境走 R3800 约束表不接。
+                            if is_flex_row_item || is_flex_col_item {
+                                let max_w = match &computed.max_width {
+                                    LengthValue::Px(mw) if mw.is_finite() && *mw > 0.0 => *mw as f32,
+                                    _ => f32::INFINITY,
                                 };
-                                let container_cross_definite = if is_flex_col_item {
-                                    resolve_tree_definite_real_length(&ps.width, ps)
-                                } else {
-                                    resolve_tree_definite_real_length(&ps.height, ps)
+                                let max_h = match &computed.max_height {
+                                    LengthValue::Px(mh) if mh.is_finite() && *mh > 0.0 => *mh as f32,
+                                    _ => f32::INFINITY,
                                 };
-                                stretchy && container_cross_definite.is_some()
-                            });
-                            if !cross_stretch_definite {
-                                taffy_style.aspect_ratio = None;
+                                let xfer_ratio = computed
+                                    .aspect_ratio
+                                    .filter(|r| r.is_finite() && *r > 0.0)
+                                    .unwrap_or(w / h);
+                                if max_w.is_finite() && !max_h.is_finite() {
+                                    taffy_style.max_size.height = taffy::style::Dimension::length(max_w / xfer_ratio);
+                                } else if max_h.is_finite() && !max_w.is_finite() {
+                                    taffy_style.max_size.width = taffy::style::Dimension::length(max_h * xfer_ratio);
+                                }
                             }
                         }
-                        taffy_style.size.width = taffy::style::Dimension::length(w);
-                        taffy_style.size.height = taffy::style::Dimension::length(h);
                     } else {
                         // R3794：min transfer——min 是**地板**只抬不降
                         //（replaced-elements-min-height-20：固有 50×25 + min-height:20 保持
@@ -3100,6 +3149,19 @@ fn apply_flex_transferred_min_size(
             return;
         }
     };
+    // k38447（css-flexbox-1 §4.5）：automatic minimum 仅 min main 为 **auto** 时适用——
+    // 作者显式 min-width/min-height（含 0）禁用自动最小（"disabled automatic minimum
+    // size"）。旧实现缺此门：image-as-flexitem-size-003 全族 `min-width:0` 意在关闭
+    // 自动最小以隔离后续通道，min.main 仍被写容器传递 40 → clamp(base,40) 顶穿
+    // flex-basis/max 钳（flexbox violation 规则 min 胜 max）→ 满屏 40×N 假宽。
+    let min_main_is_auto = if is_column {
+        matches!(computed.min_height, LengthValue::Auto)
+    } else {
+        matches!(computed.min_width, LengthValue::Auto)
+    };
+    if !min_main_is_auto {
+        return;
+    }
     // §4.5 transferred-size-suggestion 需 item 有明确 cross size。两种来源（容器优先，最小化回归）：
     //  (a) 容器明确 cross（Px）+ item align-stretch → item cross = 容器 cross（原有逻辑）。
     //  (b) item 自身明确 cross（img height:50px）——0.8.3 taffy 不再原生兜底 auto-cross 容器
