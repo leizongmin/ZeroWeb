@@ -250,6 +250,9 @@ pub(super) fn expand_animation(value: &str, important: bool, specificity: (u32, 
                 "animation-direction",
                 "animation-fill-mode",
                 "animation-play-state",
+                "animation-timeline",
+                "animation-range-start",
+                "animation-range-end",
             ],
             important,
             specificity,
@@ -267,6 +270,9 @@ pub(super) fn expand_animation(value: &str, important: bool, specificity: (u32, 
             mk("animation-direction", "normal"),
             mk("animation-fill-mode", "none"),
             mk("animation-play-state", "running"),
+            mk("animation-timeline", "auto"),
+            mk("animation-range-start", "normal"),
+            mk("animation-range-end", "normal"),
         ];
     }
 
@@ -307,6 +313,9 @@ pub(super) fn expand_animation(value: &str, important: bool, specificity: (u32, 
         mk("animation-direction", &directions.join(", ")),
         mk("animation-fill-mode", &fill_modes.join(", ")),
         mk("animation-play-state", &play_states.join(", ")),
+        mk("animation-timeline", "auto"),
+        mk("animation-range-start", "normal"),
+        mk("animation-range-end", "normal"),
     ]
 }
 

@@ -6148,6 +6148,16 @@ fn transition_shorthand_to_css(style: &ComputedStyle) -> String {
 /// computed duration=0s 与 `animation: bounce`（省略 duration）不可区分→均返 `"bounce"`（罕见病理输入，
 /// 同 R2754/R2755 谱「computed 不追踪 specified-ness」，记录不阻塞）。
 fn animation_shorthand_to_css(style: &ComputedStyle) -> String {
+    // css-animations-2：animation 简写不包含/不能表示非初值 animation-timeline
+    // 与 animation-range-{start,end}；任一非初值时简写序列化为空串。
+    let range_initial =
+        |segs: &[String]| segs.is_empty() || (segs.len() == 1 && segs[0].trim().eq_ignore_ascii_case("normal"));
+    if !style.animation_timeline.trim().eq_ignore_ascii_case("auto")
+        || !range_initial(&style.animation_range_start)
+        || !range_initial(&style.animation_range_end)
+    {
+        return String::new();
+    }
     let n = style.animation_name.len();
     if n == 0 {
         return "none".to_string();

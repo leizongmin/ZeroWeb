@@ -3891,7 +3891,7 @@ static K382_ALL_WRITEGATE_FACE: [u8; 28] = *b"ZW-K382-ALL-WRITEGATE-ARM-01";
 /// （Cascading 4 §7.3 上下文无关）同样放行——例外：`all` 简写文法单关键字独占
 ///（css-cascade-4 §all），白名单内单源裁决。空值 = 声明移除，恒真。
 pub fn validate_decl_value(property: &str, value: &str) -> bool {
-    const VALIDATED_PROPERTIES: [&str; 182] = [
+    const VALIDATED_PROPERTIES: [&str; 183] = [
         "transform",
         "rotate",
         "scale",
@@ -4280,6 +4280,7 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         "timeline-scope",
         "scroll-timeline",
         "view-timeline",
+        "animation",
         // 刀 CS-1 corner 族写面文法门（css-borders-4 §corner-shaping，35 名单
         // ——shape longhand 8 + edge shape 简写 8 + pair 16 + corner-shape +
         // corner mega + corners 废弃名恒拒）：css-parser corner 域单源解析
@@ -4947,6 +4948,12 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
             return true;
         }
         return values::parse_scroll_timeline::parse_view_timeline_shorthand(v).is_some();
+    }
+    if prop == "animation" {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        return !crate::shorthand::expand_shorthands(&[(prop.clone(), v.to_string(), false, (0, 0, 0))]).is_empty();
     }
     if prop == "counter-increment" {
         // 替换函数形（var()/env()/attr()）放行 store 原文——css-values-3 §3.3
