@@ -16643,6 +16643,43 @@
     // tag? (#id)? (.class)* ([attr("op")?="v"])*，顺序任意；不含空白/组合器/
     // 伪类/转义（R170 教训：token 抽取吞空白把 `#descendant div` 误判同
     // compound）。解析 miss → undefined（调用方走 JSON 往返，host 权威）。
+    // 刀k561（wptfyi-html）：选择器属性值 CSS 转义反解（css-syntax-3 §4.3.2
+    // consume escaped code point，与宿主 dom crate `unescape_css_string` 同语义）。
+    // 消费面两处：① `_zwParseCompoundSel` 的 attr 值解析（iframe/detached 子文档
+    // `queryBody` 本树匹配与 ShadowRoot R366 等共用面——旧原串比对把宿主语义的
+    // `\e9`→é 判失配，理解域空集不落 JSON＝WPT ParentNode-querySelector-All
+    // Document 语境转义属性值 4F 根因）；② part05 k39 lw 复验
+    // `_zwAttrConViolated`（主文档面宿主命中被原串复验剔除——同页 qSA/qS 4F）。
+    // `\` + hex(1-6) + 可选单空白终结符 → 码点（代理对/越界 → U+FFFD）；`\` +
+    // 非 hex → 字面字符；行尾裸 `\` 忽略（宿主同口径）；无 `\` 快道恒等返回。
+    function _zwCssUnescapeSelStr(s) {
+      var str = String(s == null ? '' : s);
+      if (str.indexOf('\\') < 0) return str;
+      var out = '';
+      var i = 0, n = str.length;
+      while (i < n) {
+        if (str.charAt(i) !== '\\') { out += str.charAt(i); i += 1; continue; }
+        var j = i + 1, hex = '';
+        while (j < n && hex.length < 6) {
+          var hc = str.charAt(j);
+          if ((hc >= '0' && hc <= '9') || (hc >= 'a' && hc <= 'f') || (hc >= 'A' && hc <= 'F')) { hex += hc; j += 1; }
+          else break;
+        }
+        if (hex) {
+          var cp = parseInt(hex, 16);
+          out += (cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) ? '\u{FFFD}' : String.fromCodePoint(cp);
+          // 可选单空白终结符（码点转义——`\e9 x` 吃掉空格、`\e9  x` 留一个）。
+          if (j < n && ' \t\n\r\f'.indexOf(str.charAt(j)) >= 0) j += 1;
+          i = j;
+        } else if (j < n) {
+          out += str.charAt(j);
+          i = j + 1;
+        } else {
+          i = j;
+        }
+      }
+      return out;
+    }
     function _zwParseCompoundSel(s) {
       var s164 = String(s == null ? '' : s);
       if (/^[A-Za-z][\w-]*$/.test(s164) || s164 === '*') {
@@ -16660,7 +16697,9 @@
       var a165;
       while ((a165 = mAttr.exec(s164))) {
         comp = comp || { tag: null, id: null, classes: [], attrs: [] };
-        comp.attrs.push({ name: a165[1], op: a165[2] ? '=' : null, value: a165[2] ? a165[2].slice(1, -1) : null });
+        // 刀k561：值先 CSS 反解再入 compound（本树比对域与宿主权威面对齐——
+        // 原串入值使转义属性值查询在本树理解域恒空集且不落 JSON）。
+        comp.attrs.push({ name: a165[1], op: a165[2] ? '=' : null, value: a165[2] ? _zwCssUnescapeSelStr(a165[2].slice(1, -1)) : null });
         rest = rest.replace(a165[0], '');
       }
       if (comp) {
