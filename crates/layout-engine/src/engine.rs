@@ -316,6 +316,14 @@ type MeasureContentCacheState = Option<(
     std::collections::HashMap<(u64, u64, u64, u64, u64, u64), (taffy::geometry::Size<f32>, MeasureBaselines)>,
 )>;
 
+/// 9aeeebbcd 刀 9j 级联 diff 快照槽状态类型——type 别名收口 clippy
+/// type_complexity（thread_local! 宏体仅接受 static 条目，别名置于块外）。
+type SubtreeStateSlots = std::collections::VecDeque<(
+    u64,
+    crate::subtree_hash::SubtreeHashCache,
+    std::collections::HashMap<zero_dom::NodeId, zero_style_system::property::ComputedStyle>,
+)>;
+
 thread_local! {
     /// 刀 L1-measure：文本测量内容缓存——键 = (text_fp, css_epoch, style_fp,
     /// kd_fp, av_fp, dom_id)，值 = (Size, MeasureBaselines)（leaf_first_
@@ -1081,13 +1089,8 @@ impl LayoutEngine {
             // 刀 9j：per-instance LRU——gcs/rect 双通道各持不同 Document 实例，
             // 单槽缓存会在交替计算时互相踢出（instance 守卫抖动 → 每次 compute
             // bootstrap ~70-110ms 实测）。按实例保留暖缓存（容量 4，FIFO 淘汰）。
-            static SUBTREE_STATE: std::cell::RefCell<
-                std::collections::VecDeque<(
-                    u64,
-                    crate::subtree_hash::SubtreeHashCache,
-                    std::collections::HashMap<zero_dom::NodeId, zero_style_system::property::ComputedStyle>,
-                )>,
-            > = const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
+            static SUBTREE_STATE: std::cell::RefCell<SubtreeStateSlots> =
+                const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
         }
         const SUBTREE_STATE_CAP: usize = 4;
         if let Ok(probe_path) = std::env::var("ZW_SUBTREE_HASH_PROBE") {
