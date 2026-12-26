@@ -28,6 +28,7 @@ use crate::transition::TransitionClock;
 mod css_vars;
 mod extract;
 pub(crate) mod frame_fingerprint;
+pub(crate) mod initial_letter;
 pub use css_vars::*;
 pub use extract::*;
 
@@ -2178,6 +2179,12 @@ impl RenderPipeline {
         // 3.5 把 ::before/::after 伪元素的 content 文本注入为合成文本子节点（doc 每帧
         // 重建，合成节点无累积、JS 不可见）。build_subtree 随后按普通文本子节点测量/绘制。
         inject_pseudo_text_nodes(&mut doc, &mut styles, &stylesheets);
+        initial_letter::inject_initial_letter_boxes(
+            &mut doc,
+            &mut styles,
+            self.font_loader.as_deref(),
+            &self.font_resolver,
+        );
 
         // 3.6 R2439：`content:url()` 普通元素 element-becomes-replaced——元素盒自身按
         // image 固有尺寸 sizing（width/height Auto 时设为图尺寸），build_subtree 已抑制其

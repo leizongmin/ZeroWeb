@@ -379,7 +379,7 @@ use super::text_image::{compute_object_fit_rect, get_img_intrinsic_size};
 pub(crate) mod text_list;
 mod text_multicol;
 mod text_ruby;
-mod text_shaping;
+pub(crate) mod text_shaping;
 
 use text_multicol::compute_multicol_info_for_paint;
 use text_multicol::multicol_balance_target_height;
@@ -2898,10 +2898,14 @@ impl super::Painter {
                     // 词分隔符在 trailing 方向终止吸收（first_letter_cluster_len）。
                     // paint 侧逐字形覆色（切片范围 = color；font/metrics 类属性需 IFC 分词切片
                     // 改几何，FIXME 挂账）。多列分支暂不应用（FIXME）。
-                    let first_letter_color: Option<Color> = style
-                        .first_letter_pseudo
-                        .as_deref()
-                        .map(|s| color_value_to_render(&s.color));
+                    let first_letter_color: Option<Color> = if style.initial_letter_synthesized {
+                        None
+                    } else {
+                        style
+                            .first_letter_pseudo
+                            .as_deref()
+                            .map(|s| color_value_to_render(&s.color))
+                    };
                     // Some((期望字符序列, 已消费数))——仅首个含非空白字符的片段携带；
                     // 字形与期望字符不匹配（shaping 变体/分裂）即放弃，防止错染。
                     let mut first_letter_expected: Option<(Vec<char>, usize)> = None;
@@ -2914,11 +2918,15 @@ impl super::Painter {
                     let mut first_letter_applied = false;
                     // R5383：CE 宿主插入 caret 每盒一次（首个非空文本片段发射，宏跨片段存续）。
                     let mut ce_caret_fired = false;
-                    let first_letter_bg_color: Option<Color> = style
-                        .first_letter_pseudo
-                        .as_deref()
-                        .filter(|s| s.background_color != ColorValue::Transparent)
-                        .map(|s| color_value_to_render(&s.background_color));
+                    let first_letter_bg_color: Option<Color> = if style.initial_letter_synthesized {
+                        None
+                    } else {
+                        style
+                            .first_letter_pseudo
+                            .as_deref()
+                            .filter(|s| s.background_color != ColorValue::Transparent)
+                            .map(|s| color_value_to_render(&s.background_color))
+                    };
                     macro_rules! render_fragment {
                         ($frag_x:expr, $frag_y:expr, $frag_line_top:expr, $frag_edge:expr, $frag_width:expr, $baseline_offset:expr, $frag_fs:expr, $frag_text:expr, $frag_nid:expr, $is_ahem:expr, $frag_source:expr, $frag_ls:expr, $frag_sel:expr, $frag_sel_seg:expr, $frag_band_map:expr, $frag_seg_map:expr) => {{
                             // R4233：per-fragment letter-spacing（镜像 R4133 per-fragment
@@ -4233,11 +4241,15 @@ impl super::Painter {
                                     };
                                 let (glyph_x, glyph_y) = if char_advance_is_y {
                                     if sideways_lr {
+                                        // 与下方 R4472 CW 旋转同源：raster 对旋转位图按未旋转契约
+                                        // 放位（start_y = anchor − 0.8em），CCW 旋转同样需 +0.8em·fs
+                                        // 深度位补偿使字形方块落于 [top, top+fs]。
                                         (
                                             frag_base_x,
                                             content_y + box_node.content_height
                                                 - (char_pos - content_y)
-                                                - advance,
+                                                - advance
+                                                + $frag_fs * 0.8,
                                         )
                                     } else {
                                         // R4472：CW 旋转字形的**深度位补偿**——raster

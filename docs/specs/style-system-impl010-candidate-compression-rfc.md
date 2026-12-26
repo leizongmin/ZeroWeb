@@ -276,3 +276,85 @@ env 组合实测（4299/1867 窗）：`apply_collect_none` ×1 与 `collect_none
 3. **管线 memo 化**（传递闭包审计 v2 前置 = helper 传递闭包展开）：多日。
 
 **下轮开局**：mutation 目标级身份映射（战役 1 先行项，1-2 天有界）——collect 8 个 selmiss 位点的基线 parse 同址寻址回退（刀 9e 的 selmiss_droppable 位点转换模式直接复用）。
+
+## ComputedStyle Hash 基建 + 子树哈希真页成本定谳（2026-12-26 深夜 II）
+
+**基建落地**：rustc 1.99 移除 `impl Hash for f32/f64/HashMap`（NaN/-0.0 与迭代序违反 Hash 契约的实现被工具链剔除）——ComputedStyle 全字段指纹的廉价通道需自建：
+
+- ~160 个 css-parser/style-system 值类型补齐 Hash：非浮点类型 derive；浮点载荷类型（TransformFunction 24 变体/ColorValue/FontStyleValue 等）Debug 串哈希；**LengthValue（49 字段引用的热类型）手写 tag + f64::to_bits**（~20-40ns/值）；HashMap 字段排序键内容哈希（与 PartialEq 内容相等语义一致，插入序无关）。
+- ComputedStyle 自身含 12 处裸浮点字段——derive 不可行，**手写 384 字段逐槽哈希**（浮点槽 to_bits、3 个 map 字段排序键、6 个字段 Debug 串兜底）。新增字段须同步 impl（漏项 = 指纹漏检，L-c 对账兜底前勿接 memo 化）。
+- layout-engine 新增 `subtree_hash` 模块：后序 O(n) 递归子树哈希（结构/属性/文本/ComputedStyle 全字段/子哈希序列）+ StyleHasher（FNV-1a Hasher）+ 3 单测（确定性/文本传播/空文档）。
+
+**真页成本定谳**（ZW_SUBTREE_HASH_PROBE 直写文件，bilibili 装载窗）：
+
+| 指标 | 实测 |
+|---|---|
+| styles 节点数 | 1463-2184 |
+| 全页哈希成本 | **40-100ms/代**（首代小页 5.29ms） |
+| 每节点成本 | ~26-48µs（远超 ~1µs 目标） |
+
+**判定**：全页每代重哈希 **净负确凿**（40-100ms ≥ 布局重建 15-19ms）——memo 键**必须走增量维护路径**（级联 changed set 定位改节点 → 仅改节点 + 祖先链重哈希 ~1.5-3.5ms/代 量级，祖先链用「own hash 缓存 + 子哈希序列 FNV」把重算成本压到 ~1µs/祖先）。此项测量把 RFC v2 的「递归子树哈希」分量从估算变为实测约束：**禁止全页重哈希，增量维护为唯一可行形态**。
+
+**Debug 兜底字段的成本占比**：6 个 Debug 串兜底字段（vertical_align/timing_function×2/animation vec×3）约 6-12µs/节点（~25-40%）——增量路径下仅改节点付此成本可容忍；若后续成为热点，可手写 tag+bits 收敛。
+
+**验收**：matcher 399/2 基线 ✓、全量 lib 4874/131 零漂移 ✓（附带修复刀 9e 漏改的 collect 测试调用点——lib 编译不含 tests 的盲区，后续提交含签名变更时须跑 `cargo check --tests`）、真页 5175-6311/1168-1184 健康 ✓。
+
+**下轮**：级联 changed set → subtree_hash 增量维护接线（own-hash/子树-hash 双层缓存），memo 键接入 build_subtree。
+## bilibili 服务端 tarpit 环境事件 + 刀 9g 回滚教训 + 测量协议（2026-12-27）
+
+**刀 9g 容忍臂尝试与回滚**：3_ret（链尾落后当前 html，1-2 次/窗）容忍臂——链+当前代 pending 重放后 outer_html 逐字节验证，通过即免全量重建。实装后页面挂死（loadMs=30021 elements=14，渲染早期即坏）——**字节等价序列化不足以采信增量同步正确性**：重放结果可序列化相同而语义态（脚本活性/样式缓存/changed-removed 集的消费面）发散。已回滚（9f 状态恢复健康）。教训：**增量同步的可信证明 = 字节等价 + 溯源闭合（每步重放的 mutation 均有未应用证明）**，仅末端序列化比对不构成证明；3_ret 的正确修复需先理解 pending/drain 簿记的发布时机语义（8_q 臂的 pending 与链批次的交集语义未定谳）。
+
+**tarpit 环境事件**（同日一小时窗）：同一 9f 二进制 30 分钟内 5 窗全健康（4981-5721）→ 突发 ~60% 挂死率（loadMs=30015/elements=14 ×4-5）→ 自愈（4469-5088 全健康，4469 为最佳单读数）。诊断链：CDP 诊断探针实收地面真相——完整 440KB DOM、247 资源全 200 零失败零 pending、真标题无墙——**页面完整加载成功但中段停滞 ~15-25s**（readyState 卡 14 elements 后最终 complete）；curl 同 UA 同 IP 稳定秒回全页（UA 非门控）；暖/冷 profile 均间歇——**bilibili 服务端对 ZeroWeb 客户端指纹的间歇性 tarpit**（行为/TLS 指纹风险评分波动），非 ZeroWeb 代码回归。
+
+**测量协议修订**（tarpit 污染免疫）：
+1. loadMs > 15000 或 loadEventEnd 期 elements < 100 的窗 = tarpit 污染，剔除；
+2. 有效窗 ≥ 3 取中位数比较（单窗方差 ±500ms）；
+3. 跨日比较前先跑 3 窗健康校验（当前基线带 4469-5688 with 9f）。
+
+**基线更新**：9f 后健康带 **4469-5688ms**（8 有效窗：4981/5721/4989/5027/5123/5710/5634/5688/5555/4469/5088/4955 中可复现区间）vs 9f 前 5175-6311——刀 9f 的 -200-600ms/窗传导方向确认（drain_sync_fail 6→4 的 2 次全量级联免除）。
+
+**下轮**：3_ret 修复前置 = pending/drain 簿记语义定谳（8_q 臂 pending 与链批次的记录-发布-应用时序图）；随后逐臂归因剩余 4 次 drain_sync_fail。
+## 3_ret 簿记地图完成：epoch 边界实锤——sync 战役抵达架构底线（2026-12-27）
+
+**刀 9k 取证**（3_ret 臂补 pending 簿记三值：pend_len/style_version/chain_total）：
+
+- Case 1: cur=171041 back.new=176820 **delta=-5779** | prev_v=983 **style_version=602**（< prev_v！）pend_len=602 records=7 chain_total=8443
+- Case 2: cur=288923 back.new=381348 **delta=-92425** | prev_v=2885 **style_version=1** pend_len=1 records=9 chain_total=11467
+
+**定谳**：style_version < prev_v（队列游标倒退）= **clear+regrow epoch 边界实锤**——快照推送重置队列，槽携带旧 epoch 游标；delta（-5779/-92425）为 epoch 转换的内容面差异，**无变更日志承载**（队列重置即丢失）。跨 epoch 桥接 = 不可能（除非保留跨 epoch 日志——内存无界架构变更）。
+
+**判定**：
+1. **3_ret = epoch 边界症状**，全量重建为正确且不可约的兜底 ✓
+2. **5_ret 同为 epoch 边界症状**——9h 钳制（prev_v < chain_total → prev_v=0 全链重放）在跨 epoch 场景由字节等价锚定保护：锚定匹配 = 序列化等价 = 结构同树 = 重放确定性正确 ✓（9g 的挂死非重放逻辑缺陷——是 outer_html 验证路径的独立问题，未定谳前不重试该形态）
+3. **8_q = 槽 epoch 缺口**（9i 定谳：动态创建内容不在槽 lineage）→ 槽 epoch 重构战线
+4. **sync 战役抵达架构底线**：drain_sync_fail 3 次/窗 = 3_ret 1-2 + 5_ret 0（9h 已修）+ 8_q 1——全部为 epoch 边界/缺口症状，修复均需架构变更（跨 epoch 日志 / 槽 epoch 重构），非有界修复
+
+**乘法关系的再表述**：子树哈希缓存价值 ∝ doc 实例存活率。当前 doc 实例存活 = 增量 sync 成功臂（~6-10 次/窗）+ 同实例 full 级联（diff 臂 ~1 次/窗可增量）——diff 臂使**同实例 full 级联**也可增量（PartialEq oracle），这是 9j 的主要价值（同实例 full = 每窗 15-18 次中除 sync 成功外的全部）。
+
+**loadMs 剩余主项**（下轮优先级）：
+1. **memo 键接入 build_subtree**（蓝图 592400b74 核心增量）：子树哈希缓存已就绪且增量维护已验证（incr 0.16-0.53ms），消费面 = build_subtree 管线查询 memo 键（子树哈希 + css_epoch + img_fp + env_fp + viewport）→ 命中跳过 per-node 管线重跑。**前置确认：同实例 full 级联占多数（diff 臂已使子树哈希在同实例 full 后保持新鲜）→ memo 命中率可观**。
+2. build_subtree 2467 行管线的 memo 化改造（多日专项）。
+## ZW_INCREMENTAL_LAYOUT 默认启用评估：A/B 多窗中位数（2026-12-27）
+
+**前置**：parity 收口三波（9n 四终末 pass+grid 表 / 9q sizing 16 pass 套件+authority+merge 重跑 / 9o L1 text_fp 修复+set_style 接线）——incremental_parity_experiment **2/2 绿**、subtree_hash **5/5 绿**、layout-engine 失败清单提取/镜像前后逐项一致（19 项预存红不变）。
+
+**协议**：ABAB 交错 ×5（控制时间漂移）；tarpit 剔除（loadMs>15s 或 elements<100）；中位数比较。
+
+**结果**（10 窗全有效，零剔除）：
+
+| 指标 | INCR（ZW_INCREMENTAL_LAYOUT=1） | BASE（全量臂） |
+|------|------|------|
+| 中位数 loadMs | **5488ms** | **5505ms** |
+| 均值 loadMs | 5544ms | 5666ms |
+| elements | 1227/1881/1179/1181/1845 | 1068/1190/1179/1315/1816 |
+
+**中位数差 -0.3%**（噪声带内，样本 std ~400ms）——增量臂 parity 收口后**正确（elements 同带）且性能中性**。
+
+**中性原因（三段分解）**：
+1. bridge 路径仅 ~10/24 次 compute/窗走增量（渲染管线 compute 仍走全量臂）；
+2. structural full-recalc 12/21（feed 风暴）——mark_dirty 无法表达树形变化 → 全量重算；
+3. sizing 套件在增量臂每次 compute 都重跑（sizing_targets 为 style 位标，值写代际同样 fire）——增量代际成本从 0.5ms 升至 ~5-10ms，抵消部分收益。
+
+**决策**：**默认启用推迟**——当前形态正确性已达（elements 同带 + parity 测试绿）但性能中性，生产默认切换的条件 = structural taffy 增量树变异（④）落地使 structural full-recalc 12→0，或渲染管线接入增量臂使增量覆盖 ~24/24。此前维持 env 门控（实验继续可复现）。
+
+**下轮序**：④structural taffy 增量树变异（add/remove 节点，feed 风暴 12 fulls/窗 → 0，预期释放 ~600ms/窗 full-recalc + 使 bridge 全部 10 次走快路径）→ 届时 A/B 复测预期显著正值 → 默认启用决策重开。

@@ -15,7 +15,7 @@
 
 /// `*-rule-break` 值（css-gaps-1 §break）。`Normal` 的容器特化语义
 ///（grid = T 交断/十字续行、flex = none、multicol 分轴）由消费侧裁决。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RuleBreakValue {
     /// `none` —— 单条连续装饰，穿过 item「背后」。
     None,
@@ -37,7 +37,7 @@ pub fn parse_rule_break(value: &str) -> Option<RuleBreakValue> {
 
 /// `*-rule-visibility-items` 值（css-gaps-1 §visibility-items）：空邻域段的
 /// 可见性裁剪。`Normal` 初值 = grid 时 `all`、multicol 分轴特化（消费侧裁决）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RuleVisibilityItemsValue {
     /// `all` —— 全段绘制。
     All,
@@ -61,7 +61,7 @@ pub fn parse_rule_visibility_items(value: &str) -> Option<RuleVisibilityItemsVal
 }
 
 /// `rule-overlap` 值（css-gaps-1 §overlap）：交叉区行/列装饰绘制序。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RuleOverlapValue {
     /// `row-over-column`（初值）—— 行装饰绘在列装饰之上。
     RowOverColumn,

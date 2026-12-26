@@ -25,7 +25,7 @@ use super::types::{LengthValue, parse_length, parse_math_function};
 /// inset 槽值（css-gaps-1 §inset `<rule-inset-slot>`）：`overlap-join` 关键字
 /// 或 `<length-percentage>`。Length 保单位指定值（em/vmin/% /calc 原文），
 /// computed 期解析 px（engine gCS 串化单源）。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum RuleInsetComponent {
     /// `overlap-join` —— 装饰线与交叉节点重叠（不避让）。
     OverlapJoin,

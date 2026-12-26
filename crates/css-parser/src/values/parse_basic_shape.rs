@@ -237,6 +237,15 @@ pub struct PathFunctionValue {
     pub raw: String,
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for PathFunctionValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 /// rect() 坐标（`<length-percentage> | auto`；css-shapes-2
 /// §basic-shape-rect-notation）。
 #[derive(Debug, Clone, PartialEq)]
@@ -250,7 +259,7 @@ pub enum RectCoord {
 /// border-radius 文法（rect()/xywh() `round` 槽；css-backgrounds-3
 /// §border-radius 1-4 值 [/ 1-4 值]；半径非负——`round -20px` 拒收
 /// 语料钉面；裸非零数字无单位拒收经 parse_shape_len）。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub struct BorderRadiusValue {
     /// 水平半径四元组（tl tr br bl，parse 期镜像展开）。
     pub h: [LengthValue; 4],
@@ -276,10 +285,19 @@ pub struct RectFunctionValue {
     pub round: Option<BorderRadiusValue>,
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for RectFunctionValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 /// xywh() 值：`xywh(x y w h [round <border-radius>])`（css-shapes-2；
 /// 语料钉面 `xywh(50px 50px 150px 100px round 20px / 20px)`——round
 /// 关键字 + border-radius 文法，非 `/` 引入）。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub struct XywhFunctionValue {
     /// x。
     pub x: LengthValue,
@@ -303,6 +321,15 @@ pub struct ShapeFunctionValue {
     pub from: ShapePosition,
     /// 命令列表（≥1——`shape(from 0px 10px)` 无命令拒收语料钉面）。
     pub commands: Vec<ShapeCommand>,
+}
+
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for ShapeFunctionValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
 }
 
 // ── 入口（parse_extended_border::parse_clip_path 派发） ─────────────────

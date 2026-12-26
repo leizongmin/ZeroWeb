@@ -46,6 +46,7 @@ impl Default for ComputedStyle {
             list_style_image: ListStyleImageComputedValue::None,
             writing_mode: WritingModeValue::HorizontalTb,
             writing_mode_sideways_lr: false,
+            writing_mode_sideways_rl: false,
             width: auto_length.clone(),
             height: auto_length.clone(),
             // CSS 规范：min-width/min-height 的 initial value 是 `auto`（非 0）。
@@ -627,6 +628,7 @@ impl Default for ComputedStyle {
             placeholder_color_authored: false,
             selection_pseudo: None,
             first_letter_pseudo: None,
+            initial_letter_synthesized: false,
             first_line_pseudo: None,
             // k136：异种伪元素槽（缺省空——存储门命中才建表，见字段注记）。
             other_pseudos: None,

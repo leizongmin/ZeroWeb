@@ -901,9 +901,12 @@ jobs:
           # per-proc 6（run 42843305476 起）：workers 套件 175 案累计 RSS ~4.2–4.36GB
           # （两 HEAD 3bfccdfa3/f0a23470f 本地同峰，行为面无关），贴着 4GB 帽口跑——
           # 该 run 被 test-guard 杀树 → 空 JSON → workers 面记 0。6GB 留 ~40% 余量。
+          # per-proc 12 / total 14（run 51932995846 起）：语料增长后 html-semantics
+          # 腿 RSS 6,324,196KB 贴 6GB 帽被杀 → 空 JSON 假红（连续 8 个 run 同形）；
+          # ubuntu-latest 宿主 16GB，12GB 单进程 + 14GB 全树仍有 OS 余量。
           rc=0
           for s in ${{ matrix.shard.suites }}; do
-            ./target/test-guard --per-proc-mem 6 --total-mem 8 --time-limit ${{ matrix.shard.time_limit }} -- \
+            ./target/test-guard --per-proc-mem 12 --total-mem 14 --time-limit ${{ matrix.shard.time_limit }} -- \
               ./target/release/zero-wpt-runner "testharness-$s" $filter --json \
               > "/tmp/zw-results/testharness-$s${tag:+-$tag}.json" \
               || echo "::warning::testharness-$s 退出码非 0（存在失败用例属预期）"

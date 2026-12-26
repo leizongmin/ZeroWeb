@@ -197,6 +197,81 @@ impl FontLoader {
     }
 }
 
+/// 某段文本在指定字体下的字形墨迹边界与行度量比值（相对 1em）。
+///
+/// 供 CSS Inline Layout 3 `initial-letter` 盒尺寸与基线对齐使用。
+/// https://drafts.csswg.org/css-inline-3/#initial-letter-box-size
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct InitialLetterGlyphMetrics {
+    /// 字体升部比值 (`ascent / em`)。
+    pub ascent_ratio: f32,
+    /// 字体降部比值 (`descent / em`，正值)。
+    pub descent_ratio: f32,
+    /// 大写字母高度比值 (`cap_height / em`)。
+    pub cap_ratio: f32,
+    /// 文本各字形墨迹最高点距基线比值 (`max(0, y_max) / em`)。
+    pub ink_ascent_ratio: f32,
+    /// 文本各字形墨迹最低点距基线比值 (`max(0, -y_min) / em`)。
+    pub ink_descent_ratio: f32,
+    /// 文本水平排布总步进比值 (`sum(hor_advance) / em`)。
+    pub advance_ratio: f32,
+}
+
+impl FontLoader {
+    /// 查询指定 `font_id` 与文本的 `initial-letter` 所需度量与字形墨迹边界。
+    ///
+    /// https://drafts.csswg.org/css-inline-3/#initial-letter-box-size
+    pub fn initial_letter_glyph_metrics(&self, font_id: u32, text: &str) -> Option<InitialLetterGlyphMetrics> {
+        let data = self.font_data.get(&font_id)?;
+        let face = rustybuzz::ttf_parser::Face::parse(data, self.face_index(font_id)).ok()?;
+        let upem = f32::from(face.units_per_em());
+        if upem <= 0.0 {
+            return None;
+        }
+        let (ascent_ratio, descent_ratio) = self.line_metrics(font_id, 1.0)?;
+        let cap_ratio = self
+            .font_metric_aspect(font_id, crate::font::FontSizeAdjustMetric::CapHeight)
+            .filter(|v| v.is_finite() && *v > 0.0)
+            .unwrap_or(ascent_ratio);
+
+        let mut max_y = f32::NEG_INFINITY;
+        let mut min_y = f32::INFINITY;
+        let mut has_ink = false;
+        let mut advance = 0.0f32;
+        for ch in text.chars() {
+            let Some(gid) = face.glyph_index(ch) else {
+                continue;
+            };
+            if let Some(adv) = face.glyph_hor_advance(gid) {
+                advance += f32::from(adv) / upem;
+            }
+            if let Some(bb) = face.glyph_bounding_box(gid) {
+                max_y = max_y.max(f32::from(bb.y_max));
+                min_y = min_y.min(f32::from(bb.y_min));
+                has_ink = true;
+            }
+        }
+        let (ink_ascent_ratio, ink_descent_ratio) = if has_ink {
+            ((max_y / upem).max(0.0), (-min_y / upem).max(0.0))
+        } else {
+            (ascent_ratio, descent_ratio)
+        };
+        let advance_ratio = if advance > 0.0 {
+            advance
+        } else {
+            text.chars().count().max(1) as f32
+        };
+        Some(InitialLetterGlyphMetrics {
+            ascent_ratio,
+            descent_ratio,
+            cap_ratio,
+            ink_ascent_ratio,
+            ink_descent_ratio,
+            advance_ratio,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -267,5 +342,26 @@ mod tests {
             Some(metrics.ic_width),
             loader.font_metric_aspect(font_id, crate::font::FontSizeAdjustMetric::IcWidth)
         );
+    }
+
+    #[test]
+    fn initial_letter_glyph_metrics_ahem_ink_bounds() {
+        let data = include_bytes!("../../../../../tests/wpt-runner/fonts/Ahem.ttf");
+        let mut loader = FontLoader::new();
+        let id = loader.load_font(data).expect("Ahem");
+
+        let a = loader.initial_letter_glyph_metrics(id, "A").expect("A");
+        assert!((a.cap_ratio - 0.8).abs() < 1e-3);
+        assert!((a.ink_ascent_ratio - 0.8).abs() < 1e-3);
+        assert!((a.ink_descent_ratio - 0.2).abs() < 1e-3);
+        assert!((a.advance_ratio - 1.0).abs() < 1e-3);
+
+        let e_acute = loader.initial_letter_glyph_metrics(id, "\u{00C9}").expect("É");
+        assert!((e_acute.ink_ascent_ratio - 0.8).abs() < 1e-3);
+        assert!(e_acute.ink_descent_ratio.abs() < 1e-3);
+
+        let p = loader.initial_letter_glyph_metrics(id, "p").expect("p");
+        assert!(p.ink_ascent_ratio.abs() < 1e-3);
+        assert!((p.ink_descent_ratio - 0.2).abs() < 1e-3);
     }
 }

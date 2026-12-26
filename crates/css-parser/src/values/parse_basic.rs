@@ -596,6 +596,22 @@ pub enum VerticalAlignValue {
     Super,
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for VerticalAlignValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
+/// 探针（临时）：验证 VerticalAlignValue: Hash 在本 crate 内可解析。
+#[doc(hidden)]
+pub fn __probe_va_hash(v: &VerticalAlignValue, h: &mut std::collections::hash_map::DefaultHasher) {
+    std::hash::Hash::hash(v, h);
+}
+
+
 /// CSS cursor 值。
 #[derive(Debug, Clone, PartialEq)]
 pub enum CursorValue {
@@ -922,7 +938,7 @@ pub enum BreakValue {
 }
 
 /// CSS column-rule-width 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum ColumnRuleWidthValue {
     /// medium。
     Medium,
@@ -935,7 +951,7 @@ pub enum ColumnRuleWidthValue {
 }
 
 /// CSS column-rule-style 值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum ColumnRuleStyleValue {
     /// none。
     None,
@@ -1247,6 +1263,16 @@ pub enum TimingFunctionValue {
     Steps(i32, Option<StepPosition>),
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for TimingFunctionValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
+
 /// steps() 的位置参数。
 #[derive(Debug, Clone, PartialEq)]
 pub enum StepPosition {
@@ -1273,6 +1299,16 @@ pub enum AnimationDirectionValue {
     AlternateReverse,
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for AnimationDirectionValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
+
 /// CSS animation-fill-mode 值。
 #[derive(Debug, Clone, PartialEq)]
 pub enum AnimationFillModeValue {
@@ -1286,6 +1322,16 @@ pub enum AnimationFillModeValue {
     Both,
 }
 
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for AnimationFillModeValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
+
 /// CSS animation-play-state 值。
 #[derive(Debug, Clone, PartialEq)]
 pub enum AnimationPlayStateValue {
@@ -1294,5 +1340,15 @@ pub enum AnimationPlayStateValue {
     /// paused。
     Paused,
 }
+
+// rustc 1.99 移除浮点 Hash（NaN ≠ NaN / -0.0 == 0.0 违反契约）——Debug 串哈希：
+// 确定性（shortest-roundtrip 跨运行稳定）含变体名与载荷文本；NaN 载荷并桶仅
+// 影响 memo 命中率（非法 CSS 值），不产正确性问题。
+impl std::hash::Hash for AnimationPlayStateValue {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        std::hash::Hash::hash(&format!("{self:?}"), state);
+    }
+}
+
 
 /// 解析 CSS animation-direction 值。

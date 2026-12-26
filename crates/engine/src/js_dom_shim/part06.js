@@ -24944,6 +24944,31 @@
       }
       return row.pens ? row.pens[off] - row.pens[0] : off * row.adv;
     };
+    // 刀k563（wptfyi-html）：值域 rect 视口基准——行模型 y/x0 恒控件本地坐标，
+    // 语料 containment 断言基准是 element.getBoundingClientRect()（k505 宿主真盒，
+    // 视口坐标；body margin 8px 即最短差）——full selection 从行首（本地 x0=0）取
+    // rect 暴露坐标系差（探针实证 left 0 vs 元素 8）。取元素视口盒原点平移到视口
+    // 坐标系（k505 派生 selector 同 part03 mEl gBCR 同源口径）；detached/派生失败
+    // 回落零平移（保 detached 旧本地行为，removal 页空几何断言面不动）。行/-caret
+    // 相对关系（跨行 y 序、mutation 前后差、fromPoint 命中自洽——测试点取自同一
+    // 原型方法）均为同系内比较，常数平移不变。
+    var _k63ElOrigin = function (el) {
+      try {
+        if (el && typeof globalThis.__zwK505DeriveSel === 'function'
+            && typeof globalThis.__zw_getBoundingClientRect === 'function') {
+          var sel = globalThis.__zwK505DeriveSel(el);
+          if (sel) {
+            var s = String(globalThis.__zw_getBoundingClientRect(sel) || '');
+            if (s.indexOf(',') >= 0) {
+              var p = s.split(',');
+              var dx = +p[0], dy = +p[1];
+              if (isFinite(dx) && isFinite(dy)) return { dx: dx, dy: dy };
+            }
+          }
+        }
+      } catch (_eK63o) {}
+      return { dx: 0, dy: 0 };
+    };
     // 值域逐行 rect（[start,end) 与行模型求交；collapsed / 无盒 → 空列表）。
     var _k63RangeRects = function (r) {
       var out63 = [];
@@ -24951,6 +24976,7 @@
       if (o63.end <= o63.start) return out63;
       var box = globalThis._zwOpaqueRangeControlBox(r._zwEl);
       if (!box) return out63;
+      var org = _k63ElOrigin(r._zwEl);
       for (var i63 = 0; i63 < box.rows.length; i63++) {
         var row = box.rows[i63];
         var s2 = o63.start - row.s;
@@ -24959,7 +24985,7 @@
         if (e2 > row.len) e2 = row.len;
         if (e2 <= s2) continue;
         out63.push(new DOMRect(
-          row.x0 + _k63RowX(row, s2), row.y,
+          row.x0 + _k63RowX(row, s2) + org.dx, row.y + org.dy,
           _k63RowX(row, e2) - _k63RowX(row, s2), box.lineH));
       }
       return out63;
@@ -24970,7 +24996,7 @@
     var _k63CaretBox = function (r) {
       // 死条目（disconnect/remove/子树替换）无几何——全零 rect（disconnect 页
       // 「bounding rect height is 0」断言面；offset 归 (0,0) 的 collapsed 活条目
-      // 才落 caret 盒）。
+      // 才落 caret 盒）。无盒/无行分支同空几何域，保持原点不平移（刀k563）。
       if (r._zwDead) return _makeDomRect(0, 0, 0, 0);
       var o63 = _k61Offsets(r);
       var box = globalThis._zwOpaqueRangeControlBox(r._zwEl);
@@ -24983,7 +25009,8 @@
       }
       var x63 = _k63RowX(row, o63.start - row.s);
       if (!(x63 > 0)) x63 = 0;
-      return new DOMRect(x63, row.y, 0, box.lineH);
+      var org = _k63ElOrigin(r._zwEl);
+      return new DOMRect(x63 + org.dx, row.y + org.dy, 0, box.lineH);
     };
     globalThis.OpaqueRange.prototype.getClientRects = function () {
       // k197d：返回类型语义化 DOMRectList（跨单元工厂 globalThis 取——part01 供给；

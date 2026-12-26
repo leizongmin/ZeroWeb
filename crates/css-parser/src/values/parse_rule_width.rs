@@ -24,7 +24,7 @@ use super::types::{LengthValue, is_math_function_value, parse_math_function};
 /// 单段：<line-width> 或 repeat() 块。条目类型复用 multicol 既有
 /// [`ColumnRuleWidthValue`]（thin/medium/thick 保 keyword，负长在
 /// [`parse_column_rule_width`] 拒）。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum RuleWidthSegment {
     /// 平宽段。
     Plain(ColumnRuleWidthValue),

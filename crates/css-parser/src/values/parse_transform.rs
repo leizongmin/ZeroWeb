@@ -101,7 +101,7 @@ pub fn parse_animation_fill_mode(value: &str) -> Option<AnimationFillModeValue> 
 }
 
 /// CSS animation-composition 值（css-animations-2 §animation-composition）。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum AnimationCompositionValue {
     /// replace。
     Replace,
@@ -501,7 +501,7 @@ pub fn parse_time_with_font(value: &str, font_size_px: Option<f64>) -> Option<f6
 // ── CSS Transform 值类型 ──────────────────────────────────────────────
 
 /// CSS transform 属性值。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum TransformValue {
     /// none。
     None,
@@ -572,6 +572,17 @@ pub enum TransformFunction {
     /// 见 engine `paint/transform.rs`：det3D 奇异剔除 + 2D 投影形合成；真 3D 形
     /// 整体无效（ZW 无 3D 管线，与旧版解析失败丢弃同语义）。
     Matrix3d(Box<[f64; 16]>),
+}
+
+// rustc 1.99 移除 `impl Hash for f32/f64`（NaN ≠ NaN / -0.0 == 0.0 违反 Hash
+// 契约）。本枚举 24 变体全 f64 载荷，逐变体 bits 哈希维护成本高——指纹用途
+// 下 Debug 串哈希：确定性（shortest-roundtrip 跨运行稳定）且含变体名与载荷
+// 文本（-0.0 与 0.0 可区分）；全 NaN 形并桶仅影响 memo 命中率（NaN 变换非法
+// CSS，不产正确性问题）。仅 transform 节点付 ~µs 级哈希成本。
+impl std::hash::Hash for TransformFunction {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        format!("{self:?}").hash(state);
+    }
 }
 
 /// 解析 CSS transform 属性值。

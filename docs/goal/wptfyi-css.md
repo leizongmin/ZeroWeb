@@ -16,6 +16,10 @@
 
 以 [rendering-compat](rendering-compat.md) 和 [CSS testharness 归档](archive/css-testharness-compat.md) 为已有实现和门禁。只对 `css/` 下可计分子测试记账。涉及渲染的修复用 reftest 钉住可观察行为。渲染流已有修复由其继续，遇到共享样式和布局入口先记下归属。 按 [run-rules](../rally/run-rules.md) 处理共享面冲突。有活跃流在同一写面时，先推进独立语料、对账和失败归类。
 
+## 粘性定位与滚动参考（2026-12-26）
+
+[Sticky 几何一致性与滚动成本](../research/research-zeroweb-sticky-2026-12-26.md) 提供同页复现夹具和分阶段验收。先核对滚动写入后的同步几何、截图和命中，再验证去除布局树克隆与增量更新。历史 reftest 结果和 CSS testharness 子测分开统计。本次仅补充实施参考，不调整当前优先级或通过数。
+
 ## 属性元数据与继承参考（2026-12-20）
 
 [CSS 属性元数据单源预研](../research/research-zeroweb-css-property-metadata-2026-12-20.md) 已整理 PropertyDescriptor、宏生成、强类型 ID 与现有槽位的渐进适配，以及默认继承、显式关键词、WAAPI 端点和性能门禁。当前为设计参考，未实施、未运行新增验收，不改变本目标计分。后续从报告 M0／M1 开始，先核验独立夹具和等价迁移，再分别推进属性操作、规范差异与动画上下文；保留 k38353 已完成修复。

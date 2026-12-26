@@ -30,6 +30,7 @@
 | [goal/zero-web/master.md](goal/zero-web/master.md) | 当前实现状态与里程碑控制面 |
 | [goal/rendering-compat.md](goal/rendering-compat.md) | 渲染兼容性（reftest / WPT 兼容性）执行控制面与进展记录 |
 | [goal/README.md](goal/README.md) | 各专项 goal 入口 |
+| [Sticky 几何一致性与滚动成本](research/research-zeroweb-sticky-2026-12-26.md) | 同步读与截图分叉、同页复现、偏移表和增量更新的实施顺序与验收，待实施 |
 | [CSS 属性元数据单源预研](research/research-zeroweb-css-property-metadata-2026-12-20.md) | 16 项属性的 ID／槽位适配、继承与 WAAPI 调用链、完整性门禁；设计待实施 |
 | [Range 增量端点索引预研](research/research-zeroweb-range-incremental-endpoint-index-2026-12-20.md) | 节点/祖先索引、Selection/GC 契约与回归验收；尚未实施 |
 | [Wasm 语料完整性专项核验](research/research-zeroweb-wasm-corpus-integrity-2026-12-20.md) | WPT_SOURCE、缓存与读取错误核验；统一清单、版本锁与变体对账方案；附未应用的最小 diff，新增覆盖不等同于兼容性提升 |

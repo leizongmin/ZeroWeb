@@ -11,13 +11,13 @@ use zero_engine::{
     BudgetAdvance, BudgetedRenderSession, DomEventDetail, DomMutation, HandleRebindOutcome, MediaType, PipelineTimings,
     PrefersColorSchemeValue, RenderPipeline, RenderResult, extract_css_image_urls, extract_first_csp_meta_end,
     extract_html_style_text, extract_img_srcs, extract_input_image_srcs, extract_meta_csp_policies,
-    extract_meta_csp_report_only_policies, extract_page_scripts_sched, extract_script_before_csp_meta_flags,
-    extract_script_credentials, extract_script_csp_info, extract_script_first_code_lines,
-    extract_script_referrer_policies, extract_script_source_positions, extract_style_attribute_elements_csp,
-    extract_style_elements_csp, extract_stylesheet_link_anchors, generate_js_dom_shim, image_resource_key,
-    register_dom_callbacks, resolve_document_url, script_classic_catch_tail, script_clear_current_script,
-    script_dispatch_dom_event, script_dispatch_img_event, script_dispatch_link_event, script_dispatch_script_event,
-    script_dispatch_script_event_by_ordinal, script_dispatch_securitypolicyviolation,
+    extract_meta_csp_report_only_policies, extract_modulepreload_urls, extract_page_scripts_sched,
+    extract_script_before_csp_meta_flags, extract_script_credentials, extract_script_csp_info,
+    extract_script_first_code_lines, extract_script_referrer_policies, extract_script_source_positions,
+    extract_style_attribute_elements_csp, extract_style_elements_csp, extract_stylesheet_link_anchors,
+    generate_js_dom_shim, image_resource_key, register_dom_callbacks, resolve_document_url, script_classic_catch_tail,
+    script_clear_current_script, script_dispatch_dom_event, script_dispatch_img_event, script_dispatch_link_event,
+    script_dispatch_script_event, script_dispatch_script_event_by_ordinal, script_dispatch_securitypolicyviolation,
     script_dispatch_securitypolicyviolation_report, script_dispatch_style_event_by_ordinal, script_module_cache_probe,
     script_module_entry_precheck, script_module_eval_error_report, script_report_module_failure,
     script_report_module_failure_cached, script_set_current_script,
@@ -4946,6 +4946,15 @@ impl WebView {
         } else {
             (Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new())
         };
+        // 刀mpre：modulepreload 信任面快照（HTML link-type-modulepreload → module
+        // map）。同 delivery_html 同解析器提取（与 script_csp_info 同口径）；仅
+        // strict-dynamic 消费（dispatch 面放行形），非 strict-dynamic 政策零扰动。
+        // https://html.spec.whatwg.org/multipage/links.html#link-type-modulepreload
+        let modulepreload_urls = if self.config.csp_enforcement {
+            extract_modulepreload_urls(&delivery_html)
+        } else {
+            Vec::new()
+        };
         // s268（html-semantics）：script 元素级 referrerpolicy（module 静态 import 图
         // 的取回 Referer 策略通道——fetcher 契约无策略形参，s124 `__zw_lp` 同法以内部
         // 标记查询参数穿入）。与 CSP info 同为序号对齐 sidecar（全 script 元素文档序
@@ -7131,12 +7140,33 @@ impl WebView {
                         // 静态解析/script 单元＝parser-inserted（document.write 注入
                         // 同形）；无创建者执行栈。strict-dynamic 分支落 nonce/丢弃
                         // 语义（刀sdprop）。
+                        // 刀mpre：modulepreload 信任传递——CSP3 strict-dynamic 判据
+                        // 页：parser-inserted module src 与本页 rel=modulepreload
+                        // href 精确同 URL → 进入 module map，放行；generic
+                        // `preload as=script`（classic fetch，不产 module map 条目）
+                        // 与异 URL modulepreload 不放行。放行形走既有 creator 传播
+                        // 通道（parser_inserted=false + creator_trusted=true 仅被
+                        // strict-dynamic 分支消费，非 strict-dynamic 政策零扰动）。
+                        // FIXME：静态 link 的取回/解析面未实现（s124 动态插入臂有
+                        // fetch 触发，静态 parse link 无）——信任判定纯 URL 匹配。
+                        // https://html.spec.whatwg.org/multipage/links.html#link-type-modulepreload
+                        // https://w3c.github.io/webappsec-csp/#strict-dynamic-usage
+                        // href 归一：link 元素投递原文承载（相对/根相对/绝对均按
+                        // 文档基解析——与 script 检查面 abs 同链），不走 data-inline
+                        // 的语料根相对 `/` 前缀形（link 无投递改写，前缀即异 URL）。
+                        let modulepreload_trusted = matches!(
+                            &script,
+                            zero_engine::pipeline::PageScript::InlineModule(_)
+                                | zero_engine::pipeline::PageScript::ExternalModule { .. }
+                        ) && modulepreload_urls
+                            .iter()
+                            .any(|href| resolve_document_url(base, href) == abs);
                         let violation = self.security_context.check_script_hashes(
                             nonce,
                             &integrity_hashes,
                             Some(&abs),
-                            true,
-                            false,
+                            !modulepreload_trusted,
+                            modulepreload_trusted,
                         );
                         // 刀rpscr：RO 判定——enforce 放行时按 RO 快照同构再判，违规
                         // 仅上报不执法（消费侧 disposition='report' 派发后照常执行）。
@@ -7243,7 +7273,28 @@ impl WebView {
             let _ = sandbox.execute(&scan_js);
             if let Some(violation) = csp_violation {
                 let document_uri = self.current_url.clone().unwrap_or_else(|| "about:blank".to_string());
-                let (line, column) = script_positions.get(script_index).copied().unwrap_or((0, 0));
+                // 刀nonceline：line/column 只对真内联形态取位置表——CSP3
+                // §create-violation-for-global 第 2 步（「正在执行脚本且可提取」才
+                // 设置）：内联阻断时 = 内容首字符文档行列；外链 script 的阻断发生
+                // 在取回门（create-violation-for-request 路径，无脚本在执行）→
+                // 行列保持 0（Chrome 同形；nonce-enforce-blocked 外链臂按
+                // e.lineNumber 假值走 blockedURI URL 分支）。runner 投递把外链页
+                // 脚本内联化（data-zw-inlined，s261——检查路径按 inlined_src 原始
+                // src 走同一外链 URL 门），违规面同取回门 → 与外链同 (0,0)；判据
+                // 与上方检查分支 external_src.or(inlined_src) 对齐，不用枚举形
+                //（solo111 判例：投递形态枚举 = Inline，行号断言 75 误入内联分支）。
+                // https://w3c.github.io/webappsec-csp/#create-violation-for-global
+                let inline_sementics = matches!(
+                    &script,
+                    zero_engine::pipeline::PageScript::Inline(_) | zero_engine::pipeline::PageScript::InlineModule(_)
+                ) && script_csp_info
+                    .get(script_index)
+                    .is_none_or(|i| i.inlined_src.is_none());
+                let (line, column) = if inline_sementics {
+                    script_positions.get(script_index).copied().unwrap_or((0, 0))
+                } else {
+                    (0, 0)
+                };
                 let snippet = script_dispatch_securitypolicyviolation(
                     script_index,
                     &document_uri,
@@ -7265,7 +7316,20 @@ impl WebView {
             // https://www.w3.org/TR/CSP3/#report-violation
             if let Some(violation) = ro_script_violation {
                 let document_uri = self.current_url.clone().unwrap_or_else(|| "about:blank".to_string());
-                let (line, column) = script_positions.get(script_index).copied().unwrap_or((0, 0));
+                // 刀nonceline：外链语义面（枚举外链或 s261 投递内联化）行列保持 0
+                // （同上 enforce 面——§2.4.1 第 2 步「正在执行脚本」约束对 RO 违规
+                // 生成点同构）。
+                let inline_sementics = matches!(
+                    &script,
+                    zero_engine::pipeline::PageScript::Inline(_) | zero_engine::pipeline::PageScript::InlineModule(_)
+                ) && script_csp_info
+                    .get(script_index)
+                    .is_none_or(|i| i.inlined_src.is_none());
+                let (line, column) = if inline_sementics {
+                    script_positions.get(script_index).copied().unwrap_or((0, 0))
+                } else {
+                    (0, 0)
+                };
                 let snippet = script_dispatch_securitypolicyviolation_report(
                     script_index,
                     &document_uri,

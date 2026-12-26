@@ -303,6 +303,7 @@ fn pre_size_float_tables(
     }
 }
 
+use crate::converter::{computed_style_to_taffy, parse_grid_template_areas};
 use crate::dirty::LayoutDirtyTracker;
 
 use crate::layout_probe;
@@ -545,7 +546,161 @@ fn leaf_first_baseline_border_relative(
         column_cross_size: baselines.column_cross_size,
     }
 }
+/// 刀 9p：sizing pass 预扫描目标位标（原 compute() 内联——全量/增量双消费提取）。
+struct SizingTargets {
+    intrinsic_kw_or_auto_float: bool,
+    pct_height: bool,
+    pct_box_side: bool,
+    ar_source: bool,
+    abspos: bool,
+    vertical_wm: bool,
+    block_kw: bool,
+    caption: bool,
+    flex_collapse_wrap: bool,
+    calc_size: bool,
+    replaced_stretch: bool,
+    stretch_func: bool,
+}
+
 impl LayoutEngine {
+    /// 刀 9p：sizing pass 预扫描（原 compute() 内联体——全量/增量双消费提取）。
+    /// 位标 = 任一 style 命中即置位（提前收敛 break 保留原语义）。
+    fn compute_sizing_targets(
+        doc: &Document,
+        styles: &HashMap<NodeId, ComputedStyle>,
+        has_img_ratio_input: bool,
+    ) -> SizingTargets {
+        let mut t = SizingTargets {
+            intrinsic_kw_or_auto_float: false,
+            pct_height: false,
+            pct_box_side: false,
+            ar_source: has_img_ratio_input,
+            abspos: false,
+            vertical_wm: false,
+            block_kw: false,
+            caption: false,
+            flex_collapse_wrap: false,
+            calc_size: false,
+            replaced_stretch: false,
+            stretch_func: false,
+        };
+        let mut any_collapse = false;
+        let mut any_wrap_flex = false;
+        for s in styles.values() {
+            let intrinsic_kw = matches!(
+                s.width,
+                LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
+            ) || matches!(
+                s.min_width,
+                LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
+            ) || matches!(
+                s.max_width,
+                LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
+            );
+            let auto_float = matches!(s.width, LengthValue::Auto) && !matches!(s.float, FloatValue::None);
+            if intrinsic_kw || auto_float {
+                t.intrinsic_kw_or_auto_float = true;
+            }
+            // R695 pass 高度域 = Percentage + Stretch（sizing.rs Stretch 臂 R4086：
+            // stretch 按 Percentage(100) 同链解析——block-height-006 回归实证）。
+            if matches!(s.height, LengthValue::Percentage(_) | LengthValue::Stretch) {
+                t.pct_height = true;
+            }
+            if matches!(s.margin_left, LengthValue::Percentage(_))
+                || matches!(s.margin_right, LengthValue::Percentage(_))
+                || matches!(s.margin_top, LengthValue::Percentage(_))
+                || matches!(s.margin_bottom, LengthValue::Percentage(_))
+                || matches!(s.padding_left, LengthValue::Percentage(_))
+                || matches!(s.padding_right, LengthValue::Percentage(_))
+                || matches!(s.padding_top, LengthValue::Percentage(_))
+                || matches!(s.padding_bottom, LengthValue::Percentage(_))
+            {
+                t.pct_box_side = true;
+            }
+            if s.aspect_ratio.is_some() || s.aspect_ratio_auto {
+                t.ar_source = true;
+            }
+            if matches!(s.position, PositionValue::Absolute | PositionValue::Fixed) {
+                t.abspos = true;
+            }
+            if s.writing_mode != WritingModeValue::HorizontalTb {
+                t.vertical_wm = true;
+            }
+            // R4557：块轴 content 关键字（height/min/max-height）——styles 扫描无
+            // LayoutBox 书写模式上下文，保守按 height 族关键字置位；pass 内按
+            // b.writing_mode 精筛。R4560 垂直臂：垂直盒的 CSS width 族（块轴本位）
+            // 同样置位（height 族检查 mode 无关，垂直 block-size 别名已覆盖）。
+            if matches!(s.height, LengthValue::MinContent | LengthValue::MaxContent)
+                || matches!(
+                    s.min_height,
+                    LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
+                )
+                || matches!(
+                    s.max_height,
+                    LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
+                )
+                || (s.writing_mode.is_vertical_block_flow()
+                    && (matches!(s.width, LengthValue::MinContent | LengthValue::MaxContent)
+                        || matches!(s.min_width, LengthValue::MinContent | LengthValue::MaxContent)
+                        || matches!(s.max_width, LengthValue::MinContent | LengthValue::MaxContent)))
+            {
+                t.block_kw = true;
+            }
+            // R5172：table-caption 在场（caption 宽 shrink-to-fit pass，§17.4.1）。
+            if matches!(s.display, DisplayValue::TableCaption) {
+                t.caption = true;
+            }
+            // R5409：多线 strut 迁移信号（css-flexbox §4）——collapsed item 与
+            // wrap flex 容器（任一 style 命中即可，pass 内按容器精筛）。
+            if matches!(s.visibility, VisibilityValue::Collapse) {
+                any_collapse = true;
+            }
+            if matches!(s.display, DisplayValue::Flex | DisplayValue::InlineFlex)
+                && !matches!(s.flex_wrap, FlexWrapValue::Nowrap)
+            {
+                any_wrap_flex = true;
+            }
+            // css-values-5 §8 S2b：calc-size 非 definite 值承载槽在场。
+            if s.calc_size_slots.is_some() {
+                t.calc_size = true;
+            }
+            // 刀⑫：stretch() 尺寸承载槽在场（css-sizing-4 §funcdef-width-stretch）。
+            if s.stretch_size_slots.is_some() {
+                t.stretch_func = true;
+            }
+            // k210：替换元素 stretch 高迁移 pass（pass 内按 is_replaced 精筛）。
+            if matches!(s.height, LengthValue::Stretch) {
+                t.replaced_stretch = true;
+            }
+            if t.intrinsic_kw_or_auto_float
+                && t.pct_height
+                && t.pct_box_side
+                && t.ar_source
+                && t.abspos
+                && t.vertical_wm
+                && t.block_kw
+                && t.caption
+                && t.calc_size
+                && t.replaced_stretch
+                && t.stretch_func
+                && any_collapse
+                && any_wrap_flex
+            {
+                break;
+            }
+        }
+        t.flex_collapse_wrap = any_collapse && any_wrap_flex;
+        // R4216 修正（corpus 当轮抓获）：AR 的第三源 = 替换元素 HTML width/height
+        // 属性（tree.rs attr-match 设 taffy aspect_ratio，flex-aspect-ratio-img-row-006 /
+        // flex-aspect-ratio-028 实证）——styles 扫描无此信号，CSS 源缺席时以一次
+        // DOM 多 tag DFS 兜底（is_replaced_element_tag 同表）。
+        if !t.ar_source {
+            t.ar_source = !doc
+                .get_elements_by_tag_names(&["img", "video", "iframe", "embed", "object", "svg", "canvas", "applet"])
+                .is_empty();
+        }
+        t
+    }
     /// 创建新的布局引擎实例。
     ///
     /// # 参数
@@ -835,6 +990,108 @@ impl LayoutEngine {
         let intrinsic_no_ratio_for_r1411 = img_intrinsic_no_ratio.clone();
         // 1. 构建 taffy 树（含 R109 接线产物，仅 R109_WIRE=1 时非空）
         // T112 探针量测面③：树构建计时（禁用时 None 零开销，下同）。
+        // 刀 L-a 前置探针：递归子树哈希增量维护实测（ZW_SUBTREE_HASH_PROBE=文件
+        // 路径时逐 compute 追加一行）。消费级联 changed set（style-system Mutex
+        // 通道）→ 双层缓存增量维护（改节点 own 层 + 祖先链 sub 层）——管线 memo
+        // 键的子树哈希分量成本定谳。
+        //
+        // 刀 9j：全量级联臂 diff-based——样式快照（每文档实例一次性克隆）+
+        // PartialEq oracle（快照 vs 新 map 逐节点比较）产生真实变更集，替代
+        // build_full 全页重哈希（40-160ms → diff+维护 ~6-11ms）。快照仅在变更
+        // 节点写新值（克隆 ~改节点数 ≈ 0.3ms）——self-maintaining。
+        thread_local! {
+            // 刀 9j：per-instance LRU——gcs/rect 双通道各持不同 Document 实例，
+            // 单槽缓存会在交替计算时互相踢出（instance 守卫抖动 → 每次 compute
+            // bootstrap ~70-110ms 实测）。按实例保留暖缓存（容量 4，FIFO 淘汰）。
+            static SUBTREE_STATE: std::cell::RefCell<
+                std::collections::VecDeque<(
+                    u64,
+                    crate::subtree_hash::SubtreeHashCache,
+                    std::collections::HashMap<zero_dom::NodeId, zero_style_system::property::ComputedStyle>,
+                )>,
+            > = const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
+        }
+        const SUBTREE_STATE_CAP: usize = 4;
+        if let Ok(probe_path) = std::env::var("ZW_SUBTREE_HASH_PROBE") {
+            let (ids, full) = zero_style_system::take_cascade_changed();
+            let instance = doc.instance_id();
+            let t0 = std::time::Instant::now();
+            let (nodes_n, mode) = SUBTREE_STATE.with(|cell| {
+                let mut slots = cell.borrow_mut();
+                // 命中实例槽（否则新建并 LUI 淘汰最老）
+                let pos = slots.iter().position(|(i, ..)| *i == instance);
+                let entry = match pos {
+                    Some(p) => {
+                        let e = slots.remove(p).expect("position implies entry");
+                        slots.push_back(e);
+                        let idx = slots.len() - 1;
+                        Some(idx)
+                    }
+                    None => {
+                        slots.push_back((
+                            instance,
+                            crate::subtree_hash::SubtreeHashCache::empty(),
+                            Default::default(),
+                        ));
+                        while slots.len() > SUBTREE_STATE_CAP {
+                            slots.pop_front();
+                        }
+                        let idx = slots.len() - 1;
+                        Some(idx)
+                    }
+                };
+                let (_, cache, snap) = slots.get_mut(entry.expect("just pushed")).expect("index in range");
+                let invalid = cache.instance() != instance;
+                if invalid {
+                    // bootstrap：每文档实例一次性（build_full 全页 own/sub + 快照克隆）
+                    *cache = crate::subtree_hash::build_full(doc, styles);
+                    *snap = styles.clone();
+                    return (doc.node_count(), "bootstrap");
+                }
+                let mut changed: Vec<zero_dom::NodeId> = if full {
+                    // 全量级联臂：PartialEq oracle——快照 vs 新 map 的真实变更集
+                    //（full cascade 重算全量但有效差异通常仅少数节点）。
+                    let mut ch: Vec<zero_dom::NodeId> = styles
+                        .iter()
+                        .filter(|(nid, cs)| snap.get(nid) != Some(*cs))
+                        .map(|(nid, _)| *nid)
+                        .collect();
+                    let seen: std::collections::HashSet<zero_dom::NodeId> = ch.iter().copied().collect();
+                    for v in ids {
+                        let nid = zero_dom::NodeId::from_ffi(v);
+                        if !seen.contains(&nid) {
+                            ch.push(nid);
+                        }
+                    }
+                    ch
+                } else {
+                    ids.into_iter().map(zero_dom::NodeId::from_ffi).collect()
+                };
+                // 快照移除面：孤儿快照项清理（doc 已不含的节点）
+                if full {
+                    let removed: Vec<zero_dom::NodeId> =
+                        snap.keys().filter(|k| !styles.contains_key(k)).copied().collect();
+                    for nid in &removed {
+                        snap.remove(nid);
+                    }
+                }
+                changed.retain(|nid| doc.get(*nid).is_some());
+                let n = changed.len();
+                cache.update_changed(doc, styles, &changed);
+                // 快照维护：变更节点写新值（仅改节点克隆——self-maintaining）
+                for nid in &changed {
+                    if let Some(cs) = styles.get(nid) {
+                        snap.insert(*nid, cs.clone());
+                    }
+                }
+                (n, if full { "diff" } else { "incr" })
+            });
+            let ms = t0.elapsed().as_secs_f64() * 1000.0;
+            if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&probe_path) {
+                use std::io::Write as _;
+                let _ = writeln!(f, "[subtree-hash] mode={mode} nodes={nodes_n} ms={ms:.2}");
+            }
+        }
         let __probe_tree = layout_probe::stage_start();
         let (mut taffy_tree, root_id, taffy_to_dom, r109) = build_layout_tree_with_r109(
             doc,
@@ -950,6 +1207,15 @@ impl LayoutEngine {
                             }
                             zero_dom::NodeKind::Element(el) => {
                                 for byte in el.local_name().as_bytes() {
+                                    h = (h ^ *byte as u64).wrapping_mul(0x100000001b3);
+                                }
+                                // 刀 9p：子树文本内容纳入键——元素文本测量的实际输入是
+                                // 其 inline 文本（含后代 inline 元素文本），仅 local_name
+                                // 会使文本变更后 L1 命中陈旧测量（18px 旧值实测——生产
+                                // 布局陈旧 bug，r1855 同类键缺失）。text_content O(subtree)
+                                // 每测量调用 ~20-50µs（body ~20KB 文本），可接受。
+                                let text = doc.text_content(dom_id).unwrap_or_default();
+                                for byte in text.as_bytes() {
                                     h = (h ^ *byte as u64).wrapping_mul(0x100000001b3);
                                 }
                             }
@@ -1123,157 +1389,7 @@ impl LayoutEngine {
         //   （CSS 源）∪ ratio-only img/svg 输入（converter 的非 CSS 源）；
         //  - abspos shrink：position Absolute|Fixed（R4018/R3929 臂均在 abspos 盒上）；
         //  - vertical sizing：任一非 HorizontalTb 书写模式。
-        struct SizingTargets {
-            intrinsic_kw_or_auto_float: bool,
-            pct_height: bool,
-            pct_box_side: bool,
-            ar_source: bool,
-            abspos: bool,
-            vertical_wm: bool,
-            block_kw: bool,
-            caption: bool,
-            flex_collapse_wrap: bool,
-            calc_size: bool,
-            replaced_stretch: bool,
-            stretch_func: bool,
-        }
-        let sizing_targets = SizingTargets {
-            intrinsic_kw_or_auto_float: false,
-            pct_height: false,
-            pct_box_side: false,
-            ar_source: has_img_ratio_input,
-            abspos: false,
-            vertical_wm: false,
-            block_kw: false,
-            caption: false,
-            flex_collapse_wrap: false,
-            calc_size: false,
-            replaced_stretch: false,
-            stretch_func: false,
-        };
-        let sizing_targets = {
-            let mut t = sizing_targets;
-            // R5409：collapsed item 与 wrap flex 容器是不同节点的样式，两信号分开
-            // 累计（任一 style 命中即可），循环出口合成。
-            let mut any_collapse = false;
-            let mut any_wrap_flex = false;
-            for s in styles.values() {
-                let intrinsic_kw = matches!(
-                    s.width,
-                    LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
-                ) || matches!(
-                    s.min_width,
-                    LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
-                ) || matches!(
-                    s.max_width,
-                    LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
-                );
-                let auto_float = matches!(s.width, LengthValue::Auto) && !matches!(s.float, FloatValue::None);
-                if intrinsic_kw || auto_float {
-                    t.intrinsic_kw_or_auto_float = true;
-                }
-                // R695 pass 高度域 = Percentage + Stretch（sizing.rs Stretch 臂 R4086：
-                // stretch 按 Percentage(100) 同链解析——block-height-006 回归实证）。
-                if matches!(s.height, LengthValue::Percentage(_) | LengthValue::Stretch) {
-                    t.pct_height = true;
-                }
-                if matches!(s.margin_left, LengthValue::Percentage(_))
-                    || matches!(s.margin_right, LengthValue::Percentage(_))
-                    || matches!(s.margin_top, LengthValue::Percentage(_))
-                    || matches!(s.margin_bottom, LengthValue::Percentage(_))
-                    || matches!(s.padding_left, LengthValue::Percentage(_))
-                    || matches!(s.padding_right, LengthValue::Percentage(_))
-                    || matches!(s.padding_top, LengthValue::Percentage(_))
-                    || matches!(s.padding_bottom, LengthValue::Percentage(_))
-                {
-                    t.pct_box_side = true;
-                }
-                if s.aspect_ratio.is_some() || s.aspect_ratio_auto {
-                    t.ar_source = true;
-                }
-                if matches!(s.position, PositionValue::Absolute | PositionValue::Fixed) {
-                    t.abspos = true;
-                }
-                if s.writing_mode != WritingModeValue::HorizontalTb {
-                    t.vertical_wm = true;
-                }
-                // R4557：块轴 content 关键字（height/min/max-height）——styles 扫描无
-                // LayoutBox 书写模式上下文，保守按 height 族关键字置位；pass 内按
-                // b.writing_mode 精筛。R4560 垂直臂：垂直盒的 CSS width 族（块轴本位）
-                // 同样置位（height 族检查 mode 无关，垂直 block-size 别名已覆盖）。
-                if matches!(s.height, LengthValue::MinContent | LengthValue::MaxContent)
-                    || matches!(
-                        s.min_height,
-                        LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
-                    )
-                    || matches!(
-                        s.max_height,
-                        LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
-                    )
-                    || (s.writing_mode.is_vertical_block_flow()
-                        && (matches!(s.width, LengthValue::MinContent | LengthValue::MaxContent)
-                            || matches!(s.min_width, LengthValue::MinContent | LengthValue::MaxContent)
-                            || matches!(s.max_width, LengthValue::MinContent | LengthValue::MaxContent)))
-                {
-                    t.block_kw = true;
-                }
-                // R5172：table-caption 在场（caption 宽 shrink-to-fit pass，§17.4.1）。
-                if matches!(s.display, DisplayValue::TableCaption) {
-                    t.caption = true;
-                }
-                // R5409：多线 strut 迁移信号（css-flexbox §4）——collapsed item 与
-                // wrap flex 容器（任一 style 命中即可，pass 内按容器精筛）。
-                if matches!(s.visibility, VisibilityValue::Collapse) {
-                    any_collapse = true;
-                }
-                if matches!(s.display, DisplayValue::Flex | DisplayValue::InlineFlex)
-                    && !matches!(s.flex_wrap, FlexWrapValue::Nowrap)
-                {
-                    any_wrap_flex = true;
-                }
-                // css-values-5 §8 S2b：calc-size 非 definite 值承载槽在场。
-                if s.calc_size_slots.is_some() {
-                    t.calc_size = true;
-                }
-                // 刀⑫：stretch() 尺寸承载槽在场（css-sizing-4 §funcdef-width-stretch）。
-                if s.stretch_size_slots.is_some() {
-                    t.stretch_func = true;
-                }
-                // k210：替换元素 stretch 高迁移 pass（pass 内按 is_replaced 精筛）。
-                if matches!(s.height, LengthValue::Stretch) {
-                    t.replaced_stretch = true;
-                }
-                if t.intrinsic_kw_or_auto_float
-                    && t.pct_height
-                    && t.pct_box_side
-                    && t.ar_source
-                    && t.abspos
-                    && t.vertical_wm
-                    && t.block_kw
-                    && t.caption
-                    && t.calc_size
-                    && t.replaced_stretch
-                    && t.stretch_func
-                    && any_collapse
-                    && any_wrap_flex
-                {
-                    break;
-                }
-            }
-            t.flex_collapse_wrap = any_collapse && any_wrap_flex;
-            // R4216 修正（corpus 当轮抓获）：AR 的第三源 = 替换元素 HTML width/height
-            // 属性（tree.rs attr-match 设 taffy aspect_ratio，flex-aspect-ratio-img-row-006 /
-            // flex-aspect-ratio-028 实证）——styles 扫描无此信号，CSS 源缺席时以一次
-            // DOM 多 tag DFS 兜底（is_replaced_element_tag 同表）。
-            if !t.ar_source {
-                t.ar_source = !doc
-                    .get_elements_by_tag_names(&[
-                        "img", "video", "iframe", "embed", "object", "svg", "canvas", "applet",
-                    ])
-                    .is_empty();
-            }
-            t
-        };
+        let sizing_targets = Self::compute_sizing_targets(doc, styles, has_img_ratio_input);
         let gathered_html_attr: HashMap<zero_dom::NodeId, (f32, f32)> =
             Self::gather_replaced_html_attr_intrinsic(doc, &root_box);
         let gathered_html_attr_ids: HashSet<zero_dom::NodeId> = gathered_html_attr.keys().copied().collect();
@@ -2757,6 +2873,21 @@ impl LayoutEngine {
         let dirty_nodes = dirty_tracker.drain_dirty();
         for dom_id in &dirty_nodes {
             if let Some(&taffy_id) = cached.dom_to_taffy.get(dom_id) {
+                // 刀 9o：taffy style 快照更新（M3-S9 后续专项落地）——mark_dirty 只重
+                // 排不更新 taffy style（树构建时快照），样式变更增量会保留旧值。此处
+                // 经 converter 重跑 taffy style + set_style（parent_grid_areas 按需从
+                // styles map 现算：父节点 grid_template_areas 解析——纯函数零缓存）。
+                // 无样式条目（匿名 text item）只 mark_dirty。
+                if let Some(cs) = styles.get(dom_id) {
+                    let parent_areas = doc
+                        .parent_node(*dom_id)
+                        .and_then(|p| styles.get(&p))
+                        .and_then(|pcs| pcs.grid_template_areas.as_ref())
+                        .map(|s| parse_grid_template_areas(s));
+                    let new_style =
+                        computed_style_to_taffy(cs, parent_areas.as_ref(), self.viewport_width, self.viewport_height);
+                    let _ = cached.taffy.set_style(taffy_id, new_style);
+                }
                 let _ = cached.taffy.mark_dirty(taffy_id);
                 marked_count += 1;
             }
@@ -2804,6 +2935,8 @@ impl LayoutEngine {
             },
         );
 
+        // 刀 9n parity：grid resolved tracks/gap geometry 收集——移至 sizing 重跑后
+        //（刀 9p：sizing pass 改写 taffy style + 重跑会改变轨道解，收集须在后）。
         // 提取布局结果
         let mut root_box = Self::extract_layout(
             &cached.taffy,
@@ -2816,6 +2949,286 @@ impl LayoutEngine {
             false,
             false,
         );
+
+        // 刀 9p parity：R695/R2091 sizing pass 套件镜像（全量路径二趟——style→taffy
+        // 重写族 + authority 收敛循环 + merge 重跑 + 重新 extract）。与全量实现为
+        // 复制（合并留待实验臂转正后）。ratio_signal_ids 缺席（img_intrinsic_ratios
+        // 未传增量臂）→ R5408 清洗 no-op（intrinsic_for_clamp = intrinsic_for_r695）。
+        let sizing_targets = Self::compute_sizing_targets(doc, styles, false);
+        let mut intrinsic_for_r695 = img_intrinsic_sizes.clone();
+        let gathered_html_attr: HashMap<zero_dom::NodeId, (f32, f32)> =
+            Self::gather_replaced_html_attr_intrinsic(doc, &root_box);
+        let gathered_html_attr_ids: HashSet<NodeId> = gathered_html_attr.keys().copied().collect();
+        for (nid, size) in gathered_html_attr {
+            intrinsic_for_r695.entry(nid).or_insert(size);
+        }
+        let intrinsic_for_clamp = intrinsic_for_r695.clone();
+        let changed_r695 = if sizing_targets.pct_height || !intrinsic_for_r695.is_empty() {
+            Self::apply_indefinite_percent_height_to_auto(
+                &mut cached.taffy,
+                &root_box,
+                &cached.dom_to_taffy,
+                styles,
+                &intrinsic_for_r695,
+                self.viewport_width,
+                self.viewport_height,
+                matches!(doc.quirks_mode(), zero_dom::QuirksMode::Quirks),
+                &gathered_html_attr_ids,
+            )
+        } else {
+            false
+        };
+        let changed_pct_padding = if sizing_targets.pct_box_side {
+            Self::resolve_percentage_padding(
+                &mut cached.taffy,
+                &root_box,
+                &cached.dom_to_taffy,
+                styles,
+                self.viewport_width,
+            )
+        } else {
+            false
+        };
+        let changed_ratio_img = if sizing_targets.ar_source {
+            Self::apply_flex_aspect_ratio_item_size(
+                &mut cached.taffy,
+                &root_box,
+                &cached.dom_to_taffy,
+                styles,
+                doc,
+                &intrinsic_for_clamp,
+            ) || Self::apply_grid_aspect_ratio_item_size(&mut cached.taffy, &root_box, &cached.dom_to_taffy, styles)
+        } else {
+            false
+        };
+        let changed_flex_collapse_strut = if sizing_targets.flex_collapse_wrap {
+            apply_flex_collapsed_strut_migration(&mut cached.taffy, &root_box, &cached.dom_to_taffy, styles)
+        } else {
+            false
+        };
+        let changed_intrinsic = if sizing_targets.intrinsic_kw_or_auto_float {
+            Self::apply_intrinsic_content_sizing(
+                &mut cached.taffy,
+                &root_box,
+                &cached.dom_to_taffy,
+                styles,
+                doc,
+                &intrinsic_for_r695,
+            )
+        } else {
+            false
+        };
+        let changed_replaced_stretch = if sizing_targets.replaced_stretch {
+            Self::apply_replaced_stretch_transfer(
+                &mut cached.taffy,
+                &root_box,
+                &cached.dom_to_taffy,
+                styles,
+                &intrinsic_for_r695,
+            )
+        } else {
+            false
+        };
+        let changed_abspos_shrink = if sizing_targets.abspos {
+            Self::apply_abspos_shrink_to_fit_width(&mut cached.taffy, &root_box, &cached.dom_to_taffy, styles, doc)
+        } else {
+            false
+        };
+        let changed_caption_shrink = if sizing_targets.caption {
+            Self::apply_caption_shrink_to_fit_width(&mut cached.taffy, &root_box, &cached.dom_to_taffy, styles, doc)
+        } else {
+            false
+        };
+        let changed_vertical = if sizing_targets.vertical_wm {
+            crate::vertical_block_flow::apply_vertical_block_flow_sizing(
+                &mut cached.taffy,
+                &root_box,
+                &cached.dom_to_taffy,
+                styles,
+            )
+        } else {
+            false
+        };
+        let changed_ar_container = if sizing_targets.ar_source {
+            Self::apply_aspect_ratio_container_cross_size(&mut cached.taffy, &root_box, &cached.dom_to_taffy, styles)
+        } else {
+            false
+        };
+        let changed_ar_flex_cross = if sizing_targets.ar_source {
+            Self::apply_flex_cross_from_flexed_main(&mut cached.taffy, &root_box, &cached.dom_to_taffy, styles)
+                || Self::apply_flex_auto_ratio_content_transfer(
+                    &mut cached.taffy,
+                    &root_box,
+                    &cached.dom_to_taffy,
+                    styles,
+                )
+        } else {
+            false
+        };
+        let changed_block_kw = if sizing_targets.block_kw {
+            Self::apply_block_axis_content_sizing(
+                &mut cached.taffy,
+                &root_box,
+                &cached.dom_to_taffy,
+                styles,
+                doc,
+                &intrinsic_for_r695,
+                |dom_id, known, available| {
+                    measure_text_content(
+                        doc,
+                        styles,
+                        dom_id,
+                        known,
+                        available,
+                        &intrinsic_for_r695,
+                        inline_fonts,
+                        cached.r109.run_in_prepended.get(&dom_id).copied(),
+                    )
+                },
+            )
+        } else {
+            false
+        };
+        let changed_hoisted_item = Self::apply_hoisted_atomic_item_main_size(
+            &mut cached.taffy,
+            &root_box,
+            &cached.dom_to_taffy,
+            styles,
+            doc,
+            |dom_id, known, available| {
+                measure_text_content(
+                    doc,
+                    styles,
+                    dom_id,
+                    known,
+                    available,
+                    &intrinsic_for_r695,
+                    inline_fonts,
+                    cached.r109.run_in_prepended.get(&dom_id).copied(),
+                )
+            },
+        );
+        let changed_calc_size = if sizing_targets.calc_size {
+            Self::apply_calc_size_basis_resolution(
+                &mut cached.taffy,
+                &root_box,
+                &cached.dom_to_taffy,
+                styles,
+                doc,
+                self.font_metric_provider.as_ref(),
+                self.viewport_width,
+                self.viewport_height,
+            )
+        } else {
+            false
+        };
+        let changed_stretch_func = if sizing_targets.stretch_func {
+            Self::apply_stretch_func_resolution(
+                &mut cached.taffy,
+                &root_box,
+                &cached.dom_to_taffy,
+                styles,
+                self.viewport_width,
+                self.viewport_height,
+            )
+        } else {
+            false
+        };
+        // R54xx authority 收敛循环（≤3 轮）。
+        for _ in 0..3 {
+            if !Self::apply_flex_item_base_authority(&mut cached.taffy, &root_box, &cached.dom_to_taffy, styles, doc) {
+                break;
+            }
+            let _ = cached.taffy.compute_layout_with_measure(
+                cached.root_id,
+                available_space,
+                |known_dimensions, available_space, _node_id, context, _style| {
+                    let dom_id = match context {
+                        Some(id) => *id,
+                        None => return (Size::ZERO, MeasureBaselines::NONE),
+                    };
+                    let (size, baselines) = measure_text_content_with_baseline(
+                        doc,
+                        styles,
+                        dom_id,
+                        known_dimensions,
+                        available_space,
+                        img_intrinsic_sizes,
+                        inline_fonts,
+                        cached.r109.run_in_prepended.get(&dom_id).copied(),
+                        _style.aspect_ratio,
+                    );
+                    (size, leaf_first_baseline_border_relative(styles, dom_id, baselines))
+                },
+            );
+            root_box = Self::extract_layout(
+                &cached.taffy,
+                cached.root_id,
+                &cached.taffy_to_dom,
+                styles,
+                &root_cb_wm,
+                doc,
+                &cached.r109,
+                false,
+                false,
+            );
+        }
+        // merge 重跑：任一 pass fire → taffy 重算（set_style+mark_dirty 后统一重跑）。
+        if changed_r695
+            || changed_pct_padding
+            || changed_ratio_img
+            || changed_flex_collapse_strut
+            || changed_intrinsic
+            || changed_abspos_shrink
+            || changed_caption_shrink
+            || changed_vertical
+            || changed_ar_container
+            || changed_ar_flex_cross
+            || changed_block_kw
+            || changed_replaced_stretch
+            || changed_hoisted_item
+            || changed_calc_size
+            || changed_stretch_func
+        {
+            let _ = cached.taffy.compute_layout_with_measure(
+                cached.root_id,
+                available_space,
+                |known_dimensions, available_space, _node_id, context, _style| {
+                    let dom_id = match context {
+                        Some(id) => *id,
+                        None => return (Size::ZERO, MeasureBaselines::NONE),
+                    };
+                    let (size, baselines) = measure_text_content_with_baseline(
+                        doc,
+                        styles,
+                        dom_id,
+                        known_dimensions,
+                        available_space,
+                        img_intrinsic_sizes,
+                        inline_fonts,
+                        cached.r109.run_in_prepended.get(&dom_id).copied(),
+                        _style.aspect_ratio,
+                    );
+                    (size, leaf_first_baseline_border_relative(styles, dom_id, baselines))
+                },
+            );
+            root_box = Self::extract_layout(
+                &cached.taffy,
+                cached.root_id,
+                &cached.taffy_to_dom,
+                styles,
+                &root_cb_wm,
+                doc,
+                &cached.r109,
+                false,
+                false,
+            );
+        }
+
+        // 刀 9n parity：grid resolved tracks/gap geometry 收集——sizing 重跑后收集
+        //（轨道解随 sizing pass 改写变化，收集须在后）。
+        let grid_resolved_tracks = collect_grid_resolved_tracks(&cached.taffy, &cached.taffy_to_dom);
+        let grid_gap_geometry = collect_grid_gap_geometry(&cached.taffy, &cached.taffy_to_dom);
         // R4122：增量路径同 containment-CB 门控（与全量路径 step 4 一致）。
         let root_under_containment = std::env::var("ZW_CONTAIN_FIXED_CB").as_deref() != Ok("0")
             && root_box
@@ -2863,10 +3276,35 @@ impl LayoutEngine {
 
         let layout_ms = use_start.elapsed().as_secs_f64() * 1000.0;
 
+        // 刀 9n parity：R5061 AR 终值钳镜像（全量路径序：clamp_ar → inline_wrapper
+        // → bfc → replaced_zero → quirks——增量臂此前全部缺位，R5061/R5399/k227/
+        // R4443 四面在增量结果上无效应）。
+        // R5061：definite-width plain block + ar 传递高 max-height 终值钳（须在全部
+        // auto 块高改写 pass 之后；fieldset 除外——form 域内容高语义；kill-switch 同
+        // ZW_AR_TRANSFER）。
+        crate::aspect_ratio_transfer::clamp_ar_definite_width_max_height(&mut root_box, doc, styles);
+
         // R5300：R2156 虚拟 inline 包装合成盒终末回填——须在全部盒几何/行位同步
         // pass 之后（中途插入会破坏按「原子盒为容器直子」约定的同步钩子，
         // R4234/R4941），见 engine/inline_wrapper_box.rs 模块文档。
         inline_wrapper_box::synthesize_inline_wrapper_boxes_final(&mut root_box, doc, styles);
+
+        // 刀 9n parity：R5399 BFC root auto 高终末 float 包含补扩镜像。
+        postprocess::bfc_float_containment_late(&mut root_box);
+
+        // 刀 9n parity：k227 替换元素零 preferred/cap 槽终值窄臂镜像（inline atomic
+        // replaced 几何由 inline finalization 回填，主 walk 被绕过；终末 pass）。
+        let mut intrinsic_for_r695 = img_intrinsic_sizes.clone();
+        let gathered_html_attr: HashMap<zero_dom::NodeId, (f32, f32)> =
+            Self::gather_replaced_html_attr_intrinsic(doc, &root_box);
+        for (nid, size) in gathered_html_attr {
+            intrinsic_for_r695.entry(nid).or_insert(size);
+        }
+        crate::aspect_ratio_transfer::resolve_replaced_zero_constraints(&mut root_box, styles, &intrinsic_for_r695);
+
+        // 刀 9n parity：R4443（CSS 2.1 §10.6.7）quirks html/body auto 高 fills ICB
+        // 镜像（standards mode no-op——bilibili standards，零成本护栏）。
+        crate::quirks_body_fill::apply_quirks_body_fill(&mut root_box, doc, styles, self.viewport_height);
 
         let result = LayoutResult {
             root: std::sync::Arc::new(root_box),
@@ -2876,9 +3314,10 @@ impl LayoutEngine {
             paint_skip_node_ids: HashSet::new(),
             // 增量路径不重跑 mixed walk，2¹⁹ viv 叶标记集恒空（同 paint_skip 口径）。
             viv_leaf_ifc_unconstrained_node_ids: HashSet::new(),
-            // 刀 A' 表仅全量 compute 刷新（消费面＝gCS 静态桥重建臂恒走全量路径）。
-            grid_resolved_tracks: HashMap::new(),
-            grid_gap_geometry: HashMap::new(),
+            // 刀 9n parity：grid 表同全量路径收集（此前恒空——gCS grid echo 走
+            // 静态重建臂；now 同源增量收集）。
+            grid_resolved_tracks,
+            grid_gap_geometry,
         };
 
         (

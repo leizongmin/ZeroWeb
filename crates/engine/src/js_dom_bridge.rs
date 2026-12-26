@@ -822,6 +822,31 @@ pub enum DomMutation {
 }
 
 impl DomMutation {
+    /// 刀 L-a（增量布局）：树形值写白名单——仅改样式/属性/文本值、不改树结构的
+    /// 变体。增量布局（compute_incremental 的 mark_dirty 路径）只支持值写：结构
+    /// 变体（create/append/insert/remove/innerhtml 系）改变 taffy 树形状，mark_dirty
+    /// 无法表达 → 增量臂发布 full 重算语义（fail-safe：未知/未列变体一律 structural）。
+    pub fn is_tree_value_write(&self) -> bool {
+        matches!(
+            self,
+            DomMutation::SetFormValue { .. }
+                | DomMutation::SetFormComposition { .. }
+                | DomMutation::SetAttr { .. }
+                | DomMutation::RemoveAttr { .. }
+                | DomMutation::SetText { .. }
+                | DomMutation::SetStyle { .. }
+                | DomMutation::RemoveStyle { .. }
+                | DomMutation::SetAttrOnHandle { .. }
+                | DomMutation::RemoveAttrOnHandle { .. }
+                | DomMutation::SetTextOnHandle { .. }
+                | DomMutation::SetStyleOnHandle { .. }
+                | DomMutation::RemoveStyleOnHandle { .. }
+                | DomMutation::StyleFlushBarrier,
+        )
+    }
+}
+
+impl DomMutation {
     /// s423：该变更是否属 inline style 族（`el.style.prop = v` / `removeProperty` /
     /// `style` 属性内容写入，sel 与 handle 两身份面）。rect 现算视图臂（
     /// [`computed_style_cache`] pending view）以此作门控——纯 style 族 pending 下

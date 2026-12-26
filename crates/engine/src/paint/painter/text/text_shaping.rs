@@ -1200,7 +1200,7 @@ pub(super) fn is_first_letter_typographic_space(ch: char) -> bool {
 /// R3871：荷兰语 ij/IJ 双字母组（digraph）扩展——css-pseudo-4 + selectors-3：
 /// `lang="nl*"` 语境下 `ij` 视作单个首字母单元（driving: first-letter-digraph，
 /// 「both I and J are green」）。非 nl 语境或首两字母非 ij/IJ 时与基础版一致。
-pub(super) fn first_letter_cluster_len_digraph(text: &str, dutch_digraph: bool) -> usize {
+pub(crate) fn first_letter_cluster_len_digraph(text: &str, dutch_digraph: bool) -> usize {
     let chars: Vec<char> = text.chars().collect();
     if chars.is_empty() {
         return 0;

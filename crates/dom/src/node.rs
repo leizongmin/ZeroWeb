@@ -28,6 +28,15 @@ impl NodeId {
     pub fn as_ffi(self) -> u64 {
         self.data().as_ffi()
     }
+
+    /// 刀 L-a（增量布局）：`as_ffi` 的逆变换——跨 crate 通道（style-system
+    /// `LAST_CASCADE_CHANGED` Mutex 通道）传来的 u64 还原 NodeId。仅对 `as_ffi`
+    /// 产出值无损（slotmap version 往返保证）；任意值不自等（`from_ffi(0)` ≠
+    /// 有效节点——消费方须 `Document::get` 校验）。
+    #[inline]
+    pub fn from_ffi(data: u64) -> Self {
+        Self::from(slotmap::KeyData::from_ffi(data))
+    }
 }
 
 // ── QuirksMode 重导出 ───────────────────────────────────────────────

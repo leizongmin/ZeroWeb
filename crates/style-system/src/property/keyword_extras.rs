@@ -267,9 +267,9 @@ fn parse_text_underline_position(v: &str) -> Option<String> {
     Some(out)
 }
 
-/// css-inline-3：`normal | <number [1,∞]> <integer [1,∞]>?`——页语料
-/// `initial → 123` 形（number 123 省略 integer 分量）。canonical 保留原词法
-/// （双侧同源 echo；不重排数值格式——语料未见非 canonical 数字形）。
+/// css-inline-3：`normal | <number [1,∞]> [ drop | raise | <integer [1,∞]> ]?`
+/// （`drop`/`raise` 关键字与 `<number>` 亦允许前置序）。
+/// https://drafts.csswg.org/css-inline-3/#sizing-drop-initials
 fn parse_initial_letter(v: &str) -> Option<String> {
     let lower = v.to_ascii_lowercase();
     if lower == "normal" {
@@ -279,20 +279,61 @@ fn parse_initial_letter(v: &str) -> Option<String> {
     if tokens.is_empty() || tokens.len() > 2 {
         return None;
     }
-    let n: f64 = tokens[0].parse().ok()?;
-    if !(n.is_finite() && n >= 1.0) {
-        return None;
+    let parse_size = |s: &str| -> Option<f64> {
+        let n: f64 = s.parse().ok()?;
+        (n.is_finite() && n >= 1.0).then_some(n)
+    };
+    if tokens.len() == 1 {
+        parse_size(tokens[0])?;
+        return Some(tokens[0].to_string());
     }
-    let mut out = tokens[0].to_string();
-    if let Some(int_str) = tokens.get(1) {
-        let i: i64 = int_str.parse().ok()?;
+    let (a, b) = (tokens[0], tokens[1]);
+    if parse_size(a).is_some() {
+        if matches!(b, "drop" | "raise") {
+            return Some(format!("{a} {b}"));
+        }
+        let i: i64 = b.parse().ok()?;
         if i < 1 {
             return None;
         }
-        out.push(' ');
-        out.push_str(int_str);
+        return Some(format!("{a} {b}"));
     }
-    Some(out)
+    if matches!(a, "drop" | "raise") && parse_size(b).is_some() {
+        return Some(format!("{b} {a}"));
+    }
+    None
+}
+
+/// 将已规整的 `initial-letter` 计算值解析为 `(size, sink)` 行数对。
+/// `normal` 返回 `None`；省略或 `drop` 时 `sink = size.floor().max(1.0)`；
+/// `raise` 时 `sink = 1.0`。
+/// https://drafts.csswg.org/css-inline-3/#sizing-drop-initials
+pub fn parse_initial_letter_value(v: &str) -> Option<(f32, f32)> {
+    let lower = v.trim().to_ascii_lowercase();
+    if lower.is_empty() || lower == "normal" {
+        return None;
+    }
+    let mut parts = lower.split_whitespace();
+    let size_tok = parts.next()?;
+    let size: f32 = size_tok.parse().ok()?;
+    if !(size.is_finite() && size >= 1.0) {
+        return None;
+    }
+    let sink = match parts.next() {
+        None | Some("drop") => size.floor().max(1.0),
+        Some("raise") => 1.0,
+        Some(int_tok) => {
+            let i: i64 = int_tok.parse().ok()?;
+            if i < 1 {
+                return None;
+            }
+            i as f32
+        }
+    };
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((size, sink))
 }
 
 /// css-link-params（草案）轻文法：`param( --<custom-ident> : <value> )`——
@@ -395,7 +436,7 @@ mod k38351_keyword_extras_pins {
     use super::super::apply::{apply_property_value, validate_decl_value};
     use super::super::computed_style::ComputedStyle;
     use super::super::inherit::{apply_initial_value, inherit_property};
-    use super::{is_keyword_extra, keyword_extra_inherited, parse_keyword_extra};
+    use super::{is_keyword_extra, keyword_extra_inherited, parse_initial_letter_value, parse_keyword_extra};
 
     /// 文法表族：解析 case-insensitive、canonical 规范拼写回映、非法拒。
     #[test]
@@ -463,15 +504,34 @@ mod k38351_keyword_extras_pins {
             Some("auto")
         );
         assert_eq!(parse_keyword_extra("text-underline-position", "under left right"), None);
-        // initial-letter：normal | <number [1,∞]> <integer [1,∞]>?。
+        // initial-letter：normal | <number [1,∞]> [ drop | raise | <integer [1,∞]> ]?。
         assert_eq!(parse_keyword_extra("initial-letter", "123").as_deref(), Some("123"));
         assert_eq!(parse_keyword_extra("initial-letter", "3 2").as_deref(), Some("3 2"));
+        assert_eq!(
+            parse_keyword_extra("initial-letter", "3 drop").as_deref(),
+            Some("3 drop")
+        );
+        assert_eq!(
+            parse_keyword_extra("initial-letter", "3 raise").as_deref(),
+            Some("3 raise")
+        );
+        assert_eq!(
+            parse_keyword_extra("initial-letter", "drop 2.5").as_deref(),
+            Some("2.5 drop")
+        );
+        assert_eq!(parse_initial_letter_value("3 drop"), Some((3.0, 3.0)));
+        assert_eq!(parse_initial_letter_value("2.5 drop"), Some((2.5, 2.0)));
+        assert_eq!(parse_initial_letter_value("3 raise"), Some((3.0, 1.0)));
+        assert_eq!(parse_initial_letter_value("3 2"), Some((3.0, 2.0)));
+        assert_eq!(parse_initial_letter_value("normal"), None);
         assert_eq!(
             parse_keyword_extra("initial-letter", "normal").as_deref(),
             Some("normal")
         );
         assert_eq!(parse_keyword_extra("initial-letter", "0.5"), None);
         assert_eq!(parse_keyword_extra("initial-letter", "3 0"), None);
+        assert_eq!(parse_keyword_extra("initial-letter", "drop"), None);
+        assert_eq!(parse_keyword_extra("initial-letter", "drop raise"), None);
         // link-parameters：param( --<custom-ident> : <value> )。
         assert!(parse_keyword_extra("link-parameters", "param(--color: red)").is_some());
         assert_eq!(parse_keyword_extra("link-parameters", "param(color: red)"), None);

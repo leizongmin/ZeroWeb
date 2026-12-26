@@ -23,7 +23,7 @@ use super::types::ColorValue;
 ///（`repeat(calc(5 + 3), salmon)`，computed 页钉）保留表达式，computed 串化
 /// 期折叠（[`rule_color_list_to_css`]）。rule-color/rule-width/rule-style
 /// 三列表档共享（css-gaps-1 计数文法同型）。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum RuleRepeatCount {
     /// auto —— 逐槽自动重复（插值期结构配对）。
     Auto,
@@ -71,7 +71,7 @@ pub fn parse_rule_repeat_count(head: &str) -> Option<RuleRepeatCount> {
 }
 
 /// 单段：<color> 或 repeat() 块。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Hash)]
 pub enum RuleColorSegment {
     /// 平色段。
     Plain(ColorValue),

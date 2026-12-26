@@ -17264,6 +17264,17 @@
               _rmPrev = ceSelf.previousSibling || null;
               _rmNext = ceSelf.nextSibling || null;
             } catch (_e) {}
+            // 刀k562（wptfyi-html）：迭代器 retarget 通知前移至摘链前窗——下方
+            // __zw_remove_handle/__zw_remove wire 与 R34xx 本地移除标记会同步切断
+            // removedNode 的 parentNode/兄弟读（R47 捕获同窗口同理），旧位置在
+            // wire 后通知 pred/succ 恒 null → reference 塌缩 root/null（zz-k562-probe
+            // 实锤四形态 ps/pa/ns 全 null）：WPT NodeIterator-removal targeted 簇
+            // 「指针前置取 root 内后继/无后继回退翻 false」与 removal-during-filtering
+            // 的 in-flight 两面全塌。spec 迭代器移除步骤用移除前树位。
+            // https://dom.spec.whatwg.org/#interface-nodeiterator
+            if (globalThis._zwNotifyIteratorsRemove) {
+              try { globalThis._zwNotifyIteratorsRemove(ceSelf); } catch (_e86m) {}
+            }
             // 刀k546（wptfyi-html）：父 handle 移除前捕获（下方三分支 wire 后统一
             // 消费剔除 registry；_rmParent 同窗口语义——wire 发射后的本地移除标记
             // 会令 parentNode 读 null，不可后补）。
@@ -17497,15 +17508,13 @@
                 if (sel && globalThis._zwLiveNLSync[sel]) globalThis._zwLiveNLSync[sel]();
               }
             } catch (_e140rm) {}
-            // R86：handle 移除标记（迭代器 order 扫描跳过）+ 迭代器 retarget 通知。
+            // R86：handle 移除标记（迭代器 order 扫描跳过）——retarget 通知已前移至
+            // R47 捕获窗（刀k562：wire 后通知读不到移除前树位）。
             if (handle && typeof _zwMarkRemovedHandle === 'function') _zwMarkRemovedHandle(handle);
             // 刀k502：handle 臂 sweep 结算——tombstone 落定后 owner 重读即见
             // disconnected 祖先回退，owner 实变者排他 sweep（radio reset 页面）。
             if (_k502RmSweepSnap && typeof _zwK502OwnerSweepPost502 === 'function') {
               try { _zwK502OwnerSweepPost502(_k502RmSweepSnap); } catch (_eK502hr2) {}
-            }
-            if (globalThis._zwNotifyIteratorsRemove) {
-              try { globalThis._zwNotifyIteratorsRemove(ceSelf); } catch (_e86m) {}
             }
             // R290（js-dom M4）：**通知后**清理父容器的 registry + 反链——`_zwNotify
             // IteratorsRemove` 的 pred/succ 计算读 removedNode 的旧 parentNode/
