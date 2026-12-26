@@ -2200,10 +2200,7 @@ mod tests {
         // 中央搜索框保留；磁贴区不渲染（静态示例磁贴已移除）。
         assert!(!html.contains("recent-sites"), "占位注释必须被替换");
         assert!(html.contains(r#"class="search-form""#));
-        assert!(
-            !html.contains(r#"<a class="link-tile""#),
-            "无历史时不渲染磁贴区"
-        );
+        assert!(!html.contains(r#"<a class="link-tile""#), "无历史时不渲染磁贴区");
     }
 
     #[test]
