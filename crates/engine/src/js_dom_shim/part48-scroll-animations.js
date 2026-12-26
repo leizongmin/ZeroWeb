@@ -140,6 +140,17 @@
   function _isElement(v) {
     return !!v && typeof v === 'object' && v.nodeType === 1;
   }
+  // 伪元素包装（ZW-PSEUDO，chrome 内部槽）不得经公开 timeline.source/subject
+  // 暴露：返回其 originating element（css-scroll-animations-1 §ScrollTimeline.source）。
+  function _zwTimelinePublicEl(el) {
+    try {
+      if (el && el.nodeType === 1 && String(el.tagName || '').toUpperCase() === 'ZW-PSEUDO') {
+        var p = el.parentNode || null;
+        if (p && p.nodeType === 1) return p;
+      }
+    } catch (_eTlPub) {}
+    return el;
+  }
   function _isConnected(el) {
     try { return el.isConnected !== false; } catch (_eIc) { return false; }
   }
@@ -457,7 +468,7 @@
   _setProto(ScrollTimeline, 'ScrollTimeline', AnimationTimelineCtor.prototype, AnimationTimelineCtor, 0);
   _defGetter(ScrollTimeline.prototype, 'source', function () {
     _brand(this, ScrollTimeline, 'source');
-    return this._zwSource || null;
+    return _zwTimelinePublicEl(this._zwSource) || null;
   });
   _defGetter(ScrollTimeline.prototype, 'axis', function () {
     _brand(this, ScrollTimeline, 'axis');
@@ -500,7 +511,7 @@
   });
   _defGetter(ViewTimeline.prototype, 'subject', function () {
     _brand(this, ViewTimeline, 'subject');
-    return this._zwSubject || null;
+    return _zwTimelinePublicEl(this._zwSubject) || null;
   });
   _defGetter(ViewTimeline.prototype, 'axis', function () {
     _brand(this, ViewTimeline, 'axis');
