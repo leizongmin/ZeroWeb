@@ -345,12 +345,7 @@ where
 /// `|`-separated; empty segment = chain break. Visibility (display/opacity)
 /// belongs to the style system -- not judged here (prototype: identity chain
 /// first; visibility chain extends via the gCS channel later).
-pub fn parent_chain_for_doc_cached(
-    doc: &Document,
-    ctx: UniqSelCtx,
-    elem_sel: &str,
-    max_depth: usize,
-) -> String {
+pub fn parent_chain_for_doc_cached(doc: &Document, ctx: UniqSelCtx, elem_sel: &str, max_depth: usize) -> String {
     let find = |sel: &str| find_by_selector_cached(doc, ctx.clone(), sel);
     let uniq = |node: NodeId| unique_selector_for_node_cached(doc, ctx.clone(), node);
     let mut parts: Vec<String> = Vec::new();

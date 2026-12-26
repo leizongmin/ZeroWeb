@@ -2500,7 +2500,8 @@ mod tests {
     fn file_scope_subresource_requires_file_document_anchor() {
         let _tcp_mock_guard = TCP_MOCK_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         // 锚点缺失或为 http 文档：子资源面 file:// 一律拒绝。
-        let err = check_file_url_scope("file:///C:/tmp/zw/img.png", FileFetchFace::Subresource, None, None).unwrap_err();
+        let err =
+            check_file_url_scope("file:///C:/tmp/zw/img.png", FileFetchFace::Subresource, None, None).unwrap_err();
         assert!(err.contains("committed document"), "{err}");
         let err = check_file_url_scope(
             "file:///C:/tmp/zw/img.png",

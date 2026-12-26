@@ -3403,10 +3403,7 @@ fn normalize_url_scheme_heuristics_table() {
         ("[::1junk", "https://www.bing.com/search?q=[::1junk"),
         // 搜索回退维持现状
         ("hello world", "https://www.bing.com/search?q=hello+world"),
-        (
-            "rust lang tutorial",
-            "https://www.bing.com/search?q=rust+lang+tutorial",
-        ),
+        ("rust lang tutorial", "https://www.bing.com/search?q=rust+lang+tutorial"),
     ];
     for (input, expected) in cases {
         assert_eq!(crate::app::normalize_url(input, &shell), expected, "input: {input}");
