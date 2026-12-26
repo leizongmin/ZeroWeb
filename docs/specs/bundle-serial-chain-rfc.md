@@ -57,6 +57,24 @@ js_dom_bridge::tests::test_xpath_detached_doc_and_ns_r5441
 
 （另消失 1 项 = 旧污染基线的假通过。）**注意**：116 旧基线本身实测于并发写污染树——纯净基线从未建立；132 = 首个干净副本实测值。
 
+## 附：批量回调完整设计（窗口打开后实装，2026-12-26 定稿）
+
+**回调 1：`__zw_find_ancestor_with_attr(sel, attr, max_depth)` → 祖先身份串**
+
+- 覆盖位点：part01.js:3834（popovertarget）/ :4153（commandfor）
+- 逻辑：复用 `__zw_parent` + `__zw_has_attr_lw` 的既有机制（with_query_view_doc 视图 doc + latest-wins 属性读），逐层走查+属性判定**全部在 Rust 侧一次往返完成**，命中返回祖先身份、未命中返回空串
+- shim 切换：三走查循环整体替换为 `cur = __zw_find_ancestor_with_attr(sel, 'popovertarget', 64) || ''`（typeof 守卫）
+- 预估：两位点的 parent+has_attr 调用（约 71k parent 中的走查份额 + has_attr 走查份额）→ 每走查 1 次 round-trip
+
+**回调 2：`__zw_ancestor_visibility_check(sel, check_opacity, max_depth)` → '1'/'0'**
+
+- 覆盖位点：part01.js:5022（可见性链检查）
+- 逻辑：复用 `__zw_get_computed_style` 的 style system 管线（视图 doc + compute_styles），逐层判 display:none / opacity:0 **在 Rust 侧一次往返完成**，返回整体可见性
+- shim 切换：5022 走查循环替换为单调用（typeof 守卫）
+- 预估：该位点的 parent+gCS 双调用份额（gCS 总量 26k 中的走查部分）→ 每走查 1 次 round-trip
+
+**共同前置**：两类回调共用 with_query_view_doc 视图 doc 入口（与 __zw_parent 同构，低集成风险）；计数经 rect_timing 静态量（ZW_RECT_TIMING 文件面）。**验收三面**：全量 lib 116 失败集对比（污染态基线——纯净基线为 132，见上方回归清单）+ 真页 elements ~1800 快照 + 同探针差分（parent_site/parent 调用计数下降幅度）。
+
 ## 附：71k parent 调用的 shim 位点语义识别（2026-12-26，无行为改动数据细化）
 
 shim 内 `cur = __zw_parent(cur)` 逐层祖先走查共三处（part01.js:3834/4153/5022），语义分别为：
