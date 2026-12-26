@@ -90,7 +90,10 @@ static HANDLE_DRAIN_RECORDS: Mutex<VecDeque<Arc<GcsDrainRecord>>> = Mutex::new(V
 /// 合期结构性写风暴），链必须从槽当前代起连续衔接才可增量 replay；超限丢最老批 →
 /// 链断 → 全量 parse 兜底（正确性不变）。`Arc<str>` 共享页面串（相邻批 old/new 同
 /// 源），链只多持每批一份引用，内存增量有限。
-const DRAIN_RECORDS_CAP: usize = 64;
+/// 归因定谳（ZW_RECT_TIMING sync_none_1_q）：bilibili 装载窗 40Hz drain 突发下
+/// 64 条在 gBCR/gCS 触发的槽同步间隙即淘汰链起点（4/8 全量级联来自此），256 覆盖
+/// 装载窗全部换代（~十几 MB 渲染器内存增量，mutation 批 + 共享快照串）。
+const DRAIN_RECORDS_CAP: usize = 256;
 
 thread_local! {
     /// 本代外部样式表文本（P9-9/R5107）：页面 `<link rel=stylesheet>` 聚合 CSS
