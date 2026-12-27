@@ -19261,26 +19261,75 @@
   // §4.10.12 UI Events 键默认动作——文本控件焦点时方向键移 caret 不滚动）。折叠
   // caret ±1 UTF-16 码元（代理对边界取整）；有选区折叠到相应端。位置存编辑器
   // 原文空间（number 双槽 s209——编辑器原文可能长于暴露值）。返回 true = 消费
-  //（宿主跳过滚动默认动作，select 键消费门 s129 同形）。ArrowUp/Down 多行视觉行
-  // 模型未实现（textarea 回落滚动，挂账）；非文本控件返 false 落滚动。
-  globalThis.__zw_text_caret_move = function (sel, key) {
+  //（宿主跳过滚动默认动作，select 键消费门 s129 同形）。非文本控件返 false 落滚动。
+  // 刀k578（wptfyi-html）：补 ArrowUp/Down 与 Shift extend（第三参，缺省 false 零
+  // 回归）。折叠移动 = caret ±1（Left/Right）或行移动列保持（Up/Down；单行值
+  // Up→0、Down→末尾——真浏览器单行 input 语义）。Shift extend 移动 **focus 端**
+  //（anchor 不动——`_textSelection.direction` 定端：'backward'→start 端、其余→
+  // end 端；折叠两端同位无需判向），selectionStart/End 取 min/max 展开。textarea
+  // 行移动按 '\n' 逻辑行（视觉行 wrap 模型未实现，挂账）；caret 恰落 '\n' 位按
+  // 下一行行首归属（页面语料 caret 均在行中/行首，差异面挂账）。
+  // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#textFieldSelection
+  globalThis.__zw_text_caret_move = function (sel, key, extend) {
     var target = _resolveInputTarget(sel);
     if (!target) return false;
     var k = String(key);
-    if (k !== 'ArrowLeft' && k !== 'ArrowRight') return false;
+    if (k !== 'ArrowLeft' && k !== 'ArrowRight' && k !== 'ArrowUp' && k !== 'ArrowDown') return false;
     var cur = (_numberEditor[target.key] != null) ? String(_numberEditor[target.key])
       : String(target.element.value || '');
     var so = _selObj(target.key);
-    var start = Math.max(0, Math.min(cur.length, so.start));
-    var end = Math.max(start, Math.min(cur.length, so.end));
-    var caret;
-    if (start !== end) {
-      caret = (k === 'ArrowLeft') ? start : end;
-    } else {
-      caret = (k === 'ArrowLeft') ? Math.max(0, start - 1) : Math.min(cur.length, start + 1);
+    var len = cur.length;
+    var start = Math.max(0, Math.min(len, so.start));
+    var end = Math.max(start, Math.min(len, so.end));
+    var wantExtend = extend === true;
+    var multiline = cur.indexOf('\n') !== -1;
+    // 行移动：位置 ↔ (逻辑行, 列)；目标行列保持并 clamp 到该行尾。
+    function _k578LineCol(p) {
+      var before = cur.slice(0, p).split('\n');
+      return { line: before.length - 1, col: before[before.length - 1].length };
     }
-    so.start = caret; so.end = caret;
-    so.direction = (k === 'ArrowLeft') ? 'backward' : 'forward';
+    function _k578PosOf(line, col) {
+      var ls = cur.split('\n');
+      var pos = 0;
+      for (var i = 0; i < line; i++) pos += ls[i].length + 1;
+      return pos + Math.min(ls[line].length, col);
+    }
+    function _k578MoveLine(p, delta) {
+      var lc = _k578LineCol(p);
+      var t = lc.line + delta;
+      if (t < 0) return 0;
+      var ls = cur.split('\n');
+      if (t >= ls.length) return len;
+      return _k578PosOf(t, lc.col);
+    }
+    var caret;
+    if (wantExtend) {
+      var focusAtStart = so.direction === 'backward';
+      var f = focusAtStart ? start : end;
+      if (k === 'ArrowLeft') f = Math.max(0, f - 1);
+      else if (k === 'ArrowRight') f = Math.min(len, f + 1);
+      else if (k === 'ArrowUp') f = multiline ? _k578MoveLine(f, -1) : 0;
+      else f = multiline ? _k578MoveLine(f, 1) : len;
+      // focus 端直接落到 f（收缩时端点跟随——min/max 展开只会扩不会缩，
+      // Shift+ArrowLeft 收 end 的断言面实证）；穿越折叠面时另一端 clamp。
+      if (focusAtStart) {
+        start = f;
+        if (end < start) end = start;
+      } else {
+        end = f;
+        if (start > end) start = end;
+      }
+      so.direction = (k === 'ArrowLeft' || k === 'ArrowUp') ? 'backward' : 'forward';
+    } else {
+      if (k === 'ArrowLeft') caret = (start !== end) ? start : Math.max(0, start - 1);
+      else if (k === 'ArrowRight') caret = (start !== end) ? end : Math.min(len, start + 1);
+      else if (k === 'ArrowUp') caret = (start !== end) ? start : (multiline ? _k578MoveLine(start, -1) : 0);
+      else caret = (start !== end) ? end : (multiline ? _k578MoveLine(start, 1) : len);
+      start = caret;
+      end = caret;
+      so.direction = (k === 'ArrowLeft' || k === 'ArrowUp') ? 'backward' : 'forward';
+    }
+    so.start = start; so.end = end;
     return true;
   };
 

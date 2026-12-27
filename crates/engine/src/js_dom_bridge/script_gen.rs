@@ -579,10 +579,14 @@ pub fn script_text_input(selector: &str, key: &str) -> String {
 /// 而非滚动（真实浏览器语义）。shim `__zw_text_caret_move(sel, key)` 消费返回
 /// true（宿主跳过滚动默认动作，select 键消费门 s129 同形）；非文本控件或非
 /// 方向键返 false 落既有滚动臂。
-pub fn script_text_caret_move(selector: &str, key: &str) -> String {
+///
+/// 刀k578（wptfyi-html）：`extend` 透传 Shift 修饰位——true 时 shim 移动 focus 端
+/// 展开 selection（Shift+Arrow 断言面）；缺省 false 折叠移动与既有调用方零变化。
+pub fn script_text_caret_move(selector: &str, key: &str, extend: bool) -> String {
     let esc_sel = escape_js_string(selector);
     let esc_key = escape_js_string(key);
-    format!("__zw_text_caret_move && __zw_text_caret_move('{esc_sel}', '{esc_key}')")
+    let esc_extend = if extend { "true" } else { "false" };
+    format!("__zw_text_caret_move && __zw_text_caret_move('{esc_sel}', '{esc_key}', {esc_extend})")
 }
 
 /// 构造「方向/行端键移动 CE 宿主 caret」的 shim 脚本（B1 切片 3，editing goal
@@ -595,6 +599,17 @@ pub fn script_text_caret_move(selector: &str, key: &str) -> String {
 pub fn script_ce_caret_move(key: &str) -> String {
     let esc_key = escape_js_string(key);
     format!("__zw_ce_caret_move && __zw_ce_caret_move('{esc_key}')")
+}
+
+/// 构造「accesskey 组合键激活」的 shim 脚本（刀k578，wptfyi-html）。
+///
+/// 键盘默认动作：Alt 参与修饰组合（accesskey.js pressAccessKey——非 mac
+/// Shift+Alt、mac Ctrl+Opt）的单字符 keydown 未取消时查全文档 `[accesskey]`
+/// 匹配目标并触发 option-command picking。shim `__zw_accesskey_action(ch)`
+/// 命中返回 '1'（宿主吞字符）；无命中返空串落既有臂。
+pub fn script_accesskey_action(ch: &str) -> String {
+    let esc_ch = escape_js_string(ch);
+    format!("__zw_accesskey_action && __zw_accesskey_action('{esc_ch}')")
 }
 
 /// 构造不派发 `input` listener 的 UA 文本插入脚本。

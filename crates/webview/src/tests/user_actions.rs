@@ -252,7 +252,11 @@ fn text_actions_enforce_readonly_and_maxlength() {
     let readonly_result = webview
         .dispatch_user_action(request(readonly, HtmlUserAction::InsertText { text: "x".to_string() }))
         .expect("readonly action");
-    assert_eq!(readonly_result.noop_reason, Some(ActionNoopReason::ReadOnlyTarget));
+    // 刀k578：readonly 键入 = 良性无操作——value 不变、事件不派发、resolve 无
+    // reject（真浏览器语义：readonly 抑制编辑默认行为非拒绝交互；plan 层
+    // Err(ReadOnlyTarget) 契约留观，消费层良性化）。
+    assert_eq!(readonly_result.noop_reason, None);
+    assert!(!readonly_result.changed);
 
     let limited_result = webview
         .dispatch_user_action(request(

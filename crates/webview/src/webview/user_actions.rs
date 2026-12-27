@@ -369,6 +369,24 @@ impl WebView {
                             invalidation: InvalidationKind::None,
                         });
                     }
+                    // 刀k578（wptfyi-html）：readonly 目标键入/删除 = 事件送达、默认
+                    // 行为抑制的良性无操作（真浏览器语义：readonly 只抑制 value 修改
+                    //——spec HTML §4.10.7.2 readonly attribute「prevents the user
+                    // from editing」非拒绝交互；键事件序照常派发、value/selection
+                    // 不变，WebDriver Actions.resolve 无 reject。selection-readonly-
+                    // keyboard「Typing and Backspace do not modify value」断言面期望
+                    // 静默不变而非 send() reject——Unhandled rejection 2F 根因）。同
+                    // 刀64 NothingToDelete 良性先例；plan 层 Err(ReadOnlyTarget) 契约
+                    // 不变（原因面留观），良性化在本消费层。
+                    (_, Some(ActionNoopReason::ReadOnlyTarget)) => {
+                        return Ok(WebViewUserActionResult {
+                            changed: false,
+                            canceled: false,
+                            noop_reason: None,
+                            effects: Vec::new(),
+                            invalidation: InvalidationKind::None,
+                        });
+                    }
                     (_, Some(reason)) => return Ok(WebViewUserActionResult::noop(reason)),
                     (HtmlUserAction::InsertText { text }, _) if !text.is_empty() => {
                         // JS 禁用（UA 默认动作语义）：无事件变体——插入不派

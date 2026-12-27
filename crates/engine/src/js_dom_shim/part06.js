@@ -9469,6 +9469,59 @@
     return true;
   };
 
+  // 刀k578（wptfyi-html）：accesskey 组合键默认动作（HTML §6.10.2 the accesskey
+  // attribute——组合键按下激活 assigned access key 目标；本臂只接 OPTION 面的
+  // option-command picking，runner Alt 组合门经 script_accesskey_action 调用）。
+  // 全文档 [accesskey] 枚举按序取**首个**命中元素（spec assigned access key 惰性
+  // 指派序）；token 精确单字符匹配、大小写不敏感（spec：attribute value 为
+  // space-separated token 列表）。行为面（spec §4.10.9 the option element
+  // option-command）：disabled option 无操作；multiple select toggle selectedness、
+  // 其余设该 option 独选；随后 input + change 派 select（bubbles——picking 触发的
+  // event firing 步骤）。非 option 命中：字符吞掉（组合键不产字符输入），
+  // 通用激活面（click/command 语义）挂账 FIXME。无命中返空串落既有臂零变化。
+  // 返回 '1' = 消费（runner 跳过 InsertText/keypress）。
+  // https://html.spec.whatwg.org/multipage/interactive-elements.html#the-accesskey-attribute
+  // https://html.spec.whatwg.org/multipage/form-elements.html#the-option-element
+  globalThis.__zw_accesskey_action = function (ch) {
+    var key = String(ch || '');
+    if (!key) return '';
+    var all;
+    try { all = document.querySelectorAll('[accesskey]'); } catch (_e578q) { return ''; }
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      var attr;
+      try { attr = el.getAttribute('accesskey'); } catch (_e578g) { continue; }
+      if (!attr) continue;
+      var tokens = String(attr).split(/\s+/);
+      var hit = false;
+      for (var j = 0; j < tokens.length; j++) {
+        if (tokens[j].length === 1 && tokens[j].toLowerCase() === key.toLowerCase()) { hit = true; break; }
+      }
+      if (!hit) continue;
+      var tag = String(el.tagName).toUpperCase();
+      if (tag === 'OPTION') {
+        if (el.disabled) return '1';
+        var sel = null;
+        try { sel = el.closest('select'); } catch (_e578c) { sel = null; }
+        if (!sel) return '1';
+        if (sel.multiple) {
+          el.selected = !el.selected;
+        } else {
+          var opts = sel.options;
+          for (var k = 0; k < opts.length; k++) opts[k].selected = (opts[k] === el);
+        }
+        sel.dispatchEvent(new Event('input', { bubbles: true, cancelable: false, composed: true }));
+        sel.dispatchEvent(new Event('change', { bubbles: true, cancelable: false }));
+        return '1';
+      }
+      // FIXME: 通用 accesskey 激活面（BUTTON/LABEL/A 等元素 command 语义——
+      // spec accesskey 激活行为按元素 command 走）未接；字符吞掉保持组合键
+      // 不产字符输入。
+      return '1';
+    }
+    return '';
+  };
+
   // 刀k218（wptfyi-html）：menu 元素键盘默认动作（open-ui menu explainer 键盘模型）。
   // runner send_keys 默认动作门（script_menu_key_action 生成——select_key_action 同
   // 通道；keydown 已派发后调用，返 true=已消费）。行为面：

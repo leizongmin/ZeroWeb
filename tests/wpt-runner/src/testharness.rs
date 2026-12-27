@@ -17232,6 +17232,28 @@ fn apply_testdriver_command(
                 }
                 return None;
             }
+            // 刀k578（wptfyi-html）：accesskey 组合键门——Alt 参与修饰组合
+            //（accesskey.js pressAccessKey：非 mac Shift+Alt、mac Ctrl+Opt——alt_sticky
+            // 双态均置位）且单字符可打印键 keydown 未取消 → `__zw_accesskey_action`
+            //（shim 全文档 [accesskey] 匹配 + option-command picking）。命中即吞
+            // 字符（组合键不产字符输入），无命中落既有臂零变化。置于 accel 快捷键
+            // 臂之前——Ctrl+Alt 组合 'b' 不在 accel a/c/v/x 集即被该臂 return None
+            // 静默吞掉，过不了后置门。
+            if *alt_sticky
+                && key.chars().count() == 1
+                && let Some(ak_ch) = key.chars().next()
+                && !ak_ch.is_control()
+                && ak_ch != ' '
+                && !(('\u{E000}'..='\u{F8FF}').contains(&ak_ch))
+            {
+                let ak_consumed = webview
+                    .execute_script(&zero_engine::script_accesskey_action(ak_ch.encode_utf8(&mut [0u8; 4])))
+                    .map(|v| v.trim() == "1")
+                    .unwrap_or(false);
+                if ak_consumed {
+                    return None;
+                }
+            }
             // selection-compat M2（2026-11-04）：accel（Ctrl/Meta）粘滞位下的可打印
             // 字符键 = 快捷键组合——默认动作路由 copy/cut/paste/selectAll（shim
             // execCommand 默认动作臂，script_exec_command 透传），不落 InsertText、
@@ -17255,6 +17277,22 @@ fn apply_testdriver_command(
             // CE 宿主——onselectstart-on-key ?preventDefault=yes Shift+Arrow 族
             // got 文本前缀 PUA 实证；真浏览器导航键只移 caret/滚动）。导航语义
             //（CE caret 移动/滚动）仍挂账 runner 基建。
+            // 刀k578（wptfyi-html）：Arrow 四向补文本控件 caret 默认动作门（s209
+            // shim 臂——本 Actions 链此前缺席＝selection-readonly-keyboard 语料
+            // Arrow/Shift+Arrow 断言面恒红根因；readonly 目标 caret/selection 移动
+            // 不受 readonly 抑制——spec 只抑制 value 修改）。Shift 粘滞位透传
+            // extend；消费/非消费均 return None（滚动/CE 面不扩，同既有挂账）。
+            if matches!(
+                nav_key_name.as_deref(),
+                Some("ArrowLeft") | Some("ArrowUp") | Some("ArrowRight") | Some("ArrowDown")
+            ) {
+                let _k578 = webview.execute_script(&zero_engine::script_text_caret_move(
+                    &selector,
+                    nav_key_name.as_deref().unwrap_or_default(),
+                    *shift_sticky,
+                ));
+                return None;
+            }
             if nav_key_name.is_some() {
                 return None;
             }
@@ -17409,7 +17447,7 @@ fn apply_testdriver_command(
                             false
                         } else {
                             webview
-                                .execute_script(&zero_engine::script_text_caret_move(&selector, key_name))
+                                .execute_script(&zero_engine::script_text_caret_move(&selector, key_name, false))
                                 .map(|v| v.trim() == "true")
                                 .unwrap_or(false)
                         };

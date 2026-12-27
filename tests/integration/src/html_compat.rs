@@ -352,7 +352,8 @@ document.getElementById('limited').setSelectionRange(1,1);
     assert_eq!(
         renderer.3,
         [
-            Some(zero_page_runtime::ActionNoopReason::ReadOnlyTarget),
+            // 刀k578：readonly 键入 = 消费层良性无操作（真浏览器语义）。
+            None,
             None,
             Some(zero_page_runtime::ActionNoopReason::MaxLengthReached),
         ]
