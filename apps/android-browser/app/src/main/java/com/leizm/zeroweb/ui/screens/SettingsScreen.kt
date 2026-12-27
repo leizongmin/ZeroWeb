@@ -1,6 +1,7 @@
 package com.leizm.zeroweb.ui.screens
 
 import android.content.Intent
+import com.leizm.zeroweb.BuildConfig
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -295,6 +296,14 @@ private fun AboutDialog(onDismiss: () -> Unit) {
         title = { Text(text = stringResource(R.string.about_title), fontSize = 16.sp) },
         text = {
             Column {
+                // 刀㊼：构建身份可见化——commit hash + 构建时间（防旧包假验证）
+                Text(
+                    text = "v" + BuildConfig.VERSION_NAME + " · " +
+                        BuildConfig.BUILD_COMMIT + " · " + BuildConfig.BUILD_TIME,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
                 Text(
                     text = stringResource(R.string.about_body),
                     fontSize = 13.sp,

@@ -1,3 +1,5 @@
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Properties
 
 plugins {
@@ -71,6 +73,22 @@ android {
     namespace = "com.leizm.zeroweb"
     compileSdk = 36
 
+    // 刀㊼：构建身份注入（commit hash + 本地构建时间）——设置页「关于」可见，
+    // 防旧包假验证（stale APK 假验证事故：编译失败被当成功、旧包反复验证）。
+    // gradle 配置期运行 git（repo 根目录）；无仓库/传参覆盖时回退 unknown。
+    val buildCommit: String = (findProperty("buildCommit") as String?) ?: run {
+        val p = ProcessBuilder("git", "rev-parse", "--short", "HEAD")
+            .directory(rootDir)
+            .start()
+        try {
+            p.inputStream.bufferedReader().readText().trim().ifEmpty { "unknown" }
+        } catch (_: Exception) {
+            "unknown"
+        }
+    }
+    val buildTime: String = (findProperty("buildTime") as String?)
+        ?: SimpleDateFormat("yyyy-MM-dd HH:mm").format(Date())
+
     defaultConfig {
         applicationId = "com.leizm.zeroweb"
         // native ELF TLS（rust/targets/ 自定义 target，has-thread-local）需 bionic
@@ -79,6 +97,8 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+        buildConfigField("String", "BUILD_COMMIT", "\"$buildCommit\"")
+        buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
     }
 
     flavorDimensions += "abi"
