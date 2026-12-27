@@ -213,8 +213,7 @@ const ANDROID_SURFACE_KEEP: usize = 3;
 
 #[cfg(target_os = "android")]
 fn android_surface_tracker() -> &'static Mutex<std::collections::VecDeque<usize>> {
-    static TRACKER: std::sync::OnceLock<Mutex<std::collections::VecDeque<usize>>> =
-        std::sync::OnceLock::new();
+    static TRACKER: std::sync::OnceLock<Mutex<std::collections::VecDeque<usize>>> = std::sync::OnceLock::new();
     TRACKER.get_or_init(|| Mutex::new(std::collections::VecDeque::new()))
 }
 
@@ -240,10 +239,14 @@ fn trim_active_surfaces(keep_slot: usize) {
             tracker.push_front(oldest);
             break;
         }
-        zw_host_log(&format!("trim active surface {oldest} (over {ANDROID_SURFACE_KEEP} keep)"));
+        zw_host_log(&format!(
+            "trim active surface {oldest} (over {ANDROID_SURFACE_KEEP} keep)"
+        ));
         let _ = compositor_round(
             13,
-            IpcMessageKind::ReleaseCompositorSurface { surface_id: oldest as u64 },
+            IpcMessageKind::ReleaseCompositorSurface {
+                surface_id: oldest as u64,
+            },
         );
     }
 }
@@ -271,7 +274,9 @@ fn clear_renderer_slot(slot: usize) {
     // 失败容忍（compositor 未起/瞬时断连）：下次逐出再试。
     let _ = compositor_round(
         13,
-        IpcMessageKind::ReleaseCompositorSurface { surface_id: slot as u64 },
+        IpcMessageKind::ReleaseCompositorSurface {
+            surface_id: slot as u64,
+        },
     );
 }
 

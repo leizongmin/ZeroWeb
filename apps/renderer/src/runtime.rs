@@ -4132,10 +4132,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         // g49 接线：shim innerWidth/媒体查询/getComputedStyle 视口同源（CSS px）。
         // Android 宿主此前未接线，gcs_viewport_dims 回落 1280×800 → @media
         // (max-width) 全按 1280 评估，响应式布局规则失效（2026-12-27 排查）。
-        zero_engine::js_dom_bridge::set_pending_layout_viewport(
-            params.width as u32,
-            params.height as u32,
-        );
+        zero_engine::js_dom_bridge::set_pending_layout_viewport(params.width as u32, params.height as u32);
         resize_trace(format!(
             "set_viewport {}x{} dsf={:.2}",
             params.width, params.height, params.device_scale_factor
