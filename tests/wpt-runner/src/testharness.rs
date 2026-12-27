@@ -8960,6 +8960,18 @@ fn wpt_data_script_fetcher(
     wpt_data_script_fetcher_with_stash(wpt_root, doc_referrer_policy, None, None, None, None, None)
 }
 
+/// 刀k575：module CORS 门的端点仿真上游 ACAO 契约面——上游 wptserve handler
+/// 响应头恒附 `Access-Control-Allow-Origin: *` 的端点（runner 仿真臂无响应头
+/// 通道，门侧按 clean 路径锚对齐上游语义；新增带 ACAO 的仿真端点时随臂维护）。
+/// 判据页：module referrer 族跨源 import（www1 checker 端点）。
+/// https://fetch.spec.whatwg.org/#http-cors-protocol
+const ENDPOINT_ACAO_ALL_ANCHORS: &[&str] = &[
+    "the-script-element/module/resources/referrer-checker.py",
+    "the-script-element/css-module/resources/referrer-checker.py",
+    "the-script-element/json-module/referrer-checker.py",
+    "the-script-element/text-module/referrer-checker.py",
+];
+
 fn wpt_data_script_fetcher_with_stash(
     wpt_root: &std::path::Path,
     doc_referrer_policy: Option<String>,
@@ -9225,6 +9237,97 @@ export { SmsStatus, WebOTPService, WebOTPServiceReceiver };
             .into_iter()
             .flat_map(|query| query.split('&'))
             .any(|pair| pair.eq_ignore_ascii_case("__zw_lane=classic"));
+        // 刀k575（wptfyi-html module fetch-error 面）：module 车道 CORS 门——module
+        // 请求恒 CORS 模式（webview 模块通道单一 fetch 点统一追加 `__zw_mod=1`
+        // 标记），跨源（源 ≠ 页源）响应缺有效 `Access-Control-Allow-Origin`（`*`
+        // 或页源归一化精确匹配）按网络错误失败——fetcher Err → 顶层 TopFetch /
+        // 依赖 DepFetch → import() 拒 TypeError / 元素 error 事件
+        //（dynamic-imports-fetch-error.sub "cross-origin module/dependency
+        // (without CORS)" 判据面——FedCM 刀 178aa1b0a 放行 www2 可达域时挂账
+        // 「CORS 语义基建另立后同批放行」的本批收口）。classic 车道
+        //（__zw_lane=classic）与无标记通道不受影响；同源 module 请求零触碰。
+        // 源判定 (scheme, host, port) 默认端口归一（authority 串比对会误判
+        // http/https 同 host 异源）。ACAO 派生序同 MIME 面：①
+        // `?pipe=header(Access-Control-Allow-Origin,X)` ② `<file>.headers`
+        // sidecar。credentials include × `*` 无效语义未建模（语料无钉面 FIXME）；
+        // redirect 链逐跳 ACAO 未建模（FIXME——runner module 通道 redirect 臂阙如，
+        // base-url redirect.py 缺臂同域挂账）。
+        // https://fetch.spec.whatwg.org/#http-cors-protocol
+        // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-module-script
+        let module_lane = src
+            .split('?')
+            .nth(1)
+            .into_iter()
+            .flat_map(|query| query.split('&'))
+            .any(|pair| pair.eq_ignore_ascii_case("__zw_mod=1"));
+        if module_lane {
+            // 源序列化：scheme://host:<显式端口或 scheme 默认>（比较与 ACAO 值两侧
+            // 同一归一化）；相对路径无 `://` 返 None 同页源不进门。
+            let origin_of = |url: &str| -> Option<String> {
+                let (scheme, rest) = url.split_once("://")?;
+                let authority = rest.split(['/', '?', '#']).next()?;
+                let (host, port) = match authority.rsplit_once(':') {
+                    Some((h, p)) if !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()) => (h, Some(p)),
+                    _ => (authority, None),
+                };
+                let eff = port.map(str::to_string).unwrap_or_else(|| match scheme {
+                    "https" => "443".to_string(),
+                    _ => "80".to_string(),
+                });
+                Some(format!("{scheme}://{host}:{eff}"))
+            };
+            let cross = match (origin_of(src), origin_of(page_url)) {
+                (Some(m), Some(p)) => m != p,
+                _ => false,
+            };
+            if cross {
+                let acao = src
+                    .split('?')
+                    .nth(1)
+                    .and_then(|query| {
+                        query
+                            .split('&')
+                            .find_map(|kv| kv.strip_prefix("pipe="))
+                            .and_then(|pipe| {
+                                let inner = pipe.strip_prefix("header(")?.strip_suffix(')')?;
+                                let (name, value) = inner.split_once(',')?;
+                                name.trim()
+                                    .eq_ignore_ascii_case("access-control-allow-origin")
+                                    .then(|| value.trim().to_string())
+                            })
+                    })
+                    .or_else(|| {
+                        sidecar_headers.as_deref().and_then(|headers| {
+                            headers.lines().find_map(|line| {
+                                let (key, value) = line.split_once(':')?;
+                                key.trim()
+                                    .eq_ignore_ascii_case("access-control-allow-origin")
+                                    .then(|| value.trim().to_string())
+                            })
+                        })
+                    });
+                let page_origin = origin_of(page_url).unwrap_or_default();
+                // 端点仿真上游 ACAO 契约面（ENDPOINT_ACAO_ALL_ANCHORS）先于响应头
+                // 派生——checker 端点无 pipe/sidecar 形。
+                let endpoint_upstream_acao = ENDPOINT_ACAO_ALL_ANCHORS.iter().any(|anchor| clean.contains(anchor));
+                let allowed = endpoint_upstream_acao
+                    || acao
+                        .as_deref()
+                        .and_then(|value| {
+                            if value == "*" {
+                                Some(true)
+                            } else {
+                                origin_of(value).map(|normalized| normalized == page_origin)
+                            }
+                        })
+                        .unwrap_or(false);
+                if !allowed {
+                    return Err(format!(
+                        "cross-origin module fetch blocked without valid Access-Control-Allow-Origin: {src}"
+                    ));
+                }
+            }
+        }
         // s107（JSON module）：`.json` 静态文件与 `serve-with-content-type.py?fn=<rel>&ct=<mime>`
         // 动态 handler 的 JSON 意图面——按 Content-Type 判 JSON MIME type：essence
         // application/json | text/json 或 `+json` 后缀、`;参数` 剥离（text/json 为

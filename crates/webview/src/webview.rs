@@ -12092,6 +12092,19 @@ fn collect_module_deps_recursive(
         }
         None => fetch_spec,
     };
+    // 刀k575：module 通道标记——fetcher 契约 `(page_url, src)` 无 module 形参，以
+    // 内部标记查询参数携带（s249 `__zw_mtype`/s268 `__zw_lp`/s338 `__zw_cred`
+    // 同通道先例；真实 HTTP 宿主忽略未知查询参数）。本函数是静态图/动态 import
+    // 根与依赖/元素图的单一 fetch 点，全 module 请求统一携带；runner fetcher
+    // 消费：module 请求恒 CORS 模式（request mode "cors"），跨源无有效
+    // Access-Control-Allow-Origin 响应按网络错误失败 → import() 拒 TypeError /
+    // 元素 error 事件。注册/visited 键 = 解析后 URL（无标记），module map 口径
+    // 零漂移。
+    // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-module-script
+    let fetch_spec = {
+        let sep = if fetch_spec.contains('?') { '&' } else { '?' };
+        format!("{fetch_spec}{sep}__zw_mod=1")
+    };
     let source = fetcher(parent_url, &fetch_spec).map_err(|_| {
         if is_dep {
             ModuleGraphFailure::DepFetch
