@@ -383,7 +383,7 @@ env 组合实测（4299/1867 窗）：`apply_collect_none` ×1 与 `collect_none
 
 **实验**：kill-switch 反转（缺省走增量）→ 全量 lib **4886→4875-4877 / 129→138-140**——单元套件本身即 parity oracle：+10 新增失败全部为 gCS/rect/value-echo 域 = 增量臂已知缺口面。**反转已回滚**（保留 env 门控），清单固化为默认启用的收口目标：
 
-1. k229_class_mutation_fresh_rect_e2e——class mutation 后 fresh rect（增量 rect 表新鲜度）
+1. k229_class_mutation_fresh_rect_e2e——class mutation 后 fresh rect（增量 rect 表新鲜度；注：k229_cv_hidden_last_remembered_fallback_e2e 为 BHITS 时代预存红非本清单成员——勘根甄别时修正归因）
 2. 	est_k182_allow_keywords_bare_keyword_pair_lerp——动画插值（值回显通道）
 3. 	est_k183_waapi_kw_underlying_plus_num_to_auto_discrete×2——WAAPI 关键字离散插值
 4. 	est_k185_pct_fold_used_px_channel——%fold used px 通道
