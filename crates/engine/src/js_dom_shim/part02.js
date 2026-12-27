@@ -10788,7 +10788,27 @@
       if (obj === null || (typeof obj !== 'object' && typeof obj !== 'function')) {
         throw new TypeError("Failed to execute 'createObjectURL' on 'URL': Overload resolution failed.");
       }
-      var origin = (globalThis.location && globalThis.location.origin) || 'null';
+      // 刀blopref（wptfyi-network 刀117 blob 顶层面）：origin 取 incumbent 章
+      // 执行窗 origin getter——同 realm shim 共享 globalThis.location 恒主文档，
+      // popup 语境 createObjectURL 把 blob URL 盖 opener origin（spec：blob URL
+      // origin = 创建环境 origin）→ 跨源 blob 误过 scheme-fetch 同源门
+      //（blob.https.sub.html http popup 臂 fetch expected false got true 直因）。
+      // 走窗壳 origin getter 非 location.origin：aux 窗 inline script 期 location
+      // wrapper 尚为 about:blank stub（origin='null'——solo v2 判例），getter 自带
+      // href!=='about:blank'→location.origin、否则 opener origin 回落链（k283
+      // origin getter 同源）。incumbent-only＋主文档回落：promise 续延形章已复位
+      //（finally）回落主 origin＝navigate-parent-to-blob 主文档 creator 正确
+      // 行为；章链同 _zwBlobPolicyStore 判例（incumbent→last），origin 面不取
+      // last 章（frame 脚本先后于主页 createObjectURL 时主文档 origin 不被帧值
+      // 顶替）；getter 返 null/undefined（帧壳无 origin getter）同回落。
+      // https://w3c.github.io/FileAPI/#blob-url-create
+      var _zwBlOrgWin = (typeof _zwCurExecFrameWin !== 'undefined' && _zwCurExecFrameWin)
+        ? _zwCurExecFrameWin : null;
+      var _zwBlOrgGot = null;
+      try { _zwBlOrgGot = _zwBlOrgWin ? _zwBlOrgWin.origin : null; } catch (_eBlOg) {}
+      var origin = (_zwBlOrgGot && typeof _zwBlOrgGot === 'string')
+        ? _zwBlOrgGot
+        : ((globalThis.location && globalThis.location.origin) || 'null');
       var url = 'blob:' + origin + '/' + _zwUuidV4();
       _zwBlobStore[url] = obj;
       try {

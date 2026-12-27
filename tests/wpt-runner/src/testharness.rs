@@ -6192,6 +6192,20 @@ fn csp_baseuri_iframe_case_uses_ported_origin(case_name: &str) -> bool {
     case_name.ends_with("base-uri/base-uri_iframe_sandbox.sub.html")
 }
 
+/// 刀dmtoken（wptfyi-network 刀117 mixed 顶层面）：mixed 目录级两页页锚端口化
+/// wpt.test:8444——页 origin 与判据 URL {{ports[https][0]}} 替换值同口
+///（security_gen_case_uses_ported_origin gen 簇先例扩目录级）：blob 页 popup URL
+/// `https://{{domains[]}}:{{ports[https][0]}}/…` 的 blob URL 创建 origin（窗壳
+/// origin getter，刀blopref part02）与 opener 页 origin 全等＝scheme-fetch 同源门
+/// 放行臂（上游 wptserve 页与 popup 同在主 https 口 8444——get-host-info
+/// HTTPS_ORIGIN=8444）；http popup 判据臂 blob origin `http://…:8000` 跨源 →
+/// network error（mixed content spec should-block-fetch 面同判）。imageset 页
+/// RT 断言 URL 同 token 形（scheme/port 与页锚同口）。
+fn mixed_top_case_uses_ported_origin(case_name: &str) -> bool {
+    case_name.ends_with("mixed-content/blob.https.sub.html")
+        || case_name.ends_with("mixed-content/imageset.https.sub.html")
+}
+
 /// net-api 六 corpus 共用运行面筛减规则（fetch 脚本头注释同域，双保险）：
 /// - `*/resources/`（helper 资产——fetch/api/resources、xhr/resources、url/resources、
 ///   eventsource/resources、streams/resources 等，META script / inline 消费不按案跑）
@@ -8104,6 +8118,11 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
         // csp_baseuri_iframe_case_uses_ported_origin——页 origin 与子文档判据
         // {{ports[http][0]}} 替换值同口）。
         "wpt.test:8000"
+    } else if mixed_top_case_uses_ported_origin(case_name) {
+        // 刀dmtoken：mixed 目录级 blob/imageset 两页 :8444 锚（谓词注释见
+        // mixed_top_case_uses_ported_origin——页 origin 与 {{ports[https][0]}}
+        // 替换值同口，blob URL 同源门放行臂）。
+        "wpt.test:8444"
     } else if net_api_case_uses_http_page(case_name)
         || origin_api_case_uses_http_page(case_name)
         || self_origin_case_uses_http_page(case_name)
@@ -8171,6 +8190,17 @@ pub(crate) fn apply_wpt_substitutions_for_page(source: &str, scheme: &str, autho
         // 锚端口化 csp_baseuri_iframe_case_uses_ported_origin——csp_connect_src
         // 刀rpcsp-cs :8000 锚先例）。只动本页路径，{{domains[]}} 全语料字面残留
         // 面（deny-url-encoded-host 字面 mismatch 语义等）零变化。
+        source_owned = source.replace("{{domains[]}}", "wpt.test");
+        source_owned.as_str()
+    } else if path.ends_with("mixed-content/blob.https.sub.html")
+        || path.ends_with("mixed-content/imageset.https.sub.html")
+    {
+        // 刀dmtoken（wptfyi-network 刀117 mixed 顶层面）：{{domains[]}} 恢复页
+        // host 展开（wptserve domains[] = 当前 host）——token 字面残留令 blob 页
+        // popup URL `window.open` 即 URL 解析 SyntaxError（2 promise_test
+        // unhandled rejection）＋imageset 页 RT 断言 Invalid URL（1F）。其余
+        // {{domains[]}} 语料（CSP deny-url-encoded-host 字面 mismatch 判据等
+        // 13 文件）零变化——刀srcdoc 窄收先例同构。
         source_owned = source.replace("{{domains[]}}", "wpt.test");
         source_owned.as_str()
     } else {
