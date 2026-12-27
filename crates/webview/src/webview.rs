@@ -6505,6 +6505,15 @@ impl WebView {
             // s256：native 通道取回延迟提供器（headless/runner 建模 trickle 慢模块源；
             // shim `__zw_compile_module` 面不包裹——无语料目标，渲染管线零变化）。
             let fetch_delay = self.dynamic_import_fetch_delay.clone();
+            // 刀k573：首次取回挂起记账（provider 在场面专用）——spec fetch a single
+            // module script 恒异步，取回窗内 microtask 队列须可排水（microtasks/basic
+            // ticker 判据：新模块 import() 挂起期自续 microtask 跑满上限；缓存命中
+            // import 不产生窗）。provider 在场时对每 URL 首次取回包 `1\x1f0\x1f` 挂起
+            // 0ms（v8_runtime 回调臂入 pending，回合尾 microtask 排水后 poll settle），
+            // 同 URL 再取回同步契约（settle 层 `__moduleCache` 记忆化快路径保持）。
+            // 产品嵌入无 provider 维持同步近似零漂移。
+            let first_fetch_seen: std::sync::Arc<std::sync::Mutex<std::collections::HashSet<String>>> =
+                std::sync::Arc::default();
             // s254：原生通道 import map 应用（shim __zw_compile_module 同形）。
             // s260：Blocked → 返空串 → v8_runtime TypeError reject
             //（与 CSP violation 拒绝同通道；不回退 parent-join）。
@@ -6620,6 +6629,20 @@ impl WebView {
                         let delay_ms = delay_fn(&abs);
                         if delay_ms > 0 {
                             return format!("1\u{1f}{delay_ms}\u{1f}{contract}");
+                        }
+                        // 刀k573：首次取回挂起 0ms（见注册处注记）——挂起窗＝回合尾
+                        // microtask 排水，poll settle 恢复；同 URL 再取回同步。空契约
+                        //（specifier 解析失败/取回失败）不挂起——同步 reject 无取回窗
+                        //（microtasks/basic 判据一：resolution 失败不排水；k440 失败
+                        // 态①内联臂 join 语义同路）。
+                        // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-module-script
+                        let seen = !contract.is_empty()
+                            && first_fetch_seen
+                                .lock()
+                                .map(|mut set| set.insert(abs.clone()))
+                                .unwrap_or(true);
+                        if seen {
+                            return format!("1\u{1f}0\u{1f}{contract}");
                         }
                     }
                     contract
@@ -8258,6 +8281,36 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
             if eval_wrap_active {
                 let _ =
                     sandbox.execute("if(globalThis.__zwRealFunction)globalThis.Function=globalThis.__zwRealFunction;");
+            }
+            // 刀k573（harness 注册包装——动态 import() referrer 注册窗捕获）：runner
+            // 页面的 harness PageScript（data-zw-harness 标记）执行后注入
+            // test/async_test/promise_test 注册包装——注册窗快照 `__zwSwapImportReferrer`
+            // 当前值，体执行窗（harness 微任务链，挂起相位可后移到轮尾残留窗）swap
+            // 换入、finally 恢复零外溢。spec：字符串编译/Function 构造器产物的动态
+            // import() referrer = 创建时 settings object 基 URL（crbug 990810 修复
+            // 语义——同源码 Function 不因 host defined options 不同共享缓存）。
+            // 非 harness 页零注入零漂移；子文档合并体面由 s339 注入段同形承载。
+            // https://html.spec.whatwg.org/multipage/webappapis.html#hostimportmoduledynamically-retrieval
+            // https://crbug.com/990810
+            if script_csp_info.get(script_index).is_some_and(|i| i.zw_harness) {
+                let _ = sandbox.execute(
+                    "(function () {\n\
+                     \x20 var _zwPTk = globalThis.promise_test, _zwTk = globalThis.test, _zwATk = globalThis.async_test;\n\
+                     \x20 if (typeof _zwPTk !== 'function' || typeof _zwTk !== 'function' || typeof _zwATk !== 'function') return;\n\
+                     \x20 function _zwScopeBodyK(fn) {\n\
+                     \x20   if (typeof fn !== 'function') return fn;\n\
+                     \x20   var _zwRefK = (typeof globalThis.__zwSwapImportReferrer === 'function') ? globalThis.__zwSwapImportReferrer() : null;\n\
+                     \x20   return function () {\n\
+                     \x20     var _zwPrevK = (typeof globalThis.__zwSwapImportReferrer === 'function') ? globalThis.__zwSwapImportReferrer(_zwRefK) : null;\n\
+                     \x20     try { return fn.apply(this, arguments); }\n\
+                     \x20     finally { if (_zwPrevK !== null) globalThis.__zwSwapImportReferrer(_zwPrevK); }\n\
+                     \x20   };\n\
+                     \x20 }\n\
+                     \x20 promise_test = function (f, n, p) { return _zwPTk.call(this, _zwScopeBodyK(f), n, p); };\n\
+                     \x20 test = function (f, n, p) { return _zwTk.call(this, _zwScopeBodyK(f), n, p); };\n\
+                     \x20 async_test = function (f, n, p) { return _zwATk.call(this, _zwScopeBodyK(f), n, p); };\n\
+                     })();",
+                );
             }
             // s255（求值错原值报告面）：post-check 取哨兵原样上报（reportError 原值
             // 对象 + 元素照常 fire load）。返回 '1' = 求值抛错已报告——s107 成功臂

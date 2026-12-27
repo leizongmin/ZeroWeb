@@ -8633,14 +8633,16 @@
         // 存旧→置捕获值→finally 恢复（体由 harness 异步调度，届时槽已被后续段
         // 覆写——捕获窗与执行窗分离正是此钉的承重面）。与桥位同一 try/finally 窗。
         '    var _zwCred = globalThis.__zwActiveScriptCred;\n' +
+        '    var _zwRefK = (typeof globalThis.__zwSwapImportReferrer === "function") ? globalThis.__zwSwapImportReferrer() : null;\n' +
         '    return function () {\n' +
         '      var _zwPW = globalThis.__zwActiveIframeWin, _zwPD = globalThis.__zwActiveIframeDoc;\n' +
         '      var _zwPC = globalThis.__zwActiveScriptCred;\n' +
+        '      var _zwPrevK = (typeof globalThis.__zwSwapImportReferrer === "function") ? globalThis.__zwSwapImportReferrer(_zwRefK) : null;\n' +
         '      globalThis.__zwActiveIframeWin = window;\n' +
         '      globalThis.__zwActiveIframeDoc = document;\n' +
         '      globalThis.__zwActiveScriptCred = _zwCred;\n' +
         '      try { return fn.apply(this, arguments); }\n' +
-        '      finally { globalThis.__zwActiveIframeWin = _zwPW; globalThis.__zwActiveIframeDoc = _zwPD; globalThis.__zwActiveScriptCred = _zwPC; }\n' +
+        '      finally { globalThis.__zwActiveIframeWin = _zwPW; globalThis.__zwActiveIframeDoc = _zwPD; globalThis.__zwActiveScriptCred = _zwPC; if (_zwPrevK !== null) globalThis.__zwSwapImportReferrer(_zwPrevK); }\n' +
         '    };\n' +
         '  }\n' +
         '  promise_test = function (f, n, p) { return _zwPT.call(this, _zwScopeBody(f), n, p); };\n' +
