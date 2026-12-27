@@ -8938,7 +8938,7 @@ mod k75_post_drain_handle_seed_tests {
     fn k568_display_none_ancestor_width_echo_returns_computed() {
         clear_generation_cache();
         let html = "<html><head></head><body><div id=\"container\" style=\"display: none\"></div></body></html>";
-        let m = vec![
+        let m = [
             DomMutation::CreateElement {
                 handle: "__n0".into(),
                 tag: "hr".into(),
