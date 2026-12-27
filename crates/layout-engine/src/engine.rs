@@ -2895,6 +2895,10 @@ impl LayoutEngine {
     /// doc 为后置地面真相（structural mutation 已由 apply_dom_mutations_view
     /// 应用到视图 doc）。策略：
     /// 1. doc 可达节点集（Element+Text 全节点 DFS）；
+    ///
+    /// 刀 9s 边界收口：mid-insert 子序由 `set_children` 原子处理（taffy-local
+    /// 原生 API——append/mid-insert/remove 统一正确）✓；移除面 R109 清理
+    /// （fragment/inline 锚 taffy 键项按存活 retain——陈旧键项剔除）✓。
     pub fn apply_structural_tree_mutation(
         &mut self,
         doc: &Document,
@@ -2928,6 +2932,21 @@ impl LayoutEngine {
             alive && doc_set.contains(k)
         });
         cached.taffy_to_dom.retain(|t, _| cached.taffy.style(*t).is_ok());
+        // 刀 9s：R109 注册表清理（taffy 键项按存活 retain——fragment/inline 锚的
+        // 陈旧键项剔除；DOM 键项（split/mixed 宿主、run-in）宿主通常存活且
+        // stale 命中为 no-op，保留）。
+        cached
+            .r109
+            .fragment_registry
+            .retain(|t, _| cached.taffy.style(*t).is_ok());
+        cached
+            .r109
+            .first_inline_fragments
+            .retain(|t| cached.taffy.style(*t).is_ok());
+        cached
+            .r109
+            .last_inline_fragments
+            .retain(|t| cached.taffy.style(*t).is_ok());
 
         // 3. ensure-and-repair：递归确保 doc 树在 taffy 中的表示完整
         //（缺建 leaf / children 序校验 + set_children 原子修复 / 孤儿移除）
