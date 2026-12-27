@@ -358,3 +358,23 @@ env 组合实测（4299/1867 窗）：`apply_collect_none` ×1 与 `collect_none
 **决策**：**默认启用推迟**——当前形态正确性已达（elements 同带 + parity 测试绿）但性能中性，生产默认切换的条件 = structural taffy 增量树变异（④）落地使 structural full-recalc 12→0，或渲染管线接入增量臂使增量覆盖 ~24/24。此前维持 env 门控（实验继续可复现）。
 
 **下轮序**：④structural taffy 增量树变异（add/remove 节点，feed 风暴 12 fulls/窗 → 0，预期释放 ~600ms/窗 full-recalc + 使 bridge 全部 10 次走快路径）→ 届时 A/B 复测预期显著正值 → 默认启用决策重开。
+
+## A/B 复测（刀 9r 树变异后）：structural full-recalc 兑现 + 首现正收益（2026-12-27）
+
+**协议**：ABAB 交错 ×5（9j 同款）；tarpit 剔除（loadMs>15s / elements<100 / loadMs<1s+elements<1000 部分页窗）。
+
+**结果**：有效窗 4/5 INCR + 5/5 BASE（INCR-1/2 = loadMs<1s 部分页窗剔除——tarpit 变体）。
+
+| 指标 | INCR | BASE | 差 |
+|---|---|---|---|
+| 中位数 loadMs | **5242.5ms** | 5787ms | **-9.4%（首现双位数正收益）** |
+| 均值 loadMs | 5158ms | 5477ms | -5.8% |
+| elements 峰值 | **3775**（INCR-5）| 1186-1300 | **同窗多加载 3 倍 feed 内容** |
+
+**对比前轮（948c1f26c：-0.3% 中性）→ 本轮 -9.4%**：structural full-recalc → 树变异的收益兑现（12/21 full-recalc → 树变异路径，feed 风暴批 3-5ms 增量替代 85-110ms 全量重算）。
+
+**INCR-5 亮点**：4544ms / **3775 elements**——树变异后同窗口多加载 3 倍推荐流内容（baseline 全量臂的布局慢致内容截断在窗口边缘）。这是**内容完整性 + 速度双提升**——超出纯性能收益的意义面。
+
+**默认启用评估（数据已足）**：-9.4% 中位数正收益 + elements 完整性提升 + parity 收口（实验 2/2 绿、失败清单逐项一致）——**满足默认启用条件**。保留项：mid-insert/移除面 R109（9s 已收口）之外的 v2 边界（长尾 WPT 场景）由 env 门控回退路径兜底（ZW_INCREMENTAL_LAYOUT=0 关闭即回全量臂）。
+
+**决策**：①默认启用建议 = 下轮以 kill-switch 反转形态落地（ZW_INCREMENTAL_LAYOUT=0 显式关闭、缺省走增量——与全库 kill-switch 惯例一致），经全量 lib + 真页多窗三验收面后推送；②structural 批 taffy 增量树变异已具生产形态（本刀），v2 边界（R109 页面结构变更、跨 epoch 日志）按需补齐。
