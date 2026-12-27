@@ -1013,7 +1013,7 @@ mod tests {
         navigate("rust lang tutorial").unwrap();
         assert_eq!(
             active_tab_url().unwrap().as_deref(),
-            Some("https://www.google.com/search?q=rust+lang+tutorial"),
+            Some("https://www.bing.com/search?q=rust+lang+tutorial"),
             "裸词走搜索引擎兜底"
         );
         navigate("example.com").unwrap();
@@ -1125,18 +1125,15 @@ mod tests {
             ("example.com:443", "https://example.com:443"),
             ("[::1]:8080", "http://[::1]:8080"),
             // 含空格的冒号查询维持搜索回退（端口启发式不得把「词 :数字」当 URL）
-            ("meeting at 10:30", "https://www.google.com/search?q=meeting+at+10:30"),
-            ("尺寸 16:9", "https://www.google.com/search?q=尺寸+16:9"),
+            ("meeting at 10:30", "https://www.bing.com/search?q=meeting+at+10:30"),
+            ("尺寸 16:9", "https://www.bing.com/search?q=尺寸+16:9"),
             // 方括号 IPv6 残缺或带残渣维持搜索回退（不产出非法 URL）
-            ("[::1]junk", "https://www.google.com/search?q=[::1]junk"),
-            ("[::1]:abc", "https://www.google.com/search?q=[::1]:abc"),
-            ("[::1junk", "https://www.google.com/search?q=[::1junk"),
+            ("[::1]junk", "https://www.bing.com/search?q=[::1]junk"),
+            ("[::1]:abc", "https://www.bing.com/search?q=[::1]:abc"),
+            ("[::1junk", "https://www.bing.com/search?q=[::1junk"),
             // 搜索回退维持现状
-            ("hello world", "https://www.google.com/search?q=hello+world"),
-            (
-                "rust lang tutorial",
-                "https://www.google.com/search?q=rust+lang+tutorial",
-            ),
+            ("hello world", "https://www.bing.com/search?q=hello+world"),
+            ("rust lang tutorial", "https://www.bing.com/search?q=rust+lang+tutorial"),
         ];
         for (input, expected) in cases {
             assert_eq!(normalize_url(input, &shell), expected, "input: {input}");
