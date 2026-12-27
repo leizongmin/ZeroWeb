@@ -8970,6 +8970,15 @@ const ENDPOINT_ACAO_ALL_ANCHORS: &[&str] = &[
     "the-script-element/css-module/resources/referrer-checker.py",
     "the-script-element/json-module/referrer-checker.py",
     "the-script-element/text-module/referrer-checker.py",
+    // 刀k131：security-features gen 端点族——上游 subresource.respond() 默认
+    // `access_control_allow_origin = b"*"`（subresource.py:174，家族各成员
+    // 显式同值无覆写，redirect 臂 301 亦附 `*`），gen 动态 import 面
+    //（script-tag-dynamic-import → script.py）跨源臂由此过 CORS。referrer
+    // gen 全 30 页 .http SDI 整页 TO 判例：门查 pipe/sidecar 落空且表无锚
+    // → Err → import 拒绝 → gen wrapper 无 catch → 整页挂起。目录级锚覆盖
+    // script/document/worker/stylesheet/static-import/shared-worker 等全族
+    //（module 通道消费面）。
+    "common/security-features/subresource/",
 ];
 
 fn wpt_data_script_fetcher_with_stash(
