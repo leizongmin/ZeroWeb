@@ -1040,7 +1040,7 @@ fn cut9_univ_hinted_shape_census() {
     ) {
         let b = &idx.buckets;
         for list in b.univ_hinted.values() {
-            for &(ri, si) in list {
+            for &(ri, si, ref _outer) in list {
                 let Some(zero_css_parser::ast::Rule::Style(style_rule)) = rules.get(ri) else {
                     continue;
                 };
