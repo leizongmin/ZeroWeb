@@ -1733,12 +1733,33 @@ fn count_colored_pixels(rgba: &[u8], width: u32, rect: IpcRect, pred: fn((u8, u8
 /// R3285：合成器 GPU 初始光栅后，滚动重绘的 RGBA 回读须正确反映文档坐标。
 #[test]
 fn compositor_gpu_scroll_transform_rasterizes_scrolled_viewport() {
+    // 刀㊼（450e9d9f3）起 scroll_transform 路径滚动上限按图元实际底界钳制
+    // （内容 ≤ 视口即不可滚），故夹具内容高 64 > 视口 24，滚动 8px 合法。
     let (mut transport, _comp) = spawn_compositor_with_env(&[
         ("ZW_COMPOSITOR_GPU", "1"),
         ("ZW_COMPOSITOR_GPU_TEXTURE_EXPORT", "0"),
         ("ZW_COMPOSITOR_SCROLL_TRANSFORM", "1"),
     ]);
-    let frame = make_frame(32, 24, [128, 64, 32, 255]);
+    let frame = PaintSnapshotParams {
+        viewport_width: 32,
+        viewport_height: 24,
+        document_height: 64.0,
+        fills: vec![IpcFill {
+            rect: IpcRect {
+                x: 0.0,
+                y: 0.0,
+                width: 32.0,
+                height: 64.0,
+            },
+            color: IpcColor {
+                r: 128,
+                g: 64,
+                b: 32,
+                a: 255,
+            },
+        }],
+        ..make_frame(32, 24, [128, 64, 32, 255])
+    };
     assert_eq!(submit_frame(&mut transport, 1, 9, 4, 1, frame), (9, 4, 1));
 
     transport
@@ -1756,14 +1777,39 @@ fn compositor_gpu_scroll_transform_rasterizes_scrolled_viewport() {
 
     let frame = get_frame(&mut transport, 3, 9, 4, 1);
     assert_eq!(frame.scroll_y, 8.0, "回读应标记图元已重绘到的文档偏移");
-    // 文档第 8px 仍在原 fill 内，滚动后应位于视口顶端。
+    // 文档第 8px 仍在填充内，滚动后应位于视口顶端。
     let top = 8 * 4;
     assert_eq!(&frame.rgba[top..top + 3], &[128, 64, 32], "滚动后顶部应显示下方内容");
-    // 文档末尾后的区域使用正常页面底色，不能再是位图平移留下的透明/黑洞。
+    // 视口底缘（文档 y≈31.5）超出首帧位图（24px），重光栅应取文档填充色，
+    // 不能是位图平移留下的透明/黑洞。
     let bottom = (23 * 32 + 16) * 4;
+    assert_eq!(&frame.rgba[bottom..bottom + 3], &[128, 64, 32], "底部应按文档图元补绘");
+}
+
+/// 刀㊼（450e9d9f3）：scroll_transform 路径滚动上限按图元实际底界——
+/// 内容 ≤ 视口时不可滚（旧 document_height 钳制在 doc ≤ 视口时被跳过致无限滚）。
+#[test]
+fn compositor_scroll_transform_clamps_to_paint_content_bottom() {
+    let (mut transport, _comp) = spawn_compositor_with_env(&[("ZW_COMPOSITOR_SCROLL_TRANSFORM", "1")]);
+    let frame = make_frame(32, 24, [128, 64, 32, 255]);
+    assert_eq!(submit_frame(&mut transport, 1, 9, 4, 1, frame), (9, 4, 1));
+
+    transport
+        .send(IpcMessage {
+            id: 2,
+            kind: IpcMessageKind::CompositorSetScroll {
+                surface_id: 9,
+                scroll_x: 0.0,
+                scroll_y: 8.0,
+            },
+        })
+        .expect("set scroll");
+    let _: IpcMessage = transport.recv().expect("scroll ack");
+
+    let frame = get_frame(&mut transport, 3, 9, 4, 1);
     assert_eq!(
-        &frame.rgba[bottom..bottom + 3],
-        &[255, 255, 255],
-        "底部露出应为页面底色"
+        frame.scroll_y, 0.0,
+        "内容 ≤ 视口时滚动应被钳回 0，got {}",
+        frame.scroll_y
     );
 }
