@@ -553,3 +553,16 @@ b. _zwJusHasDisplayNoneAncestor 空声明臂 UA 标签回退（script/style/head
 c. 拆分臂 script 判定改结构语义（不依赖 gCS 的 rawtext 不可见表）。
 
 探针已还原（零残留），证据链入档本节。
+
+## 修复落地：路线 b（UA 标签回退）C6 双项转绿 + make_proxy 归账修正（2026-12-28）
+
+_zwJusHasDisplayNoneAncestor 空声明臂 UA 标签回退（part01c.js）：script/style/
+head 族 display:none 判定在 gCS 空声明（detached 门误伤 splice 中间态）下按
+标签恢复。insertparagraph 语料对照：16 failed → 14 failed（C6 双项转绿，
+零新增）。
+
+归账修正：editing_make_proxy_reverse_adopt_identity_preserves_parent_
+equality（parentElement === host 得 false）在 5468664a7 **本身**已红（其父 ^
+绿二分实证）——引入点同批但机制不同（adopt/make_proxy 身份，非 gCS display
+路径；疑 5468664a7 的 gCS Proxy 重构副作用）。机制待查（proxy/adopt 身份
+深潜），归 CSSOM/shim 域账本。

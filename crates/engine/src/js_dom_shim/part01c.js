@@ -194,10 +194,27 @@
       || (/^[\t\r ]+$/.test(data) && ws === 'pre-line');
   }
 
+  // 刀 9z：UA 渲染树排除族（display:none 默认标签）——gCS 空声明（5468664a7
+  // detached 门对编辑 splice 中间态的误伤）时按标签回退可见性判定。
+  function _zwJusUaDisplayNoneTag(el) {
+    var tg = el && el.nodeType === 1 ? String(el.tagName || '').toLowerCase() : '';
+    return tg === 'script' || tg === 'style' || tg === 'head' || tg === 'title'
+      || tg === 'meta' || tg === 'base' || tg === 'link' || tg === 'template'
+      || tg === 'datalist' || tg === 'param' || tg === 'noscript' || tg === 'noembed'
+      || tg === 'noframes' || tg === 'area' || tg === 'source' || tg === 'track';
+  }
+
   function _zwJusHasDisplayNoneAncestor(node) {
     var n = node;
     while (n) {
-      if (n.nodeType === 1 && _zwJusCs(n, 'display') === 'none') return true;
+      if (n.nodeType === 1) {
+        var d = _zwJusCs(n, 'display');
+        // 刀 9z：空声明（length 0 = detached 门臂）→ display='' 使 UA
+        // display:none 元素（script 族 rawtext）被判可见，翻转 br 占位判定
+        //（C6 语料 br 丢失，emptyDeclN=4/次拆分栈链实证）。按标签回退。
+        if (d === 'none') return true;
+        if (d === '' && _zwJusUaDisplayNoneTag(n)) return true;
+      }
       n = n.parentNode;
     }
     return false;
