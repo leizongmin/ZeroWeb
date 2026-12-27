@@ -474,3 +474,25 @@ identity_preserves_parent_equality + test_insertparagraph_c6_script_mid_div/p
 
 另：drain_record_retention 家族 handle_drain_failure 单线程预存红（64 重试
 窗口全败）与 9z-A 无关（stash 对照），待 sync 域账本跟进。
+
+## 10+10 窗统计验证：增量臂 loadMs 收益未复现（2026-12-27 深夜 II）
+
+ABAB×10 tarpit 协议（A=默认增量含 9z-A，B=env0 全量臂）全 20 窗有效：
+- A(inc) 中位 5362.5 / 均值 5400；B(full) 中位 5251 / 均值 5446。
+- 中位数与均值方向相反（+2.1% vs −0.8%），逐窗对 A 胜 6 / B 胜 4
+  （符号检验 p≈0.38）——**统计不可分辨**。
+- 刀 9y 的 −5.4%（5/5 逐窗全胜）未复现；该组判定为时段噪声/样本偏差。
+
+结论与决策：
+1. 增量臂在 bilibili bench 协议下无已证实的 loadMs 收益（亦无劣化证据）。
+   缺省启用维持（单元零差异已证，避免行为翻转抖动），但 9y 的性能论据
+   撤回——正确性等价是维持理由，性能不是。
+2. bench 协议噪声地板 σ≈700ms 高于全部已实现效应（<300ms 级）——未来
+   任何该量级优化需更安静测量：同灶配对（同窗双跑双臂）、固定内容种子、
+   或以 stage 计时（[innertext-stage]/[incr-layout]）替代端到端 loadMs。
+3. 9z-A 的收益证据以计数器级为准（drain_sync_fail 4→3、full 5→4、
+   htmlparse 6→4）——端到端不可见属预期（效应被噪声淹没）。
+
+下轮杠杆重排：match_ms 下探（路线 C，56µs/元素 → 目标 20µs 级，潜在
+-40ms/全量级联×5-6 次/窗）> structural hint 9r diff 每代成本审计 > 多窗
+统计协议改良。
