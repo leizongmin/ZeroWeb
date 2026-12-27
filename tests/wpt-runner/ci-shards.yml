@@ -175,12 +175,29 @@ shards:
     time_limit: 7200
     job_timeout: 180
   - name: net
-    suites: "encoding wasm workers webmessaging page-state navigation"
+    suites: "encoding wasm workers webmessaging page-state"
     fetch: >-
       fetch-wpt-encoding fetch-wpt-wasm
       fetch-wpt-workers fetch-wpt-webmessaging fetch-wpt-page-state
-      fetch-wpt-navigation
     fetch_scripts: ""
+    time_limit: 3600
+  # 2026-12-27：navigation 与 encoding/wasm/workers/webmessaging/page-state
+  # 同片时 V8 堆在 23 分钟后涨到 ~3.9GB 触发 Fatal JavaScript OOM，整片 JSON
+  # 为空（html/browsers -188、navigation-api 12 组清零）。按顶层域拆两片，
+  # 使单进程页数/堆峰值减半（filter 支持 `|` 多分支）。
+  - name: navigation-api
+    suites: "navigation"
+    fetch: "fetch-wpt-navigation"
+    fetch_scripts: ""
+    filter: "navigation-api/"
+    result_tag: navapi
+    time_limit: 3600
+  - name: navigation-web
+    suites: "navigation"
+    fetch: "fetch-wpt-navigation"
+    fetch_scripts: ""
+    filter: "html/browsers/|html/semantics/embedded-content/the-iframe-element"
+    result_tag: navweb
     time_limit: 3600
   # 2026-10-29 后新入账的三个大子测试面（合计 ~110 万，缺任一都会让
   # coverage 头条显著失真）：wasm-core 188k（32 号已归档）、legacy-mb

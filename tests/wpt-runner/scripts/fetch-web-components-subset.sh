@@ -55,10 +55,18 @@ fetch_raw() {
   fi
   mkdir -p "$(dirname "${target}")"
   local temporary="${target}.tmp"
-  if ! curl --fail --location --silent --show-error \
-    --retry 4 --retry-all-errors --retry-delay 2 \
-    --connect-timeout 10 --max-time 60 \
-    "${RAW_ROOT}/${relative}" -o "${temporary}"; then
+  # 并发 100+ CI 分片同时启动时 raw.githubusercontent.com 偶发 15-30s HTTP 503 浪涌；
+  # 优先经 jsdelivr CDN（同 pin rev 锁定，fetch-html-testharness-subset.sh 先例），
+  # 失败回落 raw 并使用 curl 原生指数退避，避免单次 503 杀死整个分片（run
+  # 52048134968 web-components 分片即因 template-element 语料缺拉丢失 99 文件）。
+  if ! { curl --fail --location --silent --show-error \
+    --retry 3 --retry-all-errors --retry-max-time 60 \
+    --connect-timeout 15 --max-time 60 \
+    "https://cdn.jsdelivr.net/gh/web-platform-tests/wpt@${WPT_REV}/${relative}" \
+    -o "${temporary}" || curl --fail --location --silent --show-error \
+    --retry 6 --retry-all-errors --retry-max-time 180 \
+    --connect-timeout 15 --max-time 60 \
+    "${RAW_ROOT}/${relative}" -o "${temporary}"; }; then
     rm -f "${temporary}"
     echo "fetch failed: ${relative}" >&2
     return 1
