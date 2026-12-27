@@ -1776,7 +1776,14 @@ return format!("{x},{y},{w},{h}");
             let mut parts: Vec<String> = Vec::new();
             with_query_view_doc(&html, &m, |doc, served_stale| {
                 let ctx = uniq_sel_ctx(&html, &m, doc, served_stale);
-                let list = query_all_selector_list_doc_cached(doc, ctx, tag);
+                // 刀k577：枚举串**旁路收养章**（[`crate::js_dom_bridge::adopt_normalized_report`]）。
+                // 收养章按铸代位次冻结、为 shim proxy 键域身份稳定服务；本回调是宿主
+                // 内部派发链（`__zw_dispatch_element_event` wire 臂），消费串的目的＝
+                // 解析回真节点读 attr 后按 resolved src 比对派发——换代后无新 apply
+                // 批尾重建反查表时，章串位次漂移命中挪位占位元素（load-error-events
+                // 同签名 TO：t1 冻结章 nth-child(7) 解析到 t4 → src miss → 元素 load
+                // 永不派发）。无漂移时章串＝铸时 raw，旁路零行为变化面。
+                let list = crate::js_dom_bridge::query_all_selector_list_doc_cached_skip_adopt(doc, ctx, tag);
                 for sel in list.split('|').filter(|s| !s.is_empty()) {
                     let ctx = uniq_sel_ctx(&html, &m, doc, served_stale);
                     let raw = query_attr_from_html_doc_cached(doc, ctx, sel, attr);

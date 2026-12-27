@@ -4994,10 +4994,33 @@ pub fn query_all_selector_list_doc_cached_sih(
 }
 
 fn query_all_selector_list_doc_ctx(doc: &Document, ctx: Option<UniqSelCtx>, selector: &str) -> String {
+    query_all_selector_list_doc_ctx_inner(doc, ctx, selector, false)
+}
+
+/// [`query_all_selector_list_doc_cached`] 的旁路收养章变体——宿主 wire 批量读
+/// （`__zw_get_tag_attrs_resolved`）专用，消费面与语义差异见该回调刀k577 注。
+pub fn query_all_selector_list_doc_cached_skip_adopt(doc: &Document, ctx: UniqSelCtx, selector: &str) -> String {
+    query_all_selector_list_doc_ctx_inner(doc, Some(ctx), selector, true)
+}
+
+fn query_all_selector_list_doc_ctx_inner(
+    doc: &Document,
+    ctx: Option<UniqSelCtx>,
+    selector: &str,
+    skip_adopt: bool,
+) -> String {
     let root = doc.root();
     doc.query_selector_all(root, zero_dom::trim_ascii_ws(selector))
         .into_iter()
-        .filter_map(|id| unique_selector_for_node_ctx(doc, ctx, id).map(|sel| adopt_normalized_report(id, sel)))
+        .filter_map(|id| {
+            unique_selector_for_node_ctx(doc, ctx, id).map(|sel| {
+                if skip_adopt {
+                    sel
+                } else {
+                    adopt_normalized_report(id, sel)
+                }
+            })
+        })
         .collect::<Vec<_>>()
         .join("|")
 }
