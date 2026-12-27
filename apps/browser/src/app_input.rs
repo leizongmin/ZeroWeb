@@ -19,7 +19,7 @@ impl BrowserApp {
         // 侧栏区滚轮：路由到侧栏行列表滚动（行区高度不足时生效，见 render_sidebar clamp）。
         let s = self.scale_factor;
         let at_x_f = at_x as f32;
-        if at_x_f < self.sidebar_width_for(s) {
+        if self.point_in_sidebar_region(at_x_f, at_y as f32, s) {
             let (delta_x, delta_y) = match delta {
                 zero_host_runtime::event::MouseScrollDelta::PixelDelta(x, y) => (-(x as f32), -(y as f32)),
                 zero_host_runtime::event::MouseScrollDelta::LineDelta(x, y) => (-(x * 40.0), -(y * 40.0)),
@@ -962,7 +962,7 @@ impl BrowserApp {
             let toolbar_h = self.top_bar_height_for(s);
             let y_f = y as f32;
             let x_f = x as f32;
-            if x_f < self.sidebar_width_for(s) {
+            if self.point_in_sidebar_region(x_f, y_f, s) {
                 // 先检测是否点中「新建标签页」行
                 if let Some((nx, ny, nw, nh)) = self.new_tab_row_rect()
                     && x_f >= nx
@@ -1045,17 +1045,24 @@ impl BrowserApp {
         let y_f = y as f32;
         let x_f = x as f32;
         let width = self.physical_size.0 as f32;
-        let sidebar_w = self.sidebar_width_for(s);
 
         let toolbar_h = self.top_bar_height_for(s);
         let chrome_top = self.chrome_top_y_for(s);
         let nav_btn_w = layout::NAV_BUTTON_WIDTH * s;
-        let addr_padding = layout::ADDRESS_BAR_PADDING * s;
         let autocomplete_row_h = layout::AUTOCOMPLETE_ROW_HEIGHT * s;
 
-        // 0. 侧栏区（全高、贴左缘）：标签行切换 / close 命中关闭 /「新建标签页」行新建。
-        //    先于顶栏/书签栏/内容区：侧栏占据 x 0..sidebar_w 的全部高度。
-        if x_f < sidebar_w {
+        // 0. 侧栏折叠/展开按钮（展开态在侧栏头部、收起态在图标轨首行；Chrome 同款）。
+        //    先于侧栏行/顶栏命中，按钮命中区与渲染同源。
+        let (toggle_x, toggle_y, toggle_w, toggle_h) = self.sidebar_toggle_button_rect();
+        if x_f >= toggle_x && x_f < toggle_x + toggle_w && y_f >= toggle_y && y_f < toggle_y + toggle_h {
+            self.toggle_sidebar();
+            return;
+        }
+
+        // 0b. 侧栏区：标签行切换 / close 命中关闭 /「新建标签页」行新建。
+        //     展开态占据 x 0..sidebar_w 的全部高度；收起态图标轨位于顶栏下方，
+        //     顶栏左段（含 macOS traffic lights）归顶栏分支处理。
+        if self.point_in_sidebar_region(x_f, y_f, s) {
             if let Some(id) = self.sidebar_close_hit(x_f, y_f) {
                 self.close_tab_by_id(id);
                 return;
@@ -1147,7 +1154,8 @@ impl BrowserApp {
             self.autocomplete.clear();
         }
 
-        // 2. 顶栏区点击（侧栏右侧）：窗口控制 / 导航 / 地址 / 尾随按钮。
+        // 2. 顶栏区点击（展开态侧栏右侧；收起态顶栏横跨整窗）：窗口控制 / 导航 /
+        //    地址 / 尾随按钮。
         if y_f < toolbar_h {
             if let Some(action) = self.window_control_hit_test(x_f, y_f, width, s) {
                 self.pending_window_chrome_action = Some(action);
@@ -1156,33 +1164,25 @@ impl BrowserApp {
             }
 
             let nav_origin = self.nav_buttons_origin_x();
-            if x_f < sidebar_w + self.nav_section_span(s) {
-                if x_f >= nav_origin {
-                    let button_index = ((x_f - nav_origin) / nav_btn_w) as i32;
-                    match button_index {
-                        // 第 0 位：侧栏展开/收缩切换（D 方案图标轨）。
-                        0 => self.toggle_sidebar(),
-                        1 => self.go_back(),
-                        2 => self.go_forward(),
-                        3 => {
-                            // 加载中点击刷新按钮 → 停止加载（Chrome/Firefox 标配）。
-                            if self.shell.active_tab().is_some_and(|t| t.is_loading()) {
-                                self.stop_loading_page();
-                            } else {
-                                self.refresh_page();
-                            }
+            let nav_end = nav_origin + self.nav_section_span(s);
+            if x_f >= nav_origin && x_f < nav_end {
+                let button_index = ((x_f - nav_origin) / nav_btn_w) as i32;
+                match button_index {
+                    0 => self.go_back(),
+                    1 => self.go_forward(),
+                    2 => {
+                        // 加载中点击刷新按钮 → 停止加载（Chrome/Firefox 标配）。
+                        if self.shell.active_tab().is_some_and(|t| t.is_loading()) {
+                            self.stop_loading_page();
+                        } else {
+                            self.refresh_page();
                         }
-                        4 => {
-                            let home = self.shell.settings().home_url.clone();
-                            self.navigate_from_ui(&home);
-                        }
-                        _ => {}
                     }
-                    return;
-                }
-                // 行首留白 / macOS traffic light inset 区：可拖空白。
-                if self.supports_tab_bar_window_drag() && self.is_tab_bar_blank_hit(x_f, y_f, width, s) {
-                    self.handle_tab_bar_blank_press(x, y);
+                    3 => {
+                        let home = self.shell.settings().home_url.clone();
+                        self.navigate_from_ui(&home);
+                    }
+                    _ => {}
                 }
                 return;
             }
@@ -1203,9 +1203,8 @@ impl BrowserApp {
                 return;
             }
 
-            let addr_bar_x =
-                nav_origin + layout::NAV_BUTTON_WIDTH * 4.0 * s + layout::NAV_SECTION_TRAILING_GAP * s + addr_padding;
-            if x_f >= addr_bar_x && x_f <= addr_bar_x + self.address_bar_layout().2 {
+            let (addr_bar_x, _, addr_bar_w, _) = self.address_bar_layout();
+            if x_f >= addr_bar_x && x_f <= addr_bar_x + addr_bar_w {
                 if self.address_bar_trailing_slot_hit_test(x_f, y_f, 0) {
                     self.shell.toggle_current_bookmark();
                     self.needs_redraw = true;
@@ -1678,23 +1677,73 @@ impl BrowserApp {
         Some(self.tabs.last_render(tab_id)?.primitives.glyphs.clone())
     }
 
-    /// 导航按钮区起点 x（物理像素）：侧栏右缘 + macOS traffic light inset + 行首留白。
-    pub(crate) fn nav_buttons_origin_x(&self) -> f32 {
-        let s = self.scale_factor;
-        self.sidebar_width_for(s) + layout::NAV_SECTION_LEADING_PAD * s
+    /// macOS traffic lights 水平占位（物理像素）：仅一体化标题栏且非全屏时生效。
+    fn traffic_light_inset_x(&self, s: f32) -> f32 {
+        if uses_unified_titlebar() && !self.window_is_fullscreen {
+            layout::TRAFFIC_LIGHT_INSET_X_MACOS * s
+        } else {
+            0.0
+        }
     }
 
-    /// 导航区总跨度（物理像素）：行首留白 + 5 按钮（第 0 位为侧栏切换）+ 与地址栏的间隔。
+    /// 侧栏折叠/展开按钮矩形 `(x, y, w, h)`（物理像素），渲染与命中同源：
+    /// - 展开态：侧栏头部（高 = 顶栏高）内，macOS 位于 traffic lights 右侧，
+    ///   其他平台/全屏靠侧栏左缘；
+    /// - 收起态：顶栏横跨整窗，按钮位于下方图标轨首行、水平居中。
+    pub(crate) fn sidebar_toggle_button_rect(&self) -> (f32, f32, f32, f32) {
+        let s = self.scale_factor;
+        let top_bar_h = self.top_bar_height_for(s);
+        let btn_size = layout::NAV_BUTTON_WIDTH * s;
+        if self.sidebar_collapsed {
+            let sidebar_w = self.sidebar_width_for(s);
+            let x = (sidebar_w - btn_size) * 0.5;
+            let y = top_bar_h + (top_bar_h - btn_size) * 0.5;
+            (x, y, btn_size, btn_size)
+        } else {
+            let traffic_inset = self.traffic_light_inset_x(s);
+            let x = if traffic_inset > 0.0 {
+                traffic_inset
+            } else {
+                layout::SIDEBAR_PAD_H * s
+            };
+            // macOS 一体化标题栏下与系统 traffic lights 纵向对齐（预留区中线）；
+            // 其他平台/全屏无交通灯，在顶栏高度内居中。
+            let y = if traffic_inset > 0.0 {
+                (layout::SIDEBAR_TOP_INSET_MACOS * s - btn_size) * 0.5
+            } else {
+                (top_bar_h - btn_size) * 0.5
+            };
+            (x, y, btn_size, btn_size)
+        }
+    }
+
+    /// 点击/悬停坐标是否落在侧栏可视区域：展开态全高；收起态为顶栏下方图标轨
+    /// （收起态顶栏横跨整窗，左段属于顶栏控件区）。
+    pub(crate) fn point_in_sidebar_region(&self, x_f: f32, y_f: f32, s: f32) -> bool {
+        x_f < self.sidebar_width_for(s) && (!self.sidebar_collapsed || y_f >= self.top_bar_height_for(s))
+    }
+
+    /// 导航按钮区起点 x（物理像素）：展开态为侧栏右缘；收起态顶栏横跨整窗，
+    /// macOS 让出 traffic lights 水平占位；再加行首留白。
+    pub(crate) fn nav_buttons_origin_x(&self) -> f32 {
+        let s = self.scale_factor;
+        let base = if self.sidebar_collapsed {
+            self.traffic_light_inset_x(s)
+        } else {
+            self.sidebar_width_for(s)
+        };
+        base + layout::NAV_SECTION_LEADING_PAD * s
+    }
+
+    /// 导航区总跨度（物理像素）：4 按钮（后退/前进/刷新/主页）+ 与地址栏的间隔。
     fn nav_section_span(&self, s: f32) -> f32 {
-        (layout::NAV_SECTION_LEADING_PAD + layout::NAV_BUTTON_WIDTH * 5.0 + layout::NAV_SECTION_TRAILING_GAP) * s
+        (layout::NAV_BUTTON_WIDTH * 4.0 + layout::NAV_SECTION_TRAILING_GAP) * s
     }
 
     fn address_bar_layout(&self) -> (f32, f32, f32, f32) {
         let s = self.scale_factor;
-        let bar_x = self.sidebar_width_for(s)
-            + layout::NAV_SECTION_LEADING_PAD * s
-            + self.nav_section_span(s)
-            + layout::ADDRESS_BAR_PADDING * s;
+        let bar_x =
+            self.nav_buttons_origin_x() + self.nav_section_span(s) + layout::ADDRESS_BAR_PADDING * s;
         // 自绘窗口控制占据顶栏最右段（无自绘的平台贴右缘），地址药丸与尾随按钮
         // 必须让出该段——44px 单行内不再有独立的标签条行可重叠。
         let controls_w = if self.uses_custom_window_controls() {

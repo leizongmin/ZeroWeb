@@ -227,11 +227,17 @@ impl BrowserApp {
                 let before = Self::chars_slice(&text, 0, self.address_bar.cursor());
                 let cursor_x =
                     text_x + self.measure_ui_text_width(before, font_size) - self.address_bar_scroll_x;
+                // 插入 caret 与行盒同轴：高 = 字号、在行盒内垂直居中（与页面文本
+                // 控件 caret 同几何，见 engine painter/text.rs），避免偏上/短于文本行。
+                let (ascent, descent) = self.ui_line_metrics(font_size);
+                let line_h = ascent - descent;
+                let caret_h = font_size;
+                let caret_y = text_top + (line_h - caret_h) * 0.5;
                 fills.push(rect_fill(
                     cursor_x,
-                    text_top + text_ascent * 0.12,
+                    caret_y,
                     1.5 * s,
-                    text_ascent * 0.76,
+                    caret_h,
                     self.chrome_palette.address_bar_text,
                 ));
             }

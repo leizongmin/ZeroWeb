@@ -9,6 +9,8 @@
 //! |------------------------|-----------------------|----------------------|
 //! | `ChevronLeft`          | `chevron-left.svg`    | 导航后退、查找上一个 |
 //! | `ChevronRight`         | `chevron-right.svg`   | 导航前进             |
+//! | `SidebarCollapse`      | `sidebar-collapse.svg`| 收起侧边栏（展开态） |
+//! | `SidebarExpand`        | `sidebar-expand.svg`  | 展开侧边栏（收起态） |
 //! | `ChevronUp`            | `chevron-up.svg`      | 查找上一个（竖排）   |
 //! | `ChevronDown`          | `chevron-down.svg`    | 查找下一个（竖排）   |
 //! | `Refresh`              | `refresh.svg`         | 刷新页面             |
@@ -56,6 +58,8 @@ const ICON_BASE_CODEPOINT: u32 = 0xE000;
 pub enum Icon {
     ChevronLeft,
     ChevronRight,
+    SidebarCollapse,
+    SidebarExpand,
     Refresh,
     Home,
     Close,
@@ -80,9 +84,11 @@ pub enum Icon {
 
 impl Icon {
     /// 所有图标变体，用于测试与一致性校验。新增变体时只需在此处追加。
-    pub const ALL: [Icon; 22] = [
+    pub const ALL: [Icon; 24] = [
         Icon::ChevronLeft,
         Icon::ChevronRight,
+        Icon::SidebarCollapse,
+        Icon::SidebarExpand,
         Icon::Refresh,
         Icon::Home,
         Icon::Close,
@@ -109,6 +115,8 @@ impl Icon {
         match self {
             Icon::ChevronLeft => include_bytes!("../assets/icons/chevron-left.svg"),
             Icon::ChevronRight => include_bytes!("../assets/icons/chevron-right.svg"),
+            Icon::SidebarCollapse => include_bytes!("../assets/icons/sidebar-collapse.svg"),
+            Icon::SidebarExpand => include_bytes!("../assets/icons/sidebar-expand.svg"),
             Icon::Refresh => include_bytes!("../assets/icons/refresh.svg"),
             Icon::Home => include_bytes!("../assets/icons/home.svg"),
             Icon::Close => include_bytes!("../assets/icons/close.svg"),

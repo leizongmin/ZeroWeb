@@ -4703,11 +4703,10 @@ fn refresh_button_click_stops_loading_when_loading() {
     app.shell.refresh();
     assert!(app.shell.active_tab().unwrap().is_loading());
 
-    // 计算刷新按钮中心坐标（导航区第 4 个按钮，index 3；第 0 位为侧栏切换）
+    // 计算刷新按钮中心坐标（导航区第 3 个按钮，index 2：后退/前进/刷新/主页）
     let s = app.scale_factor;
     let nav_btn_w = layout::NAV_BUTTON_WIDTH * s;
-    let refresh_btn_cx =
-        app.sidebar_width_for(s) + (layout::NAV_SECTION_LEADING_PAD + nav_btn_w * 3.0 + nav_btn_w / 2.0);
+    let refresh_btn_cx = app.nav_buttons_origin_x() + nav_btn_w * 2.0 + nav_btn_w / 2.0;
     let btn_cy = (layout::TOP_BAR_HEIGHT * s) / 2.0;
 
     app.handle_mouse_click(refresh_btn_cx as f64, btn_cy as f64, true, "Left");
@@ -5959,6 +5958,67 @@ fn address_bar_long_text_scrolls_to_keep_cursor_visible() {
         "光标须在地址栏可见区内, cursor_right={cursor_right}, bar_right={}",
         bar_x + bar_w
     );
+}
+
+/// 地址栏插入光标垂直几何：高 = 字号、在行盒内垂直居中（与页面文本控件同款），
+/// 跨过基线；修复前 caret 偏上且短于行盒（下端停在基线上方）。
+#[test]
+fn address_bar_caret_matches_line_box_center_and_font_size() {
+    for s in [1.0_f32, 2.0] {
+        let mut app = BrowserApp::new(RenderMode::Cpu);
+        let width = (1280.0 * s) as u32;
+        let height = (900.0 * s) as u32;
+        app.physical_size = (width, height);
+        app.scale_factor = s;
+        let mod_key = BrowserApp::test_modifier_key_name();
+        app.handle_key(mod_key, true, None);
+        app.handle_key("l", true, None);
+        app.handle_key("l", false, None);
+        app.handle_key(mod_key, false, None);
+        assert!(app.address_bar_focused);
+        for ch in "example.com/racetrack".chars() {
+            app.handle_key(&ch.to_string(), true, None);
+            app.handle_key(&ch.to_string(), false, None);
+        }
+
+        let (fills, _, _, _, _, _) = app.build_scene_for_test(width, height);
+        let (_, bar_y, _, bar_h) = app.address_bar_layout_for_test();
+        let cursors: Vec<_> = fills
+            .iter()
+            .filter(|f| (f.rect.size.width - 1.5 * s).abs() < 0.01)
+            .filter(|f| f.rect.origin.y >= bar_y && f.rect.origin.y <= bar_y + bar_h)
+            .collect();
+        assert_eq!(cursors.len(), 1, "地址栏内应恰有一个光标 fill（s={s}）");
+        let caret = cursors[0];
+
+        let font_size = layout::CHROME_FONT_SIZE * s;
+        let (ascent, descent) = app.ui_line_metrics_for_test(font_size);
+        let line_h = ascent - descent;
+        let border = (1.5 * s).max(1.0);
+        let inner_y = bar_y + border;
+        let inner_h = bar_h - 2.0 * border;
+        let text_pad = layout::ADDRESS_BAR_TEXT_V_PAD * s;
+        let text_top = inner_y + text_pad + ((inner_h - 2.0 * text_pad) - line_h) / 2.0;
+
+        assert!(
+            (caret.rect.size.height - font_size).abs() < 0.01,
+            "caret 高度应等于字号(s={s}): got {} font_size={font_size}",
+            caret.rect.size.height
+        );
+        let caret_center = caret.rect.origin.y + caret.rect.size.height * 0.5;
+        let line_center = text_top + line_h * 0.5;
+        assert!(
+            (caret_center - line_center).abs() < 0.01,
+            "caret 应与行盒同轴垂直居中(s={s}): caret_center={caret_center} line_center={line_center}"
+        );
+        let baseline = text_top + ascent;
+        assert!(
+            caret.rect.origin.y < baseline && caret.rect.origin.y + caret.rect.size.height > baseline,
+            "caret 应跨过文本基线(s={s}): caret_y={} h={} baseline={baseline}",
+            caret.rect.origin.y,
+            caret.rect.size.height
+        );
+    }
 }
 
 /// T37：Home 复位滚动显示行首、End 跟随光标回行尾（配合滚动偏移钳制）。
@@ -7818,7 +7878,8 @@ fn address_pill_layout_degrades_gracefully_on_narrow_windows() {
     );
 
     // 窄窗口（工作区小于 chrome 预算）回归防护：历史上 bar_w 未钳制时算出负值。
-    app.physical_size = (656, 768);
+    // 600：侧栏折叠按钮移出顶栏后导航区收窄（4 按钮），仍低于 120 显示阈值。
+    app.physical_size = (600, 768);
     let (_, _, w_narrow, _) = app.address_bar_layout_for_test();
     assert!(
         (0.0..120.0).contains(&w_narrow),
@@ -7895,10 +7956,12 @@ fn sidebar_collapse_switches_to_icon_rail_and_back() {
     assert!(!app.shell.settings().sidebar_collapsed, "展开后设置应还原");
 }
 
-/// 顶栏第 0 位导航按钮 = 侧栏切换：点击后翻转收缩态（命中区与渲染同源），
-/// `shell.settings().sidebar_collapsed` 同步翻转。
+/// 侧栏折叠/展开按钮（Chrome 同款位置）：
+/// - 展开态位于侧栏头部（macOS 在 traffic lights 右侧），不占用顶栏导航区；
+/// - 收起态顶栏横跨整窗，按钮位于图标轨首行、水平居中；
+/// - 点击在两种形态间切换并同步设置，hover 时绘制圆形底色。
 #[test]
-fn nav_first_button_toggles_sidebar() {
+fn sidebar_toggle_button_changes_place_with_collapsed_state() {
     let mut app = BrowserApp::new(RenderMode::Cpu);
     app.physical_size = (1024, 768);
     app.scale_factor = 1.0;
@@ -7908,17 +7971,113 @@ fn nav_first_button_toggles_sidebar() {
     app.sidebar_collapsed = false;
     assert!(!app.sidebar_collapsed);
 
-    let cx = |app: &BrowserApp| f64::from(app.nav_buttons_origin_x() + 18.0);
-    app.handle_mouse_click(cx(&app), 22.0, true, "Left");
-    app.handle_mouse_click(cx(&app), 22.0, false, "Left");
-    assert!(app.sidebar_collapsed, "点击第 0 位导航按钮应收缩侧栏");
+    let s = app.scale_factor;
+    let top_bar_h = app.top_bar_height_for(s);
+    let sidebar_w = app.sidebar_width_for(s);
+    let (tx, ty, tw, th) = app.sidebar_toggle_button_rect();
+    assert!(
+        tx >= 0.0 && tx + tw <= sidebar_w,
+        "展开态折叠按钮应在侧栏内: x={tx} w={tw} sidebar_w={sidebar_w}"
+    );
+    assert!(
+        ty >= 0.0 && ty + th <= top_bar_h,
+        "展开态折叠按钮应在侧栏头部: y={ty} h={th}"
+    );
+    assert!(
+        tx + tw <= app.nav_buttons_origin_x(),
+        "展开态折叠按钮不应占用顶栏导航区"
+    );
+    if cfg!(target_os = "macos") && !app.window_is_fullscreen_for_test() {
+        assert!(
+            tx >= layout::TRAFFIC_LIGHT_INSET_X_MACOS * s,
+            "macOS 展开态按钮应位于 traffic lights 右侧: tx={tx}"
+        );
+        assert!(
+            ((ty + th * 0.5) - layout::SIDEBAR_TOP_INSET_MACOS * 0.5 * s).abs() < 0.01,
+            "macOS 展开态按钮应与 traffic lights 纵向对齐: center_y={}",
+            ty + th * 0.5
+        );
+    }
+
+    // 首次渲染：展开态显示 SidebarCollapse 图标。
+    let (_, glyphs, _, _, _, _) = app.build_scene_for_test(1024, 768);
+    assert!(
+        glyphs
+            .iter()
+            .any(|g| g.ch == crate::ui_icons::Icon::SidebarCollapse.as_char()),
+        "展开态应绘制收起的侧栏图标"
+    );
+
+    // 点击展开态按钮中心 → 收起。
+    let cx = f64::from(tx + tw * 0.5);
+    let cy = f64::from(ty + th * 0.5);
+    app.handle_mouse_click(cx, cy, true, "Left");
+    app.handle_mouse_click(cx, cy, false, "Left");
+    assert!(app.sidebar_collapsed, "点击侧栏头部按钮应收缩侧栏");
     assert!(app.shell.settings().sidebar_collapsed, "收缩态应同步到设置");
 
-    // 收缩后导航原点随 48px 轨宽左移，坐标需按新几何重取。
-    app.handle_mouse_click(cx(&app), 22.0, true, "Left");
-    app.handle_mouse_click(cx(&app), 22.0, false, "Left");
+    // 收起态：按钮移到顶栏下方图标轨首行、水平居中；顶栏背景横跨整窗。
+    let rail_w = app.sidebar_width_for(s);
+    let (tx, ty, tw, th) = app.sidebar_toggle_button_rect();
+    assert!(
+        tx >= 0.0 && tx + tw <= rail_w,
+        "收起态折叠按钮应在图标轨内: x={tx} w={tw} rail_w={rail_w}"
+    );
+    assert!(
+        ty >= top_bar_h,
+        "收起态折叠按钮应在顶栏下方: y={ty} top_bar={top_bar_h}"
+    );
+    assert!(
+        (tx + tw * 0.5 - rail_w * 0.5).abs() < 0.5,
+        "收起态折叠按钮应在图标轨水平居中"
+    );
+    let (fills, glyphs, _, _, _, _) = app.build_scene_for_test(1024, 768);
+    let chrome_bg = app.chrome_tab_strip_bg();
+    assert!(
+        fills.iter().any(|f| f.color == chrome_bg
+            && f.rect.origin.x.abs() < 0.5
+            && (f.rect.size.width - 1024.0).abs() < 0.5
+            && f.rect.origin.y.abs() < 0.5
+            && (f.rect.size.height - top_bar_h).abs() < 0.5),
+        "收起态顶栏背景应横跨整窗"
+    );
+    assert!(
+        glyphs
+            .iter()
+            .any(|g| g.ch == crate::ui_icons::Icon::SidebarExpand.as_char()),
+        "收起态应绘制展开的侧栏图标"
+    );
+
+    // 再点击收起态按钮 → 展开。
+    let cx = f64::from(tx + tw * 0.5);
+    let cy = f64::from(ty + th * 0.5);
+    app.handle_mouse_click(cx, cy, true, "Left");
+    app.handle_mouse_click(cx, cy, false, "Left");
     assert!(!app.sidebar_collapsed, "再次点击应展开侧栏");
     assert!(!app.shell.settings().sidebar_collapsed, "展开态应还原设置");
+
+    // hover 反馈：鼠标移到折叠态按钮中心绘制圆形 hover 底。
+    app.toggle_sidebar();
+    let (tx, ty, tw, th) = app.sidebar_toggle_button_rect();
+    let cx = tx + tw * 0.5;
+    let cy = ty + th * 0.5;
+    let hover_bg = app.chrome_palette().tab_hover_bg;
+    let has_hover_circle = |fills: &[FillPrimitive]| {
+        fills.iter().any(|f| {
+            f.color == hover_bg
+                && f.rect.origin.x <= cx
+                && cx <= f.rect.origin.x + f.rect.size.width
+                && f.rect.origin.y <= cy
+                && cy < f.rect.origin.y + f.rect.size.height
+                && f.rect.size.width > layout::NAV_BUTTON_HOVER_DIAMETER - 2.0
+        })
+    };
+    app.handle_mouse_move(0.0, 300.0);
+    let (fills, _, _, _, _, _) = app.build_scene_for_test(1024, 768);
+    assert!(!has_hover_circle(&fills), "未 hover 时不应绘制圆形底色");
+    app.handle_mouse_move(cx as f64, cy as f64);
+    let (fills, _, _, _, _, _) = app.build_scene_for_test(1024, 768);
+    assert!(has_hover_circle(&fills), "hover 折叠按钮应绘制圆形底色");
 }
 
 /// 侧栏纵向拖拽重排（旧横向机制 y 轴化）契约：
