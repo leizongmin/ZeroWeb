@@ -2809,6 +2809,13 @@ pub fn interpolate_property_value(property: &str, from: &str, to: &str, t: f64) 
         // 失配（auto 槽 vs 值槽形变）落 css-values-4 §8.5.6 离散翻转。序列化
         // canonical 形与 gCS [`columns_shorthand_to_css`] 同构（auto 省略、height
         // 非 auto 时 slash 恒显），canonicalize 往返由 apply 臂保证。
+        "border-spacing" => interpolate_border_spacing(from, to, t).unwrap_or_else(|| {
+            if t >= 0.5 {
+                to.to_string()
+            } else {
+                from.to_string()
+            }
+        }),
         "columns" => match (parse_columns_endpoint(from), parse_columns_endpoint(to)) {
             (Some(f), Some(s)) if f.compatible(&s) => {
                 let w = match (f.width, s.width) {
@@ -4948,6 +4955,7 @@ pub(crate) fn interpolate_property_value_strict(property: &str, from: &str, to: 
                 zero_style_system::property::types::hyphenate_limit_slots_to_css(&out),
             )
         }
+        "border-spacing" => interpolate_border_spacing(from, to, t),
         "columns" => {
             let f = parse_columns_endpoint(from)?;
             let s = parse_columns_endpoint(to)?;
@@ -6519,6 +6527,34 @@ fn format_px_num(v: f64) -> String {
         format!("{:.2}px", v)
     } else {
         format!("{}px", v as i64)
+    }
+}
+
+/// css-tables-3 §border-spacing：单值复制双轴，逐轴 px 线性插值（非负钳 0），
+/// 相等折单值（与 computed_style::border_spacing_to_css 同形）；端点含非 px/
+/// 非数字（auto/关键字/calc）→ None（transition strict 门不登记）。
+fn parse_border_spacing_endpoint(s: &str) -> Option<(f64, f64)> {
+    let parts: Vec<&str> = s.split_whitespace().collect();
+    let one = |tok: &str| parse_px_strict(tok).or_else(|| (tok.trim() == "0").then_some(0.0));
+    match parts.as_slice() {
+        [a] => {
+            let v = one(a)?;
+            Some((v, v))
+        }
+        [a, b] => Some((one(a)?, one(b)?)),
+        _ => None,
+    }
+}
+
+fn interpolate_border_spacing(from: &str, to: &str, t: f64) -> Option<String> {
+    let (fh, fv) = parse_border_spacing_endpoint(from)?;
+    let (th, tv) = parse_border_spacing_endpoint(to)?;
+    let h = lerp(fh, th, t).max(0.0);
+    let v = lerp(fv, tv, t).max(0.0);
+    if (h - v).abs() < 1e-9 {
+        Some(format_px_num(h))
+    } else {
+        Some(format!("{} {}", format_px_num(h), format_px_num(v)))
     }
 }
 
@@ -10178,7 +10214,8 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         // 此前无臂＝CA/WAAPI 动画值走 `_ => {}` 静默丢弃 → gCS 回落级联
         // 静态值，tab-size-interpolation CA/WA 全灭勘形）。
         | "tab-size"
-        | "stroke-color" => {
+        | "stroke-color"
+        | "border-spacing" => {
             zero_style_system::property::apply::apply_property_value(style, name, value);
         }
         // 刀 k38423（wptfyi-css，2026-12-24）：backgrounds 离散族动画写达臂——
@@ -18649,5 +18686,34 @@ mod k376_stretch_interp_tests {
             interpolate_stretch_func("stretch(0px)", "stretch(50%)", 0.5),
             Some("stretch(calc(25% + 0px))".to_string())
         );
+    }
+}
+
+#[cfg(test)]
+mod k564_border_spacing_tests {
+    use super::*;
+
+    #[test]
+    fn k564_border_spacing_interpolation_and_apply() {
+        assert_eq!(
+            interpolate_property_value_strict("border-spacing", "10px", "20px", 0.3).as_deref(),
+            Some("13.00px")
+        );
+        assert_eq!(
+            interpolate_property_value_strict("border-spacing", "10px 20px", "20px 40px", 0.5).as_deref(),
+            Some("15.00px 30.00px")
+        );
+        assert_eq!(
+            interpolate_property_value_strict("border-spacing", "auto", "20px", 0.5),
+            None
+        );
+        assert_eq!(
+            interpolate_property_value("border-spacing", "10px", "20px", 0.3),
+            "13.00px"
+        );
+        let mut style = ComputedStyle::default();
+        apply_single_property("border-spacing", "15.00px 30.00px", &mut style);
+        assert_eq!(style.border_spacing.horizontal, 15.0);
+        assert_eq!(style.border_spacing.vertical, 30.0);
     }
 }

@@ -328,7 +328,7 @@ fn cancel_disqualified_entries(
 /// [`register_property_if_changed`] strict 门，清单内属性若 strict 臂缺席恒
 /// REG-STRICT 拒（不启动），但显式声明位仍会进管辖（无害冗余）；新增名须与
 /// animation.rs strict 臂同批核对（r80 刀 R2 八名同批）。
-const TRANSITIONABLE_PROPERTIES: [&str; 132] = [
+const TRANSITIONABLE_PROPERTIES: [&str; 133] = [
     // 刀 k175（wptfyi-css，2026-11-29）：grid-template-columns/rows plain 面
     // 登记——css-grid-1 §7.4 by computed value（同构轨列表真插值 strict 臂
     // [`crate::animation::interpolate_track_lists_strict`]；异构对 strict None
@@ -400,6 +400,10 @@ const TRANSITIONABLE_PROPERTIES: [&str; 132] = [
     "border-image-slice",
     "border-image-width",
     "border-color",
+    // k564 css-tables-3 §border-spacing：单/双 px 轴线性插值（strict 臂
+    // animation.rs interpolate_border_spacing 同批）；此前清单缺席＝CT 两
+    // 车道过渡永不登记，恒跳终值（border-spacing-interpolation 106F）。
+    "border-spacing",
     // k38350：border-*-width 四长手入管辖（css-backgrounds-3 §4.3 `<line-width>`
     // animatable as length）——此前 gate skip＝CT named/all 车道边宽过渡永不登记
     //（0px→10px 纯 px 对恒 got=to 实证；`all` 通配 governing 同表缺名＝简写
