@@ -9481,6 +9481,8 @@ pub fn generate_js_dom_shim() -> &'static str {
         // part81（2026-12-26）：CSS scroll/view timeline 动画进度驱动（内联
         // animation-play-state/delay 定格 CSSA 到时间线映射局部时刻）。
         s.push_str(include_str!("js_dom_shim/part81-scroll-css-driver.js"));
+        // part82（2026-12-27）：Streams API WebIDL 接口面（prototype/brand/name/length）。
+        s.push_str(include_str!("js_dom_shim/part82-streams-idl.js"));
         s.replace("__ZERO_BUILD_VERSION__", zero_product_version::VERSION)
     })
 }

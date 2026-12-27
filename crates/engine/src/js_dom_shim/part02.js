@@ -2003,7 +2003,7 @@
   }
   globalThis.ReadableStreamDefaultController = globalThis.ReadableStreamDefaultController || ReadableStreamDefaultController;
   globalThis.ReadableStream = globalThis.ReadableStream || function ReadableStream(underlyingSource, _strategy) {
-    if (!(this instanceof ReadableStream)) return new ReadableStream(underlyingSource, _strategy);
+    if (!(this instanceof ReadableStream)) throw new TypeError("Failed to construct 'ReadableStream': Please use the 'new' operator.");
     // net-api M4-S5：WebIDL object 转换——显式 null → TypeError（「constructor should throw when
     // the source is null」面）；undefined（含缺省）→ null = 无源流（M4-S4 判例）；其余非 object
     //（原语）→ TypeError（「can't be constructed with garbage」面）。
@@ -2208,115 +2208,108 @@
       if (closeRequested && queue.length === 0) closeStream(false);
       else flushPull();
     }
-    // net-api M4-S5：controller 原型面（general「start controller parameter should be
-    // extensible」——proto own props 恰 close/constructor/desiredSize/enqueue/error）。
-    var controllerProto = { constructor: ReadableStreamDefaultController };
-    if (self._zwIsByteStream) {
-      // net-api M4-S7：ReadableByteStreamController.byobRequest（spec §4.7.3——pending
-      // pull-into 非空时返回 BYOBRequest：view = 构造于 buffer 已填偏移之后的余量视图；
-      // respond(n) 最小填充契约：filled >= min 才 commit，closed 态零写入收尾）。
-      Object.defineProperty(controllerProto, 'byobRequest', {
-        get: function () {
-          if (pullIntos.length === 0) {
-            // net-api M4-S7：autoAllocateChunkSize benign 形（respond-after-enqueue 3 腿——
-            // 默认读走队列直填，byobRequest 非空可安全 respond/no-op，不参与填充）。
-            if (aacs > 0) {
-              var benignBuffer = new ArrayBuffer(aacs);
-              var benignView = new Uint8Array(benignBuffer);
-              return {
-                get view() { return benignView; },
-                respond: function () { flushPull(); },
-                respondWithNewView: function () { flushPull(); }
-              };
-            }
-            return null;
-          }
-          var d = pullIntos[0];
-          var rem = d.byteLength - d.bytesFilled;
-          var view;
-          try {
-            view = d.isDataView ? new DataView(d.buffer, d.byteOffset + d.bytesFilled, rem)
-                                : new d.viewCtor(d.buffer, d.byteOffset + d.bytesFilled, rem / d.elementSize);
-          } catch (_eBv) { return null; }
-          return {
-            get view() { return view; },
-            respond: function (bytesWritten) {
-              if (state === 'errored') throw new TypeError('Controller is errored');
-              if (d.bytesFilled + bytesWritten > d.byteLength) {
-                throw new RangeError('bytesWritten exceeds view capacity');
-              }
-              d.bytesFilled += bytesWritten;
-              if (state === 'closed') {
-                if (bytesWritten !== 0) throw new TypeError('closed stream requires zero bytesWritten');
-                pullIntos.splice(pullIntos.indexOf(d), 1);
-                var vCl;
-                try {
-                  vCl = d.isDataView ? new DataView(d.buffer, d.byteOffset, d.bytesFilled)
-                                     : new d.viewCtor(d.buffer, d.byteOffset, d.bytesFilled / d.elementSize);
-                } catch (_eCl2) { vCl = undefined; }
-                d.resolve({ value: vCl, done: true });
-                return;
-              }
-              if (d.bytesFilled >= d.min) commitDescriptor(d);
-              else flushPull(); // 未达 min → 续拉（源可再 respond——「pull must have been called 3 times」面）
-            },
-            respondWithNewView: function (v2) {
-              if (state === 'errored') throw new TypeError('Controller is errored');
-              if (!v2 || typeof v2.byteLength !== 'number' || v2.byteLength === 0) {
-                throw new TypeError('respondWithNewView: view must be non-zero-length');
-              }
-              if (state === 'closed' && v2.byteLength !== 0) throw new TypeError('closed stream requires zero-length view');
-              // net-api M4-S10：spec RespondWithNewView 校验（steps 7-9）——① 描述符写入偏移
-              // = 视图偏移（RangeError——'byobRequest.view.subarray(1,2)' 错位面）；② 描述符
-              // **缓冲**字节长 = 视图缓冲字节长（原实现对描述符视图长比较——分支 tee 把整缓冲
-              // 分支视图（byteLength 1 / buffer 3）回提交被误拒）；③ 已填 + 视图长 ≤ 描述符长。
-              if (d.byteOffset + d.bytesFilled !== v2.byteOffset) {
-                throw new RangeError('respondWithNewView: view byteOffset mismatch');
-              }
-              if (d.buffer.byteLength !== v2.buffer.byteLength) {
-                throw new RangeError('respondWithNewView: view buffer length mismatch');
-              }
-              if (d.bytesFilled + v2.byteLength > d.byteLength) {
-                throw new RangeError('respondWithNewView: view exceeds pull-into capacity');
-              }
-              d.buffer = v2.buffer;
-              d.byteOffset = v2.byteOffset;
-              d.bytesFilled = v2.byteLength;
-              if (state === 'closed') {
-                pullIntos.splice(pullIntos.indexOf(d), 1);
-                d.resolve({ value: v2, done: true });
-                return;
-              }
-              if (d.bytesFilled >= d.min) commitDescriptor(d);
-              else flushPull();
-            }
-          };
-        },
-        enumerable: true, configurable: true
-      });
+    // net-api M4-S5 / k564：controller 公共面挂全局 prototype（brand 访问经实例隐藏槽）；
+    // 实例仅含不可枚举槽，desiredSize/enqueue/close/error 由原型方法分发。
+    function _rsCtlDesiredSize() {
+      if (state === 'errored') return null;
+      if (state === 'closed') return 0;
+      return hwm - queueTotalSize;
     }
-    Object.defineProperty(controllerProto, 'desiredSize', {
-      // spec：readable → hwm - queueTotalSize；closed → 0；errored → null。
-      get: function () {
-        if (state === 'errored') return null;
-        if (state === 'closed') return 0;
-        return hwm - queueTotalSize;
-      },
-      enumerable: true, configurable: true
-    });
-    controllerProto.enqueue = enqueueChunk;
-    controllerProto.close = function () {
-      // net-api M4-S4：spec §close——CanCloseOrEnqueue 假 → TypeError（bad-underlying-sources
-      // 「close twice / close after cancel / close after error」面）；queue 非空 → closeRequested
-      //（read drain 面排空后真关），空 → 即关。
+    function _rsCtlClose() {
       if (state !== 'readable' || closeRequested) {
         throw new TypeError('Cannot close a readable stream that is ' + (closeRequested ? 'closing' : state));
       }
       if (queue.length > 0) { closeRequested = true; return; }
       closeStream();
-    };
-    controllerProto.error = errorStream;
-    var controller = Object.create(controllerProto);
+    }
+    function _rsCtlByobRequest() {
+      if (pullIntos.length === 0) {
+        if (aacs > 0) {
+          var benignBuffer = new ArrayBuffer(aacs);
+          var benignView = new Uint8Array(benignBuffer);
+          var benignReq = Object.create(globalThis.ReadableStreamBYOBRequest.prototype);
+          Object.defineProperties(benignReq, {
+            _zwByobGetView: { value: function () { return benignView; } },
+            _zwByobRespond: { value: function () { flushPull(); } },
+            _zwByobRespondWithNewView: { value: function () { flushPull(); } }
+          });
+          return benignReq;
+        }
+        return null;
+      }
+      var d = pullIntos[0];
+      var rem = d.byteLength - d.bytesFilled;
+      var view;
+      try {
+        view = d.isDataView ? new DataView(d.buffer, d.byteOffset + d.bytesFilled, rem)
+                            : new d.viewCtor(d.buffer, d.byteOffset + d.bytesFilled, rem / d.elementSize);
+      } catch (_eBv) { return null; }
+      var req = Object.create(globalThis.ReadableStreamBYOBRequest.prototype);
+      Object.defineProperties(req, {
+        _zwByobGetView: { value: function () { return view; } },
+        _zwByobRespond: { value: function (bytesWritten) {
+          if (state === 'errored') throw new TypeError('Controller is errored');
+          if (d.bytesFilled + bytesWritten > d.byteLength) {
+            throw new RangeError('bytesWritten exceeds view capacity');
+          }
+          d.bytesFilled += bytesWritten;
+          if (state === 'closed') {
+            if (bytesWritten !== 0) throw new TypeError('closed stream requires zero bytesWritten');
+            pullIntos.splice(pullIntos.indexOf(d), 1);
+            var vCl;
+            try {
+              vCl = d.isDataView ? new DataView(d.buffer, d.byteOffset, d.bytesFilled)
+                                 : new d.viewCtor(d.buffer, d.byteOffset, d.bytesFilled / d.elementSize);
+            } catch (_eCl2) { vCl = undefined; }
+            d.resolve({ value: vCl, done: true });
+            return;
+          }
+          if (d.bytesFilled >= d.min) commitDescriptor(d);
+          else flushPull();
+        } },
+        _zwByobRespondWithNewView: { value: function (v2) {
+          if (state === 'errored') throw new TypeError('Controller is errored');
+          if (!v2 || typeof v2.byteLength !== 'number' || v2.byteLength === 0) {
+            throw new TypeError('respondWithNewView: view must be non-zero-length');
+          }
+          if (state === 'closed' && v2.byteLength !== 0) throw new TypeError('closed stream requires zero-length view');
+          // net-api M4-S10：spec RespondWithNewView 校验（steps 7-9）。
+          if (d.byteOffset + d.bytesFilled !== v2.byteOffset) {
+            throw new RangeError('respondWithNewView: view byteOffset mismatch');
+          }
+          if (d.buffer.byteLength !== v2.buffer.byteLength) {
+            throw new RangeError('respondWithNewView: view buffer length mismatch');
+          }
+          if (d.bytesFilled + v2.byteLength > d.byteLength) {
+            throw new RangeError('respondWithNewView: view exceeds pull-into capacity');
+          }
+          d.buffer = v2.buffer;
+          d.byteOffset = v2.byteOffset;
+          d.bytesFilled = v2.byteLength;
+          if (state === 'closed') {
+            pullIntos.splice(pullIntos.indexOf(d), 1);
+            d.resolve({ value: v2, done: true });
+            return;
+          }
+          if (d.bytesFilled >= d.min) commitDescriptor(d);
+          else flushPull();
+        } }
+      });
+      return req;
+    }
+    var _rsCtlProto = self._zwIsByteStream
+      ? globalThis.ReadableByteStreamController.prototype
+      : globalThis.ReadableStreamDefaultController.prototype;
+    var controller = Object.create(_rsCtlProto);
+    Object.defineProperties(controller, {
+      _zwCtlEnqueue: { value: enqueueChunk },
+      _zwCtlClose: { value: _rsCtlClose },
+      _zwCtlError: { value: errorStream },
+      _zwCtlDesiredSize: { value: _rsCtlDesiredSize }
+    });
+    if (self._zwIsByteStream) {
+      Object.defineProperty(controller, '_zwCtlByobRequest', { value: _rsCtlByobRequest });
+    }
     // net-api M2-S9：controller 流外可达（宿主编排 error 入口——fetch signal abort →
     // response body error、runner 体中止仿真）。non-enumerable：流自有属性枚举面零扰动。
     Object.defineProperty(this, '_zwController', { value: controller });
@@ -2470,16 +2463,17 @@
       });
       flushPull();
     };
-    this.getReader = function (options) {
+    this._zwGetReaderImpl = function (options) {
       // net-api M4-S1：byob reader 仅字节流（readable-byte-streams「getReader({mode:
       // 'byob'}) throws on non-bytes streams」面）。
       // net-api M4-S5：ReadableStreamReaderMode enum 转换（undefined/null → 缺省；非 'byob'
       // → TypeError——general「getReader() should only accept mode:undefined」面）。
       var modeVal = (options != null && typeof options === 'object') ? options.mode : undefined;
-      if (modeVal !== undefined && modeVal !== null && String(modeVal) !== 'byob') {
+      var modeStr = (modeVal === undefined || modeVal === null) ? undefined : String(modeVal);
+      if (modeStr !== undefined && modeStr !== 'byob') {
         throw new TypeError("Failed to execute 'getReader' on 'ReadableStream': invalid mode.");
       }
-      if (modeVal === 'byob' && !self._zwIsByteStream) {
+      if (modeStr === 'byob' && !self._zwIsByteStream) {
         throw new TypeError('byob reader requires a ReadableStream with type "bytes"');
       }
       // net-api M4-S3：byob reader 专设（M4-S2 首版 waiting 路径 4.2GB 爆涨根因对策）——
@@ -2489,7 +2483,7 @@
       // 视图），填充路径永远不与 done 哨兵混淆；④ 零填充仅在 close 后（spec——read(view)
       // 最小填充契约：有数据必填 ≥1 字节）。
       // net-api M4-S3：byob 形态判定（mode==='byob' 且已过字节流守卫）。
-      var byob = modeVal === 'byob';
+      var byob = modeStr === 'byob';
       if (self._locked) throw new TypeError('Cannot get a Reader: ReadableStream is locked');
       self._locked = true;
       // net-api M4-S4：本 reader 的 closedPromise（waiter 登记——close/error/release 驱动 settle；
@@ -2510,14 +2504,14 @@
       if (byob) {
         // net-api M4-S7：BYOB read **pull-into 描述符化**（spec §4.5/§4.9.5 子集）——实现体
         // net-api M4-S10 上移为构造器级 byobReadInto（同实现服务 tee 源侧 byob 读），此处仅委托。
-        return {
-          read: byobReadInto,
-          // net-api M4-S4：reader.cancel 走 cancelInternal（spec GenericCancel——close steps
-          // given undefined 由 closeStream(byCancel) 面）。
-          cancel: function (reason) { return cancelInternal(reason); },
-          releaseLock: function () { releaseReaderLock(closedEntry, closedP); },
-          get closed() { return closedP; }
-        };
+        var _byobRdr = Object.create(globalThis.ReadableStreamBYOBReader.prototype);
+        Object.defineProperties(_byobRdr, {
+          _zwByobRead: { value: byobReadInto },
+          _zwReaderCancel: { value: function (reason) { return cancelInternal(reason); } },
+          _zwReaderRelease: { value: function () { releaseReaderLock(closedEntry, closedP); } },
+          _zwReaderClosed: { value: closedP }
+        });
+        return _byobRdr;
       }
       var readRaw = function () {
         self._disturbed = true; // net-api M2-S3：read 即 disturbed（spec §3.6）
@@ -2538,21 +2532,22 @@
           flushPull();
         });
       };
-      return {
-        // net-api M4-S4：author read() 结果 %Object.prototype% 形态（spec read-request 步骤
-        // ——async-iterator/default-reader 页 [[Prototype]] 断言面）；内部消费（consume/pipe/
-        // tee）走 _zwReadRaw（null 原型保留——M2-S3 then 投毒防线：Object.prototype.then 注入
-        // 经 Promise resolution thenable adoption 劫持内部读循环）。
-        read: function () {
+      var _defRdr = Object.create(globalThis.ReadableStreamDefaultReader.prototype);
+      Object.defineProperties(_defRdr, {
+        // 内部消费（consume/pipe/tee）走 _zwReadRaw（null 原型保留——M2-S3 then 投毒防线）。
+        _zwReadRaw: { value: readRaw },
+        // author read() 结果 %Object.prototype% 形态（spec read-request 步骤
+        // ——async-iterator/default-reader 页 [[Prototype]] 断言面）。
+        _zwDefaultRead: { value: function () {
           return readRaw().then(function (r) { return { value: r.value, done: r.done }; });
-        },
-        _zwReadRaw: readRaw,
-        cancel: function (reason) { return cancelInternal(reason); },
-        releaseLock: function () { releaseReaderLock(closedEntry, closedP); },
-        get closed() { return closedP; }
-      };
+        } },
+        _zwReaderCancel: { value: function (reason) { return cancelInternal(reason); } },
+        _zwReaderRelease: { value: function () { releaseReaderLock(closedEntry, closedP); } },
+        _zwReaderClosed: { value: closedP }
+      });
+      return _defRdr;
     };
-    this.cancel = function (reason) {
+    this._zwCancelImpl = function (reason) {
       self._disturbed = true; // net-api M2-S3：cancel 即 disturbed（body.cancel 直调路径）
       if (self._locked) return Promise.reject(new TypeError('Cannot cancel: ReadableStream is locked'));
       return cancelInternal(reason);
@@ -2570,7 +2565,7 @@
     // 假 → cancelInternal（errored → reject storedError）+ **同步 release**（「return() should
     // unlock the stream synchronously」面）+ cancel promise 稳定后 fulfill {value, done:true}；
     // 迭代结果 %Object.prototype% 字面量（assert_iter_result [[Prototype]] 断言）。
-    this.values = function (options) {
+    this._zwValuesImpl = function (options) {
       var iteratorReader = self.getReader();
       var preventCancel = !!(options != null && typeof options === 'object' && options.preventCancel);
       var isDone = false;
@@ -2615,7 +2610,7 @@
       }
       return Object.create(proto);
     };
-    this[Symbol.asyncIterator] = this.values;
+
     // R2969 pipeTo(dest, options)：逐 chunk 从 self 读 → 写入 dest WritableStream，dest 完成（close）；
     // 任一侧 error → abort dest + reject。全程持 reader/writer 锁，完成后释放。
     // net-api M4-S4：StreamPipeOptions 完整化——① 成员序贯读取（preventAbort → preventCancel →
@@ -2636,7 +2631,7 @@
     //    写完成续泵——'chunks should continue to be enqueued until the HWM is reached' 面）；
     // ④ finalize(err, errGiven) 显式区分「无错误」与「错误值 undefined」——undefined 拒绝
     //    面修复。
-    this.pipeTo = function (dest, options) {
+    this._zwPipeToImpl = function (dest, options) {
       // net-api M4-S1：brand/locked 校验（piping/general「brand」+「locked 不锁源」面
       // ——dest 已锁 → 先 reject 且**不锁** self）。
       if (!this || !this._zwRsBrand) return Promise.reject(new TypeError('pipeTo: Illegal invocation'));
@@ -2873,7 +2868,7 @@
     // 'should throw if readable/writable getters throw' 断言 readable 错误先抛面）+ 成员
     // 品牌校验（非 ReadableStream/WritableStream → TypeError）+ options 读取**之后**复核
     // writable 锁定（option getter 抓 writer → TypeError 面）。
-    this.pipeThrough = function (transform, options) {
+    this._zwPipeThroughImpl = function (transform, options) {
       if (!this || !this._zwRsBrand) throw new TypeError('pipeThrough: Illegal invocation');
       if (self._locked) throw new TypeError('pipeThrough: ReadableStream is locked');
       var readable = transform ? transform.readable : undefined; // getter 恰触一次
@@ -2895,12 +2890,7 @@
     // 时原型委托已存在，若先于方法定义赋值会捕获到委托自身（proto 委托 → 别名 → 委托
     // 自递归——'pipeTo must check the brand of its WritableStream argument' 的 Maximum
     // call stack 根因）。
-    this._zwGetReaderFn = this.getReader;
-    this._zwCancelFn = this.cancel;
-    this._zwValuesFn = this.values;
-    this._zwTeeFn = this.tee;
-    this._zwPipeToFn = this.pipeTo;
-    this._zwPipeThroughFn = this.pipeThrough;
+
     // net-api M4-S10：R2971 tee() 重做为 spec ReadableByteStreamTee 结构（spec §4.9.1——
     // 替换原 buffer-based 简化模型：共享 append-only buffer + 分支 pull 取数无法表达字节流
     // tee 的读计数/BYOB 前向/readAgain 语义）。核心件：
@@ -2919,7 +2909,7 @@
     // ④ 错误传播维持 M4-S8 reader.closed rejection 前向（单 reader 不切换——spec 双 reader
     //    切换 + forwardReaderError current-reader 判别在本实现不需要：无切换即无旧 reader
     //    假拒绝）；composite cancel 维持 M4-S8。
-    this.tee = function () {
+    this._zwTeeImpl = function () {
       if (self._locked) throw new TypeError('Cannot tee: ReadableStream is locked');
       var reader = self.getReader();
       var reading = false;                    // spec：源读（默认/BYOB）在飞旗标
@@ -3213,7 +3203,7 @@
   // R3010：背压 spec 化——strategy {highWaterMark, size} 计量 queueTotalSize，desiredSize = hwm - queueTotalSize，
   // writer.ready 在 desiredSize<=0 时挂起（背压门控）、>0 时 resolve（背压释放），生产者可 await ready 节流。
   globalThis.WritableStream = globalThis.WritableStream || function WritableStream(underlyingSink, _strategy) {
-    if (!(this instanceof WritableStream)) return new WritableStream(underlyingSink, _strategy);
+    if (!(this instanceof WritableStream)) throw new TypeError("Failed to construct 'WritableStream': Please use the 'new' operator.");
     // net-api M4-S4：strategy dictionary 转换 + ExtractHighWaterMark（default 1）——size 非函数
     // TypeError（conversion 阶段）先于 hwm RangeError（「invalid size beats invalid highWaterMark」
     // ——WebIDL 成员定义序转换序）。
@@ -3447,22 +3437,22 @@
     }
     // spec [[controller]]——signal（AbortSignal——stream.abort 同步 signal 面）+ error。
     var abortSignal = new AbortSignal();
-    var controller = {
-      constructor: WritableStreamDefaultController,
-      get signal() { return abortSignal; },
-      error: function (eCtl) {
+    var controller = Object.create(globalThis.WritableStreamDefaultController.prototype);
+    Object.defineProperties(controller, {
+      _zwWsCtlSignal: { value: abortSignal },
+      _zwWsCtlError: { value: function (eCtl) {
         // spec ControllerError——非 writable 返回；ClearAlgorithms + StartErroring。
         if (state !== 'writable') return;
         clearAlgorithms();
         startErroring(eCtl);
-      }
-    };
+      } }
+    });
     this._controller = controller;
     // net-api M4-S4：pipeTo dest 首查锚；net-api M4-S5：TS error 锚（DealWithRejection 同型）。
     this._zwWsProbe = function () { return { state: state, error: storedError, closing: closeQueuedOrInFlight() }; };
     this._zwWsErrorFn = function (e) { dealWithRejection(e); };
 
-    this.getWriter = function () {
+    this._zwGetWriterImpl = function () {
       if (self._locked) throw new TypeError('Cannot get a Writer: WritableStream is locked');
       // spec SetUpWritableStreamDefaultWriter——按状态建 closed/ready promise。
       writerClosed = mkDeferred();
@@ -3481,8 +3471,7 @@
       }
       self._locked = true;
       var released = false; // net-api M4-S6：release 后 write/close/abort → TypeError（spec [[stream]] undefined 面）
-      return {
-        constructor: WritableStreamDefaultWriter, // net-api M4-S5：构造器身份
+      var _writerImpl = {
         get closed() { return writerClosed.promise; },
         get ready() { return writerReady.promise; },
         get desiredSize() { return desiredSize(); },
@@ -3521,6 +3510,9 @@
           ensureClosedRejected(new TypeError('WritableStreamDefaultWriter released lock'));
         }
       };
+      var _writer = Object.create(globalThis.WritableStreamDefaultWriter.prototype);
+      Object.defineProperty(_writer, '_zwWriterImpl', { value: _writerImpl });
+      return _writer;
     };
     function streamClose(skipLockedCheck) {
       // net-api M4-S6：spec WritableStreamClose 共享体——stream 入口 locked → TypeError
@@ -3540,7 +3532,7 @@
       advanceQueueIfNeeded();
       return d.promise;
     }
-    this.close = function () { return streamClose(); };
+    this._zwCloseImpl = function () { return streamClose(); };
     function doAbort(reason) {
       // spec WritableStreamAbort——closed/errored → resolve；**同步 signal abort**；再核状态；
       // pendingAbortRequest 在 → 返回其 promise；否则建 pendingAbortRequest + StartErroring
@@ -3558,7 +3550,7 @@
       if (!wasAlreadyErroring) startErroring(abortReason);
       return dAb.promise;
     }
-    this.abort = function (reason) {
+    this._zwAbortImpl = function (reason) {
       if (self._locked) return Promise.reject(new TypeError('Cannot abort a WritableStream that is locked'));
       return doAbort(reason);
     };
@@ -3627,8 +3619,10 @@
     if (hwmValue === undefined) {
       throw new TypeError("Failed to construct 'CountQueuingStrategy': required member highWaterMark is undefined.");
     }
-    this.highWaterMark = Number(hwmValue); // unrestricted double 转换（NaN/±0/负数均合法存储）
-    this.size = _zwCountSizeFn;
+    Object.defineProperties(this, {
+      _zwHighWaterMark: { value: Number(hwmValue), writable: true, configurable: true },
+      _zwSize: { value: _zwCountSizeFn, writable: true, configurable: true }
+    });
   };
   globalThis.ByteLengthQueuingStrategy = globalThis.ByteLengthQueuingStrategy || function ByteLengthQueuingStrategy(init) {
     if (!(this instanceof ByteLengthQueuingStrategy)) return new ByteLengthQueuingStrategy(init);
@@ -3639,8 +3633,10 @@
     if (hwmValue2 === undefined) {
       throw new TypeError("Failed to construct 'ByteLengthQueuingStrategy': required member highWaterMark is undefined.");
     }
-    this.highWaterMark = Number(hwmValue2);
-    this.size = _zwByteLengthSizeFn;
+    Object.defineProperties(this, {
+      _zwHighWaterMark: { value: Number(hwmValue2), writable: true, configurable: true },
+      _zwSize: { value: _zwByteLengthSizeFn, writable: true, configurable: true }
+    });
   };
   // ReadableStream.from（streams spec §rs.from → ReadableStreamFromIterable；迭代原语 =
   // WebIDL §3.2.22 async sequence：open / get the next value / close an async iterator。
@@ -3733,7 +3729,8 @@
   // ③ 传播：transform/flush 拒绝 → 双侧 error；readable cancel → cancel 算法后 error writable；
   //   terminate → close readable + error writable。
   globalThis.TransformStream = globalThis.TransformStream || function TransformStream(transformer, _writableStrategy, _readableStrategy) {
-    if (!(this instanceof TransformStream)) return new TransformStream(transformer, _writableStrategy, _readableStrategy);
+    if (!(this instanceof TransformStream)) throw new TypeError("Failed to construct 'TransformStream': Please use the 'new' operator.");
+    this._zwTsBrand = true;
     var tx = (transformer === undefined || transformer === null) ? {} : transformer;
     if (tx.readableType !== undefined) throw new RangeError('TransformStream: readableType is reserved.');
     if (tx.writableType !== undefined) throw new RangeError('TransformStream: writableType is reserved.');
@@ -3807,8 +3804,8 @@
     // 「start, transform, and flush should be strictly ordered」面）。
     var startPromise = null;
 
-    var transformController = {
-      constructor: TransformStreamDefaultController,
+    var rController = null;
+    var _transformCtlImpl = {
       enqueue: function (chunk) {
         // spec TS ControllerEnqueue：readable enqueue 异常 → TransformErrorWritableAndUnblock
         // + 抛 storedError；背压 false→true 翻转观察（HasBackpressure = !ShouldCallPull）。
@@ -3827,14 +3824,20 @@
         errorWritableAndUnblock(new TypeError('TransformStream terminated'));
       }
     };
+    var transformController = Object.create(globalThis.TransformStreamDefaultController.prototype);
+    Object.defineProperties(transformController, {
+      _zwTsCtlImpl: { value: _transformCtlImpl },
+      _zwTsCtlDesiredSize: { value: function () { return rController ? rController.desiredSize : null; } }
+    });
 
     // net-api M4-S5：tx.start 恰调一次（readable start 内）；start promise 同时门控写链
     //（transform/flush 不早于 start 完成）。
-    this.readable = new ReadableStream({
+    this._zwReadable = new ReadableStream({
       start: function (controller) {
-        enqueueToR = controller.enqueue;
-        closeR = controller.close;
-        errorR = controller.error;
+        rController = controller;
+        enqueueToR = function (chunk) { return controller.enqueue(chunk); };
+        closeR = function () { return controller.close(); };
+        errorR = function (e) { return controller.error(e); };
         try {
           startPromise = Promise.resolve(typeof tx.start === 'function' ? tx.start(transformController) : undefined);
         } catch (eStart) {
@@ -3857,7 +3860,7 @@
       }
     }, { highWaterMark: readableHwm, size: rStrat.size !== undefined ? rStrat.size : undefined });
 
-    this.writable = new WritableStream({
+    this._zwWritable = new WritableStream({
       write: function (chunk) { return sinkWrite(chunk); },
       close: function () {
         // spec SinkClose：写链排空 → flush → 关 readable（flush 拒绝 → 双侧 error + 重抛）。
