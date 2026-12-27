@@ -2257,6 +2257,7 @@ is_isolated_bidi: style.is_some_and(|s| {
         let glyph_verticals_enabled = runtime_flags::fallback_line_metrics();
         // 依次收集子节点。
         let children = doc.child_nodes(elem_id);
+        let start_len = items.len();
         let mut text_pending = String::new();
         let mut emitted_text_run = false;
         let flush_pending = |text_pending: &mut String, items: &mut Vec<InlineItem>, first: bool, last_text: bool| -> bool {
@@ -2735,9 +2736,21 @@ is_isolated_bidi: style.is_some_and(|s| {
                 _ => {}
             }
         }
-        // 末段文本：仅当其后无元素子时携带外层 mr/pr（有则由末元素子后续 frame 承接，
-        // 简化处理：末段文本始终携带——外层 mr/pr 丢失于「末子为元素」形态，挂账）。
-        flush_pending(&mut text_pending, items, !emitted_text_run, true);
+        // 末段文本：仅当其后无元素子时携带外层 mr/pr（有则由末元素子后续 frame 承接）。
+        let flushed_end = flush_pending(&mut text_pending, items, !emitted_text_run, true);
+        // 末子为元素（且走独立 run，如 color 分歧子）时末段 pending 为空，外层右
+        // 侧 margin/padding（含折入的 border advance）仍须参与行内推进——挂到本次
+        // 末个文本 run 的右缘（`<b class=hnname margin-right:5px><a>…</a></b>` 后
+        // 继链接被吞 5px 实证）。
+        // <https://www.w3.org/TR/CSS22/box.html#margin-properties>
+        if !flushed_end
+            && items.len() > start_len
+            && (margin_right != 0.0 || padding_right != 0.0)
+            && let Some(InlineItem::Text(run)) = items.last_mut()
+        {
+            run.margin_right += margin_right;
+            run.padding_right += padding_right;
+        }
     }
 
     /// R4312：`id` 的元素子中是否存在**块级**（display 非 inline 级）——walk 块子门

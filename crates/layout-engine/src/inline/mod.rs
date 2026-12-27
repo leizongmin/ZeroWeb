@@ -2925,17 +2925,20 @@ impl InlineFormattingContext {
                 // 实测）。旧 0.8 对非-Ahem 偏低致行盒偏矮、基线偏低。is_ahem_font 在 layout
                 // 由 style.font_family 定、在 paint 由 is_ahem_overrides 定，两侧一致（不受
                 // paint Path B 空 styles 影响，区别于 R889/R890 provider 单点 no-op）。
-                let (dominant_fs, dominant_is_ahem, dominant_node) = line
-                    .runs
-                    .iter()
-                    .filter(|r| r.font_size > 0.0)
-                    .max_by(|a, b| {
-                        a.font_size
-                            .partial_cmp(&b.font_size)
-                            .unwrap_or(std::cmp::Ordering::Equal)
-                    })
+                let dominant_run = line.runs.iter().filter(|r| r.font_size > 0.0).max_by(|a, b| {
+                    a.font_size
+                        .partial_cmp(&b.font_size)
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                });
+                let (dominant_fs, dominant_is_ahem, dominant_node) = dominant_run
                     .map(|r| (r.font_size, r.is_ahem, r.node_id))
                     .unwrap_or((0.0, false, NodeId::default()));
+                let strut_glyph_ascent = line
+                    .runs
+                    .iter()
+                    .filter(|r| r.font_size > 0.0 && r.glyph_ascent > 0.0 && (r.font_size - dominant_fs).abs() <= 0.01)
+                    .map(|r| r.glyph_ascent)
+                    .fold(0.0_f32, f32::max);
                 // R1004：优先取 ascent_ratio_overrides 真实 per-font ratio（dormant，
                 // 空 map 回退 R990 常数）。用自由函数 + 字段访问绕开 &mut self.lines 借用冲突。
                 let dominant_ratio = ascent_ratio_lookup(&self.ascent_ratio_overrides, dominant_node, dominant_is_ahem);
@@ -2964,7 +2967,14 @@ impl InlineFormattingContext {
                 } else {
                     ((strut_lh - dominant_fs) / 2.0).max(0.0)
                 };
-                strut_half_leading + dominant_fs * dominant_ratio
+                if let Some(ga) = dominant_run
+                    .filter(|r| (r.height - strut_lh).abs() <= 0.5)
+                    .and_then(|_| (strut_glyph_ascent > 0.0).then_some(strut_glyph_ascent))
+                {
+                    ga
+                } else {
+                    strut_half_leading + dominant_fs * dominant_ratio
+                }
             } else {
                 self.container_font_size * 0.8
             };
@@ -3102,7 +3112,30 @@ impl InlineFormattingContext {
                         } else {
                             0.0
                         };
-                        let run_leaded_ascent = run_half_leading + run.font_size * run_ratio;
+                        // 回退链真实字形度量（CSS2 §10.8.1）：glyph_ascent 已含
+                        // 该 run 的 half-leading + 字体真实 ascent（A+D 参与，非 em
+                        // 近似），有真值时优先于通用比例回退；空 run 复用同字号同
+                        // 行高非空 run 的度量，避免纯空 TextRun 把基线按旧比例抬高。
+                        // <https://www.w3.org/TR/CSS22/visudet.html#line-height>
+                        let real_ascent = if run.glyph_ascent > 0.0 {
+                            Some(run.glyph_ascent)
+                        } else if run.text.is_empty() {
+                            let peer = line
+                                .runs
+                                .iter()
+                                .filter(|other| {
+                                    !other.text.is_empty()
+                                        && other.glyph_ascent > 0.0
+                                        && (other.font_size - run.font_size).abs() <= 0.01
+                                        && (other.height - run.height).abs() <= 0.5
+                                })
+                                .map(|other| other.glyph_ascent)
+                                .fold(0.0_f32, f32::max);
+                            (peer > 0.0).then_some(peer)
+                        } else {
+                            None
+                        };
+                        let run_leaded_ascent = real_ascent.unwrap_or(run_half_leading + run.font_size * run_ratio);
                         max_ascent = max_ascent
                             .max(run_leaded_ascent + run.ruby_rt_ascent.max(0.0))
                             .max(run_leaded_ascent);

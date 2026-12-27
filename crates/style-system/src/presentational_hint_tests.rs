@@ -847,8 +847,31 @@ fn center_element_text_align_hint() {
     let center = doc.get_elements_by_tag_name("center")[0];
     let hints = collect_presentational_hints(&doc, center);
     assert!(
-        hints.iter().any(|(p, v)| p == "text-align" && v == "center"),
+        hints.iter().any(|(p, v)| p == "text-align" && v == "-webkit-center"),
         "center text-align hint: {hints:?}"
+    );
+}
+
+/// `<center>` 的 `-webkit-center` 只居中块/行内内容；table 系元素继承时重置为
+/// start（Hacker News `<center><table>` 单元格不得整屏居中），作者 `center` 仍继承。
+#[test]
+fn center_element_webkit_center_resets_at_tables_but_author_center_inherits() {
+    use crate::property::TextAlignValue;
+
+    let doc = parse_html(
+        "<center><p id=p>x</p><table id=t><tr><td id=c>x</td></tr></table></center>\
+         <div style=\"text-align:center\"><table><tr><td id=a>x</td></tr></table></div>",
+    );
+    let mut system = StyleSystem::new();
+    let styles = system.compute_styles(&doc, &[]);
+    let by_id = |id: &str| doc.get_element_by_id(id).expect(id);
+    assert_eq!(styles[&by_id("p")].text_align, TextAlignValue::WebkitCenter);
+    assert_eq!(styles[&by_id("t")].text_align, TextAlignValue::Start);
+    assert_eq!(styles[&by_id("c")].text_align, TextAlignValue::Start);
+    assert_eq!(
+        styles[&by_id("a")].text_align,
+        TextAlignValue::Center,
+        "author text-align:center still inherits into table cells"
     );
 }
 

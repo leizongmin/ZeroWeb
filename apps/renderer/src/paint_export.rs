@@ -22,8 +22,9 @@ use zero_render_foundation::geometry::Rect;
 use zero_render_foundation::image_cache::{decode_data_uri, decode_image_bytes};
 use zero_render_foundation::primitive::{
     BlendMode, BlendModePrimitive, ClipPrimitive, DrawOp, FilterKind, FilterPrimitive, GlyphSource, GradientColorSpace,
-    GradientKind, GradientPrimitive, HueMethod, LineCap, LineStyle, PaintAnimationProperty, PaintAnimationScope,
-    PathFillPrimitive, PathStrokePrimitive, RenderPrimitives, ShadowPrimitive, StrokePrimitive, TransformPrimitive,
+    GradientKind, GradientPrimitive, HueMethod, ImagePrimitive, LineCap, LineStyle, PaintAnimationProperty,
+    PaintAnimationScope, PathFillPrimitive, PathStrokePrimitive, RenderPrimitives, ShadowPrimitive, StrokePrimitive,
+    TransformPrimitive,
 };
 
 fn rect_to_ipc(r: &Rect) -> IpcRect {
@@ -208,6 +209,7 @@ pub fn fetch_image_payloads_with_cache<F: ImageBatchFetcher>(
     cache: &mut zero_render_foundation::image_cache::ImageCache,
     fetch: &mut F,
     sent_keys: &std::collections::HashSet<u64>,
+    painted_images: &[ImagePrimitive],
 ) -> Vec<IpcImagePayload> {
     use zero_render_foundation::image_cache::ImageKey;
 
@@ -259,6 +261,27 @@ pub fn fetch_image_payloads_with_cache<F: ImageBatchFetcher>(
             // S8：browser 端 ImageCache 已有该 key 像素，不重传
             continue;
         }
+        out.push(IpcImagePayload {
+            image_key: key,
+            width: data.width,
+            height: data.height,
+            rgba: data.pixels,
+        });
+    }
+
+    // CSS 背景图 / border-image / 伪元素等非 `<img src>` 引用的图像由异步加载器
+    // 预先解码在 webview.image_cache 中；本函数旧实现只按 HTML `<img src>` 枚举，
+    // 导致多进程发布面裁掉全部 CSS 背景图像素（背景图在浏览器端不可见）。按绘制
+    // 图元实际引用的 image_key 补发相同缓存条目（与 `<img>` 路径去重）。
+    for image in painted_images {
+        let key = image.image_key.0;
+        if !seen.insert(key) || sent_keys.contains(&key) {
+            continue;
+        }
+        let Some(img) = cache.get(&image.image_key) else {
+            continue;
+        };
+        let data = img.clone();
         out.push(IpcImagePayload {
             image_key: key,
             width: data.width,
@@ -1003,7 +1026,7 @@ mod tests {
         );
         let sent_keys = std::collections::HashSet::new();
 
-        let payloads = fetch_image_payloads_with_cache(&html, PAGE_URL, &mut cache, &mut fetcher, &sent_keys);
+        let payloads = fetch_image_payloads_with_cache(&html, PAGE_URL, &mut cache, &mut fetcher, &sent_keys, &[]);
 
         // issue：全部缺图、DOM 序、去重；cache hit 与 data: 不发起。
         assert_eq!(
@@ -1038,7 +1061,7 @@ mod tests {
         let mut sent_keys = std::collections::HashSet::new();
         sent_keys.insert(key_of("https://pic.test/a.svg"));
 
-        let payloads = fetch_image_payloads_with_cache(html, PAGE_URL, &mut cache, &mut fetcher, &sent_keys);
+        let payloads = fetch_image_payloads_with_cache(html, PAGE_URL, &mut cache, &mut fetcher, &sent_keys, &[]);
         assert!(payloads.is_empty());
         // sent 命中的图仍然发起了网络请求（取回后丢弃像素，语义同旧路径）。
         assert_eq!(fetcher.issued, vec!["https://pic.test/a.svg".to_string()]);
@@ -1052,8 +1075,60 @@ mod tests {
         let mut cache = zero_render_foundation::image_cache::ImageCache::new(64, 1 << 20);
         let sent_keys = std::collections::HashSet::new();
 
-        let payloads = fetch_image_payloads_with_cache(html, PAGE_URL, &mut cache, &mut fetcher, &sent_keys);
+        let payloads = fetch_image_payloads_with_cache(html, PAGE_URL, &mut cache, &mut fetcher, &sent_keys, &[]);
         assert!(payloads.is_empty());
+    }
+
+    /// CSS 背景图（非 HTML `<img src>`）已由异步加载器解码进 image_cache，发布面须按
+    /// 实际绘制图元的 image_key 补发像素载荷，否则浏览器/compositor 端背景图全空白。
+    #[test]
+    fn painted_css_background_image_is_published_from_cache() {
+        use zero_render_foundation::image_cache::{ImageCache, ImageData, ImageKey};
+
+        let key = 42u64;
+        let mut cache = ImageCache::new(16, 1 << 20);
+        cache.insert_with_key(
+            ImageKey::new(key),
+            ImageData::from_rgba(vec![153, 153, 153, 255], 1, 1).expect("1x1 ImageData"),
+        );
+        let mut primitives = RenderPrimitives::new();
+        primitives.add_image(ImagePrimitive {
+            rect: Rect::new(2.0, 3.0, 10.0, 10.0),
+            image_key: ImageKey::new(key),
+            clip: None,
+            source: None,
+            clip_radius: None,
+        });
+        let mut fetcher = NoImageFetch;
+        let sent_keys = std::collections::HashSet::new();
+        let payloads = fetch_image_payloads_with_cache(
+            "<html><body></body></html>",
+            PAGE_URL,
+            &mut cache,
+            &mut fetcher,
+            &sent_keys,
+            &primitives.images,
+        );
+        assert_eq!(
+            payloads.len(),
+            1,
+            "background image primitive must publish cached pixels"
+        );
+        assert_eq!(payloads[0].image_key, key);
+        assert_eq!((payloads[0].width, payloads[0].height), (1, 1));
+        assert_eq!(payloads[0].rgba, vec![153, 153, 153, 255]);
+
+        let mut already_sent = std::collections::HashSet::new();
+        already_sent.insert(key);
+        let second = fetch_image_payloads_with_cache(
+            "<html><body></body></html>",
+            PAGE_URL,
+            &mut cache,
+            &mut fetcher,
+            &already_sent,
+            &primitives.images,
+        );
+        assert!(second.is_empty(), "sent image keys must not be re-sent");
     }
 
     /// box-shadow 的 inset / clip / clip_out 字段必须随 IPC 快照发布，

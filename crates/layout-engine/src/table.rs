@@ -3568,6 +3568,53 @@ fn position_cells(
     // 与指定行 floor 之后）——循环后的跨行装配臂按 Σ 终值 + spacing 重算
     // rowspan>1 的 cell 高。预分配 0 填充：折叠行/无盒行保持 0（不贡献）。
     let mut final_row_heights = vec![0.0f32; grid.rows.len()];
+    // position_cells 重入幂等（CSS2 §17.5.3）：嵌套表/自动压缩表会先经
+    // fix_nested_table_heights 预排、再由递归终排重跑 layout_table。重跑前先撤销
+    // 上趟写入子盒的 top_gap + vertical-align 位移，再重新量行高/对齐，避免
+    // middle/bottom 对齐的单元格内容被累计位移两次（HN header 行被下移 8px 根因）。
+    // <https://www.w3.org/TR/CSS22/tables.html#height-layout>
+    for row in &grid.rows {
+        let Some(row_box) = get_row_box_mut(table_box, row) else {
+            continue;
+        };
+        for cell in &row.cells {
+            let cell_box = if let Some(rg_idx) = cell.parent_rg_idx {
+                row_box
+                    .children
+                    .get_mut(rg_idx)
+                    .and_then(|rg| rg.children.get_mut(cell.child_index))
+            } else {
+                row_box.children.get_mut(cell.child_index)
+            };
+            let Some(cell_box) = cell_box else {
+                continue;
+            };
+            if cell_box.children.is_empty() {
+                continue;
+            }
+            let prev_shift = cell_box.valign_offset;
+            if prev_shift == 0.0 {
+                continue;
+            }
+            let prev_top_gap = cell_box.margin_top;
+            let prev_dy = prev_shift - prev_top_gap;
+            for child in &mut cell_box.children {
+                child.y -= prev_top_gap;
+                if prev_dy != 0.0 {
+                    let eligible = !child.is_fixed
+                        && (!child.is_absolute
+                            || child.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
+                                matches!(s.top, zero_css_parser::values::LengthValue::Auto)
+                                    && matches!(s.bottom, zero_css_parser::values::LengthValue::Auto)
+                            }));
+                    if eligible {
+                        child.y -= prev_dy;
+                    }
+                }
+            }
+            cell_box.valign_offset = 0.0;
+        }
+    }
     for (row_idx, row) in grid.rows.iter().enumerate() {
         // 检测行组切换，记录新行组的起始 row_y
         let rg_key = row.row_group_index;
@@ -4126,6 +4173,14 @@ fn position_cells(
                         }
                         child.y += dy;
                     }
+                }
+                // child-box cell 的 valign 位移同步记录在 valign_offset：paint_text 对
+                // 纯同字体 inline 子树（如 header 右格 login）在 cell 盒自绘 IFC，须以
+                // 同一 dy 偏移文本原点；同时供 position_cells 重入时撤销（含 top_gap）。
+                if !cell_box.children.is_empty() {
+                    // Store total applied child shift (collapsed top gap + vertical-align
+                    // dy) so repeated position_cells passes can undo it exactly.
+                    cell_box.valign_offset = top_gap + dy;
                 }
 
                 // R1717：text-only cell valign — 单元格直接文本经 IFC 在 paint 期渲染（非 child
@@ -4938,8 +4993,9 @@ fn update_row_group_positions(
                     h = h.max(cell_box.height);
                 }
             }
-            // 空 cell 行高度 0（无 strut，见 position_cells 同步注释）
-            h
+            // 空 cell 行高度 0（无 strut，见 position_cells 同步注释）；separated
+            // 空行（无 cell、指定高，已入 grid）取 position_cells 落定的行盒高。
+            h.max(if row.cells.is_empty() { rb.height } else { 0.0 })
         } else {
             0.0
         };

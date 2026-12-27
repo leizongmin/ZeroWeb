@@ -6997,6 +6997,18 @@ impl StyleSystem {
             // k319：revert 截止胜者旁表——消解面槽位级撤除豁免判定数据源。
             &outcome.revert_won_original_orders,
         );
+        // Chromium `-webkit-center`（`<center>` UA 值）遇 table 元素重置为 start，
+        // 避免居中外层容器把整张代码化表格的单元格文本居中（`center` 作者值仍按
+        // CSS 继承进入表格；见 html.spec rendering center-element）。
+        if style.text_align == crate::property::TextAlignValue::WebkitCenter
+            && !resolved_cascaded.contains_key("text-align")
+            && matches!(
+                tag_name.as_deref(),
+                Some("table" | "thead" | "tbody" | "tfoot" | "tr" | "td" | "th" | "colgroup" | "col")
+            )
+        {
+            style.text_align = crate::property::TextAlignValue::Start;
+        }
         // g21：random % 叶 fixed-echo 保留形挂表（compute 期承载；非继承，
         // 每元素独立——gCS 序列化直读，见 4.7 步）。
         style.random_computed = random_computed;
@@ -7800,9 +7812,11 @@ fn collect_presentational_hints(doc: &Document, element: NodeId) -> Vec<(String,
                 }
             }
         }
-        // HTML <center>：等价 text-align:center（继承到块子元素的内联内容）。
+        // HTML <center>：Chromium UA 等价 `text-align: -webkit-center`（继承并居中
+        // 块/行内内容，但 table 元素继承时重置为 start——详见 compute 阶段表格重置）。
+        // <https://html.spec.whatwg.org/multipage/rendering.html#the-center-element>
         "center" => {
-            hints.push(("text-align".to_string(), "center".to_string()));
+            hints.push(("text-align".to_string(), "-webkit-center".to_string()));
         }
         // hr presentational hints（HTML 4 §13.2）：SIZE/NOSHADE/WIDTH/ALIGN。
         // chromium 实测：<hr size="3" noshade> = 3px 实心满宽带。模型：noshade→solid，

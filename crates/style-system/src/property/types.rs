@@ -158,6 +158,10 @@ pub enum TextAlignValue {
     Right,
     /// center。
     Center,
+    /// `-webkit-center`（Chromium `<center>` UA 值：居中块/行内内容，但 table 元素
+    /// 继承时重置为 start；`center` 作者值则会继承进表格单元格）。
+    /// <https://html.spec.whatwg.org/multipage/rendering.html#the-center-element>
+    WebkitCenter,
     /// justify。
     Justify,
     /// justify-all（css-text-4 §text-align-property：justify 同时作用于最后一行）。

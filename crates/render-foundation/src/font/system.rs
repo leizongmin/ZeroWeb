@@ -474,6 +474,8 @@ fn generic_family_font_paths() -> &'static [&'static str] {
         &[
             "/System/Library/Fonts/Supplemental/Times New Roman.ttf",
             "/System/Library/Fonts/Supplemental/Arial.ttf",
+            "/System/Library/Fonts/Supplemental/Verdana.ttf",
+            "/System/Library/Fonts/Supplemental/Verdana Bold.ttf",
         ]
     }
     #[cfg(target_os = "windows")]
@@ -545,6 +547,27 @@ mod tests {
         assert_eq!(ps_of("sans-serif").as_deref(), Some("ArialMT"));
         assert_eq!(ps_of("Arial:700").as_deref(), Some("Arial-BoldMT"));
         assert_eq!(ps_of("sans-serif:700").as_deref(), Some("Arial-BoldMT"));
+    }
+
+    /// macOS：Verdana 族成对加载（Regular + Bold），按 CSS Fonts 4 §5.2 注册
+    /// `Verdana` 与 `Verdana:700`，供 HN 等显式 Verdana 字体栈页面对齐 Chrome。
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_verdana_family_resolves_regular_and_bold() {
+        if !Path::new("/System/Library/Fonts/Supplemental/Verdana.ttf").exists()
+            || !Path::new("/System/Library/Fonts/Supplemental/Verdana Bold.ttf").exists()
+        {
+            return;
+        }
+        let platform = load_platform_fonts();
+        let resolver = platform.loader.build_font_resolver();
+        let ps_of = |key: &str| -> Option<String> {
+            let id = resolver.get(key).copied()?;
+            let data = platform.loader.get_font_data(id)?;
+            crate::font::loader::parse_font_postscript_name_at(data, platform.loader.face_index(id))
+        };
+        assert_eq!(ps_of("Verdana").as_deref(), Some("Verdana"));
+        assert_eq!(ps_of("Verdana:700").as_deref(), Some("Verdana-Bold"));
     }
 
     /// 机器本地探针（#[ignore]）：以 android 真机字体文件跑 FontLoader 装载 +

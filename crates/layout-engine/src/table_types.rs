@@ -889,10 +889,14 @@ pub(crate) fn compute_cell_intrinsic_width_impl(
             continue;
         }
         // 刀k529 slice2：inline 级子统一入 run（成员三类见上方 R5261 注释）；floor
-        // 趟仅显式 definite 宽原子维持 v1 求和，其余落通用臂。
+        // 趟仅显式 definite 宽原子维持 v1 求和，其余落通用臂。R109 纯块载体
+        // split inline（如 `<td><a><img display:block></a></td>`）floor 趟按
+        // 块级子 min-content 计入（内容不可拆行，不能按空 inline 贡献 0）。
+        let child_is_split_wrapper = child.is_r109_split && child.fragment_node_ids.is_none();
         let child_joins_run = child_is_inline_level
             && !child.is_absolute
             && !child.is_fixed
+            && !(for_explicit_floor && child_is_split_wrapper)
             && (!for_explicit_floor || (child_has_explicit_width && child_width_definite));
         if child_joins_run {
             // 断链判定：上一成员与本子之间的 cell 直接 DOM 子必须全为文本节点
@@ -958,6 +962,13 @@ pub(crate) fn compute_cell_intrinsic_width_impl(
         // min-content 43，CSS §10.1 应 ICB——R5444 挂账 D2）。flush 在前保 R5261
         // 「间隔任意 DOM 节点即断」的 run 断链语义。
         if cell_intrinsic_oof_skip_enabled() && (child.is_absolute || child.is_fixed) {
+            continue;
+        }
+
+        if for_explicit_floor && child_is_split_wrapper {
+            let member_w = crate::intrinsic_sizing::block_min_content_width(child, doc, styles).max(child.width);
+            content_width = content_width.max(member_w + child.margin_left + child.margin_right);
+            has_explicit_child = true;
             continue;
         }
 

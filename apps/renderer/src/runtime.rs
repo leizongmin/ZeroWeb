@@ -1831,6 +1831,7 @@ impl RendererRuntime {
                 &mut image_cache,
                 &mut batch,
                 &self.sent_image_keys,
+                &primitives.images,
             )
         } else {
             let mut no_fetch = paint_export::NoImageFetch;
@@ -1840,6 +1841,7 @@ impl RendererRuntime {
                 &mut image_cache,
                 &mut no_fetch,
                 &self.sent_image_keys,
+                &primitives.images,
             )
         };
         // C4 修复：webview 暂存的 canvas_images（内联 SVG 栅格 / Canvas 位图 /

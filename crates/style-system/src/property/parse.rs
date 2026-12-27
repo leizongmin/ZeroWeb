@@ -1132,6 +1132,7 @@ pub fn parse_text_align(value: &str) -> Option<TextAlignValue> {
         "left" => Some(TextAlignValue::Left),
         "right" => Some(TextAlignValue::Right),
         "center" => Some(TextAlignValue::Center),
+        "-webkit-center" => Some(TextAlignValue::WebkitCenter),
         "justify" => Some(TextAlignValue::Justify),
         "justify-all" => Some(TextAlignValue::JustifyAll),
         "start" => Some(TextAlignValue::Start),

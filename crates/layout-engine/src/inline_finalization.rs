@@ -333,7 +333,7 @@ pub fn resolve_text_align(style: Option<&ComputedStyle>) -> TextAlign {
     match s.text_align {
         TextAlignValue::Left => TextAlign::Left,
         TextAlignValue::Right => TextAlign::Right,
-        TextAlignValue::Center => TextAlign::Center,
+        TextAlignValue::Center | TextAlignValue::WebkitCenter => TextAlign::Center,
         TextAlignValue::Justify => TextAlign::Justify,
         // justify-all 末行语义经 text_align_last 通道承载（IFC TextAlign 无
         // justify-all 形）——行内对齐同 justify。FIXME: 末行独立 justify。
@@ -1411,6 +1411,20 @@ pub(crate) fn sync_inline_child_boxes_from_ifc_with_ancestors(
             continue;
         };
         if !matches!(style.display, DisplayValue::Inline) {
+            continue;
+        }
+        // 纯块载体 split inline（`<a><img display:block></a>` 等只含块级子、
+        // 无 inline 片段 / 文本的空 inline）由 R109 拆分产生的块级子布局驱动，
+        // 不生成空行盒几何——空 TextRun 的 line-height 不得覆盖其块流外壳盒。
+        // <https://www.w3.org/TR/CSS21/visuren.html#anonymous-block-level>
+        if child.is_r109_split
+            && child.fragment_node_ids.is_none()
+            && !child.children.is_empty()
+            && child
+                .children
+                .iter()
+                .all(|c| c.is_block_level && !c.is_absolute && !c.is_fixed && c.fragment_node_ids.is_none())
+        {
             continue;
         }
         let Some(agg) = aggs.get(&child_id) else {

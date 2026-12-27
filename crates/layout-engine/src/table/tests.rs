@@ -703,6 +703,103 @@ fn test_separated_border_spacing_perimeter_and_empty_row_zero() {
     );
 }
 
+/// separated 边框模型：指定高度的空 `<tr>`（无 cell，如 Hacker News spacer 行）
+/// 仍是真实行盒，占据行位并计入表高；不能像 collapse 的 R5288 那样丢弃。
+#[test]
+fn test_separated_empty_row_with_specified_height_occupies_space() {
+    use zero_css_parser::values::LengthValue;
+
+    let mut doc = Document::new();
+    let root = doc.root();
+    let table_id = doc.create_element("table");
+    let row1_id = doc.create_element("tr");
+    let cell1_id = doc.create_element("td");
+    let spacer_id = doc.create_element("tr");
+    let row2_id = doc.create_element("tr");
+    let cell2_id = doc.create_element("td");
+    for (p, c) in [
+        (root, table_id),
+        (table_id, row1_id),
+        (row1_id, cell1_id),
+        (table_id, spacer_id),
+        (table_id, row2_id),
+        (row2_id, cell2_id),
+    ] {
+        let _ = doc.append_child(p, c);
+    }
+
+    let mut styles = HashMap::new();
+    let mut ts = ComputedStyle::default();
+    ts.display = DisplayValue::Table;
+    ts.border_collapse = zero_style_system::BorderCollapseValue::Separate;
+    styles.insert(table_id, ts);
+    for row_id in [row1_id, row2_id] {
+        let mut rs = ComputedStyle::default();
+        rs.display = DisplayValue::TableRow;
+        styles.insert(row_id, rs);
+    }
+    let mut ss = ComputedStyle::default();
+    ss.display = DisplayValue::TableRow;
+    ss.height = LengthValue::Px(5.0);
+    styles.insert(spacer_id, ss);
+    for cell_id in [cell1_id, cell2_id] {
+        let mut cs = ComputedStyle::default();
+        cs.display = DisplayValue::TableCell;
+        cs.width = LengthValue::Px(100.0);
+        styles.insert(cell_id, cs);
+    }
+
+    let cell_box = |id| LayoutBox {
+        node_id: Some(id),
+        width: 100.0,
+        height: 10.0,
+        content_width: 100.0,
+        content_height: 10.0,
+        ..Default::default()
+    };
+    let row_box = |id, cell_id| LayoutBox {
+        node_id: Some(id),
+        children: vec![cell_box(cell_id)],
+        ..Default::default()
+    };
+    let mut table_box = LayoutBox {
+        node_id: Some(table_id),
+        children: vec![
+            row_box(row1_id, cell1_id),
+            LayoutBox {
+                node_id: Some(spacer_id),
+                ..Default::default()
+            },
+            row_box(row2_id, cell2_id),
+        ],
+        ..Default::default()
+    };
+
+    layout_table(&mut table_box, &doc, &styles, Default::default(), None, None);
+
+    assert_eq!(table_box.children.len(), 3);
+    assert!(
+        (table_box.children[0].y - 0.0).abs() < 0.5,
+        "row1 y={}",
+        table_box.children[0].y
+    );
+    assert!(
+        (table_box.children[2].y - 15.0).abs() < 0.5,
+        "row2 must sit after row1 (10) + spacer (5): got y={}",
+        table_box.children[2].y
+    );
+    assert!(
+        (table_box.children[1].height - 5.0).abs() < 0.5,
+        "spacer row height should be 5, got {}",
+        table_box.children[1].height
+    );
+    assert!(
+        (table_box.content_height - 25.0).abs() < 0.5,
+        "table height must include empty spacer row (10+5+10=25), got {}",
+        table_box.content_height
+    );
+}
+
 /// R292：`border-collapse: collapse` 时，表四边缘的 cell border 与 table border
 /// 折叠——table border 胜出（更宽）时覆盖 cell border，后者不应再叠加进表尺寸。
 /// 旧实现把「列宽含半 cell border（border-center 语义）」+「表 border 整圈」两者
@@ -3553,5 +3650,112 @@ fn collapse_winner_center_column_row_local_line_winners() {
         (table_box.width - 291.0).abs() < 0.01,
         "table width {} != 291",
         table_box.width
+    );
+}
+
+/// position_cells 重入幂等：嵌套表/自动压缩表会跑两趟表布局，middle 对齐的
+/// child-box 单元格内容不得被累计位移两次（HN header `.pagetop` 被下移 8px 根因）。
+#[test]
+fn test_position_cells_valign_middle_idempotent_across_reruns() {
+    use zero_css_parser::values::VerticalAlignValue;
+
+    let mut doc = Document::new();
+    let root = doc.root();
+    let table_id = doc.create_element("div");
+    let cell_mid_id = doc.create_element("div");
+    let cell_tall_id = doc.create_element("div");
+    let _ = doc.append_child(root, table_id);
+
+    let mut styles = HashMap::new();
+    let mut ts = ComputedStyle::default();
+    ts.display = DisplayValue::Table;
+    ts.border_collapse = zero_style_system::BorderCollapseValue::Separate;
+    styles.insert(table_id, ts);
+
+    let mut mid = ComputedStyle::default();
+    mid.display = DisplayValue::TableCell;
+    mid.vertical_align = VerticalAlignValue::Middle;
+    styles.insert(cell_mid_id, mid);
+    let mut tall = ComputedStyle::default();
+    tall.display = DisplayValue::TableCell;
+    tall.vertical_align = VerticalAlignValue::Top;
+    styles.insert(cell_tall_id, tall);
+
+    let cell_mid = LayoutBox {
+        node_id: Some(cell_mid_id),
+        width: 100.0,
+        height: 10.0,
+        content_width: 100.0,
+        content_height: 10.0,
+        children: vec![LayoutBox {
+            width: 50.0,
+            height: 10.0,
+            content_width: 50.0,
+            content_height: 10.0,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let cell_tall = LayoutBox {
+        node_id: Some(cell_tall_id),
+        width: 100.0,
+        height: 20.0,
+        content_width: 100.0,
+        content_height: 20.0,
+        children: vec![LayoutBox {
+            width: 50.0,
+            height: 20.0,
+            content_width: 50.0,
+            content_height: 20.0,
+            ..Default::default()
+        }],
+        ..Default::default()
+    };
+    let mut table_box = LayoutBox {
+        node_id: Some(table_id),
+        width: 200.0,
+        content_width: 200.0,
+        children: vec![cell_mid, cell_tall],
+        ..Default::default()
+    };
+
+    let grid = build_grid(&table_box, &doc, &styles);
+    position_cells(
+        &mut table_box,
+        &doc,
+        &grid,
+        &[100.0, 100.0],
+        0.0,
+        0.0,
+        &styles,
+        None,
+        None,
+    );
+    let y_after_first = table_box.children[0].children[0].y;
+    assert!(
+        (y_after_first - 5.0).abs() < 0.01,
+        "first pass middle-align child y should be (20-10)/2 = 5, got {y_after_first}"
+    );
+    assert!(
+        (table_box.children[0].valign_offset - 5.0).abs() < 0.01,
+        "child-box cell valign_offset should record applied shift 5, got {}",
+        table_box.children[0].valign_offset
+    );
+
+    position_cells(
+        &mut table_box,
+        &doc,
+        &grid,
+        &[100.0, 100.0],
+        0.0,
+        0.0,
+        &styles,
+        None,
+        None,
+    );
+    let y_after_second = table_box.children[0].children[0].y;
+    assert!(
+        (y_after_second - 5.0).abs() < 0.01,
+        "second pass must undo previous shift before reapplying (idempotent 5, got {y_after_second})"
     );
 }

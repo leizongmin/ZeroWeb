@@ -4518,6 +4518,7 @@ fn text_align_str(a: &TextAlignValue) -> String {
         TextAlignValue::Left => "left",
         TextAlignValue::Right => "right",
         TextAlignValue::Center => "center",
+        TextAlignValue::WebkitCenter => "-webkit-center",
         TextAlignValue::Justify => "justify",
         TextAlignValue::JustifyAll => "justify-all",
         TextAlignValue::Start => "start",

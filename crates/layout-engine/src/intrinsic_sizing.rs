@@ -2116,7 +2116,10 @@ fn block_intrinsic_width_ex_uncached(
                 )
             })
             .unwrap_or(false);
-        if is_inline_level {
+        // R1165：R109 §9.2.1.1 拆分 inline 父盒（含 in-flow 块级子的纯块载体）
+        // 按块级子递归测宽，不落入纯 inline frame-only 臂。
+        let is_split_wrapper = child.is_r109_split && child.fragment_node_ids.is_none();
+        if is_inline_level && !is_split_wrapper {
             // R4000（css-sizing-3 §intrinsic-sizes + csswg #1801581）：inline `<svg>`
             // 的 max-content 贡献不取已布局宽度（taffy 对 %/auto 无 CB 时给 0/塌缩）
             // 而按 default object size 规则：viewBox/ar-only → 0；width % 或无来源 →

@@ -113,6 +113,14 @@ pub(crate) fn build_grid(
     doc: &zero_dom::Document,
     styles: &HashMap<NodeId, ComputedStyle>,
 ) -> TableGrid {
+    // CSS Tables §17.5.2.1：separated 边框模型下空 `<tr>` 仍是真实行盒（指定高
+    // 占行位、参与 row_y 推进与表高；Chrome 实证 HN spacer 行 height:5/10）；
+    // collapse 模型维持 R5288（空行高并入格线胜者带，不入 grid）。
+    let table_separated = table_box
+        .node_id
+        .and_then(|id| styles.get(&id))
+        .is_none_or(|s| matches!(s.border_collapse, zero_style_system::BorderCollapseValue::Separate));
+
     let mut rows = Vec::new();
     let mut max_cols = 0usize;
     // R4480：rowspan 网格占位簿记（vertical 域）——(col, 剩余覆盖行数)。
@@ -383,7 +391,15 @@ pub(crate) fn build_grid(
                     //（= 下一内容行的顶缘），折叠路径并入格线胜者带（消费端同门
                     // winner-center；周界线在构造前清零）。
                     } else if let Some(h) = empty_row_specified_height(child, styles) {
-                        empty_extras.push((rows.len(), h));
+                        if table_separated {
+                            rows.push(TableRow {
+                                row_group_index: None,
+                                is_anonymous: false,
+                                ..row
+                            });
+                        } else {
+                            empty_extras.push((rows.len(), h));
+                        }
                     }
                 }
             }
@@ -437,7 +453,15 @@ pub(crate) fn build_grid(
                                 });
                             // R5288：行组内空行同款记账（格线口径与直连行一致）。
                             } else if let Some(h) = empty_row_specified_height(rg_child, styles) {
-                                empty_extras.push((rows.len(), h));
+                                if table_separated {
+                                    rows.push(TableRow {
+                                        row_group_index: Some(*child_idx),
+                                        is_anonymous: false,
+                                        ..row
+                                    });
+                                } else {
+                                    empty_extras.push((rows.len(), h));
+                                }
                             }
                         }
                     } else if rg_display.as_ref().is_some_and(is_row_group) {
@@ -480,7 +504,15 @@ pub(crate) fn build_grid(
                                         });
                                     // R5288：嵌套行组内空行同款记账。
                                     } else if let Some(h) = empty_row_specified_height(nested_child, styles) {
-                                        empty_extras.push((rows.len(), h));
+                                        if table_separated {
+                                            rows.push(TableRow {
+                                                row_group_index: Some(*child_idx),
+                                                is_anonymous: false,
+                                                ..row
+                                            });
+                                        } else {
+                                            empty_extras.push((rows.len(), h));
+                                        }
                                     }
                                 }
                             } else if nested_display.as_ref().is_some_and(is_table_cell) {

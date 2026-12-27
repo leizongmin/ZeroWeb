@@ -223,14 +223,29 @@ impl super::super::Painter {
         box_node: &zero_layout_engine::LayoutBox,
         style: &ComputedStyle,
         doc: Option<&Document>,
+        styles: Option<&HashMap<NodeId, ComputedStyle>>,
     ) -> ResolvedTextNodeFonts {
         let mut primary = HashMap::with_capacity(box_node.text_node_font_families.len());
         let mut shaping = HashMap::with_capacity(box_node.text_node_font_families.len());
         let mut italic = HashMap::with_capacity(box_node.text_node_font_families.len());
         for (&node_id, families) in &box_node.text_node_font_families {
-            let (font_id, resolved_italic) = self.resolve_style_font_id(families, style);
+            // owner 元素自身已声明 face（如 `<b>`/`<strong>` 的 bold）时按 owner
+            // computed style 解析字体，而非一律套容器 style——否则 paint Path B
+            // IFC 用 regular face 宽度排 bold 文本，后续 inline 起点左偏。
+            // <https://drafts.csswg.org/css-fonts-4/#font-matching-algorithm>
+            let owner_id = if styles.is_some_and(|m| m.contains_key(&node_id))
+                || doc.is_some_and(|d| d.get(node_id).is_some_and(|n| matches!(n.kind, NodeKind::Element(_))))
+            {
+                Some(node_id)
+            } else {
+                doc.and_then(|d| d.parent_node(node_id))
+            };
+            let owner_style = styles
+                .and_then(|m| owner_id.and_then(|oid| m.get(&oid)))
+                .unwrap_or(style);
+            let (font_id, resolved_italic) = self.resolve_style_font_id(families, owner_style);
             primary.insert(node_id, font_id);
-            shaping.insert(node_id, self.resolve_style_font_ids(families, style));
+            shaping.insert(node_id, self.resolve_style_font_ids(families, owner_style));
             italic.insert(node_id, resolved_italic);
         }
         // T2 丢字形修复（2026-10-13）：非 stored 盒（paint Path B 重跑 IFC）的直系文本
@@ -1770,7 +1785,7 @@ mod tests {
             ..Default::default()
         };
 
-        let resolved = painter.resolve_text_node_fonts(&box_node, &style, Some(&doc));
+        let resolved = painter.resolve_text_node_fonts(&box_node, &style, Some(&doc), None);
         assert_eq!(resolved.primary.get(&text), Some(&FontId(0)), "直系文本节点键");
         assert_eq!(resolved.shaping.get(&text), Some(&vec![0]));
         assert_eq!(
@@ -1779,6 +1794,51 @@ mod tests {
             "owner 元素键（element 分支）"
         );
         assert_eq!(resolved.shaping.get(&elem), Some(&vec![0]));
+    }
+
+    /// 逐节点字体分辨率须按 owner 元素自身 computed style（font-weight）选 face：
+    /// paint Path B IFC 排粗体 inline 文本时不得套用容器 regular face 宽度
+    /// （HN header `<b class=hnname><a>Hacker News</a></b>` 紧凑重叠根因）。
+    #[test]
+    fn resolve_text_node_fonts_uses_owner_weight_instead_of_container_style() {
+        use crate::paint::painter::Painter;
+        use zero_css_parser::values::FontWeightValue;
+
+        let mut doc = zero_dom::Document::new();
+        let root = doc.root();
+        let owner = doc.create_element("b");
+        doc.append_child(root, owner).expect("append owner");
+        let text = doc.create_text_node("Hacker News");
+        doc.append_child(owner, text).expect("append text");
+
+        let mut painter = Painter::new();
+        let resolver = HashMap::from([("Verdana".to_string(), 4u32), ("Verdana:700".to_string(), 5u32)]);
+        painter.font_resolver = resolver.clone();
+        painter.font_resolver_lower = resolver;
+        painter.generic_font_ids = HashSet::new();
+
+        let mut container_style = ComputedStyle::default();
+        container_style.font_family = vec!["Verdana".to_string()];
+        container_style.font_weight = FontWeightValue::Normal;
+        let mut owner_style = container_style.clone();
+        owner_style.font_weight = FontWeightValue::Bold;
+        let styles = HashMap::from([(owner, owner_style)]);
+
+        let mut box_node = LayoutBox {
+            node_id: Some(root),
+            ..Default::default()
+        };
+        box_node
+            .text_node_font_families
+            .insert(owner, vec!["Verdana".to_string()]);
+
+        let resolved = painter.resolve_text_node_fonts(&box_node, &container_style, Some(&doc), Some(&styles));
+        assert_eq!(
+            resolved.primary.get(&owner),
+            Some(&FontId(5)),
+            "owner element key uses bold face"
+        );
+        assert_eq!(resolved.shaping.get(&owner), Some(&vec![5]));
     }
 
     /// T2 丢字形修复回归（2026-10-13）：author-only 策略把 generic 条目从

@@ -58,3 +58,6 @@ mod r5515_replaced_baseline_margin_edge_tests;
 mod text_align;
 mod text_indent;
 mod vertical_bidi;
+
+/// 外层 inline 右缘 margin 在末子为元素形态下的行内推进。
+mod inline_outer_right_frame_tests;
