@@ -359,10 +359,13 @@ pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeCloseTab(
             // 回收该标签的渲染槽：transport 就地丢弃，旧 renderer 收到 EOF 自行退出
             let released = facade::tab_slot(tab_id)?;
             facade::close_tab(tab_id)?;
+            #[cfg(target_os = "android")]
+            zw_host_log(&format!("closeTab id={tab_id} released_slot={released:?}"));
             #[cfg(not(target_os = "android"))]
             let _ = released;
             #[cfg(target_os = "android")]
             if let Some(slot) = released {
+                zw_host_log(&format!("clear_renderer_slot {slot} + release surface"));
                 clear_renderer_slot(slot);
             }
             Ok(())
@@ -480,6 +483,23 @@ fn jni_string(env: &mut JNIEnv, result: Result<String, String>) -> jstring {
     };
     env.new_string(json)
         .map_or(std::ptr::null_mut(), |value| value.into_raw())
+}
+
+/// Android 宿主进程取证日志（__android_log_write，tag ZW-HOST；app 主进程
+/// stdout 不进 logcat，显式写入才能取证——2026-12-27 surface 释放排查引入）。
+#[cfg(target_os = "android")]
+pub(crate) fn zw_host_log(text: &str) {
+    use std::os::raw::{c_char, c_int};
+    #[link(name = "log")]
+    unsafe extern "C" {
+        fn __android_log_write(prio: c_int, tag: *const c_char, text: *const c_char) -> c_int;
+    }
+    let mut payload = text.as_bytes().to_vec();
+    payload.push(0);
+    let tag = b"ZW-HOST\0";
+    unsafe {
+        __android_log_write(4, tag.as_ptr() as *const c_char, payload.as_ptr() as *const c_char);
+    }
 }
 
 /// Validates a Service role before its Android process reports itself ready.
