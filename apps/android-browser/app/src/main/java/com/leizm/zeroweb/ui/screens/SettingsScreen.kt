@@ -104,7 +104,8 @@ fun SettingsScreen(
         ErrorBanner(error)
         SettingsRow(
             label = stringResource(R.string.row_version),
-            value = nativeVersion,
+            // 刀㊼：构建身份可见化——native 版本串（硬编码 M2 已过时）+ commit/时间
+            value = nativeVersion + " · " + BuildConfig.BUILD_COMMIT + " · " + BuildConfig.BUILD_TIME,
         )
         HorizontalDivider(
             modifier = Modifier.padding(horizontal = 16.dp),
@@ -423,6 +424,8 @@ private fun SettingsRow(label: String, value: String, onClick: (() -> Unit)? = n
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+            textAlign = androidx.compose.ui.text.style.TextAlign.End,
         )
     }
 }
