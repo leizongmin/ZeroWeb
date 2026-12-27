@@ -4501,6 +4501,188 @@ fn test_media_duration_truth_injection_m2a() {
 }
 
 #[test]
+fn test_media_script_channel_duration_truth_durtube() {
+    // 刀durtube（wptfyi-network 刀118）：脚本道媒体时长真值链——createElement +
+    // src= 动态候选 settle 延后到响应到达，容器头真值经 settle durationMs 喂
+    // 语义层（audio-upgrade/video-upgrade/mixed-content-cors duration=1 面）；
+    // 取回失败/体不可解析回落 headless 600（零回归面）。
+    // mock `__zw_fetch` 同步 wire（headless 同步契约——`__zwfr:` 前缀即时 settle；
+    // 二进制体为 wire 末字段 `__zw_bytes:` csv-decimal，R3021——非独立前缀，
+    // 裸 `__zw_bytes:` 不入 `_isSyncWire` 门即永不 settle）。
+    use zero_script_sandbox::{Sandbox, V8Sandbox};
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
+    let mut sandbox = V8Sandbox::with_config(config).unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+    let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
+    let dom_html: Arc<Mutex<String>> =
+        Arc::new(Mutex::new("<html><body></body></html>".to_string()));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("https://wpt.test/t.html".to_string()));
+    let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
+        std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
+    register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+
+    // runner timer stub（同 m2a/r389 harness——src= schedule settle 走 __zw_setTimeout，
+    // fire_due_timers 泵 settle；fetch 续段走 microtask，独立 execute 触发 checkpoint）。
+    sandbox
+        .execute(
+            "globalThis.__zw_pending = {}; globalThis.__zw_timers = [];\
+             globalThis.__zw_setTimeout = function(id, delay) {\
+               globalThis.__zw_timers.push({ id: id, at: Date.now() + (delay | 0) }); };\
+             globalThis.__zw_fire_due_timers = function() {\
+               var now = Date.now(); var rest = [], due = [];\
+               var timers = globalThis.__zw_timers || [];\
+               for (var i = 0; i < timers.length; i++) {\
+                 if (timers[i].at <= now) due.push(timers[i]); else rest.push(timers[i]); }\
+               globalThis.__zw_timers = rest;\
+               for (var d = 0; d < due.length; d++) {\
+                 var fn = globalThis.__zw_pending[due[d].id];\
+                 if (fn) { delete globalThis.__zw_pending[due[d].id]; try { fn(); } catch (_e) {} } } };",
+        )
+        .unwrap();
+
+    // 最小 WAV：RIFF + fmt（PCM 8000Hz 单声道 byteRate=8000）+ data 8000B
+    // → durationMs = 8000*1000/8000 = 1000（duration 1 秒整）。
+    let mut wav: Vec<u8> = Vec::new();
+    wav.extend_from_slice(b"RIFF");
+    let riff_size = (36u32 + 8000).to_le_bytes();
+    wav.extend_from_slice(&riff_size);
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    wav.extend_from_slice(&1u16.to_le_bytes()); // 单声道
+    wav.extend_from_slice(&8000u32.to_le_bytes()); // 采样率
+    wav.extend_from_slice(&8000u32.to_le_bytes()); // byteRate
+    wav.extend_from_slice(&1u16.to_le_bytes()); // block align
+    wav.extend_from_slice(&8u16.to_le_bytes()); // bits
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&8000u32.to_le_bytes());
+    wav.extend_from_slice(&vec![0u8; 8000]);
+    let wav_wire = format!(
+        "__zwfr:200\u{001f}OK\u{001f}Content-Type\u{001e}audio/wav\u{001f}__zw_bytes:{}",
+        wav.iter().map(|b| b.to_string()).collect::<Vec<_>>().join(",")
+    );
+
+    // 最小 WebM：EBML 头 + Segment（未知大小）+ Info（TimestampScale 1e6 +
+    // Duration f64 BE 1013.0）→ durationMs = 1013（floor(duration)=1）。
+    let mut webm: Vec<u8> = Vec::new();
+    webm.extend_from_slice(&[0x1a, 0x45, 0xdf, 0xa3, 0x80]); // EBML 头，content 空
+    webm.extend_from_slice(&[0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]); // Segment 未知大小
+    webm.extend_from_slice(&[0x15, 0x49, 0xa9, 0x66, 0x93]); // Info size 19（0x93＝标记位|19，1 字节 size vint）
+    webm.extend_from_slice(&[0x2a, 0xd7, 0xb1, 0x84, 0x00, 0x0f, 0x42, 0x40]); // TimestampScale=1e6
+    webm.extend_from_slice(&[0x44, 0x89, 0x88]); // Duration f64 8B
+    webm.extend_from_slice(&1013.0f64.to_be_bytes());
+    let webm_wire = format!(
+        "__zwfr:200\u{001f}OK\u{001f}Content-Type\u{001e}video/webm\u{001f}__zw_bytes:{}",
+        webm.iter().map(|b| b.to_string()).collect::<Vec<_>>().join(",")
+    );
+
+    // 三案 mock：URL 尾段分流（wav/webm/error）。②案 wire 无 ACAO 头——跨源
+    // （other origin）+ 无 CORS settings attribute 的媒体请求按 spec mode
+    // 'no-cors'（fetch spec cors check 豁免臂＝_zwMediaNoCorsChannelDepth 旗标
+    // 跳 ACAO check）；旗标缺席时该 fetch 必 reject（cors 门）→ 本案同时钉
+    // 旗标回归。
+    let wav_wire_clone = wav_wire.clone();
+    let webm_wire_clone = webm_wire.clone();
+    sandbox.register_callback(
+        "__zw_fetch",
+        Box::new(move |args: &[String]| -> String {
+            let url = args.get(2).cloned().unwrap_or_default();
+            if url.ends_with("test.wav") {
+                wav_wire_clone.clone()
+            } else if url.ends_with("test.webm") {
+                webm_wire_clone.clone()
+            } else {
+                "__zw_fetch_error:boom".to_string()
+            }
+        }),
+    );
+
+    // ① WAV 真值：duration === 1（1000ms → 秒）。settle 续段（fetch.then →
+    // arrayBuffer().then → 容器解析 → settleNet）经 fire_due_timers 后独立
+    // execute checkpoint 泵完再读。
+    sandbox
+        .execute(
+            "globalThis.__a = document.createElement('audio');\
+             globalThis.__a.src = 'https://wpt.test/media/test.wav';\
+             __zw_fire_due_timers();",
+        )
+        .unwrap();
+    sandbox.execute("void 0;").unwrap();
+    assert_eq!(
+        sandbox
+            .execute("String(globalThis.__a.duration)")
+            .unwrap()
+            .value,
+        "1",
+        "脚本道 WAV 真值链：settle durationMs=1000 → duration 1"
+    );
+
+    // ② WebM 真值（跨源无 ACAO）：floor(duration) === 1（1013ms → 1.013s）。
+    // 媒体 no-cors 通道豁免 ACAO check——无旗标时 fetch 恒 reject（cors 门）。
+    sandbox
+        .execute(
+            "globalThis.__v = document.createElement('video');\
+             globalThis.__v.src = 'https://other.origin.test/media/test.webm';\
+             __zw_fire_due_timers();",
+        )
+        .unwrap();
+    sandbox.execute("void 0;").unwrap();
+    assert_eq!(
+        sandbox
+            .execute("String(Math.floor(globalThis.__v.duration))")
+            .unwrap()
+            .value,
+        "1",
+        "脚本道 WebM 真值链（跨源无 ACAO，媒体 no-cors 豁免）：settle durationMs=1013 → floor(duration) 1"
+    );
+
+    // ③ 取回失败回落：error wire → durationMs 无真值 → headless 600。
+    sandbox
+        .execute(
+            "globalThis.__a2 = document.createElement('audio');\
+             globalThis.__a2.src = 'https://wpt.test/media/missing.wav';\
+             __zw_fire_due_timers();",
+        )
+        .unwrap();
+    sandbox.execute("void 0;").unwrap();
+    assert_eq!(
+        sandbox
+            .execute("String(globalThis.__a2.duration)")
+            .unwrap()
+            .value,
+        "600",
+        "取回失败（error wire）回落 headless 600（零回归面）"
+    );
+
+    // ④ 畸形体回落：非容器字节（文本）→ 解析 null → headless 600。
+    sandbox.register_callback(
+        "__zw_fetch",
+        Box::new(|_args: &[String]| -> String {
+            "__zwfr:200\u{001f}OK\u{001f}Content-Type\u{001e}text/plain\u{001f}not media".to_string()
+        }),
+    );
+    sandbox
+        .execute(
+            "globalThis.__a3 = document.createElement('audio');\
+             globalThis.__a3.src = 'https://wpt.test/media/garbage.wav';\
+             __zw_fire_due_timers();",
+        )
+        .unwrap();
+    sandbox.execute("void 0;").unwrap();
+    assert_eq!(
+        sandbox
+            .execute("String(globalThis.__a3.duration)")
+            .unwrap()
+            .value,
+        "600",
+        "体不可解析（非容器字节）回落 headless 600（零回归面）"
+    );
+}
+
+#[test]
 fn test_media_video_width_height_truth_m2a() {
     // media-playback M2a：videoWidth/videoHeight——settle 链写入的解码器探针尺寸
     // 真值（slice 2 的 natural_width/height 已入 _resourceStates）；未 settle 元素

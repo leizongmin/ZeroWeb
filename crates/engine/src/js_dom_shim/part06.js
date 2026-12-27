@@ -26206,6 +26206,115 @@
   function _zwMediaFetchPoster5281(absUrl) {
     try { if (typeof fetch === 'function' && absUrl) fetch(absUrl).catch(function () {}); } catch (_e5281pf) {}
   }
+  // 刀durtube（wptfyi-network 刀118）：容器时长真值解析（毫秒）——脚本道媒体
+  // settle 真值链的数据面（解析器道宿主 probe_video_media_meta 同契约：webview
+  // async_load 帧族 settle durationMs）。支持面按脚本道语料定：WAV（RIFF chunk
+  // walk——fmt.byteRate + data 字节数，odd-size chunk pad byte 跳过）与
+  // WebM/EBML（Segment 子元素 walk——Info 内 TimestampScale + Duration，
+  // Duration 为 float 4/8 字节 RFC 形；Segment 未知大小面以缓冲区尾为界，
+  // 每个 Element 的 size vint 界定推进不越界）。MP4（mvhd）脚本道语料未见
+  // FIXME 挂账（解析器道 mp4 真值由 zero-media 面承接）。判据不足/结构畸形
+  // → null（settle 回落 headless 600 面，测试零回归）。
+  //   https://www.ietf.org/rfc/rfc8794.html（EBML vint/Duration）
+  //   https://www.iana.org/assignments/media-types/audio/vnd.wave
+  function _zwMediaContainerDurationMs(bytes) {
+    if (!bytes || bytes.length < 12) return null;
+    // WAV：'RIFF'+'WAVE' 头 → 从 12 起 chunk walk（id 4B + size LE u32），
+    // 取 fmt.byteRate 与 data 字节数。
+    if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+        bytes[8] === 0x57 && bytes[9] === 0x41 && bytes[10] === 0x56 && bytes[11] === 0x45) {
+      var _wvByteRate = 0, _wvData = -1, _wvPos = 12;
+      while (_wvPos + 8 <= bytes.length) {
+        var _wvId = String.fromCharCode(bytes[_wvPos], bytes[_wvPos + 1], bytes[_wvPos + 2], bytes[_wvPos + 3]);
+        var _wvSz = bytes[_wvPos + 4] + bytes[_wvPos + 5] * 0x100 + bytes[_wvPos + 6] * 0x10000 + bytes[_wvPos + 7] * 0x1000000;
+        var _wvBody = _wvPos + 8;
+        if (_wvId === 'fmt ' && _wvSz >= 16) {
+          _wvByteRate = bytes[_wvBody + 8] + bytes[_wvBody + 9] * 0x100 + bytes[_wvBody + 10] * 0x10000 + bytes[_wvBody + 11] * 0x1000000;
+        } else if (_wvId === 'data') {
+          _wvData = _wvSz;
+          break;
+        }
+        if (_wvSz < 0) break;
+        _wvPos = _wvBody + _wvSz + (_wvSz & 1);
+      }
+      return (_wvByteRate > 0 && _wvData >= 0) ? Math.round(_wvData * 1000 / _wvByteRate) : null;
+    }
+    // WebM：EBML walk——vint 按首字节前导零计长（RFC 8794 §4）；id vint 保留
+    // 全部位值，size vint 剥 marker 位。顶层 EBML 头跳过，Segment 子元素序推进，
+    // Info（0x1549A966）内取 TimestampScale（0x2AD7B1，缺省 1e6）与 Duration
+    //（0x4489，float BE 4/8 字节——uint 形兼读）；未知大小子元素（Cluster
+    // 常见 0x01FFFFFFFFFFFFFF）视作兄弟序列终点。
+    if (bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3) {
+      var _ebVint = function (_p, _keepId) {
+        if (_p >= bytes.length) return null;
+        var _c = bytes[_p], _n = 1, _m = 0x80;
+        while (_n <= 8 && !(_c & _m)) { _m >>= 1; _n += 1; }
+        if (_n > 8 || _p + _n > bytes.length) return null;
+        var _v = _keepId ? 0 : (_c & (_m - 1));
+        if (_keepId) _v = _c;
+        for (var _i = 1; _i < _n; _i++) _v = _v * 256 + bytes[_p + _i];
+        return { value: _v, len: _n };
+      };
+      var _ebScale = 1000000, _ebDur = null;
+      var _ebSeg = 0x18538067, _ebInfo = 0x1549a966, _ebScaleId = 0x2ad7b1, _ebDurId = 0x4489;
+      var _ebPos = 0, _ebGuard = 0;
+      while (_ebPos + 2 <= bytes.length && _ebGuard++ < 64) {
+        var _id = _ebVint(_ebPos, true);
+        if (!_id) return null;
+        var _sz = _ebVint(_ebPos + _id.len, false);
+        if (!_sz) return null;
+        var _ebBody = _ebPos + _id.len + _sz.len;
+        var _ebUnknown = _sz.len === 8 && bytes[_ebPos + _id.len] === 0x01 &&
+          bytes[_ebPos + _id.len + 1] === 0xff;
+        var _ebEnd = _ebUnknown ? bytes.length : _ebBody + _sz.value;
+        if (_ebEnd > bytes.length) return null;
+        if (_id.value === _ebSeg) {
+          // Segment：子元素序 walk 至 Info（未知大小段以缓冲区尾为界）。
+          var _sp = _ebBody, _sg = 0;
+          while (_sp + 2 <= _ebEnd && _sg++ < 32) {
+            var _sid = _ebVint(_sp, true);
+            if (!_sid) break;
+            var _ssz = _ebVint(_sp + _sid.len, false);
+            if (!_ssz) break;
+            var _sBody = _sp + _sid.len + _ssz.len;
+            var _sUnknown = _ssz.len === 8 && bytes[_sp + _sid.len] === 0x01 && bytes[_sp + _sid.len + 1] === 0xff;
+            var _sEnd = _sUnknown ? _ebEnd : _sBody + _ssz.value;
+            if (_sEnd > _ebEnd) break;
+            if (_sid.value === _ebInfo) {
+              var _ip = _sBody, _ig = 0;
+              while (_ip + 2 <= _sEnd && _ig++ < 32) {
+                var _iid = _ebVint(_ip, true);
+                if (!_iid) break;
+                var _isz = _ebVint(_ip + _iid.len, false);
+                if (!_isz) break;
+                var _iBody = _ip + _iid.len + _isz.len;
+                if (_iBody + _isz.value > _sEnd) break;
+                if (_iid.value === _ebScaleId && _isz.value >= 1 && _isz.value <= 8) {
+                  var _sv = 0;
+                  for (var _bi = 0; _bi < _isz.value; _bi++) _sv = _sv * 256 + bytes[_iBody + _bi];
+                  if (_sv > 0) _ebScale = _sv;
+                } else if (_iid.value === _ebDurId && (_isz.value === 4 || _isz.value === 8)) {
+                  try {
+                    var _dv = new DataView(bytes.buffer, bytes.byteOffset + _iBody, _isz.value);
+                    _ebDur = _isz.value === 8 ? _dv.getFloat64(0, false) : _dv.getFloat32(0, false);
+                  } catch (_eDv) { break; }
+                }
+                _ip = _iBody + _isz.value;
+              }
+            }
+            _sp = _sEnd;
+          }
+          break;
+        }
+        _ebPos = _ebEnd;
+      }
+      if (_ebDur != null && isFinite(_ebDur) && _ebDur > 0) {
+        return Math.round(_ebDur * _ebScale / 1000000);
+      }
+      return null;
+    }
+    return null;
+  }
   // s281：poster 延迟取链——lazy video 的 poster 在显式滚动意图（scrollIntoView
   // 旗标）达成前不 fetch（poster-when-visible 断言面：不可见时不产 resource
   // 条目、滚入后产出——条目经页 fetch 通道挂 __zwEmitResourceTiming，404 响应
@@ -26587,22 +26696,47 @@
         return;
       }
       // 刀mixed-2（wptfyi-network DC-2）：headless 媒体装载＝模拟态机（本 settle
-      // 点只登记选中 URL，不发真实请求）——mixed gen 语料经 check-scheme/purge
-      // 端点观察到达。补 fire-and-forget 取回：页 https/wss 时 audio/video 同属
-      // optionally-blockable autoupgrade 面——取回入媒体车道窗
-      //（_zwMediaMixedGateDepth），part01 混合门升级臂把 http 初始请求改写
-      // https（端口保留）、重定向跳同臂升级；https 原样。响应弃用、事件序列
-      // 不变（https 到达 purge 臂记 allowed、check-scheme 臂记 upgraded）。
+      // 点只登记选中 URL）——mixed gen 语料经 check-scheme/purge 端点观察到达。
+      // 页 https/wss 时 audio/video 同属 optionally-blockable autoupgrade 面——
+      // 取回入媒体车道窗（_zwMediaMixedGateDepth），part01 混合门升级臂把 http
+      // 初始请求改写 https（端口保留）、重定向跳同臂升级；https 原样。
       // about:/data: 候选不入（非网络取回面）。
+      // 刀durtube（wptfyi-network 刀118）：取回自弃改真值链——网络候选 settle
+      // 延后到响应到达，容器时长真值（_zwMediaContainerDurationMs，WAV/WebM）
+      // 经 settle durationMs 喂语义层（解析器道 probe_video_media_meta 同契约
+      // ——audio-upgrade/video-upgrade/mixed-content-cors duration=1 面此前
+      // settle 即刻落 headless 600 回落恒假）。取回入媒体 no-cors 通道窗
+      //（_zwMediaNoCorsChannelDepth——跨源无 ACAO 体可达，见 part01 声明注记）。
+      // 取回失败/体不可读 → settle 回落原 headless 形（durationMs 无真值，
+      // 600 面零回归）；事件序列相对序不变，绝对时点延后一个网络往返；load()
+      // 重调度作废面按 _ldMyEpoch 门（data: 两段 settle 同构）。
       //   https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
+      var _mzSettleNet = function (_mzDurMs) {
+        if ((ms.loadEpoch || 0) !== _ldMyEpoch) return; // load() 已重调度 → 作废
+        _zwSettleResourceKey(key, sel, handle, tag, absUrl, 'loaded', 0, 0, undefined, _mzDurMs == null ? undefined : _mzDurMs);
+      };
+      var _mzNet = false;
       if (String(absUrl).indexOf('http://') === 0 || String(absUrl).indexOf('https://') === 0) {
         var _mzPageMc = String(_zwCurrentHref() || '');
         if (_mzPageMc.indexOf('https://') === 0 || _mzPageMc.indexOf('wss://') === 0) {
+          _mzNet = true;
           _zwMediaMixedGateDepth++;
-          try { fetch(String(absUrl)).catch(function (_mzMcE) {}); } catch (_mzMcE2) {} finally { _zwMediaMixedGateDepth--; }
+          _zwMediaNoCorsChannelDepth++;
+          try {
+            fetch(String(absUrl)).then(function (_mzResp) {
+              if ((ms.loadEpoch || 0) !== _ldMyEpoch) return;
+              try {
+                _mzResp.arrayBuffer().then(function (_mzBuf) {
+                  var _mzDurMs = null;
+                  try { _mzDurMs = _zwMediaContainerDurationMs(new Uint8Array(_mzBuf)); } catch (_mzParE) {}
+                  _mzSettleNet(_mzDurMs);
+                }).catch(function () { _mzSettleNet(null); });
+              } catch (_mzArrE) { _mzSettleNet(null); }
+            }).catch(function () { _mzSettleNet(null); });
+          } catch (_mzMcE2) { _mzSettleNet(null); } finally { _zwMediaMixedGateDepth--; _zwMediaNoCorsChannelDepth--; }
         }
       }
-      _zwSettleResourceKey(key, sel, handle, tag, absUrl, 'loaded', 0, 0);
+      if (!_mzNet) _zwSettleResourceKey(key, sel, handle, tag, absUrl, 'loaded', 0, 0);
       // M3 扩批 XL（2026-09-04）：data: 媒体候选两段 settle——spec 资源获取面 data: URL
       // fetch 恒成功（currentSrc 已置——location currentSrc 断言面零回归），但载荷非可播
       // 媒体容器 → 解码失败「failed with media resource」：error 事件 + code 4 +

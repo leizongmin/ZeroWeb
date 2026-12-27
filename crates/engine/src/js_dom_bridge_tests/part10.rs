@@ -2546,9 +2546,12 @@ fn test_fetch_no_cors_request_from_url_object_is_opaque() {
         got.get(2).is_some_and(|headers| !headers.contains("foo\u{001e}bar")),
         "fetch(Request(URL, no-cors)) drops non-CORS-safelisted headers (net-api M2-S2 guard request-no-cors)"
     );
+    // response.url：opaque filtered response 为空串（fetch spec filtered response
+    // opaque——mode-no-cors.sub「Opaque filter: url is ""」面；b20fcc270 settleFetch
+    // 直连形 hopUrl 重设加 opaque 守卫后的 spec 语义——request.url 首字段仍保真）。
     assert_eq!(
         sandbox.execute("globalThis.__opaqueMeta").unwrap().value,
-        "https://remote.example/resource.txt|no-cors|opaque|https://remote.example/resource.txt"
+        "https://remote.example/resource.txt|no-cors|opaque|"
     );
 }
 
@@ -2612,9 +2615,11 @@ fn test_fetch_filtered_response_type_matrix() {
         sandbox.execute(&format!("globalThis.__filteredTypesPump = {i};")).unwrap();
     }
 
+    // opaque 行 url 空串（fetch spec filtered response opaque；b20fcc270 spec
+    // 语义——opaqueredirect 行保留原 URL 不清，同模式）。
     assert_eq!(
         sandbox.execute("globalThis.__filteredTypes").unwrap().value,
-        "basic/200/true/text/plain/https://example.com/same.txt|cors/200/true/text/plain/https://remote.example/cors.txt|opaque/0/false///https://remote.example/opaque.txt|opaqueredirect/0/false///https://remote.example/redirect.txt"
+        "basic/200/true/text/plain/https://example.com/same.txt|cors/200/true/text/plain/https://remote.example/cors.txt|opaque/0/false///|opaqueredirect/0/false///https://remote.example/redirect.txt"
     );
 }
 

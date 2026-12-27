@@ -12311,6 +12311,19 @@
   // fetch() 调用窗置位/清位）——audio/video 同属 optionally-blockable
   // autoupgrade 面（初始臂升级 http→https ＋重定向跳升级，同 img 车道）。
   var _zwMediaMixedGateDepth = 0;
+  // 刀durtube（wptfyi-network 刀118）：媒体真值取回通道计数（part06 媒体装载
+  // settle 点 fetch() 调用窗置位/清位，_zwFetchMainImpl 同步段快照）——media
+  // 元素请求 spec mode 'no-cors'（无 CORS settings attribute 的 audio/video；
+  // HTML 资源获取面），跨源无 ACAO 照常取回，体字节仅供 shim 容器时长解析
+  //（audio-upgrade/video-upgrade duration=1 真值链），响应对象不外泄 JS
+  //（s247 img 通道同隐私形）。豁免 = 跳过 cors check（响应保持 basic）；
+  // CORP/ORB 门不入（媒体加载面 ORB 恒放行——no-cors 门按 img 快照入门，
+  // 本通道不置位即天然豁免）。FIXME(compat)：Sec-Fetch-Dest/Mode 媒体派生面
+  //（dest audio/video、mode no-cors）未建——fetch/metadata gen
+  // element-audio/video 页当前 net_api_case_skipped，车道回收时随 SF 臂补。
+  //   https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
+  //   https://fetch.spec.whatwg.org/#cors-check
+  var _zwMediaNoCorsChannelDepth = 0;
   // 刀uir（wptfyi-network DC-2）：页面 upgrade-insecure-requests 政策位读——
   // 复用 part14 meta CSP 扫描（__zwTtCspState 状态 upgradeInsecure 位，本闭包
   // 声明跨 part01–06 互见，part03 同步 XHR 门/part06 WebSocket 构造同消费）。
@@ -12337,7 +12350,7 @@
   // 零变化）。Sec-Fetch-Mode 按本旗标派生。
   //   https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
   var _zwClassicScriptCorsDepth = 0;
-  function _zwFetchApplyFilteredResponse(response, requestUrl, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, opaqueOrigin, _zwScriptChannel, requestClientHref) {
+  function _zwFetchApplyFilteredResponse(response, requestUrl, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, opaqueOrigin, _zwScriptChannel, requestClientHref, _zwMediaChannel) {
     // https://fetch.spec.whatwg.org/#concept-filtered-response-basic
     // https://fetch.spec.whatwg.org/#concept-filtered-response-cors
     // https://fetch.spec.whatwg.org/#concept-filtered-response-opaque
@@ -12346,7 +12359,7 @@
     var requestHref = requestClientHref || _zwFetchClientHref();
     var requestOrigin = _zwUrlOrigin(requestHref);
     var responseOrigin = _zwUrlOrigin(responseUrl || requestUrl);
-    if (!_zwSsChannel && !_zwImgChannel && !_zwScriptChannel && mode === 'cors' && responseOrigin !== requestOrigin && _zwHasRealPageOrigin(requestHref) && response && response.headers && typeof response.headers.get === 'function') {
+    if (!_zwSsChannel && !_zwImgChannel && !_zwScriptChannel && !_zwMediaChannel && mode === 'cors' && responseOrigin !== requestOrigin && _zwHasRealPageOrigin(requestHref) && response && response.headers && typeof response.headers.get === 'function') {
       // https://fetch.spec.whatwg.org/#cors-check——按 spec 步序：`*` 先行通配
       // （步骤 3，credentials 非 include；include 下 `*` 不可用——access-control-
       // and-redirects with-credentials 面）；步骤 4 以 byte-serializing a request
@@ -13453,6 +13466,9 @@
       var _zwImgMixedLane = _zwImgChannel || _zwImgMixedGateDepth > 0;
       var _zwPicMixedLane = _zwPicMixedGateDepth > 0;
       var _zwMediaMixedLane = _zwMediaMixedGateDepth > 0;
+      // 刀durtube：媒体真值取回通道快照（part06 媒体 settle 点 fetch() 同步段
+      // 读定——no-cors 语义豁免，声明注记同域）。
+      var _zwMediaChannel = _zwMediaNoCorsChannelDepth > 0;
       // k270：classic script 内部取回通道快照（s153/s247 同型——part03 _zwArm96
       // fetch(url) 同步段置位，no-cors script 取回语义豁免，见上方旗标声明注记）。
       var _zwScriptChannel = _zwClassicScriptChannelDepth > 0;
@@ -14100,7 +14116,7 @@
           // net-api-compat-v3 M2：链上跨源跳已置 opaque origin → cors check 按请求
           // opaque 序列化（`null`）比对（见 #cors-check 步骤 4——authentication-
           // redirection 跨源腿面）。
-          response = _zwFetchApplyFilteredResponse(response, hopUrl || url, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, _zwHopOriginOpaque, _zwScriptChannel, _zwClientHref);
+          response = _zwFetchApplyFilteredResponse(response, hopUrl || url, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, _zwHopOriginOpaque, _zwScriptChannel, _zwClientHref, _zwMediaChannel);
           // net-api：opaque filtered response url ""（fetch spec filtered response
           // opaque——mode-no-cors.sub「Opaque filter: url is ""」面）。settleFetch
           // 直连形把请求 URL 传作 hopUrl 实参，包裹后重设会盖掉清空——opaqueredirect
@@ -14169,7 +14185,7 @@
           if (typeof globalThis.__zwServiceWorkerFetchSettled === 'function') {
             try { globalThis.__zwServiceWorkerFetchSettled(); } catch (_eSwFetchSettled) {}
           }
-          response = _zwFetchApplyFilteredResponse(response, hopUrl, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, _zwScriptChannel, undefined, _zwClientHref);
+          response = _zwFetchApplyFilteredResponse(response, hopUrl, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, _zwScriptChannel, undefined, _zwClientHref, _zwMediaChannel);
           response._zwUrl = hopUrl;
           return response;
         };
@@ -14406,7 +14422,7 @@
             // 每跳 CORS 门控（跨源重定向响应本身须过 cors check——fetch spec）。
             // 请求 origin 在先序跳已 opaque → 按 `null` 比对（#cors-check 步骤 4）。
             try {
-              _zwFetchApplyFilteredResponse(response, hopUrl, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, _zwHopOriginOpaque, _zwScriptChannel, _zwClientHref);
+              _zwFetchApplyFilteredResponse(response, hopUrl, mode, redirect, credentials, _zwSsChannel, _zwImgChannel, _zwHopOriginOpaque, _zwScriptChannel, _zwClientHref, _zwMediaChannel);
             } catch (eHop) {
               settled = true;
               delete globalThis.__zw_pending[id];
