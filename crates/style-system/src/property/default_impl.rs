@@ -389,6 +389,7 @@ impl Default for ComputedStyle {
             // 其他
             box_decoration_break: BoxDecorationBreakValue::Slice,
             image_rendering: ImageRenderingValue::Auto,
+            scroll_behavior: ScrollBehaviorValue::Auto,
             isolation: IsolationValue::Auto,
             overlay: OverlayValue::None,
 

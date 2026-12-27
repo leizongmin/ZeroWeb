@@ -199,6 +199,8 @@ pub(super) fn extended_visual_or_layout_property_supported(property: &str, value
         "perspective" => perspective_supported(value),
         "transform-style" => matches!(value.trim().to_ascii_lowercase().as_str(), "flat" | "preserve-3d"),
         "backface-visibility" => matches!(value.trim().to_ascii_lowercase().as_str(), "visible" | "hidden"),
+        // https://drafts.csswg.org/cssom-view/#scroll-behavior
+        "scroll-behavior" => matches!(value.trim().to_ascii_lowercase().as_str(), "auto" | "smooth"),
         // https://drafts.csswg.org/css-overscroll-1/#overscroll-behavior-properties
         "overscroll-behavior" => shorthand_supported(property, value),
         "overscroll-behavior-x" | "overscroll-behavior-y" => values::parse_overscroll_behavior(value).is_some(),

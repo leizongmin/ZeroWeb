@@ -27178,6 +27178,111 @@
     if (store.top < 0) store.top = 0;
     _winScrollGen++; // M2-S4D：滚动代次推进
   }
+  // CSSOM View §scroll-behavior：显式 behavior > 计算值 scroll-behavior（auto→instant）。
+  // 平滑滚动按 rAF 帧插值（JS-side 状态追踪；每帧派 scroll，末帧派 scrollend），
+  // 新滚动/instant 滚动会取消旧动画（abort 用例）。
+  // https://drafts.csswg.org/cssom-view-1/#scroll-behavior
+  function _zwScrollComputedBehavior(sel, handle) {
+    var _b = '';
+    try {
+      if (sel && typeof __zw_get_computed_style === 'function') {
+        _b = String(__zw_get_computed_style(String(sel), 'scroll-behavior') || '');
+      }
+      if (!_b && handle && typeof __zw_get_computed_style_by_handle === 'function') {
+        _b = String(__zw_get_computed_style_by_handle(String(handle), 'scroll-behavior') || '');
+      }
+    } catch (_eScBeh) {}
+    return String(_b).trim().toLowerCase() === 'smooth' ? 'smooth' : 'instant';
+  }
+  function _zwScrollWindowComputedBehavior() {
+    var _wb = '';
+    try {
+      if (typeof __zw_get_computed_style === 'function') {
+        _wb = String(__zw_get_computed_style('html', 'scroll-behavior') || '');
+        if (!_wb) _wb = String(__zw_get_computed_style('body', 'scroll-behavior') || '');
+      }
+    } catch (_eSwBeh) {}
+    return String(_wb).trim().toLowerCase() === 'smooth' ? 'smooth' : 'instant';
+  }
+  function _zwParseScrollArgs(arg1, arg2, isBy, baseLeft, baseTop) {
+    var _nx, _ny, _behavior;
+    if (arg1 && typeof arg1 === 'object') {
+      _nx = Number(arg1.left) || 0;
+      _ny = Number(arg1.top) || 0;
+      if (arg1.behavior != null) _behavior = arg1.behavior;
+    } else {
+      _nx = Number(arg1) || 0;
+      _ny = Number(arg2) || 0;
+    }
+    if (isBy) { _nx = baseLeft + _nx; _ny = baseTop + _ny; }
+    if (_nx < 0) _nx = 0;
+    if (_ny < 0) _ny = 0;
+    return { left: _nx, top: _ny, behavior: _behavior };
+  }
+  function _zwStopScrollAnim(store) {
+    if (!store || !store._zwScrollAnim) return;
+    var _old = store._zwScrollAnim;
+    store._zwScrollAnim = null;
+    try {
+      if (_old.raf && typeof globalThis.cancelAnimationFrame === 'function') {
+        globalThis.cancelAnimationFrame(_old.raf);
+      }
+    } catch (_eScStop) {}
+  }
+  function _zwStartSmoothScroll(key, sel, handle, store, toLeft, toTop) {
+    _zwStopScrollAnim(store);
+    var _fromL = Number(store.left) || 0;
+    var _fromT = Number(store.top) || 0;
+    if (_fromL === toLeft && _fromT === toTop) {
+      _zwFireScroll(key, sel, handle);
+      return;
+    }
+    if (typeof globalThis.requestAnimationFrame !== 'function') {
+      store.left = toLeft; store.top = toTop;
+      _winScrollGen++;
+      _zwFireScroll(key, sel, handle);
+      return;
+    }
+    var _anim = { fromL: _fromL, fromT: _fromT, toL: toLeft, toT: toTop, frame: 0, frames: 8, raf: 0 };
+    store._zwScrollAnim = _anim;
+    _winScrollGen++;
+    var _step = function () {
+      if (store._zwScrollAnim !== _anim) return;
+      _anim.frame++;
+      var _t = _anim.frame / _anim.frames;
+      if (_t > 1) _t = 1;
+      var _e = _t * _t * (3 - 2 * _t);
+      store.left = _anim.fromL + (_anim.toL - _anim.fromL) * _e;
+      store.top = _anim.fromT + (_anim.toT - _anim.fromT) * _e;
+      if (_anim.frame >= _anim.frames) {
+        store.left = _anim.toL;
+        store.top = _anim.toT;
+        store._zwScrollAnim = null;
+        _winScrollGen++;
+        _zwFireScroll(key, sel, handle);
+      } else {
+        _zwFireScroll(key, sel, handle, true);
+        _anim.raf = globalThis.requestAnimationFrame(_step);
+      }
+    };
+    _anim.raf = globalThis.requestAnimationFrame(_step);
+  }
+  function _zwScrollToTarget(key, sel, handle, store, toLeft, toTop, behaviorOverride) {
+    var _b = (behaviorOverride == null) ? '' : String(behaviorOverride).trim().toLowerCase();
+    if (_b !== 'smooth' && _b !== 'instant') {
+      // auto / 缺省 → 元素（window 为根元素）计算值 scroll-behavior
+      _b = (sel || handle) ? _zwScrollComputedBehavior(sel, handle) : _zwScrollWindowComputedBehavior();
+    }
+    if (_b === 'smooth') {
+      _zwStartSmoothScroll(key, sel, handle, store, toLeft, toTop);
+    } else {
+      _zwStopScrollAnim(store);
+      store.left = toLeft;
+      store.top = toTop;
+      _winScrollGen++;
+      _zwFireScroll(key, sel, handle);
+    }
+  }
   // R3051：scroll 事件派发（R3047 follow-up）。scrollTo/scrollBy/scrollTop= 后派发 'scroll' 事件，使
   // scroll-listener（infinite scroll / lazy load / sticky nav / parallax）在程序化滚动后触发。real browser 异步
   // 派发 + 同帧 coalesce。element 经 _dispatchWithBubble（保持同步派发——语料 element
@@ -27210,11 +27315,12 @@
       }
     } catch (_eK295sf2) {}
   }
-  function _zwFireScroll(key, sel, handle) {
+  function _zwFireScroll(key, sel, handle, _noScrollEnd) {
     _zwSyncScrollOffsets();
     try {
       if (sel || handle) {
         _dispatchWithBubble(key, sel, handle, _makeEvent('scroll'));
+        if (_noScrollEnd) return;
         // CSSOM View §2.1/§2.2：程序化滚动结束后异步派发 scrollend（listener 常在
         // scrollTo 调用后才注册，故走 task 位而非同步派发）。
         // https://drafts.csswg.org/cssom-view-1/#scrolling-events
@@ -27253,9 +27359,15 @@
   Object.defineProperty(globalThis, 'pageYOffset', { configurable: true, get: function () { return _winScroll.top; }, set: function (v) { Object.defineProperty(this, 'pageYOffset', { value: v, writable: true, enumerable: true, configurable: true }); } });
   Object.defineProperty(globalThis, 'screenLeft', { configurable: true, get: function () { return 0; }, set: function (v) { Object.defineProperty(this, 'screenLeft', { value: v, writable: true, enumerable: true, configurable: true }); } });
   Object.defineProperty(globalThis, 'screenTop', { configurable: true, get: function () { return 0; }, set: function (v) { Object.defineProperty(this, 'screenTop', { value: v, writable: true, enumerable: true, configurable: true }); } });
-  globalThis.scrollTo = function (a, b) { _zwApplyScroll(_winScroll, a, b, false); _zwFireScroll(null, null, null); };
+  globalThis.scrollTo = function (a, b) {
+    var _p = _zwParseScrollArgs(a, b, false, _winScroll.left, _winScroll.top);
+    _zwScrollToTarget(null, null, null, _winScroll, _p.left, _p.top, _p.behavior);
+  };
   globalThis.scroll = globalThis.scrollTo;
-  globalThis.scrollBy = function (a, b) { _zwApplyScroll(_winScroll, a, b, true); _zwFireScroll(null, null, null); };
+  globalThis.scrollBy = function (a, b) {
+    var _p = _zwParseScrollArgs(a, b, true, _winScroll.left, _winScroll.top);
+    _zwScrollToTarget(null, null, null, _winScroll, _p.left, _p.top, _p.behavior);
+  };
   globalThis.scrollIntoView = function () {};
   // R3253：宿主「用户滚动」（renderer 收到 browser IPC ScrollEventParams）注入钩子——更新 `_winScroll`
   //（使 window.scrollY/scrollX 跟踪用户滚动）+ 派 'scroll' 事件（_zwFireScroll）。区别于 `scrollBy`：

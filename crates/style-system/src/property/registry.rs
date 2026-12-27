@@ -423,6 +423,8 @@ impl PropertyRegistry {
             "overscroll-behavior-x" | "overscroll-behavior-y" => {
                 Some(OverscrollBehavior(OverscrollBehaviorValue::Auto))
             }
+            // CSSOM View §scroll-behavior：initial auto（不是继承属性）。
+            "scroll-behavior" => Some(OptionalString(Some("auto".to_string()))),
             "touch-action" => Some(TouchAction(TouchActionValue::Auto)),
             "user-select" => Some(UserSelect(UserSelectValue::Auto)),
             "will-change" => Some(WillChange(Vec::new())),
@@ -1136,6 +1138,7 @@ impl PropertyRegistry {
             "column-rule",
             "overscroll-behavior-x",
             "overscroll-behavior-y",
+            "scroll-behavior",
             "touch-action",
             "user-select",
             "will-change",

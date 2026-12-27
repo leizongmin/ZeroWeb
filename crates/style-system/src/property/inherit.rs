@@ -50,6 +50,11 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
             child.font_palette = parent.font_palette.clone();
             true
         }
+        // CSSOM View §scroll-behavior：非继承属性；显式 inherit/unset 按父计算值拷贝。
+        "scroll-behavior" => {
+            child.scroll_behavior = parent.scroll_behavior;
+            true
+        }
         // css-scroll-animations-1：显式 `inherit` 关键字通道（这些属性本身
         // 不隐式继承；inherit/unset 级联关键字按父计算值拷贝）。
         // <https://drafts.csswg.org/css-scroll-animations-1/#animation-timeline>
@@ -2242,6 +2247,10 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
         }
         "isolation" => {
             style.isolation = default_style.isolation;
+            true
+        }
+        "scroll-behavior" => {
+            style.scroll_behavior = default_style.scroll_behavior;
             true
         }
         "overlay" => {

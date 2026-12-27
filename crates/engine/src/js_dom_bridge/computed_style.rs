@@ -1529,6 +1529,10 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         "align-self" => alignment_str(&style.align_self),
         "writing-mode" => writing_mode_str(&style.writing_mode),
         "object-fit" => object_fit_str(&style.object_fit),
+        "scroll-behavior" => match style.scroll_behavior {
+            zero_style_system::ScrollBehaviorValue::Auto => "auto".to_string(),
+            zero_style_system::ScrollBehaviorValue::Smooth => "smooth".to_string(),
+        },
         "isolation" => isolation_str(&style.isolation),
         // overlay（CSS Position 4）：computed 值关键字 none/auto（top layer 成员标记，
         // dialog:modal UA 注入见 style-system lib.rs s377 块）。

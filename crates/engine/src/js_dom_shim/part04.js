@@ -9186,10 +9186,13 @@
         // 不反射内容属性——dialog 无 returnValue 内容属性，仅 IDL），故存 _expando。setter 任意值 → 串。
         // https://html.spec.whatwg.org/multipage/interactive-elements.html#dom-dialog-returnvalue
         if (prop === 'returnValue' && _zwTagFast(sel, handle) === 'DIALOG') return _expando[key + '::returnValue'] || '';
-        if (prop === 'scrollTo' || prop === 'scrollBy') {
+        if (prop === 'scrollTo' || prop === 'scrollBy' || prop === 'scroll') {
           var _ss = _scrollOffsets[key] || (_scrollOffsets[key] = { top: 0, left: 0 });
           var _byM = prop === 'scrollBy';
-          return function (a, b) { _zwApplyScroll(_ss, a, b, _byM); _zwFireScroll(key, sel, handle); };
+          return function (a, b) {
+            var _p = _zwParseScrollArgs(a, b, _byM, Number(_ss.left) || 0, Number(_ss.top) || 0);
+            _zwScrollToTarget(key, sel, handle, _ss, _p.left, _p.top, _p.behavior);
+          };
         }
         if (prop === 'scrollIntoView') {
           // R3060：scrollIntoView 真实化（闭合 R3047 no-op）。headless 无真视口滚动，但程序化 round-trip
@@ -9240,6 +9243,10 @@
             var block = 'start';
             if (arg === false) block = 'end';
             else if (arg && typeof arg === 'object' && arg.block) block = String(arg.block).toLowerCase();
+            var _sivBehavior;
+            if (arg && typeof arg === 'object' && arg.behavior != null) _sivBehavior = arg.behavior;
+            var _sivInline = '';
+            if (arg && typeof arg === 'object' && arg.inline) _sivInline = String(arg.inline).toLowerCase();
             var newTop = top;
             if (vh > 0) {
               if (block === 'end') newTop = top + h - vh;
@@ -9266,14 +9273,32 @@
                     if (block === 'end') _sivTop = (_sivER.bottom - _sivSR.bottom);
                     else if (block === 'center') _sivTop = (_sivER.top - _sivSR.top) - _sivVH / 2 + (_sivER.height || 0) / 2;
                     if (_sivTop < 0) _sivTop = 0;
-                    _sivP.scrollTop = _sivTop;
+                    // horizontal inline 对齐（scrollIntoView {inline: 'start'|'end'|'center'|'nearest'}）：
+                    // shim gBCR 为未叠加滚动量的布局坐标，直接换算目标 scrollLeft。
+                    var _sivLeft = Number(_sivP.scrollLeft) || 0;
+                    if (_sivInline) {
+                      var _sivVW = Number(_sivP.clientWidth) || Number(_sivSR.width) || 0;
+                      if (_sivInline === 'start') _sivLeft = _sivER.left - _sivSR.left;
+                      else if (_sivInline === 'end') _sivLeft = _sivER.right - _sivSR.right;
+                      else if (_sivInline === 'center') _sivLeft = (_sivER.left - _sivSR.left) - _sivVW / 2 + (_sivER.width || 0) / 2;
+                      else if (_sivInline === 'nearest') {
+                        var _sivEL = _sivER.left - _sivSR.left + (Number(_sivP.scrollLeft) || 0);
+                        var _sivER2 = _sivEL + (_sivER.width || 0);
+                        var _sivCurL = Number(_sivP.scrollLeft) || 0;
+                        if (_sivEL < _sivCurL) _sivLeft = _sivEL;
+                        else if (_sivER2 > _sivCurL + _sivVW) _sivLeft = _sivER2 - _sivVW;
+                        else _sivLeft = _sivCurL;
+                      }
+                      if (_sivLeft < 0) _sivLeft = 0;
+                    }
+                    _sivP.scrollTo({ left: _sivLeft, top: _sivTop, behavior: _sivBehavior });
                     _sivScrolled = true;
                   }
                 }
                 _sivP = _sivP.parentNode || _sivP.parentElement;
               }
             } catch (_eSivScr) {}
-            if (!_sivScrolled) globalThis.scrollTo(0, newTop); // behavior: instant（smooth 无动画，headless documented）
+            if (!_sivScrolled) globalThis.scrollTo({ left: 0, top: newTop, behavior: _sivBehavior });
             // s273：滚动唤起面——落位后重验未启动 lazy img（近似 IntersectionObserver
             // 回调：滚动位移后距离门（含 s273 scrollX/Y 折算）放行滚入视口的图）。
             // （s281 video sweep 不在此——script 创建 video 无 rect 快照会在此早退，

@@ -1318,6 +1318,16 @@ pub enum ImageRenderingValue {
     CrispEdges,
 }
 
+/// CSS scroll-behavior 属性值（CSSOM View §scroll-behavior）。
+/// <https://drafts.csswg.org/cssom-view-1/#scroll-behavior>
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ScrollBehaviorValue {
+    /// auto（初始值；实际行为 instant）。
+    Auto,
+    /// smooth。
+    Smooth,
+}
+
 /// CSS isolation 属性值。
 #[derive(Debug, Clone, PartialEq, Hash)]
 pub enum IsolationValue {

@@ -965,8 +965,11 @@
           // 容器轴约定在 paint 侧归一（painter normalized_scroll_offset——shim 无布局信息）。
           if (isNaN(_sv)) _sv = 0;
           var _sss = _scrollOffsets[key] || (_scrollOffsets[key] = { top: 0, left: 0 });
-          if (p === 'scrollTop') _sss.top = _sv; else _sss.left = _sv;
-          _zwFireScroll(key, sel, handle);
+          // CSSOM View §scrollTop/scrollLeft 设置：auto 解析元素计算值 scroll-behavior
+          // （smooth 时异步插值，instant 立即；守恒另一轴并取消旧动画）。
+          var _sstL = (p === 'scrollLeft') ? _sv : (Number(_sss.left) || 0);
+          var _sstT = (p === 'scrollTop') ? _sv : (Number(_sss.top) || 0);
+          _zwScrollToTarget(key, sel, handle, _sss, _sstL, _sstT, undefined);
           try { if (typeof globalThis.__zwScrollAnimTick === 'function') globalThis.__zwScrollAnimTick(); } catch (_eScTk2) {}
         } else if ((_zwTagFast(sel, handle) === 'A' || _zwTagFast(sel, handle) === 'AREA') &&
                    (p === 'protocol' || p === 'hostname' || p === 'host' || p === 'port' ||

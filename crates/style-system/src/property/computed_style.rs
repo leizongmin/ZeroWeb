@@ -723,6 +723,8 @@ pub struct ComputedStyle {
     pub box_decoration_break: BoxDecorationBreakValue,
     /// image-rendering 属性。
     pub image_rendering: ImageRenderingValue,
+    /// scroll-behavior 属性（CSSOM View §scroll-behavior）。
+    pub scroll_behavior: ScrollBehaviorValue,
     /// isolation 属性。
     pub isolation: IsolationValue,
     /// overlay 属性（CSS Position 4，top layer 成员标记）。
@@ -1415,6 +1417,7 @@ impl std::hash::Hash for ComputedStyle {
         self.page_break_inside.hash(state);
         self.box_decoration_break.hash(state);
         self.image_rendering.hash(state);
+        self.scroll_behavior.hash(state);
         self.isolation.hash(state);
         self.overlay.hash(state);
         self.break_inside.hash(state);

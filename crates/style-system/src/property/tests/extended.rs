@@ -2292,3 +2292,28 @@ fn test_inherit_keyword_offset_cluster() {
         ))
     );
 }
+
+#[test]
+/// scroll-behavior：初始 auto、auto/smooth 解析、无效拒绝、initial 复位与显式 inherit。
+/// <https://drafts.csswg.org/cssom-view-1/#scroll-behavior>
+fn test_scroll_behavior_property() {
+    let mut style = ComputedStyle::default();
+    assert_eq!(style.scroll_behavior, ScrollBehaviorValue::Auto);
+    assert!(apply_property_value(&mut style, "scroll-behavior", "smooth"));
+    assert_eq!(style.scroll_behavior, ScrollBehaviorValue::Smooth);
+    assert!(apply_property_value(&mut style, "scroll-behavior", "AUTO"));
+    assert_eq!(style.scroll_behavior, ScrollBehaviorValue::Auto);
+    assert!(!apply_property_value(&mut style, "scroll-behavior", "invalid"));
+    assert!(apply_initial_value(&mut style, "scroll-behavior"));
+    assert_eq!(style.scroll_behavior, ScrollBehaviorValue::Auto);
+
+    let mut parent = ComputedStyle::default();
+    parent.scroll_behavior = ScrollBehaviorValue::Smooth;
+    let mut child = ComputedStyle::default();
+    assert!(inherit_property(&parent, &mut child, "scroll-behavior"));
+    assert_eq!(child.scroll_behavior, ScrollBehaviorValue::Smooth);
+
+    assert!(PropertyRegistry::known_properties().contains(&"scroll-behavior"));
+    assert!(PropertyRegistry::initial_value("scroll-behavior").is_some());
+    assert!(!PropertyRegistry::is_inherited("scroll-behavior"));
+}

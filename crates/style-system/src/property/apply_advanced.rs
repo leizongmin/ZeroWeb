@@ -2132,6 +2132,18 @@ pub fn apply_advanced_property_value(
                 return true;
             }
         }
+        // ── scroll-behavior（CSSOM View §scroll-behavior）──
+        "scroll-behavior" => match value.trim().to_ascii_lowercase().as_str() {
+            "auto" => {
+                style.scroll_behavior = ScrollBehaviorValue::Auto;
+                return true;
+            }
+            "smooth" => {
+                style.scroll_behavior = ScrollBehaviorValue::Smooth;
+                return true;
+            }
+            _ => {}
+        },
         // ── Isolation 属性 ──
         "isolation" => {
             if let Some(v) = values::parse_isolation(value) {

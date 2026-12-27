@@ -1178,6 +1178,7 @@
   // scroll 事件由实际滚动派发，不受页面 JS 影响）；② 两参数恒为数值（IPC delta），免 `_zwApplyScroll` 的
   // 对象/Number 归一分支。host 经 `script_user_scroll` 注入，typeof 守卫防 shim 未安装时 ReferenceError。
   globalThis.__zw_user_scroll = function (dx, dy) {
+    if (typeof _zwStopScrollAnim === 'function') _zwStopScrollAnim(_winScroll);
     _zwApplyScroll(_winScroll, Number(dx) || 0, Number(dy) || 0, true);
     _zwFireScroll(null, null, null);
   };
