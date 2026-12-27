@@ -602,3 +602,17 @@ UA 标签回退）+ make_proxy（**预存垫场依赖 flaky**：冷沙箱隔离�
 
 方法论教训（归档）：单测隔离跑 vs 套件跑差异 = 垫场依赖信号；commit 二分
 必须固定跑法（单跑/套件）再对照——本轮两次归账误判均源于跑法不锁定。
+
+## make_proxy 冷启动深潜：getter 服务面定位于 trap 世界 k91 accessor 族（2026-12-28 IV）
+
+运行时 getter 源文本取证（Object.getOwnPropertyDescriptor 沿原型链）：
+parentElement getter = **trap 世界 Node 接口原型 accessor**（part16-
+interface-proto _k80DefAcc 家族，getter 体含 `this === _k91np` Illegal
+invocation 守卫——k91 原生节点槽）。此前在 plain 世界（part03
+_zwDescParentElementGet）加的 k233 归一臂**未生效已还原**（getter 服务面
+在 trap 世界）。修复方向修正 = k233 归一臂接入 **trap 世界的 accessor**
+（part16/get trap 载体，_makeProxy 归一同构），归 editing shim 域账本
+（协作方 k91/k117/k233 精调核心身份机器，多日专项）。
+
+本轮交付：C6 双项修复保持（part01c UA 标签回退在 main）；make_proxy
+归账两次误判修正 + getter 服务面定位完成；探针零残留。
