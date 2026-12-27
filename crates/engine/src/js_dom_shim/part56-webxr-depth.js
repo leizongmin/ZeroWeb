@@ -252,7 +252,17 @@
       _zwGpuSingleton = {
         requestAdapter: function (options) {
           return Promise.resolve({
-            requestDevice: function () { return Promise.resolve({ _zwGpuDevice: true }); }
+            // WebGPU adapter 最小面：features.has 供能力探测（当前无特性支持），
+            // device 提供 shader/compute 占位以让跨 API 互操作测试进入
+            // NotSupportedError 能力判定而非缺方法抛错（webnn tensor 互操作簇）。
+            features: { has: function () { return false; } },
+            requestDevice: function () {
+              return Promise.resolve({
+                _zwGpuDevice: true,
+                createShaderModule: function () { return {}; },
+                createComputePipeline: function () { return {}; }
+              });
+            }
           });
         }
       };
