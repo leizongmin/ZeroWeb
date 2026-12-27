@@ -1484,6 +1484,15 @@ impl LayoutEngine {
         for id in &ratio_signal_ids {
             intrinsic_for_clamp.remove(id);
         }
+        if std::env::var("ZW_SUBTREE_HASH_TRACE").is_ok() {
+            eprintln!(
+                "[9q-mirror] r695-gate: pct_height={} intr_nonempty={} styles_n={}",
+                sizing_targets.pct_height,
+                !intrinsic_for_r695.is_empty(),
+                styles.len()
+            );
+        }
+
         let changed_r695 = if sizing_targets.pct_height || !intrinsic_for_r695.is_empty() {
             Self::apply_indefinite_percent_height_to_auto(
                 &mut taffy_tree,
@@ -1499,6 +1508,10 @@ impl LayoutEngine {
         } else {
             false
         };
+        if std::env::var("ZW_SUBTREE_HASH_TRACE").is_ok() {
+            eprintln!("[9q-mirror] r695-changed={}", changed_r695);
+        }
+
         let changed_pct_padding = if sizing_targets.pct_box_side {
             Self::resolve_percentage_padding(&mut taffy_tree, &root_box, &dom_to_taffy, styles, self.viewport_width)
         } else {
