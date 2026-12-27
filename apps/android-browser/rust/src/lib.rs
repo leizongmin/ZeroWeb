@@ -788,6 +788,14 @@ pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeAttachRenderer(
                         // 被新闻 tab 覆盖，架构级修复）。
                         let _ = facade::page_loaded_for_slot(slot, &title);
                     }
+                    IpcMessageKind::NavigationCommitted(params) => {
+                        // 刀㊼：渲染端自导航提交同步——链接点击/脚本跳转的 http(s)
+                        // 导航由 renderer 自载（navigate_with 仅对 zero:// 发
+                        // TabNavigateRequest），shell 完全不知情 → 地址栏/会话历史
+                        // 停滞在旧页（morning.work 真机实报；桌面 78c64f81d 同款
+                        // 问题的 Android 面）。幂等：URL 未变由 shell 层跳过。
+                        let _ = facade::page_navigated_for_slot(slot, &params.url);
+                    }
                     IpcMessageKind::TabNavigateRequest(params) => {
                         // 渲染端转交的导航（zero:// 内部页 GET，如欢迎页瓦片）：
                         // 走地址栏同款管线（facade 记账 + renderer 装载），作用于活动标签。

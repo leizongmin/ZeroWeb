@@ -393,6 +393,26 @@ pub(crate) fn page_loaded_for_slot(slot: usize, title: &str) -> Result<(), Strin
     })
 }
 
+/// 渲染端自导航提交同步（刀㊼）：链接点击/脚本跳转的 http(s) 导航由 renderer
+/// 自载（navigate_with 仅对 zero:// 发 TabNavigateRequest）——shell 完全不知情，
+/// 地址栏/会话历史停滞在旧页（morning.work 真机实报；桌面 78c64f81d 同款问题
+/// 的 Android 面）。按 tab 帧路由（slot_tenants 反查）同步；槽无租户回落活动
+/// tab 保守兼容。幂等：URL 未变（shell 主动导航回执的重复提交）由 shell 层跳过。
+pub(crate) fn page_navigated_for_slot(slot: usize, url: &str) -> Result<(), String> {
+    mutate(|browser| {
+        let tab_id = browser
+            .slot_tenants
+            .get(slot)
+            .copied()
+            .flatten()
+            .map(|t| t.0);
+        match tab_id {
+            Some(id) => browser.shell.renderer_navigated_for_tab(id, url),
+            None => browser.shell.navigate(url),
+        }
+    })
+}
+
 #[allow(dead_code)]
 /// 记录并落盘一次下载（FR-006 browser 进程接管）：字节写入 `<profile>/downloads/`
 /// （文件名前缀 DownloadId 防碰撞，展示名保持干净），DownloadManager 记完成态并随

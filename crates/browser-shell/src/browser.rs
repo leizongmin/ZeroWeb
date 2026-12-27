@@ -488,6 +488,20 @@ impl BrowserShell {
         }
     }
 
+    /// 渲染端自导航提交同步（Android 刀㊼，78c64f81d 桌面 TabManager 差分的
+    /// Android 等价面）：renderer 自载 http(s) 导航的提交通知——同步指定标签
+    /// URL 与会话历史。URL 未变（shell 主动导航回执的重复提交）幂等跳过，
+    /// 防会话历史重复条目。
+    pub fn renderer_navigated_for_tab(&mut self, tab_id: u64, url: &str) {
+        use crate::tab::TabId;
+        if let Some(tab) = self.tabs.get_tab_mut(TabId(tab_id)) {
+            if tab.url().map(str::to_string).as_deref() == Some(url) {
+                return;
+            }
+            tab.navigate(url);
+        }
+    }
+
     /// 同文档 fragment 导航（活跃标签）：push 历史条目并更新 URL，不重载文档。
     pub fn navigate_fragment(&mut self, url: &str) {
         if let Some(tab) = self.tabs.active_tab_mut() {
