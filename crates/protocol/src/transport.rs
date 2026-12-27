@@ -84,6 +84,22 @@ impl<R: Read, W: Write> PipeTransport<R, W> {
     }
 }
 
+/// UnixStream 专用：读超时设置（阻塞 recv 的有界化）。滚动等高频调用在合成器
+/// 重光栅负载下曾无限阻塞（真机：recv 永久卡死→滚动冻结），超时后调用方可恢复
+/// （不销毁连接，迟到回复按 id 匹配跳过）。
+#[cfg(unix)]
+impl PipeTransport<std::os::unix::net::UnixStream, std::os::unix::net::UnixStream> {
+    /// 设置读超时；`None` 恢复无限阻塞。
+    pub fn set_read_timeout(
+        &mut self,
+        timeout: Option<std::time::Duration>,
+    ) -> Result<(), ProtocolError> {
+        self.reader
+            .set_read_timeout(timeout)
+            .map_err(|e| ProtocolError::Channel(format!("设置读超时失败: {e}")))
+    }
+}
+
 /// S316 诊断：双侧逐帧 hex 序列插桩（env `ZW_IPC_TRACE=<file>` 门控，生产零开销）。
 /// W = send_frame 写出（写侧视角），R = recv_frame 收到（读侧视角）——对照两序列
 /// 定位流插入/丢失点（S315 victim 帧取证的后继，#0 家族确定性复现排查）。

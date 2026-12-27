@@ -1578,20 +1578,53 @@ fn forward_renderer_image_batch(
 /// transport failure and leaves the slot untouched.
 #[cfg(target_os = "android")]
 fn compositor_round(id: u64, kind: IpcMessageKind) -> Result<IpcMessage, String> {
+    const ROUND_TIMEOUT: Option<std::time::Duration> = Some(std::time::Duration::from_secs(5));
+    const ROUND_ATTEMPTS: usize = 3;
     let mut slot = android_compositor()
         .lock()
         .map_err(|_| "Android compositor socket lock poisoned".to_string())?;
     let outcome = match slot.as_mut() {
-        Some(transport) => transport
-            .send(IpcMessage { id, kind })
-            .map_err(|error| error.to_string())
-            .and_then(|()| transport.recv().map_err(|error| error.to_string())),
+        Some(transport) => {
+            // 刀㊼（2026-12-27）：recv 有界化——滚动高频调用在合成器重光栅负载下曾
+            // 无限阻塞，executor 线程卡死→后续增量全部堆积→滚动彻底冻结（荣耀真机
+            // 实报「先能滚后上下均死」）。5s×3 次有界等待；超时/慢回复**不销毁连接**
+            //（可恢复——合成器可能仍在处理队列），仅真实断连（Broken pipe 族）才
+            // detach 走重连恢复。
+            if let Err(error) = transport.set_read_timeout(ROUND_TIMEOUT) {
+                tracing::warn!("android compositor set_read_timeout failed: {error}");
+            }
+            let send_result = transport
+                .send(IpcMessage { id, kind })
+                .map_err(|error| error.to_string());
+            if let Err(error) = send_result {
+                if zero_protocol::transport::is_disconnected_channel_message(&error) {
+                    tracing::warn!("android compositor transport detached: send failed (disconnect)");
+                    *slot = None;
+                    return Err(error);
+                }
+                return Err(error);
+            }
+            // id 匹配的有界接收：迟到的旧回复跳过（自愈——超时后回复终将到达，按序
+            // 排队，跳过后即与最新请求对齐）。
+            let mut last_error = String::new();
+            for _ in 0..ROUND_ATTEMPTS {
+                match transport.recv().map_err(|error| error.to_string()) {
+                    Ok(message) if message.id == id => return Ok(message),
+                    Ok(_) => continue,
+                    Err(error) => {
+                        if zero_protocol::transport::is_disconnected_channel_message(&error) {
+                            tracing::warn!("android compositor transport detached: recv failed (disconnect)");
+                            *slot = None;
+                            return Err(error);
+                        }
+                        last_error = error;
+                    }
+                }
+            }
+            Err(format!("compositor round timeout after {ROUND_ATTEMPTS} attempts: {last_error}"))
+        }
         None => Err("Android compositor socket is not attached".to_string()),
     };
-    if outcome.is_err() && slot.as_ref().is_some() {
-        *slot = None;
-        tracing::warn!("android compositor transport detached: send/recv failed");
-    }
     outcome
 }
 
