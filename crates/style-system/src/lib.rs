@@ -1041,6 +1041,8 @@ impl StyleSystem {
             DFS_DIAG_MEDIA_EVAL_US.store(0, std::sync::atomic::Ordering::Relaxed);
             DFS_DIAG_MEDIA_HIT.store(0, std::sync::atomic::Ordering::Relaxed);
             DFS_DIAG_MEDIA_MISS.store(0, std::sync::atomic::Ordering::Relaxed);
+            DFS_DIAG_WALKRIS_LEN.store(0, std::sync::atomic::Ordering::Relaxed);
+            DFS_DIAG_AT_RULES.store(0, std::sync::atomic::Ordering::Relaxed);
             DFS_DIAG_ELEMS.store(0, std::sync::atomic::Ordering::Relaxed);
             DFS_DIAG_WALK_CANDS.store(0, std::sync::atomic::Ordering::Relaxed);
             DFS_DIAG_WALK_HITS.store(0, std::sync::atomic::Ordering::Relaxed);
@@ -1307,7 +1309,7 @@ impl StyleSystem {
                     let sh = DFS_DIAG_SRC_HINTED.load(std::sync::atomic::Ordering::Relaxed);
                     let _ = writeln!(
                         f,
-                        "[style-dfs] elems={} walk_us={} probe_us={} drain_us={} verify_us={} push_us={} media_eval_us={} media_miss={} cand_total={} cand_per_elem={} hit_pct={:.1} src_universal={} src_ids={} src_classes={} src_tagged={} src_hinted={} src_univ_hinted={} src_univ_attr={}",
+                        "[style-dfs] elems={} walk_us={} probe_us={} drain_us={} verify_us={} push_us={} media_eval_us={} media_miss={} walkris_len={} at_rules={} cand_total={} cand_per_elem={} hit_pct={:.1} src_universal={} src_ids={} src_classes={} src_tagged={} src_hinted={} src_univ_hinted={} src_univ_attr={}",
                         n,
                         w,
                         crate::DFS_DIAG_PROBE_US.load(std::sync::atomic::Ordering::Relaxed),
@@ -1316,6 +1318,8 @@ impl StyleSystem {
                         crate::DFS_DIAG_PUSH_US.load(std::sync::atomic::Ordering::Relaxed),
                         crate::DFS_DIAG_MEDIA_EVAL_US.load(std::sync::atomic::Ordering::Relaxed),
                         crate::DFS_DIAG_MEDIA_MISS.load(std::sync::atomic::Ordering::Relaxed),
+                        crate::DFS_DIAG_WALKRIS_LEN.load(std::sync::atomic::Ordering::Relaxed),
+                        crate::DFS_DIAG_AT_RULES.load(std::sync::atomic::Ordering::Relaxed),
                         c,
                         c.checked_div(n).unwrap_or(0),
                         if c > 0 { h as f64 * 100.0 / c as f64 } else { 0.0 },
@@ -9881,6 +9885,9 @@ pub(crate) static DFS_DIAG_DRAIN_US: std::sync::atomic::AtomicU64 = std::sync::a
 pub(crate) static DFS_DIAG_MEDIA_EVAL_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub(crate) static DFS_DIAG_MEDIA_HIT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub(crate) static DFS_DIAG_MEDIA_MISS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+// 刀 9z-C5：walk_ris 量级计数（At 位遍历成本第四层下探）。
+pub(crate) static DFS_DIAG_WALKRIS_LEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub(crate) static DFS_DIAG_AT_RULES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 // 刀 9z-C3：drain 段内部分层——verify（matches_selector）vs push（声明收集）。
 pub(crate) static DFS_DIAG_VERIFY_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub(crate) static DFS_DIAG_PUSH_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

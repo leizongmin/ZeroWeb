@@ -747,3 +747,23 @@ match_ms 下探**五层数据链闭环**（每层 stage 计时定谳）：
 级联 726ms → match_ms 95%+ → probe/drain 各半 → verify/push 微秒级 →
 @media 零 → 结构成本（At 遍历主体）。CSS 引擎域勘根至微架构精度完整
 交接，可续作。
+
+## 刀 9z-C5 第四层定谳：walk_ris = At 位列表（54 位/元素），At 位遍历主导 drain（2026-12-28 终）
+
+[style-dfs] 新增 walkris_len/at_rules 列（walk_ris 长度与非 Style 位计数）：
+主级联 668 元素 **walkris_len = at_rules = 36309**——**walk_ris 全部为 At
+规则位**（nested.keys() = 嵌套块位：@media/@layer/@supports 族），
+**54 At 位/元素**（36309/668）。
+
+成本模型定谳：drain 40ms ≈ 36309 At 位 × ~1.1µs/位（match rule + media
+预计算查表 + nested.get + 递归 collect_from_rules 调用）——**At 位遍历
+主导级联匹配成本**（At 位 36309 vs Style 候选 4039 = 9:1）。
+
+优化方向（CSS 引擎域结构级）：**At 位扁平化**——预展开 @media 命中的
+内层规则为扁平规则流（每代 media 求值一次后 walk_ris 变纯规则序列），
+免每元素 × 每 At 位重复查表/递归——中等工程（media 动态翻转需保序
+回退臂），归协作 CSS 引擎域。
+
+match_ms 下探**五层数据链闭环**（级联 726ms→match 95%+→probe/drain
+各半→verify/push 微秒→@media 零→At 位遍历主导）——勘根至量级模型
+精度完整交接，可续作。

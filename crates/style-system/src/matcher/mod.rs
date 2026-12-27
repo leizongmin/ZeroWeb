@@ -5731,13 +5731,15 @@ fn collect_from_rules(
             } else {
                 None
             };
-            // P124（性能）：候选驱动走查——只下钻嵌套块与空层语句（walk_ris，
-            // 源码序升序）；每个 At 位之前按 (ri, si) 序消费全部位于其前的 Style
-            // 候选，走查结束后消费余量。旧实现每元素全量枚举 rules（O(总规则)，
-            // GitHub 页 ~2 万选择器 × 每元素 × 每 pass 的走查热点）；现
-            // O(候选 + At 规则数)，Style 规则体不再逐条访问。候选流有序、At 位
-            // 升序 → 收集序仍为源码序 → 级联逐点一致。
+            // 刀 9z-C5：walk_ris 量级计数（At 位遍历成本第四层下探）。
+            if crate::DFS_DIAG_ON.get().copied() == Some(true) {
+                crate::DFS_DIAG_WALKRIS_LEN.fetch_add(idx.walk_ris.len() as u64, std::sync::atomic::Ordering::Relaxed);
+            }
+            let mut _k233at = 0usize;
             for &ri in &idx.walk_ris {
+                if !matches!(rules[ri], zero_css_parser::ast::Rule::Style(_),) {
+                    _k233at += 1;
+                }
                 while ci < candidates.len() && candidates[ci].0 < ri {
                     drain_style_candidate(
                         rules,
@@ -5987,6 +5989,7 @@ fn collect_from_rules(
                     }
                 }
             }
+            crate::DFS_DIAG_AT_RULES.fetch_add(_k233at as u64, std::sync::atomic::Ordering::Relaxed);
             // 最后一个 At 规则之后的 Style 候选余量
             while ci < candidates.len() {
                 drain_style_candidate(
