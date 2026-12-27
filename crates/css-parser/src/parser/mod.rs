@@ -1444,9 +1444,10 @@ impl<'a> Parser<'a> {
         matches!(name, "dir" | "matches" | "any" | "nth-col" | "nth-last-col")
     }
 
-    /// 已知伪元素名。vendor 前缀 + `view-transition-*` 视为已知。
+    /// 已知伪元素名。vendor 前缀视为已知；view-transition-* 函数形仅限
+    /// 四个函数名（裸形/未知 view-transition-* 非法），见函数伪元素名单。
     fn is_known_pseudo_element(name: &str) -> bool {
-        if name.starts_with('-') || name.starts_with("view-transition-") {
+        if name.starts_with('-') {
             return true;
         }
         matches!(
@@ -1488,7 +1489,62 @@ impl<'a> Parser<'a> {
     /// 列 = 非法，JS 判据 CSS-supports-selector-picker：chrome 对 selector(select::picker)
     /// 报 false）。
     fn is_known_functional_pseudo_element(name: &str) -> bool {
-        matches!(name, "scroll-button" | "picker" | "highlight")
+        matches!(
+            name,
+            "scroll-button"
+                | "picker"
+                | "highlight"
+                | "view-transition-group"
+                | "view-transition-image-pair"
+                | "view-transition-old"
+                | "view-transition-new"
+        )
+    }
+
+    /// k564 css-view-transitions-1/2：`::view-transition-*( <pt-name-selector>)` 参数
+    /// 解析——`*` 或 `<custom-ident>`（排除 CSS-wide/default），后跟零或多个 `.class`。
+    /// Token 流按 base + (`.` Ident)* + `)` 严格收口（空白/逗号/组合器/空参/`*.*` 拒）。
+    fn consume_view_transition_pseudo_element(&mut self, name: String) -> Option<PseudoElementSelector> {
+        let mut arg = String::new();
+        match self.peek().clone() {
+            Token::Delim('*') => {
+                self.advance();
+                arg.push('*');
+            }
+            Token::Ident(s) => {
+                let low = s.to_ascii_lowercase();
+                if matches!(
+                    low.as_str(),
+                    "initial" | "inherit" | "unset" | "revert" | "revert-layer" | "revert-rule" | "default"
+                ) {
+                    return None;
+                }
+                arg.push_str(&s);
+                self.advance();
+            }
+            _ => return None,
+        }
+        loop {
+            match self.peek().clone() {
+                Token::Delim('.') => {
+                    self.advance();
+                    let Token::Ident(cls) = self.peek().clone() else {
+                        return None;
+                    };
+                    if cls.is_empty() {
+                        return None;
+                    }
+                    self.advance();
+                    arg.push('.');
+                    arg.push_str(&cls);
+                }
+                Token::RParen => {
+                    self.advance();
+                    return Some(PseudoElementSelector::Functional { name, arg });
+                }
+                _ => return None,
+            }
+        }
     }
 
     /// R5359：带参伪元素参数合法性按名分派——scroll-button 方向关键字族（R4262）/
@@ -1755,6 +1811,11 @@ impl<'a> Parser<'a> {
                                     return None;
                                 }
                                 self.advance(); // (
+                                if name.starts_with("view-transition-") {
+                                    let sel = self.consume_view_transition_pseudo_element(name)?;
+                                    subclass_selectors.push(SubclassSelector::PseudoElement(sel));
+                                    continue;
+                                }
                                 let arg = match self.peek().clone() {
                                     Token::Ident(a) => a.to_ascii_lowercase(),
                                     Token::Delim('*') => "*".to_string(),
@@ -1823,6 +1884,11 @@ impl<'a> Parser<'a> {
                                 return None;
                             }
                             self.advance(); // Function token（已含 `(`）
+                            if name.starts_with("view-transition-") {
+                                let sel = self.consume_view_transition_pseudo_element(name)?;
+                                subclass_selectors.push(SubclassSelector::PseudoElement(sel));
+                                continue;
+                            }
                             let arg = match self.peek().clone() {
                                 Token::Ident(a) => a.to_ascii_lowercase(),
                                 Token::Delim('*') => "*".to_string(),

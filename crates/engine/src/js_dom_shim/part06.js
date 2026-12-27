@@ -4770,7 +4770,8 @@
     // `__zw_selector_valid` Query 模式自动获得 k132 新文法）。
     var _k132sel = brace >= 0 ? t.slice(0, brace).trim() : t;
     var _k132lc = String(_k132sel).toLowerCase();
-    if ((_k132lc.indexOf('::part') >= 0 || _k132lc.indexOf('::slotted') >= 0 || _k132lc.indexOf(':host') >= 0) &&
+    if ((_k132lc.indexOf('::part') >= 0 || _k132lc.indexOf('::slotted') >= 0 || _k132lc.indexOf(':host') >= 0
+         || _k132lc.indexOf('::view-transition') >= 0) &&
         typeof __zw_selector_valid === 'function' && __zw_selector_valid(String(_k132sel)) !== '1') {
       throw new (globalThis.DOMException || Error)(
         "'" + String(_k132sel) + "' is not a valid selector.", 'SyntaxError');

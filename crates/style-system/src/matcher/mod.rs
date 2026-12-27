@@ -2273,6 +2273,10 @@ const SUPPORTED_PSEUDO_ELEMENTS: &[&str] = &[
     "grammar-error",
     "spelling-error",
     "view-transition",
+    "view-transition-group",
+    "view-transition-image-pair",
+    "view-transition-new",
+    "view-transition-old",
     // ::-webkit-* chrome 仍识别的滚动条/表单部件族（css-parser 容许 `-` 前缀通过解析，
     // 支持性由本名单按 chrome 探针矩阵裁决）
     "-webkit-scrollbar",

@@ -2111,6 +2111,10 @@ enum ShadowSuffix {
     Free,
     AfterPart,
     AfterSlotted,
+    /// `::view-transition`（裸无参）：后缀复合成分一律非法。
+    AfterViewTransition,
+    /// `::view-transition-group(...)` 等函数形：仅可跟一个 `:only-child`。
+    AfterViewTransitionFn,
     Sealed,
 }
 
@@ -2231,6 +2235,74 @@ fn find_matching_paren(s: &str) -> Option<usize> {
     None
 }
 
+/// k564 css-view-transitions-1/2 §view-transition-pseudo-elements：
+/// `<pt-name-selector>` 参数文法——`*` 或 `<custom-ident>`（排除 CSS-wide/
+/// default），可跟零或多个 `.class` 类后缀（`*.class`/`\\*.class`/
+/// `foo.bar.baz` 合法；空白/逗号/组合器/`*.*`/空参非法）。
+fn vt_parse_ident(s: &str, i: &mut usize) -> Option<String> {
+    let bytes = s.as_bytes();
+    if *i >= bytes.len() {
+        return None;
+    }
+    let first = bytes[*i];
+    let start_ok = first == b'-' || first == b'_' || first == b'\\' || first.is_ascii_alphabetic() || first >= 0x80;
+    if !start_ok {
+        return None;
+    }
+    let start = *i;
+    let mut out = String::new();
+    while *i < bytes.len() {
+        let b = bytes[*i];
+        if b == b'\\' {
+            if *i + 1 >= bytes.len() {
+                return None;
+            }
+            out.push(bytes[*i + 1] as char);
+            *i += 2;
+            continue;
+        }
+        if b.is_ascii_alphanumeric() || b == b'_' || b == b'-' || b >= 0x80 {
+            out.push(b as char);
+            *i += 1;
+            continue;
+        }
+        break;
+    }
+    if *i == start { None } else { Some(out) }
+}
+
+fn valid_view_transition_arg(arg: &str) -> bool {
+    if arg.is_empty() || arg.chars().any(char::is_whitespace) {
+        return false;
+    }
+    let bytes = arg.as_bytes();
+    let mut i = 0usize;
+    if bytes[0] == b'*' {
+        i = 1;
+    } else {
+        let Some(id) = vt_parse_ident(arg, &mut i) else {
+            return false;
+        };
+        let low = id.to_ascii_lowercase();
+        if matches!(
+            low.as_str(),
+            "initial" | "inherit" | "unset" | "revert" | "revert-layer" | "revert-rule" | "default"
+        ) {
+            return false;
+        }
+    }
+    while i < bytes.len() {
+        if bytes[i] != b'.' {
+            return false;
+        }
+        i += 1;
+        if vt_parse_ident(arg, &mut i).is_none() {
+            return false;
+        }
+    }
+    true
+}
+
 /// k132：`::` 伪元素名按后缀状态分派（状态机核心）。返回升级后的
 /// [`ShadowSuffix`]；伪元素身份统一以 [`PseudoClass::PseudoElement`] 记账
 ///（匹配恒 false——本刀只管**文法**判定，不引入匹配语义）。
@@ -2279,6 +2351,23 @@ fn parse_shadow_pseudo_element_ctx(
                 result.pseudos.push(PseudoClass::PseudoElement);
                 Some(ShadowSuffix::AfterSlotted)
             }
+            // ::view-transition（裸：无参；后缀只允许函数形对应规则）
+            "view-transition" => {
+                if args.is_some() {
+                    return None;
+                }
+                result.pseudos.push(PseudoClass::PseudoElement);
+                Some(ShadowSuffix::AfterViewTransition)
+            }
+            // ::view-transition-group/image-pair/old/new(<pt-name-selector>)
+            "view-transition-group" | "view-transition-image-pair" | "view-transition-old" | "view-transition-new" => {
+                let a = args?;
+                if !closed || !valid_view_transition_arg(trim_ascii_ws(a)) {
+                    return None;
+                }
+                result.pseudos.push(PseudoClass::PseudoElement);
+                Some(ShadowSuffix::AfterViewTransitionFn)
+            }
             // 域外伪元素名——老路径（parse_pseudo 表；实名大小写敏感性原样
             // 保留，零回归面），状态不升级。
             _ => {
@@ -2316,6 +2405,7 @@ fn parse_shadow_pseudo_element_ctx(
             }
         }
         ShadowSuffix::Sealed => None, // 后缀伪元素后再接伪元素一律非法
+        ShadowSuffix::AfterViewTransition | ShadowSuffix::AfterViewTransitionFn => None,
     }
 }
 
@@ -2441,6 +2531,14 @@ fn parse_pseudo_class_ctx(
             }
         }
         ShadowSuffix::Sealed => None,
+        ShadowSuffix::AfterViewTransition => None,
+        ShadowSuffix::AfterViewTransitionFn => {
+            if name_lc == "only-child" && args.is_none() {
+                Some(PseudoClass::OnlyChild)
+            } else {
+                None
+            }
+        }
     }
 }
 
@@ -2472,6 +2570,9 @@ fn parse_pseudo(name: &str, args: Option<&str>) -> Option<PseudoClass> {
         //（T56/P28 RC-1 根因）。
         "not" => {
             let a = args?;
+            if a.to_ascii_lowercase().contains("::view-transition") {
+                return None;
+            }
             let parts = split_top_level_selector_list(a).unwrap_or_else(|| vec![a]);
             // complex 实参路由（k38360，Selectors L4 §4.3 <negation> 实参允许
             // complex selector，FIXME 撤销）：任一实参含顶层组合器（tokenize 多段；
@@ -2524,6 +2625,9 @@ fn parse_pseudo(name: &str, args: Option<&str>) -> Option<PseudoClass> {
         // inner 为选择器字符串（含组合器），由 Document 子树求值（paren-aware 切分已就绪）。
         "has" => {
             let a = args?;
+            if a.to_ascii_lowercase().contains("::view-transition") {
+                return None;
+            }
             let t = a.trim();
             let (child_scope, inner) = if let Some(rest) = t.strip_prefix('>') {
                 (true, rest.trim().to_string())
@@ -2990,9 +3094,13 @@ fn parse_simple_selector_ctx(
             if double_colon {
                 suffix = parse_shadow_pseudo_element_ctx(&mut result, &name_lc, name, args, closed, mode, suffix)?;
             } else {
+                let was_vt_fn = suffix == ShadowSuffix::AfterViewTransitionFn;
                 result
                     .pseudos
                     .push(parse_pseudo_class_ctx(name, &name_lc, args, mode, suffix)?);
+                if was_vt_fn {
+                    suffix = ShadowSuffix::Sealed;
+                }
             }
             rest = next_rest;
         } else {
@@ -4649,5 +4757,49 @@ mod zz_r156_tests {
             hdoc.query_selector_all(hroot, "b").is_empty(),
             "HTML face keeps qualified name whole"
         );
+    }
+
+    #[test]
+    fn k564_view_transition_pseudo_grammar_matrix() {
+        for sel in [
+            "::view-transition",
+            ":root::view-transition",
+            ".a::view-transition",
+            "div ::view-transition",
+            "::view-transition-group(*)",
+            "::view-transition-image-pair(valid)",
+            "::view-transition-old(dashed-ident)",
+            "::view-transition-new(\\*)",
+            "::view-transition-group(*.class)",
+            "::view-transition-group(\\*.class.class)",
+            "::view-transition-image-pair(foo.bar.baz)",
+            "::view-transition-old(dash-id.dash-id)",
+            "::view-transition-new(*.class):only-child",
+        ] {
+            assert!(selector_is_valid(sel), "view-transition valid: {sel}");
+            assert!(selector_is_supports_valid(sel), "view-transition supports valid: {sel}");
+        }
+        for sel in [
+            "::view-transition.a",
+            "::view-transition div",
+            "::view-transition:hover",
+            "::view-transition:only-child",
+            ":not(::view-transition)",
+            ":has(::view-transition)",
+            "::view-transition(*)",
+            "::view-transition-group",
+            "::view-transition-group()",
+            "::view-transition-group(default)",
+            "::view-transition-group(unset)",
+            "::view-transition-group(foo, bar)",
+            "::view-transition-group(foo bar)",
+            "::view-transition-group(#bar)",
+            "::view-transition-group(*.*)",
+            "::view-transition-group(*. cls)",
+            "::view-transition-group(*.cls.foo.*)",
+            "::view-transition-group(*.cls>cls)",
+        ] {
+            assert!(!selector_is_valid(sel), "view-transition invalid: {sel}");
+        }
     }
 }
