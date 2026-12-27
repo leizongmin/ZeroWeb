@@ -819,3 +819,20 @@ epoch 缺口三层修复终态（9z-A applied 差分 → 9z-A5 5_ret 放宽 → 
 chain_covered → 9z-B5 uptodate 零重放 → 9z-B6 byte_eq 双序列化）：
 drain_sync_fail 5→2-3、sync_none_8_q 1→0、reuse_byte_ok 0→2——
 sync 域四层 + same_html 门全修复，视图槽链式率大幅提升。
+
+## 刀 9z-D2/D3 状态：两级化预筛实施至消费点接线，拦截效果待单变量取证（2026-12-28 VII）
+
+实施进展（工作树已回退，未提交——拦截效果未定谳不达提交线）：
+1. `selector_nth_outer_class` 泛化为全外层 compound class 集合提取
+   （3-part `.floor-aside |Desc| .container |Child| *:nth` 形态取证后修正——
+   首版 parts==2 假设错误）；
+2. univ_hinted 条目尾 `Option<Vec<u64>>` 外层需求集合；
+3. push 入桶 + 两消费点（tag_hint/class_hint）外层预筛 + sort 链 3 元组适配
+   + contains Vec 全包含——编译过、matcher/全量失败集与基线 identical
+   （零回归实证）；
+4. **待证**：真页 cand_total 未降（4039 同基线）——outer=None（提取判据
+   仍不符实际 AST）或预筛通过（祖先真含 floor-aside）未定谳——需 outer
+   状态计数（拦截/None 放行分布）单变量取证后定去留。
+
+回退原因：拦截效果未证实不达提交线（诚实原则——未验证收益不进 main）。
+证据链全部入档本节，实施可从此直接续作。
