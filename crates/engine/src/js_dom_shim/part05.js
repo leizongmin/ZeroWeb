@@ -5530,6 +5530,29 @@
           }
           if (_k120Head) {
             Object.defineProperty(doc, 'head', { configurable: true, get: function () { return _k120Head; } });
+            // 刀mx-dfr4（wptfyi-network DC-2 mixed gen data 帧族④）：k120 深树
+            // head append 载入桥——link css/prefetch 语料 append 站是
+            // `document.head`（common.sub.js requestViaLink*），工厂 head 钩
+            //（part03 headEl 站）随本 defineProperty 换树不可达＝data: 帧 link
+            // 面零事件（zzprobe scriptEv none/img load A/B 实证——img 走工厂
+            // setAttribute src 钩不经 append 桥，故 data: 帧 img 语料绿、
+            // script/link/object 全红同框分叉）。桥形对齐 part03 body 站
+            //（c, parentEl, docHint 直判连接）；script 内联拒（_xoRunScript
+            // allowInline 0——inline 执行单点仍 _zwRunIframeDynamicScript，
+            // k433 记账与外链臂不重叠）。
+            // https://html.spec.whatwg.org/multipage/semantics.html#the-link-element
+            try {
+              var _k120HA = _k120Head.appendChild;
+              _k120Head.appendChild = function (c) {
+                var _k120hr = _k120HA.apply(this, arguments);
+                try {
+                  if (c && c.nodeType === 1 && typeof _zwFrameElLoadBridge === 'function') {
+                    _zwFrameElLoadBridge(c, this, doc);
+                  }
+                } catch (_eK120hb) {}
+                return _k120hr;
+              };
+            } catch (_eK120ha) {}
           }
           if (_k120Body) {
             Object.defineProperty(doc, 'body', { configurable: true, get: function () { return _k120Body; } });
@@ -5540,6 +5563,14 @@
               _k120Body.appendChild = function (c) {
                 var _k120r = _k120BA.apply(this, arguments);
                 try {
+                  // 刀mx-dfr4：k120 深树 body append 载入桥——script 外链
+                  //（src 置于 append 前，_zwRunIframeDynamicScript `src!==''`
+                  // 早退＝data: 帧 script 面零事件根因）/object data 语料 append
+                  // 站；桥臂外链 fetch→执行→load/error（iframe-inherit 帧同源
+                  // 判据），内联拒面不夺 _zwRunIframeDynamicScript 单点。
+                  if (c && c.nodeType === 1 && typeof _zwFrameElLoadBridge === 'function') {
+                    _zwFrameElLoadBridge(c, this, doc);
+                  }
                   if (c && c.nodeType === 1 && String(c.tagName || '').toUpperCase() === 'SCRIPT'
                       && typeof _zwRunIframeDynamicScript === 'function') {
                     _zwRunIframeDynamicScript(doc, c);
@@ -5731,12 +5762,31 @@
               _k120Head = _k120head2;
               _k120Body = _k120body2;
               try { _zwAttachIframeScrollMetrics(doc); } catch (_eScrollK120r) {}
+              // 刀mx-dfr4：重建臂 head append 载入桥重挂（同首建臂——_k120head2
+              // 换装后首建 wrapper 指旧 head 对象失效，body 同面）。
+              try {
+                var _k120HA2 = _k120Head.appendChild;
+                _k120Head.appendChild = function (c) {
+                  var _k120hr2 = _k120HA2.apply(this, arguments);
+                  try {
+                    if (c && c.nodeType === 1 && typeof _zwFrameElLoadBridge === 'function') {
+                      _zwFrameElLoadBridge(c, this, doc);
+                    }
+                  } catch (_eK120hb2) {}
+                  return _k120hr2;
+                };
+              } catch (_eK120ha2) {}
               // R206b 动态脚本通道随 body 换树重挂（同首建）。
               try {
                 var _k120BA2 = _k120Body.appendChild;
                 _k120Body.appendChild = function (c) {
                   var _k120r2 = _k120BA2.apply(this, arguments);
                   try {
+                    // 刀mx-dfr4：重建臂 body append 载入桥（同首建臂——write
+                    // close() 重建换树后 append 站不回退断链形）。
+                    if (c && c.nodeType === 1 && typeof _zwFrameElLoadBridge === 'function') {
+                      _zwFrameElLoadBridge(c, this, doc);
+                    }
                     if (c && c.nodeType === 1 && String(c.tagName || '').toUpperCase() === 'SCRIPT'
                         && typeof _zwRunIframeDynamicScript === 'function') {
                       _zwRunIframeDynamicScript(doc, c);
