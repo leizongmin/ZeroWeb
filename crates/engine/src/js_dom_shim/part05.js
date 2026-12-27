@@ -19709,7 +19709,17 @@
       // 通过检查后 canvas 保持可读；旧判纯 origin 比较，req.attr/img-tag
       // cross-* 面 9F SecurityError: origin-unclean 勘根 2026-12-10）。无记录
       // 回落 origin 判（既有面零位移）。
-      if (_ocAv && _ocAv.corsOk) return false;
+      // 刀k581（wptfyi-html）：豁免收窄到 CORS settings attribute 非 unset——
+      // spec CORS check 只在 request mode 'cors'（crossorigin=anonymous/
+      // use-credentials）下进行；unset（attr 缺席/空串）＝ no-cors 模式，跨源
+      // 响应 opaque 恒污染（security.* tainting 族 19F 钉面：无 attr 跨源图
+      // drawImage/pattern → canvas origin-unclean，toDataURL 未抛
+      // SECURITY_ERR）。runner fetch 桥响应恒带 ACAO（resp.type 恒 'cors'
+      // 形态），豁免判据不能只看响应 type——须与 xo 态合取。xo='anonymous'/
+      // 'use-credentials' 豁免保持（刀⑤ 9F 面零位移）；unset 落下方 origin
+      // 判定（同源图不受影响，跨源即污染）。
+      // https://html.spec.whatwg.org/multipage/images.html#updating-the-image-data
+      if (_ocAv && _ocAv.corsOk && _ocAv.xo && _ocAv.xo !== 'unset') return false;
       if (_ocAv && _ocAv.finalUrl) effective = _ocAv.finalUrl;
       return new URL(effective, base).origin !== new URL(base).origin;
     } catch (_eOc) {
