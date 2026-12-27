@@ -759,37 +759,69 @@ impl LayoutEngine {
                 .zip(taffy_child_doms.iter())
                 .any(|(d, t)| Some(*d) != *t);
         if children_mismatch {
-            // 3a. 孤儿移除：taffy 子中不在 doc children 的（含已移除子树）
+            // 3a. 孤儿移除：taffy 子中不在 doc children 的（含已移除子树）。
+            // 刀 9x-c：remove 使整棵子树的 taffy 键失效——映射（含被移除子树的
+            // 后代键项）必须先行 purge，否则后续 liveness 探针（style() 索引）
+            // 对失效键 panic、dom_to_taffy 亦残留幻影映射。
             let doc_set: std::collections::HashSet<NodeId> = doc_children.iter().copied().collect();
             for tc in &taffy_children {
                 let keep = cached.taffy_to_dom.get(tc).is_some_and(|d| doc_set.contains(d));
                 if !keep {
+                    Self::purge_taffy_subtree_maps(cached, *tc);
                     let _ = cached.taffy.remove(*tc);
                 }
             }
-            // 3b. 原子重排/增删：递归 ensure 每个 doc child（缺失者建 leaf），
-            //     set_children 一次性设置完整 children 列表
-            let mut child_taffy: Vec<taffy::NodeId> = Vec::with_capacity(doc_children.len());
-            for c in &doc_children {
-                let ct = match Self::ensure_taffy_subtree(cached, doc, styles, *c, viewport) {
-                    Some(t) => t,
-                    None => {
-                        let t = match cached.taffy.new_leaf(taffy::Style::default()) {
-                            Ok(t) => t,
-                            // new_leaf 失败 → ensure 失败（调用方 full_recalc 兜底）
-                            Err(_) => return None,
-                        };
-                        cached.dom_to_taffy.insert(*c, t);
-                        cached.taffy_to_dom.insert(t, *c);
-                        t
-                    }
-                };
-                child_taffy.push(ct);
-            }
+        }
+        // 3b. 原子重排/增删：递归 ensure 每个 doc child（缺失者建 leaf）。
+        // 刀 9x-c：**无条件递归**——本层 children 序匹配不代表更深层无结构差
+        //（s421：合成伪盒生灭在 div 层，html/body 层序恒匹配，旧实现浅层
+        // 早退 → 差异永不被发现，k229 钉③ append 通过系新子盒几何未被断言
+        // 的假象）。mismatch 时 set_children 一次性设置完整 children 列表。
+        let mut child_taffy: Vec<taffy::NodeId> = Vec::with_capacity(doc_children.len());
+        for c in &doc_children {
+            let ct = match Self::ensure_taffy_subtree(cached, doc, styles, *c, viewport) {
+                Some(t) => t,
+                None => {
+                    let t = match cached.taffy.new_leaf(taffy::Style::default()) {
+                        Ok(t) => t,
+                        // new_leaf 失败 → ensure 失败（调用方 full_recalc 兜底）
+                        Err(_) => return None,
+                    };
+                    cached.dom_to_taffy.insert(*c, t);
+                    cached.taffy_to_dom.insert(t, *c);
+                    t
+                }
+            };
+            child_taffy.push(ct);
+        }
+        if children_mismatch {
             let _ = cached.taffy.set_children(t, &child_taffy);
+            // 刀 9x-c：结构变异后标脏本节点——set_children/remove 不更新 taffy
+            // 布局缓存，dirty=0 重排会复用陈旧几何（s421 r 读 50-vs-0：伪合成
+            // 盒剥离/重注入后 d 的尺寸仍按旧子树缓存）。mark_dirty 向上传播
+            // 祖先链（taffy-local 语义）→ 受影响子树 + 祖先路径重解析。
+            let _ = cached.taffy.mark_dirty(t);
         }
         Some(t)
     }
+    /// 刀 9x-c：purge 一棵待移除 taffy 子树的 dom↔taffy 映射（后序清键——
+    /// 子节点映射随 taffy remove 整树失效，必须先于 remove 递归摘除）。
+    fn purge_taffy_subtree_maps(cached: &mut CachedLayoutState, t: taffy::NodeId) {
+        if let Ok(children) = cached.taffy.children(t) {
+            for c in children {
+                Self::purge_taffy_subtree_maps(cached, c);
+            }
+        }
+        if let Some(d) = cached.taffy_to_dom.get(&t) {
+            cached.dom_to_taffy.remove(d);
+        }
+        cached.taffy_to_dom.remove(&t);
+        // R109 注册表同面清理（fragment/inline 锚键随节点失效）
+        cached.r109.fragment_registry.retain(|k, _| *k != t);
+        cached.r109.first_inline_fragments.retain(|k| *k != t);
+        cached.r109.last_inline_fragments.retain(|k| *k != t);
+    }
+
     /// 创建新的布局引擎实例。
     ///
     /// # 参数
@@ -2985,6 +3017,31 @@ impl LayoutEngine {
         let Some(root_t) = Self::ensure_taffy_subtree(cached, doc, styles, root_entry, viewport) else {
             return false;
         };
+        if std::env::var("ZW_SUBTREE_HASH_TRACE").is_ok() {
+            let mut desc = String::new();
+            let mut st = vec![doc.root()];
+            while let Some(n) = st.pop() {
+                if let Some(node) = doc.get(n) {
+                    if node.synthetic {
+                        desc.push_str(&format!(" SYN({})", doc.child_nodes(n).len()));
+                        continue;
+                    }
+                    if let zero_dom::NodeKind::Element(e) = &node.kind {
+                        desc.push_str(&format!(" {}[{}ch]", e.local_name(), doc.child_nodes(n).len()));
+                    }
+                }
+                for c in doc.child_nodes(n) {
+                    st.push(c);
+                }
+            }
+            eprintln!(
+                "[9x-mut] doc_set={} map={} tree:{} doc:{}",
+                doc_set.len(),
+                cached.dom_to_taffy.len(),
+                cached.taffy_to_dom.len(),
+                desc
+            );
+        }
         // 根 id 同步（doc 重建后根为新 NodeId——ensure 已建/已映射，此处仅同步）
         cached.root_id = root_t;
         true
