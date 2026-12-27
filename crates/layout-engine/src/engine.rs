@@ -3036,6 +3036,22 @@ impl LayoutEngine {
                 }
                 let _ = cached.taffy.mark_dirty(taffy_id);
                 marked_count += 1;
+                // 刀 9t-fix（k229 机制分析 48a73debe 候选①）：CB 尺寸/盒面可能变化
+                // 的脏节点 → 子树整体标脏（保守正确）。缺口机制：未变更样式子树
+                // （如 height:stretch + margin 的后代）在脏祖先重排时不重查询
+                // measure（taffy 0.12 size 缓存粒度）→ stretch/pct 重解析缺失
+                //（k229 100vs50、k185 100vs40、s421 三签名同根）。代价 = 脏节点
+                // 子树重排（局部，bilibili 改节点 50-200 个可接受）。
+                let mut sub_stack = vec![taffy_id];
+                while let Some(tid) = sub_stack.pop() {
+                    if let Ok(children) = cached.taffy.children(tid) {
+                        for c in children {
+                            let _ = cached.taffy.mark_dirty(c);
+                            marked_count += 1;
+                            sub_stack.push(c);
+                        }
+                    }
+                }
             }
         }
 
