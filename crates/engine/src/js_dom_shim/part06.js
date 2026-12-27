@@ -3575,6 +3575,28 @@
     return s === 'color' || s === 'fill' || s === 'stroke' ||
       s.slice(-6) === '-color' || _zwColorShorthandSet.indexOf('|' + s + '|') >= 0;
   }
+  // k564：单 <color> 值长手（`<color>` grammar 整值即一个色）——走 part11
+  // css-color-4/5 整值管线。旧门只把 color/background-color 送入整值管线，
+  // 其余 -color 长手落下方分词器：rgb(40%, 0%, 0%) 不回算 0-255、负值/超界
+  // 不 clamp、现代空格形/相对色不规范化（css/CSS2/syntax/colors-007.html
+  // 300F：border-*-color/outline-color/text-decoration-color）。多色简写
+  // （border-color/border-block-color/border-inline-color/scrollbar-color）
+  // 与 url()/none 合法的 fill/stroke 不进本门，保持既有 token 路径。
+  // https://drafts.csswg.org/css-color-4/#serializing-color-values
+  function _zwIsSingleColorProperty(name) {
+    var s = String(name);
+    if (s === 'color' || s === 'background-color') return true;
+    if (s === 'border-top-color' || s === 'border-right-color'
+        || s === 'border-bottom-color' || s === 'border-left-color'
+        || s === 'border-block-start-color' || s === 'border-block-end-color'
+        || s === 'border-inline-start-color' || s === 'border-inline-end-color') return true;
+    return s === 'outline-color' || s === 'text-decoration-color'
+      || s === 'text-emphasis-color' || s === 'column-rule-color'
+      || s === 'caret-color' || s === 'accent-color'
+      || s === '-webkit-text-fill-color' || s === '-webkit-text-stroke-color'
+      || s === '-webkit-tap-highlight-color'
+      || s === 'stop-color' || s === 'flood-color' || s === 'lighting-color';
+  }
   // grid 家族写面门（wptfyi-css DC-2 grid 批次 G1）：13 属性 canonical 序列化与
   // 非法值拒绝整值委托宿主 [`crate::dom_bindings::grid_cssom`]（grid line 文法含
   // span-ident/<integer> <ident> 形，track-list/areas echo，CSS Grid §7.4 缺省槽
@@ -4156,7 +4178,23 @@
     // 丢弃声明）；透传形（color-mix/相对色等）保原串（次批后半建模）。
     // legacy 形（named/hex/逗号 rgb·hsla）part11 输出口径与 T48 分词归一一致，
     // 统一走管线（零漂移——smoke oracle 全量对照绿）。
-    if (propName === 'color' || propName === 'background-color' || propName === 'opacity') {
+    var _k564SingleColor = _zwIsSingleColorProperty(propName);
+    var _k564ColorExtra = _k564SingleColor && propName !== 'color' && propName !== 'background-color';
+    var _k564SkipColorPipe = false;
+    if (_k564ColorExtra) {
+      var _k564Core = raw.replace(/\s*!\s*important\s*$/i, '').trim();
+      var _k564Low = _k564Core.toLowerCase();
+      // 关键字/运行时替换形保持旧路径：auto 合法（caret/accent/outline）、
+      // outline-color invert、var/env/attr/random/注释原样透传。
+      if (_k564Low === 'auto' || _k564Low === 'invert'
+          || raw.indexOf('var(') >= 0 || raw.indexOf('env(') >= 0
+          || raw.indexOf('attr(') >= 0 || raw.indexOf('random(') >= 0
+          || raw.indexOf('/*') >= 0) {
+        _k564SkipColorPipe = true;
+      }
+    }
+    if (propName === 'color' || propName === 'background-color' || propName === 'opacity'
+        || (_k564SingleColor && !_k564SkipColorPipe)) {
       // 刀 k277（css-variables-1 §substitute-a-var）：opacity 声明值替换函数形
       //（var()/env()/attr() 族）原文保形放行——下方色管线函数词不识别 var 返
       // null 整值误拒（variable-presentation-attribute opacity Value Test got
