@@ -19515,15 +19515,73 @@
   // CSSFontFaceRule.style descriptor declaration face：静默拒语义（非法 setter
   // 不改 store——页 invalid 断言 getter 仍 ''；'' 赋值清除）。写面 in-memory
   // 不回写宿主（descriptor 块回写污染规则文本——`__zwImport` 同款排除）。
+  // k564 css-syntax-3 §urange-syntax：unicode-range 描述符单值规范化
+  //（u/**/+a/**/? 注释剥离、? 范围补位、hex 上界 0x10FFFF、输出 U+XXXX[-YYYY]）。
+  // WPT css/css-syntax/urange-parsing.html 95 子测经 CSSFontFaceRule.style
+  // setProperty/getPropertyValue 读写。
+  // https://drafts.csswg.org/css-syntax-3/#urange-syntax
+  function _zwParseUrangeSingle(raw) {
+    if (/\/\*/.test(raw)) return null;
+    var s = String(raw == null ? '' : raw).trim();
+    if (!s || /\s/.test(s)) return null;
+    var low = s.toLowerCase();
+    if (low.charAt(0) !== 'u' || low.charAt(1) !== '+') return null;
+    var body = low.slice(2);
+    if (!body) return null;
+    var fmt = function (n) { return n.toString(16).toUpperCase(); };
+    if (/^\?+$/.test(body)) {
+      if (body.length > 5) return null;
+      return 'U+' + fmt(0) + '-' + fmt(parseInt('f'.repeat(body.length), 16));
+    }
+    var dash = body.indexOf('-');
+    if (dash >= 0) {
+      if (body.indexOf('-', dash + 1) >= 0) return null;
+      var left = body.slice(0, dash), right = body.slice(dash + 1);
+      if (!/^[0-9a-f]{1,6}$/.test(left) || !/^[0-9a-f]{1,6}$/.test(right)) return null;
+      var lv = parseInt(left, 16), rv = parseInt(right, 16);
+      if (lv > 0x10FFFF || rv > 0x10FFFF || lv > rv) return null;
+      return 'U+' + fmt(lv) + '-' + fmt(rv);
+    }
+    var m = /^([0-9a-f]*)(\?+)?$/.exec(body);
+    if (!m) return null;
+    var hex = m[1] || '';
+    var q = m[2] ? m[2].length : 0;
+    if (hex.length + q > 6) return null;
+    if (q === 0) {
+      if (!/^[0-9a-f]{1,6}$/.test(hex)) return null;
+      var v = parseInt(hex, 16);
+      if (v > 0x10FFFF) return null;
+      return 'U+' + fmt(v);
+    }
+    var sv = parseInt(hex + '0'.repeat(q), 16);
+    var ev = parseInt(hex + 'f'.repeat(q), 16);
+    if (sv > 0x10FFFF || ev > 0x10FFFF) return null;
+    return 'U+' + fmt(sv) + '-' + fmt(ev);
+  }
+  function _zwParseUnicodeRange(value) {
+    var raw = String(value == null ? '' : value);
+    var cleaned = raw.replace(/\/\*[\s\S]*?\*\//g, '');
+    if (cleaned.indexOf('/*') >= 0) return null;
+    var parts = cleaned.split(',');
+    var out = [];
+    for (var i = 0; i < parts.length; i++) {
+      var p = parts[i].trim();
+      if (!p) return null;
+      var one = _zwParseUrangeSingle(p);
+      if (one === null) return null;
+      out.push(one);
+    }
+    return out.join(', ');
+  }
   function _makeFontFaceStyle(cssText) {
-    var store = { weight: '', style: '', stretch: '', featureSettings: '', src: '' };
+    var store = { weight: '', style: '', stretch: '', featureSettings: '', src: '', unicodeRange: '' };
     // FONT-2 刀（kc5r107）：wire cssText canonical 描述符回填——CSSFontFaceRule
     // .style 读回门（random-in-descriptors fontWeight "300"/fontStretch "30%"
     // ＋sibling-function-descriptors fontWeight/fontFeatureSettings `"vert" 2`；
     // 此前 store 全空＝getter 恒空串）。值形由 host wire 合成 canonical
     //（serialize 侧 weight u16/style/stretch %/features `"tag" v`），原文保形
     // 直排回填。
-    var fill = [['font-weight', 'weight'], ['font-style', 'style'], ['font-stretch', 'stretch'], ['font-feature-settings', 'featureSettings'], ['src', 'src']];
+    var fill = [['font-weight', 'weight'], ['font-style', 'style'], ['font-stretch', 'stretch'], ['font-feature-settings', 'featureSettings'], ['src', 'src'], ['unicode-range', 'unicodeRange']];
     if (cssText) {
       for (var fi = 0; fi < fill.length; fi++) {
         var fm2 = new RegExp('(?:^|[;{\\s])' + fill[fi][0] + '\\s*:\\s*([^;}]+)').exec(cssText);
@@ -19531,7 +19589,7 @@
       }
     }
     var face = {};
-    var defs = [['weight', 'fontWeight'], ['style', 'fontStyle'], ['stretch', 'fontStretch'], ['featureSettings', 'fontFeatureSettings'], ['src', 'src']];
+    var defs = [['weight', 'fontWeight'], ['style', 'fontStyle'], ['stretch', 'fontStretch'], ['featureSettings', 'fontFeatureSettings'], ['src', 'src'], ['unicodeRange', 'unicodeRange']];
     for (var i = 0; i < defs.length; i++) {
       (function (key, prop) {
         Object.defineProperty(face, prop, {
@@ -19539,6 +19597,11 @@
           set: function (v) {
             var s = String(v == null ? '' : v).trim();
             if (s === '') { store[key] = ''; return; }
+            if (key === 'unicodeRange') {
+              var ur = _zwParseUnicodeRange(s);
+              if (ur !== null) store[key] = ur;
+              return;
+            }
             var p = _zwParseFontFaceDesc(key, s);
             if (p.ok) store[key] = p.canon;
           },
@@ -19558,7 +19621,29 @@
       if (p === 'font-style') return store.style;
       if (p === 'font-stretch') return store.stretch;
       if (p === 'font-feature-settings') return store.featureSettings;
+      if (p === 'unicode-range') return store.unicodeRange;
       return '';
+    };
+    face.setProperty = function (prop, value, priority) {
+      var p = String(prop == null ? '' : prop).trim().toLowerCase();
+      var s = String(value == null ? '' : value).trim();
+      if (p === 'unicode-range') {
+        if (s === '') { store.unicodeRange = ''; return; }
+        var ur = _zwParseUnicodeRange(s);
+        if (ur !== null) store.unicodeRange = ur;
+        return;
+      }
+      var key = null;
+      if (p === 'font-weight') key = 'weight';
+      else if (p === 'font-style') key = 'style';
+      else if (p === 'font-stretch') key = 'stretch';
+      else if (p === 'font-feature-settings') key = 'featureSettings';
+      else if (p === 'src') key = 'src';
+      if (!key) return;
+      if (s === '') { store[key] = ''; return; }
+      if (key === 'src') { store.src = s; return; }
+      var pr = _zwParseFontFaceDesc(key, s);
+      if (pr.ok) store[key] = pr.canon;
     };
     return face;
   }

@@ -612,6 +612,23 @@ pub fn style_rules_text(text: &str) -> String {
                     css_text.push_str(&format!(" font-feature-settings: {};", rendered.join(", ")));
                 }
             }
+            // k564 css-fonts-4 §unicode-range-desc：unicode-range 描述符发射——
+            // CSSFontFaceRule.style.getPropertyValue('unicode-range') 读回门；
+            // 区间 canonical U+HEX[-HEX]（单点省略 -），列表 `, ` 分隔。
+            if !ffr.unicode_ranges.is_empty() {
+                let rendered: Vec<String> = ffr
+                    .unicode_ranges
+                    .iter()
+                    .map(|&(start, end)| {
+                        if start == end {
+                            format!("U+{:X}", start)
+                        } else {
+                            format!("U+{:X}-{:X}", start, end)
+                        }
+                    })
+                    .collect();
+                css_text.push_str(&format!(" unicode-range: {};", rendered.join(", ")));
+            }
             if !ffr.sources.is_empty() {
                 css_text.push_str(" src:");
                 for (i, s) in ffr.sources.iter().enumerate() {
