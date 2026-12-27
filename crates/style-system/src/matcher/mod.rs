@@ -5680,9 +5680,32 @@ fn collect_from_rules(
                 } else {
                     &idx.pseudo_by_tail
                 };
-                element_candidates(table.get(key).unwrap_or(&empty), doc, element)
+                // 刀 9z-C2：probe/drain 分段计时——[style-dfs] walk_us 全在
+                // collect_matching_declarations，分段定谳下探点（桶收集 vs 候选
+                // 验证+声明收集）。嵌套 @media 递归累计守恒。
+                let probe_t = if crate::DFS_DIAG_ON.get().copied() == Some(true) {
+                    Some(std::time::Instant::now())
+                } else {
+                    None
+                };
+                let c = element_candidates(table.get(key).unwrap_or(&empty), doc, element);
+                if let Some(t) = probe_t {
+                    crate::DFS_DIAG_PROBE_US
+                        .fetch_add(t.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
+                }
+                c
             } else {
-                element_candidates(&idx.buckets, doc, element)
+                let probe_t = if crate::DFS_DIAG_ON.get().copied() == Some(true) {
+                    Some(std::time::Instant::now())
+                } else {
+                    None
+                };
+                let c = element_candidates(&idx.buckets, doc, element);
+                if let Some(t) = probe_t {
+                    crate::DFS_DIAG_PROBE_US
+                        .fetch_add(t.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
+                }
+                c
             };
             // t-g2b impl-010：walk 候选总量诊断（DFS_DIAG_WALK_CANDS 门控累积）。
             if crate::DFS_DIAG_ON.get().copied() == Some(true) {
@@ -5690,6 +5713,13 @@ fn collect_from_rules(
             }
             let mut last_matched_rule = usize::MAX;
             let mut ci = 0usize; // 候选流游标
+            // 刀 9z-C2：drain 段计时（候选消费 = matches_selector 验证 + 声明收集
+            // + @media 递归；probe 段已单独计）。递归子级 probe/drain 累计守恒。
+            let drain_t = if crate::DFS_DIAG_ON.get().copied() == Some(true) {
+                Some(std::time::Instant::now())
+            } else {
+                None
+            };
             // P124（性能）：候选驱动走查——只下钻嵌套块与空层语句（walk_ris，
             // 源码序升序）；每个 At 位之前按 (ri, si) 序消费全部位于其前的 Style
             // 候选，走查结束后消费余量。旧实现每元素全量枚举 rules（O(总规则)，
@@ -5929,6 +5959,10 @@ fn collect_from_rules(
                     &mut last_matched_rule,
                 );
                 ci += 1;
+            }
+            if let Some(t) = drain_t {
+                crate::DFS_DIAG_DRAIN_US
+                    .fetch_add(t.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
             }
         }
         None => {

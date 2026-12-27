@@ -1033,6 +1033,9 @@ impl StyleSystem {
         if dfs_diag {
             DFS_DIAG_WALK_US.store(0, std::sync::atomic::Ordering::Relaxed);
             DFS_DIAG_ELEM_US.store(0, std::sync::atomic::Ordering::Relaxed);
+            // 刀 9z-C2：分段计数器复位
+            DFS_DIAG_PROBE_US.store(0, std::sync::atomic::Ordering::Relaxed);
+            DFS_DIAG_DRAIN_US.store(0, std::sync::atomic::Ordering::Relaxed);
             DFS_DIAG_ELEMS.store(0, std::sync::atomic::Ordering::Relaxed);
             DFS_DIAG_WALK_CANDS.store(0, std::sync::atomic::Ordering::Relaxed);
             DFS_DIAG_WALK_HITS.store(0, std::sync::atomic::Ordering::Relaxed);
@@ -1299,9 +1302,11 @@ impl StyleSystem {
                     let sh = DFS_DIAG_SRC_HINTED.load(std::sync::atomic::Ordering::Relaxed);
                     let _ = writeln!(
                         f,
-                        "[style-dfs] elems={} walk_us={} cand_total={} cand_per_elem={} hit_pct={:.1} src_universal={} src_ids={} src_classes={} src_tagged={} src_hinted={} src_univ_hinted={} src_univ_attr={}",
+                        "[style-dfs] elems={} walk_us={} probe_us={} drain_us={} cand_total={} cand_per_elem={} hit_pct={:.1} src_universal={} src_ids={} src_classes={} src_tagged={} src_hinted={} src_univ_hinted={} src_univ_attr={}",
                         n,
                         w,
+                        crate::DFS_DIAG_PROBE_US.load(std::sync::atomic::Ordering::Relaxed),
+                        crate::DFS_DIAG_DRAIN_US.load(std::sync::atomic::Ordering::Relaxed),
                         c,
                         c.checked_div(n).unwrap_or(0),
                         if c > 0 { h as f64 * 100.0 / c as f64 } else { 0.0 },
@@ -9823,6 +9828,10 @@ struct CascadeCache {
 pub(crate) static DFS_DIAG_ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
 pub(crate) static DFS_DIAG_WALK_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub(crate) static DFS_DIAG_ELEM_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+// 刀 9z-C2：walk 内部分段——probe = element_candidates 桶收集（复用既有
+// DFS_DIAG_PROBE_US，9845 行定义）；drain = 候选消费（matches_selector 验证 +
+// 声明收集）为新增。[style-dfs] 行增列，match_ms 下探定向。
+pub(crate) static DFS_DIAG_DRAIN_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub(crate) static DFS_DIAG_ELEMS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub(crate) static DFS_DIAG_WALK_CANDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub(crate) static DFS_DIAG_WALK_HITS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);

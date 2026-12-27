@@ -514,3 +514,20 @@ g==drain_gen 断 + base 键失配 + byte_eq 时序死门三重链断）换新 do
 审计副产品（正向）：增量臂大 dirty 面健康——1965/2572/3238 脏节点 9-16ms
 完成（全量 88ms 的 1/6），dirty=1965 由 ids=5 经子树标脏+祖先传播到达
 （9t-fix 策略在大页面上的实际波及面首次量化）。
+
+## 刀 9z-C2 walk 分段探针落地 + UH census 热点（2026-12-28）
+
+[style-dfs] 新增 probe_us/drain_us 列（element_candidates 桶收集 vs 候选消费）：
+主级联 668 元素 walk 41.6ms = probe 41.3 + drain 40.3（嵌套递归双计，两段各
+半）——**无单点热点段**，候选收集与候选验证+声明收集均衡分摊。
+
+[style-dfs-uh] census 热点：`container` hint **880 候选/6 命中（0.7%）**——
+99.3% 白费探测，占 univ_hinted 桶（1309）主体；对照 `bili-header` 346/346
+（100% 高效）。下探点 = impl-010 keyed-skip probe 机制的 skip 集覆盖
+（uh_process_and_rotate 观察窗轮转对低命中键的收敛速度），协作 impl-010 域。
+
+路线 C 结论修正：b_univ_always 704/4039（17%）非主项且 R≈1 条裸 * 规则
+（合并降维零收益）；hinted 688 + univ_hinted 1309（49%）为候选主体，其中
+低命中 hint 键的白费探测是唯一可证实的浪费面。walk 56µs/元素分摊到
+~8.5µs/候选（probe+drain 各半）——单候选成本已达协作方多桶架构的优化
+水位，域内无粗放杠杆。
