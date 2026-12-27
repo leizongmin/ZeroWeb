@@ -663,3 +663,17 @@ state-none ×3/窗（~264ms 全量 bootstrap）的根治在**视图槽链式率�
 
 9z-B 双槽（容量 2）保留：两通道（gCS/rect）实例共存收益真实（2→4 无
 边际但有基础面）。
+
+## 真页计数验证：sync 域三层修复 + k233 trap 接入的 stage 计时收益（2026-12-28 终）
+
+全修复 release 真页窗（loadMs=5009/1176 elements）计数对照：
+- drain_sync_fail **5 → 3**（9z-A applied 差分 + 9z-A5 5_ret 放宽 + 9z-B3
+  chain_covered 起点累计）——残余 = 3_ret 导航边界 ×1（应然）+ 8_q ×1
+  （clear+regrow 残余形态，chain_covered 部分覆盖）；
+- [9x-mutfail] cached_state-none **3 → 2**（epoch 缺口部分改善——k233 trap
+  接入/双槽交互改善，残余 2 次 = 实例漂移上游多日专项）；
+- sync_uptodate_hit 3（链式复用健康）。
+
+注：单窗观测，计数随 bilibili 流波动（历史窗 drain_sync_fail 4-5）——
+多窗统计验证留后续。端到端 loadMs 噪声地板 σ≈700ms 不可作验证面
+（已入档），本轮以 stage 计时/计数为准。
