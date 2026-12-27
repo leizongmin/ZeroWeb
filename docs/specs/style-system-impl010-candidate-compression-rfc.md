@@ -420,3 +420,26 @@ env 组合实测（4299/1867 窗）：`apply_collect_none` ×1 与 `collect_none
 **勘根切面（下轮）**：taffy-local mark_dirty 的缓存失效语义（0.12 的 dirty flag 粒度——祖先重排是否强制重查非脏子尺寸）+ stretch dimension 在增量路径的解析点。修复形态候选：①structural/样式批 mark_dirty 时对「CB 尺寸可能变化的脏节点」的**子树整体标脏**（保守正确，代价=子树重排）；②taffy-local 侧修复（上游语义问题，谨慎）。
 
 **备注**：该缺口同样解释 k185（%fold used px 100vs40——同类 stretch/pct 重解析缺失）与 s421 q=50（伪盒替换后的重解析缺失）——三签名同根：**增量重排的重解析覆盖面不足**。
+
+## 刀 9z 真页级联成本定谳 + same_html 复用时序性死门（2026-12-27 晚）
+
+ZW_RECT_TIMING 真页分布（默认态 loadMs 4642/4878/4730 三窗）：
+- 级联是最大热区：ens_cascade_inc 6 次 374ms（62ms/次）+ ens_cascade_full 5 次 352ms（70ms/次），合计 ~726ms/窗 ≈ loadMs 16%。
+- view_rect_miss 10 次 380ms（增量臂已生效，38ms/次）；gcs_ensure 2247 次 235ms（早退覆盖良好）。
+
+same_html 字节等价复用为时序性死门（[9z-byte] 探针实证）：reuse_attempt=7 全败，
+长度差 5725→891 收敛——视图 doc 序列化恒领先/落后 html 快照一个 pending 批次
+（bilibili 持续 mutation 流），非序列化器格式差异。该复用门对持续变动页永不命中。
+
+drain 后链断机制：drain 落地 → html 快照更新 → HANDLE_VIEW_BASE.html 键失配 →
+_hv_rebuild_from_base None → chain 断 → byte_eq 败 → 全量 parse+级联 ×5。
+drain-sync 复用被 can_sync 门（prev_ap==0 && applied==0，2310）挡死——bilibili
+append-only 全史形态（applied 单调涨）恒不满足 → drain_sync_fail=4。
+
+修复路线（下轮）：A. drain-sync 支持游标差分（HANDLE_DRAIN_RECORDS 定位 drain
+区间，去 prev_ap==0 约束）→ drain 后增量级联；B. base 键失配时以旧 base
+styles + drain changed 集增量推进；C. 增量级联自身 62ms/次的 selector
+matching 固定成本下探。预估收益 200-350ms/窗（-4~7%）。
+
+探针资产：[9z-byte] 两侧摘要（ZW_SUBTREE_HASH_TRACE=路径时文件追加——js
+worker stderr 不达宿主 harness，真页诊断必须走 env 指定文件）常驻。
