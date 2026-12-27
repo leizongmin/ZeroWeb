@@ -4245,7 +4245,8 @@ struct RuleListBuckets {
     /// [`selector_univ_hint`]，键语义与 [`selector_hint_keys`] 同（名称 FNV
     /// 压缩，碰撞只多尝试不漏候选）。普查（p_g2b_univ_hint_census，github.com
     /// 快照）：平桶 930 条中 411 条可提取提示，真页投影候选 343→42（-87.5%）。
-    univ_hinted: FastHashMap<HintKey, Vec<(usize, usize)>>,
+    /// 刀 9z-D2：条目尾增外层 class 需求集合（全部外层 compound 恰一 class 时 Some；复合外层 → None 走原探测零漂移）。
+    univ_hinted: FastHashMap<HintKey, Vec<(usize, usize, Option<Vec<u64>>)>>,
     /// P-g2b 刀 6a（t-g2b impl-010）：右端直属属性需求桶（单级：属性名键 → 候选）。
     /// `[hidden]`/`[type=text]`/`[aria-x]` 形状——右端 compound 直属某 `Attribute`
     /// 子类时该属性名存在是匹配必要条件（无该属性 ⇒ 该 compound 必失败），元素侧
@@ -4517,6 +4518,33 @@ fn selector_univ_hint(selector: &Selector) -> Option<HintKey> {
 ///（[`RuleListBuckets.univ_attr`] 入桶判据）。仅直属子类——`:not([x])` 的属性在
 /// 伪类参数里非存在性要求，不挖。取首个即可无损：右端有多个属性时任一缺失即
 /// 必不匹配，键上跳过只可能少拿「右端其余属性仍不满足」的必败候选。
+/// 刀 9z-D2：univ_hinted_nth 条目的**外层 compound class 需求**——全部
+/// 外层 compound 恰一 class（Descendant 链）时 Some(fnv64 列表)；复合外层
+/// （tag/多 class/attr/伪类/多级）None 走原探测零漂移。消费：候选 extend
+/// 前查祖先链 class 集包含全部（`.outer .inner > *:nth(N)` 族白费探测
+/// 消除——container 桶 880 候选/0.7% 命中勘根）。
+fn selector_nth_outer_class(selector: &Selector) -> Option<Vec<u64>> {
+    use zero_css_parser::ast::{Combinator, SubclassSelector};
+    let parts = &selector.complex.parts;
+    if parts.len() < 2 {
+        return None;
+    }
+    let mut out = Vec::new();
+    for (cmp, comb) in &parts[..parts.len() - 1] {
+        if *comb != Some(Combinator::Descendant) {
+            return None;
+        }
+        if cmp.type_selector.is_some() || cmp.subclass_selectors.len() != 1 {
+            return None;
+        }
+        match &cmp.subclass_selectors[0] {
+            SubclassSelector::Class(cl) => out.push(fnv1a64(cl.as_bytes())),
+            _ => return None,
+        }
+    }
+    if out.is_empty() { None } else { Some(out) }
+}
+
 fn selector_univ_attr(selector: &Selector) -> Option<u64> {
     let right = &selector.complex.parts.last()?.0;
     right.subclass_selectors.iter().find_map(|sub| match sub {
@@ -4827,7 +4855,9 @@ fn push_selector_bucket(b: &mut RuleListBuckets, selector: &Selector, pair: (usi
                 }
             }
             if let Some(hint) = selector_univ_hint(selector) {
-                b.univ_hinted.entry(hint).or_default().push(pair);
+                // 刀 9z-D2：外层 class 需求集合随条目入桶（两级祖先预筛数据面）
+                let outer_cls = selector_nth_outer_class(selector);
+                b.univ_hinted.entry(hint).or_default().push((pair.0, pair.1, outer_cls));
                 return B_UNIV_HINTED;
             }
             if let Some(key) = selector_univ_attr(selector) {
@@ -5002,10 +5032,13 @@ fn build_rule_list_index(rules: &[zero_css_parser::ast::Rule]) -> RuleListIndex 
         .chain(buckets.tagged.values_mut())
         // 两级 hinted：外层提示键 → 内层右端键 → 候选（候选 Vec 仍需排序）。
         .chain(buckets.hinted.values_mut().flat_map(|m| m.values_mut()))
-        .chain(buckets.univ_hinted.values_mut())
         .chain(buckets.univ_attr.values_mut())
     {
         bucket.sort_unstable();
+    }
+    // 刀 9z-D4：univ_hinted 3 元组专用排序（(ri,si) 头部序；Option 尾不影响）
+    for b in buckets.univ_hinted.values_mut() {
+        b.sort_unstable();
     }
     buckets.universal.sort_unstable();
     buckets.root_only.sort_unstable();
@@ -5016,10 +5049,13 @@ fn build_rule_list_index(rules: &[zero_css_parser::ast::Rule]) -> RuleListIndex 
             .chain(mirror.classes.values_mut())
             .chain(mirror.tagged.values_mut())
             .chain(mirror.hinted.values_mut().flat_map(|m| m.values_mut()))
-            .chain(mirror.univ_hinted.values_mut())
             .chain(mirror.univ_attr.values_mut())
         {
             bucket.sort_unstable();
+        }
+        // 刀 9z-D4：mirror 同款专用排序
+        for b in mirror.univ_hinted.values_mut() {
+            b.sort_unstable();
         }
         mirror.universal.sort_unstable();
         mirror.root_only.sort_unstable();
@@ -5050,6 +5086,7 @@ fn build_rule_list_index(rules: &[zero_css_parser::ast::Rule]) -> RuleListIndex 
 
 /// 构建全样式表的选择器索引（每帧一次，元素共享）。
 pub fn build_stylesheet_index(stylesheets: &[zero_css_parser::Stylesheet]) -> StylesheetIndex {
+    bump_probe_generation();
     let sheets = stylesheets.iter().map(|s| build_rule_list_index(&s.rules)).collect();
     StylesheetIndex { sheets }
 }
@@ -5070,6 +5107,72 @@ pub fn build_stylesheet_index_with_media(
         fill_media_hits(sheet_index, &sheet.rules, media_ctx);
     }
     index
+}
+
+/// 索引候选总条目（全桶族 + 伪元素镜像桶 + 伪元素门桶 + 伪元素顶层门集）。
+/// 刀 9z-E walk_ris 形态普查专用：判定块子树是否可能贡献任何候选
+///（主 pass 与 pseudo pass 双面零贡献才可整体剔除走查位）。
+fn rule_list_index_candidate_total(idx: &RuleListIndex) -> usize {
+    let b = &idx.buckets;
+    let mut total = b.ids.values().map(Vec::len).sum::<usize>()
+        + b.classes.values().map(Vec::len).sum::<usize>()
+        + b.tagged.values().map(Vec::len).sum::<usize>()
+        + b.universal.len()
+        + b.universal_always.len()
+        + b.univ_hint_direct.values().map(Vec::len).sum::<usize>()
+        + b.univ_hinted_pc_first.values().map(Vec::len).sum::<usize>()
+        + b.univ_hinted_pc_last.values().map(Vec::len).sum::<usize>()
+        + b.univ_hinted_nth.values().map(Vec::len).sum::<usize>()
+        + b.univ_hinted.values().map(Vec::len).sum::<usize>()
+        + b.univ_attr.values().map(Vec::len).sum::<usize>()
+        + b.hinted
+            .values()
+            .map(|m| m.values().map(Vec::len).sum::<usize>())
+            .sum::<usize>()
+        + b.univ_hinted_attr
+            .values()
+            .map(|m| m.values().map(Vec::len).sum::<usize>())
+            .sum::<usize>()
+        + b.root_only.len()
+        + idx
+            .pseudo_by_tail
+            .values()
+            .map(rule_list_buckets_candidate_total)
+            .sum::<usize>()
+        + idx
+            .pseudo_gate_by_tail
+            .values()
+            .map(rule_list_buckets_candidate_total)
+            .sum::<usize>()
+        + idx.pseudo_rule_set.len();
+    // 深层嵌套块可能经递归贡献候选（@layer/@container 等条件块）——含嵌套块
+    // 的子树不算零贡献（调用方已先按 nested.is_empty() 分流）。
+    total += idx.nested.len();
+    total
+}
+
+/// 单一桶族组的候选总条目（pseudo_by_tail / pseudo_gate_by_tail 值类型）。
+fn rule_list_buckets_candidate_total(b: &RuleListBuckets) -> usize {
+    b.ids.values().map(Vec::len).sum::<usize>()
+        + b.classes.values().map(Vec::len).sum::<usize>()
+        + b.tagged.values().map(Vec::len).sum::<usize>()
+        + b.universal.len()
+        + b.universal_always.len()
+        + b.univ_hint_direct.values().map(Vec::len).sum::<usize>()
+        + b.univ_hinted_pc_first.values().map(Vec::len).sum::<usize>()
+        + b.univ_hinted_pc_last.values().map(Vec::len).sum::<usize>()
+        + b.univ_hinted_nth.values().map(Vec::len).sum::<usize>()
+        + b.univ_hinted.values().map(Vec::len).sum::<usize>()
+        + b.univ_attr.values().map(Vec::len).sum::<usize>()
+        + b.hinted
+            .values()
+            .map(|m| m.values().map(Vec::len).sum::<usize>())
+            .sum::<usize>()
+        + b.univ_hinted_attr
+            .values()
+            .map(|m| m.values().map(Vec::len).sum::<usize>())
+            .sum::<usize>()
+        + b.root_only.len()
 }
 
 /// 递归预计算单一规则列表内所有 @media 块的命中表（P124）。
@@ -5134,6 +5237,57 @@ fn fill_media_hits(
                     && matches!(at_rule.body, zero_css_parser::ast::AtRuleBody::Block(_))
         ) && media_hits.get(&ri).copied() == Some(false))
     });
+    // 刀 9z-E：walk_ris 块形态普查（At 位扁平化前置取证）。按可剔除性分列：
+    // 0=media nested / 1=media flat / 2=media zero（可剔除：主/pseudo 双面零
+    // 贡献）/ 3=media no-hit（未预计算，运行期求值）/ 4=sup nested / 5=sup flat
+    // / 6=sup zero（可剔除）/ 7=sup false（可剔除，现路径已不下钻）/
+    // 8=layer 语句（层序注册副作用）/ 9=layer 块 / 10=container（元素相关）/
+    // 11=other。构建期每索引一次（零元素权重；元素权重 = 计数 × elems，
+    // walk_ris 每元素重访）。diag 门控外零成本。
+    if crate::DFS_DIAG_ON.get().copied() == Some(true) {
+        for &ri in walk_ris.iter() {
+            let hit_shape = |b: Option<&NestedBlock>| match b {
+                Some(b) if b.index.nested.is_empty() => {
+                    if rule_list_index_candidate_total(&b.index) == 0 {
+                        2 // zero：平子树且全桶族（含 pseudo 面）零条目
+                    } else {
+                        1 // flat：平子树有候选，仍需逐元素递归
+                    }
+                }
+                _ => 0, // nested：含嵌套块（层注册/条件块），不可剔除
+            };
+            let counter = match &rules[ri] {
+                zero_css_parser::ast::Rule::Layer(lr) if lr.rules.is_empty() => &crate::DFS_DIAG_WR_LAYER_STMT,
+                zero_css_parser::ast::Rule::Layer(_) => &crate::DFS_DIAG_WR_LAYER_BLOCK,
+                zero_css_parser::ast::Rule::Container(_) => &crate::DFS_DIAG_WR_CONTAINER,
+                zero_css_parser::ast::Rule::At(at_rule)
+                    if at_rule.name.eq_ignore_ascii_case("media")
+                        && matches!(at_rule.body, zero_css_parser::ast::AtRuleBody::Block(_)) =>
+                {
+                    match media_hits.get(&ri).copied() {
+                        Some(true) => match hit_shape(nested.get(&ri)) {
+                            2 => &crate::DFS_DIAG_WR_ZERO,
+                            1 => &crate::DFS_DIAG_WR_FLAT,
+                            _ => &crate::DFS_DIAG_WR_NESTED,
+                        },
+                        Some(false) => &crate::DFS_DIAG_WR_OTHER, // retain 后不可达（防御位）
+                        None => &crate::DFS_DIAG_WR_NOHIT,
+                    }
+                }
+                zero_css_parser::ast::Rule::Supports(_) => match nested.get(&ri).and_then(|b| b.supports_hit) {
+                    Some(true) => match hit_shape(nested.get(&ri)) {
+                        2 => &crate::DFS_DIAG_WR_SUP_ZERO,
+                        1 => &crate::DFS_DIAG_WR_SUP_FLAT,
+                        _ => &crate::DFS_DIAG_WR_NESTED,
+                    },
+                    Some(false) => &crate::DFS_DIAG_WR_SUP_FALSE,
+                    None => &crate::DFS_DIAG_WR_OTHER,
+                },
+                _ => &crate::DFS_DIAG_WR_OTHER,
+            };
+            counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
 }
 
 /// 嵌套块规则的内层规则表（@media/@supports 的 At-Block 与 @layer/@container）。
@@ -5164,18 +5318,179 @@ fn element_candidates(buckets: &RuleListBuckets, doc: &Document, element: NodeId
     r
 }
 
-fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: NodeId) -> Vec<(usize, usize)> {
-    let cand_diag = crate::DFS_DIAG_ON.get().copied() == Some(true);
-    let elem_tag = element_tag_name(doc, element).unwrap_or_default();
-    let elem_id = doc.get_attribute_str(element, "id");
-    // class 候选桶按元素 class_list token 精确取（matches_class 同语义：精确串比较）。
-    let elem_classes: &[String] = doc
+/// 刀 9z-E2：祖先链快照——tag 提示键与 class 键序列（精确大小写 fnv1a64，
+/// 与现行逐块重算同值）。walk_ris 命中块逐元素递归每块重走祖先链哈希，缓存后
+/// 每元素一次。
+struct AncestorProbeSnap {
+    node: NodeId,
+    tag_hint: HintKey,
+    class_keys: Vec<HintKey>,
+}
+
+/// 刀 9z-E2：元素探针不变量缓存。49 个命中块（[style-dfs-wrcat] flat=49）的
+/// 递归探针每块重复：id/tag String 分配、class 表克隆读、nth 位次 O(兄弟数)、
+/// first/last O(兄弟数) Vec 分配、属性名键枚举、祖先链哈希——同一元素全部
+/// 共享，缓存后每元素算一次。doc 在单次 compute_styles 内只读（样式重算不
+/// 改 DOM），代际计数器在 collect 入口/索引构建递增作失效守卫。
+struct ElementProbeCtx {
+    id: Option<String>,
+    tag: String,
+    classes: Vec<String>,
+    /// (local 名 fnv1a64_ascii_lower, prefix 全名键（与 local 同值时 None）)
+    attr_keys: Vec<(u64, Option<u64>)>,
+    nth_index: Option<u32>,
+    is_first: bool,
+    is_last: bool,
+    is_root: bool,
+    self_id_key: Option<HintKey>,
+    self_class_keys: Vec<HintKey>,
+    self_tag_key: Option<HintKey>,
+    chain: Vec<AncestorProbeSnap>,
+}
+
+thread_local! {
+    /// (代际, 元素, 上下文)——同代同元素命中复用，否则重建。
+    static ELEMENT_PROBE: std::cell::RefCell<Option<(u64, NodeId, ElementProbeCtx)>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+/// 探针缓存代际计数器：compute_styles 入口与索引构建各递增一次（任一 doc
+/// 状态可能变化的入口都换代，缓存仅在同代内复用）。
+static PROBE_GEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// 刀 9z-E2：换代入口（lib.rs compute_styles 入口 + 索引构建）。
+pub(crate) fn bump_probe_generation() {
+    PROBE_GEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn build_element_probe_ctx(doc: &Document, element: NodeId) -> ElementProbeCtx {
+    let id = doc.get_attribute_str(element, "id").map(|s| s.to_string());
+    let tag = element_tag_name(doc, element).unwrap_or_default();
+    let classes: Vec<String> = doc
         .get(element)
         .and_then(|n| match &n.kind {
-            zero_dom::NodeKind::Element(e) => Some(e.class_list.as_slice()),
+            zero_dom::NodeKind::Element(e) => Some(e.class_list.clone()),
             _ => None,
         })
-        .unwrap_or(&[]);
+        .unwrap_or_default();
+    let attr_keys: Vec<(u64, Option<u64>)> = doc
+        .get(element)
+        .and_then(|n| match &n.kind {
+            zero_dom::NodeKind::Element(e) => Some(
+                e.attributes
+                    .iter()
+                    .map(|a| {
+                        let local_k = fnv1a64_ascii_lower(a.name.local.as_bytes());
+                        let full_k = a
+                            .name
+                            .prefix
+                            .as_ref()
+                            .map(|p| fnv1a64_ascii_lower(format!("{}:{}", &**p, &*a.name.local).as_bytes()))
+                            .filter(|&k| k != local_k);
+                        (local_k, full_k)
+                    })
+                    .collect(),
+            ),
+            _ => None,
+        })
+        .unwrap_or_default();
+    // 刀 9b nth 先验：元素同 tag 位次（1-indexed；matches_nth_of_type 同语义口径）
+    let nth_index: Option<u32> = (|| {
+        let tag = element_local_name(doc, element)?;
+        let parent = doc.parent_node(element)?;
+        let children = doc.children_slice(parent);
+        let mut idx = 0u32;
+        for &child in children {
+            if is_element(doc, child)
+                && let Some(child_tag) = element_local_name(doc, child)
+                && child_tag.eq_ignore_ascii_case(tag)
+            {
+                idx += 1;
+                if child == element {
+                    return Some(idx);
+                }
+            }
+        }
+        None
+    })();
+    // 刀 9 预筛先验：元素为首个/末个元素子（O(1) 兄弟检查，元素不变量）
+    let (is_first, is_last) = match doc.parent_node(element) {
+        None => (false, false),
+        Some(parent) => {
+            let kids: Vec<NodeId> = doc
+                .child_nodes(parent)
+                .into_iter()
+                .filter(|&k| matches!(doc.get(k).map(|n| &n.kind), Some(zero_dom::NodeKind::Element(_))))
+                .collect();
+            (kids.first() == Some(&element), kids.last() == Some(&element))
+        }
+    };
+    let self_class_keys: Vec<HintKey> = classes.iter().map(|cl| (b'c', fnv1a64(cl.as_bytes()))).collect();
+    let self_id_key = id.as_ref().map(|id| (b'i', fnv1a64(id.as_bytes())));
+    let self_tag_key = if tag.is_empty() {
+        None
+    } else {
+        Some((b't', fnv1a64_ascii_lower(tag.as_bytes())))
+    };
+    let mut chain: Vec<AncestorProbeSnap> = Vec::new();
+    let mut cur = doc.parent_node(element);
+    while let Some(a) = cur {
+        if let Some(zero_dom::NodeKind::Element(anc)) = doc.get(a).map(|n| &n.kind) {
+            chain.push(AncestorProbeSnap {
+                node: a,
+                tag_hint: (b't', fnv1a64_ascii_lower(anc.local_name().as_bytes())),
+                class_keys: anc.class_list.iter().map(|cl| (b'c', fnv1a64(cl.as_bytes()))).collect(),
+            });
+        }
+        cur = doc.parent_node(a);
+    }
+    ElementProbeCtx {
+        id,
+        tag,
+        classes,
+        attr_keys,
+        nth_index,
+        is_first,
+        is_last,
+        is_root: is_root_element(doc, element),
+        self_id_key,
+        self_class_keys,
+        self_tag_key,
+        chain,
+    }
+}
+
+/// 刀 9z-E2：探针分发——同代同元素复用缓存上下文，否则重建后走 ctx 化探针体。
+/// CELL 借用横跨探针全程安全：探针体不再进入本函数（drain 不探桶，递归探针
+/// 在本调用返回后才发生）。
+fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: NodeId) -> Vec<(usize, usize)> {
+    let generation = PROBE_GEN.load(std::sync::atomic::Ordering::Relaxed);
+    ELEMENT_PROBE.with(|cell| {
+        let stale = cell
+            .borrow()
+            .as_ref()
+            .is_none_or(|(g, n, _)| *g != generation || *n != element);
+        if stale {
+            *cell.borrow_mut() = Some((generation, element, build_element_probe_ctx(doc, element)));
+        }
+        let slot = cell.borrow();
+        let (_, _, ctx) = slot.as_ref().expect("probe ctx installed above");
+        element_candidates_with_ctx(buckets, doc, element, ctx)
+    })
+}
+
+fn element_candidates_with_ctx(
+    buckets: &RuleListBuckets,
+    doc: &Document,
+    _element: NodeId,
+    ctx: &ElementProbeCtx,
+) -> Vec<(usize, usize)> {
+    let cand_diag = crate::DFS_DIAG_ON.get().copied() == Some(true);
+    // 刀 9z-E2：元素不变量自缓存上下文取（每元素一次，全部命中块共享）。
+    let elem_tag: &str = &ctx.tag;
+    let elem_id: Option<&String> = ctx.id.as_ref();
+    // class 候选桶按元素 class_list token 精确取（matches_class 同语义：精确串比较）。
+    let elem_classes: &[String] = &ctx.classes;
     // 候选 = 各精确桶 + universal，拼接后按 (规则,选择器) 排序即源码序。
     // 桶均为升序有序（构建期排序），候选总量为元素相关选择器数。
     let mut candidates: Vec<(usize, usize)> = Vec::with_capacity(buckets.universal.len() + 16);
@@ -5195,7 +5510,7 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
             candidates.extend_from_slice(b);
         }
     }
-    if let Some(b) = buckets.tagged.get(&elem_tag) {
+    if let Some(b) = buckets.tagged.get(elem_tag) {
         if cand_diag {
             crate::DFS_DIAG_SRC_TAGGED.fetch_add(b.len() as u64, std::sync::atomic::Ordering::Relaxed);
         }
@@ -5216,52 +5531,22 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
         //（精确匹配拒绝），不改变匹配结果。
         let probe_t = cand_diag.then(std::time::Instant::now);
         let mut rkeys: Vec<HintKey> = Vec::with_capacity(elem_classes.len() + 2);
-        if let Some(id) = &elem_id {
-            rkeys.push((b'i', fnv1a64(id.as_bytes())));
+        if let Some(k) = ctx.self_id_key {
+            rkeys.push(k);
         }
-        for cls in elem_classes {
-            rkeys.push((b'c', fnv1a64(cls.as_bytes())));
+        for k in &ctx.self_class_keys {
+            rkeys.push(*k);
         }
-        if !elem_tag.is_empty() {
-            rkeys.push((b't', fnv1a64_ascii_lower(elem_tag.as_bytes())));
+        if let Some(k) = ctx.self_tag_key {
+            rkeys.push(k);
         }
         let mut univ_added: usize = 0;
-        // 刀 9 预筛先验：元素为首个/末个元素子（O(1) 兄弟检查，元素不变量）
-        let (elem_is_first, elem_is_last) = match doc.parent_node(element) {
-            None => (false, false),
-            Some(parent) => {
-                let kids: Vec<NodeId> = doc
-                    .child_nodes(parent)
-                    .into_iter()
-                    .filter(|&k| matches!(doc.get(k).map(|n| &n.kind), Some(zero_dom::NodeKind::Element(_))))
-                    .collect();
-                (kids.first() == Some(&element), kids.last() == Some(&element))
-            }
-        };
-        // 刀 9b nth 先验：元素同 tag 位次（1-indexed；matches_nth_of_type 同语义
-        // 口径），一次计算 O(兄弟数)，全部 nth-of-type 候选复用
-        let elem_nth_index: Option<u32> = (|| {
-            let tag = element_local_name(doc, element)?;
-            let parent = doc.parent_node(element)?;
-            let children = doc.children_slice(parent);
-            let mut idx = 0u32;
-            for &child in children {
-                if is_element(doc, child)
-                    && let Some(child_tag) = element_local_name(doc, child)
-                    && child_tag.eq_ignore_ascii_case(tag)
-                {
-                    idx += 1;
-                    if child == element {
-                        return Some(idx);
-                    }
-                }
-            }
-            None
-        })();
-        let mut cur = doc.parent_node(element);
-        while let Some(a) = cur {
-            if let Some(NodeKind::Element(anc)) = doc.get(a).map(|n| &n.kind) {
-                let tag_hint = (b't', fnv1a64_ascii_lower(anc.local_name().as_bytes()));
+        // 刀 9z-E2：first/last/nth 先验自缓存取（每元素一次）
+        let (elem_is_first, elem_is_last) = (ctx.is_first, ctx.is_last);
+        let elem_nth_index: Option<u32> = ctx.nth_index;
+        for snap in &ctx.chain {
+            {
+                let tag_hint = snap.tag_hint;
                 if let Some(inner) = buckets.hinted.get(&tag_hint) {
                     probe_hinted_inner(inner, &rkeys, &mut candidates);
                 }
@@ -5269,7 +5554,37 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
                 if uh_probing(tag_hint)
                     && let Some(b) = buckets.univ_hinted.get(&tag_hint)
                 {
-                    candidates.extend_from_slice(b);
+                    // 刀 9z-D4：外层状态分列计数（pass=归一放行/blocked=预筛拦截/
+                    // none=无外层需求放行）——[incr-layout] 同期审计面。计数器
+                    // 复用 MEDIA_HIT/MISS/EVAL_US（[style-dfs] 行输出）。
+                    let (mut n_pass, mut n_blocked, mut n_none) = (0usize, 0usize, 0usize);
+                    let diag = crate::DFS_DIAG_ON.get().copied() == Some(true);
+                    let anc_class_set: Option<std::collections::HashSet<u64>> = if b.iter().any(|e| e.2.is_some()) {
+                        Some(snap.class_keys.iter().map(|k| k.1).collect())
+                    } else {
+                        None
+                    };
+                    for (ri, si, outer) in b {
+                        if let Some(outers) = outer {
+                            let ok_outer = anc_class_set
+                                .as_ref()
+                                .is_some_and(|s| outers.iter().all(|o| s.contains(o)));
+                            if ok_outer {
+                                n_pass += 1;
+                            } else {
+                                n_blocked += 1;
+                                continue;
+                            }
+                        } else {
+                            n_none += 1;
+                        }
+                        candidates.push((*ri, *si));
+                    }
+                    if diag {
+                        crate::DFS_DIAG_MEDIA_HIT.fetch_add(n_pass as u64, std::sync::atomic::Ordering::Relaxed);
+                        crate::DFS_DIAG_MEDIA_MISS.fetch_add(n_blocked as u64, std::sync::atomic::Ordering::Relaxed);
+                        crate::DFS_DIAG_MEDIA_EVAL_US.fetch_add(n_none as u64, std::sync::atomic::Ordering::Relaxed);
+                    }
                 }
                 // 刀 9 预筛：元素侧先验通过才投候选（miss 免进表）
                 if elem_is_first && let Some(b) = buckets.univ_hinted_pc_first.get(&tag_hint) {
@@ -5307,38 +5622,41 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
                 }
                 // 刀 9 attr 双门控：祖先 hint 命中 × 元素自身属性名（miss 免候选）
                 if let Some(inner) = buckets.univ_hinted_attr.get(&tag_hint) {
-                    if let Some(NodeKind::Element(el)) = doc.get(element).map(|n| &n.kind) {
-                        for a in &el.attributes {
-                            let ak = fnv1a64_ascii_lower(a.name.local.as_bytes());
-                            if let Some(list) = inner.get(&ak) {
-                                candidates.extend_from_slice(list);
-                            }
+                    for (ak, _) in &ctx.attr_keys {
+                        if let Some(list) = inner.get(ak) {
+                            candidates.extend_from_slice(list);
                         }
                     }
                 }
                 if cand_diag {
                     univ_added += candidates.len() - pre_univ;
-                    uh_census_cand(tag_hint, candidates.len() - pre_univ, Some(anc.local_name()));
+                    let anc_name = doc.get(snap.node).and_then(|n| match &n.kind {
+                        NodeKind::Element(e) => Some(e.local_name()),
+                        _ => None,
+                    });
+                    uh_census_cand(tag_hint, candidates.len() - pre_univ, anc_name);
                 }
-                for cls in &anc.class_list {
-                    if let Some(inner) = buckets.hinted.get(&(b'c', fnv1a64(cls.as_bytes()))) {
+                for ck in &snap.class_keys {
+                    let ck = *ck;
+                    if let Some(inner) = buckets.hinted.get(&ck) {
                         probe_hinted_inner(inner, &rkeys, &mut candidates);
                     }
                     let pre_univ = candidates.len();
-                    if uh_probing((b'c', fnv1a64(cls.as_bytes())))
-                        && let Some(b) = buckets.univ_hinted.get(&(b'c', fnv1a64(cls.as_bytes())))
+                    if uh_probing(ck)
+                        && let Some(b) = buckets.univ_hinted.get(&ck)
                     {
+                        for (ri, si, _outer) in b {
+                            candidates.push((*ri, *si));
+                        }
+                    }
+                    if elem_is_first && let Some(b) = buckets.univ_hinted_pc_first.get(&ck) {
                         candidates.extend_from_slice(b);
                     }
-                    if elem_is_first && let Some(b) = buckets.univ_hinted_pc_first.get(&(b'c', fnv1a64(cls.as_bytes())))
-                    {
-                        candidates.extend_from_slice(b);
-                    }
-                    if elem_is_last && let Some(b) = buckets.univ_hinted_pc_last.get(&(b'c', fnv1a64(cls.as_bytes()))) {
+                    if elem_is_last && let Some(b) = buckets.univ_hinted_pc_last.get(&ck) {
                         candidates.extend_from_slice(b);
                     }
                     // 刀 9b nth 快筛：模式对元素位次不可满足 → 免进表
-                    if let Some(list) = buckets.univ_hinted_nth.get(&(b'c', fnv1a64(cls.as_bytes()))) {
+                    if let Some(list) = buckets.univ_hinted_nth.get(&ck) {
                         for &(ri, si, pa, pb) in list {
                             let ok = match elem_nth_index {
                                 Some(idx) => {
@@ -5361,26 +5679,30 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
                             }
                         }
                     }
-                    if let Some(b) = buckets.univ_hint_direct.get(&(b'c', fnv1a64(cls.as_bytes()))) {
+                    if let Some(b) = buckets.univ_hint_direct.get(&ck) {
                         candidates.extend_from_slice(b);
                     }
-                    if let Some(inner) = buckets.univ_hinted_attr.get(&(b'c', fnv1a64(cls.as_bytes()))) {
-                        if let Some(NodeKind::Element(el)) = doc.get(element).map(|n| &n.kind) {
-                            for a in &el.attributes {
-                                let ak = fnv1a64_ascii_lower(a.name.local.as_bytes());
-                                if let Some(list) = inner.get(&ak) {
-                                    candidates.extend_from_slice(list);
-                                }
+                    if let Some(inner) = buckets.univ_hinted_attr.get(&ck) {
+                        for (ak, _) in &ctx.attr_keys {
+                            if let Some(list) = inner.get(ak) {
+                                candidates.extend_from_slice(list);
                             }
                         }
                     }
                     if cand_diag {
                         univ_added += candidates.len() - pre_univ;
-                        uh_census_cand((b'c', fnv1a64(cls.as_bytes())), candidates.len() - pre_univ, Some(cls));
+                        let cname = doc.get(snap.node).and_then(|n| match &n.kind {
+                            NodeKind::Element(e) => e
+                                .class_list
+                                .iter()
+                                .find(|cl| fnv1a64(cl.as_bytes()) == ck.1)
+                                .map(|s| s.as_str()),
+                            _ => None,
+                        });
+                        uh_census_cand(ck, candidates.len() - pre_univ, cname);
                     }
                 }
             }
-            cur = doc.parent_node(a);
         }
         if let Some(t) = probe_t {
             crate::DFS_DIAG_PROBE_US.fetch_add(t.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
@@ -5400,20 +5722,13 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
     // 进一键 → 元素多属性多键探测候选无重复不变。
     if !buckets.univ_attr.is_empty() {
         let pre_attr = candidates.len();
-        if let Some(NodeKind::Element(el)) = doc.get(element).map(|n| &n.kind) {
-            for a in &el.attributes {
-                let local_k = fnv1a64_ascii_lower(a.name.local.as_bytes());
-                if let Some(b) = buckets.univ_attr.get(&local_k) {
+        for (local_k, full_k) in &ctx.attr_keys {
+            if let Some(b) = buckets.univ_attr.get(local_k) {
+                candidates.extend_from_slice(b);
+            }
+            if let Some(full_k) = full_k {
+                if let Some(b) = buckets.univ_attr.get(full_k) {
                     candidates.extend_from_slice(b);
-                }
-                if let Some(p) = a.name.prefix.as_ref() {
-                    let full = format!("{}:{}", &**p, &*a.name.local);
-                    let full_k = fnv1a64_ascii_lower(full.as_bytes());
-                    if full_k != local_k
-                        && let Some(b) = buckets.univ_attr.get(&full_k)
-                    {
-                        candidates.extend_from_slice(b);
-                    }
                 }
             }
         }
@@ -5424,7 +5739,7 @@ fn element_candidates_inner(buckets: &RuleListBuckets, doc: &Document, element: 
             );
         }
     }
-    if !buckets.root_only.is_empty() && is_root_element(doc, element) {
+    if !buckets.root_only.is_empty() && ctx.is_root {
         candidates.extend_from_slice(&buckets.root_only);
     }
     candidates.extend_from_slice(buckets.universal_always.as_slice());

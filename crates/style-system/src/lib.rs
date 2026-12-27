@@ -1043,6 +1043,18 @@ impl StyleSystem {
             DFS_DIAG_MEDIA_MISS.store(0, std::sync::atomic::Ordering::Relaxed);
             DFS_DIAG_WALKRIS_LEN.store(0, std::sync::atomic::Ordering::Relaxed);
             DFS_DIAG_AT_RULES.store(0, std::sync::atomic::Ordering::Relaxed);
+            // 刀 9z-E：walk_ris 形态普查复位
+            DFS_DIAG_WR_NESTED.store(0, std::sync::atomic::Ordering::Relaxed);
+            DFS_DIAG_WR_FLAT.store(0, std::sync::atomic::Ordering::Relaxed);
+            DFS_DIAG_WR_ZERO.store(0, std::sync::atomic::Ordering::Relaxed);
+            DFS_DIAG_WR_NOHIT.store(0, std::sync::atomic::Ordering::Relaxed);
+            DFS_DIAG_WR_SUP_FLAT.store(0, std::sync::atomic::Ordering::Relaxed);
+            DFS_DIAG_WR_SUP_ZERO.store(0, std::sync::atomic::Ordering::Relaxed);
+            DFS_DIAG_WR_SUP_FALSE.store(0, std::sync::atomic::Ordering::Relaxed);
+            DFS_DIAG_WR_LAYER_STMT.store(0, std::sync::atomic::Ordering::Relaxed);
+            DFS_DIAG_WR_LAYER_BLOCK.store(0, std::sync::atomic::Ordering::Relaxed);
+            DFS_DIAG_WR_CONTAINER.store(0, std::sync::atomic::Ordering::Relaxed);
+            DFS_DIAG_WR_OTHER.store(0, std::sync::atomic::Ordering::Relaxed);
             DFS_DIAG_ELEMS.store(0, std::sync::atomic::Ordering::Relaxed);
             DFS_DIAG_WALK_CANDS.store(0, std::sync::atomic::Ordering::Relaxed);
             DFS_DIAG_WALK_HITS.store(0, std::sync::atomic::Ordering::Relaxed);
@@ -1063,6 +1075,8 @@ impl StyleSystem {
             DFS_DIAG_SRC_UNIV_HINTED.store(0, std::sync::atomic::Ordering::Relaxed);
             DFS_DIAG_SRC_UNIV_ATTR.store(0, std::sync::atomic::Ordering::Relaxed);
         }
+        // 刀 9z-E2：元素探针缓存换代（doc 在样式重算内只读，跨代失效守卫）。
+        matcher::bump_probe_generation();
         // P-g2b：祖先链键摘要装填（descendant/child 组合器 O(1) 预过滤，g18 诊断
         // 真站全量 cascade 匹配成本主项）。守卫析构恢复先前槽值，嵌套 pass 安全。
         let _pass_summaries = matcher::install_pass_ancestor_summaries(doc);
@@ -1330,6 +1344,26 @@ impl StyleSystem {
                         sh,
                         suh,
                         sua
+                    );
+                    // 刀 9z-E：walk_ris 形态普查行（构建期计数 × 帧；可剔除位 =
+                    // zero + sup_zero + sup_false，At 位扁平化第一层取证面）。
+                    let _ = writeln!(
+                        f,
+                        "[style-dfs-wrcat] nested={} flat={} zero={} no_hit={} sup_flat={} sup_zero={} sup_false={} layer_stmt={} layer_block={} container={} other={} removable_sum={}",
+                        crate::DFS_DIAG_WR_NESTED.load(std::sync::atomic::Ordering::Relaxed),
+                        crate::DFS_DIAG_WR_FLAT.load(std::sync::atomic::Ordering::Relaxed),
+                        crate::DFS_DIAG_WR_ZERO.load(std::sync::atomic::Ordering::Relaxed),
+                        crate::DFS_DIAG_WR_NOHIT.load(std::sync::atomic::Ordering::Relaxed),
+                        crate::DFS_DIAG_WR_SUP_FLAT.load(std::sync::atomic::Ordering::Relaxed),
+                        crate::DFS_DIAG_WR_SUP_ZERO.load(std::sync::atomic::Ordering::Relaxed),
+                        crate::DFS_DIAG_WR_SUP_FALSE.load(std::sync::atomic::Ordering::Relaxed),
+                        crate::DFS_DIAG_WR_LAYER_STMT.load(std::sync::atomic::Ordering::Relaxed),
+                        crate::DFS_DIAG_WR_LAYER_BLOCK.load(std::sync::atomic::Ordering::Relaxed),
+                        crate::DFS_DIAG_WR_CONTAINER.load(std::sync::atomic::Ordering::Relaxed),
+                        crate::DFS_DIAG_WR_OTHER.load(std::sync::atomic::Ordering::Relaxed),
+                        crate::DFS_DIAG_WR_ZERO.load(std::sync::atomic::Ordering::Relaxed)
+                            + crate::DFS_DIAG_WR_SUP_ZERO.load(std::sync::atomic::Ordering::Relaxed)
+                            + crate::DFS_DIAG_WR_SUP_FALSE.load(std::sync::atomic::Ordering::Relaxed),
                     );
                     let bh: Vec<u64> = DFS_DIAG_BHITS
                         .iter()
@@ -9918,6 +9952,21 @@ pub(crate) static DFS_DIAG_MEDIA_MISS: std::sync::atomic::AtomicU64 = std::sync:
 // 刀 9z-C5：walk_ris 量级计数（At 位遍历成本第四层下探）。
 pub(crate) static DFS_DIAG_WALKRIS_LEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub(crate) static DFS_DIAG_AT_RULES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+// 刀 9z-E：walk_ris 块形态普查（At 位扁平化前置取证）——构建期按可剔除性
+// 分列：zero/sup_zero/sup_false = 走查位可整体剔除（主/pseudo 双面零贡献或
+// 恒假）；flat/sup_flat = 平子树有候选；nested = 含嵌套块；no_hit = 未预
+// 计算；layer_stmt/layer_block/container = 副作用或元素相关，不可剔除。
+pub(crate) static DFS_DIAG_WR_NESTED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub(crate) static DFS_DIAG_WR_FLAT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub(crate) static DFS_DIAG_WR_ZERO: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub(crate) static DFS_DIAG_WR_NOHIT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub(crate) static DFS_DIAG_WR_SUP_FLAT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub(crate) static DFS_DIAG_WR_SUP_ZERO: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub(crate) static DFS_DIAG_WR_SUP_FALSE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub(crate) static DFS_DIAG_WR_LAYER_STMT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub(crate) static DFS_DIAG_WR_LAYER_BLOCK: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub(crate) static DFS_DIAG_WR_CONTAINER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+pub(crate) static DFS_DIAG_WR_OTHER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 // 刀 9z-C3：drain 段内部分层——verify（matches_selector）vs push（声明收集）。
 pub(crate) static DFS_DIAG_VERIFY_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 pub(crate) static DFS_DIAG_PUSH_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
