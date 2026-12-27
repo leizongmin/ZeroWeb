@@ -7729,6 +7729,16 @@
       try { srcDoc = win.document || null; } catch (_ePxDoc) {}
       var proxy = new Proxy(target, {
         get: function (t, prop) {
+          // 刀k574（wptfyi-html module credentials 聚合腿）：顶窗 WindowProxy 壳
+          // parent 自反——spec 顶 browsing context 的 WindowProxy.parent 返回自身
+          //（嵌套层 target≠globalThis 照旧转发下级父链，K175 parent getter 接力）。
+          // 此前转发 target inner global 的 parent（同为 globalThis）——壳≠inner
+          // global 身份令 vendored testharness _forEach_windows 父链行走（`w != w.parent`
+          // 终止判定）在顶站多出一站：帧 harness 向壳与 inner global 各 live post
+          // 一次＝聚合页 RemoteContext 每消息双达，tests[index] 双记 → 页级 Timeout
+          //（credentials×2 TO 尾层根因）。
+          // https://html.spec.whatwg.org/multipage/nav-history-apis.html#dom-window-parent
+          if (prop === 'parent' && target === globalThis) return proxy;
           if (prop === 'postMessage') {
             var _pdesc = null;
             try { _pdesc = Object.getOwnPropertyDescriptor(t, 'postMessage'); } catch (_ePxDesc) {}
@@ -13697,6 +13707,26 @@
           var _zwPageHrefMc = String(_zwClientHref || '');
           if (_zwPageHrefMc.indexOf('https://') === 0 || _zwPageHrefMc.indexOf('wss://') === 0) {
             var _zwReqUrlMc = String(url);
+            // 刀k574（wptfyi-html dynamic-imports-credentials 簇）：wpt 多主机家族
+            // 豁免臂——runner 文件通道把 wpt.test 家族（www/www1/www2/alt…）全部
+            // 解析到同一语料树（strip_wpt_host_prefix 模型），页锚恒 https://wpt.test
+            // 而语料跨主机绝对 URL 恒 http://[family-host]:8000（wptserve http 口
+            // 形态）。真实 wptserve 下页与跨主机请求同为 http 交付（无混合内容），
+            // 本 runner 页锚方案把该形态误判为混合内容 → credentials helper
+            // set-cookie Promise.all 拒绝 → iframe 永不挂载 → fetch_tests_from_
+            // window 永不调用 → 0 测试注册 → 页级 Timeout。豁免判据 = 请求主机
+            // ≠ 页主机且双方同属 wpt.test 家族（混合内容语料 originMap 全为
+            // {{host}} 同主机形——mixed gen 判据面零触碰）；非家族主机维持既有门
+            //（真网络面语义不变）。
+            // https://www.w3.org/TR/mixed-content/#categories
+            var _zwMcFamilyExempt = false;
+            try {
+              var _zwMcReqHost = new URL(_zwReqUrlMc).hostname;
+              var _zwMcPageHost = new URL(_zwPageHrefMc).hostname;
+              _zwMcFamilyExempt = _zwMcReqHost !== _zwMcPageHost &&
+                (_zwMcReqHost === 'wpt.test' || _zwMcReqHost.slice(-9) === '.wpt.test') &&
+                (_zwMcPageHost === 'wpt.test' || _zwMcPageHost.slice(-9) === '.wpt.test');
+            } catch (_eMcFam) {}
             if (_zwReqUrlMc.indexOf('http://') === 0) {
               if ((_zwImgMixedLane && !_zwPicMixedLane) || _zwMediaMixedLane) {
                 // 刀mixed-2：img/媒体升级臂——scheme 前缀互换（host/端口/路径
@@ -13709,11 +13739,11 @@
                 // 装载；无政策页维持 reject 臂）。
                 //   https://w3c.github.io/webappsec-upgrade-insecure-requests/#upgrade-request
                 url = 'https://' + _zwReqUrlMc.slice('http://'.length);
-              } else {
+              } else if (!_zwMcFamilyExempt) {
                 reject(new TypeError('Failed to fetch'));
                 return;
               }
-            } else if (_zwReqUrlMc.indexOf('ws://') === 0 && !_zwImgMixedLane) {
+            } else if (_zwReqUrlMc.indexOf('ws://') === 0 && !_zwImgMixedLane && !_zwMcFamilyExempt) {
               reject(new TypeError('Failed to fetch'));
               return;
             }

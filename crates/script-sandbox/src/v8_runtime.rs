@@ -131,6 +131,13 @@ struct PendingDynamicImport {
     memo_key: Option<String>,
     /// k275：import 属性 `with.type`（空串 = 无属性——settle 记忆键型维度）。
     type_attr: String,
+    /// 刀k574：s339 窗口身份桥挂起窗快照——挂起时刻（import() 调用窗＝注册包装
+    /// 测试体执行窗）的 `__zwActiveIframeWin` 全局值。k573 首取挂起臂把首次取回
+    /// 的 settle 推迟到 execute 尾 poll（测试体 finally 已复位桥位），缺席快照
+    /// 会让 s339 桥构建期判定落空 → 模块体裸 `window` 落主窗，iframe 域测试断言
+    /// 读形参窗恒 undefined（dynamic-imports-credentials 簇 24F 形）。settle 前
+    /// 装回、settle 后复位；None = 挂起窗桥位本就缺席（worker/裸 sandbox 零漂移）。
+    window_bridge: Option<v8::Global<v8::Value>>,
 }
 
 // TLS 去 Drop 包装（ManuallyDrop——thread_local 不注册 dtor，省 Android pthread_key；
@@ -351,6 +358,12 @@ fn dynamic_import_callback<'s, 'i>(
     {
         let resolver_handle = v8::Global::new(scope, promise_resolver);
         let sandbox_key = Arc::as_ptr(&state) as usize;
+        // 刀k574：桥位快照（读法同 s339 构建期判定——挂起臂此刻仍在 import() 调用
+        // 窗内，桥位在场即帧 win 值；缺席面 None 零漂移）。
+        let window_bridge_snapshot = v8::String::new(scope, "__zwActiveIframeWin")
+            .and_then(|key| scope.get_current_context().global(scope).get(scope, key.into()))
+            .filter(|v| !v.is_undefined() && !v.is_null())
+            .map(|v| v8::Global::new(scope, v));
         PENDING_DYNAMIC_IMPORTS.with(|q| {
             q.borrow_mut().push(PendingDynamicImport {
                 sandbox_key,
@@ -360,6 +373,7 @@ fn dynamic_import_callback<'s, 'i>(
                 resolver: resolver_handle,
                 memo_key: blob_memo_key,
                 type_attr: type_attr.clone(),
+                window_bridge: window_bridge_snapshot,
             });
         });
         return Some(promise_resolver.get_promise(scope));
@@ -1748,33 +1762,40 @@ impl V8Sandbox {
         // 元组类型在 s256 4 形上超 clippy type_complexity 阈值，显式 allow（既有
         // DynamicImportResolver 同款先例）。
         #[allow(clippy::type_complexity)]
-        let due_items: Vec<(String, String, v8::Global<v8::PromiseResolver>, Option<String>, String)> =
-            PENDING_DYNAMIC_IMPORTS.with(|q| {
-                let mut queue = q.borrow_mut();
-                let now = std::time::Instant::now();
-                let mut due = Vec::new();
-                let mut rest = Vec::new();
-                for p in std::mem::take(&mut **queue) {
-                    if p.sandbox_key != sandbox_key {
-                        rest.push(p);
-                    } else if p.due <= now {
-                        let PendingDynamicImport {
-                            spec,
-                            contract,
-                            resolver,
-                            memo_key,
-                            type_attr,
-                            ..
-                        } = p;
-                        due.push((spec, contract, resolver, memo_key, type_attr));
-                    } else {
-                        had_pending = true;
-                        rest.push(p);
-                    }
+        let due_items: Vec<(
+            String,
+            String,
+            v8::Global<v8::PromiseResolver>,
+            Option<String>,
+            String,
+            Option<v8::Global<v8::Value>>,
+        )> = PENDING_DYNAMIC_IMPORTS.with(|q| {
+            let mut queue = q.borrow_mut();
+            let now = std::time::Instant::now();
+            let mut due = Vec::new();
+            let mut rest = Vec::new();
+            for p in std::mem::take(&mut **queue) {
+                if p.sandbox_key != sandbox_key {
+                    rest.push(p);
+                } else if p.due <= now {
+                    let PendingDynamicImport {
+                        spec,
+                        contract,
+                        resolver,
+                        memo_key,
+                        type_attr,
+                        window_bridge,
+                        ..
+                    } = p;
+                    due.push((spec, contract, resolver, memo_key, type_attr, window_bridge));
+                } else {
+                    had_pending = true;
+                    rest.push(p);
                 }
-                **queue = rest;
-                due
-            });
+            }
+            **queue = rest;
+            due
+        });
         if due_items.is_empty() {
             return had_pending;
         }
@@ -1796,7 +1817,7 @@ impl V8Sandbox {
         let context = unsafe { resolve_context(persistent, cached_ptr, hs) };
         let mut ctx_scope = v8::ContextScope::new(hs, context);
         v8::tc_scope!(let try_catch, &mut ctx_scope);
-        for (spec, contract, resolver, memo_key, type_attr) in due_items {
+        for (spec, contract, resolver, memo_key, type_attr, window_bridge) in due_items {
             // 每条独立看门狗装载（module 体求值可执行任意 JS——与逐次 execute 的
             // arm/disarm 语义一致；Drop 统一撤除，早退无残留）。
             let _timeout_guard: Option<WatchdogGuard> = if self.config.timeout_ms > 0 {
@@ -1816,6 +1837,26 @@ impl V8Sandbox {
                 None
             };
             let resolver_local = v8::Local::<v8::PromiseResolver>::new(try_catch, &resolver);
+            // 刀k574：s339 桥挂起窗装回——快照在场时把挂起时刻的帧 win 桥位临时
+            // 复位到全局（settle_dynamic_import 构建期判定由此命中），settle 返回
+            // 即复位现场值（`.then` 续延读 R206 形参窗，不依赖本槽；复位先于
+            // checkpoint，不向无关 JS 泄漏）。快照缺席臂零触碰（worker/裸 sandbox
+            // 挂起面维持既有槽态）。复位取 settle 前实读值——嵌套条目各携快照，
+            // 互不串窗。
+            let bridge_prev = if window_bridge.is_some() {
+                v8::String::new(try_catch, "__zwActiveIframeWin")
+                    .and_then(|key| context.global(try_catch).get(try_catch, key.into()))
+                    .map(|v| v8::Global::new(try_catch, v))
+            } else {
+                None
+            };
+            if let (Some(key), Some(handle)) = (
+                v8::String::new(try_catch, "__zwActiveIframeWin"),
+                window_bridge.as_ref(),
+            ) {
+                let bridge_local = v8::Local::<v8::Value>::new(try_catch, handle);
+                let _ = context.global(try_catch).set(try_catch, key.into(), bridge_local);
+            }
             settle_dynamic_import(
                 try_catch,
                 resolver_local,
@@ -1824,6 +1865,10 @@ impl V8Sandbox {
                 memo_key.as_deref(),
                 &type_attr,
             );
+            if let (Some(key), Some(prev)) = (v8::String::new(try_catch, "__zwActiveIframeWin"), bridge_prev) {
+                let prev_local = v8::Local::<v8::Value>::new(try_catch, &prev);
+                let _ = context.global(try_catch).set(try_catch, key.into(), prev_local);
+            }
             // 超时终止（module 体超 watchdog 时限）：解除 isolate 终止态并清
             // TryCatch，条目 promise 保持 pending（取回挂死同形），不毒化后续
             // execute。非终止臂照常 checkpoint——本条 resolve 触发的 `.then`
