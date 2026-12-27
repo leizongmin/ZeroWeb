@@ -1170,6 +1170,12 @@ pub fn register_dom_callbacks(
                     }
                 }
                 let node_id = LIVE_QUERY_DOC.with(|slot| {
+            if std::env::var("ZW_SUBTREE_HASH_TRACE").is_ok() {
+                eprintln!("[k229-chain] pending-arm MISS → generation path sel={}", sel);
+            }
+            if std::env::var("ZW_SUBTREE_HASH_TRACE").is_ok() {
+                eprintln!("[k229-chain] pending-arm MISS → generation path sel={}", sel);
+            }
                     slot.borrow()
                         .as_ref()
                         .and_then(|rc| rc.try_borrow().ok())
@@ -1267,6 +1273,14 @@ pub fn register_dom_callbacks(
             // ——快照恢复权威）。
             let showing_stale = super::computed_style_cache::runner_showing_rect_face_stale();
             if style_family_only || showing_stale {
+            if std::env::var("ZW_SUBTREE_HASH_TRACE").is_ok() {
+                eprintln!("[k229-chain] s423-arm enter: style_version={} applied={} family_only={} showing_stale={} sel={}",
+                    style_version, applied_cursor, style_family_only, showing_stale, sel);
+            }
+            if std::env::var("ZW_SUBTREE_HASH_TRACE").is_ok() {
+                eprintln!("[k229-chain] s423-arm enter: style_version={} applied={} family_only={} showing_stale={} sel={}",
+                    style_version, applied_cursor, style_family_only, showing_stale, sel);
+            }
                 let html_guard = rs_html.lock().unwrap_or_else(|e| e.into_inner());
                 if let Some((x, y, w, h)) = super::computed_style_cache::pending_view_selector_rect(
                     &html_guard,
@@ -1282,7 +1296,13 @@ pub fn register_dom_callbacks(
                     // gCS 通道无 renderer 快照解析节点——身份传递面仅 rect 桥启用
                     None,
                 ) {
-                    return format!("{x},{y},{w},{h}");
+                                    if std::env::var("ZW_SUBTREE_HASH_TRACE").is_ok() {
+                    eprintln!("[k229-chain] pending-arm HIT sel={} rect={},{},{},{}", sel, x, y, w, h);
+                }
+                if std::env::var("ZW_SUBTREE_HASH_TRACE").is_ok() {
+                    eprintln!("[k229-chain] pending-arm HIT sel={} rect={},{},{},{}", sel, x, y, w, h);
+                }
+return format!("{x},{y},{w},{h}");
                 }
             }
             // selector → NodeId：live doc 优先（进程内 webview 常驻发布），
