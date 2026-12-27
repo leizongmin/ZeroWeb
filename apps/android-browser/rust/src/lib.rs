@@ -624,19 +624,8 @@ pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeRunRole(
                     if name == "android-image-decoder" {
                         zero_image_decoder::run_role(&mut transport);
                     } else {
-                        // 刀㊼ 临时诊断（模拟器取证专用）：blit 启用 + 帧转储——
-                        // 重影根因定位用（模拟器 logcat/转储可读）。修复后移除。
-                        std::env::set_var("ZW_COMPOSITOR_SCROLL_BLIT", "1");
-                        let _ = std::fs::create_dir_all("/data/data/com.leizm.zeroweb/files/fd");
-                        std::env::set_var(
-                            "ZW_COMPOSITOR_FRAME_DUMP_DIR",
-                            "/data/data/com.leizm.zeroweb/files/fd",
-                        );
-                        std::env::set_var("ZW_COMPOSITOR_FRAME_DUMP_MAX", "64");
                         zero_compositor::run_role(&mut transport);
                     }
-                })
-                .map_or(JNI_FALSE, |_| JNI_TRUE)
                 })
                 .map_or(JNI_FALSE, |_| JNI_TRUE)
         }

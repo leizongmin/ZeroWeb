@@ -1,4 +1,4 @@
-# Local Android APK build entry (dev helper; CI uses workflow steps instead).
+﻿# Local Android APK build entry (dev helper; CI uses workflow steps instead).
 # Usage: powershell -File scripts/android/build-apk.ps1 -Flavor Emulator|Arm64
 #
 # Environment (all overridable via same-name env vars, Windows defaults probed):
@@ -73,7 +73,8 @@ $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path
 $androidDir = Join-Path $repoRoot "apps\android-browser"
 Set-Location $androidDir
 
-$out = & .\gradlew.bat ":app:assemble$($Flavor)Debug" --console=plain 2>&1 | Out-String
+$buildStart = Get-Date
+$out = & .\gradlew.bat "-PbuildCommit=$(& git -C $repoRoot rev-parse --short HEAD)" "-PbuildTime=$(Get-Date -Format 'yyyy-MM-dd HH:mm')" ":app:assemble$($Flavor)Debug" --console=plain 2>&1 | Out-String
 $log = Join-Path $env:TEMP "build-$Flavor-r30.log"
 $out | Set-Content $log
 Write-Output "$Flavor build exit: $LASTEXITCODE"
@@ -97,5 +98,12 @@ Write-Output "APK native libs:"
 $libs | ForEach-Object { Write-Output "  $_" }
 $abi = if ($Flavor -eq "Arm64") { "arm64-v8a" } else { "x86_64" }
 if ($libs -notcontains "lib/$abi/libc++_shared.so") { Write-Output "MISSING libc++_shared.so"; exit 1 }
+# 刀㊼：产物新鲜度断言——gradle 会把旧输入原样重新打包成「成功」（stale APK
+# 假验证事故：编译失败后旧包被反复安装验证）。mtime 未过构建起点 = 旧包，FAIL。
+$apkTime = (Get-Item $apkPath).LastWriteTime
+if ($apkTime -lt $buildStart) {
+    Write-Output "APK STALE: mtime $apkTime 早于构建起点 $buildStart（内容未重新打包）"
+    exit 1
+}
 Write-Output "APK: $apkPath"
 Write-Output "OK"
