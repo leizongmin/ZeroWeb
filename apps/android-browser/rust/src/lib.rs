@@ -624,9 +624,8 @@ pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeRunRole(
                     if name == "android-image-decoder" {
                         zero_image_decoder::run_role(&mut transport);
                     } else {
-                        // 刀㊼ 临时诊断（2026-12-27）：blit-scroll 重影取证——env 注入
-                        // blit 启用 + 帧转储（run_role 初始化 FrameDumper 时读取）。
-                        // 根因修复后移除本块并回退默认门禁。
+                        // 刀㊼ 临时诊断（模拟器取证专用）：blit 启用 + 帧转储——
+                        // 重影根因定位用（模拟器 logcat/转储可读）。修复后移除。
                         std::env::set_var("ZW_COMPOSITOR_SCROLL_BLIT", "1");
                         let _ = std::fs::create_dir_all("/data/data/com.leizm.zeroweb/files/fd");
                         std::env::set_var(
@@ -636,6 +635,8 @@ pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeRunRole(
                         std::env::set_var("ZW_COMPOSITOR_FRAME_DUMP_MAX", "64");
                         zero_compositor::run_role(&mut transport);
                     }
+                })
+                .map_or(JNI_FALSE, |_| JNI_TRUE)
                 })
                 .map_or(JNI_FALSE, |_| JNI_TRUE)
         }
