@@ -2950,7 +2950,26 @@ impl LayoutEngine {
 
         // 3. ensure-and-repair：递归确保 doc 树在 taffy 中的表示完整
         //（缺建 leaf / children 序校验 + set_children 原子修复 / 孤儿移除）
-        let Some(root_t) = Self::ensure_taffy_subtree(cached, doc, styles, doc.root(), viewport) else {
+        // 刀 9r-fix2：ensure 入口 = taffy 树实际根（dom_to_taffy 已映射的最浅
+        // 节点——树构建的 root 为根元素而非 doc.root() 容器节点；Document 节点
+        // 无 taffy 表示，误当根会建空 leaf 并 remove 掉整棵真树）。
+        let root_entry = if cached.dom_to_taffy.contains_key(&doc.root()) {
+            doc.root()
+        } else {
+            let mut found = doc.root();
+            let mut stack2 = vec![doc.root()];
+            while let Some(n) = stack2.pop() {
+                if cached.dom_to_taffy.contains_key(&n) {
+                    found = n;
+                    break;
+                }
+                for c in doc.child_nodes(n) {
+                    stack2.push(c);
+                }
+            }
+            found
+        };
+        let Some(root_t) = Self::ensure_taffy_subtree(cached, doc, styles, root_entry, viewport) else {
             return false;
         };
         // 根 id 同步（doc 重建后根为新 NodeId——ensure 已建/已映射，此处仅同步）

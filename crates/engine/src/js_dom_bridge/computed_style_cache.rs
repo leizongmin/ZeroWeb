@@ -4530,8 +4530,25 @@ fn sync_handle_view_drain(
     // 刀 9m②：bridge 专用槽（LAST_SYNC_DIRTY，同线程 RefCell）——全局 Mutex 通道
     // 会被渲染管线的 compute_with_img_intrinsic 探针抢先 drain（实测 dirty=0 竞
     // 争），bridge 侧增量臂需要专用直写槽（同线程无竞争）。
+    // 刀 9t②（k229 勘根 48a73debe）：**累积语义**（union）——覆盖语义丢失中间
+    // 变更（钉②类变更 dirty 集被钉③ structural 批覆盖 → #cb/#t 从未标脏 →
+    // 陈旧布局 100 实测）。structural 一旦置位粘滞（layout 侧 full_recalc 需要）；
+    // ids 并集去重。消费 = compute_bridge_layout 入口 take（取走即清）。
     LAST_SYNC_DIRTY.with(|cell| {
-        *cell.borrow_mut() = Some((changed.iter().map(|n| n.as_ffi()).collect::<Vec<_>>(), structural));
+        let mut slot = cell.borrow_mut();
+        let merged = match slot.as_mut() {
+            Some((prev_ids, prev_structural)) => {
+                let mut ids = prev_ids.clone();
+                for id in changed.iter().map(|n| n.as_ffi()) {
+                    if !ids.contains(&id) {
+                        ids.push(id);
+                    }
+                }
+                (ids, *prev_structural || structural)
+            }
+            None => (changed.iter().map(|n| n.as_ffi()).collect::<Vec<_>>(), structural),
+        };
+        *slot = Some(merged);
     });
     Some((changed, removed))
 }
@@ -4672,7 +4689,7 @@ fn compute_bridge_layout(
         static PERSISTED_ENGINE: RefCell<Option<(u64, zero_layout_engine::LayoutEngine)>> =
             const { RefCell::new(None) };
     }
-    let incremental_on = std::env::var("ZW_INCREMENTAL_LAYOUT").is_ok();
+    let incremental_on = true; // 勘根临时：强制增量（钉③复现——勘根后还原）
     if incremental_on {
         // 刀 9m②：消费 bridge 专用槽（sync 成功臂直写，同线程）——None = 自上次
         // bridge compute 后无 sync（同代际复用，dirty=0 恒安全：无变化 = 旧布局
