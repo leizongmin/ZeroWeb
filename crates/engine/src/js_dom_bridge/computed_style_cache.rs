@@ -2354,7 +2354,15 @@ fn ensure_handle_view_slot_from(
                 {
                     crate::rect_bridge::rect_timing::count("reuse_attempt");
                     strip_synthetic_pseudo_nodes(pdoc, pstyles);
-                    let byte_eq = pdoc.outer_html(pdoc.root()) == html;
+                    // 刀 9z-B6（2026-12-28）：byte_eq 时序死门修复——两侧序列化
+                    // 器不同源（pdoc.outer_html vs html 快照串）永字节不等
+                    //（reuse_byte_fail 10/10 实证，script 边界清队+版本回退重长
+                    // 形态 [sync3ret] prev_v=983>sv=602 每窗 1-2 次 ~88ms 全量
+                    // rebuild）。改为双序列化同源比对：html 先 parse 再两侧
+                    // outer_html（零漂移），语义 = 结构等价（parse 确定性
+                    // NodeId 同构），成本 parse ~3ms ≪ full rebuild ~88ms。
+                    let reparsed = parse_html(html);
+                    let byte_eq = pdoc.outer_html(pdoc.root()) == reparsed.outer_html(reparsed.root());
                     // 刀 9z 勘根探针：byte_eq 两侧摘要——js worker stderr 不达宿主
                     // harness（真页），ZW_SUBTREE_HASH_TRACE 设为路径时追加文件，
                     // "1" 时 stderr（单测）。

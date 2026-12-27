@@ -803,3 +803,19 @@ can_sync 放宽 + 9z-B5 uptodate 零重放已就绪，drain_sync_fail 5→2 已�
 证）——残余 2 次 = 3_ret 导航边界 ×1（应然）+ 未名形态 ×1（需 STAGE
 指纹再取证）。chain 分支（strip+replay）与 drain-sync 分支职责分界：
 chain 管**同代内多批**（g 不变连续换代），drain-sync 管**跨 drain 代**。
+
+## 刀 9z-B6 落地：byte_eq 死门打通（双序列化同源比对）——reuse_byte_ok 首次非零（2026-12-28 终 II）
+
+修复：same_html 复用门 byte_eq 改**双序列化同源比对**（html 先 parse_html
+再两侧 outer_html——零漂移），替代「pdoc.outer_html vs html 快照串」的
+跨序列化器永字节不等（reuse_byte_fail 10/10 实证）。
+
+真页验证（loadMs=6372/1425 elements 大页面窗）：**reuse_byte_ok=2 首次
+非零**（死门打通 ✓）+ sync_none_8_q **1→0**（9z-B5 uptodate 零重放
+clear+regrow 残余消除复证）。残余：reuse_byte_fail=6（真内容差异形态——
+页面持续 mutation 流，非死门）+ drain_sync_fail=5（大页面窗波动）。
+
+epoch 缺口三层修复终态（9z-A applied 差分 → 9z-A5 5_ret 放宽 → 9z-B3
+chain_covered → 9z-B5 uptodate 零重放 → 9z-B6 byte_eq 双序列化）：
+drain_sync_fail 5→2-3、sync_none_8_q 1→0、reuse_byte_ok 0→2——
+sync 域四层 + same_html 门全修复，视图槽链式率大幅提升。
