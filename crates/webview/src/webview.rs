@@ -7517,9 +7517,10 @@ impl WebView {
             // 判据全数翻转）。记录键改挂解析基 = 模块自身绝对 URL（module_dep_base），
             // 与 ExternalModule/spec module map 同 URL 同键恰好一次求值；真内联模块
             //（无 data-inline，spec 每元素独立模块记录）维持 ordinal 键（s94 语义不变）。
-            // 错误/成功元素事件派发键（s336/s107）不受扰——两臂均以 external_module_
-            // error_face 门控或按 src 属性匹配（内联投递元素无 src 属性，派发 no-op
-            // 与旧 ordinal 键同面）。
+            // 错误/成功元素事件派发键（s336/s107）不受扰——error 臂以 external_module_
+            // error_face 门控（内联投递走序号面）；load 臂（s107）刀k571 起对内联投递
+            // 单元整面豁免（k269 S13 src 回灌后 src 匹配可命中投递元素，与 runner 尾片
+            // /s344-r2 双发——见 s107 臂注记）。
             // https://html.spec.whatwg.org/multipage/webappapis.html#module-map
             let module_cache_key = match &script {
                 zero_engine::pipeline::PageScript::InlineModule(_) => module_dep_base
@@ -8286,17 +8287,22 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
             // 「Load event should not be fired」；内联无 fetch，load/error 不适用）。
             // 求值抛错走上方 s102 面（其附 load），此处仅外链成功臂，按 src 匹配派发
             //（R2944 同口径）；s255 哨兵已报告的求值抛错不再进本臂。
-            // s337：runner 投递面（inlined_from_external）async 入口跳过——load 改由
-            // execute 前包装尾（sync 端 queueMicrotask 入队，检查点 gen1 位次）承担，
-            // sync 端派发先于检查点排空会错位（evaluation-order-4 判据位次）。浏览器
-            // 道外链 async 模块维持本臂（外链无本包装尾，跳过即 load 缺席——s107 面
-            // 零漂移）。
+            // 刀k571：runner 投递单元（inlined_from_external）整面豁免——k269 S13
+            // 把原始 src 回灌投递 shell（querySelector('script[src]')/
+            // currentScript.src 保真）后，本臂 src 匹配派发对投递元素从 no-op
+            //（webview s336 注记「内联投递元素无 src 属性」）变为命中，与既有四
+            // load 面重叠双发（k571 实勘三页：首评单元 runner 体尾尾片 + 本臂各发
+            // 一次 [exn,1,6c,6d,6b,2,2]；缓存命中单元 s344-r2 + 本臂双发
+            // nested-imports expected 2 got 4）。投递单元的 load 由 runner 尾片
+            //（首评）/s344-r2（缓存命中）/s337（async 入口）/s255（求值抛错）
+            // 四面各自承担，本臂保留引擎取回车道（生产嵌入外链模块：无尾片，
+            // 跳过即 load 缺席——s107 面零漂移）。
             // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
             if is_module
                 && execution.is_ok()
                 && module_dep_base.is_some()
+                && !inlined_from_external
                 && eval_err_reported.is_empty()
-                && !(inlined_from_external && async_module_face)
             {
                 let _ = sandbox.execute(&script_dispatch_script_event(&module_cache_key, "load"));
             }
