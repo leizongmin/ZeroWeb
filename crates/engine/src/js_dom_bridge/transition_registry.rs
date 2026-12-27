@@ -81,6 +81,9 @@ struct TransitionEntry {
     world: World,
     /// 身份串：Gen = 查询 selector 原文；View = handle 原文。
     identity: String,
+    /// 登记时对应当前世界文档中的节点（css-transitions-1 §starting-of-transitions
+    /// 继承值子属性门：父元素正在过渡同一属性时不启动子元素过渡）。
+    node: zero_dom::NodeId,
     /// 过渡属性名（kebab，与咨询 `prop` 同域精确匹配）。
     property: String,
     /// 前值（css-transitions §2 before-change style——gCS 序列化形）。
@@ -130,6 +133,29 @@ thread_local! {
     /// 条目恒判完结落 to 值）。缺键表示未 seek 回落墙钟。
     static SEEK_OVERRIDE: RefCell<HashMap<(World, String, String, String), f64>> =
         RefCell::new(HashMap::new());
+
+    /// identity → (node, parent) 当前世界文档映射：继承属性过渡门与子元素
+    /// 跟随父元素过渡求值用（register 时从 doc 记录；gbcs 命中缓存沿用）。
+    static IDENTITY_INFO: RefCell<HashMap<(World, String), (zero_dom::NodeId, Option<zero_dom::NodeId>)>> =
+        RefCell::new(HashMap::new());
+
+    /// (world, node) → identity 反向索引：子元素先于父元素登记时，先递归
+    /// 触发父元素过渡登记，确保继承过渡门顺序无关。
+    static NODE_IDENTITY: RefCell<HashMap<(World, zero_dom::NodeId), String>> =
+        RefCell::new(HashMap::new());
+}
+
+fn note_identity_node(world: World, identity: &str, node: zero_dom::NodeId, parent: Option<zero_dom::NodeId>) {
+    IDENTITY_INFO.with(|cell| {
+        cell.borrow_mut().insert((world, identity.to_string()), (node, parent));
+    });
+    NODE_IDENTITY.with(|cell| {
+        cell.borrow_mut().insert((world, node), identity.to_string());
+    });
+}
+
+fn identity_info(world: World, identity: &str) -> Option<(zero_dom::NodeId, Option<zero_dom::NodeId>)> {
+    IDENTITY_INFO.with(|cell| cell.borrow().get(&(world, identity.to_string())).copied())
 }
 
 /// CSSTransition.currentTime 显式 seek 覆盖登记（shim `_mkRec` setter 调用）。
@@ -162,6 +188,8 @@ pub fn clear_all() {
     LAST_STYLE.with(|cell| cell.borrow_mut().clear());
     PREV_STYLE.with(|cell| cell.borrow_mut().clear());
     SEEK_OVERRIDE.with(|cell| cell.borrow_mut().clear());
+    IDENTITY_INFO.with(|cell| cell.borrow_mut().clear());
+    NODE_IDENTITY.with(|cell| cell.borrow_mut().clear());
 }
 
 /// r80 刀 R2：窥视该 identity 的最近观测 computed（读点前值——css-transitions
@@ -207,6 +235,7 @@ pub(crate) fn store_last_style(world: World, identity: &str, style: &ComputedSty
 /// 登记成败解耦（每次观测无条件前移，before-change style 语义见读面调用点）。
 /// k314：EARLY-EQ（端点同值）时经 `PREV_STYLE` 回退一步复取前一观测端点
 /// （properties-value 类切换形），回退仍同值才真跳过。
+#[cfg(test)]
 pub(crate) fn register_from_style_change(
     world: World,
     identity: &str,
@@ -215,6 +244,35 @@ pub(crate) fn register_from_style_change(
     doc: &Document,
     nid: zero_dom::NodeId,
 ) -> bool {
+    register_from_style_change_inner(world, identity, prev, new, doc, nid, None, 0)
+}
+
+/// 生产调用入口：带全量 styles map，供继承过渡门在子元素先于父元素登记时
+/// 递归登记父元素同一属性过渡（顺序无关，css-transitions-1 §starting）。
+pub(crate) fn register_from_style_change_with_styles(
+    world: World,
+    identity: &str,
+    prev: &ComputedStyle,
+    new: &ComputedStyle,
+    doc: &Document,
+    nid: zero_dom::NodeId,
+    styles: &HashMap<zero_dom::NodeId, ComputedStyle>,
+) -> bool {
+    register_from_style_change_inner(world, identity, prev, new, doc, nid, Some(styles), 0)
+}
+
+fn register_from_style_change_inner(
+    world: World,
+    identity: &str,
+    prev: &ComputedStyle,
+    new: &ComputedStyle,
+    doc: &Document,
+    nid: zero_dom::NodeId,
+    styles: Option<&HashMap<zero_dom::NodeId, ComputedStyle>>,
+    depth: u8,
+) -> bool {
+    let parent_nid = doc.parent_node(nid);
+    note_identity_node(world, identity, nid, parent_nid);
     // 管辖层归并表：属性 → (层位, allow_discrete, duration, delay, timing)。
     type Governing<'a> = HashMap<&'a str, (usize, bool, f64, f64, TimingFunctionValue)>;
     if new.transition_property.is_empty() {
@@ -223,6 +281,29 @@ pub(crate) fn register_from_style_change(
         // transition should not affect in-flight transitions」锚定；修复前此分支
         // 全取消＝004 P2F 根因）。仅新端点变化不再登记（直接早退）。
         return false;
+    }
+    // 子元素先于父元素被 gCS/getAnimations 读取时，父元素可能尚未登记同属性
+    // 过渡；先递归登记父元素（父元素 LAST_STYLE/PREV_STYLE 由先前观测维护），
+    // 使下方继承过渡门与继承求值不依赖遍历顺序。
+    if depth < 16
+        && let (Some(styles_map), Some(parent_node)) = (styles, parent_nid)
+    {
+        let parent_identity = NODE_IDENTITY.with(|cell| cell.borrow().get(&(world, parent_node)).cloned());
+        if let Some(parent_identity) = parent_identity
+            && let Some(parent_new) = styles_map.get(&parent_node)
+            && let Some(parent_prev) = peek_last_style(world, &parent_identity)
+        {
+            let _ = register_from_style_change_inner(
+                world,
+                &parent_identity,
+                &parent_prev,
+                parent_new,
+                doc,
+                parent_node,
+                Some(styles_map),
+                depth + 1,
+            );
+        }
     }
     let sibling = Some(zero_style_system::sibling_position(doc, nid));
 
@@ -316,6 +397,8 @@ pub(crate) fn register_from_style_change(
         registered |= register_property_if_changed(
             world,
             identity,
+            nid,
+            doc.parent_node(nid),
             property,
             prev,
             new,
@@ -783,6 +866,8 @@ const DISCRETE_TRANSITIONABLE: [&str; 47] = [
 fn register_property_if_changed(
     world: World,
     identity: &str,
+    node: zero_dom::NodeId,
+    parent: Option<zero_dom::NodeId>,
     property: &str,
     prev: &ComputedStyle,
     new: &ComputedStyle,
@@ -952,6 +1037,27 @@ fn register_property_if_changed(
     if from.is_empty() || to.is_empty() || from == to {
         return false;
     }
+    // css-transitions-1 §starting-of-transitions：子元素的继承值因父元素过渡
+    // 同一属性而变化时不启动子元素过渡（properties-value-inherit-001/002/003
+    // 事件面：子元素不应发出 transitionend）。父过渡条目与子端点对相同即认定
+    // 该变化镜像父元素过渡；父元素本身照常登记事件。
+    // https://drafts.csswg.org/css-transitions-1/#starting-of-transitions
+    if let Some(parent_nid) = parent {
+        let now = MONOTONIC_START.elapsed().as_secs_f64();
+        let parent_active = ENTRIES.with(|cell| {
+            cell.borrow().iter().any(|e| {
+                e.world == world
+                    && e.node == parent_nid
+                    && e.property == property
+                    && e.from == from
+                    && e.to == to
+                    && now - e.start_s < e.delay_s + e.duration_s
+            })
+        });
+        if parent_active {
+            return false;
+        }
+    }
     // 仅登记严格可插值对（css-transitions §starting-of-transitions：非
     // animatable 对不启动过渡；t=0.5 仅作端点解析探针，进度无关）。
     // allow-discrete 例外（css-transitions-2 §transition-behavior-property）：
@@ -1061,6 +1167,7 @@ fn register_property_if_changed(
     let entry = TransitionEntry {
         world,
         identity: identity.to_string(),
+        node,
         property: property.to_string(),
         from,
         to,
@@ -1492,8 +1599,20 @@ fn query_core(
             return (ser1 != ser0).then_some(ser1);
         }
     }
+    let child_parent = identity_info(world, identity).and_then(|(_, p)| p);
+    let mut base_ser: Option<String> = None;
     for e in entries.iter() {
-        if e.world != world || e.identity != identity || e.property != prop {
+        let own = e.world == world && e.identity == identity && e.property == prop;
+        // 继承值跟随父元素正在过渡的同属性（css-transitions-1 §starting：
+        // 子元素不启动自己的过渡，但计算值取父元素动画值）。子元素基础值须
+        // 等于父条目终值（确认非子元素自有声明覆盖）。
+        let inherited = if !own && e.world == world && e.property == prop && child_parent == Some(e.node) {
+            let ser = base_ser.get_or_insert_with(|| serialize_computed_property_with_sibling(base, prop, sibling));
+            *ser == e.to
+        } else {
+            false
+        };
+        if !own && !inherited {
             continue;
         }
         // 首帧量子守卫（刀 A3b R2 收窄）：elapsed<16ms 视为未走帧，从解析 seek
@@ -1504,7 +1623,7 @@ fn query_core(
         // 电池实证：after-change 同帧 steps 读 3P→F + currentcolor linear
         // at(0.5) 半边界 2P→F（「delay≥0 首帧钳 0 零行为差」前提对非 bezier
         // 不成立，本守卫注记 R2 改判；负 delay bezier seek 帧界语义不变）。
-        let eased = entry_eased_at(world, identity, e, now);
+        let eased = entry_eased_at(world, e.identity.as_str(), e, now);
         // eased==1.0（step 越点 / 进度完结）：过渡值恒等 `to`，级联基值即 `to`
         // ——回落 echo 恒正确，且规避本地插值端点序列化形差（v3 A/B 定谳：
         // grad→deg、cm→mm 归一形不一致 hue-rotate 2 REG + offset-path 端点
@@ -1688,6 +1807,56 @@ mod tests {
         let base = new.clone();
         let v = query_override_for_sel("#t", "width", &base, None).expect("mid override");
         assert_eq!(v, "100px", "linear progress=0.5 中点，got {v}");
+        clear_all();
+    }
+
+    /// 继承过渡门（css-transitions-1 §starting-of-transitions）：子元素先读时
+    /// 递归登记父元素过渡；子元素不登记自己的过渡（不在 getAnimations/事件面），
+    /// 但 gCS 继承父元素正在过渡的计算值（视界/事件与 values 双面）。
+    #[test]
+    fn test_inherited_transition_not_started_on_child() {
+        clear_all();
+        let html = r#"<html><body><div id="p"><div id="c"></div></div></body></html>"#;
+        let doc = parse_html(html);
+        let p = crate::find_by_selector(&doc, "#p").expect("parent");
+        let c = crate::find_by_selector(&doc, "#c").expect("child");
+        let (p_prev, p_new) = make_pair(50.0, 150.0, TimingFunctionValue::Linear, -50.0);
+        let (c_prev, c_new) = make_pair(50.0, 150.0, TimingFunctionValue::Linear, -50.0);
+        // 先观测父元素身份（transition-property 空→不登记），并保存其观测史。
+        let mut p_no_trans = p_new.clone();
+        p_no_trans.transition_property.clear();
+        assert!(!register_from_style_change(
+            World::Gen,
+            "#p",
+            &p_prev,
+            &p_no_trans,
+            &doc,
+            p
+        ));
+        store_last_style(World::Gen, "#p", &p_prev);
+        store_last_style(World::Gen, "#p", &p_new);
+        let mut styles = HashMap::new();
+        styles.insert(p, p_new.clone());
+        styles.insert(c, c_new.clone());
+        // 子元素先登记：递归登记父元素；子自身被继承门抑制（返回 false）。
+        assert!(!register_from_style_change_with_styles(
+            World::Gen,
+            "#c",
+            &c_prev,
+            &c_new,
+            &doc,
+            c,
+            &styles
+        ));
+        // 父条目存在；子元素无自己的过渡快照（getAnimations/事件面为空）。
+        assert!(query_override_for_sel("#p", "width", &p_new, None).is_some());
+        assert_eq!(
+            query_override_for_sel("#c", SURFACE_SENTINEL, &c_new, None).as_deref(),
+            Some("")
+        );
+        // 子 gCS 取父元素过渡中间值（继承进度）。
+        let v = query_override_for_sel("#c", "width", &c_new, None).expect("inherited transition value");
+        assert_eq!(v, "100px", "inherited progress 0.5, got {v}");
         clear_all();
     }
 

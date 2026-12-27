@@ -4088,13 +4088,14 @@ return format!("{x},{y},{w},{h}");
                         if let Some(prev) =
                             super::transition_registry::peek_last_style(super::transition_registry::World::Gen, sel)
                         {
-                            let _ = super::transition_registry::register_from_style_change(
+                            let _ = super::transition_registry::register_from_style_change_with_styles(
                                 super::transition_registry::World::Gen,
                                 sel,
                                 &prev,
                                 style,
                                 doc,
                                 node,
+                                styles,
                             );
                         }
                         super::transition_registry::store_last_style(

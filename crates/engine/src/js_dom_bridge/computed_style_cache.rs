@@ -1817,13 +1817,14 @@ pub(super) fn computed_style_by_handle(
                 if let Some(prev) =
                     super::transition_registry::peek_last_style(super::transition_registry::World::View, handle)
                 {
-                    let _ = super::transition_registry::register_from_style_change(
+                    let _ = super::transition_registry::register_from_style_change_with_styles(
                         super::transition_registry::World::View,
                         handle,
                         &prev,
                         s,
                         doc,
                         nid,
+                        styles,
                     );
                 }
                 super::transition_registry::store_last_style(super::transition_registry::World::View, handle, s);
