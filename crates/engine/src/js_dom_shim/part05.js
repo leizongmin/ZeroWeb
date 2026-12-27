@@ -2816,20 +2816,39 @@
       || (cp >= 0xE000 && cp <= 0xFFFD)
       || (cp >= 0x10000 && cp <= 0x10FFFF);
   }
-  // 刀k559：name 校验换基（whatwg/dom 松化——§1.4 name validation 明言旧 XML 对齐
-  // 校验已弃用）。valid attribute local name＝长度 ≥1 且不含 ASCII whitespace
-  //（#x09/#x0A/#x0C/#x0D/#x20）、U+0000 NULL、U+002F (/)、U+003D (=)、U+003E (>)；
-  // 旧实现按 XML Name 全 production 拒 `$`（WPT processing-instruction-attributes
-  // 12F：$/$foo/a$b ×四源）。§4.13 ProcessingInstruction setAttribute/toggleAttribute
-  // 与 §4.9 Element setAttribute/toggleAttribute 引用同一概念。
-  // https://dom.spec.whatwg.org/#valid-attribute-local-name
+  // XML Name production：NameStartChar（":"|[A-Z]|"_"|[a-z]|#xC0-#xD6|#xD8-#xF6|
+  // #xF8-#x2FF|#x370-#x37D|#x37F-#x1FFF|#x200C-#x200D|#x2070-#x218F|#x2C00-#x2FEF|
+  // #x3001-#xD7FF|#xF900-#xFDCF|#xFDF0-#xFFFD|#x10000-#xEFFFF）；NameChar 加 "-"
+  // "." [0-9] #xB7 #x300-#x36F #x203F-#x2040。
+  // 锁 WPT 92cf24df3e 的 processing-instruction-attributes：whatwg/dom#1524 契约
+  // 要求 PI 属性名匹配 XML Name，超出范围的名字抛 InvalidCharacterError / 解析失败。
+  function _zwPiIsNameStartChar(cp) {
+    return cp === 0x3A || (cp >= 0x41 && cp <= 0x5A) || cp === 0x5F
+      || (cp >= 0x61 && cp <= 0x7A)
+      || (cp >= 0xC0 && cp <= 0xD6) || (cp >= 0xD8 && cp <= 0xF6)
+      || (cp >= 0xF8 && cp <= 0x2FF) || (cp >= 0x370 && cp <= 0x37D)
+      || (cp >= 0x37F && cp <= 0x1FFF) || (cp >= 0x200C && cp <= 0x200D)
+      || (cp >= 0x2070 && cp <= 0x218F) || (cp >= 0x2C00 && cp <= 0x2FEF)
+      || (cp >= 0x3001 && cp <= 0xD7FF) || (cp >= 0xF900 && cp <= 0xFDCF)
+      || (cp >= 0xFDF0 && cp <= 0xFFFD) || (cp >= 0x10000 && cp <= 0xEFFFF);
+  }
+  function _zwPiIsNameCharCp(cp) {
+    return _zwPiIsNameStartChar(cp) || cp === 0x2D || cp === 0x2E
+      || (cp >= 0x30 && cp <= 0x39) || cp === 0xB7
+      || (cp >= 0x300 && cp <= 0x36F) || (cp >= 0x203F && cp <= 0x2040);
+  }
+  // WPT invalid/valid_names 判定（whatwg/dom#1524）：按 XML Name 全 production 校验
+  //（首字符 NameStartChar、余 NameChar；代理对合并为码点、孤立代理即失败；空名失败）。
   function _zwPiValidName(name) {
     var n = String(name);
-    if (n.length < 1) return false;
-    for (var i = 0; i < n.length; i++) {
-      var c = n.charCodeAt(i);
-      if (c === 0x00 || c === 0x09 || c === 0x0A || c === 0x0C || c === 0x0D
-        || c === 0x20 || c === 0x2F || c === 0x3D || c === 0x3E) return false;
+    if (n === '') return false;
+    var first = n.codePointAt(0);
+    if (!_zwPiIsNameStartChar(first)) return false;
+    var i = first > 0xFFFF ? 2 : 1;
+    while (i < n.length) {
+      var cp = n.codePointAt(i);
+      if (!_zwPiIsNameCharCp(cp)) return false;
+      i += cp > 0xFFFF ? 2 : 1;
     }
     return true;
   }
@@ -13059,6 +13078,13 @@
   globalThis.__zwK194MaterializeFrame = function (el) {
     try {
       if (!el || typeof el !== 'object') return undefined;
+      // 无浏览上下文的文档（DOMImplementation.createHTMLDocument/createDocument
+      // 产物的 defaultView === null）中的 iframe 不创建嵌套浏览上下文，contentWindow
+      // 恒 null。https://html.spec.whatwg.org/multipage/iframe-embed-object.html#dom-iframe-contentwindow
+      try {
+        var _k194Doc = el.ownerDocument;
+        if (_k194Doc && _k194Doc.defaultView == null) return undefined;
+      } catch (_eK194dv) {}
       var e7 = null;
       try { e7 = el.__zwNestedEntry; } catch (_eK194g) { return undefined; }
       if (e7) {
