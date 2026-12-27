@@ -1232,6 +1232,21 @@
               throw new TypeError('Illegal invocation');
             }
             var v = og.apply(this, arguments);
+            // 刀 9z：k233 反向身份归一（parentElement/parentNode 读）——收养
+            // 元素的父可能持 fresh 章 wrapper（__zwAdoptKeys 设前置物化），
+            // 归一冻结章 proxy 保 `child.parentElement === host` 恒等
+            //（make_proxy 冷启动单跑红/垫场绿实证）。非收养元素零开销
+            //（AdoptKeys 命中即跳过）；冻结 proxy 物化幂等（_proxyCache）。
+            if ((nm === "parentElement" || nm === "parentNode") && v && v.__zwSelector
+                && globalThis.__zwAdoptKeys && !globalThis.__zwAdoptKeys[v.__zwSelector]
+                && typeof globalThis.__zwAdoptFrozenFor === "function"
+                && typeof globalThis.__zwAdoptGen === "function") {
+              var frz = globalThis.__zwAdoptFrozenFor(v.__zwSelector, globalThis.__zwAdoptGen());
+              if (frz && frz !== v.__zwSelector) {
+                var alt = globalThis.document.querySelector(frz);
+                if (alt) return alt;
+              }
+            }
             // v5 订正：不归一 undefined——og 对 deleg 自环臂（_k80Deleg (o,name)
             // 二次进入）合法返回 undefined 且核心路径（TreeWalker previousNode、
             // Range setStart 边界比较、img/ihtml innerHTML 解析钉、R366 innerHTML
