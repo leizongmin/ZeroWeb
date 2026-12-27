@@ -762,7 +762,7 @@ pub fn computed_style_to_taffy(
                 height: match (&style.min_height, style.writing_mode.is_vertical_block_flow()) {
                     (LengthValue::Auto, true) => taffy::style::Dimension::length(0.0),
                     _ if column_vsize_suppressed => taffy::style::Dimension::length(0.0),
-                    (v, _) => convert_min_length_to_dimension(v, vw, vh),
+                    (v, _) => convert_min_height_keyword(v, vw, vh),
                 },
             }
         } else {
@@ -771,7 +771,7 @@ pub fn computed_style_to_taffy(
                 height: if column_vsize_suppressed {
                     taffy::style::Dimension::length(0.0)
                 } else {
-                    convert_min_length_to_dimension(&style.min_height, vw, vh)
+                    convert_min_height_keyword(&style.min_height, vw, vh)
                 },
             }
         },
@@ -1313,6 +1313,28 @@ fn convert_min_length_to_dimension(value: &LengthValue, vw: f32, vh: f32) -> taf
         }
         other => convert_length_to_dimension(other, vw, vh),
     }
+}
+
+/// k38450：块轴（height）min 侧固有尺寸 keyword 的 taffy 槽映射
+///（[css-sizing-4 §5](https://drafts.csswg.org/css-sizing-4/#intrinsic-sizing)）。
+/// converter 旧塌缩 `MinContent|MaxContent → length(0)` 由块布局两趟固有宽度测量在
+/// **宽度轴**补偿（`convert_length_to_dimension` 注释），height 轴无对应提升臂——
+/// 嵌套 flex 容器显式 `min-height: min-content/max-content` 地板塌 0，item 链
+/// `flex-basis:0` 时 hypothetical main size 归 0（flex-minimum-height-flex-items-031
+/// 全族 48F；同页 `mh=auto` 24P 证 [css-flexbox §4.5](https://drafts.csswg.org/css-flexbox/#min-size-auto)
+/// taffy content floor 本身正确）。块轴映射 auto()：flex/grid item 与 auto 同槽走
+/// 自动最小机制（本测试域 keyword 与 auto 期望值相等），块盒 auto min 无地板、与
+/// length(0) 同形中性。kill-switch `ZW_MIN_H_KEYWORD_CONTENT=0` 回旧塌缩。
+/// FIXME: 精差域挂账——scroll container 自动最小=0 而 keyword 恒取 min-content
+/// size suggestion、AR 传递域 keyword 与 §4.5 内容建议分岔；真内在量计算待
+/// intrinsic sizing 块轴臂。
+fn convert_min_height_keyword(value: &LengthValue, vw: f32, vh: f32) -> taffy::style::Dimension {
+    if crate::env_cache::default_on("ZW_MIN_H_KEYWORD_CONTENT")
+        && matches!(value, LengthValue::MinContent | LengthValue::MaxContent)
+    {
+        return taffy::style::Dimension::auto();
+    }
+    convert_min_length_to_dimension(value, vw, vh)
 }
 
 /// 将 LengthValue 转换为 taffy 的 LengthPercentage。

@@ -1314,3 +1314,6 @@ mod morning_pre_grow_margin_tests;
 
 /// CSS Grid 1 §11.1 / CSS Box Alignment 3 §8.3：混合 calc gap 与多行定宽 inline-grid 钉测。
 mod grid_gutters_calc_tests;
+
+/// css-sizing-4 §5 块轴 min 侧固有 keyword（min-content/max-content）taffy 槽映射钉测。
+mod k38450_flex_min_keyword_height_tests;
