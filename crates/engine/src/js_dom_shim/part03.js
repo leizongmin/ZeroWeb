@@ -7081,7 +7081,22 @@
           var avail = globalThis._zwAvailableImages;
           if (avail && avail[url0]) { res(undefined); return; }
           if (typeof fetch !== 'function') { rej(enc()); return; }
-          fetch(url0).then(function (resp) {
+          // 刀frt4（wptfyi-network rt body-size 簇）：decode 兜底链 no-cors 车道。
+          // spec decode 首步即 update the image data（detached img setter 未 run
+          // 时状态缺席落到本兜底取回）——属图像车道内部消费，响应不外泄 JS，非
+          // cors-checked fetch：无 crossorigin 属性（img update 臂 _imXoRaw == null
+          // 同款门）→ _zwImgNoCorsChannelDepth 窗内取回（免 CORS check，CORP/ORB
+          // 门照旧）；有属性维持 cors 语义（ACAO 门照旧）。RT 条目 initiator 归 img。
+          //   https://html.spec.whatwg.org/multipage/urls-and-fetching.html#concept-http-fetch
+          var _dcXoRaw = null;
+          try {
+            _dcXoRaw = _zw5277Attr(self ? self.__zwSelector : null, self ? self.__zwHandle : null, 'crossorigin');
+          } catch (_eDcXo) {}
+          _zwRtPendingInitiator = 'img';
+          var _dcFetchP = null;
+          if (_dcXoRaw == null) _zwImgNoCorsChannelDepth++;
+          try { _dcFetchP = fetch(url0); } finally { if (_dcXoRaw == null) _zwImgNoCorsChannelDepth--; }
+          _dcFetchP.then(function (resp) {
             if (!resp || !resp.ok || !resp.blob) { rej(enc()); return; }
             resp.blob().then(function (blob) {
               var bitmapFn = globalThis.createImageBitmap;
