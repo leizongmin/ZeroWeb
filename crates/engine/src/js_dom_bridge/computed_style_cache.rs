@@ -4531,9 +4531,32 @@ fn sync_handle_view_drain(
     let Some(_) = _hv_apply_drain_slice(doc, nodes, sheets, &m[start..end], &mut changed, &mut removed, old_html)
     else {
         crate::rect_bridge::rect_timing::count("ens_full/sync_none_8_q");
-        // 刀 9g 取证：8_q = 当前代 pending 重放失败——变体名分布 + 长度。
+        // 刀 9g 取证：8_q = 当前代 pending 重放失败。刀 9z-B2：补 applied 起点
+        // 与切片变体分布（9z-A 差分后残余失败的形态定位——applied 起点、切片
+        // 长度、变体名分布）。
         if std::env::var("ZW_INNERTEXT_STAGE_MS").is_ok() {
-            let line = format!("[sync8q] end={} style_version={} m_len={}", end, style_version, m.len(),);
+            let kinds: Vec<&str> = m[start..end]
+                .iter()
+                .map(|mm| match mm {
+                    DomMutation::SetAttr { .. } => "SetAttr",
+                    DomMutation::RemoveAttr { .. } => "RemoveAttr",
+                    DomMutation::SetStyle { .. } => "SetStyle",
+                    DomMutation::RemoveStyle { .. } => "RemoveStyle",
+                    DomMutation::SetText { .. } => "SetText",
+                    DomMutation::StyleFlushBarrier => "Barrier",
+                    _ => "Other",
+                })
+                .collect();
+            let line = format!(
+                "[sync8q] end={} style_version={} applied={} start={} slice_len={} m_len={} kinds={:?}",
+                end,
+                style_version,
+                applied,
+                start,
+                end - start,
+                m.len(),
+                kinds,
+            );
             eprintln!("{line}");
             if let Ok(path) = std::env::var("ZW_INNERTEXT_STAGE_FILE")
                 && let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path)

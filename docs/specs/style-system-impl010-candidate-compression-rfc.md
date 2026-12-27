@@ -628,3 +628,24 @@ _makeProxy 入口 = 接入点错误）。trap get handler（part04 proxy 机器�
 归一（fresh 章 → __zwAdoptFrozenFor → 冻结 proxy），或 getter 层（part16
 _k80 家族守卫壳 g 的 og.apply 返回处）接入。垫场矩阵/世界判别/归一链
 工作性（frz="div" 正确返回）全部已证——唯 wrapper 生成路径未接归一。
+
+## 刀 9z-B2：8_q 指纹升级 + clear+regrow 形态定谳（2026-12-28 V）
+
+[sync8q] 指纹升级（applied/start/slice_len/变体分布）真页实证：
+`applied=0 start=0 slice_len=2016 kinds=[Other×1782+SetAttr×45+SetStyle+Other]`
+——**applied=0 = clear+regrow 形态**（drain 时清队列+游标归零，队列重长），
+9z-A 的 applied 差分起点 [0..end) 对此形态失效：链推进已把 doc 恢复到
+html 态（历史 drain 效果由链记录承载，Other 结构变体主导 = Create/Append
+族），从 0 重放全史与链恢复**语义冲突**（双重应用防御 8_q）。
+
+修复方向（下轮，epoch 缺口第二层核心）：pending 重放起点 = **链覆盖边界**
+（chain_covered = 链重放循环累计 slice.len()）替代 applied——
+- 非 uptodate：链重放完成后 doc 已含 [0..chain_covered) 效果 → 起点 =
+  max(chain_covered, applied)（保守防双重）；
+- uptodate（槽==链尾==html）：链覆盖全史到链尾，槽基线即 html——pending
+  重放区间 = 空（[chain 尾版本..end) 的 drains 均在链内）。
+两分支语义需分别验证（链记录无版本号，覆盖边界=mutations 数与游标坐标系
+的对齐是关键风险）。
+
+预期收益：drain_sync_fail 5→≤2/窗（3_ret×2 导航边界应然保留），
+全量级联 6→≤4 次（~140ms/窗免除）。
