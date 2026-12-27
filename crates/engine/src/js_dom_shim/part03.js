@@ -27231,7 +27231,7 @@
     try { if (typeof anim._rejectFinish === 'function') anim._rejectFinish(err); } catch (_eRejF) {}
   }
   function _zwAnimPlayStateNow(anim) {
-    if (anim._zwTlSec || anim._zwAutoPlay) return anim._playState;
+    if (anim._zwTlSec || anim._zwAutoPlay || anim._zwScrollEnabled) return anim._playState;
     return _zwAnimComputePlayState(anim);
   }
   function _zwAnimDispatchPlaybackEvent(anim, type, ct, tl, propName) {
