@@ -704,9 +704,6 @@ class MainActivity : ComponentActivity() {
      * 串行化保证增量按序下发；帧解码后回主线程提交 Compose 状态。 */
     private val scrollExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
 
-    @Volatile
-    private var lastPreviewUpdateMs = 0L
-
     private fun scrollPage(deltaY: Float) {
         val slot = browserState?.activeRendererSlot ?: return
         scrollExecutor.execute {
