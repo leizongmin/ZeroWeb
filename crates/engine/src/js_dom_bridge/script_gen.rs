@@ -2063,6 +2063,14 @@ pub fn script_contenteditable_insert_paragraph(selector: &str) -> String {
     format!("__zw_ce_insert_paragraph('{esc_sel}')")
 }
 
+/// 构造「contenteditable Enter 默认动作」统一入口（刀k567）：plaintext-only 宿主
+/// 走 `__zw_ce_insert_line_break`（beforeinput/input insertLineBreak + 行断变更），
+/// 其余宿主沿用 `__zw_ce_insert_paragraph` 段落拆分。供 webview Submit 臂调用。
+pub fn script_contenteditable_submit_enter(selector: &str) -> String {
+    let esc_sel = escape_js_string(selector);
+    format!("__zw_ce_submit_enter('{esc_sel}')")
+}
+
 /// 构造「Esc 默认动作——dialog cancel/close」的宿主脚本（R3254-K3，keyboard
 /// default-actions goal M2 切片 2）。
 ///

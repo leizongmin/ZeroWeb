@@ -6,10 +6,10 @@ use zero_engine::script_dispatch_native_event;
 use zero_engine::{
     DomEventDetail, DomMutation, register_dom_callbacks, script_call_set_location_hash, script_contenteditable_delete,
     script_contenteditable_enter, script_contenteditable_forward_delete, script_contenteditable_insert,
-    script_contenteditable_insert_paragraph, script_contenteditable_probe, script_dispatch_dom_event,
-    script_pointer_move, script_reset_form_controls, script_set_control_checked, script_set_open,
-    script_set_option_selected, script_set_text_control_state, script_text_control_snapshot, script_text_delete,
-    script_text_delete_without_event, script_text_forward_delete, script_text_input, script_text_input_without_event,
+    script_contenteditable_probe, script_contenteditable_submit_enter, script_dispatch_dom_event, script_pointer_move,
+    script_reset_form_controls, script_set_control_checked, script_set_open, script_set_option_selected,
+    script_set_text_control_state, script_text_control_snapshot, script_text_delete, script_text_delete_without_event,
+    script_text_forward_delete, script_text_input, script_text_input_without_event,
 };
 use zero_page_runtime::{
     ActionNoopReason, ActionTargetState, EventDispatchResult, FormNavigationIntent, HtmlActionRequest, HtmlUserAction,
@@ -511,8 +511,7 @@ impl WebView {
                 //（runner Actions 路径同汇于此；inline 宿主退化后输出一致，无语料分压）。
                 let ce_probe = self.execute_dom_script(executor, &script_contenteditable_probe(&selector))?;
                 if ce_probe.value.trim() == "1" {
-                    let result =
-                        self.execute_dom_script(executor, &script_contenteditable_insert_paragraph(&selector))?;
+                    let result = self.execute_dom_script(executor, &script_contenteditable_submit_enter(&selector))?;
                     return Ok(WebViewUserActionResult {
                         changed: result.changed,
                         canceled: false,

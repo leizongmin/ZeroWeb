@@ -23696,8 +23696,33 @@
       if (stWs) {
         var mWs = String(stWs).match(/white-space\s*:\s*([a-z-]+)/i);
         if (mWs) return mWs[1];
+        // 刀k567：CSSOM `style.whiteSpace = 'pre'` 序列化落 longhand
+        // (`white-space-collapse: preserve; text-wrap-mode: nowrap; ...`)，
+        // 旧正则只认 shorthand 致 plaintext-only 行断 ws 显著性丢 → 期望换行
+        // 文本却插 <br>（WPT insertLineBreak pre 变体 102F）。按 longhand 还原
+        // 等义声明供 _zwCeWsSignificant/_zwCeIlbWsPreserved 消费。
+        // https://drafts.csswg.org/css-text-3/#white-space-property
+        var mColl = /white-space-collapse\s*:\s*([a-z-]+)/i.exec(String(stWs));
+        if (mColl) {
+          var cv = mColl[1].toLowerCase();
+          var wrapNo = /text-wrap-mode\s*:\s*nowrap/i.test(String(stWs));
+          if (cv === 'preserve') return wrapNo ? 'pre' : 'pre-wrap';
+          if (cv === 'preserve-breaks') return 'pre-line';
+          if (cv === 'break-spaces') return 'pre-wrap';
+          if (cv === 'collapse') return wrapNo ? 'nowrap' : 'normal';
+        }
       }
     } catch (_eWsD2) {}
+    // 刀k567：动态 editingHost 的 style 写入经宿主重放后可能只余 computed 值
+    //（MEl 属性面不同步/长手形），补 computed white-space 兜底；继承值可正确
+    // 终止最近声明语义（子元素无声明继承 pre，子元素声明 normal 得 normal）。
+    try {
+      if (typeof globalThis.getComputedStyle === 'function') {
+        var _csWs = globalThis.getComputedStyle(n);
+        var _cws = _csWs && _csWs.whiteSpace;
+        if (typeof _cws === 'string' && _cws !== '') return _cws;
+      }
+    } catch (_eWsD3) {}
     return null;
   }
   // white-space 显著性：自 caret 容器沿父链向宿主取**最近声明**（含 normal——声明
@@ -24786,6 +24811,59 @@
     var rng = range || globalThis.__zw_ce_caret_range(host);
     if (!rng || !rng.startContainer) return false;
     return _zwCeParagraphMutate(host, rng, true);
+  };
+  // 刀k567（wptfyi-editing）：contenteditable=plaintext-only 宿主 Enter/Shift+Enter
+  // 默认动作 = insertLineBreak，不拆段落（HTML editing host plaintext-only 仅允许
+  // 纯文本；WPT editing/plaintext-only/insertLineBreak 4 white-space 变体 336F
+  // 的 beforeinput 缺失/insertParagraph 错型根因）。事件序走 beforeinput(cancelable)
+  // → textInput(换行) → 行断变更（既有 _zwCeParagraphMutate lineBreakOnly ③ 臂，
+  // 按 white-space 选区写 <br> 或换行字符）→ input；复用 execCommand insertLineBreak
+  // 的同一变更核心，不再走 __zw_ce_enter 的宿主直子文本近似。
+  // https://w3c.github.io/input-events/#interface-InputEvent-Types
+  // https://w3c.github.io/editing/execCommand.html#the-insertlinebreak-command
+  globalThis.__zw_ce_insert_line_break = function (sel) {
+    var el = (sel && sel.nodeType === 1) ? sel : document.querySelector(sel);
+    if (!el || !globalThis.__zw_is_ce_host(el)) return false;
+    var rng = globalThis.__zw_ce_caret_range(el);
+    if (!rng || !rng.startContainer) return false;
+    var before = new InputEvent('beforeinput', {
+      bubbles: true, cancelable: true, composed: true, data: null, inputType: 'insertLineBreak', isComposing: false
+    });
+    if (el.dispatchEvent(before) === false) return false;
+    if (globalThis._zwTextEventCtorRef) {
+      el.dispatchEvent(new globalThis._zwTextEventCtorRef('textInput', {
+        bubbles: true, cancelable: true, view: globalThis, data: '\n'
+      }));
+    }
+    var ok = globalThis.__zw_ce_line_break_mutate(el, rng);
+    el.dispatchEvent(new InputEvent('input', {
+      bubbles: true, cancelable: false, composed: true, data: null, inputType: 'insertLineBreak', isComposing: false
+    }));
+    return ok !== false;
+  };
+  // Enter 默认动作统一入口（webview Submit 臂调用）：沿焦点元素上溯最近带
+  // contenteditable 属性的根编辑宿主；plaintext-only → 行断，其余 → 既有
+  // insertParagraph 段落核心。修饰键不改变 plaintext-only 语义（Chrome/Firefox
+  // plaintext-only Enter 与 Shift+Enter 均 insertLineBreak）。
+  globalThis.__zw_ce_submit_enter = function (sel) {
+    var el = (sel && sel.nodeType === 1) ? sel : document.querySelector(sel);
+    if (!el) return false;
+    var root = el;
+    var cur = el;
+    var guard = 0;
+    while (cur && cur.nodeType === 1 && guard++ < 256) {
+      var ce = null;
+      try { ce = cur.getAttribute && cur.getAttribute('contenteditable'); } catch (_eK567Ce) { ce = null; }
+      if (ce !== null) { root = cur; break; }
+      cur = cur.parentNode;
+    }
+    var rv = null;
+    try { rv = root && root.getAttribute && root.getAttribute('contenteditable'); } catch (_eK567Rv) { rv = null; }
+    if (rv != null && String(rv).toLowerCase() === 'plaintext-only') {
+      return globalThis.__zw_ce_insert_line_break(el);
+    }
+    globalThis.__zw_ce_insert_paragraph(sel);
+    return true;
   };
   // 宿主拆分默认动作 transaction 时，延迟 listener 排入的 microtask，直到 commit/rollback 完成。
   // https://html.spec.whatwg.org/multipage/webappapis.html#perform-a-microtask-checkpoint
