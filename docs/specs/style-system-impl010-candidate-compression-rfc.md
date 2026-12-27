@@ -394,3 +394,17 @@ env 组合实测（4299/1867 窗）：`apply_collect_none` ×1 与 `collect_none
 **共性归因**：增量代际的值回显通道（gCS resolved/rect 表/插值输入）与全量代际存在次级差异——R695/R2091 二趟的 residual + paint_skip 空集 + 值回显新鲜度。收口路径 = 逐测试勘根（每测试一个增量代际的具体 pass 缺口）。
 
 **流程修订**：缺省启用 = 本清单 10 项全绿后重评（A/B 协议复用）。env 门控期间增量臂继续真页验证（正收益已实测）。
+
+## parity 清单三签名捕获（勘根起点，2026-12-27）
+
+**方法**：强制增量臂（临时 hardcode）+ 单测试过滤运行，捕获断言差异（勘根后还原 env 门控）。
+
+| 测试 | 断言差异 | 根因方向 |
+|---|---|---|
+| k229_class_mutation_fresh_rect_e2e | width left=100px（陈旧）vs right=50px（变更后真值）| class mutation → 增量代际供陈旧 gCS 值——rect/值回显新鲜度缺口（GEN_RECT_CACHE/gCS echo 通道失效序）|
+| test_k185_pct_fold_used_px_channel | used px left=100px vs right=40px（to 折叠）| %fold→used px 折叠在增量代际缺失/陈旧——R2091 %fold 通道的二趟残余 |
+| test_s421_pending_handle_rect_pseudo_chain | r 旧替身 50 vs 0（旧替身须剥离）；q 50 vs 40 | 伪元素链替换后旧合成盒未剥离——compute_final 替换逻辑的增量缺口（已知 compute_final 缺位）|
+
+**共性**：三者均为「样式/类变更 → 增量代际 → 值查询」链上供陈旧/缺 pass 值。勘根切面：①GEN_RECT_CACHE/GENERATION_CACHE 失效序（style_version 键含但值面陈旧？）②R2091 %fold 二趟残余 ③compute_final 伪盒替换缺位（s421 已知）。
+
+**下一步**：k229 首勘（GEN_RECT_CACHE 键含 style_version 但 rect 值面可能引用旧 LayoutResult——增量臂 9n grid 收集后 rect 表从新 LayoutResult 填充的时序验证）。
