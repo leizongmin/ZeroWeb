@@ -8224,84 +8224,120 @@ fn collect_svg_presentation_decls(resolved: &HashMap<String, String>) -> CustomP
 
 fn parse_inline_style(style_attr: &str) -> Vec<(String, String, bool)> {
     let mut declarations = Vec::new();
-    // 先剥 CSS 注释——inline style 快路径绕过 tokenizer consume_comment，注释
-    // 滞留字符串使 `/* c */ overflow` 属性名污染查表丢弃（整声明失效）、注释内
-    // `;` 产生假边界（R4441 vlr-017 WPT 实证）。字符串/url 感知（`content: "/*"`、
-    // `url(a/*b)` 原样）。
+    // k564 css-syntax-3 §comments：注释在标准属性值/属性名上剥离（`/* c */ overflow`
+    // 属性名污染、注释内 `;` 假边界 R4441 vlr-017），但自定义属性值是任意
+    // token 流，内部注释必须保留（css-variables-1 §2——serialize-consecutive-
+    // tokens.html `--result: a/* comment */b` 读回原注释；var() 替换边界的
+    // 注释由 computed::resolve_var 按 token 边界规则处置）。
+    // 顶层分号 split 本身字符串/注释感知（§split_top_level_semicolons），故
+    // 改为先拆段、再按属性分臂剥注释。
     // <https://drafts.csswg.org/css-syntax-3/#comments>
-    let stripped = zero_css_parser::parser::strip_css_comments(style_attr);
-    // 按分号分割声明——顶层感知（`()` 嵌套/字符串字面内 `;` 非终止符；
-    // `if(style(--x: 3): v; else: w)` 整值保持——裸 split(';') 截断曾阻塞
-    // if() inline 声明，css-values-5 §if-notation k111 刀实证）。
-    // <https://drafts.csswg.org/css-values-5/#if-notation>
-    for decl in zero_css_parser::parser::split_top_level_semicolons(&stripped) {
-        let decl = decl.trim();
+    for raw_decl in zero_css_parser::parser::split_top_level_semicolons(style_attr) {
+        let decl = raw_decl.trim();
         if decl.is_empty() {
             continue;
         }
-        // 按第一个冒号分割属性名和值
-        if let Some(colon_pos) = decl.find(':') {
-            // k295：属性名归一分臂。标准属性 ASCII ci → 小写（CSS Syntax §5，
-            // 旧全量小写形）；自定义属性名 case-sensitive（css-variables-1 §2，
-            // sheet 站 consume_declaration 同式分臂）且须 `--` 前缀 + 非空余部：
-            // `--` 精确名＝非法自定义名（亦非合法标准属性名）→ 声明整体丢弃
-            //（WPT variable-definition「no char variable」判例：`--:value`
-            // 计算面 absent——旧形收留 `--` 键致 gCS 得 "value"）。
-            // <https://drafts.csswg.org/css-variables-1/#defining-variables>
-            // k295 Arm W：custom 名含任何空白＝拒收（判例「CSSOM.setProperty
-            // with space 1/2/3」期望 absent——真根因站＝engine setProperty 名
-            // ident 校验缺失把 `--varUnique2 ` 原文写入 style 属性，peer 域
-            // 挂账；本臂为声明摄取面补偿性守门，engine 收口后可撤）。
-            // FIXME(k295+): engine setProperty 名校验收口后复核本臂去留。
-            let raw_slice = &decl[..colon_pos];
-            if raw_slice.starts_with("--") && raw_slice.contains(char::is_whitespace) {
-                continue;
-            }
-            let raw_name = raw_slice.trim();
-            let property = if raw_name == "--" {
-                continue;
-            } else if raw_name.starts_with("--") {
-                raw_name.to_string()
-            } else {
-                raw_name.to_lowercase()
-            };
-            let mut value = decl[colon_pos + 1..].trim().to_string();
-            // k288：custom property 空值声明合法（值文法 `<declaration-value>?`
-            //——「Empty universal custom property」判例 `--x:;` 落表，var()
-            // 代入后接续 token 解析）；标准属性空值声明非法维持丢弃。
-            // k295：空值/纯空白值（首尾 trim 后空）的计算值＝单个空格
-            //（css-variables-1 §2 序列化形，WPT variable-definition「white
-            // space value」「can overwrite with no value」判例期望 " "）——键
-            // 在表＝空值实值，与 guaranteed-invalid（除名缺席）恒可区分；替换
-            // 视图内 " " 与 "" token 等价（var() 消费端零漂，var-reference
-            // 「Empty universal」判例代入空值不断 fallback）。
-            // FIXME(k295+): sheet 通道（consume_declaration 延迟空白）空值
-            // 落 '' 同步单空格化未做——语料未观测，挂账。
-            // <https://drafts.csswg.org/css-variables-1/#syntax>
-            if property.is_empty() {
-                continue;
-            }
-            if value.is_empty() {
-                if property.starts_with("--") {
-                    value.push(' ');
-                } else {
-                    continue;
-                }
-            }
-            // 检查 !important
-            let important = if let Some(bang_pos) = value.rfind("!important") {
-                value = value[..bang_pos].trim().to_string();
-                true
-            } else if let Some(bang_pos) = value.rfind("! important") {
-                value = value[..bang_pos].trim().to_string();
-                true
-            } else {
-                false
-            };
-            declarations.push((property, value, important));
+        // 找注释/字符串外的首个冒号（注释内冒号不参与属性分割）。
+        let Some(colon_pos) = find_inline_decl_colon(decl) else {
+            continue;
+        };
+        // 属性名：先剥注释再归一（`/* c */ --x` / `/* c */ color`）。
+        let raw_slice = &decl[..colon_pos];
+        let name_clean = zero_css_parser::parser::strip_css_comments(raw_slice);
+        let raw_name = name_clean.trim();
+        if raw_name.starts_with("--") && raw_name.contains(char::is_whitespace) {
+            continue;
         }
+        let property = if raw_name == "--" {
+            continue;
+        } else if raw_name.starts_with("--") {
+            raw_name.to_string()
+        } else {
+            raw_name.to_lowercase()
+        };
+        let raw_value = &decl[colon_pos + 1..];
+        let mut value = if property.starts_with("--") {
+            raw_value.trim().to_string()
+        } else {
+            zero_css_parser::parser::strip_css_comments(raw_value)
+                .trim()
+                .to_string()
+        };
+        // k288：custom property 空值声明合法（值文法 `<declaration-value>?`
+        //——「Empty universal custom property」判例 `--x:;` 落表，var()
+        // 代入后接续 token 解析）；标准属性空值声明非法维持丢弃。
+        // k295：空值/纯空白值（首尾 trim 后空）的计算值＝单个空格
+        //（css-variables-1 §2 序列化形，WPT variable-definition「white
+        // space value」「can overwrite with no value」判例期望 " "）——键
+        // 在表＝空值实值，与 guaranteed-invalid（除名缺席）恒可区分；替换
+        // 视图内 " " 与 "" token 等价（var() 消费端零漂，var-reference
+        // 「Empty universal」判例代入空值不断 fallback）。
+        // FIXME(k295+): sheet 通道（consume_declaration 延迟空白）空值
+        // 落 '' 同步单空格化未做——语料未观测，挂账。
+        // <https://drafts.csswg.org/css-variables-1/#syntax>
+        if property.is_empty() {
+            continue;
+        }
+        if value.is_empty() {
+            if property.starts_with("--") {
+                value.push(' ');
+            } else {
+                continue;
+            }
+        }
+        // 检查 !important
+        let important = if let Some(bang_pos) = value.rfind("!important") {
+            value = value[..bang_pos].trim().to_string();
+            true
+        } else if let Some(bang_pos) = value.rfind("! important") {
+            value = value[..bang_pos].trim().to_string();
+            true
+        } else {
+            false
+        };
+        declarations.push((property, value, important));
     }
     declarations
+}
+
+/// inline style 声明段首个注释/字符串外冒号（`find_inline_decl_colon` 仅本
+/// 文件 parse_inline_style 用；与 split_top_level_semicolons 同词法观）。
+fn find_inline_decl_colon(s: &str) -> Option<usize> {
+    let bytes = s.as_bytes();
+    let mut i = 0usize;
+    let mut quote = 0u8;
+    while i < bytes.len() {
+        let c = bytes[i];
+        if quote != 0 {
+            if c == b'\\' {
+                i = (i + 2).min(bytes.len());
+                continue;
+            }
+            if c == quote {
+                quote = 0;
+            }
+            i += 1;
+            continue;
+        }
+        if c == b'"' || c == b'\'' {
+            quote = c;
+            i += 1;
+            continue;
+        }
+        if c == b'/' && i + 1 < bytes.len() && bytes[i + 1] == b'*' {
+            i += 2;
+            while i + 1 < bytes.len() && !(bytes[i] == b'*' && bytes[i + 1] == b'/') {
+                i += 1;
+            }
+            i = (i + 2).min(bytes.len());
+            continue;
+        }
+        if c == b':' {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
 }
 
 /// 从级联值中收集自定义属性（继承父元素 + 当前元素自身声明覆盖）。

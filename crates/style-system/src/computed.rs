@@ -626,6 +626,99 @@ fn resolve_var_recursive_at(
     substitute_embedded_var_at(value, custom_properties, visiting, cycle_hit)
 }
 
+/// k564 css-syntax-3 §serialize-a-css-value：交付连续 token 串时只要相邻
+/// token 朴素拼接会重新词法合并（foo+bar→foobar、123+%→123%、/+*→注释起
+/// 等），须插入空注释 `/**/` 保 token 边界；var() 替换边界的外侧注释同时
+/// 按 token 流去掉（serialize-consecutive-tokens.html WPT 72 子测）。
+/// 实现：只用 Tokenizer 切边界两 token，探针拼接后若 token 序列不再等于
+/// 两 token 拼接即需分隔；仅 O(边界 token 长度)，不重分词整值。
+fn css_boundary_token_slices(s: &str) -> Vec<(Token, &str)> {
+    let spans: Vec<_> = Tokenizer::new(s).collect();
+    let mut out = Vec::with_capacity(spans.len());
+    for i in 0..spans.len() {
+        let start = spans[i].offset;
+        let end = spans.get(i + 1).map(|next| next.offset).unwrap_or(s.len());
+        if start <= end && end <= s.len() {
+            out.push((spans[i].token.clone(), &s[start..end]));
+        }
+    }
+    out
+}
+
+/// 真正的 CSS 注释（`/*...*/`）；tokenizer 把 legacy CDC/CDO `-->`/`<!--`
+/// 也装进 Token::Comment，它们不是可剥注释，按原文前缀区分。
+fn is_css_block_comment(token: &Token, text: &str) -> bool {
+    matches!(token, Token::Comment(_)) && text.starts_with("/*")
+}
+
+fn strip_trailing_boundary_comments(s: &mut String) {
+    loop {
+        let cut = {
+            let spans = css_boundary_token_slices(s);
+            match spans.last() {
+                Some((tok, text)) if is_css_block_comment(tok, text) => Some(s.len() - text.len()),
+                _ => None,
+            }
+        };
+        match cut {
+            Some(n) if n <= s.len() => s.truncate(n),
+            _ => break,
+        }
+    }
+}
+
+fn strip_leading_boundary_comments(s: &mut String) {
+    loop {
+        let cut = {
+            let spans = css_boundary_token_slices(s);
+            match spans.first() {
+                Some((tok, text)) if is_css_block_comment(tok, text) => Some(text.len()),
+                _ => None,
+            }
+        };
+        match cut {
+            Some(n) if n <= s.len() => {
+                s.drain(..n);
+            }
+            _ => break,
+        }
+    }
+}
+
+fn needs_boundary_comment(left: &str, right: &str) -> bool {
+    if left.is_empty() || right.is_empty() {
+        return false;
+    }
+    let left_spans = css_boundary_token_slices(left);
+    let right_spans = css_boundary_token_slices(right);
+    let (Some((left_tok, left_txt)), Some((right_tok, right_txt))) = (left_spans.last(), right_spans.first()) else {
+        return false;
+    };
+    if is_css_block_comment(left_tok, left_txt) || is_css_block_comment(right_tok, right_txt) {
+        return false;
+    }
+    if matches!(left_tok, Token::Whitespace) || matches!(right_tok, Token::Whitespace) {
+        return false;
+    }
+    let mut probe = String::with_capacity(left_txt.len() + right_txt.len());
+    probe.push_str(left_txt);
+    probe.push_str(right_txt);
+    let toks: Vec<Token> = Tokenizer::new(&probe).map(|sp| sp.token).collect();
+    !(toks.len() == 2 && &toks[0] == left_tok && &toks[1] == right_tok)
+}
+
+/// var() 替换结果串接：边界外侧注释剥除（内侧注释保留），若相邻 token 会
+/// 合并则补 `/**/`。
+fn append_substitution_piece(result: &mut String, piece: &str) {
+    let mut seg = piece.to_string();
+    strip_leading_boundary_comments(&mut seg);
+    strip_trailing_boundary_comments(result);
+    if !seg.is_empty() && needs_boundary_comment(result, &seg) {
+        result.push_str("/**/");
+    }
+    result.push_str(&seg);
+}
+
 /// [`substitute_embedded_var`] 的环归因变体（归因语义见
 /// [`resolve_var_recursive_at`]）。
 fn substitute_embedded_var_at(
@@ -643,7 +736,7 @@ fn substitute_embedded_var_at(
     let mut result = String::new();
     let mut idx = 0;
     while let Some(start) = find_var_function(value, idx) {
-        result.push_str(&value[idx..start]);
+        append_substitution_piece(&mut result, &value[idx..start]);
         let inner_start = start + 4;
         // k284：EOF 隐式闭合（css-syntax-3 §5.3.3 consume-a-function——input
         // 耗尽即返回 function，未闭 function 隐式收束不构成错误）：配平失败＝
@@ -658,10 +751,10 @@ fn substitute_embedded_var_at(
         let inner = &value[inner_start..end];
         let (name, fallback) = split_var_name_fallback(inner);
         let replacement = resolve_var_reference_at(name, fallback, custom_properties, visiting, cycle_hit)?;
-        result.push_str(&replacement);
+        append_substitution_piece(&mut result, &replacement);
         idx = next;
     }
-    result.push_str(&value[idx..]);
+    append_substitution_piece(&mut result, &value[idx..]);
     Some(result)
 }
 
@@ -1961,6 +2054,47 @@ mod tests {
 
         let result = resolve_var("var(--main-color)", &custom);
         assert_eq!(result, "red");
+    }
+
+    #[test]
+    fn test_k564_var_substitution_token_boundary_comments() {
+        let mut custom = HashMap::new();
+        for (a, b) in [
+            ("foo", "bar"),
+            ("foo", "bar()"),
+            ("foo", "url(bar)"),
+            ("foo", "-"),
+            ("foo", "123"),
+            ("foo", "123%"),
+            ("foo", "-->"),
+            ("#", "bar"),
+            ("-", "123em"),
+            ("123", "%"),
+            (".", "123"),
+            ("+", "123%"),
+            ("/", "*"),
+        ] {
+            custom.clear();
+            custom.insert("--t1".to_string(), a.to_string());
+            custom.insert("--t2".to_string(), b.to_string());
+            let out = resolve_var("var(--t1)var(--t2)", &custom);
+            assert_eq!(out, format!("{a}/**/{b}"), "pair {a:?}+{b:?}");
+        }
+
+        custom.clear();
+        custom.insert("--t1".to_string(), "b".to_string());
+        assert_eq!(resolve_var("a/* comment */var(--t1)", &custom), "a/**/b");
+        custom.insert("--t1".to_string(), "a/* comment */".to_string());
+        assert_eq!(resolve_var("var(--t1)b", &custom), "a/**/b");
+        custom.insert("--t1".to_string(), "'a/* unfinished '".to_string());
+        assert_eq!(resolve_var("var(--t1)b", &custom), "'a/* unfinished 'b");
+        custom.insert("--t1".to_string(), "'a \" '/* comment */".to_string());
+        assert_eq!(resolve_var("var(--t1)b", &custom), "'a \" 'b");
+        assert_eq!(
+            resolve_var("a/* comment */b", &custom),
+            "a/* comment */b",
+            "无 var() 替换时注释原样保留"
+        );
     }
 
     #[test]
