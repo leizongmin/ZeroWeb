@@ -920,15 +920,24 @@ pub fn run_role<C: IpcChannel>(transport: &mut C) {
                                     // paint_for_viewport 把全视口标脏（滚动会让任意文档区
                                     // 域入视口，旧局部脏区不可复用）——逐滚动增量全视口
                                     // 重光栅真机 ~100-300ms/次，连续手势积压数秒致滚动冻
-                                    // 结（荣耀实报）。增量小于一屏（非动画）：front 平移
-                                    // 拷贝保留其余内容，只重光栅暴露条带（Chrome tile 平
-                                    // 移同型；条带 1px 外扩防拼缝）。超一屏/动画回退全量。
+                                    // 结（荣耀实报）。blit-scroll（front 平移拷贝+条带重
+                                    // 光栅）为 opt-in 试验路径：ZW_COMPOSITOR_SCROLL_BLIT
+                                    // =1 启用——真机发现条带错位重影（2026-12-27 用户截
+                                    // 图），默认回退全量重光栅保正确性，根因定位后翻默认。
+                                    let blit_enabled = std::env::var("ZW_COMPOSITOR_SCROLL_BLIT")
+                                        .as_deref()
+                                        == Ok("1");
                                     let delta_css =
                                         surface.scroll_y - surface.rasterized_scroll_y;
-                                    let delta_px = (delta_css * scale).round() as i32;
+                                    let delta_px = if blit_enabled {
+                                        (delta_css * scale).round() as i32
+                                    } else {
+                                        0
+                                    };
                                     let front_h =
                                         surface.backing.front().height as i32;
-                                    let blitable = !anim_dirty
+                                    let blitable = blit_enabled
+                                        && !anim_dirty
                                         && delta_px != 0
                                         && delta_px.abs() < front_h;
                                     if blitable {
