@@ -3228,6 +3228,13 @@ fn orthog_viv_extent_child(
     }
 }
 
+/// k38458：flex/grid item 豁免 viv 叶 quirk 域（域 A/B）kill-switch——`=0` 逐字
+/// 节还原「item 入叶域」旧行为（census A/B 用；default-on，单读不逐节点常读）。
+fn k38458_flex_item_viv_exempt_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var("ZW_K38458_FLEX_ITEM_VIV_EXEMPT").as_deref() != Ok("0"))
+}
+
 /// R5467 缺陷 2¹⁷（css-writing-modes-3 §7.1，2026-12-05 chrome oracle 定谳
 /// /tmp/zw-oracle217/）：viv 叶容器行内轴 extent 塌 ICB＋reverse 域容器行内轴
 /// extent 直通。writing-mode 为 CSS 继承属性——竖排容器内未显式声明的子块
@@ -3335,6 +3342,14 @@ fn orthog_mixed_extent_walk(
         return;
     };
     let pwm_v = pstyle.writing_mode.is_vertical_block_flow();
+    // css-flexbox-1 §9.4（css-grid-1 §11.5 同理）：flex/grid item 尺寸由容器布局裁
+    // 决——域 2 与 viv 叶域共用的 item 豁免门（两处消费，见下）。
+    let parent_flex_grid = parent_style.is_some_and(|p| {
+        matches!(
+            p.display,
+            DisplayValue::Flex | DisplayValue::InlineFlex | DisplayValue::Grid | DisplayValue::InlineGrid
+        )
+    });
     if pwm_v {
         if own_style_wm.is_vertical_block_flow() {
             // viv 叶三域分派（oracle m1-m10 /tmp/zw-oracle217/）：父 height
@@ -3361,7 +3376,14 @@ fn orthog_mixed_extent_walk(
                 if under_boundary {
                     let own_h_auto = own_style.is_some_and(|s| matches!(s.height, LengthValue::Auto));
                     if own_h_auto {
-                        if orthog_mixed_has_block_child(b, styles) {
+                        if parent_flex_grid && k38458_flex_item_viv_exempt_enabled() {
+                            // css-flexbox-1 §9.4：flex/grid item 的 auto 交叉尺寸由容器
+                            // 布局解析（§9.4 stretch/对齐），viv 叶 quirk 域（裸文本 auto
+                            // 叶塌 0）不适用——oracle m1-m10 面是块容器子；竖排 flex 根
+                            // item 的 taffy stretch 值被域 A 塌 0 实证
+                            //（k38458 multiline-align-self 21-24/29-32/37-40/45-48 16F）。
+                            // 域 2 的 parent_flex_grid 门同构（下方 else-if）。
+                        } else if orthog_mixed_has_block_child(b, styles) {
                             // 2¹⁶ viv fold 域，零重叠。
                         } else if orthog_mixed_has_inline_level_child(b, styles) {
                             orthog_mixed_viv_leaf_inline_extent(b, doc, styles, inline_fonts, viv_leaves);
@@ -3382,12 +3404,6 @@ fn orthog_mixed_extent_walk(
         // 容器布局裁决，orthog_mixed_vrl_container_extent 的内容基 extent 重算不得覆写
         // ——否则 stretch 的 definite 高被空内容基塌 0
         //（wpt css-flexbox flex-item-min/max-width-min-content）。
-        let parent_flex_grid = parent_style.is_some_and(|p| {
-            matches!(
-                p.display,
-                DisplayValue::Flex | DisplayValue::InlineFlex | DisplayValue::Grid | DisplayValue::InlineGrid
-            )
-        });
         if !parent_flex_grid {
             orthog_mixed_vrl_container_extent(b, styles);
         }

@@ -1317,3 +1317,8 @@ mod grid_gutters_calc_tests;
 
 /// css-sizing-4 §5 块轴 min 侧固有 keyword（min-content/max-content）taffy 槽映射钉测。
 mod k38450_flex_min_keyword_height_tests;
+
+/// k38458 刀：竖排 flex 根 item 豁免 viv 叶 quirk 域——orthog_mixed_block_extent
+/// 域 A/B 的 flex/grid item 门（css-flexbox-1 §9.4 交叉尺寸容器解析 +
+/// css-writing-modes-3 §7.1 viv 叶域边界）。
+mod k38458_flex_item_viv_leaf_exempt_tests;
