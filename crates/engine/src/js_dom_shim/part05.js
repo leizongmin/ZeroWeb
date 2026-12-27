@@ -12010,6 +12010,11 @@
           && typeof __zw_iframe_computed_style === 'function'
           && typeof _zwMOuterHtml === 'function' && typeof globalThis.getComputedStyle === 'function') {
         win.getComputedStyle = function (elt, _pseudo) {
+          // CSSOM-1：元素不在渲染树/所在 iframe 被隐藏时返回空 CSSStyleDeclaration
+          //（getComputedStyle-detached-subtree 的 iframe display:none 两形）。
+          if (typeof _zwGcsInRenderedTree === 'function' && !_zwGcsInRenderedTree(elt)) {
+            return _zwGcsEmptyDeclaration();
+          }
           var _k210doc = doc;
           var _k210html = '';
           var _k210touchedIs = [];

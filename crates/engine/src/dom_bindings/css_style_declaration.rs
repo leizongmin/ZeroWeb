@@ -4974,10 +4974,7 @@ mod knife_k212_flex_cssom_tests {
                 "calc-size(min-content, size / 2)"
             );
             assert_eq!(flex_basis_normalize_decl("calc-size(bogus, 10px)"), "null");
-            assert_eq!(
-                flex_basis_normalize_decl("calc(foo + calc-size(any, 10px))"),
-                "null"
-            );
+            assert_eq!(flex_basis_normalize_decl("calc(foo + calc-size(any, 10px))"), "null");
             // fit-content 函数式非法内参拒（负/auto/空）。
             assert_eq!(flex_basis_normalize_decl("fit-content(-10px)"), "null");
             assert_eq!(flex_basis_normalize_decl("fit-content(auto)"), "null");
