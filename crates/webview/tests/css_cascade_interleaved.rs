@@ -38,12 +38,6 @@ fn css_cascade_interleaved_rules_later_wins() {
         .expect("execute");
     println!("相邻规则 computed float = {adjacent}（期望 none）");
 
-    assert_eq!(
-        computed, "none",
-        "CSS 级联：交错规则下同特异性后声明必须覆盖先声明"
-    );
-    assert_eq!(
-        adjacent, "none",
-        "CSS 级联：相邻规则下后声明必须覆盖先声明"
-    );
+    assert_eq!(computed, "none", "CSS 级联：交错规则下同特异性后声明必须覆盖先声明");
+    assert_eq!(adjacent, "none", "CSS 级联：相邻规则下后声明必须覆盖先声明");
 }

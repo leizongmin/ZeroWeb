@@ -29,19 +29,13 @@ fn float_drop_behavior_at_narrow_viewport() {
     // Chrome 行为 = 内容放不下时**下沉**到浮动元素下方（条目变高 ~150px+）
     wv.load_html(FLOAT_PAGE, None);
     let li_h = wv
-        .execute_script(
-            "Math.round(document.querySelector('li.item').getBoundingClientRect().height)",
-        )
+        .execute_script("Math.round(document.querySelector('li.item').getBoundingClientRect().height)")
         .expect("li height");
     let main_top = wv
-        .execute_script(
-            "Math.round(document.querySelector('.item-main').getBoundingClientRect().top)",
-        )
+        .execute_script("Math.round(document.querySelector('.item-main').getBoundingClientRect().top)")
         .expect("main top");
     let date_bottom = wv
-        .execute_script(
-            "Math.round(document.querySelector('.item-date').getBoundingClientRect().bottom)",
-        )
+        .execute_script("Math.round(document.querySelector('.item-date').getBoundingClientRect().bottom)")
         .expect("date bottom");
     println!("li_h={li_h} main_top={main_top} date_bottom={date_bottom}");
     println!(

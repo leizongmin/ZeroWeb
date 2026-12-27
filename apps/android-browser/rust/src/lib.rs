@@ -1427,10 +1427,7 @@ fn compositor_scroll(slot: usize, delta_y: f32) -> Result<(), String> {
             .append(true)
             .open("/data/data/com.leizm.zeroweb/files/zw_scroll_diag.log")
         {
-            let _ = std::write!(
-                file,
-                "timing slot{slot} set_ms={set_ms} get_ms={get_ms}\n"
-            );
+            let _ = std::write!(file, "timing slot{slot} set_ms={set_ms} get_ms={get_ms}\n");
         }
     }
     Ok(())
