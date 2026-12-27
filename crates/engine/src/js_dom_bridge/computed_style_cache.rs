@@ -2274,6 +2274,9 @@ fn ensure_handle_view_slot_from(
                     // https://www.w3.org/TR/css-pseudo-4/#generating-pseudo-elements
                     let _t_ens_replay = crate::rect_bridge::rect_timing::RTimer::start("ens_replay");
                     strip_synthetic_pseudo_nodes(&mut doc, &mut styles);
+                    // 刀 9x-b：strip+重注入 = doc 结构面变更（级联驱动，sync 分类不
+                    // 覆盖）→ 发布 structural 语义触发 9r 树变异同步合成盒。
+                    publish_bridge_structural_hint();
                     let slice = &delta[..expected];
                     #[cfg(feature = "script-runtime")]
                     {
@@ -2383,6 +2386,8 @@ fn ensure_handle_view_slot_from(
                     scopes = sc;
                     incremental_ready = same_html_ready;
                     chained = true;
+                    // 刀 9x-b：同 doc 实例复用（strip 校验 + 重放）→ 结构面变更提示。
+                    publish_bridge_structural_hint();
                 } else if same_html_state == 2 {
                     doc = {
                         let _t = crate::rect_bridge::rect_timing::RTimer::start("htmlparse");
@@ -2415,6 +2420,8 @@ fn ensure_handle_view_slot_from(
                         scopes = psc;
                         incremental_ready = Some((changed, removed));
                         chained = true;
+                        // 刀 9x-b：drain-sync 复用（strip + 增量物化）→ 结构面提示。
+                        publish_bridge_structural_hint();
                     } else {
                         crate::rect_bridge::rect_timing::count("ens_full/drain_sync_fail");
                         doc = {
@@ -4559,6 +4566,23 @@ thread_local! {
     static LAST_SYNC_DIRTY: RefCell<Option<(Vec<u64>, bool)>> = const { RefCell::new(None) };
 }
 
+/// 刀 9x-b：链式视图路径 structural 提示——合成伪节点的剥离/重注入由级联驱动
+///（css-pseudo-4 §1 伪元素不属于文档树），不经 DOM mutation 通道，sync 分类恒
+/// value-write → 9r 树变异永不运行 → 旧合成 taffy 盒残留（s421 r 读 50-vs-0：
+/// p 的 ::before/::after 盒在 class p→q→r 后仍参与布局）。视图槽同 doc 实例
+/// 复用分支（strip+重放/重注入）发布 structural 语义；9t② 合并（structural
+/// 粘滞 + ids 并集）保证与 sync 批先后顺序无关。误发布无害：无结构差时 9r
+/// 变异 no-op，增量继续。
+fn publish_bridge_structural_hint() {
+    LAST_SYNC_DIRTY.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        match slot.as_mut() {
+            Some((_ids, structural)) => *structural = true,
+            None => *slot = Some((Vec::new(), true)),
+        }
+    });
+}
+
 thread_local! {
     /// s421：pending 视图布局 viewport——进程内 webview 布局 viewport 真值（shim 安装期
     /// [`set_pending_layout_viewport`] 同步 config 宽高）。未同步（测试线程/未接线宿主）
@@ -4721,21 +4745,17 @@ fn compute_bridge_layout(
                 tracker.mark_dirty(zero_dom::NodeId::from_ffi(*v));
             }
             let (result, stats) = engine.compute_incremental(doc, styles, &mut tracker, &sizes);
+            let log_line = format!(
+                "[incr-layout] dirty={} full={} structural={} layout_ms={:.2}",
+                stats.dirty_node_count, stats.was_full_recalc, structural, stats.layout_ms
+            );
             if let Ok(path) = std::env::var("ZW_INCREMENTAL_LAYOUT") {
                 if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
                     use std::io::Write as _;
-                    let _ = writeln!(
-                        f,
-                        "[incr-layout] dirty={} full={} layout_ms={:.2}",
-                        stats.dirty_node_count, stats.was_full_recalc, stats.layout_ms
-                    );
+                    let _ = writeln!(f, "{log_line}");
                 }
             } else {
-                let line = format!(
-                    "[incr-layout] dirty={} full={} layout_ms={:.2}",
-                    stats.dirty_node_count, stats.was_full_recalc, stats.layout_ms
-                );
-                eprintln!("{line}");
+                eprintln!("{log_line}");
             }
             result
         });
@@ -4752,6 +4772,36 @@ fn compute_bridge_layout(
         }
         return result;
     }
+    compute_bridge_layout_fresh_with_tables(doc, styles, viewport, sizes, ratios, no_ratio)
+}
+
+/// 刀 9x：假想 styles 消费者专用 fresh 布局——`fold_sizing_value_layout_px`
+/// 族以逐调用克隆 styles（端点值注入 nid）探测 used px，**不得**经共享
+/// PERSISTED_ENGINE 增量臂：其不变式「无 sync = styles 未变」对假设 map
+/// 不成立（假设值不经 sync 通道 → taffy style 永不更新 → 端点折叠按陈旧
+/// 树解析；反向毒化：fold 后 authoritative 消费者 dirty=0 读陈旧树）。
+/// fresh 引擎与 flip-off 生产臂同语义同成本（零回归基线）。
+fn compute_bridge_layout_fresh(
+    doc: &Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    viewport: (f32, f32),
+) -> zero_layout_engine::LayoutResult {
+    let snap = crate::pipeline::active_img_resource_snapshot();
+    let (sizes, ratios, no_ratio) = {
+        let _t = crate::rect_bridge::rect_timing::RTimer::start("viewrect_imgtab");
+        crate::pipeline::build_img_intrinsic_tables(doc, &snap)
+    };
+    compute_bridge_layout_fresh_with_tables(doc, styles, viewport, sizes, ratios, no_ratio)
+}
+
+fn compute_bridge_layout_fresh_with_tables(
+    doc: &Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    viewport: (f32, f32),
+    sizes: HashMap<NodeId, (f32, f32)>,
+    ratios: HashMap<NodeId, f32>,
+    no_ratio: HashMap<NodeId, (Option<f32>, Option<f32>)>,
+) -> zero_layout_engine::LayoutResult {
     let mut engine = {
         let _t = crate::rect_bridge::rect_timing::RTimer::start("viewrect_new");
         zero_layout_engine::LayoutEngine::new(viewport.0, viewport.1)
@@ -7254,7 +7304,10 @@ fn fold_sizing_value_layout_px(
     let (vw_raw, vh_raw) = PENDING_VIEWPORT.with(|slot| *slot.borrow());
     let mut modified = styles.clone();
     modified.insert(nid, st.clone());
-    let layout = compute_bridge_layout(doc, &modified, (vw_raw as f32, vh_raw as f32));
+    // 刀 9x：假想 styles（端点值注入）走 fresh 布局——共享增量臂的不变式
+    // 「无 sync = styles 未变」对假设 map 不成立（taffy style 不随假设值更新，
+    // 端点折叠按陈旧树解析且反向毒化 authoritative 消费者）。
+    let layout = compute_bridge_layout_fresh(doc, &modified, (vw_raw as f32, vh_raw as f32));
     let store = crate::rect_bridge::new_layout_rect_snapshot();
     crate::hit_test::fill_layout_rect_snapshot_from_root(doc, &layout.root, &store);
     let rect = store.lock().ok()?.get(&crate::hit_test::node_id_to_u64(nid)).copied()?;
