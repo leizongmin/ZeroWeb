@@ -21815,6 +21815,44 @@
             if (typeof _zwPvHiddenByState === 'function' && _zwPvHiddenByState(sel, handle)) {
               return _k197dList([]); // 刀168：无盒语义
             }
+            // 刀k580（wptfyi-html）：being rendered 门——自身或祖先 display:none
+            // 即无盒，getClientRects 返空（canvas-descendants-focusability-002
+            // hidden canvas「Canvas not rendered expected 0 but got 1」setup 断言
+            // 钉面；宿主 rect 通道对 display:none 元素返零 rect 占位——length 1
+            // 伪账）。lenient 契约同 _zwFocusableAreaGate 渲染链：gCS 通道缺席视
+            // 为渲染放行，零回归面。
+            // https://html.spec.whatwg.org/multipage/rendering.html#being-rendered
+            try {
+              if (typeof __zw_get_computed_style === 'function' && sel) {
+                var _k580Rd = sel, _k580Rg = 0, _k580None = false;
+                while (_k580Rd && _k580Rg++ < 64) {
+                  var _k580Ds = '';
+                  try { _k580Ds = String(__zw_get_computed_style(_k580Rd, 'display') || ''); } catch (_eK580d) { _k580Ds = ''; }
+                  if (_k580Ds === 'none') { _k580None = true; break; }
+                  try { _k580Rd = __zw_parent(_k580Rd); } catch (_eK580p) { _k580Rd = ''; }
+                }
+                if (_k580None) return _k197dList([]);
+              }
+            } catch (_eK580r) {}
+            // 刀k580（wptfyi-html）：canvas 回退内容无盒门——canvas 渲染中其后代
+            // 是被用作 relevant canvas fallback content 的元素，不生成盒，
+            // getClientRects 返空（canvas-descendants-focusability-003/004.tentative
+            // 「Not rendered expected 0 but got 1」×15 断言钉面；canvas 自身 closest
+            // 命中自身不拦——setup「Canvas is rendered」断言要 rect>0）。焦点第二级
+            // 判定由 _zwFocusableAreaGate canvas 回退臂既有通道覆盖（hidden/display
+            // 路径与 shadow host flat-tree 走查均已在）。
+            // FIXME(rendering)：getBoundingClientRect 同源通道未动（无语料钉面且
+            // 波面大——本刀窄门只钉 getClientRects）。
+            // https://html.spec.whatwg.org/multipage/canvas.html#being-used-as-relevant-canvas-fallback-content
+            try {
+              var _k580Tag = '';
+              try { _k580Tag = String(_zwTagFast(sel, handle) || '').toUpperCase(); } catch (_eK580t) { _k580Tag = ''; }
+              if (_k580Tag !== 'CANVAS') {
+                var _k580El = _makeProxy(sel, handle);
+                var _k580Cv = _k580El && _k580El.closest ? _k580El.closest('canvas') : null;
+                if (_k580Cv) return _k197dList([]);
+              }
+            } catch (_eK580cv) {}
             var r = _domRectFromId(_zwRectIdent(sel, handle));
             if (!r) {
               // s395：同 gBCR 的 handle-only 本地 definite 兜底。
