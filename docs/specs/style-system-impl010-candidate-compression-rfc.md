@@ -767,3 +767,21 @@ match_ms 下探**五层数据链闭环**（每层 stage 计时定谳）：
 match_ms 下探**五层数据链闭环**（级联 726ms→match 95%+→probe/drain
 各半→verify/push 微秒→@media 零→At 位遍历主导）——勘根至量级模型
 精度完整交接，可续作。
+
+## container 桶规则形态定谳：两级祖先 + universal 右端 + nth 尾（2026-12-28 VII）
+
+桶清单第三层探针落地（DFS_DIAG_UH_SEL 命中选择器文本聚合 +
+[style-dfs-uh-sel] 行）——`container` hint 桶（880 候选/6 命中 0.7%）的
+规则形态完全定谳：
+`.recommended-container_floor-aside .container > *:nth-of-type(6)` 族
+（两级祖先 class 条件 + universal 右端 + nth-of-type 尾）。
+
+既有预筛工作状态：nth 快筛（刀 9b）已最优——880 候选 = 位次真实匹配；
+白费探测 = **第一级祖先（.recommended-container_floor-aside）不在当前
+元素祖先链**的完整验证失败——单级 univ_hinted 桶（hint = 末 compound
+class）无法预筛第一级条件。
+
+impl-010 域下探方向定谳：**univ_hinted 两级化**（外层 hint = 首 compound
+class + 内层 = universal+nth/attr 尾）——候选探测先查外层祖先存在性
+（O(1) 祖先摘要）再入内层，白费探测消除。协作 impl-010 域账本（桶
+元数据/选择器文本探针资产已在本仓常驻可续）。

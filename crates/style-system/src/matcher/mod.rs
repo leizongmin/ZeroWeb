@@ -4680,6 +4680,23 @@ pub(crate) static DFS_DIAG_UH_CENSUS: std::sync::LazyLock<
     std::sync::Mutex<std::collections::HashMap<(u8, u64), (u64, u64, Option<String>)>>,
 > = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
 
+// 刀 9z-D：UH 命中选择器文本聚合——桶内规则形态第三层探针（container 桶
+// 880 候选/6 命中的具体规则清单，impl-010 域桶分层下探材料）。
+pub(crate) static DFS_DIAG_UH_SEL: std::sync::LazyLock<
+    std::sync::Mutex<std::collections::HashMap<(u8, u64), Vec<String>>>,
+> = std::sync::LazyLock::new(|| std::sync::Mutex::new(std::collections::HashMap::new()));
+
+pub(crate) fn uh_census_sel(hint: (u8, u64), text: String) {
+    if crate::DFS_DIAG_ON.get().copied() == Some(true)
+        && let Ok(mut m) = crate::DFS_DIAG_UH_SEL.lock()
+    {
+        let e = m.entry(hint).or_default();
+        if !e.contains(&text) {
+            e.push(text);
+        }
+    }
+}
+
 fn uh_census_cand(key: (u8, u64), n: usize, name: Option<&str>) {
     if crate::DFS_DIAG_ON.get().copied() == Some(true)
         && let Ok(mut m) = crate::DFS_DIAG_UH_CENSUS.lock()
@@ -5631,6 +5648,9 @@ fn drain_style_candidate(
             && let Some(hint) = selector_univ_hint(&sr.selectors[si])
         {
             uh_census_hit(hint);
+            // 刀 9z-D：命中选择器文本聚合（桶内规则形态第三层探针）
+            let sel_text = format!("{:?}", sr.selectors[si]);
+            uh_census_sel(hint, sel_text);
         }
     }
     if matched {
