@@ -41149,6 +41149,45 @@
       scanDocs.push(globalThis.document);
     }
     if (doc) scanDocs.push(doc);
+    // 刀svga（wptfyi-network DC-2 mixed 帧族④ svg-a）：k120 深树 data: 帧文档
+    // querySelectorAll/getElementsByTagName 不见动态 append 帧（zzprobe-svga
+    // 实证 q n=0／gtn=0，而 body.childNodes 同列 iframe|svg——查询树为 parse
+    // 时快照）。扫描域单 realm 形（globalThis.document＝主文档、ownerDocument
+    // 为裸 doc 无 body 镜）双双错过锚所在深树帧。命名帧臂本地回落：①逐扫描
+    // 域 childNodes 走查（parse 时树查询命中即不进，主文档零漂移）；②锚自身
+    // 祖先链顶元素（a→svg→body→html 链 nodeType 1,1,1,1,9 实证连通）作根走
+    // 查——命名帧与锚同 body 树，链顶即覆盖域。查询引擎动态增补面不在本刀
+    // （k120 深树查询树语义 delicate——R220 判例）。iframe 子树不入（独立
+    // doc）；template contents 非文档树成员。
+    // https://html.spec.whatwg.org/multipage/document-sequences.html#the-rules-for-choosing-a-navigable
+    var _svgaWalk = function (root) {
+      if (!root) return null;
+      try {
+        var _svgaQ = [root], _svgaSeen = 0;
+        while (_svgaQ.length && _svgaSeen < 512) {
+          var _svgaN = _svgaQ.shift();
+          _svgaSeen++;
+          if (!_svgaN || _svgaN.nodeType !== 1) continue;
+          var _svgaTag = String(_svgaN.localName || _svgaN.tagName || '').toLowerCase();
+          if (_svgaTag === 'iframe') {
+            var _svgaNm = '';
+            try { _svgaNm = String(_svgaN.getAttribute('name') || ''); } catch (esvgan) { _svgaNm = ''; }
+            if (_svgaNm === tgt) return _svgaN;
+            continue;
+          }
+          if (_svgaTag === 'template') continue;
+          var _svgaK = null;
+          try { _svgaK = _svgaN.childNodes; } catch (esvgak) { _svgaK = null; }
+          if (_svgaK && typeof _svgaK.length === 'number') {
+            for (var _svgaKi = 0; _svgaKi < _svgaK.length && _svgaQ.length < 512; _svgaKi++) {
+              var _svgaC = _svgaK[_svgaKi];
+              if (_svgaC && _svgaC.nodeType === 1) _svgaQ.push(_svgaC);
+            }
+          }
+        }
+      } catch (esvgaq) {}
+      return null;
+    };
     var frame = null;
     for (var sdi = 0; !frame && sdi < scanDocs.length; sdi++) {
       var sd = scanDocs[sdi];
@@ -41159,6 +41198,23 @@
           if (frames[fi].getAttribute('name') === tgt) { frame = frames[fi]; break; }
         }
       } catch (efq) {}
+      if (!frame) {
+        var _svgaRoot = null;
+        try { _svgaRoot = sd.body || sd.documentElement || null; } catch (esvgar) { _svgaRoot = null; }
+        if (_svgaRoot) frame = _svgaWalk(_svgaRoot);
+      }
+    }
+    if (!frame) {
+      var _svgaTop = null;
+      try {
+        var _svgaUp = node;
+        for (var _svgaUi = 0; _svgaUp && _svgaUi < 64; _svgaUi++) {
+          if (_svgaUp.nodeType === 9) break;
+          if (_svgaUp.nodeType === 1) _svgaTop = _svgaUp;
+          _svgaUp = _svgaUp.parentNode;
+        }
+      } catch (esvgatop) { _svgaTop = null; }
+      if (_svgaTop) frame = _svgaWalk(_svgaTop);
     }
     if (!frame || typeof globalThis.__zw_reload_iframe !== 'function') return false;
     try {
@@ -44139,7 +44195,27 @@
             if (e7.state === 'loading' && !e7.win) {
               return { location: { href: 'about:blank' }, document: { readyState: 'loading' } };
             }
-            return e7.win || null;
+            // 刀svga（wptfyi-network DC-2 mixed 帧族④ svg-a）：plain 帧
+            // contentWindow 与帧间 postMessage source **壳同一化**——子文档
+            // parent.postMessage 回投的 source 按 active 帧 win 反查
+            // _iframeDocCache 惰性建 _zwIframeProxy43 壳（刀initdisp face3）；
+            // wired 帧 contentWindow 恒壳化，plain 臂原回 raw win → 语料
+            // bindEvents2 后 `event.source !== iframe.contentWindow` 身份门恒
+            // reject（svg-a 帧内判据管道）。反查命中回同壳；无 cache entry 回
+            // raw win 旧行为零漂移。
+            var _svgaCwWin = e7.win || null;
+            if (_svgaCwWin && typeof _zwIframeProxy43 === 'function') {
+              try {
+                var _svgaCwKeys = Object.keys(_iframeDocCache);
+                for (var _svgaCwI = 0; _svgaCwI < _svgaCwKeys.length; _svgaCwI++) {
+                  var _svgaCwE = _iframeDocCache[_svgaCwKeys[_svgaCwI]];
+                  if (_svgaCwE && _svgaCwE.win === _svgaCwWin) {
+                    return _zwIframeProxy43(_svgaCwE);
+                  }
+                }
+              } catch (_eSvgaCw) {}
+            }
+            return _svgaCwWin;
           },
         });
       } catch (_eS7face) {}

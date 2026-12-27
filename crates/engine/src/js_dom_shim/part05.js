@@ -13000,7 +13000,19 @@
       if (!el || typeof el !== 'object') return undefined;
       var e7 = null;
       try { e7 = el.__zwNestedEntry; } catch (_eK194g) { return undefined; }
-      if (e7) return e7.win || undefined;
+      if (e7) {
+        // 刀svga（wptfyi-network DC-2 mixed 帧族④ svg-a）：盖章 entry 命中回壳——
+        // 帧间 postMessage source 恒壳化（下方 routing 臂反查 _zwIframeProxy43），
+        // 本钩原回 raw win → 工厂 iframe contentWindow 与 source 恒失配＝语料
+        // bindEvents2 `event.source !== iframe.contentWindow` 身份门恒 reject
+        //（svg-a 帧内断言管道全灭，zzprobe-svga sameObj:false 判例）。壳 memoize
+        // ＋活体 entry 解析（同键导航重指）身份稳定，get/set 转发零漂移。
+        // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#dom-iframe-contentwindow
+        if (e7.win && typeof _zwIframeProxy43 === 'function') {
+          try { return _zwIframeProxy43(e7); } catch (_eK194sh) {}
+        }
+        return e7.win || undefined;
+      }
       var hasNav = false;
       try { hasNav = el.getAttribute('src') != null || el.getAttribute('srcdoc') != null; } catch (_eK194a) {}
       if (hasNav) return undefined;
@@ -13023,6 +13035,10 @@
         try { if (e7.win && e7.win.customElements) e7.doc._zwCERegistry = e7.win.customElements; } catch (_eK194r) {}
       } catch (_eK194win) {}
       try { el.__zwNestedEntry = e7; } catch (_eK194stamp) {}
+      // 刀svga：新材化 entry 同步回壳（同盖章臂理由——contentWindow＝WindowProxy）。
+      if (e7.win && typeof _zwIframeProxy43 === 'function') {
+        try { return _zwIframeProxy43(e7); } catch (_eK194sh2) {}
+      }
       return e7.win || undefined;
     } catch (_eK194top) {
       return undefined;
