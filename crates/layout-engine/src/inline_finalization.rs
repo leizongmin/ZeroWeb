@@ -3391,12 +3391,41 @@ fn measure_text_content_with_baseline_inner(
         );
     }
 
+    // 刀k38452（css-sizing-3 #intrinsic-sizes）：input button/submit/reset 的固有内容
+    // = value 标签文本（appearance:none 后控件内容即标签）——flex/grid §4.5 automatic
+    // minimum 的 content size suggestion 源头（flex-item-compressible：
+    // value="XXXXXXX" 地板 140）。text/range 等其余控件与空值控件维持回 0；submit/reset
+    // 无 value 时的 UA 默认标签（"Submit"等）未模拟，暂回 0（FIXME: UA 默认标签面）。
+    let form_label_text: Option<String> = doc.get(dom_id).and_then(|node| match &node.kind {
+        NodeKind::Element(e) if e.local_name() == "input" => {
+            let typ = e.get_attribute("type").map(|t| t.to_ascii_lowercase());
+            if matches!(typ.as_deref(), Some("button" | "submit" | "reset")) {
+                let v = e.get_attribute("value").unwrap_or_default().trim().to_string();
+                (!v.is_empty()).then_some(v)
+            } else {
+                None
+            }
+        }
+        _ => None,
+    });
+
     // 检查是否为文本节点（匿名 flex/grid item）
     // 在 flex/grid 容器中，文本节点被包装为匿名 taffy 节点参与布局。
-    if let Some(node) = doc.get(dom_id)
-        && let NodeKind::Text(text_data) = &node.kind
-    {
-        let text = text_data.content.trim().to_string();
+    // k38452：表单控件标签文本并入同臂——字体/测量机器与文本节点同语义
+    //（控件自身 computed style 供字号/字体，styles.get(dom_id) 命中自身）。
+    // 竖排控件（writing-mode vertical-lr/rL 的 button/submit/reset）标签物理口径
+    // 须转置——水平 IFC 测量（行内 extent=宽、行高=高）与竖排物理轴互换。
+    let form_label_vertical = form_label_text.is_some()
+        && styles
+            .get(&dom_id)
+            .is_some_and(|s| s.writing_mode.is_vertical_block_flow());
+    let arm_text: Option<String> = form_label_text.or_else(|| {
+        doc.get(dom_id).and_then(|node| match &node.kind {
+            NodeKind::Text(text_data) => Some(text_data.content.trim().to_string()),
+            _ => None,
+        })
+    });
+    if let Some(text) = arm_text {
         if text.is_empty() {
             return (Size::ZERO, MeasureBaselines::NONE);
         }
@@ -3517,10 +3546,18 @@ fn measure_text_content_with_baseline_inner(
                 .sum()
         };
 
+        // 刀k38452：竖排控件标签物理转置——裸文本快路测的是行内 extent（宽）与
+        // 行高（高），vertical 写向控件的物理真值互换（物理高=行内 extent、物理宽=
+        // 行柱宽=行高）。仅表单标签臂门控；匿名文本节点竖排面行为不变。
+        let (label_width, label_height) = if form_label_vertical {
+            (line_height, measured_width)
+        } else {
+            (measured_width, line_height)
+        };
         return (
             Size {
-                width: known_dimensions.width.unwrap_or(measured_width),
-                height: known_dimensions.height.unwrap_or(line_height),
+                width: known_dimensions.width.unwrap_or(label_width),
+                height: known_dimensions.height.unwrap_or(label_height),
             },
             MeasureBaselines::NONE,
         );
@@ -3723,10 +3760,46 @@ fn measure_text_content_with_baseline_inner(
         } else {
             None
         };
+        // 刀k38452（css-sizing-3 #min-content-zero / #min-percentage-contribution）：
+        // 定值 specified 尺寸含 calc(P%±Npx) 的叶，min-content 测量按百分比=0 代入，
+        // 绝对分量 N 参与 min-content 地板（converter 向 taffy 只传 Percent 分量，
+        // px 分量主轴 restamp 由 R5117 postprocess 兜底；此处补 intrinsic 测量面——
+        // flex §4.5 content size suggestion / grid 轨道 sizing 共用本通道）。
+        // 仅 MinContent 轴面（MaxContent 的 %-按零语义无 corpus 驱动不动）。
+        // kill-switch `ZW_INTRINSIC_PCT_ZERO`，default-on。
+        let min_content_measure_w = matches!(available_space.width, AvailableSpace::MinContent);
+        let min_content_measure_h = matches!(available_space.height, AvailableSpace::MinContent);
+        let pct_zero_on = crate::env_cache::default_on("ZW_INTRINSIC_PCT_ZERO");
+        let pct_zero_floor_w = if min_content_measure_w && pct_zero_on {
+            style
+                .and_then(|s| match &s.width {
+                    LengthValue::Calc(expr) => {
+                        crate::engine::postprocess::extract_calc_percentage_and_offset(expr).map(|(_, px)| px as f32)
+                    }
+                    _ => None,
+                })
+                .unwrap_or(0.0)
+                .max(0.0)
+        } else {
+            0.0
+        };
+        let pct_zero_floor_h = if min_content_measure_h && pct_zero_on {
+            style
+                .and_then(|s| match &s.height {
+                    LengthValue::Calc(expr) => {
+                        crate::engine::postprocess::extract_calc_percentage_and_offset(expr).map(|(_, px)| px as f32)
+                    }
+                    _ => None,
+                })
+                .unwrap_or(0.0)
+                .max(0.0)
+        } else {
+            0.0
+        };
         return (
             Size {
-                width: explicit_w.unwrap_or(0.0),
-                height: explicit_h.unwrap_or(0.0),
+                width: explicit_w.unwrap_or(0.0).max(pct_zero_floor_w),
+                height: explicit_h.unwrap_or(0.0).max(pct_zero_floor_h),
             },
             MeasureBaselines {
                 first: Point { x: None, y: baseline },

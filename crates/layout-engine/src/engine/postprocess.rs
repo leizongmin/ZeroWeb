@@ -1729,7 +1729,7 @@ static K300_CALCSIZE_HGT_FACE: [u8; 26] = *b"ZW-K300-CALCSIZE-HGT-FACE0";
 /// taffy 按百分比计算出正确的基准尺寸，但缺少 px 偏移量的修正。
 /// 此函数遍历布局树，对使用了 calc 的 width/height 属性施加 px 偏移量修正。
 pub(super) fn apply_calc_size_adjustments(root: &mut LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) {
-    apply_calc_size_adjustments_inner(root, styles, None, None);
+    apply_calc_size_adjustments_inner(root, styles, None, None, None);
 }
 
 /// R5117（css-values-4 §8.5 + CSS2 §10.5）：calc(P% ± Npx) 的百分比基准 = **包含块**
@@ -1744,9 +1744,45 @@ fn apply_calc_size_adjustments_inner(
     styles: &HashMap<NodeId, ComputedStyle>,
     cb_width: Option<f32>,
     cb_height: Option<f32>,
+    parent_flex_main: Option<bool>,
 ) {
     static CB_BASE_ON: OnceLock<bool> = OnceLock::new();
     let cb_base_on = *CB_BASE_ON.get_or_init(|| std::env::var("ZW_CALC_CB_BASE").as_deref() != Ok("0"));
+
+    // k38452（css-flexbox-1 §9.7 target main size）：父盒为 flex 容器时，其主轴上的
+    // 本 item used main size 归 flex 算法所有——calc(P%±Npx) 的宽度声明只进 flex
+    // base size、不落 used 值，按包含块重解的 R5117 盖章臂对主轴 item 豁免
+    // （flex-item-compressible：calc 宽 input 被盖章回 440/300，flex 收缩结果被覆没）。
+    // 交叉轴 item（§9.4 交叉尺寸仍按 width/height 声明）与非 flex 子盒不受扰。
+    // `parent_flex_main` = 父容器主轴槽（Some(true)＝主轴为物理高）。
+    static FLEX_MAIN_SKIP_ON: OnceLock<bool> = OnceLock::new();
+    let flex_main_skip =
+        if *FLEX_MAIN_SKIP_ON.get_or_init(|| std::env::var("ZW_FLEX_MAIN_CALC_SKIP").as_deref() != Ok("0")) {
+            parent_flex_main
+        } else {
+            None
+        };
+
+    // 本盒为 flex 容器时给子 item 传主轴槽（豁免判据取父盒样式）。
+    let child_flex_main = root
+        .node_id
+        .as_ref()
+        .and_then(|nid| styles.get(nid))
+        .filter(|s| matches!(s.display, DisplayValue::Flex | DisplayValue::InlineFlex))
+        .map(|s| {
+            // 物理主轴槽：horizontal-tb row→宽、column→高；竖排经
+            // apply_vertical_writing_mode 转置（CSS row→taffy column）→ row→高、column→宽。
+            match s.writing_mode {
+                WritingModeValue::HorizontalTb => matches!(
+                    s.flex_direction,
+                    FlexDirectionValue::Column | FlexDirectionValue::ColumnReverse
+                ),
+                WritingModeValue::VerticalRl | WritingModeValue::VerticalLr => matches!(
+                    s.flex_direction,
+                    FlexDirectionValue::Row | FlexDirectionValue::RowReverse
+                ),
+            }
+        });
 
     for child in &mut root.children {
         // 子的包含块 = 本盒（content 尺寸）——除非脱流（abspos/fixed 的包含块为
@@ -1761,7 +1797,7 @@ fn apply_calc_size_adjustments_inner(
         } else {
             Some(root.content_height)
         };
-        apply_calc_size_adjustments_inner(child, styles, child_cb_w, child_cb_h);
+        apply_calc_size_adjustments_inner(child, styles, child_cb_w, child_cb_h, child_flex_main);
     }
 
     let Some(node_id) = root.node_id else { return };
@@ -1778,7 +1814,10 @@ fn apply_calc_size_adjustments_inner(
 
     // 检查 width 是否为 calc(P% ± Npx) 模式
     if let LengthValue::Calc(expr) = &style.width {
-        if !width_slot_present && let Some((pct, px_offset)) = extract_calc_percentage_and_offset(expr) {
+        if flex_main_skip != Some(false)
+            && !width_slot_present
+            && let Some((pct, px_offset)) = extract_calc_percentage_and_offset(expr)
+        {
             // R5117：基准 = 包含块 content 宽（cb_base_on）；缺包含块基准
             //（abspos/根）→ 旧基 root.width（taffy 已解析的百分比部分）。
             let base_width = if cb_base_on {
@@ -1810,7 +1849,10 @@ fn apply_calc_size_adjustments_inner(
 
     // 检查 height 是否为 calc(P% ± Npx) 模式
     if let LengthValue::Calc(expr) = &style.height {
-        if !height_slot_present && let Some((pct, px_offset)) = extract_calc_percentage_and_offset(expr) {
+        if flex_main_skip != Some(true)
+            && !height_slot_present
+            && let Some((pct, px_offset)) = extract_calc_percentage_and_offset(expr)
+        {
             let base_height = if cb_base_on {
                 cb_height.unwrap_or(root.height) as f64
             } else {
@@ -5548,7 +5590,7 @@ pub(super) fn clamp_replaced_min_content_keywords(
 /// 实证），旧扁平二元匹配漏收 → px 偏移静默丢失（taffy percent-only 兜底，
 /// width-interpolation [10px→100%] at(1.5) `calc(-5px + 150%)` 折叠 300px ≠
 /// 145px 电池 P2F=12 铁证）。乘除/数学函数/非 px-非 % 叶维持域外 None。
-pub(super) fn extract_calc_percentage_and_offset(expr: &zero_css_parser::values::CalcExpr) -> Option<(f64, f64)> {
+pub(crate) fn extract_calc_percentage_and_offset(expr: &zero_css_parser::values::CalcExpr) -> Option<(f64, f64)> {
     use zero_css_parser::values::{CalcExpr, CalcOp, LengthValue};
     // 返回 (pct, px_offset) 线性分量（调用方解构序同旧扁平形）
     fn walk(e: &CalcExpr) -> Option<(f64, f64)> {

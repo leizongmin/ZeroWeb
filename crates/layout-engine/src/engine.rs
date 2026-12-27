@@ -365,7 +365,7 @@ use abspos_sizing::*;
 // prevent_collapse_through_min_height / clamp_percentage_max_height / resolve_relative_inset /
 // apply_block_relative_percent_insets / convert_overflow_to_clip 等 15 个函数）抽出到
 // engine/postprocess.rs（2000 行规则）。纯移动，零行为变化；经 glob 引入保持调用点不变。
-mod postprocess;
+pub(crate) mod postprocess;
 use postprocess::*;
 // R2513：sizing-helpers 关联函数组（apply_intrinsic_content_sizing /
 // apply_flex_aspect_ratio_item_size / apply_aspect_ratio_container_cross_size /

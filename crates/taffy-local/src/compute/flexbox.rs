@@ -1201,6 +1201,14 @@ fn determine_flex_base_size(
 
             // 4.5. Automatic Minimum Size of Flex Items
             // https://www.w3.org/TR/css-flexbox-1/#min-size-auto
+            // 刀k38452 勘误：taffy 侧 %-按零地板臂曾在此 maybe_max(specified 按
+            // basis-0 重解值)——但 converter 对 calc(P%±Npx) 只传 Percent 分量
+            // （px 分量由 R5117 postprocess 兜底），本臂对 calc/纯 % 形恒解 0 空转，
+            // 对纯 Length 形却把 specified 绝对宽当地板（给定宽空 item 禁缩，
+            // box-sizing-001/flex-factor-less-than-one/intrinsic-size/row-008/
+            // table-with-percent-intrinsic-width 四页 21F 回归实证）。§4.5 的
+            // %-按零地板语义（css-sizing-3 #min-percentage-contribution）落引擎
+            // intrinsic 测量面（inline_finalization ZW_INTRINSIC_PCT_ZERO 臂）。
             let clamped_min_content_size = min_content_main_size
                 .maybe_min(child.size.main(dir))
                 .maybe_min(child.max_size.main(dir));
