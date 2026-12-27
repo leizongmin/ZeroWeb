@@ -37,6 +37,15 @@ pub enum PendingTabAction {
     },
 }
 
+/// 渲染端自导航的 URL 变化方向（供宿主同步地址栏与会话历史）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabUrlChangeKind {
+    /// 新文档导航：追加历史条目（或填充空标签 URL）。
+    Navigate,
+    /// 同一导航内的重定向：替换当前历史条目 URL。
+    Replace,
+}
+
 /// 一笔在途的异步派发：哪个 Tab、回执允许默认动作时要做什么。
 struct PendingDispatch {
     tab_id: TabId,
@@ -113,6 +122,11 @@ pub struct TabManager {
     /// T5/P10：页面 history 遍历请求（单进程 worker 与多进程 HistoryTraverse 同语义；
     /// app 消费提交 shell 栈遍历）。
     pending_history_traverses: Vec<(TabId, i32)>,
+    /// 渲染端自导航 URL 变更（快照 URL/导航世代差分产出；app 消费同步地址栏与历史）。
+    pending_url_changes: Vec<(TabId, String, TabUrlChangeKind)>,
+    /// 已观测的 `(snapshot.url, navigation_epoch)`（差分基准；浏览器主动导航在派发点
+    /// 预登记，避免把主动导航目标误判成渲染端自导航）。
+    observed_snapshot_urls: HashMap<TabId, (Option<String>, u64)>,
     /// 下一个 dispatch_id。
     next_dispatch_id: u64,
 }
@@ -154,6 +168,8 @@ impl TabManager {
             pending_navigations: Vec::new(),
             pending_renderer_navigations: Vec::new(),
             pending_history_traverses: Vec::new(),
+            pending_url_changes: Vec::new(),
+            observed_snapshot_urls: HashMap::new(),
             next_dispatch_id: 1,
         };
         if manager.process_backend.is_some() {
@@ -384,6 +400,8 @@ impl TabManager {
         self.ime_target_rects.remove(&tab_id);
         if let Some(snap) = self.snapshots.get_mut(&tab_id) {
             snap.begin_navigation(url.clone());
+            self.observed_snapshot_urls
+                .insert(tab_id, (Some(url.clone()), snap.navigation_epoch));
         }
         if let Some(ref mut backend) = self.process_backend {
             let epoch = self.snapshots.get(&tab_id).map(|s| s.navigation_epoch).unwrap_or(0);
@@ -426,6 +444,8 @@ impl TabManager {
         self.ime_target_rects.remove(&tab_id);
         if let Some(snap) = self.snapshots.get_mut(&tab_id) {
             snap.begin_navigation(url.unwrap_or("about:blank").to_string());
+            self.observed_snapshot_urls
+                .insert(tab_id, (snap.url.clone(), snap.navigation_epoch));
         }
         if let Some(ref mut backend) = self.process_backend {
             let epoch = self.snapshots.get(&tab_id).map(|s| s.navigation_epoch).unwrap_or(0);
@@ -576,7 +596,39 @@ impl TabManager {
                 }
             }
         }
+        self.collect_snapshot_url_changes();
         changed
+    }
+
+    /// 比对快照 URL/导航世代变化，产出渲染端自导航 URL 变更事件。
+    ///
+    /// - 世代变化 → 新导航（`Navigate`，追加历史条目）；
+    /// - 同世代 URL 变化 → 重定向（`Replace`，替换当前条目）；
+    /// - `error://` 内部错误页 URL 不同步到地址栏（保留用户请求的 URL）。
+    fn collect_snapshot_url_changes(&mut self) {
+        for (&tab_id, snap) in &self.snapshots {
+            let current_url = snap.url.clone();
+            let epoch = snap.navigation_epoch;
+            let previous = self.observed_snapshot_urls.insert(tab_id, (current_url.clone(), epoch));
+            let Some(url) = current_url else { continue };
+            if url.is_empty() || url.starts_with("error://") {
+                continue;
+            }
+            let kind = match previous {
+                None => TabUrlChangeKind::Navigate,
+                Some((prev_url, prev_epoch)) => {
+                    if prev_url.as_deref() == Some(url.as_str()) {
+                        continue;
+                    }
+                    if prev_epoch == epoch {
+                        TabUrlChangeKind::Replace
+                    } else {
+                        TabUrlChangeKind::Navigate
+                    }
+                }
+            };
+            self.pending_url_changes.push((tab_id, url, kind));
+        }
     }
 
     /// 根据 default_allowed 回执决定是否触发 on_allowed 动作。
@@ -1305,6 +1357,11 @@ impl TabManager {
     /// T5/P10：取出页面 history 遍历请求（单进程 worker 与多进程 HistoryTraverse 同语义）。
     pub fn take_history_traverses(&mut self) -> Vec<(TabId, i32)> {
         std::mem::take(&mut self.pending_history_traverses)
+    }
+
+    /// 取出渲染端自导航 URL 变更（app 消费同步地址栏、标签 URL 与会话历史）。
+    pub fn take_url_changes(&mut self) -> Vec<(TabId, String, TabUrlChangeKind)> {
+        std::mem::take(&mut self.pending_url_changes)
     }
 
     /// 测试用：直接入队页面 history 遍历请求（替代 worker 回执/多进程合流路径）。

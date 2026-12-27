@@ -478,6 +478,16 @@ impl BrowserShell {
         }
     }
 
+    /// 在指定标签页中导航到新 URL（含后台标签；追加历史条目）。
+    ///
+    /// 渲染端自导航（表单提交、链接点击、脚本跳转）经页面 IPC 上报 URL 变更，
+    /// 宿主据此同步 shell 标签与全局历史的当前条目。
+    pub fn navigate_tab(&mut self, id: TabId, url: &str) {
+        if let Some(tab) = self.tabs.get_tab_mut(id) {
+            tab.navigate(url);
+        }
+    }
+
     /// 同文档 fragment 导航（活跃标签）：push 历史条目并更新 URL，不重载文档。
     pub fn navigate_fragment(&mut self, url: &str) {
         if let Some(tab) = self.tabs.active_tab_mut() {
@@ -489,6 +499,13 @@ impl BrowserShell {
     /// [`crate::tab::Tab::replace_current_entry_url`]——headless 重定向提交单条目语义）。
     pub fn replace_current_entry_url(&mut self, url: &str) {
         if let Some(tab) = self.tabs.active_tab_mut() {
+            tab.replace_current_entry_url(url);
+        }
+    }
+
+    /// 以最终 URL 替换指定标签当前历史条目（重定向提交，不新增条目）。
+    pub fn replace_tab_entry_url(&mut self, id: TabId, url: &str) {
+        if let Some(tab) = self.tabs.get_tab_mut(id) {
             tab.replace_current_entry_url(url);
         }
     }
@@ -528,7 +545,17 @@ impl BrowserShell {
     /// 新标签都会装载它，不是用户访问（Chrome 同样不把 NTP 记入历史），
     /// 入史会污染历史页首位并混入地址栏建议。
     pub fn on_page_loaded(&mut self, title: &str) {
-        if let Some(tab) = self.tabs.active_tab_mut() {
+        if let Some(id) = self.active_tab_id() {
+            self.on_tab_page_loaded(id, title);
+        }
+    }
+
+    /// 指定标签页页面加载完成回调（含后台标签）。
+    ///
+    /// 更新标签状态/标题并按当前 URL 写入全局历史（`zero://newtab` 欢迎页除外，
+    /// 同 [`Self::on_page_loaded`]）。
+    pub fn on_tab_page_loaded(&mut self, id: TabId, title: &str) {
+        if let Some(tab) = self.tabs.get_tab_mut(id) {
             tab.set_loading(false);
             tab.set_title(title);
 

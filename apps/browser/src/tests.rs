@@ -8182,3 +8182,69 @@ fn sidebar_collapsed_does_not_arm_row_drag() {
     app.toggle_sidebar();
     assert!(!app.sidebar_collapsed && !app.shell.settings().sidebar_collapsed);
 }
+
+/// 渲染端自导航（表单提交/链接点击/脚本跳转）URL 变化必须同步到 shell 标签、会话历史
+/// 与活动地址栏：新导航追加条目，同导航世代重定向替换当前条目；`error://` 内部错误页
+/// 不覆盖地址栏；地址栏编辑中不覆盖用户输入。
+#[test]
+fn renderer_self_navigation_syncs_address_bar_and_history() {
+    let mut app = BrowserApp::new(RenderMode::Cpu);
+    let tab_id = app.shell.active_tab_id().unwrap();
+    app.shell.record_initial_navigation(tab_id, "zero://newtab");
+    app.set_snapshot_url_for_test(tab_id, Some("zero://newtab"), 1);
+    app.poll_tab_fetch();
+    assert_eq!(app.address_bar_text(), "", "欢迎页初始加载不覆盖空地址栏");
+    assert_eq!(app.shell.tab(tab_id).unwrap().history_len(), 1);
+
+    // 欢迎页表单提交 → 渲染端自导航：追加历史条目 + 地址栏同步目标 URL。
+    app.set_snapshot_url_for_test(tab_id, Some("https://www.baidu.com/s?wd=hello"), 2);
+    app.poll_tab_fetch();
+    assert_eq!(app.address_bar_text(), "https://www.baidu.com/s?wd=hello");
+    assert_eq!(
+        app.shell.tab(tab_id).unwrap().url(),
+        Some("https://www.baidu.com/s?wd=hello")
+    );
+    assert_eq!(app.shell.tab(tab_id).unwrap().history_len(), 2);
+
+    // 同一导航世代 URL 变化 = 重定向：替换当前条目，不追加。
+    let final_url = "https://www.baidu.com/s?wd=hello&from=redirect";
+    app.set_snapshot_url_for_test(tab_id, Some(final_url), 2);
+    app.poll_tab_fetch();
+    assert_eq!(app.address_bar_text(), final_url);
+    assert_eq!(app.shell.tab(tab_id).unwrap().url(), Some(final_url));
+    assert_eq!(
+        app.shell.tab(tab_id).unwrap().history_len(),
+        2,
+        "重定向应替换当前条目而非追加历史"
+    );
+    let entries: Vec<&str> = app
+        .shell
+        .tab(tab_id)
+        .unwrap()
+        .navigation_history()
+        .iter()
+        .map(|entry| entry.url())
+        .collect();
+    assert_eq!(entries, vec!["zero://newtab", final_url]);
+
+    // error:// 内部错误页 URL 不覆盖用户请求的地址栏 URL。
+    app.set_snapshot_url_for_test(tab_id, Some("error://https://www.baidu.com/s"), 3);
+    app.poll_tab_fetch();
+    assert_eq!(app.address_bar_text(), final_url);
+    assert_eq!(app.shell.tab(tab_id).unwrap().url(), Some(final_url));
+
+    // 地址栏聚焦编辑期间页面导航：shell URL 仍更新，但保留用户正在输入的文字。
+    app.address_bar_focused = true;
+    app.handle_key(BrowserApp::test_modifier_key_name(), true, None);
+    app.handle_key("l", true, None);
+    app.handle_key(BrowserApp::test_modifier_key_name(), false, None);
+    for ch in ["a", "b", "c"] {
+        app.handle_key(ch, true, None);
+    }
+    assert_eq!(app.address_bar_text(), "abc");
+    let next_url = "https://example.test/next";
+    app.set_snapshot_url_for_test(tab_id, Some(next_url), 4);
+    app.poll_tab_fetch();
+    assert_eq!(app.address_bar_text(), "abc", "地址栏编辑态不被页面导航覆盖");
+    assert_eq!(app.shell.tab(tab_id).unwrap().url(), Some(next_url));
+}

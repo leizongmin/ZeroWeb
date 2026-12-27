@@ -38,7 +38,7 @@ use crate::layout;
 use crate::page_scroll::{self, TabScrollState};
 use crate::page_selection::{GlyphSelection, hit_test_caret};
 use crate::pages;
-use crate::tab_manager::TabManager;
+use crate::tab_manager::{TabManager, TabUrlChangeKind};
 use crate::text_input::TextInput;
 use crate::text_metrics;
 use crate::view_source_fetch::ViewSourceFetchState;
@@ -580,6 +580,24 @@ impl BrowserApp {
         !matches!(self.tab_fetch, TabFetchState::None)
     }
 
+    /// 消费渲染端自导航 URL 变更：同步 shell 标签 URL/会话历史与活动地址栏。
+    fn apply_pending_tab_url_changes(&mut self) {
+        for (tab_id, url, kind) in self.tabs.take_url_changes() {
+            let current = self.shell.tab(tab_id).and_then(|tab| tab.url().map(str::to_string));
+            if current.as_deref() == Some(url.as_str()) {
+                continue;
+            }
+            match kind {
+                TabUrlChangeKind::Navigate => self.shell.navigate_tab(tab_id, &url),
+                TabUrlChangeKind::Replace => self.shell.replace_tab_entry_url(tab_id, &url),
+            }
+            if self.shell.active_tab_id() == Some(tab_id) && !self.address_bar_focused {
+                self.address_bar.set_text(url);
+            }
+            self.needs_redraw = true;
+        }
+    }
+
     /// 轮询 Tab worker / IPC 并处理页面事件。
     pub fn poll_tab_fetch(&mut self) {
         // M2-S1e：窗口轮询 tick 心跳（每 64 tick ~1s 一条 debug）——负载窗帧空洞
@@ -606,6 +624,7 @@ impl BrowserApp {
         if self.tabs.poll(self.shell.active_tab_id(), self.gpu_renderer_is_some()) {
             self.needs_redraw = true;
         }
+        self.apply_pending_tab_url_changes();
         // T12 投机预热触发面：每 tick 转发地址栏聚焦态（T2 边沿，默认）。单进程
         // worker 路在 TabManager 内 no-op。
         self.tabs.note_warm_renderer_tick(self.address_bar_focused);
@@ -680,17 +699,14 @@ impl BrowserApp {
             self.clamp_tab_scroll(id);
         }
         for (tab_id, title, url) in self.tabs.take_page_loaded_events() {
-            if self.shell.active_tab_id() == Some(tab_id) {
-                self.shell.on_page_loaded(&title);
-            }
+            // 后台标签同样落标题/加载态/全局历史（渲染端自导航的 URL 已由上方
+            // apply_pending_tab_url_changes 同步进 shell 标签）。
+            self.shell.on_tab_page_loaded(tab_id, &title);
             self.refresh_tab_favicon(tab_id, &url);
             self.shell.set_tab_crashed(tab_id, false);
             // back/forward 滚动恢复：目标文档就绪后落地（Chrome 同款时机）。
             self.apply_pending_scroll_restore(tab_id);
             if self.shell.active_tab_id() == Some(tab_id) {
-                if let Some(tab) = self.shell.active_tab_mut() {
-                    tab.set_loading(false);
-                }
                 self.shell.set_tab_needs_attention(tab_id, false);
                 // M2-S3c：页面 load 完成即武装注入时钟（禁用态零行为）。
                 self.click_injector.arm();
@@ -1575,6 +1591,7 @@ impl BrowserApp {
         // 早返（is_tab_content_ready 即 return）保证正常（<1s 完成）测试零额外开销。
         for _ in 0..3000 {
             self.tabs.poll(Some(tab_id), self.gpu_renderer_is_some());
+            self.apply_pending_tab_url_changes();
             if self.is_tab_content_ready(tab_id) {
                 return;
             }
@@ -1649,6 +1666,16 @@ impl BrowserApp {
         self.tabs.page_url(tab_id)
     }
 
+    /// 测试用：直接写入快照 URL 与导航世代（模拟渲染端自导航/重定向上报）。
+    #[cfg(test)]
+    pub fn set_snapshot_url_for_test(&mut self, tab_id: TabId, url: Option<&str>, navigation_epoch: u64) {
+        self.tabs.ensure_snapshot_for_test(tab_id);
+        if let Some(snapshot) = self.tabs.snapshot_mut(tab_id) {
+            snapshot.url = url.map(str::to_string);
+            snapshot.navigation_epoch = navigation_epoch;
+        }
+    }
+
     /// 测试用：读取标签页最近快照中的标题。
     #[cfg(test)]
     pub fn page_title_for_test(&self, tab_id: TabId) -> Option<String> {
@@ -1667,6 +1694,7 @@ impl BrowserApp {
         if self.tabs.poll(self.shell.active_tab_id(), true) {
             self.needs_redraw = true;
         }
+        self.apply_pending_tab_url_changes();
     }
 
     /// 测试用：读取页面元素命中结果。

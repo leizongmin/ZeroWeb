@@ -677,6 +677,28 @@ fn test_on_page_loaded_updates_tab_title() {
 }
 
 #[test]
+fn test_navigate_tab_and_on_tab_page_loaded_update_background_tab() {
+    let mut shell = BrowserShell::new();
+    let first = shell.active_tab_id().unwrap();
+    shell.navigate("https://first.test/");
+    let background = shell.new_tab_background(None);
+    assert_eq!(shell.active_tab_id(), Some(first));
+
+    shell.navigate_tab(background, "https://bg.test/a");
+    shell.on_tab_page_loaded(background, "BG A");
+    assert_eq!(shell.tab(background).unwrap().url(), Some("https://bg.test/a"));
+    assert_eq!(shell.tab(background).unwrap().title(), Some("BG A"));
+    assert!(!shell.tab(background).unwrap().is_loading());
+    assert_eq!(shell.history().iter().count(), 1, "后台标签导航写入全局历史");
+    assert_eq!(shell.history().iter().next().unwrap().url(), "https://bg.test/a");
+    assert_eq!(shell.active_tab().unwrap().url(), Some("https://first.test/"));
+
+    shell.replace_tab_entry_url(background, "https://bg.test/final");
+    assert_eq!(shell.tab(background).unwrap().url(), Some("https://bg.test/final"));
+    assert_eq!(shell.tab(background).unwrap().history_len(), 1, "重定向替换不追加条目");
+}
+
+#[test]
 fn test_on_page_error_stops_loading() {
     let mut shell = BrowserShell::new();
     shell.navigate("https://example.com");
