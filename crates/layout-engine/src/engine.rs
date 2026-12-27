@@ -2950,10 +2950,28 @@ impl LayoutEngine {
         styles: &HashMap<NodeId, ComputedStyle>,
         viewport: (f32, f32),
     ) -> bool {
+        // 刀 9z-A4：变异失败原因探针——真页 [incr-layout] reason=mutation-failed
+        // 2 次/窗（~197ms 全量回退）定位用。ZW_INNERTEXT_STAGE_FILE 惯例文件面。
         if self.viewport_width != viewport.0 || self.viewport_height != viewport.1 {
+            if let Ok(path) = std::env::var("ZW_INNERTEXT_STAGE_FILE") {
+                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                    use std::io::Write as _;
+                    let _ = writeln!(
+                        f,
+                        "[9x-mutfail] viewport {}x{} vs {}x{}",
+                        self.viewport_width, self.viewport_height, viewport.0, viewport.1
+                    );
+                }
+            }
             return false;
         }
         let Some(cached) = self.cached_state.as_mut() else {
+            if let Ok(path) = std::env::var("ZW_INNERTEXT_STAGE_FILE") {
+                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                    use std::io::Write as _;
+                    let _ = writeln!(f, "[9x-mutfail] cached_state-none");
+                }
+            }
             return false;
         };
         // 1. doc 可达节点集（Element+Text 全节点 DFS——comment/doctype 不进
@@ -3015,6 +3033,16 @@ impl LayoutEngine {
             found
         };
         let Some(root_t) = Self::ensure_taffy_subtree(cached, doc, styles, root_entry, viewport) else {
+            if let Ok(path) = std::env::var("ZW_INNERTEXT_STAGE_FILE") {
+                if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
+                    use std::io::Write as _;
+                    let _ = writeln!(
+                        f,
+                        "[9x-mutfail] ensure-none root_entry_mapped={}",
+                        cached.dom_to_taffy.contains_key(&root_entry)
+                    );
+                }
+            }
             return false;
         };
         if std::env::var("ZW_SUBTREE_HASH_TRACE").is_ok() {

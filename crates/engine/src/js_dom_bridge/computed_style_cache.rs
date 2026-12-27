@@ -4750,8 +4750,13 @@ fn compute_bridge_layout(
     // grid_resolved_tracks/paint_skip/viv 空——实验臂专测成本面，正确性面以
     // 全量臂为准。
     thread_local! {
-        static PERSISTED_ENGINE: RefCell<Option<(u64, zero_layout_engine::LayoutEngine)>> =
-            const { RefCell::new(None) };
+        // 刀 9z-B：容量 2 LRU 双槽（原单槽）——gCS 通道与 rect 通道各自 ensure
+        // 不同 generation 的视图 doc（不同 parse → 不同 instance_id），单槽在两
+        // 实例间乒乓：每次切换 cached_state 作废 → mutation-failed/全量 bootstrap
+        // （真页 [9x-mutfail] cached_state-none ×2/窗 ≈ 180ms）。双槽后两通道各
+        // 保引擎缓存，切换零成本。内存 = 2 份 taffy 树（bilibili ~2k 节点，有界）。
+        static PERSISTED_ENGINE: RefCell<Vec<(u64, zero_layout_engine::LayoutEngine)>> =
+            const { RefCell::new(Vec::new()) };
     }
     // 刀 9y：缺省启用反转（三验收面收口 2026-12：parity 清单 10/10 全绿 +
     // 全量 lib flip-on 失败集与基线逐项一致 + 真页 A/B ABAB×5 中位数 −5.4%
@@ -4767,16 +4772,32 @@ fn compute_bridge_layout(
         let instance = doc.instance_id();
         let result = PERSISTED_ENGINE.with(|cell| {
             let mut slot = cell.borrow_mut();
-            let reuse = matches!(&*slot, Some((i, _)) if *i == instance);
-            if !reuse {
-                *slot = Some((instance, zero_layout_engine::LayoutEngine::new(viewport.0, viewport.1)));
-            }
-            let (_, engine) = slot.as_mut().expect("just ensured");
+            // 刀 9z-B：LRU 触碰（命中移尾；未命中新建，超 2 弹最旧）。
+            let idx = match slot.iter().position(|(i, _)| *i == instance) {
+                Some(p) => {
+                    let e = slot.remove(p);
+                    slot.push(e);
+                    slot.len() - 1
+                }
+                None => {
+                    slot.push((instance, zero_layout_engine::LayoutEngine::new(viewport.0, viewport.1)));
+                    if slot.len() > 2 {
+                        slot.remove(0);
+                    }
+                    slot.len() - 1
+                }
+            };
+            let (_, engine) = slot.as_mut_slice().iter_mut().nth(idx).expect("just ensured");
             if engine.viewport_width != viewport.0 || engine.viewport_height != viewport.1 {
                 engine.set_viewport(viewport.0, viewport.1);
             }
             let mut tracker = zero_layout_engine::LayoutDirtyTracker::new();
             let (ids, structural) = sync_dirty.unwrap_or_default();
+            // 刀 9z-A3：full_recalc 原因码审计——bootstrap（首用无缓存）/mutation
+            // （structural 变异失败回退）/ids-only（无 structural 却 full——异常面）。
+            // 真页实证 3 次 full 中 2 次非 bootstrap（~197ms = 布局成本 56%），原因
+            // 未定位即本探针动机。
+            let mut full_reason = "";
             if structural {
                 // 刀 9r：structural 批 → 差分树变异（doc-vs-cache）。变异成功 =
                 // taffy 树已跟上 doc 结构 → 仅 mark 风格变更节点走增量；变异回退
@@ -4784,15 +4805,24 @@ fn compute_bridge_layout(
                 let mutated = engine.apply_structural_tree_mutation(doc, styles, viewport);
                 if !mutated {
                     tracker.mark_full_recalc();
+                    full_reason = "mutation-failed";
                 }
             }
             for v in &ids {
                 tracker.mark_dirty(zero_dom::NodeId::from_ffi(*v));
             }
             let (result, stats) = engine.compute_incremental(doc, styles, &mut tracker, &sizes);
+            if stats.was_full_recalc && full_reason.is_empty() {
+                full_reason = "bootstrap-or-cached-miss";
+            }
             let log_line = format!(
-                "[incr-layout] dirty={} full={} structural={} layout_ms={:.2}",
-                stats.dirty_node_count, stats.was_full_recalc, structural, stats.layout_ms
+                "[incr-layout] dirty={} full={} structural={} reason={} ids={} layout_ms={:.2}",
+                stats.dirty_node_count,
+                stats.was_full_recalc,
+                structural,
+                full_reason,
+                ids.len(),
+                stats.layout_ms
             );
             if let Ok(path) = std::env::var("ZW_INCREMENTAL_LAYOUT") {
                 if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
