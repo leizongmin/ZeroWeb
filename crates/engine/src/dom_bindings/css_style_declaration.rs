@@ -3085,6 +3085,15 @@ pub(crate) fn flex_basis_normalize_decl(value: &str) -> String {
     if is_unitless_zero_number_literal(t) {
         return "0px".to_string();
     }
+    // css-values-5 §8 calc-size()：flex-basis 是尺寸文法槽且支持 calc-size
+    // （apply 层 apply_calc_size_definite / calc_size_slot_capture 已消费）。写面
+    // 文法门与 validate_decl_value 共用 calc_size_decl_supports_verdict 单源，
+    // 合法 calc-size 保形放行，非法 calc-size 形态拒收（calc-size-parsing invalid
+    // 与 calc-size-flex-basis on-row/column 钉面）。
+    // https://drafts.csswg.org/css-values-5/#calc-size
+    if let Some(verdict) = zero_style_system::calc_size_decl_supports_verdict("flex-basis", t) {
+        return if verdict { t.to_string() } else { "null".to_string() };
+    }
     if zero_style_system::parse_flex_basis(t).is_none() {
         return "null".to_string();
     }
@@ -4951,6 +4960,24 @@ mod knife_k212_flex_cssom_tests {
             assert_eq!(flex_basis_normalize_decl("stretch(-10px)"), "null");
             assert_eq!(flex_basis_normalize_decl("stretch(auto)"), "null");
             assert_eq!(flex_basis_normalize_decl("stretch()"), "null");
+            // calc-size()：合法尺寸槽形保形（apply 层承载），非法形态拒收。
+            assert_eq!(
+                flex_basis_normalize_decl("calc-size(any, 357px)"),
+                "calc-size(any, 357px)"
+            );
+            assert_eq!(
+                flex_basis_normalize_decl("calc-size(max-content, 31%)"),
+                "calc-size(max-content, 31%)"
+            );
+            assert_eq!(
+                flex_basis_normalize_decl("calc-size(min-content, size / 2)"),
+                "calc-size(min-content, size / 2)"
+            );
+            assert_eq!(flex_basis_normalize_decl("calc-size(bogus, 10px)"), "null");
+            assert_eq!(
+                flex_basis_normalize_decl("calc(foo + calc-size(any, 10px))"),
+                "null"
+            );
             // fit-content 函数式非法内参拒（负/auto/空）。
             assert_eq!(flex_basis_normalize_decl("fit-content(-10px)"), "null");
             assert_eq!(flex_basis_normalize_decl("fit-content(auto)"), "null");
