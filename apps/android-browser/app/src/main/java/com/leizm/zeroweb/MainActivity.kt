@@ -42,6 +42,10 @@ import java.nio.ByteBuffer
 /** 标签缩略图缩放目标宽（像素）：56dp @2x，缓存体量与解码成本折中。 */
 private const val TAB_THUMB_WIDTH_PX = 112
 
+/** 标签缩略图 LRU 上限（张）：93+ 标签场景缩略图无界累积治理——超限淘汰最旧，
+ *  概览超限卡显示骨架占位（Chrome tab 休眠同款语义）。 */
+private const val TAB_THUMBNAIL_LIMIT = 12
+
 /** 下载通知渠道/Tag（FR-006）：渠道在 onCreate 幂等创建，通知按 Tag 固定复用。 */
 private const val DOWNLOAD_NOTIFICATION_CHANNEL = "downloads"
 private const val DOWNLOAD_NOTIFICATION_TAG = "downloads"
@@ -428,6 +432,19 @@ class MainActivity : ComponentActivity() {
         refreshBrowserSnapshot()
     }
 
+    /** 缩略图 LRU 插入序（上限 12 张≈1.3MB）：93+ 标签场景缩略图无界累积治理
+     *  （2026-12-27 主进程内存优化——概览超限卡显示骨架占位，Chrome tab 休眠同款）。 */
+    private val tabThumbnailOrder = ArrayDeque<Long>()
+
+    private fun recordThumbnailUse(id: Long) {
+        tabThumbnailOrder.remove(id)
+        tabThumbnailOrder.addLast(id)
+        while (tabThumbnailOrder.size > TAB_THUMBNAIL_LIMIT) {
+            val oldest = tabThumbnailOrder.removeFirstOrNull() ?: break
+            tabThumbnails.remove(oldest)
+        }
+    }
+
     /** 同步活动标签滚动偏移（导航/切标签/滚动后调用；驱动下拉刷新门控）。 */
     private fun syncPageScrollY() {
         pageScrollY = if (NativeBridge.nativeRendererLinked()) NativeBridge.nativePageScrollY() else 0f
@@ -483,11 +500,13 @@ class MainActivity : ComponentActivity() {
                     val thumb =
                         Bitmap.createScaledBitmap(full, TAB_THUMB_WIDTH_PX, (full.height * scale).toInt().coerceAtLeast(1), true)
                     tabThumbnails[tab.id] = thumb.asImageBitmap()
+                    recordThumbnailUse(tab.id)
                 }
             }
             if (tab.id != snapshot.activeTabId) seen += tab.id
         }
         tabThumbnails.keys.removeAll { id -> id !in seen }
+        tabThumbnailOrder.removeAll { id -> id !in seen }
     }
 
     private fun bindRole(roleService: Class<out Service>) {
