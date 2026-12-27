@@ -27486,7 +27486,7 @@
   // KeyframeEffect.composite 动态修改后重建引擎注册：保留帧级 composite，
   // 未声明帧回落新的动画级 composite，并按当前 gCS 重读 underlying。
   function _zwAnimResyncComposite(anim) {
-    if (!anim || anim._zwTlSec || typeof __zw_js_anim_register !== 'function') return false;
+    if (!anim || anim._zwTlSec || anim._zwScrollEnabled || typeof __zw_js_anim_register !== 'function') return false;
     var eff = anim._effect, t = eff && eff._timing;
     if (!t || typeof _zwWaapiSpecKeyframes !== 'function') return false;
     var target = t.target || null;
