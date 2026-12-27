@@ -7555,6 +7555,32 @@ pub(super) fn pending_view_handle_rect(
         }
         // 跨批（已 drain 物化进基座）handle——刻意不解析（见函数头注 s284 雷区）。
         let nid = *nodes.get(handle)?;
+        // 刀k568（wptfyi-html dimension-attributes 350F）：无盒子树（元素或祖先
+        // display:none）无可布局矩形——旧实现 rect 表 miss 时回落 (0,0,0,0) 被
+        // width/height used-value echo 当 0px resolved，覆盖 computed width/height
+        // presentational hint（hr/iframe/img/table… width="200" 同 turn gCS 读 0px）。
+        // CSSOM-1 §resolved value：无盒生成时 resolved value = computed value；
+        // 返 None 让 echo 让位静态串化（gBCR 臂同返 None 落旧空串/零盒语义）。
+        // https://drafts.csswg.org/cssom-1/#resolved-value
+        {
+            let mut no_box = false;
+            let mut cur = Some(nid);
+            let mut guard = 0;
+            while let Some(id) = cur {
+                if guard > 64 {
+                    break;
+                }
+                guard += 1;
+                if styles.get(&id).is_some_and(|cs| cs.display == DisplayValue::None) {
+                    no_box = true;
+                    break;
+                }
+                cur = doc.parent_node(id);
+            }
+            if no_box {
+                return None;
+            }
+        }
         let key = crate::hit_test::node_id_to_u64(nid);
         // rect 表命中 → O(1) 查表。
         let cached = HANDLE_RECT_CACHE.with(|cell| {
@@ -8876,6 +8902,46 @@ mod k75_post_drain_handle_seed_tests {
         );
         publish_forward_handle_map(None);
         assert_eq!(out, "rgb(255, 0, 0)", "窗口 OnHandle 写 latest-wins 落烘焙节点");
+    }
+
+    #[test]
+    fn k568_display_none_ancestor_width_echo_returns_computed() {
+        clear_generation_cache();
+        let html = "<html><head></head><body><div id=\"container\" style=\"display: none\"></div></body></html>";
+        let m = vec![
+            DomMutation::CreateElement {
+                handle: "__n0".into(),
+                tag: "hr".into(),
+            },
+            DomMutation::SetAttrOnHandle {
+                handle: "__n0".into(),
+                name: "width".into(),
+                value: "1007".into(),
+            },
+            DomMutation::AppendChild {
+                parent_selector: "#container".into(),
+                child_handle: "__n0".into(),
+            },
+        ];
+        let out = computed_style_by_handle(
+            html,
+            0,
+            m.len(),
+            0,
+            0,
+            "__n0",
+            "width",
+            None,
+            None,
+            None,
+            |from| m[from.min(m.len())..].to_vec(),
+            false,
+            false,
+        );
+        assert_eq!(
+            out, "1007px",
+            "display:none 祖先无盒时 width resolved 应回落 computed presentational hint，而非 used 0px"
+        );
     }
 
     #[test]
