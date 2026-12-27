@@ -704,21 +704,37 @@ class MainActivity : ComponentActivity() {
      * 串行化保证增量按序下发；帧解码后回主线程提交 Compose 状态。 */
     private val scrollExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
 
+    /** 滚动合并：executor 忙时只累计最新待滚量，中间增量作废（滚动语义只关心终态）。
+     * 每时刻至多一个在途 IPC 往返——真机全视口重光栅 ~100-300ms/次，逐增量排队会
+     * 积压数秒（2026-12-27 真机实报：连续手势后滚动彻底冻结，上下均死）。 */
+    private val scrollPendingDelta = java.util.concurrent.atomic.AtomicReference<Float?>(null)
+    private val scrollInFlight = java.util.concurrent.atomic.AtomicBoolean(false)
+
     private fun scrollPage(deltaY: Float) {
         val slot = browserState?.activeRendererSlot ?: return
+        scrollPendingDelta.updateAndGet { cur -> (cur ?: 0f) + deltaY }
+        if (!scrollInFlight.compareAndSet(false, true)) return
         scrollExecutor.execute {
-            if (NativeBridge.nativeScroll(deltaY)) {
-                val frame = NativeBridge.nativeLatestPageFrame(slot)?.toPageBitmap()
-                runOnUiThread {
-                    // 下拉刷新门控（pageScrollY ≤ 0）依赖此镜像；快速 JNI 读，不阻塞。
-                    syncPageScrollY()
-                    val now = android.os.SystemClock.uptimeMillis()
-                    if (frame != null && now - lastPreviewUpdateMs >= 12L) {
-                        lastPreviewUpdateMs = now
-                        rendererPreview = frame
+            try {
+                while (true) {
+                    val delta = scrollPendingDelta.getAndSet(null) ?: break
+                    if (!NativeBridge.nativeScroll(delta)) break
+                    val frame = NativeBridge.nativeLatestPageFrame(slot)?.toPageBitmap()
+                    runOnUiThread {
+                        // 下拉刷新门控（pageScrollY ≤ 0）依赖此镜像；快速 JNI 读，不阻塞。
+                        syncPageScrollY()
+                        val now = android.os.SystemClock.uptimeMillis()
+                        if (frame != null && now - lastPreviewUpdateMs >= 12L) {
+                            lastPreviewUpdateMs = now
+                            rendererPreview = frame
+                        }
                     }
                 }
+            } finally {
+                scrollInFlight.set(false)
             }
+            // 排空期间新到的增量再排一轮
+            if (scrollPendingDelta.get() != null) scrollPage(0f)
         }
     }
 
