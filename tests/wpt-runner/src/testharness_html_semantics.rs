@@ -121,6 +121,24 @@ pub(crate) fn html_semantics_case_skipped(relative: &str, source: &str) -> bool 
     if relative.contains("the-link-element/tentative/module-stylesheet-") {
         return true;
     }
+    // 刀k570：`.any.js` worker/module 语境专属源剔池——`// META: global=` 并集
+    // 无 window token 的源（dedicatedworker/sharedworker/serviceworker classic
+    // 与 *-module 专属）按批三十二 window 腿分道判定不属 window 通道
+    //（[`crate::testharness_workers::workers_any_js_lane`] 同源判定，skip 规则
+    // 两侧同源防漂移）。window lane 误跑两类实证（k569 腿 json）：module-only
+    // 源顶层 `import` 语句 classic 编译恒 SyntaxError（microtasks/evaluation-order
+    // 与 module/import-meta 七页各 1 synthetic F）；worker-only 源调
+    // importScripts/ServiceWorker API 在 window 语境恒缺（checkpoint-importScripts/
+    // css-import-in-worker/serviceworker 三页恒红）。wpt.fyi 分母无该源 .any.html
+    // 键（dw/sw-only 源仅 dedicatedworker.html 等 worker 变体键，批三十二实证
+    // 8c04fb8d43），剔除＝分母对齐非收缩；worker 腿属 worker 变体通道（encoding
+    // 先例），本通道无 worker lane 不回补。
+    // https://web-platform-tests.org/writing-tests/testharness.html#test-globals
+    if relative.ends_with(".any.js")
+        && crate::testharness_workers::workers_any_js_lane(source) != crate::testharness_workers::AnyJsLane::Window
+    {
+        return true;
+    }
     source.contains("rel=match")
         || source.contains("content='http'")
         || source.contains("<iframe")
@@ -304,5 +322,50 @@ mod tests {
         assert!(matches("html/semantics/forms/the-input-element/a.html"));
         assert!(matches("html/semantics/embedded-content/the-img-element/b.html"));
         assert!(!matches("html/semantics/tabular-data/the-table-element/c.html"));
+    }
+
+    // 刀k570：`.any.js` worker/module 语境专属源剔池——META global 并集无 window
+    // token 的源不进 window 通道（workers_any_js_lane 同源判定）。module-only 源
+    // classic 编译恒 SyntaxError；dedicatedworker-classic-only 源 window 语境
+    // importScripts 恒缺。window/dedicatedworker 混列源与无 META 源不受误伤。
+    #[test]
+    fn worker_or_module_only_any_js_sources_are_skipped() {
+        let module_only =
+            "// META: global=dedicatedworker-module,sharedworker-module\nimport './resources/setup.js';\n";
+        assert!(html_semantics_case_skipped(
+            "html/semantics/scripting-1/the-script-element/microtasks/evaluation-order-2.any.js",
+            module_only,
+        ));
+
+        let dw_classic_only = "// META: global=dedicatedworker,sharedworker\nimportScripts('./resources/setup.js');\n";
+        assert!(html_semantics_case_skipped(
+            "html/semantics/scripting-1/the-script-element/microtasks/checkpoint-importScripts.any.js",
+            dw_classic_only,
+        ));
+
+        let service_only = "// META: global=serviceworker\n";
+        assert!(html_semantics_case_skipped(
+            "html/semantics/scripting-1/the-script-element/module/dynamic-import/microtasks/serviceworker.any.js",
+            service_only,
+        ));
+
+        let window_mixed = "// META: global=window,dedicatedworker,sharedworker\ntest(() => {}, \"plain\");\n";
+        assert!(!html_semantics_case_skipped(
+            "html/semantics/scripting-1/the-script-element/module/dynamic-import/blob-url.any.js",
+            window_mixed,
+        ));
+
+        let no_meta = "test(() => {}, \"plain\");\n";
+        assert!(!html_semantics_case_skipped(
+            "html/semantics/scripting-1/the-script-element/module/top-level-await/sibling-imports-not-blocked.any.js",
+            no_meta,
+        ));
+
+        // .html 页不适用（仅 `.any.js` 后缀源）——同 META 形态的 html 页走
+        // 既有内容规则，不受本臂影响。
+        assert!(!html_semantics_case_skipped(
+            "html/semantics/scripting-1/the-script-element/module/import-meta/import-meta-url.html",
+            "<script src=\"/resources/testharness.js\"></script><script type=\"module\">import './x.js';</script>",
+        ));
     }
 }
