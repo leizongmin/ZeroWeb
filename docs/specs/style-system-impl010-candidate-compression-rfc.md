@@ -408,3 +408,15 @@ env 组合实测（4299/1867 窗）：`apply_collect_none` ×1 与 `collect_none
 **共性**：三者均为「样式/类变更 → 增量代际 → 值查询」链上供陈旧/缺 pass 值。勘根切面：①GEN_RECT_CACHE/GENERATION_CACHE 失效序（style_version 键含但值面陈旧？）②R2091 %fold 二趟残余 ③compute_final 伪盒替换缺位（s421 已知）。
 
 **下一步**：k229 首勘（GEN_RECT_CACHE 键含 style_version 但 rect 值面可能引用旧 LayoutResult——增量臂 9n grid 收集后 rect 表从新 LayoutResult 填充的时序验证）。
+
+## k229 机制分析（勘根推进，2026-12-27 晚）
+
+**场景算术定谳**（WPT block-height-011 quirks）：#cb height:100px 定高 CB；#t（.test）height:stretch + margin:25px×2 → stretch = CB content 100 − 自身 margin 50 = **50**（full 臂产出 50 ✓）；flip 增量臂产出 100 = stretch 的 margin 扣除缺失/未重解析。
+
+**关键排除**：border 不参与算术（content-box：#cb border 不吃 100 content 高；WPT 的 50 来自 #t 自身 margin 扣除——非 .cb border）。
+
+**增量臂缺口嫌疑（precise）**：class mutation → changed set = [#cb（border 经后代选择器变更）]；#t 的 ComputedStyle（height:stretch 关键字）**不变** → 不在 changed set → 不 mark_dirty。taffy 侧：mark_dirty(#cb) → #cb 重排 → **嫌疑 = taffy 增量重排对「脏祖先下未变更样式子树」不重新查询 measure（taffy 0.12 增量布局的 size 缓存粒度）——#t 的 stretch+margin 重解析缺失 → 保留旧 100**。全量臂 compute() 全树重排无此缺口。
+
+**勘根切面（下轮）**：taffy-local mark_dirty 的缓存失效语义（0.12 的 dirty flag 粒度——祖先重排是否强制重查非脏子尺寸）+ stretch dimension 在增量路径的解析点。修复形态候选：①structural/样式批 mark_dirty 时对「CB 尺寸可能变化的脏节点」的**子树整体标脏**（保守正确，代价=子树重排）；②taffy-local 侧修复（上游语义问题，谨慎）。
+
+**备注**：该缺口同样解释 k185（%fold used px 100vs40——同类 stretch/pct 重解析缺失）与 s421 q=50（伪盒替换后的重解析缺失）——三签名同根：**增量重排的重解析覆盖面不足**。
