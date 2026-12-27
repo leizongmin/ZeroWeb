@@ -5861,6 +5861,16 @@ pub fn run_android_role(
         return Err("Android renderer socket FD must be non-negative".to_string());
     }
 
+    // Android renderer V8 heap 上限（内存防护）：复杂页 old space 到限触发全面
+    // GC 而非 RSS 无限膨胀——多 renderer 并存的多标签内存治理（Chrome Android
+    // 同款 per-renderer 上限防护，2026-12-27）。ZW_V8_FLAGS 经
+    // ensure_v8_initialized 的 env 直透臂注入（进程早期、线程 spawn 前设置）。
+    // SAFETY: 进程早期单线程调用，此后无并发 env 读取。
+    #[allow(unsafe_code)]
+    unsafe {
+        std::env::set_var("ZW_V8_FLAGS", "--max-old-space-size=256");
+    }
+
     run_on_renderer_stack(renderer_id, move || {
         // SAFETY: ownership was transferred by ParcelFileDescriptor.detachFd().
         let reader = unsafe { std::os::unix::net::UnixStream::from_raw_fd(fd) };

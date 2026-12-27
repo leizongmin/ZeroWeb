@@ -782,7 +782,11 @@ pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeAttachRenderer(
                         let _ = forward_renderer_image_batch(surface_id, navigation_epoch, payloads);
                     }
                     IpcMessageKind::TitleChanged(title) => {
-                        let _ = facade::page_loaded(&title);
+                        // 多 tab 帧路由：TitleChanged 按「来源槽→tab」路由（slot_tenants
+                        // 反查）——路由到活动 tab 会在多 tab 并发装载时串扰 title 与
+                        // history（2026-12-27 荣耀真机取证：example.com tab 的 title
+                        // 被新闻 tab 覆盖，架构级修复）。
+                        let _ = facade::page_loaded_for_slot(slot, &title);
                     }
                     IpcMessageKind::TabNavigateRequest(params) => {
                         // 渲染端转交的导航（zero:// 内部页 GET，如欢迎页瓦片）：

@@ -374,6 +374,25 @@ pub(crate) fn page_loaded(title: &str) -> Result<(), String> {
     mutate(|browser| browser.shell.on_page_loaded(title))
 }
 
+/// 指定槽的页面装载回调（多 tab 帧路由）：TitleChanged 按「来源槽→tab」路由
+/// （slot_tenants 反查）——路由到活动 tab 会在多 tab 并发装载时串扰 title 与
+/// history（2026-12-27 荣耀真机取证：example.com tab 的 title 被新闻 tab 覆盖）。
+/// 槽无租户（已释放竞态）回落活动 tab 保守兼容。
+pub(crate) fn page_loaded_for_slot(slot: usize, title: &str) -> Result<(), String> {
+    mutate(|browser| {
+        let tab_id = browser
+            .slot_tenants
+            .get(slot)
+            .copied()
+            .flatten()
+            .map(|t| t.0);
+        match tab_id {
+            Some(id) => browser.shell.on_page_loaded_for_tab(id, title),
+            None => browser.shell.on_page_loaded(title),
+        }
+    })
+}
+
 #[allow(dead_code)]
 /// 记录并落盘一次下载（FR-006 browser 进程接管）：字节写入 `<profile>/downloads/`
 /// （文件名前缀 DownloadId 防碰撞，展示名保持干净），DownloadManager 记完成态并随

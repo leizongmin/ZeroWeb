@@ -567,6 +567,24 @@ impl BrowserShell {
         }
     }
 
+    /// 指定标签的页面装载回调（Android 多 tab 帧路由）：TitleChanged 按「来源
+    /// 槽→tab」路由到对应 tab——路由到活动 tab 会在多 tab 并发装载时串扰
+    /// title 与 history（2026-12-27 荣耀真机取证：example.com tab 的 title 被
+    /// qq.com 新闻 tab 覆盖，架构级修复）。
+    pub fn on_page_loaded_for_tab(&mut self, tab_id: u64, title: &str) {
+        use crate::tab::TabId;
+        if let Some(tab) = self.tabs.get_tab_mut(TabId(tab_id)) {
+            tab.set_loading(false);
+            tab.set_title(title);
+
+            if let Some(url) = tab.url().map(|s| s.to_string())
+                && url != "zero://newtab"
+            {
+                self.history.record(&url, title);
+            }
+        }
+    }
+
     /// 页面加载失败回调。
     pub fn on_page_error(&mut self, _error: &str) {
         if let Some(tab) = self.tabs.active_tab_mut() {
