@@ -53811,14 +53811,18 @@ return e;
       } else if (_ocT === 1) {
         var _ocLn = String(_ocn.localName || _ocn.nodeName || '').toLowerCase();
         var _ocSkip = false;
+        var _ocNs = null, _ocHasNs = false;
+        if (_ocn.__zwHandle && _nsHandles[_ocn.__zwHandle]) {
+          _ocNs = _nsHandles[_ocn.__zwHandle].namespace;
+          _ocHasNs = true;
+        } else {
+          try { _ocNs = _ocn.namespaceURI; if (_ocNs != null) _ocHasNs = true; } catch (_ocNsE) {}
+        }
+        var _ocHtmlNs = !_ocHasNs || _ocNs === 'http://www.w3.org/1999/xhtml';
+        // HTML img 元素在 child text content 收集中整棵跳过（不取 alt、不递归子文本；
+        // 非 HTML 命名空间 img 如 SVG img 仍按普通元素递归——option-text-image）。
+        if (_ocLn === 'img' && _ocHtmlNs) _ocSkip = true;
         if (_ocLn === 'script') {
-          var _ocNs = null, _ocHasNs = false;
-          if (_ocn.__zwHandle && _nsHandles[_ocn.__zwHandle]) {
-            _ocNs = _nsHandles[_ocn.__zwHandle].namespace;
-            _ocHasNs = true;
-          } else {
-            try { _ocNs = _ocn.namespaceURI; if (_ocNs != null) _ocHasNs = true; } catch (_ocNsE) {}
-          }
           // 无 ns 信息 → 缺省 HTML 文档面跳过；显式 null ns（createElementNS(null)）
           // 按 spec 递归（option-text-recurse 'null script elements' 断言面）
           if (!_ocHasNs) _ocSkip = true;

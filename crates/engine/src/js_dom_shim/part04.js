@@ -1233,6 +1233,27 @@
             // parseInt 宽松解析曾把 "\v7" 吞成 7，WPT reflection-embedded
             // 'video.width setAttribute("\v7")' 期望 0）。
             var dN = _zwParseSpecNonneg(String(dRaw == null ? '' : dRaw));
+            // #dom-img-width：未渲染（自身/祖先 inline display:none）时 width/height
+            // 返回可解析的内容属性值；无属性则返回密度校正 natural 维（与
+            // naturalWidth/naturalHeight 同值），不得走布局 rect（border-box 含
+            // border/padding；且 display:none 后旧 rect/临时视图会多出边框）。
+            if (rgTag === 'IMG') {
+              var _iwNR = false;
+              try {
+                var _iwNRv = (typeof _makeProxy === 'function') ? _makeProxy(sel, handle) : null;
+                var _iwNRd = 0;
+                while (_iwNRv && _iwNRd < 64) {
+                  var _iwNRst = _iwNRv.style;
+                  if (_iwNRst && String(_iwNRst.display || '') === 'none') { _iwNR = true; break; }
+                  _iwNRv = _iwNRv.parentElement;
+                  _iwNRd++;
+                }
+              } catch (_eIwNR) {}
+              if (_iwNR) {
+                if (dN != null && dN <= 2147483647) return dN;
+                return _zwImgNaturalDim(prop === 'width');
+              }
+            }
             if (dN == null || dN > 2147483647) {
               // R5275：IMG 无 width/height 内容属性（或不可解析）→ 回落自然尺寸
               //（spec #dom-img-width——「the width IDL getter」rendered 尺寸；
