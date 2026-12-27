@@ -3430,6 +3430,14 @@ impl LayoutEngine {
                 .and_then(|id| styles.get(&id))
                 .is_some_and(is_fixed_cb_containment);
         adjust_fixed_to_viewport(&mut root_box, 0.0, 0.0, styles, root_under_containment);
+        // 刀 9w parity：5a.1.6（R4224/R4237 返修，css-sizing-4 §7 stretch-fit）盒级
+        // 补差镜像——`stretch`/clamp/fill 值按 CB content − 自身 margin 修正（k229
+        // 钉③ 100-vs-50 定谳根因：taffy 侧 R695 把 quirks stretch 改写为 CB 高
+        // 100px（语义中间态），全量路径靠本 pass 盒级减 margin 得 50；9q sizing
+        // mirror 只复制了 taffy 侧 pass、漏掉本盒级 stage → 增量结果恒 100）。
+        // 序同全量：先于 table/float 族。intrinsic_for_r695 为上方 sizing 段同源
+        // 表（末段关键字尺寸终值权威臂的比源回退/attr 兜底）。
+        apply_stretch_fit_adjustments_with_intrinsic(&mut root_box, styles, &intrinsic_for_r695);
         // margin 折叠由 taffy 0.7 内置处理
         crate::table::adjust_table_layout_with_fonts(
             &mut root_box,
