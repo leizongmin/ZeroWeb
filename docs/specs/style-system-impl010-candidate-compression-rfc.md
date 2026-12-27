@@ -698,3 +698,35 @@ full 分支 = compute() 同成本）。
 epoch 缺口三层修复终态：9z-A（applied 差分）→ 9z-A5（5_ret 放宽）→
 9z-B3（chain_covered 起点）→ 9z-B5（uptodate 零重放）——drain_sync_fail
 **5→2**、cached_state-none **3→1**（应然 bootstrap）。域内收口。
+
+## 刀 9z-C3 第三层分段定谳：drain 40ms 主体 = At 规则遍历 + @media 求值（2026-12-28 终）
+
+[style-dfs] 新增 verify_us/push_us 列（drain_style_candidate 内部分层：
+matches_selector 验证 vs 声明收集）真页数据（主级联 668 元素）：
+- walk 42.3ms = probe 42.4 + drain 40.8；
+- **drain 40.8ms 内：verify 0.10ms + push 0.13ms（合计 0.23ms 微秒级）**——
+  选择器验证与声明收集**非 drain 主体**；
+- drain 主体 = 候选流归并的 **At 规则遍历 + @media 求值**（walk_ris 循环：
+  bilibili 响应式站点 At 块密集，4039 候选对应的 walk_ris 含大量 At 位，
+  每位 media 求值/nested 查找/递归下钻）。
+
+下探方向修正（原假设「matches_selector 验证+声明收集为 drain 主体」证伪）：
+1. @media 求值缓存覆盖审计（media_hits 预计算「每帧一次」的命中率/miss
+   现场求值占比）；
+2. walk_ris 遍历结构优化（At 位密集时游标推进成本）；
+3. nested HashMap 查找链。
+以上归 **协作 CSS 引擎域**（P11/P124/g2b 精调架构的下一层），分段数据链
+（walk→probe/drain→verify/push）完整在档可续。
+
+match_ms 下探结论：级联成本无单点粗放杠杆已五层实证（级联 726ms→
+match 95%+→probe/drain 各半→verify/push 微秒级→At 遍历+@media 求值
+主体）——每次递进均以 stage 计时数据定谳并交接到更精确的下一层。
+
+## style-system 失败数漂移归因（2026-12-28 VI）
+
+checkout 二分定谳：ff59289e8（9z-B 时点）= 20 failed；b9b7555e1（9z-B5，
+协作批量 rebase 后）= 21 failed；main（2a9d7205d）= 21 failed（失败集与
+9z-C3 工作树 identical——本轮分段探针零影响实证）。+1 项归协作批量提交
+（k570 hsem / cssom filter / WebNN / 编辑盖章 / paint 豆腐块数笔）期间
+引入，归协作域账本（非本会话 style-system 域改动——9z-C2/C3 探针为门控
+诊断，关闭时零行为差）。

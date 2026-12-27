@@ -5495,14 +5495,25 @@ fn collect_style_rule_decls(
 ) -> bool {
     // pseudo=None: 常规元素匹配；
     // pseudo=Some(name): 仅收集尾部伪元素 == name 的选择器（伪元素声明）。
+    // 刀 9z-C3：drain 段内部分层——verify（matches_selector）vs push（声明收集）
+    // 分列（[style-dfs] verify_us/push_us），match_ms 下探第三层定向。
+    let seg_diag = crate::DFS_DIAG_ON.get().copied() == Some(true);
+    let verify_t = seg_diag.then(std::time::Instant::now);
     let matched = match pseudo {
         None => matches_selector(doc, element, selector),
         Some(name) => matches_selector_for_pseudo(doc, element, selector, name),
     };
+    if let Some(t) = verify_t {
+        crate::DFS_DIAG_VERIFY_US.fetch_add(t.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
+    }
     if !matched {
         return false;
     }
+    let push_t = seg_diag.then(std::time::Instant::now);
     push_style_rule_decls(style_rule, selector, results, current_layer);
+    if let Some(t) = push_t {
+        crate::DFS_DIAG_PUSH_US.fetch_add(t.elapsed().as_micros() as u64, std::sync::atomic::Ordering::Relaxed);
+    }
     true
 }
 
