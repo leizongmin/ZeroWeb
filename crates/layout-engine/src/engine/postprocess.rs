@@ -5142,17 +5142,27 @@ pub(super) fn clamp_percentage_max_height(
                 LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
             )
         };
-        let content_top = box_node.padding_top + box_node.border_top;
         let pb = box_node.padding_top + box_node.padding_bottom + box_node.border_top + box_node.border_bottom;
         // R4038（css-grid §7.2.3 显式轨道）：空 grid（无 item）的显式 `grid-template-rows`
         // 定值轨道照常占位——内容高 = Σ 定值轨道（block-size-with-min-or-max-content-4/5：
         // `grid-template-rows:100px` + min/max-height:max-content 应取 100，旧实现空容器
         // content_h=0 不钳不抬）。仅认全 Px 简单列表（含 repeat()/minmax()/fr 等返回
         // None → 不抬，避免过估）。
+        // k38460（css-flexbox §9.9.2 × css-sizing-3 §5.2）：in-flow 子 y 已是父**内容盒
+        // 相对**（engine.rs extract htb 臂统一 `child.y -= content_y`，flex/block/grid
+        // 子一致），extent 不再扣 content_top（旧式双重扣除，容器每带 border/padding-top
+        // 就短测 content_top：flex-container min/max-content-002 `.flex min/max` 全族
+        // 16F 恒 −5=容器 border_top 实录）。abspos/fixed 子 extract 只剥 padding 且
+        // R5378 剥 CB border 的位序在先，坐标口径未证——保持旧式 content_top 扣除零扰动。
+        let content_top = box_node.padding_top + box_node.border_top;
         let content_h = box_node
             .children
             .iter()
-            .map(|c| (c.y + c.height - content_top).max(0.0))
+            .map(|c| {
+                let abs_border_rel = c.is_absolute || c.is_fixed;
+                let top_corr = if abs_border_rel { content_top } else { 0.0 };
+                (c.y + c.height - top_corr).max(0.0)
+            })
             .fold(0.0_f32, f32::max)
             .max(empty_grid_definite_rows_height(style).unwrap_or(0.0));
         if content_h > 0.0 {
