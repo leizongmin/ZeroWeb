@@ -785,3 +785,21 @@ impl-010 域下探方向定谳：**univ_hinted 两级化**（外层 hint = 首 c
 class + 内层 = universal+nth/attr 尾）——候选探测先查外层祖先存在性
 （O(1) 祖先摘要）再入内层，白费探测消除。协作 impl-010 域账本（桶
 元数据/选择器文本探针资产已在本仓常驻可续）。
+
+## chain 门 drain_gen 放宽证伪回退（2026-12-28 VII）
+
+实验：chain_prev_v 门 `*g == drain_gen` → `*g <= drain_gen` 放宽（链式率
+杠杆假设）——**证伪回退**：
+1. 双条件复核：drain 后 `h == html`（快照已更新）与 `*ap == applied`
+   （游标已推进）**双条件本就断链**——g 分量非关键瓶颈，放宽不改变
+   drain 后换代路径（full rebuild 仍主导）；
+2. 放宽引出 query_view_doc 回归嫌疑（drain_regrowth_gen/
+   incremental_equivalence 两项单跑红）——后经预存清单对照（f-reversed/
+   f-9zA5 均含）确证为**预存红非本刀引入**，但放宽未带来任何计数收益，
+   回退保守。
+
+链式率提升的正确入口重定向：drain 后换代走 **drain-sync 分支**（9z-A
+can_sync 放宽 + 9z-B5 uptodate 零重放已就绪，drain_sync_fail 5→2 已验
+证）——残余 2 次 = 3_ret 导航边界 ×1（应然）+ 未名形态 ×1（需 STAGE
+指纹再取证）。chain 分支（strip+replay）与 drain-sync 分支职责分界：
+chain 管**同代内多批**（g 不变连续换代），drain-sync 管**跨 drain 代**。
