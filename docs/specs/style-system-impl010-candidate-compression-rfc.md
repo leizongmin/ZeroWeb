@@ -616,3 +616,15 @@ _zwDescParentElementGet）加的 k233 归一臂**未生效已还原**（getter �
 
 本轮交付：C6 双项修复保持（part01c UA 标签回退在 main）；make_proxy
 归账两次误判修正 + getter 服务面定位完成；探针零残留。
+
+## make_proxy 深潜终版：parentElement 路径不经过 _makeProxy（2026-12-28 V）
+
+__zwMpLast 物化探针（_makeProxy 入口）实证：parentElement 访问期间
+__zwMpLast = none——**父 wrapper 生成完全绕过 _makeProxy**（k233 归一在
+_makeProxy 入口 = 接入点错误）。trap get handler（part04 proxy 机器）的
+父节点 wrapper 生成为独立路径。
+
+修复落点（下轮精确起点）：trap get handler 的父 wrapper 生成点接 k233
+归一（fresh 章 → __zwAdoptFrozenFor → 冻结 proxy），或 getter 层（part16
+_k80 家族守卫壳 g 的 og.apply 返回处）接入。垫场矩阵/世界判别/归一链
+工作性（frz="div" 正确返回）全部已证——唯 wrapper 生成路径未接归一。
