@@ -2304,10 +2304,19 @@ impl GpuRenderer {
             };
             let (l, t, right, b, u0, v0, u1, v1) = match &img.clip {
                 Some(clip) => {
-                    let cl = clip.left();
-                    let ct = clip.top();
-                    let cr = clip.right();
-                    let cb = clip.bottom();
+                    // 与 CPU render_image 同语义：绘制区 = rect ∩ clip（crop 非缩放，
+                    // source 始终映射到完整 rect）。clip 可大于 rect（如浏览器把视口
+                    // 裁剪窗附加到每个图元），直接以 clip 作顶点框会把小图拉伸铺满
+                    // 整个视口（Hacker News 滚动后投票箭头放大成巨型三角形）。
+                    let cl = clip.left().max(rect_l);
+                    let ct = clip.top().max(rect_t);
+                    let cr = clip.right().min(r.right());
+                    let cb = clip.bottom().min(r.bottom());
+                    if cr <= cl || cb <= ct {
+                        ic.release(&img.image_key);
+                        resources.push(None);
+                        continue;
+                    }
                     (
                         cl * scale,
                         ct * scale,

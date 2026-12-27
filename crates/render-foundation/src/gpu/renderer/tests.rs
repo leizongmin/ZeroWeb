@@ -1200,6 +1200,53 @@ fn test_gpu_full_scene_image() {
     );
 }
 
+/// ImagePrimitive.clip 是裁剪窗口而非重缩放目标框：clip 大于 rect（浏览器把
+/// 视口裁剪窗附到每个图元）时只能绘制 rect 与 clip 的交集，source 仍映射完整 rect。
+/// 回归：Hacker News 滚动回退走 document 图元时，GPU 把 10×10 投票箭头按整视口
+/// clip 拉伸成巨型三角形。
+#[serial]
+#[test]
+fn test_gpu_full_scene_image_clip_larger_than_rect_keeps_rect_bounds() {
+    let mut renderer = GpuRenderer::new_headless(16, 16).expect("headless renderer");
+    let img = crate::image_cache::ImageData::from_rgba(vec![255, 0, 0, 255], 1, 1).expect("red image");
+    let mut image_cache = crate::image_cache::ImageCache::new(16, 1 << 20);
+    let key = image_cache.insert(img);
+    let mut primitives = RenderPrimitives::default();
+    primitives.images.push(crate::primitive::ImagePrimitive {
+        rect: Rect::new(4.0, 4.0, 8.0, 8.0),
+        image_key: key,
+        clip: Some(Rect::new(0.0, 0.0, 16.0, 16.0)),
+        source: None,
+        clip_radius: None,
+    });
+    let font_loader = FontLoader::new();
+    let mut glyph_cache = GlyphCache::new(64);
+    assert!(renderer.render_full_scene_gpu(
+        &primitives,
+        &font_loader,
+        &mut glyph_cache,
+        Some(&mut image_cache),
+        &[],
+        &[],
+        &[],
+        &[],
+        1.0,
+    ));
+    let pixels = renderer.read_pixels().expect("read_pixels");
+    let center = (8 * 16 + 8) * 4;
+    assert!(
+        pixels[center] >= 250,
+        "image rect center should be red, got {}",
+        pixels[center]
+    );
+    let corner = 0;
+    assert_eq!(
+        &pixels[corner..corner + 3],
+        &[255, 255, 255],
+        "outside rect∩clip must stay white"
+    );
+}
+
 /// 渐进绘制下的未就绪图片图元（image_cache 未命中）不得 panic 或索引错位——
 /// 修复前 `prepare_image_resources` 直接跳过缺失项，`DrawOp::Image(i)` 索引与
 /// 资源列表错位，`img_resources[i..i+1]` 越界 panic（compositor GPU 光栅崩溃）。
