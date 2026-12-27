@@ -188,9 +188,12 @@ pub struct Tokenizer<Sink> {
 /// 现行规范（tokenizer 13.2.5.72–76）的 open/target 态遇非法首字符、非法 target
 /// 字符或禁用 target（xml / xml-stylesheet，ASCII ci）会转换回 bogus comment：
 /// 该转换后注释在下一个 `>` 终止且不再要求 `?>`。合法 target 进入 after-target/
-/// data/questionable 态后只在 `?>` 终止（data 态单独 `>` 是数据，例如 PI 伪属性值
-/// 中的 `>`）。本 fork 仍以 bogus comment 承载 PI，故在此按字符模拟目标校验，
-/// 便于 BogusComment 状态只在 PI 路径上按 `?>` 结束。
+/// data/questionable 态后同样在 `>` 终止并发射（PI data/questionable 态的 `>` 臂
+/// 均为「发射当前 PI token」，`?>` 终结符中的 `?` 可选不入数据）。本 fork 仍以
+/// bogus comment 承载 PI，故在此按字符模拟目标校验，供 BogusComment 状态区分
+/// PI 路径（`>` 发射）与转换回 plain bogus comment 的分界；已推入注释数据的尾
+/// `?` 保留不剥（与上游 bogus comment 等价形及 html5lib 骨架一致）。
+/// https://html.spec.whatwg.org/multipage/parsing.html#processing-instruction-data-state
 fn pi_bogus_char_keeps_pi(comment: &str, c: char) -> bool {
     if comment.is_empty() {
         // TagOpen `?` 臂 reconsume 的首个字符（注释数据的前导 `?`）。
@@ -1735,16 +1738,15 @@ impl<Sink: TokenSink> Tokenizer<Sink> {
                 }
                 match ch {
                     '>' => {
-                        if self.current_comment_from_pi.get() {
-                            if self.current_comment.borrow().ends_with('?') {
-                                self.current_comment_from_pi.set(false);
-                                go!(self: emit_comment; to Data)
-                            } else {
-                                go!(self: push_comment '>')
-                            }
-                        } else {
-                            go!(self: emit_comment; to Data)
-                        }
+                        // 刀k583：PI data/questionable 态的 `>` 臂均为「发射当前 PI
+                        // token」——孤立 `>` 即终结，不再吞至 `?>`（旧草稿语义曾致
+                        // 未终结 marker `<?marker name="x">` 吞掉后续整个文档，script
+                        // 永不执行＝template-for 池 26 页 tests:0 TO 的根因）。已推入
+                        // 注释数据的尾 `?`（`?>` 形终结符）保留不剥。
+                        // https://html.spec.whatwg.org/multipage/parsing.html#processing-instruction-data-state
+                        // https://html.spec.whatwg.org/multipage/parsing.html#processing-instruction-questionable-state
+                        self.current_comment_from_pi.set(false);
+                        go!(self: emit_comment; to Data)
                     },
                     '\0' => {
                         self.bad_char_error();

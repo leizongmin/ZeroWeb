@@ -83,12 +83,24 @@ fn terminated_pi_still_treated_as_comment() {
 }
 
 #[test]
-fn pi_terminated_by_question_greater_than_preserves_gt_in_data() {
-    // 处理指令 data 态只在 `?>` 终止，data 中的单独 `>` 是数据（PI 伪属性值
-    // `a=">"` 场景）；校验终止后后续文本仍按树序解析。
+fn pi_terminated_by_lone_gt_emits_per_current_spec() {
+    // 刀k583：现行规范 PI data/questionable 态的 `>` 臂均为「发射当前 PI token」——
+    // 孤立 `>` 即终结，不再吞至 `?>`（旧草稿「只在 `?>` 终止」语义已废弃；Chrome
+    // 实测同形 `<?foo bar>` → pi:foo:bar，见常驻钉面 html/syntax/parsing/
+    // processing-instruction-parsing.html tokenizer states 用例）。已推入注释数据的
+    // 尾 `?` 保留不剥（bogus comment 等价形与 html5lib 骨架一致）。
+    // https://html.spec.whatwg.org/multipage/parsing.html#processing-instruction-data-state
     assert_eq!(
         body_comments("<body><?start a=\">\"?>tail</body>"),
-        vec!["?start a=\">\"?".to_string()]
+        vec!["?start a=\"".to_string()]
+    );
+    assert_eq!(
+        body_comments("<body><?start name=\"p\">tail</body>"),
+        vec!["?start name=\"p\"".to_string()]
+    );
+    assert_eq!(
+        body_comments("<body><?marker?>tail</body>"),
+        vec!["?marker?".to_string()]
     );
     // 禁用 target 回退 bogus comment：在首个 `>` 终止（不再等待 `?>`）。
     assert_eq!(
