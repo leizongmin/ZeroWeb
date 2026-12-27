@@ -873,3 +873,22 @@ D4 外层状态计数真页复跑 + 桶清单铁证联合定谳：
 match_ms 勘根至**候选流语义层**完整交接协作 CSS 引擎域（七层数据链：
 726ms→match 95%+→probe/drain→verify/push 微秒→@media 零→At 位遍历
 54 位/元素→候选深层条件失败）。
+
+## 刀 9z-B3 残余定谳：chain_covered 坐标系错位实锤——epoch 缺口第三层边界确认（2026-12-28 终 IV）
+
+[sync8q] 完整指纹（9z-B3 chain_covered 生效窗）：applied=0/start=318
+（chain_covered 生效）/slice_len=7161/kinds=Other 结构变体主导——
+**9z-B3 设计时在档的已知风险实际发生**：chain_covered（链 mutations 数=318）
+与队列坐标系错位——drain 后 regrowth 队列重组使链覆盖边界失效
+（链重放的 318 批 ≠ 队列前 318 批）→ [318..7479) 切片首批应用失败
+（selector 目标在链重放后 doc 缺失）→ 8_q → drain_sync_fail 兜底。
+
+**归属确认 = epoch 缺口第三层**（视图槽链式率根治——drain 记账与
+regrowth 队列重组的坐标系统一），多日专项：
+- 根治 = drain 记账覆盖不经队列 DOM 写 + regrowth 队列重组时的链坐标系
+  重锚定（drain 批与重长队列的映射表）；
+- 残余成本 = drain_sync_fail 残余 2-3/窗中 8_q 形态 ×1（~88ms 全量
+  rebuild 兜底），域内已由 9z-A/A5/B3/B5 修复收口至最小。
+
+本仓可落地部分**已完成收口**（drain_sync_fail 5→2-3、byte_eq 死门打通、
+uptodate 零重放、5_ret 放宽），8_q 残余归多日专项入档可续。
