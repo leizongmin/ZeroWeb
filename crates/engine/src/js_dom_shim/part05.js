@@ -6408,6 +6408,7 @@
     var stationXo = (docHint === doc);
     if (tag !== 'iframe' && tag !== 'script' && tag !== 'img'
         && tag !== 'link' && tag !== 'object'
+        && tag !== 'audio' && tag !== 'video'
         && !(stationXo && xoAux)) return;
     var conn = false;
     if (stationXo) {
@@ -6765,6 +6766,22 @@
       _zwFrameLinkObjectLoad(c, win, base);
       return;
     }
+    // 刀mx-frmedia（wptfyi-network DC-2 mixed gen 帧族①）：帧工厂 audio/video
+    // 元素装载臂——corpus audio-tag/video-tag 帧 18 页全臂 judge blocked（2F）＋
+    // 页级 Timeout（upgrade 面挂起）的根因（帧工厂无媒体装载管线：part06
+    // 媒体模拟态机只挂 sel/handle 身份链元素，帧工厂 plain 产物不可达；append
+    // 桥 tag 门 audio/video 除外早退＝零事件零取回）。corpus 契约
+    //（common.sub.js createMediaElement）：媒体元素＋source 子，src 在 append
+    // **之前**设于 source 子——append 桥可见完整候选面，append 驱动臂对齐
+    // link/object 形。取回入媒体车道窗（_zwMediaMixedGateDepth，part06
+    // 刀mixed-2 同款）——http 初始臂升级改写 https、https 原样；成功派
+    // loadeddata 于媒体元素（machinery eventPromise resolve 面）、失败派 error
+    // 于 source 子候选（spec 资源选择失败面，src 属性形派元素上）。
+    //   https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
+    if (tag === 'audio' || tag === 'video') {
+      _zwFrameMediaLoad(c, win, base);
+      return;
+    }
     if (tag === 'script') {
       var src4 = '';
       try { src4 = String(c.getAttribute('src') || ''); } catch (_eRt3s4) {}
@@ -7005,6 +7022,50 @@
       try { el.dispatchEvent(_makeEvent('load', {})); } catch (_eFrLel) {}
     }, function () {
       try { el.dispatchEvent(_makeEvent('error', {})); } catch (_eFrLee) {}
+    });
+  }
+
+  // 刀mx-frmedia：帧工厂 audio/video 元素装载臂（门面见 _zwFrameElLoadBridge
+  // 分流臂注）。候选 URL：src 属性优先，缺省走首个带 src 的 source 子
+  //（corpus createMediaElement 形——media_attrs 空、src 全在 source 子）。
+  // 单次装载章防多站双载；取回 win.fetch 入媒体车道窗（同步段快照——part01
+  // 混合门 _zwMediaMixedLane 臂升级改写，端口保留）；响应弃用（headless 模拟
+  // 装载不发真实解码，事件面驱动判据管道）。about:/data: 候选不发网络取回
+  //（非网络面——part06 臂同语义零取回零事件）。
+  //   https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
+  function _zwFrameMediaLoad(el, win, base) {
+    if (!el || el.nodeType !== 1) return;
+    try { if (el._zwFrameMediaLoaded) return; el._zwFrameMediaLoaded = true; } catch (_eFmLf) {}
+    var srcVal = '';
+    var srcEl = null;
+    try { srcVal = String(el.getAttribute('src') || ''); } catch (_eFmS) {}
+    if (!srcVal) {
+      try {
+        var kids = el.childNodes || [];
+        for (var i = 0; i < kids.length; i++) {
+          var k = kids[i];
+          if (k && k.nodeType === 1
+              && String(k.localName || k.tagName || '').toLowerCase() === 'source') {
+            var sv = String(k.getAttribute('src') || '');
+            if (sv) { srcVal = sv; srcEl = k; break; }
+          }
+        }
+      } catch (_eFmK) {}
+    }
+    if (!srcVal) return;
+    if (String(srcVal).indexOf('about:') === 0 || String(srcVal).indexOf('data:') === 0) return;
+    var abs;
+    try { abs = new globalThis.URL(srcVal, base).href; } catch (_eFmU) { return; }
+    if (!win || typeof win.fetch !== 'function') return;
+    var _fmFetchP;
+    try {
+      _zwMediaMixedGateDepth++;
+      try { _fmFetchP = win.fetch(abs); } finally { _zwMediaMixedGateDepth--; }
+    } catch (_eFmF) { return; }
+    _fmFetchP.then(function () {
+      try { el.dispatchEvent(_makeEvent('loadeddata', {})); } catch (_eFmLd) {}
+    }, function () {
+      try { (srcEl || el).dispatchEvent(_makeEvent('error', {})); } catch (_eFmEr) {}
     });
   }
 
