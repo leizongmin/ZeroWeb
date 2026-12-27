@@ -380,12 +380,7 @@ pub(crate) fn page_loaded(title: &str) -> Result<(), String> {
 /// 槽无租户（已释放竞态）回落活动 tab 保守兼容。
 pub(crate) fn page_loaded_for_slot(slot: usize, title: &str) -> Result<(), String> {
     mutate(|browser| {
-        let tab_id = browser
-            .slot_tenants
-            .get(slot)
-            .copied()
-            .flatten()
-            .map(|t| t.0);
+        let tab_id = browser.slot_tenants.get(slot).copied().flatten().map(|t| t.0);
         match tab_id {
             Some(id) => browser.shell.on_page_loaded_for_tab(id, title),
             None => browser.shell.on_page_loaded(title),
@@ -400,12 +395,7 @@ pub(crate) fn page_loaded_for_slot(slot: usize, title: &str) -> Result<(), Strin
 /// tab 保守兼容。幂等：URL 未变（shell 主动导航回执的重复提交）由 shell 层跳过。
 pub(crate) fn page_navigated_for_slot(slot: usize, url: &str) -> Result<(), String> {
     mutate(|browser| {
-        let tab_id = browser
-            .slot_tenants
-            .get(slot)
-            .copied()
-            .flatten()
-            .map(|t| t.0);
+        let tab_id = browser.slot_tenants.get(slot).copied().flatten().map(|t| t.0);
         match tab_id {
             Some(id) => browser.shell.renderer_navigated_for_tab(id, url),
             None => browser.shell.navigate(url),

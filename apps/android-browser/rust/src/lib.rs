@@ -1060,8 +1060,9 @@ pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativePageTap(
     let Some((x, y, _density)) = android_viewport(active_slot)
         .and_then(|viewport_lock| viewport_lock.lock().ok())
         .and_then(|viewport_guard| match viewport_guard.as_ref() {
-            Some((width, height, density)) => tap_viewport_point(norm_x, norm_y, *width, *height)
-                .map(|(x, y)| (x, y, *density)),
+            Some((width, height, density)) => {
+                tap_viewport_point(norm_x, norm_y, *width, *height).map(|(x, y)| (x, y, *density))
+            }
             None => None,
         })
     else {
@@ -1298,11 +1299,7 @@ fn compositor_scroll(slot: usize, delta_y: f32) -> Result<(), String> {
     // 一大截」（morning.work 真机实报）。
     let density = android_viewport(slot)
         .and_then(|viewport_lock| viewport_lock.lock().ok())
-        .and_then(|viewport| {
-            viewport
-                .as_ref()
-                .map(|(_, _, density)| *density)
-        })
+        .and_then(|viewport| viewport.as_ref().map(|(_, _, density)| *density))
         .unwrap_or(1.0)
         .max(0.1);
     let (surface_id, navigation_epoch, frame_id, scroll_y) = {
@@ -1355,13 +1352,14 @@ fn compositor_scroll(slot: usize, delta_y: f32) -> Result<(), String> {
     )? {
         IpcMessage {
             id: 13,
-            kind: IpcMessageKind::CompositorFrameData {
-                width,
-                height,
-                rgba,
-                scroll_y: applied_scroll_y,
-                ..
-            },
+            kind:
+                IpcMessageKind::CompositorFrameData {
+                    width,
+                    height,
+                    rgba,
+                    scroll_y: applied_scroll_y,
+                    ..
+                },
         } => {
             // 刀㊼（2026-12-27）：meta 镜像合成器实际应用的滚动值（钳制/合并后的
             // 权威值，CSS px）。此前 meta 无限累积——滚到底后继续下滑的超额增量
@@ -1682,7 +1680,9 @@ fn compositor_round(id: u64, kind: IpcMessageKind) -> Result<IpcMessage, String>
                     }
                 }
             }
-            Err(format!("compositor round timeout after {ROUND_ATTEMPTS} attempts: {last_error}"))
+            Err(format!(
+                "compositor round timeout after {ROUND_ATTEMPTS} attempts: {last_error}"
+            ))
         }
         None => Err("Android compositor socket is not attached".to_string()),
     };

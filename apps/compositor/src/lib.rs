@@ -929,13 +929,9 @@ pub fn run_role<C: IpcChannel>(transport: &mut C) {
                                     // welcome 页 paint doc=492 vs 实际多屏磁贴实测）：
                                     // doc ≤ 视口时旧钳制被跳过（无限滚）、偏小时提前钳
                                     // 死（滚不到底）。图元底界是渲染内容的真实下界。
-                                    let content_bottom_css =
-                                        scroll_transform::paint_content_bottom(&viewport_paint);
-                                    let vh_css = viewport_paint
-                                        .viewport_height
-                                        .max(1) as f32;
-                                    let eff_max_scroll =
-                                        (content_bottom_css - vh_css).max(0.0);
+                                    let content_bottom_css = scroll_transform::paint_content_bottom(&viewport_paint);
+                                    let vh_css = viewport_paint.viewport_height.max(1) as f32;
+                                    let eff_max_scroll = (content_bottom_css - vh_css).max(0.0);
                                     if surface.scroll_y > eff_max_scroll {
                                         surface.scroll_y = eff_max_scroll;
                                     }
@@ -951,49 +947,28 @@ pub fn run_role<C: IpcChannel>(transport: &mut C) {
                                     // 光栅）为 opt-in 试验路径：ZW_COMPOSITOR_SCROLL_BLIT
                                     // =1 启用——真机发现条带错位重影（2026-12-27 用户截
                                     // 图），默认回退全量重光栅保正确性，根因定位后翻默认。
-                                    let blit_enabled = std::env::var("ZW_COMPOSITOR_SCROLL_BLIT")
-                                        .as_deref()
-                                        == Ok("1");
-                                    let delta_css =
-                                        surface.scroll_y - surface.rasterized_scroll_y;
+                                    let blit_enabled = std::env::var("ZW_COMPOSITOR_SCROLL_BLIT").as_deref() == Ok("1");
+                                    let delta_css = surface.scroll_y - surface.rasterized_scroll_y;
                                     let delta_px = if blit_enabled {
                                         (delta_css * scale).round() as i32
                                     } else {
                                         0
                                     };
-                                    let front_h =
-                                        surface.backing.front().height as i32;
-                                    let blitable = blit_enabled
-                                        && !anim_dirty
-                                        && delta_px != 0
-                                        && delta_px.abs() < front_h;
+                                    let front_h = surface.backing.front().height as i32;
+                                    let blitable =
+                                        blit_enabled && !anim_dirty && delta_px != 0 && delta_px.abs() < front_h;
                                     if blitable {
-                                        let vw_css = viewport_paint
-                                            .viewport_width
-                                            .max(1) as f32;
-                                        let vh_css = viewport_paint
-                                            .viewport_height
-                                            .max(1) as f32;
-                                        let strip_h = (delta_px.abs() as f32
-                                            / scale
-                                            + 1.0)
-                                            .min(vh_css);
-                                        let strip_y = if delta_px > 0 {
-                                            vh_css - strip_h
-                                        } else {
-                                            0.0
-                                        };
-                                        viewport_paint.dirty_rects = vec![
-                                            zero_protocol::paint_snapshot::IpcRect {
-                                                x: 0.0,
-                                                y: strip_y,
-                                                width: vw_css,
-                                                height: strip_h,
-                                            },
-                                        ];
-                                        surface
-                                            .backing
-                                            .blit_front_to_back_shifted(delta_px);
+                                        let vw_css = viewport_paint.viewport_width.max(1) as f32;
+                                        let vh_css = viewport_paint.viewport_height.max(1) as f32;
+                                        let strip_h = (delta_px.abs() as f32 / scale + 1.0).min(vh_css);
+                                        let strip_y = if delta_px > 0 { vh_css - strip_h } else { 0.0 };
+                                        viewport_paint.dirty_rects = vec![zero_protocol::paint_snapshot::IpcRect {
+                                            x: 0.0,
+                                            y: strip_y,
+                                            width: vw_css,
+                                            height: strip_h,
+                                        }];
+                                        surface.backing.blit_front_to_back_shifted(delta_px);
                                         scroll_blit = true;
                                     }
                                 }

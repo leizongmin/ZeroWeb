@@ -5574,10 +5574,7 @@ mod tests {
     #[test]
     fn renderer_js_worker_prepend_qsa_element_moves_not_stringifies_r4200b() {
         let mut worker = RendererJsWorker::spawn(69);
-        worker.set_dom_snapshot(
-            "<html><body><p id='en'>EN</p></body></html>",
-            "https://example.com/",
-        );
+        worker.set_dom_snapshot("<html><body><p id='en'>EN</p></body></html>", "https://example.com/");
         let out = worker
             .execute_script_direct(
                 "var B = document.body;\

@@ -90,10 +90,7 @@ impl<R: Read, W: Write> PipeTransport<R, W> {
 #[cfg(unix)]
 impl PipeTransport<std::os::unix::net::UnixStream, std::os::unix::net::UnixStream> {
     /// 设置读超时；`None` 恢复无限阻塞。
-    pub fn set_read_timeout(
-        &mut self,
-        timeout: Option<std::time::Duration>,
-    ) -> Result<(), ProtocolError> {
+    pub fn set_read_timeout(&mut self, timeout: Option<std::time::Duration>) -> Result<(), ProtocolError> {
         self.reader
             .set_read_timeout(timeout)
             .map_err(|e| ProtocolError::Channel(format!("设置读超时失败: {e}")))
