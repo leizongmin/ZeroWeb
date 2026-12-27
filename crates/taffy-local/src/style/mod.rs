@@ -470,6 +470,11 @@ pub struct Style<S: CheapCloneStr = DefaultCheapStr> {
     ///（块流右→左），false = vertical-lr 或横排。与 [`Style::vertical_writing_mode`]
     /// 联合读，仅在后者为真时有意义。
     pub vertical_writing_mode_rl: bool,
+    /// 刀 k38456（css-writing-modes-3 §2）：行内基向自底向上位——direction:
+    /// rtl ⊕ sideways-lr。与 [`Style::vertical_writing_mode`] 联合读；横排 rtl
+    /// 时本位亦真，消费面（flexbox taffy Row 帧基线组锚翻转）以 vertical +
+    /// 正交根为门。
+    pub vertical_inline_up: bool,
     /// 刀 k38391（css-writing-modes-3 §7.1）：本 grid 容器的 taffy 空间槽为物理帧
     ///（父横排，converter 未做轴交换）且自身竖排——grid compute 据此在内部做空间
     /// 轴转置（块轴/行读物理宽槽、行内轴/列读物理高槽），输出侧逆转置回物理帧。
@@ -704,6 +709,7 @@ impl<S: CheapCloneStr> Style<S> {
         direction: Direction::Ltr,
         vertical_writing_mode: false,
         vertical_writing_mode_rl: false,
+        vertical_inline_up: false,
         grid_space_transpose: false,
         grid_is_lanes: false,
         grid_lanes_fit_tolerance_zero: false,
@@ -1156,6 +1162,14 @@ impl<S: CheapCloneStr> FlexboxContainerStyle for Style<S> {
         self.vertical_writing_mode_rl
     }
     #[inline(always)]
+    fn vertical_inline_up(&self) -> bool {
+        self.vertical_inline_up
+    }
+    #[inline(always)]
+    fn orthogonal_flex_root(&self) -> bool {
+        self.orthogonal_flex_root
+    }
+    #[inline(always)]
     fn zone_align_baseline_last(&self) -> bool {
         self.zone_align_baseline_last
     }
@@ -1202,6 +1216,14 @@ impl<T: FlexboxContainerStyle> FlexboxContainerStyle for &'_ T {
     #[inline(always)]
     fn vertical_writing_mode_rl(&self) -> bool {
         (**self).vertical_writing_mode_rl()
+    }
+    #[inline(always)]
+    fn vertical_inline_up(&self) -> bool {
+        (**self).vertical_inline_up()
+    }
+    #[inline(always)]
+    fn orthogonal_flex_root(&self) -> bool {
+        (**self).orthogonal_flex_root()
     }
     #[inline(always)]
     fn zone_align_baseline_last(&self) -> bool {
@@ -1642,6 +1664,7 @@ mod tests {
             direction: Default::default(),
             vertical_writing_mode: false,
             vertical_writing_mode_rl: false,
+            vertical_inline_up: false,
             grid_space_transpose: false,
             grid_is_lanes: false,
             grid_lanes_fit_tolerance_zero: false,

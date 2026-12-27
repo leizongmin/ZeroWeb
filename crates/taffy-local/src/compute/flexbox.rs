@@ -218,6 +218,11 @@ struct AlgoConstants {
     /// 左（true）、v-lr 左→右（false）；htb 无意义（false）。合成基线组锚的
     /// 逻辑 cross start 物理侧折算消费。
     vertical_writing_mode_rl: bool,
+    /// 刀 k38456（css-writing-modes-3 §2 × R6922）：taffy Row 帧 CSS column
+    /// 竖排**正交根**且行内基向自底向上（rtl ⊕ sideways-lr）——基线组锚贴缘
+    /// 选择随 effective wrap-reverse 翻转；与 engine.rs k38446 输出侧行内轴
+    /// 镜像臂同域同谓词（非正交根竖排容器无镜像配对，不翻转）。
+    column_baseline_inline_up: bool,
     /// Is this segment a row
     is_row: bool,
     /// Is this segment a column
@@ -707,6 +712,10 @@ fn compute_constants(
     let layout_direction = style.direction();
     let vertical_writing_mode = style.vertical_writing_mode();
     let vertical_writing_mode_rl = vertical_writing_mode && style.vertical_writing_mode_rl();
+    // 刀 k38456：组锚翻转 scope 折算——vertical（任一写向）× 行内基向自底向
+    // 上（rtl ⊕ sideways-lr）× R6922 正交根（k38446 输出侧镜像配对域）。
+    let column_baseline_inline_up =
+        style.vertical_writing_mode() && style.vertical_inline_up() && style.orthogonal_flex_root();
 
     // Scrollbar gutters are reserved when the `overflow` property is set to `Overflow::Scroll`.
     // However, the axis are switched (transposed) because a node that scrolls vertically needs
@@ -737,6 +746,7 @@ fn compute_constants(
         layout_direction,
         vertical_writing_mode,
         vertical_writing_mode_rl,
+        column_baseline_inline_up,
         is_row,
         is_column,
         is_wrap,
@@ -2939,6 +2949,22 @@ fn align_flex_items_along_cross_axis(
         // 参与形态取 first/last 基线深度。
         AlignItemsKeyword::Baseline | AlignItemsKeyword::LastBaseline => {
             if constants.is_row {
+                // 刀 k38456（css-writing-modes-3 §2 行内基向 × css-flexbox-1 §8.5
+                // 组锚贴缘）：taffy Row 帧（R6922 CSS column 竖排翻译）行内基向
+                // 自底向上（rtl ⊕ sideways-lr）时，k38446 输出侧行内轴镜像把内部
+                // cross 两端物理对调，组锚贴缘选择随 effective wrap-reverse
+                //（is_wrap_reverse ⊕ inline_up）翻转——multiline-align-self rtl
+                // column 族 8 案 wrap expected 30 got 45 / wrap-reverse expected
+                // 15 got 0 实证。开关随 ZW_COLUMN_HBASELINE_SYNTH 家族（=0 回
+                // legacy 选择）。
+                let baseline_anchor_end = if constants.column_baseline_inline_up
+                    && *COLUMN_HBASELINE_SYNTH
+                {
+                    // 行内基向自底向上：effective wrap-reverse ≡ !is_wrap_reverse
+                    !constants.is_wrap_reverse
+                } else {
+                    constants.is_wrap_reverse && *ROW_WRAPREV_BASELINE_FLIP
+                };
                 // 刀 k38453（css-flexbox-1 §2 wrap-reverse 交换 cross-start/end ×
                 // §8.5 组锚贴行交叉起点）：wrap-reverse 行向基线组锚改贴行交叉
                 // 终缘——offset = free_space + (外交叉 − 深度) − 组最大贡献
@@ -2946,7 +2972,7 @@ fn align_flex_items_along_cross_axis(
                 // margin-box 终缘与行交叉终缘齐平，组内基线共享不变。
                 // flex-item-compressible 页族 multiline-align-self
                 // wrap-reverse row 四变体 expected 50 got 35 实证）。
-                if constants.is_wrap_reverse && *ROW_WRAPREV_BASELINE_FLIP {
+                if baseline_anchor_end {
                     let group_contribution = if item_baseline_wants_last(child) {
                         max_last_contribution
                     } else {

@@ -50,6 +50,20 @@ pub trait FlexboxContainerStyle: CoreStyle {
     fn vertical_writing_mode_rl(&self) -> bool {
         Style::<Self::CustomIdent>::DEFAULT.vertical_writing_mode_rl
     }
+    /// 刀 k38456（css-writing-modes-3 §2）：行内基向自底向上位——direction:
+    /// rtl ⊕ sideways-lr（converter 谓词直置；横排 rtl 亦真但无消费面）。
+    /// taffy Row 帧（CSS column 竖排正交根）基线组锚贴缘选择翻转消费。
+    #[inline(always)]
+    fn vertical_inline_up(&self) -> bool {
+        Style::<Self::CustomIdent>::DEFAULT.vertical_inline_up
+    }
+    /// 刀 k38456：正交 flex 根标记透传（tree.rs R6922 物理帧翻译臂置位）——
+    /// 行内基向组锚翻转仅与 engine.rs k38446 输出侧行内轴镜像同域配对生效
+    ///（非正交根竖排容器无镜像配对，不翻转）。
+    #[inline(always)]
+    fn orthogonal_flex_root(&self) -> bool {
+        Style::<Self::CustomIdent>::DEFAULT.orthogonal_flex_root
+    }
     /// 刀 k383㉗（css-align-3 §4.2 baseline-position flavor）：R6922 zone 根容器
     /// 级 `last baseline` flavor（关键字已被 tree.rs GEN5 归一映射 BASELINE，
     /// 本旗保真）；仅 zone 根置位，默认 false。

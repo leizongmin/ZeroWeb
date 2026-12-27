@@ -296,6 +296,12 @@ pub fn computed_style_to_taffy(
         // 块方向接线属垂直域独立刀面。
         vertical_writing_mode: style.writing_mode.is_vertical_block_flow(),
         vertical_writing_mode_rl: style.writing_mode.is_block_flow_rl(),
+        // k38456（css-writing-modes-3 §2）：行内基向自底向上位——与 tree.rs
+        // R6922 inline_up、engine.rs k38446 行内轴镜像门同谓词（rtl ⊕
+        // sideways-lr）。消费面以 vertical + R6922 正交根为门（flexbox 组锚
+        // 翻转臂）；横排 rtl 亦真但无消费面。
+        vertical_inline_up: matches!(style.direction, zero_style_system::DirectionValue::Rtl)
+            != style.writing_mode_sideways_lr,
         // css-grid-3（grid-lanes）：display: grid-lanes 在 display 枚举层映射 Grid、
         // canonical 串存 display_lanes_canonical（k383⑭）——placement 据此在无显式
         // 主轴轨且 fit-tolerance 非严格零形时走单一 lane 带并排语义；有显式主轴轨、
