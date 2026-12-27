@@ -25344,8 +25344,20 @@
       while (cur && guard++ < 512) {
         var p = cur.parentNode;
         if (!p) {
-          if (cur.nodeType !== 9) return false;
-          break;
+          if (cur.nodeType === 9) break;
+          // iframe 子文档 M-world 双树：getElementById 返回的解析树元素其
+          // parentNode 上行止于 parser body/head 副本（parentNode=null），与
+          // document.body/head 视图对象并存。它仍在文档树中（真实 DOM 中
+          // body/head 的父为 html），不能按脱离节点返回空声明；脱离子树
+          // 根仍是 div 等普通元素，保持下方 false 判定。
+          // https://drafts.csswg.org/cssom-1/#dom-window-getcomputedstyle
+          var _gcsLn = '';
+          try { _gcsLn = String(cur.localName || cur.nodeName || '').toLowerCase(); } catch (_eGcsLn) {}
+          if ((_gcsLn === 'body' || _gcsLn === 'head')
+              && cur.ownerDocument && cur.ownerDocument === (elt.ownerDocument || null)) {
+            break;
+          }
+          return false;
         }
         if (p.nodeType === 11) {
           var host = p.host || null;
