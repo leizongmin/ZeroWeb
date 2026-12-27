@@ -6558,7 +6558,7 @@ pub(crate) struct CorpusRunOptions {
     /// `sharedworker` / `serviceworker` 的源生效）。默认关，不改变既有分片预算。
     pub(crate) extended_worker_variants: bool,
     /// 可选路径前缀门控：仅 `relative.starts_with(prefix)` 的源跑 `extended_worker_variants`。
-    pub(crate) extended_worker_prefix: Option<&'static str>,
+    pub(crate) extended_worker_prefix: Option<&'static [&'static str]>,
     /// wptfyi-html DC-2 批三十二（html worker lane）：`.any.js` window 腿按
     /// `META: global=` 分道（[`crate::testharness_workers::workers_any_js_lane`]
     /// 同判定）——dedicatedworker-only/sharedworker/serviceworker-only 源不跑
@@ -6698,7 +6698,7 @@ pub(crate) fn run_any_js_corpus_subdirs_with_helpers_variants(
                         && file_name.ends_with(".any.js")
                         && options
                             .extended_worker_prefix
-                            .is_none_or(|pfx| relative.starts_with(pfx));
+                            .is_none_or(|pfxs| pfxs.iter().any(|pfx| relative.starts_with(pfx)));
                     if options.worker_variants
                         && file_name.ends_with(".any.js")
                         && crate::testharness_workers::dedicated_worker_variant(&source)
@@ -6737,7 +6737,7 @@ pub(crate) fn run_any_js_corpus_subdirs_with_helpers_variants(
                         && file_name.ends_with(".any.js")
                         && options
                             .extended_worker_prefix
-                            .is_none_or(|pfx| relative.starts_with(pfx));
+                            .is_none_or(|pfxs| pfxs.iter().any(|pfx| relative.starts_with(pfx)));
                     let worker_lane = options.worker_variants
                         && file_name.ends_with(".any.js")
                         && crate::testharness_workers::dedicated_worker_variant(&source);
@@ -6912,7 +6912,7 @@ pub fn run_net_api_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, 
             worker_variants: true,
             // streams/* 的 SharedWorker + ServiceWorker 变体高收益接入，不扩至 fetch/websockets。
             extended_worker_variants: true,
-            extended_worker_prefix: Some("streams/"),
+            extended_worker_prefix: Some(&["streams/", "fetch/api/", "url/"]),
             // runner-net-infra M2（D4）：net-api 通道对 websockets 子树开 wss 变体
             // 枚举（最小分母——其余 corpus 分母不动，见 loop 内 ws_wss_enumeration）。
             ws_wss_variants: true,
