@@ -5650,19 +5650,13 @@
                   + (pk.data ? ' ' + String(pk.data) : '')
                 : String(pk.nodeValue == null ? '' : pk.nodeValue);
               if (pcv.charAt(0) !== '?') continue;
-              // 剥尾 '?' 只属 Comment 面（bogus comment 的 `?>` 终结歧义）；PI 重组
-              // 面的 target/data 已是终值，data 尾 '?' 是真数据（`<?something ?\t   ??>`
-              // 钉面——剥掉会把 data 尾 '?' 丢进尾空白）。
-              var pcore = (pk.nodeType === 7)
-                ? pcv.slice(1)
-                : ((pcv.length > 1 && pcv.charAt(pcv.length - 1) === '?') ? pcv.slice(1, -1) : pcv.slice(1));
-              var pm = /^([A-Za-z_][A-Za-z0-9_-]*)/.exec(pcore);
-              var pok = pm && !/^xml[A-Za-z0-9_-]*$/i.test(pm[1]);
-              if (pok) {
-                var prest = pcore.slice(pm[1].length);
-                pok = (prest === '' || prest.charAt(0) === '?' || /\s/.test(prest.charAt(0)));
-              }
-              if (!pok) {
+              // 刀k584：分解统一走 __zwPiParseBogus——PI 重组面 keepTrailing（data
+              // 尾 '?' 是真数据，`<?something ?\t   ??>` 钉面）；Comment 面剥尾 '?'。
+              // 旧窄 charset＋`^xml[A-Za-z0-9_-]*$` 前缀过排除换宽 charset（k332 同）
+              // ＋xml/xml-stylesheet ASCII ci 精确排除（xmlfoo 等合法 target 不再误
+              // 拒；`<?xml …>` 族钉面仍保 comment）。
+              var _k584pi = __zwPiParseBogus(pcv, pk.nodeType === 7);
+              if (!_k584pi) {
                 // 不合格：builder 已转的 PI 回落 Comment（`?target[ data]` 原文重建，
                 // `<?xml …>` 族钉面）；Comment 面原位不动。
                 if (pk.nodeType === 7) {
@@ -5670,12 +5664,8 @@
                 }
                 continue;
               }
-              var prest2 = pcore.slice(pm[1].length);
-              // data 只剥首侧空白（target 后的 ws run）；尾侧空白保留——
-              // `<?t d > ?>` 钉 `<?t d ?>`＝data `d ` 尾空格在 `?>` 前原样发射。
-              var pdata = prest2.replace(/^\s+/, '');
               try {
-                kids[pi] = _zwMPiFromBogus('?' + pm[1] + ' ' + pdata + '?', pk.parentNode);
+                kids[pi] = _zwMPiFromBogus('?' + _k584pi.target + ' ' + _k584pi.data + '?', pk.parentNode);
               } catch (_eK120pi) {}
             }
           };
@@ -24244,13 +24234,14 @@
       // partial-updates 语料 end 标记即此形，漏转恒 comment（nodeType 8）——下游
       // DPU 段搬移臂门全以 nodeType 7 判，8 形穿透走文本 coerce/文本种子链。
       // '?'/裸 '?' 壳（target 空，lit 占位）与空白开头形仍保 comment。
-      var _wpiInner = text.slice(1, text.charAt(text.length - 1) === '?' ? -1 : undefined);
-      var _wpiSp = _wpiInner.indexOf(' ');
-      if (!((_wpiSp > 0 && /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(_wpiInner.slice(0, _wpiSp)))
-          || (_wpiSp < 0 && /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(_wpiInner)))) {
+      // 刀k584：分解统一走 __zwPiParseBogus（同 part03 各 gate）——ws-run 吞尽
+      // ＋xml 精确排除；重建单空格形（旧 raw text 直喂在 `\n` 形下 target/data
+      // 双错——`indexOf(' ')` 仅空格分割）。
+      var _wpiK584 = (typeof __zwPiParseBogus === 'function') ? __zwPiParseBogus(text) : null;
+      if (!_wpiK584) {
         return node;
       }
-      var piView = _zwMPiFromBogus(text, parentProxy);
+      var piView = _zwMPiFromBogus('?' + _wpiK584.target + ' ' + _wpiK584.data + '?', parentProxy);
       // parentSel 写路径（__zwSetChildText）接 PI 的 CharacterData 面——data setter +
       // appendData/insertData/deleteData/replaceData（WPT MutationObserver-characterData
       // "ProcessingInstruction: data mutations" 三连写都须发 record；首版只接 data setter

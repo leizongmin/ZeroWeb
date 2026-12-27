@@ -47090,6 +47090,34 @@
   // （_zwK363XmlToMEl）与 lazy 臂（_zwMBuildNode 标记解码）两个入口消费。
   // https://dom.spec.whatwg.org/#interface-cdatasection
   function _zwMCData(v, parent) { var t = String(v); var n = { nodeType: 4, nodeName: '#cdata-section', nodeValue: t, textContent: t, data: t, childNodes: [], children: [], hasChildNodes: function () { return false; }, contains: function (other) { return _zwNodeContains(n, other); }, compareDocumentPosition: function (other) { return _zwCompareDocumentPosition(n, other); }, parentNode: parent || null }; _zwMDefineSiblings(n); Object.defineProperty(n, 'firstChild', { get: function () { return null; }, configurable: true }); Object.defineProperty(n, 'lastChild', { get: function () { return null; }, configurable: true }); Object.defineProperty(n, 'parentElement', { get: function () { var p = n.parentNode; return p && p.nodeType === 1 ? p : null; }, configurable: true }); Object.defineProperty(n, 'length', { get: function () { return n.data.length; }, configurable: true }); try { if (globalThis.CDATASection && globalThis.CDATASection.prototype) Object.setPrototypeOf(n, globalThis.CDATASection.prototype); else if (globalThis.Node && globalThis.Node.prototype) Object.setPrototypeOf(n, globalThis.Node.prototype); } catch (_ek381p) {} try { Object.defineProperty(n, '__zwIsMEl', { value: true, enumerable: false }); } catch (_eMElTagCd) {} try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(n); } catch (_eK176mcd) {} _zwAttachCharacterDataMethods(n); return n; }
+  // 刀k584：bogus comment `?…` 形态的 PI 分解统一入口。R123/k332/k356/k508/k120
+  // 五处 gate 拷贝此前语义分裂：`indexOf(' ')` 仅空格门＋单空格分割（`<?foo\nbar?>`
+  // CR/LF 形恒落 comment、`<?foo  bar ?>` 双空格 run 只剥一枚前导空格）；xml 排除
+  // 在 k120 为 `^xml[A-Za-z0-9_-]*$` 前缀过排除（xmlfoo 等合法 target 误拒）、其余
+  // 拷贝全缺（`<?xml version?>` 误转 PI）。统一规则（spec 13.2.5.72-76）：
+  // target＝前导 target-charset run（k332 宽 charset `:`/`.` 保既有转换面不收敛）；
+  // 终结符＝空白 run（spec after-target 态 whitespace「Ignore the character」驻留，
+  // 整段 run 不入 data）或 `?`（reconsume 入 data 头）或串尾（bare 形 data 空）；
+  // xml / xml-stylesheet（ASCII ci 精确）→ null（保回 comment——tokenizer
+  // disallowed-processing-instruction-target 转换同面，xmlfoo 等合法 target 不受累）。
+  // keepTrailing＝true 时保留尾 `?`（k120 PI 重组面：target/data 已是终值，data 尾
+  // `?` 是真数据——剥掉会把 data 尾 `?` 丢进尾空白）。返回 {target, data}；非 PI
+  // 形态返 null（调用方保回 comment）。
+  // https://html.spec.whatwg.org/multipage/parsing.html#processing-instruction-after-target-state
+  function __zwPiParseBogus(cv, keepTrailing) {
+    var t = String(cv == null ? '' : cv);
+    if (t.charAt(0) !== '?') return null;
+    var inner = t.slice(1, (!keepTrailing && t.length >= 1 && t.charAt(t.length - 1) === '?') ? -1 : undefined);
+    if (!inner) return null;
+    var m = /^([A-Za-z_:][-A-Za-z0-9_:.]*)/.exec(inner);
+    if (!m) return null;
+    var rest = inner.slice(m[1].length);
+    if (!(rest === '' || rest.charAt(0) === '?' || /\s/.test(rest.charAt(0)))) return null;
+    if (/^xml$|^xml-stylesheet$/i.test(m[1])) return null;
+    // data 只剥首侧空白 run（target 后 spec 驻留吞尽）；尾侧空白保留——
+    // `<?t d > ?>` 钉 `<?t d ?>`＝data `d ` 尾空格在 `?>` 前原样发射。
+    return { target: m[1], data: rest.replace(/^\s+/, '') };
+  }
   function _zwMPiFromBogus(v, parent) {
     var t = String(v);
     var inner = t.charAt(0) === '?' ? t.slice(1) : t;
@@ -47236,17 +47264,15 @@
       // `r.data===marker` 定位失败，首渲染插值全空）。收紧守卫：须 '?target …?'
       // 形态（剥壳后非空 target + 空格分隔）才转 PI 视图，'?'/裸 '?' 壳保回 comment。
       if (cv.charAt(0) === '?') {
-        var _piInner = cv.slice(1, cv.length >= 1 && cv.charAt(cv.length - 1) === '?' ? -1 : undefined);
-        var _piSp = _piInner.indexOf(' ');
-        // 刀k332：bare PI（target 无属性——`<?end>`，data 空）同转 PI 视图。
-        // Chrome「Parse processing instructions in HTML」对 bare 形产 PI(target,
-        // '')；旧守卫要求空格分隔的属性形，bare 全漏（partial-updates move-end
-        // 语料 `<?end>` 恒 comment 形——nodeType 8 穿透 k328 搬移臂门走文本
-        // coerce/种子，游标失位＋textContent 毒染链见 evidence/）。'?'/裸 '?'
-        // 壳（target 空，lit 占位）仍保回 comment；sp===0（以空白开头）同保。
-        if ((_piSp > 0 && /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(_piInner.slice(0, _piSp)))
-            || (_piSp < 0 && /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(_piInner))) {
-          return _zwMPiFromBogus(cv, parent);
+        // 刀k584：分解统一走 __zwPiParseBogus（spec after-target ws-run 吞尽＋
+        // `?` reconsume 入 data＋xml/xml-stylesheet 精确排除）——R123/k332 旧
+        // `indexOf(' ')` 仅空格门下 `<?foo\nbar?>` 恒落 comment、双空格 run 只
+        // 剥一枚；`<?xml version?>` 族此前误转 PI。重建单空格形走
+        // _zwMPiFromBogus 精确往返（createProcessingInstruction API 同面）。
+        // '?'/裸 '?' 壳（target 空，lit 占位）保回 comment。
+        var _piK584 = __zwPiParseBogus(cv);
+        if (_piK584) {
+          return _zwMPiFromBogus('?' + _piK584.target + ' ' + _piK584.data + '?', parent);
         }
       }
       return _zwMComment(cv, parent);
@@ -47569,11 +47595,11 @@
       // '?' 壳/裸 '?'（lit 占位）保回 comment（:41393-41397 回归守卫同源）。
       var _k508cv = String(entry.v == null ? '' : entry.v);
       if (_k508cv.charAt(0) === '?') {
-        var _k508in = _k508cv.slice(1, _k508cv.charAt(_k508cv.length - 1) === '?' ? -1 : undefined);
-        var _k508sp = _k508in.indexOf(' ');
-        if ((_k508sp > 0 && /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(_k508in.slice(0, _k508sp)))
-            || (_k508sp < 0 && /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(_k508in))) {
-          return _zwMPiFromBogus(_k508cv, parent);
+        // 刀k584：分解统一走 __zwPiParseBogus（同 _zwMBuildNode C 臂）——ws-run
+        // 吞尽＋xml 精确排除；重建单空格形保 _zwMPiFromBogus 精确往返。
+        var _k508pi = __zwPiParseBogus(_k508cv);
+        if (_k508pi) {
+          return _zwMPiFromBogus('?' + _k508pi.target + ' ' + _k508pi.data + '?', parent);
         }
       }
       return _zwMComment(_k508cv, parent);
@@ -47674,13 +47700,12 @@
     if (entry.k === 'C') {
       var cv = String(entry.v == null ? '' : entry.v);
       if (cv.charAt(0) === '?') {
-        var _piInner = cv.slice(1, cv.length >= 1 && cv.charAt(cv.length - 1) === '?' ? -1 : undefined);
-        var _piSp = _piInner.indexOf(' ');
-        // 刀k332：bare PI 同转（与 _zwMBuildNode 同款——k356 浅快照面亦消费
-        // DPU 主文档段 `<?end>` 形；'?'/裸 '?' 壳与空白开头形仍保 comment）。
-        if ((_piSp > 0 && /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(_piInner.slice(0, _piSp)))
-            || (_piSp < 0 && /^[A-Za-z_:][-A-Za-z0-9_:.]*$/.test(_piInner))) {
-          var _piK356 = _zwMPiFromBogus(cv, parent);
+        // 刀k584：分解统一走 __zwPiParseBogus（与 _zwMBuildNode 同款——k356
+        // 浅快照面亦消费 DPU 主文档段 `<?end>` 形；'?'/裸 '?' 壳与空白开头形
+        // 仍保 comment）。ws-run 吞尽＋xml 精确排除；重建单空格形精确往返。
+        var _piK584 = __zwPiParseBogus(cv);
+        if (_piK584) {
+          var _piK356 = _zwMPiFromBogus('?' + _piK584.target + ' ' + _piK584.data + '?', parent);
           if (entry.to != null) { try { _piK356.__zwTo = entry.to; } catch (_eK356pt) {} }
           if (entry.f != null) { try { _piK356.__zwF = entry.f; } catch (_eK356pf) {} }
           return _piK356;
