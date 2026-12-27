@@ -378,3 +378,19 @@ env 组合实测（4299/1867 窗）：`apply_collect_none` ×1 与 `collect_none
 **默认启用评估（数据已足）**：-9.4% 中位数正收益 + elements 完整性提升 + parity 收口（实验 2/2 绿、失败清单逐项一致）——**满足默认启用条件**。保留项：mid-insert/移除面 R109（9s 已收口）之外的 v2 边界（长尾 WPT 场景）由 env 门控回退路径兜底（ZW_INCREMENTAL_LAYOUT=0 关闭即回全量臂）。
 
 **决策**：①默认启用建议 = 下轮以 kill-switch 反转形态落地（ZW_INCREMENTAL_LAYOUT=0 显式关闭、缺省走增量——与全库 kill-switch 惯例一致），经全量 lib + 真页多窗三验收面后推送；②structural 批 taffy 增量树变异已具生产形态（本刀），v2 边界（R109 页面结构变更、跨 epoch 日志）按需补齐。
+
+## parity 收口清单（缺省反转实验 +10 失败固化，2026-12-27）
+
+**实验**：kill-switch 反转（缺省走增量）→ 全量 lib **4886→4875-4877 / 129→138-140**——单元套件本身即 parity oracle：+10 新增失败全部为 gCS/rect/value-echo 域 = 增量臂已知缺口面。**反转已回滚**（保留 env 门控），清单固化为默认启用的收口目标：
+
+1. k229_class_mutation_fresh_rect_e2e——class mutation 后 fresh rect（增量 rect 表新鲜度）
+2. 	est_k182_allow_keywords_bare_keyword_pair_lerp——动画插值（值回显通道）
+3. 	est_k183_waapi_kw_underlying_plus_num_to_auto_discrete×2——WAAPI 关键字离散插值
+4. 	est_k185_pct_fold_used_px_channel——%fold used px 通道
+5. 	est_k186_half_down_and_discrete_u_stacking / 	est_k186_plain_calc_and_inherit_arm——calc/inherit 臂
+6. 	est_k187_bare_pct_auto_parent_zero——bare % auto parent-zero
+7. 	est_s421_pending_handle_rect_pseudo_chain_replaces_synthetics——pending handle rect 伪元素链
+
+**共性归因**：增量代际的值回显通道（gCS resolved/rect 表/插值输入）与全量代际存在次级差异——R695/R2091 二趟的 residual + paint_skip 空集 + 值回显新鲜度。收口路径 = 逐测试勘根（每测试一个增量代际的具体 pass 缺口）。
+
+**流程修订**：缺省启用 = 本清单 10 项全绿后重评（A/B 协议复用）。env 门控期间增量臂继续真页验证（正收益已实测）。
