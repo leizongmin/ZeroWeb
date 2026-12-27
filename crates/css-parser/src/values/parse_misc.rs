@@ -452,6 +452,64 @@ pub fn parse_list_style_position(value: &str) -> Option<ListStylePositionValue> 
     }
 }
 
+/// 解析 CSS `<number>` 词元（css-syntax-3 §consume a number 全串消费形）：
+/// 可选符号 → 整数位（可空）→（`.` 后随数字才消费小数位）→（`e`/`E` + 可选
+/// 符号 + 至少一数字才消费指数），余下任意字符 = 非单 number 词元拒。
+/// 与 Rust `parse::<f64>` 的差异正是 CSSOM 写面 invalid 语料钉面：`1.`/`5.`
+///（尾点无数字）、`1.e2`（指数前小数位空）Rust 收而 CSS 拒——尾点按词法成
+/// delim 词元，整值非单 number 词元。
+/// https://drafts.csswg.org/css-syntax-3/#consume-a-number
+/// https://drafts.csswg.org/css-values-4/#numbers
+pub fn parse_css_number_token(s: &str) -> Option<f64> {
+    let b = s.as_bytes();
+    let mut i = 0;
+    if matches!(b.first(), Some(b'+') | Some(b'-')) {
+        i += 1;
+    }
+    let digits = |i: &mut usize| -> usize {
+        let start = *i;
+        while *i < b.len() && b[*i].is_ascii_digit() {
+            *i += 1;
+        }
+        *i - start
+    };
+    let mut digit_count = digits(&mut i);
+    // `.` 仅在后随数字时进入 number（`1.` 尾点残 delim 词元整值非法）。
+    if i + 1 < b.len() && b[i] == b'.' && b[i + 1].is_ascii_digit() {
+        i += 1;
+        digit_count += digits(&mut i);
+    }
+    if digit_count == 0 {
+        return None;
+    }
+    if i < b.len() && matches!(b[i], b'e' | b'E') {
+        let mut j = i + 1;
+        if matches!(b.get(j), Some(b'+') | Some(b'-')) {
+            j += 1;
+        }
+        if digits(&mut j) > 0 {
+            i = j;
+        }
+    }
+    if i != b.len() {
+        return None;
+    }
+    let v: f64 = s.parse().ok()?;
+    v.is_finite().then_some(v)
+}
+
+/// 解析 CSS `<integer>` 词元（css-syntax-3 §consume a number 整数形——可选
+/// 符号 + 纯数字全串消费）：`.5`/`1.0`/`1.` 等非整词元拒。
+/// https://drafts.csswg.org/css-syntax-3/#consume-a-number
+/// https://drafts.csswg.org/css-values-4/#integers
+pub fn parse_css_integer_token(s: &str) -> Option<i64> {
+    let t = s.strip_prefix(['+', '-']).unwrap_or(s);
+    if t.is_empty() || !t.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    s.parse::<i64>().ok()
+}
+
 /// 解析 CSS flex-direction 属性值。
 pub fn parse_flex_direction(value: &str) -> Option<FlexDirectionValue> {
     match value.trim().to_ascii_lowercase().as_str() {

@@ -5,5 +5,6 @@ mod content_visibility;
 mod core;
 mod coverage_extra;
 mod extended;
+mod flex_gate_pins;
 mod mathfn_pins;
 mod ui;

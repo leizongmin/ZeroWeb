@@ -3912,7 +3912,7 @@ static K382_ALL_WRITEGATE_FACE: [u8; 28] = *b"ZW-K382-ALL-WRITEGATE-ARM-01";
 /// （Cascading 4 §7.3 上下文无关）同样放行——例外：`all` 简写文法单关键字独占
 ///（css-cascade-4 §all），白名单内单源裁决。空值 = 声明移除，恒真。
 pub fn validate_decl_value(property: &str, value: &str) -> bool {
-    const VALIDATED_PROPERTIES: [&str; 189] = [
+    const VALIDATED_PROPERTIES: [&str; 195] = [
         "transform",
         "rotate",
         "scale",
@@ -4401,6 +4401,23 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         "filter",
         "backdrop-filter",
         "will-change",
+        // 刀 k38459：css-flexbox 写面文法门六槽（inline CSSOM 写此前白名单外
+        // 放行 store 原文——css-flexbox parsing/balance invalid 族 33F 回显即
+        // Fail 根因）。单源裁决全复用既有 parser：flex-wrap（css-flexbox-2
+        // §5.2 `nowrap | [ wrap | wrap-reverse ] || balance`，k38414/k38416
+        // 文法）、flex-direction（§5.1 四关键字）、flex-line-count（§6.1
+        // `<integer [1,∞]>`，k38414）、flex-grow/flex-shrink（§7.3.1/§7.3.2
+        // `<number [0,∞]>`——css-syntax-3 number 词元门拒 Rust f64 宽收的
+        // `1.`/`1.e2` 尾点形）、order（§5.4 `<integer>`）。分派臂见
+        // [`validate_decl_value`] 中段（value_has_unimplemented_function 臂前）。
+        // https://drafts.csswg.org/css-flexbox-1/#flex-wrap-property
+        // https://drafts.csswg.org/css-flexbox-2/#flex-wrap-property
+        "flex-wrap",
+        "flex-direction",
+        "flex-line-count",
+        "flex-grow",
+        "flex-shrink",
+        "order",
     ];
     let prop = property.trim().to_ascii_lowercase();
     // sibling-index()/sibling-count() 写面门（CSS Values 5 §tree-counting，
@@ -5561,6 +5578,48 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
             return true;
         }
         return values::parse_filter_list(v).is_some();
+    }
+    // 刀 k38459 css-flexbox 六槽写面文法门（css-flexbox-1/-2 parsing/balance
+    // invalid 族驱动——driving: flex-wrap-invalid 15（balance 13＋parsing 2）、
+    // flex-line-count-invalid 5、flex-grow-invalid 4、flex-shrink-invalid 4、
+    // flex-direction-invalid 2、order-invalid 3，此前白名单外放行 store 原文
+    // 回显即 Fail）。单源裁决复用既有 parser（apply/cascade/supports 三站同
+    // 源零分叉）；替换函数形（var()/env()/attr()）放行 store 原文（computed
+    // 期替换重裁——shape-image-threshold 臂同口径）；math 整值形（calc/min/
+    // sign 族）由上方通用 math 门裁决（槽族表未知槽放行——apply 链求值兜底，
+    // flex-grow-009 calc(infinity) 布局语料既有通道不受扰）。序列化 canonical
+    // 面（flex-grow-valid `23.4e5`→`2.34e+06` 族 6F）不在本刀——数字串化
+    // （CSSOM §serialize-a-number）挂账另刀。
+    // https://drafts.csswg.org/css-flexbox-1/#flex-wrap-property
+    // https://drafts.csswg.org/css-flexbox-2/#flex-wrap-property
+    if matches!(
+        prop.as_str(),
+        "flex-wrap" | "flex-direction" | "flex-line-count" | "flex-grow" | "flex-shrink" | "order"
+    ) {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        // math 整值形放行 store 原文：上方通用 math 门已裁文法（invalid 早返
+        // 拒），到此的 math 形皆文法有效——求值与值域交 apply 链兜底
+        //（flex-grow-009 `calc(infinity)` R5333 通道；text-size-adjust 臂
+        // 「math 形放行 store」同口径）。
+        if values::is_math_function_value(v) {
+            return true;
+        }
+        return match prop.as_str() {
+            // css-flexbox-2 §5.2 `nowrap | [ wrap | wrap-reverse ] || balance`。
+            "flex-wrap" => values::parse_flex_wrap(v).is_some(),
+            // css-flexbox-1 §5.1 `row | row-reverse | column | column-reverse`。
+            "flex-direction" => values::parse_flex_direction(v).is_some(),
+            // css-flexbox-2 §6.1 `<integer [1,∞]>`（k38414 同源）。
+            "flex-line-count" => values::parse_flex_line_count(v).is_some(),
+            // css-flexbox-1 §7.3.1/§7.3.2 `<number [0,∞]>`——css-syntax-3
+            // number 词元门（拒 `1.`/`1.e2` Rust f64 宽收形）＋值域门。
+            "flex-grow" | "flex-shrink" => values::parse_css_number_token(v).is_some_and(|n| n >= 0.0),
+            // css-flexbox-1 §5.4 `<integer>`。
+            "order" => values::parse_css_integer_token(v).is_some(),
+            _ => true,
+        };
     }
     if value_has_unimplemented_function(v) {
         return true;

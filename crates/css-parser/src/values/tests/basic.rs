@@ -3446,3 +3446,31 @@ fn test_g46_negative_calc_resolution_roundtrip() {
     assert!(parse_image_set_value("image-set(url(a.png) 1x)").is_some());
     assert_eq!(parse_image_set_value("url(a.png)"), None);
 }
+
+// 刀 k38459：CSS number/integer 词元文法钉（css-syntax-3 §consume a number）。
+// Rust f64 宽收而 CSS 拒的尾点形是 flex-grow-invalid `1.` 钉面根因。
+#[test]
+fn test_parse_css_number_token() {
+    // valid 全形（含 valid 语料 canonical 前形）。
+    for s in [
+        "1", "0", ".0", ".5", "23.4e5", "+.678E9", "-0.5", "1e3", "1E3", "+5", "0.0",
+    ] {
+        assert!(parse_css_number_token(s).is_some(), "{s} 须受理");
+    }
+    // Rust parse::<f64> 宽收而 CSS 拒：尾点无数字/指数前小数位空。
+    for s in [
+        "1.", "5.", "1.e2", ".", "", "NaN", "infinity", "1.5.2", "1s", "10px", "auto", "6 7",
+    ] {
+        assert!(parse_css_number_token(s).is_none(), "{s} 须拒收");
+    }
+}
+
+#[test]
+fn test_parse_css_integer_token() {
+    for s in ["0", "123", "-45", "+5", "1"] {
+        assert!(parse_css_integer_token(s).is_some(), "{s} 须受理");
+    }
+    for s in ["123.45", "1.0", "1.", ".5", "auto", "", "12 3", "order"] {
+        assert!(parse_css_integer_token(s).is_none(), "{s} 须拒收");
+    }
+}
