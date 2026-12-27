@@ -21918,6 +21918,15 @@
               var _cwImUrl = _cwImSrc;
               try { _cwImUrl = _zwResolveFetchUrl(_cwImSrc); } catch (_eCwRf) {}
               var _cwImAv = globalThis._zwAvailableImages ? globalThis._zwAvailableImages[_cwImUrl] : null;
+              // 刀k132：空 port 冒号形键回落（settle 键 fetch 归一剥空 port；
+              // `wpt.test:` 拼接形 gen 页 multiple-headers 判例，part05
+              // _zwCanvasSrcCrossOrigin 同款）。
+              if (!_cwImAv) {
+                try {
+                  var _cwImNorm = new URL(_cwImSrc, _cwImUrl).href;
+                  if (_cwImNorm !== _cwImUrl) _cwImAv = globalThis._zwAvailableImages ? globalThis._zwAvailableImages[_cwImNorm] : null;
+                } catch (_eCwN) {}
+              }
               var _cwImW = _cwImAv && _cwImAv.width > 0 ? _cwImAv.width | 0 : 0;
               if (_cwImW > 0) {
                 if (prop === 'clientWidth') return _cwImW;
@@ -22015,6 +22024,13 @@
               var _chImUrl = _chImSrc;
               try { _chImUrl = _zwResolveFetchUrl(_chImSrc); } catch (_eChRf) {}
               var _chImAv = globalThis._zwAvailableImages ? globalThis._zwAvailableImages[_chImUrl] : null;
+              // 刀k132：空 port 冒号形键回落（clientWidth 臂同款同理由）。
+              if (!_chImAv) {
+                try {
+                  var _chImNorm = new URL(_chImSrc, _chImUrl).href;
+                  if (_chImNorm !== _chImUrl) _chImAv = globalThis._zwAvailableImages ? globalThis._zwAvailableImages[_chImNorm] : null;
+                } catch (_eChN) {}
+              }
               var _chImH = _chImAv && _chImAv.height > 0 ? _chImAv.height | 0 : 0;
               if (_chImH > 0) return _chImH;
             }

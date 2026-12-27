@@ -19694,6 +19694,16 @@
       // `.redirect` 族：同源 redirect.py 跳跨源图即污染）；无记录回落 src。
       var effective = s;
       var _ocAv = globalThis._zwAvailableImages && globalThis._zwAvailableImages[s];
+      // 刀k132：settle 键为 fetch 归一 URL（空 port 冒号形剥离——gen 页
+      // `protocol + "//" + hostname + ":" + location.port` 拼接产出
+      // `wpt.test:` 形，multiple-headers 判例），原始属性串键 miss 回落
+      // 归一键查——corsOk/finalUrl 记账均挂归一键（part03 settle _imSrc）。
+      if (!_ocAv) {
+        try {
+          var _ocNorm = new URL(s, base).href;
+          if (_ocNorm !== s) _ocAv = globalThis._zwAvailableImages && globalThis._zwAvailableImages[_ocNorm];
+        } catch (_eOcN) {}
+      }
       // 刀⑤ face A：cors 模式 + CORS check 通过（settle 臂 resp.type 'cors'
       // 记账）→ 不污染（HTML §4.12.5.1.1——crossOrigin=anonymous 图像跨源获取
       // 通过检查后 canvas 保持可读；旧判纯 origin 比较，req.attr/img-tag
@@ -20972,8 +20982,21 @@
       var table = globalThis.__zwImgWireByUrl5277;
       if (table && raw) {
         var key = (/^[A-Za-z][A-Za-z0-9+.-]*:/.test(raw)) ? raw : _zwResolveFetchUrl(raw);
-        if (table[key]) {
-          var tw = String(table[key]);
+        var tw = table[key] ? String(table[key]) : '';
+        // 刀k132：settle 键为 fetch 归一 URL（空 port 冒号形剥离——gen 页
+        // `protocol + "//" + hostname + ":" + location.port` 拼接产出
+        // `wpt.test:` 形，multiple-headers 判例），原始属性串键 miss 回落
+        // 归一键查。miss 不回落 host 重取（重取不带 Referer 政策通道，载荷
+        // ≠ 首载——part03 settle 臂 12-10 勘根 25×24→7×7 同判例）。
+        if (!tw) {
+          try {
+            var _iwNorm = new URL(raw, (globalThis.document && document.location &&
+              document.location.href) || (globalThis.location && location.href) ||
+              'https://wpt.test/').href;
+            if (_iwNorm !== key && table[_iwNorm]) tw = String(table[_iwNorm]);
+          } catch (_eIwN) {}
+        }
+        if (tw) {
           if (tw.indexOf('__zwlazy:') === 0) {
             var lzFull = _zwMaterializeWire(tw);
             if (lzFull && lzFull.indexOf('!zwdecfail') !== 0) table[key] = lzFull;
