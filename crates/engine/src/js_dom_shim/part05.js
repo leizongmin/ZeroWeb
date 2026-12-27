@@ -3581,6 +3581,196 @@
       })(nodes[i]);
     }
   }
+  // 刀k566（wptfyi-mathml）：iframe 子文档 meta CSP 的 style-src-elem /
+  // style-src-attr 遮挡。iframe doc 只在 shim M 树，k210 getComputedStyle 经
+  // `_zwMOuterHtml(doc)` 宿主重放；meta 策略若不遮挡，被禁止的 <style> 与
+  // style="..." 仍进级联（style-src-elem-meta 192F / attr-meta 160F 根因）。
+  // 重放前临时清空被阻止样式内容/属性并返回 restore；语法按 CSP3 子指令回退
+  // 链（-elem/-attr → style-src → default-src）、'unsafe-inline'/nonce/hash/
+  // 'unsafe-hashes'（属性 hash 须 unsafe-hashes 同列）。多 meta 任一阻止即阻止。
+  // https://w3c.github.io/webappsec-csp/#directive-style-src-elem
+  function _zwK566IframeCspStyleMask(doc) {
+    var restores = [];
+    try {
+      if (!doc) return function () {};
+      var policies = [];
+      var elements = [];
+      var seen = [];
+      var collect = function (n) {
+        if (!n || seen.indexOf(n) >= 0) return;
+        seen.push(n);
+        if (n.nodeType === 1) {
+          elements.push(n);
+          var tag = String(n.localName || n.nodeName || '').toLowerCase();
+          if (tag === 'meta') {
+            var he = '';
+            try { he = String(n.getAttribute('http-equiv') || ''); } catch (_eK566He) {}
+            if (he.trim().toLowerCase() === 'content-security-policy') {
+              try {
+                var cv = n.getAttribute('content');
+                if (cv != null && String(cv).trim() !== '') policies.push(String(cv));
+              } catch (_eK566Cv) {}
+            }
+          }
+        }
+        var cs = n.childNodes || [];
+        for (var i = 0; i < cs.length; i++) collect(cs[i]);
+      };
+      try { if (doc.head) collect(doc.head); } catch (_eK566Hd) {}
+      try { if (doc.body) collect(doc.body); } catch (_eK566Bd) {}
+      if (!elements.length) {
+        try { if (doc.documentElement) collect(doc.documentElement); } catch (_eK566De) {}
+      }
+      if (!policies.length) return function () {};
+
+      var utf8Bytes = function (str) {
+        var out = [];
+        for (var i = 0; i < str.length; i++) {
+          var c = str.charCodeAt(i);
+          if (c < 0x80) out.push(c);
+          else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 63));
+          else if (c >= 0xd800 && c <= 0xdbff && i + 1 < str.length) {
+            var c2 = str.charCodeAt(++i);
+            var cp = 0x10000 + ((c - 0xd800) << 10) + (c2 - 0xdc00);
+            out.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 63), 0x80 | ((cp >> 6) & 63), 0x80 | (cp & 63));
+          } else out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+        }
+        return out;
+      };
+      var b64Chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+      var toB64 = function (bytes) {
+        var out = '';
+        for (var i = 0; i < bytes.length; i += 3) {
+          var a = bytes[i], b = i + 1 < bytes.length ? bytes[i + 1] : 0, c = i + 2 < bytes.length ? bytes[i + 2] : 0;
+          var n = (a << 16) | (b << 8) | c;
+          out += b64Chars[(n >> 18) & 63];
+          out += b64Chars[(n >> 12) & 63];
+          out += i + 1 < bytes.length ? b64Chars[(n >> 6) & 63] : '=';
+          out += i + 2 < bytes.length ? b64Chars[n & 63] : '=';
+        }
+        return out;
+      };
+      var sha256B64 = function (text) {
+        try {
+          if (typeof __zw_crypto_subtle_digest !== 'function') return '';
+          var csv = __zw_crypto_subtle_digest('SHA-256', utf8Bytes(String(text)).join(','));
+          if (!csv) return '';
+          var parts = String(csv).split(',');
+          var bytes = [];
+          for (var i = 0; i < parts.length; i++) bytes.push(parseInt(parts[i], 10) & 255);
+          return toB64(bytes);
+        } catch (_eK566Sha) { return ''; }
+      };
+      var normHash = function (raw) {
+        var s = String(raw || '').replace(/^['"]|['"]$/g, '').toLowerCase();
+        s = s.replace(/^sha256-/, '').replace(/=+$/, '').replace(/-/g, '+').replace(/_/g, '/');
+        return s;
+      };
+      var directiveValues = function (policy, name) {
+        var parts = String(policy).split(';');
+        for (var i = 0; i < parts.length; i++) {
+          var toks = parts[i].trim().split(/\s+/);
+          if (toks.length && toks[0].toLowerCase() === name) return toks;
+        }
+        return null;
+      };
+      var firstDirective = function (policy, chain) {
+        for (var i = 0; i < chain.length; i++) {
+          var toks = directiveValues(policy, chain[i]);
+          if (toks !== null) return toks.slice(1);
+        }
+        return null;
+      };
+      var policyAllows = function (policy, chain, text, nonce, isAttr) {
+        var vals = firstDirective(policy, chain);
+        if (vals === null) return true;
+        var hasUnsafeInline = false, hasUnsafeHashes = false, hasNonceOrHash = false;
+        var nonceMatch = false, hashMatch = false;
+        var hash = undefined;
+        var nonceLow = nonce ? String(nonce).toLowerCase() : '';
+        for (var i = 0; i < vals.length; i++) {
+          var tok = vals[i], low = tok.toLowerCase();
+          if (low === "'unsafe-inline'") { hasUnsafeInline = true; continue; }
+          if (low === "'unsafe-hashes'") { hasUnsafeHashes = true; continue; }
+          if (low === "'none'" || low === "'self'" || low === "'strict-dynamic'") continue;
+          if (/^'nonce-/.test(low)) {
+            hasNonceOrHash = true;
+            if (nonceLow && low === "'nonce-" + nonceLow + "'") nonceMatch = true;
+            continue;
+          }
+          if (/^'?sha(256|384|512)-/.test(low)) {
+            hasNonceOrHash = true;
+            if (low.indexOf('sha256-') >= 0) {
+              if (hash === undefined) hash = sha256B64(text);
+              if (hash && normHash(low) === normHash(hash)) hashMatch = true;
+            }
+            continue;
+          }
+        }
+        var hashOk = hashMatch && (!isAttr || hasUnsafeHashes);
+        if (isAttr) {
+          if (hashOk) return true;
+          return hasUnsafeInline && !hasNonceOrHash;
+        }
+        if (nonceMatch || hashOk) return true;
+        return hasUnsafeInline && !hasNonceOrHash;
+      };
+      var blockedBy = function (chain, text, nonce, isAttr) {
+        for (var i = 0; i < policies.length; i++) {
+          if (!policyAllows(policies[i], chain, text, nonce, isAttr)) return true;
+        }
+        return false;
+      };
+      var elemChain = ['style-src-elem', 'style-src', 'default-src'];
+      var attrChain = ['style-src-attr', 'style-src', 'default-src'];
+      for (var ei = 0; ei < elements.length; ei++) {
+        var el = elements[ei];
+        var tag = '';
+        try { tag = String(el.localName || el.nodeName || '').toLowerCase(); } catch (_eK566Tag) {}
+        if (tag === 'style') {
+          var cssText = '';
+          try { cssText = String(el.textContent || ''); } catch (_eK566Txt) { cssText = ''; }
+          var nonce = '';
+          try { nonce = String(el.getAttribute('nonce') || ''); } catch (_eK566Nc) {}
+          if (cssText && blockedBy(elemChain, cssText, nonce, false)) {
+            var kids = [];
+            try { var cn = el.childNodes || []; for (var ki = 0; ki < cn.length; ki++) kids.push(cn[ki]); } catch (_eK566Cn) {}
+            try {
+              el.textContent = '';
+              restores.push((function (node, saved) {
+                return function () {
+                  for (var si = 0; si < saved.length; si++) {
+                    try { node.appendChild(saved[si]); } catch (_eK566Ra) {}
+                  }
+                };
+              })(el, kids));
+            } catch (_eK566Clr) {}
+          }
+        }
+        var styleVal = null;
+        try { if (typeof el.getAttribute === 'function') styleVal = el.getAttribute('style'); } catch (_eK566St) { styleVal = null; }
+        if (styleVal != null && styleVal !== '') {
+          var anonce = '';
+          try { anonce = String(el.getAttribute('nonce') || ''); } catch (_eK566An) {}
+          if (blockedBy(attrChain, styleVal, anonce, true)) {
+            try {
+              el.setAttribute('style', '');
+              restores.push((function (node, val) {
+                return function () {
+                  try { node.setAttribute('style', val); } catch (_eK566Ra2) {}
+                };
+              })(el, styleVal));
+            } catch (_eK566Clr2) {}
+          }
+        }
+      }
+    } catch (_eK566Top) {}
+    return function () {
+      for (var i = restores.length - 1; i >= 0; i--) {
+        try { restores[i](); } catch (_eK566Restore) {}
+      }
+    };
+  }
   function _zwMakeIframeDoc(kind, markup, charsetLabel, fullDoc) {
     // B1 切片 2（editing goal d22）：传 undefined（非 ''）——R130 title 合成分支
     // 的门是 `title !== undefined`，'' 会给每个 iframe 文档的 headEl 视图塞一个
@@ -12022,6 +12212,7 @@
           var _k210html = '';
           var _k210touchedIs = [];
           var _k210touchedNs = [];
+          var _k566CspRestore = null;
           try {
             // ① 印记 is 值快照注入（head/body/docEl 树遍历；同步窗口恢复）。
             var _k210roots = [];
@@ -12053,8 +12244,12 @@
               }
             };
             for (var _k210ri = 0; _k210ri < _k210roots.length; _k210ri++) _k210walk(_k210roots[_k210ri], 0);
+            _k566CspRestore = _zwK566IframeCspStyleMask(_k210doc);
             _k210html = _zwMOuterHtml(_k210doc);
           } finally {
+            if (typeof _k566CspRestore === 'function') {
+              try { _k566CspRestore(); } catch (_eK566CspR) {}
+            }
             for (var _k210ti = 0; _k210ti < _k210touchedIs.length; _k210ti++) {
               try { _k210touchedIs[_k210ti].removeAttribute('is'); } catch (_eK210rm) {}
             }
