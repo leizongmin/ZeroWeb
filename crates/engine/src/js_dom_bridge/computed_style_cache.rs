@@ -4455,31 +4455,28 @@ fn sync_handle_view_drain(
             //（old_html 锚定保证槽 doc 处于链起始态），prev_v 为跨 epoch 陈旧
             // 游标；链尾 == html 已由锚定段 3_ret 门先行验证——钳制 prev_v=0
             // 全链重放即到达 html 态（1 次/窗 ×103-131ms 全量重建免除）。
-            // prev_v >= 链总长（链尾态歧义——本应被 new_html 锚定捕获）保持
-            // 拒绝兜底：全链重放恐双重应用。
-            let total: usize = chain.iter().map(|r| r.mutations.len()).sum();
-            if prev_v >= total {
-                crate::rect_bridge::rect_timing::count("ens_full/sync_none_5_ret");
-                if std::env::var("ZW_INNERTEXT_STAGE_MS").is_ok() {
-                    let lens: Vec<usize> = chain.iter().map(|r| r.mutations.len()).collect();
-                    let line = format!(
-                        "[sync5ret] prev_v={} chain[0].len={} accumulated={} lens={:?}",
-                        prev_v,
-                        chain[0].mutations.len(),
-                        total,
-                        lens,
-                    );
-                    eprintln!("{line}");
-                    if let Ok(path) = std::env::var("ZW_INNERTEXT_STAGE_FILE")
-                        && let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path)
-                    {
-                        use std::io::Write;
-                        let _ = writeln!(f, "{line}");
-                    }
-                }
-                return None;
-            }
+            // 刀 9z-A5（2026-12-28）：**移除 prev_v >= total 的 5_ret 拒绝**——
+            //「链尾态歧义」论据不成立：3_ret 门（锚定段先行）已验证
+            // records.back().new_html == html（全队尾 == 当前 html），链尾态
+            // 无歧义；且 rposition 锚定保证槽 doc 处于 chain[0].old_html 态
+            //（链起始），从 0 全链重放 = 干净到达链尾（append-only 游标
+            // 错位形态 [sync5ret] prev_v=2220 lens=[139]——槽版本坐标系与
+            // drain 链批次坐标系不同源，钳 0 是唯一正解，1 次/窗全量重建
+            // 免除）。锚定段 3_ret 门的保守性不受影响。
+            let _total: usize = chain.iter().map(|r| r.mutations.len()).sum();
+            let _ = _total;
             crate::rect_bridge::rect_timing::count("ens_full/sync_5ret_clamped");
+            if std::env::var("ZW_INNERTEXT_STAGE_MS").is_ok() {
+                let lens: Vec<usize> = chain.iter().map(|r| r.mutations.len()).collect();
+                let line = format!("[sync5ret-clamped] prev_v={} total={} lens={:?}", prev_v, _total, lens,);
+                eprintln!("{line}");
+                if let Ok(path) = std::env::var("ZW_INNERTEXT_STAGE_FILE")
+                    && let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path)
+                {
+                    use std::io::Write as _;
+                    let _ = writeln!(f, "{line}");
+                }
+            }
             clamped_prev_v = 0;
         }
         for (idx, rec) in chain.iter().enumerate() {
