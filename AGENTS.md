@@ -50,6 +50,8 @@ ZeroWeb 是 MIT 许可的 Rust 跨平台浏览器项目，交付嵌入式 `ZeroW
 - 无人值守测试、构建和 clippy 必须同时限制进程树内存与墙钟时间；使用既有守卫，禁止裸跑。阈值、编译阶段与 Linux 兜底见 [质量门禁](docs/engineering/quality-gates.md) 及 [OOM 防护](docs/rally/oom-guard.md)。
 - 病态输入、fuzz 复现与最小化无论是否有人观察，都必须走 [fuzz-repro-guard.sh](scripts/fuzz-repro-guard.sh)，先预编译再限制内存与超时。
 - 多仓同名二进制并存时，终止进程前必须先用 `pgrep -af <name>` 核对完整 cmdline，仅 kill cmdline 归属本仓路径（`$PWD`）或本任务端口/profile 的 PID；禁止 `pgrep -x <name> | xargs kill`、`pkill -f <name>` 等按名批量杀，清理脚本同样须加路径白名单过滤。
+- Android 构建→安装→真机验证链：安装前必须断言 APK `LastWriteTime` 晚于构建起点且构建退出码为 0；「install -r Success」不代表安装的是新产物（产物 mtime 核验先于一切真机验证）。
+- adb input 门禁（真机与模拟器一致）：发送任何 input 前，`dumpsys window` 的 mCurrentFocus 必须为被测 app；确认返回空、无法读取或前台非被测 app 时，一律停止脚本输入改由用户手动操作——「查不到」不是「可以输入」。
 
 ## 网站长任务
 
