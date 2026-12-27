@@ -37237,11 +37237,22 @@
         if (_zwScopeKind === 'shared' && options && options.__zwWorkerPort) {
           var _swP = options.__zwWorkerPort;
           if (typeof _swP.start === 'function') { try { _swP.start(); } catch (_eSwps) {} }
-          var _swConnEv = new MessageEvent('connect', { data: '', source: _swP, ports: [_swP] });
-          try { wctx.dispatchEvent(_swConnEv); } catch (_eSwce) {}
-          if (typeof wctx.onconnect === 'function') {
-            try { wctx.onconnect(_swConnEv); } catch (_eSwoc) {}
-          }
+          // 刀swmod：module 形 connect 延后一 task——刀rfworker 模块图变换把主脚本
+          // 装进 async factory（__zwImport 经 Promise.resolve().then 微任务执行），
+          // 同步派发时 worker.js.template 顶层级 `onconnect = ...` 注册尚在 factory
+          // 体内未执行＝事件丢失（onconnect 检查恒 false）。classic 形体同步注册，
+          // 同步派发保持原语义零漂；延后形排在 exec-depth 摘旗 task 之前（FIFO），
+          // onconnect 回调仍在 worker 执行深度覆盖窗内。
+          // https://html.spec.whatwg.org/multipage/workers.html#event-workers-connect
+          var _swConnFire = function () {
+            var _swConnEv = new MessageEvent('connect', { data: '', source: _swP, ports: [_swP] });
+            try { wctx.dispatchEvent(_swConnEv); } catch (_eSwce) {}
+            if (typeof wctx.onconnect === 'function') {
+              try { wctx.onconnect(_swConnEv); } catch (_eSwoc) {}
+            }
+          };
+          if (main._zwModuleType && typeof setTimeout === 'function') { setTimeout(_swConnFire, 0); }
+          else { _swConnFire(); }
         } else if (_zwScopeKind === 'service' && options && options.__zwWorkerPort) {
           var _svP = options.__zwWorkerPort;
           if (typeof _svP.start === 'function') { try { _svP.start(); } catch (_eSvps) {} }
@@ -37530,7 +37541,16 @@
     var _swName = (typeof name === 'string')
       ? name
       : (name && typeof name === 'object' && name.name != null ? String(name.name) : '');
-    var core = new Worker(_zwSwUrlStr, { __zwScope: 'shared', __zwWorkerPort: workerPort, name: _swName }, undefined);
+    // 刀swmod（wptfyi-network 刀116 ⑤worker 语境）：type 透传——worker.py module 形
+    // 发 `import "..."`（classic 发 importScripts），SharedWorker 丢弃 options.type
+    // ＝module 脚本按 classic 求值→SyntaxError→error 事件→invokeFromWorker reject
+    // →checkResult 判 blocked（sharedworker-module{,-data} fetch/xhr/websocket
+    // 23F 根因）。核心 Worker 已支持 type:'module'（刀rfworker _zwModuleType
+    // 模块图变换臂）。dedicated 臂直传 workerOptions 已见该形（本臂独缺）。
+    // https://html.spec.whatwg.org/multipage/workers.html#dom-sharedworker
+    var _swOpts = { __zwScope: 'shared', __zwWorkerPort: workerPort, name: _swName };
+    if (name && typeof name === 'object' && name.type === 'module') _swOpts.type = 'module';
+    var core = new Worker(_zwSwUrlStr, _swOpts, undefined);
     this._zwSharedCore = core;
     var self = this;
     // 核心事件镜像：message → 实例＋port 双投（SharedWorker 页面侧惯例收
