@@ -805,3 +805,5 @@ include!("js_dom_bridge_tests/part270_k564_scroll_behavior_pins.rs");
 include!("js_dom_bridge_tests/part271_k564_base_href_cache.rs");
 // 刀k564（wptfyi-network）：Streams WebIDL 原型面回归钉。
 include!("js_dom_bridge_tests/part272_k564_streams_idl.rs");
+// 刀k564（wptfyi-mathml）：IAH 后 getElementsByClassName 去重与 pending MathML ns/逻辑属性。
+include!("js_dom_bridge_tests/part273_k564_mathml_pending_dedup.rs");

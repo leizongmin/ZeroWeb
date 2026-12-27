@@ -1800,3 +1800,45 @@ fn html_signed_int_prefix_forms() {
         assert_eq!(html_signed_int_prefix(input), expected, "input {input:?}");
     }
 }
+
+#[test]
+fn mathml_presentational_attributes_and_ua_styles() {
+    use zero_css_parser::values::{ColorValue, LengthValue};
+    let doc = parse_html(
+        "<body><div style='color: blue'><math style='writing-mode: vertical-rl'>\
+         <mi id='mi' mathcolor='green' mathbackground='lightblue' mathsize='20px' mathvariant='normal'>x</mi>\
+         <mi id='mi2'>y</mi>\
+         <mrow id='mrow' scriptlevel='2'></mrow>\
+         <mprescripts id='mp'></mprescripts><merror id='me'></merror><a id='ma'></a></math></div></body>",
+    );
+    let mut system = StyleSystem::new();
+    let styles = system.compute_styles(&doc, &[]);
+    let by_id = |id: &str| doc.get_element_by_id(id).expect(id);
+    let math = doc.get_elements_by_tag_name("math")[0];
+    let mi = &styles[&by_id("mi")];
+    assert!(
+        matches!(mi.color, ColorValue::Rgba(0, 128, 0, _)),
+        "mathcolor: {:?}",
+        mi.color
+    );
+    assert_eq!(mi.background_color, ColorValue::Rgba(173, 216, 230, 255));
+    assert_eq!(mi.font_size, LengthValue::Px(20.0));
+    assert_eq!(mi.text_transform, TextTransformValue::None);
+    assert_eq!(mi.math_style, MathStyleValue::Compact);
+    assert_eq!(mi.writing_mode, WritingModeValue::HorizontalTb);
+    let mi2 = &styles[&by_id("mi2")];
+    assert_eq!(mi2.text_transform, TextTransformValue::MathAuto);
+    let mrow = &styles[&by_id("mrow")];
+    assert_eq!(mrow.math_depth, 2);
+    let mp = &styles[&by_id("mp")];
+    assert_eq!(mp.math_depth, 1);
+    let me = &styles[&by_id("me")];
+    assert_eq!(me.background_color, ColorValue::Rgba(255, 255, 224, 255));
+    let ma = &styles[&by_id("ma")];
+    assert!(
+        matches!(ma.color, ColorValue::Rgba(0, 0, 255, _)),
+        "MathML a inherits blue, not link color: {:?}",
+        ma.color
+    );
+    assert_eq!(styles[&math].math_style, MathStyleValue::Compact);
+}

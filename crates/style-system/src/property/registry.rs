@@ -219,6 +219,8 @@ impl PropertyRegistry {
             // @property 兜底）。
             // <https://drafts.csswg.org/css-math-3/#propdef-math-depth>
             "math-depth" => Some(Integer(0)),
+            // CSS Math 4 §math-style：initial normal（MathML UA 规则给 compact）。
+            "math-style" => Some(OptionalString(Some("normal".to_string()))),
 
             // css-view-transitions-1 §view-transition-name-prop：Initial none
             //（Inherited: no——is_inherited 表不收录）。view_transition_name
@@ -788,6 +790,8 @@ impl PropertyRegistry {
                 | "stroke-color"
                 // css-math-3 §math-depth Inherited: yes（wptfyi-css kc5r92 刀注册面）。
                 | "math-depth"
+                // CSS Math 4 §math-style Inherited: yes。
+                | "math-style"
                 // css-fonts-4 §font-palette-prop Inherited: yes（wptfyi-css
                 // kc5r94 刀注册面）。
                 | "font-palette"
@@ -1010,6 +1014,7 @@ impl PropertyRegistry {
             // css-math-3 §math-depth（wptfyi-css kc5r92 刀）：注册即 CSS.supports
             // 门为真（写面求值臂在 apply.rs；random-computed wrapper 键前置门）。
             "math-depth",
+            "math-style",
             // css-view-transitions-1 §view-transition-name-prop（wptfyi-css
             // kc5r93 刀）：注册即 CSS.supports 门为真＋`all` 简写展开清单 +1
             //（all-prop-revert-layer:360 裸 `--foo` 声明进入 all 覆盖面）。

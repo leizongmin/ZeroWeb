@@ -3683,8 +3683,50 @@ impl StyleSystem {
         let is_html_ns = doc
             .get(element)
             .is_some_and(|n| matches!(&n.kind, NodeKind::Element(elem) if &*elem.name.ns == HTML_NS));
+        const MATHML_NS: &str = "http://www.w3.org/1998/Math/MathML";
+        let is_mathml_ns = doc
+            .get(element)
+            .is_some_and(|n| matches!(&n.kind, NodeKind::Element(elem) if &*elem.name.ns == MATHML_NS));
         #[allow(clippy::type_complexity)]
         let mut ua_decl_inputs: Vec<(String, String, bool, (u32, u32, u32), Option<usize>)> = Vec::new();
+        // MathML Core UA 样式面：所有 MathML 元素默认 math-style:compact；writing-mode
+        // 强制 horizontal-tb（UA !important 压作者规则）；mi 默认 math-auto；none/
+        // mprescripts 处于下标深度 1；merror 默认浅黄底。
+        // <https://w3c.github.io/mathml-core/#user-agent-stylesheet>
+        if pseudo.is_none() && is_mathml_ns {
+            ua_decl_inputs.push((
+                "writing-mode".to_string(),
+                "horizontal-tb".to_string(),
+                true,
+                (0, 0, 0),
+                None,
+            ));
+            match tag_name.as_deref() {
+                Some("math") => {
+                    ua_decl_inputs.push(("math-style".to_string(), "compact".to_string(), false, (0, 0, 0), None))
+                }
+                Some("mi") => ua_decl_inputs.push((
+                    "text-transform".to_string(),
+                    "math-auto".to_string(),
+                    false,
+                    (0, 0, 0),
+                    None,
+                )),
+                Some("none") | Some("mprescripts") => {
+                    ua_decl_inputs.push(("math-depth".to_string(), "1".to_string(), false, (0, 0, 0), None));
+                }
+                Some("merror") => {
+                    ua_decl_inputs.push((
+                        "background-color".to_string(),
+                        "rgb(255, 255, 224)".to_string(),
+                        false,
+                        (0, 0, 0),
+                        None,
+                    ));
+                }
+                _ => {}
+            }
+        }
         // k509：UA 默认 `::picker(select) { appearance: none }`（css-ui-6 §picker——
         // picker 关态 UA 面真相；UA origin 排 author 之下，作者 `appearance:
         // auto`/`appearance: base-select` 声明照常覆盖。ComputedStyle 默认 Auto 是
@@ -4434,7 +4476,7 @@ impl StyleSystem {
                 "summary" => {
                     ua_decl_inputs.push(("padding-left".to_string(), "1.2em".to_string(), false, (0, 0, 0), None));
                 }
-                "a" => {
+                "a" if is_html_ns => {
                     // UA 链接色 = LinkText 系统色关键词声明（system-color-consistency
                     // 页 dark 轮驱动——「color: LinkText == 链接 UA 色」两轮自洽）：
                     // 关键词经 parse_color_with_scheme 按元素 used color-scheme 解析
@@ -7574,6 +7616,71 @@ fn collect_presentational_hints(doc: &Document, element: NodeId) -> Vec<(String,
         }
     }
 
+    // MathML Core presentational attributes：mathcolor/mathbackground/mathsize/
+    // mathvariant(normal on mi)/scriptlevel/displaystyle → CSS 声明映射（作者源
+    // (0,0,0)，低于真实选择器与内联 style；旧 MathML3 属性不映射）。
+    // <https://w3c.github.io/mathml-core/#attributes-common-to-html-and-mathml-elements>
+    if elem.namespace() == "http://www.w3.org/1998/Math/MathML" {
+        if let Some(v) = elem_attr(elem, "mathcolor") {
+            let v = v.trim();
+            if !v.is_empty() {
+                hints.push(("color".to_string(), normalize_html_color(v)));
+            }
+        }
+        if let Some(v) = elem_attr(elem, "mathbackground") {
+            let v = v.trim();
+            if !v.is_empty() {
+                hints.push(("background-color".to_string(), normalize_html_color(v)));
+            }
+        }
+        if let Some(v) = elem_attr(elem, "mathsize") {
+            let v = v.trim();
+            if !v.is_empty() {
+                hints.push(("font-size".to_string(), v.to_string()));
+            }
+        }
+        if tag == "mi"
+            && let Some(v) = elem_attr(elem, "mathvariant")
+            && v.trim().eq_ignore_ascii_case("normal")
+        {
+            hints.push(("text-transform".to_string(), "none".to_string()));
+        }
+        let disp = elem_attr(elem, "displaystyle");
+        if let Some(v) = disp.as_deref() {
+            let lv = v.trim().to_ascii_lowercase();
+            if lv == "true" {
+                hints.push(("math-style".to_string(), "normal".to_string()));
+            } else if lv == "false" {
+                hints.push(("math-style".to_string(), "compact".to_string()));
+            }
+        } else if tag == "math"
+            && let Some(d) = elem_attr(elem, "display")
+            && d.trim().eq_ignore_ascii_case("block")
+        {
+            hints.push(("math-style".to_string(), "normal".to_string()));
+        }
+        if let Some(v) = elem_attr(elem, "scriptlevel") {
+            let sv = v.trim();
+            let digits_ok = |rest: &str| !rest.is_empty() && rest.bytes().all(|b| b.is_ascii_digit());
+            let valid = if let Some(rest) = sv.strip_prefix('+') {
+                digits_ok(rest)
+            } else if let Some(rest) = sv.strip_prefix('-') {
+                digits_ok(rest)
+            } else {
+                digits_ok(sv)
+            };
+            if valid {
+                let num = if let Some(rest) = sv.strip_prefix('+') {
+                    rest
+                } else {
+                    sv
+                };
+                if let Ok(n) = num.parse::<i32>() {
+                    hints.push(("math-depth".to_string(), n.to_string()));
+                }
+            }
+        }
+    }
     if let Some(text) = elem_attr(elem, "text") {
         hints.push(("color".to_string(), normalize_html_color(&text)));
     }

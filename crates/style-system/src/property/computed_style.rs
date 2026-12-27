@@ -363,6 +363,8 @@ pub struct ComputedStyle {
     /// 同槽）。
     /// <https://drafts.csswg.org/css-math-3/#propdef-math-depth>
     pub math_depth: i32,
+    /// math-style 属性（CSS Math 4：normal | compact，Inherited: yes）。
+    pub math_style: MathStyleValue,
     /// view-transition-name 属性（css-view-transitions-1 §view-transition-name-prop：
     /// `none | <custom-ident>`，Inherited: no，Initial: none）。computed 存求值
     /// 后的 ident 串（ident() 拼接产物，数字开头按 CSSOM 序列化转义；IACVT 时
@@ -1280,6 +1282,7 @@ impl std::hash::Hash for ComputedStyle {
         self.column_gap.hash(state);
         self.order.hash(state);
         self.math_depth.hash(state);
+        self.math_style.hash(state);
         self.view_transition_name.hash(state);
         self.font_palette.hash(state);
         self.animation_timeline.hash(state);

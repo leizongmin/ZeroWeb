@@ -24796,10 +24796,23 @@
           // len 1→0）。判据仍要求无 handle/sel + parentSel + 非 noWire：handle 空间
           // 内容不进视图回放，全局并入是其唯一查询可见面。scoped 集合不适用：其枚举
           // 源是 shim 融合视图（无视图回放），补偿代理是内容唯一可见面。
-          if (_r333Cand === _zwPendingAdded && _pnd && !_pndH && !_pndS
-              && _pnd._zwSelPendingParent && _pnd._zwSelPendingParent.parentSel
-              && _pnd._zwSelPendingParent.inViewReplay
-              && !_pnd._zwSelPendingParent.noWire) continue;
+          var _k564PndInView = false;
+          try {
+            if (_r333Cand === _zwPendingAdded && _pnd && !_pndH && !_pndS) {
+              if (_pnd._zwSelPendingParent && _pnd._zwSelPendingParent.parentSel
+                  && _pnd._zwSelPendingParent.inViewReplay
+                  && !_pnd._zwSelPendingParent.noWire) {
+                _k564PndInView = true;
+              }
+              // IAH 解析子树逐元素盖 __zwViewSel（顶层 + 后代）；后代无
+              // _zwSelPendingParent 槽，但宿主查询视图已含其重放产物，集合并入
+              // 再补一次即双计（getElementsByClassName 返回重复元素）。
+              else if (_pnd.__zwViewSel) {
+                _k564PndInView = true;
+              }
+            }
+          } catch (_eK564Pnd) {}
+          if (_k564PndInView) continue;
           // R54：构建期并入同款主文档过滤（走 `_zwNodeParent` 挂载记账链——append 当时写入，
           // 不断链；detached/foreign 容器根无链 → false；noShadow=true 不穿透 shadow 边界）。
           // scoped 桶条目已在桶内（父匹配），跳过 in-doc 门以保 detached 作用域容器（R120 WPT 形态）可并入。

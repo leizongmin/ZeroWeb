@@ -875,6 +875,74 @@ pub(crate) fn gcs_face_transform_override(prop: &str, consult: Option<String>) -
 /// random-computed P14 `test_random_equals(computedValue, undefined)` 钉面）。
 pub(crate) const ZW_CUSTOM_ABSENT: &str = "\u{0}zw-absent";
 
+/// CSS Logical Properties 长手 → 当前 writing-mode/direction 下的物理长手名。
+/// 供 gCS 读面把逻辑属性解析到物理槽（CSSOM resolved value）。
+fn logical_physical_property_name(style: &ComputedStyle, prop: &str) -> Option<String> {
+    let rtl = matches!(style.direction, DirectionValue::Rtl);
+    let (bs, be, is, ie) = match style.writing_mode {
+        WritingModeValue::HorizontalTb => (
+            "top",
+            "bottom",
+            if rtl { "right" } else { "left" },
+            if rtl { "left" } else { "right" },
+        ),
+        WritingModeValue::VerticalRl => (
+            "right",
+            "left",
+            if rtl { "bottom" } else { "top" },
+            if rtl { "top" } else { "bottom" },
+        ),
+        WritingModeValue::VerticalLr => (
+            "left",
+            "right",
+            if rtl { "bottom" } else { "top" },
+            if rtl { "top" } else { "bottom" },
+        ),
+    };
+    let (family, axis, end) = match prop {
+        "margin-block-start" => ("margin", 0, false),
+        "margin-block-end" => ("margin", 0, true),
+        "margin-inline-start" => ("margin", 1, false),
+        "margin-inline-end" => ("margin", 1, true),
+        "padding-block-start" => ("padding", 0, false),
+        "padding-block-end" => ("padding", 0, true),
+        "padding-inline-start" => ("padding", 1, false),
+        "padding-inline-end" => ("padding", 1, true),
+        "inset-block-start" => ("inset", 0, false),
+        "inset-block-end" => ("inset", 0, true),
+        "inset-inline-start" => ("inset", 1, false),
+        "inset-inline-end" => ("inset", 1, true),
+        "border-block-start-width" => ("border-width", 0, false),
+        "border-block-end-width" => ("border-width", 0, true),
+        "border-inline-start-width" => ("border-width", 1, false),
+        "border-inline-end-width" => ("border-width", 1, true),
+        "border-block-start-style" => ("border-style", 0, false),
+        "border-block-end-style" => ("border-style", 0, true),
+        "border-inline-start-style" => ("border-style", 1, false),
+        "border-inline-end-style" => ("border-style", 1, true),
+        "border-block-start-color" => ("border-color", 0, false),
+        "border-block-end-color" => ("border-color", 0, true),
+        "border-inline-start-color" => ("border-color", 1, false),
+        "border-inline-end-color" => ("border-color", 1, true),
+        _ => return None,
+    };
+    let side = match (axis, end) {
+        (0, false) => bs,
+        (0, true) => be,
+        (_, false) => is,
+        (_, true) => ie,
+    };
+    Some(match family {
+        "margin" | "padding" => format!("{family}-{side}"),
+        "inset" => side.to_string(),
+        "border-width" | "border-style" | "border-color" => {
+            let kind = &family["border-".len()..];
+            format!("border-{side}-{kind}")
+        }
+        _ => return None,
+    })
+}
+
 /// [`serialize_computed_property`] 主实现（sibling 变体委托兜底）。
 fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: Option<(u64, u64)>) -> String {
     // css-variables-1：自定义属性名 case-sensitive（禁 lowercase 归一），且不经
@@ -951,7 +1019,7 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
             },
         );
     }
-    let p = raw_name.to_ascii_lowercase();
+    let mut p = raw_name.to_ascii_lowercase();
     // CSS Values 5 §9.3：random() % 叶不可解析的计算值保留形（`random(fixed
     // <R>, ...)`）直读——typed 字段未承载（compute 期 apply oracle 拒 raw 形），
     // 本表是唯一观察面。每元素独立（seed 含元素标识）。
@@ -992,6 +1060,12 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         return init.to_string();
     }
     // 元素自身计算 color，作 currentColor 解析上下文（color 属性本身则 currentColor→自解析）。
+    // CSS Logical Properties：gCS 以物理属性读面回显逻辑长手（CSSOM resolved value
+    // ——padding-block-start 等与对应物理侧同值；未映射则逻辑属性读回空串）。
+    // <https://drafts.csswg.org/css-logical-1/#logical-dimensional-properties>
+    if let Some(alias) = logical_physical_property_name(style, &p) {
+        p = alias;
+    }
     let element_color = &style.color;
     // 元素 font-size（resolve 阶段已为 Px）供长度族兜底解析残余相对单位（em/rem/vw 等）。
     let font_size_px = match &style.font_size {
@@ -1556,6 +1630,10 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         // test_random_shared_by_property 走 `[property]` 与 getPropertyValue 两路，
         // 同表驱动）。<https://drafts.csswg.org/css-math-3/#propdef-math-depth>
         "math-depth" => style.math_depth.to_string(),
+        "math-style" => match style.math_style {
+            zero_style_system::MathStyleValue::Normal => "normal".to_string(),
+            zero_style_system::MathStyleValue::Compact => "compact".to_string(),
+        },
         // css-view-transitions-1 §view-transition-name-prop：computed ident 串
         //（ident() 拼接产物已按 CSSOM serialize 转义存槽；'none' 字面态直返）。
         // <https://drafts.csswg.org/css-view-transitions/#view-transition-name-prop>

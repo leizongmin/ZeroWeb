@@ -2379,6 +2379,18 @@ pub fn apply_property_value_with_quirks(
                 return true;
             }
         }
+        // CSS Math 4 / MathML Core §math-style：normal | compact。
+        "math-style" => {
+            let lv = value.trim().to_ascii_lowercase();
+            if lv == "normal" {
+                style.math_style = MathStyleValue::Normal;
+                return true;
+            }
+            if lv == "compact" {
+                style.math_style = MathStyleValue::Compact;
+                return true;
+            }
+        }
         // css-view-transitions-1 §view-transition-name-prop：`none | <custom-ident>`，
         // Inherited: no。ident() 求值（CSS Values 5 §ident：<ident-arg>+ 拼接，
         // 详见 property::ident 模块）——random() 替换产物（§9.4 路 B 级联全替换形

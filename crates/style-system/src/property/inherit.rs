@@ -44,6 +44,10 @@ pub fn inherit_property(parent: &ComputedStyle, child: &mut ComputedStyle, prope
             child.math_depth = parent.math_depth;
             true
         }
+        "math-style" => {
+            child.math_style = parent.math_style;
+            true
+        }
         // css-fonts-4 §font-palette-prop Inherited: yes（wptfyi-css kc5r94 刀）。
         // <https://drafts.csswg.org/css-fonts-4/#font-palette-prop>
         "font-palette" => {
@@ -1809,6 +1813,10 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
         // 求值＝0）。<https://drafts.csswg.org/css-math-3/#propdef-math-depth>
         "math-depth" => {
             style.math_depth = default_style.math_depth;
+            true
+        }
+        "math-style" => {
+            style.math_style = default_style.math_style;
             true
         }
         // css-view-transitions-1 §view-transition-name-prop：initial/unset 复位

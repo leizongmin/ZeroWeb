@@ -3577,37 +3577,50 @@ return format!("{x},{y},{w},{h}");
         );
     }
     let html = Arc::clone(dom_html);
+    let m = Arc::clone(mutations);
     sandbox.register_callback(
         "__zw_get_ns",
         Box::new(move |args| {
             let sel = args.first().map(String::from).unwrap_or_default();
+            let count = m.lock().unwrap_or_else(|e| e.into_inner()).len();
+            let drain_gen = MUT_DRAIN_GEN.load(Ordering::Relaxed);
             let view_gen = DOM_VIEW_GEN.load(Ordering::Relaxed);
             if let Some(ns) = NS_MEMO.with(|slot| {
                 slot.borrow()
                     .as_ref()
-                    .filter(|(k, _)| Arc::ptr_eq(&k.0, &html) && k.1 == view_gen)
+                    .filter(|(k, _)| {
+                        Arc::ptr_eq(&k.0, &html)
+                            && Arc::ptr_eq(&k.1, &m)
+                            && k.2 == count
+                            && k.3 == drain_gen
+                            && k.4 == view_gen
+                    })
                     .and_then(|(_, map)| map.get(&sel).cloned())
             }) {
                 return ns;
             }
-            // R185 修正：**纯快照查询**——不走 with_query_view_doc（live 视图构建有
-            // 状态副作用：namespaceURI getter 会在 live-collection 过滤（getElementsByTagName
-            // 的 matches）中被调用，pending-apply 会消费 mutation 队列破坏查询状态，
-            // Attr-prefix g 元素丢失实证）。ns 对静态解析元素恒定，快照足够。
-            // 快照经 MutexGuard 直接借用进 with_query_doc（回调闭包与 doc 查询路径
-            // 均不再锁 dom_html，无重入死锁面），免 436KB clone。
-            let ns = {
-                let snap_guard = html.lock().unwrap_or_else(|e| e.into_inner());
-                with_query_doc(&snap_guard, |doc| query_ns_from_html_doc(doc, &sel))
-            };
+            // 视图文档权威（与 __zw_get_tag 同源）：pending IAH/innerHTML 插入的 SVG/
+            // MathML 元素在静态快照不可见，视图重放后按真实 ns 返回。历史「live 视图
+            // 构建消费 mutation 队列」副作用已由 with_query_view_doc 缓存/重放语义
+            // 消解；TAG/QUERY 共用同一条查询路径。
+            let ns = with_query_view_doc(&html, &m, |doc, _| query_ns_from_html_doc(doc, &sel));
             NS_MEMO.with(|slot| {
                 let mut guard = slot.borrow_mut();
-                if guard
+                let stale = guard
                     .as_ref()
-                    .map(|(k, _)| !(Arc::ptr_eq(&k.0, &html) && k.1 == view_gen))
-                    .unwrap_or(true)
-                {
-                    **guard = Some(((Arc::clone(&html), view_gen), HashMap::new()));
+                    .map(|(k, _)| {
+                        !(Arc::ptr_eq(&k.0, &html)
+                            && Arc::ptr_eq(&k.1, &m)
+                            && k.2 == count
+                            && k.3 == drain_gen
+                            && k.4 == view_gen)
+                    })
+                    .unwrap_or(true);
+                if stale {
+                    **guard = Some((
+                        (Arc::clone(&html), Arc::clone(&m), count, drain_gen, view_gen),
+                        HashMap::new(),
+                    ));
                 }
                 guard.as_mut().expect("entry ensured").1.insert(sel, ns.clone());
             });
@@ -9298,13 +9311,13 @@ thread_local! {
     > = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 
-// __zw_get_ns 的 sel→ns 备忘（R-baidu3）：键 = dom_html epoch Arc——R185 语义下 ns
-// 是**纯快照**函数（不走视图重放），epoch 内快照不可变（见 QueryViewEntry 不变式）
-// ⇒ epoch 键即可。风暴路径：proxy getPrototypeOf（HTMLElement/SVGElement 原型选择）
-// 每元素属性读触发 ns 查询（baidu 单事件 8 万次/事件，旧实现每次 436KB 快照 clone +
-// 全文缓存键比较 → 内存churn 风暴主力之一）。键存 Arc 克隆（ABA 免疫）。
+// __zw_get_ns 的 sel→ns 备忘（R-baidu3）：键 = 视图输入（dom_html Arc、mutations Arc、
+// count、drain_gen、view_gen）——与 TAG_MEMO 同族。pending 视图重放的新增元素（IAH
+// 插入的 SVG/MathML）namespace 由视图文档权威提供；只按 epoch 键会命中「快照谱系」
+// 或跨 pending 复用错误 HTML ns。风暴路径：proxy getPrototypeOf 每元素属性读触发 ns
+// 查询，仍由该备忘 O(1) 服务。键存 Arc 克隆（ABA 免疫）。
 thread_local! {
-    static NS_MEMO: std::cell::RefCell<TlsMemo<((Arc<std::sync::Mutex<String>>, usize), std::collections::HashMap<String, String>)>> =
+    static NS_MEMO: std::cell::RefCell<TlsMemo<((Arc<std::sync::Mutex<String>>, Arc<std::sync::Mutex<Vec<DomMutation>>>, usize, usize, usize), std::collections::HashMap<String, String>)>> =
         const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(None)) };
 }
 

@@ -1318,6 +1318,15 @@ pub enum ImageRenderingValue {
     CrispEdges,
 }
 
+/// CSS math-style 属性值（MathML Core / CSS Math 4）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MathStyleValue {
+    /// normal。
+    Normal,
+    /// compact（初始）。
+    Compact,
+}
+
 /// CSS scroll-behavior 属性值（CSSOM View §scroll-behavior）。
 /// <https://drafts.csswg.org/cssom-view-1/#scroll-behavior>
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
