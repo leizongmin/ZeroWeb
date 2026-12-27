@@ -677,3 +677,24 @@ state-none ×3/窗（~264ms 全量 bootstrap）的根治在**视图槽链式率�
 注：单窗观测，计数随 bilibili 流波动（历史窗 drain_sync_fail 4-5）——
 多窗统计验证留后续。端到端 loadMs 噪声地板 σ≈700ms 不可作验证面
 （已入档），本轮以 stage 计时/计数为准。
+
+## epoch 缺口第三层收束：cached_state-none 残余已最小化（2026-12-28 VI）
+
+9z-B5 窗精确复核（sync-9zB5.txt/incr-9zB5.txt）：cached_state-none 残余 =
+**1 次/窗**（非此前记录的 2）——形态 = instance 切换后首个 structural 批
+（PERSISTED_ENGINE 新引擎 cached_state=None → mutation-failed → full
+bootstrap 84ms）——**等价于该实例的必然 bootstrap**（compute_incremental
+full 分支 = compute() 同成本）。
+
+第三层「2→0」评估结论：**残余已最小化，不可达零**——
+- 每个新 doc 实例（视图槽换代/导航）必然一次 bootstrap（全新布局，
+  语义必需）；
+- bootstrap 与 mutation-failed 在 [incr-layout] 呈两次记录但实为同一次
+  全量（bootstrap 计 structural=false、mutation-failed 计 structural=true
+  ——两窗各一实例的首算）；
+- 进一步消除 = 单实例化（视图槽链式率 100%）或 bootstrap 成本压降
+  （全量布局本身加速 = CSS/布局引擎域）。
+
+epoch 缺口三层修复终态：9z-A（applied 差分）→ 9z-A5（5_ret 放宽）→
+9z-B3（chain_covered 起点）→ 9z-B5（uptodate 零重放）——drain_sync_fail
+**5→2**、cached_state-none **3→1**（应然 bootstrap）。域内收口。
