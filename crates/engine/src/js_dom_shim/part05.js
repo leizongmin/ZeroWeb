@@ -28077,6 +28077,25 @@
             try { _piRef = _makeProxy(sel, null).firstChild; } catch (_ePiFc) { _piRef = null; }
           }
           _zwMoveParsedPiView(item, _piP, _piRef);
+        } else if (item && typeof item === 'object' && item.nodeType === 1
+            && !item.__zwHandle && !item.__zwSelector) {
+          // 刀㊻（2026-12-27）：**无标记元素项禁入文本兜底**——此前 `String(item)`＝
+          // '[object Element]' 经 __zw_insert_adjacent_text 异步入树（example.com /s.js
+          // `body.prepend(qsa 项)` 页面顶部字面泄漏设备实证）。形态：insertAdjacentHTML
+          // 同 turn 产物（R304 pending-overlay wrapper，无 handle/无 __zwSelector，QSA
+          // R309 融合重建原样返回——id=UU 设备探针定谳）与原生侧桥接 wrapper。两类
+          // 处置：① `_zwSelPendingParent` 项＝R4200 同款槽改写（同 turn 移动语义：
+          // overlay 链按 nextSibling 锚重排，host apply 前改槽＝按终位一次性落树，
+          // ceil(宿主尚未 apply) 时序下天然正确）；② 无任何宿主地址的元素对象＝保守
+          // 跳过（移动丢失好过树污染——文本兜底仅对 null/undefined/原始值才是 WebIDL
+          // DOMString 语义，元素对象走 ToString 是身份解析缺口不是规范行为）。
+          var _r304Next = (position === 'afterbegin') ? (_r5277abPrev || _r5277abFirst)
+            : ((_r4600nxtFor && _r4600nxtFor[k]) || null);
+          if (item._zwSelPendingParent) {
+            item._zwSelPendingParent = { parentSel: _k240SlotParent, nextSibling: _r304Next };
+            if (position === 'afterbegin') _r5277abPrev = item;
+            ceInserted.push(item);
+          }
         } else {
           // R117：null/undefined → WebIDL DOMString（'null'/'undefined' 文本节点）。
           __zw_insert_adjacent_text(sel, position, String(item));
@@ -28188,7 +28207,11 @@
           } catch (_e119p) {}
           added.push(item);
         }
-      } else {
+      } else if (!(item && typeof item === 'object' && item.nodeType === 1)) {
+        // 刀㊻（2026-12-27）：元素对象禁入文本铸造——handle 容器prepend 对无
+        // __zwHandle 的元素 wrapper（sel/原生桥/R304 形）无宿主地址，铸 Text
+        // ＝'[object Element]' 字面入树（example.com /s.js 同族泄漏）。null/
+        // undefined/原始值维持 R117 DOMString 语义（'null' 文本）。
         var tn = (typeof __zw_create_text === 'function') ? __zw_create_text(String(item)) : '';
         if (tn) {
           _textHandles[tn] = true;

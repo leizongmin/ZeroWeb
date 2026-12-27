@@ -5565,6 +5565,83 @@ mod tests {
         worker.shutdown();
     }
 
+    // example.com /s.js 同构复刻（2026-12-27）：insertAdjacentHTML 动态插入多语言段 →
+    // querySelectorAll + spread 取段 → body.prepend(p) **移动**选中段。修前 prepend 走
+    // `_insertAdjacentVariadic` 文本兜底 `String(item)`＝'[object Element]' 文本入树
+    //（截图实锤：页面顶部出现字面 "[object Element]"，段落未被移动）。R4200 只接住
+    // `__zwSelector` 项；本钉钉动态插入（insertAdjacentHTML 产物）经 QSA 取回后的
+    // prepend 面无泄漏且节点真实移动。
+    #[test]
+    fn renderer_js_worker_prepend_qsa_element_moves_not_stringifies_r4200b() {
+        let mut worker = RendererJsWorker::spawn(69);
+        worker.set_dom_snapshot(
+            "<html><body><p id='en'>EN</p></body></html>",
+            "https://example.com/",
+        );
+        let out = worker
+            .execute_script_direct(
+                "var B = document.body;\
+                 B.children[0].insertAdjacentHTML('afterend', '<p lang=zh>ZH-TXT</p><p lang=fr>FR-TXT</p>');\
+                 var P = [...B.querySelectorAll('p')];\
+                 var p = null;\
+                 for (var i = 0; i < P.length; i++) { if (P[i].lang === 'zh') { p = P[i]; break; } }\
+                 B.prepend(p);\
+                 var t = String(B.textContent);\
+                 (t.indexOf('object Element') >= 0 ? 'LEAK' : (t.indexOf('ZH-TXT') >= 0 ? 'OK' : 'MISS'))",
+            )
+            .unwrap();
+        assert_eq!(
+            out, "OK",
+            "prepend 应移动节点而非字符串化（textContent 含 ZH-TXT、无 [object Element]）"
+        );
+        worker.shutdown();
+    }
+
+    // 刀㊻（2026-12-27）无标记元素项禁入文本兜底——example.com /s.js body.prepend 页面
+    // 顶部 '[object Element]' 字面泄漏（设备探针 id=UU：QSA R309 融合重建返回的 R304
+    // pending-overlay wrapper 无 handle/__zwSelector，全分支脱落进 `String(item)` 文本
+    // 兜底异步入树）的回归钉：元素形态对象（nodeType 1 无标记）prepend 后 body 文本
+    // 不得出现字面泄漏；null 维持 R117 'null' DOMString 语义。
+    #[test]
+    fn renderer_js_worker_prepend_markerless_element_never_stringifies_r4200c() {
+        let mut worker = RendererJsWorker::spawn(70);
+        worker.set_dom_snapshot(
+            "<html><body><p id='base'>BASE</p></body></html>",
+            "https://example.com/",
+        );
+        // sel 宿主：元素形态对象 prepend → 不得铸 '[object Element]' 文本。
+        assert_eq!(
+            worker
+                .execute_script_direct(
+                    "document.body.prepend({ nodeType: 1 });\
+                     var t = String(document.body.textContent);\
+                     (t.indexOf('object Element') >= 0 ? 'LEAK' : 'OK')",
+                )
+                .unwrap(),
+            "OK",
+            "无标记元素项 prepend 禁入文本兜底（sel 宿主）"
+        );
+        // handle 容器：同形态对象 → 不得铸文本；null 仍走 'null' 文本（R117 不回退）。
+        assert_eq!(
+            worker
+                .execute_script_direct(
+                    "var c = document.createElement('div');\
+                     c.prepend({ nodeType: 1 });\
+                     document.body.appendChild(c);\
+                     var t1 = String(document.body.textContent).indexOf('object Element') < 0 ? 'OK1' : 'LEAK1';\
+                     var c2 = document.createElement('div');\
+                     c2.prepend(null);\
+                     document.body.appendChild(c2);\
+                     var t2 = String(document.body.textContent).indexOf('null') >= 0 ? 'OK2' : 'MISS2';\
+                     t1 + t2",
+                )
+                .unwrap(),
+            "OK1OK2",
+            "handle 容器元素对象跳过铸文本；null 维持 'null' 文本"
+        );
+        worker.shutdown();
+    }
+
     // slice32（RP-3）renderer 面 live 钉：重装（登记·回收链路等价形态：删全局 +
     // __zwInstallNamedAccess）产出的 live 集合同代内接棒维护——appendChild 即时 +1。
     // 原 PD（ledger 在快照落地时点安装的集合对同代脚本 childList 变异聋化——probe 实证
