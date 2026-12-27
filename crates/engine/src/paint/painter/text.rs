@@ -819,7 +819,16 @@ impl super::Painter {
                     shape_adjustment,
                 )
             })
-            .flatten();
+            .flatten()
+            .filter(|glyphs| {
+                // 主字体缺字（如 input 默认 sans-serif 下的中文）时 rustybuzz 返回
+                // .notdef（glyph_id=0）。若把 font_glyph_index=Some(0) 交给光栅层，
+                // 会跳过系统回退链直接画豆腐块；整行退回逐字符 Legacy 路径，由光栅
+                // 层按 code_point + fallback 链（macOS PingFang 等）解析真实字形。
+                glyphs
+                    .iter()
+                    .all(|glyph| glyph.glyph_id > 0 && u16::try_from(glyph.glyph_id).is_ok())
+            });
             // 居中按钮标签：先测总宽再定起始 x。
             let total_w: f32 = shaped
                 .as_ref()
