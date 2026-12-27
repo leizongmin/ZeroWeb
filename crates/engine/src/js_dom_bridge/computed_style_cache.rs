@@ -2299,7 +2299,7 @@ fn ensure_handle_view_slot_from(
                     _prev_g,
                     prev_v,
                     _prev_vg,
-                    prev_ap,
+                    _prev_ap, // 刀 9z-A：游标约束解除后不再参与 can_sync（链锚定接管槽态恢复）
                     prev_css,
                     prev_adopted,
                     prev_entries,
@@ -2310,9 +2310,13 @@ fn ensure_handle_view_slot_from(
                     prev_sheets,
                     prev_scopes,
                 ) = prev_slot;
-                let can_sync = prev_ap == 0
-                    && applied == 0
-                    && Arc::ptr_eq(&prev_css, &css)
+                // 刀 9z-A：can_sync 解除游标约束（prev_ap==0 && applied==0）——
+                // 该约束源于 sync_handle_view_drain 旧「从 0 全史重放」语义（游标
+                // 不可比）；9z-A 起 pending 重放差分到 [applied..end)，链锚定恢复
+                // doc 到 html 态与游标解耦（8_q 双重应用根因消除），append-only
+                // 全史形态（bilibili 生产，applied 单调涨）可走增量级联。CSS 源
+                // 指针同源 + scopes 空 + 记录链锚定仍为安全门（1_q/3_ret 兜底）。
+                let can_sync = Arc::ptr_eq(&prev_css, &css)
                     && Arc::ptr_eq(&prev_adopted, &adopted)
                     && Arc::ptr_eq(&prev_entries, &entries)
                     && Arc::ptr_eq(&prev_se, &shadow_entries)
@@ -2368,9 +2372,7 @@ fn ensure_handle_view_slot_from(
                             );
                             if tv == "1" {
                                 eprintln!("{line}");
-                            } else if let Ok(mut f) =
-                                std::fs::OpenOptions::new().create(true).append(true).open(&tv)
-                            {
+                            } else if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&tv) {
                                 use std::io::Write as _;
                                 let _ = writeln!(f, "{line}");
                             }
@@ -2432,6 +2434,7 @@ fn ensure_handle_view_slot_from(
                             &psh,
                             html,
                             style_version,
+                            applied,
                             &mut pending_from,
                         ) {
                             synced = Some((changed, removed));
@@ -4298,6 +4301,7 @@ fn sync_handle_view_drain(
     sheets: &[Stylesheet],
     html: &str,
     style_version: usize,
+    applied: usize,
     pending_from: &mut impl FnMut(usize) -> Vec<DomMutation>,
 ) -> Option<(Vec<NodeId>, Vec<NodeId>)> {
     let (chain, chain_uptodate): (Vec<Arc<GcsDrainRecord>>, bool) = {
@@ -4520,7 +4524,15 @@ fn sync_handle_view_drain(
         crate::rect_bridge::rect_timing::count("ens_full/sync_none_7_ret");
         return None;
     }
-    let Some(_) = _hv_apply_drain_slice(doc, nodes, sheets, &m[..end], &mut changed, &mut removed, old_html) else {
+    // 刀 9z-A（2026-12-27 晚）：pending 重放区间游标差分——[applied..end) 而非
+    // [0..end)。链推进已把 doc 恢复到当前 html 态（drain 批 = [0..applied) 的
+    // 效果已物化于宿主 DOM 并由链记录承载），从 0 重放全史必然撞已应用效果
+    //（[sync8q] end==m_len=1940 实证：_hv_apply_drain_slice 对重复批防御性
+    // 失败 → append-only 形态恒 8_q → drain_sync_fail → 全量级联兜底）。
+    // clear+regrow 形态 applied==0 语义不变（start=0）。
+    let start = applied.min(end);
+    let Some(_) = _hv_apply_drain_slice(doc, nodes, sheets, &m[start..end], &mut changed, &mut removed, old_html)
+    else {
         crate::rect_bridge::rect_timing::count("ens_full/sync_none_8_q");
         // 刀 9g 取证：8_q = 当前代 pending 重放失败——变体名分布 + 长度。
         if std::env::var("ZW_INNERTEXT_STAGE_MS").is_ok() {
@@ -4553,7 +4565,10 @@ fn sync_handle_view_drain(
         || chain
             .iter()
             .any(|r| r.mutations.iter().any(|mm| !mm.is_tree_value_write()))
-        || m[..end].iter().any(|mm| !mm.is_tree_value_write());
+        // 刀 9z-A：与重放切片同步差分到 [start..end)——[0..start) 已物化进宿主
+        // DOM 且由链记录承载，重复参与 structural 判定会使 append-only 形态
+        // 过度触发 full 语义发布（链侧 chain.mutations 已扫，勿重扫已物化段）。
+        || m[start..end].iter().any(|mm| !mm.is_tree_value_write());
     if structural {
         zero_style_system::publish_cascade_changed_full();
     } else {
@@ -8729,7 +8744,7 @@ mod drain_record_retention_tests {
             // 语义不可比（真实场景为跨代游标）——新锚定不消费 prev_v。
             let mut doc = parse_html(html1);
             let mut nodes = HashMap::new();
-            let ok = sync_handle_view_drain(html1, 999, &mut doc, &mut nodes, &[], html1, 0, &mut |_| Vec::new());
+            let ok = sync_handle_view_drain(html1, 999, &mut doc, &mut nodes, &[], html1, 0, 0, &mut |_| Vec::new());
             if ok.is_some() {
                 verified = true;
                 break;
@@ -8778,7 +8793,7 @@ mod drain_record_retention_tests {
             //（> chain[0].len=2，< 累积 5）——旧实现 5_ret 拒绝；新实现钳制全链重放。
             let mut doc = parse_html(html0);
             let mut nodes = HashMap::new();
-            let ok = sync_handle_view_drain(html0, 4, &mut doc, &mut nodes, &[], html2, 0, &mut |_| Vec::new());
+            let ok = sync_handle_view_drain(html0, 4, &mut doc, &mut nodes, &[], html2, 0, 0, &mut |_| Vec::new());
             if ok.is_some() {
                 verified = true;
                 break;
@@ -8809,7 +8824,7 @@ mod drain_record_retention_tests {
             // prev_v 越界（跨 drain 代竞态）→ 拒绝同步，但记录不得被提前清掉。
             let mut doc = parse_html(html0);
             let mut nodes = HashMap::new();
-            let failed = sync_handle_view_drain(html0, 2, &mut doc, &mut nodes, &[], html1, 0, &mut |_| Vec::new());
+            let failed = sync_handle_view_drain(html0, 2, &mut doc, &mut nodes, &[], html1, 0, 0, &mut |_| Vec::new());
             if failed.is_some() || !has_ptr(&HANDLE_DRAIN_RECORDS.lock().unwrap(), &rec) {
                 continue;
             }
@@ -8822,14 +8837,18 @@ mod drain_record_retention_tests {
             let mut newer = Some(Arc::clone(&rec2));
             let mut doc2 = parse_html(html0);
             let mut nodes2 = HashMap::new();
-            let ok = sync_handle_view_drain(html0, 0, &mut doc2, &mut nodes2, &[], html1, 0, &mut |_| {
+            let ok = sync_handle_view_drain(html0, 0, &mut doc2, &mut nodes2, &[], html1, 0, 0, &mut |_| {
                 if let Some(r) = newer.take() {
                     HANDLE_DRAIN_RECORDS.lock().unwrap().push_back(r);
                 }
                 Vec::new()
             });
             let guard = HANDLE_DRAIN_RECORDS.lock().unwrap();
-            if ok.is_none() || has_ptr(&guard, &rec) || !has_ptr(&guard, &rec2) {
+            // 刀 9z 断言更新：9c 起成功臂**不再消费**链内记录（消费会偷走
+            // rect/gCS 后到通道的续链起点，sync_none_2_ret/7_ret 实测）——
+            // rec 与 rec2 均应保留。旧断言期望消费系 9c 前语义，并行下靠
+            // 其他测试清队列 masking 通过，单线程暴露。
+            if ok.is_none() || !has_ptr(&guard, &rec) || !has_ptr(&guard, &rec2) {
                 continue;
             }
             verified = true;

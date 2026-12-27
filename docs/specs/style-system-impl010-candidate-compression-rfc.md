@@ -443,3 +443,56 @@ matching 固定成本下探。预估收益 200-350ms/窗（-4~7%）。
 
 探针资产：[9z-byte] 两侧摘要（ZW_SUBTREE_HASH_TRACE=路径时文件追加——js
 worker stderr 不达宿主 harness，真页诊断必须走 env 指定文件）常驻。
+
+## 刀 9z-A 落地 + 路线 C 内部分解定谳：match_ms 占级联 95%+（2026-12-27 深夜）
+
+刀 9z-A（drain-sync pending 重放差分 [applied..end)）已落地：全量 lib 135→133
+（顺带修复 drain_record_retention 2 项并行敏感挂账），真页 drain_sync_fail 4→3、
+ens_cascade_full 5→4（352→277ms）。A/B 3+3 窗方向一致（A 中位 5726 vs B 6041）
+但窗噪声 ~1s > 效应，≥10+10 窗统计验证留后续。
+
+路线 C 内部分解定谳（[innertext-stage] 真页）：级联成本 95%+ 在 match_ms
+（81/107/148/212/309/232/203ms），memo 2-16ms、collect 0。[style-dfs] 证据：
+elems=668 walk 37.7ms（56µs/元素，正常水位应 1-5µs）、cand_per_elem=6、
+b_univ_always=704/4039 候选——universal/属性无差别规则污染 Bloom 预筛，
+每元素候选膨胀。下探点 = 规则预筛分层（universal 单独通道 / hint 表细化），
+属 zero_style_system CSS 引擎深水区（协作 CSSOM 域主战场）。
+
+挂账更新：drain_record_retention 家族 -2（9z-A 顺带修复）；余 1 项
+handle_drain_failure 单线程预存红（stash 对照实证）+ 3 项 getComputedStyle
+协作域真红（5468664a7）待归账。
+
+## 协作域归账实证：3 项 getComputedStyle 真红确证归属 5468664a7（2026-12-27 深夜）
+
+checkout 5468664a7^（5855fb865）隔离对照：editing_make_proxy_reverse_adopt_
+identity_preserves_parent_equality + test_insertparagraph_c6_script_mid_div/p
+三项 3/3 全绿；回到 main（1d3442b3b）双臂同红（增量/全量、单线程均红）。
+引入机制：5468664a7 shim part01.js gCS 第二参严格解析 + _zwGcsInRenderedTree
+空声明门——editing/insertParagraph 族经 shim 读 gCS 的路径被新门改变行为。
+归账：CSSOM 域（5468664a7 作者账本），修复方向 = editing 族 gCS 消费点对
+新空声明形态的适配（length==0/属性读空串的回退语义）。
+
+另：drain_record_retention 家族 handle_drain_failure 单线程预存红（64 重试
+窗口全败）与 9z-A 无关（stash 对照），待 sync 域账本跟进。
+
+## 10+10 窗统计验证：增量臂 loadMs 收益未复现（2026-12-27 深夜 II）
+
+ABAB×10 tarpit 协议（A=默认增量含 9z-A，B=env0 全量臂）全 20 窗有效：
+- A(inc) 中位 5362.5 / 均值 5400；B(full) 中位 5251 / 均值 5446。
+- 中位数与均值方向相反（+2.1% vs −0.8%），逐窗对 A 胜 6 / B 胜 4
+  （符号检验 p≈0.38）——**统计不可分辨**。
+- 刀 9y 的 −5.4%（5/5 逐窗全胜）未复现；该组判定为时段噪声/样本偏差。
+
+结论与决策：
+1. 增量臂在 bilibili bench 协议下无已证实的 loadMs 收益（亦无劣化证据）。
+   缺省启用维持（单元零差异已证，避免行为翻转抖动），但 9y 的性能论据
+   撤回——正确性等价是维持理由，性能不是。
+2. bench 协议噪声地板 σ≈700ms 高于全部已实现效应（<300ms 级）——未来
+   任何该量级优化需更安静测量：同灶配对（同窗双跑双臂）、固定内容种子、
+   或以 stage 计时（[innertext-stage]/[incr-layout]）替代端到端 loadMs。
+3. 9z-A 的收益证据以计数器级为准（drain_sync_fail 4→3、full 5→4、
+   htmlparse 6→4）——端到端不可见属预期（效应被噪声淹没）。
+
+下轮杠杆重排：match_ms 下探（路线 C，56µs/元素 → 目标 20µs 级，潜在
+-40ms/全量级联×5-6 次/窗）> structural hint 9r diff 每代成本审计 > 多窗
+统计协议改良。
