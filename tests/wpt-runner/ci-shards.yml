@@ -192,12 +192,29 @@ shards:
     filter: "navigation-api/"
     result_tag: navapi
     time_limit: 3600
-  - name: navigation-web
+  # 2026-12-27：navigation-web 单进程 28 分钟 V8 堆涨至 ~3.9GB 触发 Fatal
+  # JavaScript OOM（html/browsers+iframe 176+600+ 页），整片 JSON 为空。按语料
+  # 子树拆三片（history/导航遍历/iframe），单进程堆峰值按页数同比下降。
+  - name: navigation-web-hist
     suites: "navigation"
     fetch: "fetch-wpt-navigation"
     fetch_scripts: ""
-    filter: "html/browsers/|html/semantics/embedded-content/the-iframe-element"
-    result_tag: navweb
+    filter: "html/browsers/history/|html/browsers/browsing-the-web/history-traversal/"
+    result_tag: navhist
+    time_limit: 3600
+  - name: navigation-web-nav
+    suites: "navigation"
+    fetch: "fetch-wpt-navigation"
+    fetch_scripts: ""
+    filter: "html/browsers/browsing-the-web/navigating-across-documents/|html/browsers/browsing-the-web/scroll-to-fragid/|html/browsers/browsing-the-web/unloading-documents/"
+    result_tag: navnav
+    time_limit: 3600
+  - name: navigation-web-iframe
+    suites: "navigation"
+    fetch: "fetch-wpt-navigation"
+    fetch_scripts: ""
+    filter: "html/semantics/embedded-content/the-iframe-element/"
+    result_tag: naviframe
     time_limit: 3600
   # 2026-10-29 后新入账的三个大子测试面（合计 ~110 万，缺任一都会让
   # coverage 头条显著失真）：wasm-core 188k（32 号已归档）、legacy-mb
