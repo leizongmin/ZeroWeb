@@ -2919,6 +2919,10 @@ impl LayoutEngine {
         // 探针记录 fill 后值）。
         crate::quirks_body_fill::apply_quirks_body_fill(&mut root_box, doc, styles, self.viewport_height);
 
+        // `text-align: -webkit-center` 块级后代水平居中：须在全部宽度/表布局/定位
+        // 后处理落定后进行，避免几何被后续 pass 覆写。
+        crate::block_webkit_center::apply_webkit_center_block_alignment(&mut root_box, styles);
+
         // T112 探针 flush：一行 layoutprobe 记录（含量测面⑤跨带样式差分），
         // 禁用短路零开销；t 与 frame 行同钟域供分析器配对。
         layout_probe::flush(doc, styles);
@@ -3592,6 +3596,9 @@ impl LayoutEngine {
         // 刀 9n parity：R4443（CSS 2.1 §10.6.7）quirks html/body auto 高 fills ICB
         // 镜像（standards mode no-op——bilibili standards，零成本护栏）。
         crate::quirks_body_fill::apply_quirks_body_fill(&mut root_box, doc, styles, self.viewport_height);
+
+        // 同全量路径：`text-align: -webkit-center` 块级后代水平居中。
+        crate::block_webkit_center::apply_webkit_center_block_alignment(&mut root_box, styles);
 
         let result = LayoutResult {
             root: std::sync::Arc::new(root_box),
