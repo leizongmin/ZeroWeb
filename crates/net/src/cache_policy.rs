@@ -252,6 +252,26 @@ pub(crate) fn storable_mode(response: &HttpResponse) -> Option<CacheStoreMode> {
     if cc.no_cache {
         return has_validators(response).then_some(CacheStoreMode::RevalidateOnly);
     }
+    // Pragma: no-cache × Cache-Control legacy 交互——RFC 9111 §5.4 已弃用 Pragma 且
+    // 规定 Cache-Control 优先，但主流实现为 web-compat 仍按「Pragma: no-cache 拒绝
+    // 复用」处理（语料页注释引证 Firefox bug 1937766 / Chromium issue 447171250：
+    // 按 spec 忽略响应 Pragma 会让缓存方与其他不复用的方产生站点兼容问题）。
+    // 唯 `immutable` 强指令在场时 Cache-Control 胜出照常复用。条目降级为仅再验证
+    // （可存、用前回源；无验证器时回源即无条件 GET，语料判据「两次体不同」成立）。
+    // pragma-no-cache-with-cache-control.html 两臂判据：
+    // max-age=2592000, public + Pragma → 不复用；max-age=2592000, immutable + Pragma → 复用。
+    // https://www.rfc-editor.org/rfc/rfc9111#section-5.4
+    if response.header("pragma").is_some_and(|value| {
+        value
+            .split(',')
+            .any(|directive| directive.trim().eq_ignore_ascii_case("no-cache"))
+    }) && !response.header("cache-control").is_some_and(|value| {
+        value
+            .split(',')
+            .any(|directive| directive.trim().eq_ignore_ascii_case("immutable"))
+    }) {
+        return Some(CacheStoreMode::RevalidateOnly);
+    }
     let ttl = if cc.max_age.is_some() || has_expires {
         // RFC 9111 §4.2.1——显式过期信息在场：max-age 优先于 Expires（首个匹配）；
         // Expires 不可解析已由 compute_ttl_secs 归 0。
@@ -368,6 +388,36 @@ mod tests {
     #[test]
     fn no_cache_not_storable_without_validators() {
         let r = resp(vec![("cache-control", "no-cache")]);
+        assert_eq!(storable_mode(&r), None);
+    }
+
+    #[test]
+    fn pragma_no_cache_downgrades_fresh_to_revalidate() {
+        // 语料 pragma-no-cache-with-cache-control.html public 臂形状。
+        let r = resp(vec![
+            ("cache-control", "max-age=2592000, public"),
+            ("pragma", "no-cache"),
+        ]);
+        assert_eq!(storable_mode(&r), Some(CacheStoreMode::RevalidateOnly));
+    }
+
+    #[test]
+    fn pragma_no_cache_ignored_when_cache_control_immutable() {
+        // 语料 immutable 臂形状——强指令在场 Cache-Control 胜出。
+        let r = resp(vec![
+            ("cache-control", "max-age=2592000, immutable"),
+            ("pragma", "no-cache"),
+        ]);
+        assert!(matches!(storable_mode(&r), Some(CacheStoreMode::Fresh(_))));
+    }
+
+    #[test]
+    fn pragma_no_cache_no_store_still_refuses_storage() {
+        // 既有 CSP sidecar 形状（no-store + no-cache + Pragma）——no_store 短路优先级不变。
+        let r = resp(vec![
+            ("cache-control", "no-store, no-cache, must-revalidate"),
+            ("pragma", "no-cache"),
+        ]);
         assert_eq!(storable_mode(&r), None);
     }
 
