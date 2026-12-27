@@ -895,6 +895,9 @@ pub fn run_role<C: IpcChannel>(transport: &mut C) {
                             let scroll_dirty = zero_protocol::compositor_scroll_transform_enabled()
                                 && (surface.rasterized_scroll_x != surface.scroll_x
                                     || surface.rasterized_scroll_y != surface.scroll_y);
+                            // 刀㊼ blit-scroll（2026-12-27）：scroll 增量小于一屏时走
+                            // 「平移旧帧 + 条带重光栅」。
+                            let mut scroll_blit = false;
                             if (scroll_dirty || anim_dirty)
                                 && let Some(paint) = surface.paint.clone()
                             {
@@ -914,6 +917,49 @@ pub fn run_role<C: IpcChannel>(transport: &mut C) {
                                         surface.scroll_x / scale,
                                         surface.scroll_y / scale,
                                     );
+                                    // paint_for_viewport 把全视口标脏（滚动会让任意文档区
+                                    // 域入视口，旧局部脏区不可复用）——逐滚动增量全视口
+                                    // 重光栅真机 ~100-300ms/次，连续手势积压数秒致滚动冻
+                                    // 结（荣耀实报）。增量小于一屏（非动画）：front 平移
+                                    // 拷贝保留其余内容，只重光栅暴露条带（Chrome tile 平
+                                    // 移同型；条带 1px 外扩防拼缝）。超一屏/动画回退全量。
+                                    let delta_css =
+                                        surface.scroll_y - surface.rasterized_scroll_y;
+                                    let delta_px = (delta_css * scale).round() as i32;
+                                    let front_h =
+                                        surface.backing.front().height as i32;
+                                    let blitable = !anim_dirty
+                                        && delta_px != 0
+                                        && delta_px.abs() < front_h;
+                                    if blitable {
+                                        let vw_css = viewport_paint
+                                            .viewport_width
+                                            .max(1) as f32;
+                                        let vh_css = viewport_paint
+                                            .viewport_height
+                                            .max(1) as f32;
+                                        let strip_h = (delta_px.abs() as f32
+                                            / scale
+                                            + 1.0)
+                                            .min(vh_css);
+                                        let strip_y = if delta_px > 0 {
+                                            vh_css - strip_h
+                                        } else {
+                                            0.0
+                                        };
+                                        viewport_paint.dirty_rects = vec![
+                                            zero_protocol::paint_snapshot::IpcRect {
+                                                x: 0.0,
+                                                y: strip_y,
+                                                width: vw_css,
+                                                height: strip_h,
+                                            },
+                                        ];
+                                        surface
+                                            .backing
+                                            .blit_front_to_back_shifted(delta_px);
+                                        scroll_blit = true;
+                                    }
                                 }
                                 let namespace = surface.fonts.has_downloaded_fonts().then_some((
                                     surface_id,
@@ -931,8 +977,10 @@ pub fn run_role<C: IpcChannel>(transport: &mut C) {
                                 );
                                 surface.fonts.remap(&mut viewport_paint);
                                 let primitives = zero_paint_convert::to_render_primitives(viewport_paint.clone());
-                                // 重采样视区与旧 back buffer 没有可复用的坐标关系；全量重绘
-                                //（动画/滚动 clone 均携带全视口脏区，走 is_full_viewport 全量）。
+                                // 刀㊼ blit-scroll：条带路径 back 已含平移后的旧帧内容
+                                //（copy_front=true 跳过清白，脏区外保留）；非 blit 路径
+                                //（动画/超一屏）全量重绘不受此参影响（rasterize_full 整帧
+                                // 替换 back）。
                                 rasterize::rasterize_into_back(
                                     &viewport_paint,
                                     &primitives,
@@ -941,7 +989,7 @@ pub fn run_role<C: IpcChannel>(transport: &mut C) {
                                     render_thread.as_ref(),
                                     &mut surface.image_cache,
                                     surface.backing.back_mut(),
-                                    false,
+                                    scroll_blit,
                                 );
                                 surface.backing.swap();
                                 surface.rasterized_scroll_x = surface.scroll_x;

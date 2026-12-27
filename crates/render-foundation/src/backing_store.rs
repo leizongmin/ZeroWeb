@@ -57,6 +57,40 @@ impl BackingStoreManager {
         }
     }
 
+    /// 刀㊼ blit-scroll：front 内容按 `delta_px`（设备像素，>0 = 内容上移/向下滚动）
+    /// 垂直平移拷贝到 back。暴露条带外交由调用方以 dirty-rect 局部重光栅补齐。
+    /// 超一屏平移由调用方回退全量重光栅（此处 no-op 保持 back 未定义）。
+    pub fn blit_front_to_back_shifted(&mut self, delta_px: i32) {
+        if delta_px == 0 || self.front.data.len() != self.back.data.len() {
+            return;
+        }
+        let row = self.back.width as usize * 4;
+        if row == 0 {
+            return;
+        }
+        let height = self.front.height as usize;
+        let shift = (delta_px.unsigned_abs() as usize).min(height);
+        if shift >= height {
+            return;
+        }
+        let (front, back) = (&self.front.data, &mut self.back.data);
+        if delta_px > 0 {
+            // 内容上移：back[y] = front[y + shift]，y 升序（front 只读，无覆盖冲突）
+            for y in 0..(height - shift) {
+                let src = (y + shift) * row;
+                let dst = y * row;
+                back[dst..dst + row].copy_from_slice(&front[src..src + row]);
+            }
+        } else {
+            // 内容下移：back[y + shift] = front[y]，y 降序
+            for y in (0..height - shift).rev() {
+                let src = y * row;
+                let dst = (y + shift) * row;
+                back[dst..dst + row].copy_from_slice(&front[src..src + row]);
+            }
+        }
+    }
+
     /// 尺寸。
     pub fn size(&self) -> (u32, u32) {
         (self.front.width, self.front.height)
