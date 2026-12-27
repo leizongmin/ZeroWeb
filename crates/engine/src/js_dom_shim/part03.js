@@ -39773,6 +39773,20 @@
     // 经 getPropertyValue/cssText 回显伪成功（color-stops-parsing 60F 靶面）。
     // 过滤语义见 part06 `_zwStyleAttrDeclFilter`（幸存声明原文保形，非重序列化）。
     if (n.toLowerCase() === 'style') sv = _zwStyleAttrDeclFilter(sv);
+    // 刀k566（wptfyi-mathml）：在树 _zwMEl 解析产物（insertAdjacentHTML 同 turn
+    // 子节点、子树 querySelector 返回的 plain 节点）无 __zwSelector——本地属性改
+    // 只写 M 树，宿主快照/gCS/布局仍读旧值（MathML fragment style 单元实测：
+    // setAttribute('style','min-width:500px') 后 gCS 0px、BCR 88px）。结构派生
+    // selector（__zwK505DeriveSel）在宿主可达时，把 style 写同步为宿主 SetAttr
+    // mutation，使同 turn gCS/布局查询看见新值；脱离树（派生 null）保持原行为。
+    // https://dom.spec.whatwg.org/#dom-element-setattribute
+    if (n.toLowerCase() === 'style' && typeof globalThis.__zwK505DeriveSel === 'function'
+        && typeof __zw_set_attr === 'function') {
+      try {
+        var _k566Msel = globalThis.__zwK505DeriveSel(node);
+        if (_k566Msel) __zw_set_attr(String(_k566Msel), 'style', sv);
+      } catch (_e566Msa) {}
+    }
     _zwMElQIdxInvalidate(node);
     var _r4100Had = null;
     if (n.toLowerCase() === 'open' || n.toLowerCase() === 'name') {
@@ -39867,6 +39881,13 @@
     var node = this;
     var attrs = this[_zwAttrsSlotKey];
     n = String(n);
+    if (n.toLowerCase() === 'style' && typeof globalThis.__zwK505DeriveSel === 'function'
+        && typeof __zw_remove_attr === 'function') {
+      try {
+        var _k566Mrsel = globalThis.__zwK505DeriveSel(node);
+        if (_k566Mrsel) __zw_remove_attr(String(_k566Mrsel), 'style');
+      } catch (_e566Mra) {}
+    }
     _zwMElQIdxInvalidate(node);
     var _r4100Had = null;
     if (n.toLowerCase() === 'open') {

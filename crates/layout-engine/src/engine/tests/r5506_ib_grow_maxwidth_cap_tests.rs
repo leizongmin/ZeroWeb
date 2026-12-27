@@ -145,3 +145,39 @@ fn r5506_min_width_floor_survives_cap_conflict() {
         "min-width 200 地板应保持（min 胜 max），实际 {w}"
     );
 }
+
+/// 刀k566（CSS Sizing 3 §5.3/§5.4 + CSS2 §10.3.9）：width:auto inline-block 内容收缩
+/// 须先按自身 definite min/max-width 钳制，再回写。旧 shrink pass 只信内容测得宽，
+/// 把 taffy 已按 min-width:500 算出的 used 宽改回 8.8（MathML min-max-width-002 与
+/// 普通 inline-block 同根因）。
+#[test]
+fn k566_auto_inline_block_respects_min_max_width_constraints() {
+    let html = r#"<html><body style="margin:0">
+<span id="min" style="display:inline-block;min-width:500px">x</span><br>
+<span id="max" style="display:inline-block;width:auto;min-width:120px;max-width:300px">x</span><br>
+<span id="conflict" style="display:inline-block;min-width:200px;max-width:120px">x</span><br>
+<span id="bb" style="display:inline-block;box-sizing:border-box;min-width:100px;padding:10px;background:green">x</span>
+</body></html>"#;
+    let (doc, result) = layout(html);
+    let spans = doc.get_elements_by_tag_name("span");
+    let min_id = spans[0];
+    let max_id = spans[1];
+    let conflict_id = spans[2];
+    let bb_id = spans[3];
+    assert!(
+        (find_box(&result.root, min_id).unwrap() - 500.0).abs() < 0.5,
+        "min-width 500 应撑开 auto inline-block"
+    );
+    assert!(
+        (find_box(&result.root, max_id).unwrap() - 120.0).abs() < 0.5,
+        "min-width 120 应钳住 content 8.8"
+    );
+    assert!(
+        (find_box(&result.root, conflict_id).unwrap() - 200.0).abs() < 0.5,
+        "min-width 胜 max-width"
+    );
+    assert!(
+        (find_box(&result.root, bb_id).unwrap() - 100.0).abs() < 0.5,
+        "border-box min-width 100 含 20px padding，外宽应 100"
+    );
+}

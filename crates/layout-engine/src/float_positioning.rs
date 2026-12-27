@@ -1477,6 +1477,37 @@ pub(crate) fn shrink_inline_blocks_to_content(
                     content_max_w = content_max_w.min(max_px);
                 }
             }
+            // CSS Sizing 3 §5.3 + CSS2 §10.3.9：width:auto 的 inline-block/inline-flex/
+            // inline-grid shrink-to-fit 内容宽须受自身 definite min/max-width 钳制
+            //（min 胜 max）。本 pass 回写内容收缩值会覆盖 taffy 已按 min/max 算出的
+            // used 宽；旧实现只有 calc-size 槽钳，普通 Px/em/rem 约束被丢回内容宽
+            //（min-width:500px inline-block 实测 8.8）。border-box 约束换算到内容口径
+            //（减 frame）；百分比/关键字等无 CB 语境不可静态解，保持原内容收缩。
+            // <https://drafts.csswg.org/css-sizing-3/#intrinsic-sizes>
+            if box_node.node_id.and_then(|id| styles.get(&id)).is_some_and(|s| {
+                matches!(
+                    s.display,
+                    DisplayValue::InlineBlock | DisplayValue::InlineFlex | DisplayValue::InlineGrid
+                )
+            }) && let Some(cs) = box_node.node_id.and_then(|id| styles.get(&id))
+            {
+                let constraint_px = |v: &LengthValue| -> Option<f32> {
+                    let px = crate::intrinsic_sizing::resolve_intrinsic_real_length(v, cs)?;
+                    Some(
+                        if matches!(cs.box_sizing, zero_css_parser::values::BoxSizingValue::BorderBox) {
+                            (px - frame).max(0.0)
+                        } else {
+                            px
+                        },
+                    )
+                };
+                if let Some(max_px) = constraint_px(&cs.max_width) {
+                    content_max_w = content_max_w.min(max_px);
+                }
+                if let Some(min_px) = constraint_px(&cs.min_width) {
+                    content_max_w = content_max_w.max(min_px);
+                }
+            }
             // R4033（CSS2 §10.3.9 shrink-to-fit）：空内容 inline-block（content_max_w=0）
             // 的 shrink 目标 = frame（padding+border）而非跳过——旧 `> 0.0` guard 使
             // 「只有边框/padding 的 inline-block」保持 taffy 拉伸宽，边框画在拉伸盒右缘

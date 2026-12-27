@@ -3701,6 +3701,17 @@ impl StyleSystem {
                 (0, 0, 0),
                 None,
             ));
+            // MathML Core 数学盒承载在 inline-level 盒上；以 inline-block 让 CSS
+            // width/height/min/max/padding/border/margin/out-of-flow 对内部 MathML
+            // 元素生效（纯 inline 忽略盒尺寸，min-max-width 族实测恒退回内容宽）。
+            // <https://w3c.github.io/mathml-core/#layout-algorithms>
+            ua_decl_inputs.push((
+                "display".to_string(),
+                "inline-block".to_string(),
+                false,
+                (0, 0, 0),
+                None,
+            ));
             match tag_name.as_deref() {
                 Some("math") => {
                     ua_decl_inputs.push(("math-style".to_string(), "compact".to_string(), false, (0, 0, 0), None))
