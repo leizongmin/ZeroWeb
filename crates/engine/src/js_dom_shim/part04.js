@@ -12929,12 +12929,47 @@
                     _r4004Rm = child.remove;
                 child.setAttribute = function (name, value) {
                   var _h = child.__zwHandle;
-                  if (_h) { var _p = _makeProxy(null, _h); if (_p) return _p.setAttribute(name, value); }
+                  if (_h) {
+                    var _p = _makeProxy(null, _h);
+                    if (_p) {
+                      var _r = _p.setAttribute(name, value);
+                      // plain 盖章子的 M 属性数组同步（引擎/序列化经 plain 面读
+                      // attrs；proxy 只改 host 面，旧实现双面分叉）。
+                      try {
+                        var _arr = child[_zwAttrsSlotKey];
+                        if (_arr) {
+                          var _nm = String(name), _nv = String(value), _hit = false;
+                          for (var _ai = 0; _ai < _arr.length; _ai++) {
+                            if (_arr[_ai] && String(_arr[_ai].name) === _nm) {
+                              _arr[_ai].value = _nv; _hit = true; break;
+                            }
+                          }
+                          if (!_hit) _arr.push({ name: _nm, value: _nv });
+                        }
+                      } catch (_eR4004As) {}
+                      return _r;
+                    }
+                  }
                   return _r4004SetA && _r4004SetA.call(child, name, value);
                 };
                 child.removeAttribute = function (name) {
                   var _h = child.__zwHandle;
-                  if (_h) { var _p = _makeProxy(null, _h); if (_p) return _p.removeAttribute(name); }
+                  if (_h) {
+                    var _p = _makeProxy(null, _h);
+                    if (_p) {
+                      var _r = _p.removeAttribute(name);
+                      try {
+                        var _arr = child[_zwAttrsSlotKey];
+                        if (_arr) {
+                          var _nm = String(name);
+                          for (var _ai = _arr.length - 1; _ai >= 0; _ai--) {
+                            if (_arr[_ai] && String(_arr[_ai].name) === _nm) _arr.splice(_ai, 1);
+                          }
+                        }
+                      } catch (_eR4004Ar) {}
+                      return _r;
+                    }
+                  }
                   return _r4004RmA && _r4004RmA.call(child, name);
                 };
                 child.remove = function () {
