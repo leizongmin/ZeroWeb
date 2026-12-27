@@ -11083,6 +11083,15 @@
     var _ssP;
     try {
       _zwStylesheetChannelDepth++;
+      // 刀frt（wptfyi-network resource-timing initiator 簇）：stylesheet 内部取回
+      // 走 fetch() 但发起方是 link 元素——RT 条目 initiatorType 'fetch' 假形
+      //（test_resource_timing link simple_attrs 面）改经 _zwRtPendingInitiator
+      //（part01 fetch 包裹同步段消费）置 'link'。@import 内层同通道同形（spec
+      // CSS 取回发起方均记 link）。
+      // https://w3c.github.io/resource-timing/#dom-performanceresourcetiming-initiatortype
+      // （裸名形——part03 s110 XHR 臂同站同形：_zwRtPendingInitiator 是 part01b
+      // IIFE 局部绑定，globalThis 属性写不达 fetch 包裹读取面）
+      _zwRtPendingInitiator = 'link';
       // 刀fetch-metadata：CORS settings attribute 在场 → cors 车道窗（同步段
       // 快照进 _zwFetchMainImpl 闭包，Sec-Fetch-Mode 派生消费）。
       if (_ssCors != null) _zwStylesheetCorsDepth++;

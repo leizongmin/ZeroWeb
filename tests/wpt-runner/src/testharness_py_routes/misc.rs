@@ -966,3 +966,39 @@ pub(crate) fn route_resources_testdriver_stub(
         body_bytes: Some(RESOURCES_TESTDRIVER_STUB_JS.as_bytes().to_vec()),
     }))
 }
+
+/// `resource-timing/resources/gzip_xml.py` 臂——上游 wptserve 脚本把
+/// resource_timing_test0.xml（125 字节）gzip 压缩后下发（Content-Encoding: gzip，
+/// Content-Length = 压缩长），判据面 = test_resource_timing xhr RT 条目
+/// encodedBodySize 112 / decodedBodySize 125 分离。压缩产物固定嵌盘（python
+/// gzip level 9 对该 XML 的 112 字节流——mtime 无关尺寸；运行时压缩走
+/// miniz_oxide 输出不定长），解码膨胀由 dispatch 收口
+/// [`wpt_decode_content_encoding`] 统一承接（body 换解码体、头保持 CE+CL）。
+/// https://github.com/web-platform-tests/wpt/blob/315976933870/resource-timing/resources/gzip_xml.py
+const GZIP_XML_WIRE: &[u8] = &[
+    31, 139, 8, 0, 44, 238, 48, 107, 2, 255, 179, 177, 175, 200, 205, 81, 40, 75, 45, 42, 206, 204, 207, 179, 85, 50,
+    212, 51, 80, 82, 72, 205, 75, 206, 79, 201, 204, 75, 183, 85, 242, 12, 246, 215, 181, 176, 48, 181, 212, 53, 84,
+    178, 183, 227, 178, 9, 113, 13, 14, 113, 113, 12, 113, 180, 227, 82, 0, 2, 27, 207, 16, 87, 95, 8, 19, 204, 5, 203,
+    132, 164, 22, 151, 40, 68, 248, 250, 40, 184, 36, 150, 36, 218, 232, 35, 169, 214, 135, 40, 183, 209, 71, 152, 2,
+    0, 40, 200, 191, 56, 125, 0, 0, 0,
+];
+
+pub(crate) fn route_gzip_xml_py(
+    _ctx: &PyEndpointCtx,
+    _clean: &str,
+    _path_part: &str,
+    _req: &zero_engine::fetch_bridge::FetchRequest,
+) -> Option<Result<zero_engine::fetch_bridge::FetchResponse, String>> {
+    let lossy = String::from_utf8_lossy(GZIP_XML_WIRE).into_owned();
+    Some(Ok(zero_engine::fetch_bridge::FetchResponse {
+        status: 200,
+        status_text: wpt_status_text(200).to_string(),
+        headers: vec![
+            ("Content-Type".into(), "text/plain".into()),
+            ("Content-Encoding".into(), "gzip".into()),
+            ("Content-Length".into(), GZIP_XML_WIRE.len().to_string()),
+        ],
+        body: lossy,
+        body_bytes: Some(GZIP_XML_WIRE.to_vec()),
+    }))
+}

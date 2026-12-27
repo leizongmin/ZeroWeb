@@ -7043,6 +7043,9 @@
       // \x1f headers \x1f body——FIELD_SEP=\x1f，body 是末字段（原样保真）。
       var parts = String(wire).split('\x1f');
       var body = parts.length > 3 ? parts.slice(3).join('\x1f') : '';
+      // 刀frt：wire 原始体捕获（charset 处理在下方把 body 重赋值为解码文本——
+      // RT 条目 encodedBodySize 按传输体字节数，须在重赋值前存原值）。
+      var _rtIframeOrigBody = body;
       // R360（js-dom M4）：**X-Zero-Final-URL 消费**——runner fetch handler 对重定向生成器
       //（common/redirect.py 等）附最终 URL 头；重定向后 contentDocument.URL 须为最终 URL
       //（spec：Document.URL 反映当前文档地址，WPT Document-URL "with redirect"）。头 wire
@@ -7506,6 +7509,36 @@
           }
         }
       } catch (_eS341bl) {}
+      // 刀frt（wptfyi-network resource-timing iframe 簇）：网络装载 iframe 的 RT
+      // 条目发射——spec resource timing：iframe 导航响应完成即在父文档 buffer
+      // 产条目（initiatorType 'iframe'，name = 最终 URL）。此前 iframe 取回零
+      // 条目＝iframe-sequence-of-events change-src 18 面、iframe-non-html 4 面、
+      // test_resource_timing iframe 5 面（×2 global）全挂共根。发射站置于 load
+      // 派发前（判据「response done 且未完全装载」）；blocked/error 臂早退不达
+      // （spec 阻止响应不产条目近似）。srcdoc/data: 帧走 part05 工厂不经本站
+      //＝天然不发射（无网络取回语义）。
+      // https://w3c.github.io/resource-timing/#processing-model
+      try {
+        var _rtIframeT0 = (typeof entry._zwRtT0 === 'number' && entry._zwRtT0 >= 0)
+          ? entry._zwRtT0 : performance.now();
+        var _rtIframeLen = 0;
+        var _rtIframeRaw = String(_rtIframeOrigBody || '');
+        if (_rtIframeRaw.indexOf('__zw_bytes:') === 0 && typeof _zwDecodeBytesPrefix === 'function') {
+          _rtIframeLen = _zwDecodeBytesPrefix(_rtIframeRaw).length;
+        } else if (_rtIframeRaw) {
+          _rtIframeLen = (typeof TextEncoder === 'function')
+            ? new TextEncoder().encode(_rtIframeRaw).length : _rtIframeRaw.length;
+        }
+        if (typeof __zwEmitResourceTiming === 'function') {
+          __zwEmitResourceTiming(String(effectiveUrl || url), 'iframe', _rtIframeT0, performance.now(), {
+            encodedBodySize: _rtIframeLen,
+            decodedBodySize: _rtIframeLen,
+            transferSize: _rtIframeLen + (parts.length > 2 && parts[2] ? String(parts[2]).length : 0),
+            nextHopProtocol: 'http/1.1',
+            responseStatus: parts.length > 1 ? (parseInt(parts[1], 10) || 0) : 0,
+          });
+        }
+      } catch (_eRtIframeEmit) {}
       try {
         if (entry.win && typeof entry.win.dispatchEvent === 'function') {
           entry.win.dispatchEvent(new Event('load'));
@@ -10157,6 +10190,10 @@
         _zwObserveIframeWindowClient(_r115Entry, frameKey, _r115Url);
         _r115Entry.url = _r115Url;
         var _r115ClientId = _r115Entry._zwSwClientId || ('iframe:' + String(frameKey));
+        // 刀frt（wptfyi-network resource-timing iframe 簇）：RT startTime 取样——
+        // fetch 发起前 stamp（_zwFinishIframeEntry 发射时消费；_zwRtT0 缺席＝
+        // reload 等旁路 finish 站，回落实时值 duration≈0 无语料断言面）。
+        try { _r115Entry._zwRtT0 = performance.now(); } catch (_eRtIt0) {}
         // form-submission-0 主干（s138）：flags.method/body/headersWire 透传——form
         // target=named iframe 的 POST 提交经本通道取回回显体（`__zw_fetch` 位置 1 =
         // method、3 = headersWire、4 = body，fetch_bridge decode 同序）；缺省 GET 空
@@ -11454,6 +11491,29 @@
         transferSize: _rtEncoded + (headersWire ? headersWire.length : 0),
         nextHopProtocol: 'http/1.1',
       };
+      // 刀frt（wptfyi-network resource-timing 压缩簇）：Content-Encoding 在场时
+      // decodedBodySize = 解码后体字节数（host py 收口已透明膨胀 bodyArg——
+      // gzip_xml 判据面 encoded 112/decoded 125 分离）；无 CE 保持 = encoded
+      //（本地服务既有语义零变化）。
+      // https://w3c.github.io/resource-timing/#dom-performanceresourcetiming-decodedbodysize
+      var _rtCe = null;
+      for (var _rtHk2 in headers) {
+        if (!Object.prototype.hasOwnProperty.call(headers, _rtHk2)) continue;
+        if (String(_rtHk2).toLowerCase() === 'content-encoding') {
+          _rtCe = Array.isArray(headers[_rtHk2]) ? headers[_rtHk2][headers[_rtHk2].length - 1] : headers[_rtHk2];
+          break;
+        }
+      }
+      if (_rtCe && _rtCe.trim()) {
+        var _rtDecoded = 0;
+        if (typeof bodyArg === 'string') {
+          _rtDecoded = (typeof TextEncoder === 'function')
+            ? new TextEncoder().encode(bodyArg).length : bodyArg.length;
+        } else if (bodyArg && typeof bodyArg.length === 'number') {
+          _rtDecoded = bodyArg.length;
+        }
+        if (_rtDecoded > 0) response.__zwRtMeta.decodedBodySize = _rtDecoded;
+      }
     } catch (_eRtMeta) {}
     // https://fetch.spec.whatwg.org/#concept-response-url
     // wptfyi-network idl 刀：readonly 访问器化后 wire 回填走 hidden 字段。

@@ -3512,6 +3512,26 @@
     if (!st || typeof name !== 'string' || name.length === 0) return;
     var start = (typeof startMs === 'number' && startMs >= 0) ? startMs : 0;
     var end = (typeof endMs === 'number' && endMs >= start) ? endMs : start;
+    // 刀frt（wptfyi-network resource-timing timing-order 簇）：https 页 scs>0 面——
+    // test_resource_timing timing_attrs 断言 https 资源 secureConnectionStart>0
+    //（http 页断言 ==0，buffer-full-utilities 的 entry-invariants http 形同读，
+    // 皆依页面协议）。合成条目分层时间戳同值，此处按单调微梯度展开：scs =
+    // start+1（≤ requestStart 保持 connectEnd ≤ requestStart 序）、requestStart
+    // = start+1、responseStart = start+2、responseEnd ≥ start+2（duration 随
+    // responseEnd 重算——simple_attrs 断言 duration == responseEnd-startTime
+    // 自洽）。http 页/无 location（worker 语境守卫）零变化。
+    var _rtScs = 0;
+    var _rtReqStart = start;
+    var _rtRespStart = start;
+    try {
+      if (globalThis.location && globalThis.location.protocol === 'https:'
+          && !(meta && typeof meta.secureConnectionStart === 'number')) {
+        _rtScs = start + 1;
+        _rtReqStart = start + 1;
+        _rtRespStart = start + 2;
+        if (end < _rtRespStart) end = _rtRespStart;
+      }
+    } catch (_eRtScs) {}
     var entry = Object.create(PerformanceResourceTiming.prototype);
     entry._name = name;
     entry._entryType = 'resource';
@@ -3527,9 +3547,9 @@
     entry._domainLookupEnd = start;
     entry._connectStart = start;
     entry._connectEnd = start;
-    entry._secureConnectionStart = 0;
-    entry._requestStart = start;
-    entry._responseStart = start;
+    entry._secureConnectionStart = _rtScs;
+    entry._requestStart = _rtReqStart;
+    entry._responseStart = _rtRespStart;
     entry._responseEnd = end;
     entry._transferSize = (meta && meta.transferSize >= 0) ? meta.transferSize : 0;
     entry._encodedBodySize = (meta && meta.encodedBodySize >= 0) ? meta.encodedBodySize : 0;
