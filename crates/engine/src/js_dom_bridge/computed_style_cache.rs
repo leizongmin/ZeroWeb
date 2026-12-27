@@ -4565,7 +4565,10 @@ fn sync_handle_view_drain(
         || chain
             .iter()
             .any(|r| r.mutations.iter().any(|mm| !mm.is_tree_value_write()))
-        || m[..end].iter().any(|mm| !mm.is_tree_value_write());
+        // 刀 9z-A：与重放切片同步差分到 [start..end)——[0..start) 已物化进宿主
+        // DOM 且由链记录承载，重复参与 structural 判定会使 append-only 形态
+        // 过度触发 full 语义发布（链侧 chain.mutations 已扫，勿重扫已物化段）。
+        || m[start..end].iter().any(|mm| !mm.is_tree_value_write());
     if structural {
         zero_style_system::publish_cascade_changed_full();
     } else {
@@ -8841,7 +8844,11 @@ mod drain_record_retention_tests {
                 Vec::new()
             });
             let guard = HANDLE_DRAIN_RECORDS.lock().unwrap();
-            if ok.is_none() || has_ptr(&guard, &rec) || !has_ptr(&guard, &rec2) {
+            // 刀 9z 断言更新：9c 起成功臂**不再消费**链内记录（消费会偷走
+            // rect/gCS 后到通道的续链起点，sync_none_2_ret/7_ret 实测）——
+            // rec 与 rec2 均应保留。旧断言期望消费系 9c 前语义，并行下靠
+            // 其他测试清队列 masking 通过，单线程暴露。
+            if ok.is_none() || !has_ptr(&guard, &rec) || !has_ptr(&guard, &rec2) {
                 continue;
             }
             verified = true;
