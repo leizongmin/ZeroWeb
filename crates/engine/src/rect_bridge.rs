@@ -26,7 +26,10 @@ use crate::hit_test::{HitTestLayoutSnapshot, node_id_to_u64};
 // （HitTestCache::from_document+fill 全量填表）/ h_total/h_clone/h_resolve/
 // h_view（handler 闭包总耗时与分段）。pub(crate)：computed_style_cache 的
 // view_ensure/view_find 细分探针同用。
-#[cfg(feature = "script-runtime")]
+// 纯 std 实现（不依赖 script-runtime）：computed_style_cache 在无 script-runtime
+// 构建（如 `cargo build -p zero-browser` 默认特性）同样引用探针，模块必须恒编译；
+// 该特性组合下 JS 回调调用链不编译，探针仅被死代码引用，放行 dead_code。
+#[cfg_attr(not(feature = "script-runtime"), allow(dead_code))]
 pub(crate) mod rect_timing {
     use std::collections::HashMap;
     use std::sync::atomic::{AtomicU64, Ordering};

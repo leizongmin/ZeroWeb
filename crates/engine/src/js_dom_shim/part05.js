@@ -2816,20 +2816,39 @@
       || (cp >= 0xE000 && cp <= 0xFFFD)
       || (cp >= 0x10000 && cp <= 0x10FFFF);
   }
-  // 刀k559：name 校验换基（whatwg/dom 松化——§1.4 name validation 明言旧 XML 对齐
-  // 校验已弃用）。valid attribute local name＝长度 ≥1 且不含 ASCII whitespace
-  //（#x09/#x0A/#x0C/#x0D/#x20）、U+0000 NULL、U+002F (/)、U+003D (=)、U+003E (>)；
-  // 旧实现按 XML Name 全 production 拒 `$`（WPT processing-instruction-attributes
-  // 12F：$/$foo/a$b ×四源）。§4.13 ProcessingInstruction setAttribute/toggleAttribute
-  // 与 §4.9 Element setAttribute/toggleAttribute 引用同一概念。
-  // https://dom.spec.whatwg.org/#valid-attribute-local-name
+  // XML Name production：NameStartChar（":"|[A-Z]|"_"|[a-z]|#xC0-#xD6|#xD8-#xF6|
+  // #xF8-#x2FF|#x370-#x37D|#x37F-#x1FFF|#x200C-#x200D|#x2070-#x218F|#x2C00-#x2FEF|
+  // #x3001-#xD7FF|#xF900-#xFDCF|#xFDF0-#xFFFD|#x10000-#xEFFFF）；NameChar 加 "-"
+  // "." [0-9] #xB7 #x300-#x36F #x203F-#x2040。
+  // 锁 WPT 92cf24df3e 的 processing-instruction-attributes：whatwg/dom#1524 契约
+  // 要求 PI 属性名匹配 XML Name，超出范围的名字抛 InvalidCharacterError / 解析失败。
+  function _zwPiIsNameStartChar(cp) {
+    return cp === 0x3A || (cp >= 0x41 && cp <= 0x5A) || cp === 0x5F
+      || (cp >= 0x61 && cp <= 0x7A)
+      || (cp >= 0xC0 && cp <= 0xD6) || (cp >= 0xD8 && cp <= 0xF6)
+      || (cp >= 0xF8 && cp <= 0x2FF) || (cp >= 0x370 && cp <= 0x37D)
+      || (cp >= 0x37F && cp <= 0x1FFF) || (cp >= 0x200C && cp <= 0x200D)
+      || (cp >= 0x2070 && cp <= 0x218F) || (cp >= 0x2C00 && cp <= 0x2FEF)
+      || (cp >= 0x3001 && cp <= 0xD7FF) || (cp >= 0xF900 && cp <= 0xFDCF)
+      || (cp >= 0xFDF0 && cp <= 0xFFFD) || (cp >= 0x10000 && cp <= 0xEFFFF);
+  }
+  function _zwPiIsNameCharCp(cp) {
+    return _zwPiIsNameStartChar(cp) || cp === 0x2D || cp === 0x2E
+      || (cp >= 0x30 && cp <= 0x39) || cp === 0xB7
+      || (cp >= 0x300 && cp <= 0x36F) || (cp >= 0x203F && cp <= 0x2040);
+  }
+  // WPT invalid/valid_names 判定（whatwg/dom#1524）：按 XML Name 全 production 校验
+  //（首字符 NameStartChar、余 NameChar；代理对合并为码点、孤立代理即失败；空名失败）。
   function _zwPiValidName(name) {
     var n = String(name);
-    if (n.length < 1) return false;
-    for (var i = 0; i < n.length; i++) {
-      var c = n.charCodeAt(i);
-      if (c === 0x00 || c === 0x09 || c === 0x0A || c === 0x0C || c === 0x0D
-        || c === 0x20 || c === 0x2F || c === 0x3D || c === 0x3E) return false;
+    if (n === '') return false;
+    var first = n.codePointAt(0);
+    if (!_zwPiIsNameStartChar(first)) return false;
+    var i = first > 0xFFFF ? 2 : 1;
+    while (i < n.length) {
+      var cp = n.codePointAt(i);
+      if (!_zwPiIsNameCharCp(cp)) return false;
+      i += cp > 0xFFFF ? 2 : 1;
     }
     return true;
   }
@@ -5530,6 +5549,29 @@
           }
           if (_k120Head) {
             Object.defineProperty(doc, 'head', { configurable: true, get: function () { return _k120Head; } });
+            // 刀mx-dfr4（wptfyi-network DC-2 mixed gen data 帧族④）：k120 深树
+            // head append 载入桥——link css/prefetch 语料 append 站是
+            // `document.head`（common.sub.js requestViaLink*），工厂 head 钩
+            //（part03 headEl 站）随本 defineProperty 换树不可达＝data: 帧 link
+            // 面零事件（zzprobe scriptEv none/img load A/B 实证——img 走工厂
+            // setAttribute src 钩不经 append 桥，故 data: 帧 img 语料绿、
+            // script/link/object 全红同框分叉）。桥形对齐 part03 body 站
+            //（c, parentEl, docHint 直判连接）；script 内联拒（_xoRunScript
+            // allowInline 0——inline 执行单点仍 _zwRunIframeDynamicScript，
+            // k433 记账与外链臂不重叠）。
+            // https://html.spec.whatwg.org/multipage/semantics.html#the-link-element
+            try {
+              var _k120HA = _k120Head.appendChild;
+              _k120Head.appendChild = function (c) {
+                var _k120hr = _k120HA.apply(this, arguments);
+                try {
+                  if (c && c.nodeType === 1 && typeof _zwFrameElLoadBridge === 'function') {
+                    _zwFrameElLoadBridge(c, this, doc);
+                  }
+                } catch (_eK120hb) {}
+                return _k120hr;
+              };
+            } catch (_eK120ha) {}
           }
           if (_k120Body) {
             Object.defineProperty(doc, 'body', { configurable: true, get: function () { return _k120Body; } });
@@ -5540,6 +5582,14 @@
               _k120Body.appendChild = function (c) {
                 var _k120r = _k120BA.apply(this, arguments);
                 try {
+                  // 刀mx-dfr4：k120 深树 body append 载入桥——script 外链
+                  //（src 置于 append 前，_zwRunIframeDynamicScript `src!==''`
+                  // 早退＝data: 帧 script 面零事件根因）/object data 语料 append
+                  // 站；桥臂外链 fetch→执行→load/error（iframe-inherit 帧同源
+                  // 判据），内联拒面不夺 _zwRunIframeDynamicScript 单点。
+                  if (c && c.nodeType === 1 && typeof _zwFrameElLoadBridge === 'function') {
+                    _zwFrameElLoadBridge(c, this, doc);
+                  }
                   if (c && c.nodeType === 1 && String(c.tagName || '').toUpperCase() === 'SCRIPT'
                       && typeof _zwRunIframeDynamicScript === 'function') {
                     _zwRunIframeDynamicScript(doc, c);
@@ -5731,12 +5781,31 @@
               _k120Head = _k120head2;
               _k120Body = _k120body2;
               try { _zwAttachIframeScrollMetrics(doc); } catch (_eScrollK120r) {}
+              // 刀mx-dfr4：重建臂 head append 载入桥重挂（同首建臂——_k120head2
+              // 换装后首建 wrapper 指旧 head 对象失效，body 同面）。
+              try {
+                var _k120HA2 = _k120Head.appendChild;
+                _k120Head.appendChild = function (c) {
+                  var _k120hr2 = _k120HA2.apply(this, arguments);
+                  try {
+                    if (c && c.nodeType === 1 && typeof _zwFrameElLoadBridge === 'function') {
+                      _zwFrameElLoadBridge(c, this, doc);
+                    }
+                  } catch (_eK120hb2) {}
+                  return _k120hr2;
+                };
+              } catch (_eK120ha2) {}
               // R206b 动态脚本通道随 body 换树重挂（同首建）。
               try {
                 var _k120BA2 = _k120Body.appendChild;
                 _k120Body.appendChild = function (c) {
                   var _k120r2 = _k120BA2.apply(this, arguments);
                   try {
+                    // 刀mx-dfr4：重建臂 body append 载入桥（同首建臂——write
+                    // close() 重建换树后 append 站不回退断链形）。
+                    if (c && c.nodeType === 1 && typeof _zwFrameElLoadBridge === 'function') {
+                      _zwFrameElLoadBridge(c, this, doc);
+                    }
                     if (c && c.nodeType === 1 && String(c.tagName || '').toUpperCase() === 'SCRIPT'
                         && typeof _zwRunIframeDynamicScript === 'function') {
                       _zwRunIframeDynamicScript(doc, c);
@@ -6357,6 +6426,8 @@
     } catch (_eXoAu0) {}
     var stationXo = (docHint === doc);
     if (tag !== 'iframe' && tag !== 'script' && tag !== 'img'
+        && tag !== 'link' && tag !== 'object'
+        && tag !== 'audio' && tag !== 'video'
         && !(stationXo && xoAux)) return;
     var conn = false;
     if (stationXo) {
@@ -6700,6 +6771,36 @@
       if (stationXo && xoAux) _xoRunImg(c);
       return;
     }
+    // 刀mx-fr3el（wptfyi-network DC-2 mixed gen 帧族③）：帧工厂 link/object
+    // 元素装载臂——corpus link-css/link-prefetch/object-tag allowed 面全臂
+    // judge blocked、blocked 面页级 Timeout 的根因（帧工厂无这两类装载管线：
+    // part03 s150/prefetch 臂只挂主 doc，帧 doc link/object append 桥零事件
+    // ＝element 通道永 pend；帧 harness completion 噪声晚到被 bindEvents2
+    // 捕作 result＝allowed 面 blocked 伪 verdict 的次生面）。管线对齐 img 臂
+    // 面源：win.fetch（无车道旗＝默认混合门——blockable http 初始臂按帧政策
+    // 拒＝blocked 面语义、https 放行＝allowed 面 purge）→ load/error 派发。
+    // 样式安装不落帧样式系统（FIXME: 帧 link stylesheet sheet 安装面——既有
+    // 帧 doc 样式取回面缺位，corpus 判据只钉 request 到达＋事件面）。
+    if (tag === 'link' || tag === 'object') {
+      _zwFrameLinkObjectLoad(c, win, base);
+      return;
+    }
+    // 刀mx-frmedia（wptfyi-network DC-2 mixed gen 帧族①）：帧工厂 audio/video
+    // 元素装载臂——corpus audio-tag/video-tag 帧 18 页全臂 judge blocked（2F）＋
+    // 页级 Timeout（upgrade 面挂起）的根因（帧工厂无媒体装载管线：part06
+    // 媒体模拟态机只挂 sel/handle 身份链元素，帧工厂 plain 产物不可达；append
+    // 桥 tag 门 audio/video 除外早退＝零事件零取回）。corpus 契约
+    //（common.sub.js createMediaElement）：媒体元素＋source 子，src 在 append
+    // **之前**设于 source 子——append 桥可见完整候选面，append 驱动臂对齐
+    // link/object 形。取回入媒体车道窗（_zwMediaMixedGateDepth，part06
+    // 刀mixed-2 同款）——http 初始臂升级改写 https、https 原样；成功派
+    // loadeddata 于媒体元素（machinery eventPromise resolve 面）、失败派 error
+    // 于 source 子候选（spec 资源选择失败面，src 属性形派元素上）。
+    //   https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
+    if (tag === 'audio' || tag === 'video') {
+      _zwFrameMediaLoad(c, win, base);
+      return;
+    }
     if (tag === 'script') {
       var src4 = '';
       try { src4 = String(c.getAttribute('src') || ''); } catch (_eRt3s4) {}
@@ -6864,8 +6965,29 @@
       Promise.resolve().then(function () { applyWire(cached); });
       return;
     }
+    // 刀mx-imgfr（wptfyi-network DC-2 mixed gen 帧族）：帧 img 取回车道分流——
+    // picture 父形入阻止窗、裸 img 形入豁免窗（part03 取回点同款分流）。
+    // 帧工厂 createElement 不走 part03 取回臂（刀frimg 判据①帧工厂层），本
+    // fetch 此前车道零置位 → 混合门 http 初始臂落 UIR 空政策 reject
+    // （mixed gen upgraded 判据全臂 judge blocked 的根因）。车道窗仅覆盖
+    // fetch 调用同步段（part01 _zwFetchMainImpl 同步段快照读定）；CORS 车道
+    // _zwImgNoCorsChannelDepth 不置位——升级面目标 origin 同源、blob 解码面
+    // 不变，跨源 img 帧 CORS 语义零变化。
+    //   https://fetch.spec.whatwg.org/#http-fetch
+    var _frPicMixed = false;
     try {
-      win.fetch(abs).then(function (res) { return res.blob(); }).then(function (blob) {
+      // 帧工厂元素 parentElement 恒 null（part05 工厂面只有 parentNode 活链，
+      // 连接检查同款）——父探测走 parentNode＋nodeType 1 守卫（parentElement
+      // 与「parentNode 为元素」恒等价）。
+      var _frImgPar = el.parentNode || null;
+      _frPicMixed = !!(_frImgPar && _frImgPar.nodeType === 1
+        && String(_frImgPar.localName || '').toLowerCase() === 'picture');
+    } catch (_eRt3pic) {}
+    try {
+      if (_frPicMixed) _zwPicMixedGateDepth++; else _zwImgMixedGateDepth++;
+      var _frFetchP;
+      try { _frFetchP = win.fetch(abs); } finally { if (_frPicMixed) _zwPicMixedGateDepth--; else _zwImgMixedGateDepth--; }
+      _frFetchP.then(function (res) { return res.blob(); }).then(function (blob) {
         var wire = '';
         try {
           var bytes = _zw_blobBytes(blob);
@@ -6881,6 +7003,89 @@
         try { el.dispatchEvent(_makeEvent('error', {})); } catch (_eRt3ee2) {}
       });
     } catch (_eRt3f) {}
+  }
+
+  // 刀mx-fr3el：帧工厂 link/object 元素装载管线（刀mx-fr3el 臂注见
+  // _zwFrameElLoadBridge 分流）。门：nodeType 1 + rel 分词（stylesheet/prefetch，
+  // spec link type 词集语义）+ href/data 非空 + 单次装载章（append 桥多站
+  // 调用防双载）。取回走 win.fetch 默认混合门（blockable 判据面——无升级臂：
+  // https 放行＝端点 purge、http 初始臂按帧政策拒＝零请求）→ load/error
+  // 派发。href 解析失败对齐 part03 preload/prefetch invalid-href 案不发事件。
+  // https://html.spec.whatwg.org/multipage/semantics.html#the-link-element
+  // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-object-element
+  function _zwFrameLinkObjectLoad(el, win, base) {
+    if (!el || el.nodeType !== 1) return;
+    var tag = String(el.localName || el.tagName || '').toLowerCase();
+    var href = '';
+    if (tag === 'link') {
+      var rel = '';
+      try { rel = String(el.getAttribute('rel') || ''); } catch (_eFrLr) {}
+      var hit = false;
+      try {
+        var parts = rel.toLowerCase().split(/\s+/);
+        hit = parts.indexOf('stylesheet') >= 0 || parts.indexOf('prefetch') >= 0;
+      } catch (_eFrLp) {}
+      if (!hit) return;
+      try { href = String(el.getAttribute('href') || ''); } catch (_eFrLh) {}
+    } else {
+      try { href = String(el.getAttribute('data') || ''); } catch (_eFrLd) {}
+    }
+    if (!href) return;
+    try { if (el._zwFrameLinkLoaded) return; el._zwFrameLinkLoaded = true; } catch (_eFrLf) {}
+    var abs;
+    try { abs = new globalThis.URL(href, base).href; } catch (_eFrLu) { return; }
+    if (!win || typeof win.fetch !== 'function') return;
+    var _frFetchP;
+    try { _frFetchP = win.fetch(abs); } catch (_eFrLf2) { return; }
+    _frFetchP.then(function () {
+      try { el.dispatchEvent(_makeEvent('load', {})); } catch (_eFrLel) {}
+    }, function () {
+      try { el.dispatchEvent(_makeEvent('error', {})); } catch (_eFrLee) {}
+    });
+  }
+
+  // 刀mx-frmedia：帧工厂 audio/video 元素装载臂（门面见 _zwFrameElLoadBridge
+  // 分流臂注）。候选 URL：src 属性优先，缺省走首个带 src 的 source 子
+  //（corpus createMediaElement 形——media_attrs 空、src 全在 source 子）。
+  // 单次装载章防多站双载；取回 win.fetch 入媒体车道窗（同步段快照——part01
+  // 混合门 _zwMediaMixedLane 臂升级改写，端口保留）；响应弃用（headless 模拟
+  // 装载不发真实解码，事件面驱动判据管道）。about:/data: 候选不发网络取回
+  //（非网络面——part06 臂同语义零取回零事件）。
+  //   https://html.spec.whatwg.org/multipage/media.html#concept-media-load-algorithm
+  function _zwFrameMediaLoad(el, win, base) {
+    if (!el || el.nodeType !== 1) return;
+    try { if (el._zwFrameMediaLoaded) return; el._zwFrameMediaLoaded = true; } catch (_eFmLf) {}
+    var srcVal = '';
+    var srcEl = null;
+    try { srcVal = String(el.getAttribute('src') || ''); } catch (_eFmS) {}
+    if (!srcVal) {
+      try {
+        var kids = el.childNodes || [];
+        for (var i = 0; i < kids.length; i++) {
+          var k = kids[i];
+          if (k && k.nodeType === 1
+              && String(k.localName || k.tagName || '').toLowerCase() === 'source') {
+            var sv = String(k.getAttribute('src') || '');
+            if (sv) { srcVal = sv; srcEl = k; break; }
+          }
+        }
+      } catch (_eFmK) {}
+    }
+    if (!srcVal) return;
+    if (String(srcVal).indexOf('about:') === 0 || String(srcVal).indexOf('data:') === 0) return;
+    var abs;
+    try { abs = new globalThis.URL(srcVal, base).href; } catch (_eFmU) { return; }
+    if (!win || typeof win.fetch !== 'function') return;
+    var _fmFetchP;
+    try {
+      _zwMediaMixedGateDepth++;
+      try { _fmFetchP = win.fetch(abs); } finally { _zwMediaMixedGateDepth--; }
+    } catch (_eFmF) { return; }
+    _fmFetchP.then(function () {
+      try { el.dispatchEvent(_makeEvent('loadeddata', {})); } catch (_eFmLd) {}
+    }, function () {
+      try { (srcEl || el).dispatchEvent(_makeEvent('error', {})); } catch (_eFmEr) {}
+    });
   }
 
   function _zwIframeCreateElement(doc, tag) {
@@ -9986,7 +10191,57 @@
             ? globalThis.Navigator.prototype
             : Object.prototype
         ),
-        { serviceWorker: serviceWorker }
+        {
+          serviceWorker: serviceWorker,
+          // 刀mx-fr3el（wptfyi-network DC-2 mixed gen 帧族③）：帧 navigator
+          // sendBeacon——mixed gen beacon allowed 面 2F（sendBeacon undefined
+          // → invoker throw → 全臂 judge blocked）根因。对齐 part02 主窗面
+          // spec 化实现（Beacon API processing model），帧语境差异两点：
+          // API base URL 取帧 doc 容器 URL（非主 doc _zwCurrentHref）、fetch
+          // 通道走 win.fetch（帧政策机器——blocked 面＝门拒零 purge，与 top
+          // 面同形：verdict 由端点 purge 到达与否判，返值布尔与混合门解耦）。
+          // spec step 7 先 return true fire-and-forget（拒绝静默吞）。数据体
+          // 面：corpus beacon 判据无 data——仅 string 提取（完整 BodyInit
+          // 面照 part02 主窗实现，FIXME: 帧面 BodyInit 全类型提取）。
+          // https://www.w3.org/TR/beacon/#sec-processing-model
+          sendBeacon: function (url, data) {
+            if (url === undefined) {
+              throw new TypeError("Failed to execute 'sendBeacon' on 'Navigator': 1 argument required, but only 0 present.");
+            }
+            var _frBeaconBase = '';
+            try {
+              _frBeaconBase = (typeof globalThis.__zwContainerDocUrl === 'function')
+                ? String(globalThis.__zwContainerDocUrl(doc) || '') : '';
+            } catch (_eFrBb) { _frBeaconBase = ''; }
+            if (!_frBeaconBase) {
+              try { _frBeaconBase = String((doc && doc.documentURI) || ''); } catch (_eFrBb2) {}
+            }
+            if (!_frBeaconBase) _frBeaconBase = 'about:blank';
+            var parsedUrl;
+            try {
+              parsedUrl = new globalThis.URL(String(url), _frBeaconBase);
+            } catch (_eFrBu) {
+              throw new TypeError("Failed to execute 'sendBeacon' on 'Navigator': The URL provided is not valid.");
+            }
+            if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+              throw new TypeError("Failed to execute 'sendBeacon' on 'Navigator': The URL scheme must be http or https.");
+            }
+            var _frBeaconBody = data == null ? null : String(data);
+            var _frBeaconP = null;
+            try {
+              _frBeaconP = win.fetch(parsedUrl.href, {
+                method: 'POST',
+                body: _frBeaconBody,
+                credentials: 'include',
+                mode: 'no-cors',
+              });
+            } catch (_eFrBf) { _frBeaconP = null; }
+            if (_frBeaconP && typeof _frBeaconP.catch === 'function') {
+              _frBeaconP.catch(function () {});
+            }
+            return true;
+          },
+        }
       ),
       // 刀k291（wptfyi-html）：clientInformation [Replaceable] readonly alias——主窗
       // 面同款（part01 k139 getter/setter；iframe win 字面量缺位＝per-global.window
@@ -11755,6 +12010,11 @@
           && typeof __zw_iframe_computed_style === 'function'
           && typeof _zwMOuterHtml === 'function' && typeof globalThis.getComputedStyle === 'function') {
         win.getComputedStyle = function (elt, _pseudo) {
+          // CSSOM-1：元素不在渲染树/所在 iframe 被隐藏时返回空 CSSStyleDeclaration
+          //（getComputedStyle-detached-subtree 的 iframe display:none 两形）。
+          if (typeof _zwGcsInRenderedTree === 'function' && !_zwGcsInRenderedTree(elt)) {
+            return _zwGcsEmptyDeclaration();
+          }
           var _k210doc = doc;
           var _k210html = '';
           var _k210touchedIs = [];
@@ -12233,8 +12493,23 @@
       _zwK175Recv(this);
       if (!event || !event.type) throw new TypeError('Invalid event');
       var previousEvent = globalThis.event;
-      _zwEvSetM(event, 'target', win);
-      _zwEvSetM(event, 'currentTarget', win);
+      // 刀k565：target/currentTarget 定 **WindowProxy 壳**（spec contentWindow/frames/
+      // parent 皆返 WindowProxy；页面脚本唯壳可达、本体仅引擎闭包可见——error report
+      // 臂按 callback realm 印记（win 本体）定向派发后，Event-dispatch-throwing-
+      // multiple-globals 断言 `errorEvent.target === contentWindow`（壳）恒不等：
+      // 探针实证 w.self===w/w.window===w/w.frames===w 三判 true 且 !== 本体，本体
+      // 与壳共享 doc/location。活体解析与 _zwIframeProxy43 get trap 同构
+      //（__zwFrameKey439 → _iframeDocCache → shell43），键孤/壳缺席回落 win 本体
+      // （引擎内直调面零漂移）。
+      // https://html.spec.whatwg.org/multipage/nav-history-apis.html#windowproxy
+      var _k565T = win;
+      try {
+        var _k565Key = win.__zwFrameKey439;
+        var _k565E = _k565Key && _iframeDocCache[String(_k565Key)];
+        if (_k565E && _k565E.shell43) _k565T = _k565E.shell43;
+      } catch (_eK565t) {}
+      _zwEvSetM(event, 'target', _k565T);
+      _zwEvSetM(event, 'currentTarget', _k565T);
       // R372（js-dom M4）：**不覆盖外层 in-flight**——嵌套上报（listener 异常的 report
       // 在一级 dispatch 的 per-realm 窗口内）时主槽保持外层 in-flight（WPT
       // event-global-is-still-set-when-reporting-exception-onerror 的 d 断言
@@ -12808,9 +13083,28 @@
   globalThis.__zwK194MaterializeFrame = function (el) {
     try {
       if (!el || typeof el !== 'object') return undefined;
+      // 无浏览上下文的文档（DOMImplementation.createHTMLDocument/createDocument
+      // 产物的 defaultView === null）中的 iframe 不创建嵌套浏览上下文，contentWindow
+      // 恒 null。https://html.spec.whatwg.org/multipage/iframe-embed-object.html#dom-iframe-contentwindow
+      try {
+        var _k194Doc = el.ownerDocument;
+        if (_k194Doc && _k194Doc.defaultView == null) return undefined;
+      } catch (_eK194dv) {}
       var e7 = null;
       try { e7 = el.__zwNestedEntry; } catch (_eK194g) { return undefined; }
-      if (e7) return e7.win || undefined;
+      if (e7) {
+        // 刀svga（wptfyi-network DC-2 mixed 帧族④ svg-a）：盖章 entry 命中回壳——
+        // 帧间 postMessage source 恒壳化（下方 routing 臂反查 _zwIframeProxy43），
+        // 本钩原回 raw win → 工厂 iframe contentWindow 与 source 恒失配＝语料
+        // bindEvents2 `event.source !== iframe.contentWindow` 身份门恒 reject
+        //（svg-a 帧内断言管道全灭，zzprobe-svga sameObj:false 判例）。壳 memoize
+        // ＋活体 entry 解析（同键导航重指）身份稳定，get/set 转发零漂移。
+        // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#dom-iframe-contentwindow
+        if (e7.win && typeof _zwIframeProxy43 === 'function') {
+          try { return _zwIframeProxy43(e7); } catch (_eK194sh) {}
+        }
+        return e7.win || undefined;
+      }
       var hasNav = false;
       try { hasNav = el.getAttribute('src') != null || el.getAttribute('srcdoc') != null; } catch (_eK194a) {}
       if (hasNav) return undefined;
@@ -12833,6 +13127,10 @@
         try { if (e7.win && e7.win.customElements) e7.doc._zwCERegistry = e7.win.customElements; } catch (_eK194r) {}
       } catch (_eK194win) {}
       try { el.__zwNestedEntry = e7; } catch (_eK194stamp) {}
+      // 刀svga：新材化 entry 同步回壳（同盖章臂理由——contentWindow＝WindowProxy）。
+      if (e7.win && typeof _zwIframeProxy43 === 'function') {
+        try { return _zwIframeProxy43(e7); } catch (_eK194sh2) {}
+      }
       return e7.win || undefined;
     } catch (_eK194top) {
       return undefined;
@@ -36970,11 +37268,22 @@
         if (_zwScopeKind === 'shared' && options && options.__zwWorkerPort) {
           var _swP = options.__zwWorkerPort;
           if (typeof _swP.start === 'function') { try { _swP.start(); } catch (_eSwps) {} }
-          var _swConnEv = new MessageEvent('connect', { data: '', source: _swP, ports: [_swP] });
-          try { wctx.dispatchEvent(_swConnEv); } catch (_eSwce) {}
-          if (typeof wctx.onconnect === 'function') {
-            try { wctx.onconnect(_swConnEv); } catch (_eSwoc) {}
-          }
+          // 刀swmod：module 形 connect 延后一 task——刀rfworker 模块图变换把主脚本
+          // 装进 async factory（__zwImport 经 Promise.resolve().then 微任务执行），
+          // 同步派发时 worker.js.template 顶层级 `onconnect = ...` 注册尚在 factory
+          // 体内未执行＝事件丢失（onconnect 检查恒 false）。classic 形体同步注册，
+          // 同步派发保持原语义零漂；延后形排在 exec-depth 摘旗 task 之前（FIFO），
+          // onconnect 回调仍在 worker 执行深度覆盖窗内。
+          // https://html.spec.whatwg.org/multipage/workers.html#event-workers-connect
+          var _swConnFire = function () {
+            var _swConnEv = new MessageEvent('connect', { data: '', source: _swP, ports: [_swP] });
+            try { wctx.dispatchEvent(_swConnEv); } catch (_eSwce) {}
+            if (typeof wctx.onconnect === 'function') {
+              try { wctx.onconnect(_swConnEv); } catch (_eSwoc) {}
+            }
+          };
+          if (main._zwModuleType && typeof setTimeout === 'function') { setTimeout(_swConnFire, 0); }
+          else { _swConnFire(); }
         } else if (_zwScopeKind === 'service' && options && options.__zwWorkerPort) {
           var _svP = options.__zwWorkerPort;
           if (typeof _svP.start === 'function') { try { _svP.start(); } catch (_eSvps) {} }
@@ -37263,7 +37572,16 @@
     var _swName = (typeof name === 'string')
       ? name
       : (name && typeof name === 'object' && name.name != null ? String(name.name) : '');
-    var core = new Worker(_zwSwUrlStr, { __zwScope: 'shared', __zwWorkerPort: workerPort, name: _swName }, undefined);
+    // 刀swmod（wptfyi-network 刀116 ⑤worker 语境）：type 透传——worker.py module 形
+    // 发 `import "..."`（classic 发 importScripts），SharedWorker 丢弃 options.type
+    // ＝module 脚本按 classic 求值→SyntaxError→error 事件→invokeFromWorker reject
+    // →checkResult 判 blocked（sharedworker-module{,-data} fetch/xhr/websocket
+    // 23F 根因）。核心 Worker 已支持 type:'module'（刀rfworker _zwModuleType
+    // 模块图变换臂）。dedicated 臂直传 workerOptions 已见该形（本臂独缺）。
+    // https://html.spec.whatwg.org/multipage/workers.html#dom-sharedworker
+    var _swOpts = { __zwScope: 'shared', __zwWorkerPort: workerPort, name: _swName };
+    if (name && typeof name === 'object' && name.type === 'module') _swOpts.type = 'module';
+    var core = new Worker(_zwSwUrlStr, _swOpts, undefined);
     this._zwSharedCore = core;
     var self = this;
     // 核心事件镜像：message → 实例＋port 双投（SharedWorker 页面侧惯例收

@@ -308,6 +308,65 @@ pub fn computed_style_to_taffy(
         // '-0px' → '0px'，'0%' 原样；normal/infinite/正长/%/calc 形不属零形
         // （calc 求零形需字体上下文，parked k38418）。
         grid_lanes_fit_tolerance_zero: matches!(style.fit_tolerance.as_deref(), Some("0px") | Some("0%")),
+        grid_lanes_axis: {
+            match style.grid_lanes_direction.as_deref() {
+                Some(dir) => {
+                    let mut axis = taffy::style::GridLanesAxis::Normal;
+                    for tok in dir.split_ascii_whitespace() {
+                        if tok.eq_ignore_ascii_case("row") {
+                            axis = taffy::style::GridLanesAxis::Row;
+                        } else if tok.eq_ignore_ascii_case("column") {
+                            axis = taffy::style::GridLanesAxis::Column;
+                        }
+                    }
+                    axis
+                }
+                None => taffy::style::GridLanesAxis::Normal,
+            }
+        },
+        grid_lanes_track_reverse: style.grid_lanes_direction.as_deref().is_some_and(|d| {
+            d.split_ascii_whitespace()
+                .any(|t| t.eq_ignore_ascii_case("track-reverse"))
+        }),
+        grid_lanes_fill_reverse: style.grid_lanes_direction.as_deref().is_some_and(|d| {
+            d.split_ascii_whitespace()
+                .any(|t| t.eq_ignore_ascii_case("fill-reverse"))
+        }),
+        grid_lanes_dense: style
+            .grid_lanes_pack
+            .as_deref()
+            .is_some_and(|p| p.trim().eq_ignore_ascii_case("dense"))
+            || matches!(
+                style.grid_auto_flow,
+                zero_style_system::GridAutoFlowValue::RowDense | zero_style_system::GridAutoFlowValue::ColumnDense
+            ),
+        grid_lanes_tolerance: {
+            let em_px = match style.font_size {
+                LengthValue::Px(v) if v.is_finite() && v > 0.0 => v as f32,
+                _ => 16.0,
+            };
+            let raw = style.flow_tolerance.as_deref().or(style.fit_tolerance.as_deref());
+            match raw.map(str::trim) {
+                None | Some("normal") => taffy::style::GridLanesTolerance::Px(em_px),
+                Some(s) if s.eq_ignore_ascii_case("infinite") => taffy::style::GridLanesTolerance::Infinite,
+                Some(s) => {
+                    let lower = s.to_ascii_lowercase();
+                    if let Some(v) = lower.strip_suffix("px").and_then(|n| n.trim().parse::<f32>().ok()) {
+                        taffy::style::GridLanesTolerance::Px(v.max(0.0))
+                    } else if let Some(v) = lower.strip_suffix('%').and_then(|n| n.trim().parse::<f32>().ok()) {
+                        taffy::style::GridLanesTolerance::Percent((v * 0.01).max(0.0))
+                    } else if let Some(v) = lower.strip_suffix("rem").and_then(|n| n.trim().parse::<f32>().ok()) {
+                        taffy::style::GridLanesTolerance::Px((v * 16.0).max(0.0))
+                    } else if let Some(v) = lower.strip_suffix("em").and_then(|n| n.trim().parse::<f32>().ok()) {
+                        taffy::style::GridLanesTolerance::Px((v * em_px).max(0.0))
+                    } else if let Ok(v) = lower.parse::<f32>() {
+                        taffy::style::GridLanesTolerance::Px(v.max(0.0))
+                    } else {
+                        taffy::style::GridLanesTolerance::Px(em_px)
+                    }
+                }
+            }
+        },
         overflow: taffy::geometry::Point {
             x: convert_overflow_computed(&overflow_x_computed, &style.overflow_x),
             y: convert_overflow_computed(&overflow_y_computed, &style.overflow_y),
@@ -703,7 +762,7 @@ pub fn computed_style_to_taffy(
                 height: match (&style.min_height, style.writing_mode.is_vertical_block_flow()) {
                     (LengthValue::Auto, true) => taffy::style::Dimension::length(0.0),
                     _ if column_vsize_suppressed => taffy::style::Dimension::length(0.0),
-                    (v, _) => convert_min_length_to_dimension(v, vw, vh),
+                    (v, _) => convert_min_height_keyword(v, vw, vh),
                 },
             }
         } else {
@@ -712,7 +771,7 @@ pub fn computed_style_to_taffy(
                 height: if column_vsize_suppressed {
                     taffy::style::Dimension::length(0.0)
                 } else {
-                    convert_min_length_to_dimension(&style.min_height, vw, vh)
+                    convert_min_height_keyword(&style.min_height, vw, vh)
                 },
             }
         },
@@ -829,7 +888,16 @@ pub fn computed_style_to_taffy(
                 bottom: border_lp(&style.border_bottom_width, &style.border_bottom_style),
             }
         },
-        align_items: convert_alignment_to_align_items(&style.align_items),
+        align_items: if style.display_lanes_canonical.is_some()
+            && (matches!(style.align_items, AlignmentValue::Normal | AlignmentValue::Auto)
+                || (matches!(style.align_items, AlignmentValue::Stretch) && !style.align_items_explicit_stretch))
+        {
+            // grid-lanes 堆叠轴初始对齐为 start，不能把 CSS 初始 normal（内部存为
+            // Stretch）误当显式 stretch；显式 stretch 才交给 lanes 算法拉伸。
+            None
+        } else {
+            convert_alignment_to_align_items(&style.align_items)
+        },
         align_self: convert_alignment_to_align_self(&style.align_self, &style.position),
         align_content: convert_align_content(&style.align_content),
         justify_content: grid_justify_content(&style.justify_content, &style.display, style),
@@ -1245,6 +1313,28 @@ fn convert_min_length_to_dimension(value: &LengthValue, vw: f32, vh: f32) -> taf
         }
         other => convert_length_to_dimension(other, vw, vh),
     }
+}
+
+/// k38450：块轴（height）min 侧固有尺寸 keyword 的 taffy 槽映射
+///（[css-sizing-4 §5](https://drafts.csswg.org/css-sizing-4/#intrinsic-sizing)）。
+/// converter 旧塌缩 `MinContent|MaxContent → length(0)` 由块布局两趟固有宽度测量在
+/// **宽度轴**补偿（`convert_length_to_dimension` 注释），height 轴无对应提升臂——
+/// 嵌套 flex 容器显式 `min-height: min-content/max-content` 地板塌 0，item 链
+/// `flex-basis:0` 时 hypothetical main size 归 0（flex-minimum-height-flex-items-031
+/// 全族 48F；同页 `mh=auto` 24P 证 [css-flexbox §4.5](https://drafts.csswg.org/css-flexbox/#min-size-auto)
+/// taffy content floor 本身正确）。块轴映射 auto()：flex/grid item 与 auto 同槽走
+/// 自动最小机制（本测试域 keyword 与 auto 期望值相等），块盒 auto min 无地板、与
+/// length(0) 同形中性。kill-switch `ZW_MIN_H_KEYWORD_CONTENT=0` 回旧塌缩。
+/// FIXME: 精差域挂账——scroll container 自动最小=0 而 keyword 恒取 min-content
+/// size suggestion、AR 传递域 keyword 与 §4.5 内容建议分岔；真内在量计算待
+/// intrinsic sizing 块轴臂。
+fn convert_min_height_keyword(value: &LengthValue, vw: f32, vh: f32) -> taffy::style::Dimension {
+    if crate::env_cache::default_on("ZW_MIN_H_KEYWORD_CONTENT")
+        && matches!(value, LengthValue::MinContent | LengthValue::MaxContent)
+    {
+        return taffy::style::Dimension::auto();
+    }
+    convert_min_length_to_dimension(value, vw, vh)
 }
 
 /// 将 LengthValue 转换为 taffy 的 LengthPercentage。

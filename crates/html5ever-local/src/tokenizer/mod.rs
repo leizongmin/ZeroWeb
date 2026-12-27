@@ -183,6 +183,41 @@ pub struct Tokenizer<Sink> {
     current_line: Cell<u64>,
 }
 
+/// 判定 bogus comment 来源的 `<?` 在当前字符后是否仍处于处理指令路径。
+///
+/// 现行规范（tokenizer 13.2.5.72–76）的 open/target 态遇非法首字符、非法 target
+/// 字符或禁用 target（xml / xml-stylesheet，ASCII ci）会转换回 bogus comment：
+/// 该转换后注释在下一个 `>` 终止且不再要求 `?>`。合法 target 进入 after-target/
+/// data/questionable 态后只在 `?>` 终止（data 态单独 `>` 是数据，例如 PI 伪属性值
+/// 中的 `>`）。本 fork 仍以 bogus comment 承载 PI，故在此按字符模拟目标校验，
+/// 便于 BogusComment 状态只在 PI 路径上按 `?>` 结束。
+fn pi_bogus_char_keeps_pi(comment: &str, c: char) -> bool {
+    if comment.is_empty() {
+        // TagOpen `?` 臂 reconsume 的首个字符（注释数据的前导 `?`）。
+        return true;
+    }
+    let Some(rest) = comment.strip_prefix('?') else {
+        return false;
+    };
+    if rest.is_empty() {
+        // open 态：首字符须为 ASCII alpha 或 `_`。
+        return c.is_ascii_alphabetic() || c == '_';
+    }
+    let in_target = rest
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_');
+    if !in_target {
+        return true;
+    }
+    if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+        return true;
+    }
+    if c.is_ascii_whitespace() || c == '?' {
+        return !(rest.eq_ignore_ascii_case("xml") || rest.eq_ignore_ascii_case("xml-stylesheet"));
+    }
+    false
+}
+
 /// 判定 EOF 截断的 `<?…` bogus comment 是否应按现行规范丢弃而不发射注释节点。
 ///
 /// 上游 0.38.0 没有 13.2.5.72–76 的处理指令 tokenizer 状态，`<?` 一律进 bogus comment
@@ -196,7 +231,7 @@ pub struct Tokenizer<Sink> {
 ///   `xml-stylesheet`（ASCII ci，disallowed-processing-instruction-target）
 ///
 /// 转换产出的注释数据（`?` + target + 其后剩余输入）与旧路径逐字节一致，故本函数仅
-/// 决定 EOF 发射与否，不影响已终止（带 `>`）输入的任何行为。`data` 为注释 token 全文。
+/// 决定 EOF 发射与否；带终止符的 PI 由 BogusComment 态判定。`data` 为注释 token 全文。
 ///
 /// 状态依据：open 态 EOF → 丢弃（13.2.5.72）；target 态 EOF → 丢弃（13.2.5.73）；
 /// after-target/data/questionable 态 EOF → 丢弃（13.2.5.74–76）；两类非法转换 → 注释
@@ -1692,8 +1727,25 @@ impl<Sink: TokenSink> Tokenizer<Sink> {
 
             //§ bogus-comment-state
             states::BogusComment => loop {
-                match get_char!(self, input) {
-                    '>' => go!(self: emit_comment; to Data),
+                let ch = get_char!(self, input);
+                if self.current_comment_from_pi.get()
+                    && !pi_bogus_char_keeps_pi(&self.current_comment.borrow(), ch)
+                {
+                    self.current_comment_from_pi.set(false);
+                }
+                match ch {
+                    '>' => {
+                        if self.current_comment_from_pi.get() {
+                            if self.current_comment.borrow().ends_with('?') {
+                                self.current_comment_from_pi.set(false);
+                                go!(self: emit_comment; to Data)
+                            } else {
+                                go!(self: push_comment '>')
+                            }
+                        } else {
+                            go!(self: emit_comment; to Data)
+                        }
+                    },
                     '\0' => {
                         self.bad_char_error();
                         go!(self: push_comment '\u{fffd}')

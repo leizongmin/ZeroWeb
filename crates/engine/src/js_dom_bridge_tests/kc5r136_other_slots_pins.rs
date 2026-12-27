@@ -6,9 +6,10 @@
 //   H2 highlight 五别名同键读绿：`::highlight(name)` 全形（大小写/空白 trim/
 //      escape 解码/无闭合括号容忍——CSSOM API 语法，getComputedStyle-pseudo-
 //      with-argument parsable 名单）归一 host 单点（shim 名单门透传）；
-//   H3 highlight nonParsable 形回落：`::highlight(1)`/`::highlight(name)a`
-//      非 ident 实参/尾垃圾 → None → 元素自身值（页断言 length==0 经 shim
-//      `.length` 硬编码空洞等价，本钉核 color 读不投影）；
+//   H3 highlight nonParsable 形返回空声明：`::highlight(1)`/`::highlight(name)a`/
+//      空参非法 → CSSOM 空 CSSStyleDeclaration（length 0、属性读空串；
+//      getComputedStyle-pseudo-with-argument length 断言与 detached-subtree
+//      empty color 同口径），不回落元素色。
 //   H4 first-line/first-letter part 通道读形：`::part(p)::first-line`/
 //      `::part(p)::first-letter`（含 legacy 单冒号读形 `:first-letter`）→
 //      first_line_pseudo/first_letter_pseudo 槽投影（pseudo-elements-after-part
@@ -88,8 +89,8 @@ fn test_kc5r136_highlight_aliases_read_green() {
     );
 }
 
-/// H3：highlight nonParsable 形不投影——`::highlight(1)`/`::highlight(name)a`
-/// 回落元素自身值（黑），无槽误读。
+/// H3：highlight nonParsable 形返回空 CSSStyleDeclaration——`::highlight(1)`/
+/// `::highlight(name)a`/空参非法 → 属性读空串（不投影元素/高亮槽值）。
 #[test]
 fn test_kc5r136_highlight_nonparsable_fallback() {
     use zero_script_sandbox::Sandbox;
@@ -107,8 +108,8 @@ fn test_kc5r136_highlight_nonparsable_fallback() {
         .unwrap()
         .value;
     assert_eq!(
-        r, "rgb(0, 0, 0)|rgb(0, 0, 0)|rgb(0, 0, 0)",
-        "H3 non-ident/尾垃圾/空参 highlight forms fall back to element, got {r:?}"
+        r, "||",
+        "H3 non-ident/尾垃圾/空参 highlight forms return empty declaration, got {r:?}"
     );
 }
 

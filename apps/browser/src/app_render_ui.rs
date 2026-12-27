@@ -15,6 +15,12 @@ impl BrowserApp {
             .unwrap_or((font_size, 0.0))
     }
 
+    /// 测试 helper：UI 文本行 metrics `(ascent, descent)`。
+    #[cfg(test)]
+    pub fn ui_line_metrics_for_test(&self, font_size: f32) -> (f32, f32) {
+        self.ui_line_metrics(font_size)
+    }
+
     /// 在给定高度内垂直居中 UI 文本，返回 `(text_top, baseline_y)`。
     fn ui_text_centered_in_height(&self, height: f32, font_size: f32) -> (f32, f32) {
         let (text_top, ascent) = self.ui_text_top_in_box(0.0, height, font_size);

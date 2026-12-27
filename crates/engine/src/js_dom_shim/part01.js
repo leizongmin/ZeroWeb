@@ -9559,7 +9559,33 @@
     return null;
   }
 
+  // k567：装载递归深度帽——iframe 装载管线同步复用（finish 内子文档脚本全链执行），
+  // 帧文档提交目标命中页面自身 URL（form-submission-0/form-submit-action 的
+  // missing/no-formaction 案 expected=文档地址）→ 帧副本重跑页脚本再提交再装载。
+  // 真浏览器 choose-a-navigable 命名帧解析按 browsing context group 树序命中外层
+  // 已有帧（递归有界）；shim 近似按本地 document.querySelectorAll('iframe') 命中
+  // 嵌套副本自身帧 → 自递归文档实例化（V8 heap 22MB/s 涨到 4GB Fatal OOM——CI run
+  // 51989569692 html-sem-a 分片与本机全腿复现根因）。帽值 4：合法语料运行期嵌套
+  // iframe 链（iframe→帧内建帧→再嵌）最深 ≤2-3，留 1 级裕量；超限落既有 no-src
+  // 终态形（帧文档不实例化＝嵌套副本链截断，零新概念）。计数走主 realm globalThis
+  //（shim 单 IIFE 共享作用域——_iframeDocCache 同域先例），同步链逐层增减；
+  // 异步泵装载路径不经本同步链不受帽（墙钟由 runner 案 deadline 承担）。
+  // spec-correct 命名帧跨文档解析由 k567 ②（part04 choose-a-navigable 祖先链树序
+  // DFS）落地；本帽为同步链纵深兜底（防其他未勘装载环）。
+  // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#choose-a-navigable
   function _zwLoadIframeEntry(frameKey, rawSrc, flags) {
+    globalThis.__zwIframeLoadDepth = ((globalThis.__zwIframeLoadDepth | 0) + 1);
+    if (globalThis.__zwIframeLoadDepth > 4) {
+      globalThis.__zwIframeLoadDepth = (globalThis.__zwIframeLoadDepth | 0) - 1;
+      return { doc: null, win: null, state: 'no-src', history: [], flags: flags || {} };
+    }
+    try {
+      return _zwLoadIframeEntryImpl(frameKey, rawSrc, flags);
+    } finally {
+      globalThis.__zwIframeLoadDepth = (globalThis.__zwIframeLoadDepth | 0) - 1;
+    }
+  }
+  function _zwLoadIframeEntryImpl(frameKey, rawSrc, flags) {
     // 刀fscheck：previous 先存（cache 覆盖前）——blocked 臂恢复帧既有文档。
     var _fsFrameEl = flags && flags.__zwFrameEl;
     var _fsPrev = _zwLookupIframeEntry(
@@ -10435,6 +10461,23 @@
         try { nextSrc = String(frame.getAttribute('src') || ''); } catch (_ePfSrc120) { nextSrc = ''; }
       }
     }
+    // k567 storm guard（wptfyi-html CI html-sem-a OOM 面）：嵌套帧语境同 URL 再导航
+    // no-op。副本文档（单 realm 管线 merged 体函数作用域）重跑页脚本 → async_test
+    // 注册即跑体 → 提交经 choose-a-navigable 自顶向下解析命中顶层同名帧 → 顶层帧
+    // 被反复重导航到其当前文档 URL，pump 驱动无限 churn（form-submit-action.html
+    // 实测 466 reload、100s 守卫杀树；深度帽对 pump 链结构性失效——每代装载
+    // depth 恒 0）。命中卫面时不进装载管线、不派 beforeunload、不重派 load
+    // （旧监听已 done，二次派发只会 done-twice 重入步体再点击）。顶层文档语境
+    // 不设卫——src-set/submit 同 URL 合法重载保既有语义。
+    // FIXME: 嵌套语境双 URL 交替环（A↔B）不在本卫面，出现时按帧导航计数帽扩展。
+    try {
+      if (previous && previous.url && nextSrc
+          && globalThis.__zwActiveIframeWin
+          && globalThis.__zwActiveIframeWin !== globalThis
+          && String(previous.url) === String(nextSrc)) {
+        return previous;
+      }
+    } catch (_eK567Storm) {}
     // https://html.spec.whatwg.org/multipage/document-sequences.html#navigable
     // Cross-document iframe reload/navigation replaces the nested Document.
     // Release the old Service Worker client first so the replacement document
@@ -24992,6 +25035,185 @@
     } catch (_eK505dv) {}
     return null;
   };
+  // CSSOM `getComputedStyle(elt, pseudo)` 第二参语法面（CSSOM-1
+  // §dom-window-getcomputedstyle）：不带冒号的参数按「忽略」回落元素自身样式；以冒号
+  // 起始但无法解析或不支持的伪元素（含单冒号非 legacy 四伪元素、函数实参非法/未知
+  // 伪元素/Shadow 伪元素）返回空 CSSStyleDeclaration（length 0、属性查询空串）。
+  function _zwGcsEmptyDeclaration() {
+    var throwRo = function () {
+      var msg = "Failed to set a property on 'CSSStyleDeclaration': Computed style declarations are read-only.";
+      if (typeof globalThis.DOMException === 'function') throw new globalThis.DOMException(msg, 'NoModificationAllowedError');
+      var e = new Error(msg); e.name = 'NoModificationAllowedError'; throw e;
+    };
+    return new Proxy({}, {
+      get: function (_t, prop) {
+        if (prop === 'length') return 0;
+        if (prop === 'item') return function () { return ''; };
+        if (prop === 'getPropertyValue') return function () { return ''; };
+        if (prop === 'getPropertyPriority') return function () { return ''; };
+        if (prop === 'parentRule') return null;
+        if (prop === 'cssText') return '';
+        if (typeof prop !== 'string' && prop === Symbol.iterator) {
+          return function () { return { next: function () { return { value: undefined, done: true }; } }; };
+        }
+        if (typeof prop !== 'string') return undefined;
+        if (/^(0|[1-9][0-9]*)$/.test(prop)) return undefined;
+        return '';
+      },
+      has: function () { return false; },
+      set: function () { throwRo(); return true; },
+      defineProperty: function () { throwRo(); return true; },
+      deleteProperty: function () { throwRo(); return true; },
+    });
+  }
+  function _zwGcsDecodeCssEscapes(s) {
+    var out = '';
+    for (var i = 0; i < s.length;) {
+      var c = s.charAt(i);
+      if (c !== '\\') { out += c; i++; continue; }
+      i++;
+      if (i >= s.length) return null;
+      var hex = /^[0-9a-fA-F]{1,6}/.exec(s.slice(i));
+      if (hex) {
+        var cp = parseInt(hex[0], 16);
+        if (cp === 0 || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) cp = 0xFFFD;
+        out += String.fromCodePoint(cp);
+        i += hex[0].length;
+        if (i < s.length && /[ \t\n\r\f]/.test(s.charAt(i))) i++;
+      } else {
+        if (s.charAt(i) === '\n' || s.charAt(i) === '\r' || s.charAt(i) === '\f') return null;
+        out += s.charAt(i); i++;
+      }
+    }
+    return out;
+  }
+  function _zwGcsCssIdentOk(raw) {
+    var s = String(raw).replace(/^[ \t\n\r\f]+|[ \t\n\r\f]+$/g, '');
+    if (!s) return false;
+    var i = 0, first = true;
+    var isWs = function (c) { return c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f'; };
+    while (i < s.length) {
+      var ch = s.charAt(i);
+      if (ch === '\\') {
+        i++;
+        if (i >= s.length) return false;
+        var hm = /^[0-9a-fA-F]{1,6}/.exec(s.slice(i));
+        if (hm) {
+          i += hm[0].length;
+          if (i < s.length && isWs(s.charAt(i))) i++;
+        } else {
+          if (s.charAt(i) === '\n' || s.charAt(i) === '\r' || s.charAt(i) === '\f') return false;
+          i++;
+        }
+        first = false;
+        continue;
+      }
+      var cp = s.charCodeAt(i);
+      if (first) {
+        if (!((cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || cp === 95 || cp === 45 || cp >= 0x80)) return false;
+      } else if (!((cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || (cp >= 48 && cp <= 57)
+                   || cp === 95 || cp === 45 || cp >= 0x80)) {
+        return false;
+      }
+      first = false;
+      i++;
+    }
+    return true;
+  }
+  function _zwGcsParsePseudoArgument(p) {
+    if (p === undefined || p === null) return { kind: 'none' };
+    var raw = String(p);
+    if (raw === '') return { kind: 'none' };
+    if (raw.charAt(0) !== ':') return { kind: 'none' };
+    var doubleColon = raw.charAt(1) === ':';
+    var rest = raw.slice(doubleColon ? 2 : 1);
+    if (!rest) return { kind: 'empty' };
+    var open = rest.indexOf('(');
+    if (open < 0) {
+      if (rest.indexOf(':') >= 0 || /[ \t\n\r\f]/.test(rest)) return { kind: 'empty' };
+      var dec = _zwGcsDecodeCssEscapes(rest);
+      if (dec === null) return { kind: 'empty' };
+      var lname = dec.toLowerCase();
+      var simple = [
+        'before', 'after', 'marker', 'placeholder', 'selection', 'first-line', 'first-letter',
+        'backdrop', 'details-content', 'file-selector-button', 'grammar-error', 'search-text',
+        'spelling-error', 'target-text',
+      ];
+      if (simple.indexOf(lname) < 0) return { kind: 'empty' };
+      var legacySingle = lname === 'before' || lname === 'after' || lname === 'first-line' || lname === 'first-letter';
+      if (!doubleColon && !legacySingle) return { kind: 'empty' };
+      return { kind: 'pseudo', name: lname };
+    }
+    if (!doubleColon) return { kind: 'empty' };
+    var fname = rest.slice(0, open);
+    if (!fname || /[ \t\n\r\f]/.test(fname)) return { kind: 'empty' };
+    var decFn = _zwGcsDecodeCssEscapes(fname);
+    if (decFn === null) return { kind: 'empty' };
+    var lfn = decFn.toLowerCase();
+    var after = rest.slice(open + 1);
+    if (lfn === 'highlight') {
+      var arg = after;
+      if (arg.charAt(arg.length - 1) === ')') arg = arg.slice(0, -1);
+      if (!_zwGcsCssIdentOk(arg)) return { kind: 'empty' };
+      return { kind: 'pseudo', name: 'highlight(' + arg + ')' };
+    }
+    if (lfn === 'picker') {
+      if (after.charAt(after.length - 1) !== ')') return { kind: 'empty' };
+      var parg = after.slice(0, -1).replace(/^[ \t\n\r\f]+|[ \t\n\r\f]+$/g, '');
+      if (parg.toLowerCase() !== 'select') return { kind: 'empty' };
+      return { kind: 'pseudo', name: 'picker(select)' };
+    }
+    return { kind: 'empty' };
+  }
+  // 元素是否在渲染树/扁平树中：脱离文档、shadow host 下未被分配的 light 子树、
+  // 以及所在 iframe 被 display:none 隐藏的文档均返回空声明（CSSOM-1
+  // §dom-window-getcomputedstyle；getComputedStyle-detached-subtree）。
+  function _zwGcsInRenderedTree(elt) {
+    try {
+      if (!elt || elt.nodeType !== 1) return true;
+      var cur = elt, guard = 0;
+      while (cur && guard++ < 512) {
+        var p = cur.parentNode;
+        if (!p) {
+          if (cur.nodeType !== 9) return false;
+          break;
+        }
+        if (p.nodeType === 11) {
+          var host = p.host || null;
+          if (!host) return false;
+          cur = host;
+          continue;
+        }
+        if (p.nodeType === 1) {
+          var sr = null;
+          try { sr = p.shadowRoot || null; } catch (_eSr) {}
+          if (sr) {
+            var as = null;
+            try { as = cur.assignedSlot || null; } catch (_eAs) {}
+            if (!as) return false;
+          }
+        }
+        cur = p;
+      }
+      var doc = elt.ownerDocument || null;
+      var win = doc && doc.defaultView;
+      if (win) {
+        try {
+          var fe = win.frameElement || null;
+          if (fe) {
+            try {
+              if (fe.style && fe.style.display === 'none') return false;
+              var fdoc = fe.ownerDocument || null;
+              var fwin = fdoc && fdoc.defaultView;
+              var fcs = fwin && typeof fwin.getComputedStyle === 'function' ? fwin.getComputedStyle(fe) : null;
+              if (fcs && fcs.display === 'none') return false;
+            } catch (_eFe) {}
+          }
+        } catch (_eWin) {}
+      }
+      return true;
+    } catch (_eTree) { return true; }
+  }
   // `window.getComputedStyle(elt[, pseudo])`：返 CSSStyleDeclaration。高频作 visibility/hidden
   // 检查（`cs.display === 'none'`）与 reflow 触发器。经 host `__zw_get_computed_style(sel, prop)`
   // 返**计算值**（display/position/visibility/opacity 首批；UA 默认 builtin，`<style>` 级联）。
@@ -25042,34 +25264,10 @@
     // `::highlight(<arg>)` 函数形带参透传（实参 trim/escape 归一在 host 侧
     // normalize_pseudo_element_arg 单点——shim 只做名单门），残缺形（无闭合括号）
     // 不透传。
-    var pseudoElt = (function (p) {
-      if (!p) return '';
-      var lc = String(p).toLowerCase();
-      // k178（CSSOM-1 第二参语法门）：无冒号裸名非伪元素选择器——
-      // `<pseudo-element-selector>` 语法以冒号起始，裸名（`getComputedStyle(div,
-      // "before")`）按参数被忽略处理（回落宿主样式）。此前裸名已知形（"before"）
-      // 原样透传投影；投影前移后暴露为 P2F（getComputedStyle-pseudo "no colon" 案
-      // expected 宿主 100px got ::before 槽 50%——b0 echo 门序宿主 used 值恰好同
-      // 期望一致＝双重巧合伪绿）。
-      // https://drafts.csswg.org/cssom-1/#dom-window-getcomputedstyle
-      if (lc.slice(0, 1) !== ':') return '';
-      var name = lc.slice(0, 2) === '::' ? lc.slice(2) : lc.slice(0, 1) === ':' ? lc.slice(1) : lc;
-      var known = name === 'before' || name === 'after' || name === 'marker' || name === 'placeholder' || name === 'selection'
-        || name === 'first-line' || name === 'first-letter' || name === 'backdrop' || name === 'details-content'
-        || name === 'file-selector-button' || name === 'grammar-error' || name === 'search-text'
-        || name === 'spelling-error' || name === 'target-text';
-      if (known) return name;
-      // k136：`::highlight(<arg>)` 函数形带参透传（CSSOM API 语法容忍无闭合括号
-      // ——`::highlight(name\t` 形可解析，getComputedStyle-pseudo-with-argument
-      // parsable 名单钉面；实参 trim/escape/ident 校验在 host 侧
-      // normalize_pseudo_element_arg 单点，空参/非法实参形由 host 拒）。
-      if (name.slice(0, 10) === 'highlight(' && name.length > 10) return name;
-      // k509：`::picker(select)` 函数形带参透传（css-select-6 §picker；实参校验
-      // 在 host 侧 normalize_pseudo_element_arg 单点，非 `select` 实参形由 host 拒
-      // ——本体回落）。检索键 `picker(select)` 与规则侧 other_pseudo_key 产出同形。
-      if (name.slice(0, 7) === 'picker(' && name.length > 7) return name;
-      return '';
-    })(_pseudo);
+    var _zwGcsPs = _zwGcsParsePseudoArgument(_pseudo);
+    if (_zwGcsPs.kind === 'empty') return _zwGcsEmptyDeclaration();
+    if (!_zwGcsInRenderedTree(elt)) return _zwGcsEmptyDeclaration();
+    var pseudoElt = _zwGcsPs.kind === 'pseudo' ? _zwGcsPs.name : '';
     // s161（html-semantics M2）：动态元素（createElement 产物，`__zwHandle` 身份，
     // 无 __zwSelector）宿主 gCS 通道——host 按 handle 重放 pending 区间物化视图后
     // 级联查值（spec：getComputedStyle 对任意元素返回计算值，

@@ -33,11 +33,38 @@ static FLEX_INTRINSIC_MAIN_PROBE: std::sync::LazyLock<bool> =
 static FLEX_WRAP_BALANCE: std::sync::LazyLock<bool> =
     std::sync::LazyLock::new(|| std::env::var("ZW_FLEX_WRAP_BALANCE").as_deref() != Ok("0"));
 
+/// 刀 k38453（css-flexbox-1 §2 flex-wrap: wrap-reverse × §8.5 基线组）：行向容器
+/// wrap-reverse 交换 cross-start/cross-end——基线共享组锚由贴行交叉起点改为贴
+/// 交叉端（同线 flex-start 项翻转臂同向；kill-switch
+/// `ZW_ROW_WRAPREV_BASELINE_FLIP=0` 回旧贴起点臂，default-on）。
+static ROW_WRAPREV_BASELINE_FLIP: std::sync::LazyLock<bool> =
+    std::sync::LazyLock::new(|| std::env::var("ZW_ROW_WRAPREV_BASELINE_FLIP").as_deref() != Ok("0"));
+
+/// 刀 k38454（css-align-3 §9.2 × css-flexbox-1 §8.5 列域横排项）：htb column
+/// 容器横排项无交叉轴（x）内容基线——合成基线 = margin-box 交叉起点（深度 =
+/// css-direction 原始起点侧 margin），组锚贴线 FlexStart 位形侧（is_wrap_reverse
+/// ^ cross_axis_should_reverse 同款 XOR；kill-switch
+/// `ZW_COLUMN_HBASELINE_SYNTH=0` 回旧 start/翻转回退臂，default-on）。
+static COLUMN_HBASELINE_SYNTH: std::sync::LazyLock<bool> =
+    std::sync::LazyLock::new(|| std::env::var("ZW_COLUMN_HBASELINE_SYNTH").as_deref() != Ok("0"));
+
 // k38414 刀面指纹（flex-wrap: balance 线平衡通道：§9.3 平衡行数计数＋§9.7 SSE
 // 最小划分）：bin 内 grep -a 可验。
 #[used]
 #[allow(dead_code)]
 static K38414_FLEXBALANCE_FACE: [u8; 29] = *b"ZW-K38414-FLEXBALANCE-FACE-01";
+
+// k38453 刀面指纹（行向 wrap-reverse 基线组贴交叉端翻转：§2 cross-start/end
+// 交换×§8.5 组锚，组贡献 max 镜像）：bin 内 grep -a 可验。
+#[used]
+#[allow(dead_code)]
+static K38453_ROWWRAPREV_FACE: [u8; 28] = *b"ZW-K38453-ROWWRAPREV-FACE-01";
+
+// k38454 刀面指纹（列域横排项合成基线组：§9.2 合成基线×§8.5 组锚 FlexStart
+// 位形侧锚定）：bin 内 grep -a 可验。
+#[used]
+#[allow(dead_code)]
+static K38454_COLHBASE_FACE: [u8; 26] = *b"ZW-K38454-COLHBASE-FACE-01";
 
 // k383⑰ 刀面指纹（flex 容器首基线：§8.5 反向视觉首选择＋内容合成＋去双计）：
 // bin 内 grep -a 可验。
@@ -1201,6 +1228,14 @@ fn determine_flex_base_size(
 
             // 4.5. Automatic Minimum Size of Flex Items
             // https://www.w3.org/TR/css-flexbox-1/#min-size-auto
+            // 刀k38452 勘误：taffy 侧 %-按零地板臂曾在此 maybe_max(specified 按
+            // basis-0 重解值)——但 converter 对 calc(P%±Npx) 只传 Percent 分量
+            // （px 分量由 R5117 postprocess 兜底），本臂对 calc/纯 % 形恒解 0 空转，
+            // 对纯 Length 形却把 specified 绝对宽当地板（给定宽空 item 禁缩，
+            // box-sizing-001/flex-factor-less-than-one/intrinsic-size/row-008/
+            // table-with-percent-intrinsic-width 四页 21F 回归实证）。§4.5 的
+            // %-按零地板语义（css-sizing-3 #min-percentage-contribution）落引擎
+            // intrinsic 测量面（inline_finalization ZW_INTRINSIC_PCT_ZERO 臂）。
             let clamped_min_content_size = min_content_main_size
                 .maybe_min(child.size.main(dir))
                 .maybe_min(child.max_size.main(dir));
@@ -2195,6 +2230,25 @@ fn calculate_children_base_lines(
     // where that axis is also the inline axis
     // TODO: this may need revisiting if/when we support vertical writing modes
     if !constants.is_row {
+        // 刀 k38454（css-align-3 §9.2 × css-flexbox-1 §8.5 列域横排项）：htb 列
+        // 容器横排项无交叉轴（x）内容基线——合成基线 = margin-box 交叉起点
+        //（深度 = css-direction 原始起点侧 margin；multiline-align-self column
+        // 六变体 baseline 项 offsetLeft 5/585/0 实证）。适用全部 htb 列容器
+        //（含 RTL/indefinite 交叉轴——合成不依赖容器宽）。竖排项（face Some）
+        // 不入合成臂，由下方 k383㉔ 全组模型辖；竖排容器（转置帧）不入本臂。
+        if !constants.vertical_writing_mode {
+            for line in &mut *flex_lines {
+                for child in line.items.iter_mut() {
+                    if !child_is_baseline_participant(child) || child.column_baseline_face.is_some() {
+                        continue;
+                    }
+                    // 深度恒置物理左系（margin-box 左缘到合成基线）——贴物理右
+                    // 式的右系组锚量由 align 调用地另算（见
+                    // synth_right_margin_max）。
+                    child.baseline = child.margin.left;
+                }
+            }
+        }
         // 刀 k383㉔（css-align-3 §9.2 列域基线共享 × css-writing-modes-3 基线轴
         // 随书写模式）：htb 列容器 + 竖排项的交叉轴（x）基线共享全组模型。叶 x
         // 基线（border 系、自物理左缘）由 R6924 测量通道导出（inline_finalization
@@ -2206,17 +2260,18 @@ fn calculate_children_base_lines(
         for line in flex_lines {
             // 基线共享要求 ≥2 参与项（css-flexbox-1 §8.3：单参与者 no-op）——
             // 回退臂按关键字还原 ⑱ 时代位形（last→STRETCH 代理 / first→
-            // FLEX_START 路由），置零 baseline 防 extent 毒化。
+            // FLEX_START 路由），置零 baseline 防 extent 毒化。降级只辖竖排项
+            //（face Some）——横排项 k38454 起保 Baseline 关键字进合成组臂。
             let line_baseline_child_count = line
                 .items
                 .iter()
-                .filter(|child| child_is_baseline_participant(child))
+                .filter(|child| child_is_baseline_participant(child) && child.column_baseline_face.is_some())
                 .count();
             if line_baseline_child_count <= 1 {
                 for child in line
                     .items
                     .iter_mut()
-                    .filter(|child| child_is_baseline_participant(child))
+                    .filter(|child| child_is_baseline_participant(child) && child.column_baseline_face.is_some())
                 {
                     demote_column_baseline_child(child);
                 }
@@ -2224,7 +2279,7 @@ fn calculate_children_base_lines(
             }
 
             for child in line.items.iter_mut() {
-                if !child_is_baseline_participant(child) {
+                if !child_is_baseline_participant(child) || child.column_baseline_face.is_none() {
                     continue;
                 }
 
@@ -2646,6 +2701,19 @@ fn group_baseline_max(line: &FlexLine, want_last: bool) -> Option<f32> {
         .fold(None, |acc: Option<f32>, x| Some(acc.map_or(x, |a| a.max(x))))
 }
 
+/// 刀 k38453（css-flexbox-1 §8.5 × §2 wrap-reverse）：行内指定组参与项的最大
+/// 基线**贡献**（margin-box 外交叉尺寸 − 基线深度，即基线到 margin-box 交叉
+/// 终缘距离）——wrap-reverse 翻转臂的组锚量（镜像 [`group_baseline_max`]，
+/// 同组过滤、同参与形态）。
+#[inline]
+fn group_contribution_max(line: &FlexLine, want_last: bool, constants: &AlgoConstants) -> Option<f32> {
+    line.items
+        .iter()
+        .filter(|child| child_is_baseline_participant(child) && item_baseline_wants_last(child) == want_last)
+        .map(|child| child.outer_target_size.cross(constants.dir) - child.baseline)
+        .fold(None, |acc: Option<f32>, x| Some(acc.map_or(x, |a| a.max(x))))
+}
+
 /// Resolve cross-axis `auto` margins.
 ///
 /// # [9.6. Cross-Axis Alignment](https://www.w3.org/TR/css-flexbox-1/#cross-alignment)
@@ -2667,6 +2735,20 @@ fn resolve_cross_axis_auto_margins(flex_lines: &mut [FlexLine], constants: &Algo
         // 深基线下（flex-align-baseline-004 offset 0→119 同源缺陷）。
         let max_first_baseline = group_baseline_max(line, false);
         let max_last_baseline = group_baseline_max(line, true);
+        // 刀 k38453：wrap-reverse 翻转臂组锚量（行向基线组贴交叉端用）。
+        let max_first_contribution = group_contribution_max(line, false, constants);
+        let max_last_contribution = group_contribution_max(line, true, constants);
+        // 刀 k38454：列域横排合成组右系组锚量（贴物理右式；左系组 max 即
+        // max_first_baseline——收集期合成深度已置 margin.left）。行向恒 None。
+        let synth_right_margin_max = if constants.is_row {
+            None
+        } else {
+            line.items
+                .iter()
+                .filter(|child| child_is_baseline_participant(child))
+                .map(|child| child.margin.right)
+                .fold(None, |acc: Option<f32>, x| Some(acc.map_or(x, |a| a.max(x))))
+        };
         // 刀 k383㉔（css-align-3 §9.2 列域 facing 锚）：竖排项按基线朝向物理侧
         // 分 facing 组（组内共享、跨组不共享——§9.2 兼容规则）。END 组锚 =
         // S − max(outer−depth)（贴右组基线右缘对齐）；START 组锚 = max(depth)
@@ -2755,6 +2837,9 @@ fn resolve_cross_axis_auto_margins(flex_lines: &mut [FlexLine], constants: &Algo
                     free_space,
                     max_first_baseline,
                     max_last_baseline,
+                    max_first_contribution,
+                    max_last_contribution,
+                    synth_right_margin_max,
                     column_anchors,
                     constants,
                 );
@@ -2775,6 +2860,9 @@ fn align_flex_items_along_cross_axis(
     free_space: f32,
     max_first_baseline: Option<f32>,
     max_last_baseline: Option<f32>,
+    max_first_contribution: Option<f32>,
+    max_last_contribution: Option<f32>,
+    synth_right_margin_max: Option<f32>,
     column_anchors: Option<(f32, f32)>,
     constants: &AlgoConstants,
 ) -> f32 {
@@ -2842,12 +2930,30 @@ fn align_flex_items_along_cross_axis(
         // 参与形态取 first/last 基线深度。
         AlignItemsKeyword::Baseline | AlignItemsKeyword::LastBaseline => {
             if constants.is_row {
-                let group_max = if item_baseline_wants_last(child) {
-                    max_last_baseline
+                // 刀 k38453（css-flexbox-1 §2 wrap-reverse 交换 cross-start/end ×
+                // §8.5 组锚贴行交叉起点）：wrap-reverse 行向基线组锚改贴行交叉
+                // 终缘——offset = free_space + (外交叉 − 深度) − 组最大贡献
+                //（镜像贴起点式 max(深度) − 深度；组锚 = 本组贴缘项的
+                // margin-box 终缘与行交叉终缘齐平，组内基线共享不变。
+                // flex-item-compressible 页族 multiline-align-self
+                // wrap-reverse row 四变体 expected 50 got 35 实证）。
+                if constants.is_wrap_reverse && *ROW_WRAPREV_BASELINE_FLIP {
+                    let group_contribution = if item_baseline_wants_last(child) {
+                        max_last_contribution
+                    } else {
+                        max_first_contribution
+                    };
+                    let contribution =
+                        child.outer_target_size.cross(constants.dir) - child.baseline;
+                    free_space + contribution - group_contribution.unwrap_or(contribution)
                 } else {
-                    max_first_baseline
-                };
-                group_max.unwrap_or(child.baseline) - child.baseline
+                    let group_max = if item_baseline_wants_last(child) {
+                        max_last_baseline
+                    } else {
+                        max_first_baseline
+                    };
+                    group_max.unwrap_or(child.baseline) - child.baseline
+                }
             } else if let (Some(column_anchors), Some(face_end)) = (column_anchors, child.column_baseline_face) {
                 // 刀 k383㉔（css-align-3 §9.2 列域基线共享）：同 facing 组内基线
                 // x 坐标共享——组锚公式形式在 column_anchors 构造期按 wrap_reverse
@@ -2856,6 +2962,31 @@ fn align_flex_items_along_cross_axis(
                 // 降级（face 清 None），不会进入本臂。
                 let anchor = if face_end { column_anchors.0 } else { column_anchors.1 };
                 anchor - child.baseline
+            } else if !constants.vertical_writing_mode && *COLUMN_HBASELINE_SYNTH {
+                // 刀 k38454（css-align-3 §9.2 × css-flexbox-1 §8.5 列域横排项）：
+                // 合成基线组锚贴**逻辑 cross start**（wrap-reverse 翻转）——
+                // XOR=false 贴逻辑起点、true 贴逻辑终缘；再按容器 direction 折算
+                // 物理侧（逻辑起点 = ltr 左 / rtl 右）。贴物理左式 = 左系组 max
+                //（收集期合成深度已置 margin.left，复用行向组参）− margin.left；
+                // 贴物理右式 = free_space + margin.right − 右系组 max（offset
+                // 坐标恒物理左，右系式与 k38453 贡献式同形：contribution = outer
+                // − 右系深度 = 左缘到基线距离）。物理侧 = wrap-reverse 翻转 ^
+                // rtl 镜像（cross_axis_should_reverse 是 rtl 的逻辑→物理映射
+                // 本身，不再参与）；multiline-align-self column 六变体 offsetLeft
+                // 5/585/0/50 实证。
+                let anchor_right =
+                    constants.is_wrap_reverse ^ matches!(constants.layout_direction, Direction::Rtl);
+                if anchor_right {
+                    let r = child.margin.right;
+                    free_space + r - synth_right_margin_max.unwrap_or(r)
+                } else {
+                    let group_max = if item_baseline_wants_last(child) {
+                        max_last_baseline
+                    } else {
+                        max_first_baseline
+                    };
+                    group_max.unwrap_or(child.baseline) - child.baseline
+                }
             } else {
                 // Until we support vertical writing modes, baseline alignment only makes sense if
                 // the constants.direction is row, so we treat it as flex-start alignment in columns.

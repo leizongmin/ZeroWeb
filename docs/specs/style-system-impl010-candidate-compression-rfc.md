@@ -358,3 +358,65 @@ env 组合实测（4299/1867 窗）：`apply_collect_none` ×1 与 `collect_none
 **决策**：**默认启用推迟**——当前形态正确性已达（elements 同带 + parity 测试绿）但性能中性，生产默认切换的条件 = structural taffy 增量树变异（④）落地使 structural full-recalc 12→0，或渲染管线接入增量臂使增量覆盖 ~24/24。此前维持 env 门控（实验继续可复现）。
 
 **下轮序**：④structural taffy 增量树变异（add/remove 节点，feed 风暴 12 fulls/窗 → 0，预期释放 ~600ms/窗 full-recalc + 使 bridge 全部 10 次走快路径）→ 届时 A/B 复测预期显著正值 → 默认启用决策重开。
+
+## A/B 复测（刀 9r 树变异后）：structural full-recalc 兑现 + 首现正收益（2026-12-27）
+
+**协议**：ABAB 交错 ×5（9j 同款）；tarpit 剔除（loadMs>15s / elements<100 / loadMs<1s+elements<1000 部分页窗）。
+
+**结果**：有效窗 4/5 INCR + 5/5 BASE（INCR-1/2 = loadMs<1s 部分页窗剔除——tarpit 变体）。
+
+| 指标 | INCR | BASE | 差 |
+|---|---|---|---|
+| 中位数 loadMs | **5242.5ms** | 5787ms | **-9.4%（首现双位数正收益）** |
+| 均值 loadMs | 5158ms | 5477ms | -5.8% |
+| elements 峰值 | **3775**（INCR-5）| 1186-1300 | **同窗多加载 3 倍 feed 内容** |
+
+**对比前轮（948c1f26c：-0.3% 中性）→ 本轮 -9.4%**：structural full-recalc → 树变异的收益兑现（12/21 full-recalc → 树变异路径，feed 风暴批 3-5ms 增量替代 85-110ms 全量重算）。
+
+**INCR-5 亮点**：4544ms / **3775 elements**——树变异后同窗口多加载 3 倍推荐流内容（baseline 全量臂的布局慢致内容截断在窗口边缘）。这是**内容完整性 + 速度双提升**——超出纯性能收益的意义面。
+
+**默认启用评估（数据已足）**：-9.4% 中位数正收益 + elements 完整性提升 + parity 收口（实验 2/2 绿、失败清单逐项一致）——**满足默认启用条件**。保留项：mid-insert/移除面 R109（9s 已收口）之外的 v2 边界（长尾 WPT 场景）由 env 门控回退路径兜底（ZW_INCREMENTAL_LAYOUT=0 关闭即回全量臂）。
+
+**决策**：①默认启用建议 = 下轮以 kill-switch 反转形态落地（ZW_INCREMENTAL_LAYOUT=0 显式关闭、缺省走增量——与全库 kill-switch 惯例一致），经全量 lib + 真页多窗三验收面后推送；②structural 批 taffy 增量树变异已具生产形态（本刀），v2 边界（R109 页面结构变更、跨 epoch 日志）按需补齐。
+
+## parity 收口清单（缺省反转实验 +10 失败固化，2026-12-27）
+
+**实验**：kill-switch 反转（缺省走增量）→ 全量 lib **4886→4875-4877 / 129→138-140**——单元套件本身即 parity oracle：+10 新增失败全部为 gCS/rect/value-echo 域 = 增量臂已知缺口面。**反转已回滚**（保留 env 门控），清单固化为默认启用的收口目标：
+
+1. k229_class_mutation_fresh_rect_e2e——class mutation 后 fresh rect（增量 rect 表新鲜度；注：k229_cv_hidden_last_remembered_fallback_e2e 为 BHITS 时代预存红非本清单成员——勘根甄别时修正归因）
+2. 	est_k182_allow_keywords_bare_keyword_pair_lerp——动画插值（值回显通道）
+3. 	est_k183_waapi_kw_underlying_plus_num_to_auto_discrete×2——WAAPI 关键字离散插值
+4. 	est_k185_pct_fold_used_px_channel——%fold used px 通道
+5. 	est_k186_half_down_and_discrete_u_stacking / 	est_k186_plain_calc_and_inherit_arm——calc/inherit 臂
+6. 	est_k187_bare_pct_auto_parent_zero——bare % auto parent-zero
+7. 	est_s421_pending_handle_rect_pseudo_chain_replaces_synthetics——pending handle rect 伪元素链
+
+**共性归因**：增量代际的值回显通道（gCS resolved/rect 表/插值输入）与全量代际存在次级差异——R695/R2091 二趟的 residual + paint_skip 空集 + 值回显新鲜度。收口路径 = 逐测试勘根（每测试一个增量代际的具体 pass 缺口）。
+
+**流程修订**：缺省启用 = 本清单 10 项全绿后重评（A/B 协议复用）。env 门控期间增量臂继续真页验证（正收益已实测）。
+
+## parity 清单三签名捕获（勘根起点，2026-12-27）
+
+**方法**：强制增量臂（临时 hardcode）+ 单测试过滤运行，捕获断言差异（勘根后还原 env 门控）。
+
+| 测试 | 断言差异 | 根因方向 |
+|---|---|---|
+| k229_class_mutation_fresh_rect_e2e | width left=100px（陈旧）vs right=50px（变更后真值）| class mutation → 增量代际供陈旧 gCS 值——rect/值回显新鲜度缺口（GEN_RECT_CACHE/gCS echo 通道失效序）|
+| test_k185_pct_fold_used_px_channel | used px left=100px vs right=40px（to 折叠）| %fold→used px 折叠在增量代际缺失/陈旧——R2091 %fold 通道的二趟残余 |
+| test_s421_pending_handle_rect_pseudo_chain | r 旧替身 50 vs 0（旧替身须剥离）；q 50 vs 40 | 伪元素链替换后旧合成盒未剥离——compute_final 替换逻辑的增量缺口（已知 compute_final 缺位）|
+
+**共性**：三者均为「样式/类变更 → 增量代际 → 值查询」链上供陈旧/缺 pass 值。勘根切面：①GEN_RECT_CACHE/GENERATION_CACHE 失效序（style_version 键含但值面陈旧？）②R2091 %fold 二趟残余 ③compute_final 伪盒替换缺位（s421 已知）。
+
+**下一步**：k229 首勘（GEN_RECT_CACHE 键含 style_version 但 rect 值面可能引用旧 LayoutResult——增量臂 9n grid 收集后 rect 表从新 LayoutResult 填充的时序验证）。
+
+## k229 机制分析（勘根推进，2026-12-27 晚）
+
+**场景算术定谳**（WPT block-height-011 quirks）：#cb height:100px 定高 CB；#t（.test）height:stretch + margin:25px×2 → stretch = CB content 100 − 自身 margin 50 = **50**（full 臂产出 50 ✓）；flip 增量臂产出 100 = stretch 的 margin 扣除缺失/未重解析。
+
+**关键排除**：border 不参与算术（content-box：#cb border 不吃 100 content 高；WPT 的 50 来自 #t 自身 margin 扣除——非 .cb border）。
+
+**增量臂缺口嫌疑（precise）**：class mutation → changed set = [#cb（border 经后代选择器变更）]；#t 的 ComputedStyle（height:stretch 关键字）**不变** → 不在 changed set → 不 mark_dirty。taffy 侧：mark_dirty(#cb) → #cb 重排 → **嫌疑 = taffy 增量重排对「脏祖先下未变更样式子树」不重新查询 measure（taffy 0.12 增量布局的 size 缓存粒度）——#t 的 stretch+margin 重解析缺失 → 保留旧 100**。全量臂 compute() 全树重排无此缺口。
+
+**勘根切面（下轮）**：taffy-local mark_dirty 的缓存失效语义（0.12 的 dirty flag 粒度——祖先重排是否强制重查非脏子尺寸）+ stretch dimension 在增量路径的解析点。修复形态候选：①structural/样式批 mark_dirty 时对「CB 尺寸可能变化的脏节点」的**子树整体标脏**（保守正确，代价=子树重排）；②taffy-local 侧修复（上游语义问题，谨慎）。
+
+**备注**：该缺口同样解释 k185（%fold used px 100vs40——同类 stretch/pct 重解析缺失）与 s421 q=50（伪盒替换后的重解析缺失）——三签名同根：**增量重排的重解析覆盖面不足**。

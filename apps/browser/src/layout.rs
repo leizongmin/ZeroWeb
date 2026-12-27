@@ -97,6 +97,10 @@ pub const BOOKMARKS_BAR_FONT_SIZE: f32 = 12.0;
 /// macOS 一体化标题栏下侧栏顶部为 traffic lights 预留的高度（纵向侧栏时
 /// 交通灯覆盖侧栏左上角，行内容从其下方起绘；该区域为窗口拖拽空白区）。
 pub const SIDEBAR_TOP_INSET_MACOS: f32 = 38.0;
+/// macOS 一体化标题栏下 traffic lights 占用的水平宽度（逻辑像素）：
+/// 三枚交通灯自 8px 起排列至约 70px，额外留出间隙供侧栏头部按钮排在右侧。
+/// 收起态顶栏横跨整窗时，导航按钮同样从该占位右侧起绘，避免与交通灯重叠。
+pub const TRAFFIC_LIGHT_INSET_X_MACOS: f32 = 76.0;
 /// Height of the find bar.
 pub const FIND_BAR_HEIGHT: f32 = 36.0;
 /// Width of the floating find bar panel.

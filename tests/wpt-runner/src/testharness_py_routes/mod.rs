@@ -1095,6 +1095,10 @@ fn py_routes() -> &'static [PyRoute] {
                 //（a-tag/iframe-tag 判据导航回显端点）异路径同名，缺此行帧加载
                 // 落静态兜底读回 .py 源码（帧无 postMessage 监听 = 全 pending）。
                 "common/security-features/scope/document.py",
+                // 刀mx-wdata：scope/worker.py——invokeFromWorker data: wrapper 页侧
+                // fetch(workerUrl)→btoa→data: worker 通道（此前静态兜底 python 源
+                // ＝worker 解析错全臂 blocked；臂注见 security_features.rs 分流）。
+                "common/security-features/scope/worker.py",
                 "common/security-features/subresource/document.py",
                 "common/security-features/subresource/empty.py",
                 "common/security-features/subresource/font.py",

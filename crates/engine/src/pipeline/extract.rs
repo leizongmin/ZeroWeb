@@ -1398,6 +1398,27 @@ fn push_srcset_candidates(srcset: &str, srcs: &mut Vec<String>) {
     }
 }
 
+/// 刀imgrt（wptfyi-network 刀117 imageset 顶层面）：`<img>` 元素 **plain src 属性**
+/// 集（trim 非空；不含 srcset 回落/picture source 候选）。Resource Timing 条目面
+/// 对应页面实际请求面：runner 的 srcset 候选抓取是 s70 宿主尺寸快照
+/// over-collection（spec select an image source 预备面），元素车道零真实请求 →
+/// 不产条目；img-only plain src 即 imageset 页判据面
+///（getEntriesByName(http src) == 1、srcset 候选 == 0）。
+pub fn extract_img_plain_srcs(html: &str) -> Vec<String> {
+    let doc = zero_dom::parse_html(html);
+    let mut out = Vec::new();
+    for img_id in doc.get_elements_by_tag_name("img") {
+        if let Some(src) = doc
+            .get_attribute(img_id, "src")
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+        {
+            out.push(src);
+        }
+    }
+    out
+}
+
 /// `<img>` 的有效图源 URL（HTML §4.8.5 picture/source 选择）：
 /// src → srcset 首 URL →（位于 `<picture>` 内且前两者皆缺）首个 `<source srcset>` 首 URL。
 /// R4162：replaced-element-012——picture 内 srcset-only img（source 提供资源）此前
@@ -2359,7 +2380,6 @@ pub fn extract_script_before_csp_meta_flags(html: &str) -> Vec<bool> {
     };
     let lower = html.to_ascii_lowercase();
     let mut flags = Vec::new();
-    let mut cursor = 0usize;
     // 刀nonceable：tokenizer 走位扫描（与 extract_style_elements_csp 同构）——
     // `<script`/`<style` 开标签只在「注释/doctype/其他开标签（含其引号属性区）/
     // RAWTEXT 体外」可达。旧全局 find 把属性值内字面量（non-nonceable-elements

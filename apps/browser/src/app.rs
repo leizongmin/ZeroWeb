@@ -969,9 +969,15 @@ impl BrowserApp {
         self.needs_redraw = true;
     }
 
-    /// 侧栏矩形 `(x, y, w, h)`（物理像素）：全窗高、贴窗口左缘。
+    /// 侧栏矩形 `(x, y, w, h)`（物理像素）：贴窗口左缘；展开态全窗高，
+    /// 收起态图标轨位于顶栏下方（顶栏横跨整窗）。
     pub fn sidebar_rect_for(&self, _width: u32, height: u32, scale: f32) -> (f32, f32, f32, f32) {
-        (0.0, 0.0, self.sidebar_width_for(scale), height as f32)
+        let top = if self.sidebar_collapsed {
+            self.top_bar_height_for(scale)
+        } else {
+            0.0
+        };
+        (0.0, top, self.sidebar_width_for(scale), (height as f32 - top).max(0.0))
     }
 
     /// 顶栏高度（物理像素）：单行工具栏（导航 + 地址药丸 + 尾随按钮 + 窗口控制）。
@@ -1111,8 +1117,8 @@ impl BrowserApp {
     }
 
     fn window_control_hit_test(&self, x: f32, y: f32, width: f32, s: f32) -> Option<WindowChromeAction> {
-        // 窗口控制位于顶栏右段（侧栏之外）；顶栏以下不命中。
-        if !self.uses_custom_window_controls() || y >= layout::TOP_BAR_HEIGHT * s || x < self.sidebar_width_for(s) {
+        // 窗口控制位于顶栏右段；顶栏以下不命中（收起态顶栏横跨整窗，左段同为顶栏）。
+        if !self.uses_custom_window_controls() || y >= layout::TOP_BAR_HEIGHT * s {
             return None;
         }
         let x0 = self.window_controls_origin_x(width, s);
@@ -1131,13 +1137,16 @@ impl BrowserApp {
 
     /// 是否点击在可拖动窗口的 chrome 空白区：侧栏非行区域 + 顶栏非控件区域。
     fn is_tab_bar_blank_hit(&self, x: f32, y: f32, width: f32, s: f32) -> bool {
-        let sidebar_w = self.sidebar_width_for(s);
         let top_bar_h = layout::TOP_BAR_HEIGHT * s;
         if self.window_control_hit_test(x, y, width, s).is_some() {
             return false;
         }
-        if x < sidebar_w {
-            // 侧栏（全高）：标签行 / 「新建标签页」行之外都是可拖空白。
+        let (toggle_x, toggle_y, toggle_w, toggle_h) = self.sidebar_toggle_button_rect();
+        if x >= toggle_x && x < toggle_x + toggle_w && y >= toggle_y && y < toggle_y + toggle_h {
+            return false;
+        }
+        if self.point_in_sidebar_region(x, y, s) {
+            // 侧栏可视区：标签行 / 「新建标签页」行之外都是可拖空白。
             if self.tab_hit_test(x, y).is_some() {
                 return false;
             }
@@ -1152,11 +1161,12 @@ impl BrowserApp {
             return true;
         }
         if y >= top_bar_h {
-            // 侧栏之外：顶栏以下（书签栏/页面区）不拖窗口。
+            // 非侧栏区且顶栏以下（书签栏/页面区）不拖窗口。
             return false;
         }
-        // 顶栏（侧栏右侧）：导航按钮 / 地址药丸 / 尾随按钮之外可拖。
-        if x < sidebar_w + self.nav_section_span(s) {
+        // 顶栏：导航按钮 / 地址药丸 / 尾随按钮之外可拖。
+        let nav_origin = self.nav_buttons_origin_x();
+        if x >= nav_origin && x < nav_origin + self.nav_section_span(s) {
             return false;
         }
         if self.toolbar_download_hit_test(x, y)

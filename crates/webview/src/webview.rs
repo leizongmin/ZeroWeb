@@ -10,14 +10,15 @@ use zero_engine::animation::compositor_export::ExportedAnimationDeclaration;
 use zero_engine::{
     BudgetAdvance, BudgetedRenderSession, DomEventDetail, DomMutation, HandleRebindOutcome, MediaType, PipelineTimings,
     PrefersColorSchemeValue, RenderPipeline, RenderResult, extract_css_image_urls, extract_first_csp_meta_end,
-    extract_html_style_text, extract_img_srcs, extract_input_image_srcs, extract_meta_csp_policies,
-    extract_meta_csp_report_only_policies, extract_modulepreload_urls, extract_page_scripts_sched,
-    extract_script_before_csp_meta_flags, extract_script_credentials, extract_script_csp_info,
-    extract_script_first_code_lines, extract_script_referrer_policies, extract_script_source_positions,
-    extract_style_attribute_elements_csp, extract_style_elements_csp, extract_stylesheet_link_anchors,
-    generate_js_dom_shim, image_resource_key, register_dom_callbacks, resolve_document_url, script_classic_catch_tail,
-    script_clear_current_script, script_dispatch_dom_event, script_dispatch_img_event, script_dispatch_link_event,
-    script_dispatch_script_event, script_dispatch_script_event_by_ordinal, script_dispatch_securitypolicyviolation,
+    extract_html_style_text, extract_img_plain_srcs, extract_img_srcs, extract_input_image_srcs,
+    extract_meta_csp_policies, extract_meta_csp_report_only_policies, extract_modulepreload_urls,
+    extract_page_scripts_sched, extract_script_before_csp_meta_flags, extract_script_credentials,
+    extract_script_csp_info, extract_script_first_code_lines, extract_script_referrer_policies,
+    extract_script_source_positions, extract_style_attribute_elements_csp, extract_style_elements_csp,
+    extract_stylesheet_link_anchors, generate_js_dom_shim, image_resource_key, register_dom_callbacks,
+    resolve_document_url, script_classic_catch_tail, script_clear_current_script, script_dispatch_dom_event,
+    script_dispatch_img_event, script_dispatch_link_event, script_dispatch_script_event,
+    script_dispatch_script_event_by_ordinal, script_dispatch_securitypolicyviolation,
     script_dispatch_securitypolicyviolation_report, script_dispatch_style_event_by_ordinal, script_module_cache_probe,
     script_module_entry_precheck, script_module_eval_error_report, script_report_module_failure,
     script_report_module_failure_cached, script_set_current_script,
@@ -785,6 +786,13 @@ pub struct WebView {
     /// （SPV 事件同点派发——report-blocked-data-uri / icon-blocked /
     /// img-src-targeting 判据）。
     pending_csp_img_blocks: Vec<PendingCspImgBlock>,
+    /// 刀imgrt（wptfyi-network 刀117 imageset 顶层面）：解析期 `<img>` plain src
+    /// 成功取回的 Resource Timing 待发射 URL 队列——fetch 阶段（load_html 前）
+    /// sandbox 未装，条目延后到 [`Self::drain_pending_csp_events`] 统一发射
+    ///（刀st-script-rt 沙箱 execute 发射形同构；spec 条目 name = 请求 URL，
+    /// mixed 升级替身不换名——原始 markup 可见 URL）。
+    /// https://w3c.github.io/resource-timing/#processing-model
+    pending_img_rt_urls: Vec<String>,
     /// security-hardening M2-s3：被 CSP 阻止的 style 面（inline `<style>` / 外链
     /// stylesheet）violation 队列——元素站派发需 shim 就绪 + 页面 listener 注册，
     /// 延后到 run_page_scripts 页面脚本之后统一派发。
@@ -1075,6 +1083,7 @@ impl WebView {
             pointer_lock: std::sync::Arc::new(std::sync::Mutex::new(PointerLockState::new())),
             page_scripts_initialized: false,
             pending_csp_img_blocks: Vec::new(),
+            pending_img_rt_urls: Vec::new(),
             pending_csp_style_violations: Vec::new(),
             pending_csp_connect_violations: std::sync::Arc::new(std::sync::Mutex::new(Vec::new())),
             csp_lane_line_base: std::sync::Arc::new(std::sync::atomic::AtomicI64::new(0)),
@@ -1312,6 +1321,7 @@ impl WebView {
         // 本轮子资源抓取的 CSP 阻止队列重建（调用序在 load_html 之前——队列随本轮
         // fetch 结果重建，load_html 不再清）。
         self.pending_csp_img_blocks.clear();
+        self.pending_img_rt_urls.clear();
         let external_css = self.prepare_page_subresources(html, page_url);
         self.cached_css = external_css.clone();
         external_css
@@ -2434,6 +2444,19 @@ impl WebView {
             return (image_sizes, image_ratios, image_no_ratio, image_natural_sizes);
         }
         let base = url::Url::parse(base_url).ok();
+        // 刀imgrt：RT 条目面 = `<img>` plain src（extract_img_plain_srcs——srcset
+        // s70 候选 over-collection 面零条目，见提取器注释）。键 = 文档基解析绝对
+        // URL（RT name = 请求 URL；mixed 升级替身不换名——原始 markup 可见 URL，
+        // imageset 页判据 getEntriesByName(http src) 面）。
+        let rt_plain_srcs: std::collections::HashSet<String> = extract_img_plain_srcs(html)
+            .into_iter()
+            .map(|s| {
+                base.as_ref()
+                    .and_then(|b| b.join(&s).ok())
+                    .map(|u| u.to_string())
+                    .unwrap_or(s)
+            })
+            .collect();
         // OPTIMIZATION: 图像子资源原先逐个同步 resource_get（每图阻塞等待网络），
         // bilibili 首页 50+ 图串行等待约 2.5s；网络未命中项先统一向 ResourceLoader
         // 提交（并发在途），再按提交序收结果并解码，语义与逐图同步取回一致。
@@ -2599,6 +2622,11 @@ impl WebView {
                             anim,
                             false,
                         );
+                        // 刀imgrt：plain src 成功取回入 RT 发射队（cache-hit 臂
+                        // 不入——无新事务面，同 URL 多 img 走 all_urls dedup 单条）。
+                        if rt_plain_srcs.contains(&abs) {
+                            self.pending_img_rt_urls.push(abs.clone());
+                        }
                     }
                     Err(e) => {
                         tracing::warn!("image {abs} decode failed (PNG/JPEG/WebP): {e}");
@@ -2630,6 +2658,10 @@ impl WebView {
                             anim,
                             false,
                         );
+                        // 刀imgrt：plain src 成功取回入 RT 发射队（file URL 与网络臂同判据面）。
+                        if rt_plain_srcs.contains(&abs) {
+                            self.pending_img_rt_urls.push(abs.clone());
+                        }
                     }
                     Err(e) => {
                         tracing::warn!("image {abs} decode failed (PNG/JPEG/WebP): {e}");
@@ -2681,6 +2713,11 @@ impl WebView {
                                     anim,
                                     false,
                                 );
+                                // 刀imgrt：网络臂成功取回入 RT 发射队（batch 预取命中
+                                // rx 复用同一收包面，不重复判——URL 键已在 rt_plain_srcs）。
+                                if rt_plain_srcs.contains(&pending.abs) {
+                                    self.pending_img_rt_urls.push(pending.abs.clone());
+                                }
                             }
                             Err(e) => {
                                 tracing::warn!("image {} decode failed (PNG/JPEG/WebP): {e}", pending.abs);
@@ -8477,6 +8514,29 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
     /// 落 run 尾消费块之后即 rpcsp-ss3 判例的恒丢形，轮询点补收使 t_spv 可达）。
     /// 队列空为零开销 no-op；已派发条目消费即出队（不重派）。
     pub fn drain_pending_csp_events(&mut self) {
+        // 刀imgrt：解析期 img plain src RT 条目发射（置顶于各 CSP 臂的
+        // sandbox-missing early return 之前——臂内 `return` 会饿死后续臂）。
+        // 发射形同 刀st-script-rt 沙箱 execute 形（escape_js_string 防注入）；
+        // 条目 name = 请求 URL，initiatorType 'img'。
+        let img_rt_urls = std::mem::take(&mut self.pending_img_rt_urls);
+        if !img_rt_urls.is_empty() {
+            match self.js_sandbox.as_mut() {
+                Some(sandbox) => {
+                    for rt_url in &img_rt_urls {
+                        let _ = sandbox.execute(&format!(
+                            "try {{ if (typeof __zwEmitResourceTiming === 'function') \
+                             __zwEmitResourceTiming('{}', 'img', performance.now(), performance.now()); }} \
+                             catch (_eRtImg) {{}}",
+                            escape_js_string(rt_url)
+                        ));
+                    }
+                }
+                None => {
+                    // sandbox 未装（早于 ensure_sandbox 的排水窗）——条目留队延后发射。
+                    self.pending_img_rt_urls = img_rt_urls;
+                }
+            }
+        }
         let csp_img_blocks = std::mem::take(&mut self.pending_csp_img_blocks);
         if !csp_img_blocks.is_empty() {
             let Some(sandbox) = self.js_sandbox.as_mut() else {

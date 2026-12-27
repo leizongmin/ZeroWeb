@@ -1213,6 +1213,20 @@
             // 'input.width typeof' 簇）。
             var drc = _reflectedAttrs[key];
             if (drc && Object.prototype.hasOwnProperty.call(drc, prop)) return drc[prop];
+            // 刀k569：input type 门——width/height IDL 仅 Image Button 态有意义，
+            // 其余态恒 0（spec #dom-input-width「If the input element's type
+            // attribute is not in the Image Button state, then they must return
+            // 0」；image-width-height.html 'not in the Image Button state' [0,0]
+            // 钉面）。setter sync 缓存（上方 drc）优先级不动——R5009 片 d
+            // set→get roundtrip 语义零漂移；dom/reflection 语料无 input.width
+            // 值钉面（k569 勘面：type 门零漂移）。
+            if (rgTag === 'INPUT') {
+              var _iwTy = '';
+              try {
+                _iwTy = String((handle ? __zw_get_attr_handle(handle, 'type') : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, 'type') : __zw_get_attr(sel, 'type'))) || '');
+              } catch (_eIwTy) {}
+              if (_iwTy.trim().toLowerCase() !== 'image') return 0;
+            }
             var dRaw = handle ? __zw_get_attr_handle(handle, prop) : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, prop) : __zw_get_attr(sel, prop));
             // R5009 片 d（M4 片 d）：spec「rules for parsing non-negative integers」
             //（_zwParseSpecNonneg——\v/nbsp 不跳、"-0" → 0 合法、越界 → default 0；
@@ -1311,6 +1325,46 @@
                     }
                   }
                 } catch (_e5277nb) {}
+                return _zwImgNaturalDim(prop === 'width');
+              }
+              // 刀k569：INPUT[type=image] 回落臂——width/height attr 缺失或不可
+              // 解析（同 img 的 nonneg rules trailing-garbage 面，_zwParseSpecNonneg
+              // 已负/'-10'/''/'abc' → null）→ density-corrected natural 维
+              //（spec #dom-input-width 与 img 同「rendered dimensions … or
+              // density-corrected natural」序列；image-width-height.html
+              // no-attrs/'unparseable width'/'-10'/''/'abc' → NATURAL 钉面；
+              // broken 经 _zwImgNaturalDim 终态回落 0）。SVG 缺轴默认对象尺寸
+              // 300/150 填充随 _zwImgNaturalDim axes/shared 核。
+              // rendered 单轴补算：本轴 attr 缺失而他轴 attr 可解析 → 按自然
+              // 纵横比缩放（dimension attr → presentational hint：他轴定尺寸、
+              // 本轴 auto 保 aspect——'width attribute only' rendered [10,10]、
+              // 'SVG ratio + width attr' rendered [30,10]）。未渲染本轴直落
+              // natural（notRendered [10,100]）。渲染判定 = 自身或祖先 inline
+              // display:none（近似面；样式表/继承 none 不在近似面——FIXME: 随
+              // 渲染流样式几何底座补）。
+              // https://html.spec.whatwg.org/multipage/input.html#dom-input-width
+              if (rgTag === 'INPUT') {
+                var _iwVis = true;
+                try {
+                  var _iwEl = (typeof _makeProxy === 'function') ? _makeProxy(sel, handle) : null;
+                  var _iwDepth = 0;
+                  while (_iwEl && _iwDepth < 64) {
+                    var _iwSt = _iwEl.style;
+                    if (_iwSt && String(_iwSt.display || '') === 'none') { _iwVis = false; break; }
+                    _iwEl = _iwEl.parentElement;
+                    _iwDepth++;
+                  }
+                } catch (_eIwV) {}
+                if (_iwVis) {
+                  var _iwOther = prop === 'width' ? 'height' : 'width';
+                  var _iwORaw = handle ? __zw_get_attr_handle(handle, _iwOther) : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, _iwOther) : __zw_get_attr(sel, _iwOther));
+                  var _iwON = _zwParseSpecNonneg(String(_iwORaw == null ? '' : _iwORaw));
+                  if (_iwON != null && _iwON <= 2147483647) {
+                    var _iwNT = _zwImgNaturalDim(prop === 'width');
+                    var _iwNO = _zwImgNaturalDim(_iwOther === 'width');
+                    if (_iwNT > 0 && _iwNO > 0) return Math.round(_iwNT * _iwON / _iwNO);
+                  }
+                }
                 return _zwImgNaturalDim(prop === 'width');
               }
               return 0;
@@ -1972,7 +2026,27 @@
               }
             } catch (_e5277lv) {}
             }
-            var _zwImgs = document.querySelectorAll('img');
+            // 刀k569：input[type=image] 并扫——Image Button 态 input 与 img 同
+            // update-the-image-data 处理模型（sweep 落穿装载/事件派发同面；
+            // image-width-height.html createElement 路径零 mutation/setter 通道，
+            // settle 扫描是其唯一装载通路）。qSA attr-selector 支持面不扩——
+            // 'img'/'input' 两查取回后 JS 侧 type 门收窄合并（文档序 img 先，
+            // settle 逐元素无跨元素依赖，序无语义面）。
+            var _zwImgs = [];
+            try {
+              var _zwImgQsa = document.querySelectorAll('img');
+              for (var _zwImgQi = 0; _zwImgQi < _zwImgQsa.length; _zwImgQi++) _zwImgs.push(_zwImgQsa[_zwImgQi]);
+              var _zwInpQsa = document.querySelectorAll('input');
+              for (var _zwImgQj = 0; _zwImgQj < _zwInpQsa.length; _zwImgQj++) {
+                var _zwImgQEl = _zwInpQsa[_zwImgQj];
+                try {
+                  if (String(_zwImgQEl.tagName || '').toUpperCase() === 'INPUT'
+                      && String(_zwImgQEl.getAttribute('type') || '').trim().toLowerCase() === 'image') {
+                    _zwImgs.push(_zwImgQEl);
+                  }
+                } catch (_e569qs) {}
+              }
+            } catch (_e5277sq) {}
             for (var _zwIi = 0; _zwIi < _zwImgs.length; _zwIi++) {
               var _zwIm = _zwImgs[_zwIi];
               var _zwImSel = null, _zwImHandle = null;
@@ -12941,7 +13015,21 @@
                   });
                 }
               } catch (_e5287cd) {}
-              try { if (String(_r368Tag) === 'img') _s287ImgStamped = true; } catch (_e5287sf) {}
+              try {
+                if (String(_r368Tag) === 'img') {
+                  _s287ImgStamped = true;
+                } else if (String(_r368Tag) === 'input') {
+                  // 刀k569：input[type=image] 入门——src 插入即 relevant mutation
+                  // → update the image data（spec #image-button-state (type=image)
+                  // 处理模型同 img；image-width-height.html insert() await load 钉面）。
+                  // type 读 stamped plain 子本地 attr（setAttribute 先于插入）。
+                  var _s287Ty = '';
+                  try {
+                    _s287Ty = String(child.getAttribute ? child.getAttribute('type') : '');
+                  } catch (_e5287ty) {}
+                  if (_s287Ty.trim().toLowerCase() === 'image') _s287ImgStamped = true;
+                }
+              } catch (_e5287sf) {}
               // R368：adopt 子树传播——盖章 plain 子的 ownerDocument 重指父 node
               // document（spec `concept-node-adopt` 递归 descendants；刀k477 前硬编码
               // globalThis.document——仅父居主文档时等价，目标中途收养进他文档后
@@ -21026,9 +21114,33 @@
             if (_fTarget !== '' && _fTarget !== '_self' && _fTarget !== '_parent' && _fTarget !== '_top' && _fTarget !== '_blank') {
               var _fFrame = null;
               try {
-                var _fFrames = globalThis.document.querySelectorAll('iframe');
-                for (var _fFi = 0; _fFi < _fFrames.length; _fFi++) {
-                  if (_fFrames[_fFi].getAttribute('name') === _fTarget) { _fFrame = _fFrames[_fFi]; break; }
+                // k567：choose-a-navigable 命名帧解析按顶层 traversable 树序 DFS——
+                // 顶层文档帧先于嵌套帧文档的帧。此前单搜本地 document（帧文档语境
+                // 查自身 DOM）：帧副本提交命中副本自身帧 → 自递归文档实例化（深度
+                // ×广度双展开——form-submission-0/form-submit-action 页 V8 heap
+                // Fatal OOM 根因②，与装载递归深度帽①同刀）。祖先链顶到底逐窗搜
+                //（win.__zwParentWin 链，rptag2 章位）；主文档语境链=[self] 单搜
+                // 行为不变零漂移。帧副本自建同名帧自此永不命中（顶层名先胜）＝
+                // 递归广度坍缩为既有帧重导航。
+                // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#choose-a-navigable
+                var _fWins = [];
+                var _fW = globalThis;
+                for (var _fWi = 0; _fWi < 8 && _fW; _fWi++) {
+                  _fWins.push(_fW);
+                  var _fUp = null;
+                  try { _fUp = _fW.__zwParentWin || null; } catch (_eWUp) {}
+                  if (!_fUp || _fUp === _fW) break;
+                  _fW = _fUp;
+                }
+                for (var _fWj = _fWins.length - 1; _fWj >= 0; _fWj--) {
+                  var _fDoc2 = null;
+                  try { _fDoc2 = _fWins[_fWj].document; } catch (_eWDoc) {}
+                  if (!_fDoc2 || typeof _fDoc2.querySelectorAll !== 'function') continue;
+                  var _fFrames = _fDoc2.querySelectorAll('iframe');
+                  for (var _fFi = 0; _fFi < _fFrames.length; _fFi++) {
+                    if (_fFrames[_fFi].getAttribute('name') === _fTarget) { _fFrame = _fFrames[_fFi]; break; }
+                  }
+                  if (_fFrame) break;
                 }
               } catch (_eT2) {}
               if (_fFrame) {

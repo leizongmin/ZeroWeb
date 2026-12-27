@@ -2022,6 +2022,195 @@ impl LayoutEngine {
             real(&s.max_height) || real(&s.min_height)
         }
 
+        /// k38448（css-flexbox-1 §9.4 + css-sizing-4 §4.1/§5.6）：replaced 叶 flex item 交叉轴
+        /// auto 随**最终 flexed main**传递——css2 §10.4 老径以 specified main 为传递源（005
+        /// img2 width:30 应 40×40 渲 40×30；flex-start 域非 stretch，k38447 handoff 不覆盖）：
+        /// - flexed（flex-grow>0）：used cross = clamp(transfer(laid main), min_c, max_c)，
+        ///   main 不回传（005 img10 应 40×10：交叉 max 只钳交叉，§9.4 flex 求解胜）。
+        /// - 非 flexed（grow=0，007 border-box 域）：交叉被 min/max 钳改值或交叉显式时
+        ///   §10.4 单次重解 main（重解值再钳 main min/max，min 胜 max——007 img13 应
+        ///   30×10；main 显式不重解——007 img16/18）。交叉保持钳后值不回传（单次不迭代）。
+        ///
+        /// 传递在 content 维（css-sizing-4 §4.1 比作用于 content box）：laid LayoutBox 维恒
+        /// border-box 扣 frame；CSS min/max 按 box_sizing 换算（bb 扣 frame，content-box 即
+        /// content）。写回按 taffy box-sizing 口径（converter 同源）。物理轴向 + 容器
+        /// flex-direction 映射对任意 item 书写模式成立（比值 width/height 物理定义，
+        /// 005v/006v/007v 竖排 item 同律；FIXME 竖排非方比 item 待语料验证）。仅叶
+        /// replaced + 解码固有在场（ratio-only SVG 不在表内维持旧径）；非 stretch（stretch
+        /// 域 k38447 handoff + taffy §9.4 已交付）。kill-switch `ZW_FLEX_CROSS_TRANSFER=0`。
+        #[allow(clippy::too_many_arguments)]
+        fn flex_cross_transfer_fixup(
+            b: &LayoutBox,
+            parent_style: Option<&ComputedStyle>,
+            my_style: Option<&ComputedStyle>,
+            taffy_tree: &mut TaffyTree<NodeId>,
+            dom_to_taffy: &HashMap<NodeId, taffy::NodeId>,
+            intrinsic_sizes: &HashMap<NodeId, (f32, f32)>,
+        ) -> bool {
+            if !crate::env_cache::default_on("ZW_FLEX_CROSS_TRANSFER") {
+                return false;
+            }
+            let Some(id) = b.node_id else { return false };
+            let Some(ps) = parent_style else { return false };
+            let Some(item_style) = my_style else { return false };
+            if !b.children.is_empty()
+                || !b.is_replaced
+                || b.is_absolute
+                || b.is_fixed
+                || !matches!(b.float, FloatValue::None)
+                || !matches!(ps.display, DisplayValue::Flex | DisplayValue::InlineFlex)
+            {
+                return false;
+            }
+            // stretch 前提判定（同 R4996 口径）：stretch 交付域让路。
+            let cross_align_stretchy = match item_style.align_self {
+                zero_css_parser::values::AlignmentValue::Stretch => true,
+                zero_css_parser::values::AlignmentValue::Auto => matches!(
+                    ps.align_items,
+                    zero_css_parser::values::AlignmentValue::Auto
+                        | zero_css_parser::values::AlignmentValue::Normal
+                        | zero_css_parser::values::AlignmentValue::Stretch
+                ),
+                _ => false,
+            };
+            if cross_align_stretchy {
+                return false;
+            }
+            let Some(&tid) = dom_to_taffy.get(&id) else {
+                return false;
+            };
+            let Some(&(iw, ih)) = intrinsic_sizes.get(&id) else {
+                return false;
+            };
+            if !(iw > 0.0 && ih > 0.0) {
+                return false;
+            }
+            let Ok(mut st) = taffy_tree.style(tid).cloned() else {
+                return false;
+            };
+            let is_column = matches!(
+                ps.flex_direction,
+                FlexDirectionValue::Column | FlexDirectionValue::ColumnReverse
+            );
+            // 比值 = width/height（CSS aspect-ratio 优先，auto 关键字组合回落固有——R2441）。
+            let ratio = if item_style.aspect_ratio_auto {
+                iw / ih
+            } else {
+                item_style
+                    .aspect_ratio
+                    .filter(|r| r.is_finite() && *r > 0.0)
+                    .unwrap_or(iw / ih)
+            };
+            let (frame_h, frame_v) = crate::tree::frame_size(item_style);
+            let (frame_m, frame_c) = if is_column {
+                (frame_v, frame_h)
+            } else {
+                (frame_h, frame_v)
+            };
+            let border_box = matches!(
+                item_style.box_sizing,
+                zero_style_system::property::types::BoxSizingValue::BorderBox
+            );
+            let (main_box, cross_box_laid) = if is_column {
+                (b.height, b.width)
+            } else {
+                (b.width, b.height)
+            };
+            let main_c = (main_box - frame_m).max(0.0);
+            let to_content = |v: f32| if border_box { (v - frame_c).max(0.0) } else { v };
+            let (min_cross_css, max_cross_css) = if is_column {
+                (&item_style.min_width, &item_style.max_width)
+            } else {
+                (&item_style.min_height, &item_style.max_height)
+            };
+            let min_c = resolve_sizing_definite_real_length(min_cross_css, item_style).map(to_content);
+            let max_c = resolve_sizing_definite_real_length(max_cross_css, item_style).map(to_content);
+            let (main_css_auto, cross_css_auto) = if is_column {
+                (
+                    matches!(item_style.height, LengthValue::Auto),
+                    matches!(item_style.width, LengthValue::Auto),
+                )
+            } else {
+                (
+                    matches!(item_style.width, LengthValue::Auto),
+                    matches!(item_style.height, LengthValue::Auto),
+                )
+            };
+            // row：cross(h) = main(w)/ratio；column：cross(w) = main(h)×ratio。
+            let transfer_cross_c = if is_column { main_c * ratio } else { main_c / ratio };
+            let flexed = item_style.flex_grow > 0.0;
+            // min 胜 max（css-sizing-4 §5.6 违反表）：max 先钳、min 后钳。
+            let cross_c_used = if cross_css_auto {
+                transfer_cross_c
+                    .min(max_c.unwrap_or(f32::INFINITY))
+                    .max(min_c.unwrap_or(0.0))
+            } else {
+                // 显式交叉：laid 即终值（taffy 已按显式值解析）。
+                to_content(cross_box_laid)
+            };
+            // 非 flexed §10.4 重解：交叉被钳改值或交叉显式 → main 重解一次再钳 main min/max。
+            let mut new_main_c: Option<f32> = None;
+            if !flexed
+                && main_css_auto
+                && ((cross_css_auto && (cross_c_used - transfer_cross_c).abs() > 0.5) || !cross_css_auto)
+            {
+                let (min_main_css, max_main_css) = if is_column {
+                    (&item_style.min_height, &item_style.max_height)
+                } else {
+                    (&item_style.min_width, &item_style.max_width)
+                };
+                let to_content_m = |v: f32| if border_box { (v - frame_m).max(0.0) } else { v };
+                let recalc = if is_column {
+                    cross_c_used / ratio
+                } else {
+                    cross_c_used * ratio
+                };
+                let max_main = resolve_sizing_definite_real_length(max_main_css, item_style)
+                    .map(to_content_m)
+                    .unwrap_or(f32::INFINITY);
+                let min_main = resolve_sizing_definite_real_length(min_main_css, item_style)
+                    .map(to_content_m)
+                    .unwrap_or(0.0);
+                new_main_c = Some(recalc.min(max_main).max(min_main));
+            }
+            let taffy_bb = matches!(st.box_sizing, taffy::style::BoxSizing::BorderBox);
+            let changed_cross = if cross_css_auto {
+                let target = (cross_c_used + if taffy_bb { frame_c } else { 0.0 }).max(0.5);
+                let cur = if is_column { st.size.width } else { st.size.height };
+                let differs = cur.is_auto() || (cur.value() - target).abs() > 0.5;
+                if differs {
+                    if is_column {
+                        st.size.width = taffy::style::Dimension::length(target);
+                    } else {
+                        st.size.height = taffy::style::Dimension::length(target);
+                    }
+                }
+                differs
+            } else {
+                false
+            };
+            let changed_main = if let Some(nmc) = new_main_c {
+                let target = (nmc + if taffy_bb { frame_m } else { 0.0 }).max(0.5);
+                let cur = if is_column { st.size.height } else { st.size.width };
+                let differs = cur.is_auto() || (cur.value() - target).abs() > 0.5;
+                if differs {
+                    if is_column {
+                        st.size.height = taffy::style::Dimension::length(target);
+                    } else {
+                        st.size.width = taffy::style::Dimension::length(target);
+                    }
+                }
+                differs
+            } else {
+                false
+            };
+            if changed_cross || changed_main {
+                let _ = taffy_tree.set_style(tid, st);
+                let _ = taffy_tree.mark_dirty(tid);
+            }
+            changed_cross || changed_main
+        }
+
         fn walk(
             b: &LayoutBox,
             parent_style: Option<&ComputedStyle>,
@@ -2031,11 +2220,14 @@ impl LayoutEngine {
             doc: &Document,
             intrinsic_sizes: &HashMap<NodeId, (f32, f32)>,
         ) -> bool {
-            if !matches!(b.writing_mode, WritingModeValue::HorizontalTb) {
-                return false;
-            }
             let mut changed = false;
             let my_style = b.node_id.and_then(|id| styles.get(&id));
+            // k38448 臂先于 htb 门运行（物理轴向 + 容器 flex-direction 映射，竖排 item
+            // 同律——005v/006v/007v）；其余臂维持 htb 门内域。
+            changed |= flex_cross_transfer_fixup(b, parent_style, my_style, taffy_tree, dom_to_taffy, intrinsic_sizes);
+            if !matches!(b.writing_mode, WritingModeValue::HorizontalTb) {
+                return changed;
+            }
 
             // leaf flex item（无 in-flow 子盒）+ 父是 flex 容器 + taffy style 有 aspect_ratio。
             if b.children.is_empty()

@@ -6355,7 +6355,28 @@
                 // settle）；旧「已 settled → _imFail」守卫删除（restart 语义由
                 // setter 前置 delete 承担——mid-flight 二次 fetch 回调后写胜出，
                 // 镜像 spec 最后一个 relevant mutation 胜出）。
-                _resourceStates[_imKey] = { url: _imSrc, outcome: 'loaded', width: bm.width, height: bm.height, error: null, density: _imDensity };
+                // 刀k569：SVG 核覆写——bitmap decode 的 SVG 语义 = host 原始
+                // viewBox/缺省 100×100，CSS-images natural dimensions 组合表
+                //（缺轴默认对象尺寸 300/150 填充 + axes 逐轴密度校正元数据）由
+                // 核补——与静态 sweep SVG 核臂同源 helper 同面（动态 settle 一致
+                // 化；image-width-height.html data: SVG ratio 缺轴 notRendered
+                // [300,100] 钉面）。非 SVG payload/核无根 <svg> → 保持 bitmap 维。
+                // axes 在册使 settle 扫描幂等跳过（同 sweep 写入面）。
+                var _imBmW569 = bm.width, _imBmH569 = bm.height, _imAxes569;
+                try {
+                  if (typeof globalThis.__zwSvgPayload5277 === 'function') {
+                    var _imSvgTxt569 = globalThis.__zwSvgPayload5277(_imSrc);
+                    if (_imSvgTxt569 != null) {
+                      var _imSvgDims569 = globalThis.__zwSvgNaturalDims5277 ? globalThis.__zwSvgNaturalDims5277(_imSvgTxt569) : null;
+                      if (_imSvgDims569) {
+                        _imBmW569 = _imSvgDims569.width;
+                        _imBmH569 = _imSvgDims569.height;
+                        _imAxes569 = _imSvgDims569.axes;
+                      }
+                    }
+                  }
+                } catch (_e569svg) {}
+                _resourceStates[_imKey] = { url: _imSrc, outcome: 'loaded', width: _imBmW569, height: _imBmH569, error: null, density: _imDensity, axes: _imAxes569 };
                 // s248：重定向终跳 URL 记账（resp.url = HTTP-redirect fetch 跟随后
                 // 的最终响应 URL）——canvas origin-clean 源判消费（part05
                 // `_zwCanvasSrcCrossOrigin`），无重定向时与 src 同 origin 零位移。
@@ -6371,7 +6392,7 @@
                 // SecurityError: origin-unclean 勘根 2026-12-10。
                 var _imCorsOk = false;
                 try { _imCorsOk = !!(resp && resp.type === 'cors'); } catch (_eImCo) {}
-                _zwAvailImgs[_imSrc] = { width: bm.width, height: bm.height, finalUrl: _imFinalUrl, xo: globalThis.__zwAvailXoState5277(_imXoAttr), corsOk: _imCorsOk };
+                _zwAvailImgs[_imSrc] = { width: _imBmW569, height: _imBmH569, finalUrl: _imFinalUrl, xo: globalThis.__zwAvailXoState5277(_imXoAttr), corsOk: _imCorsOk, axes: _imAxes569 };
                 // 刀⑤残面（wptfyi-network DC-2 分片二）：绘制源 wire 缓存——canvas
                 // drawImage/createPattern/createImageBitmap 的 img 元素源须读「已 settle
                 // 位图」。host `__zw_get_image_wire` 的 image_cache 快照为回调注册期定格
@@ -6886,6 +6907,29 @@
             globalThis._zwLazyDeferredAny5277 = true;
           }
         } catch (_e5285lz) {}
+        return;
+      }
+      // 刀k569：input[type=image] 插入 = relevant mutation → update the image
+      // data（spec #image-button-state (type=image) 处理模型同 img insertion
+      // steps；image-width-height.html createElement + setAttribute 路径 await
+      // load 钉面——setAttribute 无 setter 通道、sweep settle 只覆盖 window
+      // load 前窗口，动态插入装载唯此臂）。记录半 + fetch 半并调（s221
+      // picture IMG 臂同模式）；fetch 半经运行核 step-11 同 URL 可用守卫
+      //（s289），重插不盲重取——s284 曾记 5 行 REGRESSED 面已由三层守卫收口。
+      // eager 面直 fetch（s271 插入同步 layout 快照缺口仅 lazy 距离门相关，
+      // 测试输入无 loading=lazy）。
+      // https://html.spec.whatwg.org/multipage/images.html#relevant-mutations
+      if (!isPicture && isInsert && _zw5277Tag(node) === 'INPUT') {
+        var _inTy569 = '';
+        try { _inTy569 = String(_zw5277Attr(node.__zwSelector, node.__zwHandle, 'type') || '').trim().toLowerCase(); } catch (_e569ty) {}
+        if (_inTy569 === 'image') {
+          try {
+            if (typeof globalThis.__zwImgSelectionQueue5277 === 'function') {
+              globalThis.__zwImgSelectionQueue5277(node.__zwSelector, node.__zwHandle);
+            }
+          } catch (_e569sq) {}
+          globalThis.__zwImgRevalidate5277(node.__zwSelector, node.__zwHandle);
+        }
         return;
       }
       if (!isPicture) return;
@@ -26683,7 +26727,7 @@
     }
     return true;
   }
-  function _zwKfNormalize(keyframes) {
+  function _zwKfNormalize(keyframes, engineAll) {
     var out = [];
     var pendingError = null;
     if (keyframes == null) return out;
@@ -26777,7 +26821,7 @@
             }
             continue;
           }
-          if (!_zwIsAnimatableProp(prop)) continue;
+          if (!engineAll && !_zwIsAnimatableProp(prop)) continue;
           var val = src[prop];
           if (val === null || val === undefined) continue;
           if (typeof val === 'object' || typeof val === 'function' || typeof val === 'symbol') continue;
@@ -26795,7 +26839,7 @@
       for (var p in keyframes) {
         if (!Object.prototype.hasOwnProperty.call(keyframes, p)) continue;
         if (p === 'offset' || p === 'easing' || p === 'composite') continue;
-        if (p !== 'all' && !_zwIsAnimatableProp(p)) continue;
+        if (p !== 'all' && !engineAll && !_zwIsAnimatableProp(p)) continue;
         var v = keyframes[p];
         _zwPropVals[p] = v;
         if (Array.isArray(v)) { if (v.length > spans) spans = v.length; }
@@ -26838,7 +26882,7 @@
       for (var fi = 0; fi < spans; fi++) out.push({ offset: null, easing: 'linear', composite: 'auto' });
       function _applyPropFrame(frame, propName, chosen) {
         if (chosen === null || chosen === undefined) return;
-        if (!_zwKfValueValid(propName, chosen)) return;
+        if (!engineAll && !_zwKfValueValid(propName, chosen)) return;
         frame[propName] = _zwKfSerializeValue(propName, chosen);
       }
       var _objPropList = [];
@@ -26852,7 +26896,7 @@
           }
           continue;
         }
-        if (!_zwIsAnimatableProp(prop2)) continue;
+        if (!engineAll && !_zwIsAnimatableProp(prop2)) continue;
         _objPropList.push({ p: prop2, v: _zwPropVals[prop2] });
       }
       for (var pli = 0; pli < _objPropList.length; pli++) {
@@ -27231,7 +27275,7 @@
     try { if (typeof anim._rejectFinish === 'function') anim._rejectFinish(err); } catch (_eRejF) {}
   }
   function _zwAnimPlayStateNow(anim) {
-    if (anim._zwTlSec || anim._zwAutoPlay) return anim._playState;
+    if (anim._zwTlSec || anim._zwAutoPlay || anim._zwScrollEnabled) return anim._playState;
     return _zwAnimComputePlayState(anim);
   }
   function _zwAnimDispatchPlaybackEvent(anim, type, ct, tl, propName) {
@@ -28836,7 +28880,11 @@
     var _zwOptComp = (effectOptions && effectOptions.composite != null) ? String(effectOptions.composite) : '';
     // Normalize via the canonical KeyframeEffect normalizer so engine registration
     // observes the same offsets/easing/composite/value filtering as getKeyframes().
-    var _zwKfNorm0 = _zwKfNormalize(keyframes);
+    // 引擎登记面按旧行为保留全部属性（CSS 可动画属性远多于 KeyframeEffect
+    // 读取面的白名单表；过滤会丢弃 grid-template-* / border-image-* 等，
+    // 使 interpolation-testcommon 的 Web Animations 通道恒读 underlying）。
+    // KeyframeEffect 构造仍走默认白名单语义（getKeyframes/spec 测试面不变）。
+    var _zwKfNorm0 = _zwKfNormalize(keyframes, true);
     var _zwKf = _zwKfNorm0.map(function (f) {
       var o = { offset: (f.computedOffset != null ? f.computedOffset : f.offset) };
       for (var k in f) {
@@ -39022,7 +39070,11 @@
   // 的 trap 世界对偶；条目枚举走 _zwFormControlsPlain117（k117d walk——含
   // FACE CE 臂与 attr 跨树关联）。
   // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-form-submit
-  function _zwFormSubmitPlain120(formEl) {
+  // submitter（可选）：点击激活臂传入的提交按钮（MElClick 提交分支 want152 门）；
+  // form.submit() 两调用面（part03 FORM own / part05 帧工厂桥）无 submitter 参数。
+  // 当前仅 action 面消费 submitter——formmethod/target/enctype 维持 form 属性
+  //（⑤b 注：无 submitter 面，非本刀需求面）。
+  function _zwFormSubmitPlain120(formEl, submitter) {
     if (!formEl || typeof formEl !== 'object') return;
     // spec constructing entry list flag（part04 trap 臂同款守卫）——formdata
     // handler 内 form.submit() 短路（form-submission-algorithm t1）。
@@ -39147,6 +39199,15 @@
     }
     var action120 = null;
     try { action120 = formEl.getAttribute('action'); } catch (_eA120) {}
+    // k567：submitter formaction 在场即覆盖（含空串＝在场值，resolve 即 base =
+    // 文档地址）——与 part04 s141 臂同款语义（trap 面已修，plain 面缺同面）。
+    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fs-action
+    try {
+      if (submitter) {
+        var _fa120 = submitter.getAttribute('formaction');
+        if (_fa120 != null) action120 = _fa120;
+      }
+    } catch (_eA120s) {}
     var u120 = null;
     try { u120 = new URL(action120 == null ? '' : String(action120), base120); } catch (_eU120) { return; }
     // ⑤ enctype（大小写不敏感；非法值回 urlencoded）。GET query 恒 urlencoded
@@ -41136,6 +41197,45 @@
       scanDocs.push(globalThis.document);
     }
     if (doc) scanDocs.push(doc);
+    // 刀svga（wptfyi-network DC-2 mixed 帧族④ svg-a）：k120 深树 data: 帧文档
+    // querySelectorAll/getElementsByTagName 不见动态 append 帧（zzprobe-svga
+    // 实证 q n=0／gtn=0，而 body.childNodes 同列 iframe|svg——查询树为 parse
+    // 时快照）。扫描域单 realm 形（globalThis.document＝主文档、ownerDocument
+    // 为裸 doc 无 body 镜）双双错过锚所在深树帧。命名帧臂本地回落：①逐扫描
+    // 域 childNodes 走查（parse 时树查询命中即不进，主文档零漂移）；②锚自身
+    // 祖先链顶元素（a→svg→body→html 链 nodeType 1,1,1,1,9 实证连通）作根走
+    // 查——命名帧与锚同 body 树，链顶即覆盖域。查询引擎动态增补面不在本刀
+    // （k120 深树查询树语义 delicate——R220 判例）。iframe 子树不入（独立
+    // doc）；template contents 非文档树成员。
+    // https://html.spec.whatwg.org/multipage/document-sequences.html#the-rules-for-choosing-a-navigable
+    var _svgaWalk = function (root) {
+      if (!root) return null;
+      try {
+        var _svgaQ = [root], _svgaSeen = 0;
+        while (_svgaQ.length && _svgaSeen < 512) {
+          var _svgaN = _svgaQ.shift();
+          _svgaSeen++;
+          if (!_svgaN || _svgaN.nodeType !== 1) continue;
+          var _svgaTag = String(_svgaN.localName || _svgaN.tagName || '').toLowerCase();
+          if (_svgaTag === 'iframe') {
+            var _svgaNm = '';
+            try { _svgaNm = String(_svgaN.getAttribute('name') || ''); } catch (esvgan) { _svgaNm = ''; }
+            if (_svgaNm === tgt) return _svgaN;
+            continue;
+          }
+          if (_svgaTag === 'template') continue;
+          var _svgaK = null;
+          try { _svgaK = _svgaN.childNodes; } catch (esvgak) { _svgaK = null; }
+          if (_svgaK && typeof _svgaK.length === 'number') {
+            for (var _svgaKi = 0; _svgaKi < _svgaK.length && _svgaQ.length < 512; _svgaKi++) {
+              var _svgaC = _svgaK[_svgaKi];
+              if (_svgaC && _svgaC.nodeType === 1) _svgaQ.push(_svgaC);
+            }
+          }
+        }
+      } catch (esvgaq) {}
+      return null;
+    };
     var frame = null;
     for (var sdi = 0; !frame && sdi < scanDocs.length; sdi++) {
       var sd = scanDocs[sdi];
@@ -41146,6 +41246,23 @@
           if (frames[fi].getAttribute('name') === tgt) { frame = frames[fi]; break; }
         }
       } catch (efq) {}
+      if (!frame) {
+        var _svgaRoot = null;
+        try { _svgaRoot = sd.body || sd.documentElement || null; } catch (esvgar) { _svgaRoot = null; }
+        if (_svgaRoot) frame = _svgaWalk(_svgaRoot);
+      }
+    }
+    if (!frame) {
+      var _svgaTop = null;
+      try {
+        var _svgaUp = node;
+        for (var _svgaUi = 0; _svgaUp && _svgaUi < 64; _svgaUi++) {
+          if (_svgaUp.nodeType === 9) break;
+          if (_svgaUp.nodeType === 1) _svgaTop = _svgaUp;
+          _svgaUp = _svgaUp.parentNode;
+        }
+      } catch (esvgatop) { _svgaTop = null; }
+      if (_svgaTop) frame = _svgaWalk(_svgaTop);
     }
     if (!frame || typeof globalThis.__zw_reload_iframe !== 'function') return false;
     try {
@@ -41369,7 +41486,11 @@
             if (_k226fire) {
               var _npsub152 = form152.dispatchEvent(_makeEvent('submit', { bubbles: true, cancelable: true }));
               if (_npsub152 && typeof globalThis.__zwFormSubmitPlainFace === 'function') {
-                try { globalThis.__zwFormSubmitPlainFace(form152); } catch (_e152ps) {}
+                // k567：传入 submitter（本点击按钮——want152 门已保证 submit 型，
+                // reset 走上方分支）。缺此传面＝帧工厂/副本按钮提交 action 恒回落
+                // form.action（form-submit-action「no formaction」案 expected 文档
+                // 地址 got a.html）；main-doc 印章元素经 part04 s141 臂本就正确。
+                try { globalThis.__zwFormSubmitPlainFace(form152, node); } catch (_e152ps) {}
               }
             }
           }
@@ -44122,7 +44243,27 @@
             if (e7.state === 'loading' && !e7.win) {
               return { location: { href: 'about:blank' }, document: { readyState: 'loading' } };
             }
-            return e7.win || null;
+            // 刀svga（wptfyi-network DC-2 mixed 帧族④ svg-a）：plain 帧
+            // contentWindow 与帧间 postMessage source **壳同一化**——子文档
+            // parent.postMessage 回投的 source 按 active 帧 win 反查
+            // _iframeDocCache 惰性建 _zwIframeProxy43 壳（刀initdisp face3）；
+            // wired 帧 contentWindow 恒壳化，plain 臂原回 raw win → 语料
+            // bindEvents2 后 `event.source !== iframe.contentWindow` 身份门恒
+            // reject（svg-a 帧内判据管道）。反查命中回同壳；无 cache entry 回
+            // raw win 旧行为零漂移。
+            var _svgaCwWin = e7.win || null;
+            if (_svgaCwWin && typeof _zwIframeProxy43 === 'function') {
+              try {
+                var _svgaCwKeys = Object.keys(_iframeDocCache);
+                for (var _svgaCwI = 0; _svgaCwI < _svgaCwKeys.length; _svgaCwI++) {
+                  var _svgaCwE = _iframeDocCache[_svgaCwKeys[_svgaCwI]];
+                  if (_svgaCwE && _svgaCwE.win === _svgaCwWin) {
+                    return _zwIframeProxy43(_svgaCwE);
+                  }
+                }
+              } catch (_eSvgaCw) {}
+            }
+            return _svgaCwWin;
           },
         });
       } catch (_eS7face) {}

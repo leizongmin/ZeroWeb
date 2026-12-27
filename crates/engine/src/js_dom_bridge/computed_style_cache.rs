@@ -3205,10 +3205,10 @@ fn collect_handle_view_changes(
     let mut created_non_elements: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut created_tags: HashMap<String, String> = HashMap::new();
     // 刀 9e：基线 parse 惰性初始化（首次 selmiss 回退时 parse；同串确定性解析）
-    if base_doc_cache.is_none() {
-        if let Some(bh) = base_html {
-            base_doc_cache = Some(zero_dom::parse_html(bh));
-        }
+    if base_doc_cache.is_none()
+        && let Some(bh) = base_html
+    {
+        base_doc_cache = Some(zero_dom::parse_html(bh));
     }
     for m in slice {
         match m {
@@ -3236,7 +3236,7 @@ fn collect_handle_view_changes(
                         return None;
                     }
                 }
-                let Some(nid) = nid else { return None };
+                let nid = nid?;
                 if is_style_or_meta(doc, nid)
                     || !_hv_is_element(doc, Some(nid)).unwrap_or_else(|| {
                         crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
@@ -3272,7 +3272,7 @@ fn collect_handle_view_changes(
                         return None;
                     }
                 }
-                let Some(nid) = nid else { return None };
+                let nid = nid?;
                 if is_style_or_meta(doc, nid)
                     || !_hv_is_element(doc, Some(nid)).unwrap_or_else(|| {
                         crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
@@ -3307,7 +3307,7 @@ fn collect_handle_view_changes(
                         return None;
                     }
                 }
-                let Some(nid) = nid else { return None };
+                let nid = nid?;
                 if is_style_or_meta(doc, nid)
                     || !_hv_is_element(doc, Some(nid)).unwrap_or_else(|| {
                         crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
@@ -3392,7 +3392,7 @@ fn collect_handle_view_changes(
                         return None;
                     }
                 }
-                let Some(nid) = nid else { return None };
+                let nid = nid?;
                 if is_style_or_meta(doc, nid)
                     || !_hv_is_element(doc, Some(nid)).unwrap_or_else(|| {
                         crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
@@ -3453,7 +3453,7 @@ fn collect_handle_view_changes(
                         return None;
                     }
                 }
-                let Some(p) = p else { return None };
+                let p = p?;
                 if is_style_or_meta(doc, p)
                     || !_hv_is_element(doc, Some(p)).unwrap_or_else(|| {
                         crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
@@ -3503,7 +3503,7 @@ fn collect_handle_view_changes(
                         return None;
                     }
                 }
-                let Some(p) = p else { return None };
+                let p = p?;
                 if is_style_or_meta(doc, p)
                     || !_hv_is_element(doc, Some(p)).unwrap_or_else(|| {
                         crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
@@ -3584,7 +3584,7 @@ fn collect_handle_view_changes(
                         return None;
                     }
                 }
-                let Some(p) = p else { return None };
+                let p = p?;
                 if is_style_or_meta(doc, p)
                     || !_hv_is_element(doc, Some(p)).unwrap_or_else(|| {
                         crate::rect_bridge::rect_timing::count("ens_full/collect_none_elemchk");
@@ -3807,7 +3807,7 @@ fn collect_handle_view_changes(
                         return None;
                     }
                 }
-                let Some(t) = t else { return None };
+                let t = t?;
                 let Some(p) = doc.parent_node(t) else {
                     crate::rect_bridge::rect_timing::count("ens_full/collect_none_parentmiss");
                     return None;
@@ -4295,9 +4295,9 @@ fn sync_handle_view_drain(
                             nh.len(),
                             no.len(),
                             no.len() as i64 - nh.len() as i64,
-                            &nh.chars().take(48).collect::<String>(),
-                            &no.chars().take(48).collect::<String>(),
-                            &nh.chars().rev().take(48).collect::<String>(),
+                            nh.chars().take(48).collect::<String>(),
+                            no.chars().take(48).collect::<String>(),
+                            nh.chars().rev().take(48).collect::<String>(),
                         );
                         eprintln!("{line}");
                         // STAGE FILE 直写（stderr 透传易失，文件捕获确定）
@@ -4377,8 +4377,8 @@ fn sync_handle_view_drain(
                     "[sync1q] prev_v={} slot_html len={} head={:?} tail={:?} | records={} | rec0.old len={} head={:?} | rec0.new head={:?} | back.old head={:?} | back.new len={} head={:?}",
                     prev_v,
                     old_html.len(),
-                    &old_html.chars().take(48).collect::<String>(),
-                    &old_html.chars().rev().take(48).collect::<String>(),
+                    old_html.chars().take(48).collect::<String>(),
+                    old_html.chars().rev().take(48).collect::<String>(),
                     records.len(),
                     f0.map(|r| r.old_html.len()).unwrap_or(0),
                     f0.map(|r| r.old_html.chars().take(48).collect::<String>())
@@ -4530,8 +4530,25 @@ fn sync_handle_view_drain(
     // 刀 9m②：bridge 专用槽（LAST_SYNC_DIRTY，同线程 RefCell）——全局 Mutex 通道
     // 会被渲染管线的 compute_with_img_intrinsic 探针抢先 drain（实测 dirty=0 竞
     // 争），bridge 侧增量臂需要专用直写槽（同线程无竞争）。
+    // 刀 9t②（k229 勘根 48a73debe）：**累积语义**（union）——覆盖语义丢失中间
+    // 变更（钉②类变更 dirty 集被钉③ structural 批覆盖 → #cb/#t 从未标脏 →
+    // 陈旧布局 100 实测）。structural 一旦置位粘滞（layout 侧 full_recalc 需要）；
+    // ids 并集去重。消费 = compute_bridge_layout 入口 take（取走即清）。
     LAST_SYNC_DIRTY.with(|cell| {
-        *cell.borrow_mut() = Some((changed.iter().map(|n| n.as_ffi()).collect::<Vec<_>>(), structural));
+        let mut slot = cell.borrow_mut();
+        let merged = match slot.as_mut() {
+            Some((prev_ids, prev_structural)) => {
+                let mut ids = prev_ids.clone();
+                for id in changed.iter().map(|n| n.as_ffi()) {
+                    if !ids.contains(&id) {
+                        ids.push(id);
+                    }
+                }
+                (ids, *prev_structural || structural)
+            }
+            None => (changed.iter().map(|n| n.as_ffi()).collect::<Vec<_>>(), structural),
+        };
+        *slot = Some(merged);
     });
     Some((changed, removed))
 }
@@ -4692,7 +4709,13 @@ fn compute_bridge_layout(
             let mut tracker = zero_layout_engine::LayoutDirtyTracker::new();
             let (ids, structural) = sync_dirty.unwrap_or_default();
             if structural {
-                tracker.mark_full_recalc();
+                // 刀 9r：structural 批 → 差分树变异（doc-vs-cache）。变异成功 =
+                // taffy 树已跟上 doc 结构 → 仅 mark 风格变更节点走增量；变异回退
+                //（R109/viewport 面）→ full_recalc 走全量兜底。
+                let mutated = engine.apply_structural_tree_mutation(doc, styles, viewport);
+                if !mutated {
+                    tracker.mark_full_recalc();
+                }
             }
             for v in &ids {
                 tracker.mark_dirty(zero_dom::NodeId::from_ffi(*v));
@@ -7851,6 +7874,23 @@ pub(crate) fn with_pending_view_rects_for_handle<T>(
             if !fresh {
                 let mut engine = zero_layout_engine::LayoutEngine::new(vw, vh);
                 let mut layout = engine.compute(doc, styles);
+                // 刀 9v：#t 高度对照（勘根 钉③ 100-vs-50——pending 视图 compute）
+                if std::env::var("ZW_SUBTREE_HASH_TRACE").is_ok() {
+                    if let Some(t_nid) = doc.get_element_by_id("t") {
+                        let mut stack = vec![layout.root.as_ref()];
+                        let mut found: Option<f32> = None;
+                        while let Some(b) = stack.pop() {
+                            if b.node_id == Some(t_nid) {
+                                found = Some(b.height);
+                                break;
+                            }
+                            for c in &b.children {
+                                stack.push(c);
+                            }
+                        }
+                        eprintln!("[9v-pending] #t h={:?}", found);
+                    }
+                }
                 if crate::paint::painter::sticky::has_sticky_box(&layout.root) {
                     apply_sticky_offsets_with_runner_scroll(
                         doc,

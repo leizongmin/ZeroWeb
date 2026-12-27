@@ -600,6 +600,7 @@ impl SecurityContext {
     ///    任一政策阻止即拦（blocked-by-default 族、blocked-multiple 页 policy1
     ///    default-src 'unsafe-inline' 拦过 policy2 default-src 'self'，chromium
     ///    pf-e 同证）。
+    ///
     /// 上报口径同 [`Self::check_connect`]（显式 connect-src → "connect-src"，
     /// 否则 "default-src"）；并集臂命中放行无 violation 面。
     pub fn check_prefetch(&self, resolved_url: &str) -> Option<CspViolation> {

@@ -82,6 +82,8 @@ product-smoke-cpu.png
 # 目标过程证据默认不入库（本地过程产物，避免大日志和 Windows MAX_PATH 克隆失败）
 docs/goal/*/evidence/*
 docs/goal/archive/*/evidence/*
+# 仓库根散落证据目录同不入库（历史刀次本地过程产物）
+evidence/
 # 例外：product-smoke 的 welcome Chromium oracle 是离线质量门禁输入，必须随仓库分发。
 !docs/goal/rendering-compat/evidence/product-static/
 docs/goal/rendering-compat/evidence/product-static/*

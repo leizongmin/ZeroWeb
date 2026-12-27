@@ -132,6 +132,37 @@ where
     }
 }
 
+/// CSS Grid 3 `grid-lanes-direction` 轨道轴方向。
+/// <https://drafts.csswg.org/css-grid-3/#grid-lanes-direction>
+#[derive(Copy, Clone, PartialEq, Eq, Debug, Default)]
+pub enum GridLanesAxis {
+    /// `normal`：有显式 `grid-template-rows` 且无 `grid-template-columns` 时为 Row，否则为 Column。
+    #[default]
+    Normal,
+    /// 显式 `column`（网格轴 = 列，堆叠轴 = 行）。
+    Column,
+    /// 显式 `row`（网格轴 = 行，堆叠轴 = 列）。
+    Row,
+}
+
+/// CSS Grid 3 `fit-tolerance` / `flow-tolerance` 容差值。
+/// <https://drafts.csswg.org/css-grid-3/#placement-tolerance>
+#[derive(Copy, Clone, PartialEq, Debug)]
+pub enum GridLanesTolerance {
+    /// 固定像素容差（含 `normal` 解析为 `1em` 及 `0px`）。
+    Px(f32),
+    /// 百分比容差（0.0..=1.0，相对容器堆叠轴/网格轴尺寸）。
+    Percent(f32),
+    /// `infinite`：所有候选轨道永远视为并列。
+    Infinite,
+}
+
+impl Default for GridLanesTolerance {
+    fn default() -> Self {
+        Self::Px(16.0)
+    }
+}
+
 /// The set of styles required for a CSS Grid container
 pub trait GridContainerStyle: CoreStyle {
     /// The type for a `repeat()` within a grid_template_rows or grid_template_columns
@@ -249,6 +280,36 @@ pub trait GridContainerStyle: CoreStyle {
     #[inline(always)]
     fn grid_lanes_fit_tolerance_zero(&self) -> bool {
         false
+    }
+
+    /// CSS Grid 3 `grid-lanes-direction` 轨道轴。
+    #[inline(always)]
+    fn grid_lanes_axis(&self) -> GridLanesAxis {
+        GridLanesAxis::Normal
+    }
+
+    /// CSS Grid 3 `grid-lanes-direction` 的 `track-reverse` 标志。
+    #[inline(always)]
+    fn grid_lanes_track_reverse(&self) -> bool {
+        false
+    }
+
+    /// CSS Grid 3 `grid-lanes-direction` 的 `fill-reverse` 标志。
+    #[inline(always)]
+    fn grid_lanes_fill_reverse(&self) -> bool {
+        false
+    }
+
+    /// CSS Grid 3 `grid-lanes-pack: dense`（或 `grid-auto-flow: dense`）。
+    #[inline(always)]
+    fn grid_lanes_dense(&self) -> bool {
+        false
+    }
+
+    /// CSS Grid 3 `fit-tolerance` / `flow-tolerance` 解析值。
+    #[inline(always)]
+    fn grid_lanes_tolerance(&self) -> GridLanesTolerance {
+        GridLanesTolerance::default()
     }
 
     /// Get a grid item's row or column placement depending on the axis passed

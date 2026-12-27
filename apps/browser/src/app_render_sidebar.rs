@@ -89,15 +89,18 @@ impl BrowserApp {
         let cap_h = layout::SIDEBAR_CAP_HEIGHT * s;
         // flex spacer 的最小间隔：内容放得下时「固定」分区贴底，贴底前至少留此间隔。
         let spacer_min = 8.0 * s;
-        // 顶部留白：macOS 一体化标题栏为 traffic lights 预留（行从其下方起绘，
-        // 该区域为窗口拖拽空白）；其他平台保持 pad_v 顶边距。取二者较大值。
-        let top_inset = self.sidebar_top_inset_for(s).max(pad_v);
-        let viewport_h = (height as f32 - top_inset - pad_v).max(0.0);
+        // 收缩态（图标轨）：行只显示图标，标题/close/状态槽省略。
+        let collapsed = self.sidebar_collapsed;
+        // 侧栏头部：展开态占窗口顶部、与顶栏同高（容纳 macOS traffic lights 与
+        // 折叠按钮）；收起态顶栏横跨整窗，图标轨从顶栏下方起绘，头部同为一栏
+        // 为展开按钮留位。标签行从头部下方起排。
+        let top_bar_h = self.top_bar_height_for(s);
+        let rail_origin_y = if collapsed { top_bar_h } else { 0.0 };
+        let rows_top = rail_origin_y + top_bar_h;
+        let viewport_h = (height as f32 - rows_top - pad_v).max(0.0);
         let icon_size = layout::TAB_ICON_SIZE * s;
         let spinner_angle = self.chrome_anim_start.elapsed().as_secs_f32() * 3.5;
         let active_id = self.shell.active_tab_id();
-        // 收缩态（图标轨）：行只显示图标，标题/close/状态槽省略。
-        let collapsed = self.sidebar_collapsed;
 
         let mut rows: Vec<SidebarRow> = Vec::new();
         let mut pinned_count = 0usize;
@@ -184,10 +187,10 @@ impl BrowserApp {
             } else {
                 row.group_index as f32 * (row_h + gap)
             };
-            let row_y = top_inset + content_y - self.sidebar_scroll_y;
+            let row_y = rows_top + content_y - self.sidebar_scroll_y;
             self.tab_layout.push((row.id, row_y, row_h));
             // 滚出可视区的行不绘制（命中区同样随屏幕外坐标失效）。
-            if row_y + row_h <= top_inset || row_y >= height as f32 - pad_v {
+            if row_y + row_h <= rows_top || row_y >= height as f32 - pad_v {
                 continue;
             }
             if Some(row.id) == drag_id {
@@ -200,8 +203,8 @@ impl BrowserApp {
         }
         // 「新建标签页」行：普通区尾部（内容坐标 = 普通行区之后）。
         let new_tab_content_y = normal_count as f32 * (row_h + gap);
-        let new_tab_y = top_inset + new_tab_content_y - self.sidebar_scroll_y;
-        let new_tab_visible = new_tab_y + row_h > pad_v && new_tab_y < height as f32 - pad_v;
+        let new_tab_y = rows_top + new_tab_content_y - self.sidebar_scroll_y;
+        let new_tab_visible = new_tab_y + row_h > rows_top && new_tab_y < height as f32 - pad_v;
         if new_tab_visible {
             let plus_hover = self.pointer_in_rect(pad_h, new_tab_y, row_w, row_h);
             if plus_hover {
@@ -248,8 +251,8 @@ impl BrowserApp {
 
         // 「固定」分区 cap + pinned 行（底部）。收缩态：标题换成发丝分隔线。
         if pinned_count > 0 {
-            let cap_y = top_inset + pinned_content_y - self.sidebar_scroll_y;
-            if cap_y + cap_h > pad_v && cap_y < height as f32 {
+            let cap_y = rows_top + pinned_content_y - self.sidebar_scroll_y;
+            if cap_y + cap_h > rows_top && cap_y < height as f32 {
                 if collapsed {
                     fills.push(rect_fill(
                         pad_h,
@@ -284,6 +287,50 @@ impl BrowserApp {
             let paint_y = row_y + (drag.current_y - drag.press_y);
             self.draw_sidebar_row(fills, glyphs, row, &ctx, row_y, paint_y, 2.0 * s, true);
         }
+
+        // 侧栏折叠/展开按钮（Chrome 同款位置）：展开态在侧栏头部，收起态在图标轨
+        // 首行；hover/pressed 圆形底与导航按钮同款。置于拖拽行之后保持头部置顶。
+        let (toggle_x, toggle_y, toggle_w, toggle_h) = self.sidebar_toggle_button_rect();
+        let toggle_cx = toggle_x + toggle_w * 0.5;
+        let toggle_cy = toggle_y + toggle_h * 0.5;
+        let toggle_hovered = self.pointer_in_rect(toggle_x, toggle_y, toggle_w, toggle_h);
+        let toggle_pressed = toggle_hovered && self.left_button_down;
+        if toggle_pressed {
+            push_circle_fill(
+                fills,
+                toggle_cx,
+                toggle_cy,
+                layout::NAV_BUTTON_HOVER_DIAMETER * s,
+                self.chrome_palette.nav_button_pressed,
+            );
+        } else if toggle_hovered {
+            push_circle_fill(
+                fills,
+                toggle_cx,
+                toggle_cy,
+                layout::NAV_BUTTON_HOVER_DIAMETER * s,
+                self.chrome_palette.tab_hover_bg,
+            );
+        }
+        let toggle_color = if toggle_hovered {
+            self.chrome_palette.address_bar_text
+        } else {
+            self.chrome_palette.nav_button
+        };
+        let toggle_icon = if collapsed {
+            crate::ui_icons::Icon::SidebarExpand
+        } else {
+            crate::ui_icons::Icon::SidebarCollapse
+        };
+        crate::ui_icons::render_icon(
+            &mut self.font_loader,
+            glyphs,
+            toggle_icon,
+            toggle_cx,
+            toggle_cy,
+            layout::CHROME_ICON_SIZE * s,
+            toggle_color,
+        );
 
         // 让位动画未收敛：续帧维持平滑落位。
         if !tab_drag_settled {

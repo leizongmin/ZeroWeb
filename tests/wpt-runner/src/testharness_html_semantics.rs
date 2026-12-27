@@ -168,6 +168,9 @@ pub fn run_html_semantics_cases(
     };
     let specs = enumerate_html_semantics_cases(wpt_root, filter);
     let mut cases = crate::parallel_map(&specs, jobs, |spec| {
+        // k358 同款逐页起跑 eprintln（stderr 直冲，V8 崩溃 stdout 零行——CI run
+        // 51989569692 html-sem-a 腿 Fatal JavaScript OOM 崩溃页定位通道）。
+        eprintln!("ZWRT-PAGE {}", spec.case_name);
         let results = if spec.is_html {
             run_testharness_html(
                 wpt_root,

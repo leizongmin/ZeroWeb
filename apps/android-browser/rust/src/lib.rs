@@ -163,8 +163,7 @@ fn android_page_frame(slot: usize) -> Option<&'static Mutex<Option<Vec<u8>>>> {
 #[cfg(target_os = "android")]
 fn android_page_frame_version() -> &'static [std::sync::atomic::AtomicU64] {
     use std::sync::atomic::{AtomicU64, Ordering};
-    static VERSION: std::sync::OnceLock<[AtomicU64; facade::RENDERER_SLOT_COUNT]> =
-        std::sync::OnceLock::new();
+    static VERSION: std::sync::OnceLock<[AtomicU64; facade::RENDERER_SLOT_COUNT]> = std::sync::OnceLock::new();
     VERSION.get_or_init(|| std::array::from_fn(|_| AtomicU64::new(0)))
 }
 

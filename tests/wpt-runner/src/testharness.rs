@@ -4249,12 +4249,52 @@ pub const CSP_CORPUS_SUBDIRS: &[&str] = &[
 /// block-all-mixed-content 政策不注入：判据矩阵 opt-in 与 unset 页可观察结果
 /// 全等（upgradeable 恒 upgraded、blockable 恒 blocked——autoupgrade 先于
 /// BAMC 阻断面），.headers sidecar CSP 注入对账面零贡献。
+/// 刀mxgen（wptfyi-network DC-2 mixed gen 帧族接线）：gen/ 其余 29 leaf 落地——
+/// 帧族三通道（iframe-inherit＝document.py 网络帧空交付 `policyDeliveries=[]`、
+/// srcdoc-inherit＝局部 scheme 宿主容器继承、iframe-data-inherit＝data: 帧
+/// 同继承；判据全部仅 allowed/blocked/upgraded——blocked 面全是 blockable
+/// 子资源默认强制阻断、upgraded 面全是 secure-context auto-upgrade，
+/// `block-all-mixed-content` 交付对判据零作用〔top.http-rp 判据结构与无政策
+/// top.meta/unset 全同、现行 48 页无注入 253P 实证〕）故 [`run_mixed_content_cases`]
+/// 维持无 sidecar 注入形零扰动；worker/sharedworker 通道页名 fetch/xhr/websocket
+/// 纯命名页经 worker.py 臂（刀rfworker 既有路由）跑 worker 内子资源，
+/// worker-*/sharedworker-* 页名前缀照 [`security_case_skipped`] 排除。
+/// 判据分布全库 2,264 子测：blocked 1,452 / allowed 620 / upgraded 192。
 pub const MIXED_CONTENT_SUBDIRS: &[&str] = &[
     "mixed-content",
     "mixed-content/tentative/autoupgrades",
     "mixed-content/gen/top.http-rp/opt-in",
     "mixed-content/gen/top.meta/opt-in",
     "mixed-content/gen/top.meta/unset",
+    "mixed-content/gen/iframe-data-inherit.http-rp/opt-in",
+    "mixed-content/gen/iframe-data-inherit.meta/opt-in",
+    "mixed-content/gen/iframe-data-inherit.meta/unset",
+    "mixed-content/gen/iframe-inherit.http-rp/opt-in",
+    "mixed-content/gen/iframe-inherit.meta/opt-in",
+    "mixed-content/gen/iframe-inherit.meta/unset",
+    "mixed-content/gen/sharedworker-classic-data.http-rp/opt-in",
+    "mixed-content/gen/sharedworker-classic-data.meta/opt-in",
+    "mixed-content/gen/sharedworker-classic-data.meta/unset",
+    "mixed-content/gen/sharedworker-classic.http-rp/opt-in",
+    "mixed-content/gen/sharedworker-classic.http-rp/unset",
+    "mixed-content/gen/sharedworker-module-data.http-rp/opt-in",
+    "mixed-content/gen/sharedworker-module-data.meta/opt-in",
+    "mixed-content/gen/sharedworker-module-data.meta/unset",
+    "mixed-content/gen/sharedworker-module.http-rp/opt-in",
+    "mixed-content/gen/sharedworker-module.http-rp/unset",
+    "mixed-content/gen/srcdoc-inherit.http-rp/opt-in",
+    "mixed-content/gen/srcdoc-inherit.meta/opt-in",
+    "mixed-content/gen/srcdoc-inherit.meta/unset",
+    "mixed-content/gen/worker-classic-data.http-rp/opt-in",
+    "mixed-content/gen/worker-classic-data.meta/opt-in",
+    "mixed-content/gen/worker-classic-data.meta/unset",
+    "mixed-content/gen/worker-classic.http-rp/opt-in",
+    "mixed-content/gen/worker-classic.http-rp/unset",
+    "mixed-content/gen/worker-module-data.http-rp/opt-in",
+    "mixed-content/gen/worker-module-data.meta/opt-in",
+    "mixed-content/gen/worker-module-data.meta/unset",
+    "mixed-content/gen/worker-module.http-rp/opt-in",
+    "mixed-content/gen/worker-module.http-rp/unset",
 ];
 
 /// Upgrade-Insecure-Requests goal（wptfyi-network DC-2 刀uir-gen 2026-12-11）
@@ -6150,6 +6190,20 @@ fn csp_scriptnonce_specified_source_case_uses_http_page(case_name: &str) -> bool
 /// scheme 绝对值不参与断言）。
 fn csp_baseuri_iframe_case_uses_ported_origin(case_name: &str) -> bool {
     case_name.ends_with("base-uri/base-uri_iframe_sandbox.sub.html")
+}
+
+/// 刀dmtoken（wptfyi-network 刀117 mixed 顶层面）：mixed 目录级两页页锚端口化
+/// wpt.test:8444——页 origin 与判据 URL {{ports[https][0]}} 替换值同口
+///（security_gen_case_uses_ported_origin gen 簇先例扩目录级）：blob 页 popup URL
+/// `https://{{domains[]}}:{{ports[https][0]}}/…` 的 blob URL 创建 origin（窗壳
+/// origin getter，刀blopref part02）与 opener 页 origin 全等＝scheme-fetch 同源门
+/// 放行臂（上游 wptserve 页与 popup 同在主 https 口 8444——get-host-info
+/// HTTPS_ORIGIN=8444）；http popup 判据臂 blob origin `http://…:8000` 跨源 →
+/// network error（mixed content spec should-block-fetch 面同判）。imageset 页
+/// RT 断言 URL 同 token 形（scheme/port 与页锚同口）。
+fn mixed_top_case_uses_ported_origin(case_name: &str) -> bool {
+    case_name.ends_with("mixed-content/blob.https.sub.html")
+        || case_name.ends_with("mixed-content/imageset.https.sub.html")
 }
 
 /// net-api 六 corpus 共用运行面筛减规则（fetch 脚本头注释同域，双保险）：
@@ -8064,6 +8118,11 @@ fn testharness_page_anchor(case_name: &str) -> (&'static str, &'static str) {
         // csp_baseuri_iframe_case_uses_ported_origin——页 origin 与子文档判据
         // {{ports[http][0]}} 替换值同口）。
         "wpt.test:8000"
+    } else if mixed_top_case_uses_ported_origin(case_name) {
+        // 刀dmtoken：mixed 目录级 blob/imageset 两页 :8444 锚（谓词注释见
+        // mixed_top_case_uses_ported_origin——页 origin 与 {{ports[https][0]}}
+        // 替换值同口，blob URL 同源门放行臂）。
+        "wpt.test:8444"
     } else if net_api_case_uses_http_page(case_name)
         || origin_api_case_uses_http_page(case_name)
         || self_origin_case_uses_http_page(case_name)
@@ -8131,6 +8190,17 @@ pub(crate) fn apply_wpt_substitutions_for_page(source: &str, scheme: &str, autho
         // 锚端口化 csp_baseuri_iframe_case_uses_ported_origin——csp_connect_src
         // 刀rpcsp-cs :8000 锚先例）。只动本页路径，{{domains[]}} 全语料字面残留
         // 面（deny-url-encoded-host 字面 mismatch 语义等）零变化。
+        source_owned = source.replace("{{domains[]}}", "wpt.test");
+        source_owned.as_str()
+    } else if path.ends_with("mixed-content/blob.https.sub.html")
+        || path.ends_with("mixed-content/imageset.https.sub.html")
+    {
+        // 刀dmtoken（wptfyi-network 刀117 mixed 顶层面）：{{domains[]}} 恢复页
+        // host 展开（wptserve domains[] = 当前 host）——token 字面残留令 blob 页
+        // popup URL `window.open` 即 URL 解析 SyntaxError（2 promise_test
+        // unhandled rejection）＋imageset 页 RT 断言 Invalid URL（1F）。其余
+        // {{domains[]}} 语料（CSP deny-url-encoded-host 字面 mismatch 判据等
+        // 13 文件）零变化——刀srcdoc 窄收先例同构。
         source_owned = source.replace("{{domains[]}}", "wpt.test");
         source_owned.as_str()
     } else {
@@ -10608,7 +10678,6 @@ fn route_secfeat_scope_worker(
     clean: &str,
 ) -> Result<String, String> {
     let query = src.split('?').nth(1).unwrap_or("");
-    let worker_type = wpt_query_value(query, "type").unwrap_or_else(|| "classic".to_string());
     // origin 取页面锚（shim Worker 传原始构造参——invokeFromWorker 相对路径
     // origin-absolute 形无 host；worker.py 请求本身与页同源，上游 request.url_parts
     // = 页 origin 同口。`data:` wrapper 等非 http 页锚回落 case_page_url——
@@ -10618,6 +10687,29 @@ fn route_secfeat_scope_worker(
     } else {
         ctx.case_page_url
     };
+    secfeat_scope_worker_body(&ctx.root, origin_base, query, clean)
+}
+
+/// scope/worker.py 模板体共享构建——script fetcher 臂 [`route_secfeat_scope_worker`]
+/// 与 fetch 桥臂（security_features.rs scope/worker.py 分流，刀mx-wdata）双通道
+/// 共用。刀mx-wdata（wptfyi-network DC-2 data-worker 通道）：invokeFromWorker
+/// data: wrapper 页侧 `fetch(workerUrl)`→`r.text()`→`btoa`→`data:` worker
+/// （common.sub.js），此前 fetch 桥无 scope/worker.py 路由落静态兜底 python 源
+/// → worker 体解析错（plain Event error，无 message/file/line）→ 判据全臂
+/// blocked（allowed 面全 F、blocked 面平凡 P——zzprobe-mxdata11 d0 定谳）。
+/// origin_base 取请求 URL（上游 request.url_parts 同口——worker.py 请求本身与
+/// 页同源；script 通道传页锚）；deliveries 校验与 import 行分型同上游
+/// scope/worker.py 1:1（meta→error 串、referrerPolicy/mixedContent/upgrade
+/// 放行、余 key/deliveryType → error 串）。附加响应头（Referrer-Policy/CSP）
+/// script fetcher 契约缺席维持不交付——data: wrapper 语义即继承创建者容器。
+/// https://w3c.github.io/webappsec-referrer-policy/#guidance-for-workers
+pub(crate) fn secfeat_scope_worker_body(
+    root: &std::path::Path,
+    origin_base: &str,
+    query: &str,
+    clean: &str,
+) -> Result<String, String> {
+    let worker_type = wpt_query_value(query, "type").unwrap_or_else(|| "classic".to_string());
     let origin = match origin_base.split_once("://") {
         Some((scheme, rest)) => {
             let auth = rest.split(['/', '?', '#']).next().unwrap_or("");
@@ -10659,9 +10751,7 @@ fn route_secfeat_scope_worker(
             }
         }
     }
-    let template_path = ctx
-        .root
-        .join("common/security-features/scope/template/worker.js.template");
+    let template_path = root.join("common/security-features/scope/template/worker.js.template");
     let template = std::fs::read_to_string(&template_path)
         .map_err(|e| format!("template read failed: {} ({e})", template_path.display()))?;
     Ok(template

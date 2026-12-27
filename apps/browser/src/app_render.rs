@@ -161,14 +161,23 @@ impl BrowserApp {
         ));
 
         // 2. 侧栏与顶栏背景：同一张 chrome 表面（复用失焦变灰逻辑），Quiet 单表面语义。
+        //    收起态顶栏横跨整窗（traffic lights / 导航同排），图标轨从顶栏下方起绘。
         let sidebar_w = self.sidebar_width_for(s);
         let top_bar_h = self.top_bar_height_for(s);
         let chrome_surface = self.chrome_tab_strip_bg();
-        fills.push(rect_fill(0.0, 0.0, sidebar_w, height as f32, chrome_surface));
+        let sidebar_bg_y = if self.sidebar_collapsed { top_bar_h } else { 0.0 };
         fills.push(rect_fill(
-            sidebar_w,
             0.0,
-            (width as f32 - sidebar_w).max(0.0),
+            sidebar_bg_y,
+            sidebar_w,
+            (height as f32 - sidebar_bg_y).max(0.0),
+            chrome_surface,
+        ));
+        let top_bar_bg_x = if self.sidebar_collapsed { 0.0 } else { sidebar_w };
+        fills.push(rect_fill(
+            top_bar_bg_x,
+            0.0,
+            (width as f32 - top_bar_bg_x).max(0.0),
             top_bar_h,
             chrome_surface,
         ));
@@ -187,19 +196,22 @@ impl BrowserApp {
             self.render_window_controls(&mut fills, &mut glyphs, width, s);
         }
 
-        // 6. 分隔线：顶栏下发丝线 + 侧栏右缘竖向发丝线
+        // 6. 分隔线：顶栏下发丝线 + 侧栏右缘竖向发丝线（收起态顶栏横跨整窗，
+        //    横向线从窗口左缘起、竖向线从顶栏下方起）。
+        let top_bar_sep_x = if self.sidebar_collapsed { 0.0 } else { sidebar_w };
         fills.push(rect_fill(
-            sidebar_w,
+            top_bar_sep_x,
             top_bar_h - s,
-            (width as f32 - sidebar_w).max(0.0),
+            (width as f32 - top_bar_sep_x).max(0.0),
             s,
             self.chrome_palette.separator,
         ));
+        let sidebar_sep_y = if self.sidebar_collapsed { top_bar_h } else { 0.0 };
         fills.push(rect_fill(
             sidebar_w - s,
-            0.0,
+            sidebar_sep_y,
             s,
-            height as f32,
+            (height as f32 - sidebar_sep_y).max(0.0),
             self.chrome_palette.separator,
         ));
 
@@ -946,8 +958,9 @@ impl BrowserApp {
     }
 
     /// 渲染导航按钮（矢量图标，不依赖字体符号覆盖）。
-    /// 顶栏单行：y 从 0、行高为 TOP_BAR_HEIGHT，x 从侧栏右缘起（macOS 一体化
-    /// 标题栏时为 traffic lights 预留 inset）。
+    /// 顶栏单行：y 从 0、行高为 TOP_BAR_HEIGHT，x 从导航原点起（展开态侧栏右缘；
+    /// 收起态顶栏横跨整窗并在 macOS 让出 traffic lights 占位）。侧栏折叠按钮在
+    /// 侧栏头部/图标轨内绘制（render_sidebar），不属于工具栏导航组。
     fn render_nav_buttons(
         &mut self,
         fills: &mut Vec<FillPrimitive>,
@@ -961,12 +974,6 @@ impl BrowserApp {
         let cy = btn_h / 2.0;
 
         let nav_icons = [
-            // 第 0 位：侧栏展开/收缩（方向随状态翻转）。
-            if self.sidebar_collapsed {
-                crate::ui_icons::Icon::ChevronRight
-            } else {
-                crate::ui_icons::Icon::ChevronLeft
-            },
             crate::ui_icons::Icon::ChevronLeft,
             crate::ui_icons::Icon::ChevronRight,
             // 加载中显示停止（X）图标，点击停止加载。
@@ -981,7 +988,7 @@ impl BrowserApp {
         // smoke 断言面（app_smoke_state）从这里取同一结果（T4-I6）。
         let can_back = self.shell.active_tab().is_some_and(|tab| tab.can_go_back());
         let can_forward = self.shell.active_tab().is_some_and(|tab| tab.can_go_forward());
-        let nav_enabled = [true, can_back, can_forward, true, true];
+        let nav_enabled = [can_back, can_forward, true, true];
         let hover_diameter = layout::NAV_BUTTON_HOVER_DIAMETER * s;
 
         for (i, &icon) in nav_icons.iter().enumerate() {

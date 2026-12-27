@@ -29,6 +29,7 @@ pub(crate) use types::{GridCoordinate, GridLine, OriginZeroLine};
 mod alignment;
 mod explicit_grid;
 mod implicit_grid;
+mod lanes;
 mod placement;
 mod track_sizing;
 mod types;
@@ -286,6 +287,58 @@ pub fn compute_grid_layout<Tree: LayoutGridContainer>(
 
     name_resolver.set_explicit_column_count(explicit_col_count);
     name_resolver.set_explicit_row_count(explicit_row_count);
+
+    // 2.5 CSS Grid 3 Grid Lanes（瀑布流）独立布局分支：仅 `display: grid-lanes` 且存在
+    // 显式网格轨道或显式定轨子项时进入，不影响常规 `display: grid` 与 0-track 既有案。
+    if style.grid_is_lanes()
+        && lanes::should_use_grid_lanes(
+            tree,
+            node,
+            style.grid_lanes_axis(),
+            explicit_col_count,
+            explicit_row_count,
+            &name_resolver,
+        )
+    {
+        drop(child_styles_iter);
+        drop(grid_template_rows);
+        drop(grid_template_columns);
+        drop(grid_auto_rows);
+        drop(grid_auto_columns);
+        drop(style);
+        if let Some(lanes_out) = lanes::compute_grid_lanes_layout(
+            tree,
+            node,
+            lanes::GridLanesContext {
+                run_mode,
+                direction,
+                grid_vertical_wm,
+                grid_space_transpose,
+                explicit_col_count,
+                explicit_row_count,
+                name_resolver: &name_resolver,
+                padding,
+                border,
+                content_box_inset,
+                padding_border_size,
+                scrollbar_gutter,
+                min_size,
+                max_size,
+                preferred_size,
+                known_dimensions,
+                available_grid_space,
+                inner_node_size,
+                intrinsic_contribution,
+                align_content,
+                justify_content,
+                align_items,
+                justify_items,
+            },
+        ) {
+            return lanes_out;
+        }
+        unreachable!("should_use_grid_lanes guaranteed Some");
+    }
 
     // 3. Implicit Grid: Estimate Track Counts
     // Estimate the number of rows and columns in the implicit grid (= the entire grid)

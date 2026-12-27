@@ -857,6 +857,51 @@ HTMLVideoElement:"HTMLMediaElement",
   // set——转发 `this.rel = value`（DOMString null→'null' 沿 k163b trap 臂约定；
   // undefined→'undefined'）。读侧委托元素 get trap（R374 DOMTokenList 集合面，
   // proxy 恒截不回落原型——无自环），品牌卫兵前置（invalid this → TypeError）。
+  // 刀③ 薄窗 fallback：R374 trap 的 relList gate 按 _zwTagFast 现判 tag——宿主
+  // 回调缺席/换代窗 tag 兜底 DIV（part04 R374 注记「探针实证 relList:div」）→
+  // gate miss 返 undefined → 本原型 accessor 命中；旧 `return this.relList` 再经
+  // trap-miss 回落本 accessor＝RangeError 死循环（mixed-content 帧流 link-prefetch
+  // invoker 全臂同步 STHROW；探针 stack `get relList → [Symbol.hasInstance] →
+  // get relList` 逐帧吻合，s* 采样双臂振荡实证）。accessor 命中即 trap 已 miss，
+  // 此时按 rel 属性现读返最小 token face——宿主在场窗 proxy trap 恒截 full
+  // R374 face 先于原型，本 face 只服务 trap-miss 薄窗；支持表与 R374 同源钉
+  //（k289 link 14 token / k158 a·area·form noopener 三元）。
+  // https://html.spec.whatwg.org/multipage/links.html#linkTypes
+  var _k173RlTables = {
+    HTMLLinkElement: ['modulepreload', 'preload', 'preconnect', 'dns-prefetch',
+                      'stylesheet', 'icon', 'alternate', 'prefetch', 'prerender',
+                      'next', 'manifest', 'apple-touch-icon',
+                      'apple-touch-icon-precomposed', 'canonical'],
+    HTMLAnchorElement: ['noreferrer', 'noopener', 'opener'],
+    HTMLAreaElement: ['noreferrer', 'noopener', 'opener'],
+    HTMLFormElement: ['noreferrer', 'noopener', 'opener'],
+  };
+  var _k173RlFace = function (self, iName) {
+    var _k173Toks = _k173RlTables[iName] || [];
+    var _k173Read = function () {
+      var _k173Rel = '';
+      try { _k173Rel = String((self.getAttribute && self.getAttribute('rel')) || ''); } catch (_eK173ga) {}
+      var _k173Raw = _k173Rel.toLowerCase().split(/\s+/);
+      var _k173Out = [];
+      for (var _k173ti = 0; _k173ti < _k173Raw.length; _k173ti++) {
+        if (_k173Raw[_k173ti] !== '') _k173Out.push(_k173Raw[_k173ti]);
+      }
+      return _k173Out;
+    };
+    var _k173F = {};
+    try { Object.defineProperty(_k173F, 'supports', { value: function (t) { return _k173Toks.indexOf(String(t).toLowerCase()) >= 0; }, enumerable: true }); } catch (_eK173sf) {}
+    try { Object.defineProperty(_k173F, 'contains', { value: function (t) { return _k173Read().indexOf(String(t).toLowerCase()) >= 0; }, enumerable: true }); } catch (_eK173cf) {}
+    try { Object.defineProperty(_k173F, 'length', { get: function () { return _k173Read().length; }, enumerable: true }); } catch (_eK173lf) {}
+    try { Object.defineProperty(_k173F, 'item', { value: function (i) { return _k173Read()[i] || null; }, enumerable: true }); } catch (_eK173if) {}
+    try {
+      Object.defineProperty(_k173F, 'value', {
+        get: function () { return _k173Read().join(' '); },
+        set: function (v) { try { self.setAttribute('rel', v === null ? 'null' : String(v)); } catch (_eK173vs) {} },
+      });
+    } catch (_eK173vf) {}
+    try { Object.defineProperty(_k173F, Symbol.toStringTag, { value: 'DOMTokenList', configurable: true }); } catch (_eK173tf) {}
+    return _k173F;
+  };
   var _k173RlIfaces = ['HTMLAnchorElement', 'HTMLAreaElement', 'HTMLLinkElement', 'HTMLFormElement'];
   for (var _k173ri = 0; _k173ri < _k173RlIfaces.length; _k173ri++) {
     (function (iName) {
@@ -864,7 +909,7 @@ HTMLVideoElement:"HTMLMediaElement",
       if (!c || !c.prototype) return;
       var _k173RlGet = function () {
         if (!(this instanceof c)) throw new TypeError('Illegal invocation');
-        return this.relList;
+        return _k173RlFace(this, iName);
       };
       var _k173RlSet = function (v) {
         if (!(this instanceof c)) throw new TypeError('Illegal invocation');

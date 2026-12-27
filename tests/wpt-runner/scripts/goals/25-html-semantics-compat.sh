@@ -297,6 +297,25 @@ fetch_raw "css/support/color-testcommon.js"
 # 唯一消费者即本案。
 fetch_raw "pointerevents/pointerevent_support.js"
 
+# ③n /images/ 域引用全量审计补缺（k567 轮：semantics+web-components+dom 三套件
+# 语料逐页 grep /images/ 引用 vs 本地 images/ 目录 17 在档 3 缺席，上游 pin 逐件
+# 200 在档核实）。基准变更注记：
+#   - blue-100x100.png：width-height-attribute-parsing.html 16+1 子测断言面
+#     （naturalWidth/Height 恒 0 假败——width/height IDL 属性解析面本已正确，
+#     全部 F 仅 natural 断言）；image-width-height.html（input type=image 页级
+#     Timeout，事件面另勘）；base_href_empty/unspecified（导航引用面，现 Pass
+#     零漂移预期）。
+#   - broken.png：current-pixel-density/pixel-density-lifecycle.html 与
+#     environment-changes/iframed.sub.html（runner 契约排除面未入腿）、decode/
+#     image-decode-settlement-timing.html error 路径案（404 → decode 失败两条
+#     error 路径不可区分，s414 ③j 同型——上游为真坏图文件，落盘后须 solo 复核
+#     该页 4P/2F 恒等防 P2F）。
+#   - movie_300_frame_0.png：the-video-element/video_initially_paused-ref.html
+#     （ref 页零子测，落盘零腿面位移预期）。
+fetch_raw "images/blue-100x100.png"
+fetch_raw "images/broken.png"
+fetch_raw "images/movie_300_frame_0.png"
+
 goals_fetch_all
 goals_inventory
 goals_next_steps "${GOAL}"

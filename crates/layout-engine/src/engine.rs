@@ -309,6 +309,21 @@ use crate::dirty::LayoutDirtyTracker;
 use crate::layout_probe;
 use crate::tree::{R109Wiring, build_layout_tree_with_r109};
 
+/// b5b6cd2e9 memo 前置的 measure 内容缓存状态类型——type 别名收口 clippy
+/// type_complexity（thread_local! 宏体仅接受 static 条目，别名置于块外）。
+type MeasureContentCacheState = Option<(
+    u64,
+    std::collections::HashMap<(u64, u64, u64, u64, u64, u64), (taffy::geometry::Size<f32>, MeasureBaselines)>,
+)>;
+
+/// 9aeeebbcd 刀 9j 级联 diff 快照槽状态类型——type 别名收口 clippy
+/// type_complexity（thread_local! 宏体仅接受 static 条目，别名置于块外）。
+type SubtreeStateSlots = std::collections::VecDeque<(
+    u64,
+    crate::subtree_hash::SubtreeHashCache,
+    std::collections::HashMap<zero_dom::NodeId, zero_style_system::property::ComputedStyle>,
+)>;
+
 thread_local! {
     /// 刀 L1-measure：文本测量内容缓存——键 = (text_fp, css_epoch, style_fp,
     /// kd_fp, av_fp, dom_id)，值 = (Size, MeasureBaselines)（leaf_first_
@@ -318,15 +333,8 @@ thread_local! {
     /// 背景：taffy 内置 measure 缓存因每代树重建（NodeId 全新）失效，而文
     /// 本跨级联 eq_rate ~100%——内容键控层补救（measure 段占 compute1 的
     /// 40-70%）。
-    static MEASURE_CONTENT_CACHE: std::cell::RefCell<
-        Option<(
-            u64,
-            std::collections::HashMap<
-                (u64, u64, u64, u64, u64, u64),
-                (taffy::geometry::Size<f32>, MeasureBaselines),
-            >,
-        )>,
-    > = const { std::cell::RefCell::new(None) };
+    static MEASURE_CONTENT_CACHE: std::cell::RefCell<MeasureContentCacheState> =
+        const { std::cell::RefCell::new(None) };
 }
 
 use crate::types::{GridResolvedTracks, LayoutBox, LayoutResult, OverflowClip};
@@ -357,7 +365,7 @@ use abspos_sizing::*;
 // prevent_collapse_through_min_height / clamp_percentage_max_height / resolve_relative_inset /
 // apply_block_relative_percent_insets / convert_overflow_to_clip 等 15 个函数）抽出到
 // engine/postprocess.rs（2000 行规则）。纯移动，零行为变化；经 glob 引入保持调用点不变。
-mod postprocess;
+pub(crate) mod postprocess;
 use postprocess::*;
 // R2513：sizing-helpers 关联函数组（apply_intrinsic_content_sizing /
 // apply_flex_aspect_ratio_item_size / apply_aspect_ratio_container_cross_size /
@@ -701,6 +709,87 @@ impl LayoutEngine {
         }
         t
     }
+
+    /// 刀 9r：ensure-and-repair——递归确保 doc 子树在 taffy 中的表示完整。
+    ///
+    /// - 未映射节点 → converter new_leaf（父 grid areas 按需现算）+ 映射注册；
+    /// - 悬挂映射（taffy 侧已销毁）→ 同路径重建；
+    /// - children 序校验：doc child 序 vs taffy child 序（经 taffy_to_dom 映射）
+    ///   不一致 → 孤儿 taffy 子移除（级联，Err 忽略）+ set_children 原子重排
+    ///   （taffy-local 原子 API——append/mid-insert/remove 统一正确处理）。
+    ///
+    /// 返回该节点的 taffy NodeId；结构性修复不可行（new_leaf Err）→ None
+    ///（调用方 full_recalc 全量兜底——compute() 自 doc 全量重建，干净恢复）。
+    fn ensure_taffy_subtree(
+        cached: &mut CachedLayoutState,
+        doc: &Document,
+        styles: &HashMap<NodeId, ComputedStyle>,
+        dom_id: NodeId,
+        viewport: (f32, f32),
+    ) -> Option<taffy::NodeId> {
+        // 1. 本节点：已映射且存活 → 复用；悬挂/缺失 → 重建 leaf
+        let t = match cached.dom_to_taffy.get(&dom_id) {
+            Some(&t) if cached.taffy.style(t).is_ok() => t,
+            _ => {
+                let parent_areas = doc
+                    .parent_node(dom_id)
+                    .and_then(|p| styles.get(&p))
+                    .and_then(|pcs| pcs.grid_template_areas.as_ref())
+                    .map(|s| parse_grid_template_areas(s));
+                let taffy_style = match styles.get(&dom_id) {
+                    Some(cs) => computed_style_to_taffy(cs, parent_areas.as_ref(), viewport.0, viewport.1),
+                    None => taffy::Style::default(),
+                };
+                let t = cached.taffy.new_leaf(taffy_style).ok()?;
+                cached.dom_to_taffy.insert(dom_id, t);
+                cached.taffy_to_dom.insert(t, dom_id);
+                t
+            }
+        };
+        // 2. children 序校验（doc child id 序 vs taffy child 映射 dom 序）
+        let doc_children = doc.child_nodes(dom_id);
+        let taffy_children = cached.taffy.children(t).unwrap_or_default();
+        let taffy_child_doms: Vec<Option<NodeId>> = taffy_children
+            .iter()
+            .map(|tc| cached.taffy_to_dom.get(tc).copied())
+            .collect();
+        let children_mismatch = doc_children.len() != taffy_child_doms.len()
+            || doc_children
+                .iter()
+                .zip(taffy_child_doms.iter())
+                .any(|(d, t)| Some(*d) != *t);
+        if children_mismatch {
+            // 3a. 孤儿移除：taffy 子中不在 doc children 的（含已移除子树）
+            let doc_set: std::collections::HashSet<NodeId> = doc_children.iter().copied().collect();
+            for tc in &taffy_children {
+                let keep = cached.taffy_to_dom.get(tc).is_some_and(|d| doc_set.contains(d));
+                if !keep {
+                    let _ = cached.taffy.remove(*tc);
+                }
+            }
+            // 3b. 原子重排/增删：递归 ensure 每个 doc child（缺失者建 leaf），
+            //     set_children 一次性设置完整 children 列表
+            let mut child_taffy: Vec<taffy::NodeId> = Vec::with_capacity(doc_children.len());
+            for c in &doc_children {
+                let ct = match Self::ensure_taffy_subtree(cached, doc, styles, *c, viewport) {
+                    Some(t) => t,
+                    None => {
+                        let t = match cached.taffy.new_leaf(taffy::Style::default()) {
+                            Ok(t) => t,
+                            // new_leaf 失败 → ensure 失败（调用方 full_recalc 兜底）
+                            Err(_) => return None,
+                        };
+                        cached.dom_to_taffy.insert(*c, t);
+                        cached.taffy_to_dom.insert(t, *c);
+                        t
+                    }
+                };
+                child_taffy.push(ct);
+            }
+            let _ = cached.taffy.set_children(t, &child_taffy);
+        }
+        Some(t)
+    }
     /// 创建新的布局引擎实例。
     ///
     /// # 参数
@@ -985,9 +1074,6 @@ impl LayoutEngine {
             .chain(img_intrinsic_no_ratio.keys())
             .copied()
             .collect();
-        // R5411 副本：no-ratio 权威信号供 R1411 非 stretch 臂跳过 bogus pixmap 传比
-        //（同 R695 复用副本的 move 前克隆口径）。
-        let intrinsic_no_ratio_for_r1411 = img_intrinsic_no_ratio.clone();
         // 1. 构建 taffy 树（含 R109 接线产物，仅 R109_WIRE=1 时非空）
         // T112 探针量测面③：树构建计时（禁用时 None 零开销，下同）。
         // 刀 L-a 前置探针：递归子树哈希增量维护实测（ZW_SUBTREE_HASH_PROBE=文件
@@ -1003,13 +1089,8 @@ impl LayoutEngine {
             // 刀 9j：per-instance LRU——gcs/rect 双通道各持不同 Document 实例，
             // 单槽缓存会在交替计算时互相踢出（instance 守卫抖动 → 每次 compute
             // bootstrap ~70-110ms 实测）。按实例保留暖缓存（容量 4，FIFO 淘汰）。
-            static SUBTREE_STATE: std::cell::RefCell<
-                std::collections::VecDeque<(
-                    u64,
-                    crate::subtree_hash::SubtreeHashCache,
-                    std::collections::HashMap<zero_dom::NodeId, zero_style_system::property::ComputedStyle>,
-                )>,
-            > = const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
+            static SUBTREE_STATE: std::cell::RefCell<SubtreeStateSlots> =
+                const { std::cell::RefCell::new(std::collections::VecDeque::new()) };
         }
         const SUBTREE_STATE_CAP: usize = 4;
         if let Ok(probe_path) = std::env::var("ZW_SUBTREE_HASH_PROBE") {
@@ -1403,6 +1484,15 @@ impl LayoutEngine {
         for id in &ratio_signal_ids {
             intrinsic_for_clamp.remove(id);
         }
+        if std::env::var("ZW_SUBTREE_HASH_TRACE").is_ok() {
+            eprintln!(
+                "[9q-mirror] r695-gate: pct_height={} intr_nonempty={} styles_n={}",
+                sizing_targets.pct_height,
+                !intrinsic_for_r695.is_empty(),
+                styles.len()
+            );
+        }
+
         let changed_r695 = if sizing_targets.pct_height || !intrinsic_for_r695.is_empty() {
             Self::apply_indefinite_percent_height_to_auto(
                 &mut taffy_tree,
@@ -1418,6 +1508,10 @@ impl LayoutEngine {
         } else {
             false
         };
+        if std::env::var("ZW_SUBTREE_HASH_TRACE").is_ok() {
+            eprintln!("[9q-mirror] r695-changed={}", changed_r695);
+        }
+
         let changed_pct_padding = if sizing_targets.pct_box_side {
             Self::resolve_percentage_padding(&mut taffy_tree, &root_box, &dom_to_taffy, styles, self.viewport_width)
         } else {
@@ -2283,13 +2377,9 @@ impl LayoutEngine {
         if abspos_flex_restretch {
             restretch_abspos_flex_replaced_items(&mut root_box, styles, &intrinsic_for_r695);
         }
-        // R1411：column-flex 非 stretch 替换 item main（height）修正（绕过 taffy，LayoutBox 层）。
-        fix_column_flex_nonstretch_replaced_main(
-            &mut root_box,
-            styles,
-            &intrinsic_for_r695,
-            &intrinsic_no_ratio_for_r1411,
-        );
+        // R4224：flex 替换 item 显式 cross:stretch 的 main 传递（LayoutBox 层）。原 R1411
+        // 非 stretch 臂移除——main 解析归 sizing.rs k38448 重跑臂（`ZW_FLEX_CROSS_TRANSFER`）。
+        transfer_flex_replaced_cross_stretch_main(&mut root_box, styles, &intrinsic_for_r695);
 
         // 11.9 R2062：abspos 垂直 margin:auto 居中（§10.6.4）。taffy 不对 positioned-ancestor-CB
         // 的 definite-height abspos（top+bottom Px + margin:auto）做垂直居中。初始 CB：
@@ -2396,6 +2486,7 @@ impl LayoutEngine {
             &intrinsic_for_r695,
             &mut final_inline_context,
         );
+        layout_probe::stage_end(layout_probe::StageId::WalkPhaseA, __probe_wp);
         // 百分比 max-width 钳宽后的替换盒高度回传。须在 IFC 回写宽高之后，否则
         // fragment 会把固有高盖回去。kill-switch 见 replaced_pct_max。
         crate::replaced_pct_max::apply_replaced_percent_max_width_boxes(
@@ -2404,7 +2495,6 @@ impl LayoutEngine {
             styles,
             &intrinsic_for_r695,
         );
-        layout_probe::stage_end(layout_probe::StageId::WalkPhaseA, __probe_wp);
 
         // 12.0a R5467 缺陷 2¹⁶（css-writing-modes-3 §7.1 viv）：vertical-in-vertical
         // 容器行内轴 extent 塌 ICB（vrl→vrl→单叶 30×20 → inner 高 800 直通）——
@@ -2813,10 +2903,98 @@ impl LayoutEngine {
         }
     }
 
+    /// 刀 9r（structural taffy 增量树变异 v1）：doc-vs-cache 差分树变异。
+    ///
+    /// doc 为后置地面真相（structural mutation 已由 apply_dom_mutations_view
+    /// 应用到视图 doc）。策略：
+    /// 1. doc 可达节点集（Element+Text 全节点 DFS）；
+    ///
+    /// 刀 9s 边界收口：mid-insert 子序由 `set_children` 原子处理（taffy-local
+    /// 原生 API——append/mid-insert/remove 统一正确）✓；移除面 R109 清理
+    /// （fragment/inline 锚 taffy 键项按存活 retain——陈旧键项剔除）✓。
+    pub fn apply_structural_tree_mutation(
+        &mut self,
+        doc: &Document,
+        styles: &HashMap<NodeId, ComputedStyle>,
+        viewport: (f32, f32),
+    ) -> bool {
+        if self.viewport_width != viewport.0 || self.viewport_height != viewport.1 {
+            return false;
+        }
+        let Some(cached) = self.cached_state.as_mut() else {
+            return false;
+        };
+        // 1. doc 可达节点集（Element+Text 全节点 DFS——comment/doctype 不进
+        // taffy 树，与树构建一致）
+        let mut doc_set: std::collections::HashSet<NodeId> = std::collections::HashSet::new();
+        let mut stack = vec![doc.root()];
+        while let Some(n) = stack.pop() {
+            if !doc_set.insert(n) {
+                continue;
+            }
+            for c in doc.child_nodes(n) {
+                stack.push(c);
+            }
+        }
+
+        // 2. 移除/悬挂面：映射清理（taffy 侧已被级联销毁的悬挂映射剔除——
+        // 移动语义节点由下方 ensure 重建；doc_set 外的孤儿壳由 repair 移除）。
+        // 存活探针 = taffy style(node)（Err = 节点不存在/已级联销毁）。
+        cached.dom_to_taffy.retain(|k, t| {
+            let alive = cached.taffy.style(*t).is_ok();
+            alive && doc_set.contains(k)
+        });
+        cached.taffy_to_dom.retain(|t, _| cached.taffy.style(*t).is_ok());
+        // 刀 9s：R109 注册表清理（taffy 键项按存活 retain——fragment/inline 锚的
+        // 陈旧键项剔除；DOM 键项（split/mixed 宿主、run-in）宿主通常存活且
+        // stale 命中为 no-op，保留）。
+        cached
+            .r109
+            .fragment_registry
+            .retain(|t, _| cached.taffy.style(*t).is_ok());
+        cached
+            .r109
+            .first_inline_fragments
+            .retain(|t| cached.taffy.style(*t).is_ok());
+        cached
+            .r109
+            .last_inline_fragments
+            .retain(|t| cached.taffy.style(*t).is_ok());
+
+        // 3. ensure-and-repair：递归确保 doc 树在 taffy 中的表示完整
+        //（缺建 leaf / children 序校验 + set_children 原子修复 / 孤儿移除）
+        // 刀 9r-fix2：ensure 入口 = taffy 树实际根（dom_to_taffy 已映射的最浅
+        // 节点——树构建的 root 为根元素而非 doc.root() 容器节点；Document 节点
+        // 无 taffy 表示，误当根会建空 leaf 并 remove 掉整棵真树）。
+        let root_entry = if cached.dom_to_taffy.contains_key(&doc.root()) {
+            doc.root()
+        } else {
+            let mut found = doc.root();
+            let mut stack2 = vec![doc.root()];
+            while let Some(n) = stack2.pop() {
+                if cached.dom_to_taffy.contains_key(&n) {
+                    found = n;
+                    break;
+                }
+                for c in doc.child_nodes(n) {
+                    stack2.push(c);
+                }
+            }
+            found
+        };
+        let Some(root_t) = Self::ensure_taffy_subtree(cached, doc, styles, root_entry, viewport) else {
+            return false;
+        };
+        // 根 id 同步（doc 重建后根为新 NodeId——ensure 已建/已映射，此处仅同步）
+        cached.root_id = root_t;
+        true
+    }
+
     /// 增量布局计算 — 只重算脏节点及其祖先路径。
     ///
     /// 复用缓存的 taffy 树，通过 taffy 的 `mark_dirty` 机制
-    /// 仅重算受影响子树的布局。
+    /// 仅重算受影响子树的布局。刀 9r：structural 批先经
+    /// [`Self::apply_structural_tree_mutation`] 差分树变异，再走本路径。
     ///
     /// # 参数
     ///
@@ -2890,6 +3068,22 @@ impl LayoutEngine {
                 }
                 let _ = cached.taffy.mark_dirty(taffy_id);
                 marked_count += 1;
+                // 刀 9t-fix（k229 机制分析 48a73debe 候选①）：CB 尺寸/盒面可能变化
+                // 的脏节点 → 子树整体标脏（保守正确）。缺口机制：未变更样式子树
+                // （如 height:stretch + margin 的后代）在脏祖先重排时不重查询
+                // measure（taffy 0.12 size 缓存粒度）→ stretch/pct 重解析缺失
+                //（k229 100vs50、k185 100vs40、s421 三签名同根）。代价 = 脏节点
+                // 子树重排（局部，bilibili 改节点 50-200 个可接受）。
+                let mut sub_stack = vec![taffy_id];
+                while let Some(tid) = sub_stack.pop() {
+                    if let Ok(children) = cached.taffy.children(tid) {
+                        for c in children {
+                            let _ = cached.taffy.mark_dirty(c);
+                            marked_count += 1;
+                            sub_stack.push(c);
+                        }
+                    }
+                }
             }
         }
 
@@ -3236,6 +3430,14 @@ impl LayoutEngine {
                 .and_then(|id| styles.get(&id))
                 .is_some_and(is_fixed_cb_containment);
         adjust_fixed_to_viewport(&mut root_box, 0.0, 0.0, styles, root_under_containment);
+        // 刀 9w parity：5a.1.6（R4224/R4237 返修，css-sizing-4 §7 stretch-fit）盒级
+        // 补差镜像——`stretch`/clamp/fill 值按 CB content − 自身 margin 修正（k229
+        // 钉③ 100-vs-50 定谳根因：taffy 侧 R695 把 quirks stretch 改写为 CB 高
+        // 100px（语义中间态），全量路径靠本 pass 盒级减 margin 得 50；9q sizing
+        // mirror 只复制了 taffy 侧 pass、漏掉本盒级 stage → 增量结果恒 100）。
+        // 序同全量：先于 table/float 族。intrinsic_for_r695 为上方 sizing 段同源
+        // 表（末段关键字尺寸终值权威臂的比源回退/attr 兜底）。
+        apply_stretch_fit_adjustments_with_intrinsic(&mut root_box, styles, &intrinsic_for_r695);
         // margin 折叠由 taffy 0.7 内置处理
         crate::table::adjust_table_layout_with_fonts(
             &mut root_box,

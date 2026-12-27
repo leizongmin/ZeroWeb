@@ -81,3 +81,18 @@ fn terminated_pi_still_treated_as_comment() {
         .collect();
     assert_eq!(comments, vec!["?a".to_string()]);
 }
+
+#[test]
+fn pi_terminated_by_question_greater_than_preserves_gt_in_data() {
+    // 处理指令 data 态只在 `?>` 终止，data 中的单独 `>` 是数据（PI 伪属性值
+    // `a=">"` 场景）；校验终止后后续文本仍按树序解析。
+    assert_eq!(
+        body_comments("<body><?start a=\">\"?>tail</body>"),
+        vec!["?start a=\">\"?".to_string()]
+    );
+    // 禁用 target 回退 bogus comment：在首个 `>` 终止（不再等待 `?>`）。
+    assert_eq!(
+        top_level_comments("<?xml version=\"1.0\"?>tail"),
+        vec!["?xml version=\"1.0\"?".to_string()]
+    );
+}
