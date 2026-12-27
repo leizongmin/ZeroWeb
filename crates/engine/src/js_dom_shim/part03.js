@@ -38057,7 +38057,30 @@
         _pnPx.map.clear();
       }
       var _pnPxHit = _pnPx.map.get(sel);
-      if (_pnPxHit !== undefined) return _pnPxHit;
+      if (_pnPxHit !== undefined) {
+        // 刀 9z：k233 归一（缓存漂移修复）——缓存条目可能物化于 __zwAdoptKeys
+        // 设置前（shim 初始化期 parentElement 读，归一臂因 AdoptKeys=null 跳过），
+        // 条目持有 fresh 章 wrapper；AdoptKeys 设后缓存 HIT 绕过 _makeProxy 归一
+        // → `child.parentElement === host` 断裂（make_proxy 冷启动单跑红/垫场绿
+        // 实证）。fresh 章（不在 AdoptKeys）→ 归一冻结章 proxy 并回填。
+        try {
+          if (globalThis.__zwAdoptKeys && _pnPxHit.__zwSelector
+              && !globalThis.__zwAdoptKeys[_pnPxHit.__zwSelector]
+              && typeof globalThis.__zwAdoptFrozenFor === 'function'
+              && typeof globalThis.__zwAdoptGen === 'function') {
+            var _k233frz = globalThis.__zwAdoptFrozenFor(_pnPxHit.__zwSelector, globalThis.__zwAdoptGen());
+            if (_k233frz && _k233frz !== _pnPxHit.__zwSelector) {
+              var _k233alt = (typeof globalThis.document.querySelector === 'function')
+                ? globalThis.document.querySelector(_k233frz) : null;
+              if (_k233alt) {
+                _pnPx.map.set(sel, _k233alt);
+                return _k233alt;
+              }
+            }
+          }
+        } catch (_eK233pn) {}
+        return _pnPxHit;
+      }
       if (_pnMap.has(sel)) {
         var _pnHit = _pnMap.get(sel) || '';
         var _pnRes = _pnHit ? _wrapSelector(_pnHit) : null;
