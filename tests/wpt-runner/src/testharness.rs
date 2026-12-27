@@ -9246,8 +9246,8 @@ export { SmsStatus, WebOTPService, WebOTPServiceReceiver };
         // (without CORS)" 判据面——FedCM 刀 178aa1b0a 放行 www2 可达域时挂账
         // 「CORS 语义基建另立后同批放行」的本批收口）。classic 车道
         //（__zw_lane=classic）与无标记通道不受影响；同源 module 请求零触碰。
-        // 源判定 (scheme, host, port) 默认端口归一（authority 串比对会误判
-        // http/https 同 host 异源）。ACAO 派生序同 MIME 面：①
+        // 源判定 (scheme, host)——刀k128b 收端口不敏感（双锚形工件，见 origin_of
+        // 处判例），scheme 仍敏感（http/https 同 host 异源不误并）。ACAO 派生序同 MIME 面：①
         // `?pipe=header(Access-Control-Allow-Origin,X)` ② `<file>.headers`
         // sidecar。credentials include × `*` 无效语义未建模（语料无钉面 FIXME）；
         // redirect 链逐跳 ACAO 未建模（FIXME——runner module 通道 redirect 臂阙如，
@@ -9261,22 +9261,38 @@ export { SmsStatus, WebOTPService, WebOTPServiceReceiver };
             .flat_map(|query| query.split('&'))
             .any(|pair| pair.eq_ignore_ascii_case("__zw_mod=1"));
         if module_lane {
-            // 源序列化：scheme://host:<显式端口或 scheme 默认>（比较与 ACAO 值两侧
-            // 同一归一化）；相对路径无 `://` 返 None 同页源不进门。
+            // 源序列化：scheme://host（比较与 ACAO 值两侧同一归一化）；相对路径无
+            // `://` 返 None 同页源不进门。刀k128b：端口不敏感——runner 页锚
+            // wpt.test（无端口）与语料 https 资源锚 wpt.test:8444 双锚形同服务器
+            // （rt 暴露门 _zwRtMeta 同款先例），按 (scheme,host,port) 归一会把
+            // mixed gen「same-https」导入（页 443 vs 锚 8444）误判跨源 → 门拒 →
+            // gen wrapper 等 loaded 恒不至 → 三页整页 TO；host 差异形
+            // （www1/www2 fetch-error 面、mixed cross-http www1:8000）照常进门。
+            // scheme 仍敏感（http/https 同 host 异源）。
             let origin_of = |url: &str| -> Option<String> {
                 let (scheme, rest) = url.split_once("://")?;
                 let authority = rest.split(['/', '?', '#']).next()?;
-                let (host, port) = match authority.rsplit_once(':') {
-                    Some((h, p)) if !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()) => (h, Some(p)),
-                    _ => (authority, None),
+                let host = match authority.rsplit_once(':') {
+                    Some((h, p)) if !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()) => h,
+                    _ => authority,
                 };
-                let eff = port.map(str::to_string).unwrap_or_else(|| match scheme {
-                    "https" => "443".to_string(),
-                    _ => "80".to_string(),
-                });
-                Some(format!("{scheme}://{host}:{eff}"))
+                Some(format!("{scheme}://{host}"))
             };
-            let cross = match (origin_of(src), origin_of(page_url)) {
+            // 刀k130：门源取文档源——经典 data: 包装脚本（gen
+            // script-tag-dynamic-import 形 `data:text/javascript,import(...)`
+            // settings 归属文档，刀k576b 注记同款）parent 传参为包装脚本自身
+            // URL，origin_of 对非 http(s) 形产出垃圾 scheme
+            //（`data:text/javascript,import("https` 拆形）与任何 http(s) src
+            // 恒判跨源 → allowed 期望页 import 永拒且 gen wrapper 无 catch →
+            // 整页 TO（mixed 3 页判例）。非 http(s) parent 回落案页 URL
+            //（referrer_source 回退同款先例）；两端皆非 http(s) 时 None 形
+            // 不进门（fail-open——无依赖该形门住的语料面）。
+            let gate_page_url = if page_url.starts_with("http://") || page_url.starts_with("https://") {
+                page_url
+            } else {
+                case_page_url.as_str()
+            };
+            let cross = match (origin_of(src), origin_of(gate_page_url)) {
                 (Some(m), Some(p)) => m != p,
                 _ => false,
             };
@@ -9306,7 +9322,7 @@ export { SmsStatus, WebOTPService, WebOTPServiceReceiver };
                             })
                         })
                     });
-                let page_origin = origin_of(page_url).unwrap_or_default();
+                let page_origin = origin_of(gate_page_url).unwrap_or_default();
                 // 端点仿真上游 ACAO 契约面（ENDPOINT_ACAO_ALL_ANCHORS）先于响应头
                 // 派生——checker 端点无 pipe/sidecar 形。
                 let endpoint_upstream_acao = ENDPOINT_ACAO_ALL_ANCHORS.iter().any(|anchor| clean.contains(anchor));
