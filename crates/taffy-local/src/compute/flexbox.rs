@@ -33,11 +33,24 @@ static FLEX_INTRINSIC_MAIN_PROBE: std::sync::LazyLock<bool> =
 static FLEX_WRAP_BALANCE: std::sync::LazyLock<bool> =
     std::sync::LazyLock::new(|| std::env::var("ZW_FLEX_WRAP_BALANCE").as_deref() != Ok("0"));
 
+/// 刀 k38453（css-flexbox-1 §2 flex-wrap: wrap-reverse × §8.5 基线组）：行向容器
+/// wrap-reverse 交换 cross-start/cross-end——基线共享组锚由贴行交叉起点改为贴
+/// 交叉端（同线 flex-start 项翻转臂同向；kill-switch
+/// `ZW_ROW_WRAPREV_BASELINE_FLIP=0` 回旧贴起点臂，default-on）。
+static ROW_WRAPREV_BASELINE_FLIP: std::sync::LazyLock<bool> =
+    std::sync::LazyLock::new(|| std::env::var("ZW_ROW_WRAPREV_BASELINE_FLIP").as_deref() != Ok("0"));
+
 // k38414 刀面指纹（flex-wrap: balance 线平衡通道：§9.3 平衡行数计数＋§9.7 SSE
 // 最小划分）：bin 内 grep -a 可验。
 #[used]
 #[allow(dead_code)]
 static K38414_FLEXBALANCE_FACE: [u8; 29] = *b"ZW-K38414-FLEXBALANCE-FACE-01";
+
+// k38453 刀面指纹（行向 wrap-reverse 基线组贴交叉端翻转：§2 cross-start/end
+// 交换×§8.5 组锚，组贡献 max 镜像）：bin 内 grep -a 可验。
+#[used]
+#[allow(dead_code)]
+static K38453_ROWWRAPREV_FACE: [u8; 28] = *b"ZW-K38453-ROWWRAPREV-FACE-01";
 
 // k383⑰ 刀面指纹（flex 容器首基线：§8.5 反向视觉首选择＋内容合成＋去双计）：
 // bin 内 grep -a 可验。
@@ -2654,6 +2667,19 @@ fn group_baseline_max(line: &FlexLine, want_last: bool) -> Option<f32> {
         .fold(None, |acc: Option<f32>, x| Some(acc.map_or(x, |a| a.max(x))))
 }
 
+/// 刀 k38453（css-flexbox-1 §8.5 × §2 wrap-reverse）：行内指定组参与项的最大
+/// 基线**贡献**（margin-box 外交叉尺寸 − 基线深度，即基线到 margin-box 交叉
+/// 终缘距离）——wrap-reverse 翻转臂的组锚量（镜像 [`group_baseline_max`]，
+/// 同组过滤、同参与形态）。
+#[inline]
+fn group_contribution_max(line: &FlexLine, want_last: bool, constants: &AlgoConstants) -> Option<f32> {
+    line.items
+        .iter()
+        .filter(|child| child_is_baseline_participant(child) && item_baseline_wants_last(child) == want_last)
+        .map(|child| child.outer_target_size.cross(constants.dir) - child.baseline)
+        .fold(None, |acc: Option<f32>, x| Some(acc.map_or(x, |a| a.max(x))))
+}
+
 /// Resolve cross-axis `auto` margins.
 ///
 /// # [9.6. Cross-Axis Alignment](https://www.w3.org/TR/css-flexbox-1/#cross-alignment)
@@ -2675,6 +2701,9 @@ fn resolve_cross_axis_auto_margins(flex_lines: &mut [FlexLine], constants: &Algo
         // 深基线下（flex-align-baseline-004 offset 0→119 同源缺陷）。
         let max_first_baseline = group_baseline_max(line, false);
         let max_last_baseline = group_baseline_max(line, true);
+        // 刀 k38453：wrap-reverse 翻转臂组锚量（行向基线组贴交叉端用）。
+        let max_first_contribution = group_contribution_max(line, false, constants);
+        let max_last_contribution = group_contribution_max(line, true, constants);
         // 刀 k383㉔（css-align-3 §9.2 列域 facing 锚）：竖排项按基线朝向物理侧
         // 分 facing 组（组内共享、跨组不共享——§9.2 兼容规则）。END 组锚 =
         // S − max(outer−depth)（贴右组基线右缘对齐）；START 组锚 = max(depth)
@@ -2763,6 +2792,8 @@ fn resolve_cross_axis_auto_margins(flex_lines: &mut [FlexLine], constants: &Algo
                     free_space,
                     max_first_baseline,
                     max_last_baseline,
+                    max_first_contribution,
+                    max_last_contribution,
                     column_anchors,
                     constants,
                 );
@@ -2783,6 +2814,8 @@ fn align_flex_items_along_cross_axis(
     free_space: f32,
     max_first_baseline: Option<f32>,
     max_last_baseline: Option<f32>,
+    max_first_contribution: Option<f32>,
+    max_last_contribution: Option<f32>,
     column_anchors: Option<(f32, f32)>,
     constants: &AlgoConstants,
 ) -> f32 {
@@ -2850,12 +2883,30 @@ fn align_flex_items_along_cross_axis(
         // 参与形态取 first/last 基线深度。
         AlignItemsKeyword::Baseline | AlignItemsKeyword::LastBaseline => {
             if constants.is_row {
-                let group_max = if item_baseline_wants_last(child) {
-                    max_last_baseline
+                // 刀 k38453（css-flexbox-1 §2 wrap-reverse 交换 cross-start/end ×
+                // §8.5 组锚贴行交叉起点）：wrap-reverse 行向基线组锚改贴行交叉
+                // 终缘——offset = free_space + (外交叉 − 深度) − 组最大贡献
+                //（镜像贴起点式 max(深度) − 深度；组锚 = 本组贴缘项的
+                // margin-box 终缘与行交叉终缘齐平，组内基线共享不变。
+                // flex-item-compressible 页族 multiline-align-self
+                // wrap-reverse row 四变体 expected 50 got 35 实证）。
+                if constants.is_wrap_reverse && *ROW_WRAPREV_BASELINE_FLIP {
+                    let group_contribution = if item_baseline_wants_last(child) {
+                        max_last_contribution
+                    } else {
+                        max_first_contribution
+                    };
+                    let contribution =
+                        child.outer_target_size.cross(constants.dir) - child.baseline;
+                    free_space + contribution - group_contribution.unwrap_or(contribution)
                 } else {
-                    max_first_baseline
-                };
-                group_max.unwrap_or(child.baseline) - child.baseline
+                    let group_max = if item_baseline_wants_last(child) {
+                        max_last_baseline
+                    } else {
+                        max_first_baseline
+                    };
+                    group_max.unwrap_or(child.baseline) - child.baseline
+                }
             } else if let (Some(column_anchors), Some(face_end)) = (column_anchors, child.column_baseline_face) {
                 // 刀 k383㉔（css-align-3 §9.2 列域基线共享）：同 facing 组内基线
                 // x 坐标共享——组锚公式形式在 column_anchors 构造期按 wrap_reverse
