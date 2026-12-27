@@ -960,6 +960,12 @@ fn py_routes() -> &'static [PyRoute] {
             matches: PyRouteMatch::Exact("resource-timing/resources/gzip_xml.py"),
             handle: route_gzip_xml_py,
         },
+        // 刀127（wptfyi-network rt body-size 簇）：transferSize parity 臂——wire
+        // 逻辑垫 300（上游观测契约），语义注记见 route_red_png。
+        PyRoute {
+            matches: PyRouteMatch::Exact("images/red.png"),
+            handle: route_red_png,
+        },
         // 刀cspreport（wptfyi-network）：CSP 违规 report 端点（inheritance/
         // object-src 簇 report-uri 投递臂 POST——shim SPV 派发点 __zw_fetch 直通；
         // checkReport retrieve_report XHR GET）。置于非 GET 405 门之前（put 臂

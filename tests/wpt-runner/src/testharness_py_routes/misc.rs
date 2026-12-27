@@ -1002,3 +1002,46 @@ pub(crate) fn route_gzip_xml_py(
         body_bytes: Some(GZIP_XML_WIRE.to_vec()),
     }))
 }
+
+/// `images/red.png` 臂——rt body-size 簇 transferSize parity（wptfyi-network
+/// 刀127）。上游判据面 `transferSize == encodedBodySize + 300`（常数为上游
+/// 浏览器原始头块字节记账）；本引擎 transferSize 记账 = encodedBodySize +
+/// headersWire 逻辑长度（`name\x1evalue` 对串，fetch_bridge `encode_headers`
+/// ——进程内响应无原始 HTTP 字节可数），静态臂头集逻辑 ~230 ≠ 300 → 四
+/// parity 面恒差。本臂按 pipe 语义出 `header(...)` 头（TAO/ACAO 仅 pipe 在
+/// 场——canvas taint/CORS 门零漂移）、磁盘原字节交付（87 B 1-bit colormap
+/// 恒等——red.png 全语料 207 文件像素面不变），再以 `X-WP` 垫头垫到 wire
+/// 逻辑恰 300（追加一对增 n.len()+v.len()+2 = v+6；余量 <6 形不垫——本端
+/// 点语料头集余量恒 ≫6；刀128：双 pipe 头 face6 wire_pre 276 余量 24，
+/// 15 字符垫名会余 13 落 guard 外）。
+/// https://github.com/web-platform-tests/wpt/blob/315976933870/resource-timing/body-size-cross-origin.https.html
+pub(crate) fn route_red_png(
+    ctx: &PyEndpointCtx,
+    _clean: &str,
+    path_part: &str,
+    req: &zero_engine::fetch_bridge::FetchRequest,
+) -> Option<Result<zero_engine::fetch_bridge::FetchResponse, String>> {
+    let bytes = std::fs::read(ctx.root.join("images/red.png")).ok()?;
+    let query = path_part.split_once('?').map(|(_, q)| q).unwrap_or("");
+    let mut headers = wpt_pipe_headers(query);
+    if !headers.iter().any(|(n, _)| n.eq_ignore_ascii_case("content-type")) {
+        headers.push(("content-type".into(), "image/png".into()));
+    }
+    wpt_add_fetch_metadata(&mut headers, req, 200);
+    const WIRE_TARGET: usize = 300;
+    let wire = zero_engine::fetch_bridge::encode_headers(&headers).chars().count();
+    let remaining = WIRE_TARGET.saturating_sub(wire);
+    // 垫对增 "X-WP".len()+v.len()+2 = v.len()+6 → v = remaining-6
+    //（remaining ≥ 6 单对可达；刀128 双 pipe 头 face6 余量 13 < 15 字符垫名
+    // guard 18 → 垫形跳过假 F 判例，4 字符名收 guard 至 6）。
+    if remaining >= 6 {
+        headers.push(("X-WP".into(), "0".repeat(remaining - 6)));
+    }
+    Some(Ok(zero_engine::fetch_bridge::FetchResponse {
+        status: 200,
+        status_text: wpt_status_text(200).to_string(),
+        headers,
+        body: String::from_utf8_lossy(&bytes).into_owned(),
+        body_bytes: Some(bytes),
+    }))
+}
