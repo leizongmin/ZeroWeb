@@ -3456,6 +3456,12 @@
   // 外链脚本 / XHR send）在调 fetch 前**同步**置位，fetch 包裹读后即清——一次 fetch
   // 一条目，无双记。null = 页面直接 fetch() → 'fetch'。
   var _zwRtPendingInitiator = null;
+  // 刀frt3（wptfyi-network rt 跨源 CSS 簇）：同窗抑制旗标——跨源样式表发起的子资源
+  // 取回照常发起（CSS 照常应用）但不产 RT 条目（跨源资源暴露边界：跨源样式表内部
+  // 取回对文档不可见，防跨源 CSS 内部结构探测）。_zwSsVisitCss 内层判跨源父表后
+  // 同步置位，fetch 包裹读后即清（initiator 旗标同形一次消费）。
+  // https://w3c.github.io/resource-timing/#cross-origin-resources
+  var _zwRtPendingSuppress = false;
 
   var _zwResBufCap = 250; // spec 缺省容量
   // 溢出模型（buffer-full-* 族锚定，2026-10-13 三轮迭代定稿）：

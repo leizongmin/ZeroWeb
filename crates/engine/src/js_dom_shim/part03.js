@@ -11056,7 +11056,7 @@
   // cors 派生）。@import 内层递归/ preload 转换臂不传 → undefined → no-cors
   // 既有语义零变化。
   //   https://html.spec.whatwg.org/multipage/semantics.html#the-link-element
-  globalThis._zwSsVisitCss = function (_ssUrl, _ssAbsUrl, _ssDepth, _ssOnDoneRaw, _ssCollect, _ssCors) {
+  globalThis._zwSsVisitCss = function (_ssUrl, _ssAbsUrl, _ssDepth, _ssOnDoneRaw, _ssCollect, _ssCors, _ssParentUrl) {
     var _ssBlocked = false;
     try {
       var _ssPageHref = (typeof globalThis._zwDocBaseURL === 'function')
@@ -11106,6 +11106,23 @@
       // https://w3c.github.io/resource-timing/#dom-performanceresourcetiming-initiatortype
       // （裸名形——part03 s110 XHR 臂同站同形：_zwRtPendingInitiator 是 part01b
       // IIFE 局部绑定，globalThis 属性写不达 fetch 包裹读取面）
+      // 刀frt3（wptfyi-network rt 跨源 CSS 簇）：内层（depth>0）父样式表与文档跨源
+      // → 置抑制旗标，fetch 包裹对本次取回不产 RT 条目（跨源资源暴露边界——跨源
+      // 样式表内部取回对文档不可见；顶层 link 取回 depth 0 不在门内，TAO 零化面
+      // 不受影响）。父表 URL 随递归逐层下传（immediate parent 判据）；顶层臂/
+      // style 内层臂不传第 7 参 → undefined → 语义零变化。
+      // https://w3c.github.io/resource-timing/#cross-origin-resources
+      if (_ssDepth > 0 && _ssParentUrl) {
+        try {
+          var _ssXsDocHref = (typeof globalThis._zwDocBaseURL === 'function')
+            ? globalThis._zwDocBaseURL()
+            : (globalThis.location ? globalThis.location.href : '');
+          if (typeof _zwUrlOrigin === 'function' && _ssXsDocHref
+              && _zwUrlOrigin(String(_ssParentUrl)) !== _zwUrlOrigin(String(_ssXsDocHref))) {
+            _zwRtPendingSuppress = true;
+          }
+        } catch (_eRtXs) {}
+      }
       _zwRtPendingInitiator = 'link';
       // 刀fetch-metadata：CORS settings attribute 在场 → cors 车道窗（同步段
       // 快照进 _zwFetchMainImpl 闭包，Sec-Fetch-Mode 派生消费）。
@@ -11127,11 +11144,15 @@
         var _ssPending = _ssUrls.length;
         var _ssFailed = false;
         for (var _ssI = 0; _ssI < _ssUrls.length; _ssI++) {
+          // 刀frt3：第 7 参下传本层 sheet URL＝内层的父表（immediate parent——
+          // 跨源父表的内层取回抑制 RT 条目）。第 6 参 _ssCors 显式 undefined
+          //（@import 内层递归不传 cors 车道窗——刀fetch-metadata 既有语义，
+          // 误传父表 URL 会误开 Sec-Fetch-Mode cors 窗）。
           _zwSsVisitCss(_ssUrls[_ssI], _ssUrls[_ssI], _ssDepth + 1, function (_ssV) {
             if (_ssV !== 'load') _ssFailed = true;
             _ssPending -= 1;
             if (_ssPending === 0) _ssOnDone(_ssFailed ? 'error' : 'load');
-          }, _ssCollect);
+          }, _ssCollect, undefined, _ssAbsUrl);
         }
       }).catch(function () { _ssOnDone('error'); });
     }).catch(function () {

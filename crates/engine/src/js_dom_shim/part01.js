@@ -15185,6 +15185,8 @@
       var _rtT0 = (typeof _perfNow === 'function') ? _perfNow() : 0;
       var _rtInitiator = _zwRtPendingInitiator || 'fetch';
       _zwRtPendingInitiator = null;
+      var _rtSuppress = _zwRtPendingSuppress;
+      _zwRtPendingSuppress = false;
       var _rtUrl = '';
       try {
         var _rtRaw = (input && typeof input === 'object' && typeof input.url === 'string')
@@ -15202,6 +15204,9 @@
       }
       var _rtEmitOnce = function (meta) {
         try {
+          // 刀frt3（rt 跨源 CSS 簇）：_zwRtPendingSuppress 置位窗内本次取回不产条目
+          //（跨源样式表发起的子资源——取回与应用照常，仅 RT 暴露门）。
+          if (_rtSuppress) return;
           if (typeof __zwEmitResourceTiming === 'function') {
             __zwEmitResourceTiming(_rtUrl, _rtInitiator, _rtT0, _perfNow(), meta || null);
           }
