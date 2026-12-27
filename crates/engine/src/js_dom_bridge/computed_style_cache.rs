@@ -1422,6 +1422,7 @@ pub fn clear_generation_cache() {
     HANDLE_VIEW_CACHE.with(|cell| **cell.borrow_mut() = None);
     HANDLE_VIEW_BASE.with(|cell| **cell.borrow_mut() = None);
     HANDLE_RECT_CACHE.with(|cell| **cell.borrow_mut() = None);
+    HANDLE_SCROLL_CACHE.with(|cell| **cell.borrow_mut() = None);
     GEN_RECT_CACHE.with(|cell| **cell.borrow_mut() = None);
     GRID_RESOLVED_CACHE.with(|cell| **cell.borrow_mut() = None);
     // impl-005：持久 StyleSystem 一并复位——页面导航/沙盒重注册回到冷启动，
@@ -4702,6 +4703,27 @@ thread_local! {
         )>,
     > = const { RefCell::new(std::mem::ManuallyDrop::new(None)) };
 
+    /// scrollWidth/Height pending 视图表——与 [`HANDLE_RECT_CACHE`] 同键同视图槽，
+    /// `NodeId(u64) → (scrollWidth, scrollHeight)`（scrollable overflow 聚合）。
+    /// 同 turn style mutation 后读 scrollWidth/Height 时按当前视图实时布局计算，
+    /// 避免读取 render 后陈旧快照/回落 client 近似。
+    static HANDLE_SCROLL_CACHE: RefCell<
+        TlsMemo<(
+            String,
+            usize,
+            usize,
+            usize,
+            usize,
+            u32,
+            u32,
+            Arc<str>,
+            Arc<str>,
+            Arc<Vec<(String, String)>>,
+            Arc<Vec<(String, String, String)>>,
+            HashMap<u64, (f32, f32)>,
+        )>,
+    > = const { RefCell::new(std::mem::ManuallyDrop::new(None)) };
+
     /// gCS used-value echo（CALC-SIZE-RESOLVED-S1，2026-11-21）：selector 通道
     /// rect 表——代际槽（[`GENERATION_CACHE`]）doc 的 `NodeId(u64) → border-box
     /// rect`（gBCR 桥同语义布局，见 [`used_size_for_selector`]）。键 = (html,
@@ -7827,6 +7849,99 @@ pub(crate) fn pending_view_selector_rect(
             ));
         });
         Some(rect)
+    })
+}
+
+/// pending 视图 selector scrollable overflow（scrollWidth/scrollHeight 真值面）。
+/// 与 [`pending_view_selector_rect`] 同视图槽、同代际键；布局计算后经
+/// [`HitTestCache::fill_scroll_overflow_snapshot`] 聚合各节点 scrollable overflow，
+/// 结果缓存于 [`HANDLE_SCROLL_CACHE`]（同代际同 selector 复用）。
+/// `style_version > applied` 窗口内由 scroll overflow 回调调用，覆盖同 turn
+/// style mutation 后仍读旧渲染快照的问题（WPT
+/// scrollWidthHeight-negative-margin-002 动态 600 子测）。
+pub(crate) fn pending_view_selector_scroll_overflow(
+    html: &str,
+    drain_gen: usize,
+    style_version: usize,
+    view_gen: usize,
+    applied: usize,
+    selector: &str,
+    pending_from: impl FnMut(usize) -> Vec<DomMutation>,
+) -> Option<(f32, f32)> {
+    let css = active_external_css();
+    let adopted = active_adopted_css();
+    let entries = active_external_css_entries();
+    let shadow_entries = active_shadow_css_entries();
+    let (vw_raw, vh_raw) = PENDING_VIEWPORT.with(|slot| *slot.borrow());
+    let vw = if vw_raw == 0 { 1280.0 } else { vw_raw as f32 };
+    let vh = if vh_raw == 0 { 800.0 } else { vh_raw as f32 };
+    ensure_handle_view_slot_from(html, drain_gen, style_version, view_gen, applied, pending_from);
+    HANDLE_VIEW_CACHE.with(|view_cell| {
+        let view = view_cell.borrow();
+        let Some((h, g, v, vg, ap, c, a, e, se, doc, _, styles, _, _)) = view.as_ref() else {
+            return None;
+        };
+        if h != html
+            || *g != drain_gen
+            || *v != style_version
+            || *vg != view_gen
+            || *ap != applied
+            || **c != *css
+            || **a != *adopted
+            || **e != *entries
+            || **se != *shadow_entries
+        {
+            return None;
+        }
+        let nid = super::find_by_selector(doc, selector).or_else(|| super::find_by_selector_piercing(doc, selector))?;
+        let key = crate::hit_test::node_id_to_u64(nid);
+        // cache hit
+        let cached = HANDLE_SCROLL_CACHE.with(|cell| {
+            let guard = cell.borrow();
+            let (ch, cg, cv, cvg, cap, cw, cht, cc, ca, ce, cse, map) = guard.as_ref()?;
+            (ch == html
+                && *cg == drain_gen
+                && *cv == style_version
+                && *cvg == view_gen
+                && *cap == applied
+                && *cw == vw_raw
+                && *cht == vh_raw
+                && Arc::ptr_eq(cc, &css)
+                && Arc::ptr_eq(ca, &adopted)
+                && Arc::ptr_eq(ce, &entries)
+                && Arc::ptr_eq(cse, &shadow_entries))
+            .then(|| map.get(&key).copied())
+            .flatten()
+        });
+        if cached.is_some() {
+            return cached;
+        }
+        // 现算 scrollable overflow 用全量布局：增量路径在 writing-mode/direction
+        // 等样式翻转时可能复用未失效子树（垂直排 WPT 现算 198/219 偏差），
+        // 该面读点低频且需与规范真值一致，走 fresh 布局。
+        let layout = compute_bridge_layout_fresh(doc, styles, (vw, vh));
+        let cache = crate::hit_test::HitTestCache::from_document(doc, &layout.root, styles);
+        let store = crate::rect_bridge::new_scroll_overflow_snapshot();
+        cache.fill_scroll_overflow_snapshot(&store);
+        let map = store.lock().ok()?.clone();
+        let val = map.get(&key).copied();
+        HANDLE_SCROLL_CACHE.with(|cell| {
+            **cell.borrow_mut() = Some((
+                html.to_string(),
+                drain_gen,
+                style_version,
+                view_gen,
+                applied,
+                vw_raw,
+                vh_raw,
+                Arc::clone(&css),
+                Arc::clone(&adopted),
+                Arc::clone(&entries),
+                Arc::clone(&shadow_entries),
+                map,
+            ));
+        });
+        val
     })
 }
 

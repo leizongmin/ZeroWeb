@@ -2165,7 +2165,10 @@ fn apply_inner(
                     .is_some_and(|s| matches!(s.direction, DirectionValue::Rtl))
                     ^ c.writing_mode_sideways_lr);
             if child_inline_start_bottom {
-                let new_y = (b.content_height - c.margin_bottom - c.height).max(0.0);
+                // 行内起点 = 盒底：允许负 offset（子高 + 负 margin 超出定高容器时
+                // 起点越过 content 顶，滚动溢出计入不可达侧之外的可滚动区——WPT
+                // scrollWidthHeight-negative-margin-002 vertical rtl 期望 +padding）。
+                let new_y = b.content_height - c.margin_bottom - c.height;
                 layout.child_offsets[k].1 = new_y - c.margin_top;
             }
         }

@@ -177,8 +177,7 @@ fn collect_scroll_origin_masks(
     styles: &HashMap<NodeId, ComputedStyle>,
     map: &mut HashMap<u64, u8>,
 ) {
-    if is_scroll_container(box_node)
-        && let Some(id) = box_node.node_id
+    if let Some(id) = box_node.node_id
         && let Some(style) = styles.get(&id)
     {
         map.insert(node_id_to_u64(id), scroll_origin_excludes_mask(style));
@@ -471,62 +470,71 @@ fn collect_scroll_overflows(
 ) {
     let box_x = abs_x + box_node.x;
     let box_y = abs_y + box_node.y;
-    if is_scroll_container(box_node) {
-        // padding box 面（CSSOM View scrolling area 在 padding-box 内，与 shim 旧近似
-        // `border-box − border` 同面）。k38445（css-overflow-3 §scrollable＋CSSOM View
-        // §scrollWidth——Chromium oracle negative-overflow-002 全矩阵实测）：region =
-        // padding box ∪ 后代四向边界（row-reverse/vertical-rl 反向流后代向 start 侧
-        // 溢出，单右/下边界整列丢——row-reverse nowrap 期望 370 实测 120）；后代超
-        // **content box** 边的侧补该侧 padding（溢出侧 padding 可滚动入视——row nowrap
-        // 高向 item 底 120＝padding box 底但超 content 底 110，期望 130 钉面）；
-        // scrollWidth/Height = 区域宽/高（右−左 / 下−上）。scroll origin 侧（掩码
-        // `scroll_origin_excludes`，extract 期按写向/direction/flex 反转预算）不可达
-        // ——该侧后代边界忽略、padding 延伸不触发，区域钳 padding box 边。
-        let pad_left = box_x + box_node.border_left;
-        let pad_top = box_y + box_node.border_top;
-        let pad_w = (box_node.width - box_node.border_left - box_node.border_right).max(0.0);
-        let pad_h = (box_node.height - box_node.border_top - box_node.border_bottom).max(0.0);
-        let content_left = box_x + box_node.content_x;
-        let content_top = box_y + box_node.content_y;
-        let content_right = content_left + box_node.content_width;
-        let content_bottom = content_top + box_node.content_height;
-        let (mut min_l, mut max_r) = (f32::INFINITY, f32::NEG_INFINITY);
-        let (mut min_t, mut max_b) = (f32::INFINITY, f32::NEG_INFINITY);
-        let (cx, cy) = child_origin(box_node, box_x, box_y);
-        for child in &box_node.children {
-            subtree_extent(child, cx, cy, &mut min_l, &mut max_r, &mut min_t, &mut max_b);
-        }
-        let has_desc = min_l.is_finite();
-        let ex = box_node
-            .node_id
-            .and_then(|id| masks.get(&node_id_to_u64(id)))
-            .copied()
-            .unwrap_or(0);
-        let region_right = if has_desc && max_r > content_right && ex & 0b0010 == 0 {
-            (pad_left + pad_w).max(max_r + box_node.padding_right)
-        } else {
-            pad_left + pad_w
-        };
-        let region_left = if has_desc && min_l < content_left && ex & 0b1000 == 0 {
-            pad_left.min(min_l - box_node.padding_left)
-        } else {
-            pad_left
-        };
-        let region_bottom = if has_desc && max_b > content_bottom && ex & 0b0100 == 0 {
-            (pad_top + pad_h).max(max_b + box_node.padding_bottom)
-        } else {
-            pad_top + pad_h
-        };
-        let region_top = if has_desc && min_t < content_top && ex & 0b0001 == 0 {
-            pad_top.min(min_t - box_node.padding_top)
-        } else {
-            pad_top
-        };
-        let sw = (region_right - region_left).max(0.0);
-        let sh = (region_bottom - region_top).max(0.0);
-        if let Some(id) = box_node.node_id {
-            map.insert(node_id_to_u64(id), (sw, sh));
-        }
+    let pad_left = box_x + box_node.border_left;
+    let pad_top = box_y + box_node.border_top;
+    let pad_w = (box_node.width - box_node.border_left - box_node.border_right).max(0.0);
+    let pad_h = (box_node.height - box_node.border_top - box_node.border_bottom).max(0.0);
+    let pad_right = pad_left + pad_w;
+    let pad_bottom = pad_top + pad_h;
+    let content_left = box_x + box_node.content_x;
+    let content_top = box_y + box_node.content_y;
+    let content_right = content_left + box_node.content_width;
+    let content_bottom = content_top + box_node.content_height;
+    let (mut min_l, mut max_r) = (f32::INFINITY, f32::NEG_INFINITY);
+    let (mut min_t, mut max_b) = (f32::INFINITY, f32::NEG_INFINITY);
+    let (mut min_ml, mut max_mr) = (f32::INFINITY, f32::NEG_INFINITY);
+    let (mut min_mt, mut max_mb) = (f32::INFINITY, f32::NEG_INFINITY);
+    let (cx, cy) = child_origin(box_node, box_x, box_y);
+    for child in &box_node.children {
+        subtree_extent(
+            child,
+            cx,
+            cy,
+            &mut min_l,
+            &mut max_r,
+            &mut min_t,
+            &mut max_b,
+            &mut min_ml,
+            &mut max_mr,
+            &mut min_mt,
+            &mut max_mb,
+        );
+    }
+    let has_desc = min_l.is_finite();
+    let ex = box_node
+        .node_id
+        .and_then(|id| masks.get(&node_id_to_u64(id)))
+        .copied()
+        .unwrap_or(0);
+    // css-overflow-3 §3.3：scrollable overflow area = padding box ∪ descendants'
+    // border boxes（unreachable origin side 排除），end 侧补 padding 使滚动到底
+    // 仍保留容器端侧 padding；端侧补 padding 以 margin box 为基准——负 margin
+    // 收缩 margin box，避免把 border box 溢出再叠 padding（WPT
+    // scrollWidthHeight-negative-margin-002：216/201，而非加 padding 的 220/209）。
+    let region_right = if has_desc && max_r > content_right && ex & 0b0010 == 0 {
+        pad_right.max(max_r).max(max_mr + box_node.padding_right)
+    } else {
+        pad_right
+    };
+    let region_left = if has_desc && min_l < content_left && ex & 0b1000 == 0 {
+        pad_left.min(min_l).min(min_ml - box_node.padding_left)
+    } else {
+        pad_left
+    };
+    let region_bottom = if has_desc && max_b > content_bottom && ex & 0b0100 == 0 {
+        pad_bottom.max(max_b).max(max_mb + box_node.padding_bottom)
+    } else {
+        pad_bottom
+    };
+    let region_top = if has_desc && min_t < content_top && ex & 0b0001 == 0 {
+        pad_top.min(min_t).min(min_mt - box_node.padding_top)
+    } else {
+        pad_top
+    };
+    let sw = (region_right - region_left).max(0.0);
+    let sh = (region_bottom - region_top).max(0.0);
+    if let Some(id) = box_node.node_id {
+        map.insert(node_id_to_u64(id), (sw, sh));
     }
     let (ccx, ccy) = child_origin(box_node, box_x, box_y);
     for child in &box_node.children {
@@ -534,6 +542,9 @@ fn collect_scroll_overflows(
     }
 }
 
+/// k217：scroll container 判定（css-overflow-3 §scrollable——overflow x/y ∈ {hidden,
+/// scroll, auto}；converter R4265 把 auto 并入 Scroll，LayoutBox 面只余 Hidden/Scroll；
+/// visible 不裁剪、clip 不建立滚动容器）。
 /// k217：scroll container 判定（css-overflow-3 §scrollable——overflow x/y ∈ {hidden,
 /// scroll, auto}；converter R4265 把 auto 并入 Scroll，LayoutBox 面只余 Hidden/Scroll；
 /// visible 不裁剪、clip 不建立滚动容器）。
@@ -556,19 +567,31 @@ fn subtree_extent(
     max_r: &mut f32,
     min_t: &mut f32,
     max_b: &mut f32,
+    min_ml: &mut f32,
+    max_mr: &mut f32,
+    min_mt: &mut f32,
+    max_mb: &mut f32,
 ) {
     let x = abs_x + box_node.x;
     let y = abs_y + box_node.y;
+    let r = x + box_node.width;
+    let b = y + box_node.height;
     *min_l = min_l.min(x);
-    *max_r = max_r.max(x + box_node.width);
+    *max_r = max_r.max(r);
     *min_t = min_t.min(y);
-    *max_b = max_b.max(y + box_node.height);
+    *max_b = max_b.max(b);
+    *min_ml = min_ml.min(x - box_node.margin_left);
+    *max_mr = max_mr.max(r + box_node.margin_right);
+    *min_mt = min_mt.min(y - box_node.margin_top);
+    *max_mb = max_mb.max(b + box_node.margin_bottom);
     if is_scroll_container(box_node) {
         return;
     }
     let (cx, cy) = child_origin(box_node, x, y);
     for child in &box_node.children {
-        subtree_extent(child, cx, cy, min_l, max_r, min_t, max_b);
+        subtree_extent(
+            child, cx, cy, min_l, max_r, min_t, max_b, min_ml, max_mr, min_mt, max_mb,
+        );
     }
 }
 
@@ -1333,13 +1356,60 @@ mod tests {
         cache.fill_scroll_overflow_snapshot(&snap);
         let map = snap.lock().expect("scroll snapshot");
         assert_eq!(map[&node_id_to_u64(target)], (40.0, 20.0));
-        assert!(!map.contains_key(&node_id_to_u64(body)), "visible 容器不产条目");
+        assert_eq!(
+            map[&node_id_to_u64(body)],
+            (800.0, 600.0),
+            "overflow:visible 容器同聚合后代 overflow"
+        );
+    }
+
+    /// scrollWidthHeight-negative-margin-002 静态等价：负 margin 子越界只按
+    /// border box 计，端侧补 padding 以 margin box 为基准（不得叠在 border 上先加
+    /// padding——旧式 220/209 应为 216/201）。同时覆盖 direction:rtl 与竖排。
+    #[test]
+    fn scroll_overflow_negative_margin_wpt_matrix() {
+        let html = r#"<body><div id="wrapper" class="wrapper"><div id="inner" class="inner"></div></div></body>"#;
+        let cases = [
+            ("horizontal-tb", "ltr", "flow-root", 216.0, 201.0),
+            ("horizontal-tb", "rtl", "flow-root", 204.0, 201.0),
+            ("vertical-rl", "ltr", "flow-root", 204.0, 201.0),
+            ("vertical-lr", "ltr", "flow-root", 216.0, 201.0),
+            ("vertical-rl", "rtl", "flow-root", 204.0, 208.0),
+            ("vertical-lr", "rtl", "flow-root", 216.0, 208.0),
+            ("horizontal-tb", "ltr", "flex", 196.0, 201.0),
+        ];
+        for (wm, dir, display, ew, eh) in cases {
+            let mode = format!("{wm}/{dir}");
+            let css = format!(
+                r#"body {{ margin: 0 }}
+.wrapper {{ width:80px; height:80px; border:1px solid #d1d1d2; padding:1px 4px 8px 16px; border-width:1px 2px 3px 4px; border-right-width:50px; border-bottom-width:40px; overflow:hidden; display:{display}; direction:{dir}; writing-mode:{wm}; flex-direction:row; flex-wrap:nowrap; }}
+.inner {{ margin:-100px; height:300px; width:300px; }}"#,
+            );
+            let doc = zero_dom::parse_html(html);
+            let stylesheets = vec![Parser::parse_stylesheet(&css)];
+            let mut style_system = StyleSystem::new();
+            style_system.set_viewport(800.0, 600.0);
+            let styles = style_system.compute_styles(&doc, &stylesheets);
+            let mut layout_engine = LayoutEngine::new(800.0, 600.0);
+            let layout = layout_engine.compute(&doc, &styles);
+            let wrapper = doc.get_element_by_id("wrapper").expect("wrapper");
+            let cache = HitTestCache::from_document(&doc, &layout.root, &styles);
+            let snap = crate::rect_bridge::new_scroll_overflow_snapshot();
+            cache.fill_scroll_overflow_snapshot(&snap);
+            let map = snap.lock().expect("scroll snapshot");
+            assert_eq!(
+                map[&node_id_to_u64(wrapper)],
+                (ew, eh),
+                "case {mode}/{display} scroll overflow"
+            );
+        }
     }
 
     /// k217：clip 不建立滚动容器（css-overflow-3）——overflow:clip 盒不产条目；
-    /// 轴向判定（仅 overflow_y 滚动的盒）横向取 padding-box 原值。
+    /// scrollable overflow 覆盖所有有盒元素（含 overflow:clip）；仅嵌套滚动容器
+    /// 的后代不再向外层传播，且子盒溢出按自身边界计入。
     #[test]
-    fn scroll_overflow_excludes_clip_and_respects_axis() {
+    fn scroll_overflow_includes_clip_and_respects_axis() {
         let doc = zero_dom::parse_html(r#"<body><div id="clipbox"></div><div id="ybox"></div></body>"#);
         let body = doc.get_elements_by_tag_name("body")[0];
         let clip_el = doc.get_element_by_id("clipbox").expect("clipbox");
@@ -1381,12 +1451,13 @@ mod tests {
         let snap = crate::rect_bridge::new_scroll_overflow_snapshot();
         cache.fill_scroll_overflow_snapshot(&snap);
         let map = snap.lock().expect("scroll snapshot");
-        assert!(
-            !map.contains_key(&node_id_to_u64(clip_el)),
-            "clip 不算 scroll container"
+        assert_eq!(
+            map[&node_id_to_u64(clip_el)],
+            (500.0, 50.0),
+            "clip 元素仍聚合后代 overflow（scrollWidth/Height 定义）"
         );
         assert_eq!(map[&node_id_to_u64(y_el)], (100.0, 200.0));
-        assert!(!map.contains_key(&node_id_to_u64(body)));
+        assert_eq!(map[&node_id_to_u64(body)], (800.0, 600.0));
     }
 
     /// k38446（css-writing-modes-3 §2/§5 × css-flexbox-1 §5/§9.3——Chromium oracle

@@ -1064,6 +1064,7 @@ impl WebView {
                 &self.scroll_overflow_snapshot,
                 &dom_html,
                 &self.handle_selector_forward,
+                &mutations,
                 &mut **sandbox,
             );
         }
@@ -1131,6 +1132,7 @@ impl WebView {
                 &self.scroll_overflow_snapshot,
                 &dom_html_shared,
                 &self.handle_selector_forward,
+                &shared,
                 &mut **sandbox,
             );
             zero_engine::js_dom_bridge::publish_live_query_doc(self.pipeline.cached_doc_shared());

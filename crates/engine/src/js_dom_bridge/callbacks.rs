@@ -764,6 +764,34 @@ pub fn applied_mutations_cursor() -> usize {
     MUT_APPLIED_CURSOR.with(|cursor| cursor.get())
 }
 
+/// pending 样式 mutation 窗口是否非空（`queue.len() > applied_cursor`）。
+pub fn pending_style_mutations_active(mutations_len: usize) -> bool {
+    mutations_len > applied_mutations_cursor()
+}
+
+/// pending 视图现算 selector 的 scrollable overflow（scrollWidth/Height 真值面）。
+/// 同 turn style mutation 后 render 快照尚未刷新时由 scroll overflow 回调调用；
+/// 视图槽与 gCS/gBCR pending 臂同源，增量重放 pending 区间后现算布局并聚合。
+pub fn pending_scroll_overflow_for_selector(
+    html: &str,
+    mutations: &[DomMutation],
+    selector: &str,
+) -> Option<(f32, f32)> {
+    let style_version = mutations.len();
+    let applied = applied_mutations_cursor().min(style_version);
+    let drain_gen = MUT_DRAIN_GEN.load(std::sync::atomic::Ordering::Relaxed);
+    let view_gen = DOM_VIEW_GEN.load(std::sync::atomic::Ordering::Relaxed);
+    super::computed_style_cache::pending_view_selector_scroll_overflow(
+        html,
+        drain_gen,
+        style_version,
+        view_gen,
+        applied,
+        selector,
+        |from| mutations[from.min(style_version)..].to_vec(),
+    )
+}
+
 /// R358/R3243：dom_html 快照**就地换代**代际——快照写入点（renderer `SetDomSnapshot`
 /// 的 `*snap = html`、webview user_actions 批末 `*dom_html.lock() = cached_html`、R348
 /// 重绑刷新）调用 [`bump_dom_view_gen`]。快照 Arc 被回调闭包捕获（Box<dyn Fn> 不可达

@@ -4076,6 +4076,7 @@ impl WebView {
                     &self.scroll_overflow_snapshot,
                     &dom_html,
                     &self.handle_selector_forward,
+                    &mutations,
                     &mut **sandbox,
                 );
                 Self::register_identity_bridge_callback(&self.selector_handle_map, &mut **sandbox);
@@ -4825,6 +4826,7 @@ impl WebView {
                 &self.scroll_overflow_snapshot,
                 &dom_html,
                 &self.handle_selector_forward,
+                &mutations,
                 &mut **sandbox,
             );
             // js-dom M3 R100：selector→handle 反查回调——JS 侧 query 命中后按唯一选择器
@@ -5098,6 +5100,7 @@ impl WebView {
             &self.scroll_overflow_snapshot,
             &dom_html,
             &self.handle_selector_forward,
+            &mutations,
             &mut **sandbox,
         );
         Self::register_identity_bridge_callback(&self.selector_handle_map, &mut **sandbox);
@@ -8688,6 +8691,7 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
             &self.scroll_overflow_snapshot,
             &dom_html,
             &self.handle_selector_forward,
+            &mutations,
             &mut **sandbox,
         );
         Self::register_identity_bridge_callback(&self.selector_handle_map, &mut **sandbox);
@@ -8748,13 +8752,40 @@ globalThis.Function=new Proxy(globalThis.Function,{construct:function(t,args){if
         scroll_snapshot: &zero_engine::rect_bridge::ScrollOverflowSnapshot,
         dom_html: &std::sync::Arc<std::sync::Mutex<String>>,
         handle_map: &std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, String>>>,
+        mutations: &std::sync::Arc<std::sync::Mutex<Vec<DomMutation>>>,
         sandbox: &mut dyn zero_script_sandbox::Sandbox,
     ) {
-        let handler = zero_engine::make_dom_html_scroll_overflow_handler(
+        let base = zero_engine::make_dom_html_scroll_overflow_handler(
             std::sync::Arc::clone(dom_html),
             std::sync::Arc::clone(scroll_snapshot),
             std::sync::Arc::clone(handle_map),
         );
+        let dom_html = std::sync::Arc::clone(dom_html);
+        let handle_map = std::sync::Arc::clone(handle_map);
+        let mutations = std::sync::Arc::clone(mutations);
+        let handler: zero_engine::rect_bridge::ScrollLookupHandler = std::sync::Arc::new(move |identity: &str| {
+            // 同 turn style mutation 未 drain：按 pending 视图现算 scrollable overflow，
+            // 覆盖旧 render 快照（或回落 client 近似）；空窗口/未命中回落快照 handler。
+            let html_opt = dom_html.lock().ok().map(|g| g.clone());
+            if let Some(html) = html_opt {
+                let m_guard = mutations.lock().ok();
+                if let Some(m) = m_guard.as_deref()
+                    && zero_engine::js_dom_bridge::pending_style_mutations_active(m.len())
+                {
+                    let selector = handle_map
+                        .lock()
+                        .ok()
+                        .and_then(|hm| hm.get(identity).cloned())
+                        .unwrap_or_else(|| identity.to_string());
+                    if let Some(pair) =
+                        zero_engine::js_dom_bridge::pending_scroll_overflow_for_selector(&html, m, &selector)
+                    {
+                        return Some(pair);
+                    }
+                }
+            }
+            base(identity)
+        });
         zero_engine::rect_bridge::register_scroll_overflow_callback(sandbox, handler);
     }
 
