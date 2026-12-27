@@ -2594,8 +2594,8 @@ fn ensure_handle_view_slot_from(
                 if let Some((changed, removed)) = resolved {
                     if !changed.is_empty() || !removed.is_empty() {
                         let _t_ens_casc_inc = crate::rect_bridge::rect_timing::RTimer::start("ens_cascade_inc");
-                        for nid in removed {
-                            styles.remove(&nid);
+                        for nid in &removed {
+                            styles.remove(nid);
                         }
                         if !changed.is_empty() {
                             super::computed_style::compute_styles_for_doc_incremental(
@@ -2604,6 +2604,13 @@ fn ensure_handle_view_slot_from(
                                 &changed,
                                 &mut styles,
                             );
+                            // 视图槽增量级联改变了计算样式：同步标脏 bridge 布局
+                            // 引擎（否则 PERSISTED_ENGINE 复用旧 taffy 样式，动态
+                            // 元素 inline style 后 bcr/used-size echo 读 stale 布局）。
+                            publish_bridge_changed_ids(&changed);
+                        }
+                        if !removed.is_empty() {
+                            publish_bridge_structural_hint();
                         }
                     }
                     incremental_done = true;
@@ -4671,6 +4678,28 @@ fn publish_bridge_structural_hint() {
         match slot.as_mut() {
             Some((_ids, structural)) => *structural = true,
             None => *slot = Some((Vec::new(), true)),
+        }
+    });
+}
+
+/// 视图槽增量级联后的 bridge 布局脏节点并集（同 `LAST_SYNC_DIRTY` 累积语义；
+/// 与结构提示互不覆盖）。
+fn publish_bridge_changed_ids(changed: &[NodeId]) {
+    if changed.is_empty() {
+        return;
+    }
+    LAST_SYNC_DIRTY.with(|cell| {
+        let mut slot = cell.borrow_mut();
+        let ids: Vec<u64> = changed.iter().map(|n| n.as_ffi()).collect();
+        match slot.as_mut() {
+            Some((prev_ids, _)) => {
+                for id in ids {
+                    if !prev_ids.contains(&id) {
+                        prev_ids.push(id);
+                    }
+                }
+            }
+            None => *slot = Some((ids, false)),
         }
     });
 }
@@ -8942,6 +8971,73 @@ mod k75_post_drain_handle_seed_tests {
         assert_eq!(
             out, "1007px",
             "display:none 祖先无盒时 width resolved 应回落 computed presentational hint，而非 used 0px"
+        );
+    }
+
+    #[test]
+    fn k570_handle_view_incremental_style_publishes_bridge_layout_dirty() {
+        clear_generation_cache();
+        let html = "<html><head></head><body></body></html>";
+        let base = vec![
+            DomMutation::CreateElement {
+                handle: "h0".into(),
+                tag: "div".into(),
+            },
+            DomMutation::SetAttrOnHandle {
+                handle: "h0".into(),
+                name: "id".into(),
+                value: "t".into(),
+            },
+            DomMutation::SetAttrOnHandle {
+                handle: "h0".into(),
+                name: "style".into(),
+                value: "height: 10px;".into(),
+            },
+            DomMutation::AppendChild {
+                parent_selector: "body".into(),
+                child_handle: "h0".into(),
+            },
+        ];
+        let h0 = computed_style_by_handle(
+            html,
+            0,
+            base.len(),
+            0,
+            0,
+            "h0",
+            "height",
+            None,
+            None,
+            None,
+            |from| base[from.min(base.len())..].to_vec(),
+            false,
+            false,
+        );
+        assert_eq!(h0, "10px");
+        let mut all = base.clone();
+        all.push(DomMutation::SetStyleOnHandle {
+            handle: "h0".into(),
+            property: "height".into(),
+            value: "7px".into(),
+        });
+        let h1 = computed_style_by_handle(
+            html,
+            0,
+            all.len(),
+            0,
+            0,
+            "h0",
+            "height",
+            None,
+            None,
+            None,
+            |from| all[from.min(all.len())..].to_vec(),
+            false,
+            false,
+        );
+        assert_eq!(
+            h1, "7px",
+            "handle 视图增量改 style 后须标脏 bridge 布局，used-size echo 不得读旧布局 10px"
         );
     }
 
