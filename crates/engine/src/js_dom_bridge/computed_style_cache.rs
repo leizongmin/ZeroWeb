@@ -4689,7 +4689,7 @@ fn compute_bridge_layout(
         static PERSISTED_ENGINE: RefCell<Option<(u64, zero_layout_engine::LayoutEngine)>> =
             const { RefCell::new(None) };
     }
-    let incremental_on = true; // 勘根临时：强制增量（钉③复现——勘根后还原）
+    let incremental_on = std::env::var("ZW_INCREMENTAL_LAYOUT").is_ok(); // 勘根临时：强制增量（钉③复现——勘根后还原）
     if incremental_on {
         // 刀 9m②：消费 bridge 专用槽（sync 成功臂直写，同线程）——None = 自上次
         // bridge compute 后无 sync（同代际复用，dirty=0 恒安全：无变化 = 旧布局
