@@ -8196,6 +8196,7 @@ name = "zero-webview"
 version = "0.1.0"
 dependencies = [
  "criterion",
+ "percent-encoding",
  "png 0.17.16",
  "reqwest",
  "serde",

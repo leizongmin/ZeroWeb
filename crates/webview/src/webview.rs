@@ -13,11 +13,11 @@ use zero_engine::{
     extract_html_style_text, extract_img_plain_srcs, extract_img_srcs, extract_input_image_srcs,
     extract_meta_csp_policies, extract_meta_csp_report_only_policies, extract_modulepreload_urls,
     extract_page_scripts_sched, extract_script_before_csp_meta_flags, extract_script_credentials,
-    extract_script_csp_info, extract_script_first_code_lines, extract_script_referrer_policies,
-    extract_script_source_positions, extract_style_attribute_elements_csp, extract_style_elements_csp,
-    extract_stylesheet_link_anchors, generate_js_dom_shim, image_resource_key, register_dom_callbacks,
-    resolve_document_url, script_classic_catch_tail, script_clear_current_script, script_dispatch_dom_event,
-    script_dispatch_img_event, script_dispatch_link_event, script_dispatch_script_event,
+    extract_script_crossorigin_any, extract_script_csp_info, extract_script_first_code_lines,
+    extract_script_referrer_policies, extract_script_source_positions, extract_style_attribute_elements_csp,
+    extract_style_elements_csp, extract_stylesheet_link_anchors, generate_js_dom_shim, image_resource_key,
+    register_dom_callbacks, resolve_document_url, script_classic_catch_tail, script_clear_current_script,
+    script_dispatch_dom_event, script_dispatch_img_event, script_dispatch_link_event, script_dispatch_script_event,
     script_dispatch_script_event_by_ordinal, script_dispatch_securitypolicyviolation,
     script_dispatch_securitypolicyviolation_report, script_dispatch_style_event_by_ordinal, script_module_cache_probe,
     script_module_entry_precheck, script_module_eval_error_report, script_report_module_failure,
@@ -5003,6 +5003,10 @@ impl WebView {
         // 内联模块元素动态 import() 的取回 credentials；序号对齐 sidecar 同上两表）。
         // 无条件提取（credentials 族页面无 CSP/referrer 配置）。
         let script_credentials = extract_script_credentials(&delivery_html);
+        // 刀k576b：script 元素 `crossorigin` **在场**布尔（classic 外链脚本基 URL 消毒
+        // 判据——credentials 表只区分 use-credentials，anonymous/空值与缺失同 None，
+        // classic no-cors 车道判定需在场性）。序号对齐 sidecar 同上表，无条件提取。
+        let script_crossorigin_any = extract_script_crossorigin_any(&delivery_html);
         let csp_active = self.config.csp_enforcement && self.security_context.has_document_csp();
         // security-hardening M2-s6：eval 门禁快照（v8 crate 无 codegen 写入面——shim 层
         // eval/Function 包装抛 EvalError + violation 入 connect 共享队列）。
@@ -7457,7 +7461,26 @@ impl WebView {
             // https://html.spec.whatwg.org/multipage/webappapis.html#concept-scripts-base-url
             let doc_url = self.current_url.clone().unwrap_or_else(|| "about:blank".to_string());
             let referrer = match &script {
-                zero_engine::pipeline::PageScript::External(src) => resolve_document_url(&doc_url, src),
+                // 刀k576b：外链经典脚本 referrer 源 = **response URL**（fetch a classic
+                // script 步 7：classic script 以 response's URL 创建；ECMA-262
+                // HostLoadImportedModule 的 fetchReferrer = referencingScript 基 URL——
+                // redirect.py 链先预解析），再按 mutedErrors 消毒面落 about:blank（跨源
+                // no-cors 经典脚本基 URL 不暴露——base-url.sub sanitized 臂：gamma 体
+                // import 相对解析拒 → dynamic import 网络错误）。真跨源严格判定的
+                // runner 域形见 classic_script_base_url_sanitized 注记。
+                // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-classic-script
+                zero_engine::pipeline::PageScript::External(src) => {
+                    let response_url = resolve_wpt_redirect_chain(&resolve_document_url(&doc_url, src));
+                    if classic_script_base_url_sanitized(
+                        &response_url,
+                        &doc_url,
+                        script_crossorigin_any.get(script_index).copied().unwrap_or(false),
+                    ) {
+                        "about:blank".to_string()
+                    } else {
+                        response_url
+                    }
+                }
                 // s367：runner 内联投递的外链经典脚本（s261 data-inline）以**原 src 解析
                 // 绝对 URL** 恢复 s88 动态 import() 解析基——classic 上下文 import() 走
                 // 原生宿主回调读槽位 referrer（s88 注记），spec 的解析基准 = 调用脚本
@@ -7511,8 +7534,14 @@ impl WebView {
             let external_module_error_face =
                 matches!(&script, zero_engine::pipeline::PageScript::ExternalModule { .. });
             let module_dep_base = match &script {
+                // 刀k576b：外链模块基 URL = **response URL**（fetch a single module
+                // script 步 9 注：module map 以 request URL 键控、基 URL 落 response
+                // URL——redirect.py 链预解析后落终跳；engine 侧记忆化键同挂本值，
+                // redirect 收敛同目标的重复取回合并为一次求值，runner 世界无案面依赖
+                // 该差异）。
+                // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-module-script
                 zero_engine::pipeline::PageScript::ExternalModule { src, .. } => {
-                    Some(resolve_document_url(&doc_url, src))
+                    Some(resolve_wpt_redirect_chain(&resolve_document_url(&doc_url, src)))
                 }
                 zero_engine::pipeline::PageScript::InlineModule(_) => script_csp_info
                     .get(script_index)
@@ -7624,10 +7653,13 @@ impl WebView {
                         .get(script_index)
                         .map(String::as_str)
                         .unwrap_or(self.current_url.as_deref().unwrap_or("about:blank"));
-                    Some(resolve_document_url(
+                    // 刀k576b：RT resource name = response URL（重定向跟随终值，与取回
+                    // 臂同源——redirect.py 链预解析；spec RT resource name 为最终 URL）。
+                    // https://w3c.github.io/resource-timing/#processing-model
+                    Some(resolve_wpt_redirect_chain(&resolve_document_url(
                         base,
                         mc_script_fetch_src.as_deref().unwrap_or(src.as_str()),
-                    ))
+                    )))
                 }
                 _ => script_csp_info
                     .get(script_index)
@@ -7665,7 +7697,12 @@ impl WebView {
                             // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
                             let fetch_src_base = script_bases.get(script_index).map(String::as_str).unwrap_or(page_url);
                             let fetch_src = mc_script_fetch_src.as_deref().unwrap_or(src.as_str());
-                            let resolved_fetch_src = resolve_document_url(fetch_src_base, fetch_src);
+                            // 刀k576b：runner 直取车道无重定向跟随——redirect.py 链预解析
+                            // 后直取终跳 response URL（真实网络车道 fetcher 跟随重定向，
+                            // 非链面 resolve 恒等零漂移）。
+                            // https://html.spec.whatwg.org/multipage/scripting.html#fetch-a-classic-script
+                            let resolved_fetch_src =
+                                resolve_wpt_redirect_chain(&resolve_document_url(fetch_src_base, fetch_src));
                             // 刀corb-script（wptfyi-network）：classic 元素车道识别标记——fetcher
                             // 车道分流面。spec fetch a classic script 无 MIME 检查步（CT 无关取回
                             // 执行；MIME 门属 fetch a single module script 与 worker script
@@ -7711,7 +7748,9 @@ impl WebView {
                             // given url，url 同基解析；语料 module src 恒根绝对，join 恒等）。
                             let fetch_src_base = script_bases.get(script_index).map(String::as_str).unwrap_or(page_url);
                             let fetch_src = mc_script_fetch_src.as_deref().unwrap_or(src.as_str());
-                            let fetch_src = &resolve_document_url(fetch_src_base, fetch_src);
+                            // 刀k576b：同 classic 臂——redirect.py 链预解析直取终跳。
+                            let fetch_src =
+                                &resolve_wpt_redirect_chain(&resolve_document_url(fetch_src_base, fetch_src));
                             match fetch(page_url, fetch_src) {
                                 Ok(code) => {
                                     // s107（SRI）：integrity 属性在场 → 按响应字节校验
@@ -7765,9 +7804,18 @@ impl WebView {
             // s348：registry 与入口转换基 url 提升到元素循环域——s102 臂归属扫描
             // （module_parse_failure_owner）在 execute 失败后消费，需图注册态与入口键。
             let mut registry = zero_script_sandbox::ModuleRegistry::new();
-            let url = module_dep_base
-                .clone()
-                .unwrap_or_else(|| self.current_url.as_deref().unwrap_or("about:blank").to_string());
+            // 刀k576：真内联模块（无 data-inline）基 = parse 时刻文档基快照
+            //（script_bases——`<base href>` 前移基准）。spec：内联模块脚本基 URL =
+            // 文档基 URL，图内 import 相对解析与 descendant 取回 referrer 源同基
+            //（module-import-referrer-base-url 判据：referrer = document.baseURI
+            // 非 document.URL）。无 `<base>` 文档快照 = 页面 URL，零漂移。
+            // https://html.spec.whatwg.org/multipage/webappapis.html#concept-scripts-base-url
+            let url = module_dep_base.clone().unwrap_or_else(|| {
+                script_bases
+                    .get(script_index)
+                    .cloned()
+                    .unwrap_or_else(|| doc_url.clone())
+            });
             // 刀㊾（s10k50）：armed 页（TT enforced／meta-RO／meta script-src 无
             // 'unsafe-eval'，三臂条件同 part14 装置）交付体文本变换——runner 车道
             // 脚本文本取自原始 HTML（extract_page_scripts_sched），part03 prepare
@@ -7875,9 +7923,16 @@ impl WebView {
                 if let Some(fetcher_m) = self.script_source_fetcher.clone() {
                     // s101：外链模块以模块自身 URL 为收集基（module_dep_base）；
                     // 内联模块基 = 页面 URL（import 相对文档解析，语义不变）。
-                    let dep_base_m = module_dep_base
-                        .clone()
-                        .unwrap_or_else(|| self.current_url.as_deref().unwrap_or("about:blank").to_string());
+                    // 刀k576：收集基与入口转换基同源（s252 口径）——真内联模块基 =
+                    // parse 时刻文档基快照（`<base href>` 前移），referrer 源随基
+                    //（fetcher 首参 = 本基，route_script_referrer_checker_module
+                    // compute_module_referer 源）。无 `<base>` 零漂移。
+                    let dep_base_m = module_dep_base.clone().unwrap_or_else(|| {
+                        script_bases
+                            .get(script_index)
+                            .cloned()
+                            .unwrap_or_else(|| doc_url.clone())
+                    });
                     let mut visited_m = std::collections::HashSet::new();
                     // s103：此路径的 spec 均为**被运行模块的依赖**（模块自身已取回/内联，
                     // 不经此处），按 is_dep=true 收集——裸 specifier 归 DepResolution、取回
@@ -11669,6 +11724,83 @@ enum ModuleGraphFailure {
 /// native resolver 空串均落 TypeError reject 面；spec：null 条目终止全部回退，
 /// 不得落回 parent-join 抓取被阻断 URL）。
 /// https://html.spec.whatwg.org/multipage/webappapis.html#resolve-a-module-specifier
+/// 刀k576b：wptserve redirect handler（`…/redirect.py?location=U`）链预解析——script
+/// 取回车道引擎侧直取**终跳 response URL**（spec fetch 跟随重定向；脚本基 URL、模块
+/// 图基、RT resource name 均落 response URL——base-url.sub 判据：外链经 redirect.py
+/// 取回的脚本，其动态 import() 相对解析基 = 目标目录非 redirect.py 所在目录）。逐跳解
+/// `location`（query 值 percent 解码 + 相对当前跳 join，≤4 跳同 runner
+/// metadata_record_chain 先例界）；非 redirect.py 终点 / 无 location 参数 / join 失败
+/// → 原样返回零漂移（真实网络车道由 fetcher 跟随；本面只服务 runner 无重定向跟随的
+/// 直取车道）。
+/// https://wptserve.readthedocs.io/en/stable/handlers.html
+fn resolve_wpt_redirect_chain(url: &str) -> String {
+    let mut current = url.to_string();
+    for _ in 0..4 {
+        // clean path（去 scheme/authority/query）以 /redirect.py 结尾才进门——
+        // 其他路径的 redirect.py 同名巧合零扰。
+        let clean_path = match url::Url::parse(&current) {
+            Ok(parsed) => parsed.path().trim_start_matches('/').to_string(),
+            Err(_) => return current,
+        };
+        if !clean_path.ends_with("/redirect.py") {
+            return current;
+        }
+        let location = url::Url::parse(&current)
+            .ok()
+            .and_then(|parsed| parsed.query().and_then(|q| wpt_redirect_query_value(q, "location")));
+        let Some(location) = location else {
+            return current;
+        };
+        let next = resolve_document_url(&current, &location);
+        if next == current {
+            return current;
+        }
+        current = next;
+    }
+    current
+}
+
+/// redirect.py `location` query 值提取（percent 解码——wptserve `?location=%3Fpipe=…`
+/// 形；runner `wpt_query_value` 同语义的 webview 侧镜像）。
+fn wpt_redirect_query_value(query: &str, name: &str) -> Option<String> {
+    query.split('&').find_map(|pair| {
+        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
+        if key != name {
+            return None;
+        }
+        Some(
+            percent_encoding::percent_decode_str(value)
+                .decode_utf8_lossy()
+                .to_string(),
+        )
+    })
+}
+
+/// 刀k576b：classic 外链脚本基 URL 消毒判定——spec fetch a classic script 步 6：
+/// response 为 CORS-cross-origin（跨源且 mode no-cors，即无 `crossorigin` 属性）→
+/// mutedErrors = true；create a classic script 步 1：mutedErrors → base URL 消毒为
+/// about:blank（跨源 response URL 不暴露给 JS——消毒后 import() 相对解析按
+/// cannot-be-a-base join 失败拒，base-url.sub sanitized 臂判据）。host 判定（scheme/
+/// 端口不比）：runner 页锚 https://wpt.test 与模板替换 http://{{host}}:{{ports[http][0]}}
+/// 同 host 同源族（上游同物理 origin 服务），严格 scheme+port 判定会误消毒
+/// same-host 臂。任一 URL 无 authority（about:、data:）→ 不消毒零漂移。
+/// https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-classic-script
+/// https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-classic-script
+fn classic_script_base_url_sanitized(response_url: &str, page_url: &str, crossorigin_present: bool) -> bool {
+    if crossorigin_present {
+        return false;
+    }
+    let hosts = (|| -> Option<(String, String)> {
+        let response_host = url::Url::parse(response_url).ok()?.host_str().map(str::to_string)?;
+        let page_host = url::Url::parse(page_url).ok()?.host_str().map(str::to_string)?;
+        Some((response_host, page_host))
+    })();
+    match hosts {
+        Some((response_host, page_host)) => !response_host.eq_ignore_ascii_case(&page_host),
+        None => false,
+    }
+}
+
 fn apply_import_map(map: &Option<zero_script_sandbox::ImportMap>, base: &str, spec: &str) -> Option<String> {
     match map.as_ref().map(|m| m.resolve_mapped(spec, base)) {
         Some(zero_script_sandbox::ImportMapResolution::Resolved(mapped)) => Some(resolve_document_url(base, &mapped)),

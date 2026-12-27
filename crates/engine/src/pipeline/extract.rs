@@ -2626,6 +2626,23 @@ pub fn extract_script_credentials(html: &str) -> Vec<Option<String>> {
         .collect()
 }
 
+/// 提取每个 `<script>` 元素 `crossorigin` 属性**在场**布尔（刀k576b——classic 外链
+/// 脚本基 URL 消毒判据面）。[`extract_script_credentials`] 只区分
+/// `use-credentials`，`anonymous`/空值与缺失同归 `None`，无法表达「属性在场」；
+/// classic 车道 spec CORS setting 判定需要的是在场性：无属性 → request mode
+/// no-cors（跨源 response → mutedErrors → 脚本基 URL 消毒 about:blank），任一值
+/// 在场 → CORS mode（不消毒）。
+///
+/// 返回向量序号口径同 [`extract_script_csp_info`]（全部 script 元素文档序）。
+/// https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-classic-script
+pub fn extract_script_crossorigin_any(html: &str) -> Vec<bool> {
+    let doc = zero_dom::parse_html(html);
+    doc.get_elements_by_tag_name("script")
+        .into_iter()
+        .map(|script_id| doc.get_attribute(script_id, "crossorigin").is_some())
+        .collect()
+}
+
 /// `<script>` 开标签 tokenizer 走位 span（刀nonceline——四消费面共用扫描序）：
 /// 返回（开标签 `<` 偏移, `>` 后内容起点偏移）按文档序。
 ///
