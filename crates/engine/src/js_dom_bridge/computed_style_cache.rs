@@ -4442,6 +4442,8 @@ fn sync_handle_view_drain(
     let mut changed = Vec::new();
     let mut removed = Vec::new();
     let mut clamped_prev_v = prev_v;
+    // 刀 9z-B3：链覆盖边界（链重放循环累计；uptodate 链空 = 0）
+    let mut chain_covered = 0usize;
     if chain_uptodate {
         // 刀 9f：槽已完全同步（链尾 == 槽基线 == 当前 html）——零链重放，仅当前代 pending。
     } else {
@@ -4479,12 +4481,21 @@ fn sync_handle_view_drain(
             }
             clamped_prev_v = 0;
         }
+        // 刀 9z-B3：链覆盖边界计数——链重放循环应用的 mutations 总数（drain 历
+        // 史在槽 doc 坐标系的覆盖边界）。pending 重放起点据此与 applied 取 max
+        //（保守防双重：clear+regrow 形态 applied=0 但链已恢复 html 态，全史重放
+        // 撞链效果 8_q 实证；append-only 形态 applied>0 与链覆盖一致）。
+        // 刀 9z-B3：链覆盖边界计数——链重放循环应用的 mutations 总数（drain 历
+        // 史在槽 doc 坐标系的覆盖边界）。pending 重放起点据此与 applied 取 max
+        //（保守防双重：clear+regrow 形态 applied=0 但链已恢复 html 态，全史重放
+        // 撞链效果 8_q 实证；append-only 形态 applied>0 与链覆盖一致）。
         for (idx, rec) in chain.iter().enumerate() {
             let slice: &[DomMutation] = if idx == 0 {
                 &rec.mutations[clamped_prev_v..]
             } else {
                 &rec.mutations[..]
             };
+            chain_covered += slice.len();
             let Some(_) = _hv_apply_drain_slice(doc, nodes, sheets, slice, &mut changed, &mut removed, old_html) else {
                 crate::rect_bridge::rect_timing::count("ens_full/sync_none_6_q");
                 // 刀 9g 取证：6_q = 链记录重放失败（不支持变体）——批次号 + 变体名
@@ -4515,19 +4526,26 @@ fn sync_handle_view_drain(
             };
         }
     }
-    let m = pending_from(0);
-    let end = style_version.min(m.len());
-    if end < style_version {
-        crate::rect_bridge::rect_timing::count("ens_full/sync_none_7_ret");
-        return None;
-    }
     // 刀 9z-A（2026-12-27 晚）：pending 重放区间游标差分——[applied..end) 而非
     // [0..end)。链推进已把 doc 恢复到当前 html 态（drain 批 = [0..applied) 的
     // 效果已物化于宿主 DOM 并由链记录承载），从 0 重放全史必然撞已应用效果
     //（[sync8q] end==m_len=1940 实证：_hv_apply_drain_slice 对重复批防御性
     // 失败 → append-only 形态恒 8_q → drain_sync_fail → 全量级联兜底）。
     // clear+regrow 形态 applied==0 语义不变（start=0）。
-    let start = applied.min(end);
+    // 刀 9z-B3（2026-12-28）：起点改 **链覆盖边界**——chain_covered = 链重放
+    // 循环应用的 mutations 总数（clear+regrow 形态 applied=0 但链已恢复 html
+    // 态，applied=0 差分回到 0 全史重放与链恢复语义冲突 → 8_q 指纹
+    // applied=0/start=0/slice_len=2016 实证）。起点 = max(chain_covered,
+    // applied) 保守防双重；uptodate（链空 = 槽已同步到链尾）时 chain_covered
+    // = 0 → 回落 applied 语义（槽基线 == 链尾 == html 快照，applied 差分原
+    // 语义保持）。
+    let m = pending_from(0);
+    let end = style_version.min(m.len());
+    if end < style_version {
+        crate::rect_bridge::rect_timing::count("ens_full/sync_none_7_ret");
+        return None;
+    }
+    let start = chain_covered.max(applied).min(end);
     let Some(_) = _hv_apply_drain_slice(doc, nodes, sheets, &m[start..end], &mut changed, &mut removed, old_html)
     else {
         crate::rect_bridge::rect_timing::count("ens_full/sync_none_8_q");
