@@ -20915,15 +20915,28 @@
   // pre/preWrap/preLine/nowrap）→ 祖先链继承（white-space 为继承属性——inline
   // 容器自身无声明时取容器 run，语料 `<b>def` 形态的壳 ws=右块 div 值）→
   // 无（host 级 run，CSS 初始值 normal）。
+  // 刀k567：join 壳的 white-space 保留仅认 author 明确声明（含 stylesheet 规则）；
+  // UA 默认 <pre> pre 不算（WPT join-pre-and-other-block：无 <style> 时不加壳，
+  // 有 <style>pre{white-space:pre}</style> 时加壳）。
+  function _zwCeAuthorWsConfigured() {
+    try {
+      var sts = document.querySelectorAll('style');
+      for (var i = 0; i < sts.length; i++) {
+        var t = '';
+        try { t = String(sts[i].textContent || ''); } catch (_eAwT) { t = ''; }
+        if (/white-space\s*:/i.test(t)) return true;
+      }
+    } catch (_eAwS) {}
+    return false;
+  }
   function _zwCeWsOf(n) {
     try {
       var cur = n, guard = 0;
       while (cur && guard++ < 16) {
-        var st = cur.getAttribute && cur.getAttribute('style');
-        if (st) {
-          var m = String(st).match(/white-space\s*:\s*([a-z-]+)/i);
-          if (m) return m[1];
-        }
+        // 刀k567：style.whiteSpace='pre' 序列化 longhand 与显式 style 同源，先取
+        // 纯 inline 声明（skipComputed 防 computed 继承值抢在 class 标记之前）。
+        var _wsi = _zwCeWsDeclared(cur, true);
+        if (_wsi != null) return _wsi;
         var cl = cur.getAttribute && cur.getAttribute('class');
         if (cl) {
           var c = String(cl);
@@ -20935,6 +20948,31 @@
         cur = cur.parentNode;
       }
     } catch (_eWs) {}
+    // 刀k567（wptfyi-editing join-pre-and-other-block 174F）：样式表/UA 默认 pre
+    // 等 computed white-space 兜底——旧实现只扫 inline style/class，`<pre><b>def`
+    // join 壳丢失 white-space:pre 声明。节点自身 computed 已含继承。
+    try {
+      var _wn = (n && n.nodeType === 1) ? n : (n && n.parentNode);
+      if (_wn && typeof globalThis.getComputedStyle === 'function') {
+        var _wcs = globalThis.getComputedStyle(_wn);
+        var _wv = _wcs && _wcs.whiteSpace;
+        if (typeof _wv === 'string' && _wv !== '') {
+          var _uaPre = false;
+          var _wa = _wn, _wg = 0;
+          while (_wa && _wa.nodeType === 1 && _wg++ < 64) {
+            var _wt = String(_wa.tagName || '').toLowerCase();
+            if (_wt === 'pre' || _wt === 'listing' || _wt === 'plaintext' || _wt === 'textarea' || _wt === 'xmp') {
+              _uaPre = true;
+              break;
+            }
+            _wa = _wa.parentNode;
+          }
+          if (!(_uaPre && /^(pre|pre-wrap|pre-line|break-spaces)$/i.test(_wv) && !_zwCeAuthorWsConfigured())) {
+            return _wv;
+          }
+        }
+      }
+    } catch (_eWsC) {}
     return 'normal';
   }
   // 块界 walk 的空白文本兄弟跳过（HTML 空白——源码换行/缩进在块间产生纯空白
@@ -23685,7 +23723,7 @@
   // 元素自身声明的 white-space（style 面板优先，style attr 扫描兜底）；未声明 →
   // null（与「无声明走继承」区分——normal 声明即止继承链，cannot-have-div 语料：
   // pre 宿主内 ws:normal span → <br>）。
-  function _zwCeWsDeclared(n) {
+  function _zwCeWsDeclared(n, _skipComputed) {
     try {
       if (n.style && typeof n.style.whiteSpace === 'string' && n.style.whiteSpace !== '') {
         return String(n.style.whiteSpace);
@@ -23716,6 +23754,7 @@
     // 刀k567：动态 editingHost 的 style 写入经宿主重放后可能只余 computed 值
     //（MEl 属性面不同步/长手形），补 computed white-space 兜底；继承值可正确
     // 终止最近声明语义（子元素无声明继承 pre，子元素声明 normal 得 normal）。
+    if (_skipComputed === true) return null;
     try {
       if (typeof globalThis.getComputedStyle === 'function') {
         var _csWs = globalThis.getComputedStyle(n);
