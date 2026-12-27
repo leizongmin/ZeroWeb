@@ -8056,21 +8056,21 @@ pub(crate) fn with_pending_view_rects_for_handle<T>(
                 let mut engine = zero_layout_engine::LayoutEngine::new(vw, vh);
                 let mut layout = engine.compute(doc, styles);
                 // 刀 9v：#t 高度对照（勘根 钉③ 100-vs-50——pending 视图 compute）
-                if std::env::var("ZW_SUBTREE_HASH_TRACE").is_ok() {
-                    if let Some(t_nid) = doc.get_element_by_id("t") {
-                        let mut stack = vec![layout.root.as_ref()];
-                        let mut found: Option<f32> = None;
-                        while let Some(b) = stack.pop() {
-                            if b.node_id == Some(t_nid) {
-                                found = Some(b.height);
-                                break;
-                            }
-                            for c in &b.children {
-                                stack.push(c);
-                            }
+                if std::env::var("ZW_SUBTREE_HASH_TRACE").is_ok()
+                    && let Some(t_nid) = doc.get_element_by_id("t")
+                {
+                    let mut stack = vec![layout.root.as_ref()];
+                    let mut found: Option<f32> = None;
+                    while let Some(b) = stack.pop() {
+                        if b.node_id == Some(t_nid) {
+                            found = Some(b.height);
+                            break;
                         }
-                        eprintln!("[9v-pending] #t h={:?}", found);
+                        for c in &b.children {
+                            stack.push(c);
+                        }
                     }
+                    eprintln!("[9v-pending] #t h={:?}", found);
                 }
                 if crate::paint::painter::sticky::has_sticky_box(&layout.root) {
                     apply_sticky_offsets_with_runner_scroll(
