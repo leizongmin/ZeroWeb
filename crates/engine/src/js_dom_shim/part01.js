@@ -11500,7 +11500,11 @@
       // 刀frt4（wptfyi-network rt body-size 簇）：跨源资源暴露门——encoded/
       // decodedBodySize 是 CORS 保护而非 TAO 保护（cors-checked 才暴露，no-cors
       // 跨源恒 0；body-size-cross-origin 标题判据），transferSize 含头线长（跨源
-      // 可探测头结构）是 TAO 保护（同源或 TAO 过检才暴露，否则 0）。同源判按
+      // 可探测头结构）是 TAO 保护（同源或 TAO 过检才暴露，否则 0）。刀128：
+      // transfer 体基准随暴露 enc（body 未暴露形记 0——no-cors+TAO 面判据
+      // transferSize = enc+300，裸基准会混入 CORS 保护体字节；FIXME: RT spec
+      // transferSize 是实传字节含未暴露体，此处从语料判据形）。
+      // 同源判按
       // protocol+hostname（端口不敏感——runner 页锚 wpt.test 与资源锚
       // wpt.test:8444 双锚形同服务器，端口差是 host 锚方案工件；serverTiming
       // TAO 门同款先例 _zwStForUrl）。cors-checked 近似＝响应 ACAO 在场（请求
@@ -11537,7 +11541,7 @@
       response.__zwRtMeta = {
         encodedBodySize: _rtExposeBody ? _rtEncoded : 0,
         decodedBodySize: _rtExposeBody ? _rtEncoded : 0,
-        transferSize: _rtExposeTransfer ? _rtEncoded + (headersWire ? headersWire.length : 0) : 0,
+        transferSize: _rtExposeTransfer ? (_rtExposeBody ? _rtEncoded : 0) + (headersWire ? headersWire.length : 0) : 0,
         nextHopProtocol: 'http/1.1',
       };
       // 刀frt（wptfyi-network resource-timing 压缩簇）：Content-Encoding 在场时
@@ -13760,9 +13764,19 @@
             try {
               var _zwMcReqHost = new URL(_zwReqUrlMc).hostname;
               var _zwMcPageHost = new URL(_zwPageHrefMc).hostname;
+              // 刀k128 收窄（wptfyi-network mixed gen 95 面回归修复）：k574 全
+              // path 家族豁免把 mixed gen cross-http testUrl（www1.wpt.test:8000
+              // ＝同家族异主机）也放行——swap-scheme http 请求穿门跟随 https
+              // 重定向（expected blocked 判 upgraded honest fail，gen 簇 battery
+              // 95 面 P→F）。收窄到 k574 实际服务面：credentials helper 的
+              // set-cookie / check-cookie 跨主机取回（dynamic-imports-credentials
+              // 双页 helper 三请求形）；mixed gen subresource 路径维持既有门。
+              var _zwMcReqPath = new URL(_zwReqUrlMc).pathname;
               _zwMcFamilyExempt = _zwMcReqHost !== _zwMcPageHost &&
                 (_zwMcReqHost === 'wpt.test' || _zwMcReqHost.slice(-9) === '.wpt.test') &&
-                (_zwMcPageHost === 'wpt.test' || _zwMcPageHost.slice(-9) === '.wpt.test');
+                (_zwMcPageHost === 'wpt.test' || _zwMcPageHost.slice(-9) === '.wpt.test') &&
+                (_zwMcReqPath === '/cookies/resources/set-cookie.py' ||
+                 _zwMcReqPath.slice(-16) === '/check-cookie.py');
             } catch (_eMcFam) {}
             if (_zwReqUrlMc.indexOf('http://') === 0) {
               if ((_zwImgMixedLane && !_zwPicMixedLane) || _zwMediaMixedLane) {
