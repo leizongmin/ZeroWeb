@@ -205,6 +205,49 @@ fn android_viewport(slot: usize) -> Option<&'static Mutex<Option<PageViewport>>>
 }
 
 /// 清除槽的 transport 与视口注册（断连/逐出/关标签/attach 失败共用）：旧 renderer
+/// Android 活跃 compositor surface 追踪（LRU 队列）：上限 3——活动槽 + 最近
+/// 2 个供切换快速恢复；超限释放最旧 surface 帧缓存（compositor PSS 240MB
+/// → 预期 ~110MB，2026-12-27 内存优化）。
+#[cfg(target_os = "android")]
+const ANDROID_SURFACE_KEEP: usize = 3;
+
+#[cfg(target_os = "android")]
+fn android_surface_tracker() -> &'static Mutex<std::collections::VecDeque<usize>> {
+    static TRACKER: std::sync::OnceLock<Mutex<std::collections::VecDeque<usize>>> =
+        std::sync::OnceLock::new();
+    TRACKER.get_or_init(|| Mutex::new(std::collections::VecDeque::new()))
+}
+
+/// 活跃 surface 淘汰：超出保留上限时对最旧槽发送 Release（帧缓存/字体/挂起批
+/// 全清）。被淘汰槽切回时会重建 surface 并重光栅（短暂延迟，Chrome tab 休眠
+/// 同款语义）。淘汰发生在 navigate_renderer 的槽分配之后（每个使用中的槽都
+/// 会登记），clear_renderer_slot（关闭/逐出）同步移除登记。
+#[cfg(target_os = "android")]
+fn trim_active_surfaces(keep_slot: usize) {
+    let Ok(mut tracker) = android_surface_tracker().lock() else {
+        return;
+    };
+    if let Some(pos) = tracker.iter().position(|&s| s == keep_slot) {
+        tracker.remove(pos);
+    }
+    tracker.push_back(keep_slot);
+    while tracker.len() > ANDROID_SURFACE_KEEP {
+        let Some(oldest) = tracker.pop_front() else {
+            break;
+        };
+        if oldest == keep_slot {
+            // 队列异常收缩时保护当前槽（理论上到不了这里）
+            tracker.push_front(oldest);
+            break;
+        }
+        zw_host_log(&format!("trim active surface {oldest} (over {ANDROID_SURFACE_KEEP} keep)"));
+        let _ = compositor_round(
+            13,
+            IpcMessageKind::ReleaseCompositorSurface { surface_id: oldest as u64 },
+        );
+    }
+}
+
 /// 收到 EOF 自行退出，其槽交由 Kotlin 重新 bind/attach。
 #[cfg(target_os = "android")]
 fn clear_renderer_slot(slot: usize) {
@@ -217,6 +260,10 @@ fn clear_renderer_slot(slot: usize) {
         && let Ok(mut viewport_guard) = viewport_lock.lock()
     {
         *viewport_guard = None;
+    }
+    // 活跃 surface 登记同步移除（该槽可能已被 trim 淘汰过——幂等）
+    if let Ok(mut tracker) = android_surface_tracker().lock() {
+        tracker.retain(|&s| s != slot);
     }
     // LRU 逐出：通知 compositor 释放该槽 surface（帧缓冲/字体/挂起批全清）。
     // 否则被逐出 tab 的像素滞留 compositor 内存持续累积——10 标签基线
@@ -861,6 +908,9 @@ fn navigate_renderer(url: &str) -> Result<(), String> {
     if evicted.is_some() {
         clear_renderer_slot(slot);
     }
+    // 活跃 surface 上限淘汰：保 3 个（活动+最近 2），超出释放最旧帧缓存
+    // （2026-12-27 内存优化——compositor 多 surface 帧缓冲累积治理）。
+    trim_active_surfaces(slot);
     if !renderer_attached(slot) {
         return Err(format!("renderer slot {slot} is not attached"));
     }
