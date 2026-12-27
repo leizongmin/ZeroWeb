@@ -1000,3 +1000,39 @@ target/e3-*.cjs 在档可重放），保留已提交 E2（89b035269）。
 **测量纪律**：loadMs 单窗方差 304-5245（本机争用 + 页面加载完成度波动），
 单窗归因不可作验证面——杠杆评估须族排序（跨窗稳定）+ 多窗中位；
 端到端收益验证须同灶配对/固定种子。
+
+## gCS ensure 链分解与三处结构性成本定位（2026-12-29 终 IX——sync 域深水交接图）
+
+沿用终 VIII 探针面下探一层（RT 分段 + host-call 采样，两窗）：
+
+**1. gcs_ensure = gcs_total 的 99.8%**（278.9/279.4ms，466 次调用）——
+查找（gcs_lookup）/串化可忽略，视图槽 ensure 链是全部成本。466 次
+gCS 中仅 53 次槽重建（87% 槽命中 ✓），但重建段内：
+- **ens_pseudo（inject_pseudo_text_nodes）184ms = 重建成本 80%**
+  （3.5ms/次 × 53）——阶段 3 的 has_pseudo_face 早退守卫已在档
+  （~165ms/装载曾消除），bilibili 伪元素面真实存在（::before/::after
+  content），剩余为 simulate_document_counters 全树模拟 + styles 全遍；
+- 重建次数 53 = 装载期 mutations 流致槽键（html/drain_gen/style_version/
+  view_gen/applied）持续换代——合并重建属 sync 域状态机深水（9z-A..B6
+  同域，失败模式 1_q..8_q 在档）。
+
+**2. parent/has_attr 宿主往返风暴**：__zw_parent 66,591 次=75ms、
+__zw_has_attr_handle 54,499 次=68.7ms——shim JS 树遍历的边界成本
+（~1.1µs/次，Rust 侧已近地板）。杠杆在 JS 侧 memoization（handle→parent
+缓存）或批量化，触及 shim 五文件 210 调用点（part01..06），回归面大。
+
+**3. gBCR batch 24.7ms/次 = 锁 convoy 伪影**：Rust 侧 handler 全程
+0.913ms/398 次（h_total 分段），沙箱侧 444ms×18——差值全部为脚本线程
+等待 renderer 持锁（dom_html/mutations/snapshot/handle_map，layout
+epoch 期间长持有）。双缓冲快照发布（reader 无锁读上一完整代）为
+并发架构改造，非单刀可落地。
+
+**4. compile_module 方差**（0.2ms ↔ 28.8s 单次）= 同域锁等待伪影，
+k572 inline-module 域（协作账本）。
+
+**交接结论**：gCS/gBCR 族 ~0.5-1.7s/load 池的四个可动点全部位于
+sync 域状态机（槽重建合并）、并发架构（双缓冲/锁粒度）或 shim JS
+层（往返批量化）——均为多日专项；单刀安全面已用尽（早退守卫/批量
+回调/槽命中等既有优化均在档）。后续会话按本图直接续作，优先级建议：
+重建合并（466 次 ensure → 53 次重建已收口，剩余在 pseudo 注入增量
+化）> 锁 convoy 双缓冲 > shim 往返批量化。
