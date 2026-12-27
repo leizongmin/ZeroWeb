@@ -596,7 +596,7 @@ const TRANSITIONABLE_PROPERTIES: [&str; 133] = [
 /// mask-image 此前 A/B 定谳不入 [`TRANSITIONABLE_PROPERTIES`]（plain 面端点跨块
 /// 陈旧），allow-discrete 面按本表显式接入——plain 面清单不变。
 /// <https://drafts.fxtf.org/css-masking-1/#the-mask-image>
-const DISCRETE_TRANSITIONABLE: [&str; 42] = [
+const DISCRETE_TRANSITIONABLE: [&str; 47] = [
     // 刀 k377（wptfyi-css，2026-12-14）：css-sizing-3 #box-sizing-prop
     // animation type: discrete——仅 allow-discrete 可过渡（css-transitions-2
     // §transition-behavior-property）。显式名单位本就照常登记（清单门豁免），
@@ -728,6 +728,17 @@ const DISCRETE_TRANSITIONABLE: [&str; 42] = [
     "background-clip",
     "background-origin",
     "background-repeat",
+    // k564 css-lists-3：counter-increment/counter-reset/counter-set 与
+    // list-style-position/list-style-type animation type discrete（仅
+    // allow-discrete 可过渡，css-transitions-2 §transition-behavior-property）。
+    // 本表补 all 通配 allow-discrete 管辖；显式命名位经归并门豁免；求值端
+    // 通用 ≥0.5 翻转 + apply 写达臂（animation.rs k564）同批。
+    // https://drafts.csswg.org/css-lists-3/#counter-properties
+    "counter-increment",
+    "counter-reset",
+    "counter-set",
+    "list-style-position",
+    "list-style-type",
 ];
 
 /// 单属性登记（显式声明与 `all` 通配展开共用）：duration≤0 / 端点空串同值 /

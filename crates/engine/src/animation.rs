@@ -10215,7 +10215,17 @@ fn apply_single_property(name: &str, value: &str, style: &mut ComputedStyle) {
         // 静态值，tab-size-interpolation CA/WA 全灭勘形）。
         | "tab-size"
         | "stroke-color"
-        | "border-spacing" => {
+        | "border-spacing"
+        // k564 css-lists-3：离散动画/过渡写达臂——counter-increment/reset/set
+        // 与 list-style-position/type 委托 style-system 静态 apply 写槽
+        // （wrapper 静态文法解析 + 初始 none/outside/disc 处理）；此前无臂＝
+        // tick 离散翻转产物静默丢弃，gCS 回落静态值（css-lists-no-interpolation
+        // 184F 全簇根因）。
+        | "counter-increment"
+        | "counter-reset"
+        | "counter-set"
+        | "list-style-position"
+        | "list-style-type" => {
             zero_style_system::property::apply::apply_property_value(style, name, value);
         }
         // 刀 k38423（wptfyi-css，2026-12-24）：backgrounds 离散族动画写达臂——
@@ -18715,5 +18725,12 @@ mod k564_border_spacing_tests {
         apply_single_property("border-spacing", "15.00px 30.00px", &mut style);
         assert_eq!(style.border_spacing.horizontal, 15.0);
         assert_eq!(style.border_spacing.vertical, 30.0);
+        apply_single_property("counter-increment", "add 123", &mut style);
+        assert_eq!(style.counter_increment.len(), 1);
+        apply_single_property("list-style-position", "inside", &mut style);
+        assert!(matches!(
+            style.list_style_position,
+            zero_css_parser::values::ListStylePositionValue::Inside
+        ));
     }
 }
