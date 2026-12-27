@@ -8378,6 +8378,13 @@
       // module 终局面＋block-text-node-insertion module 臂的 got 恰缺 MODULE
       // 根因；microtask 于当前任务尾先于 rAF 同步链排水，序恢复上游语义
       //（上游 module 求值为插入任务后排队任务，先于后续 rAF 帧）。
+      // 刀k572 双跳：单跳 then 与插入脚本同批后续 microtask（页面插入后立刻
+      // queueMicrotask 的检查点回调）同排水窗——检查点先注册，spec 求值须晚于
+      // 全部已排 microtask（queue a task），单跳却先于其执行。第二跳把执行推迟
+      // 到首批 microtask 排水之后（inline-async-inserted-execorder 检查点断言
+      // 面），仍早于下一任务/rAF 帧边界（script-messages collector 置 null
+      // 前提不破）。
+      // https://html.spec.whatwg.org/multipage/webappapis.html#queue-a-task
       // https://html.spec.whatwg.org/multipage/scripting.html#prepare-the-script-element
       // __zwHostDynamicScripts 让位（renderer 宿主通路面，R387b 同语义）。
       if (_cls109 === 'module') {
@@ -8390,7 +8397,7 @@
         }
         var _miText250 = String(text);
         var _miEl250 = el;
-        Promise.resolve().then(function () {
+        Promise.resolve().then(function () {}).then(function () {
           var _miBase250 = (typeof globalThis._zwDocBaseURL === 'function')
             ? globalThis._zwDocBaseURL()
             : ((globalThis.location && globalThis.location.href) || 'about:blank');
