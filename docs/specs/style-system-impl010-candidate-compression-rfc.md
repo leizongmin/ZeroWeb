@@ -443,3 +443,21 @@ matching 固定成本下探。预估收益 200-350ms/窗（-4~7%）。
 
 探针资产：[9z-byte] 两侧摘要（ZW_SUBTREE_HASH_TRACE=路径时文件追加——js
 worker stderr 不达宿主 harness，真页诊断必须走 env 指定文件）常驻。
+
+## 刀 9z-A 落地 + 路线 C 内部分解定谳：match_ms 占级联 95%+（2026-12-27 深夜）
+
+刀 9z-A（drain-sync pending 重放差分 [applied..end)）已落地：全量 lib 135→133
+（顺带修复 drain_record_retention 2 项并行敏感挂账），真页 drain_sync_fail 4→3、
+ens_cascade_full 5→4（352→277ms）。A/B 3+3 窗方向一致（A 中位 5726 vs B 6041）
+但窗噪声 ~1s > 效应，≥10+10 窗统计验证留后续。
+
+路线 C 内部分解定谳（[innertext-stage] 真页）：级联成本 95%+ 在 match_ms
+（81/107/148/212/309/232/203ms），memo 2-16ms、collect 0。[style-dfs] 证据：
+elems=668 walk 37.7ms（56µs/元素，正常水位应 1-5µs）、cand_per_elem=6、
+b_univ_always=704/4039 候选——universal/属性无差别规则污染 Bloom 预筛，
+每元素候选膨胀。下探点 = 规则预筛分层（universal 单独通道 / hint 表细化），
+属 zero_style_system CSS 引擎深水区（协作 CSSOM 域主战场）。
+
+挂账更新：drain_record_retention 家族 -2（9z-A 顺带修复）；余 1 项
+handle_drain_failure 单线程预存红（stash 对照实证）+ 3 项 getComputedStyle
+协作域真红（5468664a7）待归账。
