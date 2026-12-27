@@ -917,7 +917,20 @@ impl FontLoader {
 
     /// 测量字符 advance 宽度（含回退）
     pub fn measure_advance(&self, primary_id: u32, code_point: char, size: f32) -> f32 {
-        if self.font_allows_code_point(primary_id, code_point)
+        self.measure_advance_with_variations(primary_id, code_point, size, &[])
+    }
+
+    /// 测量指定 OpenType axis vector 下的字符 advance 宽度（含回退）；语义同
+    /// [`Self::measure_advance`]，供可变字体按字号选择光学尺寸等调用方与光栅化同源。
+    pub fn measure_advance_with_variations(
+        &self,
+        primary_id: u32,
+        code_point: char,
+        size: f32,
+        variations: &[crate::font::OpenTypeVariation],
+    ) -> f32 {
+        if variations.is_empty()
+            && self.font_allows_code_point(primary_id, code_point)
             && let Some(bitmap) = self.bitmap_glyphs.get(&(primary_id, code_point as u32, size.to_bits()))
         {
             return bitmap.advance;
@@ -931,7 +944,7 @@ impl FontLoader {
         // - freetype-raster（默认 feature）：FreeType load_glyph 读 advance
         //   （26.6 定点，与绘制光栅化完全一致）
         // - 纯 fontdue：metrics（纯几何，不产位图）
-        // 仅当 advance > 0 时提前返回；零宽字形等边缘 case 回退旧路径，覆盖
+        // 仅当 advance > 0 时提前返回；零宽字形等 edge case 回退旧路径，覆盖
         // 语义（glyph_has_coverage 位图判定）与旧版完全一致。
         let chain = self.lookup_chain(primary_id);
         for font_id in chain {
@@ -947,11 +960,14 @@ impl FontLoader {
                 continue;
             }
             #[cfg(feature = "freetype-raster")]
-            if let Some(bytes) = self.font_data.get(&font_id)
-                && let Ok(advance) = freetype_raster::measure_advance(bytes, self.face_index(font_id), code_point, size)
-                && advance > 0.0
-            {
-                return advance;
+            if let Some(bytes) = self.font_data.get(&font_id) {
+                let resolved = self.resolved_font_variations(font_id, variations);
+                if let Ok(advance) =
+                    freetype_raster::measure_advance(bytes, self.face_index(font_id), code_point, size, &resolved)
+                    && advance > 0.0
+                {
+                    return advance;
+                }
             }
             #[cfg(not(feature = "freetype-raster"))]
             {
@@ -966,9 +982,27 @@ impl FontLoader {
             }
         }
         // 回退：零宽字形等边缘 case 走原光栅化路径（coverage 语义一致）
-        self.rasterize_glyph_with_fallback(primary_id, code_point, size)
+        self.rasterize_glyph_with_fallback_and_variations(primary_id, code_point, size, variations)
             .map(|(_, bitmap)| bitmap.advance)
             .unwrap_or(size * 0.5)
+    }
+
+    /// 解析字符在主字体及回退链中的实际字体 ID（不触发光栅化）。
+    pub fn resolve_font_id(&self, primary_id: u32, code_point: char) -> u32 {
+        let chain = self.lookup_chain(primary_id);
+        self.resolve_font_for_code_point_in_chain(&chain, code_point)
+            .unwrap_or(primary_id)
+    }
+
+    /// 查询字体指定 OpenType variation axis 的设计坐标范围 `(min, default, max)`；
+    /// 字体不存在或不含该轴时返回 `None`。
+    pub fn font_variation_axis_range(&self, font_id: u32, tag: [u8; 4]) -> Option<(f32, f32, f32)> {
+        let data = self.font_data.get(&font_id)?;
+        let face = rustybuzz::ttf_parser::Face::parse(data, self.face_index(font_id)).ok()?;
+        face.variation_axes()
+            .into_iter()
+            .find(|axis| axis.tag.to_bytes() == tag)
+            .map(|axis| (axis.min_value, axis.def_value, axis.max_value))
     }
 
     fn glyph_has_coverage(code_point: char, bitmap: &GlyphBitmap) -> bool {
@@ -1064,6 +1098,19 @@ fn decode_webfont_container(data: &[u8]) -> Option<Vec<u8>> {
 /// 解析恒 None（face 不入 family_map → 通用族别名映射 miss，如 monospace →
 /// "Noto Sans Mono CJK SC"）。`face_index` 越界回落 face 0。
 pub(crate) fn parse_font_family_name_at(data: &[u8], face_index: u32) -> Option<String> {
+    parse_font_name_at(data, face_index, 1)
+}
+
+/// 从 OpenType/TrueType 字体字节中解析 PostScript 名称（`name` 表 nameID=6）。
+///
+/// 用于从 TTC collection 中按名称定位目标 face（如 PingFangSC-Regular），不依赖
+/// collection 内 face 的排列顺序。
+#[cfg(target_os = "macos")]
+pub(crate) fn parse_font_postscript_name_at(data: &[u8], face_index: u32) -> Option<String> {
+    parse_font_name_at(data, face_index, 6)
+}
+
+fn parse_font_name_at(data: &[u8], face_index: u32, wanted_name_id: u16) -> Option<String> {
     // R4373：TTC 规范特性——collection 内各 face 的表 offset 为**文件绝对**（非
     // face 相对），故 name 表切片须回到原始全文件数据；face 目录本身 face 相对。
     let full = data;
@@ -1139,8 +1186,8 @@ pub(crate) fn parse_font_family_name_at(data: &[u8], face_index: u32) -> Option<
         let str_len = u16_from_be_slice(table, rec + 8)? as usize;
         let str_off = u16_from_be_slice(table, rec + 10)? as usize;
 
-        // nameID 1 = Font Family Name
-        if name_id != 1 {
+        // nameID 1 = Font Family Name；6 = PostScript Name
+        if name_id != wanted_name_id {
             continue;
         }
 

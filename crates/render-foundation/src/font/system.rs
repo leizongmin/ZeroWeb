@@ -100,11 +100,13 @@ pub fn load_platform_fonts() -> PlatformFonts {
             Err(error) => tracing::debug!(path = %path.display(), %error, "Failed to load fallback font"),
         }
         // R4373 谱系：monospace 通用族 face——NotoSansCJK ttc face 7 = "Noto Sans Mono CJK SC"
-        // （fc-match monospace 别名真身，ch = 0.5em）。face 7 存在性随字体配置而异：失败
-        // 静默跳过，mono_names 兜底照旧（与 reftest harness 同款）。
-        if path.extension().and_then(|e| e.to_str()) == Some("ttc")
-            && let Err(error) = loader.load_font_source_at_index(Arc::clone(&source), 7)
-        {
+        // （fc-match monospace 别名真身，ch = 0.5em）。仅 NotoSansCJK 才有该 face 布局；
+        // 其他 TTC（PingFang 等）按 face 7 加载会误收非 mono face，故限定文件名。
+        let is_noto_cjk = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name == "NotoSansCJK-Regular.ttc");
+        if is_noto_cjk && let Err(error) = loader.load_font_source_at_index(Arc::clone(&source), 7) {
             tracing::debug!(path = %path.display(), %error, "No monospace face in ttc");
         }
     }
@@ -184,15 +186,127 @@ fn fallback_font_candidates() -> Vec<(PathBuf, u32)> {
     if let Some(directory) = std::env::var_os("ZW_CJK_FONT_DIR").map(PathBuf::from) {
         candidates.push((directory.join("NotoSansCJK-Regular.ttc"), configured_index));
     }
-    candidates.extend(platform_fallback_font_paths().iter().map(|path| {
-        let face_index = if path.ends_with("NotoSansCJK-Regular.ttc") {
-            2
-        } else {
-            0
-        };
-        (PathBuf::from(path), face_index)
-    }));
+    candidates.extend(platform_fallback_font_candidates());
     deduplicate_paths(candidates)
+}
+
+/// 平台 CJK/符号回退候选 `(path, face_index)`。
+///
+/// macOS 的 PingFang 不在固定 `/System/Library/Fonts/PingFang.ttc`：新版系统把
+/// 下载字体资产放在 `AssetsV2/com_apple_MobileAsset_Font*/.../PingFang.ttc`，
+/// 且 TTC face 顺序因系统版本而异——按 PostScript 名扫描定位 `PingFangSC-Regular`
+/// （简体中文系统默认字体）；找不到时依次回退 Hiragino Sans GB、STHeiti SC、
+/// Apple Symbols（STHeiti Light.ttc face 0 为繁体 TC，简体应取 face 1）。
+fn platform_fallback_font_candidates() -> Vec<(PathBuf, u32)> {
+    #[cfg(target_os = "android")]
+    {
+        vec![(PathBuf::from("/system/fonts/NotoSansCJK-Regular.ttc"), 2)]
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let mut candidates = Vec::new();
+        if let Some(candidate) = macos_pingfang_regular_candidate() {
+            candidates.push(candidate);
+        }
+        candidates.push((PathBuf::from("/System/Library/Fonts/Hiragino Sans GB.ttc"), 0));
+        candidates.push((PathBuf::from("/System/Library/Fonts/STHeiti Light.ttc"), 1));
+        candidates.push((PathBuf::from("/System/Library/Fonts/Apple Symbols.ttf"), 0));
+        candidates
+    }
+    #[cfg(target_os = "windows")]
+    {
+        vec![
+            (PathBuf::from("C:\\Windows\\Fonts\\msyh.ttc"), 0),
+            (PathBuf::from("C:\\Windows\\Fonts\\seguiemj.ttf"), 0),
+        ]
+    }
+    #[cfg(all(not(target_os = "macos"), not(target_os = "windows"), not(target_os = "android")))]
+    {
+        let mut candidates = Vec::new();
+        for path in [
+            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
+            "/usr/share/fonts/truetype/noto/NotoSansSC-Regular.otf",
+            "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+            "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
+            "/usr/share/fonts/truetype/noto/NotoEmoji-Regular.ttf",
+        ] {
+            let face_index = if path.ends_with("NotoSansCJK-Regular.ttc") {
+                2
+            } else {
+                0
+            };
+            candidates.push((PathBuf::from(path), face_index));
+        }
+        candidates
+    }
+}
+
+/// 定位 macOS 简体中文系统 UI 字体 PingFang SC Regular 的 `(path, face_index)`。
+#[cfg(target_os = "macos")]
+fn macos_pingfang_regular_candidate() -> Option<(PathBuf, u32)> {
+    let mut candidates = vec![
+        PathBuf::from("/System/Library/Fonts/PingFang.ttc"),
+        PathBuf::from("/Library/Fonts/PingFang.ttc"),
+    ];
+    if let Some(home) = std::env::var_os("HOME") {
+        candidates.push(PathBuf::from(home).join("Library/Fonts/PingFang.ttc"));
+    }
+    let mut asset_candidates = Vec::new();
+    if let Ok(entries) = std::fs::read_dir("/System/Library/AssetsV2") {
+        for entry in entries.flatten() {
+            let file_name = entry.file_name();
+            let Some(file_name) = file_name.to_str() else {
+                continue;
+            };
+            if !file_name.starts_with("com_apple_MobileAsset_Font") {
+                continue;
+            }
+            let Ok(assets) = std::fs::read_dir(entry.path()) else {
+                continue;
+            };
+            for asset in assets.flatten() {
+                let path = asset.path().join("AssetData").join("PingFang.ttc");
+                if path.is_file() {
+                    asset_candidates.push(path);
+                }
+            }
+        }
+    }
+    asset_candidates.sort();
+    candidates.extend(asset_candidates);
+    candidates.push(PathBuf::from(
+        "/System/Library/PrivateFrameworks/FontServices.framework/Versions/A/Resources/Reserved/PingFangUI.ttc",
+    ));
+    for path in candidates {
+        let Some(source) = read_font_file(&path) else {
+            continue;
+        };
+        if let Some(face_index) =
+            find_face_index_by_postscript_name(source.as_ref(), &["PingFangSC-Regular", ".PingFangUITextSC-Default"])
+        {
+            return Some((path, face_index));
+        }
+    }
+    None
+}
+
+/// 在字体文件（单 face 或 TTC）中按 PostScript 名优先序定位 face index。
+#[cfg(target_os = "macos")]
+fn find_face_index_by_postscript_name(data: &[u8], preferred: &[&str]) -> Option<u32> {
+    let face_count = if data.len() >= 12 && &data[0..4] == b"ttcf" {
+        u32::from_be_bytes([data[8], data[9], data[10], data[11]]).min(128)
+    } else {
+        1
+    };
+    for name in preferred {
+        for face_index in 0..face_count {
+            if crate::font::loader::parse_font_postscript_name_at(data, face_index).as_deref() == Some(*name) {
+                return Some(face_index);
+            }
+        }
+    }
+    None
 }
 
 fn deduplicate_paths(candidates: Vec<(PathBuf, u32)>) -> Vec<(PathBuf, u32)> {
@@ -333,38 +447,6 @@ fn primary_bold_font_paths() -> &'static [&'static str] {
     }
 }
 
-fn platform_fallback_font_paths() -> &'static [&'static str] {
-    #[cfg(target_os = "android")]
-    {
-        // 中文主通路（welcome 页问候语/日期行）：API 36 模拟器自带
-        // NotoSansCJK-Regular.ttc（含 SC face）；emoji 随 API 36 内建。
-        &["/system/fonts/NotoSansCJK-Regular.ttc"]
-    }
-    #[cfg(target_os = "macos")]
-    {
-        &[
-            "/System/Library/Fonts/PingFang.ttc",
-            "/System/Library/Fonts/STHeiti Light.ttc",
-            "/System/Library/Fonts/Apple Symbols.ttf",
-        ]
-    }
-    #[cfg(target_os = "windows")]
-    {
-        &["C:\\Windows\\Fonts\\msyh.ttc", "C:\\Windows\\Fonts\\seguiemj.ttf"]
-    }
-    #[cfg(all(not(target_os = "macos"), not(target_os = "windows"), not(target_os = "android")))]
-    {
-        &[
-            "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
-            "/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc",
-            "/usr/share/fonts/truetype/noto/NotoSansSC-Regular.otf",
-            "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
-            "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
-            "/usr/share/fonts/truetype/noto/NotoEmoji-Regular.ttf",
-        ]
-    }
-}
-
 /// R4377：generic 族 face（serif / sans-serif 及各自 bold）——`build_font_resolver`
 /// 按 nameID1 族名匹配（`serif_names`/`sans_names` 优先序），缺 face 则通用族落
 /// default。清单与 reftest harness（reftest_fonts.rs）chromium 对齐口径一致。
@@ -411,6 +493,33 @@ mod tests {
             (PathBuf::from("b.ttf"), 0),
         ]);
         assert_eq!(candidates, [(PathBuf::from("a.ttc"), 2), (PathBuf::from("b.ttf"), 0)]);
+    }
+
+    /// macOS：AssetsV2 字体资产中的 PingFang.ttc 按 PostScript 名定位到
+    /// PingFangSC-Regular face，CJK 回退解析落到该 face（而非 STHeiti TC/Light）。
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_fallback_resolves_cjk_to_pingfang_sc_regular() {
+        let Some((path, face_index)) = macos_pingfang_regular_candidate() else {
+            return;
+        };
+        let source = read_font_file(&path).expect("PingFang source readable");
+        let bytes: &[u8] = source.as_ref();
+        assert_eq!(
+            crate::font::loader::parse_font_postscript_name_at(bytes, face_index).as_deref(),
+            Some("PingFangSC-Regular"),
+            "PingFang candidate must select the PingFangSC-Regular face (path={})",
+            path.display()
+        );
+        let platform = load_platform_fonts();
+        let primary = platform.primary_id.expect("macOS primary font");
+        let resolved = platform.loader.resolve_font_id(primary, '新');
+        let data = platform.loader.get_font_data(resolved).expect("resolved font data");
+        assert_eq!(
+            crate::font::loader::parse_font_postscript_name_at(data, platform.loader.face_index(resolved)).as_deref(),
+            Some("PingFangSC-Regular"),
+            "CJK fallback must resolve to PingFang SC Regular"
+        );
     }
 
     /// 机器本地探针（#[ignore]）：以 android 真机字体文件跑 FontLoader 装载 +
