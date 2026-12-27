@@ -276,9 +276,7 @@ impl HttpCache {
     pub fn range_view(&mut self, url: &str, request_headers: &[(String, String)]) -> Option<RangeOutcome> {
         let key = self.find_entry_key(url, request_headers)?;
         let entry = self.entries.get(&key)?;
-        let Some(ttl) = entry.ttl_secs else {
-            return None;
-        };
+        let ttl = entry.ttl_secs?;
         if entry.revalidate_only || current_age_secs(entry.stored_at.elapsed(), entry.initial_age_secs) > ttl {
             return None;
         }

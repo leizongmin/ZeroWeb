@@ -7882,9 +7882,7 @@ pub(crate) fn pending_view_selector_scroll_overflow(
     ensure_handle_view_slot_from(html, drain_gen, style_version, view_gen, applied, pending_from);
     HANDLE_VIEW_CACHE.with(|view_cell| {
         let view = view_cell.borrow();
-        let Some((h, g, v, vg, ap, c, a, e, se, doc, _, styles, _, _)) = view.as_ref() else {
-            return None;
-        };
+        let (h, g, v, vg, ap, c, a, e, se, doc, _, styles, _, _) = view.as_ref()?;
         if h != html
             || *g != drain_gen
             || *v != style_version
