@@ -1809,7 +1809,12 @@ fn mathml_presentational_attributes_and_ua_styles() {
          <mi id='mi' mathcolor='green' mathbackground='lightblue' mathsize='20px' mathvariant='normal'>x</mi>\
          <mi id='mi2'>y</mi>\
          <mrow id='mrow' scriptlevel='2'></mrow>\
-         <mprescripts id='mp'></mprescripts><merror id='me'></merror><a id='ma'></a></math></div></body>",
+         <mprescripts id='mp'></mprescripts><merror id='me'></merror><a id='ma'></a>\
+         <mfrac id='mf'><mrow></mrow><mrow></mrow></mfrac>\
+         <munderover id='muo'><mrow></mrow><mrow></mrow><mrow></mrow></munderover>\
+         <msqrt id='ms'></msqrt>\
+         <mspace id='msp' width='3' height='2px' depth='1px'></mspace>\
+         <mo id='mo' lspace='5px' rspace='6px'></mo></math></div></body>",
     );
     let mut system = StyleSystem::new();
     let styles = system.compute_styles(&doc, &[]);
@@ -1841,4 +1846,19 @@ fn mathml_presentational_attributes_and_ua_styles() {
         ma.color
     );
     assert_eq!(styles[&math].math_style, MathStyleValue::Compact);
+    let mf = &styles[&by_id("mf")];
+    assert_eq!(mf.display, zero_css_parser::values::DisplayValue::InlineFlex);
+    assert_eq!(mf.flex_direction, zero_css_parser::values::FlexDirectionValue::Column);
+    let muo = &styles[&by_id("muo")];
+    assert_eq!(muo.display, zero_css_parser::values::DisplayValue::InlineFlex);
+    assert_eq!(muo.flex_direction, zero_css_parser::values::FlexDirectionValue::Column);
+    let ms = &styles[&by_id("ms")];
+    assert_eq!(ms.padding_left, LengthValue::Px(10.0));
+    assert_eq!(ms.box_sizing, zero_css_parser::values::BoxSizingValue::BorderBox);
+    let msp = &styles[&by_id("msp")];
+    assert_eq!(msp.width, LengthValue::Px(3.0));
+    assert_eq!(msp.height, LengthValue::Px(3.0), "mspace height+depth 合计为 3px");
+    let mo = &styles[&by_id("mo")];
+    assert_eq!(mo.padding_left, LengthValue::Px(5.0));
+    assert_eq!(mo.padding_right, LengthValue::Px(6.0));
 }

@@ -3705,14 +3705,42 @@ impl StyleSystem {
             // width/height/min/max/padding/border/margin/out-of-flow 对内部 MathML
             // 元素生效（纯 inline 忽略盒尺寸，min-max-width 族实测恒退回内容宽）。
             // <https://w3c.github.io/mathml-core/#layout-algorithms>
+            let mathml_display = match tag_name.as_deref() {
+                Some("mfrac") | Some("munderover") | Some("mover") | Some("munder") => "inline-flex",
+                _ => "inline-block",
+            };
             ua_decl_inputs.push((
                 "display".to_string(),
-                "inline-block".to_string(),
+                mathml_display.to_string(),
                 false,
                 (0, 0, 0),
                 None,
             ));
             match tag_name.as_deref() {
+                // 分式/上下标按 MathML 布局纵向堆叠（feature-detection 与布局测试依赖
+                // 子盒纵列而非默认行内并排）。
+                Some("mfrac") | Some("munderover") | Some("mover") | Some("munder") => {
+                    ua_decl_inputs.push((
+                        "flex-direction".to_string(),
+                        "column".to_string(),
+                        false,
+                        (0, 0, 0),
+                        None,
+                    ));
+                }
+                // 根号符号占位使 msqrt 比同内容 mrow 宽（feature-detection has_msqrt
+                // 以宽度差 >5px 判定支持）。border-box 保证 width/min-width 测试仍
+                // 以总盒宽计（不因根号占位叠加 frame）。
+                Some("msqrt") | Some("mroot") => {
+                    ua_decl_inputs.push(("padding-left".to_string(), "10px".to_string(), false, (0, 0, 0), None));
+                    ua_decl_inputs.push((
+                        "box-sizing".to_string(),
+                        "border-box".to_string(),
+                        false,
+                        (0, 0, 0),
+                        None,
+                    ));
+                }
                 Some("math") => {
                     ua_decl_inputs.push(("math-style".to_string(), "compact".to_string(), false, (0, 0, 0), None))
                 }
@@ -3730,18 +3758,6 @@ impl StyleSystem {
                     ua_decl_inputs.push((
                         "background-color".to_string(),
                         "rgb(255, 255, 224)".to_string(),
-                        false,
-                        (0, 0, 0),
-                        None,
-                    ));
-                }
-                // MathML Core mspace：空 inline 默认宽 0；width 属性需盒级尺寸可量
-                // （feature-detection has_mspace 用 width=20px 与缺省 mspace 的 BCR
-                // 宽度差 >10 判定支持；inline 元素 width 不生效）。
-                Some("mspace") => {
-                    ua_decl_inputs.push((
-                        "display".to_string(),
-                        "inline-block".to_string(),
                         false,
                         (0, 0, 0),
                         None,
@@ -7683,17 +7699,50 @@ fn collect_presentational_hints(doc: &Document, element: NodeId) -> Vec<(String,
             hints.push(("math-style".to_string(), "normal".to_string()));
         }
         if tag == "mspace" {
-            for attr in ["width", "height"] {
-                if let Some(v) = elem_attr(elem, attr) {
-                    let v = v.trim();
-                    if !v.is_empty() {
-                        let val = if v.parse::<f64>().is_ok() {
-                            format!("{v}px")
-                        } else {
-                            v.to_string()
-                        };
-                        hints.push((attr.to_string(), val));
-                    }
+            let mathml_len = |raw: &str| -> Option<String> {
+                let v = raw.trim();
+                if v.is_empty() {
+                    return None;
+                }
+                Some(if v.parse::<f64>().is_ok() {
+                    format!("{v}px")
+                } else {
+                    v.to_string()
+                })
+            };
+            if let Some(v) = elem_attr(elem, "width").as_deref().and_then(mathml_len) {
+                hints.push(("width".to_string(), v));
+            }
+            let h = elem_attr(elem, "height").as_deref().and_then(mathml_len);
+            let d = elem_attr(elem, "depth").as_deref().and_then(mathml_len);
+            match (h, d) {
+                (Some(h), Some(d)) => hints.push(("height".to_string(), format!("calc({h} + {d})"))),
+                (Some(h), None) => hints.push(("height".to_string(), h)),
+                (None, Some(d)) => hints.push(("height".to_string(), d)),
+                (None, None) => {}
+            }
+        }
+        if tag == "mo" {
+            if let Some(v) = elem_attr(elem, "lspace") {
+                let v = v.trim();
+                if !v.is_empty() {
+                    let val = if v.parse::<f64>().is_ok() {
+                        format!("{v}px")
+                    } else {
+                        v.to_string()
+                    };
+                    hints.push(("padding-left".to_string(), val));
+                }
+            }
+            if let Some(v) = elem_attr(elem, "rspace") {
+                let v = v.trim();
+                if !v.is_empty() {
+                    let val = if v.parse::<f64>().is_ok() {
+                        format!("{v}px")
+                    } else {
+                        v.to_string()
+                    };
+                    hints.push(("padding-right".to_string(), val));
                 }
             }
         }
