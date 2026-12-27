@@ -7118,6 +7118,42 @@
                 }
               } catch (_eSsMd) {}
             }
+            // 刀k133（wptfyi-network referrer css-integration 簇）：inline style
+            // 属性写（setAttribute 与 part05 cssText 反射→setAttribute 两通道同汇流
+            // 点）的 url() 子资源扫描——文档语境（style 属性无自身政策容器：源 =
+            // 文档 URL、政策 = 文档政策，漏斗缺省）。runner 门标在 helper 内。
+            // https://w3c.github.io/webappsec-referrer-policy/#referrer-policy-state-css-integration
+            if (n === 'style' && v
+                && typeof globalThis.__zwCssUrlSubFetch === 'function') {
+              try {
+                globalThis.__zwCssUrlSubFetch(String(v),
+                  (typeof globalThis._zwDocBaseURL === 'function')
+                    ? globalThis._zwDocBaseURL()
+                    : (globalThis.location ? globalThis.location.href : ''),
+                  null, null);
+              } catch (_eK133Sa) {}
+            }
+            // 刀k133：background 表现属性（body/table 族——spec obsolete background
+            // content attribute）取回臂。文档语境单 URL 直取（runner 门标、单发
+            // memo 同 helper）。此前零取回——image/presentation-attribute 判据
+            // （document.body.background 写 → image.py 记账）缺失根因。
+            // https://html.spec.whatwg.org/multipage/obsolete.html#the-background-attribute
+            if (n === 'background' && v
+                && typeof globalThis.__zwCssSubFetchUrl === 'function') {
+              try {
+                var _k133BgTag = _zwTagFast(sel, handle);
+                if (_k133BgTag === 'BODY' || _k133BgTag === 'TABLE' || _k133BgTag === 'TD'
+                    || _k133BgTag === 'TH' || _k133BgTag === 'TR'
+                    || (_k133BgTag === 'DIV' && !sel && handle)) {
+                  globalThis.__zwCssSubFetchUrl(
+                    new URL(String(v),
+                      (typeof globalThis._zwDocBaseURL === 'function')
+                        ? globalThis._zwDocBaseURL()
+                        : (globalThis.location ? globalThis.location.href : '')).href,
+                    null, null);
+                }
+              } catch (_eK133Bg) {}
+            }
             // navigation-compat M3：setAttribute('src'/'srcdoc') 入已连接 iframe →
             // 重新处理 iframe 属性（spec #process-the-iframe-attributes 的内容属性
             // 路径——IDL setter 路径在 part05 set trap 有同款钩子；目标优先级

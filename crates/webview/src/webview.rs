@@ -4395,6 +4395,16 @@ impl WebView {
                 .execute(zero_engine::counter_plugin_script())
                 .map_err(|e| WebViewError::Script(format!("privilege counter-plugin init: {e}")))?;
         }
+        // 刀k133（wptfyi-network referrer css-integration 簇）：CSS url() 子资源
+        // 扫描车道 runner 门标——测试模式（ZW_RENDERER_AUTOMATION=1，runner 启动
+        // 自置）置 shim 全局，shim 扫描臂 typeof 判门。产品面 Rust 侧
+        // fetch_image_subresources 已承担 CSS 图源取回（R1794），shim 车道开启即
+        // 同 URL 双取回——产品进程恒 undefined 车道休眠零行为面。页面可自置该
+        // 全局自开车道＝仅自身页面多发取回，无特权面（counter-plugin 特权 mutator
+        // 不可类比），接受残余。
+        if zero_engine::shim_test_mode_enabled() {
+            let _ = sandbox.execute("globalThis.__zwAutomationHost = true;");
+        }
         // 先置位再同步：sync 失败不可触发下次调用重装 shim（重复注入重置 _nodeMap 丢失监听器）。
         self.js_shim_initialized = true;
         // viewport 真值同步（event-loop-spec ④ runner viewport 校准）：shim 常量 stub

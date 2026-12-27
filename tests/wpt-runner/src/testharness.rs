@@ -6105,6 +6105,18 @@ fn security_gen_case_uses_ported_origin(case_name: &str) -> bool {
         || case_name.starts_with("referrer-policy/gen/")
         || case_name.starts_with("mixed-content/gen/")
         || case_name.starts_with("upgrade-insecure-requests/gen/")
+        // 刀k133（wptfyi-network referrer css-integration）：css-integration 三叶
+        // 页锚端口化 wpt.test:8444——上游 wptserve 全 testharness 页服役于
+        // {{ports[https][0]}} 主口（get-host-info HTTPS_ORIGIN），css-integration
+        // 页判据 URL 用 `location.protocol + "//www1." + hostname + ":" + port`
+        // 页面自拼（无 {{ports}} 替换），期望值 = 取回记录 referrer 与页拼串全等。
+        // runner 缺省 https 443 无端口锚下 location.port='' 拼出空端口 URL
+        //（"https://www1.wpt.test:/…"），页拼串与取回 URL 序列化（空端口剥除）
+        // 撕裂——referrer 语义面全对、纯端口序列化差恒败（phase1 7 页值面判谳
+        // expected `wpt.test:` vs got `wpt.test`）。:8444 锚下页拼串带显式端口，
+        // 序列化零剥除，期望/记录全等。页内 location.protocol/hostname/port
+        // 全自适应，子资源 www1:8444 与 gen 簇同口（服务器既有 vhost 面）。
+        || case_name.starts_with("referrer-policy/css-integration/")
 }
 
 /// gen 页变体 http 锚判定（`.http.html` 后缀——上游双变体页的 http 服役形）。

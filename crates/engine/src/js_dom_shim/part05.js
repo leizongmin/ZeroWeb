@@ -1501,6 +1501,26 @@
           }
           if (handle) __zw_set_attr_handle(handle, _refAttr, _refVal);
           else __zw_set_attr(sel, _refAttr, _refVal);
+          // 刀k133：background 表现属性 IDL 反射写取回臂——FLAT 反射直写臂不经
+          // setAttribute 漏斗（part04 钩子只盖 setAttribute 通道），image/
+          // presentation-attribute 判据 document.body.background= 走本臂。文档
+          // 语境单 URL 直取（runner 门标、单发 memo 同 helper；tag 门与 part04
+          // 钩一致）。空值写（null → "null"）不取回。
+          // https://html.spec.whatwg.org/multipage/obsolete.html#the-background-attribute
+          if (_refAttr === 'background' && _refVal
+              && typeof globalThis.__zwCssSubFetchUrl === 'function') {
+            try {
+              var _k133BgTag = _zwTagFast(sel, handle);
+              if (_k133BgTag === 'BODY' || _k133BgTag === 'TABLE' || _k133BgTag === 'TD'
+                  || _k133BgTag === 'TH' || _k133BgTag === 'TR') {
+                globalThis.__zwCssSubFetchUrl(new URL(_refVal,
+                  (typeof globalThis._zwDocBaseURL === 'function')
+                    ? globalThis._zwDocBaseURL()
+                    : (globalThis.location ? globalThis.location.href : '')).href,
+                  null, null);
+              }
+            } catch (_eK133Bg5) {}
+          }
           // s433：name/id 反射写 bump FORM 具名集合 attr 纪元（`_zwFormAttrEpoch`，
           // part03 声明处注记——改名后新名须立即可 named 命中，R27/R28 实证）。
           if ((_refAttr === 'name' || _refAttr === 'id') && typeof _zwFormAttrEpoch === 'number') {

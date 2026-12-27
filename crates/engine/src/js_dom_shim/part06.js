@@ -17177,6 +17177,20 @@
     },
     insertBefore: function (c, ref) {
       if (c === this.doctype) { this._docDtorRemoved = false; return c; }
+      // 刀k133：文档级 xml-stylesheet PI 插入触发——本方法此前是 NodeIterator-removal
+      // 恢复段的专用 stub（doctype 还原），其余形态 no-op 返参；referrer css-integration
+      // processing-instruction 判据 `document.insertBefore(pi, document.firstChild)`
+      // 零触发（探针 zz-k133b 判谳 own:true proto-same:false src=本 stub——主文档
+      // insertBefore 是 own 实现直派，原型方法不参与，Node.prototype 臂盖不到）。
+      // spec 上 PI 可作 Document 子插 doctype 前（concept-node-pre-insert 的 Document
+      // 收点）；host 无根级 PI 树位，本记账不进 childNodes 合成视图，只派
+      // __zwPiStylesheetVisit（helper 内 target/href 甄别与单发印记自行把关，非
+      // xml-stylesheet PI 零成本返回）。FIXME: 根级 PI/Comment 不在 childNodes 视图。
+      // https://dom.spec.whatwg.org/#concept-node-pre-insert
+      if (c && c.nodeType === 7 && typeof globalThis.__zwPiStylesheetVisit === 'function') {
+        try { globalThis.__zwPiStylesheetVisit(c); } catch (_e133piDoc) {}
+        return c;
+      }
       return c;
     },
     // s151（html-semantics M2 切片 151）：headless 通道 compatMode 真值化——旧常量

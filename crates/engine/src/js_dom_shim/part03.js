@@ -11071,7 +11071,13 @@
   // cors 派生）。@import 内层递归/ preload 转换臂不传 → undefined → no-cors
   // 既有语义零变化。
   //   https://html.spec.whatwg.org/multipage/semantics.html#the-link-element
-  globalThis._zwSsVisitCss = function (_ssUrl, _ssAbsUrl, _ssDepth, _ssOnDoneRaw, _ssCollect, _ssCors, _ssParentUrl) {
+  // 刀k133（wptfyi-network referrer css-integration 簇）：第 8 参 _ssInhPolicy——
+  // 本层取回继承的有效政策容器（referral-policy css-integration 语义：外链/内链表
+  // 的 url() 子资源与 @import 内层取回政策 = 本表响应 Referrer-Policy 头，缺席回落
+  // 请求继承政策；顶层 depth 0 调用不传 = 文档政策缺省零变化）。referrer 源容器
+  // = 第 7 参父表 URL（depth>0 时）。
+  //   https://w3c.github.io/webappsec-referrer-policy/#referrer-policy-state-css-integration
+  globalThis._zwSsVisitCss = function (_ssUrl, _ssAbsUrl, _ssDepth, _ssOnDoneRaw, _ssCollect, _ssCors, _ssParentUrl, _ssInhPolicy) {
     var _ssBlocked = false;
     try {
       var _ssPageHref = (typeof globalThis._zwDocBaseURL === 'function')
@@ -11142,7 +11148,20 @@
       // 刀fetch-metadata：CORS settings attribute 在场 → cors 车道窗（同步段
       // 快照进 _zwFetchMainImpl 闭包，Sec-Fetch-Mode 派生消费）。
       if (_ssCors != null) _zwStylesheetCorsDepth++;
-      try { _ssP = fetch(_ssUrl); } finally { if (_ssCors != null) _zwStylesheetCorsDepth--; _zwStylesheetChannelDepth--; }
+      // 刀k133：内层（depth>0）取回报父表语境 init——referrer 源 = 父表 URL
+      //（第 7 参）、政策 = 继承有效政策（第 8 参；空 = 不传 init.referrerPolicy，
+      // 漏斗回落文档政策）。漏斗 cors 车道消费（fetch spec determine request's
+      // referrer 的 CSS 集成转写——child-css/external-import-stylesheet 判据：
+      // 顶层响应 no-referrer → 内层零 Referer，此前内层无 init 用文档政策 origin
+      // 外发 "https://wpt.test/" 翻红）。顶层 depth 0 既有无 init 语义零变化。
+      var _ssRefInit = null;
+      if (_ssDepth > 0 && _ssParentUrl) {
+        _ssRefInit = { referrer: String(_ssParentUrl) };
+        if (_ssInhPolicy) _ssRefInit.referrerPolicy = String(_ssInhPolicy);
+      }
+      try {
+        _ssP = (_ssRefInit != null) ? fetch(_ssUrl, _ssRefInit) : fetch(_ssUrl);
+      } finally { if (_ssCors != null) _zwStylesheetCorsDepth--; _zwStylesheetChannelDepth--; }
     } catch (_eSsF157) {
       _zwSsLoadPending--;
       _ssOnDoneRaw('error');
@@ -11151,8 +11170,33 @@
     _ssP.then(function (_ssR) {
       if (!_ssR || !_ssR.ok) { _ssOnDone('error'); return; }
       if (_zwStylesheetJudge(_ssR, _ssAbsUrl) !== 'load') { _ssOnDone('error'); return; }
+      // 刀k133：本表响应 Referrer-Policy 头捕获——@import 内层与 url() 子资源取回
+      // 的政策容器（css-integration 语义：外链表 = 其响应头，缺席回落请求继承政策
+      //＝第 8 参 → 空 = 文档政策缺省）。解析经 _zwParseReferrerPolicyList（后个
+      // 合法 token 胜出——多 Referrer-Policy 头合并序列同形）。
+      //   https://w3c.github.io/webappsec-referrer-policy/#parse-a-referrer-policy
+      var _ssRespPol = '';
+      try {
+        _ssRespPol = String((_ssR.headers && typeof _ssR.headers.get === 'function')
+          ? (_ssR.headers.get('referrer-policy') || '') : '');
+      } catch (_eSsHdr) { _ssRespPol = ''; }
+      if (_ssRespPol) {
+        _ssRespPol = (typeof _zwParseReferrerPolicyList === 'function')
+          ? (_zwParseReferrerPolicyList(_ssRespPol) || '')
+          : _ssRespPol.replace(/^\s+|\s+$/g, '').toLowerCase();
+      }
+      var _ssEffPol = _ssRespPol || String(_ssInhPolicy || '');
       _ssR.text().then(function (_ssCss) {
         if (_ssCollect) _ssCollect.push(_ssCss);
+        // 刀k133：url() 子资源扫描臂（runner 门标 __zwAutomationHost——产品面 Rust
+        // fetch_image_subresources 已承担 CSS 图源取回，shim 车道开启即同 URL 双取
+        // 回）。表语境（源 = 本表 URL、政策 = _ssEffPol——外链表响应政策覆盖文档
+        // 政策：image/external-stylesheet 判据文档 meta never 仍外发全 URL）。
+        try {
+          if (typeof globalThis.__zwCssUrlSubFetch === 'function') {
+            globalThis.__zwCssUrlSubFetch(_ssCss, _ssAbsUrl, _ssAbsUrl, _ssEffPol);
+          }
+        } catch (_eSsScan) {}
         if (_ssDepth >= 3) { _ssOnDone('load'); return; }
         var _ssUrls = _zwStylesheetImports(_ssCss, _ssAbsUrl);
         if (!_ssUrls.length) { _ssOnDone('load'); return; }
@@ -11163,16 +11207,149 @@
           // 跨源父表的内层取回抑制 RT 条目）。第 6 参 _ssCors 显式 undefined
           //（@import 内层递归不传 cors 车道窗——刀fetch-metadata 既有语义，
           // 误传父表 URL 会误开 Sec-Fetch-Mode cors 窗）。
+          // 刀k133：第 8 参下传本层有效政策（_ssEffPol）＝内层取回政策容器
+          //（响应头缺席时逐层继承——顶层响应 no-referrer 传播至内层取回零
+          // Referer 面）。
           _zwSsVisitCss(_ssUrls[_ssI], _ssUrls[_ssI], _ssDepth + 1, function (_ssV) {
             if (_ssV !== 'load') _ssFailed = true;
             _ssPending -= 1;
             if (_ssPending === 0) _ssOnDone(_ssFailed ? 'error' : 'load');
-          }, _ssCollect, undefined, _ssAbsUrl);
+          }, _ssCollect, undefined, _ssAbsUrl, _ssEffPol);
         }
       }).catch(function () { _ssOnDone('error'); });
     }).catch(function () {
       _ssOnDone('error');
     });
+  };
+  // 刀k133（wptfyi-network referrer css-integration 簇）：CSS url() 子资源取回
+  // 扫描臂。此前 CSS 内部资源（content:url 图源 / @font-face src 字体）仅 Rust 侧
+  // fetch_image_subresources 承担（产品渲染车道）——runner 内该车道经
+  // image_source_fetcher 本地文件映射，security-features 端点（image.py/font.py
+  // stash 记账）零触达，css-integration 判据全族 stash 空翻红（探针
+  // zz-k133-probe-css-image-lane ②③ 实证：dynamic <style>/inline style 双形
+  // image.py 记录 null）。本臂补 shim 侧车道：扫描 CSS 文本 url() 记号（@import
+  // 前导区跳过——sheet 车道既有取回，防同 URL 双取回覆写 stash 记账）经漏斗
+  // cors 车道取回（图片/字体同 mode cors——记账在服务端请求受理时落盘，响应
+  // CORS 判定不影响记账面）。
+  // runner 门标 __zwAutomationHost（webview ensure_js_shim 测试模式置位）：产品面
+  // Rust 车道已承担 CSS 图源取回（R1794），shim 车道开启即同 URL 双取回——产品
+  // 进程恒 undefined 休眠零行为面（页面可自置全局自开车道＝仅自身页面多发取回，
+  // 无特权面，与 counter-plugin 特权 mutator 不可类比，接受残余）。RT 条目抑制
+  //（_zwRtPendingSuppress）——现状 CSS 图源取回零 RT 条目
+  //（resource-timing no-entries-for-cross-origin-css-fetched 现行 P 面恒等），
+  // 开启记账即该面翻红；FIXME(spec)：css 子资源 RT 条目随 resource-timing
+  // initiator 簇刀回收。同 URL 单发 memo（文档级——id 记账 URL 每案独占，
+  // 重扫/重复文本防抖）。
+  var _zwCssSubFetchMemo = {};
+  globalThis.__zwCssSubFetchUrl = function (_cuAbs, _cuRefSrc, _cuRefPol) {
+    try {
+      if (typeof globalThis.__zwAutomationHost === 'undefined') return;
+      var _cuKey = String(_cuAbs || '');
+      if (!_cuKey || _zwCssSubFetchMemo[_cuKey]) return;
+      _zwCssSubFetchMemo[_cuKey] = true;
+      var _cuInit = { mode: 'cors' };
+      if (_cuRefSrc) _cuInit.referrer = String(_cuRefSrc);
+      if (_cuRefPol) _cuInit.referrerPolicy = String(_cuRefPol);
+      _zwRtPendingSuppress = true;
+      try { fetch(_cuKey, _cuInit).catch(function () {}); } catch (_cuE) {}
+    } catch (_cuX) {}
+  };
+  // 文本面：剥块注释 → /@import|url(/gi 扫描——@import 命中跳至终结 `;`（sheet
+  // 车道既有取回臂），url( 记号读至首个 `)`（引号形剥引号；引号内含 `)` 形语料
+  // 无覆盖 FIXME(compat)；var()/data:/blob:/about:/#frag 残片跳过）。URL 解析对
+  // _csBase（sheet 语境 = 表 URL，文档语境 = 文档 base）；语境参数（源/政策）
+  // 由调用方给形：外链表 = 表 URL+响应政策（_zwSsVisitCss 臂），文档语境
+  //（dyn style/inline style/background 臂）= null（漏斗缺省 = 文档 URL+文档政策）。
+  globalThis.__zwCssUrlSubFetch = function (_csText, _csBase, _csRefSrc, _csRefPol) {
+    try {
+      if (typeof globalThis.__zwAutomationHost === 'undefined') return;
+      var _csSrc = String(_csText || '').replace(/\/\*[\s\S]*?\*\//g, ' ');
+      if (!_csSrc || !_csBase) return;
+      var _csRe = /@import|url\(/gi;
+      var _csM;
+      while ((_csM = _csRe.exec(_csSrc)) !== null) {
+        if (_csM[0].toLowerCase() === '@import') {
+          var _csSemi = _csSrc.indexOf(';', _csRe.lastIndex);
+          if (_csSemi < 0) break;
+          _csRe.lastIndex = _csSemi + 1;
+          continue;
+        }
+        var _csClose = _csSrc.indexOf(')', _csRe.lastIndex);
+        if (_csClose < 0) break;
+        var _csRaw = _csSrc.slice(_csRe.lastIndex, _csClose)
+          .replace(/^\s+|\s+$/g, '')
+          .replace(/^(['"])([\s\S]*)\1$/, '$2');
+        if (_csRaw && _csRaw.indexOf('(') < 0 && !/^(data:|blob:|about:|#)/i.test(_csRaw)) {
+          try {
+            globalThis.__zwCssSubFetchUrl(new URL(_csRaw, _csBase).href, _csRefSrc, _csRefPol);
+          } catch (_csUe) {}
+        }
+        _csRe.lastIndex = _csClose + 1;
+      }
+    } catch (_csX) {}
+  };
+  // 刀k133：动态创建 style 元素取回臂——s164 静态扫描臂不覆盖 script-created
+  // 形态（扫描快照建表于首次调用，动态元素不入表；块注「动态 style 的 @import
+  // 臂未挂（语料无形态）」——css-integration 判据页全族 promise_test 内
+  // createElement('style') 动态装配，本臂补缺）。触发点 = part01 childList 汇流
+  // 插入臂（含 detached 子树下降臂）；文本指纹幂等（同文本零重取——重复取回
+  // 同 URL 记账覆写同值，网络面纯噪声）。
+  // ① @import 取回（文档语境——inline style 无自身政策容器：源 = 文档 URL、
+  // 政策 = 文档政策漏斗缺省；child-css/internal-import-stylesheet 判据：子表
+  // 取回记账面此前整体缺失）＋ ② url() 子资源扫描（runner 门标）。
+  // 级联落表（_zwStyleImportTexts）不在本臂——动态 style 级联经既有变更面
+  // recompute；FIXME(compat)：CSSImportRule 子表 face 动态形未挂。
+  var _zwDynStyleSeen = {};
+  globalThis.__zwStyleDynVisit = function (_dyNode) {
+    try {
+      if (!_dyNode || _dyNode.nodeType !== 1) return;
+      var _dyTag = String(_dyNode.tagName || '').toUpperCase();
+      if (_dyTag !== 'STYLE') return;
+      var _dyText = '';
+      try { _dyText = String(_dyNode.textContent || ''); } catch (_eDyT) { return; }
+      if (!_dyText) return;
+      if (_zwDynStyleSeen[_dyText]) return; // 文本指纹幂等
+      _zwDynStyleSeen[_dyText] = true;
+      var _dyBase = (typeof globalThis._zwDocBaseURL === 'function')
+        ? globalThis._zwDocBaseURL()
+        : (globalThis.location ? globalThis.location.href : '');
+      var _dyImports = [];
+      try { _dyImports = _zwStylesheetImports(_dyText, _dyBase) || []; } catch (_eDyIm) {}
+      for (var _dyI = 0; _dyI < _dyImports.length; _dyI++) {
+        try {
+          _zwSsVisitCss(_dyImports[_dyI], _dyImports[_dyI], 0, function () {}, null);
+        } catch (_eDySs) {}
+      }
+      try { globalThis.__zwCssUrlSubFetch(_dyText, _dyBase, null, null); } catch (_eDyB) {}
+    } catch (_eDy) {}
+  };
+  // 刀k133：xml-stylesheet PI 取回臂——PI 车道此前整体缺位（视图节点 only，
+  // part02/03 建形无取回面）。spec：xml-stylesheet PI 的 href 伪属性照 link 取回
+  //（HTML 文档 PseudoAtts 解析同 XML PI 语义；child-css/processing-instruction
+  // 判据：PI 表取回记账缺失）。href 经 part05 PseudoAtts 解析器（引用反转义
+  // ——判据页 href 带 &amp; 转义形，期望 & 原文）。文档语境取回（PI 无政策
+  // 容器），取回体经 _zwSsVisitCss 表语境臂覆盖 image/font url() 面。
+  // type 伪属性非 text/css 仍取回（link 语义同——类型判定在 judge 面）。
+  var _zwPiSheetSeen = {};
+  globalThis.__zwPiStylesheetVisit = function (_piNode) {
+    try {
+      if (!_piNode || _piNode.nodeType !== 7) return;
+      if (String(_piNode.target || '').toLowerCase() !== 'xml-stylesheet') return;
+      var _piAtts = (typeof _zwPiParseAttrs === 'function') ? _zwPiParseAttrs(_piNode.data) : null;
+      if (!_piAtts) return;
+      var _piHref = '';
+      for (var _piI = 0; _piI < _piAtts.length; _piI++) {
+        if (_piAtts[_piI][0] === 'href') { _piHref = String(_piAtts[_piI][1] || ''); break; }
+      }
+      if (!_piHref) return;
+      var _piBase = (typeof globalThis._zwDocBaseURL === 'function')
+        ? globalThis._zwDocBaseURL()
+        : (globalThis.location ? globalThis.location.href : '');
+      var _piAbs = new URL(_piHref, _piBase).href;
+      if (_zwPiSheetSeen[_piAbs]) return; // 单发印记（重插同 href 不重取）
+      _zwPiSheetSeen[_piAbs] = true;
+      _zwSsVisitCss(_piAbs, _piAbs, 0, function () {}, null);
+    } catch (_ePi) {}
   };
   // `noOverlay`（s158 第 5 参）：静态扫描臂传 true——扫描 link 的取回文本**不存
   // overlay 不重算下发**（base 槽已由 webview resolve_external_css 装入同语义文本；
@@ -18765,6 +18942,18 @@
         }
       }
     } catch (_e131fa) {}
+    // 刀k133：文档级 xml-stylesheet PI 插入触发——document.insertBefore 的 PI
+    //（nodeType 7）不走元素插入的 _mo_notify 汇流臂（探针 zz-k133b 判谳
+    // pi-visit-calls=0：PI 页判据 document.insertBefore(pi, document.firstChild)
+    // 零触发），补本通用兜底臂（helper 内 target/href 甄别与单发印记自行把关，
+    // 非 xml-stylesheet PI 零成本返回）。
+    // https://dom.spec.whatwg.org/#concept-node-pre-insert
+    try {
+      if (this && this.nodeType === 9 && newNode && newNode.nodeType === 7
+          && typeof globalThis.__zwPiStylesheetVisit === 'function') {
+        globalThis.__zwPiStylesheetVisit(newNode);
+      }
+    } catch (_e133piDoc) {}
     return _insRet131;
   });
   // R219（js-dom M4）：`Node.prototype.contains` / `compareDocumentPosition` /
@@ -56952,6 +57141,18 @@ return e;
     } else if (typeof __zw_set_attr === 'function') {
       __zw_set_attr(sel, 'style', text);
     }
+    // 刀k133：CSSOM 属性写物化臂（setProperty/style.prop= 通道）同 cssText 臂
+    // 扫描（宿主直推不经 setAttribute 漏斗——part04 钩子盲区）。文档语境。
+    // https://w3c.github.io/webappsec-referrer-policy/#referrer-policy-state-css-integration
+    try {
+      if (text && typeof globalThis.__zwCssUrlSubFetch === 'function') {
+        globalThis.__zwCssUrlSubFetch(text,
+          (typeof globalThis._zwDocBaseURL === 'function')
+            ? globalThis._zwDocBaseURL()
+            : (globalThis.location ? globalThis.location.href : ''),
+          null, null);
+      }
+    } catch (_e133SyncT) {}
   }
   // style 写汇点派发：新值 text 由调用方传（_zwStyleAttrText(readRaw())
   // store 写臂 / 串行化文本 cssText 臂）；old 取影子，缺位回落真属性
@@ -57527,6 +57728,20 @@ return e;
       }
       if (handle) __zw_set_attr_handle(handle, 'style', text);
       else __zw_set_attr(sel, 'style', text);
+      // 刀k133：CSSOM cssText 写臂 style 属性 url() 子资源扫描——本臂宿主直推
+      //（__zw_set_attr）不经 setAttribute 漏斗（part04 钩子盲区；探针
+      // zz-k133b 判谳 subfetch-calls=0 而 style-attr 已持久化）。文档语境
+      //（源 = 文档 URL、政策 = 文档政策，runner 门标在 helper 内）。
+      // https://w3c.github.io/webappsec-referrer-policy/#referrer-policy-state-css-integration
+      try {
+        if (text && typeof globalThis.__zwCssUrlSubFetch === 'function') {
+          globalThis.__zwCssUrlSubFetch(text,
+            (typeof globalThis._zwDocBaseURL === 'function')
+              ? globalThis._zwDocBaseURL()
+              : (globalThis.location ? globalThis.location.href : ''),
+            null, null);
+        }
+      } catch (_e133CssT) {}
       _mo_notify(sel, handle, { type: 'attributes', attributeName: 'style', oldValue: _k198MoOld });
       // OM-16：cssText 臂真写内容属性——old 取 pre-attr 捕获（_ce_attrValue
       // absent → null），new 即串行化文本；操作窗内延迟合窗（part10 clear）。

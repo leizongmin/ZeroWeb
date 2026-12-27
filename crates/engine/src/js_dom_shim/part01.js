@@ -17929,6 +17929,19 @@
                       _an109n);
                   }
                 } catch (_e109ss) {}
+              } else if (_an109n.nodeType === 7 && typeof globalThis.__zwPiStylesheetVisit === 'function') {
+                // 刀k133：xml-stylesheet PI 插入触发——PI 取回车道此前整体缺位
+                //（视图节点 only），href/type 伪属性甄别与单发印记在 helper 内。
+                try { globalThis.__zwPiStylesheetVisit(_an109n); } catch (_e109pi) {}
+              } else if (_an109n.nodeType === 1
+                  && (String(_an109n.tagName || '').toUpperCase() === 'STYLE'
+                      || _tag109 === 'STYLE')
+                  && typeof globalThis.__zwStyleDynVisit === 'function') {
+                // 刀k133：动态 style 插入触发（@import 取回 + url() 子资源扫描
+                // ——s164 静态扫描臂不覆盖 script-created 形态）。tag 甄别带节点
+                // 自身 tagName 信任形（s150 plain handle _realTag 回落恒 DIV
+                // 同款修正——createElement 产物 proxy 的 tagName 面为准）。
+                try { globalThis.__zwStyleDynVisit(_an109n); } catch (_e109st) {}
               } else if (_an109n.nodeType === 1) {
                 if (_tag109 === 'SELECTEDCONTENT' && typeof _zwScMaybeUpdateFor === 'function') {
                   // s324（html-semantics M2 切片 324）：sc 插入触发（post-connection
@@ -17986,6 +17999,12 @@
                             _kdW);
                         }
                       } catch (_e111ss) {}
+                      _walk111(_kdW, _ndRoot);
+                    } else if (_kdTagW === 'STYLE'
+                        && typeof globalThis.__zwStyleDynVisit === 'function') {
+                      // 刀k133：detached 子树整体插入的 style 后代面（innerHTML
+                      // 整树形态——顶层 STYLE 臂同款 helper）。
+                      try { globalThis.__zwStyleDynVisit(_kdW); } catch (_e111st) {}
                       _walk111(_kdW, _ndRoot);
                     } else {
                       if (_kdTagW === 'SELECTEDCONTENT' && typeof _zwScMaybeUpdateFor === 'function') {
