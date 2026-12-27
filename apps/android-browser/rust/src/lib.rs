@@ -1039,21 +1039,31 @@ pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativePageTap(
     };
     // Kotlin 输入视为不可信：归一化坐标先过纯函数校验（宿主测试覆盖契约），
     // 并按该槽 attach 时注入的真实视口映射为 CSS 坐标。
-    let Some((x, y)) = android_viewport(active_slot)
+    let Some((x, y, density)) = android_viewport(active_slot)
         .and_then(|viewport_lock| viewport_lock.lock().ok())
         .and_then(|viewport_guard| match viewport_guard.as_ref() {
-            Some((width, height, _)) => tap_viewport_point(norm_x, norm_y, *width, *height),
+            Some((width, height, density)) => tap_viewport_point(norm_x, norm_y, *width, *height)
+                .map(|(x, y)| (x, y, *density)),
             None => None,
         })
     else {
         return JNI_FALSE;
     };
-    // 预览点击 → 视口坐标的 DOM click（renderer 复用桌面 hit-test/focus/表单语义）
+    // 刀㊼（2026-12-27）：滚动由 compositor 承担（renderer 布局始终未滚动），点击
+    // 须补偿滚动偏移才是文档坐标——否则页面滚动后点击永远命中 scroll_y 上方的
+    // 内容（滚动页面点链接无反应的根因之一）。meta.scroll_y 为设备像素，按 attach
+    // 密度折算 CSS px。
+    let scroll_css = android_page_meta(active_slot)
+        .and_then(|meta_lock| meta_lock.lock().ok())
+        .and_then(|meta| meta.as_ref().map(|(_, _, _, scroll_y)| *scroll_y))
+        .unwrap_or(0.0)
+        / density;
+    // 预览点击 → 文档坐标的 DOM click（renderer 复用桌面 hit-test/focus/表单语义）
     send_renderer_to_slot(
         active_slot,
         IpcMessageKind::MouseEvent(MouseEventParams {
             x,
-            y,
+            y: y + scroll_css,
             button: 0,
             event_type: MouseEventType::Click,
         }),
@@ -1262,22 +1272,28 @@ pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativePageScrollY(_en
 
 #[cfg(target_os = "android")]
 fn compositor_scroll(slot: usize, delta_y: f32) -> Result<(), String> {
-    let Some(meta_lock) = android_page_meta(slot) else {
-        return Err("renderer slot is out of range".to_string());
+    // 刀㊼（2026-12-27）：meta 锁只在读改时持有——此前 guard 活到函数尾，跨越两次
+    // 阻塞 compositor 往返（重光栅一次可达数百 ms），UI 线程的 nativePageScrollY
+    // 读同一把锁被卡 → ANR（真机 "ZeroWeb isn't responding" 实证）。
+    let (surface_id, navigation_epoch, frame_id, scroll_y) = {
+        let Some(meta_lock) = android_page_meta(slot) else {
+            return Err("renderer slot is out of range".to_string());
+        };
+        let mut meta = meta_lock
+            .lock()
+            .map_err(|_| "Android page metadata lock poisoned".to_string())?;
+        let (surface_id, navigation_epoch, frame_id, scroll_y) = meta
+            .as_mut()
+            .ok_or_else(|| "Android page frame is not ready".to_string())?;
+        *scroll_y = (*scroll_y + delta_y).max(0.0);
+        (*surface_id, *navigation_epoch, *frame_id, *scroll_y)
     };
-    let mut meta = meta_lock
-        .lock()
-        .map_err(|_| "Android page metadata lock poisoned".to_string())?;
-    let (surface_id, navigation_epoch, frame_id, scroll_y) = meta
-        .as_mut()
-        .ok_or_else(|| "Android page frame is not ready".to_string())?;
-    *scroll_y = (*scroll_y + delta_y).max(0.0);
     compositor_round(
         12,
         IpcMessageKind::CompositorSetScroll {
-            surface_id: *surface_id,
+            surface_id,
             scroll_x: 0.0,
-            scroll_y: *scroll_y,
+            scroll_y,
         },
     )
     .and_then(|message| match message.kind {
@@ -1287,9 +1303,9 @@ fn compositor_scroll(slot: usize, delta_y: f32) -> Result<(), String> {
     let frame = match compositor_round(
         13,
         IpcMessageKind::GetCompositorFrame {
-            surface_id: *surface_id,
-            navigation_epoch: *navigation_epoch,
-            frame_id: *frame_id,
+            surface_id,
+            navigation_epoch,
+            frame_id,
         },
     )? {
         IpcMessage {
@@ -1510,10 +1526,20 @@ fn forward_renderer_frame(
     let Some(meta_lock) = android_page_meta(surface_id as usize) else {
         return Err("renderer frame surface is out of range".to_string());
     };
-    *meta_lock
-        .lock()
-        .map_err(|_| "Android page metadata lock poisoned".to_string())? =
-        Some((surface_id, navigation_epoch, frame_id, 0.0));
+    // 刀㊼（2026-12-27）：滚动镜像按代际保持——同文档帧（动态重渲染/图片到达）
+    // 保留现值（compositor 侧同代不清滚动，镜像归零会让下一次增量把视口拽回
+    // 顶部）；换代帧归零（compositor 侧刀㊼ 同步：新文档从顶部开始）。
+    if let Ok(mut meta) = meta_lock.lock() {
+        let scroll_y = match meta.as_ref() {
+            Some((old_surface, old_epoch, _, scroll))
+                if *old_surface == surface_id && *old_epoch == navigation_epoch =>
+            {
+                *scroll
+            }
+            _ => 0.0,
+        };
+        *meta = Some((surface_id, navigation_epoch, frame_id, scroll_y));
+    }
     // 帧到达即递增槽版本号：Kotlin 轮询感知后拉 nativeLatestPageFrame 上屏
     // （帧陈旧根治——事件驱动替代固定延迟拉帧窗口）。
     bump_page_frame_version(surface_id as usize);

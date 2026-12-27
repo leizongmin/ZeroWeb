@@ -699,18 +699,27 @@ class MainActivity : ComponentActivity() {
         framePollVersion = -1
     }
 
+    /** 滚动专用单线程 executor：nativeScroll 是同步 IPC+合成器重光栅（重页一次可达
+     * 数百 ms），在 UI 线程直调会卡输入乃至 ANR（2026-12-27 真机 ANR 实证）。单线程
+     * 串行化保证增量按序下发；帧解码后回主线程提交 Compose 状态。 */
+    private val scrollExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    @Volatile
+    private var lastPreviewUpdateMs = 0L
+
     private fun scrollPage(deltaY: Float) {
-        if (NativeBridge.nativeScroll(deltaY)) {
-            syncPageScrollY()
-            // 滚动帧同步可取：nativeScroll 的 compositor_scroll 已把移位后的帧写入
-            // android_page_frame（lib.rs），立即抓帧上屏即可（旧路径 postDelayed 1s 才取），
-            // 按 ~vsync 节流合并多次拖动增量，避免每个 pointer 事件都解码 10MB 位图。
-            val now = android.os.SystemClock.uptimeMillis()
-            if (now - lastPreviewUpdateMs >= 12L) {
-                lastPreviewUpdateMs = now
-                val slot = browserState?.activeRendererSlot
-                if (slot != null) {
-                    NativeBridge.nativeLatestPageFrame(slot)?.toPageBitmap()?.let { rendererPreview = it }
+        val slot = browserState?.activeRendererSlot ?: return
+        scrollExecutor.execute {
+            if (NativeBridge.nativeScroll(deltaY)) {
+                val frame = NativeBridge.nativeLatestPageFrame(slot)?.toPageBitmap()
+                runOnUiThread {
+                    // 下拉刷新门控（pageScrollY ≤ 0）依赖此镜像；快速 JNI 读，不阻塞。
+                    syncPageScrollY()
+                    val now = android.os.SystemClock.uptimeMillis()
+                    if (frame != null && now - lastPreviewUpdateMs >= 12L) {
+                        lastPreviewUpdateMs = now
+                        rendererPreview = frame
+                    }
                 }
             }
         }

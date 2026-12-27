@@ -663,6 +663,15 @@ pub fn run_role<C: IpcChannel>(transport: &mut C) {
                 if surface.navigation_epoch != navigation_epoch {
                     surface.image_cache.clear();
                     surface.fonts = zero_paint_convert::fonts::PaintFonts::new(base_fonts.clone());
+                    // 刀㊼（2026-12-27）：新文档滚动复位——surface.scroll_* 是上一文档的
+                    // 拖拽残留，scroll_transform 开启时新帧按该值裁剪，页面直接「从上
+                    // 一页的滚动位置开始显示」（scroll-test 复现：重导航后从 S3 显示、
+                    // 首屏 S1-TOP 被裁）。新文档语义 = 从顶部开始（滚动恢复是独立特性，
+                    // 未实施前不得跨导航继承偏移）。
+                    surface.scroll_x = 0.0;
+                    surface.scroll_y = 0.0;
+                    surface.rasterized_scroll_x = 0.0;
+                    surface.rasterized_scroll_y = 0.0;
                     // R3254-M4：GPU 纹理缓存同样按导航 epoch 清理（进程级共享 renderer——
                     // clear 会误伤其他 surface 的纹理缓存，仅重传开销，无害）。
                     if let Some(renderer) = gpu_renderer.as_mut() {

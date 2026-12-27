@@ -359,6 +359,11 @@ private fun BrowsePane(
                         bitmap = preview.asImageBitmap(),
                         contentDescription = stringResource(R.string.preview_page_frame_content),
                         contentScale = ContentScale.FillWidth,
+                        // 刀㊼（2026-12-27）：帧按整屏视口渲染（393×914 CSS），比内容 Box
+                        //（地址栏+底栏占用后 ~780 CSS）高——默认 Center 对齐会把页首裁掉
+                        // ~70px（scroll-test 首屏 S1-TOP 半截实证）。TopStart 对齐 = 页首
+                        // 永可见，超出部分只在下方（视口正确尺寸注入见后续切片）。
+                        alignment = Alignment.TopStart,
                         modifier = Modifier
                             .fillMaxWidth()
                             .onSizeChanged { previewSize = it }
@@ -443,12 +448,20 @@ private fun BrowsePane(
                                 )
                             }
                             .pointerInput(Unit) {
-                                // 点击坐标按显示区归一化，native 侧映射回页面视口（RFC M3 触摸）
+                                // 点击坐标按显示区归一化，native 侧映射回页面视口（RFC M3 触摸）。
+                                // 刀㊼：帧位图按整屏视口渲染（比 bounds 高，TopStart 顶对齐显示，
+                                // 底部溢出裁剪）——norm 必须对「实际显示矩形」取比（FillWidth
+                                // 缩放后的位图高），按 bounds 高归一会把落点系统性压低
+                                // （914/818 ≈ 12% 屏高），滚动页面/视口下部点击全 miss。
                                 detectTapGestures { offset ->
                                     if (previewSize.width > 0 && previewSize.height > 0) {
+                                        val bmpW = preview.width.coerceAtLeast(1)
+                                        val bmpH = preview.height.coerceAtLeast(1)
+                                        val fillScale = previewSize.width / bmpW.toFloat()
+                                        val displayedHeight = bmpH * fillScale
                                         onPageTap(
-                                            (offset.x / previewSize.width).coerceIn(0f, 1f),
-                                            (offset.y / previewSize.height).coerceIn(0f, 1f),
+                                            offset.x / previewSize.width,
+                                            (offset.y / displayedHeight).coerceIn(0f, 1f),
                                         )
                                     }
                                 }
