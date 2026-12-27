@@ -1320,6 +1320,7 @@ fn compositor_scroll(slot: usize, delta_y: f32) -> Result<(), String> {
             );
         }
     }
+    let t_set = std::time::Instant::now();
     compositor_round(
         12,
         IpcMessageKind::CompositorSetScroll {
@@ -1332,6 +1333,8 @@ fn compositor_scroll(slot: usize, delta_y: f32) -> Result<(), String> {
         IpcMessageKind::Ok => Ok(()),
         _ => Err("Android compositor rejected scroll".to_string()),
     })?;
+    let set_ms = t_set.elapsed().as_millis();
+    let t_get = std::time::Instant::now();
     let frame = match compositor_round(
         13,
         IpcMessageKind::GetCompositorFrame {
@@ -1368,12 +1371,27 @@ fn compositor_scroll(slot: usize, delta_y: f32) -> Result<(), String> {
         }
         _ => return Err("Android compositor returned no scrolled frame".to_string()),
     };
+    let get_ms = t_get.elapsed().as_millis();
     let Some(frame_lock) = android_page_frame(slot) else {
         return Err("renderer slot is out of range".to_string());
     };
     *frame_lock
         .lock()
         .map_err(|_| "Android page frame lock poisoned".to_string())? = Some(frame);
+    // 刀㊼：分段耗时落盘——Set/Get 往返含合成器重光栅，滚动卡顿环节定位用
+    {
+        use std::io::Write as _;
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open("/data/data/com.leizm.zeroweb/files/zw_scroll_diag.log")
+        {
+            let _ = std::write!(
+                file,
+                "timing slot{slot} set_ms={set_ms} get_ms={get_ms}\n"
+            );
+        }
+    }
     Ok(())
 }
 
