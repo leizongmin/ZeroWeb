@@ -972,3 +972,31 @@ target/e3-*.cjs 在档可重放），保留已提交 E2（89b035269）。
 - 块递归的哈希查表主体不可门控消除（键域重叠率 86%）——剩余 drain
   主体的可下探面收窄至 matches_selector 验证路径本身（verify_us 探针
   在档）或桶合并架构重构（协作 CSS 引擎域）。
+
+## 载入构成首次归因：gCS/gBCR 强制级联族 = 最大 repo 侧杠杆池（2026-12-29 终 VIII）
+
+**动机**：style 匹配全程仅 ~250ms/窗（[innertext-stage] total_ms 124×2）
+而 loadMs 4544-5245ms——此前从未回答 loadMs 真实构成。启用既有探针面
+（ZW_MODULE_TIMING / ZW_HOST_CALL_TRACE_MS=1 / ZW_RECT_TIMING）三窗取证。
+
+**构成（方差大 [loadMs 304-5245，elements 46-1242] 但族排序跨窗稳定）**：
+- style（innertext-stage）：~250ms；
+- JS modules（[module-timing]）：inline 105.9ms + index-48c13370.js 560ms
+  ≈ 666ms；
+- **gCS/gBCR 强制级联族（[host-call] ≥1ms）**：getBoundingClientRect_batch
+  444ms×18（24.7ms/次）+ getComputedStyle 343ms×13（26ms/次）+
+  get_computed_style_by_handle 248ms×46（5.4ms/次）——**~0.5-1.7s/load**，
+  单次 ms 级含强制级联往返（gBCR pending 代际变更全页 parse+cascade
+  ~150ms/次已 s437 在档）；
+- compile_module 异常：同输入 0.2ms ↔ 28.8s 单次（host call 含锁等待，
+  k572 inline-module 域嫌疑，协作账本）；
+- 其余（layout/paint/image/IPC/network）：无 resident 探针，未归因。
+
+**杠杆重排序**：drain matches_selector 微观路径（verify_us ~0.4ms/窗）
+**撤出主杠杆列**——style 匹配全程仅占 loadMs ~5%；gCS/gBCR 强制级联族
+（trap accessor k233 深化 + gCS handle 缓存命中率）升为**最大 repo 侧
+杠杆池**（~0.5-1.7s/load，与既有 k233/gCS 消费点工作线直接衔接）。
+
+**测量纪律**：loadMs 单窗方差 304-5245（本机争用 + 页面加载完成度波动），
+单窗归因不可作验证面——杠杆评估须族排序（跨窗稳定）+ 多窗中位；
+端到端收益验证须同灶配对/固定种子。
