@@ -892,3 +892,20 @@ regrowth 队列重组的坐标系统一），多日专项：
 
 本仓可落地部分**已完成收口**（drain_sync_fail 5→2-3、byte_eq 死门打通、
 uptodate 零重放、5_ret 放宽），8_q 残余归多日专项入档可续。
+
+## 8_q 残余定性收束：fallback = regrowth 形态正确语义，根治归链坐标系重锚定（2026-12-28 终 V）
+
+[sync8q] 指纹（applied=0/start=318/slice_len=7161）深挖定谳：
+**regrowth 形态**（script 边界清队 + style_version 回退重长 + 队列重组）下
+chain_covered（旧代链 mutations 边界=318）坐标系失效——[318..602) 重放
+跳过新代前 318 批（**漏应用，比 8_q 更严重的正确性缺陷形态**）→ 切片
+首批应用失败（防御性拦截）→ **fallback full rebuild = regrowth 形态唯一
+安全路径**（当前实现语义正确）。
+
+「修复」实义 = **链坐标系重锚定映射表**（drain 批 ↔ regrowth 重长队列的
+映射——drain 记账结构改造：链记录携带队列版本锚点、regrowth 时映射表
+重建）——多日专项（触及 drain 记账结构与队列生命周期语义）。
+
+域内收口终态确认：drain_sync_fail 残余 2 次/窗 = 3_ret 导航边界 ×1
+（应然）+ 8_q regrowth 兜底 ×1（**正确语义非缺陷**）——sync 域修复
+已至安全边界，无本刀可落地修复。
