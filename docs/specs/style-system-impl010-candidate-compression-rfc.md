@@ -909,3 +909,33 @@ chain_covered（旧代链 mutations 边界=318）坐标系失效——[318..602)
 域内收口终态确认：drain_sync_fail 残余 2 次/窗 = 3_ret 导航边界 ×1
 （应然）+ 8_q regrowth 兜底 ×1（**正确语义非缺陷**）——sync 域修复
 已至安全边界，无本刀可落地修复。
+
+## 刀 9z-E/E2 定谳：At 位扁平化路线反转——元素探针上下文缓存落地（2026-12-28 终 VI，origin/main=89b035269）
+
+**9z-E 普查（[style-dfs-wrcat] 新探针行，构建期分列计数）**：bilibili
+walk_ris 全部 49 位 = 命中块 × 平子树 × 有候选（flat=49；nested/zero/
+sup_false/layer/container 全 0）——**可剔除走查位为零**，「走查位消除」
+路线证伪（D4 同款教训：先取证块形态再实施）。坐标系统核实：内层候选为
+局部 ri（inner slice 坐标），跨层桶提升需 AST 重构（P11 源码序），
+「扁平化=索引架构重构」实锤，归协作 CSS 引擎域。
+
+**结构成本定位反转**：54 位/元素 ~1.1µs/位的主体 = 49 次递归内部的
+**元素不变量重复计算**（id/tag String 分配、nth 位次 O(siblings)、
+first/last O(siblings) Vec 分配、属性键枚举、祖先链哈希）——非 At 位
+查表本身。
+
+**刀 9z-E2 落地**：ElementProbeCtx 线程本地缓存（代际计数器守卫：
+compute_styles 入口 + 索引构建换代；同代同元素复用），主 walk /
+univ_hint_direct 快路 / 伪元素 pass 三探针面透明生效。
+
+**验证（双窗配对，cand_total 逐位 identical = 候选流不变）**：
+- probe_us -57~63%（46091→18619-19951 / 44215→16246-18927 / 80364→31979）；
+- drain_us -24~36%（44245→30750-33844 / 43153→31413 / 64175→41264）；
+- uh census container cand=880 hit=6 hit_pct=0.7 逐位一致（桶内容不变）；
+- zero-style-system 21 失败 identical 基线；zero-engine 127 = 会话最低水位；
+- clippy 清零（含 D2 rebase 遗留 unused import）。
+
+match_ms 数据链第八层：At 位遍历成本 = 探针不变量重算（已由 E2 缓存
+消除）→ 剩余 drain 主体 = 候选 matches_selector 验证 + 声明收集
+（cand_per_elem 6-8 的真实匹配工作），下探入口为 verify_us/push_us
+分段（既有探针在档）。
