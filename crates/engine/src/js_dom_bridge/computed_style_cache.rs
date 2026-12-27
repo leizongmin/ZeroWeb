@@ -2375,8 +2375,8 @@ fn ensure_handle_view_slot_from(
                                 byte_eq,
                                 html.len(),
                                 ser.len(),
-                                &html.chars().take(110).collect::<String>(),
-                                &ser.chars().take(110).collect::<String>(),
+                                html.chars().take(110).collect::<String>(),
+                                ser.chars().take(110).collect::<String>(),
                             );
                             if tv == "1" {
                                 eprintln!("{line}");
@@ -4840,7 +4840,7 @@ fn compute_bridge_layout(
                     slot.len() - 1
                 }
             };
-            let (_, engine) = slot.as_mut_slice().iter_mut().nth(idx).expect("just ensured");
+            let (_, engine) = slot.as_mut_slice().get_mut(idx).expect("just ensured");
             if engine.viewport_width != viewport.0 || engine.viewport_height != viewport.1 {
                 engine.set_viewport(viewport.0, viewport.1);
             }
