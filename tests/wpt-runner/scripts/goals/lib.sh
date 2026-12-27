@@ -28,6 +28,19 @@ if [[ -n "${GITHUB_TOKEN:-}" ]]; then
   GH_API_AUTH=(-H "Authorization: Bearer ${GITHUB_TOKEN}")
 fi
 
+# URL 路径段编码：仅对含 % / 空格 / 非 ASCII 等非常规字符的相对路径过
+# urllib.parse.quote（safe="/"），避免 curl 把文件名中的 `%` 当非法转义
+# 直接 400（如 WPT 的 ruler-h-50%.png 需请求为 ruler-h-50%25.png）。
+url_path_encode() {
+  local path="$1"
+  if [[ "${path}" =~ ^[A-Za-z0-9._~/-]+$ ]]; then
+    printf '%s' "${path}"
+  else
+    python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe="/"), end="")' "${path}"
+  fi
+}
+export -f url_path_encode
+
 fetch_raw() {
   local relative="$1"
   local target="${WPT_DATA}/${relative}"
@@ -36,17 +49,19 @@ fetch_raw() {
   fi
   mkdir -p "$(dirname "${target}")"
   local temporary="${target}.tmp"
+  local url_path
+  url_path="$(url_path_encode "${relative}")"
   # jsdelivr CDN（同 pin rev 锁定）优先——raw.githubusercontent.com 在部分网络下
   # 吞吐极慢/超时（fetch-wasm-subset.sh 先例，jsdelivr 实测秒级）；失败回落 raw
   # （权威源）。
   if ! { curl --fail --location --silent --show-error \
     --retry 2 --retry-all-errors --retry-delay 2 \
     --connect-timeout 10 --max-time 60 \
-    "https://cdn.jsdelivr.net/gh/web-platform-tests/wpt@${WPT_REV}/${relative}" \
+    "https://cdn.jsdelivr.net/gh/web-platform-tests/wpt@${WPT_REV}/${url_path}" \
     -o "${temporary}" || curl --fail --location --silent --show-error \
     --retry 4 --retry-all-errors --retry-delay 2 \
     --connect-timeout 10 --max-time 60 \
-    "${RAW_ROOT}/${relative}" -o "${temporary}"; }; then
+    "${RAW_ROOT}/${url_path}" -o "${temporary}"; }; then
     rm -f "${temporary}"
     echo "fetch failed: ${relative}" >&2
     return 1

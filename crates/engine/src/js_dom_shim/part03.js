@@ -26683,7 +26683,7 @@
     }
     return true;
   }
-  function _zwKfNormalize(keyframes) {
+  function _zwKfNormalize(keyframes, engineAll) {
     var out = [];
     var pendingError = null;
     if (keyframes == null) return out;
@@ -26777,7 +26777,7 @@
             }
             continue;
           }
-          if (!_zwIsAnimatableProp(prop)) continue;
+          if (!engineAll && !_zwIsAnimatableProp(prop)) continue;
           var val = src[prop];
           if (val === null || val === undefined) continue;
           if (typeof val === 'object' || typeof val === 'function' || typeof val === 'symbol') continue;
@@ -26795,7 +26795,7 @@
       for (var p in keyframes) {
         if (!Object.prototype.hasOwnProperty.call(keyframes, p)) continue;
         if (p === 'offset' || p === 'easing' || p === 'composite') continue;
-        if (p !== 'all' && !_zwIsAnimatableProp(p)) continue;
+        if (p !== 'all' && !engineAll && !_zwIsAnimatableProp(p)) continue;
         var v = keyframes[p];
         _zwPropVals[p] = v;
         if (Array.isArray(v)) { if (v.length > spans) spans = v.length; }
@@ -26838,7 +26838,7 @@
       for (var fi = 0; fi < spans; fi++) out.push({ offset: null, easing: 'linear', composite: 'auto' });
       function _applyPropFrame(frame, propName, chosen) {
         if (chosen === null || chosen === undefined) return;
-        if (!_zwKfValueValid(propName, chosen)) return;
+        if (!engineAll && !_zwKfValueValid(propName, chosen)) return;
         frame[propName] = _zwKfSerializeValue(propName, chosen);
       }
       var _objPropList = [];
@@ -26852,7 +26852,7 @@
           }
           continue;
         }
-        if (!_zwIsAnimatableProp(prop2)) continue;
+        if (!engineAll && !_zwIsAnimatableProp(prop2)) continue;
         _objPropList.push({ p: prop2, v: _zwPropVals[prop2] });
       }
       for (var pli = 0; pli < _objPropList.length; pli++) {
@@ -28836,7 +28836,11 @@
     var _zwOptComp = (effectOptions && effectOptions.composite != null) ? String(effectOptions.composite) : '';
     // Normalize via the canonical KeyframeEffect normalizer so engine registration
     // observes the same offsets/easing/composite/value filtering as getKeyframes().
-    var _zwKfNorm0 = _zwKfNormalize(keyframes);
+    // 引擎登记面按旧行为保留全部属性（CSS 可动画属性远多于 KeyframeEffect
+    // 读取面的白名单表；过滤会丢弃 grid-template-* / border-image-* 等，
+    // 使 interpolation-testcommon 的 Web Animations 通道恒读 underlying）。
+    // KeyframeEffect 构造仍走默认白名单语义（getKeyframes/spec 测试面不变）。
+    var _zwKfNorm0 = _zwKfNormalize(keyframes, true);
     var _zwKf = _zwKfNorm0.map(function (f) {
       var o = { offset: (f.computedOffset != null ? f.computedOffset : f.offset) };
       for (var k in f) {

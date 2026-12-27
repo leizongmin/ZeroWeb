@@ -160,15 +160,17 @@ sync_fetch_one() {
   fi
   mkdir -p "$(dirname "${target}")"
   local temporary="${target}.tmp"
+  local url_path
+  url_path="$(url_path_encode "${relative}")"
   if ! curl --fail --location --silent --show-error \
     --retry 2 --retry-all-errors --retry-delay 2 \
     --connect-timeout 10 --max-time 60 \
-    "https://cdn.jsdelivr.net/gh/web-platform-tests/wpt@${WPT_REV}/${relative}" \
+    "https://cdn.jsdelivr.net/gh/web-platform-tests/wpt@${WPT_REV}/${url_path}" \
     -o "${temporary}" \
     && ! curl --fail --location --silent --show-error \
     --retry 4 --retry-all-errors --retry-delay 2 \
     --connect-timeout 10 --max-time 60 \
-    "${RAW_ROOT}/${relative}" -o "${temporary}"; then
+    "${RAW_ROOT}/${url_path}" -o "${temporary}"; then
     rm -f "${temporary}"
     echo "sync fetch failed: ${relative}" >&2
     return 1
@@ -182,15 +184,17 @@ sync_replace_one() {
   local target="${WPT_DATA}/${relative}"
   local replacement="${target}.newsync"
   mkdir -p "$(dirname "${replacement}")"
+  local url_path
+  url_path="$(url_path_encode "${relative}")"
   if ! curl --fail --location --silent --show-error \
     --retry 2 --retry-all-errors --retry-delay 2 \
     --connect-timeout 10 --max-time 60 \
-    "https://cdn.jsdelivr.net/gh/web-platform-tests/wpt@${WPT_REV}/${relative}" \
+    "https://cdn.jsdelivr.net/gh/web-platform-tests/wpt@${WPT_REV}/${url_path}" \
     -o "${replacement}" \
     && ! curl --fail --location --silent --show-error \
     --retry 4 --retry-all-errors --retry-delay 2 \
     --connect-timeout 10 --max-time 60 \
-    "${RAW_ROOT}/${relative}" -o "${replacement}"; then
+    "${RAW_ROOT}/${url_path}" -o "${replacement}"; then
     rm -f "${replacement}"
     echo "sync replace failed（旧文件保留）: ${relative}" >&2
     return 1
@@ -261,7 +265,7 @@ print(f"{absent} {mismatched}")
 PYEOF
 }
 
-export -f sync_fetch_one sync_replace_one
+export -f sync_fetch_one sync_replace_one url_path_encode
 
 echo "== v2 语料 sync（pin ${WPT_REV:0:9}，并行 ${SYNC_PAR}，${#DIRS[@]} 目录）=="
 WORK_DIR="$(mktemp -d)"
