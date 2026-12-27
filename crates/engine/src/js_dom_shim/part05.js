@@ -6357,6 +6357,7 @@
     } catch (_eXoAu0) {}
     var stationXo = (docHint === doc);
     if (tag !== 'iframe' && tag !== 'script' && tag !== 'img'
+        && tag !== 'link' && tag !== 'object'
         && !(stationXo && xoAux)) return;
     var conn = false;
     if (stationXo) {
@@ -6700,6 +6701,20 @@
       if (stationXo && xoAux) _xoRunImg(c);
       return;
     }
+    // 刀mx-fr3el（wptfyi-network DC-2 mixed gen 帧族③）：帧工厂 link/object
+    // 元素装载臂——corpus link-css/link-prefetch/object-tag allowed 面全臂
+    // judge blocked、blocked 面页级 Timeout 的根因（帧工厂无这两类装载管线：
+    // part03 s150/prefetch 臂只挂主 doc，帧 doc link/object append 桥零事件
+    // ＝element 通道永 pend；帧 harness completion 噪声晚到被 bindEvents2
+    // 捕作 result＝allowed 面 blocked 伪 verdict 的次生面）。管线对齐 img 臂
+    // 面源：win.fetch（无车道旗＝默认混合门——blockable http 初始臂按帧政策
+    // 拒＝blocked 面语义、https 放行＝allowed 面 purge）→ load/error 派发。
+    // 样式安装不落帧样式系统（FIXME: 帧 link stylesheet sheet 安装面——既有
+    // 帧 doc 样式取回面缺位，corpus 判据只钉 request 到达＋事件面）。
+    if (tag === 'link' || tag === 'object') {
+      _zwFrameLinkObjectLoad(c, win, base);
+      return;
+    }
     if (tag === 'script') {
       var src4 = '';
       try { src4 = String(c.getAttribute('src') || ''); } catch (_eRt3s4) {}
@@ -6902,6 +6917,45 @@
         try { el.dispatchEvent(_makeEvent('error', {})); } catch (_eRt3ee2) {}
       });
     } catch (_eRt3f) {}
+  }
+
+  // 刀mx-fr3el：帧工厂 link/object 元素装载管线（刀mx-fr3el 臂注见
+  // _zwFrameElLoadBridge 分流）。门：nodeType 1 + rel 分词（stylesheet/prefetch，
+  // spec link type 词集语义）+ href/data 非空 + 单次装载章（append 桥多站
+  // 调用防双载）。取回走 win.fetch 默认混合门（blockable 判据面——无升级臂：
+  // https 放行＝端点 purge、http 初始臂按帧政策拒＝零请求）→ load/error
+  // 派发。href 解析失败对齐 part03 preload/prefetch invalid-href 案不发事件。
+  // https://html.spec.whatwg.org/multipage/semantics.html#the-link-element
+  // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-object-element
+  function _zwFrameLinkObjectLoad(el, win, base) {
+    if (!el || el.nodeType !== 1) return;
+    var tag = String(el.localName || el.tagName || '').toLowerCase();
+    var href = '';
+    if (tag === 'link') {
+      var rel = '';
+      try { rel = String(el.getAttribute('rel') || ''); } catch (_eFrLr) {}
+      var hit = false;
+      try {
+        var parts = rel.toLowerCase().split(/\s+/);
+        hit = parts.indexOf('stylesheet') >= 0 || parts.indexOf('prefetch') >= 0;
+      } catch (_eFrLp) {}
+      if (!hit) return;
+      try { href = String(el.getAttribute('href') || ''); } catch (_eFrLh) {}
+    } else {
+      try { href = String(el.getAttribute('data') || ''); } catch (_eFrLd) {}
+    }
+    if (!href) return;
+    try { if (el._zwFrameLinkLoaded) return; el._zwFrameLinkLoaded = true; } catch (_eFrLf) {}
+    var abs;
+    try { abs = new globalThis.URL(href, base).href; } catch (_eFrLu) { return; }
+    if (!win || typeof win.fetch !== 'function') return;
+    var _frFetchP;
+    try { _frFetchP = win.fetch(abs); } catch (_eFrLf2) { return; }
+    _frFetchP.then(function () {
+      try { el.dispatchEvent(_makeEvent('load', {})); } catch (_eFrLel) {}
+    }, function () {
+      try { el.dispatchEvent(_makeEvent('error', {})); } catch (_eFrLee) {}
+    });
   }
 
   function _zwIframeCreateElement(doc, tag) {
@@ -10007,7 +10061,57 @@
             ? globalThis.Navigator.prototype
             : Object.prototype
         ),
-        { serviceWorker: serviceWorker }
+        {
+          serviceWorker: serviceWorker,
+          // 刀mx-fr3el（wptfyi-network DC-2 mixed gen 帧族③）：帧 navigator
+          // sendBeacon——mixed gen beacon allowed 面 2F（sendBeacon undefined
+          // → invoker throw → 全臂 judge blocked）根因。对齐 part02 主窗面
+          // spec 化实现（Beacon API processing model），帧语境差异两点：
+          // API base URL 取帧 doc 容器 URL（非主 doc _zwCurrentHref）、fetch
+          // 通道走 win.fetch（帧政策机器——blocked 面＝门拒零 purge，与 top
+          // 面同形：verdict 由端点 purge 到达与否判，返值布尔与混合门解耦）。
+          // spec step 7 先 return true fire-and-forget（拒绝静默吞）。数据体
+          // 面：corpus beacon 判据无 data——仅 string 提取（完整 BodyInit
+          // 面照 part02 主窗实现，FIXME: 帧面 BodyInit 全类型提取）。
+          // https://www.w3.org/TR/beacon/#sec-processing-model
+          sendBeacon: function (url, data) {
+            if (url === undefined) {
+              throw new TypeError("Failed to execute 'sendBeacon' on 'Navigator': 1 argument required, but only 0 present.");
+            }
+            var _frBeaconBase = '';
+            try {
+              _frBeaconBase = (typeof globalThis.__zwContainerDocUrl === 'function')
+                ? String(globalThis.__zwContainerDocUrl(doc) || '') : '';
+            } catch (_eFrBb) { _frBeaconBase = ''; }
+            if (!_frBeaconBase) {
+              try { _frBeaconBase = String((doc && doc.documentURI) || ''); } catch (_eFrBb2) {}
+            }
+            if (!_frBeaconBase) _frBeaconBase = 'about:blank';
+            var parsedUrl;
+            try {
+              parsedUrl = new globalThis.URL(String(url), _frBeaconBase);
+            } catch (_eFrBu) {
+              throw new TypeError("Failed to execute 'sendBeacon' on 'Navigator': The URL provided is not valid.");
+            }
+            if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+              throw new TypeError("Failed to execute 'sendBeacon' on 'Navigator': The URL scheme must be http or https.");
+            }
+            var _frBeaconBody = data == null ? null : String(data);
+            var _frBeaconP = null;
+            try {
+              _frBeaconP = win.fetch(parsedUrl.href, {
+                method: 'POST',
+                body: _frBeaconBody,
+                credentials: 'include',
+                mode: 'no-cors',
+              });
+            } catch (_eFrBf) { _frBeaconP = null; }
+            if (_frBeaconP && typeof _frBeaconP.catch === 'function') {
+              _frBeaconP.catch(function () {});
+            }
+            return true;
+          },
+        }
       ),
       // 刀k291（wptfyi-html）：clientInformation [Replaceable] readonly alias——主窗
       // 面同款（part01 k139 getter/setter；iframe win 字面量缺位＝per-global.window
