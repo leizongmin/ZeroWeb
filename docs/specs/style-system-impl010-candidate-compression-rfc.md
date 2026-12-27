@@ -461,3 +461,16 @@ b_univ_always=704/4039 候选——universal/属性无差别规则污染 Bloom �
 挂账更新：drain_record_retention 家族 -2（9z-A 顺带修复）；余 1 项
 handle_drain_failure 单线程预存红（stash 对照实证）+ 3 项 getComputedStyle
 协作域真红（5468664a7）待归账。
+
+## 协作域归账实证：3 项 getComputedStyle 真红确证归属 5468664a7（2026-12-27 深夜）
+
+checkout 5468664a7^（5855fb865）隔离对照：editing_make_proxy_reverse_adopt_
+identity_preserves_parent_equality + test_insertparagraph_c6_script_mid_div/p
+三项 3/3 全绿；回到 main（1d3442b3b）双臂同红（增量/全量、单线程均红）。
+引入机制：5468664a7 shim part01.js gCS 第二参严格解析 + _zwGcsInRenderedTree
+空声明门——editing/insertParagraph 族经 shim 读 gCS 的路径被新门改变行为。
+归账：CSSOM 域（5468664a7 作者账本），修复方向 = editing 族 gCS 消费点对
+新空声明形态的适配（length==0/属性读空串的回退语义）。
+
+另：drain_record_retention 家族 handle_drain_failure 单线程预存红（64 重试
+窗口全败）与 9z-A 无关（stash 对照），待 sync 域账本跟进。
