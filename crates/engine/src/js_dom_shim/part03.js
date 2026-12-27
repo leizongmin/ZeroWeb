@@ -6355,7 +6355,28 @@
                 // settle）；旧「已 settled → _imFail」守卫删除（restart 语义由
                 // setter 前置 delete 承担——mid-flight 二次 fetch 回调后写胜出，
                 // 镜像 spec 最后一个 relevant mutation 胜出）。
-                _resourceStates[_imKey] = { url: _imSrc, outcome: 'loaded', width: bm.width, height: bm.height, error: null, density: _imDensity };
+                // 刀k569：SVG 核覆写——bitmap decode 的 SVG 语义 = host 原始
+                // viewBox/缺省 100×100，CSS-images natural dimensions 组合表
+                //（缺轴默认对象尺寸 300/150 填充 + axes 逐轴密度校正元数据）由
+                // 核补——与静态 sweep SVG 核臂同源 helper 同面（动态 settle 一致
+                // 化；image-width-height.html data: SVG ratio 缺轴 notRendered
+                // [300,100] 钉面）。非 SVG payload/核无根 <svg> → 保持 bitmap 维。
+                // axes 在册使 settle 扫描幂等跳过（同 sweep 写入面）。
+                var _imBmW569 = bm.width, _imBmH569 = bm.height, _imAxes569;
+                try {
+                  if (typeof globalThis.__zwSvgPayload5277 === 'function') {
+                    var _imSvgTxt569 = globalThis.__zwSvgPayload5277(_imSrc);
+                    if (_imSvgTxt569 != null) {
+                      var _imSvgDims569 = globalThis.__zwSvgNaturalDims5277 ? globalThis.__zwSvgNaturalDims5277(_imSvgTxt569) : null;
+                      if (_imSvgDims569) {
+                        _imBmW569 = _imSvgDims569.width;
+                        _imBmH569 = _imSvgDims569.height;
+                        _imAxes569 = _imSvgDims569.axes;
+                      }
+                    }
+                  }
+                } catch (_e569svg) {}
+                _resourceStates[_imKey] = { url: _imSrc, outcome: 'loaded', width: _imBmW569, height: _imBmH569, error: null, density: _imDensity, axes: _imAxes569 };
                 // s248：重定向终跳 URL 记账（resp.url = HTTP-redirect fetch 跟随后
                 // 的最终响应 URL）——canvas origin-clean 源判消费（part05
                 // `_zwCanvasSrcCrossOrigin`），无重定向时与 src 同 origin 零位移。
@@ -6371,7 +6392,7 @@
                 // SecurityError: origin-unclean 勘根 2026-12-10。
                 var _imCorsOk = false;
                 try { _imCorsOk = !!(resp && resp.type === 'cors'); } catch (_eImCo) {}
-                _zwAvailImgs[_imSrc] = { width: bm.width, height: bm.height, finalUrl: _imFinalUrl, xo: globalThis.__zwAvailXoState5277(_imXoAttr), corsOk: _imCorsOk };
+                _zwAvailImgs[_imSrc] = { width: _imBmW569, height: _imBmH569, finalUrl: _imFinalUrl, xo: globalThis.__zwAvailXoState5277(_imXoAttr), corsOk: _imCorsOk, axes: _imAxes569 };
                 // 刀⑤残面（wptfyi-network DC-2 分片二）：绘制源 wire 缓存——canvas
                 // drawImage/createPattern/createImageBitmap 的 img 元素源须读「已 settle
                 // 位图」。host `__zw_get_image_wire` 的 image_cache 快照为回调注册期定格
@@ -6886,6 +6907,29 @@
             globalThis._zwLazyDeferredAny5277 = true;
           }
         } catch (_e5285lz) {}
+        return;
+      }
+      // 刀k569：input[type=image] 插入 = relevant mutation → update the image
+      // data（spec #image-button-state (type=image) 处理模型同 img insertion
+      // steps；image-width-height.html createElement + setAttribute 路径 await
+      // load 钉面——setAttribute 无 setter 通道、sweep settle 只覆盖 window
+      // load 前窗口，动态插入装载唯此臂）。记录半 + fetch 半并调（s221
+      // picture IMG 臂同模式）；fetch 半经运行核 step-11 同 URL 可用守卫
+      //（s289），重插不盲重取——s284 曾记 5 行 REGRESSED 面已由三层守卫收口。
+      // eager 面直 fetch（s271 插入同步 layout 快照缺口仅 lazy 距离门相关，
+      // 测试输入无 loading=lazy）。
+      // https://html.spec.whatwg.org/multipage/images.html#relevant-mutations
+      if (!isPicture && isInsert && _zw5277Tag(node) === 'INPUT') {
+        var _inTy569 = '';
+        try { _inTy569 = String(_zw5277Attr(node.__zwSelector, node.__zwHandle, 'type') || '').trim().toLowerCase(); } catch (_e569ty) {}
+        if (_inTy569 === 'image') {
+          try {
+            if (typeof globalThis.__zwImgSelectionQueue5277 === 'function') {
+              globalThis.__zwImgSelectionQueue5277(node.__zwSelector, node.__zwHandle);
+            }
+          } catch (_e569sq) {}
+          globalThis.__zwImgRevalidate5277(node.__zwSelector, node.__zwHandle);
+        }
         return;
       }
       if (!isPicture) return;
