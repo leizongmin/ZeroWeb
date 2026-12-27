@@ -218,6 +218,14 @@ fn clear_renderer_slot(slot: usize) {
     {
         *viewport_guard = None;
     }
+    // LRU 逐出：通知 compositor 释放该槽 surface（帧缓冲/字体/挂起批全清）。
+    // 否则被逐出 tab 的像素滞留 compositor 内存持续累积——10 标签基线
+    // compositor PSS 153MB 的主要组成（2026-12-27 内存优化）。
+    // 失败容忍（compositor 未起/瞬时断连）：下次逐出再试。
+    let _ = compositor_round(
+        13,
+        IpcMessageKind::ReleaseCompositorSurface { surface_id: slot as u64 },
+    );
 }
 
 #[cfg(target_os = "android")]

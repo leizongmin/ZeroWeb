@@ -162,6 +162,22 @@ type DmaFrameTuple = (
     Option<zero_protocol::GpuSharedImageDescriptor>,
 );
 
+/// Android 角色进程取证日志（__android_log_write，tag ZW-COMP；compositor 进程
+/// tracing 无 logcat writer，显式写入才能取证——2026-12-27 surface 释放验证引入）。
+#[cfg(target_os = "android")]
+fn zw_compositor_log(text: &str) {
+    use std::os::raw::{c_char, c_int};
+    #[link(name = "log")]
+    unsafe extern "C" {
+        fn __android_log_write(prio: c_int, tag: *const c_char, text: *const c_char) -> c_int;
+    }
+    let mut payload = text.as_bytes().to_vec();
+    payload.push(0);
+    let tag = b"ZW-COMP\0";
+    unsafe {
+        __android_log_write(4, tag.as_ptr() as *const c_char, payload.as_ptr() as *const c_char);
+    }
+}
 struct SurfaceState {
     navigation_epoch: u64,
     frame_id: u64,
@@ -1195,6 +1211,8 @@ pub fn run_role<C: IpcChannel>(transport: &mut C) {
                 }
                 if surfaces.remove(&surface_id).is_some() {
                     tracing::info!("compositor: surface {surface_id} 已释放");
+                    #[cfg(target_os = "android")]
+                    zw_compositor_log(&format!("surface {surface_id} released (frame cache freed)"));
                 }
                 let resp = IpcMessage {
                     id: msg.id,
