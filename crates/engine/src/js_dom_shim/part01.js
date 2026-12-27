@@ -11269,12 +11269,15 @@
   // 静默丢）先于 getSetCookie 显影，CJK charset 头（charset.html 6 案 got '' 形）
   // 与含 LF 值在 Headers 层已不可达。spec 层级不变：HTTP-network fetch 于 Headers
   // API 显影前存储 Set-Cookie（须在 filtered-response 应用前消费——opaque 过滤后
-  // 头已不可达）。值边界按 HTTP 行框架语义在首个裸 LF/CR 截断（本地 chromium
-  // oracle 判据——bare-LF 头行按行终止符处理，name-ctl 0x0A 案 Chrome 读回
-  // `test10` 非 RFC 9110 空格替换形；value.html「ignore value after LF」同判；
-  // NUL 值不达此处——wire 解析先发 header-value-nul 网络错误，ctl 0x00 案
-  // allowFetchFailure 免断言面保持）。
+  // 头已不可达）。裸 LF/CR 值按 RFC 9110 §5.5 recipient 语义逐字替换为 SP
+  // （刀119——单值语义：header-line 终止符已在 wire 框架层消耗，抵达存储步的
+  // LF/CR 为非法残留，替换保 name-ctl 0x0A/0x0D 案 `test10` 读回形；
+  // value.html「ignore value after LF」案语料期望截断形，本镜像 wptserve 侧
+  // LF 头值不可达（h11 先行分帧），P2F 记账于控制面条目 119；NUL 值不达此处
+  // ——wire 解析先发 header-value-nul 网络错误，ctl 0x00 案 allowFetchFailure
+  // 免断言面保持）。
   //   https://fetch.spec.whatwg.org/#http-network-fetch
+  //   https://www.rfc-editor.org/rfc/rfc9110.html#section-5.5
   function _zwConsumeResponseSetCookieFromWire(raw, effUrl) {
     if (typeof raw !== 'string' || raw.indexOf('__zwfr:') !== 0 ||
         typeof globalThis._zwCookieSetFromWs !== 'function') return;
@@ -11295,8 +11298,10 @@
     for (var i = 0; i + 1 < pairs.length; i += 2) {
       if (String(pairs[i]).toLowerCase() !== 'set-cookie') continue;
       var ckRaw = _zwWireUnescape(pairs[i + 1]);
-      var nl = ckRaw.search(/[\n\r]/);
-      if (nl >= 0) ckRaw = ckRaw.slice(0, nl);
+      // 刀119：裸 LF/CR → SP 逐字替换（RFC 9110 §5.5 recipient replace 臂）。
+      if (ckRaw.indexOf('\n') >= 0 || ckRaw.indexOf('\r') >= 0) {
+        ckRaw = ckRaw.replace(/[\n\r]/g, ' ');
+      }
       try { globalThis._zwCookieSetFromWs(ckRaw, synthUrl); } catch (_eScSet) {}
     }
   }
