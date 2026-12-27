@@ -912,6 +912,21 @@ pub fn run_role<C: IpcChannel>(transport: &mut C) {
                                 };
                                 if scroll_dirty {
                                     let scale = rasterize::device_scale_factor(&viewport_paint);
+                                    // 刀㊼：滚动上限按图元实际底界修正（文档空间）——
+                                    // document_height 可能塌陷（引擎 flex-wrap 高度族，
+                                    // welcome 页 paint doc=492 vs 实际多屏磁贴实测）：
+                                    // doc ≤ 视口时旧钳制被跳过（无限滚）、偏小时提前钳
+                                    // 死（滚不到底）。图元底界是渲染内容的真实下界。
+                                    let content_bottom_css =
+                                        scroll_transform::paint_content_bottom(&viewport_paint);
+                                    let vh_css = viewport_paint
+                                        .viewport_height
+                                        .max(1) as f32;
+                                    let eff_max_scroll =
+                                        (content_bottom_css - vh_css).max(0.0);
+                                    if surface.scroll_y > eff_max_scroll {
+                                        surface.scroll_y = eff_max_scroll;
+                                    }
                                     viewport_paint = scroll_transform::paint_for_viewport(
                                         &viewport_paint,
                                         surface.scroll_x / scale,

@@ -11,6 +11,59 @@ fn translate_rect(rect: &mut IpcRect, x: f32, y: f32) {
     rect.y += y;
 }
 
+/// 刀㊼：图元实际内容底界（文档空间 CSS px，按传入 paint 的平移状态）。
+/// document_height 与真实内容高度可能不符（引擎 flex-wrap 容器高度塌陷族：
+/// welcome 页 paint doc=492 vs 实际多屏磁贴实测）——滚动上限按图元实际底界
+/// 修正，否则 document_height ≤ 视口时钳制被跳过（无限滚）、偏小时提前钳死
+/// （滚不到底）。
+pub fn paint_content_bottom(paint: &PaintSnapshotParams) -> f32 {
+    let mut bottom = 0.0f32;
+    for fill in &paint.fills {
+        bottom = bottom.max(fill.rect.y + fill.rect.height);
+    }
+    for rect in &paint.rounded_rects {
+        bottom = bottom.max(rect.rect.y + rect.rect.height);
+    }
+    for gradient in &paint.gradients {
+        bottom = bottom.max(gradient.rect.y + gradient.rect.height);
+    }
+    for shadow in &paint.shadows {
+        bottom = bottom.max(shadow.rect.y + shadow.rect.height);
+    }
+    for image in &paint.images {
+        bottom = bottom.max(image.rect.y + image.rect.height);
+    }
+    for stroke in &paint.strokes {
+        bottom = bottom.max(stroke.y1.max(stroke.y2));
+    }
+    for path in &paint.path_fills {
+        for vertex in path.vertices.as_chunks::<2>().0 {
+            bottom = bottom.max(vertex[1]);
+        }
+    }
+    for path in &paint.path_strokes {
+        for vertex in path.vertices.as_chunks::<2>().0 {
+            bottom = bottom.max(vertex[1]);
+        }
+    }
+    for clip in &paint.clips {
+        bottom = bottom.max(clip.rect.y + clip.rect.height);
+    }
+    for transform in &paint.transforms {
+        bottom = bottom.max(transform.rect.y + transform.rect.height);
+    }
+    for filter in &paint.filters {
+        bottom = bottom.max(filter.rect.y + filter.rect.height);
+    }
+    for blend in &paint.blend_modes {
+        bottom = bottom.max(blend.rect.y + blend.rect.height);
+    }
+    for glyph in &paint.glyphs {
+        bottom = bottom.max(glyph.y);
+    }
+    bottom
+}
+
 /// 返回适用于当前视口的绘制快照。
 ///
 /// `scroll_x`/`scroll_y` 是 CSS 像素；文档坐标向反方向平移，使滚动后的文档
