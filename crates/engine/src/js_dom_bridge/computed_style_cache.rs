@@ -4713,7 +4713,12 @@ fn compute_bridge_layout(
         static PERSISTED_ENGINE: RefCell<Option<(u64, zero_layout_engine::LayoutEngine)>> =
             const { RefCell::new(None) };
     }
-    let incremental_on = std::env::var("ZW_INCREMENTAL_LAYOUT").is_ok();
+    // 刀 9y：缺省启用反转（三验收面收口 2026-12：parity 清单 10/10 全绿 +
+    // 全量 lib flip-on 失败集与基线逐项一致 + 真页 A/B ABAB×5 中位数 −5.4%
+    // 逐窗 5/5 全胜）。unset = 开（增量臂为生产默认）；显式 "0" = 关（逃生
+    // 门）。此前 opt-in 门控（98b38e592）在 parity 收口前保守回滚，现按既定
+    // 路线反转。ZW_INCREMENTAL_LAYOUT 亦可作布局日志路径（log 块同读）。
+    let incremental_on = std::env::var("ZW_INCREMENTAL_LAYOUT").as_deref() != Ok("0");
     if incremental_on {
         // 刀 9m②：消费 bridge 专用槽（sync 成功臂直写，同线程）——None = 自上次
         // bridge compute 后无 sync（同代际复用，dirty=0 恒安全：无变化 = 旧布局

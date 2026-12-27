@@ -35,29 +35,50 @@ impl BrowserApp {
         (text_top, ascent)
     }
 
+    /// UI 文本 OpenType axis：系统变量字体（macOS SFNS）按逻辑字号选择光学尺寸
+    /// `opsz`（13px 界面落 SF Pro Text 端，而非默认 Display 28——后者字距偏紧，
+    /// 与 macOS 系统 UI 字体宽度不一致）。无 `opsz` 轴（其他平台/静态字体）返回 None。
+    fn ui_font_variations(&self, font_size: f32) -> Option<std::sync::Arc<[zero_render_foundation::font::OpenTypeVariation]>> {
+        let (min, _default, max) = self.ui_opsz_axis?;
+        let scale = if self.scale_factor > 0.0 { self.scale_factor } else { 1.0 };
+        let logical_size = font_size / scale;
+        let opsz = logical_size.clamp(min, max);
+        Some(std::sync::Arc::from([zero_render_foundation::font::OpenTypeVariation::new(
+            *b"opsz", opsz,
+        )]))
+    }
+
+    /// UI 文本逐字符 advance（与 [`Self::ui_font_variations`] 同源）。
+    fn ui_text_advance(&self, primary_id: u32, ch: char, font_size: f32) -> f32 {
+        let variations = self.ui_font_variations(font_size);
+        self.font_loader
+            .measure_advance_with_variations(primary_id, ch, font_size, variations.as_deref().unwrap_or(&[]))
+    }
+
     /// UI 文本整串 shape（总宽 + 逐字符 `(字符, 字体 ID, x 偏移)`），命中
-    /// [`Self::ui_text_shape_cache`] 零解析。字体回退解析每字符一次
-    /// （rasterize_glyph_with_fallback + measure_advance），菜单/工具栏标签不变而
-    /// 逐帧重跑是渐入帧 scene 成本主项（T28-P37）。
+    /// [`Self::ui_text_shape_cache`] 零解析。字体回退解析与 advance 按逻辑字号
+    /// 应用系统可变字体光学尺寸轴，菜单/工具栏标签不变而逐帧重跑是渐入帧 scene
+    /// 成本主项（T28-P37）。
     fn ui_text_shape(&self, text: &str, font_size: f32) -> UiTextShape {
         const UI_TEXT_SHAPE_CACHE_CAP: usize = 512;
         let Some(primary) = self.font_id else {
             return (0.0, Vec::new());
         };
-        let key = (text.to_string(), font_size.to_bits());
+        let variations = self.ui_font_variations(font_size);
+        let variation_key = variations
+            .as_deref()
+            .and_then(|values| values.first())
+            .map_or(0, |variation| variation.value.to_bits());
+        let key = (text.to_string(), font_size.to_bits(), variation_key);
         if let Some(hit) = self.ui_text_shape_cache.borrow().get(&key) {
             return hit.clone();
         }
         let mut shape = Vec::new();
         let mut x = 0.0f32;
         for ch in text.chars() {
-            let font_id = self
-                .font_loader
-                .rasterize_glyph_with_fallback(primary, ch, font_size)
-                .map(|(id, _)| id)
-                .unwrap_or(primary);
+            let font_id = self.font_loader.resolve_font_id(primary, ch);
             shape.push((ch, font_id, x));
-            x += self.font_loader.measure_advance(primary, ch, font_size);
+            x += self.ui_text_advance(primary, ch, font_size);
         }
         {
             let mut cache = self.ui_text_shape_cache.borrow_mut();
@@ -79,13 +100,17 @@ impl BrowserApp {
         color: Color,
         glyphs: &mut Vec<GlyphDraw>,
     ) {
-        if self.font_id.is_none() {
+        let Some(primary) = self.font_id else {
             return;
-        }
+        };
         let (ascent, _) = self.ui_line_metrics(font_size);
         let baseline_y = start_y + ascent;
+        let variations = self.ui_font_variations(font_size);
         let (_, shape) = self.ui_text_shape(text, font_size);
         for (ch, font_id, dx) in shape {
+            // 仅主字体（可变 SFNS）携带光学尺寸轴；回退 CJK 字体无 opsz 轴，避免
+            // 非 freetype 构建或回退 face 收到无意义 axis vector。
+            let glyph_variations = if font_id == primary { variations.clone() } else { None };
             glyphs.push(GlyphDraw {
                 ch,
                 font_glyph_index: None,
@@ -93,7 +118,7 @@ impl BrowserApp {
                 baseline_y,
                 color,
                 font_id,
-                font_variations: None,
+                font_variations: glyph_variations,
                 font_size,
                 rotation: 0.0,
             });
@@ -112,9 +137,9 @@ impl BrowserApp {
         };
         let mut result = String::new();
         let mut width = 0.0;
-        let ellipsis_advance = self.font_loader.measure_advance(primary, '…', font_size);
+        let ellipsis_advance = self.ui_text_advance(primary, '…', font_size);
         for ch in text.chars() {
-            let advance = self.font_loader.measure_advance(primary, ch, font_size);
+            let advance = self.ui_text_advance(primary, ch, font_size);
             if width + advance + ellipsis_advance > max_width && !result.is_empty() {
                 result.push('…');
                 break;
@@ -198,5 +223,50 @@ mod ui_text_shape_cache_tests {
         let refreshed = app.ui_text_shape("GitHub", 14.0);
         assert!(!refreshed.1.is_empty(), "清空后重算可用");
         assert_eq!(refreshed, app.ui_text_shape("GitHub", 14.0), "重算后命中一致");
+    }
+
+    /// macOS UI 字体：SFNS 可变字体按逻辑字号取 SF Pro Text 光学尺寸（opsz 轴
+    /// 下限 17，13px chrome 不应落默认 Display 28），回退 CJK 字形不带 opsz。
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn ui_text_applies_sf_optical_size_and_keeps_fallback_separate() {
+        let mut app = BrowserApp::new(RenderMode::Cpu);
+        let Some((min, _, max)) = app.ui_opsz_axis else {
+            return;
+        };
+        app.scale_factor = 2.0;
+        let font_size = layout::CHROME_FONT_SIZE * app.scale_factor;
+        let primary = app.font_id.expect("macOS primary font");
+        let expected_opsz = layout::CHROME_FONT_SIZE.clamp(min, max);
+        assert!(expected_opsz < 28.0, "13px UI text must not use Display opsz=28");
+
+        let mut glyphs = Vec::new();
+        app.draw_ui_text("ZeroBrowser 新建", 0.0, 0.0, font_size, Color::BLACK, &mut glyphs);
+        let latin: Vec<_> = glyphs.iter().filter(|g| "ZeroBrowser".contains(g.ch)).collect();
+        assert!(!latin.is_empty());
+        for glyph in &latin {
+            assert_eq!(glyph.font_id, primary, "Latin UI glyphs use SFNS primary");
+            let variations = glyph.font_variations.as_deref().expect("SFNS opsz variation");
+            assert_eq!(variations.len(), 1);
+            assert_eq!(variations[0].tag, *b"opsz");
+            assert!(
+                (variations[0].value - expected_opsz).abs() < 0.01,
+                "opsz={} expected={expected_opsz}",
+                variations[0].value
+            );
+        }
+        let cjk: Vec<_> = glyphs.iter().filter(|g| "新建".contains(g.ch)).collect();
+        assert_eq!(cjk.len(), 2);
+        for glyph in &cjk {
+            assert_ne!(glyph.font_id, primary, "CJK falls back to a separate face");
+            assert!(glyph.font_variations.is_none(), "fallback CJK face gets no opsz axis");
+        }
+        // SF Pro Text 端字距宽于 Display：13px 逻辑宽应接近系统 UI 字体（~77pt），
+        // 而不是 Display 默认的 ~70pt。
+        let logical_width = app.measure_ui_text_width("ZeroBrowser", font_size) / app.scale_factor;
+        assert!(
+            (75.0..82.0).contains(&logical_width),
+            "13px SF text advance width should match system UI font, got {logical_width}"
+        );
     }
 }

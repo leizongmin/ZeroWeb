@@ -124,13 +124,16 @@ pub struct BrowserApp {
     glyph_cache: GlyphCache,
     /// 已加载的系统字体 ID
     font_id: Option<u32>,
-    /// T28-P37：UI 文本整串 shape 缓存 `(文本, size bits)` → `(总宽, 逐字符 (字符,
-    /// 字体 ID, x 偏移))`。菜单/工具栏标签开启期不变，逐帧重跑逐字符
+    /// 主 UI 字体的 `opsz`（光学尺寸）轴范围 `(min, default, max)`；仅可变系统
+    /// 字体（macOS SFNS）具备，UI 文本据此按逻辑字号选择光学尺寸（SF Pro Text）。
+    ui_opsz_axis: Option<(f32, f32, f32)>,
+    /// T28-P37：UI 文本整串 shape 缓存 `(文本, size bits, opsz bits)` → `(总宽,
+    /// 逐字符 (字符, 字体 ID, x 偏移))`。菜单/工具栏标签开启期不变，逐帧重跑逐字符
     /// rasterize_glyph_with_fallback + measure_advance 是渐入帧 build_scene 的主要
     /// 增量（实测 scene ~30ms vs 无菜单帧 ~9ms）。命中输出与未命中逐位一致；字体
     /// registry 变化时清空（[Self::sync_page_fonts]）。RefCell：draw/measure 为
     /// `&self`（调用方遍布渲染路径），主线程单线程渲染无重入。
-    ui_text_shape_cache: RefCell<HashMap<(String, u32), UiTextShape>>,
+    ui_text_shape_cache: RefCell<HashMap<(String, u32, u32), UiTextShape>>,
     /// 是否已初始化 GPU 表面
     pub surface_configured: bool,
     /// GPU 初始化时的窗口引用（R3254-G5：设备丢失后重建 renderer 用）。
@@ -391,6 +394,7 @@ impl BrowserApp {
         // 重复解析（startup 475ms 的主要嫌疑之一）。duplicate 保持 font_id 序号
         // 一致，内容与独立加载等价；进程生命周期内系统字体文件视为稳定。
         let (font_loader, font_id) = Self::cached_system_fonts();
+        let ui_opsz_axis = font_id.and_then(|id| font_loader.font_variation_axis_range(id, *b"opsz"));
 
         if font_id.is_some() {
             tracing::info!("System font loaded");
@@ -425,6 +429,7 @@ impl BrowserApp {
             page_font_imports: HashMap::new(),
             glyph_cache: GlyphCache::new(8192),
             font_id,
+            ui_opsz_axis,
             surface_configured: false,
             gpu_window: None,
             gpu_crash_guard: None,

@@ -465,7 +465,7 @@ impl BrowserApp {
         let mut hidden_px = 0.0;
         let mut skip_bytes = 0usize;
         for ch in text.chars() {
-            let advance = self.font_loader.measure_advance(primary, ch, font_size);
+            let advance = self.ui_text_advance(primary, ch, font_size);
             if hidden_px + advance > scroll {
                 break;
             }

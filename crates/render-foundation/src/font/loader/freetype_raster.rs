@@ -287,6 +287,7 @@ pub(crate) fn measure_advance(
     face_index: u32,
     code_point: char,
     size: f32,
+    variations: &[OpenTypeVariation],
 ) -> Result<f32, FontError> {
     if size <= 0.0 {
         return Err(FontError::NotFound(format!("non-positive size {size}")));
@@ -309,7 +310,7 @@ pub(crate) fn measure_advance(
                 cache.insert(key, CachedFace::new(face, font_bytes, face_index));
             }
             let cached = cache.get_mut(&key).expect("face inserted above");
-            cached.apply_variations(&[])?;
+            cached.apply_variations(variations)?;
             let face = &cached.face;
             face.set_char_size((size * 64.0) as isize, (size * 64.0) as isize, 0, 0)
                 .map_err(|error| FontError::ParseFailed(format!("FreeType set_char_size: {error:?}")))?;
