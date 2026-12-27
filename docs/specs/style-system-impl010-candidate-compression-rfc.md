@@ -531,3 +531,25 @@ g==drain_gen 断 + base 键失配 + byte_eq 时序死门三重链断）换新 do
 低命中 hint 键的白费探测是唯一可证实的浪费面。walk 56µs/元素分摊到
 ~8.5µs/候选（probe+drain 各半）——单候选成本已达协作方多桶架构的优化
 水位，域内无粗放杠杆。
+
+## 归账升级：3 项 editing 真红的机制闭环（消费点栈链铁证，2026-12-28）
+
+临时探针（emptyDeclN 计数 + Error.stack + _zwJusHasDisplayNoneAncestor
+miss 快照）实测定谳 5468664a7 的 editing 误伤机制：
+1. insertParagraph 的 script（rawtext）中点拆分存在**瞬时 splice 中间态**
+   （节点摘树/重挂的过渡帧）；
+2. editing 可见性判定 _zwJusHasDisplayNoneAncestor（part01c.js:197）经
+   _zwJusCs → getComputedStyle 消费 **4 次/次拆分的空声明**（detached 腿
+   25177 parentNode-null 误伤中间态）；
+3. 空声明 display="" 使 UA display:none 元素（script 族）被判可见 →
+   头侧空块判定失效 → 占位 <br> 丢失（C6 语料 exp
+   `<p><script>foo</script><br></p>` got 无 br）。
+
+修复方向三选（下轮首项，编辑域中型工程）：
+a. execCommand 臂接线 __zw_begin_host_action_transaction（函数已定义零
+   调用者——接线后 rendered-tree 门可加事务窗口豁免）；
+b. _zwJusHasDisplayNoneAncestor 空声明臂 UA 标签回退（script/style/head
+   族 display:none 表，判定面最小）；
+c. 拆分臂 script 判定改结构语义（不依赖 gCS 的 rawtext 不可见表）。
+
+探针已还原（零残留），证据链入档本节。
