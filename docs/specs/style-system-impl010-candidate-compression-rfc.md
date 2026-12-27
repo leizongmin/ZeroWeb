@@ -566,3 +566,23 @@ equality（parentElement === host 得 false）在 5468664a7 **本身**已红（�
 绿二分实证）——引入点同批但机制不同（adopt/make_proxy 身份，非 gCS display
 路径；疑 5468664a7 的 gCS Proxy 重构副作用）。机制待查（proxy/adopt 身份
 深潜），归 CSSOM/shim 域账本。
+
+## UH skip 机制定谳：container 键永不收敛系设计使然（2026-12-28 II）
+
+uh_process_and_rotate 机制审读（lib.rs:946-1002）：收敛判据 = 连续 K=3 代
+**零命中**（hit > 0 即 streak 清零复活，978-983）；M=3 代轮转一个 skipped 键
+回观察窗。默认开（ZW_UH_SKIP=0 关）。
+
+`container` 键每代 6 命中（880 候选 0.7%）→ hit > 0 → **永不满足 K=3 零命中
+→ 永不 skip——设计使然非缺陷**：>0 命中键 skip 会真实漏样式（该键代表的
+规则在其命中元素上不应用），零命中判据是正确性保守设计。
+
+候选构成机制：census cand 数 = 祖先链含 .container 的元素数 × 桶内规则数
+（element_candidates:5307 整桶 extend）。0.7% 命中 = 桶内规则右端条件
+（伪类/复合）对绝大多数元素不匹配。剩余下探需桶内选择器清单（第三层
+探针：uh_census name 字段现为祖先标签/class 名，需扩展为规则选择器文本
+聚合——element_candidates 无 rules 引用，需构建期桶元数据），属协作
+impl-010 域精调后领域的下一层。
+
+结论：univ_hinted 域内无本仓可安全落地的粗放杠杆（skip 收敛=漏样式风险，
+桶分层=协作域精调面）。级联/匹配域勘根至此完整交接。
