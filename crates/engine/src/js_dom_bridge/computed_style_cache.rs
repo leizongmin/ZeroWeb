@@ -1824,11 +1824,8 @@ pub(super) fn computed_style_by_handle(
                         doc,
                         nid,
                     );
-                    super::transition_registry::take_last_style(super::transition_registry::World::View, handle);
-                    super::transition_registry::store_last_style(super::transition_registry::World::View, handle, s);
-                } else {
-                    super::transition_registry::store_last_style(super::transition_registry::World::View, handle, s);
                 }
+                super::transition_registry::store_last_style(super::transition_registry::World::View, handle, s);
                 let sibling = Some(zero_style_system::sibling_position(doc, nid));
                 // WAAPI JS 动画注册表咨询（wptfyi-css 动画值进 gCS 刀，2026-11-15）——
                 // 动态元素（handle 身份，createElement 产物）gCS 通道同覆盖；未命中

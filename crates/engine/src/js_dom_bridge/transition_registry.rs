@@ -116,13 +116,43 @@ thread_local! {
     static LAST_STYLE: RefCell<HashMap<(World, String), ComputedStyle>> =
         RefCell::new(HashMap::new());
 
-    /// per-identity 前一观测态（k314 锚滞留修复）：[`take_last_style`]
-    /// 取走时把被取值提升入本槽。EARLY-EQ 回退臂消费——「末次观测值==目标值」
+    /// per-identity 前一观测态（k314 锚滞留修复）：[`store_last_style`]
+    /// 推进观测史时把被替换的前值提升入本槽。EARLY-EQ 回退臂消费——「末次观测值==目标值」
     /// 的类切换 harness 形（properties-value `.to` 先读后写：from-read 存 v0 →
     /// to-read 推锚到 v1）真 before-change style 是再前一观测 v0，锚无条件
     /// 前移后由本槽回退复刻（css-transitions-1 §2 before-change style）。
     static PREV_STYLE: RefCell<HashMap<(World, String), ComputedStyle>> =
         RefCell::new(HashMap::new());
+
+    /// CSSTransition.currentTime 显式 seek 覆盖（key = world/identity/property/start_s
+    /// 序列化形 → 秒）。WPT harness 以 `a.currentTime = duration * at` 采样中间值：
+    /// gCS 查询须按 seek 点求值，不能用墙钟（同步长循环下墙钟早已越过 duration，
+    /// 条目恒判完结落 to 值）。缺键表示未 seek 回落墙钟。
+    static SEEK_OVERRIDE: RefCell<HashMap<(World, String, String, String), f64>> =
+        RefCell::new(HashMap::new());
+}
+
+/// CSSTransition.currentTime 显式 seek 覆盖登记（shim `_mkRec` setter 调用）。
+/// `current_time_ms` 为 None 时清除覆盖（恢复墙钟进度）。
+pub(crate) fn set_seek_override(
+    world: World,
+    identity: &str,
+    property: &str,
+    start_key: &str,
+    current_time_ms: Option<f64>,
+) {
+    let key = (world, identity.to_string(), property.to_string(), start_key.to_string());
+    SEEK_OVERRIDE.with(|cell| {
+        let mut map = cell.borrow_mut();
+        match current_time_ms {
+            Some(ms) if ms.is_finite() => {
+                map.insert(key, ms / 1000.0);
+            }
+            _ => {
+                map.remove(&key);
+            }
+        }
+    });
 }
 
 /// 页面换代清表（`clear_generation_cache` 同点调用——导航/新 WebView 装新快照，
@@ -131,30 +161,35 @@ pub fn clear_all() {
     ENTRIES.with(|cell| cell.borrow_mut().clear());
     LAST_STYLE.with(|cell| cell.borrow_mut().clear());
     PREV_STYLE.with(|cell| cell.borrow_mut().clear());
+    SEEK_OVERRIDE.with(|cell| cell.borrow_mut().clear());
 }
 
-/// 取走该 identity 的最近观测 computed（读点前值——css-transitions §2
-/// before-change style 基线；None = 本轮次首次读，无登记基线）。取走时把
-/// 被取值提升入 `PREV_STYLE`（EARLY-EQ 回退臂的回退源）。
-pub(crate) fn take_last_style(world: World, identity: &str) -> Option<ComputedStyle> {
-    let taken = LAST_STYLE.with(|cell| cell.borrow_mut().remove(&(world, identity.to_string())));
-    if let Some(prev) = &taken {
-        PREV_STYLE.with(|cell| cell.borrow_mut().insert((world, identity.to_string()), prev.clone()));
-    }
-    taken
-}
-
-/// r80 刀 R2：非取走窥视（锚定保留读——读点锚定序列改 peek→登记→成功才
-/// take+store：登记失败（strict 拒/端点同值）不覆盖锚，防止中间态样式写入
-/// read-pair 把 from 锚毒化成中间值（properties-value harness `.to` 先读后
-/// `.how+.to` 再读的 from-read→to-read→post-start 序列定谳）。
+/// r80 刀 R2：窥视该 identity 的最近观测 computed（读点前值——css-transitions
+/// §2 before-change style 基线；None = 本轮次首次读，无登记基线）。只取不删，
+/// 登记判定后由 [`store_last_style`] 统一推进观测史。
 pub(crate) fn peek_last_style(world: World, identity: &str) -> Option<ComputedStyle> {
     LAST_STYLE.with(|cell| cell.borrow().get(&(world, identity.to_string())).cloned())
 }
 
 /// 存回该 identity 本次观测 computed（登记判定后调用——本轮读即成下一轮前值）。
+/// 同一元素的重复查询（如 gCS 预处理先查 animation-timeline 再查目标属性）产生
+/// 相同 ComputedStyle 时不推进 `PREV_STYLE`：否则同态二次观测会把真前值覆写成
+/// 当前态，EARLY-EQ 回退臂（properties-value 类切换 harness）取不到 from 态。
 pub(crate) fn store_last_style(world: World, identity: &str, style: &ComputedStyle) {
-    LAST_STYLE.with(|cell| cell.borrow_mut().insert((world, identity.to_string()), style.clone()));
+    let key = (world, identity.to_string());
+    let mut previous = None;
+    LAST_STYLE.with(|cell| {
+        let mut map = cell.borrow_mut();
+        if map.get(&key).is_some_and(|prev| prev == style) {
+            return;
+        }
+        previous = map.insert(key.clone(), style.clone());
+    });
+    if let Some(prev) = previous {
+        PREV_STYLE.with(|cell| {
+            cell.borrow_mut().insert(key, prev);
+        });
+    }
 }
 
 /// 换代边界登记（gCS 读路径刷新调用）：比较前值/新值 computed，对
@@ -165,7 +200,7 @@ pub(crate) fn store_last_style(world: World, identity: &str, style: &ComputedSty
 /// FIXME(lazy-before-change): 纯样式表驱动且元素从未 gCS 读的形（如
 /// transition-behavior.html S1：frames → classList.add → getAnimations）在
 /// lazy 登记模型下无 before-change style 可 diff——哨兵首问即首读，
-/// `take_last_style` None 只存不登（transition-behavior.html S1 残红，
+/// `peek_last_style` None 只存不登（transition-behavior.html S1 残红，
 /// 探针 t1 共形实证）。转正需 push/seed 模型（真浏览器在 style-update
 /// 时点启动过渡），非本刀范围。
 /// 返回是否新登记了任何条目。注意：返回值**不是**锚定消费判据——锚前移与
@@ -880,7 +915,7 @@ fn register_property_if_changed(
     let mut from = fold_ep(&from);
     let to = fold_ep(&to);
     // k314 锚滞留修复·EARLY-EQ 回退臂：末次观测端点与目标同值时不立即跳过——
-    // 回退一步取前一观测态（`PREV_STYLE`，[`take_last_style`] 提升维护）同属性
+    // 回退一步取前一观测态（`PREV_STYLE`，[`store_last_style`] 提升维护）同属性
     // 端点重试。类切换 harness 形（properties-value `.to` 先读后写）末次观测被
     // to-read 推到目标态，真 before-change style 是再前一观测
     //（css-transitions-1 §2 before-change style＝上一样式变化事件值，
@@ -1072,20 +1107,17 @@ pub fn has_active_entry(identity: &str, prop: &str) -> bool {
     })
 }
 
-/// 活跃过渡条目快照（getAnimations 浮出面，刀 TB）。仅含未完结条目
-///（css-transitions-1 §animations：local time ≥ delay+duration 即 finish——
-/// getAnimations 不再列出；gCS 终态由 echo 承担）。记录形
+/// 活跃过渡条目快照（getAnimations 浮出面，刀 TB）。含全部未清理条目：
+/// 同步 WPT harness 在长 JS 任务里启动全部过渡后再 getAnimations，墙钟到期
+/// 的条目不丢出（否则首段 slice 无动画对象、无 transitionend，事件断言全空）；
+/// shim 以 `__zwTsFinished`/cancelled 键滤除已 seek 完成/取消者。记录形
 /// `prop\x1Ffrom\x1Fto\x1Fduration\x1Fdelay\x1Fstart\x1Fdiscrete`，条目间 `\x1E`
 /// 分隔（gCS 序列化值不含控制字符，分隔无歧义）。空表返空串。
 fn snapshot_active(world: World, identity: &str) -> String {
-    let now = MONOTONIC_START.elapsed().as_secs_f64();
     let entries = ENTRIES.with(|cell| cell.borrow().clone());
     let mut out = String::new();
     for e in entries.iter() {
         if e.world != world || e.identity != identity {
-            continue;
-        }
-        if now - e.start_s >= e.delay_s + e.duration_s {
             continue;
         }
         if !out.is_empty() {
@@ -1217,7 +1249,9 @@ fn pair_core(world: World, identity: &str, prop: &str) -> Option<(String, String
         // 转两侧同值），本域扩守卫零漂移；非 calc-size 对维持既有 ε 形
         //（steps(·,start) t=0 首步与 .5 半边界 oracle ε 形，r2 八腿锚）。
         let raw_elapsed = now - e.start_s;
-        let frame_elapsed = if raw_elapsed >= FIRST_FRAME_QUANTUM_S {
+        let frame_elapsed = if let Some(seek_s) = seek_override_for(world, identity, e) {
+            seek_s
+        } else if raw_elapsed >= FIRST_FRAME_QUANTUM_S {
             raw_elapsed
         } else if matches!(e.timing, TimingFunctionValue::CubicBezier(_, _, _, _))
             || (matches!(prop, "width" | "height") && (is_calc_size_form(&e.from) || is_calc_size_form(&e.to)))
@@ -1261,12 +1295,25 @@ fn pair_core(world: World, identity: &str, prop: &str) -> Option<(String, String
     None
 }
 
+/// 条目的显式 currentTime seek 覆盖（秒）；命中即优先于墙钟。
+fn seek_override_for(world: World, identity: &str, e: &TransitionEntry) -> Option<f64> {
+    let key = (
+        world,
+        identity.to_string(),
+        e.property.clone(),
+        format!("{}", e.start_s),
+    );
+    SEEK_OVERRIDE.with(|cell| cell.borrow().get(&key).copied())
+}
+
 /// 条目在 `now` 的墙钟 eased 进度——首帧量子守卫（bezier 形，r2 八腿账）→
 /// active/duration 钳制 → [`entry_eased`]。k38349 自 [`query_core`] 循环体
 /// 抽取供死简写批量合成共用（同式单源；循环体注记详守卫语义）。
-fn entry_eased_at(e: &TransitionEntry, now: f64) -> f64 {
+fn entry_eased_at(world: World, identity: &str, e: &TransitionEntry, now: f64) -> f64 {
     let raw_elapsed = now - e.start_s;
-    let frame_elapsed = if raw_elapsed >= FIRST_FRAME_QUANTUM_S {
+    let frame_elapsed = if let Some(seek_s) = seek_override_for(world, identity, e) {
+        seek_s
+    } else if raw_elapsed >= FIRST_FRAME_QUANTUM_S {
         raw_elapsed
     } else if matches!(e.timing, TimingFunctionValue::CubicBezier(_, _, _, _)) {
         0.0
@@ -1428,7 +1475,7 @@ fn query_core(
             let mut tmp = base.clone();
             let ser0 = serialize_computed_property_with_sibling(&tmp, prop, sibling);
             for e in &matched {
-                let eased = entry_eased_at(e, now);
+                let eased = entry_eased_at(world, identity, e, now);
                 if eased == 1.0 {
                     continue;
                 }
@@ -1457,7 +1504,7 @@ fn query_core(
         // 电池实证：after-change 同帧 steps 读 3P→F + currentcolor linear
         // at(0.5) 半边界 2P→F（「delay≥0 首帧钳 0 零行为差」前提对非 bezier
         // 不成立，本守卫注记 R2 改判；负 delay bezier seek 帧界语义不变）。
-        let eased = entry_eased_at(e, now);
+        let eased = entry_eased_at(world, identity, e, now);
         // eased==1.0（step 越点 / 进度完结）：过渡值恒等 `to`，级联基值即 `to`
         // ——回落 echo 恒正确，且规避本地插值端点序列化形差（v3 A/B 定谳：
         // grad→deg、cm→mm 归一形不一致 hue-rotate 2 REG + offset-path 端点
@@ -2326,6 +2373,40 @@ mod tests {
     #[test]
     fn test_marker_present() {
         assert!(!TRANSITION_SYNC_READ_MARKER.is_empty());
+    }
+
+    /// 同态重复观测（gCS 预处理 animation-timeline + 目标属性）不得冲掉 PREV 前值：
+    /// properties-value 类切换 harness `.to` 先读后 `.how+.to` 再读时仍能取到 from。
+    #[test]
+    fn test_duplicate_observation_preserves_prev_for_early_eq() {
+        use zero_css_parser::values::ColorValue;
+        clear_all();
+        let html = r#"<html><body><div id="t"></div></body></html>"#;
+        let doc = parse_html(html);
+        let nid = crate::find_by_selector(&doc, "#t").expect("target");
+        let mut from = ComputedStyle::default();
+        from.background_color = ColorValue::Rgba(100, 100, 100, 255);
+        let mut to = from.clone();
+        to.background_color = ColorValue::Rgba(10, 10, 10, 102);
+        let mut to_how = to.clone();
+        to_how.transition_property = vec!["all".to_string()];
+        to_how.transition_duration = vec![2.0];
+        to_how.transition_delay = vec![0.0];
+        to_how.transition_timing_function = vec![TimingFunctionValue::Linear];
+
+        store_last_style(World::Gen, "#t", &from);
+        for _ in 0..2 {
+            let prev = peek_last_style(World::Gen, "#t").expect("prev");
+            let _ = register_from_style_change(World::Gen, "#t", &prev, &to, &doc, nid);
+            store_last_style(World::Gen, "#t", &to);
+        }
+        let prev = peek_last_style(World::Gen, "#t").expect("prev before how");
+        assert!(register_from_style_change(World::Gen, "#t", &prev, &to_how, &doc, nid));
+        store_last_style(World::Gen, "#t", &to_how);
+        let v =
+            query_override_for_sel("#t", "background-color", &to_how, None).expect("transition override after start");
+        assert_eq!(v, "rgb(100, 100, 100)");
+        clear_all();
     }
 
     /// `all` 通配展开（css-transitions §2）：`transition-property: all` 下值变化

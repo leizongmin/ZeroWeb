@@ -11518,7 +11518,7 @@
                     return String(p).replace(/^-ms-/, 'ms-').replace(/-([a-z])/g,
                       function (_m4, c4) { return c4.toUpperCase(); });
                   };
-                  var _mkRec = function (tKey, cxKey, tProp, fromV, toV, durMs, delayMs) {
+                  var _mkRec = function (tKey, cxKey, tProp, fromV, toV, durMs, delayMs, startKey) {
                     var targetWrap = null;
                     try {
                       targetWrap = (sel != null && sel !== '') ? _wrapSelector(String(sel))
@@ -11581,6 +11581,32 @@
                     //（css-transitions-1 interrupt 面 r4 已实证 +1）。
                     var _createdAt = _nowMs();
                     var _ctOvr = null;
+                    // css-transitions-1 §transitionend：CSSTransition seek 到活动终点
+                    // （currentTime >= delay + duration）时向目标派发一次 transitionend。
+                    // harness（interpolation-testcommon / properties-value）靠该事件
+                    // 收尾 Promise.all；此前 setter 只记 _ctOvr 不派发，事件永等超时。
+                    var _zwTsEmitEnd = function () {
+                      if (!targetWrap || typeof targetWrap.dispatchEvent !== 'function') return;
+                      var _seen = globalThis.__zwTsEndFired || (globalThis.__zwTsEndFired = {});
+                      if (_seen[tKey]) return;
+                      _seen[tKey] = true;
+                      var _fin = globalThis.__zwTsFinished || (globalThis.__zwTsFinished = {});
+                      _fin[tKey] = true;
+                      var _elSec = durMs / 1000;
+                      try {
+                        var _ev = (typeof TransitionEvent === 'function')
+                          ? new TransitionEvent('transitionend', {
+                              propertyName: tProp, elapsedTime: _elSec, bubbles: true,
+                            })
+                          : new Event('transitionend', { bubbles: true });
+                        targetWrap.dispatchEvent(_ev);
+                      } catch (_eTe) {}
+                      try {
+                        if (typeof __zw_dispatch_prefixed_alias === 'function') {
+                          __zw_dispatch_prefixed_alias(targetWrap, 'transitionend', tProp, _elSec);
+                        }
+                      } catch (_eTp) {}
+                    };
                     try {
                       Object.defineProperty(anim, 'currentTime', {
                         get: function () {
@@ -11591,6 +11617,20 @@
                         },
                         set: function (v) {
                           _ctOvr = (v === null) ? null : Number(v);
+                          try {
+                            if (typeof __zw_transition_seek === 'function') {
+                              __zw_transition_seek(
+                                String(sel == null ? '' : sel),
+                                String(handle == null ? '' : handle),
+                                String(tProp),
+                                String(startKey == null ? '' : startKey),
+                                _ctOvr === null ? '' : String(_ctOvr)
+                              );
+                            }
+                          } catch (_eTsSeek) {}
+                          if (_ctOvr !== null && isFinite(_ctOvr) && _ctOvr >= delayMs + durMs) {
+                            _zwTsEmitEnd();
+                          }
                         },
                         configurable: true,
                       });
@@ -11687,14 +11727,43 @@
                     };
                     return anim;
                   };
+                  var _tsProps = {};
+                  for (var _tpi = 0; _tpi < _recs.length; _tpi++) {
+                    var _tpf = _recs[_tpi].split('\x1f');
+                    if (_tpf.length >= 7 && _tpf[0]) _tsProps[_tpf[0]] = 1;
+                  }
+                  var _tsShadowed = function (p) {
+                    if (p === 'background' || p === 'background-position') {
+                      for (var bk in _tsProps) {
+                        if (bk.indexOf('background-') === 0) return true;
+                      }
+                      return false;
+                    }
+                    if (p === 'border-color') {
+                      for (var ck in _tsProps) {
+                        if (ck.indexOf('border-') === 0 && /-color$/.test(ck)) return true;
+                      }
+                      return false;
+                    }
+                    if (p === 'columns') {
+                      return !!(_tsProps['column-count'] || _tsProps['column-width'] || _tsProps['column-height']);
+                    }
+                    if (p === 'contain-intrinsic-size') {
+                      return !!(_tsProps['contain-intrinsic-width'] || _tsProps['contain-intrinsic-height']);
+                    }
+                    return false;
+                  };
                   for (var _ti = 0; _ti < _recs.length; _ti++) {
                     var _f = _recs[_ti].split('\x1f');
                     if (_f.length < 7 || !_f[0]) continue;
                     var _tKey = _f[0] + '\x1f' + _f[5];
                     if (_cxed && _cxed.indexOf(_tKey) !== -1) continue;
+                    var _tsFinS = globalThis.__zwTsFinished;
+                    if (_tsFinS && _tsFinS[_tKey]) continue;
+                    if (_tsShadowed(_f[0])) continue;
                     var _dur = parseFloat(_f[3]) || 0;
                     var _delay = parseFloat(_f[4]) || 0;
-                    _out.push(_mkRec(_tKey, _cxKey, _f[0], _f[1], _f[2], _dur * 1000, _delay * 1000));
+                    _out.push(_mkRec(_tKey, _cxKey, _f[0], _f[1], _f[2], _dur * 1000, _delay * 1000, _f[5]));
                   }
                 }
               } catch (_eTs) {}

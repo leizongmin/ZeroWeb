@@ -361,7 +361,7 @@ pub(super) fn innertext_bulk_styles_doc(
                         // innerText 逐元素 gCS 遍历产生同一登记序列，后续过渡的前值观测
                         // 不因批量通道缺席。
                         if let Some(prev) =
-                            super::transition_registry::take_last_style(super::transition_registry::World::Gen, &sel)
+                            super::transition_registry::peek_last_style(super::transition_registry::World::Gen, &sel)
                         {
                             super::transition_registry::register_from_style_change(
                                 super::transition_registry::World::Gen,

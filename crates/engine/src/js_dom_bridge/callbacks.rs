@@ -4048,19 +4048,12 @@ return format!("{x},{y},{w},{h}");
                                 doc,
                                 node,
                             );
-                            super::transition_registry::take_last_style(super::transition_registry::World::Gen, sel);
-                            super::transition_registry::store_last_style(
-                                super::transition_registry::World::Gen,
-                                sel,
-                                style,
-                            );
-                        } else {
-                            super::transition_registry::store_last_style(
-                                super::transition_registry::World::Gen,
-                                sel,
-                                style,
-                            );
                         }
+                        super::transition_registry::store_last_style(
+                            super::transition_registry::World::Gen,
+                            sel,
+                            style,
+                        );
                         (
                             // k133：伪元素读取投影同命中路径口径。
                             if let Some(pseudo) = &pseudo_elt {
@@ -4683,6 +4676,43 @@ return format!("{x},{y},{w},{h}");
     // （表外/selector 漂移）返空串回落 shim fallback 链（inline style → UA 表）。
     let html = Arc::clone(dom_html);
     let m = Arc::clone(mutations);
+    sandbox.register_callback(
+        "__zw_transition_seek",
+        Box::new(move |args| {
+            if args.len() < 5 {
+                return String::new();
+            }
+            let sel = args[0].as_str();
+            let handle = args[1].as_str();
+            let property = args[2].as_str();
+            let start_key = args[3].as_str();
+            let ms_raw = args[4].as_str();
+            let current_time_ms = if ms_raw.is_empty() {
+                None
+            } else {
+                ms_raw.parse::<f64>().ok()
+            };
+            if !sel.is_empty() {
+                super::transition_registry::set_seek_override(
+                    super::transition_registry::World::Gen,
+                    sel,
+                    property,
+                    start_key,
+                    current_time_ms,
+                );
+            } else if !handle.is_empty() {
+                super::transition_registry::set_seek_override(
+                    super::transition_registry::World::View,
+                    handle,
+                    property,
+                    start_key,
+                    current_time_ms,
+                );
+            }
+            String::new()
+        }),
+    );
+
     sandbox.register_callback(
         "__zw_get_computed_style_by_handle",
         Box::new(move |args| {
