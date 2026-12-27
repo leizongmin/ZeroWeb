@@ -1039,7 +1039,7 @@ pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativePageTap(
     };
     // Kotlin 输入视为不可信：归一化坐标先过纯函数校验（宿主测试覆盖契约），
     // 并按该槽 attach 时注入的真实视口映射为 CSS 坐标。
-    let Some((x, y, density)) = android_viewport(active_slot)
+    let Some((x, y, _density)) = android_viewport(active_slot)
         .and_then(|viewport_lock| viewport_lock.lock().ok())
         .and_then(|viewport_guard| match viewport_guard.as_ref() {
             Some((width, height, density)) => tap_viewport_point(norm_x, norm_y, *width, *height)
@@ -1051,13 +1051,12 @@ pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativePageTap(
     };
     // 刀㊼（2026-12-27）：滚动由 compositor 承担（renderer 布局始终未滚动），点击
     // 须补偿滚动偏移才是文档坐标——否则页面滚动后点击永远命中 scroll_y 上方的
-    // 内容（滚动页面点链接无反应的根因之一）。meta.scroll_y 为设备像素，按 attach
-    // 密度折算 CSS px。
+    // 内容（滚动页面点链接无反应的根因之一）。meta.scroll_y 为 CSS px（滚动链路
+    // 已统一单位），直接相加。
     let scroll_css = android_page_meta(active_slot)
         .and_then(|meta_lock| meta_lock.lock().ok())
         .and_then(|meta| meta.as_ref().map(|(_, _, _, scroll_y)| *scroll_y))
-        .unwrap_or(0.0)
-        / density;
+        .unwrap_or(0.0);
     // 预览点击 → 文档坐标的 DOM click（renderer 复用桌面 hit-test/focus/表单语义）
     send_renderer_to_slot(
         active_slot,
@@ -1275,6 +1274,19 @@ fn compositor_scroll(slot: usize, delta_y: f32) -> Result<(), String> {
     // 刀㊼（2026-12-27）：meta 锁只在读改时持有——此前 guard 活到函数尾，跨越两次
     // 阻塞 compositor 往返（重光栅一次可达数百 ms），UI 线程的 nativePageScrollY
     // 读同一把锁被卡 → ANR（真机 "ZeroWeb isn't responding" 实证）。
+    // 单位语义：delta_y 为设备像素（Compose 指针增量），scroll 链路统一 CSS px
+    // （compositor 钳制 max_y=paint.doc−vp 为 CSS；paint_for_viewport 除 scale）
+    // ——按 attach 密度折算。此前发设备像素，CSS 钳制提前触发=「滚不到底还有
+    // 一大截」（morning.work 真机实报）。
+    let density = android_viewport(slot)
+        .and_then(|viewport_lock| viewport_lock.lock().ok())
+        .and_then(|viewport| {
+            viewport
+                .as_ref()
+                .map(|(_, _, density)| *density)
+        })
+        .unwrap_or(1.0)
+        .max(0.1);
     let (surface_id, navigation_epoch, frame_id, scroll_y) = {
         let Some(meta_lock) = android_page_meta(slot) else {
             return Err("renderer slot is out of range".to_string());
@@ -1285,7 +1297,7 @@ fn compositor_scroll(slot: usize, delta_y: f32) -> Result<(), String> {
         let (surface_id, navigation_epoch, frame_id, scroll_y) = meta
             .as_mut()
             .ok_or_else(|| "Android page frame is not ready".to_string())?;
-        *scroll_y = (*scroll_y + delta_y).max(0.0);
+        *scroll_y = (*scroll_y + delta_y / density).max(0.0);
         (*surface_id, *navigation_epoch, *frame_id, *scroll_y)
     };
     compositor_round(
@@ -1311,12 +1323,28 @@ fn compositor_scroll(slot: usize, delta_y: f32) -> Result<(), String> {
         IpcMessage {
             id: 13,
             kind: IpcMessageKind::CompositorFrameData {
-                width, height, rgba, ..
+                width,
+                height,
+                rgba,
+                scroll_y: applied_scroll_y,
+                ..
             },
-        } => match page_frame_dims(width, height, rgba.len()) {
-            Ok((frame_width, frame_height)) => encode_page_frame(frame_width, frame_height, &rgba),
-            Err(error) => return Err(error),
-        },
+        } => {
+            // 刀㊼（2026-12-27）：meta 镜像合成器实际应用的滚动值（钳制/合并后的
+            // 权威值，CSS px）。此前 meta 无限累积——滚到底后继续下滑的超额增量
+            // 堆积在 meta 里，上滑需先「烧掉」积压才见动（morning.work 真机实报：
+            // 下滑卡住后上滑隔几秒才响应）。
+            if let Some(meta_lock) = android_page_meta(slot)
+                && let Ok(mut meta) = meta_lock.lock()
+                && let Some((_, _, _, scroll)) = meta.as_mut()
+            {
+                *scroll = applied_scroll_y;
+            }
+            match page_frame_dims(width, height, rgba.len()) {
+                Ok((frame_width, frame_height)) => encode_page_frame(frame_width, frame_height, &rgba),
+                Err(error) => return Err(error),
+            }
+        }
         _ => return Err("Android compositor returned no scrolled frame".to_string()),
     };
     let Some(frame_lock) = android_page_frame(slot) else {
