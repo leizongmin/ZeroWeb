@@ -649,3 +649,17 @@ html 态（历史 drain 效果由链记录承载，Other 结构变体主导 = Cr
 
 预期收益：drain_sync_fail 5→≤2/窗（3_ret×2 导航边界应然保留），
 全量级联 6→≤4 次（~140ms/窗免除）。
+
+## LRU 容量路线证伪回退（2026-12-28 V）
+
+9z-B4 实验：PERSISTED_ENGINE 容量 2→4 真页实测 [9x-mutfail]
+cached_state-none **仍 3/窗（无改善）**——证伪回退（容量 2 恢复）。
+
+机理定谳：实例流与视图槽换代数**线性增长**（每换代 parse 新 doc → 新
+instance_id）——任何固定容量 LRU 均无法覆盖持续增长的实例流。cached_
+state-none ×3/窗（~264ms 全量 bootstrap）的根治在**视图槽链式率提升**
+（9z 链断三重门上游：chain 门 drain_gen 分量 / base 键失配 / byte_eq
+时序死门——均入档在案），属多日专项。
+
+9z-B 双槽（容量 2）保留：两通道（gCS/rect）实例共存收益真实（2→4 无
+边际但有基础面）。
