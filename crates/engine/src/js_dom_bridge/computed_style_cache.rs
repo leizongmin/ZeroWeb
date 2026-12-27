@@ -2351,6 +2351,31 @@ fn ensure_handle_view_slot_from(
                     crate::rect_bridge::rect_timing::count("reuse_attempt");
                     strip_synthetic_pseudo_nodes(pdoc, pstyles);
                     let byte_eq = pdoc.outer_html(pdoc.root()) == html;
+                    // 刀 9z 勘根探针：byte_eq 两侧摘要——js worker stderr 不达宿主
+                    // harness（真页），ZW_SUBTREE_HASH_TRACE 设为路径时追加文件，
+                    // "1" 时 stderr（单测）。
+                    {
+                        let tv = std::env::var("ZW_SUBTREE_HASH_TRACE").unwrap_or_default();
+                        if !tv.is_empty() {
+                            let ser = pdoc.outer_html(pdoc.root());
+                            let line = format!(
+                                "[9z-byte] eq={} html_len={} ser_len={} html_head={} ser_head={}",
+                                byte_eq,
+                                html.len(),
+                                ser.len(),
+                                &html.chars().take(110).collect::<String>(),
+                                &ser.chars().take(110).collect::<String>(),
+                            );
+                            if tv == "1" {
+                                eprintln!("{line}");
+                            } else if let Ok(mut f) =
+                                std::fs::OpenOptions::new().create(true).append(true).open(&tv)
+                            {
+                                use std::io::Write as _;
+                                let _ = writeln!(f, "{line}");
+                            }
+                        }
+                    }
                     crate::rect_bridge::rect_timing::count(if byte_eq { "reuse_byte_ok" } else { "reuse_byte_fail" });
                     if byte_eq {
                         same_html_state = 2;
