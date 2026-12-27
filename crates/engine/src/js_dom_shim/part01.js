@@ -11497,10 +11497,47 @@
           _rtEncoded = 0;
         }
       }
+      // 刀frt4（wptfyi-network rt body-size 簇）：跨源资源暴露门——encoded/
+      // decodedBodySize 是 CORS 保护而非 TAO 保护（cors-checked 才暴露，no-cors
+      // 跨源恒 0；body-size-cross-origin 标题判据），transferSize 含头线长（跨源
+      // 可探测头结构）是 TAO 保护（同源或 TAO 过检才暴露，否则 0）。同源判按
+      // protocol+hostname（端口不敏感——runner 页锚 wpt.test 与资源锚
+      // wpt.test:8444 双锚形同服务器，端口差是 host 锚方案工件；serverTiming
+      // TAO 门同款先例 _zwStForUrl）。cors-checked 近似＝响应 ACAO 在场（请求
+      // mode 未随 wire 下传——FIXME：no-cors 跨源响应携 ACAO 头的形态会误暴露，
+      // 语料无该形态；待 mode 通道再收窄）。TAO 过检＝'*' 或页 origin 精确形。
+      // https://w3c.github.io/resource-timing/#dom-performanceresourcetiming-transfersize
+      // https://fetch.spec.whatwg.org/#concept-response-cors-check
+      var _rtExposeBody = true;
+      var _rtExposeTransfer = true;
+      try {
+        var _rtU = new URL(finalUrl || '', (globalThis.location && globalThis.location.href) || '');
+        var _rtPage = new URL((globalThis.location && globalThis.location.href) || 'about:blank');
+        var _rtSameOrigin = !!(_rtU.protocol === _rtPage.protocol && _rtU.hostname === _rtPage.hostname);
+        if (!_rtSameOrigin) {
+          var _rtPageOrigin = String(_rtPage.origin || '');
+          var _rtHeaderVal = function (name) {
+            var found = null;
+            for (var hk in headers) {
+              if (!Object.prototype.hasOwnProperty.call(headers, hk)) continue;
+              if (String(hk).toLowerCase() === name) {
+                var hv = headers[hk];
+                found = String(Array.isArray(hv) ? hv[hv.length - 1] : hv).trim();
+                break;
+              }
+            }
+            return found;
+          };
+          var _rtAcao = _rtHeaderVal('access-control-allow-origin');
+          _rtExposeBody = !!(_rtAcao === '*' || (_rtAcao && _rtAcao === _rtPageOrigin));
+          var _rtTao = _rtHeaderVal('timing-allow-origin');
+          _rtExposeTransfer = !!(_rtTao === '*' || (_rtTao && _rtTao === _rtPageOrigin));
+        }
+      } catch (_eRtExp) {}
       response.__zwRtMeta = {
-        encodedBodySize: _rtEncoded,
-        decodedBodySize: _rtEncoded,
-        transferSize: _rtEncoded + (headersWire ? headersWire.length : 0),
+        encodedBodySize: _rtExposeBody ? _rtEncoded : 0,
+        decodedBodySize: _rtExposeBody ? _rtEncoded : 0,
+        transferSize: _rtExposeTransfer ? _rtEncoded + (headersWire ? headersWire.length : 0) : 0,
         nextHopProtocol: 'http/1.1',
       };
       // 刀frt（wptfyi-network resource-timing 压缩簇）：Content-Encoding 在场时
@@ -11524,7 +11561,7 @@
         } else if (bodyArg && typeof bodyArg.length === 'number') {
           _rtDecoded = bodyArg.length;
         }
-        if (_rtDecoded > 0) response.__zwRtMeta.decodedBodySize = _rtDecoded;
+        if (_rtDecoded > 0 && _rtExposeBody) response.__zwRtMeta.decodedBodySize = _rtDecoded;
       }
     } catch (_eRtMeta) {}
     // https://fetch.spec.whatwg.org/#concept-response-url
