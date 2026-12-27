@@ -1308,6 +1308,21 @@ fn compositor_scroll(slot: usize, delta_y: f32) -> Result<(), String> {
         *scroll_y = (*scroll_y + delta_y / density).max(0.0);
         (*surface_id, *navigation_epoch, *frame_id, *scroll_y)
     };
+    // 刀㊼：滚动冻结取证——荣耀 logcat HKS 加密不可读，关键值落盘应用 files 目录
+    //（与 compositor 侧同 UID 同文件；/data/local/tmp 对 app UID 不可写实测空）。
+    {
+        use std::io::Write as _;
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open("/data/data/com.leizm.zeroweb/files/zw_scroll_diag.log")
+        {
+            let _ = std::write!(
+                file,
+                "app slot{slot} delta_dev={delta_y:.1} density={density} sent_css={scroll_y:.1}\n"
+            );
+        }
+    }
     compositor_round(
         12,
         IpcMessageKind::CompositorSetScroll {

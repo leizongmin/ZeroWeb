@@ -55,6 +55,18 @@ mod android_diag {
                 payload.as_ptr() as *const u8,
             );
         }
+        // 刀㊼（2026-12-27）：荣耀真机 logcat HKS 加密不可读——同步落盘应用
+        // files 目录（compositor 与主进程同 UID 可写；adb run-as 可读），
+        // 滚动冻结取证用。/data/local/tmp 对 app UID 不可写（实测空文件）。
+        if let Ok(mut file) = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open("/data/data/com.leizm.zeroweb/files/zw_scroll_diag.log")
+        {
+            use std::io::Write as _;
+            let t0 = std::process::id();
+            let _ = std::write!(file, "cmp p{t0} {text}\n");
+        }
     }
 }
 
