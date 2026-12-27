@@ -39022,7 +39022,11 @@
   // 的 trap 世界对偶；条目枚举走 _zwFormControlsPlain117（k117d walk——含
   // FACE CE 臂与 attr 跨树关联）。
   // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-form-submit
-  function _zwFormSubmitPlain120(formEl) {
+  // submitter（可选）：点击激活臂传入的提交按钮（MElClick 提交分支 want152 门）；
+  // form.submit() 两调用面（part03 FORM own / part05 帧工厂桥）无 submitter 参数。
+  // 当前仅 action 面消费 submitter——formmethod/target/enctype 维持 form 属性
+  //（⑤b 注：无 submitter 面，非本刀需求面）。
+  function _zwFormSubmitPlain120(formEl, submitter) {
     if (!formEl || typeof formEl !== 'object') return;
     // spec constructing entry list flag（part04 trap 臂同款守卫）——formdata
     // handler 内 form.submit() 短路（form-submission-algorithm t1）。
@@ -39147,6 +39151,15 @@
     }
     var action120 = null;
     try { action120 = formEl.getAttribute('action'); } catch (_eA120) {}
+    // k567：submitter formaction 在场即覆盖（含空串＝在场值，resolve 即 base =
+    // 文档地址）——与 part04 s141 臂同款语义（trap 面已修，plain 面缺同面）。
+    // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fs-action
+    try {
+      if (submitter) {
+        var _fa120 = submitter.getAttribute('formaction');
+        if (_fa120 != null) action120 = _fa120;
+      }
+    } catch (_eA120s) {}
     var u120 = null;
     try { u120 = new URL(action120 == null ? '' : String(action120), base120); } catch (_eU120) { return; }
     // ⑤ enctype（大小写不敏感；非法值回 urlencoded）。GET query 恒 urlencoded
@@ -41369,7 +41382,11 @@
             if (_k226fire) {
               var _npsub152 = form152.dispatchEvent(_makeEvent('submit', { bubbles: true, cancelable: true }));
               if (_npsub152 && typeof globalThis.__zwFormSubmitPlainFace === 'function') {
-                try { globalThis.__zwFormSubmitPlainFace(form152); } catch (_e152ps) {}
+                // k567：传入 submitter（本点击按钮——want152 门已保证 submit 型，
+                // reset 走上方分支）。缺此传面＝帧工厂/副本按钮提交 action 恒回落
+                // form.action（form-submit-action「no formaction」案 expected 文档
+                // 地址 got a.html）；main-doc 印章元素经 part04 s141 臂本就正确。
+                try { globalThis.__zwFormSubmitPlainFace(form152, node); } catch (_e152ps) {}
               }
             }
           }

@@ -9559,7 +9559,33 @@
     return null;
   }
 
+  // k567：装载递归深度帽——iframe 装载管线同步复用（finish 内子文档脚本全链执行），
+  // 帧文档提交目标命中页面自身 URL（form-submission-0/form-submit-action 的
+  // missing/no-formaction 案 expected=文档地址）→ 帧副本重跑页脚本再提交再装载。
+  // 真浏览器 choose-a-navigable 命名帧解析按 browsing context group 树序命中外层
+  // 已有帧（递归有界）；shim 近似按本地 document.querySelectorAll('iframe') 命中
+  // 嵌套副本自身帧 → 自递归文档实例化（V8 heap 22MB/s 涨到 4GB Fatal OOM——CI run
+  // 51989569692 html-sem-a 分片与本机全腿复现根因）。帽值 4：合法语料运行期嵌套
+  // iframe 链（iframe→帧内建帧→再嵌）最深 ≤2-3，留 1 级裕量；超限落既有 no-src
+  // 终态形（帧文档不实例化＝嵌套副本链截断，零新概念）。计数走主 realm globalThis
+  //（shim 单 IIFE 共享作用域——_iframeDocCache 同域先例），同步链逐层增减；
+  // 异步泵装载路径不经本同步链不受帽（墙钟由 runner 案 deadline 承担）。
+  // spec-correct 命名帧跨文档解析由 k567 ②（part04 choose-a-navigable 祖先链树序
+  // DFS）落地；本帽为同步链纵深兜底（防其他未勘装载环）。
+  // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#choose-a-navigable
   function _zwLoadIframeEntry(frameKey, rawSrc, flags) {
+    globalThis.__zwIframeLoadDepth = ((globalThis.__zwIframeLoadDepth | 0) + 1);
+    if (globalThis.__zwIframeLoadDepth > 4) {
+      globalThis.__zwIframeLoadDepth = (globalThis.__zwIframeLoadDepth | 0) - 1;
+      return { doc: null, win: null, state: 'no-src', history: [], flags: flags || {} };
+    }
+    try {
+      return _zwLoadIframeEntryImpl(frameKey, rawSrc, flags);
+    } finally {
+      globalThis.__zwIframeLoadDepth = (globalThis.__zwIframeLoadDepth | 0) - 1;
+    }
+  }
+  function _zwLoadIframeEntryImpl(frameKey, rawSrc, flags) {
     // 刀fscheck：previous 先存（cache 覆盖前）——blocked 臂恢复帧既有文档。
     var _fsFrameEl = flags && flags.__zwFrameEl;
     var _fsPrev = _zwLookupIframeEntry(
@@ -10435,6 +10461,23 @@
         try { nextSrc = String(frame.getAttribute('src') || ''); } catch (_ePfSrc120) { nextSrc = ''; }
       }
     }
+    // k567 storm guard（wptfyi-html CI html-sem-a OOM 面）：嵌套帧语境同 URL 再导航
+    // no-op。副本文档（单 realm 管线 merged 体函数作用域）重跑页脚本 → async_test
+    // 注册即跑体 → 提交经 choose-a-navigable 自顶向下解析命中顶层同名帧 → 顶层帧
+    // 被反复重导航到其当前文档 URL，pump 驱动无限 churn（form-submit-action.html
+    // 实测 466 reload、100s 守卫杀树；深度帽对 pump 链结构性失效——每代装载
+    // depth 恒 0）。命中卫面时不进装载管线、不派 beforeunload、不重派 load
+    // （旧监听已 done，二次派发只会 done-twice 重入步体再点击）。顶层文档语境
+    // 不设卫——src-set/submit 同 URL 合法重载保既有语义。
+    // FIXME: 嵌套语境双 URL 交替环（A↔B）不在本卫面，出现时按帧导航计数帽扩展。
+    try {
+      if (previous && previous.url && nextSrc
+          && globalThis.__zwActiveIframeWin
+          && globalThis.__zwActiveIframeWin !== globalThis
+          && String(previous.url) === String(nextSrc)) {
+        return previous;
+      }
+    } catch (_eK567Storm) {}
     // https://html.spec.whatwg.org/multipage/document-sequences.html#navigable
     // Cross-document iframe reload/navigation replaces the nested Document.
     // Release the old Service Worker client first so the replacement document

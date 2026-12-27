@@ -21026,9 +21026,33 @@
             if (_fTarget !== '' && _fTarget !== '_self' && _fTarget !== '_parent' && _fTarget !== '_top' && _fTarget !== '_blank') {
               var _fFrame = null;
               try {
-                var _fFrames = globalThis.document.querySelectorAll('iframe');
-                for (var _fFi = 0; _fFi < _fFrames.length; _fFi++) {
-                  if (_fFrames[_fFi].getAttribute('name') === _fTarget) { _fFrame = _fFrames[_fFi]; break; }
+                // k567：choose-a-navigable 命名帧解析按顶层 traversable 树序 DFS——
+                // 顶层文档帧先于嵌套帧文档的帧。此前单搜本地 document（帧文档语境
+                // 查自身 DOM）：帧副本提交命中副本自身帧 → 自递归文档实例化（深度
+                // ×广度双展开——form-submission-0/form-submit-action 页 V8 heap
+                // Fatal OOM 根因②，与装载递归深度帽①同刀）。祖先链顶到底逐窗搜
+                //（win.__zwParentWin 链，rptag2 章位）；主文档语境链=[self] 单搜
+                // 行为不变零漂移。帧副本自建同名帧自此永不命中（顶层名先胜）＝
+                // 递归广度坍缩为既有帧重导航。
+                // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#choose-a-navigable
+                var _fWins = [];
+                var _fW = globalThis;
+                for (var _fWi = 0; _fWi < 8 && _fW; _fWi++) {
+                  _fWins.push(_fW);
+                  var _fUp = null;
+                  try { _fUp = _fW.__zwParentWin || null; } catch (_eWUp) {}
+                  if (!_fUp || _fUp === _fW) break;
+                  _fW = _fUp;
+                }
+                for (var _fWj = _fWins.length - 1; _fWj >= 0; _fWj--) {
+                  var _fDoc2 = null;
+                  try { _fDoc2 = _fWins[_fWj].document; } catch (_eWDoc) {}
+                  if (!_fDoc2 || typeof _fDoc2.querySelectorAll !== 'function') continue;
+                  var _fFrames = _fDoc2.querySelectorAll('iframe');
+                  for (var _fFi = 0; _fFi < _fFrames.length; _fFi++) {
+                    if (_fFrames[_fFi].getAttribute('name') === _fTarget) { _fFrame = _fFrames[_fFi]; break; }
+                  }
+                  if (_fFrame) break;
                 }
               } catch (_eT2) {}
               if (_fFrame) {
