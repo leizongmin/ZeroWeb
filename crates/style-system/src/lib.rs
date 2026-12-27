@@ -3724,6 +3724,18 @@ impl StyleSystem {
                         None,
                     ));
                 }
+                // MathML Core mspace：空 inline 默认宽 0；width 属性需盒级尺寸可量
+                // （feature-detection has_mspace 用 width=20px 与缺省 mspace 的 BCR
+                // 宽度差 >10 判定支持；inline 元素 width 不生效）。
+                Some("mspace") => {
+                    ua_decl_inputs.push((
+                        "display".to_string(),
+                        "inline-block".to_string(),
+                        false,
+                        (0, 0, 0),
+                        None,
+                    ));
+                }
                 _ => {}
             }
         }
@@ -7658,6 +7670,21 @@ fn collect_presentational_hints(doc: &Document, element: NodeId) -> Vec<(String,
             && d.trim().eq_ignore_ascii_case("block")
         {
             hints.push(("math-style".to_string(), "normal".to_string()));
+        }
+        if tag == "mspace" {
+            for attr in ["width", "height"] {
+                if let Some(v) = elem_attr(elem, attr) {
+                    let v = v.trim();
+                    if !v.is_empty() {
+                        let val = if v.parse::<f64>().is_ok() {
+                            format!("{v}px")
+                        } else {
+                            v.to_string()
+                        };
+                        hints.push((attr.to_string(), val));
+                    }
+                }
+            }
         }
         if let Some(v) = elem_attr(elem, "scriptlevel") {
             let sv = v.trim();
