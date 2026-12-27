@@ -3450,7 +3450,36 @@ return Ctor;
       delete m[prop];
     } catch (_eM3) {}
   }
+  // k564 css-typed-om-1 §StylePropertyMapReadOnly/§StylePropertyMap：接口
+  // 构造器与原型面——旧实现 map 为裸 `{}`，`attributeStyleMap.constructor.name`
+  // 恒 "Object" 且 `instanceof StylePropertyMap` 恒 false（mathml
+  // attributeStyleMap-getter/getter-setter 64 子测整页）。接口不可直接构造
+  // （Illegal constructor）；mutable 原型链继承 ReadOnly 原型。
+  if (typeof globalThis.StylePropertyMapReadOnly !== 'function') {
+    globalThis.StylePropertyMapReadOnly = function StylePropertyMapReadOnly() {
+      throw new TypeError("Illegal constructor");
+    };
+  }
+  if (typeof globalThis.StylePropertyMap !== 'function') {
+    globalThis.StylePropertyMap = function StylePropertyMap() {
+      throw new TypeError("Illegal constructor");
+    };
+    try {
+      Object.setPrototypeOf(globalThis.StylePropertyMap.prototype,
+        globalThis.StylePropertyMapReadOnly.prototype);
+    } catch (_eSpmProto) {}
+  }
+  try {
+    Object.defineProperty(globalThis.StylePropertyMapReadOnly.prototype, Symbol.toStringTag,
+      { value: "StylePropertyMapReadOnly", configurable: true });
+    Object.defineProperty(globalThis.StylePropertyMap.prototype, Symbol.toStringTag,
+      { value: "StylePropertyMap", configurable: true });
+  } catch (_eSpmTag) {}
   function _zwOmMakeStyleMap(readable, getStyleObj, markHost) {
+    var roProto = (globalThis.StylePropertyMapReadOnly && globalThis.StylePropertyMapReadOnly.prototype)
+      || null;
+    var smProto = (globalThis.StylePropertyMap && globalThis.StylePropertyMap.prototype) || roProto;
+    var ReadOnly = Object.create((readable ? roProto : smProto) || Object.prototype);
     // getStyleObj(): 底层 CSSStyleDeclaration 面（el.style / rule.style）。
     function mapGetAll(prop) {
       var p = _zwOmPropName(prop);
@@ -3630,8 +3659,10 @@ return Ctor;
       var vs = mapGetAll(prop);
       return vs.length > 0 ? vs[0] : undefined;
     }
-    var ReadOnly = {};
-    Object.defineProperty(ReadOnly, 'get', { value: function (prop) { return mapGet(prop); }, writable: true, configurable: true });
+    Object.defineProperty(ReadOnly, 'get', {
+      value: function (prop) { return mapGet(prop); }, writable: true, configurable: true,
+    });
+    // 刀 TD1（css-typed-om-1 §5.3 StylePropertyMapReadOnly
     Object.defineProperty(ReadOnly, 'getAll', {
       value: function (prop) {
         return mapGetAll(prop);
