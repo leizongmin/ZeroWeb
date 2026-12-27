@@ -1515,14 +1515,23 @@
               // 同步完成 XHR 的条目在后续任务才入账，本任务内 clear/resize 先生效——
               // entriesAfterAddition=0 面；initiatorType 'xmlhttprequest'，终跳 URL）。
               // M3-S2：net 元数据经 syncProbe.__zwRtMeta 携带。
+              // 刀frt2（rt buffer 簇）：bufferfull 派发窗内（listener 的 sync XHR）
+              // 改交派发收口 post-dispatch 冲刷——同任务落地（spec secondary buffer
+              // 于 bufferfull 任务 copy 步并入），setTimeout 形晚一个任务＝
+              // add-entries-during-callback「bfpromise 后即可见」判据直因。
               var _rtSyncMeta = syncProbe ? syncProbe.__zwRtMeta : null;
-              setTimeout(function () {
-                try {
-                  if (typeof __zwEmitResourceTiming === 'function') {
-                    __zwEmitResourceTiming(syncUrl, 'xmlhttprequest', syncT0, _perfNow(), _rtSyncMeta || null);
-                  }
-                } catch (_eRtSync) {}
-              }, 0);
+              if (typeof _zwRtDispatchDepth !== 'undefined' && _zwRtDispatchDepth > 0
+                  && typeof _zwRtDispatchEmit === 'function') {
+                _zwRtDispatchEmit(syncUrl, 'xmlhttprequest', syncT0, _perfNow(), _rtSyncMeta || null);
+              } else {
+                setTimeout(function () {
+                  try {
+                    if (typeof __zwEmitResourceTiming === 'function') {
+                      __zwEmitResourceTiming(syncUrl, 'xmlhttprequest', syncT0, _perfNow(), _rtSyncMeta || null);
+                    }
+                  } catch (_eRtSync) {}
+                }, 0);
+              }
               return;
             }
             // net-api M2：同步终响应（无重定向）跨源 CORS 门——镜像异步终局
@@ -1540,13 +1549,19 @@
             }
             self._zwFillFromResponse(syncProbe, null, true);
             var _rtSyncMeta2 = syncProbe ? syncProbe.__zwRtMeta : null;
-            setTimeout(function () {
-              try {
-                if (typeof __zwEmitResourceTiming === 'function') {
-                  __zwEmitResourceTiming(syncUrl, 'xmlhttprequest', syncT0, _perfNow(), _rtSyncMeta2 || null);
-                }
-              } catch (_eRtSync2) {}
-            }, 0);
+            // 刀frt2 同上：派发窗内交 post-dispatch 冲刷，否则 setTimeout 任务形。
+            if (typeof _zwRtDispatchDepth !== 'undefined' && _zwRtDispatchDepth > 0
+                && typeof _zwRtDispatchEmit === 'function') {
+              _zwRtDispatchEmit(syncUrl, 'xmlhttprequest', syncT0, _perfNow(), _rtSyncMeta2 || null);
+            } else {
+              setTimeout(function () {
+                try {
+                  if (typeof __zwEmitResourceTiming === 'function') {
+                    __zwEmitResourceTiming(syncUrl, 'xmlhttprequest', syncT0, _perfNow(), _rtSyncMeta2 || null);
+                  }
+                } catch (_eRtSync2) {}
+              }, 0);
+            }
             return;
           }
           // 逐跳 CORS 门控（与异步同规——跨源跳响应须过 cors check）。

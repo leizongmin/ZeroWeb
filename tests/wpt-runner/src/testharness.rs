@@ -14673,7 +14673,16 @@ fn prepare_harness_html(
     let harness_body_base = format!(
         "\n{xhtml_mime_preamble}{timer_stub}{harness_source}\n{reporter}\n{cache_abort_fixture}{multiplier_setup}\n"
     );
-    let harness_body = format!("{harness_body_base}{}", rt_emit_tail("/resources/testharness.js"));
+    let mut harness_body = format!("{harness_body_base}{}", rt_emit_tail("/resources/testharness.js"));
+    // 刀frt2（wptfyi-network rt buffer 簇）：双基建页（testharness.js＋
+    // testharnessreport.js 两外链形）补 report 条目发射——上游两外链各产一条
+    //（clear-resource-timings 页首断言 resource 长度 ==2 判据），runner 全内联后
+    // harness 块只发 testharness.js 恒缺一。发射序 testharness.js 先（[0] index 读面
+    // server-timing resource_timing_idl 零漂移）；report-only 页走 report 分支原形
+    // 不变，双发仅落 source 含 report 引用的页。
+    if source.contains("/resources/testharnessreport.js") {
+        harness_body.push_str(&rt_emit_tail("/resources/testharnessreport.js"));
+    }
     let harness_body_report = format!("{harness_body_base}{}", rt_emit_tail("/resources/testharnessreport.js"));
     let harness = format!("<script{harness_marker}>{harness_body}</script>");
     // R130（js-dom M4）：crash 类用例（*-crash.html）不引 testharness.js——纯脚本页

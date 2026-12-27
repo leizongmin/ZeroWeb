@@ -3470,6 +3470,19 @@
   //   与后续 clear/resize 的先后由任务序决定（add-then-clear 的
   //   entriesAfterAddition=0 / then-increased 的先 resize 后入账面）。
   var _zwResBufFired = false;
+  // 刀frt2（wptfyi-network rt buffer 簇）：bufferfull 派发窗与 pending sync 条目——
+  // listener 内 sync XHR 的条目按 spec 走 secondary 形（派发期间不进主缓冲，
+  // inspect「not added just yet」判据），由外层派发收口 post-dispatch 步按序
+  // 并入（仅收得下者，超额静默丢弃且不再触发事件）——同任务落地不等下一任务
+  //（add-entries-during-callback「bufferFullFirePromise 后即可见」判据；setTimeout
+  // 形晚一个任务＝bfpromise listener 先注册先入队的 FIFO 伪序）。part03 sync 臂
+  // 经 _zwRtDispatchDepth 判窗、_zwRtDispatchEmit 入列。
+  // https://w3c.github.io/resource-timing/#sec-buffer-full-event
+  var _zwRtDispatchDepth = 0;
+  var _zwRtDispatchPending = [];
+  function _zwRtDispatchEmit(name, initiatorType, startMs, endMs, meta) {
+    _zwRtDispatchPending.push([name, initiatorType, startMs, endMs, meta]);
+  }
   function _zwCountResEntries() {
     var n = 0;
     for (var i = 0; i < _perfEntries.length; i++) {
@@ -3509,7 +3522,7 @@
       if (typeof on === 'function') on.call(_zwMainPerfInstance, ev);
     } catch (_eOn) {}
   }
-  function _zwEmitResourceTimingIn(st, name, initiatorType, startMs, endMs, meta) {
+  function _zwEmitResourceTimingIn(st, name, initiatorType, startMs, endMs, meta, quiet) {
     if (!st || typeof name !== 'string' || name.length === 0) return;
     var start = (typeof startMs === 'number' && startMs >= 0) ? startMs : 0;
     var end = (typeof endMs === 'number' && endMs >= start) ? endMs : start;
@@ -3579,14 +3592,32 @@
       return;
     }
     if (st === _mainPerfState) {
-      if (!_zwResBufFired) {
+      var _rtOuterDispatch = _zwRtDispatchDepth === 0;
+      if (!_zwResBufFired && !quiet) {
         _zwResBufFired = true;
-        _zwDispatchOnPerformance('resourcetimingbufferfull');
+        _zwRtDispatchDepth++;
+        try {
+          _zwDispatchOnPerformance('resourcetimingbufferfull');
+        } finally {
+          _zwRtDispatchDepth--;
+        }
       }
       if (countRes() < _zwResBufCap) {
         st.entries.push(entry);
         _notifyEntryIn(st, entry);
         _zwResBufFired = false;
+      }
+      // post-dispatch 冲刷（仅外层收口）：pending sync 条目按序 quiet 形并入——
+      // 收得下即入（收下复位 episode 旗标走第一分支），超额静默丢弃、永不复派
+      //（spec bufferfull 任务 fire 步后的 copy 步不再触发事件；that-drop 判据）。
+      if (_rtOuterDispatch && _zwRtDispatchPending.length) {
+        var _rtFlushGuard = 0;
+        while (_zwRtDispatchPending.length && _rtFlushGuard < 64) {
+          _rtFlushGuard++;
+          var _rtP = _zwRtDispatchPending.shift();
+          _zwEmitResourceTimingIn(_mainPerfState, _rtP[0], _rtP[1], _rtP[2], _rtP[3], _rtP[4], true);
+        }
+        _zwRtDispatchPending.length = 0;
       }
     }
   }
