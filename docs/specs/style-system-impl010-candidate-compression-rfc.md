@@ -730,3 +730,20 @@ checkout 二分定谳：ff59289e8（9z-B 时点）= 20 failed；b9b7555e1（9z-B
 （k570 hsem / cssom filter / WebNN / 编辑盖章 / paint 豆腐块数笔）期间
 引入，归协作域账本（非本会话 style-system 域改动——9z-C2/C3 探针为门控
 诊断，关闭时零行为差）。
+
+## 刀 9z-C4 第四层分段定谳：@media 求值零发生，drain 主体=结构成本（2026-12-28 终）
+
+[style-dfs] 新增 media_eval_us/media_miss 列（media_hits 预计算命中率审计）：
+主级联 668 元素 walk 43.0ms——**media_eval_us=0 / media_miss=0**（P124
+预计算 100% 命中，现场求值零发生）；verify 86µs + push 112µs 复证微秒级。
+
+drain 41.6ms 主体指向 **walk_ris 遍历 + At 位处理 + 递归调用开销的结构
+成本**（数千 At 位 × 每元素：游标推进/nested HashMap 查找/collect_from_
+rules 递归调用）——无单点热点，需微架构级剖析（At 位预合并/扁平化、
+walk_ris 跳表）——归协作 CSS 引擎域深水区（perf/flamegraph 域，Rust 探
+针能力边界外）。
+
+match_ms 下探**五层数据链闭环**（每层 stage 计时定谳）：
+级联 726ms → match_ms 95%+ → probe/drain 各半 → verify/push 微秒级 →
+@media 零 → 结构成本（At 遍历主体）。CSS 引擎域勘根至微架构精度完整
+交接，可续作。

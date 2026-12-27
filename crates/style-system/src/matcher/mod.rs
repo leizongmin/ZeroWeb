@@ -5768,16 +5768,47 @@ fn collect_from_rules(
                                     // 填充，每帧一次）；未预计算（空表/旧调用方）回退现场求值，
                                     // 语义与旧 clone 版逐点相同。
                                     let hit = match idx.media_hits.get(&ri) {
-                                        Some(hit) => *hit,
-                                        None => match idx.nested.get(&ri).and_then(|b| b.media_queries.as_deref()) {
-                                            Some(queries) => queries
-                                                .iter()
-                                                .any(|q| zero_css_parser::media_query::evaluate_media_query(q, ctx)),
-                                            None => zero_css_parser::media_query::parse_media_query(&at_rule.prelude)
-                                                .unwrap_or_default()
-                                                .iter()
-                                                .any(|q| zero_css_parser::media_query::evaluate_media_query(q, ctx)),
-                                        },
+                                        Some(hit) => {
+                                            // 刀 9z-C4：@media 求值分段（预计算命中/miss
+                                            // 现场求值审计——drain 主体下探第四层）。
+                                            if crate::DFS_DIAG_ON.get().copied() == Some(true) {
+                                                crate::DFS_DIAG_MEDIA_HIT
+                                                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                            }
+                                            *hit
+                                        }
+                                        None => {
+                                            let eval_t = if crate::DFS_DIAG_ON.get().copied() == Some(true) {
+                                                Some(std::time::Instant::now())
+                                            } else {
+                                                None
+                                            };
+                                            if crate::DFS_DIAG_ON.get().copied() == Some(true) {
+                                                crate::DFS_DIAG_MEDIA_MISS
+                                                    .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                                            }
+                                            let hit = match idx.nested.get(&ri).and_then(|b| b.media_queries.as_deref())
+                                            {
+                                                Some(queries) => queries.iter().any(|q| {
+                                                    zero_css_parser::media_query::evaluate_media_query(q, ctx)
+                                                }),
+                                                None => {
+                                                    zero_css_parser::media_query::parse_media_query(&at_rule.prelude)
+                                                        .unwrap_or_default()
+                                                        .iter()
+                                                        .any(|q| {
+                                                            zero_css_parser::media_query::evaluate_media_query(q, ctx)
+                                                        })
+                                                }
+                                            };
+                                            if let Some(t) = eval_t {
+                                                crate::DFS_DIAG_MEDIA_EVAL_US.fetch_add(
+                                                    t.elapsed().as_micros() as u64,
+                                                    std::sync::atomic::Ordering::Relaxed,
+                                                );
+                                            }
+                                            hit
+                                        }
                                     };
                                     // P124：pseudo pass 额外要求子树含伪元素尾规则
                                     //（has_pseudo 预计算）——两者皆无则候选与副作用
