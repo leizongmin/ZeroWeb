@@ -48472,6 +48472,18 @@ return e;
       ensureTree();
       var out = [];
       var want = !comp.tag || comp.tag === '*' ? '*' : String(comp.tag).toUpperCase();
+      // 刀k564：HTML 文档的标签选择器大小写不敏感（Selectors：HTML 文档中
+      // type selector ASCII case-insensitive）；MathML/SVG 元素 nodeName 保留
+      // 小写（如 math），旧比较 `nodeName === want(uppercase)` 恒 miss →
+      // iframe/detached 文档 querySelector('math')/getElementsByTagName('math')
+      // 返 null/0（mathml relations html5-tree 族全面失配）。XML 文档保持
+      // 大小写敏感精确匹配。
+      var _k564HtmlDoc = true;
+      try {
+        var _k564Ct = String(doc.contentType || '');
+        _k564HtmlDoc = !_k564Ct || (_k564Ct.indexOf('html') >= 0 && _k564Ct !== 'application/xhtml+xml');
+      } catch (_eK564Hd) {}
+      var _k564TagRaw = comp.tag == null ? '' : String(comp.tag);
       var aborted = false;
       function walk165(n) {
         if (!n || aborted) return;
@@ -48490,7 +48502,8 @@ return e;
           if (!complete165) {
             aborted = true; return;
           }
-          var tagOk = want === '*' || String(c.nodeName || '') === want;
+          var tagOk = want === '*'
+            || (_k564HtmlDoc ? String(c.nodeName || '').toUpperCase() === want : String(c.nodeName || '') === _k564TagRaw);
           if (tagOk) {
             var idOk = !comp.id || String(c.id || '') === comp.id;
             if (idOk) {
@@ -49968,6 +49981,57 @@ return e;
       }
       return null;
     }
+    // 刀k564：iframe open/write 隐式 open 的 body 视图换代——旧实现要么挂空
+    // createElement('body')（doc.body 与写入 `_tree` 读错位），要么只摘旧 body
+    // 不换视图（doc.body === 旧 body，isConnected 误真，stream-html-live-document
+    // oldBody.isConnected 断言失败）。新视图经 Object.create 继承 body 视图全部
+    // getter/方法且闭包共享 `_tree`；`body` 闭包变量改指新视图使追加子 parentNode
+    // 归一；旧视图摘章摘父链，isConnected 翻 false；新视图挂回 docEl 维持连接态。
+    function _zwK564SwapBodyView() {
+      var oldBody = body;
+      var curBody = null;
+      try { curBody = doc.body; } catch (_eK564cb) { curBody = null; }
+      if (curBody && curBody !== oldBody) {
+        // k120/k449 深树或 frameset 文档：doc.body 已被 part05 换成真树节点，
+        // 维持 k463 原行为（旧 body 摘除＋新空 body 占位），不动 legacy 视图。
+        try {
+          var _deS = doc.documentElement;
+          if (_deS && typeof _deS.removeChild === 'function') {
+            var _nbS = doc.createElement('body');
+            _deS.removeChild(curBody);
+            _deS.appendChild(_nbS);
+          }
+        } catch (_eK564deep) {}
+        return curBody;
+      }
+      var nb = Object.create(oldBody);
+      try { delete oldBody.__zwK212DocStruct; } catch (_eK564ds) {
+        try { oldBody.__zwK212DocStruct = false; } catch (_eK564ds2) {}
+      }
+      try { _r223SetParent(oldBody, null); } catch (_eK564op) {}
+      try {
+        Object.defineProperty(nb, '__zwK212DocStruct',
+          { value: true, enumerable: false, configurable: true });
+      } catch (_eK564st) {}
+      try { _r223SetParent(nb, docEl); } catch (_eK564np) {}
+      try {
+        var kids = docEl.childNodes || [];
+        var idx = kids.indexOf(oldBody);
+        if (idx >= 0) kids[idx] = nb;
+        else if (kids.indexOf(nb) < 0) kids.push(nb);
+      } catch (_eK564kd) {}
+      try { if (globalThis.__zwK176Reg) globalThis.__zwK176Reg(nb); } catch (_eK564rg) {}
+      body = nb;
+      // R221 appendChild HTML 曾把 doc.body 定格为旧 body 常量 getter——必须
+      // 改回动态读闭包 `body`，否则 doc.body 恒旧视图（b0===b1 探针实证）。
+      try {
+        Object.defineProperty(doc, 'body', {
+          configurable: true,
+          get: function () { return body; },
+        });
+      } catch (_eK564bd) {}
+      return nb;
+    }
     var doc = {
       nodeType: 9,
       nodeName: '#document',
@@ -50779,13 +50843,11 @@ return e;
           // 消费见 readyState getter `__zwRsK463`）。
           // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-open-steps
           try {
-            var _deK463 = doc.documentElement;
-            var _obK463 = doc.body;
-            if (_deK463 && _obK463 && typeof _deK463.removeChild === 'function') {
-              var _nbK463 = doc.createElement('body');
-              _deK463.removeChild(_obK463);
-              _deK463.appendChild(_nbK463);
-            }
+            // 刀k564：open steps body 替换＝换入委托 `_tree` 的新 body 视图
+            //（旧空壳 createElement('body') 使 doc.body 与写入 `_tree` 分裂，
+            // write/close 后 doc.body.firstElementChild 恒 null；mathml CSP
+            // style-src-elem/attr-meta 608 子测 + domparsing write 家族实证）。
+            _zwK564SwapBodyView();
           } catch (_eK463bs) {}
           try { doc.__zwRsK463 = 'loading'; } catch (_eK463rs) {}
           try { doc._zwWriteOpenK212 = true; doc._zwWriteStreamAll = ''; doc._zwK549Pending = null; } catch (_eK212if) {}
@@ -50847,7 +50909,26 @@ return e;
         // ShadowRoot（opt-in 页 'document.open() of a document created with
         // parseHTMLUnsafe keeps declarative shadow DOM opt-in' 断言面）；其余
         // detached doc 维持非物化（DOMParser/XHR/cloned 语义不变）。
-        var added = _zwMBuildBodyTree(s, '', false, doc.__zwUnsafeMaterialize === true).childNodes;
+        // 刀k564：iframe 文档 write 全文档 markup 的 head/body 分流——head
+        // 内元素（meta/style/link/title 等）旧实现随 body 上下文解析落进
+        // body 树（探针：body.firstElementChild === META），mathml CSP
+        // style-src-*-meta 608 子测与 html/semantics 全文档 write 族读错树。
+        // 显式 `<head>...</head>` 段解析入 headEl；body 树只解析其余段。
+        // 写入流原样保留给 close() 重建（_zwWriteStreamAll 不改写）。
+        var _k564BodySrc = s;
+        try {
+          if (doc.__r115SetWin) {
+            var _k564Hm = /<head\b[^>]*>([\s\S]*?)<\/head\s*>/i.exec(s);
+            if (_k564Hm) {
+              if (_k564Hm[1]) {
+                try { if (headEl) headEl.innerHTML = _k564Hm[1]; } catch (_eK564Hh) {}
+              }
+              _k564BodySrc = s.slice(0, _k564Hm.index)
+                + s.slice(_k564Hm.index + _k564Hm[0].length);
+            }
+          }
+        } catch (_eK564Hb) {}
+        var added = _zwMBuildBodyTree(_k564BodySrc, '', false, doc.__zwUnsafeMaterialize === true).childNodes;
         // 刀k489（wptfyi-dom）：write 物化产物窗域原型 bake（k467-r5 第二消费面——
         // ensureTree 懒解析 bake 盖不到直调 _zwMBuildBodyTree 的写入体；per-window
         // 接口域下写建元素落主窗原型＝upgrading-enqueue 行 22 断言假，zz-k489
@@ -51272,13 +51353,8 @@ return e;
         // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#document-open-steps
         if (doc.__r115SetWin) {
           try {
-            var _deK463o = doc.documentElement;
-            var _obK463o = doc.body;
-            if (_deK463o && _obK463o && typeof _deK463o.removeChild === 'function') {
-              var _nbK463o = doc.createElement('body');
-              _deK463o.removeChild(_obK463o);
-              _deK463o.appendChild(_nbK463o);
-            }
+            // 刀k564：与隐式 open 同形——换入委托 `_tree` 的新 body 视图。
+            _zwK564SwapBodyView();
           } catch (_eK463bso) {}
         }
         try { doc.__zwRsK463 = 'loading'; } catch (_eK463rso) {}
