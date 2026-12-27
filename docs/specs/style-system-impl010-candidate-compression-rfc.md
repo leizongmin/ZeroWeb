@@ -496,3 +496,21 @@ ABAB×10 tarpit 协议（A=默认增量含 9z-A，B=env0 全量臂）全 20 窗�
 下轮杠杆重排：match_ms 下探（路线 C，56µs/元素 → 目标 20µs 级，潜在
 -40ms/全量级联×5-6 次/窗）> structural hint 9r diff 每代成本审计 > 多窗
 统计协议改良。
+
+## 刀 9z-B 布局引擎通道乒乓定谳：mutation-failed = cached_state-none（2026-12-28）
+
+[incr-layout] reason 原因码 + [9x-mutfail] 探针真页定位：mutation-failed 3 次/窗
+（~88ms 全量 bootstrap/次 ≈ 260ms/窗）**全部为 cached_state-none**——bridge
+PERSISTED_ENGINE 按 instance_id 缓存，而视图槽换代（drain 后 chain 门
+g==drain_gen 断 + base 键失配 + byte_eq 时序死门三重链断）换新 doc 实例 →
+实例 id 变 → 引擎缓存必 miss。9z-B 双槽（容量 2 LRU）在 >2 实例轮转下抖动
+等效旧单槽（无害保留）——根治在上游视图槽 doc 实例稳定性。
+
+证据链闭环：9z 勘根（链断三重门）→ 9z-A（sync 通道差分）→ 9z-B（引擎槽
+容错）→ 残余 = epoch 缺口架构底线（9k 注释「不经队列的 DOM 写」——html
+快照超前链尾且 pend_len=0 的形态，sync_none_3_ret 指纹 delta=-5767）。
+该底线的修复 = drain 记账覆盖不经队列写，多日专项。
+
+审计副产品（正向）：增量臂大 dirty 面健康——1965/2572/3238 脏节点 9-16ms
+完成（全量 88ms 的 1/6），dirty=1965 由 ids=5 经子树标脏+祖先传播到达
+（9t-fix 策略在大页面上的实际波及面首次量化）。
