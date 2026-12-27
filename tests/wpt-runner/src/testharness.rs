@@ -12441,6 +12441,43 @@ fn wpt_cache_py_wrapped_handler(
             );
             return Ok(resp);
         }
+        // RFC 9111 §3.1/§6.1 部分内容语义（http-cache partial 语料判据面）：
+        // Range 请求切片服务 + 部分条目缺口补全视图。NoCache 强制再验证臂不受
+        // 影响（`None` 落既有 lookup 分派走条件回源）；OnlyIfCached 切片可服务
+        // （不回源），补全臂拒绝（fetch only-if-cached 504 形语义）。
+        let range_outcome = if mode == zero_net::CacheMode::NoCache {
+            None
+        } else {
+            case_cache
+                .lock()
+                .expect("case http cache lock")
+                .range_view(&url, &req.headers)
+        };
+        match range_outcome {
+            Some(zero_net::RangeOutcome::Slice(sliced)) => {
+                return Ok(wpt_cache_py_cached_fetch_response(sliced));
+            }
+            // https://fetch.spec.whatwg.org/#http-cache-fetch
+            Some(zero_net::RangeOutcome::CompleteFrom { missing_from: _ })
+                if mode == zero_net::CacheMode::OnlyIfCached =>
+            {
+                return Err("only-if-cached partial completion (504)".to_string());
+            }
+            Some(zero_net::RangeOutcome::CompleteFrom { missing_from }) => {
+                // RFC 9110 §15.3.7.3 / fetch spec 部分条目补全：已知范围之外
+                // 缺口回源（网络臂注入 `Range: bytes=<missing>-`，200 响应整体
+                // 替换部分条目并原样回放——语料 completes-it 判据）。
+                return wpt_cache_py_network_arm(
+                    &base,
+                    req,
+                    &case_cache,
+                    &url,
+                    vec![("Range".into(), format!("bytes={missing_from}-"))],
+                    mode,
+                );
+            }
+            None => {}
+        }
         // lookup 的锁 guard 先行释放（let 绑定）——match 临时存活到整个 match
         // 结束，臂内 put/not_modified 再锁同一 Mutex 会自死锁。
         let lookup = case_cache

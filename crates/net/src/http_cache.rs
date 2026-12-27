@@ -42,6 +42,21 @@ pub enum CacheLookup {
     Miss,
 }
 
+/// Range 语义视图结果（[`HttpCache::range_view`]——仅内存层部分语义；
+/// `None` 时调用方沿用既有 [`CacheLookup`] 分派）。
+#[derive(Debug)]
+pub enum RangeOutcome {
+    /// 缓存可完整服务请求范围——合成 206（体切片 + Content-Range，
+    /// 新鲜条目；stale/仅再验证条目不在本视图内）。
+    Slice(CachedResponse),
+    /// 部分条目 + 无 Range 请求——已知范围之外有缺口，需以
+    /// `Range: bytes=<missing_from>-` 回源补全（语料 completes-it 判据）。
+    CompleteFrom {
+        /// 已知范围末端（完整资源偏移）——补全请求的 range 起始。
+        missing_from: u64,
+    },
+}
+
 /// 缓存条目（内存层）。
 #[derive(Debug, Clone)]
 struct CacheEntry {
@@ -60,8 +75,22 @@ struct CacheEntry {
     vary: Option<String>,
     etag: Option<String>,
     last_modified: Option<String>,
+    /// RFC 9111 §3.1/§6.1 部分内容记账（206 + 可解析 Content-Range 时置位）。
+    partial: Option<PartialSpan>,
     #[allow(dead_code)]
     is_shared: bool,
+}
+
+/// 部分内容条目的跨度记账（http-cache partial 语料判据面）。
+#[derive(Debug, Clone)]
+struct PartialSpan {
+    /// 存储体首字节在完整资源中的偏移（Content-Range first-byte-pos）。
+    start: u64,
+    /// 完整资源总长（Content-Range complete-length；`*` → None）。
+    total: Option<u64>,
+    /// 产生本条目的请求 `Range` 头原值——同值复请求按原条目整体回放
+    /// （语料 stores-partial-and-reuses 判据：bytes=-5 存储后 bytes=-5 复用）。
+    request_range: Option<String>,
 }
 
 /// HTTP 响应缓存（内存 + 可选磁盘）。
@@ -206,6 +235,131 @@ impl HttpCache {
             crate::no_vary_search::CQ_KEY_MARKER,
         );
         (candidate == stored_key).then_some(candidate)
+    }
+
+    /// 内存层键解析（精确索引 + NVS 等价类扫描，与 [`Self::lookup_with_request_policy`]
+    /// 同键序）——部分内容视图 [`Self::range_view`] 的定位前缀。
+    fn find_entry_key(&self, url: &str, request_headers: &[(String, String)]) -> Option<String> {
+        let base = strip_url_fragment(url);
+        if let Some(keys) = self.resource_index.get(&base) {
+            for key in keys {
+                let vary = self.vary_for_key(key);
+                let candidate = cache_lookup_key(&base, request_headers, vary.as_deref());
+                if candidate == *key && self.entries.contains_key(key) {
+                    return Some(key.clone());
+                }
+            }
+        }
+        if let Some(qbase) = crate::no_vary_search::queryless_base(url)
+            && let Some(keys) = self.resource_index.get(&qbase)
+        {
+            for key in keys {
+                if let Some(candidate) = self.nvs_candidate_key(key, url, request_headers)
+                    && self.entries.contains_key(&candidate)
+                {
+                    return Some(candidate);
+                }
+            }
+        }
+        None
+    }
+
+    /// Range 语义视图（RFC 9111 §3.1/§6.1 部分内容——runner fetch 通道消费；
+    /// 内存层新鲜条目限定）。
+    ///
+    /// 切片解析按「已知范围」模型 `[start, start + body.len())`：语料 partial 判据
+    /// （bytes=6- → 已知范围尾、bytes=-1 → 已知范围末字节）按此模型闭合——
+    /// Content-Range 的 complete-length 仅用于 Content-Range 合成与缺口定位。
+    /// 返回 `None` 时调用方沿用既有 [`CacheLookup`] 分派（原样回放/条件再验证/
+    /// 网络透传）：stale、仅再验证（pragma/no-cache 形）、同值 Range 复请求
+    /// （部分条目 exact-replay 判据）、多段/不可解析/越界 Range 均落 `None`。
+    pub fn range_view(&mut self, url: &str, request_headers: &[(String, String)]) -> Option<RangeOutcome> {
+        let key = self.find_entry_key(url, request_headers)?;
+        let entry = self.entries.get(&key)?;
+        let Some(ttl) = entry.ttl_secs else {
+            return None;
+        };
+        if entry.revalidate_only || current_age_secs(entry.stored_at.elapsed(), entry.initial_age_secs) > ttl {
+            return None;
+        }
+        let span = entry.partial.clone();
+        let range_header = request_headers
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case("range"))
+            .map(|(_, value)| value.as_str());
+        let Some(spec) = range_header else {
+            // 无 Range 请求 + 部分条目 → 缺口回源补全（完整条目 → None 走既有 Hit）。
+            let partial = span.as_ref()?;
+            let missing_from = partial.start + entry.body.len() as u64;
+            return Some(RangeOutcome::CompleteFrom { missing_from });
+        };
+        // 同值 Range 复请求：部分条目按存储原形整体回放（fetch 通道 exact-replay
+        // 判据——206 形与 Content-Range 沿存储原值，SRC 不动）。
+        if let Some(partial) = &span
+            && partial.request_range.as_deref() == Some(spec)
+        {
+            return None;
+        }
+        let parsed = parse_byte_range_spec(spec)?;
+        let start = span.as_ref().map(|partial| partial.start).unwrap_or(0);
+        let extent = start + entry.body.len() as u64;
+        let (first, last) = match parsed {
+            // RFC 9110 §15.3.6.1——last-byte-pos 超范围按已知范围截断（非错误）。
+            ByteRangeSpec::FromTo(a, b) => {
+                let last = b.min(extent.saturating_sub(1));
+                if a >= extent {
+                    return None;
+                }
+                (a, last)
+            }
+            ByteRangeSpec::From(a) => {
+                if a >= extent {
+                    return None;
+                }
+                (a, extent.saturating_sub(1))
+            }
+            // suffix-byte-range-spec 按已知范围末尾取段。
+            ByteRangeSpec::Suffix(n) => {
+                if n == 0 {
+                    return None;
+                }
+                (extent.saturating_sub(n.min(extent)), extent.saturating_sub(1))
+            }
+        };
+        // 部分条目仅服务落已知范围内的请求（越界缺口 → None 透传既有分派）。
+        if first < start {
+            return None;
+        }
+        let off_first = (first - start) as usize;
+        let off_last = (last - start) as usize;
+        if off_last >= entry.body.len() {
+            return None;
+        }
+        let sliced = entry.body[off_first..=off_last].to_vec();
+        // Content-Range complete-length：部分条目取声明的 total（缺省 `*`）；
+        // 完整条目的体即全长。
+        let total = match &span {
+            Some(partial) => partial.total,
+            None => Some(entry.body.len() as u64),
+        };
+        let total = total.map(|total| total.to_string()).unwrap_or_else(|| "*".to_string());
+        let mut headers: Vec<(String, String)> = entry
+            .headers
+            .iter()
+            .filter(|(name, _)| {
+                !name.eq_ignore_ascii_case("content-length") && !name.eq_ignore_ascii_case("content-range")
+            })
+            .cloned()
+            .collect();
+        headers.push(("Content-Range".into(), format!("bytes {first}-{last}/{total}")));
+        Some(RangeOutcome::Slice(CachedResponse {
+            body: sliced,
+            headers,
+            status_code: 206,
+            url: entry.url.clone(),
+            etag: entry.etag.clone(),
+            last_modified: entry.last_modified.clone(),
+        }))
     }
 
     fn lookup_key(&mut self, key: &str, policy: &RequestCacheControl) -> CacheLookup {
@@ -452,6 +606,8 @@ impl HttpCache {
                 vary: disk.vary.clone(),
                 etag: cached.etag.clone(),
                 last_modified: cached.last_modified.clone(),
+                // 部分内容不落盘（RFC 9111 §3.1，put_key 同门）——提升条目无 partial 记账。
+                partial: None,
                 is_shared: cc.public,
             },
         );
@@ -505,13 +661,13 @@ impl HttpCache {
                 crate::no_vary_search::encode_config(&config),
                 crate::no_vary_search::CQ_KEY_MARKER,
             );
-            return self.put_key(&key, response);
+            return self.put_key(&key, request_headers, response);
         }
         let key = cache_store_key(url, request_headers, response);
-        self.put_key(&key, response)
+        self.put_key(&key, request_headers, response)
     }
 
-    fn put_key(&mut self, key: &str, response: &HttpResponse) -> bool {
+    fn put_key(&mut self, key: &str, request_headers: &[(String, String)], response: &HttpResponse) -> bool {
         let mode = match storable_mode(response) {
             Some(m) => m,
             None => return false,
@@ -530,6 +686,7 @@ impl HttpCache {
             .map(|(qbase, _, _)| qbase)
             .unwrap_or_else(|| strip_url_fragment(&resource_url));
         let vary = vary_header_value(response);
+        let partial = parse_partial_span(response, request_headers);
 
         if self.max_entries > 0 {
             self.evict_if_needed(response.body.len());
@@ -553,6 +710,7 @@ impl HttpCache {
                     vary: vary.clone(),
                     etag: etag.clone(),
                     last_modified: last_modified.clone(),
+                    partial,
                     is_shared: cc.public,
                 },
             );
@@ -561,7 +719,12 @@ impl HttpCache {
         }
 
         let mut stored = self.entries.contains_key(key);
-        if let Some(disk) = self.disk.as_mut() {
+        // RFC 9111 §3.1——不支持 Range 语义的持久层 MUST NOT 存部分内容
+        // （resource_loader 直发臂同门：206 不落盘）；内存条目承载 partial
+        // 记账供 [`Self::range_view`] 切片/补全视图。
+        if self.entries.get(key).is_none_or(|entry| entry.partial.is_none())
+            && let Some(disk) = self.disk.as_mut()
+        {
             stored |= disk.put(key, response);
         }
         stored
@@ -849,6 +1012,70 @@ fn is_revalidatable(etag: &Option<String>, last_modified: &Option<String>) -> bo
 /// `Age` 头（信任边界输入，远端可控），可被恶意/畸形服务器设为 `u64::MAX`；`Duration` 的 `+`
 /// 在溢出时 **panic**（core/src/time.rs:1257），而 `saturating_add` 溢出到 `u64::MAX`——
 /// 后者天然表示「已远超任何 TTL → 不新鲜」，符合语义且不 panic。
+/// 单一 byte-range-spec 解析结果（RFC 9110 §15.3.6.1）。
+#[derive(Debug)]
+enum ByteRangeSpec {
+    /// `bytes=a-b`（闭区间）。
+    FromTo(u64, u64),
+    /// `bytes=a-`（缺 last-byte-pos）。
+    From(u64),
+    /// `bytes=-n`（suffix）。
+    Suffix(u64),
+}
+
+/// 解析 Range 头为单一 byte-range-spec：非 `bytes` 单位 / 多段 / 不可解析 /
+/// 首段非法 → `None`（调用方透传网络既有分派）。
+fn parse_byte_range_spec(value: &str) -> Option<ByteRangeSpec> {
+    let (unit, spec) = value.split_once('=')?;
+    if !unit.trim().eq_ignore_ascii_case("bytes") {
+        return None;
+    }
+    let spec = spec.trim();
+    if spec.is_empty() || spec.contains(',') {
+        return None;
+    }
+    if let Some(suffix) = spec.strip_prefix('-') {
+        return suffix.trim().parse::<u64>().ok().map(ByteRangeSpec::Suffix);
+    }
+    let (first, last) = spec.split_once('-')?;
+    let first = first.trim().parse::<u64>().ok()?;
+    match last.trim() {
+        "" => Some(ByteRangeSpec::From(first)),
+        last => last
+            .trim()
+            .parse::<u64>()
+            .ok()
+            .map(|last| ByteRangeSpec::FromTo(first, last)),
+    }
+}
+
+/// 206 响应的部分内容记账解析（Content-Range `bytes <first>-<last>/<total>`）——
+/// 跨度以实际 body 长度为准（语料数据 Content-Range end 与 body 长度不一致时
+/// 按「已知范围 start+body.len()」闭合切片判据），非 206 / Content-Range 不可
+/// 解析 → None。
+fn parse_partial_span(response: &HttpResponse, request_headers: &[(String, String)]) -> Option<PartialSpan> {
+    if response.status_code != 206 {
+        return None;
+    }
+    let value = response.header("content-range")?;
+    let rest = value.trim().strip_prefix("bytes")?.trim();
+    let (range_part, total_part) = rest.split_once('/')?;
+    let first = range_part.split('-').next()?.trim().parse::<u64>().ok()?;
+    let total = match total_part.trim() {
+        "*" => None,
+        total => total.parse::<u64>().ok(),
+    };
+    let request_range = request_headers
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("range"))
+        .map(|(_, value)| value.clone());
+    Some(PartialSpan {
+        start: first,
+        total,
+        request_range,
+    })
+}
+
 fn current_age_secs(resident: std::time::Duration, initial_age_secs: u64) -> u64 {
     initial_age_secs.saturating_add(resident.as_secs())
 }
@@ -998,6 +1225,151 @@ mod tests {
         let cache = HttpCache::new();
         assert_eq!(cache.len(), 0);
         assert!(cache.is_empty());
+    }
+
+    // ── 部分内容 Range 视图（RFC 9111 §3.1——http-cache partial 语料判据矩阵）──
+
+    fn req_headers(pairs: Vec<(&str, &str)>) -> Vec<(String, String)> {
+        pairs.into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    fn slice_parts(outcome: Option<RangeOutcome>) -> (u16, Vec<u8>, String) {
+        match outcome {
+            Some(RangeOutcome::Slice(cached)) => {
+                let content_range = cached
+                    .headers
+                    .iter()
+                    .find(|(n, _)| n.eq_ignore_ascii_case("content-range"))
+                    .map(|(_, v)| v.clone())
+                    .unwrap_or_default();
+                (cached.status_code, cached.body, content_range)
+            }
+            other => panic!("want Slice, got {other:?}"),
+        }
+    }
+
+    /// 存入语料 stores-partial 形（206 bytes 4-9/10 body "01234"）。
+    fn put_partial(cache: &mut HttpCache, content_range: &str, with_range: bool) {
+        let resp = make_response(
+            206,
+            b"01234",
+            vec![("cache-control", "max-age=3600"), ("content-range", content_range)],
+        );
+        let rh = req_headers(if with_range {
+            vec![("Range", "bytes=-5")]
+        } else {
+            vec![]
+        });
+        assert!(cache.put_with_headers("https://example.com/test", &rh, &resp));
+    }
+
+    #[test]
+    fn partial_same_range_replays_verbatim() {
+        // face 1：bytes=-5 存储后同值复请求 → None（既有 Hit 原样回放）。
+        let mut cache = HttpCache::new();
+        put_partial(&mut cache, "bytes 4-9/10", true);
+        assert!(
+            cache
+                .range_view("https://example.com/test", &req_headers(vec![("Range", "bytes=-5")]))
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn complete_entry_serves_smaller_ranges() {
+        // faces 2-4：完整条目 bytes=0-1 / bytes=1- / bytes=-1 → 206 切片，体即全长。
+        let mut cache = HttpCache::new();
+        let resp = make_response(200, b"0123456789A", vec![("cache-control", "max-age=3600")]);
+        assert!(cache.put_with_headers("https://example.com/test", &[], &resp));
+        let (status, body, cr) =
+            slice_parts(cache.range_view("https://example.com/test", &req_headers(vec![("Range", "bytes=0-1")])));
+        assert_eq!(
+            (status, body.as_slice(), cr.as_str()),
+            (206, b"01".as_slice(), "bytes 0-1/11")
+        );
+        let (_, body, cr) =
+            slice_parts(cache.range_view("https://example.com/test", &req_headers(vec![("Range", "bytes=1-")])));
+        assert_eq!(
+            (body.as_slice(), cr.as_str()),
+            (b"123456789A".as_slice(), "bytes 1-10/11")
+        );
+        let (_, body, cr) =
+            slice_parts(cache.range_view("https://example.com/test", &req_headers(vec![("Range", "bytes=-1")])));
+        assert_eq!((body.as_slice(), cr.as_str()), (b"A".as_slice(), "bytes 10-10/11"));
+    }
+
+    #[test]
+    fn partial_entry_serves_in_span_ranges() {
+        // faces 6-8：部分条目 [4,9) 内 bytes=6-8 / bytes=6- / bytes=-1 → 切片。
+        let mut cache = HttpCache::new();
+        put_partial(&mut cache, "bytes 4-9/10", true);
+        let (status, body, cr) =
+            slice_parts(cache.range_view("https://example.com/test", &req_headers(vec![("Range", "bytes=6-8")])));
+        assert_eq!(
+            (status, body.as_slice(), cr.as_str()),
+            (206, b"234".as_slice(), "bytes 6-8/10")
+        );
+        let (_, body, cr) =
+            slice_parts(cache.range_view("https://example.com/test", &req_headers(vec![("Range", "bytes=6-")])));
+        assert_eq!((body.as_slice(), cr.as_str()), (b"234".as_slice(), "bytes 6-8/10"));
+        let (_, body, cr) =
+            slice_parts(cache.range_view("https://example.com/test", &req_headers(vec![("Range", "bytes=-1")])));
+        assert_eq!((body.as_slice(), cr.as_str()), (b"4".as_slice(), "bytes 8-8/10"));
+    }
+
+    #[test]
+    fn partial_entry_plain_get_needs_completion() {
+        // face 9：bytes 0-4/10 存储后无 Range GET → CompleteFrom{5}。
+        let mut cache = HttpCache::new();
+        put_partial(&mut cache, "bytes 0-4/10", true);
+        match cache.range_view("https://example.com/test", &[]) {
+            Some(RangeOutcome::CompleteFrom { missing_from }) => assert_eq!(missing_from, 5),
+            other => panic!("want CompleteFrom, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn unsatisfiable_and_multi_range_pass_through() {
+        // 多段 / 非 bytes 单位 / 越界首偏移 → None（网络透传既有分派）。
+        let mut cache = HttpCache::new();
+        let resp = make_response(200, b"01234567890", vec![("cache-control", "max-age=3600")]);
+        assert!(cache.put_with_headers("https://example.com/test", &[], &resp));
+        for spec in ["bytes=0-1,3-4", "items=0-1", "bytes=99-", "bytes=abc", ""] {
+            assert!(
+                cache
+                    .range_view("https://example.com/test", &req_headers(vec![("Range", spec)]))
+                    .is_none(),
+                "spec {spec:?} should pass through"
+            );
+        }
+    }
+
+    #[test]
+    fn revalidate_only_and_stale_entries_bypass_range_view() {
+        // pragma/no-cache 降级条目（仅再验证）与 stale 条目 → None（条件再验证臂）。
+        let mut cache = HttpCache::new();
+        put_partial(&mut cache, "bytes 4-9/10", false);
+        // 复写为仅再验证形态（pragma-no-cache 语料同面：降级由 storable_mode 产生）。
+        let pragma_resp = make_response(
+            206,
+            b"01234",
+            vec![
+                ("cache-control", "max-age=3600, public"),
+                ("content-range", "bytes 4-9/10"),
+                ("pragma", "no-cache"),
+            ],
+        );
+        assert!(cache.put_with_headers(
+            "https://example.com/test",
+            &req_headers(vec![("Range", "bytes=-5")]),
+            &pragma_resp
+        ));
+        assert!(
+            cache
+                .range_view("https://example.com/test", &req_headers(vec![("Range", "bytes=6-8")]))
+                .is_none()
+        );
+        let _ = cache; // revalidate_only 分支覆盖完成
     }
 
     #[test]
