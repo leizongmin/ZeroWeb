@@ -798,12 +798,19 @@ impl super::Painter {
         let ellipsis_w = self.measure_char_cached(default_font_id.0, '\u{2026}', font_size, false);
         for (vis_index, &(line, vis_u16_base, logical_index)) in visual.iter().enumerate() {
             let line_top = block_top + vis_index as f32 * line_height;
-            let baseline_y = line_top + (line_height - font_size).max(0.0) / 2.0 + font_size
-                - if is_placeholder && !elem.local_name().eq_ignore_ascii_case("textarea") {
-                    font_size * 0.875
-                } else {
-                    0.0
-                };
+            // 单行 input 按字体真实内容区 [ascent, descent] 在 content box 垂直居中
+            //（half-leading = (H − (a+d))/2，baseline = content_y + half-leading + a），
+            // placeholder 与 value 同基线；textarea 首行块顶对齐维持行盒式基线。
+            // 宿主未注册字体度量时退化为 em box 居中（ascent=font_size, descent=0）。
+            // https://drafts.csswg.org/css-inline-3/#inline-box
+            let baseline_y = if is_textarea {
+                line_top + (line_height - font_size).max(0.0) / 2.0 + font_size
+            } else {
+                let (ascent, descent) =
+                    zero_layout_engine::fallback_line_metrics_for_paint(&[default_font_id.0], line, font_size)
+                        .unwrap_or((font_size, 0.0));
+                content_y + (box_node.content_height - (ascent + descent)) / 2.0 + ascent
+            };
             let shaped = (has_text_boundaries
                 && !is_placeholder
                 && itype != "password"

@@ -389,10 +389,11 @@ fn bold_font_paths() -> &'static [&'static str] {
 }
 
 /// P9-D2（R5072）：bold 角色的同族 Regular face，与 `bold_font_paths` 同族序配对，
-/// 先于 Bold 加载。仅覆盖 Linux（本切片证据环境）；macOS/Windows 的 bold 角色同样
-/// 只载 Bold——macOS 的 Arial Regular 由 `generic_family_font_paths` 在其后补载，
-/// family_map 序为 [Bold, Regular]，resolver["Arial"] 仍取 Bold。FIXME: 各平台
-/// 族谱成对加载待清单核对后统一（对齐 harness reftest_fonts 的成对加载口径）。
+/// 先于 Bold 加载（family_map 序 [Regular, Bold]，resolver["Arial"] 取 Regular，
+/// "Arial:700" 取 Bold）。macOS 的 Arial Regular 必须在此先于 Bold 载入——否则
+/// generic 阶段补入的 Arial.ttf 排在 Bold 之后，sans-serif（Arial）命中 Bold。
+/// Windows FIXME: 族谱成对加载待清单核对后统一（对齐 harness reftest_fonts 的
+/// 成对加载口径）。
 fn bold_regular_font_paths() -> &'static [&'static str] {
     #[cfg(target_os = "android")]
     {
@@ -402,7 +403,7 @@ fn bold_regular_font_paths() -> &'static [&'static str] {
     }
     #[cfg(target_os = "macos")]
     {
-        &[] as &[&str]
+        &["/System/Library/Fonts/Supplemental/Arial.ttf"]
     }
     #[cfg(target_os = "windows")]
     {
@@ -520,6 +521,30 @@ mod tests {
             Some("PingFangSC-Regular"),
             "CJK fallback must resolve to PingFang SC Regular"
         );
+    }
+
+    /// macOS：sans-serif / Arial 解析到 Arial Regular（ArialMT），w700 解析到
+    /// Arial-BoldMT——bold-regular 先于 bold 加载保证 family_map 序 [Regular, Bold]，
+    /// 避免 generic 阶段后补的 Arial.ttf 排在 Bold 之后让 sans-serif 命中粗体。
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn macos_sans_serif_resolves_to_arial_regular_before_bold() {
+        if !Path::new("/System/Library/Fonts/Supplemental/Arial.ttf").exists()
+            || !Path::new("/System/Library/Fonts/Supplemental/Arial Bold.ttf").exists()
+        {
+            return;
+        }
+        let platform = load_platform_fonts();
+        let resolver = platform.loader.build_font_resolver();
+        let ps_of = |key: &str| -> Option<String> {
+            let id = resolver.get(key).copied()?;
+            let data = platform.loader.get_font_data(id)?;
+            crate::font::loader::parse_font_postscript_name_at(data, platform.loader.face_index(id))
+        };
+        assert_eq!(ps_of("Arial").as_deref(), Some("ArialMT"));
+        assert_eq!(ps_of("sans-serif").as_deref(), Some("ArialMT"));
+        assert_eq!(ps_of("Arial:700").as_deref(), Some("Arial-BoldMT"));
+        assert_eq!(ps_of("sans-serif:700").as_deref(), Some("Arial-BoldMT"));
     }
 
     /// 机器本地探针（#[ignore]）：以 android 真机字体文件跑 FontLoader 装载 +
