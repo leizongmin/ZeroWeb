@@ -15828,6 +15828,7 @@
     if (_dbC && _dbC.href === fallback && _dbC.gen === _dbGen) {
       return _dbC.val;
     }
+    var _dbHasBase = false;
     var _dbStoreFallback = function () {
       globalThis.__zwDocBaseURLCache = { href: fallback, gen: _dbGen, val: fallback };
       return fallback;
@@ -15842,6 +15843,9 @@
         for (var _pbi = 0; _pbi < _zwPendingAdded.length; _pbi++) {
           var _pb = _zwPendingAdded[_pbi];
           if (!_pb || _pb.nodeType !== 1 || String(_pb.tagName || '').toUpperCase() !== 'BASE') continue;
+          // 存在 base 节点即不得缓存 fallback：后续 href 属性增删/改值不经 childList
+          // 目录（pending SetAttr 无 ApplyGeneration 变更），缓存会让动态 base 失效。
+          _dbHasBase = true;
           var _pbRaw = null;
           try { _pbRaw = typeof _pb.getAttribute === 'function' ? _pb.getAttribute('href') : null; } catch (_ePbR) {}
           if (_pbRaw == null || String(_pbRaw) === '') continue;
@@ -15874,6 +15878,7 @@
       var doc = globalThis.document;
       if (!doc || typeof doc.querySelectorAll !== 'function') return fallback;
       var bases = doc.querySelectorAll('base');
+      if (bases && bases.length) _dbHasBase = true;
       for (var i = 0; i < bases.length; i++) {
         // spec「first base element in tree order that has an href attribute」——缺 href
         // 的 base 元素跳过（querySelectorAll 树序枚举；模板内容不计入文档树）。
@@ -15911,7 +15916,8 @@
         return _bHref;
       }
     } catch (_eDb) {}
-    return _dbStoreFallback();
+    // 有 base 元素（含暂无 href）→ 每次现扫（href 动态变更可见）；仅无 base 时缓存 fallback。
+    return _dbHasBase ? fallback : _dbStoreFallback();
   };
   // spec tag → HTML 元素接口名映射（HTMLElement 接口表，html.spec.whatwg.org#toc-named-given）。
   // getPrototypeOf（part05）按元素 tag 查此表返对应子类 prototype；未知/自定义元素 → HTMLUnknownElement。

@@ -801,3 +801,5 @@ include!("js_dom_bridge_tests/part112_s424_observer_entry_proto.rs");
 include!("js_dom_bridge_tests/part269_k38347_shorthand_value_supports_pins.rs");
 // 刀k564（wptfyi-cssom-view）：scroll-behavior smooth/abort/属性赋值回归钉。
 include!("js_dom_bridge_tests/part270_k564_scroll_behavior_pins.rs");
+// 刀k564（wptfyi-network）：document base URL 动态 base href 缓存失效回归钉。
+include!("js_dom_bridge_tests/part271_k564_base_href_cache.rs");
