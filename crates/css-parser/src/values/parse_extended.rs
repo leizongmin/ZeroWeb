@@ -317,7 +317,11 @@ fn parse_will_change_ident(token: &str) -> Option<WillChangeValue> {
     match t.as_str() {
         "scroll-position" => Some(WillChangeValue::ScrollPosition),
         "contents" => Some(WillChangeValue::Contents),
-        "" | "auto" => None, // auto 仅作为整体值合法，不能混入 ident 列表
+        // `<custom-ident>` excludes CSS-wide keywords/default；will-change 另
+        // 外排除 will-change/none/all（css-will-change-1 §will-change-property）。
+        // auto 仅作为整体值合法，不能混入 ident 列表。
+        "" | "auto" | "initial" | "inherit" | "unset" | "revert" | "revert-layer" | "revert-rule" | "default"
+        | "will-change" | "none" | "all" => None,
         _ => {
             if t.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
                 Some(WillChangeValue::Custom(t))

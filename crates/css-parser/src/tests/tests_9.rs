@@ -632,8 +632,8 @@ fn test_filter_hue_rotate_turn() {
 
 #[test]
 fn test_filter_hue_rotate_plain() {
-    let f = parse_filter("hue-rotate(90)");
-    assert!(f.is_some());
+    assert!(parse_filter("hue-rotate(0)").is_some());
+    assert!(parse_filter("hue-rotate(90)").is_none());
 }
 
 #[test]
@@ -795,6 +795,13 @@ fn test_filter_rejects_space_before_function_paren() {
 fn test_filter_list_none_is_empty() {
     let list = parse_filter_list("none").expect("none → Some(空 Vec)");
     assert!(list.is_empty(), "none 应解析为空 filter 列表");
+}
+
+#[test]
+fn test_filter_list_mixed_none_rejected() {
+    assert!(parse_filter_list("none hue-rotate(0deg)").is_none());
+    assert!(parse_filter_list("blur(5px) none").is_none());
+    assert!(parse_filter_list("url(#a #b)").is_none());
 }
 
 #[test]

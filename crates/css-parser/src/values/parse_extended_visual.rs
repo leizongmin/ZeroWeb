@@ -144,13 +144,17 @@ pub fn parse_filter(value: &str) -> Option<FilterValue> {
             // R4273：`url(#id)` / `url("id")`——SVG `<filter>` 引用
             //（filter-effects-1 #typedef-filter-url，引号可省略、大小写不敏感 `URL`）。
             "url" => {
-                let fragment = inner
-                    .trim()
+                let trimmed = inner.trim();
+                let (fragment, quoted) = if let Some(f) = trimmed
                     .strip_prefix('"')
                     .and_then(|s| s.strip_suffix('"'))
-                    .or_else(|| inner.trim().strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
-                    .unwrap_or(inner.trim());
-                if fragment.is_empty() {
+                    .or_else(|| trimmed.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
+                {
+                    (f, true)
+                } else {
+                    (trimmed, false)
+                };
+                if fragment.is_empty() || (!quoted && fragment.chars().any(char::is_whitespace)) {
                     return None;
                 }
                 Some(FilterValue::Url(fragment.to_string()))
@@ -210,7 +214,12 @@ pub fn parse_filter_list(value: &str) -> Option<Vec<FilterValue>> {
     }
     let mut filters = Vec::with_capacity(parts.len());
     for p in &parts {
-        filters.push(parse_filter(p)?);
+        let f = parse_filter(p)?;
+        // `none` 仅可作为整值，不能与 filter-function 混排（`none hue-rotate(...)` 非法）。
+        if matches!(f, FilterValue::None) {
+            return None;
+        }
+        filters.push(f);
     }
     Some(filters)
 }
@@ -279,7 +288,13 @@ fn parse_filter_angle(s: &str) -> Option<f32> {
     } else if let Some(n) = lower.strip_suffix("rad") {
         n.trim().parse::<f32>().ok()?.to_degrees()
     } else {
-        lower.parse::<f32>().ok()?
+        // <angle> 无单位仅零合法（css-values-4）：hue-rotate(0) 合法，
+        // hue-rotate(90) 非法（WPT filter-parsing-invalid 90/10 两形）。
+        let n = lower.parse::<f32>().ok()?;
+        if n != 0.0 {
+            return None;
+        }
+        n
     };
     degrees.is_finite().then_some(degrees)
 }

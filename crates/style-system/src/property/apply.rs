@@ -3900,7 +3900,7 @@ static K382_ALL_WRITEGATE_FACE: [u8; 28] = *b"ZW-K382-ALL-WRITEGATE-ARM-01";
 /// （Cascading 4 §7.3 上下文无关）同样放行——例外：`all` 简写文法单关键字独占
 ///（css-cascade-4 §all），白名单内单源裁决。空值 = 声明移除，恒真。
 pub fn validate_decl_value(property: &str, value: &str) -> bool {
-    const VALIDATED_PROPERTIES: [&str; 186] = [
+    const VALIDATED_PROPERTIES: [&str; 189] = [
         "transform",
         "rotate",
         "scale",
@@ -4382,6 +4382,13 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
         "text-box-trim",
         "text-box-edge",
         "text-box",
+        // k564 css-filters-1 §filter-property/§backdrop-filter-property 与
+        // css-will-change-1 §will-change-property 写面文法门：invalid 页
+        // filter/backdrop-filter 各 91 形 + will-change 127 形。分派臂见
+        // [`validate_decl_value`] 末段。
+        "filter",
+        "backdrop-filter",
+        "will-change",
     ];
     let prop = property.trim().to_ascii_lowercase();
     // sibling-index()/sibling-count() 写面门（CSS Values 5 §tree-counting，
@@ -5507,6 +5514,41 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
             "trigger-scope" => values::parse_trigger_scope_list(v).is_some(),
             _ => values::parse_animation_trigger_list(v).is_some(),
         };
+    }
+    // k564 css-will-change-1 §will-change-property：`auto | <animateable-feature>#`
+    // （<animateable-feature> = scroll-position | contents | <custom-ident>）。
+    // invalid 页 127 形：auto 混列、CSS-wide/default/will-change/none/all 进
+    // custom-ident 位。替换函数形放行 store（computed 期替换重裁）。
+    // https://drafts.csswg.org/css-will-change-1/#propdef-will-change
+    if prop == "will-change" {
+        if value_has_substitution_function(v) {
+            return true;
+        }
+        return values::parse_will_change_list(v).is_some();
+    }
+    // k564 css-filters-1 §filter-property / §backdrop-filter-property：
+    // `<filter-value-list> | none`，filter-function 含空白/逗号多参/负长度等
+    // 非法形整拒；含 math/替换函数形保持旧通道（css-parser filter 槽未建模
+    // calc，valid 页的 calc 族不从本门误拒）。url 单形由 parse_filter 的 url
+    // 分支校验（未引号 URL 内含空白拒）。
+    // https://drafts.csswg.org/css-filters-1/#funcdef-filter
+    if prop == "filter" || prop == "backdrop-filter" {
+        let lv = v.to_ascii_lowercase();
+        if lv.contains("calc(")
+            || lv.contains("min(")
+            || lv.contains("max(")
+            || lv.contains("clamp(")
+            || lv.contains("var(")
+            || lv.contains("env(")
+            || lv.contains("attr(")
+            || lv.contains("random(")
+            || lv.contains("if(")
+            || lv.contains("calc-size(")
+            || lv.contains("inherit(")
+        {
+            return true;
+        }
+        return values::parse_filter_list(v).is_some();
     }
     if value_has_unimplemented_function(v) {
         return true;
@@ -8835,5 +8877,75 @@ mod all_shorthand_writegate_tests {
     fn k382_all_writegate_arm_locality() {
         assert!(!validate_decl_value("margin-left", "unset inherit"));
         assert!(validate_decl_value("margin-left", "unset"));
+    }
+}
+
+/// k564 filter/backdrop-filter/will-change 写面文法门钉测。
+#[cfg(test)]
+mod k564_filter_will_change_writegate_tests {
+    use super::*;
+
+    #[test]
+    fn k564_will_change_rejects_excluded_identifiers_in_list() {
+        for v in [
+            "auto transform",
+            "auto, transform",
+            "contents auto",
+            "contents, auto",
+            "transform, initial",
+            "inherit, transform",
+            "transform, revert-layer",
+            "transform, revert-rule",
+            "default, transform",
+            "transform, will-change",
+            "none, transform",
+            "transform, all",
+            "transform, none",
+            "will-change",
+            "none",
+            "all",
+        ] {
+            assert!(!validate_decl_value("will-change", v), "{v} 应拒");
+        }
+        for v in ["auto", "contents", "scroll-position", "transform, opacity"] {
+            assert!(validate_decl_value("will-change", v), "{v} 应收");
+        }
+    }
+
+    #[test]
+    fn k564_filter_and_backdrop_filter_invalid_forms_rejected() {
+        for prop in ["filter", "backdrop-filter"] {
+            for v in [
+                "auto",
+                "none hue-rotate(0deg)",
+                "blur(10)",
+                "blur(-100px)",
+                "blur(10%)",
+                "brightness(-1)",
+                "brightness(10px)",
+                "contrast(0.5, 0.5)",
+                "drop-shadow(10 20)",
+                "drop-shadow(1px)",
+                "hue-rotate(90)",
+                "opacity(-0.5)",
+                "url(#a #b)",
+            ] {
+                assert!(!validate_decl_value(prop, v), "{prop}: {v} 应拒");
+            }
+            for v in [
+                "none",
+                "blur(10px)",
+                "blur(0)",
+                "brightness(50%)",
+                "drop-shadow(red 1px 2px 3px)",
+                "drop-shadow(rgb(4, 5, 6) 1px 2px)",
+                "hue-rotate(10rad)",
+                "brightness(0.5) grayscale(0.25)",
+                "url(#a)",
+                "url(\"#a\")",
+            ] {
+                assert!(validate_decl_value(prop, v), "{prop}: {v} 应收");
+            }
+        }
     }
 }
