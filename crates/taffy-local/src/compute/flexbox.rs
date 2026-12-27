@@ -214,6 +214,10 @@ struct AlgoConstants {
     /// k341（css-writing-modes-3）：容器是否处于垂直书写模式
     /// （taffy 无 writing_mode 槽位，块方向未编码）
     vertical_writing_mode: bool,
+    /// 刀 k38455（css-writing-modes-3 §2）：垂直模式块方向位——v-rl 块流右→
+    /// 左（true）、v-lr 左→右（false）；htb 无意义（false）。合成基线组锚的
+    /// 逻辑 cross start 物理侧折算消费。
+    vertical_writing_mode_rl: bool,
     /// Is this segment a row
     is_row: bool,
     /// Is this segment a column
@@ -702,6 +706,7 @@ fn compute_constants(
     let justify_content = style.justify_content();
     let layout_direction = style.direction();
     let vertical_writing_mode = style.vertical_writing_mode();
+    let vertical_writing_mode_rl = vertical_writing_mode && style.vertical_writing_mode_rl();
 
     // Scrollbar gutters are reserved when the `overflow` property is set to `Overflow::Scroll`.
     // However, the axis are switched (transposed) because a node that scrolls vertically needs
@@ -731,6 +736,7 @@ fn compute_constants(
         dir,
         layout_direction,
         vertical_writing_mode,
+        vertical_writing_mode_rl,
         is_row,
         is_column,
         is_wrap,
@@ -2235,18 +2241,21 @@ fn calculate_children_base_lines(
         //（深度 = css-direction 原始起点侧 margin；multiline-align-self column
         // 六变体 baseline 项 offsetLeft 5/585/0 实证）。适用全部 htb 列容器
         //（含 RTL/indefinite 交叉轴——合成不依赖容器宽）。竖排项（face Some）
-        // 不入合成臂，由下方 k383㉔ 全组模型辖；竖排容器（转置帧）不入本臂。
-        if !constants.vertical_writing_mode {
-            for line in &mut *flex_lines {
-                for child in line.items.iter_mut() {
-                    if !child_is_baseline_participant(child) || child.column_baseline_face.is_some() {
-                        continue;
-                    }
-                    // 深度恒置物理左系（margin-box 左缘到合成基线）——贴物理右
-                    // 式的右系组锚量由 align 调用地另算（见
-                    // synth_right_margin_max）。
-                    child.baseline = child.margin.left;
+        // 不入合成臂，由下方 k383㉔ 全组模型辖。刀 k38455：竖排容器（转置帧）
+        // 同入本臂——交叉轴逻辑起点 = 容器块流起点（v-rl 物理 right / v-lr
+        // left），margin-block-start 已由 writing-mode 物理解析落同侧，
+        // 公式与 htb 列域同构（multiline-align-self v-rl row 族 8 变体实证）。
+        // FIXME(css-writing-modes-3)：竖排项（item 自身 vertical wm）有真 x
+        // 基线（R6924 通道），转置帧未接 face 导出，暂以 margin 深度近似。
+        for line in &mut *flex_lines {
+            for child in line.items.iter_mut() {
+                if !child_is_baseline_participant(child) || child.column_baseline_face.is_some() {
+                    continue;
                 }
+                // 深度恒置物理左系（margin-box 左缘到合成基线）——贴物理右
+                // 式的右系组锚量由 align 调用地另算（见
+                // synth_right_margin_max）。
+                child.baseline = child.margin.left;
             }
         }
         // 刀 k383㉔（css-align-3 §9.2 列域基线共享 × css-writing-modes-3 基线轴
@@ -2962,23 +2971,52 @@ fn align_flex_items_along_cross_axis(
                 // 降级（face 清 None），不会进入本臂。
                 let anchor = if face_end { column_anchors.0 } else { column_anchors.1 };
                 anchor - child.baseline
-            } else if !constants.vertical_writing_mode && *COLUMN_HBASELINE_SYNTH {
-                // 刀 k38454（css-align-3 §9.2 × css-flexbox-1 §8.5 列域横排项）：
-                // 合成基线组锚贴**逻辑 cross start**（wrap-reverse 翻转）——
-                // XOR=false 贴逻辑起点、true 贴逻辑终缘；再按容器 direction 折算
-                // 物理侧（逻辑起点 = ltr 左 / rtl 右）。贴物理左式 = 左系组 max
+            } else if *COLUMN_HBASELINE_SYNTH {
+                // 刀 k38454（css-align-3 §9.2 × css-flexbox-1 §8.5 列域横排项）＋
+                // 刀 k38455（css-writing-modes-3 §2 转置帧扩展）：合成基线组锚贴
+                // **逻辑 cross start**（wrap-reverse 翻转）——XOR=false 贴逻辑
+                // 起点、true 贴逻辑终缘；再按容器书写模式折算物理侧：htb 逻辑
+                // 起点 = ltr 左 / rtl 右，垂直模式 = 块流起点（v-rl 物理 right /
+                // v-lr 物理 left，margin-block-start 已由 writing-mode 物理解析
+                // 落同侧，与容器 direction 无关）。贴物理左式 = 左系组 max
                 //（收集期合成深度已置 margin.left，复用行向组参）− margin.left；
                 // 贴物理右式 = free_space + margin.right − 右系组 max（offset
                 // 坐标恒物理左，右系式与 k38453 贡献式同形：contribution = outer
                 // − 右系深度 = 左缘到基线距离）。物理侧 = wrap-reverse 翻转 ^
-                // rtl 镜像（cross_axis_should_reverse 是 rtl 的逻辑→物理映射
-                // 本身，不再参与）；multiline-align-self column 六变体 offsetLeft
-                // 5/585/0/50 实证。
-                let anchor_right =
-                    constants.is_wrap_reverse ^ matches!(constants.layout_direction, Direction::Rtl);
+                // 逻辑起点物理镜像（htb：direction；垂直：块流向）；htb 情形与
+                // k38454 现行公式恒等（B 族零回归），multiline-align-self
+                // column 六变体 + v-rl row 族 8 变体 offsetLeft 实证。
+                let cross_start_right = if constants.vertical_writing_mode {
+                    constants.vertical_writing_mode_rl
+                } else {
+                    matches!(constants.layout_direction, Direction::Rtl)
+                };
+                let anchor_right = constants.is_wrap_reverse ^ cross_start_right;
                 if anchor_right {
                     let r = child.margin.right;
-                    free_space + r - synth_right_margin_max.unwrap_or(r)
+                    if constants.vertical_writing_mode_rl {
+                        // 刀 k38455（css-writing-modes-3 §2）：v-rl 镜像帧——树级
+                        // RL 行序镜像（x' = W − x − w，engine.rs R6922 臂；margin
+                        // 槽位不镜像）把「贴逻辑 cross start（v-rl 块流起点物理
+                        // 右）」翻成 taffy LR 帧贴左端：组员 border-box 左缘恒 =
+                        // 组锚基线镜像位（offset 恒组锚右系深度 synth_max；per-item
+                        // 右系 margin 由镜像式 x' = W − x − w − mr 吸收——multiline-align-self 17 i4/i5 offset 5/5 双验证）。v-lr 直帧（无
+                        // 镜像）不走本臂——贴右式保持 htb 公式（34/36/42/44
+                        // wrap-reverse 50/20 现绿实证）。
+                        synth_right_margin_max.unwrap_or(0.0)
+                    } else {
+                        free_space + r - synth_right_margin_max.unwrap_or(r)
+                    }
+                } else if constants.vertical_writing_mode_rl {
+                    // 刀 k38455：v-rl 镜像帧贴物理左式（wrap-reverse 翻转后逻辑
+                    // cross start = 物理左）。镜像桥左锚：物理 border 对齐于行
+                    // cross-start（左）缘 + 组深 2·max(ml)（合成基线 = ml，共享
+                    // 基线位 m* = E_L + 2·max(ml)，x_i = m* − ml_i），折回 taffy
+                    // LR 帧 offset = free + mr + 2·ml − max_first_baseline
+                    //（multiline-align-self 18 行1/行2 期望 0/30：offset 20/20 →
+                    // 镜像 0/30 实证；v-lr 直帧维持 group_max − baseline）。
+                    free_space + child.margin.right + 2.0 * child.margin.left
+                        - max_first_baseline.unwrap_or(child.baseline)
                 } else {
                     let group_max = if item_baseline_wants_last(child) {
                         max_last_baseline

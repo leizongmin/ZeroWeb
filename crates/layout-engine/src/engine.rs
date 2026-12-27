@@ -5138,6 +5138,17 @@ impl LayoutEngine {
                                 .map(|&pi| &g5_parts[pi])
                                 .filter(|p| !p.faces_right)
                                 .collect();
+                            // 刀 k38455（css-writing-modes-3 §2）：v-rl 镜像帧不重写——
+                            // 合成基线组位置已由 taffy 侧合成臂（COLUMN_HBASELINE_SYNTH
+                            // vrl 分支）经树级 RL 行序镜像给出贴逻辑 cross-start 正确值
+                            //（multiline-align-self 17 期望 45/15），本臂行堆叠按 vlr
+                            // 左→右累计、左冲式与 v-rl 右锚语义两反（45/15 实测被打回
+                            // 0/30）。v-lr 直帧维持本臂（33/35/41/43 期望 5/35 现绿）。
+                            // FIXME(css-flexbox-1 §8.3)：v-rl 含文本/链基线组（taffy
+                            // 合成臂不辖）多行右冲模型无拟合数据，维持 taffy 位挂账。
+                            if matches!(own_writing_mode, WritingModeValue::VerticalRl) {
+                                continue;
+                            }
                             if g15_left.is_empty() {
                                 continue;
                             }

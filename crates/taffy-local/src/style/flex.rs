@@ -43,6 +43,13 @@ pub trait FlexboxContainerStyle: CoreStyle {
     fn vertical_writing_mode(&self) -> bool {
         Style::<Self::CustomIdent>::DEFAULT.vertical_writing_mode
     }
+    /// 刀 k38455（css-writing-modes-3 §2）：垂直模式块方向位——v-rl 块流右→
+    /// 左（true）、v-lr 左→右（false）；htb 无意义（false）。合成基线组锚的
+    /// 逻辑 cross start 物理侧折算消费（见 compute/flexbox.rs align 臂）。
+    #[inline(always)]
+    fn vertical_writing_mode_rl(&self) -> bool {
+        Style::<Self::CustomIdent>::DEFAULT.vertical_writing_mode_rl
+    }
     /// 刀 k383㉗（css-align-3 §4.2 baseline-position flavor）：R6922 zone 根容器
     /// 级 `last baseline` flavor（关键字已被 tree.rs GEN5 归一映射 BASELINE，
     /// 本旗保真）；仅 zone 根置位，默认 false。

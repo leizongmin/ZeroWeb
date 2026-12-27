@@ -1152,6 +1152,10 @@ impl<S: CheapCloneStr> FlexboxContainerStyle for Style<S> {
         self.vertical_writing_mode
     }
     #[inline(always)]
+    fn vertical_writing_mode_rl(&self) -> bool {
+        self.vertical_writing_mode_rl
+    }
+    #[inline(always)]
     fn zone_align_baseline_last(&self) -> bool {
         self.zone_align_baseline_last
     }
@@ -1194,6 +1198,10 @@ impl<T: FlexboxContainerStyle> FlexboxContainerStyle for &'_ T {
     #[inline(always)]
     fn vertical_writing_mode(&self) -> bool {
         (**self).vertical_writing_mode()
+    }
+    #[inline(always)]
+    fn vertical_writing_mode_rl(&self) -> bool {
+        (**self).vertical_writing_mode_rl()
     }
     #[inline(always)]
     fn zone_align_baseline_last(&self) -> bool {
