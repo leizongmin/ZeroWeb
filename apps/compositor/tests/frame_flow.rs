@@ -832,6 +832,71 @@ fn compositor_scroll_transform_rasterizes_content_beyond_initial_viewport() {
     assert_eq!(&transformed.rgba[28..32], &[0, 0, 255, 255]);
 }
 
+/// CompositorSetScroll 使用 CSS px：dsf≠1 时画面平移量仍等于 scroll CSS 值，
+/// 不能随 device_scale_factor 缩小（真机 dsf=2.625 时滚到底仍差数屏）。
+#[test]
+fn compositor_scroll_transform_uses_css_pixels_at_hidpi() {
+    let (mut transport, _comp) = spawn_compositor_with_env(&[]);
+    let frame = PaintSnapshotParams {
+        viewport_width: 2,
+        viewport_height: 4,
+        device_scale_factor: 2.0,
+        document_height: 8.0,
+        fills: vec![
+            IpcFill {
+                rect: IpcRect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 2.0,
+                    height: 4.0,
+                },
+                color: IpcColor {
+                    r: 255,
+                    g: 0,
+                    b: 0,
+                    a: 255,
+                },
+            },
+            IpcFill {
+                rect: IpcRect {
+                    x: 0.0,
+                    y: 4.0,
+                    width: 2.0,
+                    height: 4.0,
+                },
+                color: IpcColor {
+                    r: 0,
+                    g: 0,
+                    b: 255,
+                    a: 255,
+                },
+            },
+        ],
+        ..Default::default()
+    };
+    assert_eq!(submit_frame(&mut transport, 1, 6, 1, 1, frame), (6, 1, 1));
+
+    transport
+        .send(IpcMessage {
+            id: 2,
+            kind: IpcMessageKind::CompositorSetScroll {
+                surface_id: 6,
+                scroll_x: 0.0,
+                scroll_y: 4.0,
+            },
+        })
+        .expect("set scroll");
+    let _: IpcMessage = transport.recv().expect("scroll ack");
+
+    let transformed = get_frame(&mut transport, 3, 6, 1, 1);
+    assert_eq!((transformed.width, transformed.height), (4, 8));
+    assert!((transformed.scroll_y - 4.0).abs() < f32::EPSILON);
+    // scroll_y=4 CSS 后整个视口都是文档 4..8 CSS（蓝色）；若被除以 dsf，
+    // 画面只平移 2 CSS，视口上半仍是红色。
+    assert_eq!(&transformed.rgba[..4], &[0, 0, 255, 255]);
+    assert_eq!(&transformed.rgba[transformed.rgba.len() - 4..], &[0, 0, 255, 255]);
+}
+
 /// RFC 4.3-S2：gpu_image mailbox 经 shm 后端传递像素。
 #[cfg(target_os = "linux")]
 #[test]

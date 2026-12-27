@@ -270,11 +270,7 @@ impl BrowserApp {
         if let Some(tab_id) = self.shell.active_tab_id() {
             let scroll = self.tab_scroll_state(tab_id);
             let page_scrolled = scroll.x != 0.0 || scroll.y != 0.0;
-            let compositor_scroll_confirmed = self
-                .tabs
-                .snapshot(tab_id)
-                .and_then(|snapshot| snapshot.compositor_scroll)
-                .is_some_and(|(x, y)| x == scroll.x && y == scroll.y);
+            let compositor_scroll_confirmed = self.compositor_scroll_confirmed(tab_id, scroll);
             let use_compositor_viewport = !page_scrolled
                 || (crate::compositor_client::scroll_transform_enabled() && compositor_scroll_confirmed);
             if page_scrolled && !use_compositor_viewport {
@@ -558,11 +554,7 @@ impl BrowserApp {
         // extra 层（本函数）必须同源，否则两层用不同滚动值会同时绘制
         // 「未滚动位图 + 平移图元」产生叠加。
         let scroll = self.tab_scroll_state(tab_id);
-        let compositor_scroll_confirmed = self
-            .tabs
-            .snapshot(tab_id)
-            .and_then(|snapshot| snapshot.compositor_scroll)
-            .is_some_and(|(x, y)| x == scroll.x && y == scroll.y);
+        let compositor_scroll_confirmed = self.compositor_scroll_confirmed(tab_id, scroll);
         let page_scrolled = scroll.x != 0.0 || scroll.y != 0.0;
         let use_compositor_viewport = !page_scrolled
             || (crate::compositor_client::scroll_transform_enabled() && compositor_scroll_confirmed);
@@ -1263,11 +1255,7 @@ impl BrowserApp {
         let layout = self.page_scroll_layout(tab_id);
         let has_composite_paint = self.tabs.snapshot(tab_id).is_some_and(|s| s.should_composite_paint());
         let compositor_status = self.compositor_status();
-        let compositor_scroll_confirmed = self
-            .tabs
-            .snapshot(tab_id)
-            .and_then(|snapshot| snapshot.compositor_scroll)
-            .is_some_and(|(x, y)| x == scroll.x && y == scroll.y);
+        let compositor_scroll_confirmed = self.compositor_scroll_confirmed(tab_id, scroll);
         let use_compositor_viewport = (scroll.x == 0.0 && scroll.y == 0.0)
             || (crate::compositor_client::scroll_transform_enabled() && compositor_scroll_confirmed);
 

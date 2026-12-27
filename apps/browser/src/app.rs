@@ -1809,17 +1809,50 @@ impl BrowserApp {
         self.scroll.insert(tab_id, scroll);
     }
 
-    /// 测试用：标记当前 compositor 位图已烘焙的文档滚动偏移。
+    /// 测试用：标记当前 compositor 位图已烘焙的文档滚动偏移（入参为本地物理像素）。
     #[cfg(test)]
     pub fn set_compositor_scroll_for_test(&mut self, tab_id: TabId, scroll: TabScrollState) {
+        let s = self.page_render_scale().max(f32::EPSILON);
         if let Some(snapshot) = self.tabs.snapshot_mut(tab_id) {
-            snapshot.compositor_scroll = Some((scroll.x, scroll.y));
+            snapshot.compositor_scroll = Some((scroll.x / s, scroll.y / s));
         }
     }
 
     /// 当前标签页滚动状态。
     pub fn tab_scroll_state(&self, tab_id: TabId) -> TabScrollState {
         self.scroll.get(&tab_id).copied().unwrap_or_default()
+    }
+
+    /// compositor 位图是否与本地滚动状态一致。本地滚动为物理像素，
+    /// snapshot.compositor_scroll 为协议约定的 CSS 像素，比较前统一到 CSS 坐标系。
+    pub(crate) fn compositor_scroll_confirmed(&self, tab_id: TabId, scroll: TabScrollState) -> bool {
+        let s = self.page_render_scale().max(f32::EPSILON);
+        let Some((x, y)) = self
+            .tabs
+            .snapshot(tab_id)
+            .and_then(|snapshot| snapshot.compositor_scroll)
+        else {
+            return false;
+        };
+        (x - scroll.x / s).abs() <= 0.01 && (y - scroll.y / s).abs() <= 0.01
+    }
+
+    /// 把本地滚动状态（物理像素）换算为 CSS 像素后推送给 compositor。
+    pub(crate) fn push_compositor_scroll(&self, tab_id: TabId, scroll: TabScrollState) {
+        if !crate::compositor_client::async_scroll_enabled() {
+            return;
+        }
+        let Some(submission) = self.tabs.snapshot(tab_id).and_then(|snap| snap.compositor_submission) else {
+            return;
+        };
+        let s = self.page_render_scale().max(f32::EPSILON);
+        crate::compositor_client::set_scroll(
+            submission.surface_id,
+            submission.navigation_epoch,
+            submission.frame_id,
+            scroll.x / s,
+            scroll.y / s,
+        );
     }
 
     /// 文档内容尺寸（物理像素）。
@@ -1976,17 +2009,7 @@ impl BrowserApp {
             };
             // 滚轮可能早于任何直接滚动：写入时补建条目（与增量路径 or_default 同语义）。
             *self.scroll.entry(*tab_id).or_default() = value;
-            if crate::compositor_client::async_scroll_enabled()
-                && let Some(submission) = self.tabs.snapshot(*tab_id).and_then(|snap| snap.compositor_submission)
-            {
-                crate::compositor_client::set_scroll(
-                    submission.surface_id,
-                    submission.navigation_epoch,
-                    submission.frame_id,
-                    value.x,
-                    value.y,
-                );
-            }
+            self.push_compositor_scroll(*tab_id, value);
             if done {
                 finished.push(*tab_id);
             }

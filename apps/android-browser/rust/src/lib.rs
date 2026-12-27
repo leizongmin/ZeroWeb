@@ -864,6 +864,47 @@ pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeAttachRenderer(
     JNI_TRUE
 }
 
+/// Updates the attached renderer slot's page viewport (CSS size + density).
+/// Kotlin calls this after Compose measures the visible page content box so the
+/// rendered frame aspect matches the on-screen area instead of the full display
+/// (full-display height left the bottom bar's height of page content clipped at
+/// max scroll). Triggers a renderer layout rerun; frames keep the same epoch.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeSetViewport(
+    _env: JNIEnv,
+    _class: JClass,
+    slot: jni::sys::jint,
+    width: jni::sys::jint,
+    height: jni::sys::jint,
+    density: jfloat,
+) -> jboolean {
+    let Ok(viewport) = validate_page_viewport(width, height, density) else {
+        return JNI_FALSE;
+    };
+    let Ok(slot) = renderer_slot_id(slot).map(|id| id as usize) else {
+        return JNI_FALSE;
+    };
+    if send_renderer_to_slot(
+        slot,
+        IpcMessageKind::SetViewport(SetViewportParams {
+            width: viewport.0,
+            height: viewport.1,
+            device_scale_factor: viewport.2,
+        }),
+    )
+    .is_err()
+    {
+        return JNI_FALSE;
+    }
+    if let Some(viewport_lock) = android_viewport(slot)
+        && let Ok(mut viewport_guard) = viewport_lock.lock()
+    {
+        *viewport_guard = Some(viewport);
+    }
+    JNI_TRUE
+}
+
 /// Reports whether a renderer transport is currently attached on the slot.
 /// Kotlin 在导航失败/快照驱动绑槽时据此判断（renderer-less 构建恒为 false）。
 #[cfg(target_os = "android")]

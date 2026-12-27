@@ -183,18 +183,8 @@ impl BrowserApp {
         // `ZW_USER_SCROLL_EVENT=0` 关闭（default-on）。fire-and-forget，无回执不阻塞 UI。
         self.dispatch_user_scroll_for(tab_id, delta_x, delta_y);
 
-        if crate::compositor_client::async_scroll_enabled() {
-            if let Some(submission) = self.tabs.snapshot(tab_id).and_then(|snap| snap.compositor_submission) {
-                let scroll = self.tab_scroll_state(tab_id);
-                crate::compositor_client::set_scroll(
-                    submission.surface_id,
-                    submission.navigation_epoch,
-                    submission.frame_id,
-                    scroll.x,
-                    scroll.y,
-                );
-            }
-        }
+        let scroll = self.tab_scroll_state(tab_id);
+        self.push_compositor_scroll(tab_id, scroll);
 
         self.needs_redraw = true;
     }

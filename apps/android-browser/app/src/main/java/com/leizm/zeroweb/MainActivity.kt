@@ -133,6 +133,8 @@ class MainActivity : ComponentActivity() {
     private var pageLoading by mutableStateOf(false)
     /** 活动标签滚动偏移（native 同步；页首 ≤0 时才允许下拉刷新——项 3 手势门控）。 */
     private var pageScrollY by mutableStateOf(0f)
+    /** Compose 实测页面可见内容区物理尺寸（宽×高）；未测得前按 display 兜底。 */
+    private var pageContentSize: Pair<Int, Int>? = null
     /** 非活动标签缩略图缓存（tabId → 缩放后小图；活动标签走大预览，被逐标签无帧）。 */
     private val tabThumbnails = mutableStateMapOf<Long, ImageBitmap>()
     /** 已通知/见过的最大下载 id 水位线（0 = 尚未立基线，首次快照只立线不通知）。 */
@@ -202,6 +204,7 @@ class MainActivity : ComponentActivity() {
                     onClearHistory = ::clearHistory,
                     onPageScroll = ::scrollPage,
                     onPageTap = ::pageTap,
+                    onPageViewportSizeChanged = ::updatePageViewportSize,
                     onToggleKeyboard = ::toggleKeyboard,
                     onPageInputViewCreated = ::registerPageInputView,
                     onExportDownload = ::startExportDownload,
@@ -609,13 +612,33 @@ class MainActivity : ComponentActivity() {
      */
     private fun computePageViewport(): Triple<Int, Int, Float> {
         val metrics = resources.displayMetrics
-        val widthPx = metrics.widthPixels.coerceAtLeast(1)
-        val heightPx = metrics.heightPixels.coerceAtLeast(1)
+        val displayWidthPx = metrics.widthPixels.coerceAtLeast(1)
+        val displayHeightPx = metrics.heightPixels.coerceAtLeast(1)
+        // 视口按可见内容区实测尺寸（地址栏/底栏/边距之外）计算：帧宽高比与内容 Box
+        // 一致，滚到底时文档底界正好贴住内容区底部，不会被底栏裁掉一截。Compose
+        // 尚未测得时按整屏兜底，测得后 nativeSetViewport 更新并触发重排。
+        val (widthPx, heightPx) = pageContentSize ?: (displayWidthPx to displayHeightPx)
         val zoom = readPageZoom()
         val cssWidth = (widthPx / metrics.density / zoom).coerceIn(320f, 480f)
         val cssHeight = (cssWidth * heightPx / widthPx).coerceIn(320f, 1024f)
         val density = minOf(metrics.density * zoom, 2560f / cssWidth, 2560f / cssHeight).coerceIn(1f, 3f)
         return Triple(cssWidth.toInt(), cssHeight.toInt(), density)
+    }
+
+    /** Compose 页面可见内容区尺寸回调（物理像素）：更新活动渲染槽视口并触发重排。 */
+    private fun updatePageViewportSize(widthPx: Int, heightPx: Int) {
+        if (widthPx <= 0 || heightPx <= 0) return
+        val next = widthPx to heightPx
+        if (pageContentSize == next) return
+        pageContentSize = next
+        val slot = browserState?.activeRendererSlot ?: return
+        if (!NativeBridge.nativeIsRendererAttached(slot)) return
+        val (cssWidth, cssHeight, density) = computePageViewport()
+        android.util.Log.i(
+            "ZeroWebRole",
+            "page viewport update slot=$slot px=${widthPx}x$heightPx css=${cssWidth}x$cssHeight density=$density",
+        )
+        NativeBridge.nativeSetViewport(slot, cssWidth, cssHeight, density)
     }
 
     /** 设置页"页面缩放"（default_zoom，0.25–5.0；读不到时 1.0）。 */

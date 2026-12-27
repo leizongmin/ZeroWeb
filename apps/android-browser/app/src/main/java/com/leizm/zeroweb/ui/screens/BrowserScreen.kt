@@ -95,6 +95,7 @@ internal fun BrowserScreen(
     onClearHistory: () -> Unit,
     onPageScroll: (Float) -> Unit,
     onPageTap: (Float, Float) -> Unit,
+    onPageViewportSizeChanged: (Int, Int) -> Unit,
     onToggleKeyboard: () -> Unit,
     onPageInputViewCreated: (PageInputView) -> Unit,
     onExportDownload: (BrowserDownload) -> Unit,
@@ -146,6 +147,7 @@ internal fun BrowserScreen(
                 onHome = onHome,
                 onPageScroll = onPageScroll,
                 onPageTap = onPageTap,
+                onPageViewportSizeChanged = onPageViewportSizeChanged,
                 onPageInputViewCreated = onPageInputViewCreated,
             )
             BrowserPage.OVERVIEW -> TabOverviewScreen(
@@ -301,6 +303,7 @@ private fun BrowsePane(
     pageScrollY: Float,
     onPageScroll: (Float) -> Unit,
     onPageTap: (Float, Float) -> Unit,
+    onPageViewportSizeChanged: (Int, Int) -> Unit,
     onPageInputViewCreated: (PageInputView) -> Unit,
 ) {
     Column(
@@ -337,7 +340,10 @@ private fun BrowsePane(
                 .padding(top = 2.dp)
                 .padding(horizontal = 8.dp)
                 .clip(RoundedCornerShape(topStart = 14.dp, topEnd = 14.dp))
-                .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                // 视口取内容区实测尺寸（不含 padding，不被帧位图宽高比反推）；
+                // 挂在 Image 上会拿到位图按比例撑出的高度，底部仍被底栏裁掉。
+                .onSizeChanged { onPageViewportSizeChanged(it.width, it.height) },
         ) {
             // 下拉刷新手势门控（项 3）：仅页首（scrollY ≤ 0）包裹 PullToRefreshBox
             // 启用下拉刷新；页中滚动状态改用普通 Box（帧上的垂直拖拽手势已消费滚动，

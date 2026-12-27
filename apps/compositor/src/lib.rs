@@ -727,8 +727,10 @@ pub fn run_role<C: IpcChannel>(transport: &mut C) {
                 surface.backing.resize(w, h);
                 frame_trace.mark("resize");
                 let mut raster_paint = if zero_protocol::compositor_scroll_transform_enabled() {
-                    let scale = rasterize::device_scale_factor(&paint);
-                    scroll_transform::paint_for_viewport(&paint, surface.scroll_x / scale, surface.scroll_y / scale)
+                    // CompositorSetScroll 与 paint 坐标系同为 CSS px（protocol 契约），
+                    // 不能按 device_scale_factor 折算——否则 dsf>1 时滚动画面平移量
+                    // 被缩小 dsf 倍（真机 dsf=2.625/3 时滚到底仍差数屏内容）。
+                    scroll_transform::paint_for_viewport(&paint, surface.scroll_x, surface.scroll_y)
                 } else {
                     (*paint).clone()
                 };
@@ -935,10 +937,11 @@ pub fn run_role<C: IpcChannel>(transport: &mut C) {
                                     if surface.scroll_y > eff_max_scroll {
                                         surface.scroll_y = eff_max_scroll;
                                     }
+                                    // 与首帧路径同单位：surface.scroll 为 CSS px，直接平移。
                                     viewport_paint = scroll_transform::paint_for_viewport(
                                         &viewport_paint,
-                                        surface.scroll_x / scale,
-                                        surface.scroll_y / scale,
+                                        surface.scroll_x,
+                                        surface.scroll_y,
                                     );
                                     // paint_for_viewport 把全视口标脏（滚动会让任意文档区
                                     // 域入视口，旧局部脏区不可复用）——逐滚动增量全视口

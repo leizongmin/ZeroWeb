@@ -87,6 +87,10 @@ object NativeBridge {
     @JvmStatic
     external fun nativeAttachRenderer(slot: Int, fd: Int, width: Int, height: Int, density: Float): Boolean
 
+    /** 更新活动槽页面视口（CSS 宽高 + 密度）：宿主按可见内容区实测尺寸注入，触发重排。 */
+    @JvmStatic
+    external fun nativeSetViewport(slot: Int, width: Int, height: Int, density: Float): Boolean
+
     @JvmStatic
     external fun nativeLatestPageFrame(slot: Int): ByteArray?
 
