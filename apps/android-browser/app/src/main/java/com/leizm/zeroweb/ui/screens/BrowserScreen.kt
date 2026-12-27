@@ -40,6 +40,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -87,6 +88,8 @@ internal fun BrowserScreen(
     onNewTab: () -> Unit,
     /** 活动标签滚动偏移（≤0 = 页首）：下拉刷新手势门控（项 3）。 */
     pageScrollY: Float,
+    /** 已下发给合成器、尚未反映在当前预览帧的滚动量（设备 px）：用于即时视觉平移。 */
+    pagePreviewOffset: Float,
     onRestoreClosedTab: (String) -> Unit,
     onSelectTab: (Long) -> Unit,
     onCloseTab: (Long) -> Unit,
@@ -137,6 +140,7 @@ internal fun BrowserScreen(
                 tabThumbnails = tabThumbnails,
                 activeTabUrl = activeTab?.url,
                 pageScrollY = pageScrollY,
+                pagePreviewOffset = pagePreviewOffset,
                 onOpenUrlInput = { showUrlInput = true },
                 onOpenMenu = { showMenu = true },
                 onOpenOverview = { page = BrowserPage.OVERVIEW },
@@ -301,6 +305,7 @@ private fun BrowsePane(
     /** 底栏主页键：导航到设置的主页 URL。 */
     onHome: () -> Unit,
     pageScrollY: Float,
+    pagePreviewOffset: Float,
     onPageScroll: (Float) -> Unit,
     onPageTap: (Float, Float) -> Unit,
     onPageViewportSizeChanged: (Int, Int) -> Unit,
@@ -372,6 +377,9 @@ private fun BrowsePane(
                         alignment = Alignment.TopStart,
                         modifier = Modifier
                             .fillMaxWidth()
+                            // 本地预览平移：合成器新帧到达前按已下发滚动量平移当前位图，
+                            // 手势/惯性即时跟手（新帧到达时 offset 扣减，视觉无跳变）。
+                            .graphicsLayer { translationY = -pagePreviewOffset }
                             .onSizeChanged { previewSize = it }
                             .pointerInput(canPull) {
                                 detectVerticalDragGestures(

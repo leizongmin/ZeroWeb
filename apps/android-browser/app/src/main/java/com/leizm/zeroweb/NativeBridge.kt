@@ -1,5 +1,7 @@
 package com.leizm.zeroweb
 
+import android.graphics.Bitmap
+
 /** JNI boundary for the Rust browser host library. */
 object NativeBridge {
     init {
@@ -93,6 +95,14 @@ object NativeBridge {
 
     @JvmStatic
     external fun nativeLatestPageFrame(slot: Int): ByteArray?
+
+    /** 最新页面帧尺寸打包值 `(width shl 32) or height`，无帧为 -1。 */
+    @JvmStatic
+    external fun nativePageFrameSize(slot: Int): Long
+
+    /** 把槽最新帧 RGBA 直接拷入同尺寸 Bitmap（jnigraphics），省去 byte[] 中转。 */
+    @JvmStatic
+    external fun nativeCopyPageFrameToBitmap(slot: Int, bitmap: Bitmap): Boolean
 
     /** 槽最新帧版本号（帧到达即递增）：轮询感知新帧再拉像素，避免固定延迟窗口竞态。 */
     @JvmStatic

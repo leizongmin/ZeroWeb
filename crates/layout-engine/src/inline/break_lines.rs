@@ -249,9 +249,7 @@ impl InlineFormattingContext {
                     // k38413：贴空格判定走 run 显式 `ws_override`（preserve＋非悬挂＝
                     // pre/break-spaces 语义行；None-override 回退 run——容器级标志
                     // 近似——维持独立词形，r5449 钉测承）。
-                    let run_glue_space_after = run
-                        .ws_override
-                        .is_some_and(|ws| ws.preserve && !ws.hang_trailing);
+                    let run_glue_space_after = run.ws_override.is_some_and(|ws| ws.preserve && !ws.hang_trailing);
                     let words = self.split_into_words_with_ws(
                         source_cursor.visual_text(),
                         run.is_ahem_font,
@@ -905,6 +903,7 @@ impl InlineFormattingContext {
                                     + run.letter_spacing;
                                 let text = ch.to_string();
                                 let source = source_cursor.take_source(&text);
+                                let (frag_glyph_ascent, frag_glyph_descent) = run.fragment_glyph_verticals(&text);
 
                                 let (_, avail) =
                                     self.effective_content_area(current_y, current_line.height.max(run.box_height()));
@@ -931,8 +930,8 @@ impl InlineFormattingContext {
                                 current_line.runs.push(TextFragment {
                                     ws_override: run.ws_override,
                                     ruby_rt_ascent: run.ruby_rt_ascent,
-                                    glyph_ascent: run.glyph_ascent,
-                                    glyph_descent: run.glyph_descent,
+                                    glyph_ascent: frag_glyph_ascent,
+                                    glyph_descent: frag_glyph_descent,
                                     x: partial_x,
                                     y: 0.0,
                                     width: ch_width,
@@ -963,7 +962,7 @@ impl InlineFormattingContext {
                                 current_line.height = current_line
                                     .height
                                     .max(run.box_height())
-                                    .max(run.glyph_ascent + run.glyph_descent);
+                                    .max(frag_glyph_ascent + frag_glyph_descent);
                             }
                             // T2（2026-10-13）：char-break 分支与正常分支（下方
                             // `current_x += word_width + trailing_space_width`）同口径——
@@ -976,13 +975,14 @@ impl InlineFormattingContext {
                             last_word_on_line = true;
                         } else {
                             let fragment_height = run.line_height;
+                            let (frag_glyph_ascent, frag_glyph_descent) = run.fragment_glyph_verticals(content_word);
                             // word_width 已不含尾部空格（在上方剥离），直接用作可视宽度
                             // 尾部空格作为词间距离添加到 current_x
                             current_line.runs.push(TextFragment {
                                 ws_override: run.ws_override,
                                 ruby_rt_ascent: run.ruby_rt_ascent,
-                                glyph_ascent: run.glyph_ascent,
-                                glyph_descent: run.glyph_descent,
+                                glyph_ascent: frag_glyph_ascent,
+                                glyph_descent: frag_glyph_descent,
                                 x: current_x,
                                 y: 0.0,
                                 width: word_width,
@@ -1021,7 +1021,7 @@ impl InlineFormattingContext {
                             current_line.height = current_line
                                 .height
                                 .max(run.box_height() + run.ruby_rt_ascent.abs())
-                                .max(run.glyph_ascent + run.glyph_descent);
+                                .max(frag_glyph_ascent + frag_glyph_descent);
                         }
                     }
 

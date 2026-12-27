@@ -44,6 +44,23 @@ fn absolute_positioned_box_extends_document_height() {
 }
 
 /// 测试渲染管线在样式变化后重新计算样式，脏标记触发重新计算。
+/// 文档滚动高度包含末尾块元素的 margin-bottom（CSS Overflow 3 滚动溢出区 /
+/// Chrome 行为）：列表末项 margin-bottom:20px 时 scrollHeight 应多出 20px
+/// 底部留白，滚到底时文档末项不贴视口底边。
+#[test]
+fn document_height_includes_trailing_block_margin() {
+    let mut pipeline = RenderPipeline::new(400.0, 50.0);
+    pipeline.render_html(
+        "<html><body style='margin:0'><div style='height:100px;margin-bottom:20px;background:red'></div></body></html>",
+        "",
+    );
+    let document_height = pipeline.document_height().expect("layout height");
+    assert!(
+        (document_height - 120.0).abs() < 0.5,
+        "trailing margin-bottom must extend document height to 120, got {document_height}"
+    );
+}
+
 #[test]
 fn test_pipeline_recompute_style() {
     let mut pipeline = RenderPipeline::new(800.0, 600.0);

@@ -1,13 +1,14 @@
-//! Compositor 帧像素 POSIX 共享内存传输（RFC 4.3 切片 S1）。
+//! Compositor 帧像素共享内存/文件传输（RFC 4.3 切片 S1）。
 //!
-//! Linux 上经 `/dev/shm/zeroweb-cmp-*` 传递 front 缓冲，IPC 消息只带元数据，
-//! 避免 PipeTransport bincode 内联巨大 `rgba` Vec。Linux 默认启用
-//! （`ZW_COMPOSITOR_SHM=0` 禁用）；非 Linux 时由调用方回退内联 `rgba`。
+//! Linux 上经 `/dev/shm/zeroweb-cmp-*`、Android 上经应用私有 files 目录
+//! （`/data/data/com.leizm.zeroweb/files/frame-shm/`）传递 front 缓冲，IPC 消息
+//! 只带元数据，避免 PipeTransport bincode 内联巨大 `rgba` Vec。Linux/Android
+//! 默认启用（`ZW_COMPOSITOR_SHM=0` 禁用）；其他平台回退内联 `rgba`。
 
 use crate::ProtocolError;
 use crate::gpu_mailbox::{GpuMailboxHeader, decode_gpu_mailbox, encode_gpu_mailbox};
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 const SHM_PREFIX: &str = "zeroweb-cmp-";
 
 /// Linux 环境变量：未设置时默认开，`0`/`false` 禁用。
@@ -28,9 +29,16 @@ pub fn compositor_gpu_enabled() -> bool {
     env_linux_default_on("ZW_COMPOSITOR_GPU")
 }
 
-/// 是否启用 compositor POSIX shm 帧传输（Linux 默认开；`ZW_COMPOSITOR_SHM=0` 禁用）。
+/// 是否启用 compositor 共享内存帧传输（Linux/Android 默认开；`ZW_COMPOSITOR_SHM=0` 禁用）。
 pub fn compositor_shm_enabled() -> bool {
-    env_linux_default_on("ZW_COMPOSITOR_SHM")
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    {
+        zero_runtime_config::enabled_by_default("ZW_COMPOSITOR_SHM")
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
+    {
+        false
+    }
 }
 
 /// 是否启用 compositor 侧 scroll 视口重绘（默认开，`0` 禁用）。
@@ -107,7 +115,7 @@ pub fn publish_compositor_gpu_mailbox(
 }
 
 fn publish_compositor_blob(surface_id: u64, frame_id: u64, blob: &[u8]) -> Result<String, ProtocolError> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     {
         use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -117,13 +125,37 @@ fn publish_compositor_blob(surface_id: u64, frame_id: u64, blob: &[u8]) -> Resul
             .unwrap_or(0);
         let name = format!("{surface_id}-{frame_id}-{nonce}");
         let path = shm_path(&name);
+        #[cfg(target_os = "android")]
+        {
+            // Android 无 /dev/shm：帧文件落在应用私有 files 目录（主进程与
+            // compositor 角色同 UID 可读写）。首次使用建目录并清掉上次进程
+            // 异常退出遗留的旧帧文件。
+            static READY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+            let ready = *READY.get_or_init(|| {
+                let Some(dir) = path.parent() else { return false };
+                if std::fs::create_dir_all(dir).is_err() {
+                    return false;
+                }
+                if let Ok(entries) = std::fs::read_dir(dir) {
+                    for entry in entries.flatten() {
+                        if entry.file_name().to_string_lossy().starts_with(SHM_PREFIX) {
+                            let _ = std::fs::remove_file(entry.path());
+                        }
+                    }
+                }
+                true
+            });
+            if !ready {
+                return Err(ProtocolError::Channel("compositor shm 目录不可用".into()));
+            }
+        }
         std::fs::write(&path, blob).map_err(|e| ProtocolError::Channel(format!("compositor shm 写入失败: {e}")))?;
         Ok(name)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
     {
         let _ = (surface_id, frame_id, blob);
-        Err(ProtocolError::Channel("compositor shm 仅 Linux 可用".into()))
+        Err(ProtocolError::Channel("compositor shm 仅 Linux/Android 可用".into()))
     }
 }
 
@@ -140,17 +172,17 @@ pub fn consume_compositor_frame(name: &str, expected_len: usize) -> Result<Vec<u
 }
 
 fn read_compositor_blob(name: &str) -> Result<Vec<u8>, ProtocolError> {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     {
         let path = shm_path(name);
         let data = std::fs::read(&path).map_err(|e| ProtocolError::Channel(format!("compositor shm 读取失败: {e}")))?;
         let _ = std::fs::remove_file(&path);
         Ok(data)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "android")))]
     {
         let _ = name;
-        Err(ProtocolError::Channel("compositor shm 仅 Linux 可用".into()))
+        Err(ProtocolError::Channel("compositor shm 仅 Linux/Android 可用".into()))
     }
 }
 
@@ -569,9 +601,18 @@ pub fn resolve_compositor_frame_rgba_fenced(
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "android"))]
 fn shm_path(name: &str) -> std::path::PathBuf {
-    std::path::PathBuf::from(format!("/dev/shm/{SHM_PREFIX}{name}"))
+    #[cfg(target_os = "android")]
+    {
+        std::path::PathBuf::from(format!(
+            "/data/data/com.leizm.zeroweb/files/frame-shm/{SHM_PREFIX}{name}"
+        ))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::path::PathBuf::from(format!("/dev/shm/{SHM_PREFIX}{name}"))
+    }
 }
 
 #[cfg(test)]

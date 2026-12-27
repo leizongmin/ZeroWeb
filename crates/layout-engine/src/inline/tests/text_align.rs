@@ -47,6 +47,7 @@ fn test_text_align_center() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
 
@@ -93,6 +94,7 @@ fn test_text_align_right() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
 
@@ -137,6 +139,7 @@ fn test_text_align_left_no_offset() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
 
@@ -180,6 +183,7 @@ fn test_text_align_justify_distributes_space() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
 
@@ -230,6 +234,7 @@ fn test_text_align_justify_last_line_not_stretched() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
 
@@ -276,6 +281,7 @@ fn test_text_align_center_multiline() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
 
@@ -326,6 +332,7 @@ fn test_text_align_right_multiline() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
 
@@ -373,6 +380,7 @@ fn test_text_align_justify_single_fragment_line() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
     // 不应 panic
@@ -409,6 +417,7 @@ fn test_text_align_does_not_affect_total_height() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
 
     let mut ctx_left = InlineFormattingContext::new(100.0).with_text_align(TextAlign::Left);
@@ -458,6 +467,7 @@ fn test_text_align_does_not_change_line_count() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
 
     let mut ctx_left = InlineFormattingContext::new(100.0).with_text_align(TextAlign::Left);
@@ -508,6 +518,7 @@ fn group_align_runs() -> Vec<TextRun> {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }]
 }
 

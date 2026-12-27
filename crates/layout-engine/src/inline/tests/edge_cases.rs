@@ -195,6 +195,7 @@ fn test_negative_container_width_no_panic() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     // 不应 panic
     ctx.break_into_lines(runs);
@@ -232,6 +233,7 @@ fn test_very_narrow_container_single_char_per_line() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
     // 极窄容器中每个单词应单独一行
@@ -293,6 +295,7 @@ fn test_zero_width_inline_block() {
             ruby_rt_ascent: 0.0,
             glyph_ascent: 0.0,
             glyph_descent: 0.0,
+            glyph_metric_ctx: None,
         }),
     ];
     ctx.break_items_into_lines(items);
@@ -333,6 +336,7 @@ fn test_zero_height_inline_block() {
             ruby_rt_ascent: 0.0,
             glyph_ascent: 0.0,
             glyph_descent: 0.0,
+            glyph_metric_ctx: None,
         }),
         InlineItem::InlineBlock(InlineBlockBox {
             // R5165：测试直构原子无 DOM 邻接——GL 旁带恒 false。
@@ -500,6 +504,7 @@ fn space_run() -> TextRun {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }
 }
 
@@ -795,6 +800,7 @@ fn make_run(text: &str) -> TextRun {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }
 }
 
@@ -1003,6 +1009,7 @@ fn r1338_prewrap_single_interword_space() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     };
     let mut ctx = InlineFormattingContext::new(800.0).with_preserve_whitespace(true);
     ctx.break_into_lines(vec![run]);
@@ -1051,6 +1058,7 @@ fn r1338_prewrap_right_align_trailing_space_hangs() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     };
     let mut ctx = InlineFormattingContext::new(300.0)
         .with_preserve_whitespace(true)
@@ -1290,6 +1298,7 @@ fn test_vertical_single_column() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
     // 短文本应在单列中
@@ -1343,6 +1352,7 @@ fn test_vertical_column_breaking() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
     // 应产生多列（max_depth=50px，每个字符 16px，第 4 个字符开始换列）
@@ -1379,6 +1389,7 @@ fn test_vertical_columns_advance_along_x() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
     // 列的 y 值（实际是 x 坐标）应递增
@@ -1430,6 +1441,7 @@ fn test_r1456_vertical_fragment_y_is_depth_not_column_x() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
     // 须多列且存在 line.y>0 的列（line.y = 列 x），否则无法暴露「加 line.y」bug。
@@ -1479,6 +1491,7 @@ fn test_vertical_fragment_width_is_line_height() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
     let frags: Vec<_> = ctx.all_fragments();
@@ -1522,6 +1535,7 @@ fn test_vertical_br_forces_new_column() {
             ruby_rt_ascent: 0.0,
             glyph_ascent: 0.0,
             glyph_descent: 0.0,
+            glyph_metric_ctx: None,
         }),
         InlineItem::Br,
         InlineItem::Text(TextRun {
@@ -1550,6 +1564,7 @@ fn test_vertical_br_forces_new_column() {
             ruby_rt_ascent: 0.0,
             glyph_ascent: 0.0,
             glyph_descent: 0.0,
+            glyph_metric_ctx: None,
         }),
     ];
     ctx.break_items_into_lines(items);
@@ -1586,6 +1601,7 @@ fn test_horizontal_mode_unaffected_by_vertical_impl() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
     assert_eq!(ctx.lines.len(), 1, "水平模式：短文本应在单行中");
@@ -1626,6 +1642,7 @@ fn test_empty_inline_element_applies_margin_right() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     };
     let text_run = TextRun {
         text: "after".to_string(),
@@ -1653,6 +1670,7 @@ fn test_empty_inline_element_applies_margin_right() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     };
     let items = vec![InlineItem::Text(empty_run), InlineItem::Text(text_run)];
     ctx.break_items_into_lines(items);
@@ -2004,6 +2022,7 @@ fn ifc_advance_source_injected_is_consulted_in_wrapping() {
             ruby_rt_ascent: 0.0,
             glyph_ascent: 0.0,
             glyph_descent: 0.0,
+            glyph_metric_ctx: None,
         })];
         ctx.break_items_into_lines(items);
         ctx
@@ -2068,6 +2087,7 @@ fn ifc_advance_source_uses_contextual_text_measurement() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }]);
 
     assert_eq!(ctx.lines[0].runs[0].width, 15.0);
@@ -2249,6 +2269,7 @@ fn ifc_advance_source_receives_ordered_font_ids() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     };
     ctx.break_into_lines(vec![run.clone()]);
 
@@ -2290,6 +2311,7 @@ fn build_single_text_line(is_ahem: bool) -> InlineFormattingContext {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     })];
     ctx.break_items_into_lines(items);
     ctx
@@ -2361,6 +2383,7 @@ fn test_r1004_ascent_ratio_override_supersedes_r990_constant() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     })];
     ctx.break_items_into_lines(items);
     assert_eq!(ctx.lines.len(), 1);
@@ -2603,6 +2626,7 @@ fn test_r4034_nbsp_only_line_keeps_line_height() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     })];
     ctx.break_items_into_lines(items);
 
@@ -2645,6 +2669,7 @@ fn test_r4034_collapsible_ws_only_line_still_collapses() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     })];
     ctx.break_items_into_lines(items);
 
@@ -2745,6 +2770,7 @@ fn test_e3_break_word_trailing_space_advance_not_lost() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
     // 断言语义：char-break 分支把词尾空格 advance（16px）加回 current_x——行 4 =

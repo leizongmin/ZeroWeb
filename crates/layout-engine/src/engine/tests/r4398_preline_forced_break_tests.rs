@@ -44,6 +44,7 @@ fn r4398_preline_forced_break_strips_trailing_collapsible_space() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     };
     // together 形态：`XXXXXXXX<i> \n</i>XXXXXXXX`——单 run 携带 " \n"。
     let runs = vec![mk("XXXXXXXX", None), mk(" \n", Some(ws)), mk("XXXXXXXX", None)];
@@ -104,6 +105,7 @@ fn r4400_preline_separated_whitespace_run_no_spurious_break() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     };
     let runs = vec![mk("XXXXXXXX"), mk(" "), mk("\n"), mk("XXXXXXXX")];
     ctx.break_into_lines(runs);

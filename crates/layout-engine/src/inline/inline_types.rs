@@ -45,6 +45,19 @@ pub enum TextGroupAlign {
     Center,
 }
 
+/// 文本 run 的逐行垂直度量重算上下文（layout 趟产出，paint Path B 不提供）。
+///
+/// 行盒高度按**该行实际字形**的回退字体度量取 max（CSS2 §10.8.1 / Chromium
+/// 行为）：同一 run 跨行时，CJK 行 Latin 行混合的行高不同（标题第二行仅
+/// Latin 时不继承整段 CJK 行高）。拆行片段携带本上下文，按片段文本重算。
+#[derive(Debug)]
+pub(crate) struct GlyphMetricCtx {
+    /// 该 run 的有序度量字体列表（与 collect 期 run 级计算同源）。
+    pub(crate) font_ids: Vec<u32>,
+    /// line-height 是否为 `normal`（显式行高时只影响基线，不影响行高）。
+    pub(crate) line_height_is_normal: bool,
+}
+
 /// 文本运行 — 一段连续的、具有相同样式的文本。
 #[derive(Debug, Clone)]
 pub struct TextRun {
@@ -130,6 +143,10 @@ pub struct TextRun {
     pub glyph_ascent: f32,
     /// 见 [`TextRun::glyph_ascent`]。
     pub glyph_descent: f32,
+    /// 逐行垂直度量重算上下文；`None` = 沿用 run 级 [`Self::glyph_ascent`] /
+    /// [`Self::glyph_descent`]（空 run、Ahem、Painted Path B 的 override 回放）。
+    #[doc(hidden)]
+    pub(crate) glyph_metric_ctx: Option<Arc<GlyphMetricCtx>>,
 }
 
 /// R3778：单个文本 run 的有效 white-space 三标志（CSS Text 3 §4.1 白空格处理维度的
@@ -186,6 +203,25 @@ impl TextRun {
             ruby_rt_ascent: 0.0,
             glyph_ascent: 0.0,
             glyph_descent: 0.0,
+            glyph_metric_ctx: None,
+        }
+    }
+
+    /// 按片段（行）文本重算回退字体垂直度量贡献 `(ascent, descent)`：
+    /// 仅重算实际出现在该片段中的字符所用字体（CSS2 §10.8.1 行盒取行内实际
+    /// 字体度量 max）。无上下文（paint Path B / Ahem / 空 run）沿用 run 级值。
+    pub(crate) fn fragment_glyph_verticals(&self, text: &str) -> (f32, f32) {
+        let Some(ctx) = self.glyph_metric_ctx.as_deref() else {
+            return (self.glyph_ascent, self.glyph_descent);
+        };
+        if text.is_empty() {
+            return (0.0, 0.0);
+        }
+        match super::font_metrics::fallback_line_metrics_for_layout(&ctx.font_ids, text, self.font_size) {
+            Some((ga, gd)) => {
+                super::font_metrics::glyph_verticals_contribution(ga, gd, self.line_height, ctx.line_height_is_normal)
+            }
+            None => (self.glyph_ascent, self.glyph_descent),
         }
     }
 
@@ -699,7 +735,8 @@ static BASPGLWJ_FACE_MARKER: &str = "BASPGLWJ ba-space zw-collapse";
 /// https://www.unicode.org/reports/tr14/#BA
 pub(crate) fn is_uax14_break_after(ch: char) -> bool {
     matches!(ch,
-        '\u{058A}'                          // ARMENIAN HYPHEN
+        '\u{002D}'                          // HYPHEN-MINUS（UAX#14 HY，URL/路径按 '-' 折行）
+        | '\u{058A}'                          // ARMENIAN HYPHEN
         | '\u{05BE}'                        // HEBREW PUNCTUATION MAQAF
         | '\u{007C}'                        // VERTICAL LINE
         | '\u{2010}' | '\u{2012}' | '\u{2013}' // HYPHEN / FIGURE DASH / EN DASH

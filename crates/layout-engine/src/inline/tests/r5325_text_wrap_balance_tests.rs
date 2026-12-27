@@ -43,6 +43,7 @@ fn ahem_run(text: &str, node_id: NodeId, font_size: f32) -> TextRun {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }
 }
 

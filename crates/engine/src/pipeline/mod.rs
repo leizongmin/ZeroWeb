@@ -3460,7 +3460,19 @@ impl RenderPipeline {
 }
 
 fn layout_extent_y(b: &zero_layout_engine::LayoutBox, offset_y: f32) -> f32 {
-    let mut max_y = offset_y + b.y + b.height;
+    layout_extent_y_at(b, offset_y, 0)
+}
+
+fn layout_extent_y_at(b: &zero_layout_engine::LayoutBox, offset_y: f32, depth: usize) -> f32 {
+    // 滚动区包含 in-flow 盒的 margin box 底边（CSS Overflow 3 滚动溢出区）：
+    // 文档末尾块元素的 margin-bottom 即使不撑开父盒高度（margin 折叠），仍计入
+    // 根滚动高度——Chrome 在列表末项 margin-bottom:20px 下 scrollHeight 多 20px
+    // （末项贴底栏问题的 20px 底部留白）。按各盒自身 border-box 底 + 自身
+    // margin_bottom 取 max：折叠链上父子底边重合只计一次，非折叠时父盒高度已
+    // 含子 margin。html/body 自身 margin（depth 0/1）不计：Chrome 根滚动高度
+    // 不含 body margin-bottom（实测 tall 内容 2028 = 8+2000+20，不含 body 下 8）。
+    let extra_margin = if depth >= 2 { b.margin_bottom.max(0.0) } else { 0.0 };
+    let mut max_y = offset_y + b.y + b.height + extra_margin;
     for child in &b.children {
         // Fixed-position descendants are anchored to the viewport and are not
         // part of the root scrollable overflow area.
@@ -3468,7 +3480,7 @@ fn layout_extent_y(b: &zero_layout_engine::LayoutBox, offset_y: f32) -> f32 {
         if child.is_fixed {
             continue;
         }
-        max_y = max_y.max(layout_extent_y(child, offset_y + b.y));
+        max_y = max_y.max(layout_extent_y_at(child, offset_y + b.y, depth + 1));
     }
     max_y
 }

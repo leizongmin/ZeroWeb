@@ -38,6 +38,7 @@ fn run(text: &str) -> TextRun {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }
 }
 

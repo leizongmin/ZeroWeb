@@ -34,6 +34,7 @@ fn test_text_indent_first_line_offset() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
 
@@ -78,6 +79,7 @@ fn test_text_indent_only_first_line() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
 
@@ -128,6 +130,7 @@ fn test_text_indent_zero_no_offset() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
 
@@ -169,6 +172,7 @@ fn test_text_indent_negative() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
 
@@ -215,6 +219,7 @@ fn test_text_indent_with_text_align_center() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
 

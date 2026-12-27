@@ -119,7 +119,17 @@ pub fn rasterize_into_back(
         if *rw <= 0.0 || *rh <= 0.0 {
             continue;
         }
-        let region = Rect::new(*x * scale, *y * scale, *rw * scale, *rh * scale);
+        // 物理像素对齐：起点 floor、终点 ceil——直接 `*scale` 的小数终点会被
+        // region 渲染按 floor 截断最后一行/列（blit 条带在视口底边丢 1 行旧帧），
+        // 而物理视口尺寸按 round 取整可多出半行。
+        let px0 = (*x * scale).floor().clamp(0.0, w as f32);
+        let py0 = (*y * scale).floor().clamp(0.0, h as f32);
+        let px1 = ((*x + *rw) * scale).ceil().clamp(0.0, w as f32);
+        let py1 = ((*y + *rh) * scale).ceil().clamp(0.0, h as f32);
+        if px1 <= px0 || py1 <= py0 {
+            continue;
+        }
+        let region = Rect::new(px0, py0, px1 - px0, py1 - py0);
         if primitives.images.is_empty()
             && render_threading_enabled()
             && let Some(rt) = render_thread

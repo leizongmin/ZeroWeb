@@ -616,9 +616,12 @@ impl InlineFormattingContext {
                             // unicode-range 页面按 font-family 序落 face；Path B 经
                             // font_ids_overrides 复用 layout 序）。
                             let run_font_ids = self.vertical_metric_font_ids(style, child_id, run_font_id);
-                            let (glyph_ascent, glyph_descent) = match self.glyph_verticals_overrides.get(&child_id)
-                            {
-                                Some(&(ga, gd)) => (ga, gd),
+                            let line_height_is_normal = style.is_some_and(|s| {
+                                matches!(s.line_height, zero_style_system::LineHeightValue::Normal)
+                            });
+                            let overridden = self.glyph_verticals_overrides.get(&child_id).copied();
+                            let (glyph_ascent, glyph_descent) = match overridden {
+                                Some((ga, gd)) => (ga, gd),
                                 None => Self::run_glyph_verticals(
                                     glyph_verticals_enabled,
                                     &run_font_ids,
@@ -626,11 +629,19 @@ impl InlineFormattingContext {
                                     font_size,
                                     is_ahem_font,
                                     line_height,
-                                    style.is_some_and(|s| {
-                                        matches!(s.line_height, zero_style_system::LineHeightValue::Normal)
-                                    }),
+                                    line_height_is_normal,
                                 ),
                             };
+                            let glyph_metric_ctx = (overridden.is_none()
+                                && glyph_verticals_enabled
+                                && !is_ahem_font
+                                && !text.is_empty())
+                            .then(|| {
+                                std::sync::Arc::new(GlyphMetricCtx {
+                                    font_ids: run_font_ids.clone(),
+                                    line_height_is_normal,
+                                })
+                            });
                             items.push(InlineItem::Text(TextRun {
                                 text,
                                 node_id: child_id,
@@ -676,6 +687,7 @@ is_isolated_bidi: style.is_some_and(|s| {
                                 ruby_rt_ascent: 0.0,
                                 glyph_ascent,
                                 glyph_descent,
+                                glyph_metric_ctx,
                             }));
                         }
                     }
@@ -2010,8 +2022,10 @@ is_isolated_bidi: style.is_some_and(|s| {
                 false,
             );
             let run_font_ids = self.vertical_metric_font_ids(style, child_id, run_font_id);
-            let (glyph_ascent, glyph_descent) = match self.glyph_verticals_overrides.get(&child_id) {
-                Some(&(ga, gd)) => (ga, gd),
+            let line_height_is_normal = style.is_some_and(|s| matches!(s.line_height, zero_style_system::LineHeightValue::Normal));
+            let overridden = self.glyph_verticals_overrides.get(&child_id).copied();
+            let (glyph_ascent, glyph_descent) = match overridden {
+                Some((ga, gd)) => (ga, gd),
                 None => Self::run_glyph_verticals(
                     glyph_verticals_enabled,
                     &run_font_ids,
@@ -2019,9 +2033,19 @@ is_isolated_bidi: style.is_some_and(|s| {
                     font_size,
                     is_ahem_font,
                     line_height,
-                    style.is_some_and(|s| matches!(s.line_height, zero_style_system::LineHeightValue::Normal)),
+                    line_height_is_normal,
                 ),
             };
+            let glyph_metric_ctx = (overridden.is_none()
+                && glyph_verticals_enabled
+                && !is_ahem_font
+                && !trimmed.is_empty())
+            .then(|| {
+                std::sync::Arc::new(GlyphMetricCtx {
+                    font_ids: run_font_ids.clone(),
+                    line_height_is_normal,
+                })
+            });
             Some(InlineItem::Text(TextRun {
                 ws_override: run_ws,
                 ruby_rt_ascent,
@@ -2065,6 +2089,7 @@ is_isolated_bidi: style.is_some_and(|s| {
 
                 glyph_ascent,
                 glyph_descent,
+                glyph_metric_ctx,
             }))
         } else {
             // CSS 规范：空 inline 元素仍需通过 line-height + padding + border 影响行盒高度
@@ -2073,6 +2098,7 @@ is_isolated_bidi: style.is_some_and(|s| {
                 ruby_rt_ascent: 0.0,
                 glyph_ascent: 0.0,
                 glyph_descent: 0.0,
+                glyph_metric_ctx: None,
                 text: String::new(),
                 node_id: child_id,
                 font_size,
@@ -2295,8 +2321,11 @@ is_isolated_bidi: style.is_some_and(|s| {
             let flat_font_id =
                 self.shaping_font_id_for_style(Some(elem_id), style, is_ahem_font, letter_spacing, word_spacing, false);
             let flat_font_ids = self.vertical_metric_font_ids(style, elem_id, flat_font_id);
-            let (glyph_ascent, glyph_descent) = match self.glyph_verticals_overrides.get(&elem_id) {
-                Some(&(ga, gd)) => (ga, gd),
+            let line_height_is_normal =
+                style.is_some_and(|s| matches!(s.line_height, zero_style_system::LineHeightValue::Normal));
+            let overridden = self.glyph_verticals_overrides.get(&elem_id).copied();
+            let (glyph_ascent, glyph_descent) = match overridden {
+                Some((ga, gd)) => (ga, gd),
                 None => Self::run_glyph_verticals(
                     glyph_verticals_enabled,
                     &flat_font_ids,
@@ -2304,9 +2333,19 @@ is_isolated_bidi: style.is_some_and(|s| {
                     font_size,
                     is_ahem_font,
                     line_height,
-                    style.is_some_and(|s| matches!(s.line_height, zero_style_system::LineHeightValue::Normal)),
+                    line_height_is_normal,
                 ),
             };
+            let glyph_metric_ctx = (overridden.is_none()
+                && glyph_verticals_enabled
+                && !is_ahem_font
+                && !trimmed.is_empty())
+            .then(|| {
+                std::sync::Arc::new(GlyphMetricCtx {
+                    font_ids: flat_font_ids.clone(),
+                    line_height_is_normal,
+                })
+            });
             items.push(InlineItem::Text(TextRun {
                 ws_override: run_ws,
                 ruby_rt_ascent: 0.0,
@@ -2348,6 +2387,7 @@ is_isolated_bidi: style.is_some_and(|s| {
 
                 glyph_ascent,
                 glyph_descent,
+                glyph_metric_ctx,
             }));
             *text_pending = String::new();
             true
@@ -2422,9 +2462,10 @@ is_isolated_bidi: style.is_some_and(|s| {
 
                 glyph_ascent,
                 glyph_descent,
+                glyph_metric_ctx: None,
             }));
         };
-        // 站位共用：flush 无产出且首槽未消耗时落外层 spacer（R5249）。
+        // 站位共用：flush 无产出且首槽未消费时落外层 spacer（R5249）。
         let maybe_emit_first_slot_spacer =
             |flushed: bool, emitted_text_run: bool, items: &mut Vec<InlineItem>| {
                 if !flushed

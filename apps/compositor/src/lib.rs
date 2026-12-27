@@ -34,40 +34,13 @@ mod rasterize_tests;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-/// Android 真机诊断：compositor 进程的 tracing 无落地 writer，滚动钳制的
-/// 输入/钳后值经 logcat 直出（tag ZW-SCROLL），`adb logcat -s ZW-SCROLL`
-/// 取证（2026-12-26 welcome 过滚定位引入）。
-#[cfg(target_os = "android")]
-mod android_diag {
-    #[link(name = "log")]
-    unsafe extern "C" {
-        fn __android_log_write(prio: i32, tag: *const u8, text: *const u8) -> i32;
-    }
-    const ANDROID_LOG_INFO: i32 = 4;
-    pub fn log(text: &str) {
-        let tag = b"ZW-SCROLL\0";
-        let mut payload = text.as_bytes().to_vec();
-        payload.push(0);
-        unsafe {
-            __android_log_write(
-                ANDROID_LOG_INFO,
-                tag.as_ptr() as *const u8,
-                payload.as_ptr() as *const u8,
-            );
-        }
-        // 刀㊼（2026-12-27）：荣耀真机 logcat HKS 加密不可读——同步落盘应用
-        // files 目录（compositor 与主进程同 UID 可写；adb run-as 可读），
-        // 滚动冻结取证用。/data/local/tmp 对 app UID 不可写（实测空文件）。
-        if let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open("/data/data/com.leizm.zeroweb/files/zw_scroll_diag.log")
-        {
-            use std::io::Write as _;
-            let t0 = std::process::id();
-            let _ = std::write!(file, "cmp p{t0} {text}\n");
-        }
-    }
+/// 滚动条带路径（平移已光栅帧 + 只重光栅暴露条带）：默认开，
+/// `ZW_COMPOSITOR_SCROLL_BLIT=0` 回退全视口重光栅。进程启动读一次快照，
+/// 不走每帧 env 查询热路径。
+fn scroll_blit_enabled() -> bool {
+    static ENABLED: std::sync::LazyLock<bool> =
+        std::sync::LazyLock::new(|| std::env::var("ZW_COMPOSITOR_SCROLL_BLIT").as_deref() != Ok("0"));
+    *ENABLED
 }
 
 /// T76/G2+G3 诊断：帧管线分段仪拍门（`ZW_FRAME_PIPELINE_TRACE=1` 启用）。
@@ -926,16 +899,29 @@ pub fn run_role<C: IpcChannel>(transport: &mut C) {
                                 };
                                 if scroll_dirty {
                                     let scale = rasterize::device_scale_factor(&viewport_paint);
+                                    // 滚动偏移吸附到物理像素网格：blit-scroll 平移整数设备像素，
+                                    // 而光栅只渲染整像素网格上的偏移——两帧吸附取整差与
+                                    // round(delta*scale) 不一致会错位 1px（接缝 2 行旧色带）。
+                                    let snap = |v: f32| (v * scale).round() / scale;
+                                    surface.scroll_x = snap(surface.scroll_x);
+                                    surface.scroll_y = snap(surface.scroll_y);
                                     // 刀㊼：滚动上限按图元实际底界修正（文档空间）——
                                     // document_height 可能塌陷（引擎 flex-wrap 高度族，
                                     // welcome 页 paint doc=492 vs 实际多屏磁贴实测）：
                                     // doc ≤ 视口时旧钳制被跳过（无限滚）、偏小时提前钳
-                                    // 死（滚不到底）。图元底界是渲染内容的真实下界。
-                                    let content_bottom_css = scroll_transform::paint_content_bottom(&viewport_paint);
+                                    // 死（滚不到底）。图元底界是渲染内容的真实下界；反过来
+                                    // document_height 可能更大（尾随 margin 等滚动区超出图元
+                                    // 内容底界），取两者较大值作为可滚动内容底界。
+                                    let content_bottom_css = scroll_transform::paint_content_bottom(&viewport_paint)
+                                        .max(viewport_paint.document_height);
                                     let vh_css = viewport_paint.viewport_height.max(1) as f32;
                                     let eff_max_scroll = (content_bottom_css - vh_css).max(0.0);
                                     if surface.scroll_y > eff_max_scroll {
-                                        surface.scroll_y = eff_max_scroll;
+                                        // 到底时向下取整到物理像素网格，保持 blit 对齐。
+                                        surface.scroll_y = (eff_max_scroll * scale).floor() / scale;
+                                    }
+                                    if surface.scroll_x < 0.0 {
+                                        surface.scroll_x = 0.0;
                                     }
                                     // 与首帧路径同单位：surface.scroll 为 CSS px，直接平移。
                                     viewport_paint = scroll_transform::paint_for_viewport(
@@ -943,14 +929,11 @@ pub fn run_role<C: IpcChannel>(transport: &mut C) {
                                         surface.scroll_x,
                                         surface.scroll_y,
                                     );
-                                    // paint_for_viewport 把全视口标脏（滚动会让任意文档区
-                                    // 域入视口，旧局部脏区不可复用）——逐滚动增量全视口
-                                    // 重光栅真机 ~100-300ms/次，连续手势积压数秒致滚动冻
-                                    // 结（荣耀实报）。blit-scroll（front 平移拷贝+条带重
-                                    // 光栅）为 opt-in 试验路径：ZW_COMPOSITOR_SCROLL_BLIT
-                                    // =1 启用——真机发现条带错位重影（2026-12-27 用户截
-                                    // 图），默认回退全量重光栅保正确性，根因定位后翻默认。
-                                    let blit_enabled = std::env::var("ZW_COMPOSITOR_SCROLL_BLIT").as_deref() == Ok("1");
+                                    // paint_for_viewport 把全视口标脏；blit-scroll（front 平移
+                                    // 拷贝 + 暴露条带重光栅）只重光栅一窄条，滚动重光栅成本
+                                    // 从整视口降到条带。对齐后的吸附滚动保证平移与重光栅同
+                                    // 网格，与全量重光栅逐像素等价（见 frame_flow 测试）。
+                                    let blit_enabled = scroll_blit_enabled();
                                     let delta_css = surface.scroll_y - surface.rasterized_scroll_y;
                                     let delta_px = if blit_enabled {
                                         (delta_css * scale).round() as i32
@@ -1068,7 +1051,8 @@ pub fn run_role<C: IpcChannel>(transport: &mut C) {
                             // 飞行中的本地滚动差值，避免滚动条和页面像素脱节。
                             let scroll_x = surface.scroll_x;
                             let scroll_y = surface.scroll_y;
-                            let pixel_data = front.data.clone();
+                            // 不再整帧 clone：shm 路径直接写文件，内联路径由
+                            // deliver 内部复制一次（旧代码 clone + deliver 复制两次）。
 
                             #[cfg(target_os = "linux")]
                             let dma_frame: Option<DmaFrameTuple> = {
@@ -1124,7 +1108,7 @@ pub fn run_role<C: IpcChannel>(transport: &mut C) {
                                 let delivery = deliver_pixels_or_inline(
                                     surface_id,
                                     surface.frame_id,
-                                    &pixel_data,
+                                    &front.data,
                                     front.width,
                                     front.height,
                                 );
@@ -1310,14 +1294,6 @@ pub fn run_role<C: IpcChannel>(transport: &mut C) {
                     });
                     surface.scroll_x = scroll_x;
                     surface.scroll_y = clamped_y.unwrap_or(scroll_y);
-                    #[cfg(target_os = "android")]
-                    android_diag::log(&format!(
-                        "set_scroll in={scroll_y:.1} out={:.1} doc={:.1} vp={} paint={}",
-                        surface.scroll_y,
-                        surface.paint.as_ref().map_or(-1.0, |p| p.document_height),
-                        surface.paint.as_ref().map_or(-1i32, |p| p.viewport_height as i32),
-                        surface.paint.is_some(),
-                    ));
                 }
                 let resp = IpcMessage {
                     id: msg.id,

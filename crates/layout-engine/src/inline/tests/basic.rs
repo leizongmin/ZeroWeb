@@ -11,6 +11,25 @@ fn test_split_into_words() {
     assert_eq!(words[0], "Hello ");
 }
 
+/// 长 URL 在 ASCII 连字符（U+002D，UAX#14 HY）后获得折行机会——修复长链接
+/// 整行溢出撑宽滚动区（Chrome 按 `-` 折行；`/` 不折行，保持同 Chrome）。
+#[test]
+fn test_url_breaks_after_ascii_hyphen_not_after_slash() {
+    let ctx = InlineFormattingContext::new(800.0);
+    let words = ctx.split_into_words("https://github.com/leizongmin/lei-theme-vscode", false);
+    assert_eq!(
+        words,
+        vec![
+            "https://github.com/leizongmin/lei-".to_string(),
+            "theme-".to_string(),
+            "vscode".to_string()
+        ],
+        "URL 须在 ASCII '-' 后断词以便折行"
+    );
+    let slash_only = ctx.split_into_words("https://example.com/a/b/c", false);
+    assert_eq!(slash_only, vec!["https://example.com/a/b/c".to_string()]);
+}
+
 /// R645：SEA 词典分词文字（Thai/Lao/Myanmar/Khmer）分类正确。
 #[test]
 fn test_r645_sea_word_script_classification() {
@@ -184,6 +203,7 @@ fn test_r1215_text_autospace_normal_applies_gaps() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
     let frags = ctx.all_fragments();
@@ -227,6 +247,7 @@ fn test_r1215_text_autospace_no_autospace_no_gap() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
     let frags = ctx.all_fragments();
@@ -274,6 +295,7 @@ fn test_empty_text_no_lines() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
     let fragments: Vec<_> = ctx.all_fragments();
@@ -313,6 +335,7 @@ fn test_r1086_word_spacing_applied_to_position() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
     assert_eq!(ctx.lines.len(), 1, "应在单行");
@@ -355,6 +378,7 @@ fn test_single_line() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
     assert_eq!(ctx.lines.len(), 1, "短文本应在单行中");
@@ -393,6 +417,7 @@ fn test_line_breaking() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
     assert!(ctx.lines.len() > 1, "长文本应产生多行，实际 {} 行", ctx.lines.len());
@@ -428,6 +453,7 @@ fn test_line_y_positions() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
     for i in 1..ctx.lines.len() {
@@ -469,6 +495,7 @@ fn test_total_height() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
     let expected = ctx.lines.len() as f32 * 24.0;
@@ -510,6 +537,7 @@ fn test_all_fragments() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
     let fragments = ctx.all_fragments();
@@ -546,6 +574,7 @@ fn test_fragment_x_positions() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
     for line in &ctx.lines {
@@ -589,6 +618,7 @@ fn test_multiple_runs_same_line() {
             ruby_rt_ascent: 0.0,
             glyph_ascent: 0.0,
             glyph_descent: 0.0,
+            glyph_metric_ctx: None,
         },
         TextRun {
             text: "World".to_string(),
@@ -616,6 +646,7 @@ fn test_multiple_runs_same_line() {
             ruby_rt_ascent: 0.0,
             glyph_ascent: 0.0,
             glyph_descent: 0.0,
+            glyph_metric_ctx: None,
         },
     ];
     ctx.break_into_lines(runs);
@@ -714,6 +745,7 @@ fn test_very_long_single_word_overflow() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
 
@@ -791,6 +823,7 @@ fn test_line_height_calculation() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx24.break_into_lines(runs_24);
 
@@ -822,6 +855,7 @@ fn test_line_height_calculation() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx32.break_into_lines(runs_32);
 
@@ -867,6 +901,7 @@ fn test_line_height_accumulation() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
 
@@ -925,6 +960,7 @@ fn test_multiple_font_sizes_same_line() {
             ruby_rt_ascent: 0.0,
             glyph_ascent: 0.0,
             glyph_descent: 0.0,
+            glyph_metric_ctx: None,
         },
         TextRun {
             text: "Large".to_string(),
@@ -952,6 +988,7 @@ fn test_multiple_font_sizes_same_line() {
             ruby_rt_ascent: 0.0,
             glyph_ascent: 0.0,
             glyph_descent: 0.0,
+            glyph_metric_ctx: None,
         },
         TextRun {
             text: "Medium".to_string(),
@@ -979,6 +1016,7 @@ fn test_multiple_font_sizes_same_line() {
             ruby_rt_ascent: 0.0,
             glyph_ascent: 0.0,
             glyph_descent: 0.0,
+            glyph_metric_ctx: None,
         },
     ];
     ctx.break_into_lines(runs);
@@ -1036,6 +1074,7 @@ fn test_font_size_affects_width() {
             ruby_rt_ascent: 0.0,
             glyph_ascent: 0.0,
             glyph_descent: 0.0,
+            glyph_metric_ctx: None,
         },
         TextRun {
             text: "Word".to_string(),
@@ -1063,6 +1102,7 @@ fn test_font_size_affects_width() {
             ruby_rt_ascent: 0.0,
             glyph_ascent: 0.0,
             glyph_descent: 0.0,
+            glyph_metric_ctx: None,
         },
     ];
     ctx.break_into_lines(runs);
@@ -1106,6 +1146,7 @@ fn test_multiple_runs_wrap_across_lines() {
             ruby_rt_ascent: 0.0,
             glyph_ascent: 0.0,
             glyph_descent: 0.0,
+            glyph_metric_ctx: None,
         },
         TextRun {
             text: "gamma delta".to_string(),
@@ -1133,6 +1174,7 @@ fn test_multiple_runs_wrap_across_lines() {
             ruby_rt_ascent: 0.0,
             glyph_ascent: 0.0,
             glyph_descent: 0.0,
+            glyph_metric_ctx: None,
         },
     ];
     ctx.break_into_lines(runs);
@@ -1186,6 +1228,7 @@ fn test_fragment_node_ids_preserved() {
             ruby_rt_ascent: 0.0,
             glyph_ascent: 0.0,
             glyph_descent: 0.0,
+            glyph_metric_ctx: None,
         },
         TextRun {
             text: "Second".to_string(),
@@ -1213,6 +1256,7 @@ fn test_fragment_node_ids_preserved() {
             ruby_rt_ascent: 0.0,
             glyph_ascent: 0.0,
             glyph_descent: 0.0,
+            glyph_metric_ctx: None,
         },
     ];
     ctx.break_into_lines(runs);
@@ -1255,6 +1299,7 @@ fn test_zero_container_width() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
 
@@ -1631,6 +1676,7 @@ fn test_mixed_inline_block_content_boundary() {
             ruby_rt_ascent: 0.0,
             glyph_ascent: 0.0,
             glyph_descent: 0.0,
+            glyph_metric_ctx: None,
         },
         TextRun {
             text: "delta epsilon".to_string(),
@@ -1658,6 +1704,7 @@ fn test_mixed_inline_block_content_boundary() {
             ruby_rt_ascent: 0.0,
             glyph_ascent: 0.0,
             glyph_descent: 0.0,
+            glyph_metric_ctx: None,
         },
     ];
     ctx.break_into_lines(runs);
@@ -1712,6 +1759,7 @@ fn test_text_with_explicit_line_breaks() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
 
@@ -1759,6 +1807,7 @@ fn test_whitespace_nowrap_behavior() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
 
@@ -1812,6 +1861,7 @@ fn test_very_long_word_without_break_opportunity() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
 
@@ -1859,6 +1909,7 @@ fn test_vertical_align_top_in_line() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
 
@@ -1902,6 +1953,7 @@ fn test_vertical_align_bottom_in_line() {
         ruby_rt_ascent: 0.0,
         glyph_ascent: 0.0,
         glyph_descent: 0.0,
+        glyph_metric_ctx: None,
     }];
     ctx.break_into_lines(runs);
 

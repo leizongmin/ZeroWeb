@@ -77,8 +77,6 @@ class MainActivity : ComponentActivity() {
     private val readyServiceCount: Int
         get() = connectedRoles.size
     private var rendererConnectionRole: Class<out Service>? = null
-    /** 滚动预览帧更新节流（毫秒）：拖动增量逐帧（按 vsync 合并）而非每次事件都解码 10MB 位图。 */
-    private var lastPreviewUpdateMs = 0L
 
     /** 待补导航的 URL：槽重绑 attach 完成后消费（断连/换槽恢复）。 */
     private var pendingRestoreUrl: String? = null
@@ -133,6 +131,9 @@ class MainActivity : ComponentActivity() {
     private var pageLoading by mutableStateOf(false)
     /** 活动标签滚动偏移（native 同步；页首 ≤0 时才允许下拉刷新——项 3 手势门控）。 */
     private var pageScrollY by mutableStateOf(0f)
+    /** 已下发但尚未反映在当前预览帧里的滚动量（设备 px）：切换预览时按帧补偿平移，
+     * 手指/惯性滚动即时跟手，不等合成器回帧（Chrome 级跟手性）。 */
+    private var pagePreviewOffset by mutableStateOf(0f)
     /** Compose 实测页面可见内容区物理尺寸（宽×高）；未测得前按 display 兜底。 */
     private var pageContentSize: Pair<Int, Int>? = null
     /** 非活动标签缩略图缓存（tabId → 缩放后小图；活动标签走大预览，被逐标签无帧）。 */
@@ -196,6 +197,7 @@ class MainActivity : ComponentActivity() {
                     onReload = ::reloadActiveTab,
                     onNewTab = ::newTab,
                     pageScrollY = pageScrollY,
+                    pagePreviewOffset = pagePreviewOffset,
                     onRestoreClosedTab = ::restoreClosedTab,
                     onSelectTab = ::selectTab,
                     onCloseTab = ::closeTab,
@@ -498,7 +500,7 @@ class MainActivity : ComponentActivity() {
         snapshot.tabs.forEach { tab ->
             val slot = tab.rendererSlot
             if (tab.id != snapshot.activeTabId && slot != null && !tabThumbnails.containsKey(tab.id)) {
-                NativeBridge.nativeLatestPageFrame(slot)?.toPageBitmap()?.let { full ->
+                latestPageBitmap(slot)?.let { full ->
                     val scale = TAB_THUMB_WIDTH_PX.toFloat() / full.width
                     val thumb =
                         Bitmap.createScaledBitmap(full, TAB_THUMB_WIDTH_PX, (full.height * scale).toInt().coerceAtLeast(1), true)
@@ -675,7 +677,20 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** 槽最新页面帧 → Bitmap：nativePageFrameSize 取尺寸后直接由 native 拷入像素
+     * （jnigraphics），避免 byte[] 中转 + copyPixelsFromBuffer 的两次 8MB 拷贝。 */
+    private fun latestPageBitmap(slot: Int): Bitmap? {
+        val packed = NativeBridge.nativePageFrameSize(slot)
+        if (packed < 0L) return null
+        val width = (packed ushr 32).toInt()
+        val height = (packed and 0xFFFF_FFFFL).toInt()
+        if (width <= 0 || height <= 0 || width > 4_096 || height > 4_096) return null
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        return if (NativeBridge.nativeCopyPageFrameToBitmap(slot, bitmap)) bitmap else null
+    }
+
     private fun refreshRendererPreview() {
+        pagePreviewOffset = 0f
         // 被逐标签（有快照但无槽）没有本标签帧：预览留空，不可错拿其他槽的帧
         val snapshot = browserState
         val slot = if (snapshot == null) 0 else snapshot.activeRendererSlot
@@ -697,7 +712,7 @@ class MainActivity : ComponentActivity() {
                     val version = NativeBridge.nativePageFrameVersion(targetSlot)
                     if (version >= 0 && version != framePollVersion) {
                         framePollVersion = version
-                        val frame = NativeBridge.nativeLatestPageFrame(targetSlot)?.toPageBitmap()
+                        val frame = latestPageBitmap(targetSlot)
                         if (frame != null) {
                             pageLoading = false
                             rendererPreview = frame
@@ -735,21 +750,29 @@ class MainActivity : ComponentActivity() {
 
     private fun scrollPage(deltaY: Float) {
         val slot = browserState?.activeRendererSlot ?: return
+        if (deltaY != 0f) pagePreviewOffset += deltaY
         scrollPendingDelta.updateAndGet { cur -> (cur ?: 0f) + deltaY }
         if (!scrollInFlight.compareAndSet(false, true)) return
         scrollExecutor.execute {
             try {
                 while (true) {
                     val delta = scrollPendingDelta.getAndSet(null) ?: break
-                    if (!NativeBridge.nativeScroll(delta)) break
-                    val frame = NativeBridge.nativeLatestPageFrame(slot)?.toPageBitmap()
+                    if (!NativeBridge.nativeScroll(delta)) {
+                        runOnUiThread { pagePreviewOffset = 0f }
+                        break
+                    }
+                    val frame = latestPageBitmap(slot)
                     runOnUiThread {
                         // 下拉刷新门控（pageScrollY ≤ 0）依赖此镜像；快速 JNI 读，不阻塞。
                         syncPageScrollY()
-                        val now = android.os.SystemClock.uptimeMillis()
-                        if (frame != null && now - lastPreviewUpdateMs >= 12L) {
-                            lastPreviewUpdateMs = now
+                        if (frame != null) {
+                            // 新帧已含本次下发滚动量：扣掉对应的预览偏移，帧内容与本地
+                            // 平移无缝衔接；未下发增量仍保留在偏移里继续跟手。
+                            val rest = pagePreviewOffset - delta
+                            pagePreviewOffset = if (kotlin.math.abs(rest) < 0.01f) 0f else rest
                             rendererPreview = frame
+                        } else {
+                            pagePreviewOffset = 0f
                         }
                     }
                 }
@@ -916,19 +939,5 @@ private fun ByteArray.toBitmap(width: Int, height: Int): Bitmap? {
     if (size != width * height * 4) return null
     return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap ->
         bitmap.copyPixelsFromBuffer(ByteBuffer.wrap(this))
-    }
-}
-
-/** 页面帧解码：8 字节小端 (width, height) 头 + RGBA（native 侧已做有界校验，此处防御复核）。 */
-private fun ByteArray.toPageBitmap(): Bitmap? {
-    if (size < 8) return null
-    val header = ByteBuffer.wrap(this).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-    val width = header.int
-    val height = header.int
-    if (width <= 0 || height <= 0 || width > 4_096 || height > 4_096) return null
-    val rgba = ByteBuffer.wrap(this, 8, size - 8)
-    if (rgba.remaining() != width * height * 4) return null
-    return Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { bitmap ->
-        bitmap.copyPixelsFromBuffer(rgba)
     }
 }

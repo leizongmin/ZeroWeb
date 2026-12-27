@@ -71,6 +71,8 @@ pub(crate) mod panic_logcat {
 }
 
 use jni::JNIEnv;
+#[cfg(target_os = "android")]
+use jni::objects::JObject;
 use jni::objects::{JClass, JString};
 use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jstring};
 #[cfg(target_os = "android")]
@@ -112,8 +114,16 @@ type AndroidRendererTransport =
 static ANDROID_COMPOSITOR: OnceLock<Mutex<Option<AndroidCompositorTransport>>> = OnceLock::new();
 #[cfg(target_os = "android")]
 static ANDROID_RENDERER: OnceLock<Vec<Mutex<Option<AndroidRendererTransport>>>> = OnceLock::new();
+/// 已合成的页面帧（原始 RGBA + 尺寸）：不再预拼 8 字节头，省一次整帧拷贝；
+/// JNI 直拷 Bitmap / `nativeLatestPageFrame` 按需编码。
 #[cfg(target_os = "android")]
-static ANDROID_PAGE_FRAME: OnceLock<Vec<Mutex<Option<Vec<u8>>>>> = OnceLock::new();
+struct AndroidPageFrame {
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+}
+#[cfg(target_os = "android")]
+static ANDROID_PAGE_FRAME: OnceLock<Vec<Mutex<Option<AndroidPageFrame>>>> = OnceLock::new();
 /// 每槽页面视口（CSS 宽、高、密度）：attach 时由宿主按真实 display 注入（M3 切片 5），
 /// SetViewport/tap/滚动的坐标换算与其同源。宿主测试触达纯函数契约，cfg 放宽到 test。
 #[cfg(any(target_os = "android", test))]
@@ -151,7 +161,7 @@ fn renderer_slot(slot: usize) -> Option<&'static Mutex<Option<AndroidRendererTra
 }
 
 #[cfg(target_os = "android")]
-fn android_page_frame(slot: usize) -> Option<&'static Mutex<Option<Vec<u8>>>> {
+fn android_page_frame(slot: usize) -> Option<&'static Mutex<Option<AndroidPageFrame>>> {
     let frames =
         ANDROID_PAGE_FRAME.get_or_init(|| (0..facade::RENDERER_SLOT_COUNT).map(|_| Mutex::new(None)).collect());
     frames.get(slot)
@@ -946,8 +956,138 @@ pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeLatestPageFrame
     };
     frame
         .as_ref()
-        .and_then(|rgba| env.byte_array_from_slice(rgba).ok())
+        .map(|frame| encode_page_frame(frame.width, frame.height, &frame.rgba))
+        .and_then(|encoded| env.byte_array_from_slice(&encoded).ok())
         .map_or(std::ptr::null_mut(), |frame| frame.into_raw())
+}
+
+/// 最新页面帧尺寸打包值：`(width << 32) | height`；无帧返回 -1。
+/// Kotlin 先取尺寸分配 Bitmap，再 `nativeCopyPageFrameToBitmap` 直拷像素
+/// （取代 byte[] 中转 + `copyPixelsFromBuffer` 的两次 8MB 拷贝）。
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativePageFrameSize(
+    _env: JNIEnv,
+    _class: JClass,
+    slot: jni::sys::jint,
+) -> jni::sys::jlong {
+    let Ok(slot) = renderer_slot_id(slot).map(|id| id as usize) else {
+        return -1;
+    };
+    let Some(frame_lock) = android_page_frame(slot) else {
+        return -1;
+    };
+    let Ok(frame) = frame_lock.lock() else {
+        return -1;
+    };
+    match frame.as_ref() {
+        Some(frame) => ((i64::from(frame.width)) << 32) | i64::from(frame.height),
+        None => -1,
+    }
+}
+
+#[cfg(target_os = "android")]
+#[repr(C)]
+struct AndroidBitmapInfoFfi {
+    width: u32,
+    height: u32,
+    stride: u32,
+    format: i32,
+    flags: u32,
+}
+
+#[cfg(target_os = "android")]
+#[link(name = "jnigraphics")]
+unsafe extern "C" {
+    fn AndroidBitmap_getInfo(
+        env: *mut jni::sys::JNIEnv,
+        jbitmap: jni::sys::jobject,
+        info: *mut AndroidBitmapInfoFfi,
+    ) -> i32;
+    fn AndroidBitmap_lockPixels(
+        env: *mut jni::sys::JNIEnv,
+        jbitmap: jni::sys::jobject,
+        addr: *mut *mut std::ffi::c_void,
+    ) -> i32;
+    fn AndroidBitmap_unlockPixels(env: *mut jni::sys::JNIEnv, jbitmap: jni::sys::jobject) -> i32;
+}
+
+/// 把槽最新帧 RGBA 直接拷入已分配的同尺寸 ARGB_8888 Bitmap（jnigraphics）。
+/// 返回 true 表示拷入成功；尺寸/格式不符或锁失败返回 false。
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeCopyPageFrameToBitmap(
+    env: JNIEnv,
+    _class: JClass,
+    slot: jni::sys::jint,
+    bitmap: JObject,
+) -> jboolean {
+    const ANDROID_BITMAP_FORMAT_RGBA_8888: i32 = 1;
+    let Ok(slot) = renderer_slot_id(slot).map(|id| id as usize) else {
+        return JNI_FALSE;
+    };
+    let Some(frame_lock) = android_page_frame(slot) else {
+        return JNI_FALSE;
+    };
+    let Ok(frame) = frame_lock.lock() else {
+        return JNI_FALSE;
+    };
+    let Some(frame) = frame.as_ref() else {
+        return JNI_FALSE;
+    };
+    let raw_env = env.get_raw();
+    let raw_bitmap = bitmap.as_raw();
+    let mut info = AndroidBitmapInfoFfi {
+        width: 0,
+        height: 0,
+        stride: 0,
+        format: 0,
+        flags: 0,
+    };
+    // SAFETY: raw_env/raw_bitmap 来自当前 JNI 调用参数；info 为本地可变结构。
+    let rc = unsafe { AndroidBitmap_getInfo(raw_env, raw_bitmap, &mut info) };
+    if rc != 0
+        || info.width != frame.width
+        || info.height != frame.height
+        || info.format != ANDROID_BITMAP_FORMAT_RGBA_8888
+        || info.stride < frame.width.saturating_mul(4)
+    {
+        return JNI_FALSE;
+    }
+    let mut addr: *mut std::ffi::c_void = std::ptr::null_mut();
+    // SAFETY: 同上；成功时 addr 指向 Bitmap 像素区，直到 unlockPixels。
+    let rc = unsafe { AndroidBitmap_lockPixels(raw_env, raw_bitmap, &mut addr) };
+    if rc != 0 || addr.is_null() {
+        return JNI_FALSE;
+    }
+    let row_bytes = frame.width as usize * 4;
+    let stride = info.stride as usize;
+    let height = frame.height as usize;
+    // SAFETY: 校验过 Bitmap 尺寸/格式/stride ≥ width*4，RGBA 长度由 page_frame_dims 保证。
+    unsafe {
+        let dst = addr as *mut u8;
+        for y in 0..height {
+            std::ptr::copy_nonoverlapping(frame.rgba.as_ptr().add(y * row_bytes), dst.add(y * stride), row_bytes);
+        }
+        AndroidBitmap_unlockPixels(raw_env, raw_bitmap);
+    }
+    JNI_TRUE
+}
+
+/// 解出合成器帧像素：内联 `rgba` 直接使用；`shm_name`（Android 默认路径）读文件。
+/// 返回前校验尺寸与载荷长度（compositor 为独立进程，输出不可信）。
+#[cfg(target_os = "android")]
+fn resolve_page_frame_pixels(
+    width: u32,
+    height: u32,
+    rgba: Vec<u8>,
+    shm_name: Option<String>,
+    gpu_image: Option<zero_protocol::GpuSharedImageDescriptor>,
+) -> Result<(u32, u32, Vec<u8>), String> {
+    let pixels = zero_protocol::resolve_compositor_frame_rgba(width, height, rgba, shm_name, gpu_image)
+        .map_err(|error| error.to_string())?;
+    let (frame_width, frame_height) = page_frame_dims(width, height, pixels.len())?;
+    Ok((frame_width, frame_height, pixels))
 }
 
 #[cfg(target_os = "android")]
@@ -1346,22 +1486,6 @@ fn compositor_scroll(slot: usize, delta_y: f32) -> Result<(), String> {
         *scroll_y = (*scroll_y + delta_y / density).max(0.0);
         (*surface_id, *navigation_epoch, *frame_id, *scroll_y)
     };
-    // 刀㊼：滚动冻结取证——荣耀 logcat HKS 加密不可读，关键值落盘应用 files 目录
-    //（与 compositor 侧同 UID 同文件；/data/local/tmp 对 app UID 不可写实测空）。
-    {
-        use std::io::Write as _;
-        if let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open("/data/data/com.leizm.zeroweb/files/zw_scroll_diag.log")
-        {
-            let _ = std::write!(
-                file,
-                "app slot{slot} delta_dev={delta_y:.1} density={density} sent_css={scroll_y:.1}\n"
-            );
-        }
-    }
-    let t_set = std::time::Instant::now();
     compositor_round(
         12,
         IpcMessageKind::CompositorSetScroll {
@@ -1374,8 +1498,6 @@ fn compositor_scroll(slot: usize, delta_y: f32) -> Result<(), String> {
         IpcMessageKind::Ok => Ok(()),
         _ => Err("Android compositor rejected scroll".to_string()),
     })?;
-    let set_ms = t_set.elapsed().as_millis();
-    let t_get = std::time::Instant::now();
     let frame = match compositor_round(
         13,
         IpcMessageKind::GetCompositorFrame {
@@ -1391,6 +1513,8 @@ fn compositor_scroll(slot: usize, delta_y: f32) -> Result<(), String> {
                     width,
                     height,
                     rgba,
+                    shm_name,
+                    gpu_image,
                     scroll_y: applied_scroll_y,
                     ..
                 },
@@ -1405,31 +1529,22 @@ fn compositor_scroll(slot: usize, delta_y: f32) -> Result<(), String> {
             {
                 *scroll = applied_scroll_y;
             }
-            match page_frame_dims(width, height, rgba.len()) {
-                Ok((frame_width, frame_height)) => encode_page_frame(frame_width, frame_height, &rgba),
-                Err(error) => return Err(error),
+            let (frame_width, frame_height, pixels) =
+                resolve_page_frame_pixels(width, height, rgba, shm_name, gpu_image)?;
+            AndroidPageFrame {
+                width: frame_width,
+                height: frame_height,
+                rgba: pixels,
             }
         }
         _ => return Err("Android compositor returned no scrolled frame".to_string()),
     };
-    let get_ms = t_get.elapsed().as_millis();
     let Some(frame_lock) = android_page_frame(slot) else {
         return Err("renderer slot is out of range".to_string());
     };
     *frame_lock
         .lock()
         .map_err(|_| "Android page frame lock poisoned".to_string())? = Some(frame);
-    // 刀㊼：分段耗时落盘——Set/Get 往返含合成器重光栅，滚动卡顿环节定位用
-    {
-        use std::io::Write as _;
-        if let Ok(mut file) = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open("/data/data/com.leizm.zeroweb/files/zw_scroll_diag.log")
-        {
-            let _ = std::write!(file, "timing slot{slot} set_ms={set_ms} get_ms={get_ms}\n");
-        }
-    }
     Ok(())
 }
 
@@ -1611,13 +1726,24 @@ fn forward_renderer_frame(
     )? {
         IpcMessage {
             id: 11,
-            kind: IpcMessageKind::CompositorFrameData {
-                width, height, rgba, ..
-            },
-        } => match page_frame_dims(width, height, rgba.len()) {
-            Ok((frame_width, frame_height)) => encode_page_frame(frame_width, frame_height, &rgba),
-            Err(error) => return Err(error),
-        },
+            kind:
+                IpcMessageKind::CompositorFrameData {
+                    width,
+                    height,
+                    rgba,
+                    shm_name,
+                    gpu_image,
+                    ..
+                },
+        } => {
+            let (frame_width, frame_height, pixels) =
+                resolve_page_frame_pixels(width, height, rgba, shm_name, gpu_image)?;
+            AndroidPageFrame {
+                width: frame_width,
+                height: frame_height,
+                rgba: pixels,
+            }
+        }
         _ => return Err("Android compositor returned an unexpected page frame".to_string()),
     };
     // 帧按其来源 surface 归档（renderer_id == slot）：多标签各回各的帧缓冲；
@@ -1789,9 +1915,19 @@ fn compositor_test_frame(width: jni::sys::jint, height: jni::sys::jint) -> Resul
                     width: returned_width,
                     height: returned_height,
                     rgba: returned_rgba,
+                    shm_name,
+                    gpu_image,
                     ..
                 },
-        } if returned_width == width && returned_height == height && returned_rgba == rgba => Ok(returned_rgba),
+        } if returned_width == width && returned_height == height => {
+            let (_, _, pixels) =
+                resolve_page_frame_pixels(returned_width, returned_height, returned_rgba, shm_name, gpu_image)?;
+            if pixels == rgba {
+                Ok(pixels)
+            } else {
+                Err("Android compositor returned an unexpected UI frame".to_string())
+            }
+        }
         _ => Err("Android compositor returned an unexpected UI frame".to_string()),
     }
 }
