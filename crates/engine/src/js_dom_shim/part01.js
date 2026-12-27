@@ -3081,6 +3081,18 @@
       if (!control) control = dlg; // 兜底聚焦 dialog（连接 open dialog 可聚焦面）
     } catch (_eCt) { control = dlg; }
     _zwDialogRunFocusingStepsR4600(control);
+    // 刀k579（wptfyi-html）：spec 步 9-10——聚焦 control 后清空 topDocument 的
+    // autofocus candidates 并置 processed 旗（runner 单文档恒同 origin，步 8 恒过）。
+    // show/showModal 消费后文档级 autofocus flush 不再处理队列候选：dialog 内
+    // autofocus 元素聚焦后失焦（blur→activeElement 回 body）时 rAF flush 不得把
+    // 该候选重新聚焦（dialog-autofocus-just-once「Non-dialog autofocus processing
+    // should be skipped」断言面）。inert 早退分支（spec 步 1 allow focus steps
+    // false）不落此处——candidates 保留待 open 后正常消费。
+    // https://html.spec.whatwg.org/multipage/interactive-elements.html#dialog-focusing-steps
+    try {
+      if (globalThis.__zwAfQueue282) globalThis.__zwAfQueue282.length = 0;
+      globalThis.__zwAfProcessed282 = true;
+    } catch (_eAf579) {}
   }
   // close-the-dialog 焦点恢复尾步：previously focused 非空且（当前焦点锚是 subject
   // shadow-including inclusive 后代 或 wasModal）→ 对 prevFocused 跑 focusing steps；
