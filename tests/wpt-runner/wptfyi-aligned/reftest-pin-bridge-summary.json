@@ -1,0 +1,14 @@
+{
+ "schema": "zeroweb-wpt-reftest-pin-bridge-summary/v1",
+ "old_revision": "315976933870b34d6ea30e3f6643403edae678ba",
+ "new_revision": "378208ebc46feee452369329e2c06599f1d27ac8",
+ "old_corpus": {"files": 69010, "cases": 26324, "digest": "8e1a8ae9b5bf5bf80e4047bfbd9c4166a52a0a228b646e81ab435201d0e31ce3"},
+ "new_corpus": {"files": 75792, "cases": 28648, "digest": "2171139e92b179743ff0bdced86089363de88d07f152a74852902390a7b02980"},
+ "old_pin_run": {"complete": true, "publishable": true, "shards": [4444, 4327, 4330, 4489, 4333, 4401], "ledger": {"ordinary_pass": 21540, "strict_credible_pass": 13392, "near_solid_passed": 1221, "near_pass_passed": 7355, "failed": 4784}},
+ "new_pin_run": {"complete": true, "publishable": true, "shards": [4810, 4706, 4728, 4883, 4749, 4772], "ledger": {"ordinary_pass": 23089, "strict_credible_pass": 14086, "near_solid_passed": 1284, "near_pass_passed": 8178, "failed": 5559}},
+ "pin_delta": {"total_changes": 3194, "categories": {"manifest_added": 2544, "manifest_removed": 220, "renamed_unverified": 224, "fail_to_pass": 71, "pass_regression": 72, "upstream_resource_change": 63}},
+ "engine_delta": {"total_changes": 0, "note": "old/new engine use same current runner binary; no Rust/Cargo changes since ea6b"},
+ "decision": {"approve_switch": true, "default_pin": "new", "old_acceptance_preserved": true, "source": "switch-decision.json"},
+ "verified_at": "2026-12-29",
+ "note": "Single-round local same-binary bridge; not to be confused with CI/local environment variance (243 changes) and not replacing frozen historical snapshots."
+}

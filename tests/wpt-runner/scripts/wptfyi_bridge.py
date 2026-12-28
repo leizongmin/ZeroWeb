@@ -124,6 +124,11 @@ def classify_subtest_changes(old_results: dict | None, new_results: dict | None,
     resource_changed = set((corpus_diff or {}).get("resource_changed", []))
     added_manifest = {c["url"] for c in (corpus_diff or {}).get("added", [])}
     removed_manifest = {c["url"] for c in (corpus_diff or {}).get("removed", [])}
+    old_renames = {
+        item["old"]: item["new"]
+        for item in (corpus_diff or {}).get("renamed_unverified", [])
+    }
+    new_renames = {v: k for k, v in old_renames.items()}
     categories: dict[str, list[dict]] = {}
 
     def add(cat: str, url: str, subtest: str | None, old: str | None, new: str | None) -> None:
@@ -136,13 +141,19 @@ def classify_subtest_changes(old_results: dict | None, new_results: dict | None,
         new_subs = new_results.get(url)
         stripped = url.split("?", 1)[0].lstrip("/")
         if old_subs is None and new_subs is not None:
+            if url in new_renames:
+                continue  # 配对改名在旧路径一侧统一记账，不自动迁移
             add("manifest_added" if url in added_manifest else "coverage_restored", url, None, None, "present")
             continue
         if old_subs is not None and new_subs is None:
+            if url in old_renames:
+                add("renamed_unverified", url, None, "present", f"candidate={old_renames[url]}")
+                continue
             add("manifest_removed" if url in removed_manifest else "result_lost", url, None, "present", None)
             continue
         old_subs = old_subs or {}
         new_subs = new_subs or {}
+        resource_change = pair == "pin" and stripped in resource_changed
         for name in sorted(set(old_subs) - set(new_subs)):
             add("enumeration_change", url, name, old_subs[name], None)
         for name in sorted(set(new_subs) - set(old_subs)):
@@ -153,6 +164,9 @@ def classify_subtest_changes(old_results: dict | None, new_results: dict | None,
                 continue
             if "<conflict>" in (old, new):
                 add("conflict_pending_rerun", url, name, old, new)
+                continue
+            if resource_change:
+                add("upstream_resource_change", url, name, old, new)
                 continue
             if old == "Pass" and new != "Pass":
                 add("pass_regression", url, name, old, new)
@@ -169,13 +183,6 @@ def classify_subtest_changes(old_results: dict | None, new_results: dict | None,
                 add(cat, url, name, old, new)
                 continue
             add("status_changed", url, name, old, new)
-        if pair == "pin" and stripped in resource_changed:
-            changed_names = [
-                name for name in set(old_subs) | set(new_subs)
-                if old_subs.get(name) != new_subs.get(name)
-            ]
-            if changed_names:
-                add("upstream_resource_change", url, None, "resource_changed", "see_status_changes")
     return {
         "pair": pair,
         "total_changes": sum(len(v) for v in categories.values()),
@@ -266,6 +273,7 @@ def run_self_test() -> None:
             "x/r.html": {"sha256": "3" * 64, "bytes": 1},
             "x/enum.html": {"sha256": "4" * 64, "bytes": 1},
             "x/eng.html": {"sha256": "5" * 64, "bytes": 1},
+            "x/nr.html": {"sha256": "c" * 64, "bytes": 1},
             "x/old.html": {"sha256": "6" * 64, "bytes": 1},
             "x/u.html": {"sha256": "7" * 64, "bytes": 1},
             "x/gone.html": {"sha256": "8" * 64, "bytes": 1},
@@ -276,6 +284,7 @@ def run_self_test() -> None:
             {"url": "/x/r.html", "type": "testharness", "references": []},
             {"url": "/x/enum.html", "type": "testharness", "references": []},
             {"url": "/x/eng.html", "type": "testharness", "references": []},
+            {"url": "/x/nr.html", "type": "testharness", "references": []},
             {"url": "/x/old.html", "type": "testharness", "source": "/s/rename.js", "references": []},
             {"url": "/x/u.html", "type": "testharness", "source": "/old/u.js", "references": []},
             {"url": "/x/gone.html", "type": "testharness", "references": []},
@@ -289,6 +298,8 @@ def run_self_test() -> None:
             "x/r.html": {"sha256": "9" * 64, "bytes": 2},
             "x/enum.html": {"sha256": "4" * 64, "bytes": 1},
             "x/eng.html": {"sha256": "5" * 64, "bytes": 1},
+            "x/nr.html": {"sha256": "c" * 64, "bytes": 1},
+            "x/nr.html": {"sha256": "c" * 64, "bytes": 1},
             "x/new.html": {"sha256": "6" * 64, "bytes": 1},
             "y/u.html": {"sha256": "a" * 64, "bytes": 2},
             "x/add.html": {"sha256": "b" * 64, "bytes": 1},
@@ -299,6 +310,8 @@ def run_self_test() -> None:
             {"url": "/x/r.html", "type": "testharness", "references": []},
             {"url": "/x/enum.html", "type": "testharness", "references": []},
             {"url": "/x/eng.html", "type": "testharness", "references": []},
+            {"url": "/x/nr.html", "type": "testharness", "references": []},
+            {"url": "/x/nr.html", "type": "testharness", "references": []},
             {"url": "/x/new.html", "type": "testharness", "source": "/s/rename.js", "references": []},
             {"url": "/y/u.html", "type": "testharness", "source": "/new/u.js", "references": []},
             {"url": "/x/add.html", "type": "testharness", "references": []},
@@ -326,12 +339,14 @@ def run_self_test() -> None:
         old_pin_old = {
             "/x/a.html": {"s": "Pass"}, "/x/timeout.html": {"s": "Timeout"},
             "/x/r.html": {"s": "Fail"}, "/x/enum.html": {"a": "Pass"},
-            "/x/eng.html": {"s": "Fail"}, "/x/u.html": {"s": "Pass"},
+            "/x/eng.html": {"s": "Fail"}, "/x/nr.html": {"s": "Fail"},
+            "/x/u.html": {"s": "Pass"},
         }
         new_pin_old = {
             "/x/a.html": {"s": "Pass"}, "/x/timeout.html": {"s": "Pass"},
             "/x/r.html": {"s": "Pass"}, "/x/enum.html": {"a": "Pass", "b": "Pass"},
-            "/x/eng.html": {"s": "Fail"}, "/x/newcov.html": {"s": "Pass"},
+            "/x/eng.html": {"s": "Fail"}, "/x/nr.html": {"s": "Pass"},
+            "/x/newcov.html": {"s": "Pass"},
         }
         new_pin_new = {
             "/x/a.html": {"s": "Timeout"}, "/x/timeout.html": {"s": "Pass"},
