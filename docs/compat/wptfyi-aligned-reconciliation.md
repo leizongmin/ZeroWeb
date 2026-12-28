@@ -53,3 +53,21 @@ C 的一级目录：HTML 140,687 / 162,117，DOM 62,543 / 67,860，CSS 159,121 /
 FR-1 至 FR-8 分别由 M0–M4 清单、合成故障 fixture、干净缓存、真实 guarded 小样本/全量 CI、逐案差额和常驻测试验证。老版本分数、同名一级目录统计和多目录专项验收线分离。无需同时完成所有引擎修复才能结束对账基础设施 goal，但须留下可信可领用的缺口列表。严格子测对照来源可用性与新基线阈值为待验证项；不虚构结果，不自动放宽旧目标。
 
 Spec Lint：设计范围、共同职责、阶段先后、计分身份与故障验收已给出；具体锁文件/schema 命名留给实现时复用；逐子测原始结果可获得性、新基线完整运行及性能为未验证。本文不更改代码、语料 pin、历史快照或已冻结目标。
+
+## 6. 实施进度（2026-12-28）
+
+### M0 版本审计（已完成离线部分）
+
+- 新增 [`wptfyi_aligned.py`](../../tests/wpt-runner/scripts/wptfyi_aligned.py)：`lock` / `verify-lock` 从既有 `wptfyi_gap.py fetch` 缓存生成并校验三家 aligned stable 同版本锁。锁文件 [`lock.json`](../../tests/wpt-runner/wptfyi-aligned/lock.json) 固定完整 SHA `378208ebc46feee452369329e2c06599f1d27ac8`、三家 run id、浏览器版本、OS、results/raw URL 与 summary 摘要哈希；拒绝截断 SHA、跨家 SHA 不一致、缺 run id/URL 和摘要漂移。`fetch` 现在同时写缓存内 `aligned-lock.json`。
+- 现有 7 个 `WPT_REV` pin 仍保留（`wptfyi_gap.py revisions`：378208… ×31、c154e1… ×23、315976… ×21、92cf24… ×7、04067c… ×2、cb6cc9… ×1、28c152… ×1）；旧快照与旧 pin 不改。新基线与旧专项冻结线分离。
+- 本轮环境无外网，未重新拉取 wpt.fyi 或运行新 SHA 浏览器复跑；锁来自仓库内既有 `wptfyi-cache` 并已用摘要哈希校验。
+
+### M1 语料完整性（工具已落地，语料迁移待新 SHA 语料就绪）
+
+- `corpus-lock` / `corpus-verify` 以完整 revision + 上游 manifest 为枚举来源，记录精确 test URL（保留 query）、test 类型、source 与参考关系，逐文件 SHA-256、导入规则、本地补丁与依赖闭包；冷/热重复摘要一致；缺 test/source/参考页/显式依赖（含 IDL）、错 pin、错 manifest、额外漂移文件、空目录均拒绝。
+- `manifest-cases` 保留 `.any.html` / `.any.worker.html` 等独立变体，不折叠成同一 window 测试。
+- `wptfyi_aligned.py self-test` 覆盖上述正反例，全部通过。
+
+### M2–M4（进行中）
+
+- M2 变体身份/分片唯一性与缺片诊断、M3 双基线桥接、M4 周跑接线与 reftest 六片有效基线在后续提交继续；旧验收线不变。

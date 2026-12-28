@@ -1,0 +1,23 @@
+# wptfyi-reftest-alignment 控制面
+
+2026-12-28 · **Active**。归属 rendering-compat；共享语料、分片和产物绑定按 [同版本对账方案](../../compat/wptfyi-aligned-reconciliation.md) 执行。当前状态：M0/M1 基础设施工具已落地并通过离线自测；M2–M4 与真实新 SHA 复跑继续。旧验收线与旧 pin 不变。
+
+## 里程碑
+
+| 阶段 | 状态 | 交付与证据 |
+|---|---|---|
+| M0 版本审计 | 离线完成 | `wptfyi-aligned/lock.json`（完整 SHA `378208ebc46feee452369329e2c06599f1d27ac8`、三家 run id/版本/OS/URL/summary SHA-256）；`wptfyi_aligned.py lock/verify-lock`；7 个旧 pin 台账保留 |
+| M1 语料试点 | 工具完成 | `wptfyi_aligned.py corpus-lock/corpus-verify/manifest-cases` 与 `self-test`（冷热摘要一致；缺 IDL/参考/错 pin/额外文件/空目录拒绝）；真实新 SHA 语料导入待联网/CI |
+| M2 结果完整性 | 进行中 | 待补：精确变体身份、数字切片互斥校验、分片计划与守恒、缺片诊断、产物绑定 |
+| M3 双基线桥接 | 待开始 | 待补：旧/新 pin 差额表与旧验收保留；新阈值记录后才切默认 |
+| M4 持续对账 | 待开始 | 待补：周跑生成锁/校验分片、发布双口径、reftest 六片有效账本 |
+
+## 当前卡点
+
+- 新 SHA 的完整 manifest 与真实浏览器/ZW 复跑需要外网或 weekly CI；本地只有旧 pin 缓存，不能伪造同版本成绩。其余 M2 合成故障 fixture 与工具接线可离线推进。
+
+## 验证
+
+- `python3 tests/wpt-runner/scripts/wptfyi_aligned.py self-test`
+- `python3 tests/wpt-runner/scripts/wptfyi_aligned.py verify-lock --cache tests/wpt-runner/wptfyi-cache`
+- `python3 tests/wpt-runner/scripts/wptfyi_gap.py self-test`

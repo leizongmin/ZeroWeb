@@ -37,6 +37,12 @@ import sys
 import tempfile
 import urllib.request
 from collections import defaultdict
+
+try:
+    from wptfyi_aligned import build_lock as _build_aligned_lock
+except ImportError:  # 从其他 cwd 以模块方式加载时的兜底
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from wptfyi_aligned import build_lock as _build_aligned_lock
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -261,6 +267,16 @@ def cmd_fetch(args: argparse.Namespace) -> None:
             cache / "compare-runs.json",
             json.dumps(compare_runs, ensure_ascii=False, indent=1).encode("utf-8"),
         )
+    if sorted(products) == sorted(DEFAULT_PRODUCTS):
+        try:
+            lock = _build_aligned_lock(runs, cache, products)
+        except ToolError as error:
+            print(f"  警告：版本锁生成失败（不阻塞既有缓存）: {error}", file=sys.stderr)
+        else:
+            _atomic_write(
+                cache / "aligned-lock.json",
+                json.dumps(lock, ensure_ascii=False, indent=1).encode("utf-8"),
+            )
     for run in runs + compare_runs:
         print(
             f"  {run['browser_name']}: {run['browser_version']}"
