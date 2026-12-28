@@ -35,7 +35,7 @@ fetch_raw "wasm/incrementer.wasm" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 # 2026-12-19：wasm/proposals 在 pin 315976933 尚不存在，按 weekly aligned rev
 # c154e12b61（69-wptfyi-html-postpin-wave.sh 同 rev）独立补拉（标记后缀
 # .goal-fetched-c154e12b61，不覆盖 wasm/core 与 wasm/webapi 的 pin 标记）。
-WPT_REV="c154e12b61df783fb65da501f1b414c4a35db3bb"
+WPT_REV="378208ebc46feee452369329e2c06599f1d27ac8"
 RAW_ROOT="https://raw.githubusercontent.com/web-platform-tests/wpt/${WPT_REV}"
 DIRS=(
   "wasm/proposals"

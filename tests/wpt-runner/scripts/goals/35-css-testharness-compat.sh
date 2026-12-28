@@ -42,7 +42,7 @@ source "${SCRIPT_DIR}/lib.sh"
 # 同 38 号先例：lib.sh 取数变量均为调用时引用，脚本内覆盖即生效，不改共享
 # lib.sh、不影响其他 goal。新鲜 checkout 全量首拉天然带新 pin；本地存量目录
 # 补差走 41 号脚本 hash 级 sync（一期批次目录已并入其 DIRS）。
-WPT_REV="92cf24df3e2ae47139c3c9b94fc05fb6ba369225"
+WPT_REV="378208ebc46feee452369329e2c06599f1d27ac8"
 RAW_ROOT="https://raw.githubusercontent.com/web-platform-tests/wpt/${WPT_REV}"
 
 GOAL="css-testharness-compat"

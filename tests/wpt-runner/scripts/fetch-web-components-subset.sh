@@ -44,7 +44,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 WPT_DATA="${REPO_ROOT}/tests/wpt-runner/wpt-data"
-WPT_REV="92cf24df3e2ae47139c3c9b94fc05fb6ba369225"
+WPT_REV="378208ebc46feee452369329e2c06599f1d27ac8"
 RAW_ROOT="https://raw.githubusercontent.com/web-platform-tests/wpt/${WPT_REV}"
 
 fetch_raw() {

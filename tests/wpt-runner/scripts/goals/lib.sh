@@ -11,7 +11,7 @@
 # url toascii.json 等 testharness 用例 fetch 的数据资产）与 .any.js window 变体
 # opt-in（GOAL_PULL_ANY_JS=1）、GITHUB_TOKEN 认证列目录。
 
-WPT_REV="315976933870b34d6ea30e3f6643403edae678ba"
+WPT_REV="378208ebc46feee452369329e2c06599f1d27ac8"
 # REPO_ROOT 由本库自行推导（lib 位于 tests/wpt-runner/scripts/goals/，4 层到仓库根），
 # 不依赖 source 方传入——goals 脚本曾因少算一层把语料拉到 tests/tests/ 误入库。
 LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

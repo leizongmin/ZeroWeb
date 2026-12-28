@@ -1,15 +1,15 @@
 # wptfyi-reftest-alignment 控制面
 
-2026-12-28 · **Active**。归属 rendering-compat；共享语料、分片和产物绑定按 [同版本对账方案](../../compat/wptfyi-aligned-reconciliation.md) 执行。当前状态：M0–M3 工具与 M4 周跑 drift-check/reftest 六片计划绑定审计已落地，离线专项门禁 PASS；真实新 SHA 配对与 pinned 六片成绩待联网/CI 产出，不伪填。旧验收线与旧 pin 不变。
+2026-12-29 · **Active**。归属 rendering-compat；共享语料、分片和产物绑定按 [同版本对账方案](../../compat/wptfyi-aligned-reconciliation.md) 执行。当前状态：2026-12-29 用户决定直接切到与 Chrome 一致的 WPT 版本 `378208ebc4...`，全部 WPT fetch/import pin 已统一切换并审计通过；M0–M3 工具与 M4 周跑 drift-check/reftest 六片计划绑定审计已落地，离线专项门禁 PASS；真实新 SHA 配对与 pinned 六片成绩待联网/CI 产出，不伪填。历史成绩不改。
 
 ## 里程碑
 
 | 阶段 | 状态 | 交付与证据 |
 |---|---|---|
-| M0 版本审计 | 离线完成 | `wptfyi-aligned/lock.json`（完整 SHA `378208ebc46feee452369329e2c06599f1d27ac8`、三家 run id/版本/OS/URL/summary SHA-256）；`wptfyi_aligned.py lock/verify-lock`；7 个旧 pin 台账保留 |
+| M0 版本审计 | 离线完成 | `wptfyi-aligned/lock.json`（完整 SHA `378208ebc46feee452369329e2c06599f1d27ac8`、三家 run id/版本/OS/URL/summary SHA-256）；`wptfyi_aligned.py lock/verify-lock/audit-pins`；87 脚本/90 处 WPT pin 全部统一 @ 378208 |
 | M1 语料试点 | 工具完成 | `wptfyi_aligned.py corpus-lock/corpus-verify/manifest-cases` 与 `self-test`（冷热摘要一致；缺 IDL/参考/错 pin/额外文件/空目录拒绝）；真实新 SHA 语料导入待联网/CI |
 | M2 结果完整性 | 工具完成 | `wptfyi_integrity.py` 精确身份/歧义变体/互斥切片、分片计划与聚合守恒/缺片诊断/绑定校验 + `self-test`；`coverage` 双口径 `metrics_v2` 与冲突待复跑；`wptfyi_strict.py` 严格逐子测交集自测；test262 六片 filter 尾 `/` 边界去重 + discover 硬校验 |
-| M3 双基线桥接 | 工具完成 | `wptfyi_bridge.py` 旧/新语料差额、三阶段逐 case 分类、未验证改名不迁移、旧验收保留与新阈值需显式 decision；`self-test` 通过；真实新 SHA 配对运行待 CI |
+| M3 双基线桥接 | 已批准切默认（工具完成） | `wptfyi_bridge.py` 旧/新语料差额、三阶段逐 case 分类、未验证改名不迁移；`switch-decision.json` 记录用户 2026-12-29 直接切 Chrome aligned SHA 决定；真实新 SHA 配对运行待 CI |
 | M4 持续对账 | 进行中 | 周跑 drift-check artifact、reftest 六片计划/meta 绑定/审计/不完整跳过回写已接线；`wptfyi_reftest.py self-test` 通过；本地六片计划计数与 runner 六片加载数逐一一致（3468/3380/3446/3597/3469/3506）；真实 pinned 新基线六片由 weekly CI 产出 |
 
 ## 当前卡点

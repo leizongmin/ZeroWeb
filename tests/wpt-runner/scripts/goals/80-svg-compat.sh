@@ -45,7 +45,7 @@ goals_fetch_all
 # focus-inside-hidden-svg-containers-01..04.html，按 weekly aligned rev
 # c154e12b61（32-wasm-compat.sh 同 rev）补拉 svg/interact（标记落于
 # svg/interact/.goal-fetched-c154e12b61，不覆盖 svg/ 的 pin 标记）。
-WPT_REV="c154e12b61df783fb65da501f1b414c4a35db3bb"
+WPT_REV="378208ebc46feee452369329e2c06599f1d27ac8"
 RAW_ROOT="https://raw.githubusercontent.com/web-platform-tests/wpt/${WPT_REV}"
 DIRS=( "svg/interact" )
 goals_fetch_all

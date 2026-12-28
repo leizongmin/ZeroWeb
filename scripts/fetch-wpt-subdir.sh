@@ -17,6 +17,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 WPT_DATA="${REPO_ROOT}/tests/wpt-runner/wpt-data"
 API="https://api.github.com/repos/web-platform-tests/wpt/contents"
+WPT_REV="378208ebc46feee452369329e2c06599f1d27ac8"
 
 if [[ "${1:-}" == "--list" ]]; then
   curl -s --max-time 30 "${API}/css" | python3 -c "
@@ -40,10 +41,11 @@ import urllib.request
 
 subdir = sys.argv[1]
 api = "https://api.github.com/repos/web-platform-tests/wpt/contents"
+rev = "378208ebc46feee452369329e2c06599f1d27ac8"
 files = []
 
 def walk(path):
-    url = f"{api}/{path}"
+    url = f"{api}/{path}?ref={rev}"
     req = urllib.request.Request(url, headers={"User-Agent": "zero-web"})
     with urllib.request.urlopen(req, timeout=30) as r:
         entries = json.load(r)
@@ -64,7 +66,7 @@ ok=0
 while IFS= read -r f; do
   target="${WPT_DATA}/${f}"
   mkdir -p "$(dirname "$target")"
-  if curl -s -o "$target" --max-time 30 "https://raw.githubusercontent.com/web-platform-tests/wpt/master/${f}"; then
+  if curl -s -o "$target" --max-time 30 "https://raw.githubusercontent.com/web-platform-tests/wpt/${WPT_REV}/${f}"; then
     ok=$((ok + 1))
   else
     echo "  FAIL: ${f}"

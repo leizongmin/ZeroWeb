@@ -73,6 +73,52 @@ def resolve_full_revision(run: dict) -> str:
     return sha
 
 
+_SCRIPT_PIN_RE = re.compile(
+    r'^[ \t]*(WPT_REV|DP_POSTPIN_REV|PIN_DRIFT_REV)="([0-9a-f]{40})"[ \t]*$', re.M
+)
+
+
+def collect_script_pins(scripts_dir: Path = SCRIPTS_DIR) -> list[dict]:
+    pins = []
+    for script in sorted(Path(scripts_dir).rglob("*.sh")):
+        rel = script.relative_to(scripts_dir).as_posix()
+        text = script.read_text(encoding="utf-8", errors="replace")
+        for match in _SCRIPT_PIN_RE.finditer(text):
+            pins.append({"script": rel, "variable": match.group(1), "revision": match.group(2)})
+    return pins
+
+
+def audit_script_pins(pins: list[dict], expected_revision: str) -> dict:
+    if not _FULL_SHA_RE.fullmatch(expected_revision or ""):
+        raise ToolError(f"期望 revision 非法: {expected_revision!r}")
+    if not pins:
+        raise ToolError("未扫描到任何 WPT_REV/DP_POSTPIN_REV/PIN_DRIFT_REV pin")
+    counts: dict[str, int] = {}
+    mismatched = []
+    for pin in pins:
+        rev = pin["revision"]
+        if not _FULL_SHA_RE.fullmatch(rev):
+            raise ToolError(f"{pin['script']} 存在非完整 SHA pin: {rev!r}")
+        counts[rev] = counts.get(rev, 0) + 1
+        if rev != expected_revision:
+            mismatched.append(pin)
+    if mismatched:
+        sample = ", ".join(f"{m['script']}:{m['variable']}" for m in mismatched[:5])
+        raise ToolError(f"存在 {len(mismatched)} 个非目标 WPT pin（期望 {expected_revision}）: {sample}")
+    return {"expected_revision": expected_revision, "pin_count": len(pins),
+            "script_count": len({p["script"] for p in pins}), "counts": counts}
+
+
+def cmd_audit_pins(args) -> None:
+    try:
+        lock = json.loads(Path(args.lock).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise ToolError(f"读取版本锁失败: {error}") from error
+    expected = validate_lock(lock)
+    result = audit_script_pins(collect_script_pins(Path(args.scripts_dir) if args.scripts_dir else SCRIPTS_DIR), expected)
+    print(f"WPT pin 审计: {result['script_count']} 脚本 / {result['pin_count']} 处 pin 全部 @ {expected}")
+
+
 def build_lock(runs: list[dict], cache: Path, products=ALIGNED_PRODUCTS) -> dict:
     products = list(products)
     if len(runs) != len(products) or {r.get("browser_name") for r in runs} != set(products):
@@ -500,6 +546,18 @@ def run_self_test() -> None:
         except ToolError:
             pass
 
+        pins_dir = root / "pins"
+        pins_dir.mkdir()
+        (pins_dir / "a.sh").write_text(f'WPT_REV="{sha}"\n')
+        assert audit_script_pins(collect_script_pins(pins_dir), sha)["pin_count"] == 1
+        (pins_dir / "b.sh").write_text('WPT_REV="' + "b" * 40 + '"\n')
+        try:
+            audit_script_pins(collect_script_pins(pins_dir), sha)
+            raise AssertionError("错 pin 未被拒绝")
+        except ToolError:
+            pass
+        (pins_dir / "b.sh").unlink()
+
         # manifest：精确 URL/query/参考关系；缺失参考页、缺 IDL、错 pin/额外文件拒绝
         corpus = root / "corpus"
         (corpus / "x").mkdir(parents=True)
@@ -602,6 +660,10 @@ def main() -> None:
     p.add_argument("--expected-revision")
     p.add_argument("--expected-manifest")
     p.set_defaults(func=cmd_corpus_verify)
+    p = sub.add_parser("audit-pins")
+    p.add_argument("--lock", default=str(DEFAULT_LOCK))
+    p.add_argument("--scripts-dir", default="")
+    p.set_defaults(func=cmd_audit_pins)
     p = sub.add_parser("drift-check")
     p.add_argument("--lock", default=str(DEFAULT_LOCK))
     p.add_argument("--cache", default=str(DEFAULT_CACHE))

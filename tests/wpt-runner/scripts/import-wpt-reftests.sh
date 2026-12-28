@@ -6,7 +6,7 @@
 #   ./import-wpt-reftests.sh --add <test_path> <ref_path> [--note "备注"]  单条导入（测试资产化）
 #   ./import-wpt-reftests.sh --add <test_path> <ref_path> --relation mismatch
 #
-# 从 https://raw.githubusercontent.com/web-platform-tests/wpt/master/ 下载
+# 从 https://raw.githubusercontent.com/web-platform-tests/wpt/378208ebc46feee452369329e2c06599f1d27ac8/ 下载
 # reftest HTML 文件和参考文件到本地 wpt-data/ 目录。
 #
 # 单条导入（--add）是「测试资产化」的操作入口：文件本体进入 wpt-data/，
@@ -19,7 +19,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DATA_DIR="${SCRIPT_DIR}/../wpt-data"
-WPT_BASE="https://raw.githubusercontent.com/web-platform-tests/wpt/master"
+WPT_BASE="https://raw.githubusercontent.com/web-platform-tests/wpt/378208ebc46feee452369329e2c06599f1d27ac8"
 
 COUNT=60  # 默认导入 60 个（要求 ≥ 50）
 CATEGORY="css/CSS2"  # 默认导入 CSS 2.1

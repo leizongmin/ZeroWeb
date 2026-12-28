@@ -25,7 +25,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${SCRIPT_DIR}/lib.sh"
 
 # 波 rev 覆写：fetch_raw/fetch_dir_html/RAW_ROOT 全部按 c154e12b61 取材与写标记。
-WPT_REV="c154e12b61df783fb65da501f1b414c4a35db3bb"
+WPT_REV="378208ebc46feee452369329e2c06599f1d27ac8"
 RAW_ROOT="https://raw.githubusercontent.com/web-platform-tests/wpt/${WPT_REV}"
 
 GOAL="wptfyi-html"

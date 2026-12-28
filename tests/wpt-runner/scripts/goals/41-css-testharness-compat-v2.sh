@@ -31,7 +31,7 @@ source "${SCRIPT_DIR}/lib.sh"
 # 同 38 号先例：脚本内覆盖即生效，不改共享 lib.sh。本地存量目录补差走本
 # 脚本 hash 级 sync（一期批次目录已并入下方 DIRS）；CI 新鲜 checkout 全量
 # 首拉天然带新 pin。
-WPT_REV="92cf24df3e2ae47139c3c9b94fc05fb6ba369225"
+WPT_REV="378208ebc46feee452369329e2c06599f1d27ac8"
 RAW_ROOT="https://raw.githubusercontent.com/web-platform-tests/wpt/${WPT_REV}"
 
 GOAL="css-testharness-compat-v2"

@@ -18,7 +18,8 @@ import urllib.request
 import urllib.error
 
 WPT_API = "https://api.github.com/repos/web-platform-tests/wpt/contents"
-WPT_RAW = "https://raw.githubusercontent.com/web-platform-tests/wpt/master"
+WPT_REV = "378208ebc46feee452369329e2c06599f1d27ac8"
+WPT_RAW = "https://raw.githubusercontent.com/web-platform-tests/wpt/" + WPT_REV
 
 # 默认导入的目录
 DEFAULT_CATEGORIES = [
@@ -84,7 +85,7 @@ def download_file(url, dest_path):
 
 def discover_reftest_pairs(category_dir):
     """从 WPT 目录发现 reftest 文件对"""
-    url = f"{WPT_API}/{category_dir}"
+    url = f"{WPT_API}/{category_dir}?ref={WPT_REV}"
     data = fetch_json(url)
     if data is None:
         return []

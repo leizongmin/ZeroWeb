@@ -45,7 +45,7 @@ ensure_corpus_file() {
   fi
   echo "  corpus 资源缺失 ${rel}，从上游 WPT 补齐..."
   mkdir -p "$(dirname "$path")"
-  curl -fsSL --max-time 60 "https://raw.githubusercontent.com/web-platform-tests/wpt/master/${rel}" -o "$path"
+  curl -fsSL --max-time 60 "https://raw.githubusercontent.com/web-platform-tests/wpt/378208ebc46feee452369329e2c06599f1d27ac8/${rel}" -o "$path"
 }
 
 echo "检查 reftest 字体资源..."

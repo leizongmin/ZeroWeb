@@ -8,7 +8,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 WPT_DATA="${REPO_ROOT}/tests/wpt-runner/wpt-data"
-WPT_REV="315976933870b34d6ea30e3f6643403edae678ba"
+WPT_REV="378208ebc46feee452369329e2c06599f1d27ac8"
 
 SENTINEL_TEST="${WPT_DATA}/webaudio/the-audio-api/the-biquadfilternode-interface/biquad-getFrequencyResponse.html"
 SENTINEL_RES="${WPT_DATA}/webaudio/resources/biquad-filters.js"

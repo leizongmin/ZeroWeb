@@ -14,7 +14,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 WPT_DATA="${REPO_ROOT}/tests/wpt-runner/wpt-data"
-WPT_REV="315976933870b34d6ea30e3f6643403edae678ba"
+WPT_REV="378208ebc46feee452369329e2c06599f1d27ac8"
 
 # 幂等：标记文件已就位即跳过，FORCE=1 重拉。
 SENTINEL="${WPT_DATA}/fetch/security/1xx-response.any.js"

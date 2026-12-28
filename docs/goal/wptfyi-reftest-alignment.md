@@ -17,5 +17,6 @@
 
 ## 实施进度（2026-12-28）
 
+- 2026-12-29：按用户决定将全部 WPT fetch/import pin 统一切到 Chrome aligned stable `378208ebc46feee452369329e2c06599f1d27ac8`（与 pinned reftest 同 SHA）；旧快照不改。
 - 新增 `tests/wpt-runner/scripts/wptfyi_reftest.py`：独立枚举 pinned 语料 reftest case（skip list、render 面解锁、参考页排除、match/mismatch/about:blank/fuzzy/print）、FNV-1a 原始 case id 六片计划、每片 meta 绑定（源码/runner/语料/计划/CI run-job-attempt）及六片审计账本（普通/严格可信/近纯色/非严格/失败/缺失/计划外/重复）。`self-test` 通过；本地 `wpt-data` 六片计划计数与 runner `--case-shard N/6` 加载数逐一相同。
 - `weekly.yml` reftest 作业生成同一计划并产出 meta；aggregate 在回写前审计六片，缺片/截断/空 JSON/绑定缺失或失配时产出诊断快照但不提交 main。完整 pinned 新 SHA 六片成绩以 CI 实际产物为准，不补填历史数字。

@@ -17,7 +17,8 @@ import argparse, json, os, re, subprocess, sys, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 WPT_API = "https://api.github.com/repos/web-platform-tests/wpt/contents"
-WPT_RAW = "https://raw.githubusercontent.com/web-platform-tests/wpt/master"
+WPT_REV = "378208ebc46feee452369329e2c06599f1d27ac8"
+WPT_RAW = "https://raw.githubusercontent.com/web-platform-tests/wpt/" + WPT_REV
 HERE = os.path.dirname(os.path.abspath(__file__))
 DATA = os.path.join(HERE, "..", "wpt-data")
 
@@ -31,7 +32,7 @@ def gh_api(path):
     token = os.environ.get("GITHUB_TOKEN")
     if token:
         headers["Authorization"] = f"token {token}"
-    req = u.Request(f"{WPT_API}/{path}?ref=master", headers=headers)
+    req = u.Request(f"{WPT_API}/{path}?ref={WPT_REV}", headers=headers)
     with u.urlopen(req, timeout=30) as r:
         return json.load(r)
 

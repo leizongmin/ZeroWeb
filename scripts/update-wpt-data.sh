@@ -226,12 +226,12 @@ current_ref() {
 # 补齐套件缺的 common/ 基础设施资源（资源缺口，2026-08-07 修复）：
 # wpt-data 独立 repo 不打包 WPT 的 common/（blank.html / reftest-wait.js 等），
 # 缺失会导致大量 reftest 加载失败。从上游 wpt 仓库拉取到本地 wpt-data/common/。
-WPT_UPSTREAM_BASE="https://raw.githubusercontent.com/web-platform-tests/wpt/master"
+WPT_UPSTREAM_BASE="https://raw.githubusercontent.com/web-platform-tests/wpt/378208ebc46feee452369329e2c06599f1d27ac8"
 fetch_common_resources() {
   local target="${WPT_DATA_DIR}/common"
   mkdir -p "$target"
   local listing
-  listing=$(curl -s --max-time 30 "https://api.github.com/repos/web-platform-tests/wpt/contents/common" || true)
+  listing=$(curl -s --max-time 30 "https://api.github.com/repos/web-platform-tests/wpt/contents/common?ref=378208ebc46feee452369329e2c06599f1d27ac8" || true)
   local ok=0 fail=0
   while IFS= read -r f; do
     [[ -z "$f" ]] && continue

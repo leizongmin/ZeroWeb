@@ -5,7 +5,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
-WPT_REV="315976933870b34d6ea30e3f6643403edae678ba"
+WPT_REV="378208ebc46feee452369329e2c06599f1d27ac8"
 DATA_ROOT="${WPT_SERVICE_WORKER_DATA:-${REPO_ROOT}/tests/wpt-runner/wpt-data/.service-workers-tier-a-root}"
 RAW_ROOT="https://raw.githubusercontent.com/web-platform-tests/wpt/${WPT_REV}"
 CDN_ROOT="https://cdn.jsdelivr.net/gh/web-platform-tests/wpt@${WPT_REV}"

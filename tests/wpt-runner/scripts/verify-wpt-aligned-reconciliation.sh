@@ -25,6 +25,9 @@ check "wptfyi_gap self-test" "$PYTHON" tests/wpt-runner/scripts/wptfyi_gap.py se
 
 if [[ -f tests/wpt-runner/wptfyi-aligned/lock.json ]]; then
   check "version lock shape" "$PYTHON" tests/wpt-runner/scripts/wptfyi_aligned.py verify-lock
+  check "WPT fetch/import pins match lock" "$PYTHON" tests/wpt-runner/scripts/wptfyi_aligned.py audit-pins
+  check "scripts WPT fetch pin matches lock" "$PYTHON" tests/wpt-runner/scripts/wptfyi_aligned.py \
+    audit-pins --scripts-dir scripts
   if [[ -d "${WPTFYI_CACHE:-tests/wpt-runner/wptfyi-cache}" ]]; then
     check "version lock summary hashes" "$PYTHON" tests/wpt-runner/scripts/wptfyi_aligned.py \
       verify-lock --cache "${WPTFYI_CACHE:-tests/wpt-runner/wptfyi-cache}"

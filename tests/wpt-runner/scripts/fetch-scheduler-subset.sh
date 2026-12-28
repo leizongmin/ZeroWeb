@@ -9,7 +9,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 WPT_DATA="${REPO_ROOT}/tests/wpt-runner/wpt-data"
-WPT_REV="c154e12b61df783fb65da501f1b414c4a35db3bb"
+WPT_REV="378208ebc46feee452369329e2c06599f1d27ac8"
 
 SENTINEL="${WPT_DATA}/scheduler/.full-fetched-v2-${WPT_REV}"
 if [[ -f "${SENTINEL}" && -s "${WPT_DATA}/resources/testharness.js" && -s "${WPT_DATA}/interfaces/scheduling-apis.idl" && -s "${WPT_DATA}/dom/abort/resources/abort-signal-any-tests.js" && "${FORCE:-0}" != "1" ]]; then

@@ -1,10 +1,10 @@
 # WPT 同版本对账与实施计划
 
-2026-12-28 · M0–M2 完整性工具与 M3 双基线桥接工具已离线实现并自测，M4 周跑接线进行中；尚未重跑新 SHA 浏览器，旧验收线与旧 pin 保留。基于 ZeroWeb main `ea6b4648cbd09b80f723f34d5dece480d9d9dbdb`。本文件是版本迁移、计分与分片完整性的共同方案；[历史对账](wptfyi-gap-analysis.md)、[90%](wptfyi-90-plan.md)、[95%](wptfyi-95-plan.md) 的预算和专项原验收线保留。
+2026-12-29 · 用户决定直接切到与 Chrome aligned stable 一致的 WPT 版本 `378208ebc46feee452369329e2c06599f1d27ac8`，全部 WPT fetch/import pin 已统一切换；旧快照不可变，历史外部 reftest 语料另表保留。M0–M2 完整性工具、M3 双基线桥接工具与 M4 周跑/六片审计接线已离线实现并自测；尚未重跑新 SHA 浏览器。基于 ZeroWeb main `ea6b4648cbd09b80f723f34d5dece480d9d9dbdb`。本文件是版本迁移、计分与分片完整性的共同方案；[历史对账](wptfyi-gap-analysis.md)、[90%](wptfyi-90-plan.md)、[95%](wptfyi-95-plan.md) 的预算和专项原验收线保留。
 
 ## 0. 执行摘要
 
-先把对账做准，再分派引擎缺口。以 wpt.fyi 三家 aligned stable 的同一上游 WPT 完整 SHA 建立新基线；旧 pin 继续作为已有专项的冻结回归线。先在独立目录做双基线桥接，不在活动 Rally 中途覆盖语料或重置计数。迁移完成后，所有专项使用同一清单、资源、变体身份及 CI 证据格式。Chrome 是主要差分参照，Firefox/Safari 提供互操作性参考；不是把 Chrome 的结果复制到 ZeroWeb。
+先把对账做准，再分派引擎缺口。以 wpt.fyi 三家 aligned stable 的同一上游 WPT 完整 SHA 建立新基线；旧 pin 语料与旧快照作为历史回归证据只读保留。2026-12-29 用户已明确授权直接切换默认 fetch/import pin 到 Chrome aligned SHA，切换记录在 `switch-decision.json`；真实新 SHA 配对结果仍待联网/CI。迁移完成后，所有专项使用同一清单、资源、变体身份及 CI 证据格式。Chrome 是主要差分参照，Firefox/Safari 提供互操作性参考；不是把 Chrome 的结果复制到 ZeroWeb。
 
 ## 1. 证据与计分边界
 
@@ -38,10 +38,10 @@ C 的一级目录：HTML 140,687 / 162,117，DOM 62,543 / 67,860，CSS 159,121 /
 
 | 阶段 | 责任与交付 | 完成判据 |
 |---|---|---|
-| M0 版本审计 | 对账专项；先跑现有 revisions 与 self-test，清点所有 fetch/import/CI pin 和旧基线 | 固定 SHA、run IDs、manifest 来源可追溯；每个语料入口有归属，旧 pin 不改 |
+| M0 版本审计 | 对账专项；先跑现有 revisions 与 self-test，清点所有 fetch/import/CI pin 和旧基线 | 固定 SHA、run IDs、manifest 来源可追溯；每个语料入口有归属，旧 pin 快照只读保留 |
 | M1 语料试点 | 同一专项维护共享导入与锁定；先 HTML/DOM/CSS 代表簇后扩齐 | 冷/热缓存摘要一致；删 IDL/资源、错 pin、缺参考页均被拒绝；真实变体枚举与 manifest 对齐 |
 | M2 结果完整性 | 同一专项维护 CI 分片/聚合与绑定门禁；复用已有 test262 和 reftest 分片 | 合成 fixture 覆盖重叠前缀、query、worker、重复/冲突、空/截断/错 SHA；全局/分组守恒；缺片诊断不可发布为完整 |
-| M3 双基线桥接 | 对账专项与 HTML/DOM/CSS/rendering-compat 协同 | 旧/新版本差额表、旧验收保留，新 SHA Chrome/ZW 可比文件及可获得的子测结果；新阈值记录后才能切默认 |
+| M3 双基线桥接 | 对账专项与 HTML/DOM/CSS/rendering-compat 协同 | 旧/新版本差额表、旧验收保留，新 SHA Chrome/ZW 可比文件及可获得的子测结果；2026-12-29 已记录 switch-decision 并切默认 |
 | M4 持续对账 | 专项 agent 按已归类的 case 领取引擎缺口；对账专项维护周跑 | 所有计划片有效（包括六片 reftest），发布双口径、严格 reftest 独立账本，旧版本回归与新版本趋势分离 |
 
 共享写面（fetch/import、runner 公共入口、ci-shards.yml、weekly.yml、对账聚合）由对账专项先认领，其他流先做各自已冻结语料上的独立诊断/回归。已有公共实现先核查并复用；涉及 CSS 布局、DOM 共享读视图、网络动态资源、WebDriver 和 testdriver 等改动，分别与现有负责流按 [Rally 运行规则](../rally/run-rules.md) 协调。提交拆成版本锁/完整性/桥接/专项；提交前核对最新 main，遇到同写面停止重叠修改，不覆盖他人结果。
@@ -59,7 +59,7 @@ Spec Lint：设计范围、共同职责、阶段先后、计分身份与故障�
 ### M0 版本审计（已完成离线部分）
 
 - 新增 [`wptfyi_aligned.py`](../../tests/wpt-runner/scripts/wptfyi_aligned.py)：`lock` / `verify-lock` 从既有 `wptfyi_gap.py fetch` 缓存生成并校验三家 aligned stable 同版本锁。锁文件 [`lock.json`](../../tests/wpt-runner/wptfyi-aligned/lock.json) 固定完整 SHA `378208ebc46feee452369329e2c06599f1d27ac8`、三家 run id、浏览器版本、OS、results/raw URL 与 summary 摘要哈希；拒绝截断 SHA、跨家 SHA 不一致、缺 run id/URL 和摘要漂移。`fetch` 现在同时写缓存内 `aligned-lock.json`。
-- 现有 7 个 `WPT_REV` pin 仍保留（`wptfyi_gap.py revisions`：378208… ×31、c154e1… ×23、315976… ×21、92cf24… ×7、04067c… ×2、cb6cc9… ×1、28c152… ×1）；旧快照与旧 pin 不改。新基线与旧专项冻结线分离。
+- 2026-12-29 用户拍板“直接切到跟 chrome 一致的 wpt 版本”：`WPT_REV` / `DP_POSTPIN_REV` / `PIN_DRIFT_REV` 共 87 个脚本 90 处 pin 全部统一为 Chrome aligned stable SHA `378208ebc46feee452369329e2c06599f1d27ac8`（此前 7 个 pin 组合见 git 历史），决策记录在 [`switch-decision.json`](../../tests/wpt-runner/wptfyi-aligned/switch-decision.json)；`wptfyi_aligned.py audit-pins` 强制所有 pin 等于版本锁，旧快照不可变，历史外部 `zeroweb-wpt-data` v1.10 reftest 语料保留另表，不冒充同版本。
 - 对照产品 Ladybird 只在完整 SHA 与三家 aligned 相同时才进对照列：`fetch` 校验戳记并清空不匹配的 `compare-runs.json`，`load_compare` 再按 aligned 完整 SHA 过滤，避免不同 revision 混入同版本对照。
 - 本轮环境无外网，未重新拉取 wpt.fyi 或运行新 SHA 浏览器复跑；锁来自仓库内既有 `wptfyi-cache` 并已用摘要哈希校验。
 
@@ -76,9 +76,10 @@ Spec Lint：设计范围、共同职责、阶段先后、计分身份与故障�
 - `ci-shards.yml` test262 目录 filter 统一加尾 `/` 边界，`ci_discover_shards.py` 硬校验 test262 filter 分支边界与跨片不重叠，修复 C 中 for/for-of/for-in、new/new.target、in/instanceof 等子串吞并重叠（raw 25,892 vs 唯一 23,645 的根因）。
 - `ci_discover_shards.py` 拒绝重复/空分片 name；周对新版 aligned lock 做漂移检查，仅记录与上传报告，不自动改固定 pin。
 
-### M3 双基线桥接（工具完成，真实新 SHA 配对运行待 CI/联网）
+### M3 双基线桥接（默认 pin 已按用户决定切换；真实新 SHA 配对运行待 CI/联网）
 
-- 新增 [`wptfyi_bridge.py`](../../tests/wpt-runner/scripts/wptfyi_bridge.py)：比较旧/新语料锁的 manifest 用例新增、删除、已验证改名（同 type/source 且文件摘要一致）、未验证改名（仅列候选，不自动迁移）、元数据变更、资源变化；按旧 pin/旧引擎、新 pin/旧引擎、新 pin/新引擎三阶段分类 `coverage_restored`、`manifest_added`、`result_lost`、`enumeration_change`、`fail_to_pass`、`timeout_recovered`、`pass_regression`、`upstream_resource_change` 等；旧验收线始终保留，默认 pin 仍为旧，只有提供完整配对结果、无冲突且显式 decision（approve + note）才标记可切新。`self-test` 通过。
+- 新增 [`wptfyi_bridge.py`](../../tests/wpt-runner/scripts/wptfyi_bridge.py)：比较旧/新语料锁的 manifest 用例新增、删除、已验证改名（同 type/source 且文件摘要一致）、未验证改名（仅列候选，不自动迁移）、元数据变更、资源变化；按旧 pin/旧引擎、新 pin/旧引擎、新 pin/新引擎三阶段分类 `coverage_restored`、`manifest_added`、`result_lost`、`enumeration_change`、`fail_to_pass`、`timeout_recovered`、`pass_regression`、`upstream_resource_change` 等；旧验收记录始终保留，未提供完整配对结果前桥接报告不会伪造差额。`self-test` 通过。
+- 默认 pin 切换已获用户 2026-12-29 显式批准（approve + note），`switch-decision.json` 留存；真实新 SHA 配对结果仍待联网/CI，历史成绩不补填。
 
 - 离线专项门禁：`bash tests/wpt-runner/scripts/verify-wpt-aligned-reconciliation.sh` 串联全部 self-test、版本锁/摘要、drift-check、分片唯一/边界检查与本地 reftest 计划守恒，本机实跑 PASS。
 ### M4 持续对账（进行中，test262 分片去重已修）

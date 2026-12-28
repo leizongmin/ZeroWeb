@@ -64,7 +64,7 @@ for dir in "${EDITING_DIRS[@]}"; do
   if [[ "${dir}" == "html/editing/focus/focus-management" ]]; then
     # post-pin 新增叶：按波次 rev 覆写拉取（69 脚本纪律，见头注释勘形修正）
     _rev_saved="${WPT_REV}" _root_saved="${RAW_ROOT}"
-    WPT_REV="c154e12b61df783fb65da501f1b414c4a35db3bb"
+    WPT_REV="378208ebc46feee452369329e2c06599f1d27ac8"
     RAW_ROOT="https://raw.githubusercontent.com/web-platform-tests/wpt/${WPT_REV}"
     fetch_dir_html "${dir}"
     WPT_REV="${_rev_saved}"
@@ -84,7 +84,7 @@ POSTPIN_FILES=(
 )
 for rel in "${POSTPIN_FILES[@]}"; do
   _rev_saved="${WPT_REV}" _root_saved="${RAW_ROOT}"
-  WPT_REV="c154e12b61df783fb65da501f1b414c4a35db3bb"
+  WPT_REV="378208ebc46feee452369329e2c06599f1d27ac8"
   RAW_ROOT="https://raw.githubusercontent.com/web-platform-tests/wpt/${WPT_REV}"
   if ! fetch_raw "${rel}"; then
     FAILED_FETCHES=$((FAILED_FETCHES + 1))

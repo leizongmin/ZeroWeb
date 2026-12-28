@@ -18,7 +18,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 WPT_DATA="${REPO_ROOT}/tests/wpt-runner/wpt-data"
-WPT_REV="315976933870b34d6ea30e3f6643403edae678ba"
+WPT_REV="378208ebc46feee452369329e2c06599f1d27ac8"
 RAW_ROOT="https://raw.githubusercontent.com/web-platform-tests/wpt/${WPT_REV}"
 API_ROOT="https://api.github.com/repos/web-platform-tests/wpt/contents"
 
@@ -104,7 +104,7 @@ done
 # HEAD = 43f66fcb72f7ef1b1cacdfc97e789ba5e34f92fb（2026-11-03；升级重拉时按
 # 当期 master 校正）。idlharness.window.js 另有 pin 树内副本（runner 侧按
 # clipboard/timing/net-api idlharness 先例记账排除，不依赖本块）。
-PIN_DRIFT_REV="43f66fcb72f7ef1b1cacdfc97e789ba5e34f92fb"
+PIN_DRIFT_REV="378208ebc46feee452369329e2c06599f1d27ac8"
 PIN_DRIFT_CASES=(
   "selection/collapse-common-ancestor-1.html"
   "selection/collapse-common-ancestor-2.html"

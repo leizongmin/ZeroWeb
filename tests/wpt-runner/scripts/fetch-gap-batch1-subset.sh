@@ -38,11 +38,11 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 WPT_DATA="${REPO_ROOT}/tests/wpt-runner/wpt-data"
-WPT_REV="315976933870b34d6ea30e3f6643403edae678ba"
+WPT_REV="378208ebc46feee452369329e2c06599f1d27ac8"
 
 # 幂等：首批标记与 domparsing post-pin c154e12b61 标记均已就位即跳过，FORCE=1 重拉。
 SENTINEL="${WPT_DATA}/domparsing/DOMParser-parseFromString-html.html"
-DP_POSTPIN_REV="c154e12b61df783fb65da501f1b414c4a35db3bb"
+DP_POSTPIN_REV="378208ebc46feee452369329e2c06599f1d27ac8"
 DP_POSTPIN_SENTINEL="${WPT_DATA}/domparsing/stream-html.html"
 DP_TT_HELPER="${WPT_DATA}/trusted-types/support/csp-violations.js"
 if [[ -f "${SENTINEL}" && -f "${DP_POSTPIN_SENTINEL}" && -f "${DP_TT_HELPER}" && "${FORCE:-0}" != "1" ]]; then

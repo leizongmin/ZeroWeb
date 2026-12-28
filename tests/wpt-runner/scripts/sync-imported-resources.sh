@@ -4,7 +4,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DATA_DIR="${SCRIPT_DIR}/../wpt-data"
 LEDGER="${SCRIPT_DIR}/../imported-resources.txt"
-WPT_BASE="https://raw.githubusercontent.com/web-platform-tests/wpt/master"
+WPT_BASE="https://raw.githubusercontent.com/web-platform-tests/wpt/378208ebc46feee452369329e2c06599f1d27ac8"
 
 [[ -f "$LEDGER" ]] || exit 0
 

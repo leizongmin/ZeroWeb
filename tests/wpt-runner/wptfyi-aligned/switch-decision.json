@@ -1,0 +1,10 @@
+{
+ "schema": "zeroweb-wpt-switch-decision/v1",
+ "decided_at": "2026-12-29",
+ "approved_by": "user",
+ "approve_switch": true,
+ "note": "直接切到跟 Chrome 一致的 WPT 版本（aligned stable SHA 378208ebc46feee452369329e2c06599f1d27ac8）",
+ "wpt_revision": "378208ebc46feee452369329e2c06599f1d27ac8",
+ "chrome_version": "159.0.8154.112",
+ "scope": "all WPT fetch/import script pins (WPT_REV/DP_POSTPIN_REV/PIN_DRIFT_REV); aligned lock; old snapshots immutable; external historical wpt-data v1.10 reftest corpus retained separately"
+}

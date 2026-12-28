@@ -7,7 +7,7 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 WPT_DATA="${REPO_ROOT}/tests/wpt-runner/wpt-data"
-WPT_REV="c154e12b61df783fb65da501f1b414c4a35db3bb"
+WPT_REV="378208ebc46feee452369329e2c06599f1d27ac8"
 
 SENTINEL="${WPT_DATA}/html-aam/.full-fetched-v1-${WPT_REV}"
 if [[ -f "${SENTINEL}" && -d "${WPT_DATA}/dpub-aam/role" && -d "${WPT_DATA}/svg-aam/name" && -s "${WPT_DATA}/wai-aria/scripts/aria-utils.js" && "${FORCE:-0}" != "1" ]]; then

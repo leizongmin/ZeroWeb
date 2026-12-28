@@ -19,7 +19,7 @@ source "${SCRIPT_DIR}/lib.sh"
 
 # 三期语料锁转正子树（二期 DC-2 甄别 + 2026-11-01 复证零漂移）。lib.sh 的
 # 取数变量均为调用时引用，此处覆盖即生效，不改共享 lib.sh、不影响其他 goal。
-WPT_REV="cb6cc97ada2772b2afe668b9fd5cb39a576a5347"
+WPT_REV="378208ebc46feee452369329e2c06599f1d27ac8"
 RAW_ROOT="https://raw.githubusercontent.com/web-platform-tests/wpt/${WPT_REV}"
 
 GOAL="webcrypto-compat-v3"
