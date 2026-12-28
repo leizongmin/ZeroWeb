@@ -386,14 +386,23 @@ shards:
     result_tag: builtins-b
     time_limit: 14400
     job_timeout: 260
-  - name: test262-misc
+  # 2026-12-28：test262-misc 6,017 文件（intl402 Temporal 2,005 占 1/3）单分片
+  # 5400s 被杀无 JSON；按 intl402 与其余目录拆两片并行，各自 7200s 余量。
+  - name: test262-misc-a
     suites: "test262"
     fetch: "fetch-wpt-test262"
     fetch_scripts: ""
-    filter: >-
-      third_party/test262/test/staging|third_party/test262/test/annexB|third_party/test262/test/intl402|third_party/test262/test/harness
-    result_tag: misc
-    time_limit: 5400
+    filter: "third_party/test262/test/staging|third_party/test262/test/annexB|third_party/test262/test/harness"
+    result_tag: misc-a
+    time_limit: 7200
+    job_timeout: 150
+  - name: test262-misc-b
+    suites: "test262"
+    fetch: "fetch-wpt-test262"
+    fetch_scripts: ""
+    filter: "third_party/test262/test/intl402"
+    result_tag: misc-b
+    time_limit: 7200
     job_timeout: 150
   # form-url-encoding encode 面 68 文件按编码目录拆六分片。两轮教训：
   # ① 预算（run 40985139206/41005658107 整点杀树）——form 提交导航
