@@ -981,7 +981,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p /tmp/zw-results
-          REFTEST_INCLUDE_RENDER_DOMAINS=1 ./target/test-guard --per-proc-mem 6 --total-mem 8 --time-limit 5400 -- \
+          REFTEST_INCLUDE_RENDER_DOMAINS=1 ./target/test-guard --per-proc-mem 12 --total-mem 14 --time-limit 5400 -- \
             ./target/release/zero-wpt-runner reftest-upstream \
               --wpt-data tests/wpt-runner/wpt-data-reftest-pinned --json \
             > /tmp/zw-results/reftest-upstream.json \
