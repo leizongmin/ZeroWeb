@@ -1191,3 +1191,33 @@ correctness 红利（Gap B 修复外溢）。
 
 **归账**：本轮零代码残留（实验态未提交，脚本 sibprop/flipincr2/
 abprobe/absink2 在档可重放）；engine 130 = 协作域基线 identical。
+
+## 增量臂 Gap A 架构级定谳：fresh=2500 行布局变换 vs ensure=60 行 DOM 镜像——不可调和（2026-12-29 终 XV）
+
+**Gap A 根因闭环**：`build_subtree`（tree.rs 4006-6485，~2500 行）并非
+DOM↔taffy 1:1 映射，而是**布局变换**：R109 inline 分段/匿名盒
+（new_with_children 5749/5787）、hoisted atomics（5675）、表匿名 cell、
+shadow slot 重分配（5348/5363）——**文本节点跳过**（tree.rs 头注 line 4，
+由 inline 通道 R109 承接测量）。增量 `ensure_taffy_subtree`（60 行）
+对全部 doc 子节点（含 TEXT）建 default-style 叶——文本盒 +1000、
+inline/R109 变换结构缺失 = **1541-481 ≈ 1060 差值精确吻合**，且
+R109 变换面缺失解释 800px 栅格错列（匿名盒结构不同源）。
+
+**架构结论**：增量正确化需「**变换后树持久化 + 变换级 dirty 差分**」
+——持久化 build 产物拓扑（含匿名/R109 盒的 node→taffy 映射），dirty
+从 DOM 面映射到变换面子树——属渲染管线核心重架构（**周级**，非日级）。
+60 行镜像 ensure 在架构上不可逼近 2500 行变换（每层变换都有几何后果）。
+
+**1.0-2.1s 池终局定性**：gBCR 视图计算池的兑现路径只剩两条——
+1. **变换后树持久化增量的重架构**（周级，layout-engine 核心）；
+2. **worker 视图布局整体退役**：rect/gCS 几何读改走 renderer 权威面
+  （快照/IPC 通道化——强制布局语义需 renderer 侧 flush 协作，架构
+  同样大）。
+两条均超出本会话与单刀边界。**全部证据链、验收工具（A/B 探针
+divergent=0）、缺口解剖（A/B/C 三层）已在档**——后续工程从本 RFC
+终 VIII-XV 序列直接立项。
+
+**会话终版归账**：本序列交付=载入构成归因 + 杠杆池精确定位
+（gCS/gBCR ~0.5-2.1s）+ 三层缺口解剖 + 架构级定谳 + A/B 验收工具；
+红线保持（engine 130 = 协作域基线 identical，零本会话回归）；
+实验零残留（全部脚本在档可重放）。
