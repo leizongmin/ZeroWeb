@@ -934,7 +934,10 @@ jobs:
       github.event_name == 'schedule'
       || (github.event_name == 'workflow_dispatch' && inputs.run_wptfyi_coverage)
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    # 全量 reftest ~28.6k 案，本机 8 worker 总 CPU ~100min；GitHub runner vCPU
+    # 少时默认 jobs=available_parallelism-1 可跌到 1 导致 90min 超时。固定
+    # --jobs 8（内存实测 <3GB，12GB 帽内）并放宽 test-guard/job 预算。
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v7
         with:
@@ -981,9 +984,9 @@ jobs:
         shell: bash
         run: |
           mkdir -p /tmp/zw-results
-          REFTEST_INCLUDE_RENDER_DOMAINS=1 ./target/test-guard --per-proc-mem 12 --total-mem 14 --time-limit 5400 -- \
+          REFTEST_INCLUDE_RENDER_DOMAINS=1 ./target/test-guard --per-proc-mem 12 --total-mem 14 --time-limit 7200 -- \
             ./target/release/zero-wpt-runner reftest-upstream \
-              --wpt-data tests/wpt-runner/wpt-data-reftest-pinned --json \
+              --wpt-data tests/wpt-runner/wpt-data-reftest-pinned --json --jobs 8 \
             > /tmp/zw-results/reftest-upstream.json \
             2> /tmp/reftest-upstream.stderr \
             || echo "::warning::reftest-upstream 退出码非 0（存在失败用例属预期）"

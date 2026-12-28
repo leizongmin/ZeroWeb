@@ -11363,7 +11363,11 @@
   }
 
   globalThis.__zw_begin_script = function() {
-    _deferBudget = 8192;
+    // 宿主可按场景收紧 microtask 派发预算（reftest 脚本阶段只需少量帧/tick：
+    // iframe 动画循环类页面在 8192 预算下单案可烧数十秒；默认仍 8192 保持
+    // testharness 长 promise 链语义）。
+    var _zwDbLim = globalThis.__zwDeferBudgetLimit;
+    _deferBudget = (typeof _zwDbLim === 'number' && _zwDbLim > 0) ? (_zwDbLim | 0) : 8192;
     _rafBudget = 8192;
     // t-g2b impl-008：每脚本执行重装快照层 wrap（晚于宿主 global.set 重装）。
     _zwAttrSnapInstall();

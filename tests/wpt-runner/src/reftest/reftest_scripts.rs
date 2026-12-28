@@ -205,6 +205,10 @@ pub(super) fn apply_scripted_dom_mutations(
         eprintln!("  [reftest JS] DOM shim init warning: {e}");
         return (html.to_string(), None, Vec::new(), Vec::new(), None, 0.0);
     }
+    // reftest 只需首帧前少量脚本 tick；收紧 microtask 派发预算，避免 iframe
+    // 内 setTimeout 动画循环（如 vh-update-and-transition-in-subframe）在无布局
+    // 的脚本阶段烧满 8192 次（单案 ~70s）拖垮整轮对账。
+    let _ = sandbox.execute("globalThis.__zwDeferBudgetLimit = 512;");
     // reftest harness 自有更完整的 <body>/<frameset>/<html> onload 处理（下方直接执行 handler 体 + 派发
     // 'load'）；禁用 R2946 body→window 反射以避免双 fire（重复 mutation 致 apply_mutations_to_html 失败）。
     let _ = sandbox.execute("globalThis.__zw_no_body_reflect = true;");

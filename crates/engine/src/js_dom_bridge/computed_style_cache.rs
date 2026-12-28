@@ -6941,7 +6941,7 @@ fn fmt_sizing_symbolic_num(n: f64) -> String {
 }
 
 /// 符号项：px 0 → 裸 `size * M`（插值页形）；px 非零 → `(Npx + size) * M`。
-fn sizing_symbolic_term(px: f64, m: f64) -> String {
+fn sizing_symbolic_term_authored(px: f64, m: f64) -> String {
     if px == 0.0 {
         format!("size * {}", fmt_sizing_symbolic_num(m))
     } else {
@@ -6950,6 +6950,23 @@ fn sizing_symbolic_term(px: f64, m: f64) -> String {
             fmt_sizing_symbolic_num(px),
             fmt_sizing_symbolic_num(m)
         )
+    }
+}
+
+fn sizing_symbolic_term(px: f64, m: f64) -> String {
+    // 串化形须与 calc-size 指定值 canonical 器（serialize_calc_size：数字因子
+    // 前置、和/积内项括号）逐字一致：gCS override 通道直出本串，不再经
+    // canonicalize。负系数项（`size * -0.5` / `(100px + size) * -0.3`）在
+    // canonicalize_sum 的顶层 `-` 门（前随空白判二元减）下整值保作者形，
+    // expected 元素 gCS 即作者形——故负系数回退 authored 形。
+    let ms = fmt_sizing_symbolic_num(m);
+    if ms.starts_with('-') {
+        return sizing_symbolic_term_authored(px, m);
+    }
+    if px == 0.0 {
+        format!("({ms} * size)")
+    } else {
+        format!("({ms} * ({}px + size))", fmt_sizing_symbolic_num(px))
     }
 }
 
@@ -7052,12 +7069,22 @@ pub(crate) fn serialize_sizing_symbolic_pair(
         // 符号⊕符号：同基连续、异基离散翻转。
         (SizingSymEndpoint::Sym(fb, fpx), SizingSymEndpoint::Sym(tb, tpx)) => {
             if fb == tb {
-                Some(format!(
-                    "calc-size({}, {} + {})",
-                    fb,
-                    sizing_symbolic_term(*fpx, 1.0 - eased),
-                    sizing_symbolic_term(*tpx, eased),
-                ))
+                let fms = fmt_sizing_symbolic_num(1.0 - eased);
+                let tms = fmt_sizing_symbolic_num(eased);
+                // 任一项负系数 → canonicalize_sum 整值保作者形（两积项均不加
+                // 和内外括号、作者因子序）；否则逐项 canonical 形。
+                let (fs, ts) = if fms.starts_with('-') || tms.starts_with('-') {
+                    (
+                        sizing_symbolic_term_authored(*fpx, 1.0 - eased),
+                        sizing_symbolic_term_authored(*tpx, eased),
+                    )
+                } else {
+                    (
+                        sizing_symbolic_term(*fpx, 1.0 - eased),
+                        sizing_symbolic_term(*tpx, eased),
+                    )
+                };
+                Some(format!("calc-size({}, {} + {})", fb, fs, ts))
             } else if eased < 0.5 {
                 Some(sizing_symbolic_endpoint_static(fb, *fpx))
             } else {
@@ -9460,5 +9487,60 @@ mod mid_insert_remove_incremental_tests {
         });
         assert_eq!(vg, 1);
         assert_eq!(color1, "rgb(0, 0, 255)", "view_gen 变化不应阻断同队列 chain 增量重放");
+    }
+}
+
+#[cfg(test)]
+mod sizing_symbolic_canonical_tests {
+    use super::serialize_sizing_symbolic_pair;
+    use zero_style_system::ComputedStyle;
+    use zero_style_system::property::InterpolateSize;
+
+    #[test]
+    fn interpolate_size_symbolic_terms_use_calc_size_canonical_form() {
+        let mut style = ComputedStyle::default();
+        style.interpolate_size = InterpolateSize::AllowKeywords;
+        // expected 元素经 calc-size 指定值 canonical 器：`20px + size * 0.7` →
+        // `20px + (0.7 * size)`；gCS override 串须逐字同形。
+        let got = serialize_sizing_symbolic_pair("min-width", "auto", "20px", 0.3, false, &style, None);
+        assert_eq!(
+            got.as_deref(),
+            Some("calc-size(auto, 6px + (0.7 * size))"),
+            "size 项须数字因子前置并带和内核括号"
+        );
+        let got_px = serialize_sizing_symbolic_pair(
+            "min-width",
+            "calc-size(min-content, 10px + size)",
+            "20px",
+            0.5,
+            false,
+            &style,
+            None,
+        );
+        assert_eq!(
+            got_px.as_deref(),
+            Some("calc-size(min-content, 10px + (0.5 * (10px + size)))"),
+            "px+size 项须数字因子前置包住整积项"
+        );
+        let neg = serialize_sizing_symbolic_pair("min-width", "auto", "20px", 1.5, false, &style, None);
+        assert_eq!(
+            neg.as_deref(),
+            Some("calc-size(auto, 30px + size * -0.5)"),
+            "负系数保作者形（canonicalize_sum 顶层减门整值保形）"
+        );
+        let comp_neg = serialize_sizing_symbolic_pair(
+            "max-height",
+            "calc-size(fit-content, 100px + size)",
+            "calc-size(fit-content, 200px + size)",
+            -0.3,
+            true,
+            &style,
+            None,
+        );
+        assert_eq!(
+            comp_neg.as_deref(),
+            Some("calc-size(fit-content, (100px + size) * 1.3 + (200px + size) * -0.3)"),
+            "符号⊕符号负项和整值作者形"
+        );
     }
 }
