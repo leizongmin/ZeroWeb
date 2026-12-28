@@ -23,9 +23,10 @@ coverage 子命令回答另一个问题：「ZeroWeb 在全量 WPT 面上到底�
   revision（`labels=stable&aligned=true`），summary_v2 从 run 的 `results_url`
   公开下载，无需鉴权。
 - 对照列：ladybird 只有 master/experimental nightly run（无 stable 频道），
-  revision 不与三家对齐，因此**只进 coverage 快照的浏览器对照表与 `browsers`
-  JSON，不进对账分母**；fetch 失败只降级警告，不阻塞三家 baseline。本地补拉
-  对照列用 `fetch --refresh`（缓存完整性判定只看 aligned 三家）。
+  仅在完整 revision 与三家 aligned 相同时才进入 coverage 快照的浏览器对照表与
+  `browsers` JSON，**不进对账分母**；不同 revision 或 fetch 失败只降级警告，
+  不阻塞三家 baseline。本地补拉对照列用 `fetch --refresh`（缓存完整性判定只看
+  aligned 三家）。
 - 文件级「全过」：ZeroWeb 侧 = 该文件全部子测试 `Pass`（`Timeout`/`Fail` 均
   不算过，`Unsupported`/`NotRun`/`PreconditionFailed` 属中性也不算过）；
   浏览器侧 = summary 的 `s ∈ {O, P}`（OK=全部子测试过；PASS=单测试/reftest 过）。

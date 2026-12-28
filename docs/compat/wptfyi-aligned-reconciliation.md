@@ -1,6 +1,6 @@
 # WPT 同版本对账与实施计划
 
-2026-12-28 · 方案已整理，尚未实施、未重跑浏览器。基于 ZeroWeb main `ea6b4648cbd09b80f723f34d5dece480d9d9dbdb`。本文件是版本迁移、计分与分片完整性的共同方案；[历史对账](wptfyi-gap-analysis.md)、[90%](wptfyi-90-plan.md)、[95%](wptfyi-95-plan.md) 的预算和专项原验收线保留。
+2026-12-28 · M0–M2 完整性工具与 M3 双基线桥接工具已离线实现并自测，M4 周跑接线进行中；尚未重跑新 SHA 浏览器，旧验收线与旧 pin 保留。基于 ZeroWeb main `ea6b4648cbd09b80f723f34d5dece480d9d9dbdb`。本文件是版本迁移、计分与分片完整性的共同方案；[历史对账](wptfyi-gap-analysis.md)、[90%](wptfyi-90-plan.md)、[95%](wptfyi-95-plan.md) 的预算和专项原验收线保留。
 
 ## 0. 执行摘要
 
@@ -60,6 +60,7 @@ Spec Lint：设计范围、共同职责、阶段先后、计分身份与故障�
 
 - 新增 [`wptfyi_aligned.py`](../../tests/wpt-runner/scripts/wptfyi_aligned.py)：`lock` / `verify-lock` 从既有 `wptfyi_gap.py fetch` 缓存生成并校验三家 aligned stable 同版本锁。锁文件 [`lock.json`](../../tests/wpt-runner/wptfyi-aligned/lock.json) 固定完整 SHA `378208ebc46feee452369329e2c06599f1d27ac8`、三家 run id、浏览器版本、OS、results/raw URL 与 summary 摘要哈希；拒绝截断 SHA、跨家 SHA 不一致、缺 run id/URL 和摘要漂移。`fetch` 现在同时写缓存内 `aligned-lock.json`。
 - 现有 7 个 `WPT_REV` pin 仍保留（`wptfyi_gap.py revisions`：378208… ×31、c154e1… ×23、315976… ×21、92cf24… ×7、04067c… ×2、cb6cc9… ×1、28c152… ×1）；旧快照与旧 pin 不改。新基线与旧专项冻结线分离。
+- 对照产品 Ladybird 只在完整 SHA 与三家 aligned 相同时才进对照列：`fetch` 校验戳记并清空不匹配的 `compare-runs.json`，`load_compare` 再按 aligned 完整 SHA 过滤，避免不同 revision 混入同版本对照。
 - 本轮环境无外网，未重新拉取 wpt.fyi 或运行新 SHA 浏览器复跑；锁来自仓库内既有 `wptfyi-cache` 并已用摘要哈希校验。
 
 ### M1 语料完整性（工具已落地，语料迁移待新 SHA 语料就绪）

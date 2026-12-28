@@ -39,12 +39,12 @@ import urllib.request
 from collections import defaultdict
 
 try:
-    from wptfyi_aligned import build_lock as _build_aligned_lock
+    from wptfyi_aligned import build_lock as _build_aligned_lock, resolve_full_revision
     from wptfyi_integrity import merge_slice_groups
     from wptfyi_strict import load_browser_raw, load_zw_subtests, strict_subtest_metrics
 except ImportError:  # 从其他 cwd 以模块方式加载时的兜底
     sys.path.insert(0, str(Path(__file__).resolve().parent))
-    from wptfyi_aligned import build_lock as _build_aligned_lock
+    from wptfyi_aligned import build_lock as _build_aligned_lock, resolve_full_revision
     from wptfyi_integrity import merge_slice_groups
     from wptfyi_strict import load_browser_raw, load_zw_subtests, strict_subtest_metrics
 from datetime import datetime, timezone
@@ -245,16 +245,22 @@ def cmd_fetch(args: argparse.Namespace) -> None:
         downloaded.append((product, payload))
     # 对照产品独立拉取：失败只降级为警告（对照列缺席），不阻塞三家 baseline；
     # 本地补拉对照列用 fetch --refresh（缓存完整性判定只看 aligned 三家）。
+    aligned_sha = resolve_full_revision(runs[0])
     compare_runs: list[dict] = []
     for product, label in COMPARE_PRODUCTS.items():
         try:
             run = fetch_compare_run(product, label)
-            print(f"下载对照 {product} {run['browser_version']} @ {run['revision']} ...")
+            compare_sha = resolve_full_revision(run)
+            if compare_sha != aligned_sha:
+                raise ToolError(
+                    f"对照 revision {compare_sha} 与 aligned {aligned_sha} 不同，不混入同版本对照"
+                )
+            print(f"下载对照 {product} {run['browser_version']} @ {compare_sha} ...")
             raw = _http_get(run["results_url"], timeout=args.timeout)
             summary = decode_summary(raw, source=f"{product} summary")
         except ToolError as error:
             print(
-                f"  警告：对照产品 {product} 拉取失败，本次无该对照列: {error}",
+                f"  警告：对照产品 {product} 不同版本或拉取失败，本次无该对照列: {error}",
                 file=sys.stderr,
             )
             continue
@@ -266,11 +272,10 @@ def cmd_fetch(args: argparse.Namespace) -> None:
     _atomic_write(
         runs_path, json.dumps(runs, ensure_ascii=False, indent=1).encode("utf-8")
     )
-    if compare_runs:
-        _atomic_write(
-            cache / "compare-runs.json",
-            json.dumps(compare_runs, ensure_ascii=False, indent=1).encode("utf-8"),
-        )
+    _atomic_write(
+        cache / "compare-runs.json",
+        json.dumps(compare_runs, ensure_ascii=False, indent=1).encode("utf-8"),
+    )
     if sorted(products) == sorted(DEFAULT_PRODUCTS):
         try:
             lock = _build_aligned_lock(runs, cache, products)
@@ -500,10 +505,9 @@ def load_runs(cache: Path) -> list[dict]:
     return runs
 
 
-def load_compare(cache: Path) -> tuple[list[dict], dict[str, dict]]:
-    """对照产品的 runs 元数据与 summaries；缺失/损坏整体降级为空——对照列可
-    缺席，不能像 aligned 三家那样阻塞报告。元数据与 summary 任一有问题都
-    整组放弃，避免只报一半对照。"""
+def load_compare(cache: Path, aligned_revision: str | None = None) -> tuple[list[dict], dict[str, dict]]:
+    """对照产品的 runs 元数据与 summaries；只收与 aligned 同完整 SHA 的对照，
+    缺失/损坏整体降级为空——对照列可缺席，不能像 aligned 三家那样阻塞报告。"""
     try:
         runs = json.loads(
             (cache / "compare-runs.json").read_text(encoding="utf-8")
@@ -517,6 +521,15 @@ def load_compare(cache: Path) -> tuple[list[dict], dict[str, dict]]:
         for r in runs
         if isinstance(r, dict) and isinstance(r.get("browser_name"), str)
     ]
+    if aligned_revision:
+        same_rev = []
+        for run in runs:
+            try:
+                if resolve_full_revision(run) == aligned_revision:
+                    same_rev.append(run)
+            except ToolError:
+                continue
+        runs = same_rev
     summaries: dict[str, dict] = {}
     for run in runs:
         try:
@@ -1167,7 +1180,9 @@ def cmd_coverage(args: argparse.Namespace) -> None:
         product: load_summary(cache / f"summary-{product}.json")
         for product in products
     }
-    compare_runs, compare_summaries = load_compare(cache)
+    compare_runs, compare_summaries = load_compare(
+        cache, resolve_full_revision(runs[0]) if runs else None
+    )
 
     results_dir = Path(args.results)
     result_files = sorted(results_dir.glob("*.json"))
@@ -1874,7 +1889,7 @@ def run_self_test() -> None:
                     {
                         "browser_name": "ladybird",
                         "browser_version": "1.0-test",
-                        "revision": "b" * 40,
+                        "revision": "a" * 40,
                         "created_at": "2026-10-27T00:00:00+00:00",
                         "results_url": "https://example.invalid/y",
                     }

@@ -153,13 +153,17 @@ def enumerate_reftest_cases(corpus_dir: Path, skip_list: list[str],
             else:
                 ref_path = (path.parent / raw_ref)
             if ref_path.is_file():
-                refs.append({"href": raw_ref, "relation": link["relation"]})
+                refs.append({"href": link["href"], "relation": link["relation"]})
         if not refs:
             continue
+        viewport_match = re.search(
+            r'<meta[^>]*name\s*=\s*["\']?viewport["\']?[^>]*>', text, re.I)
+        viewport = _attr(viewport_match.group(0), "content") if viewport_match else None
         cases.append({
             "id": rel, "url": "/" + rel, "type": "reftest",
             "references": refs, "fuzzy": parse_fuzzy_meta(text),
-            "is_print": is_print_reftest(rel),
+            "is_print": is_print_reftest(rel), "viewport": viewport,
+            "reftest_wait": "reftest-wait" in text,
         })
     return cases
 
@@ -172,8 +176,15 @@ def plan_reftest_cases(cases: list[dict], total_shards: int) -> dict:
         from wptfyi_integrity import plan_shards
     plan = plan_shards(cases, total_shards, hash_mode="reftest_id")
     plan["case_metadata"] = {
-        c["url"]: {"references": c.get("references", []), "fuzzy": c.get("fuzzy"),
-                   "is_print": bool(c.get("is_print"))}
+        c["url"]: {
+            "type": c.get("type", "reftest"),
+            "references": c.get("references", []),
+            "fuzzy": c.get("fuzzy"), "is_print": bool(c.get("is_print")),
+            "source": c.get("source"), "timeout": c.get("timeout"),
+            "testdriver": bool(c.get("testdriver", False)),
+            "viewport": c.get("viewport"), "reftest_wait": bool(c.get("reftest_wait", False)),
+            "title": c.get("title"),
+        }
         for c in cases
     }
     return plan
@@ -345,12 +356,23 @@ def audit_reftest_shards(plan: dict, results_dir: Path, binding: dict | None = N
 
 
 def cmd_plan(args) -> None:
-    skip_list = load_skip_list(Path(args.skip_list)) if args.skip_list else []
-    cases = enumerate_reftest_cases(
-        Path(args.corpus), skip_list,
-        include_canvas=args.include_canvas,
-        include_render_domains=not args.no_render_domains,
-    )
+    if bool(args.corpus) == bool(args.manifest):
+        raise ToolError("--corpus 与 --manifest 必须二选一")
+    if args.manifest:
+        try:
+            from wptfyi_aligned import _load_json_bytes, enumerate_manifest_cases
+        except ImportError:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            from wptfyi_aligned import _load_json_bytes, enumerate_manifest_cases
+        manifest = _load_json_bytes(Path(args.manifest).read_bytes(), args.manifest)
+        cases = [c for c in enumerate_manifest_cases(manifest) if c["type"] == "reftest"]
+    else:
+        skip_list = load_skip_list(Path(args.skip_list)) if args.skip_list else []
+        cases = enumerate_reftest_cases(
+            Path(args.corpus), skip_list,
+            include_canvas=args.include_canvas,
+            include_render_domains=not args.no_render_domains,
+        )
     if not cases:
         raise ToolError("reftest 语料未枚举到任何 case")
     plan = plan_reftest_cases(cases, args.total)
@@ -574,7 +596,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("plan")
-    p.add_argument("--corpus", required=True)
+    p.add_argument("--corpus")
+    p.add_argument("--manifest")
     p.add_argument("--skip-list", default="")
     p.add_argument("--total", type=int, default=6)
     p.add_argument("--include-canvas", action="store_true")
