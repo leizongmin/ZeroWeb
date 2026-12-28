@@ -90,6 +90,11 @@
   // 稳定键。条目 {state, text, pol}（pol＝kick 时快照的 sanitize 属性——
   // 响应落地时原 wrapper 可能已失位，属性读面同理不可跨 task 依赖）。
   var _dpuSrcByKey = {};
+  // 刀k594：嵌套 src 模板继承注册表（for-name 键→{pass,san,ssafe,exec}）——
+  // 外层消费面净化落位前按净内容扫描登记，内层消费臂 probe 优先序
+  // inherit→stream（sanitize-nested#3「safe outer template src 内 attr unsafe
+  // 仍净化」判据——stream probe 容器 safe=false 会给出 passthrough 弱策略）。
+  var _dpuInhPol = {};
   // 页面脚本阶段状态：queue = {doc, list:[tpl…], ords:WeakMap}——stamp 钩子
   //（part06 __zw_stamp_parser_scripts）每阶段复位；首应用钩子惰性收集。
   var _state = null;
@@ -1188,7 +1193,34 @@
       _dpuSrcSafeFilter(c);
     }
   }
-  function _dpuSrcSanitizeFor(ent, text) {
+  // 刀k594：嵌套 src 模板继承登记——扫净内容里 template[src] 按 for-name
+  // 预登记外层有效落位策略（passthrough 外层＝嵌套同权 raw；滤过外层＝
+  // 嵌套继承 {san,ssafe}＋exec 权）。走查用 _dpuWalk（mock 解析树安全——
+  // querySelectorAll 对 mock 子树盲，diag t100 script 未剥铁证）。幂等。
+  function _k594RegisterNested(outerEnt, fragRoot, passThrough) {
+    try {
+      if (!fragRoot) return;
+      _dpuWalk(fragRoot, function (nd) {
+        if (!nd || nd.nodeType !== 1) return;
+        var tag = '';
+        try { tag = String(nd.tagName || ''); } catch (_eK594Tg) { return; }
+        if (tag !== 'TEMPLATE') return;
+        var hasSrc = null;
+        try { hasSrc = nd.getAttribute('src'); } catch (_eK594Gs) { hasSrc = null; }
+        if (hasSrc == null || hasSrc === '') return;
+        var nm = '';
+        try { nm = String(nd.getAttribute('for') || ''); } catch (_eK594N) { nm = ''; }
+        if (nm === '') return;
+        _dpuInhPol[nm] = {
+          pass: passThrough === true,
+          san: (outerEnt && outerEnt.san != null) ? outerEnt.san : null,
+          ssafe: !(outerEnt && outerEnt.ssafe === false),
+          exec: !(outerEnt && outerEnt.exec === false)
+        };
+      }, 'none', null);
+    } catch (_eK594RN) {}
+  }
+  function _dpuSrcSanitizeFor(ent, text, nameKey) {
     var txt = String(text);
     // 刀k593：流上下文落位矩阵——attr unsafe 分叉：流外（k591 在案）与流内
     // 无封闭 sanitizer（unsafe#2「nothing is stripped」——script 元素保留、
@@ -1197,12 +1229,39 @@
     // 其余流内形按封闭 sanitizer 配置滤＋belt；无配置＝belt（nested#2
     // removeUnsafe 默认形）。
     var _k593AttrU = !!(ent && ent.pol != null && String(ent.pol).toLowerCase() === 'unsafe');
+    // 刀k594：迟到登记补读——外层净化串的 tmp parse 经 html-setter DPU 即席
+    // 臂触发嵌套模板 kick（diag 铁证事件序 probe:inner 先于 reg），其 ent 盖
+    // 章时登记表尚空；登记恒先于内层自身 fetch task（任务序），净化时点对
+    // 空策略 ent 补查继承面（仅 mode===''-kick 形——stream/inherit 在案不扰）。
+    if (nameKey != null && ent && !ent.spolMode) {
+      var _k594Late = null;
+      try { _k594Late = _dpuInhPol[nameKey] || null; } catch (_eK594Lg) { _k594Late = null; }
+      if (_k594Late != null) {
+        ent.spolMode = 'inherit';
+        ent.inhPass = _k594Late.pass === true;
+        ent.san = (_k594Late.san != null) ? _k594Late.san : null;
+        ent.ssafe = _k594Late.ssafe !== false;
+        ent.exec = _k594Late.exec !== false;
+      }
+    }
     var _k593Mode = (ent && ent.spolMode) || '';
     var _k593San = (ent && ent.san != null) ? ent.san : null;
     if (_k593AttrU) {
       var _k593Ptd = !_k593Mode ||
-        (_k593Mode === 'stream' && !_k593San);
-      if (_k593Ptd) return txt;
+        (_k593Mode === 'stream' && !_k593San) ||
+        (_k593Mode === 'inherit' && ent.inhPass === true);
+      if (_k593Ptd) {
+        // 刀k594：passthrough 外层的嵌套登记——scratch 只读解析（不回放）。
+        try {
+          var _k594Ds = globalThis.document;
+          if (_k594Ds && typeof _k594Ds.createElement === 'function') {
+            var _k594Scr = _k594Ds.createElement('div');
+            _k594Scr.innerHTML = txt;
+            _k594RegisterNested(ent, _k594Scr, true);
+          }
+        } catch (_eK594Sc) {}
+        return txt;
+      }
     }
     try {
       var d = globalThis.document;
@@ -1212,7 +1271,7 @@
       // 刀k593：封闭 sanitizer 配置滤（sanOpVerdict 判读——remove 摘除、
       // unwrap 提子；keep 臂属性就地滤）。顶层快照遍历有界（子级不递归判——
       // 语料 chunk 面全为顶层元素形）。
-      if (_k593Mode === 'stream' && _k593San != null && globalThis.__zwSanBridge
+      if ((_k593Mode === 'stream' || _k593Mode === 'inherit') && _k593San != null && globalThis.__zwSanBridge
           && typeof globalThis.__zwSanBridge.sanOpVerdict === 'function') {
         var _k593Kids = [];
         try {
@@ -1245,6 +1304,8 @@
         }
       }
       _dpuSrcSafeFilter(tmp);
+      // 刀k594：滤过外层的嵌套登记——净内容即落位面（滤除的嵌套模板不登记）。
+      _k594RegisterNested(ent, tmp, false);
       return String(tmp.innerHTML);
     } catch (_eK591Sf) { return ''; }
   }
@@ -1280,7 +1341,7 @@
       // 不应用）；连通面跨 task 判读不可靠（探针19 fresh wrapper conn 漂移），
       // 勿在此复检。
       setTimeout(function () {
-        var clean = _dpuSrcSanitizeFor(ent591, String(text));
+        var clean = _dpuSrcSanitizeFor(ent591, String(text), key591);
         try { ent591.text = clean; ent591.state = 'ready'; } catch (_eK591W2) { fail591(); return; }
         if (typeof globalThis.__zwDpuApplyAll === 'function') {
           try { globalThis.__zwDpuApplyAll(); } catch (_eK591Re) {}
@@ -1342,16 +1403,30 @@
         var _k591Pol = '';
         try { _k591Pol = String(tpl.getAttribute('sanitize') || ''); } catch (_eK591Sp) { _k591Pol = ''; }
         _k591Ent = { state: 'fetching', text: null, pol: _k591Pol };
-        // 刀k593：外层流上下文覆盖（rs 流不钉不覆盖）——safe/no-rs 流内模板
-        // sanitize 属性失效（nested#1 判据），落位按 {san,safe} 配置滤
-        // （sanOpVerdict），script 执行权收归流（exec=false——k327 两处
-        // _dpuRunScripts 门消费；unsafe#2「keeps but does not run」判据）。
-        var _k593Sp = _dpuStreamPolProbe(tpl);
-        if (_k593Sp != null && _k593Sp.rs !== true) {
-          _k591Ent.spolMode = 'stream';
-          _k591Ent.san = (_k593Sp.san != null) ? _k593Sp.san : null;
-          _k591Ent.ssafe = _k593Sp.safe !== false;
-          _k591Ent.exec = false;
+        // 刀k594：继承优先——外层消费面净化落位前已按净内容登记 nested 模板
+        // 有效策略（_dpuInhPol）；先于 stream probe 命中（nested#3「safe outer
+        // template src 内 attr unsafe 仍净化」——stream probe 容器 safe=false
+        // 会给出 passthrough 弱策略，继承面收紧）。
+        var _k594Inh = null;
+        try { _k594Inh = _dpuInhPol[name] || null; } catch (_eK594Ih) { _k594Inh = null; }
+        if (_k594Inh != null) {
+          _k591Ent.spolMode = 'inherit';
+          _k591Ent.inhPass = _k594Inh.pass === true;
+          _k591Ent.san = (_k594Inh.san != null) ? _k594Inh.san : null;
+          _k591Ent.ssafe = _k594Inh.ssafe !== false;
+          _k591Ent.exec = _k594Inh.exec !== false;
+        } else {
+          // 刀k593：外层流上下文覆盖（rs 流不钉不覆盖）——safe/no-rs 流内模板
+          // sanitize 属性失效（nested#1 判据），落位按 {san,safe} 配置滤
+          // （sanOpVerdict），script 执行权收归流（exec=false——k327 两处
+          // _dpuRunScripts 门消费；unsafe#2「keeps but does not run」判据）。
+          var _k593Sp = _dpuStreamPolProbe(tpl);
+          if (_k593Sp != null && _k593Sp.rs !== true) {
+            _k591Ent.spolMode = 'stream';
+            _k591Ent.san = (_k593Sp.san != null) ? _k593Sp.san : null;
+            _k591Ent.ssafe = _k593Sp.safe !== false;
+            _k591Ent.exec = false;
+          }
         }
         try { _dpuSrcByKey[name] = _k591Ent; } catch (_eK591Sb) {}
         try { _dpuSrcFetchStart(name, _k591Ent, _k591Src); } catch (_eK591Sc) {}

@@ -2307,6 +2307,11 @@
       // ＝不消费不中止（模板落惰性原形＋close bulk apply 无匹配 no-op——
       // stream-insertion-logic displaced 两案保形；其写拒来自锚死，不经本臂）。
       // sanitize 属性面（declarative fragment API 域）不走本臂——静态臂既有语义。
+      // 刀k594：src 面同豁免——k591 引入的 template[src] 消费语义走 DPU 收集
+      // 臂取回后应用（sanitize-nested#2/3 铁证：无 attr src 模板落本臂＝start
+      // tag 区域初清＋空 inline 内容消费＋模板不落 DOM，__zwDpuApplyScoped
+      // 永不可见＝src 臂 kick 零触发→waitForElement 悬挂成页 TO）；src 模板
+      // 落惰性原形由 close bulk apply（dpuTplFor 旗）收口。
       // 返回真＝stash 已消费。
       // https://github.com/WICG/declarative-partial-updates
       var k438TplForPatchS = function (fidB, recB) {
@@ -2367,7 +2372,9 @@
         }
         var forB = mockAttrS(mkB, 'for');
         if (forB == null || forB === '') return false;
-        if (mockAttrS(mkB, 'sanitize') != null) return false;
+        // 刀k594：src 豁免同 sanitize 门（k591 template[src] 走 DPU 取回消费，
+        // 非流式区域语义——无 inline 内容空消费＝区域清空模板自摘）。
+        if (mockAttrS(mkB, 'sanitize') != null || mockAttrS(mkB, 'src') != null) return false;
         if (sanVerdictS && sanOptsS) { try { sanMockTreeS(mkB); } catch (_eB4s) {} }
         var tgtB = k438FindMarkerS(st.container, forB);
         if (!tgtB) return false;
@@ -3148,7 +3155,11 @@
         // 均给不出＝M2×3 根因 L2。门＝HTML ns＋plain（无 is=——is= 批臂零漂移；
         // is='' 同 k438IsDsrAttachS 视非 is）＋无 sanitize 属性＋无 DSR＋for
         // 命中 marker；marker miss 回退 stash 批臂（mock 惰性形＋close bulk
-        // apply 兜底）。锚死守卫（k354 同源判）：streaming 门触碰活树（region
+        // apply 兜底）。刀k594：src 同 sanitize 豁免——k591 template[src] 走
+        // DPU 取回消费（sanitize-nested#2/3 铁证：无 attr src 模板落本臂＝
+        // start tag 区域初清＋空 inline 内容＋finalize 摘 PI，src 臂 kick 零
+        // 触发→waitForElement 悬挂成页 TO）；落 stash 批臂由 close bulk
+        // apply 收口。锚死守卫（k354 同源判）：streaming 门触碰活树（region
         // 清扫），锚已死（ref_node 被流内 script 移除——displaced 族）时整段
         // 门不生效——落回 stash 批臂，pop 点 flushStashS k354 判死 abort（批臂
         // 同 trace：不清扫不 patch、write 拒；E op 点批臂本就不设 abort——stash
@@ -3163,6 +3174,7 @@
           var _k476Plain = _k476HtmlNs
             && (isK476 == null || isK476 === '')
             && mockAttrS(mockS, 'sanitize') == null
+            && mockAttrS(mockS, 'src') == null
             && !mockHasDsrS(mockS);
           if (_k476Plain) {
             var forK476 = mockAttrS(mockS, 'for');
