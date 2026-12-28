@@ -8481,6 +8481,27 @@
         }
       }
     } catch (_eFramePol36) {}
+    // 刀k137（wptfyi-network referrer 残面 css-integration from-preload）：帧树
+    // 解析直建 style 补访——k133 __zwStyleDynVisit 动态臂由 part01 childList 汇流
+    // 插入臂触发，帧文档初始装配整树落 doc 无插入事件＝parser 直建 <style> 的
+    // @import 永不取回（s164 静态扫描臂只建顶层文档快照）→ css-integration
+    // from-preload 判据 requestViaXhr(report-headers) 恒 null（TypeError
+    // reading 'headers'）。此处逐 style 元素补访；文本指纹幂等（同文本零重取
+    // ——write-into-finished-doc force 重入安全）。刀位序：k134 opaque 印章后
+    //（sandbox 无 allow-same-origin 帧取回面沿 k134 抑制语义——opaque →
+    // no referrer）、rpframe gen 帧政策落册后（spec 政策容器先于文档任何取回
+    // 建立，gen 帧内联 style 取回读帧自有政策），且早于脚本执行（本函数尾
+    // `!parts.length` 零脚本早退会跳过尾置刀位——from-preload 判据帧恰为零
+    // 脚本 srcdoc）。
+    // https://drafts.csswg.org/css-cascade/#at-import
+    try {
+      if (doc && typeof globalThis.__zwStyleDynVisit === 'function') {
+        var _k137Styles = doc.getElementsByTagName('style');
+        for (var _k137Si = 0; _k137Si < _k137Styles.length; _k137Si++) {
+          globalThis.__zwStyleDynVisit(_k137Styles[_k137Si]);
+        }
+      }
+    } catch (_eK137ss) {}
     var parts = [];
     var partSrcs = [];
     // 刀srcdoc：srcdoc 子文档内联脚本 CSP 继承门——srcdoc 文档继承父政策容器
