@@ -12924,6 +12924,42 @@ pub(crate) fn wpt_apply_get_query_substitutions(mut body: String, query: &str) -
     body
 }
 
+/// 刀k138（wptfyi-network refresh-* 3T）：wptserve `{{header_or_default(name,
+/// default)}}` 模板替换（上游 per-request 资源注入语义）。语料 token 形：
+/// `{{header_or_default(referer, )}}` 空缺省（referrer-info.sub.html——刷新
+/// 导航 Referer 回显通道，缺席＝字面 token 恒在 `<p id=referrer>` → postMessage
+/// referrer 与期望恒异 → refresh-same-origin/cross-origin 16 子测断言失败）、
+/// `{{header_or_default(Origin, *)}}`/`{{header_or_default(referer, missing)}}`
+/// 字面缺省。名字大小写不敏感查请求头（HTTP 头语义），缺席落缺省字面
+///（trim 首尾空白）。
+pub(crate) fn wpt_apply_header_or_default_substitutions(
+    mut body: String,
+    req: &zero_engine::fetch_bridge::FetchRequest,
+) -> String {
+    while let Some(start) = body.find("{{header_or_default(") {
+        let Some(rel_end) = body[start..].find("}}") else {
+            break;
+        };
+        let token = body[start..start + rel_end + 2].to_string();
+        let inner = &token["{{header_or_default(".len()..token.len() - 2];
+        // 末位 `)` 是调用闭括号非缺省值字符（wptserve arg 语法）——`{{header_or_default(
+        // referer, )}}` 空缺省形剥除后 default=""；字面缺省含尾 `)` 的嵌套形语料无
+        //（在册三形：`, )`/`, *`/`, missing`）。 FIXME: 嵌套调用实参解析未建。
+        let inner = inner.strip_suffix(')').unwrap_or(inner);
+        let Some((name, default)) = inner.split_once(',') else {
+            break;
+        };
+        let value = req
+            .headers
+            .iter()
+            .find(|(n, _)| n.eq_ignore_ascii_case(name.trim()))
+            .map(|(_, v)| v.as_str())
+            .unwrap_or(default.trim());
+        body.replace_range(start..start + rel_end + 2, value);
+    }
+    body
+}
+
 fn wpt_url_origin(url: &str) -> String {
     let Some(scheme_index) = url.find("://") else {
         return String::new();

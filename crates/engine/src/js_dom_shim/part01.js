@@ -7075,6 +7075,9 @@
       // 刀fa：帧响应 CSP 头原文槽（大小写不敏感取首值——sidecar 头 wire，runner
       // 已做 GET 查询替换；frame-ancestors 门消费）。
       var _zwFrameCspRaw = '';
+      // 刀k138（wptfyi-network refresh-* 3T）：帧响应 Refresh 头原文槽（shared
+      // declarative refresh 步的响应交付通道；大小写不敏感取首值）。
+      var _zwFrameRefreshRaw = '';
       if (parts.length > 2) {
         var hdrs360 = String(parts[2] || '').split('\x1e');
         for (var h360 = 0; h360 + 1 < hdrs360.length; h360 += 2) {
@@ -7088,6 +7091,12 @@
             _zwFrameRpRaw = _zwWireUnescape(hdrs360[h360 + 1]);
           } else if (String(hdrs360[h360]).toLowerCase() === 'content-security-policy' && !_zwFrameCspRaw) {
             _zwFrameCspRaw = _zwWireUnescape(hdrs360[h360 + 1]);
+          } else if (String(hdrs360[h360]).toLowerCase() === 'refresh' && !_zwFrameRefreshRaw) {
+            // 刀k138：Refresh 头捕获（refresh-policy.py `Refresh: 0; url=<abs>`
+            // 载体）。finish 尾调度臂消费（meta 交付臂 DOM 现扫，头槽缺席时兜底
+            //——响应头交付先于 meta 解析建立，spec 序）。
+            //   https://html.spec.whatwg.org/multipage/browsing-the-web.html#shared-declarative-refresh-steps
+            _zwFrameRefreshRaw = _zwWireUnescape(hdrs360[h360 + 1]);
           }
         }
       }
@@ -7271,6 +7280,10 @@
       // 父容器；_zwMakeIframeWin 的帧 eval 门解析消费；空串缺席零触碰，srcdoc/
       // about: 等本地 scheme 不落网络交付通道故恒空）。
       try { if (_zwFrameCspRaw) entry.doc._zwCSPHttpRaw = _zwFrameCspRaw; } catch (_eFrameCsp) {}
+      // 刀k138：帧响应 Refresh 头原文落帧 doc 槽（finish 尾声明式刷新调度臂
+      // 消费；空串缺席零触碰。meta http-equiv=refresh 交付不走本槽——调度臂
+      // 对本 finish 产出的文档 DOM 现扫，脚本期动态注入 meta 已就位）。
+      try { if (_zwFrameRefreshRaw) entry.doc._zwRefreshHdr = _zwFrameRefreshRaw; } catch (_eFrameRf) {}
       // 刀jsnav3（wptfyi-network unsafe-hashes javascript: 导航族）：帧 meta CSP
       // 原文落帧 doc 槽——帧政策容器的 meta 交付腿（刀evframe `_zwCSPHttpRaw` 只
       // 收响应头；child_window_location_navigate 等语料以 meta 交付子窗政策）。
@@ -7570,6 +7583,74 @@
           } catch (_ePsXo) {}
         }
       } catch (_eR206l) {}
+      // 刀k138（wptfyi-network refresh-* 3T）：声明式刷新调度（shared
+      // declarative refresh 步）——Refresh 响应头槽优先（响应交付通道），缺席
+      // 时 meta http-equiv=refresh DOM 现扫。现扫须在本 finish 脚本执行后
+      //（refresh-policy.sub.html createElement meta 于脚末期 appendChild——
+      // 静态正则扫 body 不达），此处恰在 _zwRunIframeScripts（7472 同步调用）
+      // 之后。时延秒 → setTimeout 任务（spec refresh timer set 步——0s 亦走
+      // 任务队列，晚于 load 派发微任务＝首载 loadCount 断言先完成）。fire 时
+      // entry 身份门（后续导航换 _iframeDocCache 项即废票）+ 元素章回取
+      //（settle 收口落 entry._zwFrameEl，迟于本调度——flags.__zwFrameEl 前置
+      // 章双源回退）走 __zw_reload_iframe child nav 车道：k135 Face B referer
+      // 合成（源＝被刷新文档）+ __zwRefreshNav flags.referrer 落位。本地
+      // scheme 靶保守跳过（本刀仅 http(s) 宇宙——语料三页靶恒 http(s)）。
+      //   https://html.spec.whatwg.org/multipage/browsing-the-web.html#shared-declarative-refresh-steps
+      try {
+        var _k138RefreshRaw = _zwFrameRefreshRaw || '';
+        // meta 交付臂：live childNodes 树下降扫描（探针判谳——帧 doc 动态
+        // appendChild 元素在 childNodes 在场、序列化查询面
+        //（outerHTML/querySelectorAll＝getElementsByTagName 路径）恒不见
+        //（ohtmlIdx=-1 / metas=1 walk=[HEAD BODY META META] 判例）——
+        // k137 帧树直建 style 补访同类两视图问题，本臂走 live 视图）。静态
+        // parser 直建 meta 同在 childNodes 树，单机制双覆盖。
+        if (!_k138RefreshRaw && entry.doc) {
+          var _k138Walk138 = function (_ndW, _depthW) {
+            try {
+              if (!_ndW || _ndW.nodeType !== 1 || _depthW > 6) return;
+              var _tagW = String(_ndW.tagName || '').toUpperCase();
+              if (_tagW === 'META') {
+                var _heW = '';
+                try { _heW = String(_ndW.getAttribute('http-equiv') || ''); } catch (_eK138he) {}
+                if (!_heW) { try { _heW = String(_ndW.httpEquiv || ''); } catch (_eK138he2) {} }
+                if (_heW.replace(/^\s+|\s+$/g, '').toLowerCase() === 'refresh') {
+                  var _ctW = '';
+                  try { _ctW = String(_ndW.getAttribute('content') == null ? '' : _ndW.getAttribute('content')); } catch (_eK138ct) {}
+                  if (!_ctW) { try { _ctW = String(_ndW.content == null ? '' : _ndW.content); } catch (_eK138ct2) {} }
+                  if (_ctW) { _k138RefreshRaw = _ctW; return; }
+                }
+              }
+              if (_k138RefreshRaw) return;
+              var _kidsW = null;
+              try { _kidsW = _ndW.childNodes; } catch (_eK138kd) {}
+              if (!_kidsW || !_kidsW.length) return;
+              for (var _kiW = 0; _kiW < _kidsW.length; _kiW++) {
+                if (_k138RefreshRaw) return;
+                _k138Walk138(_kidsW[_kiW], _depthW + 1);
+              }
+            } catch (_eK138wk) {}
+          };
+          var _k138DocEl = null;
+          try { _k138DocEl = entry.doc.documentElement || null; } catch (_eK138de) {}
+          if (_k138DocEl) _k138Walk138(_k138DocEl, 0);
+        }
+        var _k138Parsed = _k138RefreshRaw ? _zwParseRefreshValueK138(_k138RefreshRaw) : null;
+        if (_k138Parsed && typeof setTimeout === 'function') {
+          setTimeout(function () {
+            try {
+              if (_iframeDocCache[frameKey] !== entry) return;
+              var _k138FrameEl = entry._zwFrameEl || (entry.flags && entry.flags.__zwFrameEl) || null;
+              if (!_k138FrameEl || typeof globalThis.__zw_reload_iframe !== 'function') return;
+              var _k138Base = String((entry.doc && entry.doc._zwURL) || url || '');
+              var _k138Target = _k138Parsed.url || _k138Base;
+              try { _k138Target = String(new URL(_k138Target, _k138Base).href); } catch (_eK138u) {}
+              if (!/^https?:/i.test(_k138Target)) return;
+              __zw_reload_iframe(_k138FrameEl, _k138Target,
+                { viaNavigation: true, __zwChildNav: true, __zwRefreshNav: true });
+            } catch (_eK138fire) {}
+          }, _k138Parsed.delayMs);
+        }
+      } catch (_eK138sched) {}
       _zwFlushIframeSettledCallbacks(entry);
     } catch (_e115f) {
       entry.state = 'error';
@@ -10337,6 +10418,15 @@
           var _k135Pol = '';
           try { _k135Pol = (_k135NavDoc && _k135NavDoc._zwFrameRefPol) ? String(_k135NavDoc._zwFrameRefPol) : ''; } catch (_eK135fp) {}
           if (!_k135Pol) _k135Pol = _zwFrameDocRefPolK135(_k135NavDoc);
+          // 刀k138（wptfyi-network refresh-* 3T）：响应头链节——refresh-policy.py
+          // 载体帧零脚本（gen 模板双印门＝common.sub.js + onMessageFromParent
+          // 不触＝_zwFrameRefPol 缺席）且无 meta（meta 扫描空），Referrer-Policy
+          // 响应头（doc._zwRPHttpRaw，finish 戳记）为唯一交付通道。序在 meta 后
+          //（spec：meta 元素解析期覆盖容器政策，头交付先于 meta 建立）。
+          //   https://w3c.github.io/webappsec-referrer-policy/#parse-referrer-policy-from-header
+          if (!_k135Pol && _k135NavDoc && _k135NavDoc._zwRPHttpRaw) {
+            try { _k135Pol = _zwParseReferrerPolicyList(_k135NavDoc._zwRPHttpRaw); } catch (_eK138rp) {}
+          }
           if (!_k135Pol && typeof _zwDocReferrerPolicy === 'function') _k135Pol = _zwDocReferrerPolicy();
           if (!_k135Pol) _k135Pol = 'strict-origin-when-cross-origin';
           var _k135SrcUrl = '';
@@ -10353,6 +10443,14 @@
               _zwUrlOrigin(String(_r115Url)) !== _zwUrlOrigin(_k135SrcUrl),
               _zwUrlOrigin(_k135SrcUrl) + '/', _k135Down, false);
             if (_k135Out) flags.headersWire = _zwAddHeader(flags.headersWire || '', 'referer', _k135Out);
+            // 刀k138：刷新导航 document.referrer 落位——shared declarative
+            // refresh 步的导航 referrer 政策变换源＝被刷新文档（_k135SrcUrl，
+            // 非宿主）；finish 缺省父 href 落位（7253 臂）只对首载语义成立。
+            // _k135Out null（no-referrer 等）→ 空串（document.referrer 显式清
+            // 空）。门＝__zwRefreshNav（k135 既有车道 flags.referrer 不写的
+            // 零漂移注记保持——本刀只扩刷新通道）。
+            //   https://html.spec.whatwg.org/multipage/browsing-the-web.html#shared-declarative-refresh-steps
+            if (flags.__zwRefreshNav) flags.referrer = String(_k135Out || '');
           }
         }
       }
@@ -10774,10 +10872,20 @@
         // 刀docwfr：load 派发＝transient 窗闭（旗标清除，见 finish 戳记章）。
         try { if (entry.doc && entry.doc._zwPreLoadTransient) entry.doc._zwPreLoadTransient = false; } catch (_eFaTr) {}
         try { entry._zwFrameEl = frame; } catch (_eFaEl) {}
+        // 刀k138（wptfyi-network refresh-* 3T）：元素 load 派发收窄 plain 帧
+        //（fa2 本意面——注「::p 帧此前无收口臂」）。wired 帧 reload 此前双派：
+        // 本臂 settle 同步派一发（contentDocument 尚 servedDoc 旧文档）＋ swap
+        // 块 maturity defer 派二发——refresh-same-url 判据 loadCount 精确计数，
+        // 第 2 发读 servedDoc 旧态＝docRef 断言全失（探针判例：L2 p=null +
+        // docRef=父 href、L3 真文档 docRef=政策变换值）。wired 帧回 收敛到
+        // maturity 单派（fa2 前 R288 既有语义），plain 帧双派保持（fa2 poll
+        // 臂依赖早发，零触碰）。
         try {
-          frame.dispatchEvent(typeof globalThis.__zwMakeTrustedEvent === 'function'
-            ? globalThis.__zwMakeTrustedEvent('load')
-            : new globalThis.Event('load', { __zwTrusted: true }));
+          if (!frame.__zwHandle && !frame.__zwSelector) {
+            frame.dispatchEvent(typeof globalThis.__zwMakeTrustedEvent === 'function'
+              ? globalThis.__zwMakeTrustedEvent('load')
+              : new globalThis.Event('load', { __zwTrusted: true }));
+          }
         } catch (_eFaLd) {}
       });
     } catch (_eFaSettle) {}
@@ -12392,6 +12500,28 @@
     if (policy === 'same-origin') return targetCross ? null : refUrl;
     return null;
   };
+  // 刀k138（wptfyi-network refresh-* 3T）：声明式刷新值解析——spec refresh
+  // value 步（可选空白、秒数整数/小数、可选 `;`/`,` 分隔、可选 `url=` 前缀、
+  // 可选成对引号包裹剥除；无时延数字 → 无刷新）。语料形 `0; url=<abs>`；
+  // 空 url → 刷新当前文档自身。返回 null＝不刷新。
+  //   https://html.spec.whatwg.org/multipage/browsing-the-web.html#shared-declarative-refresh-steps
+  function _zwParseRefreshValueK138(raw) {
+    var m = /^[\t\n\f\r ]*(\d+)(?:\.(\d+))?/.exec(String(raw || ''));
+    if (!m) return null;
+    var _k138DelaySec = parseInt(m[1], 10) + (m[2] ? parseInt(m[2], 10) / Math.pow(10, m[2].length) : 0);
+    var rest = String(raw).slice(m[0].length);
+    var url = '';
+    var um = /^[\t\n\f\r ]*[;,][\t\n\f\r ]*(?:url[\t\n\f\r ]*=[\t\n\f\r ]*)?/.exec(rest);
+    if (um) {
+      var u = rest.slice(um[0].length).replace(/^[\t\n\f\r ]+/, '');
+      if (u.length >= 2 && ((u.charAt(0) === '"' && u.charAt(u.length - 1) === '"')
+          || (u.charAt(0) === "'" && u.charAt(u.length - 1) === "'"))) {
+        u = u.slice(1, -1);
+      }
+      url = u;
+    }
+    return { delayMs: Math.round(_k138DelaySec * 1000), url: url };
+  }
   function _zwFetchRedirectStatus(status) {
     status = status | 0;
     return status === 301 || status === 302 || status === 303 || status === 307 || status === 308;

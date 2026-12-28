@@ -19,9 +19,9 @@ pub(crate) use crate::testharness::{
     WPT_TOKEN_STASH, ZW_ONE_PX_PNG, ZW_S288_404_PNG, ZW_S295_BLUE_10, ZW_S295_GREEN_100,
     apply_harness_completion_patch, apply_wpt_substitutions_for_page, es_status_reconnect_response,
     inline_local_scripts_with_anchor, serve_interactions_stylesheet, sniff_document_encoding, wpt_add_fetch_metadata,
-    wpt_apply_get_query_substitutions, wpt_cache_py_fixture, wpt_load_error_events_response, wpt_pipe_headers,
-    wpt_pipe_status, wpt_pipe_trickle_delay, wpt_query_value, wpt_query_value_bytes, wpt_sidecar_headers,
-    wpt_static_resource_headers, wpt_status_text, wpt_url_path,
+    wpt_apply_get_query_substitutions, wpt_apply_header_or_default_substitutions, wpt_cache_py_fixture,
+    wpt_load_error_events_response, wpt_pipe_headers, wpt_pipe_status, wpt_pipe_trickle_delay, wpt_query_value,
+    wpt_query_value_bytes, wpt_sidecar_headers, wpt_static_resource_headers, wpt_status_text, wpt_url_path,
 };
 // 47 号 http-cache goal M3：fetch/http-cache 端点族 stash 类型回供构建点
 //（testharness.rs PyEndpointCtx 构建处显式注记用）。
@@ -951,6 +951,15 @@ fn py_routes() -> &'static [PyRoute] {
             matches: PyRouteMatch::Exact("referrer-policy/generic/resources/referrer.py"),
             handle: route_referrer_generic_py,
         },
+        // 刀k138（wptfyi-network refresh-* 3T）：generic/resources/refresh-policy.py
+        // 刷新导航载体端点——Refresh 响应头（url 参数）+ Referrer-Policy 头
+        //（policy 参数恒发）。缺臂时 static 读库交付 python 源码＝帧文档字面
+        // python（referrer.py 导航消费同判），refresh-* 三页 18 子测 pending
+        // 根因之一。
+        PyRoute {
+            matches: PyRouteMatch::Exact("referrer-policy/generic/resources/refresh-policy.py"),
+            handle: route_refresh_policy_py,
+        },
         PyRoute {
             matches: PyRouteMatch::Exact("fetch/h1-parsing/resources/script-with-0x00-in-header.py"),
             handle: route_h1_script_nul_py,
@@ -1476,6 +1485,12 @@ pub(crate) fn dispatch(
                     frame_authority,
                     frame_path,
                 );
+                // 刀k138（wptfyi-network refresh-* 3T）：`{{header_or_default(name,
+                // default)}}` 请求头模板（上游 wptserve per-request 注入语义）——
+                // refresh-* 判据页 referrer-info.sub.html 以 `{{header_or_default(
+                // referer, )}}` 回显刷新导航 Referer（k135 Face B flags.headersWire
+                // 通道），缺席＝字面 token → postMessage 断言恒失。
+                let sub_page = wpt_apply_header_or_default_substitutions(sub_page, req);
                 wpt_apply_get_query_substitutions(sub_page, query).into_bytes()
             } else {
                 bytes

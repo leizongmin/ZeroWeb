@@ -455,6 +455,45 @@ pub(crate) fn route_referrer_generic_py(
     }))
 }
 
+/// `referrer-policy/generic/resources/refresh-policy.py` 臂——refresh-* 判据
+/// 载体（上游 1:1）：GET `url` 在场 → `Refresh: 0; url=<url>` 响应头 +
+/// `<!doctype html>Refreshing to <url>` 体；缺席 → "Not refreshing" 体（不发
+/// Refresh）。GET `policy` → `Referrer-Policy: <policy>` 头恒发（上游 append
+/// 无条件，空值亦发）。消费面＝shim 刀k138 帧响应头 Refresh 槽
+///（`_zwFrameRefreshRaw` → `doc._zwRefreshHdr` → finish 尾声明式刷新调度）与
+/// 刀k135 Face B 政策链 `_zwRPHttpRaw` 链节。缺臂时 static 读库交付 python
+/// 源码（referrer.py 同判）。
+///
+/// https://github.com/web-platform-tests/wpt/blob/315976933870/referrer-policy/generic/resources/refresh-policy.py
+pub(crate) fn route_refresh_policy_py(
+    _ctx: &PyEndpointCtx,
+    _clean: &str,
+    path_part: &str,
+    req: &zero_engine::fetch_bridge::FetchRequest,
+) -> Option<Result<zero_engine::fetch_bridge::FetchResponse, String>> {
+    let query = path_part.split_once('?').map(|(_, q)| q).unwrap_or("");
+    let url = wpt_query_value(query, "url").unwrap_or_default();
+    let policy = wpt_query_value(query, "policy").unwrap_or_default();
+    let mut headers: Vec<(String, String)> = vec![("Content-Type".into(), "text/html".into())];
+    if !url.is_empty() {
+        headers.push(("Refresh".into(), format!("0; url={url}")));
+    }
+    headers.push(("Referrer-Policy".into(), policy));
+    let body = if url.is_empty() {
+        "<!doctype html>Not refreshing".to_string()
+    } else {
+        format!("<!doctype html>Refreshing to {url}")
+    };
+    wpt_add_fetch_metadata(&mut headers, req, 200);
+    Some(Ok(zero_engine::fetch_bridge::FetchResponse {
+        status: 200,
+        status_text: wpt_status_text(200).to_string(),
+        headers,
+        body: body.clone(),
+        body_bytes: Some(body.into_bytes()),
+    }))
+}
+
 /// `fetch/h1-parsing/resources/script-with-0x00-in-header.py` 臂——响应头 `Custom:\0`
 ///（spec 头值 NUL → network error；script 通道 onerror 判据）+ text/javascript 体
 ///（上游 1:1——若 NUL 门缺席脚本将执行、onload 反证失败面）。
