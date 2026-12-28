@@ -83,7 +83,7 @@ Spec Lint：设计范围、共同职责、阶段先后、计分身份与故障�
 - 离线专项门禁：`bash tests/wpt-runner/scripts/verify-wpt-aligned-reconciliation.sh` 串联全部 self-test、版本锁/摘要、drift-check、分片唯一/边界检查与本地 reftest 计划守恒，本机实跑 PASS。
 ### M4 持续对账（进行中，test262 分片去重已修）
 
-- 周跑已加入 aligned lock 生成与 drift-check artifact（不自动改锁）；双口径 `coverage` 快照支持附加 reftest 六片审计，审计不完整时只保留诊断快照/artifact、跳过回写 main。
+- 周跑已加入 aligned lock 生成与 drift-check artifact（不自动改锁）；双口径 `coverage` 快照支持附加 reftest 六片审计，审计不完整时只保留诊断快照/artifact、跳过回写 main；coverage/discover/reftest/aggregate 作业 checkout 固定为同一 `github.sha`，不在中途动态拉 main。
 - 新增 [`wptfyi_reftest.py`](../../tests/wpt-runner/scripts/wptfyi_reftest.py)：按 runner 文件加载规则（skip list、render 面解锁、参考页排除、`<link rel=match|mismatch>`、query 剥离、about:blank、fuzzy/print 元数据）独立枚举 case，按 Rust 同款 FNV-1a 64 原始 case id 生成六片计划；`audit` 校验每片 JSON/计数/计划外/重复/缺片/跨片并集=计划、普通通过/严格可信通过/近纯色待审/非严格通过/失败/缺失账本，并校验每片 meta 的不可变产物摘要与绑定字段（源码 commit/tree、runner 哈希、后端/feature、语料 revision/摘要、计划 manifest、聚合器版本、CI run/job/attempt）。`self-test` 覆盖缺片/空/截断/计划外/计数不符/绑定缺失与近纯色分类。
 - 本地旧语料 `tests/wpt-runner/wpt-data` 验证：独立计划六片计数 `[3468, 3380, 3446, 3597, 3469, 3506]` 与 runner `reftest-upstream --case-shard N/6` 启动打印的六片 case 数逐一相同；因本地无 pinned 378208 语料与联网，真实新基线六片复跑仍由 weekly CI 产出证据，不伪填历史成绩。
 - 旧验收线与 `rendering-compat` oracle 指标不变；R1 的 Chrome 同 revision 对照与 R2 的误绿/误红正反例继续按 `wptfyi-reftest-alignment.md` 执行。

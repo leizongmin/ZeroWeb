@@ -1,6 +1,6 @@
 # wptfyi-reftest-alignment 控制面
 
-2026-12-28 · **Active**。归属 rendering-compat；共享语料、分片和产物绑定按 [同版本对账方案](../../compat/wptfyi-aligned-reconciliation.md) 执行。当前状态：M0/M1 基础设施工具已落地并通过离线自测；M2–M4 与真实新 SHA 复跑继续。旧验收线与旧 pin 不变。
+2026-12-28 · **Active**。归属 rendering-compat；共享语料、分片和产物绑定按 [同版本对账方案](../../compat/wptfyi-aligned-reconciliation.md) 执行。当前状态：M0–M3 工具与 M4 周跑 drift-check/reftest 六片计划绑定审计已落地，离线专项门禁 PASS；真实新 SHA 配对与 pinned 六片成绩待联网/CI 产出，不伪填。旧验收线与旧 pin 不变。
 
 ## 里程碑
 

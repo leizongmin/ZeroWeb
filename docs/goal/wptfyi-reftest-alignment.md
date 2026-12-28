@@ -1,6 +1,6 @@
 # WPT reftest 同版本完整性与可信渲染专项
 
-2026-12-28 · 计划/待验收。归属既有 [rendering-compat](rendering-compat.md)，共享 CI 与语料由 [WPT 同版本对账专项](../compat/wptfyi-aligned-reconciliation.md) 负责，不另起渲染引擎改造流。
+2026-12-28 · 执行中（R0 计划枚举/每片绑定/六片审计与 CI 接线已落地，离线门禁 PASS；真实 pinned 新 SHA 六片产物待 CI，不补填历史）。归属既有 [rendering-compat](rendering-compat.md)，共享 CI 与语料由 [WPT 同版本对账专项](../compat/wptfyi-aligned-reconciliation.md) 负责，不另起渲染引擎改造流。
 
 ## 现状
 
