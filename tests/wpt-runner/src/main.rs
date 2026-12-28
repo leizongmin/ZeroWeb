@@ -458,6 +458,7 @@ Options:
   --width <px>      Viewport width (default: 800)
   --height <px>     Viewport height (default: 600)
   --jobs <n>        Number of parallel test jobs (default: min(CPU-1, 8))
+  --case-shard <i/n> Run only case-shard i of n (reftest-upstream CI sharding)
   --gpu             Route reftest through the GPU path (NOTE: currently a CPU-fallback stub —
                     does NOT use GpuRenderer, gives no speedup; kept as a hook for future work)
   --media <type>    Rendering media type: print|screen (default: screen; applies @media print/screen cascade)
@@ -481,6 +482,9 @@ struct CliOptions {
     use_gpu: bool,
     /// 并行执行的测试 worker 数。
     jobs: Option<usize>,
+    /// `reftest-upstream` 用例分片（1-based index, total）。CI 将全量 reftest
+    /// 拆到多个 runner 并行执行；各分片按 case id FNV-1a 哈希稳定互斥。
+    case_shard: Option<(usize, usize)>,
     /// 上游 WPT 数据目录。
     wpt_data: Option<String>,
     /// 渲染媒体类型（DC-12 @media print/screen；R1991）。None = 未显式指定（按 case
@@ -574,6 +578,7 @@ fn run_main() {
         viewport_height: 600.0,
         use_gpu: false,
         jobs: None,
+        case_shard: None,
         wpt_data: None,
         media_type: None,
     };
@@ -614,6 +619,12 @@ fn run_main() {
                 i += 1;
                 if i < args.len() {
                     options.jobs = args[i].parse::<usize>().ok().filter(|jobs| *jobs > 0);
+                }
+            }
+            "--case-shard" => {
+                i += 1;
+                if i < args.len() {
+                    options.case_shard = parse_case_shard(&args[i]);
                 }
             }
             "--wpt-data" => {
@@ -4150,6 +4161,26 @@ fn print_dc14_three_state(results: &[reftest::ReftestResult], categories: &[reft
 }
 
 /// `reftest-upstream` 子命令 — 运行从 wpt-data/ 加载的真实上游 WPT reftest。
+/// 解析 `--case-shard <index>/<total>`（1-based；越界/零值拒）。
+fn parse_case_shard(value: &str) -> Option<(usize, usize)> {
+    let (index, total) = value.split_once('/')?;
+    let index = index.trim().parse::<usize>().ok()?;
+    let total = total.trim().parse::<usize>().ok()?;
+    (total > 0 && index >= 1 && index <= total).then_some((index, total))
+}
+
+/// 稳定互斥分片判定：FNV-1a 64 hash mod total == index-1。case id 为稳定
+/// WPT 路径，跨进程/runner 可复现；哈希分片比按序切分更抗语料目录顺序漂移。
+fn case_shard_matches(id: &str, shard: (usize, usize)) -> bool {
+    let (index, total) = shard;
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in id.as_bytes() {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    (hash % total as u64) as usize == index - 1
+}
+
 fn cmd_reftest_upstream(options: &CliOptions, filter: Option<&str>) {
     use reftest::{ReftestResult, run_reftest_gpu_with_base, run_reftest_with_base};
 
@@ -4172,10 +4203,16 @@ fn cmd_reftest_upstream(options: &CliOptions, filter: Option<&str>) {
         std::process::exit(1);
     }
 
-    // 过滤
+    // 过滤（CI case shard + 用户 filter 先后叠加；分片在无 filter 的全量语料
+    // 上保证两两互斥且并集完备）。
     let filtered: Vec<&wpt_file_loader::FileReftestCase> = file_cases
         .iter()
         .filter(|case| {
+            if let Some((index, total)) = options.case_shard {
+                if !case_shard_matches(&case.id, (index, total)) {
+                    return false;
+                }
+            }
             if let Some(f) = filter {
                 case.id.contains(f)
                     || f.eq_ignore_ascii_case("layout") && case.category == reftest::ReftestCategory::Layout
@@ -4186,6 +4223,9 @@ fn cmd_reftest_upstream(options: &CliOptions, filter: Option<&str>) {
         })
         .collect();
 
+    if let Some((index, total)) = options.case_shard {
+        eprintln!("Case shard {index}/{total}.");
+    }
     eprintln!("Running {} upstream reftest cases...", filtered.len());
     let jobs = effective_jobs(options);
     eprintln!("Using {jobs} test job(s).");
@@ -5149,6 +5189,55 @@ impl Drop for CaseTimer {
     fn drop(&mut self) {
         if self.enabled {
             eprintln!("[time] {} | {:.3}s", self.id, self.start.elapsed().as_secs_f64());
+        }
+    }
+}
+
+#[cfg(test)]
+mod case_shard_tests {
+    use super::{case_shard_matches, parse_case_shard};
+
+    #[test]
+    fn parse_case_shard_accepts_only_valid_1_based_ranges() {
+        assert_eq!(parse_case_shard("1/6"), Some((1, 6)));
+        assert_eq!(parse_case_shard("6/6"), Some((6, 6)));
+        assert_eq!(parse_case_shard(" 2 / 6 "), Some((2, 6)));
+        assert_eq!(parse_case_shard("0/6"), None);
+        assert_eq!(parse_case_shard("7/6"), None);
+        assert_eq!(parse_case_shard("2/0"), None);
+        assert_eq!(parse_case_shard("2"), None);
+    }
+
+    #[test]
+    fn case_shards_are_stable_disjoint_and_covering() {
+        let ids = [
+            "css/a.html",
+            "css/b.html",
+            "css/c.html",
+            "html/a.html",
+            "html/b.html",
+            "svg/a.svg",
+            "selection/x.html",
+            "shadow-dom/y.html",
+            "mathml/z.html",
+        ];
+        let shard_of = |id: &str, total: usize| {
+            (1..=total)
+                .find(|&index| case_shard_matches(id, (index, total)))
+                .expect("exactly one shard matches")
+        };
+        for total in [1usize, 2, 4, 6] {
+            let mut seen = std::collections::HashSet::new();
+            for id in ids {
+                let index = shard_of(id, total);
+                assert!(case_shard_matches(id, (index, total)));
+                for other in 1..=total {
+                    if other != index {
+                        assert!(!case_shard_matches(id, (other, total)));
+                    }
+                }
+                assert!(seen.insert((total, id, index)), "stable shard");
+            }
         }
     }
 }

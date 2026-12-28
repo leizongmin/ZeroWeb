@@ -927,17 +927,21 @@ jobs:
 
   # 上游 WPT reftest 渲染面分片：与 testharness 分片并行执行，拉取锁定到
   # wpt.fyi revision 的稀疏上游 reftest 语料（wpt-data-reftest-pinned），产出
-  # reftest-upstream.json 供 wptfyi-coverage-aggregate 纳入文件级覆盖与
+  # reftest-upstream-shard-N.json 供 wptfyi-coverage-aggregate 纳入文件级覆盖与
   # 独立 Reftest 渲染面汇总（不改变 testharness 子测试分母与通过率）。
   wptfyi-coverage-reftest:
     if: >
       github.event_name == 'schedule'
       || (github.event_name == 'workflow_dispatch' && inputs.run_wptfyi_coverage)
     runs-on: ubuntu-latest
-    # 全量 reftest ~28.6k 案，本机 8 worker 总 CPU ~100min；GitHub runner vCPU
-    # 少时默认 jobs=available_parallelism-1 可跌到 1 导致 90min 超时。固定
-    # --jobs 8（内存实测 <3GB，12GB 帽内）并放宽 test-guard/job 预算。
-    timeout-minutes: 150
+    # 全量 reftest ~28.6k 案在 GitHub runner 上远慢于本机，单 runner 5400/7200s
+    # 仍超时。按 case id 稳定哈希拆 6 个互斥分片并行（runner `--case-shard`），
+    # 每片输出 `reftest-upstream-shard-N.json`；aggregate 按 JSON 路径 merge，
+    # reftest 条目互斥不冲突。单片预算 5400s / job 90min。
+    timeout-minutes: 90
+    strategy:
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -980,25 +984,26 @@ jobs:
           cargo build --release --bin zero-wpt-runner
           make target/test-guard
 
-      - name: Run reftest-upstream (test-guard wrapped, JSON captured)
+      - name: Run reftest-upstream shard ${{ matrix.shard }} (test-guard wrapped, JSON captured)
         shell: bash
         run: |
           mkdir -p /tmp/zw-results
-          REFTEST_INCLUDE_RENDER_DOMAINS=1 ./target/test-guard --per-proc-mem 12 --total-mem 14 --time-limit 7200 -- \
+          REFTEST_INCLUDE_RENDER_DOMAINS=1 ./target/test-guard --per-proc-mem 12 --total-mem 14 --time-limit 5400 -- \
             ./target/release/zero-wpt-runner reftest-upstream \
               --wpt-data tests/wpt-runner/wpt-data-reftest-pinned --json --jobs 8 \
-            > /tmp/zw-results/reftest-upstream.json \
-            2> /tmp/reftest-upstream.stderr \
+              --case-shard ${{ matrix.shard }}/6 \
+            > "/tmp/zw-results/reftest-upstream-shard-${{ matrix.shard }}.json" \
+            2> "/tmp/reftest-upstream-shard-${{ matrix.shard }}.stderr" \
             || echo "::warning::reftest-upstream 退出码非 0（存在失败用例属预期）"
-          tail -n 60 /tmp/reftest-upstream.stderr || true
-          test -s /tmp/zw-results/reftest-upstream.json \
-            || { echo "::error::reftest-upstream 无 JSON 输出"; exit 1; }
+          tail -n 100 "/tmp/reftest-upstream-shard-${{ matrix.shard }}.stderr" || true
+          test -s "/tmp/zw-results/reftest-upstream-shard-${{ matrix.shard }}.json" \
+            || { echo "::error::reftest-upstream shard ${{ matrix.shard }} 无 JSON 输出"; exit 1; }
 
-      - name: Upload reftest results shard
+      - name: Upload reftest results shard ${{ matrix.shard }}
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: zw-results-reftest
+          name: zw-results-reftest-${{ matrix.shard }}
           path: /tmp/zw-results
           if-no-files-found: error
           retention-days: 3

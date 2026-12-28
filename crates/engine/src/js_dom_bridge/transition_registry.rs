@@ -1087,8 +1087,7 @@ fn register_property_if_changed(
     // 规范要求不启动过渡、立即取 to）；calc-size-{width,height}-interpolation
     // 的 KEYWORD→calc-size(50px) no_interpolation 块页锚。
     // <https://drafts.csswg.org/css-sizing-4/#interpolate-calc-size>
-    let fold_continuous =
-        fold_domain && super::computed_style_cache::sizing_pair_interp_continuous(&from, &to);
+    let fold_continuous = fold_domain && super::computed_style_cache::sizing_pair_interp_continuous(&from, &to);
     // k184：min/max 符号插值域登记例外——allow-keywords 页 sizing 关键字涉入
     // 对 strict 探针不可插但消费端 gCS pair 咨询经 serialize_sizing_symbolic_pair
     // 串化承载（interpolate-size-*-interpolation 页锚；拒登记＝registry 空＝
