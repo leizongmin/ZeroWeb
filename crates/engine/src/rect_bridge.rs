@@ -278,6 +278,7 @@ pub fn make_dom_html_scroll_overflow_handler(
     Arc::new(move |identity: &str| -> Option<(f32, f32)> {
         let html = dom_html.lock().ok()?.clone();
         let selector: String = if is_handle_identity(identity) {
+            let _t = RTimer::start("h_map");
             handle_map.lock().ok()?.get(identity).cloned()?
         } else {
             identity.to_string()
@@ -370,6 +371,7 @@ pub fn make_dom_html_rect_handler(
         // handle-identity（__n{n}）→ 查持久 handle→selector map（path A）；否则当 selector 直用。
         // map 未命中（handle 未创建/歧义跳过/未 merge）→ None → 零 rect（= 旧行为，零回归）。
         let selector: String = if is_handle_identity(identity) {
+            let _t = RTimer::start("h_map");
             handle_map.lock().ok()?.get(identity).cloned()?
         } else {
             identity.to_string()
@@ -493,6 +495,7 @@ pub fn make_effective_dom_rect_handler(
             dom_html.lock().ok()?.clone()
         };
         let selector: String = if is_handle_identity(identity) {
+            let _t = RTimer::start("h_map");
             handle_map.lock().ok()?.get(identity).cloned()?
         } else {
             identity.to_string()

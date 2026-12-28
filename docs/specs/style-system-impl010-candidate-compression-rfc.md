@@ -1036,3 +1036,39 @@ sync 域状态机（槽重建合并）、并发架构（双缓冲/锁粒度）�
 回调/槽命中等既有优化均在档）。后续会话按本图直接续作，优先级建议：
 重建合并（466 次 ensure → 53 次重建已收口，剩余在 pseudo 注入增量
 化）> 锁 convoy 双缓冲 > shim 往返批量化。
+
+## 终 IX 修正 + gBCR 视图计算真根因：增量臂 parity 缺口 = 实施前置（2026-12-29 终 X）
+
+**锁 convoy 假说撤回**（终 IX 第 3 条）：三窗一致数据（loadMs 6612/6505/
+6680，elements 1163-1613 完整加载）实证 mutex 全部干净——h_clone 15-19ms/
+h_map 0.4-0.6ms/h_mut、h_snap 微秒级。终 IX 的 0.9ms h_total 读数来自
+截断窗（elements=46，loadMs=3016 异常窗），「沙箱侧 444ms = 等待伪影」
+判断撤回——**等待即真实计算**：h_total 3121/1665/2849ms，其中 h_view
+占 85-95%。
+
+**gBCR 视图计算真根因链**（viewrect_compute 1905/1033/2113ms × 14/9/15）：
+- `pending_view_selector_rect` 走 **compute_bridge_layout_fresh**
+  （LayoutEngine::new + 全页 compute_with_img_intrinsic）——**蓄意选择**：
+  在档注释（rect 触发点 7825-7830）——增量路径 class 变更 dirty 不传播
+  同父后续兄弟（inline-block 后续兄弟 x 退回容器起点，WPT scroll-behavior
+  scrollIntoView rect.left=8≠508 实红）；
+- 每次代际变更（装载期 mutations 流 ~14 批）× 136ms 全页布局 =
+  **1.0-2.1s/load**；另有 ens_cascade_inc 67ms×6-12 = 0.4-0.8s、
+  ens_pseudo 279-415ms、parent_time 387ms×56k（shim 遍历风暴随页大小
+  线性）。
+
+**实施路径（精确单点）**：`pending_view_selector_rect`（computed_style_cache
+ 7833）与 `pending_view_selector_scroll_overflow`（7926）切
+  `compute_bridge_layout`（增量臂：PERSISTED_ENGINE 双槽 + sync_dirty
+  tracker，生产默认已在档）——**前置条件 = 增量臂 parity 缺口补全**
+  （在档清单：R695/R2091 二趟重写、AR clamp、BFC float 与 containment、
+  quirks fill、grid_resolved_tracks/paint_skip/viv 空；已知实红
+  scroll-behavior 兄弟传播）。布局引擎多日项目，gBCR 几何为用户可见面，
+  缺口未清前切增量 = 已知错误几何上生产。
+
+**探针资产入库**：rect_bridge 三 handler 锁分段计时（h_map/h_mut/h_snap，
+ZW_RECT_TIMING 门控零生产成本）——本次归因工具面。
+
+**归账**：zero-engine 128 = 水位 127 + 1 协作批预存红
+（svg_img_settle_density_r5277，checkout HEAD 铁证同败，r5277 协作域）；
+fetch ±2 并行波动在档。本轮探针改动 checkout 对照零行为差异。
