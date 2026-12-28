@@ -51742,14 +51742,29 @@ return e;
               && !/<template[^>]*\sfor\s*=/i.test(String(doc._zwDpuStreamRaw || ''))) {
             ensureTree();
             try { if (typeof _ceApplyConn === 'function') _ceApplyConn(_tree, false, doc); } catch (_eK585Cn) {}
-            var _k585Built = _zwMBuildBodyTree(_k585Stream, '', false, doc.__zwUnsafeMaterialize === true).childNodes;
-            var _k585Snap = _k585Built.slice();
-            try { _tree.childNodes.length = 0; } catch (_eK585W0) {}
+            // 刀k587（wptfyi-html）：重建改走 k389 全文档深解析链（s180 mount
+            // 同底座）——文档级 PI/comment 按 spec 解析序直挂 doc.childNodes
+            //（processing-instruction-parsing.html doc-level 断言面：write 的
+            // before-head 位 PI 是文档级子非 body 子），head/body 站映射（body
+            // 真 mock 直指 `_tree`，站读写/查询/序列化一致），doctype 按流提取
+            //（k14 铸件；createHTMLDocument 空 title 工厂件随换血清出——spec
+            // document.write 全文档流语义 head 子随解析流）。k585 的 body 上
+            // 下文解析把文档级 PI 落 body 视图（doc.childNodes 静态骨架数组不
+            // 见 PI）。查询 wrapper 缓存换代＝站内容全换（k329 同款防旧 JSON
+            // 往返壳复活）。Graft 不可用回落 body 上下文重建（k585 原语义）。
             _zwQWrapGen++;
             if (_zwQWrapCache && _zwQWrapCache.clear) _zwQWrapCache.clear();
             if (_zwNodeBridgeMap && _zwNodeBridgeMap.clear) _zwNodeBridgeMap.clear();
-            for (var _k585i = 0; _k585i < _k585Snap.length; _k585i++) {
-              if (_k585Snap[_k585i]) _tree.appendChild(_k585Snap[_k585i]);
+            if (typeof _zwK389FullMountDoc === 'function'
+                && _zwK389FullMountDoc(doc, _k585Stream)) {
+              // k389 臂：站换血完成（docEl/headEl/body 站身份保留）。
+            } else {
+              var _k585Built = _zwMBuildBodyTree(_k585Stream, '', false, doc.__zwUnsafeMaterialize === true).childNodes;
+              var _k585Snap = _k585Built.slice();
+              try { _tree.childNodes.length = 0; } catch (_eK585W0) {}
+              for (var _k585i = 0; _k585i < _k585Snap.length; _k585i++) {
+                if (_k585Snap[_k585i]) _tree.appendChild(_k585Snap[_k585i]);
+              }
             }
             doc._zwWriteStreamAll = '';
           }
