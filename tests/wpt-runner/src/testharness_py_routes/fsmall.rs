@@ -416,6 +416,45 @@ pub(crate) fn route_origin_referrer_policy_py(
     }))
 }
 
+/// `referrer-policy/generic/resources/referrer.py` 臂——Referer 头 HTML 回显 +
+/// postMessage 回 parent（上游 1:1）。sandboxed-iframe main-resource 导航消费
+/// 面与 `common/security-features/subresource/referrer.py`（script src 消费
+/// `window.referrer` JS 形，security_features.rs basename 臂）同名异形双端点
+/// （document.py 分流先例）；须入册分发——语料树同名静态文件不摘，registry
+/// 缺臂时导航请求落 static 读库交付 python 源码（帧文档 xml 化判谳见
+/// zz-k134-probe7 dbg）。
+///
+/// https://github.com/web-platform-tests/wpt/blob/315976933870/referrer-policy/generic/resources/referrer.py
+pub(crate) fn route_referrer_generic_py(
+    _ctx: &PyEndpointCtx,
+    _clean: &str,
+    _path_part: &str,
+    req: &zero_engine::fetch_bridge::FetchRequest,
+) -> Option<Result<zero_engine::fetch_bridge::FetchResponse, String>> {
+    let referer = req
+        .headers
+        .iter()
+        .find(|(n, _)| n.eq_ignore_ascii_case("referer"))
+        .map(|(_, v)| v.clone())
+        .unwrap_or_default();
+    let mut headers: Vec<(String, String)> = vec![
+        ("Access-Control-Allow-Origin".into(), "*".into()),
+        ("Content-Type".into(), "text/html".into()),
+        ("Cache-Control".into(), "no-cache; must-revalidate".into()),
+    ];
+    let body = format!(
+        "\n    <p id=referrer>{referer}</p>\n    <script>\n      const referrer_text = referrer.textContent;\n      window.parent.postMessage(referrer_text, \"*\");\n    </script>\n    "
+    );
+    wpt_add_fetch_metadata(&mut headers, req, 200);
+    Some(Ok(zero_engine::fetch_bridge::FetchResponse {
+        status: 200,
+        status_text: wpt_status_text(200).to_string(),
+        headers,
+        body: body.clone(),
+        body_bytes: Some(body.into_bytes()),
+    }))
+}
+
 /// `fetch/h1-parsing/resources/script-with-0x00-in-header.py` 臂——响应头 `Custom:\0`
 ///（spec 头值 NUL → network error；script 通道 onerror 判据）+ text/javascript 体
 ///（上游 1:1——若 NUL 门缺席脚本将执行、onload 反证失败面）。

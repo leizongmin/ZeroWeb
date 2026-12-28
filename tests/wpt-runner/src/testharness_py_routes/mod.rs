@@ -940,6 +940,17 @@ fn py_routes() -> &'static [PyRoute] {
             matches: PyRouteMatch::Exact("fetch/origin/resources/referrer-policy.py"),
             handle: route_origin_referrer_policy_py,
         },
+        // 刀k134（wptfyi-network referrer 残面）：generic/resources/referrer.py
+        // 异路径双端点——sandboxed-iframe main-resource 导航消费（HTML 形 +
+        // `<p id=referrer>` 回显 + postMessage 回 parent，ACAO * 同上游）。与
+        // common/security-features/subresource/referrer.py（script src 消费，
+        // security_features.rs basename 臂）同名异形不互串。语料树同名静态文件
+        // 在场（helper 资源不摘）——缺臂时导航请求落 static 读库交付 python
+        // 源码＝帧文档 xml 化（probe7 dbg 判谳）。
+        PyRoute {
+            matches: PyRouteMatch::Exact("referrer-policy/generic/resources/referrer.py"),
+            handle: route_referrer_generic_py,
+        },
         PyRoute {
             matches: PyRouteMatch::Exact("fetch/h1-parsing/resources/script-with-0x00-in-header.py"),
             handle: route_h1_script_nul_py,

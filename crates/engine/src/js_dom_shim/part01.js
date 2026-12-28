@@ -8371,6 +8371,15 @@
     // sandbox 指令集无 allow-scripts → 子文档脚本禁跑（sandbox-ascii-case-insensitive
     // subtest 2「no scripts should run in the iframe」断言面——child postMessage 不得发生）。
     if (flags && flags.sandboxed && !flags.allowScripts) return;
+    // 刀k134（wptfyi-network referrer 残面 sandboxed-iframe）：sandbox 无
+    // allow-same-origin → 子文档 opaque origin 印章（fetch referer 臂消费——
+    // spec determine-request's-referrer 步 2「referrer source origin 是 opaque
+    // → 返 no referrer」）。判据形同 part04 contentDocument null 臂
+    //（`_zwLookupIframeEntry` 的 flags.sandboxed && !allowSameOrigin）。
+    // https://w3c.github.io/webappsec-referrer-policy/#determine-requests-referrer
+    try {
+      if (flags && flags.sandboxed && !flags.allowSameOrigin) doc.__zwOpaqueOrigin = true;
+    } catch (_eK134st) {}
     // 刀xo-pageshow（wptfyi-network inheritance 簇 hop2 面缺口②）：帧页 body on*
     // 内容属性反射——top 页反射走 __zw_begin_script（宿主每脚本执行钩），帧页
     // 合并体执行不经 begin_script＝帧窗 on* 槽恒空（v11 实锤：body onpageshow
@@ -8869,6 +8878,81 @@
         + (/(^|[^\w.$])on(message|popstate)\s*=[^=]/.test(combined206)
           ? 'with(window){' + _zwRealmShadow + combined206 + exportSuffix206 + '\n}'
           : _zwRealmShadow + combined206 + exportSuffix206);
+      // 刀k134b（wptfyi-network referrer 残面 sandboxed-iframe tests 3/4）：子文档
+      // named access 形参注入。R206 合并体裸标识符解析链是「形参 → 宿主 global」，
+      // 子文档自身 id/name 命名元素（spec named access on the Window object）无
+      // 承载面：referrer.py 判据页 `<p id=referrer>` + 裸 `referrer.textContent`
+      // 在子脚本求值即 ReferenceError（探针 zz-k134-probe7 lane2 实锤子文档内
+      // typeof <id 名> == 'undefined'），postMessage 零投递 → main-resource 导航
+      // 族全 pending。修面：合并体形参表追加子文档命名元素绑定（值 = 单元素
+      // 命中；2+ 命中 spec 应为 HTMLCollection，本面不注入保持旧账），裸名经
+      // 形参解析到元素。with(window) 车道同盖（with 层缺席后落形参）。四重门
+      // 防误绑：①名形标识符且非保留字（保留字作形参＝合并体编译 SyntaxError
+      // 全脚本死）；②不在既有形参/realm 影子/aux 名单（test 等落宿主 harness
+      // 是 s147 承重契约）；③合并体无同名静态绑定（var/function 与形参共享绑
+      // 定、let/const/class 直接 SyntaxError——绑名页面语义零变化）；④名以词
+      // token 在合并体出现（未引用名不注入，收敛误绑面）。字符串误提候选由
+      // 解析门（元素须在子文档真实存在）兜住。FIXME: window.<名> 限定访问面
+      // （win 工厂 lazy named getter）与 2+ 命中集合形态未接。
+      // https://html.spec.whatwg.org/multipage/window-object.html#named-access-on-the-window-object
+      var _zwNAParamNames206 = [];
+      var _zwNAVals206 = [];
+      try {
+        var _zwNAReserved206 = ['break', 'case', 'catch', 'class', 'const', 'continue',
+          'debugger', 'default', 'delete', 'do', 'else', 'enum', 'export', 'extends',
+          'false', 'finally', 'for', 'function', 'if', 'import', 'in', 'instanceof',
+          'new', 'null', 'return', 'super', 'switch', 'this', 'throw', 'true', 'try',
+          'typeof', 'var', 'void', 'while', 'with', 'yield', 'let', 'static', 'await',
+          'async', 'implements', 'interface', 'package', 'private', 'protected',
+          'public', 'arguments', 'eval', 'undefined', 'NaN', 'Infinity', 'globalThis'];
+        var _zwNAFixed206 = ['window', 'self', 'parent', 'top', 'document', 'location',
+          'navigator', 'XMLHttpRequest', 'fetch', 'Headers', 'Request', 'Response',
+          'URL', 'caches', 'history', 'frames', 'opener', 'close'];
+        if (_zwRealmShadow) {
+          _zwNAFixed206 = _zwNAFixed206.concat(['test', 'async_test', 'promise_test',
+            'generate_tests', 'setup', 'promise_setup', 'done', 'on_event',
+            'step_timeout', 'add_start_callback', 'add_test_state_callback',
+            'add_result_callback', 'add_completion_callback', 'promise_rejects_js',
+            'promise_rejects_dom', 'promise_rejects_quotaexceedederror',
+            'promise_rejects_exactly']);
+        }
+        var _zwNATok206 = String(combined206 || '').match(/[A-Za-z_$][A-Za-z0-9_$]*/g) || [];
+        var _zwNATokMap206 = {};
+        for (var _zwNATi206 = 0; _zwNATi206 < _zwNATok206.length; _zwNATi206++) {
+          _zwNATokMap206[_zwNATok206[_zwNATi206]] = true;
+        }
+        var _zwNACand206 = {};
+        var _zwNAAttrRe206 = /\b(?:id|name)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi;
+        var _zwNAM206;
+        while ((_zwNAM206 = _zwNAAttrRe206.exec(String(body || ''))) !== null) {
+          var _zwNAV206 = _zwNAM206[1] != null ? _zwNAM206[1]
+            : (_zwNAM206[2] != null ? _zwNAM206[2] : _zwNAM206[3]);
+          if (_zwNAV206) _zwNACand206[_zwNAV206] = true;
+        }
+        for (var _zwNAN206 in _zwNACand206) {
+          if (!/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(_zwNAN206)) continue;
+          if (_zwNAReserved206.indexOf(_zwNAN206) >= 0) continue;
+          if (_zwNAFixed206.indexOf(_zwNAN206) >= 0) continue;
+          if (!_zwNATokMap206[_zwNAN206]) continue;
+          try {
+            if (new RegExp('\\b(?:var|let|const|function|class)\\s+'
+                + _zwNAN206.replace(/\$/g, '\\$') + '\\b').test(combined206)) continue;
+          } catch (_eNARx206) { continue; }
+          var _zwNAEl206 = null;
+          try { _zwNAEl206 = doc.getElementById ? doc.getElementById(_zwNAN206) : null; } catch (_eNAGbi206) {}
+          if (!_zwNAEl206) {
+            try {
+              if (typeof doc.getElementsByName === 'function') {
+                var _zwNABn206 = doc.getElementsByName(_zwNAN206);
+                if (_zwNABn206 && _zwNABn206.length === 1) _zwNAEl206 = _zwNABn206[0];
+              }
+            } catch (_eNABn206) {}
+          }
+          if (!_zwNAEl206) continue;
+          _zwNAParamNames206.push(_zwNAN206);
+          _zwNAVals206.push(_zwNAEl206);
+        }
+      } catch (_eK134NA) {}
       // s432（html-semantics M2 切片 432）：aux 上下文裸 `opener`/`close` 形参。
       // links target_blank_implicit_noopener 端点读**裸** `opener`（form 双胞胎端
       // 点用 window.opener 限定名，R206 既有形参已达——s431 通过而 links 挂的分歧
@@ -8895,7 +8979,7 @@
          // （无形参时落穿 globalThis.frames＝顶层集，incumbent 链二跳错投根因；
          // 帧域对应物 = win.frames own getter，part05 win 工厂同刀装配）。
         'frames']
-          .concat(_zwAuxNames206).join(','),
+          .concat(_zwAuxNames206).concat(_zwNAParamNames206).join(','),
         _omWrapped);
       // s339：上方注入段的注册包装对**宿主全局** `promise_test`/`test`/`async_test`
       // 写包装——子文档 harness 的注册 API 是 IIFE 内绑定、合并 fn 作用域无同名局部，
@@ -8944,7 +9028,7 @@
            win.navigator, win.XMLHttpRequest, win.fetch, win.Headers, win.Request,
            win.Response, win.URL, win.caches, win.history,
            // 刀83：本帧 frames（win.frames own getter，lazy 单例代理）。
-           win.frames].concat(_zwAuxVals206)
+           win.frames].concat(_zwAuxVals206).concat(_zwNAVals206)
         );
       } finally {
         _zwCurExecFrameWin = _zwPrevFrameWin107v; // 刀107'v：章复位（仅覆盖同步执行窗）
@@ -13866,6 +13950,14 @@
         //   https://fetch.spec.whatwg.org/#determine-request-s-referrer
         var _zwRefOut = null;
         if (mode === 'cors' || _zwBeaconPolicy != null) {
+          // 刀k134：活跃文档 opaque origin（sandbox 帧无 allow-same-origin 印章，
+          // _zwRunIframeScripts 置位）→ 外发 Referer 抑制（spec determine
+          // request's referrer 步 2——判据 sandboxed-iframe-with-opaque-origin
+          // 首案 expected undefined）。数据: 文档 opaque 面同门候随动（本刀仅
+          // sandbox 印章形）。
+          // https://w3c.github.io/webappsec-referrer-policy/#determine-requests-referrer
+          var _zwOpaque134 = false;
+          try { _zwOpaque134 = !!(globalThis.__zwActiveIframeDoc && globalThis.__zwActiveIframeDoc.__zwOpaqueOrigin); } catch (_eK134op) {}
           // 刀rpframe（wptfyi-network DC-2 iframe/srcdoc 源上下文）：gen 帧自有
           // 政策容器槽消费——政策链在文档 meta 缺省臂前先取帧槽（iframeFetch/
           // withIframeFetchContext 同窗置位，part05），referrer 源 URL 同取帧槽
@@ -13919,6 +14011,8 @@
             var _originOnly = _zwUrlOrigin(_zwRefPolicyBase) + '/';
             _zwRefOut = _zwReferrerPolicyOut(_refPolicy, _refUrl, _tgtCross, _originOnly,
               _zwRefIsDowngrade, _zwBeaconPolicy != null);
+            // 刀k134：opaque origin 文档外发值抑制（印章门见上方）。
+            if (_zwOpaque134) _zwRefOut = null;
             if (_zwRefOut && !_zwHasHeader(headersWire, 'referer')) {
               // 刀⑤：线缆名小写 `referer`——gen 端点族 JSON 回显按 wire 逐字
               //（上游 wptserve headers items() 同形），判据读 `headers.referer`

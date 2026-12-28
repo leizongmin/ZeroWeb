@@ -6005,6 +6005,15 @@ fn referrer_case_uses_http_page(case_name: &str) -> bool {
         || case_name.ends_with("css-module/referrer-policies.sub.html")
         || case_name.ends_with("json-module/referrer-policies.sub.html")
         || case_name.ends_with("text-module/referrer-policies.sub.html")
+        // 刀k134（wptfyi-network referrer 残面）：sandboxed-iframe 页判据经
+        // get_host_info().HTTP_NOTSAMESITE_ORIGIN 取 http://www1.*:8000 子资源——
+        // 上游无 .https 后缀页 wptserve 默认 http :8000 服役，页与子资源同
+        // scheme 无 mixed-content 面；runner https 页锚下 fetch http scheme 被
+        // mixed-content 门拦死（探针 zz-k134-probe-sandbox 分维判谳：top-http-NSS
+        // ERR Failed to fetch，top-https-www1/top-sameOrigin/iframe-https-www1
+        // 全 OK——srcdoc iframe fetch 车道无恙，唯一败维 = https 页 http 取回）。
+        // http 页锚下 opaque/tuple 双形判据与 upstream 判据面同口。
+        || case_name.ends_with("generic/sandboxed-iframe-with-opaque-origin.html")
 }
 
 /// s151：link-style-error 三文件页面 scheme 判定——上游 css.py 语料假设 http 页
