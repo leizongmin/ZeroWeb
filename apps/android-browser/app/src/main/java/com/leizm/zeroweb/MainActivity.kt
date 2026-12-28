@@ -182,7 +182,6 @@ class MainActivity : ComponentActivity() {
                     snapshot = browserState,
                     error = browserError,
                     readyServiceCount = readyServiceCount,
-                    nativeVersion = NativeBridge.nativeVersion(),
                     isLoading = pageLoading,
                     rendererPreview = rendererPreview,
                     keyboardRequested = keyboardRequested,

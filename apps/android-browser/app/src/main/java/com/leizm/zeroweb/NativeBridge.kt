@@ -9,9 +9,6 @@ object NativeBridge {
     }
 
     @JvmStatic
-    external fun nativeVersion(): String
-
-    @JvmStatic
     external fun nativeRendererLinked(): Boolean
 
     @JvmStatic

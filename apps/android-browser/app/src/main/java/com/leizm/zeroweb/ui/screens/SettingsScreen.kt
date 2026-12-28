@@ -47,7 +47,6 @@ import org.json.JSONObject
  */
 @Composable
 fun SettingsScreen(
-    nativeVersion: String,
     readyServiceCount: Int,
     error: String?,
     onBack: () -> Unit,
@@ -104,8 +103,7 @@ fun SettingsScreen(
         ErrorBanner(error)
         SettingsRow(
             label = stringResource(R.string.row_version),
-            // 刀㊼：构建身份（版本+commit+时间）——nativeVersion 的里程碑标签（M2）
-            // 是内部遗留代号，不进版本行
+            // 刀㊼：构建身份（版本+commit+时间）——内部里程碑代号不进版本行
             value = "v" + BuildConfig.VERSION_NAME + " · " + BuildConfig.BUILD_COMMIT + " · " + BuildConfig.BUILD_TIME,
         )
         HorizontalDivider(

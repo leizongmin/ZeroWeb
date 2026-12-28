@@ -4,15 +4,15 @@
 
 ## 概述
 
-`zero-android-browser` 是 Android 端浏览器（应用 ID `com.leizm.zeroweb`）的原生库（`cdylib`），为 Kotlin/Jetpack Compose 宿主提供 **32 个 JNI 导出**（与 `NativeBridge.kt` 的 32 个 `external fun` 一一对应），并经 `facade.rs` 把浏览器 chrome 状态（标签页/书签/历史/下载/渲染槽位）收敛到共享 `zero_browser_shell::BrowserShell` 的单一状态入口。它保持 renderer、compositor、image-decoder 的物理多进程隔离，其中 decoder 与 compositor 走原生线程运行（复用 `zero-image-decoder` / `zero-compositor` 的 `run_role`），renderer 经 `zero_renderer::run_android_role` 走原生线程（transport adapter 已落地；RFC 已于 2026-09-12 批准，`RendererService0-7` 的槽位号经 `nativeRunRole` 透传为 `renderer_id`）。
+`zero-android-browser` 是 Android 端浏览器（应用 ID `com.leizm.zeroweb`）的原生库（`cdylib`），为 Kotlin/Jetpack Compose 宿主提供 **38 个 JNI 导出**（与 `NativeBridge.kt` 的 38 个 `external fun` 一一对应），并经 `facade.rs` 把浏览器 chrome 状态（标签页/书签/历史/下载/渲染槽位）收敛到共享 `zero_browser_shell::BrowserShell` 的单一状态入口。它保持 renderer、compositor、image-decoder 的物理多进程隔离，其中 decoder 与 compositor 走原生线程运行（复用 `zero-image-decoder` / `zero-compositor` 的 `run_role`），renderer 经 `zero_renderer::run_android_role` 走原生线程（transport adapter 已落地；RFC 已于 2026-09-12 批准，`RendererService0-7` 的槽位号经 `nativeRunRole` 透传为 `renderer_id`）。
 
 设计背景见 [docs/specs/android-browser-spec-rfc.md](../../../docs/specs/android-browser-spec-rfc.md)。
 
-## JNI 导出面（lib.rs，32 个）
+## JNI 导出面（lib.rs，36 个 + facade.rs 2 个）
 
-- **元信息** — `nativeVersion`（引导屏版本串，`NATIVE_VERSION = "ZeroWeb Android M2"`，与 `lib.rs` 常量一致）、`nativeRendererLinked`（renderer feature 是否已链接）
+- **元信息** — `nativeRendererLinked`（renderer feature 是否已链接）
 - **浏览器 chrome 状态面**（`facade.rs`，复用 `zero_browser_shell::BrowserShell`）— `nativeLoadProfile` / `nativeBrowserSnapshot`（JSON 快照：tabs/bookmarks/history/downloads/revision/canGoBack/canGoForward）、`nativeNavigate` / `nativeNewTab` / `nativeNewTabWithUrl` / `nativeCloseTab` / `nativeSelectTab` / `nativeGoBack` / `nativeGoForward` / `nativeCanGoBack` / `nativeCanGoForward`（导航按钮启用态）/ `nativeLoadActiveTab`（恢复装载口：重发活动标签当前 URL，不推历史条目）/ `nativeSetColorScheme`（prefers-color-scheme 广播）/ `nativeToggleBookmark` / `nativeRemoveBookmark` / `nativeClearHistory`
-- **渲染槽位与页面交互** — `nativeAttachRenderer`（slot + FD + viewport + density 绑定）、`nativeIsRendererAttached`、`nativeLatestPageFrame`（多标签缩略图帧）、`nativeScroll` / `nativePageTap` / `nativePageText` / `nativePageKey`（输入经 renderer transport 转发）
+- **渲染槽位与页面交互** — `nativeAttachRenderer`（slot + FD + viewport + density 绑定）、`nativeSetViewport`（可见内容区实测尺寸注入）、`nativeIsRendererAttached`、`nativeLatestPageFrame` / `nativePageFrameSize` / `nativeCopyPageFrameToBitmap`（多标签缩略图帧与 jnigraphics 直拷 Bitmap）、`nativeScroll` / `nativePageTap` / `nativePageText` / `nativePageKey`（输入经 renderer transport 转发）
 - **Compositor 帧** — `nativeAttachCompositor` / `nativeDetachCompositor` / `nativeCompositorTestFrame`
 - **角色生命周期** — `nativeStartRole`（Service 进程就绪前校验 role 白名单，仅接受 `renderer` / `compositor` / `image-decoder`）、`nativeRunRole`（`ParcelFileDescriptor.detachFd()` 移交 socket FD → `zero_protocol::android_socket_transport_from_fd` → 按角色起线程；renderer 需 `--features android-renderer`，未链接时该 role 启动被拒且 FD 关闭），失败路径负责 `close`
 - **探针** — `nativeProbeDecoder`（经 socket 发送畸形 `ImageDecodeRequest`，校验错误回复）、`nativeProbeCompositor`（`RegisterUiSurface → Ok / UiFrame → Ok / GetCompositorUiFrame` 帧数据往返校验）
@@ -20,7 +20,7 @@
 
 ## Kotlin 侧契约
 
-- `app/src/main/java/com/leizm/zeroweb/NativeBridge.kt` — `System.loadLibrary("zero_android_browser")`，声明上述 32 个 `external` 方法
+- `app/src/main/java/com/leizm/zeroweb/NativeBridge.kt` — `System.loadLibrary("zero_android_browser")`，声明上述 38 个 `external` 方法
 - `NativeRoleService.kt` — AIDL `IRoleService.Stub`：`onCreate` 调 `nativeStartRole` 校验，`start(socket: ParcelFileDescriptor)` 调 `nativeRunRole(role, slot, fd)` 并 `socket.detachFd()` 移交所有权；三个 role 均走 native 线程，未知 role 拒绝
 
 ## 构建

@@ -23,14 +23,13 @@ import com.leizm.zeroweb.R
 
 /**
  * ⋮ 菜单 sheet 内容（ModalBottomSheet 主体，默认拖拽把手）：新标签页 / 前进 / 书签 /
- * 历史记录 / 下载内容 / 页面键盘 / 设置（版本号尾注，设计稿 v0.1.0）+ 尾部服务状态行
- * （bootstrap 状态保留可见）。每行命中 ≥48dp（NFR-007）。「前进」按快照导航栈
- * 启用态禁用（R4a：无前进历史时置灰不可点，桌面导航按钮语义一致）。
+ * 历史记录 / 下载内容 / 页面键盘 / 设置 + 尾部服务状态行（bootstrap 状态保留可见）。
+ * 每行命中 ≥48dp（NFR-007）。「前进」按快照导航栈启用态禁用（R4a：无前进历史时
+ * 置灰不可点，桌面导航按钮语义一致）。
  */
 @Composable
 fun MenuSheetContent(
     readyServiceCount: Int,
-    nativeVersion: String,
     keyboardRequested: Boolean,
     canGoForward: Boolean,
     onGoForward: () -> Unit,
@@ -118,7 +117,7 @@ fun MenuSheetContent(
             ),
             onClick = onToggleKeyboard,
         )
-        // 设置：进入设置页，行尾版本号（设计稿尾注）
+        // 设置：进入设置页（版本与构建身份在设置页展示）
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -139,11 +138,6 @@ fun MenuSheetContent(
                 fontSize = 14.sp,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = nativeVersion,
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
         Text(

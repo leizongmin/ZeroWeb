@@ -74,7 +74,6 @@ internal fun BrowserScreen(
     snapshot: BrowserSnapshot,
     error: String?,
     readyServiceCount: Int,
-    nativeVersion: String,
     isLoading: Boolean,
     rendererPreview: Bitmap?,
     keyboardRequested: Boolean,
@@ -185,7 +184,6 @@ internal fun BrowserScreen(
                 },
             )
             BrowserPage.SETTINGS -> SettingsScreen(
-                nativeVersion = nativeVersion,
                 readyServiceCount = readyServiceCount,
                 error = error,
                 onBack = { page = BrowserPage.BROWSE },
@@ -249,7 +247,6 @@ internal fun BrowserScreen(
         ) {
             MenuSheetContent(
                 readyServiceCount = readyServiceCount,
-                nativeVersion = nativeVersion,
                 keyboardRequested = keyboardRequested,
                 canGoForward = snapshot.canGoForward,
                 onGoForward = {

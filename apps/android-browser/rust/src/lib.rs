@@ -94,8 +94,6 @@ use zero_protocol::message::{
     TabNavigateRequestParams,
 };
 
-const NATIVE_VERSION: &str = "ZeroWeb Android M2";
-
 /// IME commit 批次字节上限：防 IPC 载荷放大（Kotlin 输入视为不可信）。
 #[cfg(any(target_os = "android", test))]
 const MAX_PAGE_INPUT_BYTES: usize = 4_096;
@@ -318,13 +316,6 @@ fn renderer_slot_id(slot: jni::sys::jint) -> Result<u64, String> {
         .ok()
         .filter(|id| *id < 8)
         .ok_or_else(|| "renderer slot must be within 0-7".to_string())
-}
-
-/// Returns the native host version shown by the Android bootstrap screen.
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeVersion(env: JNIEnv, _class: JClass) -> jstring {
-    env.new_string(NATIVE_VERSION)
-        .map_or(std::ptr::null_mut(), |value| value.into_raw())
 }
 
 /// Reports whether this Android host binary includes the real renderer role.
@@ -2079,8 +2070,8 @@ pub extern "system" fn Java_com_leizm_zeroweb_NativeBridge_nativeProbeCompositor
 #[cfg(test)]
 mod tests {
     use super::{
-        MAX_COMPOSITOR_SURFACE_DIMENSION, NATIVE_VERSION, derive_download_filename, encode_page_frame, header_value,
-        is_known_role, page_frame_dims, renderer_slot_id, tap_viewport_point, validate_compositor_dimensions,
+        MAX_COMPOSITOR_SURFACE_DIMENSION, derive_download_filename, encode_page_frame, header_value, is_known_role,
+        page_frame_dims, renderer_slot_id, tap_viewport_point, validate_compositor_dimensions,
         validate_page_input_text, validate_page_key, validate_page_viewport,
     };
 
@@ -2234,10 +2225,5 @@ mod tests {
                 4_096 * 4_096 * 4
             ))
         );
-    }
-
-    #[test]
-    fn native_version_exposes_product_prefix() {
-        assert!(NATIVE_VERSION.starts_with("ZeroWeb Android"));
     }
 }

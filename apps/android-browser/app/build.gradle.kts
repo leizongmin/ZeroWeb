@@ -1,6 +1,9 @@
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.util.Date
+import java.util.Locale
 import java.util.Properties
+import java.util.TimeZone
 
 plugins {
     alias(libs.plugins.android.application)
@@ -13,6 +16,44 @@ val cppSharedJniLibs = layout.buildDirectory.dir("generated/cppShared")
 val requestedTasks = gradle.startParameter.taskNames.joinToString(" ")
 val nativeAbis = if (requestedTasks.contains("Emulator")) listOf("x86_64") else listOf("arm64-v8a")
 val useWslRenderer = providers.gradleProperty("useWslRenderer").isPresent
+
+// 产品版本与桌面端 build-support/product_version.rs 同一规则（YY.M.D）。
+// 优先级：-PproductVersion / ZERO_BUILD_VERSION > SOURCE_DATE_EPOCH（UTC）> 本地日期。
+// versionCode 用同源日期 YYMMDD，保证按天单调递增，可覆盖升级安装。
+val productVersion: String = run {
+    fun normalize(raw: String): String {
+        val parts = raw.trim().split('.')
+        require(parts.size == 3) { "product version must use YY.M.D, got \"$raw\"" }
+        val year = parts[0].toIntOrNull() ?: error("product version must use YY.M.D, got \"$raw\"")
+        val month = parts[1].toIntOrNull() ?: error("product version must use YY.M.D, got \"$raw\"")
+        val day = parts[2].toIntOrNull() ?: error("product version must use YY.M.D, got \"$raw\"")
+        require(year in 0..99) { "product version must use YY.M.D, got \"$raw\"" }
+        val date = try {
+            LocalDate.of(2000 + year, month, day)
+        } catch (_: Exception) {
+            error("product version must use a valid YY.M.D date, got \"$raw\"")
+        }
+        return "${date.year % 100}.${date.monthValue}.${date.dayOfMonth}"
+    }
+    val explicit = (findProperty("productVersion") as String?)?.takeIf { it.isNotBlank() }
+        ?: System.getenv("ZERO_BUILD_VERSION")?.takeIf { it.isNotBlank() }
+    when {
+        explicit != null -> normalize(explicit)
+        !System.getenv("SOURCE_DATE_EPOCH").isNullOrBlank() -> {
+            val epoch = System.getenv("SOURCE_DATE_EPOCH").trim().toLongOrNull()
+                ?: error("SOURCE_DATE_EPOCH must be a non-negative Unix timestamp")
+            require(epoch >= 0) { "SOURCE_DATE_EPOCH must be a non-negative Unix timestamp" }
+            normalize(
+                SimpleDateFormat("yy.M.d", Locale.ROOT)
+                    .apply { timeZone = TimeZone.getTimeZone("UTC") }
+                    .format(Date(epoch * 1000)),
+            )
+        }
+        else -> normalize(SimpleDateFormat("yy.M.d", Locale.ROOT).format(Date()))
+    }
+}
+val productVersionParts = productVersion.split('.').map(String::toInt)
+val productVersionCode = productVersionParts[0] * 10000 + productVersionParts[1] * 100 + productVersionParts[2]
 
 // 签名配置从 local.properties（gitignored、机器本地）读取；三项齐备才启用 release
 // 签名，否则回退 unsigned（与既有行为一致）。keytool 生成本地 keystore：
@@ -95,8 +136,8 @@ android {
         // ELF TLS 支持（Android 10/API 29+）；低于 29 无法承载 std native TLS。
         minSdk = 29
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = productVersionCode
+        versionName = productVersion
         buildConfigField("String", "BUILD_COMMIT", "\"$buildCommit\"")
         buildConfigField("String", "BUILD_TIME", "\"$buildTime\"")
     }
@@ -194,6 +235,9 @@ val buildRustNative by tasks.registering(Exec::class) {
     // 变量本身不参与 fingerprint，需显式声明为 property。
     inputs.property("androidNdkHome", System.getenv("ANDROID_NDK_HOME") ?: "")
     inputs.property("useWslRenderer", useWslRenderer)
+    // 显式注入同一产品版本，保证 UA/JS 的 zero-product-version 与 APK versionName 一致。
+    inputs.property("productVersion", productVersion)
+    environment("ZERO_BUILD_VERSION", productVersion)
     outputs.dir(generatedJniLibs)
     doFirst {
         generatedJniLibs.get().asFile.deleteRecursively()
