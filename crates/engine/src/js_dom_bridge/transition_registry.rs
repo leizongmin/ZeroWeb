@@ -1078,18 +1078,17 @@ fn register_property_if_changed(
     // 有 allow-discrete → discrete 条目翻转语义（消费端 echo 通道）。
     // 连续对维持 fold lerp 咨询。% 基不定（父轴 auto）消费端 fold None 回落
     // 静态终值同恒终值语义。
-    // k314：calc-size 涉入对符号插值域并入连续面（css-sizing-4
-    // §interpolate-calc-size：plain 端升级/basis 全等无条件展开/any 配对/
-    // 嵌套基延迟代入——k186 矩阵外本属规范连续的对：嵌套基、% 基
-    // calc-size、px/kw⊕calc-size(any) 等）。k314 探针 None（异基非 any
-    // 离散）维持原分流零漂移。页锚 calc-size-interpolation-expansion
-    // 11 案（0px→嵌套基/calc-size(min-content)→嵌套基等 k186 离散形）。
+    // k186/k314：calc-size 涉入对的连续/离散分流出 [`sizing_pair_interp_continuous`]
+    // 单一判据（css-sizing-4 §interpolate-calc-size 兼容矩阵：plain/kw⊕any 连续、
+    // 同基关键字连续、kw→definite 方向离散、% 基→关键字离散、深嵌套离散）。
+    // 不再以 `calc_size_interp::interpolate_pair` 是否可串化作登记放行——
+    // 该代数对 kw→calc-size(px 基)（eff 视 px 和为 Any）及超深嵌套亦返回
+    // Some，导致 no_interpolation 对登记成离散翻转条目（at<0.5 读 from，
+    // 规范要求不启动过渡、立即取 to）；calc-size-{width,height}-interpolation
+    // 的 KEYWORD→calc-size(50px) no_interpolation 块页锚。
     // <https://drafts.csswg.org/css-sizing-4/#interpolate-calc-size>
-    let fold_continuous = fold_domain
-        && (super::computed_style_cache::sizing_pair_interp_continuous(&from, &to)
-            || ((super::computed_style_cache::is_calc_size_form(&from)
-                || super::computed_style_cache::is_calc_size_form(&to))
-                && crate::animation::calc_size_interp::interpolate_pair(&from, &to, 0.5).is_some()));
+    let fold_continuous =
+        fold_domain && super::computed_style_cache::sizing_pair_interp_continuous(&from, &to);
     // k184：min/max 符号插值域登记例外——allow-keywords 页 sizing 关键字涉入
     // 对 strict 探针不可插但消费端 gCS pair 咨询经 serialize_sizing_symbolic_pair
     // 串化承载（interpolate-size-*-interpolation 页锚；拒登记＝registry 空＝

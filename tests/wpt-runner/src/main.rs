@@ -5134,6 +5134,9 @@ struct CaseTimer {
 impl CaseTimer {
     fn new(id: &str) -> Self {
         let enabled = std::env::var("REFTEST_TIME_LOG").ok().as_deref() == Some("1");
+        if enabled {
+            eprintln!("[start] {id}");
+        }
         Self {
             id: id.to_string(),
             start: std::time::Instant::now(),

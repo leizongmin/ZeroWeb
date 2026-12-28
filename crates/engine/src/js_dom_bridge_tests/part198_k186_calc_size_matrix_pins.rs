@@ -372,3 +372,52 @@ fn test_k186_transition_discrete_pair_gating() {
     );
     clear_all();
 }
+
+#[test]
+fn test_k314_kw_to_calc_size_px_basis_no_transition_without_allow_discrete() {
+    // calc-size-{width,height}-interpolation no_interpolation 块：裸 sizing 关键字
+    // → calc-size(<px> 基, size) 属离散对（css-sizing-4 §interpolate-calc-size
+    // 方向不对称：calc-size(px)→kw 连续，kw→calc-size(px) 离散）。无
+    // transition-behavior:allow-discrete 时不得登记过渡（值立即取终态 to），
+    // 此前 k314 代数探针 `interpolate_pair` 把 px 基视作 any 放行，导致登记为
+    // 离散条目并在 at<0.5 回读 from（auto=100px 而非 to=50px）。
+    use crate::js_dom_bridge::transition_registry::{
+        clear_all, query_sizing_interp_pair_for_sel, register_from_style_change, World,
+    };
+    use zero_css_parser::values::{LengthValue, TimingFunctionValue};
+    use zero_dom::parse_html;
+    let html = r#"<html><body><div id="t"></div></body></html>"#;
+    let doc = parse_html(html);
+    let nid = crate::find_by_selector(&doc, "#t").expect("target");
+    let make_pair = |allow: bool| {
+        let mut prev = zero_style_system::ComputedStyle::default();
+        prev.height = LengthValue::Auto;
+        let mut new = prev.clone();
+        new.calc_size_slots.get_or_insert_with(Box::default).height =
+            Some("calc-size(50px, size)".into());
+        new.transition_property = vec!["height".to_string()];
+        if allow {
+            new.transition_behavior = vec!["allow-discrete".to_string()];
+        }
+        new.transition_duration = vec![100.0];
+        new.transition_delay = vec![-50.0];
+        new.transition_timing_function = vec![TimingFunctionValue::Linear];
+        (prev, new)
+    };
+    clear_all();
+    let (prev, new) = make_pair(false);
+    register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+    assert!(
+        query_sizing_interp_pair_for_sel("#t", "height").is_none(),
+        "kw→calc-size(px 基) 无 allow-discrete 拒登记（no_interpolation 立即取 to）"
+    );
+    clear_all();
+    let (prev, new) = make_pair(true);
+    register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
+    let pair = query_sizing_interp_pair_for_sel("#t", "height");
+    assert!(
+        matches!(pair, Some((ref f, ref t, _, _)) if f == "auto" && t == "calc-size(50px, size)"),
+        "allow-discrete 离散条目入 pair 域，got {pair:?}"
+    );
+    clear_all();
+}
