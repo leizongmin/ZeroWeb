@@ -115,6 +115,17 @@ static FRAME_PUBLISH_TRACE: std::sync::LazyLock<bool> =
         Err(_) => false,
     });
 
+/// 刀 9z-H：帧发布时间线文件 sink（env 值=路径；仅 "1" 时落 tracing INFO。
+/// renderer 子进程 stderr 不汇入浏览器管道——文件面为唯一可靠通道
+/// （MODULE_TIMING_FILE 同型）。
+static FRAME_PUBLISH_SINK: std::sync::LazyLock<std::sync::Mutex<Option<std::fs::File>>> =
+    std::sync::LazyLock::new(|| match std::env::var("ZW_FRAME_PUBLISH_TRACE") {
+        Ok(v) if !v.is_empty() && v != "1" => {
+            std::sync::Mutex::new(std::fs::OpenOptions::new().create(true).append(true).open(v).ok())
+        }
+        _ => std::sync::Mutex::new(None),
+    });
+
 /// 帧发布仪拍的进程相对时刻基准（门开才读取，门关无系统调用）。
 static FRAME_PUBLISH_T0: std::sync::LazyLock<std::time::Instant> = std::sync::LazyLock::new(std::time::Instant::now);
 
@@ -5490,6 +5501,22 @@ fn publish_render_with_layout(
             paint.navigation_epoch,
             (Instant::now() - *FRAME_PUBLISH_T0).as_millis()
         );
+    }
+    if let Ok(mut guard) = FRAME_PUBLISH_SINK.lock() {
+        if let Some(f) = guard.as_mut() {
+            use std::io::Write as _;
+            let mode = match publish_state.mode {
+                FramePublishMode::Legacy => "legacy",
+                FramePublishMode::Compositor => "compositor",
+            };
+            let _ = writeln!(
+                f,
+                "[frame-publish] frame_id={frame_id} surface={} epoch={} elapsed_ms={} mode={mode}",
+                publish_state.surface_id,
+                paint.navigation_epoch,
+                (Instant::now() - *FRAME_PUBLISH_T0).as_millis()
+            );
+        }
     }
     if std::env::var("ZERO_BROWSER_PRODUCT_SMOKE").as_deref() == Ok("1") {
         let (mode, event) = match publish_state.mode {

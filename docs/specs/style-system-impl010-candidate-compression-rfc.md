@@ -1244,3 +1244,27 @@ bridge 成本差）；CSS 393KB 单文件；图片长尾为懒加载非关键路
 计时探针）——剩余 ~2.4-3.3s 未归因面的入口；现有 ZW_FRAME_* 探针
 输出面在 renderer 子进程 stderr（verify-timeline.mjs 的 browser
 stderr 管道未汇入，需 renderer 侧文件 sink 或管道接线）。
+
+## 帧发布时间线捕获：266→4730ms 零帧窗定谳（2026-12-29 终 XVII）
+
+**工具**：ZW_FRAME_PUBLISH_TRACE 扩展文件 sink（runtime.rs
+FRAME_PUBLISH_SINK，MODULE_TIMING_FILE 同型——renderer 子进程 stderr
+不汇入浏览器管道，文件面唯一可靠通道）。17 帧/11s 全时间线在档
+（fp-bili.txt）。
+
+**帧时间线（loadMs=5039 窗，T0=首帧发布）**：frame1@0 → frame2@266 →
+**frame3@4730**（**~4.5s 零帧窗**）→ frame4@4805 → frame5@6216 → ...
+→ frame17@10897。load 事件（~5039ms）落于 frame3-4 间。
+
+**零帧窗归因**（266-4730ms 与既有归因交叉）：内联模块执行 ~0.7-1s
+（含 gCS/gBCR host 往返池 1-2s）+ style 全量 ~0.25s + worker 视图
+fresh 布局 ×14（1.0-2.1s 池）+ renderer 自身 layout/paint——主引擎
+阻塞段无帧可发，与终 VIII-XV 全部归因闭合。
+
+**定谳**：bilibili 装载 11s 内仅 17 帧发布（正常应 ~60fps 连续），
+装载体验劣化的直接形态 = **长阻塞段间的稀疏帧**——零帧窗内的
+最大单项即 9z-G 已定谳的 worker fresh 布局池（1.0-2.1s）与 JS/桥
+族（~1-2s）。两者实施路径不变（终 XV 双路径）。
+
+**探针资产**：FRAME_PUBLISH_SINK 入库（ZW_FRAME_PUBLISH_TRACE=路径
+即得帧时间线；=1 落 tracing INFO 旧行为）。
