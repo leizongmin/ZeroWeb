@@ -292,13 +292,13 @@
       try { f = nd.getAttribute('for'); } catch (_eDpuGa) { f = null; }
       // for 空串按普通模板（empty.html 判据）——不入队列。
       if (f == null || f === '') return;
-      // fragment 域模板（sanitize 属性存在＝declarative fragment API 面，k304+
-      // 域）静态臂不应用——模板留 DOM 与基线同形；防 static 臂误触 streaming
-      // 语义/嵌套自定义元素升级路径（sanitize-nested 基线速败、本臂曾挂起成
-      // Timeout 的对账迁移源）。属性存在即跳过（空串＝boolean 形同计）。
-      var san = null;
-      try { san = nd.getAttribute('sanitize'); } catch (_eDpuSan) { san = null; }
-      if (san != null) return;
+      // 刀k590（wptfyi-html）：sanitize 属性不再入收集门——上游 partial-updates
+      // 语料换代（sanitize-regular 现行版钉面）后 inline 模板的 sanitize 属性被
+      // 无视（消毒语义仅 template src 流式面消费，runner 未实现挂账）：带属性
+      // 模板照常入队应用、script 照跑。k304 时代整臂跳过所防的 streaming/嵌套
+      // 升级误触源（旧 sanitize-* 静态形语料）已随上游换代整体退场。shadow
+      // 补列（k553）、k552 嵌套门、scoped 臂（k329）同门同步放开。
+      // https://github.com/WICG/declarative-partial-updates
       // 已消费模板不重入队（重收集去重；expando 落底层节点——fresh wrapper 可见，
       // sweep 实证）。
       var done = false;
@@ -313,9 +313,9 @@
     //（gETB + walk 'all' 下探）对 shadow 树盲/依赖 R2928 惰性镜像触发时序
     //（zz-k553-probe5/6 半镜像两态皆漏；scoped 臂全链可达 probe7 实证）。问引擎
     // shadow root 登记面取宿主唯一选择器，页面查询域拿 host → shadowRoot →
-    // querySelector('template[for]') 补列（过滤门同 walk cb：for 非空、无
-    // sanitize 属性、未消费、connected——shadow 内模板 isConnected=true 探针2
-    // 实证；indexOf 去重防 walk 触发面偶达双计）。FIXME: shadow 模板补列在
+    // querySelector('template[for]') 补列（过滤门同 walk cb：for 非空、
+    // 未消费、connected——shadow 内模板 isConnected=true 探针2
+    // 实证；indexOf 去重防 walk 触发面偶达双计；sanitize 门刀k590 放开）。FIXME: shadow 模板补列在
     // light 之后，light+shadow 混排页的 doc 序与 spec 解析序可能错位（语料
     // 无混排钉面）。
     // https://github.com/WICG/declarative-partial-updates
@@ -355,9 +355,8 @@
           var _dpuTf = null;
           try { _dpuTf = _dpuTpl.getAttribute('for'); } catch (_eDpuTf2) { _dpuTf = null; }
           if (_dpuTf == null || _dpuTf === '') continue;
-          var _dpuTsan = null;
-          try { _dpuTsan = _dpuTpl.getAttribute('sanitize'); } catch (_eDpuTsan2) { _dpuTsan = null; }
-          if (_dpuTsan != null) continue;
+          // 刀k590：sanitize 门放开（静态臂同注——shadow 面 inline 模板属性被
+          // 无视，消毒语义仅 src 流式消费）。
           var _dpuTdone = false;
           try { _dpuTdone = _dpuTpl.__zwDpuConsumed === true; } catch (_eDpuTdone2) {}
           if (_dpuTdone) continue;
@@ -1226,7 +1225,7 @@
     // 内层 marker 随补内容落区、内层模板落树零处理＝PI 残留根因）。收集域＝
     // moving 落位产物（_dpuNativeNode 重建树），scope＝本臂 scope（共享 target
     // 形——内层 marker 在 scope 子树内可及）。收集门与 __zwDpuApplyScoped 同形
-    //（for 非空、无 sanitize 属性、未消费）；registered is 值禁补由 _dpuApplyOne
+    //（for 非空、未消费——sanitize 门刀k590 放开）；registered is 值禁补由 _dpuApplyOne
     // k533 自带。深度由树界（内层补内容再含模板＝递归自行展开）。
     // https://github.com/WICG/declarative-partial-updates
     (function _k552NestedApply(roots) {
@@ -1235,11 +1234,11 @@
         var tg0 = '';
         try { tg0 = String(root.tagName || '').toUpperCase(); } catch (_e552tg0) { tg0 = ''; }
         if (tg0 === 'TEMPLATE') {
-          var fv0 = null, sv0 = null, dn0 = false;
+          var fv0 = null, dn0 = false;
           try { fv0 = root.getAttribute('for'); } catch (_e552gf0) { fv0 = null; }
-          try { sv0 = root.getAttribute('sanitize'); } catch (_e552gs0) { sv0 = null; }
           try { dn0 = root.__zwDpuConsumed === true; } catch (_e552dc0) {}
-          if (fv0 != null && fv0 !== '' && sv0 == null && !dn0) {
+          // 刀k590：sanitize 门放开（静态臂同注——嵌套 inline 模板属性被无视）。
+          if (fv0 != null && fv0 !== '' && !dn0) {
             _k552List.push(root);
             return;
           }
@@ -1398,9 +1397,7 @@
       var f = null;
       try { f = nd.getAttribute('for'); } catch (_eK329Cf) { f = null; }
       if (f == null || f === '') return;
-      var san = null;
-      try { san = nd.getAttribute('sanitize'); } catch (_eK329Cs) { san = null; }
-      if (san != null) return;
+      // 刀k590：sanitize 门放开（静态臂同注——scoped 面 inline 模板属性被无视）。
       var done = false;
       try { done = nd.__zwDpuConsumed === true; } catch (_eK329Cd) {}
       if (done) return;

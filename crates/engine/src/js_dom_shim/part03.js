@@ -15759,6 +15759,26 @@
           try { this.setAttribute('shadowrootadoptedstylesheets', String(v)); } catch (_e5432as) {}
         },
       });
+      // 刀k590（wptfyi-html）：sanitize 反射（WICG declarative-partial-updates
+      // template src 面属性——sanitize-regular 现行版钉面 bare 属性
+      // `regularTemplate.sanitize === ""`）。nullable 反射同 R5432b 形：缺席返
+      // null、bare 属性返 ''、set null 移除属性后返 null。消费面＝template src
+      // 流式（runner 未实现挂账）；inline 模板面属性被无视（part15c 收集/应用
+      // 门刀k590 放开同注）。
+      // https://github.com/WICG/declarative-partial-updates
+      _r5432Define('sanitize', {
+        configurable: true, enumerable: true,
+        get: function () {
+          var v = _r5432AttrGet.call(this, 'sanitize');
+          return v == null ? null : String(v);
+        },
+        set: function (v) {
+          try {
+            if (v == null) this.removeAttribute('sanitize');
+            else this.setAttribute('sanitize', String(v));
+          } catch (_e590sa) {}
+        },
+      });
     }
   } catch (_e5432t) {}
   // R290（js-dom M4）：接口原型的 **constructor 自反属性**（spec WebIDL「interface
