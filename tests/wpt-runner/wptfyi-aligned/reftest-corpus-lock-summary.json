@@ -1,0 +1,13 @@
+{
+ "schema": "zeroweb-wpt-corpus-lock-summary/v1",
+ "source": "tests/wpt-runner/wpt-data-reftest-pinned",
+ "revision": "378208ebc46feee452369329e2c06599f1d27ac8",
+ "manifest_sha256": "aeeba7dfb601ea4dce0b60616ec2e18a9edbe14d88ec2d16890df58ffb16ff71",
+ "manifest_cases": 28648,
+ "corpus_digest": "2171139e92b179743ff0bdced86089363de88d07f152a74852902390a7b02980",
+ "files": 75792,
+ "required_dependencies": 43464,
+ "import_rules": ["sparse pinned reftest corpus"],
+ "verified_at": "2026-12-29",
+ "note": "Full 25MB lock generated locally by wptfyi_aligned.py corpus-lock and verified with corpus-verify; gitignored corpus is not committed. Regenerate with the command documented in docs/compat/wptfyi-aligned-reconciliation.md."
+}

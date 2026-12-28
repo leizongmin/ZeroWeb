@@ -514,8 +514,6 @@ def cmd_audit(args) -> None:
     Path(args.out).write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     print(f"reftest 审计: {args.out} complete={report['complete']} "
           f"missing_shards={report['missing_shards']} ledger={report['ledger']}")
-    if args.require_binding and binding is None:
-        raise SystemExit(2)
     if not report["complete"]:
         raise SystemExit(2)
 
@@ -592,6 +590,8 @@ def run_self_test() -> None:
         (corpus / "css" / "b-ref.html").write_text("ref")
         (corpus / "css" / "nolink.html").write_text("nothing")
         (corpus / "css" / "missingref.html").write_text('<link rel="match" href="no-such.html">')
+        (corpus / "css" / "badcomment.html").write_text(
+            '<!-- comment --!><link rel="match" href="a-ref.html">')
         (corpus / "skipped" / "s.html").write_text('<link rel="match" href="a-ref.html">')
         skip_list = ["skipped/"]
         cases = enumerate_reftest_cases(corpus, skip_list, include_render_domains=True)

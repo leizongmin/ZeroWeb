@@ -1,6 +1,6 @@
 # WPT reftest 同版本完整性与可信渲染专项
 
-2026-12-28 · 执行中（R0 计划枚举/每片绑定/六片审计与 CI 接线已落地，离线门禁 PASS；真实 pinned 新 SHA 六片产物待 CI，不补填历史）。归属既有 [rendering-compat](rendering-compat.md)，共享 CI 与语料由 [WPT 同版本对账专项](../compat/wptfyi-aligned-reconciliation.md) 负责，不另起渲染引擎改造流。
+2026-12-29 · 执行中（R0 真实六片已完成：pinned 378208、28,648 case、六片与 runner 一致、绑定审计 complete/publishable=true；R1 Chrome 像素 oracle、R2 误绿/误红正反例、M3 旧 pin 双基线差额待环境/旧语料）。归属既有 [rendering-compat](rendering-compat.md)，共享 CI 与语料由 [WPT 同版本对账专项](../compat/wptfyi-aligned-reconciliation.md) 负责，不另起渲染引擎改造流。
 
 ## 现状
 
@@ -21,3 +21,4 @@
 - 新增 `tests/wpt-runner/scripts/wptfyi_reftest.py`：独立枚举 pinned 语料 reftest case（skip list、render 面解锁、参考页排除、match/mismatch/about:blank/fuzzy/print）、FNV-1a 原始 case id 六片计划、每片 meta 绑定（源码/runner/语料/计划/CI run-job-attempt）及六片审计账本（普通/严格可信/近纯色/非严格/失败/缺失/计划外/重复）。`self-test` 通过；本地 `wpt-data` 六片计划计数与 runner `--case-shard N/6` 加载数逐一相同。
 - `weekly.yml` reftest 作业生成同一计划并产出 meta；aggregate 在回写前审计六片，缺片/截断/空 JSON/绑定缺失或失配时产出诊断快照但不提交 main。完整 pinned 新 SHA 六片成绩以 CI 实际产物为准，不补填历史数字。
 - 真实 pinned 六片历史产物审计：CI run 52319979916（head `ea6b4648`、语料 378208）六片并集 28,648，无重复/错片；普通通过 22,986、严格可信 14,101、近纯色 1,329、非严格 8,020、失败 5,662。该 run 无独立计划/meta，审计标记 `publishable=false`，不替代当前带计划的新基线；已触发 run 52340847483 产出计划/meta/审计。
+- 2026-12-29 真实 R0：pinned 378208 语料 341 MB/75,792 文件；独立计划 28,648，六片 `[4810,4706,4728,4883,4749,4772]` 与 runner 完全一致；`audit --require-binding` complete/publishable=true、diagnostics=0；账本普通 23,089/严格 14,086/近纯色 1,284/非严格 8,178/失败 5,559。历史 run 52319979916 同语料账本 22,986/14,101/1,329/8,020/5,662 作为引擎差异对照，历史 run 无计划/meta 仍不可发布。
