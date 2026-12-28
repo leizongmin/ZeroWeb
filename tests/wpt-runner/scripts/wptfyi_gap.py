@@ -41,12 +41,16 @@ from collections import defaultdict
 try:
     from wptfyi_aligned import build_lock as _build_aligned_lock, resolve_full_revision
     from wptfyi_integrity import merge_slice_groups
-    from wptfyi_strict import load_browser_raw, load_zw_subtests, strict_subtest_metrics
+    from wptfyi_strict import (
+        load_browser_raw, load_wptfyi_report, load_zw_subtests, strict_subtest_metrics,
+    )
 except ImportError:  # 从其他 cwd 以模块方式加载时的兜底
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from wptfyi_aligned import build_lock as _build_aligned_lock, resolve_full_revision
     from wptfyi_integrity import merge_slice_groups
-    from wptfyi_strict import load_browser_raw, load_zw_subtests, strict_subtest_metrics
+    from wptfyi_strict import (
+        load_browser_raw, load_wptfyi_report, load_zw_subtests, strict_subtest_metrics,
+    )
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -1300,10 +1304,16 @@ def cmd_coverage(args: argparse.Namespace) -> None:
             raise ToolError(f"读取 reftest 审计失败 {audit_path}: {error}") from error
     strict_subtests = None
     raw_path = getattr(args, "browser_raw", "")
-    if raw_path:
+    wptfyi_raw = list(getattr(args, "wptfyi_raw", []) or [])
+    if raw_path or wptfyi_raw:
+        raw = load_browser_raw(Path(raw_path)) if raw_path else {}
+        for spec in wptfyi_raw:
+            product, sep, report = spec.partition("=")
+            if not sep or not product.strip() or not report.strip():
+                raise ToolError("--wptfyi-raw 需为 product=report.json")
+            raw.update(load_wptfyi_report(Path(report), product.strip()))
         zw_subs, _conflicts = load_zw_subtests(Path(args.results))
-        strict_subtests = strict_subtest_metrics(
-            zw_subs, load_browser_raw(Path(raw_path)), args.env_marker)
+        strict_subtests = strict_subtest_metrics(zw_subs, raw, args.env_marker)
         metrics_v2["strict_subtest_comparison"] = {
             "available": True, "source": strict_subtests["source"],
             "counts": strict_subtests["counts"],
@@ -2245,6 +2255,8 @@ def main() -> None:
     )
     p_cov.add_argument("--reftest-audit", default="", help="reftest 六片审计 JSON 路径")
     p_cov.add_argument("--browser-raw", default="", help="同 SHA 逐子测名浏览器原始结果 JSON")
+    p_cov.add_argument("--wptfyi-raw", action="append", default=[],
+                       help="product=report.json，可重复；wpt.fyi 原始逐子测报告")
     p_cov.add_argument(
         "--no-guard",
         action="store_true",

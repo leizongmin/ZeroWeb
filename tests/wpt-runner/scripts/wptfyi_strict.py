@@ -76,6 +76,59 @@ def load_browser_raw(path: Path) -> dict[str, dict[str, dict[str, str]]]:
     return result
 
 
+def _normalize_raw_status(status) -> str:
+    value = str(status or "").strip().upper()
+    return "Pass" if value in {"PASS", "OK", "P", "O"} else "Fail"
+
+
+def load_wptfyi_report(path: Path, product: str) -> dict[str, dict[str, dict[str, str]]]:
+    """读取 wpt.fyi 原始 report.json，转换为 {product: {url: {subtest: Pass/Fail}}}。"""
+    raw = Path(path).read_bytes()
+    if raw[:2] == b"\x1f\x8b":
+        import gzip
+        raw = gzip.decompress(raw)
+    try:
+        data = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ToolError(f"读取 wpt.fyi 原始报告失败 {path}: {error}") from error
+    entries = []
+    if isinstance(data, dict) and isinstance(data.get("results"), list):
+        entries = data["results"]
+    elif isinstance(data, dict) and isinstance(data.get("results"), dict):
+        entries = [dict(value, test=key) for key, value in data["results"].items()
+                   if isinstance(value, dict)]
+    elif isinstance(data, dict) and isinstance(data.get("tests"), dict):
+        entries = [dict(value, test=key) for key, value in data["tests"].items()]
+    elif isinstance(data, list):
+        entries = data
+    elif isinstance(data, dict):
+        entries = [dict(value, test=key) for key, value in data.items() if isinstance(value, dict)]
+    else:
+        raise ToolError(f"wpt.fyi 原始报告形状非法: {path}")
+    result: dict[str, dict[str, str]] = {}
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        url = entry.get("test") or entry.get("path") or entry.get("url")
+        if not isinstance(url, str):
+            continue
+        url = _normalize_url(url)
+        bucket = result.setdefault(url, {})
+        subtests = entry.get("subtests")
+        if isinstance(subtests, dict):
+            items = subtests.items()
+        elif isinstance(subtests, list):
+            items = [(sub.get("name"), sub.get("status")) for sub in subtests if isinstance(sub, dict)]
+        else:
+            items = []
+        for name, status in items:
+            if isinstance(name, str):
+                bucket[name] = _normalize_raw_status(status)
+    if not result:
+        raise ToolError(f"wpt.fyi 原始报告无逐子测结果: {path}")
+    return {product: result}
+
+
 def strict_subtest_metrics(zw_results: dict[str, dict[str, dict]],
                            browser_raw: dict[str, dict[str, dict[str, str]]],
                            env_markers: list[str] | None = None) -> dict:
@@ -152,7 +205,14 @@ def strict_subtest_metrics(zw_results: dict[str, dict[str, dict]],
 
 def cmd_strict(args) -> None:
     zw, conflicts = load_zw_subtests(Path(args.zw_results))
-    raw = load_browser_raw(Path(args.browser_raw))
+    raw = load_browser_raw(Path(args.browser_raw)) if args.browser_raw else {}
+    for spec in args.wptfyi_raw:
+        product, sep, report = spec.partition("=")
+        if not sep or not product.strip() or not report.strip():
+            raise ToolError("--wptfyi-raw 需为 product=report.json")
+        raw.update(load_wptfyi_report(Path(report), product.strip()))
+    if not raw:
+        raise ToolError("缺少 --browser-raw 或 --wptfyi-raw")
     report = strict_subtest_metrics(zw, raw, args.env_marker or DEFAULT_ENV_MARKERS)
     report["zw_conflicts"] = conflicts
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
@@ -202,6 +262,20 @@ def run_self_test() -> None:
         assert c["zw_not_run"] == 1
         assert c["enumeration_zw_extra"] == 1  # zw-extra
         assert c["enumeration_zw_missing"] == 1  # b2 chrome pass missing in ZW
+        # wpt.fyi 原始 report.json 形状适配
+        raw_path = root / "chrome-report.json"
+        raw_path.write_text(json.dumps({"results": [
+            {"test": "/x/a.html", "subtests": [
+                {"name": "s1", "status": "PASS"}, {"name": "s2", "status": "FAIL"},
+                {"name": "s3", "status": "PASS"}, {"name": "s4", "status": "TIMEOUT"},
+            ]},
+            {"test": "/x/b.html", "subtests": [
+                {"name": "b1", "status": "PASS"}, {"name": "b2", "status": "PASS"},
+            ]},
+        ]}))
+        raw_from_report = load_wptfyi_report(raw_path, "chrome")
+        assert raw_from_report["chrome"]["/x/a.html"]["s1"] == "Pass"
+        assert raw_from_report["chrome"]["/x/a.html"]["s2"] == "Fail"
         # summary-only 缺原始结果时不得伪造严格交集
         try:
             strict_subtest_metrics(zw, {})
@@ -216,7 +290,9 @@ def main() -> None:
     sub = parser.add_subparsers(dest="command", required=True)
     p = sub.add_parser("strict")
     p.add_argument("--zw-results", required=True)
-    p.add_argument("--browser-raw", required=True)
+    p.add_argument("--browser-raw")
+    p.add_argument("--wptfyi-raw", action="append", default=[],
+                   help="product=report.json，可重复；与 --browser-raw 二选一或合并")
     p.add_argument("--env-marker", action="append")
     p.add_argument("--out", required=True)
     p.set_defaults(func=cmd_strict)
