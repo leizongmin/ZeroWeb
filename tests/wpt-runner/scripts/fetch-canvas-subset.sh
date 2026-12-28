@@ -116,9 +116,12 @@ fetch_raw() {
 fetch_dir_html() {
   local dir="$1"
   local names
-  names=$(curl --fail --location --silent --show-error --retry 3 --connect-timeout 8 --max-time 30 \
+  if ! names=$(curl --fail --location --silent --show-error --retry 3 --connect-timeout 8 --max-time 30 \
     "${GH_API_AUTH[@]}" \
-    "${API_ROOT}/${dir}?ref=${WPT_REV}" | grep -o '"name": "[^"]*"')
+    "${API_ROOT}/${dir}?ref=${WPT_REV}" | grep -o '"name": "[^"]*"'); then
+    echo "  ${dir}: API 列目录失败（404/限流）——跳过该目录" >&2
+    return 0
+  fi
   while IFS= read -r line; do
     local name="${line#\"name\": \"}"
     name="${name%\"}"

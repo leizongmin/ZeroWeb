@@ -1,0 +1,7 @@
+path	manifest_type	roles	referenced_by	bytes	templated	git_blob_sha	source_revision
+resources/testharness.js	support	harness	1	198420	no	dd841a084662637b32b7f064b1816ab0b35f89d1
+resources/testharnessreport.js	support	harness-report	1	1231	no	405a2d8b06f00fe8292e0e9d5b917e193cfd416c
+service-workers/service-worker/resources/test-helpers.sub.js	support	page-script	1	10485	yes	74301523e7355ad8d62bcb568280edbc23fdaacf
+service-workers/service-worker/resources/worker-testharness.js	support	worker-script-harness	1	1768	no	73e97be1eaa44bbe96f8801e0c76c37772ac7d1f
+service-workers/service-worker/ServiceWorkerGlobalScope/close.https.html	testharness	case	1	355	no	3e3cc8b2b08973baf3293c0a533c85489f352b68
+service-workers/service-worker/ServiceWorkerGlobalScope/resources/close-worker.js	support	worker-script	1	156	no	41a8bc069af895cfd1560177e558fcca7dbfa334

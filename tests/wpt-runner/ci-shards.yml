@@ -126,7 +126,8 @@ shards:
       fetch-wpt-uievents fetch-wpt-touch-events
       fetch-wpt-keyboard fetch-wpt-pointerlock fetch-wpt-dnd
     fetch_scripts: ""
-    time_limit: 3600
+    # 2026-12-29 pin 378208 后实测 3600s 截断（run 52352395904）；提额 7200。
+    time_limit: 7200
   - name: forms-clip
     suites: "constraints clipboard-apis fullscreen html"
     fetch: "fetch-wpt-clipboard-apis fetch-wpt-fullscreen"
@@ -351,6 +352,8 @@ shards:
     result_tag: language-d
     time_limit: 14400
     job_timeout: 260
+    script_timeout: 600000
+    case_timeout: 60
   - name: test262-language-e
     suites: "test262"
     fetch: "fetch-wpt-test262"

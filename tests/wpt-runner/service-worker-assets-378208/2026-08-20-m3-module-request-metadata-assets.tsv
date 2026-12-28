@@ -1,0 +1,7 @@
+path	manifest_type	roles	referenced_by	bytes	templated	git_blob_sha
+service-workers/service-worker/update-module-request-mode.https.html	testharness	case	1	1832	no	680b6a08cac5056195d0be371524aa2b3cb33e5b
+service-workers/service-worker/update-no-cache-request-headers.https.html	testharness	case	1	2068	no	0c1a1332ab7ddaddc029b1767173f29109f7f618
+service-workers/service-worker/resources/test-request-mode-worker.py	support	dynamic-handler	1	666	no	8449841a9930796fdcff0307c1e2b043b2a6b7f1
+service-workers/service-worker/resources/test-request-mode-worker.js	support	worker-script	1	325	no	566e2e9984b5d6b5d3a79738542f1b2b24d1f6b2
+service-workers/service-worker/resources/test-request-headers-worker.py	support	dynamic-handler	1	668	no	78a93356b75f56e43818abafa344f21ec4201aa5
+service-workers/service-worker/resources/test-request-headers-worker.js	support	worker-script	1	325	no	566e2e9984b5d6b5d3a79738542f1b2b24d1f6b2

@@ -1,0 +1,4 @@
+path	manifest_type	roles	referenced_by	bytes	templated	git_blob_sha	source_revision
+resources/testharness.js	support	page-script	1	198420	no	dd841a084662637b32b7f064b1816ab0b35f89d1
+resources/testharnessreport.js	support	page-script	1	1231	no	405a2d8b06f00fe8292e0e9d5b917e193cfd416c
+service-workers/service-worker/global-serviceworker.https.any.js	testharness	case	1	2545	no	19d77847c426180e04ac51e507c1714c1309a193

@@ -7,6 +7,15 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 WPT_REV="378208ebc46feee452369329e2c06599f1d27ac8"
 ASSET_MANIFEST="${WPT_ASSET_MANIFEST:-${REPO_ROOT}/docs/goal/archive/service-workers/evidence/2026-08-19-m1-tier-a-assets.tsv}"
+# 历史 archive 证据清单保持不可变；默认 pin 378208 使用独立的新清单副本（259 项新 pin + 22 项上游已删/改路径保留显式源 revision）。
+LEGACY_MANIFEST_DIR="${REPO_ROOT}/docs/goal/archive/service-workers/evidence"
+CURRENT_MANIFEST_DIR="${REPO_ROOT}/tests/wpt-runner/service-worker-assets-378208"
+if [[ "${ASSET_MANIFEST}" == "${LEGACY_MANIFEST_DIR}/"* ]]; then
+  _manifest_rel="${ASSET_MANIFEST#"${LEGACY_MANIFEST_DIR}/"}"
+  if [[ -f "${CURRENT_MANIFEST_DIR}/${_manifest_rel}" ]]; then
+    ASSET_MANIFEST="${CURRENT_MANIFEST_DIR}/${_manifest_rel}"
+  fi
+fi
 DATA_ROOT="${WPT_SERVICE_WORKER_DATA:-${REPO_ROOT}/tests/wpt-runner/wpt-data/.service-workers-tier-a-root}"
 if [[ -n "${WPT_REMOTE_BASE:-}" ]]; then
   REMOTE_BASE="${WPT_REMOTE_BASE}"
