@@ -10293,6 +10293,48 @@
           _r115Url = 'https://' + String(_r115Url).slice('http://'.length);
         }
       }
+      // 刀k135：子发起导航（location.href/assign/replace 写侧——part05
+      // iframeReload 经 {viaNavigation,__zwChildNav} 进本装载；headersWire 空
+      // ＝此前子发起导航恒零 Referer，tuple 臂真失败、opaque 臂碰对空值）。
+      // spec determine request's referrer：referrer source＝发起 document
+      //（about:srcdoc/about: 回落容器文档 URL——__zwContainerDocUrl part03 上
+      // 溯链）；source opaque origin（k134 印章 __zwOpaqueOrigin 或初载 about:
+      // blank 无发起文档）→ 不外发；政策链＝帧政策册＞发起文档 meta 扫描
+      //（k135 helper，always→unsafe-url 帧语境表）＞宿主政策＞缺省 SWCO。仅
+      // 位置写侧车道（history back {history:true} 无旗零触碰）；flags.referrer
+      // 不写（document.referrer 走 finish 父 href 缺省既有面零漂移）。判据
+      // sandboxed-iframe-with-opaque-origin tuple 导航臂期望全 URL、opaque 导
+      // 航臂印章门保空。
+      //   https://w3c.github.io/webappsec-referrer-policy/#determine-requests-referrer
+      if (flags && (flags.viaNavigation || flags.__zwChildNav) && !flags.headersWire
+          && /^https?:\/\//i.test(String(_r115Url || ''))) {
+        var _k135NavDoc = (_fsPrev && _fsPrev.doc) || null;
+        var _k135Opaque = false;
+        try { _k135Opaque = !!(_k135NavDoc && _k135NavDoc.__zwOpaqueOrigin); } catch (_eK135no) {}
+        if (!_k135NavDoc) _k135Opaque = true; // 初载 about:blank 无发起文档＝local scheme 源不外发（spec 步序，旧形同空值）
+        if (!_k135Opaque && typeof _zwReferrerPolicyOut === 'function') {
+          var _k135Pol = '';
+          try { _k135Pol = (_k135NavDoc && _k135NavDoc._zwFrameRefPol) ? String(_k135NavDoc._zwFrameRefPol) : ''; } catch (_eK135fp) {}
+          if (!_k135Pol) _k135Pol = _zwFrameDocRefPolK135(_k135NavDoc);
+          if (!_k135Pol && typeof _zwDocReferrerPolicy === 'function') _k135Pol = _zwDocReferrerPolicy();
+          if (!_k135Pol) _k135Pol = 'strict-origin-when-cross-origin';
+          var _k135SrcUrl = '';
+          try {
+            _k135SrcUrl = (typeof globalThis.__zwContainerDocUrl === 'function' && _k135NavDoc)
+              ? String(globalThis.__zwContainerDocUrl(_k135NavDoc) || '') : '';
+          } catch (_eK135cd) {}
+          if (!_k135SrcUrl || _k135SrcUrl.indexOf('about:') === 0) {
+            try { _k135SrcUrl = String(_zwCurrentHref() || ''); } catch (_eK135ch) { _k135SrcUrl = ''; }
+          }
+          if (_k135SrcUrl.indexOf('http://') === 0 || _k135SrcUrl.indexOf('https://') === 0) {
+            var _k135Down = _k135SrcUrl.indexOf('https:') === 0 && String(_r115Url).indexOf('https:') !== 0;
+            var _k135Out = _zwReferrerPolicyOut(_k135Pol, _k135SrcUrl,
+              _zwUrlOrigin(String(_r115Url)) !== _zwUrlOrigin(_k135SrcUrl),
+              _zwUrlOrigin(_k135SrcUrl) + '/', _k135Down, false);
+            if (_k135Out) flags.headersWire = _zwAddHeader(flags.headersWire || '', 'referer', _k135Out);
+          }
+        }
+      }
       try {
         var _r115PendingId = 'r115iframe:' + frameKey + ':' + (++_zwIframeFetchSeq);
         _zwObserveIframeWindowClient(_r115Entry, frameKey, _r115Url);
@@ -12269,6 +12311,42 @@
       _zwMetaReferrerPolicyApply(nm, ct);
     } catch (_eRpmAc) {}
   }
+  // 刀k135：帧文档自有 meta 政策扫描（fetch referer 车道帧语境臂＋子发起导航
+  // Referer 合成臂共享）。_zwDocReferrerPolicy 是 realm 全局单槽（probe13 实证：
+  // 仅宿主主文档 meta 落槽，帧文档 meta 不入读），gen 帧走 __zwFetchRefPolicy
+  // 槽道（gen 门落册，槽非空即政策链短路）——本臂只服务槽空的非 gen 帧语境。
+  // 别名表含 spec deprecated traditional keyword 'always'→unsafe-url（帧语境
+  // 专用，不触宿主主文档单槽与 runner normalize 的不映射契约——gen meta always
+  // 交付面由 gen 门落册 SGO 槽道消费，两车道互不干涉）。token 序 last-valid-wins
+  // 同 spec parse a referrer policy。判据 sandboxed-iframe-with-opaque-origin
+  // tuple 臂：srcdoc 帧 meta always 期望全 URL。
+  //   https://w3c.github.io/webappsec-referrer-policy/#referrer-policy-delivery
+  //   https://w3c.github.io/webappsec-referrer-policy/#deprecated-traditional-keywords
+  function _zwFrameDocRefPolK135(doc) {
+    try {
+      if (!doc || typeof doc.getElementsByTagName !== 'function') return '';
+      var metas = doc.getElementsByTagName('meta');
+      var pol = '';
+      for (var i = 0; i < metas.length; i++) {
+        var m = metas[i];
+        var nmK135 = '';
+        try { nmK135 = String(m.getAttribute('name') || '').replace(/^\s+|\s+$/g, '').toLowerCase(); } catch (_eK135nm) {}
+        if (nmK135 !== 'referrer') continue;
+        var rawK135 = '';
+        try { rawK135 = String(m.getAttribute('content') == null ? '' : m.getAttribute('content')); } catch (_eK135ct) {}
+        var toksK135 = rawK135.split(',');
+        for (var tiK135 = 0; tiK135 < toksK135.length; tiK135++) {
+          var tK135 = toksK135[tiK135].replace(/^\s+|\s+$/g, '').toLowerCase();
+          if (!tK135) continue;
+          if (tK135 === 'always') { pol = 'unsafe-url'; continue; }
+          var pK135 = null;
+          try { pK135 = _zwParseReferrerPolicyList(tK135); } catch (_eK135pp) {}
+          if (pK135) pol = pK135;
+        }
+      }
+      return pol;
+    } catch (_eK135fd) { return ''; }
+  }
   // 刀⑤：策略 → Referer 外发值（M4-S25 初始请求与 M3 重定向环逐跳重算共用
   // 形；part03 同步 XHR 臂同源消费）。定义挂 IIFE 顶层——原位在 fetch Promise
   // executor 内为闭包局部，part03 字节切分段虽同 IIFE 但定义点在其后，同步臂
@@ -13969,6 +14047,11 @@
             : String(init.referrerPolicy != null ? init.referrerPolicy
             : (isRequestLike && input.referrerPolicy != null ? input.referrerPolicy : '')
               || _zwFramePol36
+              // 刀k135：非 gen 帧语境（槽空）读帧文档自有 meta 政策（always→
+              // unsafe-url 帧语境表）——srcdoc 帧 meta always 判据面，gen 槽道
+              // 面槽非空短路零触碰。
+              //   https://w3c.github.io/webappsec-referrer-policy/#referrer-policy-delivery
+              || _zwFrameDocRefPolK135(globalThis.__zwActiveIframeDoc)
               || _zwDocReferrerPolicy());
           // 刀⑤：init.referrerPolicy/Request 显式值缺席 → 文档 meta referrer 政策
           // （policy container 解析；无 meta 落默认 SGO——referrer-policy spec
