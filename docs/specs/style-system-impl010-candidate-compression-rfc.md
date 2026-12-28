@@ -1127,3 +1127,33 @@ inline-block 兄弟 + style 变更几何在 fresh 全量下即错（l1=8≠408�
 _r5277 + ilb 双例）±fetch ±2 波动——全部协作域，本会话零回归；
 probe 资产（h_map/h_mut/h_snap 分段 + win-agg 多窗中位协议脚本）
 在档。
+
+## 刀 9z-G A/B 判决：parity 缺口在 bilibili 真页大规模显现——增量切换 NO-GO 定谳（2026-12-29 终 XIII）
+
+**实验**：重施 9z-F（兄弟传播 + 双 site 切增量）+ A/B 等价探针
+（ZW_RECT_AB_DIFF 门控：同一视图 doc/styles 上增量布局 vs fresh 全量
+布局的全 rect 表分歧审计，<0.5px 容差）。两完整窗（loadMs 6523/6550，
+elements 1539/1422）。
+
+**判决数据（W2，15 次 view_rect_miss）**：
+- 首查（bootstrap full）：fresh_n=470 = inc_n=470，**divergent=0**——
+  全量计算逐位一致 ✓；
+- 后续增量更新查询：fresh_n=481-514 vs **inc_n=1541-1840**（增量 taffy
+  树累积陈旧节点盒，含已删/重建元素），**divergent=1357-1656、
+  max_delta=800px**——样本 x 偏移恰为 260px 栅格列宽倍数（520/780/260
+  系统性错列）= **R695/R2091 族 grid track 重算缺口在本页实 manifestation**；
+- 两窗一致（W1 同形态 6 miss）。
+
+**定谳**：增量切换对 bilibili **NO-GO**——parity 缺口不是边缘场景，
+在目标页装载窗即大规模显现（~90% 表项错位，含 800px 级错列与陈旧
+节点）。fresh 臂回退零残留（engine 130 = 协作域基线 identical）。
+
+**交接图再更新（取代终 XII）**：1.0-2.1s 池实施门 = 增量臂两类缺口
+收口：**(i) taffy 树生命周期**（陈旧节点盒累积——树 GC/差分同步缺口，
+inc_n 481→1840 实证）；**(ii) grid track 增量重算**（260px 列错位——
+R695/R2091 族）。**A/B 探针（abprobe.cjs + absink2.cjs 在档可重放）
+即该项目的验收工具**：缺口修复每步以 [rect-ab] divergent=0 为准，
+清零后切 pending_view_selector_rect/scroll_overflow 两 site 即兑池。
+
+**归账**：engine 130 = 协作域基线 identical（svg_img + ilb×2 预存）；
+本轮零代码残留（A/B 探针随 flips 一并回退，脚本在档）。
