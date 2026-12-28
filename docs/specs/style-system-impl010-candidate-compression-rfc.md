@@ -1298,3 +1298,30 @@ XVI）+ 引擎侧 = 全账。
 **验收工具面完备**：census nav-phase sink（phase frame 行）+
 FRAME_PUBLISH_SINK（帧时间线）+ [rect-ab]（增量等价）+ RT/HOST/
 MODULE 文件面——全账本可单窗复测。
+
+## 增量臂 Gap A 修复尝试归档：变换面枚举定谳——补丁式修复不可行（2026-12-29 终 XIX）
+
+**实验**：ensure 镜像 fresh 包含谓词两轮——①元素子过滤（文本叶剔除）；
+②谓词精化（+synthetic 保留，k178 伪元素盒面）。①破坏 flex 文本项
+（sync_uptodate_new_html_anchor 红）后叫停——**fresh 构建对 flex 容器
+非空白 TEXT 子建匿名叶**（tree.rs 5502-5517 new_leaf_with_context +
+taffy_to_dom 映射实证），元素过滤弃之即红。
+
+**变换面枚举（build_subtree 实证，ensure 缺失清单）**：
+- flex/grid 容器：非空白 TEXT 匿名叶 + order 排序 + contents 透明
+  提升（5442-5496）；
+- display:none → Display::None 隐藏叶（4018-4028，非跳过）；
+- closed select option/optgroup 抑制（4040）；
+- R109 inline 分段/匿名块（5546+）、hoisted atomics（5675）、
+  run-in、表匿名 cell/row（R5243）、shadow slot 重分配；
+- 替换元素 sizing 臂族（R1363/R3800/R3801/刀k531/R4216 等）。
+
+**定谳**：ensure 与 build 的差异面 = 上述变换的**并集**——逐规则
+镜像即重实现 build_subtree。Gap A/B/C（树累积/陈旧复用/栅格错列）
+均为该架构差的表象。**补丁式修复不可行，定谳为周级重架构项目**
+（变换后树持久化：持久化 build 产物拓扑 + 变换级 dirty 差分，或
+worker 视图布局退役）。验收工具（A/B 探针 divergent=0）与缺口
+解剖（终 VIII-XIX）已完备在档，项目立项可直接引用。
+
+**本轮零代码残留**（实验两轮回退净，脚本 gapA/gapA2/flipincr2/
+sibprop/abprobe/absink2 在档）；engine 130 = 协作域基线 identical。
