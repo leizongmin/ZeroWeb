@@ -26,14 +26,14 @@ def _normalize_url(url: str) -> str:
 
 def load_zw_subtests(directory: Path) -> tuple[dict[str, dict[str, dict]], list[str]]:
     try:
-        from wptfyi_integrity import load_raw_results, normalize_url
+        from wptfyi_integrity import load_raw_results, normalize_url, runner_result_files
     except ImportError:
         sys.path.insert(0, str(Path(__file__).resolve().parent))
-        from wptfyi_integrity import load_raw_results, normalize_url
+        from wptfyi_integrity import load_raw_results, normalize_url, runner_result_files
     directory = Path(directory)
     if not directory.is_dir():
         raise ToolError(f"ZW 结果目录不存在: {directory}")
-    files = sorted(directory.glob("*.json"))
+    files = runner_result_files(directory)
     if not files:
         raise ToolError(f"ZW 结果目录无 JSON: {directory}")
     merged: dict[str, dict[str, dict]] = {}

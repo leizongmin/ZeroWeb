@@ -40,14 +40,14 @@ from collections import defaultdict
 
 try:
     from wptfyi_aligned import build_lock as _build_aligned_lock, resolve_full_revision
-    from wptfyi_integrity import merge_slice_groups
+    from wptfyi_integrity import merge_slice_groups, runner_result_files
     from wptfyi_strict import (
         load_browser_raw, load_wptfyi_report, load_zw_subtests, strict_subtest_metrics,
     )
 except ImportError:  # 从其他 cwd 以模块方式加载时的兜底
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from wptfyi_aligned import build_lock as _build_aligned_lock, resolve_full_revision
-    from wptfyi_integrity import merge_slice_groups
+    from wptfyi_integrity import merge_slice_groups, runner_result_files
     from wptfyi_strict import (
         load_browser_raw, load_wptfyi_report, load_zw_subtests, strict_subtest_metrics,
     )
@@ -700,7 +700,7 @@ def cmd_gap(args: argparse.Namespace) -> None:
     }
 
     results_dir = Path(args.results)
-    result_files = sorted(results_dir.glob("*.json"))
+    result_files = runner_result_files(results_dir)
     if not result_files:
         raise ToolError(f"{results_dir} 下没有 *.json 结果文件")
 
@@ -1189,7 +1189,7 @@ def cmd_coverage(args: argparse.Namespace) -> None:
     )
 
     results_dir = Path(args.results)
-    result_files = sorted(results_dir.glob("*.json"))
+    result_files = runner_result_files(results_dir)
     if not result_files:
         raise ToolError(f"{results_dir} 下没有 *.json 结果文件")
     out_md = Path(args.out)
@@ -1908,6 +1908,10 @@ def run_self_test() -> None:
         )
         results = root / "results"
         results.mkdir()
+        # 基础设施 JSON（reftest 计划/审计/meta/lock）不得被当作 runner 结果
+        (results / "reftest-plan.json").write_text(json.dumps({"cases": []}))
+        (results / "reftest-audit.json").write_text(json.dumps({"complete": True}))
+        (results / "reftest-upstream-shard-1.meta.json").write_text(json.dumps({"shard": 1}))
         # suite-a：a/one 全过、b/two 补全 skip 分母、d/four 部分过（带 env 失败）
         (results / "suite-a.json").write_text(
             json.dumps(

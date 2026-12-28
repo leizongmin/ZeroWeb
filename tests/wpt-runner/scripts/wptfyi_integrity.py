@@ -277,6 +277,25 @@ def validate_binding(binding: dict) -> None:
         raise ToolError(f"aggregator_version 不符: {binding['aggregator_version']}")
 
 
+_AUX_JSON_NAMES = frozenset({
+    "reftest-plan.json", "reftest-audit.json", "aligned-lock.json",
+    "aligned-lock-current.json", "aligned-lock-drift.json",
+})
+
+
+def runner_result_files(directory: Path) -> list[Path]:
+    """只列 runner --json 结果文件，跳过计划/审计/meta 等基础设施 JSON。"""
+    files = []
+    for path in sorted(Path(directory).glob("*.json")):
+        name = path.name
+        if name in _AUX_JSON_NAMES or name.endswith(".meta.json"):
+            continue
+        if name.startswith("aligned-lock"):
+            continue
+        files.append(path)
+    return files
+
+
 def load_raw_results(path: Path, test_type: str = "testharness") -> list[dict]:
     raw = Path(path).read_bytes()
     if not raw.strip():
