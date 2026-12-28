@@ -89,6 +89,7 @@ Spec Lint：设计范围、共同职责、阶段先后、计分身份与故障�
 - **历史 CI 对照**：run 52319979916（head `ea6b4648`、同语料 378208）六片并集 28,648，无重复；账本 22,986/14,101/1,329/8,020/5,662。与当前本地运行差异来自 `ea6b4648 → b92904d14` 的引擎变更，不是语料漂移；历史 run 无独立计划/meta，仍标记不可发布。
 - **同语料跨环境差异初算（FR-7/FR-8）**：CI run 52319979916（head `ea6b4648`）与本地 run（head `b92904d14`）使用同一 pinned 378208 语料，且 `ea6b4648..b92904d14` 无 `tests/wpt-runner/src`/Cargo 变更；`wptfyi_bridge.py` 初算 243 项状态变化（`fail_to_pass` 173、`pass_regression` 70）应归为 **CI 与本地环境/渲染波动**，不是引擎源码改进。该结果仅单轮、未做 FR-8 至少三轮配对波动核验，也不改验收线。
 - **M3 真实旧/新 pin 桥接**：旧 pin 315976（六片 `[4444,4327,4330,4489,4333,4401]`，绑定审计 complete/publishable=true，账本 21,540/13,392/1,221/7,355/4,784）与新 pin 378208（六片 `[4810,4706,4728,4883,4749,4772]`，账本 23,089/14,086/1,284/8,178/5,559）用同一当前 runner 二进制（`ea6b..HEAD` 无 Rust/Cargo 变更）完成 `wptfyi_bridge.py` 真实桥接：`pin_delta` 3,194 项 = 新增 manifest 2,544、删除 manifest 220、未证明改名 224（仅列候选不迁移）、资源变化 63、fail→pass 71、pass→regression 72；`engine_delta` 0；旧验收记录保留，默认 pin 按 `switch-decision.json` 为 new。单轮结果，未做 FR-8 三轮配对波动。
+- **R2 既有 oracle 诊断（旧冻结语料，不改验收线）**：`zero-wpt-runner reftest-oracle css-grid` 在既有 `wpt-data` v1.10 + oracle-shots 上跑 49 案：真通过 12（24.5%）、近似通过 21（42.9%）、不一致 16；检出 3 个近纯色退化可疑 pass。该结果验证近纯色/严格三态/误绿可疑旗标仍生效，但属于旧冻结渲染基线，不是 pinned 378208 或 Chrome 159 对照。
 - **R1/R2 边界**：同 SHA Chrome 159.0.8154.112 summary 已锁，但真实 Chrome 159 同 revision 截图 oracle 与误绿/误红正反例尚未运行（本机 Chromium 156 版本不同，不能冒充 Chrome 159 对照）；不把 wpt.fyi Chrome summary 当作像素 oracle。
 
 ### M4 持续对账（进行中，test262 分片去重已修）
