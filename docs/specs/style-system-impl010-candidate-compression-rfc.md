@@ -1268,3 +1268,33 @@ fresh 布局 ×14（1.0-2.1s 池）+ renderer 自身 layout/paint——主引擎
 
 **探针资产**：FRAME_PUBLISH_SINK 入库（ZW_FRAME_PUBLISH_TRACE=路径
 即得帧时间线；=1 落 tracing INFO 旧行为）。
+
+## 全账本闭合：renderer 每帧全页重算 = 首项 2113ms（2026-12-29 终 XVIII）
+
+**方法**：ZW_JS_WORKER_CENSUS（nav-phase sink，统一钟域）单窗五仪表并跑
+（+RECT_TIMING/HOST_CALL_TRACE_MS=1/MODULE_TIMING/FRAME_PUBLISH_SINK），
+loadMs=3442 窗（elements 1031）。
+
+**14 帧 phase frame 累计**：parse 29 + **style 845** + **layout 1268** +
+paint 167 = **2578ms 管线总账**——top 帧 total 220-259ms/帧（每帧全页
+重算：style ~60ms + layout ~90-136ms）。**renderer 自身每帧全页重算
+（style+layout 2113ms）超过 worker gBCR 池成为首项**——装载期 14 帧
+均走全页级联+全量布局（bilibili boot 结构性变更密集，增量臂退全量）。
+
+**完整账本（重叠项注意）**：renderer 管线 2578ms（首项）+ worker 桥
+（viewrect 646×8 + ens 级联 663 + h_view 949）+ JS module exec 912ms
+（inline 105 + index 807，方差宽）+ host-call ≥1ms 2181ms（跨全程
+重叠）——loadMs 3442 内引擎侧归因完成度 ~90%，网络关键路径 ~1s（终
+XVI）+ 引擎侧 = 全账。
+
+**杠杆重排（终版）**：
+1. **renderer 每帧全页重算 2113ms**——增量臂（style_incremental +
+   compute_incremental）在结构密集装载窗退全量；Gap A/C 同源
+   （变换树持久化），修透则 renderer+worker 双通道同收益；
+2. worker gBCR 池 ~0.6-1.0s（本轮实测低于此前 1.0-2.1s 估计——
+   方差窗差异，以本窗五仪表同窗数为准）；
+3. JS module exec ~0.9s（index.js 807ms——V8 预热/tiering 域）。
+
+**验收工具面完备**：census nav-phase sink（phase frame 行）+
+FRAME_PUBLISH_SINK（帧时间线）+ [rect-ab]（增量等价）+ RT/HOST/
+MODULE 文件面——全账本可单窗复测。
