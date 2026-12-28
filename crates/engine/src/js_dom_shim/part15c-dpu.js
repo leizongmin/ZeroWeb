@@ -1289,6 +1289,13 @@
     // 内容通道（namespace 化解析）；SVG IP/HTML/未知 ns 维持 HTML 通道。
     var pc = _dpuPatchCtx(tgt.parent);
     if (pc.kind === 'disallowed') return false;
+    // 刀k592：src 面非 HTML 靶拒消费——fragment include 取回流只落 HTML 命名
+    // 空间靶（WPT src-non-html-target：svg/math 靶 marker PI 与原文保留、模板
+    // 留 DOM、不落补元素；上游 12-01 dcbbc29d05 立门、12-11 f9972ee0b8 只回撤
+    // inline 面——inline namespace 化通道为在案行为不受此门，k533 判据保持）。
+    // https://github.com/WICG/declarative-partial-updates
+    var _k592SrcForeign = (_k591Src !== '' && pc.kind === 'foreign');
+    if (_k592SrcForeign) return false;
     // 补内容搬运：解析期模板 content 子为 parsed-subtree 代理，insertBefore/
     // cloneNode 转植不落（k303 探针 A/B 实证）；content 视图亦无 innerHTML getter
     //（探针 E）。通道 = 脱体 tmp div `innerHTML` 解析缓冲（只作 parse 空间——
