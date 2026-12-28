@@ -1072,3 +1072,27 @@ ZW_RECT_TIMING 门控零生产成本）——本次归因工具面。
 **归账**：zero-engine 128 = 水位 127 + 1 协作批预存红
 （svg_img_settle_density_r5277，checkout HEAD 铁证同败，r5277 协作域）；
 fetch ±2 并行波动在档。本轮探针改动 checkout 对照零行为差异。
+
+## 刀 9z-F 实验归档：兄弟传播 + 视图路径切增量——红即回退，parity 缺口清单实证扩面（2026-12-29 终 XI）
+
+**实验内容**（按终 X 路径首项）：① style-dirty 同父后续兄弟保守过标记
+（LAST_SYNC_DIRTY 喂入扩面，级联 changed 集不动）；② 
+pending_view_selector_rect + pending_view_selector_scroll_overflow 切
+compute_bridge_layout 增量臂。
+
+**结果：红即回退**——engine 全量 130（+2）：test_ilb_dt_dd_pre_pins /
+test_ilb_shell_tail_vispad_pins 双红。**增量臂 parity 缺口清单实证扩面**：
+contenteditable/selection-pin 流（ilb 族）亦有分歧——在档清单
+（R695/R2091 二趟重写、AR clamp、BFC float/containment、quirks fill、
+grid 面）之外新增 ilb pin 面。fresh 臂安全网生效，回退零残留
+（实验脚本 target/sibprop.cjs + flipincr2.cjs 在档可重放）。
+
+**前置条件确认加深**：增量臂可接管 gBCR 视图路径的门 = parity 缺口
+清单清零 + ilb pin 面收口——布局引擎多日项目（每缺口需独立勘根+
+WPT 锚+全量腿验证）。**1.0-2.1s/load 池在缺口清零前不可安全触达**。
+
+**归账**：current HEAD 失败 130 = 水位 127 + 3 协作批预存红
+（svg_img_settle_density_r5277 + ilb 双例，后者来自协作
+3312189d7 ilb C+F 外迁族刀——checkout 对照铁证，均在协作 editing/
+svg 域）；fetch ±2 波动在档。本轮零代码残留（探针 h_map/h_mut/h_snap
+已于 76cd833ff 入库）。
