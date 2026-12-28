@@ -313,18 +313,55 @@ shards:
   # 不含 | 行为不变）。result_tag 互异——aggregate 产物平铺（merge-multiple）
   # 同名覆盖，form-encode 先例。time_limit 本地实测 ×2 + 余量；harness/
   # 顶层 41 库文件全在 skip 面，不设分片。
-  - name: test262-language
+  # 2026-12-28：test262-language（22k+ 案）单分片实测 >4h 将撞 14400s test-guard
+  # 超时扣整片 JSON；按 expressions/statements 二级目录与其余顶层目录做 6 路
+  # 贪心负载均衡拆片（互斥无重叠、各约 3.3–4.3k 文件），并行后墙钟约 1h。
+  - name: test262-language-a
     suites: "test262"
     fetch: "fetch-wpt-test262"
     fetch_scripts: ""
-    filter: "third_party/test262/test/language"
-    result_tag: language
-    # CI 实测 6,978–8,674s（run 47381049493/47554862932/46268865860/
-    # 47270067027）＝9000 帽口 78–96%，跑者波动 ±20% 下偶发越帽——run
-    # 47692045362 恰 9000s 被 test-guard 杀树（`超时 (9000s)`）→ 空 JSON
-    # 分片红，同 builtins 气球期「恰 9000s 死于守卫」形（历史码侧零变化，
-    # 非回归）。14400＝观测最大 ×1.66；上限非预留超配零成本（builtins
-    # 19800 先例同口径）；14400s+setup ~20min=260min < 静态 360min 顶。
+    filter: "third_party/test262/test/language/statements/class"
+    result_tag: language-a
+    time_limit: 14400
+    job_timeout: 260
+  - name: test262-language-b
+    suites: "test262"
+    fetch: "fetch-wpt-test262"
+    fetch_scripts: ""
+    filter: "third_party/test262/test/language/expressions/class"
+    result_tag: language-b
+    time_limit: 14400
+    job_timeout: 260
+  - name: test262-language-c
+    suites: "test262"
+    fetch: "fetch-wpt-test262"
+    fetch_scripts: ""
+    filter: "third_party/test262/test/language/statements/for-await-of|third_party/test262/test/language/expressions/assignment|third_party/test262/test/language/eval-code|third_party/test262/test/language/expressions/assignmenttargettype|third_party/test262/test/language/arguments-object|third_party/test262/test/language/statements/with|third_party/test262/test/language/statements/let|third_party/test262/test/language/statements/switch|third_party/test262/test/language/expressions/async-function|third_party/test262/test/language/expressions/logical-assignment|third_party/test262/test/language/expressions/yield|third_party/test262/test/language/expressions/async-arrow-function|third_party/test262/test/language/expressions/array|third_party/test262/test/language/expressions/less-than-or-equal|third_party/test262/test/language/expressions/left-shift|third_party/test262/test/language/expressions/greater-than-or-equal|third_party/test262/test/language/expressions/modulus|third_party/test262/test/language/expressions/optional-chaining|third_party/test262/test/language/statements/do-while|third_party/test262/test/language/expressions/prefix-increment|third_party/test262/test/language/expressions/bitwise-and|third_party/test262/test/language/statements/continue|third_party/test262/test/language/expressions/conditional|third_party/test262/test/language/statements/break|third_party/test262/test/language/expressions/logical-or|third_party/test262/test/language/expressions/typeof|third_party/test262/test/language/expressions/new.target|third_party/test262/test/language/expressions/this|third_party/test262/test/language/expressions/comma|third_party/test262/test/language/source-text|third_party/test262/test/language/expressions/relational"
+    result_tag: language-c
+    time_limit: 14400
+    job_timeout: 260
+  - name: test262-language-d
+    suites: "test262"
+    fetch: "fetch-wpt-test262"
+    fetch_scripts: ""
+    filter: "third_party/test262/test/language/expressions/object|third_party/test262/test/language/literals|third_party/test262/test/language/statements/for|third_party/test262/test/language/expressions/generators|third_party/test262/test/language/expressions/function|third_party/test262/test/language/import|third_party/test262/test/language/statements/const|third_party/test262/test/language/types|third_party/test262/test/language/expressions/call|third_party/test262/test/language/statements/async-function|third_party/test262/test/language/expressions/delete|third_party/test262/test/language/expressions/new|third_party/test262/test/language/expressions/greater-than|third_party/test262/test/language/expressions/addition|third_party/test262/test/language/expressions/unsigned-right-shift|third_party/test262/test/language/expressions/exponentiation|third_party/test262/test/language/statements/while|third_party/test262/test/language/expressions/subtraction|third_party/test262/test/language/expressions/right-shift|third_party/test262/test/language/expressions/prefix-decrement|third_party/test262/test/language/reserved-words|third_party/test262/test/language/expressions/tagged-template|third_party/test262/test/language/expressions/await|third_party/test262/test/language/expressions/logical-not|third_party/test262/test/language/destructuring|third_party/test262/test/language/expressions/bitwise-not|third_party/test262/test/language/rest-parameters|third_party/test262/test/language/punctuators|third_party/test262/test/language/statements/expression|third_party/test262/test/language/statements/empty|third_party/test262/test/language/expressions/member-expression"
+    result_tag: language-d
+    time_limit: 14400
+    job_timeout: 260
+  - name: test262-language-e
+    suites: "test262"
+    fetch: "fetch-wpt-test262"
+    fetch_scripts: ""
+    filter: "third_party/test262/test/language/expressions/dynamic-import|third_party/test262/test/language/expressions/async-generator|third_party/test262/test/language/statements/function|third_party/test262/test/language/statements/async-generator|third_party/test262/test/language/statements/generators|third_party/test262/test/language/statements/try|third_party/test262/test/language/block-scope|third_party/test262/test/language/asi|third_party/test262/test/language/expressions/super|third_party/test262/test/language/statements/using|third_party/test262/test/language/white-space|third_party/test262/test/language/expressions/template-literal|third_party/test262/test/language/comments|third_party/test262/test/language/expressions/equals|third_party/test262/test/language/expressions/division|third_party/test262/test/language/global-code|third_party/test262/test/language/line-terminators|third_party/test262/test/language/expressions/does-not-equals|third_party/test262/test/language/expressions/in|third_party/test262/test/language/expressions/strict-equals|third_party/test262/test/language/expressions/bitwise-xor|third_party/test262/test/language/keywords|third_party/test262/test/language/expressions/import.meta|third_party/test262/test/language/statements/block|third_party/test262/test/language/expressions/logical-and|third_party/test262/test/language/statements/throw|third_party/test262/test/language/identifier-resolution|third_party/test262/test/language/expressions/void|third_party/test262/test/language/expressions/concatenation|third_party/test262/test/language/expressions/tco-pos.js"
+    result_tag: language-e
+    time_limit: 14400
+    job_timeout: 260
+  - name: test262-language-f
+    suites: "test262"
+    fetch: "fetch-wpt-test262"
+    fetch_scripts: ""
+    filter: "third_party/test262/test/language/statements/for-of|third_party/test262/test/language/module-code|third_party/test262/test/language/expressions/compound-assignment|third_party/test262/test/language/expressions/arrow-function|third_party/test262/test/language/identifiers|third_party/test262/test/language/function-code|third_party/test262/test/language/statements/variable|third_party/test262/test/language/statements/for-in|third_party/test262/test/language/statements/await-using|third_party/test262/test/language/statementList|third_party/test262/test/language/statements/if|third_party/test262/test/language/directive-prologue|third_party/test262/test/language/future-reserved-words|third_party/test262/test/language/computed-property-names|third_party/test262/test/language/expressions/less-than|third_party/test262/test/language/expressions/instanceof|third_party/test262/test/language/expressions/multiplication|third_party/test262/test/language/expressions/postfix-increment|third_party/test262/test/language/expressions/postfix-decrement|third_party/test262/test/language/expressions/strict-does-not-equals|third_party/test262/test/language/expressions/bitwise-or|third_party/test262/test/language/statements/labeled|third_party/test262/test/language/expressions/coalesce|third_party/test262/test/language/expressions/property-accessors|third_party/test262/test/language/expressions/unary-plus|third_party/test262/test/language/statements/return|third_party/test262/test/language/expressions/unary-minus|third_party/test262/test/language/expressions/grouping|third_party/test262/test/language/export|third_party/test262/test/language/statements/debugger"
+    result_tag: language-f
     time_limit: 14400
     job_timeout: 260
   # 2026-12-23：run 51229834458 实证单分片 test262-builtins 22,920 案在 2h17m 处触
