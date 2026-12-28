@@ -5656,6 +5656,15 @@
               // ＋xml/xml-stylesheet ASCII ci 精确排除（xmlfoo 等合法 target 不再误
               // 拒；`<?xml …>` 族钉面仍保 comment）。
               var _k584pi = __zwPiParseBogus(pcv, pk.nodeType === 7);
+              // 刀k589（wptfyi-html）：url 语料窄 charset 复核——k584 统一化把本面
+              // 判别换宽 charset（`.`/`:` 入 target 集），`<?data.v1>`/`<?namespace:tag>`
+              // 族经 iframe 三 flavor（url 帧工厂/write·write_single k121 close 重建，
+              // 全走 _zwMakeIframeDoc 本面）翻成 PI 视图＝html5lib processing-instructions
+              // 9 红（k588 对账归因）。本面语料规则仍是 k120 窄门（target 无冒号/点，
+              // processing-instructions.dat 全族核验：`.`/`:`/数字/`-` 首/特殊符号族全
+              // 期望 comment，`_`/连字符/大小写族期望 PI）；helper 的 rest 门/
+              // keepTrailing/精确 xml 排除对本面语料兼容（k584 后全绿面），保留。
+              if (_k584pi && !/^[A-Za-z_][A-Za-z0-9_-]*$/.test(_k584pi.target)) _k584pi = null;
               if (!_k584pi) {
                 // 不合格：builder 已转的 PI 回落 Comment（`?target[ data]` 原文重建，
                 // `<?xml …>` 族钉面）；Comment 面原位不动。
