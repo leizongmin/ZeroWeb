@@ -61,9 +61,66 @@ def should_skip(rel: str, skip_list: list[str], include_canvas=False,
     return False
 
 
-def _strip_comments(text: str) -> str:
-    return re.sub(r"<!--.*?-->", "", text, flags=re.S)
+def _rust_contains_attr(tag_lower: str, attr: str, value: str) -> bool:
+    for pattern in (f'{attr}="{value}"', f"{attr}='{value}'", f"{attr}={value}"):
+        if pattern in tag_lower:
+            return True
+    idx = tag_lower.find(attr)
+    if idx < 0:
+        return False
+    after = tag_lower[idx + len(attr):].lstrip()
+    if not after.startswith("="):
+        return False
+    after = after[1:].lstrip()
+    if after[:1] in ("'", '"'):
+        quote = after[0]
+        end = after[1:].find(quote)
+        if end >= 0 and value in after[1:1 + end].split():
+            return True
+    return False
 
+
+def _rust_extract_attr(tag: str, attr: str) -> str | None:
+    idx = tag.find(f"{attr}=")
+    if idx < 0:
+        return None
+    after = tag[idx + len(attr) + 1:].lstrip()
+    if after[:1] in ('"', "'"):
+        quote = after[0]
+        end = after[1:].find(quote)
+        return after[1:1 + end] if end >= 0 else None
+    end = next((i for i, c in enumerate(after) if c.isspace() or c == ">"), len(after))
+    return after[:end]
+
+
+def extract_reftest_links(html_text: str) -> list[dict]:
+    """逐字镜像 runner 的注释跳过与 link 解析：`--!>` 不算注释结束。"""
+    refs = []
+    pos = 0
+    while pos < len(html_text):
+        comment_start = html_text.find("<!--", pos)
+        link_start = html_text.find("<link", pos)
+        if comment_start >= 0 and (link_start < 0 or comment_start < link_start):
+            comment_end = html_text.find("-->", comment_start)
+            if comment_end < 0:
+                break
+            pos = comment_end + 3
+            continue
+        if link_start < 0:
+            break
+        tag_end = html_text.find(">", link_start)
+        if tag_end < 0:
+            break
+        tag = html_text[link_start:tag_end]
+        tag_lower = tag.lower()
+        is_match = _rust_contains_attr(tag_lower, "rel", "match")
+        is_mismatch = _rust_contains_attr(tag_lower, "rel", "mismatch")
+        if is_match or is_mismatch:
+            href = _rust_extract_attr(tag, "href")
+            if href is not None:
+                refs.append({"href": href, "relation": "==" if is_match else "!="})
+        pos = tag_end + 1
+    return refs
 
 def _attr(tag: str, name: str) -> str | None:
     match = re.search(
@@ -72,26 +129,6 @@ def _attr(tag: str, name: str) -> str | None:
     if not match:
         return None
     return html_mod.unescape(next(g for g in match.groups() if g is not None))
-
-
-def extract_reftest_links(html_text: str) -> list[dict]:
-    text = _strip_comments(html_text)
-    refs = []
-    for match in re.finditer(r"<link\b[^>]*>", text, flags=re.I):
-        tag = match.group(0)
-        rel = _attr(tag, "rel")
-        if not rel:
-            continue
-        tokens = set(rel.lower().split())
-        is_match = "match" in tokens
-        is_mismatch = "mismatch" in tokens
-        if not (is_match or is_mismatch):
-            continue
-        href = _attr(tag, "href")
-        if not href:
-            continue
-        refs.append({"href": href.strip(), "relation": "==" if is_match else "!="})
-    return refs
 
 
 def parse_fuzzy_meta(html_text: str):
