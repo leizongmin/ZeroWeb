@@ -21,6 +21,7 @@ check "wptfyi_integrity self-test" "$PYTHON" tests/wpt-runner/scripts/wptfyi_int
 check "wptfyi_bridge self-test" "$PYTHON" tests/wpt-runner/scripts/wptfyi_bridge.py self-test
 check "wptfyi_reftest self-test" "$PYTHON" tests/wpt-runner/scripts/wptfyi_reftest.py self-test
 check "wptfyi_strict self-test" "$PYTHON" tests/wpt-runner/scripts/wptfyi_strict.py self-test
+check "wptfyi_paired self-test" "$PYTHON" tests/wpt-runner/scripts/wptfyi_paired.py self-test
 check "wptfyi_gap self-test" "$PYTHON" tests/wpt-runner/scripts/wptfyi_gap.py self-test
 
 if [[ -f tests/wpt-runner/wptfyi-aligned/lock.json ]]; then
