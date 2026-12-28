@@ -64,6 +64,10 @@ ASSETS=(
 for asset in "${ASSETS[@]}"; do
   fetch_raw "${asset}" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 done
+# manual canvas 页面引用两根之外的 runner helper：wait-for-canvas-paint.js（98
+# 子测 ReferenceError waitForCanvasPaint）+ get-host-info.sub.js（跨源 imagebitmap）。
+fetch_raw "html/canvas/resources/wait-for-canvas-paint.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+fetch_raw "common/get-host-info.sub.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 
 if [[ "${FAILED_FETCHES}" -ne 0 ]]; then
   echo "${GOAL}: ${FAILED_FETCHES} fetch(es) failed" >&2

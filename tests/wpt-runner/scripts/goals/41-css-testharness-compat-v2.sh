@@ -373,6 +373,11 @@ done
 
 fetch_raw "resources/check-layout-th.js" \
   || echo "  ⚠ resources/check-layout-th.js 拉取失败（重跑脚本幂等续拉）" >&2
+# CSS transforms/animations 页面共享 /web-animations/testcommon.js（createDiv/
+# waitForAnimationFrames 等 helper）；此前 CI fresh 语料缺失 → transform-interpolation-
+# computed-value.html 123 子测 ReferenceError createDiv，补齐后入账。
+fetch_raw "web-animations/testcommon.js" \
+  || echo "  ⚠ web-animations/testcommon.js 拉取失败（重跑脚本幂等续拉）" >&2
 
 echo "== sync 结果：${SYNC_OK} 目录 missing=0，${SYNC_FAIL} 目录有缺失（重跑续拉）=="
 if [[ "${SYNC_FAIL}" -ne 0 ]]; then
