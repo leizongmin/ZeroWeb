@@ -80,6 +80,7 @@ Spec Lint：设计范围、共同职责、阶段先后、计分身份与故障�
 
 - 新增 [`wptfyi_bridge.py`](../../tests/wpt-runner/scripts/wptfyi_bridge.py)：比较旧/新语料锁的 manifest 用例新增、删除、已验证改名（同 type/source 且文件摘要一致）、未验证改名（仅列候选，不自动迁移）、元数据变更、资源变化；按旧 pin/旧引擎、新 pin/旧引擎、新 pin/新引擎三阶段分类 `coverage_restored`、`manifest_added`、`result_lost`、`enumeration_change`、`fail_to_pass`、`timeout_recovered`、`pass_regression`、`upstream_resource_change` 等；旧验收线始终保留，默认 pin 仍为旧，只有提供完整配对结果、无冲突且显式 decision（approve + note）才标记可切新。`self-test` 通过。
 
+- 离线专项门禁：`bash tests/wpt-runner/scripts/verify-wpt-aligned-reconciliation.sh` 串联全部 self-test、版本锁/摘要、drift-check、分片唯一/边界检查与本地 reftest 计划守恒，本机实跑 PASS。
 ### M4 持续对账（进行中，test262 分片去重已修）
 
 - 周跑已加入 aligned lock 生成与 drift-check artifact（不自动改锁）；双口径 `coverage` 快照支持附加 reftest 六片审计，审计不完整时只保留诊断快照/artifact、跳过回写 main。

@@ -18,6 +18,7 @@
 
 ## 验证
 
+- `bash tests/wpt-runner/scripts/verify-wpt-aligned-reconciliation.sh`（离线专项门禁：全部 self-test、版本锁/缓存摘要、drift-check、分片唯一/边界、本地 reftest 计划枚举守恒）
 - `python3 tests/wpt-runner/scripts/wptfyi_aligned.py self-test`
 - `python3 tests/wpt-runner/scripts/wptfyi_aligned.py verify-lock --cache tests/wpt-runner/wptfyi-cache`
 - `python3 tests/wpt-runner/scripts/wptfyi_aligned.py drift-check --cache tests/wpt-runner/wptfyi-cache`
