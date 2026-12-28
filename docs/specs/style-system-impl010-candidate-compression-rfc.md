@@ -1157,3 +1157,37 @@ R695/R2091 族）。**A/B 探针（abprobe.cjs + absink2.cjs 在档可重放）
 
 **归账**：engine 130 = 协作域基线 identical（svg_img + ilb×2 预存）；
 本轮零代码残留（A/B 探针随 flips 一并回退，脚本在档）。
+
+## 增量臂三层缺口解剖完成——[incr-layout]×[rect-ab] 同窗因果关联（2026-12-29 终 XIV）
+
+**方法**：9z-F 实验态重施，同窗捕获 [incr-layout]（dirty/full/structural/
+reason/ids/layout_ms）与 [rect-ab]（divergence）各 14 行，1:1 因果关联
+（loadMs 7100，elements 1360）。
+
+**修正**：增量臂实际已介入且**生效**——structural=true 全 14 次，
+dirty 喂入工作（877-2060 脏节点），增量布局 12-34ms vs fresh 136ms
+（**4-10x 单次提速实证**）。终 XIII 的「NO-GO」精化为三层缺口定位：
+
+- **Gap A（树累积）**：structural diff（9r）成功但残留陈旧盒——
+  inc_n 481→1541-1840 跨代累积（含已删/重建元素）；
+- **Gap B（dirty=0 陈旧复用，4/14 代）**：chained-replay 臂
+  collect_handle_view_changes 对已变更代返回**空 changed** →
+  增量级联跳过 + dirty=0 → **styles 与 layout 双 stale**——gCS 正确性
+  bug，**疑似协作 ilb 双红（3312189d7 own tests red）同根因**
+  （inline-block + style 变更 + 几何 pin 读正是该形态）；
+- **Gap C（栅格重算）**：dirty>0 代仍 260px 列错位（R695/R2091 族）。
+
+**单次成本实测**：增量 12-34ms vs fresh 136ms——三层缺口清零后
+14 次 × ~20-34ms ≈ **0.3-0.5s/load（池兑现预期）**，另 gCS stale
+correctness 红利（Gap B 修复外溢）。
+
+**下一会话入口（优先级）**：
+1. **Gap B 勘根**（最高价值——correctness 外溢 + 可能解协作 ilb 红）：
+   collect_handle_view_changes 对 chained-replay slice 的空 changed
+   形态（handle→node 解析 miss？mutation kind 未映射？）；
+2. Gap A：9r 树变异的陈旧盒清理（doc-vs-cache 差分后 prune 缺席）；
+3. Gap C：grid track 增量重算（R695/R2091）。
+每步验收 = [rect-ab] divergent=0（abprobe/absink2 在档）+ 全量腿。
+
+**归账**：本轮零代码残留（实验态未提交，脚本 sibprop/flipincr2/
+abprobe/absink2 在档可重放）；engine 130 = 协作域基线 identical。
