@@ -933,7 +933,7 @@ jobs:
       github.event_name == 'schedule'
       || (github.event_name == 'workflow_dispatch' && inputs.run_wptfyi_coverage)
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
         with:
@@ -980,7 +980,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p /tmp/zw-results
-          REFTEST_INCLUDE_RENDER_DOMAINS=1 ./target/test-guard --per-proc-mem 6 --total-mem 8 --time-limit 3600 -- \
+          REFTEST_INCLUDE_RENDER_DOMAINS=1 ./target/test-guard --per-proc-mem 6 --total-mem 8 --time-limit 5400 -- \
             ./target/release/zero-wpt-runner reftest-upstream \
               --wpt-data tests/wpt-runner/wpt-data-reftest-pinned --json \
             > /tmp/zw-results/reftest-upstream.json \
