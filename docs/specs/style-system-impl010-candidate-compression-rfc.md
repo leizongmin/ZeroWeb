@@ -1221,3 +1221,26 @@ divergent=0）、缺口解剖（A/B/C 三层）已在档**——后续工程从�
 （gCS/gBCR ~0.5-2.1s）+ 三层缺口解剖 + 架构级定谳 + A/B 验收工具；
 红线保持（engine 130 = 协作域基线 identical，零本会话回归）；
 实验零残留（全部脚本在档可重放）。
+
+## 网络时间线归因：关键路径 ~1s，引擎侧 ~4.6s 为剩余主项（2026-12-29 终 XVI）
+
+**方法**：browser stderr 全量转储（fetch scheduler INFO 行 96 事件，
+renderer 网络日志汇入同管道）——verify-timeline.mjs 在档可重放。
+
+**时间线（单窗 loadMs=5637）**：
+- nav→doc done 295ms（161KB）；CSS 393KB 40ms；主 JS 包
+  **index-48c13370.js 1.68MB** 秒级到位；关键路径子资源 ~1s 完成；
+- fetch 完成桶：0s×10 / 5s×24 / 6s×4 / 7s×8 / 10s×2——5s+ 尾部=
+  图片长尾（banner PNG 1MB、archive PNG 838KB 等，载入后懒加载，
+  不在 load 关键路径）；
+- **load 事件 5.6s − 关键网络 ~1s = 引擎侧 ~4.6s**：已归因 style
+  ~0.25s + JS module/桥 ~1-2s（gCS/gBCR 族含内）；余 ~2.4-3.3s 为
+  renderer layout/paint/decode/IPC 未细分（无 resident 分段探针）。
+
+**载荷事实**：主 JS 包 1.68MB（Chrome 同载，执行差 = V8 tiering 与
+bridge 成本差）；CSS 393KB 单文件；图片长尾为懒加载非关键路径。
+
+**下一步归因工具**：renderer 主循环分段（layout/paint/decode 帧级
+计时探针）——剩余 ~2.4-3.3s 未归因面的入口；现有 ZW_FRAME_* 探针
+输出面在 renderer 子进程 stderr（verify-timeline.mjs 的 browser
+stderr 管道未汇入，需 renderer 侧文件 sink 或管道接线）。
