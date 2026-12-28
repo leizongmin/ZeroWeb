@@ -10,7 +10,7 @@
 | M1 语料试点 | 工具完成 | `wptfyi_aligned.py corpus-lock/corpus-verify/manifest-cases` 与 `self-test`（冷热摘要一致；缺 IDL/参考/错 pin/额外文件/空目录拒绝）；真实新 SHA 语料导入待联网/CI |
 | M2 结果完整性 | 工具完成 | `wptfyi_integrity.py` 精确身份/歧义变体/互斥切片、分片计划与聚合守恒/缺片诊断/绑定校验 + `self-test`；`coverage` 双口径 `metrics_v2` 与冲突待复跑；`wptfyi_strict.py` 严格逐子测交集自测；test262 六片 filter 尾 `/` 边界去重 + discover 硬校验 |
 | M3 双基线桥接 | 已批准切默认（工具完成） | `wptfyi_bridge.py` 旧/新语料差额、三阶段逐 case 分类、未验证改名不迁移；`switch-decision.json` 记录用户 2026-12-29 直接切 Chrome aligned SHA 决定；真实新 SHA 配对运行待 CI |
-| M4 持续对账 | 进行中 | 周跑 drift-check artifact、reftest 六片计划/meta 绑定/审计/不完整跳过回写已接线；`wptfyi_reftest.py self-test` 通过；本地六片计划计数与 runner 六片加载数逐一一致（3468/3380/3446/3597/3469/3506）；真实 pinned 新基线六片由 weekly CI 产出 |
+| M4 持续对账 | 进行中 | 周跑 drift-check artifact、reftest 六片计划/meta 绑定/审计/不完整跳过回写已接线；`wptfyi_reftest.py self-test` 通过；本地六片计划计数与 runner 六片加载数逐一一致（3468/3380/3446/3597/3469/3506）；真实 pinned 六片产物 run 52319979916 审计 28,648 案无重复（普通 22,986/严格 14,101/近纯色 1,329/非严格 8,020/失败 5,662，计划未覆盖故不可发布）；当前代码 run 52340847483 已触发待产出 |
 
 ## 当前卡点
 

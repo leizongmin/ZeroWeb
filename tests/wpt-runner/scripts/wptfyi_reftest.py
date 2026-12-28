@@ -355,6 +355,93 @@ def audit_reftest_shards(plan: dict, results_dir: Path, binding: dict | None = N
     }
 
 
+def audit_shard_set(results_dir: Path, total_shards: int = 6) -> dict:
+    """无独立计划的历史六片审计：校验分片哈希、并集/重复与账本，不声称计划覆盖。"""
+    results_dir = Path(results_dir)
+    diagnostics = []
+    ledger = {
+        "planned": 0, "received": 0, "unique_received": 0,
+        "ordinary_pass": 0, "strict_credible_pass": 0, "near_solid_passed": 0,
+        "near_pass_passed": 0, "passed_not_strict": 0, "failed": 0,
+        "missing": 0, "out_of_plan": 0, "duplicate": 0, "invalid_entries": 0,
+    }
+    received: set[str] = set()
+    missing_shards = []
+    counts = []
+    for number in range(1, total_shards + 1):
+        path = results_dir / f"reftest-upstream-shard-{number}.json"
+        if not path.is_file() or not path.read_bytes().strip():
+            missing_shards.append(number)
+            diagnostics.append({"shard": number, "reason": "missing_or_empty_artifact"})
+            continue
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
+            diagnostics.append({"shard": number, "reason": "invalid_json", "detail": str(error)})
+            continue
+        if not isinstance(data, dict) or data.get("kind") != "reftest" or not isinstance(data.get("results"), list):
+            diagnostics.append({"shard": number, "reason": "invalid_reftest_payload"})
+            continue
+        entries = data["results"]
+        counts.append({"shard": number, "count": len(entries), "declared_total": data.get("total")})
+        if data.get("total") is not None and data["total"] != len(entries):
+            diagnostics.append({"shard": number, "reason": "total_count_mismatch"})
+        local_seen = set()
+        for entry in entries:
+            if not isinstance(entry, dict) or not isinstance(entry.get("id"), str) or not isinstance(entry.get("passed"), bool):
+                diagnostics.append({"shard": number, "reason": "invalid_entry"})
+                ledger["invalid_entries"] += 1
+                continue
+            case_id = entry["id"]
+            expected = _fnv1a64(case_id) % total_shards + 1
+            if expected != number:
+                diagnostics.append({"shard": number, "reason": "wrong_shard", "detail": case_id})
+            if case_id in local_seen or case_id in received:
+                diagnostics.append({"shard": number, "reason": "duplicate_case", "detail": case_id})
+                ledger["duplicate"] += 1
+                continue
+            local_seen.add(case_id)
+            received.add(case_id)
+            passed = entry["passed"]
+            near_solid = bool(entry.get("test_near_solid", False))
+            strict = entry.get("strict_passed")
+            if passed:
+                ledger["ordinary_pass"] += 1
+                if near_solid:
+                    ledger["near_solid_passed"] += 1
+                if strict is True and not near_solid:
+                    ledger["strict_credible_pass"] += 1
+                if strict is not True:
+                    ledger["near_pass_passed"] += 1
+                    ledger["passed_not_strict"] += 1
+            else:
+                ledger["failed"] += 1
+    ledger["received"] = len(received)
+    ledger["unique_received"] = len(received)
+    complete = not diagnostics and not missing_shards and len(counts) == total_shards
+    return {
+        "schema": "zeroweb-wpt-reftest-shard-set-audit/v1",
+        "complete": complete,
+        "publishable": False,
+        "plan_coverage_verified": False,
+        "reason": "无独立计划；仅证明分片哈希/并集/重复/账本，不证明覆盖计划集合",
+        "missing_shards": missing_shards,
+        "diagnostics": diagnostics,
+        "shard_counts": counts,
+        "ledger": ledger,
+    }
+
+
+def cmd_audit_shard_set(args) -> None:
+    report = audit_shard_set(Path(args.results), args.total)
+    Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+    Path(args.out).write_text(json.dumps(report, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    print(f"reftest shard-set 审计: {args.out} complete={report['complete']} "
+          f"ledger={report['ledger']}")
+    if not report["complete"]:
+        raise SystemExit(2)
+
+
 def cmd_plan(args) -> None:
     if bool(args.corpus) == bool(args.manifest):
         raise ToolError("--corpus 与 --manifest 必须二选一")
@@ -568,6 +655,10 @@ def run_self_test() -> None:
         assert audit["ledger"]["near_pass_passed"] == near["case_count"]
         assert audit["ledger"]["passed_not_strict"] == near["case_count"]
         assert audit["ledger"]["strict_credible_pass"] == len(cases) - near["case_count"]
+        shard_audit = audit_shard_set(results, 6)
+        assert shard_audit["complete"] and not shard_audit["publishable"]
+        assert shard_audit["plan_coverage_verified"] is False
+        assert shard_audit["ledger"]["received"] == len(cases)
         # 缺片/空文件/截断/计划外/重复/总数不符
         target = results / "reftest-upstream-shard-2.json"
         saved = target.read_text()
@@ -631,6 +722,11 @@ def main() -> None:
     p.add_argument("--status", default="complete")
     p.add_argument("--out", required=True)
     p.set_defaults(func=cmd_meta)
+    p = sub.add_parser("audit-shard-set")
+    p.add_argument("--results", required=True)
+    p.add_argument("--total", type=int, default=6)
+    p.add_argument("--out", required=True)
+    p.set_defaults(func=cmd_audit_shard_set)
     p = sub.add_parser("self-test")
     p.set_defaults(func=lambda _a: run_self_test())
     args = parser.parse_args()
