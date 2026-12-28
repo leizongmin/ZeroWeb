@@ -28,3 +28,4 @@
 - 2026-12-29 R1 Chrome 159 子集诊断：同版本 Google Chrome 159.0.8154.112（Linux Debian 13、headless 800×600）+ pinned 378208；css/css-shapes 245 案，236 有 oracle、9 缺截图；严格真通过 8、近似 29、不一致 199，近纯色可疑 pass 0。仅子集诊断，不是全量基线/wpt.fyi run。
 - 2026-12-29 FR-8 子集三轮稳定性：`wptfyi_paired.py` old/new `css/css-shapes` 各三轮（旧 232/新 245），共享 232 全一致、arm_only 13、flaky 0、missing_round 0、confirmed 变化 0，noise_free=true；同二进制/子集，不冒充未来全量旧新引擎配对。
 - 2026-12-29 已取消阻塞的旧 run 52319979916/旧代码 run 52340847483，当前 main `ec6e2172b` weekly run 52352395904 已触发，六个 reftest 分片运行中。
+- 2026-12-29 CI run 52352395904 六片真实审计：计划 28,648、complete/publishable=true、diagnostics=0，账本普通 22,964/严格 14,088/近纯色 1,324/非严格 8,012/失败 5,684；aggregate 因结果目录辅助 JSON 误读失败已修，service-workers/misc/ui-edit/test262-language-d 失败分别完成新 pin 资产清单、canvas 缺目录跳过、time_limit/超时提额；已触发修复后 run 52394493200。
