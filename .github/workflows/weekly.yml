@@ -33,8 +33,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: weekly-build
-  # 新触发的对账排队等待前一轮完成，不取消正在运行的对账。
+  # 覆盖对账独立于 build/trend 队列：build 矩阵可跑三小时，避免 coverage
+  # dispatch 被其阻塞；同 mode 内仍串行且不取消运行中的对账。
+  group: weekly-build-${{ github.event.inputs.run_wptfyi_coverage == 'true' && 'coverage' || 'default' }}
   cancel-in-progress: false
 
 env:
