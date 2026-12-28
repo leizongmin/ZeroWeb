@@ -1096,3 +1096,34 @@ WPT 锚+全量腿验证）。**1.0-2.1s/load 池在缺口清零前不可安全�
 3312189d7 ilb C+F 外迁族刀——checkout 对照铁证，均在协作 editing/
 svg 域）；fetch ±2 波动在档。本轮零代码残留（探针 h_map/h_mut/h_snap
 已于 76cd833ff 入库）。
+
+## 刀 9z-F 第二轮归档：基线错配修正 + 判别实验——current HEAD 该流基线本身红（2026-12-29 终 XII）
+
+**基线错配修正（第一轮回退归账反转）**：9z-F 首轮回退基于错误对照——
+eng-e3lock（128，pre-rebase HEAD 无协作 ilb 测试文件）vs 实验跑（130，
+rebase 已携协作 3312189d7）。正确对照（eng-e3f vs eng-e3r，同 HEAD
+76cd833ff）= **失败集 identical——首轮实验实为绿，回退系误归因**。
+教训入档：实验对照必须锁定同 HEAD 基线（rebase 落地协作批次后基线
+文件即失效——「commit 二分锁定跑法」教训的基线版）。
+
+**重施 + 判别实验**：重施兄弟传播 + 双 site 切增量（脚本在档），
+engine 全量 130 = 回退基线 identical（零新红 ✓）。构建精确锚测
+（inline-block 双子 SetStyle 100→400，断言 #b.left≥300——原始缺陷
+形态端到端复现）。**判别结果：fresh 路径同样 l1=8**（期望 408）——
+**current HEAD 该流基线本身红**：inline-block 兄弟 + style 变更的
+几何在 fresh 全量布局下即错，与协作 3312189d7 ilb 双红同域（协作
+in-flight 批，own tests 亦红）。实验在红基线上不可评估 → 二次回退
+（零残留；锚测逻辑在本条目在档可重建）。
+
+**交接图更新（取代终 IX 优先级）**：gBCR 池（1.0-2.1s）实施门不变
+（增量臂 parity 清零），但**首项改为「该流 fresh 基线复绿」**——
+inline-block 兄弟 + style 变更几何在 fresh 全量下即错（l1=8≠408），
+归协作 ilb/editing in-flight 域（其 own tests 同红实证）；fresh 复绿
+前，增量臂任何实验均不可评估。锚测重建法：SetStyle 100→400 +
+#b.left≥300 断言（本条目）+ part127 脚手架（sibprop-test4.txt
+失败输出含完整环境）。
+
+**归账终版**：130 = 水位 127 + 3 协作预存红（svg_img_settle_density
+_r5277 + ilb 双例）±fetch ±2 波动——全部协作域，本会话零回归；
+probe 资产（h_map/h_mut/h_snap 分段 + win-agg 多窗中位协议脚本）
+在档。
