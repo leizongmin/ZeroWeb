@@ -98,6 +98,55 @@ pub(crate) fn route_dom_encoding(
     }))
 }
 
+/// html/dom/partial-updates/tentative/resources/chunked-html.py 静态等价臂
+///（刀k591 wptfyi-html template src 消费基建；wpt-data 无静态文件——上游是
+/// wptserve Python 脚本，语料 resources/ 有源）。上游 main(request, response)：
+/// Content-Type=mime（缺省 text/fragment）、cors=1 补 `Access-Control-Allow-Origin: *`、
+/// 写 chunk1 后经 stash continue 协作或 delay 墙钟再写 chunk2。合成通道单发
+/// 整体交付 chunk1+chunk2（finite 模型折叠逐块延迟——trickle 臂同款近似；
+/// delay 参数折叠不 sleep：消费面 fetch 异步落位已保「主文档脚本先于 chunk
+/// 脚本」序，parser-blocking 页断言只钉序不钉墙钟）。stash 协作分支
+///（action=continue/check_chunk1，src-streaming 页真分块时序依赖）stub 化
+/// 文本应答——真逐块面挂账。
+pub(crate) fn route_dpu_chunked_html_py(
+    _ctx: &PyEndpointCtx,
+    _clean: &str,
+    path_part: &str,
+    req: &zero_engine::fetch_bridge::FetchRequest,
+) -> Option<Result<zero_engine::fetch_bridge::FetchResponse, String>> {
+    let query = path_part.split_once('?').map(|(_, q)| q).unwrap_or("");
+    if let Some(action) = wpt_query_value(query, "action") {
+        let body = if action == "continue" { "ok" } else { "waiting" }.to_string();
+        let mut headers = Vec::new();
+        headers.push(("content-type".into(), "text/plain".into()));
+        wpt_add_fetch_metadata(&mut headers, req, 200);
+        return Some(Ok(zero_engine::fetch_bridge::FetchResponse {
+            status: 200,
+            status_text: "OK".to_string(),
+            headers,
+            body: body.clone(),
+            body_bytes: Some(body.into_bytes()),
+        }));
+    }
+    let chunk1 = wpt_query_value(query, "chunk1").unwrap_or_default();
+    let chunk2 = wpt_query_value(query, "chunk2").unwrap_or_default();
+    let mime = wpt_query_value(query, "mime").unwrap_or_else(|| "text/fragment".to_string());
+    let mut headers = Vec::new();
+    if wpt_query_value(query, "cors").as_deref() == Some("1") {
+        headers.push(("access-control-allow-origin".into(), "*".into()));
+    }
+    headers.push(("content-type".into(), mime));
+    wpt_add_fetch_metadata(&mut headers, req, 200);
+    let body = format!("{chunk1}{chunk2}");
+    Some(Ok(zero_engine::fetch_bridge::FetchResponse {
+        status: 200,
+        status_text: "OK".to_string(),
+        headers,
+        body: body.clone(),
+        body_bytes: Some(body.into_bytes()),
+    }))
+}
+
 /// encoding 资源 charset 端点族臂（wptfyi-runtime DC-2 encoding iframe 面）——
 /// unsupported-labels.window.js / single-byte-decoder-iframe.window.js 的 iframe
 /// 载体（wpt-data 无静态文件，上游是 wptserve Python 脚本）。两臂上游逐字等价：

@@ -75,6 +75,21 @@
   // 间接触发脚本执行/事件派发，其回调若再读 currentScript 投递钩子会重入应用域
   //（队列 iteration 中途变异）。域级 boolean 锁，应用全程持有。
   var _dpuInApply = false;
+  // 刀k591：DPU 曾真实应用旗标。应用（模板摘除＋marker 区内容落位）后宿主
+  // 原生模板存在性面（__zw_has_template_fast 快照 / gETB 长度 / shadow 三级
+  // 短路）现丢失窗——JS 树仍在的模板被判不存在（zz-k591 探针27 steps 铁证：
+  // 第 4 次 applyAll 零收集标记＝gETB length===0 短路；探针18 tags＝walk
+  // 本身可见模板）。旗标置位后三级短路全失权，收集直走完整 _dpuWalk（JS
+  // 树 childNodes 面可靠）。无 DPU 应用的大页（bilibili 等）旗标恒 false，
+  // 既有优化零变化。
+  var _dpuAppliedOnce = false;
+  // 刀k591：src 消费状态按 for-name 键模块级登记——wrapper 翻转免疫。
+  // zz-k591 探针19 铁证：兄弟模板应用变异后 walk 递出 fresh wrapper，附着
+  // expando（__zwDpuSrcState/Text）读 undefined → state 门 null → 重 kick
+  // fetch 死循环永不收敛；getAttribute('for') 在 fresh wrapper 读面完好＝
+  // 稳定键。条目 {state, text, pol}（pol＝kick 时快照的 sanitize 属性——
+  // 响应落地时原 wrapper 可能已失位，属性读面同理不可跨 task 依赖）。
+  var _dpuSrcByKey = {};
   // 页面脚本阶段状态：queue = {doc, list:[tpl…], ords:WeakMap}——stamp 钩子
   //（part06 __zw_stamp_parser_scripts）每阶段复位；首应用钩子惰性收集。
   var _state = null;
@@ -214,7 +229,10 @@
     //（_zwDocAllElements 全量枚举 ~2.9ms/次 × 每 script 边界 ≈47ms）。仅当 pending
     // 增删为空且 host 选区查询无 template 时快速返回空队列；有模板/有 pending 回落
     // 原 gETB + 全树收集，DPU 语义不变。
-    if (typeof __zw_query_all === 'function'
+    // 刀k591：_dpuAppliedOnce 后整块失权——fast/qall/shadow 三级短路都问
+    // 原生快照存在性，DPU 变异后同失真（见旗标注）。
+    if (!_dpuAppliedOnce
+        && typeof __zw_query_all === 'function'
         && (typeof _zwPendingAdded === 'undefined' || !_zwPendingAdded || _zwPendingAdded.length === 0)
         && (typeof _zwPendingRemoved === 'undefined' || !_zwPendingRemoved || _zwPendingRemoved.length === 0)) {
       // OPTIMIZATION：pending 空时先问宿主原生已解析 DOM 源的 template 存在性
@@ -264,7 +282,12 @@
     } catch (_eDpuTpl) {
       templates = null;
     }
-    if (templates && templates.length === 0) {
+    // 刀k591：appliedOnce 后 gETB 长度短路同失权——DPU 应用变异（模板摘除＋
+    // marker 落位）后宿主 gETB 视图存在模板丢失窗（zz-k591 探针27 steps 铁证：
+    // 第 4 次 applyAll 零 coll 标记＝walk 未启动＝length===0 短路＋shadow 检查
+    // 同面 '0'；同刻 registry ready、childNodes walk 可见模板——探针18 tags）。
+    // 失权后直走完整 _dpuWalk 收集（JS 树 childNodes 面可靠）。
+    if (!_dpuAppliedOnce && templates && templates.length === 0) {
       // 刀k553（wptfyi-html）：light gETB 空≠无模板——shadow 树内 template[for]
       // 不入 light 收集域，问原生 shadow 包含存在性（三值）后再裁决短路。
       // https://github.com/WICG/declarative-partial-updates
@@ -306,6 +329,51 @@
       if (done) return;
       var conn = true;
       try { conn = nd.isConnected !== false; } catch (_eDpuCn) {}
+      if (!conn) {
+        // 刀k591：isConnected 面在应用变异后漂移（zz-k591 探针19：fresh
+        // wrapper 对同一在树模板读 boolean false——假阴性弃收＝后续收集恒
+        // 空应用死）。刀k591b 兜底升级：应用落地变异后 walk wrapper 的
+        // isConnected 与 parentNode 链面**同失真**（zz-k591-mime2 铁证：
+        // fragment 应用后 charset 活模板 isConnected 读 false 且链上溯不达
+        // doc＝drop-conn 弃收，src-mime-type 页 ready 态应用静默死 TO 根因；
+        // flag-on 探针的原生 getter 读面隐式再同步＝既往插桩疗伤机制）。
+        // 兜底改问宿主 light 视图同在性：gETB('template') 现存项与本节点
+        // 同一（wrapper 恒等强判）或同 for 名（弱判——同页同名共存由消费
+        // 面 PI 摘除兜底：幽灵模板自身 PI 已被首轮应用消费替换，tgt 搜索
+        // 落空即拒，重应用结构性不可达）；链上溯降末位（全 stale 代理仍拒）。
+        try {
+          var lb591 = (typeof doc.getElementsByTagName === 'function') ? doc.getElementsByTagName('template') : null;
+          if (lb591 && lb591.length) {
+            for (var li591 = 0; li591 < lb591.length; li591++) {
+              var it591 = null;
+              try { it591 = lb591[li591]; } catch (_eK591Li) { it591 = null; }
+              if (!it591) continue;
+              var same591 = false;
+              try { same591 = (it591 === nd); } catch (_eK591Sm) { same591 = false; }
+              if (!same591) {
+                var if591 = null;
+                try { if591 = it591.getAttribute('for'); } catch (_eK591If) { if591 = null; }
+                same591 = (if591 != null && if591 === f);
+              }
+              if (same591) { conn = true; break; }
+            }
+          }
+        } catch (_eK591Lb) {}
+      }
+      if (!conn) {
+        // 链上溯末位兜底：walk 自 document 出发本就只访 document 可达节点，
+        // 链可达即真连通；light 视图对 shadow 树盲，shadow 内模板 isConnected
+        // 恒 true（zz-k553 探针2）不落此臂。
+        var anc591 = nd;
+        var g591 = 0;
+        while (anc591 && g591 < 500) {
+          g591++;
+          if (anc591 === doc) { conn = true; break; }
+          var ap591 = null;
+          try { ap591 = anc591.parentNode; } catch (_eK591Anc) { ap591 = null; }
+          anc591 = ap591;
+        }
+      }
       if (!conn) return;
       list.push(nd);
     }, 'all', null);
@@ -683,11 +751,16 @@
     return el;
   }
 
-  function _dpuBuildForeignNodes(tpl, pc, docOverride) {
+  function _dpuBuildForeignNodes(tpl, pc, docOverride, srcText591) {
     var p5fn = globalThis.__zw_parse_html_subtree;
     if (typeof p5fn !== 'function') return null;
     var content = '';
-    try { content = String(tpl.innerHTML); } catch (_eDpuFf) { return null; }
+    try {
+      // 刀k591：src 面内容源覆盖（取回文本经参数传入——状态按 for-name 键
+      // 登记，wrapper 附着 expando 不可跨 task 依赖，registry 注）；消毒已
+      // 在响应落地臂完成。
+      content = (srcText591 != null) ? String(srcText591) : String(tpl.innerHTML);
+    } catch (_eDpuFf) { return null; }
     // 模板内容 CDATA 保真注释 `[CDATA[...]]` → 字面 CDATA 节（序列化回环重建）。
     content = content.replace(/<!--\[CDATA\[([\s\S]*?)\]\]-->/g, '<![CDATA[$1]]>');
     content = _dpuStripForeignBreakouts(content, pc.ns);
@@ -1062,6 +1135,113 @@
     return el;
   }
 
+  // ── 刀k591（wptfyi-html）：template src 消费基建（fetch 单发整体交付近似）──
+  // 现行面＝declarative-partial-updates template src 流式（上游 18 页中 15 页
+  // 消费该面；k590 语料换代后账面 11TO+2F 的存活红域）。消费链＝收集臂命中
+  // template[for][src] → fetch（funnel 异步落位）→ MIME 门（只收 text/fragment、
+  // 参数忽略——src-mime-type 钉面 text/html、text/plain 拒）→ sanitize 策略
+  //（缺省/bare/非法值 → default safe 串级净化（script 剥除＋事件属性剥除＋
+  // data-* 保留——sanitize-default 钉面）；'unsafe' ASCII ci 放行原串，chunk
+  // script 即席执行走既有 k327 分段机械——sanitize-unsafe 钉面 'UnSaFe'）→
+  // 状态按 for-name 键模块级登记（wrapper 翻转免疫——_dpuSrcByKey 注）供给
+  // _dpuApplyOne 内容源覆盖（HTML tmp-div 与 foreign namespace 化双通道）＋
+  // __zwDpuApplyAll 重触发；src-cancel 的移除弃消费语义由收集臂结构性保持
+  //（模板已摘＝不收集＝不应用）。
+  // 近似（挂账）：上游为逐块流式（chunk1→delay→chunk2 逐块落位）；本臂整体
+  // 交付后 k327 分段保块间相对序，分块墙钟时序断言（src-streaming stash
+  // 协作）与真逐块落位面不在本刀。delay 参数折叠不 sleep（trickle 臂同款）。
+  // https://github.com/WICG/declarative-partial-updates
+  // src 面默认 safe＝语料钉面策略（sanitize-default/src-mime-type）：script
+  // 元素剥除＋事件处理器属性（on*）剥除，其余属性（id/data-*/class…）保留。
+  // 与 Sanitizer API 默认配置异形——其属性允许清单剥 id（zz-k591 探针8 铁证：
+  // `<span id="p-rel-safe">` 净化串坍缩 `<span>RELSAFE</span>`，语料 #id
+  // await 悬挂成 TO）——两钉面互斥，本面按语料期望直实现不走该管道。
+  // fail-closed：解析/过滤链任何异常返回空串（不回放未净化的网络内容）。
+  function _dpuSrcSafeFilter(nd) {
+    var kids = null;
+    try { kids = nd.childNodes; } catch (_eK591Kc) { kids = null; }
+    if (!kids || !kids.length) return;
+    for (var i = kids.length - 1; i >= 0; i--) {
+      var c = kids[i];
+      var t = 0;
+      try { t = Number(c.nodeType) || 0; } catch (_eK591Nt) { t = 0; }
+      if (t !== 1) continue;
+      var tag = '';
+      try { tag = String(c.tagName || '').toUpperCase(); } catch (_eK591Tg) { tag = ''; }
+      if (tag === 'SCRIPT') {
+        try { nd.removeChild(c); } catch (_eK591Rm) {}
+        continue;
+      }
+      var am = null;
+      try { am = c.attributes; } catch (_eK591Am) { am = null; }
+      if (am) {
+        var doomed = [];
+        for (var a = 0; a < am.length; a++) {
+          var an = '';
+          try { an = String(am[a].name || '').toLowerCase(); } catch (_eK591An) { an = ''; }
+          if (an.indexOf('on') === 0) doomed.push(an);
+        }
+        for (var d2 = 0; d2 < doomed.length; d2++) {
+          try { c.removeAttribute(doomed[d2]); } catch (_eK591Ra) {}
+        }
+      }
+      _dpuSrcSafeFilter(c);
+    }
+  }
+  function _dpuSrcSanitizeFor(pol, text) {
+    // 'unsafe' ASCII ci（sanitize-unsafe 钉面 'UnSaFe' 同放行；script 即席
+    // 执行走既有 k327 分段机械）。
+    if (String(pol || '').toLowerCase() === 'unsafe') return text;
+    try {
+      var d = globalThis.document;
+      if (!d || typeof d.createElement !== 'function') return '';
+      var tmp = d.createElement('div');
+      tmp.innerHTML = String(text);
+      _dpuSrcSafeFilter(tmp);
+      return String(tmp.innerHTML);
+    } catch (_eK591Sf) { return ''; }
+  }
+  function _dpuSrcFetchStart(key591, ent591, url) {
+    var F = globalThis.fetch;
+    var fail591 = function () {
+      try { ent591.state = 'failed'; } catch (_eK591F) {}
+    };
+    if (typeof F !== 'function') { fail591(); return; }
+    var pr = null;
+    try { pr = F.call(globalThis, url); } catch (_eK591C) { pr = null; }
+    if (!pr || typeof pr.then !== 'function') { fail591(); return; }
+    pr.then(function (resp) {
+      var ct = '';
+      try {
+        ct = String((resp && resp.headers && typeof resp.headers.get === 'function'
+          && resp.headers.get('content-type')) || '');
+      } catch (_eK591H) { ct = ''; }
+      if (ct.split(';')[0].toLowerCase() !== 'text/fragment') { fail591(); return; }
+      if (!resp || typeof resp.text !== 'function') { fail591(); return; }
+      return resp.text();
+    }).then(function (text) {
+      if (text == null) return;
+      // 刀k591b：响应消费整体推迟到 task（setTimeout 0）——双根因同修：
+      // ①消毒桥 parse 会话门——mid-parse 微任务排水点 fragmentAddedUnsafe
+      //   返回空集致净化串坍缩 ''（空内容 apply 消费＋自摘＝zz-k591 探针3
+      //   模板被摘零落位铁证）；task 落点恒在文档 parse 完成后，桥会话空闲。
+      // ②parser-blocking 钉面序——chunk script 落位执行须晚于主文档内联
+      //   script（探针2「mainScriptRan undefined」＝微任务臂先于主 script
+      //   执行的时序反证；task 臂主 script 先跑）。
+      // 连通性不在 task 门（摘除面）：收集臂自 document 走查本就只收在树
+      // 模板——src-cancel 的移除弃消费语义结构性保持（模板已摘＝不收集＝
+      // 不应用）；连通面跨 task 判读不可靠（探针19 fresh wrapper conn 漂移），
+      // 勿在此复检。
+      setTimeout(function () {
+        var clean = _dpuSrcSanitizeFor(ent591.pol, String(text));
+        try { ent591.text = clean; ent591.state = 'ready'; } catch (_eK591W2) { fail591(); return; }
+        if (typeof globalThis.__zwDpuApplyAll === 'function') {
+          try { globalThis.__zwDpuApplyAll(); } catch (_eK591Re) {}
+        }
+      }, 0);
+    }).catch(function () { fail591(); });
+  }
+
   function _dpuApplyOne(tpl, consumed, scopeOverride, docOverride) {
     var name = null;
     try { name = tpl.getAttribute('for'); } catch (_eDpuGf) { name = null; }
@@ -1077,6 +1257,26 @@
       var _k533IsCtor = null;
       try { _k533IsCtor = _k533IsReg ? _k533IsReg.get(_k533Is) : null; } catch (_eK533IsC) {}
       if (typeof _k533IsCtor === 'function') return false;
+    }
+    // 刀k591：template src 消费臂——src 在场时内容改走取回面（未取回/失败
+    // 留队列，state 门防重 kick；取回文本落 _dpuSrcByKey 供下方双通道覆盖）。
+    // 状态按 for-name 键登记（registry 注——wrapper 翻转丢 expando 铁证）；
+    // sanitize 属性 kick 时快照入条目（跨 task 属性读面不可靠）。
+    var _k591Src = '';
+    try { _k591Src = String(tpl.getAttribute('src') || ''); } catch (_eK591G) { _k591Src = ''; }
+    var _k591Txt = null;
+    if (_k591Src !== '') {
+      var _k591Ent = null;
+      try { _k591Ent = _dpuSrcByKey[name] || null; } catch (_eK591Sa) { _k591Ent = null; }
+      if (_k591Ent == null) {
+        var _k591Pol = '';
+        try { _k591Pol = String(tpl.getAttribute('sanitize') || ''); } catch (_eK591Sp) { _k591Pol = ''; }
+        _k591Ent = { state: 'fetching', text: null, pol: _k591Pol };
+        try { _dpuSrcByKey[name] = _k591Ent; } catch (_eK591Sb) {}
+        try { _dpuSrcFetchStart(name, _k591Ent, _k591Src); } catch (_eK591Sc) {}
+      }
+      try { _k591Txt = (_k591Ent.text != null) ? String(_k591Ent.text) : null; } catch (_eK591Sd) { _k591Txt = null; }
+      if (_k591Txt == null) return false;
     }
     // k329：scoped 面（__zwDpuApplyScoped）显式传域——fragment/detached 树
     // 上溯 parentNode 恒 null（_dpuScopeRoot 回落 globalThis.document 会把
@@ -1100,14 +1300,15 @@
     var moving = [];
     if (pc.kind === 'foreign') {
       var fk = null;
-      try { fk = _dpuBuildForeignNodes(tpl, pc, docOverride); } catch (_eDpuFb) { fk = null; }
+      try { fk = _dpuBuildForeignNodes(tpl, pc, docOverride, _k591Txt); } catch (_eDpuFb) { fk = null; }
       if (fk) moving = fk;
     } else {
       var tmp = null;
       try {
         tmp = (docOverride && typeof docOverride.createElement === 'function')
           ? docOverride.createElement('div') : globalThis.document.createElement('div');
-        tmp.innerHTML = tpl.innerHTML;
+        // 刀k591：src 面内容源覆盖（取回文本优先——消毒在响应落地臂完成）。
+        tmp.innerHTML = (_k591Txt != null) ? _k591Txt : tpl.innerHTML;
       } catch (_eDpuTp) { tmp = null; }
       if (tmp) {
         var tk = null;
@@ -1285,6 +1486,10 @@
     // 消费标记：自摘走遍毕 fresh-walk（collect 期 wrapper 在遍内 body 变异后
     // 可能成 stale 代理——held-proxy removeChild 静默失财，probe-c 计数 3 实证）。
     try { tpl.__zwDpuConsumed = true; } catch (_eDpuCs) {}
+    // 刀k591：真实应用过（模板摘除＋marker 落位）即失权收集 fast 短路
+    //（旗标注——原生快照 template 存在性自此不可信；本函数为 static/scoped/
+    // k533 全臂共用应用原语，一处置位全覆盖）。
+    _dpuAppliedOnce = true;
     return true;
   }
 
@@ -1335,7 +1540,9 @@
       var remain = [];
       for (var i = 0; i < list.length; i++) {
         var applied = false;
-        try { applied = _dpuApplyOne(list[i], null); } catch (_eDpuAp) { applied = false; }
+        try { applied = _dpuApplyOne(list[i], null); } catch (_eDpuAp) {
+          applied = false;
+        }
         if (!applied) remain.push(list[i]); // 无匹配留队列（marker 后至面容错）
       }
       st.list = remain;

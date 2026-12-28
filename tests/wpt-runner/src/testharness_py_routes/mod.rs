@@ -1013,6 +1013,13 @@ fn py_routes() -> &'static [PyRoute] {
             matches: PyRouteMatch::Exact("dom/nodes/encoding.py"),
             handle: route_dom_encoding,
         },
+        // 刀k591（wptfyi-html）：partial-updates chunked-html.py 静态等价——
+        // template src 消费面唯一 .py 端点（语料树唯一同名，裸后缀匹配安全）；
+        // 语义注记见 misc::route_dpu_chunked_html_py。
+        PyRoute {
+            matches: PyRouteMatch::Suffix("/chunked-html.py"),
+            handle: route_dpu_chunked_html_py,
+        },
         PyRoute {
             // wptfyi-runtime DC-2 encoding iframe 面：charset 端点族（unsupported
             // label 嗅探面 + single-byte supported label 传输面）。
