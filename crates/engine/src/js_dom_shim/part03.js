@@ -51155,6 +51155,17 @@ return e;
             return;
           }
         }
+        // 刀k585（wptfyi-html）：detached doc 写流累积——close 全量重建源。
+        // 逐 call 片段解析（R5001 escaping 族既有消费者语义）跨 write 的半截
+        // token（跨片 PI `<?sta`＋`rt name="p"?>`）在片界即隐式 EOF 断裂——
+        // processing-instruction-parsing.html splits×5＋CR×3 断言面。k121
+        // iframe 面 close 全量重建同构病已修（累积臂 51209），detached 面当时
+        // 刻意不扩；本刀补流累积（k121 同字段），close 重建收口。k329 命中的
+        // write 段不入本流（return 在上）——close 重建按 `_zwDpuStreamRaw`
+        // regex 门跳过防重建源缺段。
+        if (!doc.__r115SetWin) {
+          try { doc._zwWriteStreamAll = String(doc._zwWriteStreamAll || '') + s; } catch (_eK585Wa) {}
+        }
         // 刀k212（wptfyi-dom reactions Document 12F）：iframe 浏览上下文文档的
         // **隐式 open**——spec write 步骤「insertion point undefined → document open
         // steps」：未显式 open（`_zwWriteOpenK212` 旗标缺席，open face 置位）时先清空
@@ -51697,7 +51708,8 @@ return e;
         try { if (doc.__r115SetWin) { doc._zwWriteStreamAll = ''; doc._zwK549Pending = null; } } catch (_eK121Os) {}
         // k329：detached 文档 open 即新流起点（DPU 整流源同步清空——open 后写入
         // 的 template[for] 重解析不得回灌 open 前内容）。
-        try { if (!doc.__r115SetWin) doc._zwDpuStreamRaw = ''; } catch (_eK329Os) {}
+        // 刀k585：k585 流重建源同步清空（新流起点——close 重建只收口本次流）。
+        try { if (!doc.__r115SetWin) { doc._zwDpuStreamRaw = ''; doc._zwWriteStreamAll = ''; } } catch (_eK329Os) {}
       },
       close: function () {
         // k118：counter 置位窗内 close 抛 InvalidStateError（spec close 步骤）。
@@ -51713,6 +51725,35 @@ return e;
         // 断言零触碰——流 parser 属 P15 域，本臂不触流槽）。
         // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#the-end
         try { if (doc.__zwRsK463 === 'loading') doc.__zwRsK463 = 'interactive'; } catch (_eK463cl) {}
+        // 刀k585（wptfyi-html）：detached doc close＝流收口全量重建（k121
+        // iframe 面同构轻量臂——doc 身份不翻转）。清 `_tree` 重挂全量流重解
+        // 析产物（k329 快照回挂同形：CE disconnect walk→清树→查询 wrapper
+        // 缓存换代→快照 appendChild）。spec 真实语义＝write 逐 token 入树跨
+        // write 持活、close imply EOF（#document-close-steps）；重建近似＝终
+        // 态树一致（跨 write 断裂的半截 token 在全量解析合成——PI splits/
+        // 半截标签），write 中途树状态不作真实逐 token 近似（语料断言全在
+        // close 后；中途断言消费者 escaping 族单 write 不 close 零触碰）。
+        // k329 DPU 页（`_zwDpuStreamRaw` 含 template[for]）树终态由整流重解
+        // 析成形且 k329 命中段不入累积流，regex 门跳过防重建源缺段。
+        // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-close
+        try {
+          var _k585Stream = String(doc._zwWriteStreamAll || '');
+          if (!doc.__r115SetWin && _k585Stream
+              && !/<template[^>]*\sfor\s*=/i.test(String(doc._zwDpuStreamRaw || ''))) {
+            ensureTree();
+            try { if (typeof _ceApplyConn === 'function') _ceApplyConn(_tree, false, doc); } catch (_eK585Cn) {}
+            var _k585Built = _zwMBuildBodyTree(_k585Stream, '', false, doc.__zwUnsafeMaterialize === true).childNodes;
+            var _k585Snap = _k585Built.slice();
+            try { _tree.childNodes.length = 0; } catch (_eK585W0) {}
+            _zwQWrapGen++;
+            if (_zwQWrapCache && _zwQWrapCache.clear) _zwQWrapCache.clear();
+            if (_zwNodeBridgeMap && _zwNodeBridgeMap.clear) _zwNodeBridgeMap.clear();
+            for (var _k585i = 0; _k585i < _k585Snap.length; _k585i++) {
+              if (_k585Snap[_k585i]) _tree.appendChild(_k585Snap[_k585i]);
+            }
+            doc._zwWriteStreamAll = '';
+          }
+        } catch (_eK585Re) {}
         // 刀121（wptfyi-html write/write_single flavor，2026-12-02）：iframe
         // 浏览上下文文档的 close＝流收口全量重建。write runner
         //（html/syntax/parsing/html5lib_write*.html?file=*）依赖 close 完成解析
