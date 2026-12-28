@@ -1,5 +1,7 @@
 # WPT 子测试通过率接近 90% 的五个目标
 
+> 2026-12-28：共同验收新增 [同版本对账方案](wptfyi-aligned-reconciliation.md) M0–M4。历史预算仍有效于原口径，不以新分母直接替换旧 DC-3。先复验共享语料、分片和计分，再由专项领取差额。
+
 2026-11-09。以最新已发布的 [2026-11-07 全量快照](wptfyi/coverage-2026-11-07.md) 为预算基线。ZeroWeb 已通过 1,551,067 / 2,268,984 个子测试（68.36%），执行过 16,548 / 126,638 个测试文件（13.07%）。本文的 89% 和 90% 均指子测试通过率。分母取 Chrome、Firefox、Safari 同 revision stable summary 的并集，沿用仓库对账器的分母修正规则。无子测试的 reftest 和 crashtest 不贡献该指标。
 
 [11 月 8 日周跑](https://github.com/leizongmin/ZeroWeb/actions/runs/42499865933) 产生了 68.03% 的候选报告，聚合护栏发现 `custom-elements` 和 `shadow-dom` 的通过数掉到零，阻止了发布。候选报告的头部缺口排序基本相同。开工先恢复缺失产物，确认同 revision 的全量基线，再判断实际增量。

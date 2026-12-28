@@ -20,6 +20,11 @@
 
 仅计本入口列出的一级目录。`html/` 归 05。与 04 及现有编辑流共享 DOM 变异和 Range 入口时，先划分代码写面。Quirks 牵涉样式解析时与 03 和 rendering-compat 协作。 共享文件按 [Rally 运行规则](../rally/run-rules.md) 分配归属。等待共享修复时，继续独立语料导入、对账和失败分类。
 
+
+### 2026-12-28 同版本对账补充
+
+按 [共同方案 M0–M4](../compat/wptfyi-aligned-reconciliation.md) 核查 DOM nodes 的缺额 2,620；C 原始抽查 233 路径、13,767P/24F/6 前置条件不满足，而报告映射 229 路径，先查 manifest/IDL/缺跑/变体，而非将缺额全部交节点算法。公共 addFrame/addSrcFrame/garbageCollect 未定义先查资源与作用域；共享 DOM 读取、Range、wrapper identity、live collection 等已有专项继续负责。旧 pin 94,093 和跨周期 99,947 均保留；一级 dom/ 与多目录 goal 分开。
+
 ## 里程碑与完成条件
 
 - **DC-1 · 基线与试跑**。在干净语料上通过守卫跑 `testharness-dom`、`testharness-shadow-dom` 和 `testharness-web-components`。对照周跑检查缺失产物、变体映射和已通过结果，优先恢复原先可计分的 Shadow DOM 与 Custom Elements 路径。 归档固定 revision、当前 commit、预期与实际执行路径，以及按路径和变体的差额。

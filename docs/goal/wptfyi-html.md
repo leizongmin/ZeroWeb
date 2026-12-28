@@ -18,6 +18,11 @@
 
 只按 `html/` 记账，含 HTML DOM 接口与渲染断言。一级 `dom/`、`svg/` 各有独立缺口。HTML 语义流继续维护表单、脚本与元素语义，布局根因与 rendering-compat 协调，先复用已有修复。XML 输入和外部实体处理遵守现有安全边界。 按 [run-rules](../rally/run-rules.md) 处理共享面冲突。有活跃流在同一写面时，先推进独立语料、对账和失败归类。
 
+
+### 2026-12-28 同版本对账补充
+
+按 [共同方案 M0–M4](../compat/wptfyi-aligned-reconciliation.md) 先区分语料、公共依赖、变体和环境缺口，再派发引擎失败。C 的 html/semantics 缺额 7,219、canvas 3,918，均不是已确认失败数。优先表单、popover、焦点、frame、资源加载与 XHTML 真实载入；复用现有 HTML/DOM 共享事务及载体实现，Canvas/布局由已有流认领。旧 pin 148,391 验收线和跨周期 152,096 保留，新 SHA 单独核账后方可校准。
+
 ## 里程碑与完成条件
 
 - **DC-1 · 基线与试跑**。核对 11 月 8 日 html-sem/web-components 分片缺失，恢复受影响周跑产物。用真实 MIME、命名空间和文档载入路径复跑 XHTML 实体矩阵，核对预期子测试数和外部实体安全边界。

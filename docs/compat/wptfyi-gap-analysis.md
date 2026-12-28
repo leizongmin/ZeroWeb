@@ -1,5 +1,7 @@
 # wpt.fyi 差距分析
 
+> 2026-12-28：以下为历史聚合器口径与现有用法，尚不是严格同版本对照。新的版本锁、变体身份、分片完整性、双排除指标和双基线桥接见 [同版本对账方案](wptfyi-aligned-reconciliation.md)。保留旧快照，不将缺跑或恢复覆盖归为引擎变化。
+
 只读接入 [wpt.fyi](https://wpt.fyi) 公开数据，把 ZeroWeb 的 WPT 成绩与
 chrome/firefox/safari stable run 放到同一口径下对比，产出可执行的修复优先级清单，
 以及 ZeroWeb 在全量 WPT 面上的真实通过率与缺口地图。

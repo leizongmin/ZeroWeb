@@ -1,5 +1,7 @@
 # WPT 全量子测试通过率 95% 冲刺
 
+> 2026-12-28：所有子目标共用 [同版本对账方案](wptfyi-aligned-reconciliation.md)，旧预算、目录归属与冻结结果保留；新 SHA 桥接后另报阈值及差额。reftest 独立计分，不计入 95% 子测率。
+
 2026-11-09。06–11 承接 [01–05 的五个目标](wptfyi-90-plan.md)，沿用 [11 月 7 日快照](wptfyi/coverage-2026-11-07.md) 和 [共同验收规则](wptfyi-90-plan.md#共同验收)。这是 ZeroWeb 以同一 revision 的三家 stable summary 并集为分母的子测试通过率。
 
 | 编号与目标 | 现有通过数 | 账面缺口 | 净新增预算 | 全量增量 |

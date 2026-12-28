@@ -1,0 +1,55 @@
+# WPT 同版本对账与实施计划
+
+2026-12-28 · 方案已整理，尚未实施、未重跑浏览器。基于 ZeroWeb main `ea6b4648cbd09b80f723f34d5dece480d9d9dbdb`。本文件是版本迁移、计分与分片完整性的共同方案；[历史对账](wptfyi-gap-analysis.md)、[90%](wptfyi-90-plan.md)、[95%](wptfyi-95-plan.md) 的预算和专项原验收线保留。
+
+## 0. 执行摘要
+
+先把对账做准，再分派引擎缺口。以 wpt.fyi 三家 aligned stable 的同一上游 WPT 完整 SHA 建立新基线；旧 pin 继续作为已有专项的冻结回归线。先在独立目录做双基线桥接，不在活动 Rally 中途覆盖语料或重置计数。迁移完成后，所有专项使用同一清单、资源、变体身份及 CI 证据格式。Chrome 是主要差分参照，Firefox/Safari 提供互操作性参考；不是把 Chrome 的结果复制到 ZeroWeb。
+
+## 1. 证据与计分边界
+
+| 观察点（北京时间） | 全量子测 P/N | 双排除（encoding 与 third_party/test262） | HTML+DOM+CSS（仅同名一级目录） |
+|---|---:|---:|---:|
+| [A 16:36](https://github.com/leizongmin/ZeroWeb/commit/f2d1576639473aa1175cf2c43e1b2bb5d4629fe4) | 2,125,701 / 2,290,097（92.821%） | 927,595 / 1,083,584（85.604%） | 84.062% |
+| [B 19:48](https://github.com/leizongmin/ZeroWeb/commit/6ed0560efe2a09fc03116c48c0d487132a0f64cf) | 2,132,027 / 2,290,098（93.098%） | 928,127 / 1,083,584（85.653%） | 84.071% |
+| [C 22:33](https://github.com/leizongmin/ZeroWeb/commit/6e9a250ba434fc33d54582de569dd36bc46d4464) | 2,132,520 / 2,290,069（93.120%） | 928,620 / 1,083,557（85.701%） | 84.162% |
+
+A→B 净增 6,326，其中 test262 恢复历史覆盖 5,794 项（非已证实引擎修复）；referrer-policy/gen +494 与 [crossorigin 缓存回归修复](https://github.com/leizongmin/ZeroWeb/commit/894a34af6f7088b4671c14b42f512567c767edbb) 有独立证据，其余净 +38 为多项波动。A/B 未取得完整逐案产物，不断言每一项具体状态。C 的 [CI 原始产物](https://github.com/leizongmin/ZeroWeb/actions/runs/52284683507) 显示 test262 language 六片原始 25,892 条、唯一 23,645 条，重叠 2,247；例如 statements/for 匹配 for-of/for-await-of/for-in。B/C 分组覆盖和 83,198 与全局 83,099 差 99，可能为变体映射后重复入账，不能直接扣 99 个子测。C reftest 因超时无有效 JSON；参见 [reftest 专项](../goal/wptfyi-reftest-alignment.md)。
+
+B 的三家 stable WPT revision 为 378208ebc4（完整 [378208ebc46feee452369329e2c06599f1d27ac8](https://github.com/web-platform-tests/wpt/commit/378208ebc46feee452369329e2c06599f1d27ac8)），ZeroWeb 报告列出七种语料 pin。该 SHA 是首次新基线候选，不表示已经迁移或永远固定；执行时须核验三家 run 元数据和原始产物可用性。Chrome/Firefox/Safari/Ladybird 现有总率各自分母不同，不能直接作为严格差距，更不能从各家总数减去 ZeroWeb 的 encoding/test262 数量。
+
+C 的一级目录：HTML 140,687 / 162,117，DOM 62,543 / 67,860，CSS 159,121 / 200,565。它们不等于 HTML/DOM 专项各自的冻结 pin/多目录目标计分。历史数字不得回填为同版本成绩。
+
+## 2. 版本与语料契约
+
+- FR-1（P0）：从 [wpt.fyi runs API](https://github.com/web-platform-tests/wpt.fyi/blob/main/api/README.md) 选择三家同 SHA aligned stable run；保存完整 WPT SHA、三家 run ID、浏览器版本、OS、原始结果 URL 与摘要哈希。不能仅锁截断 SHA 或 latest。Ladybird 仅在相同 revision 有有效结果时另表比较。Chromium checkout 中 Blink 自带 WPT、Chromium 私有用例、预期文件及本地 Chrome oracle 版本单独标注，不作为此公开基线。
+- FR-2（P0）：用该 SHA 的上游 `wpt manifest`（[官方 runner 指南](https://web-platform-tests.org/running-tests/custom-runner.html)）作为用例枚举来源。统一锁定 HTML/DOM/CSS、testharness/reftest、resources、IDL、字体、参考页、服务端 handler 和各变体所需依赖；派生语料记录导入规则、源路径、文件摘要和本地补丁。复用现有 fetch/import 与缓存，不复制一套新系统。缓存身份至少包含 revision、manifest、导入器版本、内容摘要；损坏/缺依赖须明确失败，不把空目录当缓存命中。
+- FR-3（P0）：保留旧 pin 与旧快照不可变，新增同 SHA 分支/独立目录。以相同旧引擎分别跑旧/新 pin，再在新 pin 比旧/新引擎。按新增、删除、改名、子测枚举变化、资源变化、覆盖恢复、真实语义改变分列；不能证明等价的改名不自动迁移。切换须经各活动专项确认冻结批次结束，旧验收线不自动降低或改变；新验收线按桥接清单重新核算并记录决策。失败时恢复旧 pin 默认，新基线仅诊断。
+
+## 3. 完整性与计分契约
+
+- FR-4（P0）：将 `tests/wpt-runner/scripts/wptfyi_gap.py` 的版本台账、变体映射、merge/coverage 作为现有实现接入点。规范身份为 (WPT SHA, manifest test type, 精确 test URL 含 query/worker/window 等变体, subtest name 或独立 case 状态)。源 .js 与生成 URL 关系只用于追踪，不把多个变体映射到同一个 window 测试。只有有计划证明互斥的数字切片可以合并；普通 query 不合并。映射后再去重，组/全局唯一集合必须守恒；冲突状态标记待复跑而非择优。重试保留尝试历史及最终选择依据。
+- FR-5（P0）：`tests/wpt-runner/ci-shards.yml` 与 `.github/workflows/weekly.yml` 使用独立预期 manifest 清单生成分片计划；每片唯一 ID、完整计数、开始/结束状态和不可变产物。优先按稳定 case ID 分片，目录前缀使用边界匹配。并集=计划集合、交集为空，计划外/缺失/重复/截断/空 JSON、源码和二进制错配都不得推广为完整基线。缺片仍产生诊断快照，明确缺片及原因，允许补跑同一计划，不能静默记成 0 后当作引擎回退。沿用 [绑定门禁](../engineering/wpt-binding-gate.md) 绑定 ZeroWeb commit/tree、runner 二进制及后端/feature、语料 SHA/摘要、预期清单、聚合器版本、CI run/job/attempt；checkout 固定同一 commit，不让各 job 动态拉 main。同日结果以 run/attempt 分辨，不互相掩盖。
+- FR-6（P0）：保留历史三家并集、逐路径最大子测数及 ZW 实跑修正的总率；新基线另报固定 manifest 的文件覆盖/全过与子测结果。对照有逐子测名字的同 SHA 原始结果，定义三家均通过集合、Chrome 通过集合、ZW 失败/未跑/环境阻塞/枚举差异及真实共同通过；summary_v2 只有计数时只做文件级或计数级近似，明确不可计算严格子测交集。子测分母来源与未知数量可见；不能从单个浏览器 summary 推断全量子测名。文件全过要求预期枚举完整。
+- FR-7（P1）：同一报告输出全量、去 encoding、去 test262、双排除、一级 HTML/DOM/CSS 加权总率及分项（均列 P/N）；专项多目录按其既有归属另表。分开记录 FAIL、TIMEOUT、CRASH、SKIP/NOTRUN、PRECONDITION、环境受限及未知（缺产物），不得变成 Pass。按相同 case 区分新增覆盖、旧失败转通过、超时恢复、已有通过回退及上游变化；渲染另报，不能与子测相加。公开总率保留，不以双排除替代。
+- FR-8（P1）：修复的行为仍由现有专项负责；使用相同资源与预算的旧/新二进制配对至少三轮核验波动，公共依赖修补另跑旧引擎+新环境。确定的真实功能修复才计引擎净增，并补常驻 WPT/等价回归。跑批经内存、时间守卫；不得为升分改上游断言、扩大容差或伪造状态。
+
+## 4. 分阶段实施交接 / roadmap
+
+| 阶段 | 责任与交付 | 完成判据 |
+|---|---|---|
+| M0 版本审计 | 对账专项；先跑现有 revisions 与 self-test，清点所有 fetch/import/CI pin 和旧基线 | 固定 SHA、run IDs、manifest 来源可追溯；每个语料入口有归属，旧 pin 不改 |
+| M1 语料试点 | 同一专项维护共享导入与锁定；先 HTML/DOM/CSS 代表簇后扩齐 | 冷/热缓存摘要一致；删 IDL/资源、错 pin、缺参考页均被拒绝；真实变体枚举与 manifest 对齐 |
+| M2 结果完整性 | 同一专项维护 CI 分片/聚合与绑定门禁；复用已有 test262 和 reftest 分片 | 合成 fixture 覆盖重叠前缀、query、worker、重复/冲突、空/截断/错 SHA；全局/分组守恒；缺片诊断不可发布为完整 |
+| M3 双基线桥接 | 对账专项与 HTML/DOM/CSS/rendering-compat 协同 | 旧/新版本差额表、旧验收保留，新 SHA Chrome/ZW 可比文件及可获得的子测结果；新阈值记录后才能切默认 |
+| M4 持续对账 | 专项 agent 按已归类的 case 领取引擎缺口；对账专项维护周跑 | 所有计划片有效（包括六片 reftest），发布双口径、严格 reftest 独立账本，旧版本回归与新版本趋势分离 |
+
+共享写面（fetch/import、runner 公共入口、ci-shards.yml、weekly.yml、对账聚合）由对账专项先认领，其他流先做各自已冻结语料上的独立诊断/回归。已有公共实现先核查并复用；涉及 CSS 布局、DOM 共享读视图、网络动态资源、WebDriver 和 testdriver 等改动，分别与现有负责流按 [Rally 运行规则](../rally/run-rules.md) 协调。提交拆成版本锁/完整性/桥接/专项；提交前核对最新 main，遇到同写面停止重叠修改，不覆盖他人结果。
+
+建议每周检查可用 aligned stable 新版本，不自动更新固定 pin。每次正式升级先完成桥接；固定窗口内漂移 liveness 报告与正式分数独立。若公共 raw result 不可获取，M0/M1/M2 可继续，M3 严格子测对照保持未验证；可用实际 Chrome 在同一 WPT checkout 下补跑，记录其版本和环境，不假称为 wpt.fyi 同一 run。
+
+## 5. 验收与风险
+
+FR-1 至 FR-8 分别由 M0–M4 清单、合成故障 fixture、干净缓存、真实 guarded 小样本/全量 CI、逐案差额和常驻测试验证。老版本分数、同名一级目录统计和多目录专项验收线分离。无需同时完成所有引擎修复才能结束对账基础设施 goal，但须留下可信可领用的缺口列表。严格子测对照来源可用性与新基线阈值为待验证项；不虚构结果，不自动放宽旧目标。
+
+Spec Lint：设计范围、共同职责、阶段先后、计分身份与故障验收已给出；具体锁文件/schema 命名留给实现时复用；逐子测原始结果可获得性、新基线完整运行及性能为未验证。本文不更改代码、语料 pin、历史快照或已冻结目标。

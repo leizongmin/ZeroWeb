@@ -1,0 +1,16 @@
+# WPT reftest 同版本完整性与可信渲染专项
+
+2026-12-28 · 计划/待验收。归属既有 [rendering-compat](rendering-compat.md)，共享 CI 与语料由 [WPT 同版本对账专项](../compat/wptfyi-aligned-reconciliation.md) 负责，不另起渲染引擎改造流。
+
+## 现状
+
+12-26 最近有效历史报告：覆盖 28,137 案，普通通过 22,331（79.37%），严格可信 13,777（48.96%），失败 5,806；1,330 个近纯色 Pass 待审（普通通过的子集，非独立加分）。12-27、12-28 A/B/C 无有效全量渲染结果，不得补填历史成绩。C [CI](https://github.com/leizongmin/ZeroWeb/actions/runs/52284683507/job/161706229978) 7200 秒超时，JSON 零字节。[ea6b4648](https://github.com/leizongmin/ZeroWeb/commit/ea6b4648cbd09b80f723f34d5dece480d9d9dbdb) 已新增稳定 FNV-1a case ID 六分片（单片记录 4,810 案、79.7 秒、3,849P/961F），不重复实现或从单片外推全量。
+
+## 实施与验收
+
+1. R0：复验现有六片，每片绑定同 SHA、runner、截图参数、独立计划；交集为空、并集覆盖计划、输出完整、无冲突才推广为有效基线。保留缺片、超时、失败和不支持的分类，补跑仅使用同一绑定计划。
+2. R1：同步新 WPT manifest 的 reftest case URL、参考关系（match/mismatch）、query、fuzzy 元数据、字体、viewport、DPR、动画/异步截图时点和依赖。Chrome 对照以相同 revision、浏览器版本、平台与配置记录；规范要求的 test/reference 比较为主，Chrome screenshot oracle 为诊断附证，不能用 Chrome 像素代替规范预期。
+3. R2：分别报告计划、实际、普通 Pass、严格可信 Pass、失败、缺跑、待审近纯色及误绿。保留既有严格判据，校验空白、近纯色、参考图与测试图都未渲染、错误模板及超时；同图不代表正确渲染。近纯色合法用例须经目标断言/渲染证据核实。保留截图、差异图、参考关系和实际配置，不扩大容差追求升分；用既有 oracle 与正/反例校验误绿与误红。
+4. R3：优先领取 CSS align/grid、几何/滚动等与 CSS testharness 相互印证的剩余簇。已有 rendering-compat agent 负责布局/绘制改动；新专项只保证完整性、可信判定和差额分派。每批绑定旧新候选、保留常驻回归和相邻域基线。
+
+完成条件：新 SHA 计划覆盖与六片证据完整；普通/严格/近纯色账本可复算，缺失不得计 Pass；与 HTML/DOM/CSS 子测独立报表。当前没有新运行数据，不调整既有 rendering-compat oracle 指标和验收线。
