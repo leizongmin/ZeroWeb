@@ -1445,7 +1445,34 @@ pub(crate) fn shrink_inline_blocks_to_content(
                 .and_then(|id| styles.get(&id))
                 .is_some_and(|s| matches!(s.width, LengthValue::MinContent))
             {
-                let min_w = crate::intrinsic_sizing::block_min_content_width(box_node, doc, styles);
+                // 刀k38463（css-flexbox-1 §9.9.1）：flex 容器 min-content 分派专用测量——
+                // block_min_content_width 通用走查对 flex 容器漏 §9.9.1.1-9.9.1.3
+                // fraction/wrap 机制（flex-container-min-content-002 .flex：taffy 已按
+                // sizing walk 写 80，本臂 k201 回写打回 45）。与上方 max-content fallback
+                //（flex_intrinsic）同型分派；kill-switch 回退通用走查。
+                let flex_min = if crate::env_cache::default_on("ZW_FLEX_KW_MINCONTENT") {
+                    box_node
+                        .node_id
+                        .and_then(|id| styles.get(&id))
+                        .and_then(|s| {
+                            if !matches!(s.display, DisplayValue::Flex | DisplayValue::InlineFlex) {
+                                return None;
+                            }
+                            if matches!(
+                                s.flex_direction,
+                                FlexDirectionValue::Column | FlexDirectionValue::ColumnReverse
+                            ) {
+                                crate::intrinsic_sizing::flex_column_intrinsic_width(box_node, doc, styles, true)
+                            } else {
+                                crate::intrinsic_sizing::flex_row_intrinsic_width(box_node, doc, styles, true)
+                            }
+                        })
+                        .filter(|w| *w > 0.5)
+                } else {
+                    None
+                };
+                let min_w =
+                    flex_min.unwrap_or_else(|| crate::intrinsic_sizing::block_min_content_width(box_node, doc, styles));
                 if min_w > 0.5 {
                     (min_w - frame).max(0.0)
                 } else {

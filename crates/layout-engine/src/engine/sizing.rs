@@ -486,6 +486,27 @@ impl LayoutEngine {
                 // 该口径只服务 fit-content 公式（下臂 fit_min_intrinsic），不入此臂。
                 let w = crate::intrinsic_sizing::block_min_content_width(b, doc, styles);
                 (w > 0.5).then_some(w)
+            } else if need_min
+                && crate::env_cache::default_on("ZW_FLEX_KW_MINCONTENT")
+                && matches!(s.display, DisplayValue::Flex | DisplayValue::InlineFlex)
+            {
+                // 刀k38463（css-flexbox-1 §9.9.1 + css-sizing-3 §5.2）：flex 容器的
+                // min/max-width:min-content 关键字目标换真 min-content——上方 gate
+                //（is_block||is_inline_block）不含 flex，kw_min_floor/kw_max_cap 的
+                // intrinsic 目标退化 max-content 近似（flex-container-min-content-002：
+                // .flex.min row floor 测成 180 应 80、column 测成 95 应 45；.flex.max
+                // max-width:min-content cap 同病）。行/列分派同上方 width 关键字臂
+                //（§9.9.1.1-9.9.1.3 fraction/wrap 机制），border-box 口径同 raw；
+                // grid 不动（R5040 min_mode 独立路径）。kill-switch 回退旧近似。
+                let measured = if matches!(
+                    s.flex_direction,
+                    FlexDirectionValue::Column | FlexDirectionValue::ColumnReverse
+                ) {
+                    crate::intrinsic_sizing::flex_column_intrinsic_width(b, doc, styles, true)
+                } else {
+                    crate::intrinsic_sizing::flex_row_intrinsic_width(b, doc, styles, true)
+                };
+                measured.filter(|w| *w > 0.5)
             } else {
                 None
             };
@@ -1335,6 +1356,176 @@ impl LayoutEngine {
                     let _ = taffy_tree.set_style(taffy_id, style);
                     let _ = taffy_tree.mark_dirty(taffy_id);
                     changed = true;
+                }
+                continue;
+            }
+            // k38463（css-flexbox-1 §9.9.2 × css-sizing-3 §5.2）：row 方向 flex 容器块轴
+            // min-content 关键字地板/帽。postprocess R4012 的「子 max bottom」口径对 row
+            // 容器循环失效——align-items:stretch（初值）把 item 拉到未钳容器内容高
+            //（min-content-002 .flex.max row 实测 item h=200=容器 ch，max bottom 恒等于
+            // 未钳高、cap 永不触发）；column 向 item 主轴竖排不拉伸，R4012 已正确
+            //（census 直证 column .flex.max 双案过），本臂只接管 row|row-reverse。
+            // 算法（§9.9.2 min-content cross size，§9.9.1 min-content 主尺寸约束下装配）：
+            // item 假想交叉尺寸 = definite px 直读 / auto 语境按 min-content 主尺寸线装配
+            // 测内容高＋frame；nowrap = 最大线交叉（§9.9.2 single-line）、wrap = Σ 线交叉
+            //（§9.9.1.3 min-content 主尺寸 = 最大 item 贡献 → 线装配自然导出每线一 item）。
+            // max-content 关键字不入本臂（R1018 auto=content 既有路径覆盖，写 min-content
+            // 值会错钳 max-content 高）。形状门 fail-closed：嵌套 flex/grid、替换、浮动、
+            // % 高、非纯 inline 内容 item 任一出现整盒跳过。kill-switch 同宽轴臂
+            // `ZW_FLEX_KW_MINCONTENT`。
+            if matches!(s.display, DisplayValue::Flex | DisplayValue::InlineFlex)
+                && !vertical
+                && matches!(
+                    s.flex_direction,
+                    FlexDirectionValue::Row | FlexDirectionValue::RowReverse
+                )
+                && (matches!(s.min_height, LengthValue::MinContent) || matches!(s.max_height, LengthValue::MinContent))
+                && crate::env_cache::default_on("ZW_FLEX_KW_MINCONTENT")
+            {
+                let container_frame_v = b.padding_top + b.padding_bottom + b.border_top + b.border_bottom;
+                let container_frame_h = b.padding_left + b.padding_right + b.border_left + b.border_right;
+                let mut shape_ok = true;
+                // item 假想外尺寸（border-box inline / cross）。
+                let mut items: Vec<(f32, f32)> = Vec::new();
+                for c in &b.children {
+                    if c.is_absolute || c.is_fixed {
+                        continue;
+                    }
+                    let Some(cid) = c.node_id else {
+                        shape_ok = false;
+                        break;
+                    };
+                    let Some(cs) = styles.get(&cid) else {
+                        shape_ok = false;
+                        break;
+                    };
+                    if matches!(cs.display, DisplayValue::None | DisplayValue::Contents) {
+                        continue;
+                    }
+                    // v1 形状门：内部布局域（嵌套 flex/grid）、替换交叉域、浮动、% 高
+                    // fail-closed；纯 inline 内容盒才可测（块级子盒 item 的 IFC 高测量
+                    // 语义未证）。
+                    if matches!(
+                        cs.display,
+                        DisplayValue::Flex | DisplayValue::InlineFlex | DisplayValue::Grid | DisplayValue::InlineGrid
+                    ) || c.is_replaced
+                        || !matches!(cs.float, FloatValue::None)
+                        || matches!(cs.height, LengthValue::Percentage(_))
+                        || c.children.iter().any(|cc| {
+                            cc.node_id.and_then(|cid| styles.get(&cid)).is_some_and(|ccs| {
+                                matches!(
+                                    ccs.display,
+                                    DisplayValue::Block
+                                        | DisplayValue::FlowRoot
+                                        | DisplayValue::ListItem
+                                        | DisplayValue::Flex
+                                        | DisplayValue::InlineFlex
+                                        | DisplayValue::Grid
+                                        | DisplayValue::InlineGrid
+                                        | DisplayValue::Table
+                                        | DisplayValue::InlineTable
+                                )
+                            })
+                        })
+                    {
+                        shape_ok = false;
+                        break;
+                    }
+                    let c_frame_h = c.padding_left + c.padding_right + c.border_left + c.border_right;
+                    let c_frame_v = c.padding_top + c.padding_bottom + c.border_top + c.border_bottom;
+                    // item inline 外尺寸：definite px 直读；auto 语境 = min-content 贡献
+                    //（§9.9.1 min-content 主尺寸约束下 item base = min-content 贡献，
+                    // block_min_content_width 已是 border-box 口径）。
+                    let inline_outer = match resolve_sizing_definite_real_length(&cs.width, cs) {
+                        Some(w) => Some(w + c_frame_h),
+                        None => {
+                            let mc = crate::intrinsic_sizing::block_min_content_width(c, doc, styles);
+                            (mc > 0.5).then_some(mc)
+                        }
+                    };
+                    let Some(inline_outer) = inline_outer else {
+                        shape_ok = false;
+                        break;
+                    };
+                    // item inline 内容宽（border-box 外尺寸 − frame），交叉内容高按此测。
+                    let inline_content = (inline_outer - c_frame_h).max(0.0);
+                    let cross_outer = match resolve_sizing_definite_real_length(&cs.height, cs) {
+                        Some(h) => Some(h + c_frame_v),
+                        None => {
+                            let m = measure_text(
+                                cid,
+                                taffy::geometry::Size {
+                                    width: Some(inline_content),
+                                    height: None,
+                                },
+                                taffy::geometry::Size {
+                                    width: AvailableSpace::Definite(inline_content),
+                                    height: AvailableSpace::MaxContent,
+                                },
+                            )
+                            .height;
+                            (m > 0.5).then_some(m + c_frame_v)
+                        }
+                    };
+                    let Some(cross_outer) = cross_outer else {
+                        shape_ok = false;
+                        break;
+                    };
+                    items.push((inline_outer, cross_outer));
+                }
+                let wrap = matches!(s.flex_wrap, FlexWrapValue::Wrap | FlexWrapValue::WrapReverse);
+                let main_c = if wrap {
+                    crate::intrinsic_sizing::flex_row_intrinsic_width(b, doc, styles, true)
+                        .map(|w| (w - container_frame_h).max(0.0))
+                        .filter(|v| *v > 0.5)
+                } else {
+                    Some(f32::INFINITY)
+                };
+                if shape_ok
+                    && !items.is_empty()
+                    && main_c.is_some()
+                    && let Some(avail_main) = main_c
+                {
+                    // 线装配：wrap 贪心装箱（item 假想外尺寸对 avail），nowrap 单线。
+                    let mut lines: Vec<f32> = Vec::new();
+                    let mut cur_w = 0.0f32;
+                    let mut cur_cross = 0.0f32;
+                    for (iw, ic) in items {
+                        let overflow = wrap && cur_w > 0.0 && cur_w + iw > avail_main + 0.5;
+                        if overflow {
+                            lines.push(cur_cross);
+                            cur_w = 0.0;
+                            cur_cross = 0.0;
+                        }
+                        cur_w += iw;
+                        cur_cross = cur_cross.max(ic);
+                    }
+                    lines.push(cur_cross);
+                    let total = if wrap {
+                        lines.iter().sum::<f32>()
+                    } else {
+                        lines.iter().fold(0.0f32, |a, b| a.max(*b))
+                    };
+                    if total > 0.5
+                        && let Some(&taffy_id) = dom_to_taffy.get(&id)
+                        && let Ok(mut st) = taffy_tree.style(taffy_id).cloned()
+                    {
+                        let target = if matches!(st.box_sizing, taffy::style::BoxSizing::BorderBox) {
+                            total + container_frame_v
+                        } else {
+                            total
+                        };
+                        // min 优先于 max（css-sizing-3 §5.2，R4012 主臂同序）。
+                        if matches!(s.min_height, LengthValue::MinContent) && total > 0.5 {
+                            st.min_size.height = taffy::style::Dimension::length(target);
+                        }
+                        if matches!(s.max_height, LengthValue::MinContent) {
+                            st.max_size.height = taffy::style::Dimension::length(target);
+                        }
+                        let _ = taffy_tree.set_style(taffy_id, st);
+                        let _ = taffy_tree.mark_dirty(taffy_id);
+                        changed = true;
+                    }
                 }
                 continue;
             }

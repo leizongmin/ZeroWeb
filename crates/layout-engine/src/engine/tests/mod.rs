@@ -1328,3 +1328,4 @@ mod k38458_flex_item_viv_leaf_exempt_tests;
 mod k38460_kw_height_content_top_tests;
 mod k38461_flex_item_stretch_cross_cb_tests;
 mod k38462_flex_column_stretch_cross_basis_tests;
+mod k38463_flex_kw_mincontent_tests;
