@@ -87,7 +87,8 @@ Spec Lint：设计范围、共同职责、阶段先后、计分身份与故障�
 - **M1 真实语料锁**：pinned 378208 reftest 语料已拉取（341 MB、75,792 文件、28,648 case），`wptfyi_aligned.py corpus-lock/corpus-verify` 通过：corpus digest `2171139e92b179743ff0bdced86089363de88d07f152a74852902390a7b02980`，manifest SHA-256 `aeeba7dfb601ea4dce0b60616ec2e18a9edbe14d88ec2d16890df58ffb16ff71`，required dependencies 43,464。摘要入库 [`reftest-corpus-lock-summary.json`](../../tests/wpt-runner/wptfyi-aligned/reftest-corpus-lock-summary.json)，完整 25 MB 锁在本地 `/tmp`（语料 gitignored，不提交）。
 - **R0 六片真实运行**：当前 HEAD `b92904d14`、语料 378208、独立计划 28,648 case；六片 `[4810, 4706, 4728, 4883, 4749, 4772]` 与 runner 加载数完全一致；`audit --require-binding` **complete=true / publishable=true / diagnostics=0**，六片 meta 绑定 source commit/tree、runner SHA、corpus revision/digest、plan manifest、CI 字段。账本：普通通过 **23,089**、严格可信 **14,086**、近纯色待审 **1,284**、非严格通过 **8,178**、失败 **5,559**。
 - **历史 CI 对照**：run 52319979916（head `ea6b4648`、同语料 378208）六片并集 28,648，无重复；账本 22,986/14,101/1,329/8,020/5,662。与当前本地运行差异来自 `ea6b4648 → b92904d14` 的引擎变更，不是语料漂移；历史 run 无独立计划/meta，仍标记不可发布。
-- **R1/R2 边界**：同 SHA Chrome 159.0.8154.112 summary 已锁，但真实 Chrome 同 revision 截图 oracle 与误绿/误红正反例尚未运行；不把 wpt.fyi Chrome summary 当作像素 oracle。M3 旧/新 pin 真实桥接仍缺旧 pin 语料锁，当前只有同语料引擎差异，未伪造双基线差额。
+- **同语料引擎差异初算（FR-7/FR-8）**：旧引擎 CI run 52319979916（head `ea6b4648`）与当前引擎本地 run（head `b92904d14`）在同一 pinned 378208 语料上，`wptfyi_bridge.py` 初算 243 项变化：`fail_to_pass` 173、`pass_regression` 70。该结果仅单轮，可能含抖动/环境差异，未做 FR-8 至少三轮配对波动核验，也未改动任何验收线；旧 pin 语料锁与旧/新 pin 双基线差额仍缺，不能把同语料引擎差异当作版本迁移差额。
+- **R1/R2 边界**：同 SHA Chrome 159.0.8154.112 summary 已锁，但真实 Chrome 159 同 revision 截图 oracle 与误绿/误红正反例尚未运行（本机 Chromium 156 版本不同，不能冒充 Chrome 159 对照）；不把 wpt.fyi Chrome summary 当作像素 oracle。
 
 ### M4 持续对账（进行中，test262 分片去重已修）
 

@@ -9,7 +9,7 @@
 | M0 版本审计 | 离线完成 | `wptfyi-aligned/lock.json`（完整 SHA `378208ebc46feee452369329e2c06599f1d27ac8`、三家 run id/版本/OS/URL/summary SHA-256）；`wptfyi_aligned.py lock/verify-lock/audit-pins`；87 脚本/90 处 WPT pin 全部统一 @ 378208 |
 | M1 语料试点 | 真实语料锁完成（reftest） | pinned 378208：75,792 文件/28,648 case，corpus digest `2171139e…`，manifest SHA `aeeba7df…`，`corpus-verify` 通过；摘要入库，完整锁本地 `/tmp` |
 | M2 结果完整性 | 工具完成 | `wptfyi_integrity.py` 精确身份/歧义变体/互斥切片、分片计划与聚合守恒/缺片诊断/绑定校验 + `self-test`；`coverage` 双口径 `metrics_v2` 与冲突待复跑；`wptfyi_strict.py` 严格逐子测交集自测；test262 六片 filter 尾 `/` 边界去重 + discover 硬校验 |
-| M3 双基线桥接 | 已批准切默认（工具完成） | `wptfyi_bridge.py` 旧/新语料差额、三阶段逐 case 分类、未验证改名不迁移；`switch-decision.json` 记录用户 2026-12-29 直接切 Chrome aligned SHA 决定；真实新 SHA 配对运行待 CI |
+| M3 双基线桥接 | 进行中（引擎差异初算） | `wptfyi_bridge.py` 同 pinned 378208 语料初算旧引擎 ea6b→当前 b929 243 项变化：fail_to_pass 173/pass_regression 70（单轮未做三轮波动，不改验收线）；旧 pin 语料锁/旧新 pin 差额待补；`switch-decision.json` 记录直接切 Chrome aligned SHA 决定 |
 | M4 持续对账 | R0 真实六片完成 | pinned 378208 计划 28,648（六片 4810/4706/4728/4883/4749/4772 与 runner 一致），`audit --require-binding` complete/publishable=true、diagnostics=0；账本普通 23,089/严格 14,086/近纯色 1,284/非严格 8,178/失败 5,559；历史 run 52319979916 同语料账本 22,986/14,101/1,329/8,020/5,662 作为引擎差异对照；R1 Chrome 像素 oracle 与 R2 误绿/误红正反例待跑；weekly run 52340847483 待产出 |
 
 ## 当前卡点
