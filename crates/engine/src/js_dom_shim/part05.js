@@ -7154,7 +7154,18 @@
         var table = globalThis.__zwImgWireByUrl5277 = globalThis.__zwImgWireByUrl5277 || {};
         table[abs] = wire;
         var avail = globalThis._zwAvailableImages = globalThis._zwAvailableImages || {};
-        avail[abs] = { width: w, height: h, corsOk: true };
+        // 刀k136：.xo = 元素 CORS settings attribute 现态（spec the-list-of-
+        // available-images 键 = (URL, CORS settings attribute state) 元组——
+        // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#cors-
+        // settings-attribute）。工厂车道记账此前无 .xo 字段，k581 收窄
+        //（part05 `_zwCanvasSrcCrossOrigin` corsOk && xo!=='unset' 合取）后
+        // gen 帧 img-tag 跨源臂回落 origin 判全污染＝REG 494 根因（探针
+        // zz-k136-xo-probe3 实锤 xo=undefined）；attr 缺席归一 'unset' 保
+        // security.* tainting 族 19F 污染面。读点 helper 归一同 part03
+        // runupdate 臂（null/undefined → 'unset'）。
+        avail[abs] = { width: w, height: h, corsOk: true, xo: globalThis.__zwAvailXoState5277((function () {
+          try { return el.getAttribute ? el.getAttribute('crossorigin') : ''; } catch (_eK136xo5) { return ''; }
+        })()) };
         if (typeof globalThis._zwOwnDef === 'function') {
           globalThis._zwOwnDef(el, 'naturalWidth', w);
           globalThis._zwOwnDef(el, 'naturalHeight', h);

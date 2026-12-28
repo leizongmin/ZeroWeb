@@ -2651,7 +2651,12 @@
                       var _inhTable = globalThis.__zwImgWireByUrl5277 = globalThis.__zwImgWireByUrl5277 || {};
                       _inhTable[_inhAbs] = _inhWire;
                       var _inhAvail = globalThis._zwAvailableImages = globalThis._zwAvailableImages || {};
-                      _inhAvail[_inhAbs] = { width: parseInt(_inhDims[0], 10) || 0, height: parseInt(_inhDims[1], 10) || 0, corsOk: true };
+                      // 刀k136：.xo 元组键补记（同 part05 rptag3 applyWire k136
+                      // 形——frimg miss-fetch 臂此前无 .xo，k581 canvas 合取门
+                      // 落空回落 origin 判；attr 缺席归一 'unset' 保污染面）。
+                      _inhAvail[_inhAbs] = { width: parseInt(_inhDims[0], 10) || 0, height: parseInt(_inhDims[1], 10) || 0, corsOk: true, xo: globalThis.__zwAvailXoState5277((function () {
+                        try { return _inhIm.getAttribute ? _inhIm.getAttribute('crossorigin') : ''; } catch (_eK136xo6) { return ''; }
+                      })()) };
                     } catch (_eInhReg) {}
                     _inhFire('load');
                   } else {
