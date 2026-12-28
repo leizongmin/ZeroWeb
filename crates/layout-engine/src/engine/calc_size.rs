@@ -253,6 +253,54 @@ impl LayoutEngine {
                         continue;
                     }
                 }
+                // k38461（css-flexbox-1 §9.9.2 flex base size depends on cross
+                // size × §9.4 definite item cross）：row nowrap definite-cross
+                // 容器的 stretchy height:auto item，裸 intrinsic 关键字 base 已由
+                // R695 stretched-item 臂改写 taffy auto 基（测量期 % 高后代已代写
+                // definite cross＋比传送宽，taffy 内容基即正确）——此处若仍按
+                // intrinsic 测量写回 px，会以 attr 固有值覆写 auto 基
+                //（flex-basis-013 keyword 族 canvas 塌 5×5 → base 5 实录）。
+                // 同域让位：跳过 flex_basis 槽解析。域门与 R695 四段同表（容器
+                // row/nowrap/align-items 拉伸族＋cross definite＋item height:auto/
+                // align-self 拉伸族＋laid cross 正）；column 主轴 basis=block 内容
+                // 高测量不含 % 传导 FIXME 挂账。仅裸关键字（写面 k230 capture
+                // 口径）。kill-switch 与 R695 同总闸 `ZW_FLEX_ITEM_STRETCH_CROSS_CB`。
+                if field == SlotField::FlexBasis
+                    && !axis_h
+                    && std::env::var("ZW_FLEX_ITEM_STRETCH_CROSS_CB").as_deref() != Ok("0")
+                    && parent_is_flex
+                    && let Some(ps) = parent_style
+                    && matches!(
+                        ps.flex_direction,
+                        zero_css_parser::values::FlexDirectionValue::Row
+                            | zero_css_parser::values::FlexDirectionValue::RowReverse
+                    )
+                    && matches!(ps.flex_wrap, zero_css_parser::values::FlexWrapValue::Nowrap)
+                    && matches!(
+                        ps.align_items,
+                        zero_css_parser::values::AlignmentValue::Auto
+                            | zero_css_parser::values::AlignmentValue::Normal
+                            | zero_css_parser::values::AlignmentValue::Stretch
+                    )
+                    && matches!(s.height, LengthValue::Auto)
+                    && matches!(
+                        s.align_self,
+                        zero_css_parser::values::AlignmentValue::Auto
+                            | zero_css_parser::values::AlignmentValue::Normal
+                            | zero_css_parser::values::AlignmentValue::Stretch
+                    )
+                    && super::sizing::resolve_sizing_definite_real_length(&ps.height, ps).is_some()
+                    && cb_h > 0.5
+                    && b.height > 0.5
+                    && matches!(raw.as_ref(), "min-content" | "max-content" | "fit-content" | "content")
+                    // k38461 census 回归收窄（flex-basis-intrinsics-001 3F 实录）：
+                    // 让位域＝子树含 % 高声明后代（base 真依赖 cross）——无 % 后代
+                    // 时 px 解析本就正确，跳过反而以 taffy auto 内容测量覆盖
+                    //（float 子 100 vs min-content 50）。
+                    && super::sizing::subtree_has_pct_height(b, styles)
+                {
+                    continue;
+                }
                 let resolved = resolve_slot_px(
                     b,
                     doc,

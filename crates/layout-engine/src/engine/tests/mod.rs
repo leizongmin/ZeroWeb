@@ -1326,3 +1326,4 @@ mod k38458_flex_item_viv_leaf_exempt_tests;
 /// k38460 刀：块轴 min/max-height content 关键字钳制的内容高测量坐标口径——
 /// in-flow 子 extent 去双重 content_top 扣除（css-flexbox §9.9.2 × css-sizing §5.2）。
 mod k38460_kw_height_content_top_tests;
+mod k38461_flex_item_stretch_cross_cb_tests;

@@ -76,6 +76,27 @@ fn subtree_has_cyclic_pct_width(b: &LayoutBox, styles: &HashMap<NodeId, Computed
         .any(|c| subtree_has_cyclic_pct_width(c, styles))
 }
 
+/// k38461：子树是否含 % 高声明后代——flex 基「base 依赖 cross size」的病灶判据
+///（css-flexbox-1 §9.9.2）：flex-basis-013 canvas `height:100%` 在册（关键
+/// 字基经 cross 传导定值）；intrinsics-001 float 定值子不在册（关键字基与
+/// cross 无关，calc_size px 解析本就正确，R695 改写/让位臂不触发）。
+pub(super) fn subtree_has_pct_height(b: &LayoutBox, styles: &HashMap<NodeId, ComputedStyle>) -> bool {
+    let has_pct = |v: &LengthValue| match v {
+        LengthValue::Percentage(_) => true,
+        LengthValue::Calc(expr) => crate::converter::extract_calc_percentage(expr).is_some(),
+        _ => false,
+    };
+    if let Some(cs) = b.node_id.and_then(|id| styles.get(&id))
+        && (has_pct(&cs.height) || has_pct(&cs.min_height) || has_pct(&cs.max_height))
+    {
+        return true;
+    }
+    b.children
+        .iter()
+        .filter(|c| !c.is_absolute && !c.is_fixed)
+        .any(|c| subtree_has_pct_height(c, styles))
+}
+
 impl LayoutEngine {
     /// 两趟固有宽度布局的第一趟修正：对 `width:max-content`/`min-content` 的
     /// flex/grid 容器提升宽度到测得的 intrinsic。
@@ -3651,6 +3672,13 @@ impl LayoutEngine {
             // 父容器为 Grid 且具备确定行轨道（fixed length）时，grid item 的包含块（grid area）
             // 高度是确定的，即使 grid 容器自身 height:auto。
             parent_grid_definite_rows: bool,
+            // k38461（css-flexbox §9.4）：父为 row/row-reverse **nowrap** flex 容器且
+            // cross（高）definite——子 item 经 align-self:stretch 拉得 definite cross，
+            // 对后代百分比高度是明确包含块（flex-basis-013 canvas height:100% 断链修）。
+            parent_flex_row_definite_cross: bool,
+            // k38461 二段：父盒自身为 §9.4 stretched definite-cross row item（其
+            // % 高后代在 taffy 无原生解析基准，Some 分支代写 px）。
+            parent_stretched_row_item: bool,
         ) -> bool {
             // 垂直书写模式块轴为 X，高度语义不同——保守跳过整棵子树。
             // R4197（css-sizing-3 §percentage-sizing，intrinsic-percent-replaced-029）：
@@ -3819,13 +3847,33 @@ impl LayoutEngine {
                                 // 钉死（CSS2 §10.1 包含块判定；壳随后由内容撑起）。直连父
                                 // 场景 cb_through_inline=false 不写（taffy 原生解析同值，写
                                 // 反而抢在表拉伸等后续相位前定死基准——probe B 口径）。
-                                if cb_through_inline
-                                    && crate::env_cache::default_on("ZW_INLINE_CB_TRANSPARENT")
+                                // k38461 二段（css-flexbox-1 §9.4）：直连父是 stretched
+                                // definite-cross row item 同病——used cross definite 但
+                                // taffy style 高仍 auto，原生 % 解析塌 attr 固有
+                                //（flex-basis-013 canvas height:100% 塌 5×5 实录），
+                                // 同法代写 px。
+                                if ((cb_through_inline && crate::env_cache::default_on("ZW_INLINE_CB_TRANSPARENT"))
+                                    || parent_stretched_row_item)
                                     && let Some(id) = b.node_id
                                     && let Some(&tid) = dom_to_taffy.get(&id)
                                     && let Ok(mut st) = taffy_tree.style(tid).cloned()
                                 {
                                     st.size.height = taffy::style::Dimension::length(resolved.max(0.0));
+                                    // k38461 三段（CSS2 §10.3.2 replaced sizing）：替换元素
+                                    // % 高解为定值后，CSS auto 宽按固有比传送——attr 双值
+                                    // 编码的 width 定值会压住 taffy 比传送（flex-basis-013
+                                    // canvas attr 5×5 + height:100% → 高 50 写通而宽仍
+                                    // attr 5，§9.9.2 flex base 断链后半段实录）。R5106
+                                    // svg 同法（显式写 transferred 宽）。仅 k38461 路径
+                                    //（stretched item 后代）生效，R5514 inline 壳路径不变。
+                                    if parent_stretched_row_item
+                                        && b.is_replaced
+                                        && st.size.width.tag() == taffy::style::CompactLength::LENGTH_TAG
+                                        && let Some(r) = st.aspect_ratio.filter(|v| v.is_finite() && *v > 0.0)
+                                    {
+                                        st.size.width =
+                                            taffy::style::Dimension::length((resolved.max(0.0) * r).max(0.5));
+                                    }
                                     let _ = taffy_tree.set_style(tid, st);
                                     let _ = taffy_tree.mark_dirty(tid);
                                     changed = true;
@@ -4164,6 +4212,73 @@ impl LayoutEngine {
                 my_definite = Some((b.height - pb).max(0.0));
             }
 
+            // k38461（css-flexbox-1 §9.4 definite item cross）：本盒为 row/row-reverse
+            // **nowrap** definite-cross flex 容器的 item、height:auto、align-self 可拉
+            // 伸（auto/normal/stretch，R4996 同表）→ 首趟 taffy 已把本盒拉到 line
+            // cross，laid cross（b.height）是 §9.4 definite used value，对**后代**%
+            // 高是明确包含块——重算 content-box definite 供子链（继承的 cb_definite
+            // 是容器 border-box 基，须折算本盒自身 padding/border）。
+            // flex-basis-013 row 面：容器 definite 高 50 + item(min-*) + canvas
+            // height:100%，taffy 对 cross-stretch item 不回写 style 定高，其 % 后代
+            // 原生解析塌 attr 固有 5×5 → item flex base 5（§9.9.2 flex base size
+            // depends on cross size 断链）。列向容器不入（% 高是 item 主轴尺寸，
+            // taffy 主轴 definite 原生可解析）；wrap 多行线 cross 来源不同 FIXME 挂账。
+            // kill-switch `ZW_FLEX_ITEM_STRETCH_CROSS_CB=0`。
+            let self_is_stretched_row_item;
+            if parent_flex_row_definite_cross
+                && let Some(s) = style
+                && !matches!(s.position, PositionValue::Absolute | PositionValue::Fixed)
+                && matches!(s.height, LengthValue::Auto)
+                && matches!(
+                    s.align_self,
+                    zero_css_parser::values::AlignmentValue::Auto
+                        | zero_css_parser::values::AlignmentValue::Normal
+                        | zero_css_parser::values::AlignmentValue::Stretch
+                )
+                && b.height > 0.5
+                && crate::env_cache::default_on("ZW_FLEX_ITEM_STRETCH_CROSS_CB")
+            {
+                let pb = b.padding_top + b.padding_bottom + b.border_top + b.border_bottom;
+                my_definite = Some((b.height - pb).max(0.0));
+                // k38461 四段（css-flexbox-1 §7.1.1 + §9.9.2）：content 类关键字
+                // basis 经 converter 塌 length(0)（convert_length_to_dimension
+                // R181c 注——塌 0 约定只服务 width 槽的两趟提升），taffy 拿到 0 基
+                // 后不再测量，grow=0 时条目塌 0 宽。本域 base 依赖 cross 解析
+                //（§9.9.2 flex base size that depends on cross size）：交 taffy
+                // auto 基做内容测量——此时本盒 % 高后代已被本 pass 写定值，测量
+                // 即正确（flex-basis-013 basis content/min/max/fit 全族 base 0
+                // 实录）。flex_basis auto 是内容基测量，无 R181c 的 auto 填充面。
+                // min-content 基严格语义应按 min-content 约束测量（intrinsic_
+                // sizing flex_item_base_size arm3 同源 FIXME）；替换元素原子内容
+                // 两面同值，此处近似。kill-switch 同总闸。
+                if let Some(s) = style
+                    && matches!(
+                        s.flex_basis,
+                        zero_style_system::FlexBasisValue::Content
+                            | zero_style_system::FlexBasisValue::Length(
+                                LengthValue::MinContent | LengthValue::MaxContent | LengthValue::FitContent(_)
+                            )
+                    )
+                    // k38461 census 回归收窄（flex-basis-intrinsics-001 3F 实录）：
+                    // base 经 cross 传导的病灶面仅限子树含 % 高声明后代——无 %
+                    // 后代时关键字基与 cross 无关，calc_size px 解析本就正确，
+                    // 改写 auto 会以 taffy 内容测量（float 子 100 vs min-content
+                    // 50）覆盖正确解。
+                    && subtree_has_pct_height(b, styles)
+                    && let Some(id) = b.node_id
+                    && let Some(&tid) = dom_to_taffy.get(&id)
+                    && let Ok(mut st) = taffy_tree.style(tid).cloned()
+                {
+                    st.flex_basis = taffy::style::Dimension::auto();
+                    let _ = taffy_tree.set_style(tid, st);
+                    let _ = taffy_tree.mark_dirty(tid);
+                    changed = true;
+                }
+                self_is_stretched_row_item = true;
+            } else {
+                self_is_stretched_row_item = false;
+            }
+
             // 判定本盒是否为具备确定固定长度行轨道的 Grid 容器（供子代 grid item 判定包含块高度确定性）。
             let child_parent_grid_definite_rows = style
                 .is_some_and(|s| matches!(s.display, DisplayValue::Grid | DisplayValue::InlineGrid))
@@ -4189,6 +4304,28 @@ impl LayoutEngine {
             // 子元素是否为 flex/grid item（其 %height 走独立语义，本 pass 跳过）。
             // R2170：复用 self_is_flex_grid（本盒为 flex/grid → 子代为 flex/grid item）。
             let child_parent_flex_grid = self_is_flex_grid;
+
+            // k38461：子代是否为 row/row-reverse nowrap definite-cross flex 容器的
+            // item——flex_direction/wrap/align_items 表同 R4996 口径；容器 cross
+            // definite 即 my_definite（row 向 cross＝高，other 臂已按内容高折算）。
+            // k38461 二段：本盒自身是 §9.4 stretched item 时，其子代 % 高的 taffy
+            // 原生解析基准缺失（style 高仍 auto）→ Some 分支须代写 px。
+            let child_parent_stretched_row_item = self_is_stretched_row_item;
+            let child_parent_flex_row_cross = child_parent_flex_grid
+                && my_definite.is_some()
+                && style.is_some_and(|s| {
+                    matches!(
+                        s.flex_direction,
+                        zero_css_parser::values::FlexDirectionValue::Row
+                            | zero_css_parser::values::FlexDirectionValue::RowReverse
+                    ) && matches!(s.flex_wrap, zero_css_parser::values::FlexWrapValue::Nowrap)
+                        && matches!(
+                            s.align_items,
+                            zero_css_parser::values::AlignmentValue::Auto
+                                | zero_css_parser::values::AlignmentValue::Normal
+                                | zero_css_parser::values::AlignmentValue::Stretch
+                        )
+                });
 
             // R2101：当前 box 若为 table-cell，则其子树标记为「table-cell 内」，
             // 阻断后代 height:% 的 quirks ICB 解析。
@@ -4244,6 +4381,8 @@ impl LayoutEngine {
                     own_wm.clone(),
                     child_cb_through_inline,
                     child_parent_grid_definite_rows,
+                    child_parent_flex_row_cross,
+                    child_parent_stretched_row_item,
                 );
             }
             changed
@@ -4270,6 +4409,8 @@ impl LayoutEngine {
             img_intrinsic_sizes,
             html_attr_intrinsic_ids,
             WritingModeValue::HorizontalTb,
+            false,
+            false,
             false,
             false,
         )
