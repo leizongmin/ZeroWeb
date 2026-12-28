@@ -1188,15 +1188,62 @@
       _dpuSrcSafeFilter(c);
     }
   }
-  function _dpuSrcSanitizeFor(pol, text) {
-    // 'unsafe' ASCII ci（sanitize-unsafe 钉面 'UnSaFe' 同放行；script 即席
-    // 执行走既有 k327 分段机械）。
-    if (String(pol || '').toLowerCase() === 'unsafe') return text;
+  function _dpuSrcSanitizeFor(ent, text) {
+    var txt = String(text);
+    // 刀k593：流上下文落位矩阵——attr unsafe 分叉：流外（k591 在案）与流内
+    // 无封闭 sanitizer（unsafe#2「nothing is stripped」——script 元素保留、
+    // 执行由 k327 exec 门封）＝passthrough；流内有封闭 sanitizer＝被覆盖
+    //（nested#1「inherits the safe sanitizer」——attr unsafe 失效，按配置滤）。
+    // 其余流内形按封闭 sanitizer 配置滤＋belt；无配置＝belt（nested#2
+    // removeUnsafe 默认形）。
+    var _k593AttrU = !!(ent && ent.pol != null && String(ent.pol).toLowerCase() === 'unsafe');
+    var _k593Mode = (ent && ent.spolMode) || '';
+    var _k593San = (ent && ent.san != null) ? ent.san : null;
+    if (_k593AttrU) {
+      var _k593Ptd = !_k593Mode ||
+        (_k593Mode === 'stream' && !_k593San);
+      if (_k593Ptd) return txt;
+    }
     try {
       var d = globalThis.document;
       if (!d || typeof d.createElement !== 'function') return '';
       var tmp = d.createElement('div');
-      tmp.innerHTML = String(text);
+      tmp.innerHTML = txt;
+      // 刀k593：封闭 sanitizer 配置滤（sanOpVerdict 判读——remove 摘除、
+      // unwrap 提子；keep 臂属性就地滤）。顶层快照遍历有界（子级不递归判——
+      // 语料 chunk 面全为顶层元素形）。
+      if (_k593Mode === 'stream' && _k593San != null && globalThis.__zwSanBridge
+          && typeof globalThis.__zwSanBridge.sanOpVerdict === 'function') {
+        var _k593Kids = [];
+        try {
+          var _k593Ck = tmp.childNodes;
+          for (var _k593I = 0; _k593I < _k593Ck.length; _k593I++) {
+            if (_k593Ck[_k593I]) _k593Kids.push(_k593Ck[_k593I]);
+          }
+        } catch (_eK593Ck) { _k593Kids = []; }
+        for (var _k593J = 0; _k593J < _k593Kids.length; _k593J++) {
+          var _k593Nd = _k593Kids[_k593J];
+          var _k593Vd = 'keep';
+          try {
+            _k593Vd = String(globalThis.__zwSanBridge.sanOpVerdict(_k593Nd, _k593San, ent.ssafe !== false));
+          } catch (_eK593Vd) { _k593Vd = 'keep'; }
+          if (_k593Vd === 'remove') {
+            try { if (_k593Nd.parentNode === tmp) tmp.removeChild(_k593Nd); } catch (_eK593Rm) {}
+          } else if (_k593Vd === 'unwrap') {
+            try {
+              var _k593Gk = [];
+              var _k593Cc = _k593Nd.childNodes;
+              for (var _k593Q = 0; _k593Q < _k593Cc.length; _k593Q++) {
+                if (_k593Cc[_k593Q]) _k593Gk.push(_k593Cc[_k593Q]);
+              }
+              for (var _k593W = 0; _k593W < _k593Gk.length; _k593W++) {
+                try { tmp.insertBefore(_k593Gk[_k593W], _k593Nd); } catch (_eK593In) {}
+              }
+              try { if (_k593Nd.parentNode === tmp) tmp.removeChild(_k593Nd); } catch (_eK593Rm2) {}
+            } catch (_eK593Uw) {}
+          }
+        }
+      }
       _dpuSrcSafeFilter(tmp);
       return String(tmp.innerHTML);
     } catch (_eK591Sf) { return ''; }
@@ -1233,13 +1280,36 @@
       // 不应用）；连通面跨 task 判读不可靠（探针19 fresh wrapper conn 漂移），
       // 勿在此复检。
       setTimeout(function () {
-        var clean = _dpuSrcSanitizeFor(ent591.pol, String(text));
+        var clean = _dpuSrcSanitizeFor(ent591, String(text));
         try { ent591.text = clean; ent591.state = 'ready'; } catch (_eK591W2) { fail591(); return; }
         if (typeof globalThis.__zwDpuApplyAll === 'function') {
           try { globalThis.__zwDpuApplyAll(); } catch (_eK591Re) {}
         }
       }, 0);
     }).catch(function () { fail591(); });
+  }
+
+  // 刀k593：外层流策略探测——part15-positional 流创建时容器钉
+  // __zwPosStreamPolMap（{safe,rs,san}；close/abort 不删——消费落地晚于
+  // close），本臂沿祖先链有界上溯（64 跳）。rs 流（caller runScripts 显式
+  // 真）不覆盖 attr 语义（调用侧 rs!==true 门自筛——sanitize-unsafe#3 在案
+  // 绿）。
+  function _dpuStreamPolProbe(tpl) {
+    try {
+      var _k593Map = globalThis.__zwPosStreamPolMap;
+      if (!_k593Map || typeof _k593Map.get !== 'function') return null;
+      var _k593Cur = null;
+      try { _k593Cur = tpl.parentNode || null; } catch (_eK593P) { _k593Cur = null; }
+      for (var _k593H = 0; _k593Cur != null && _k593H < 64; _k593H++) {
+        var _k593Hit = null;
+        try { _k593Hit = _k593Map.get(_k593Cur) || null; } catch (_eK593G) { _k593Hit = null; }
+        if (_k593Hit != null) return _k593Hit;
+        var _k593Nx = null;
+        try { _k593Nx = _k593Cur.parentNode || null; } catch (_eK593P2) { _k593Nx = null; }
+        _k593Cur = _k593Nx;
+      }
+    } catch (_eK593T) {}
+    return null;
   }
 
   function _dpuApplyOne(tpl, consumed, scopeOverride, docOverride) {
@@ -1272,12 +1342,26 @@
         var _k591Pol = '';
         try { _k591Pol = String(tpl.getAttribute('sanitize') || ''); } catch (_eK591Sp) { _k591Pol = ''; }
         _k591Ent = { state: 'fetching', text: null, pol: _k591Pol };
+        // 刀k593：外层流上下文覆盖（rs 流不钉不覆盖）——safe/no-rs 流内模板
+        // sanitize 属性失效（nested#1 判据），落位按 {san,safe} 配置滤
+        // （sanOpVerdict），script 执行权收归流（exec=false——k327 两处
+        // _dpuRunScripts 门消费；unsafe#2「keeps but does not run」判据）。
+        var _k593Sp = _dpuStreamPolProbe(tpl);
+        if (_k593Sp != null && _k593Sp.rs !== true) {
+          _k591Ent.spolMode = 'stream';
+          _k591Ent.san = (_k593Sp.san != null) ? _k593Sp.san : null;
+          _k591Ent.ssafe = _k593Sp.safe !== false;
+          _k591Ent.exec = false;
+        }
         try { _dpuSrcByKey[name] = _k591Ent; } catch (_eK591Sb) {}
         try { _dpuSrcFetchStart(name, _k591Ent, _k591Src); } catch (_eK591Sc) {}
       }
       try { _k591Txt = (_k591Ent.text != null) ? String(_k591Ent.text) : null; } catch (_eK591Sd) { _k591Txt = null; }
       if (_k591Txt == null) return false;
     }
+    // 刀k593：script 执行权门——流上下文消费（exec=false）不即席执行（k327
+    // 两处 _dpuRunScripts 消费；unsafe#2 判据）；流外/inline 臂缺省 true 不受扰。
+    var _k593Exec = !(_k591Ent && _k591Ent.exec === false);
     // k329：scoped 面（__zwDpuApplyScoped）显式传域——fragment/detached 树
     // 上溯 parentNode 恒 null（_dpuScopeRoot 回落 globalThis.document 会把
     // light-DOM 同名 marker 拉入搜索域＝innerHTML-ambiguous 语料钉面破形）。
@@ -1417,14 +1501,15 @@
     for (var seg = 0; seg < segs.length; seg++) {
       var sg = segs[seg];
       if (sg.script) {
-        // script 段：落位（游标位）→ 即席执行（章门已在身，自动臂必 bail）。
+        // script 段：落位（游标位）→ 即席执行（章门已在身，自动臂必 bail；
+        // k593 exec 门——流上下文消费落位不执行）。
         _dpuCursorInsert(origParent, cursorRef, [sg.script]);
-        _dpuRunScripts([sg.script]);
+        if (_k593Exec) _dpuRunScripts([sg.script]);
       } else {
         _dpuCursorInsert(origParent, cursorRef, sg.nodes);
         // 段内嵌套 script（元素子树内，顶层 script 已切段）随段执行。
         var segScripts = _dpuCollectScripts(sg.nodes);
-        if (segScripts.length) _dpuRunScripts(segScripts);
+        if (segScripts.length && _k593Exec) _dpuRunScripts(segScripts);
       }
     }
     // 刀k552（wptfyi-html）：嵌套 template[for] 插入后即席递归——spec parser

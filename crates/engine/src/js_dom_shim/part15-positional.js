@@ -1636,6 +1636,26 @@
           globalThis.__zwPosStreamCount.set(containerS, cntS + 1);
         } catch (_eCnt) { doClearS = true; }
       }
+      // 刀k593：容器级流策略钉面——DPU template src 消费臂（part15c）沿祖先
+      // 链查本表继承外层流消毒上下文（sanitize-nested#1「unsafe inside
+      // streamHTML inherits the safe sanitizer」判据）。close/abort 不删：消费
+      // 落地晚于 close（writer.close() await 后 fetch 才落）；WeakMap 随容器
+      // 回收。rs 只记 caller runScripts 显式真（非流自体执行权威——消费面是
+      // fragment parse，无显式 runScripts 不执行＝sanitize-unsafe#2
+      // 「keeps but does not run」判据；runScripts:true 流不钉＝attr 语义保持，
+      // sanitize-unsafe#3 在案绿）。san＝创建时快照实例（快照语义同 st.san）。
+      try {
+        if (typeof globalThis.WeakMap === 'function') {
+          if (!globalThis.__zwPosStreamPolMap) globalThis.__zwPosStreamPolMap = new globalThis.WeakMap();
+          globalThis.__zwPosStreamPolMap.set(containerS, {
+            safe: safe === true,
+            rs: (_prS.viaPolicy === true)
+              ? !!(processed && typeof processed === 'object' && processed.runScripts === true)
+              : !!(options && typeof options === 'object' && options.runScripts === true),
+            san: sanSnapS || null
+          });
+        }
+      } catch (_eK593Pol) {}
       if (doClearS) {
         try { while (containerS.firstChild) containerS.removeChild(containerS.firstChild); } catch (_eClr) {}
         // 刀k384（wptfyi-dom）：template 接收者宿主侧清容——流容器路由到 contents
