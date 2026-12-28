@@ -5,13 +5,28 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（445）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（460）
 
+- 2026-12-28 [变异后原生面不可靠三联症——插桩即愈与拆桩即死的双向海森陷阱](bugs/2026-12/2026-12-28-post-mutation-dom-view-unreliable-triad.md) — crates/engine, tests/wpt-runner
+- 2026-12-27 [旧 APK 被当新包验证——构建尾部输出与退出码必须显式核验](bugs/2026-12/2026-12-27-stale-apk-verified-as-fresh-build.md) — apps/android-browser, scripts/android
+- 2026-12-27 [门禁解除瞬间会批量暴露积压 integration 红—— blade 证据必须含最贴近 integration 套件](bugs/2026-12/2026-12-27-fmt-gate-unlock-exposes-stale-integration-suite.md) — compositor, build
+- 2026-12-26 [sticky 截图正确时，脚本仍可能读到旧位置](bugs/2026-12/2026-12-26-sticky-scroll-snapshot-consistency.md) — engine, wpt-runner, renderer
+- 2026-12-26 [rebase 后 englib 新红：stash 单刀面探针对 pristine HEAD 复跑，把「本刀引入」与「树内容带入」分开归因](bugs/2026-12/2026-12-26-stash-probe-attributes-cross-stream-englib-reds.md) — engine, testing
+- 2026-12-26 [plain 世界 inline handler 双执行：直执臂与派发站 getter 回落缺互斥，事件对象章门收口](bugs/2026-12/2026-12-26-plain-world-inline-handler-double-execution-stamp-gate.md) — engine
+- 2026-12-26 [并行流损坏提交经 merge 传入主线——构建暴露与按对侧健康基线恢复](bugs/2026-12/2026-12-26-parallel-stream-corrupted-commit-merge-propagation.md) — engine, tooling
+- 2026-12-26 [宿主回调注册窗先于前置探针——shim 守卫判否落终态中毒](bugs/2026-12/2026-12-26-host-callback-registration-window-poisoned-final-state.md) — engine,webview,wpt-runner
+- 2026-12-26 [文档级 gETB 缓存键折叠大小写：修失败项前先探针定谳「真服务面」，过滤器 diag 走元素自身属性通道](bugs/2026-12/2026-12-26-gettagname-cache-key-folds-case-and-diag-via-element-props.md) — engine
+- 2026-12-26 [bulk 整替写点与增量写点共享同一失效契约](bugs/2026-12/2026-12-26-bulk-replace-write-points-share-invalidation-contract.md) — engine
+- 2026-12-25 [iframe 评论绘制会重复、空白，图标也会落成色块](bugs/2026-12/2026-12-25-iframe-comment-paint-duplicate-blank-icons.md) — engine, webview, renderer
+- 2026-12-25 [gCS `:visited` 隐私泄漏跨双通道：单面修不翻绿，探针定界先行](bugs/2026-12/2026-12-25-gcs-visited-privacy-dual-channel.md) — style-system, engine/js_dom_shim, engine/js_dom_bridge
+- 2026-12-25 [失败面归因先核语料谱系——wc 池最大脸 18F 实为上游测试笔误](bugs/2026-12/2026-12-25-face-attribution-check-corpus-lineage-first.md) — tests/wpt-runner, crates/engine
+- 2026-12-25 [缓存视口重绘必须发布完整文档图元](bugs/2026-12/2026-12-25-cached-viewport-repaint-keeps-document-primitives.md) — engine, webview, apps/browser, apps/renderer
 - 2026-12-24 [圆角矩形硬光栅会让 4px 芯片角看起来更方](bugs/2026-12/2026-12-24-rounded-rect-cpu-hard-edge-looks-square.md) — zero-render-foundation
 - 2026-12-24 [替换元素百分比 max-width 的 min-content 仍按固有宽，flex 右栏被二维码撑开](bugs/2026-12/2026-12-24-replaced-percent-max-width-flex-min-content.md) — crates/layout-engine,crates/taffy-local
 - 2026-12-24 [part28 accname 覆写层丢 k236 RT 消费子域——同名词覆写必须接住被覆写面的全部消费臂](bugs/2026-12/2026-12-24-part28-accname-override-loses-rt-consumer-domain.md) — engine
 - 2026-12-24 [part03 `in` 预置组合分支共享 base 名单——收窄默认门必须同步收窄 concat 链](bugs/2026-12/2026-12-24-part03-in-preset-combo-branch-shared-base-leak.md) — engine
 - 2026-12-24 [嵌套浮动后的空 cleared 兄弟没有把父级 auto 高度撑到浮动底](bugs/2026-12/2026-12-24-nested-float-clearfix-empty-clearance-height.md) — layout-engine
+- 2026-12-24 [iframe 子文档未绘制，评论盒即使撑开也是空白](bugs/2026-12/2026-12-24-iframe-document-not-painted.md) — engine, webview, renderer, tests/wpt-runner
 - 2026-12-24 [iframe 文档 tag 查询零命中回落整页序列化，评论脚本赶不上默认超时](bugs/2026-12/2026-12-24-iframe-detached-query-miss-outerhtml-stall.md) — engine, tests/wpt-runner
 - 2026-12-24 [IFC 回填长高后，兄弟位移若只贴到前盒底边会吃掉已折叠的正 margin](bugs/2026-12/2026-12-24-ifc-grow-shift-eats-collapsed-margin.md) — zero-layout-engine
 - 2026-12-24 [doc.write 写入期构造节点被 close 全量重建丢弃——identity 敏感升级必须挂重建树](bugs/2026-12/2026-12-24-docwrite-close-rebuild-identity-split.md) — engine, html5ever-local
@@ -586,8 +601,9 @@
 - 2026-08-07 [WPT reftest @font-face loader 缓存：键必须等于构造函数输入（+Arc 共享解析结果）](performance/2026-08/2026-08-07-wpt-reftest-font-face-cache.md) — tests/wpt-runner/src/reftest.rs（FRESH_LOADER_CACHE）, crates/render-foundation/src/font/loader.rs（FontLoader::duplicate, fonts: HashMap<u32, Arc<fontdue::Font>>）
 - 2026-08-07 [CJK 字形栅格化重尾优化：FreeType face 缓存 + 采样哈希](performance/2026-08/2026-08-07-cjk-raster-face-cache.md)
 
-## Platform — 平台与环境相关经验（71）
+## Platform — 平台与环境相关经验（72）
 
+- 2026-12-27 [Android 滚动链路：单位语义、recv 有界化、paint 窗口与真机诊断落盘](platform/2026-12/2026-12-27-android-scroll-pipeline-units-and-bounded-recv.md) — apps/android-browser, apps/compositor, crates/protocol, crates/render-foundation
 - 2026-12-22 [WSL2 挂起边界 ps ELAPSED 不可信，进程活性用 fuser//proc fd 锚](platform/2026-12/2026-12-22-wsl2-proc-uptime-etime-freeze.md) — （无代码面——环境判读）
 - 2026-12-22 [wpt.fyi 逐子测判定的取数链](platform/2026-12/2026-12-22-wptfyi-oracle-per-subtest-fetch.md) — wpt-runner, testing
 - 2026-12-22 [A/B 电池冻结 bin 的 cp 必须幂等守卫（ETXTBSY）](platform/2026-12/2026-12-22-battery-frozen-bin-cp-etxtbsy.md) — tests/wpt-runner, scripts
