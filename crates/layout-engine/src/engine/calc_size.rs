@@ -301,6 +301,45 @@ impl LayoutEngine {
                 {
                     continue;
                 }
+                // k38462（css-flexbox-1 §9.2/§9.9.2 列向镜像）：column nowrap
+                // definite-cross（＝宽）容器的 stretchy height:auto item，裸关键字
+                // base 已由 R695 列向臂改写 taffy auto 基（taffy 首趟 % 宽后代原生
+                // 解析成功，auto 基内容测量即正确）——axis_h intrinsic 内容高测量
+                // 不含 % 传导，写回 px 会以塌 0/attr 值覆写（探针 keyword 全族
+                // 50×0 实录）。同域让位。收窄同 row 面：仅子树含 % 宽声明后代
+                //（R5368 helper 复用）。kill-switch 同总闸。
+                if field == SlotField::FlexBasis
+                    && axis_h
+                    && std::env::var("ZW_FLEX_ITEM_STRETCH_CROSS_CB").as_deref() != Ok("0")
+                    && parent_is_flex
+                    && let Some(ps) = parent_style
+                    && matches!(
+                        ps.flex_direction,
+                        zero_css_parser::values::FlexDirectionValue::Column
+                            | zero_css_parser::values::FlexDirectionValue::ColumnReverse
+                    )
+                    && matches!(ps.flex_wrap, zero_css_parser::values::FlexWrapValue::Nowrap)
+                    && matches!(
+                        ps.align_items,
+                        zero_css_parser::values::AlignmentValue::Auto
+                            | zero_css_parser::values::AlignmentValue::Normal
+                            | zero_css_parser::values::AlignmentValue::Stretch
+                    )
+                    && matches!(s.height, LengthValue::Auto)
+                    && matches!(
+                        s.align_self,
+                        zero_css_parser::values::AlignmentValue::Auto
+                            | zero_css_parser::values::AlignmentValue::Normal
+                            | zero_css_parser::values::AlignmentValue::Stretch
+                    )
+                    && super::sizing::resolve_sizing_definite_real_length(&ps.width, ps).is_some()
+                    && cb_w > 0.5
+                    && b.width > 0.5
+                    && matches!(raw.as_ref(), "min-content" | "max-content" | "fit-content" | "content")
+                    && super::sizing::subtree_has_cyclic_pct_width(b, styles)
+                {
+                    continue;
+                }
                 let resolved = resolve_slot_px(
                     b,
                     doc,

@@ -50,8 +50,9 @@ fn row_case(basis: &str) -> (f32, f32) {
 /// 开关串行闸：R695 臂（env_cache 线程局部快照）与 calc_size 让位臂（裸
 /// `std::env::var`）都读 `ZW_FLEX_ITEM_STRETCH_CROSS_CB`，而 std::env 是进程级
 /// 共享——kill-switch 测试写值期间其余用例并行计算会读到瞬态 0（实测 auto 用例
-/// 被污染回 5×50）。三个用例全部持同一把锁串行。
-fn env_guard() -> std::sync::MutexGuard<'static, ()> {
+/// 被污染回 5×50）。k38461+k38462 两文件全部用例共持这一把锁串行（文件各自
+/// static 会分裂成两锁，实测邻文件用例被 kill-switch 窗口污染）。
+pub(super) fn env_guard() -> std::sync::MutexGuard<'static, ()> {
     static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     ENV_LOCK.lock().unwrap_or_else(|p| p.into_inner())
 }
