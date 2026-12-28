@@ -71,14 +71,15 @@ Spec Lint：设计范围、共同职责、阶段先后、计分身份与故障�
 ### M2 结果完整性（工具完成，周跑接线继续）
 
 - 新增 [`wptfyi_integrity.py`](../../tests/wpt-runner/scripts/wptfyi_integrity.py)：规范身份 `(WPT SHA, test type, 精确 URL, subtest)`；`map_runner_case` 歧义变体不折叠，普通 query 保留不合并，只有互斥数字切片才合并（重叠切片拒绝并诊断）；多次尝试保留历史，同身份冲突不择优、标待复跑；`plan_shards` 以 FNV-1a 64 stable case id 分片并校验 union=plan、交集为空；目录前缀用路径边界匹配；`aggregate` 校验每片唯一 ID、完整状态与起止时间、不可变产物摘要、绑定字段（源码 commit/tree、runner sha、后端/feature、语料 SHA/摘要、manifest、聚合器版本、CI run/job/attempt）、计划外/缺失/重复/截断/空 JSON、缺片与子测冲突；不完整产物输出诊断快照 `publishable=false` 并退出 2。`self-test` 覆盖全部合成故障 fixture。
-- `wptfyi_gap.py coverage` 接入精确变体（多变体同在清单不择优选 window）、冲突文件不入账（单列 `conflict_files`）、数字切片互斥校验，并输出 `metrics_v2`：全量/去 encoding/去 test262/双排除/一级 HTML+DOM+CSS 加权 P/N、状态分解（FAIL/TIMEOUT/CRASH/SKIP/NOTRUN/PRECONDITION/UNSUPPORTED/UNKNOWN/OTHER）、环境受限子测与严格子测交集可用性声明（summary_v2 只有计数时明确不可计算）。
+- `wptfyi_gap.py coverage` 接入精确变体（多变体同在清单不择优选 window）、冲突文件不入账（单列 `conflict_files`）、数字切片互斥校验，并输出 `metrics_v2`：全量/去 encoding/去 test262/双排除/一级 HTML+DOM+CSS 加权 P/N、状态分解（FAIL/TIMEOUT/CRASH/SKIP/NOTRUN/PRECONDITION/UNSUPPORTED/UNKNOWN/OTHER）、环境受限子测与严格子测交集可用性声明（summary_v2 只有计数时明确不可计算）。另有 [`wptfyi_strict.py`](../../tests/wpt-runner/scripts/wptfyi_strict.py) 消费同 SHA 逐子测名原始结果，计算三家均通过/Chrome 通过/真实共同通过/ZW 失败/未跑/环境阻塞/枚举差异及逐 case 明细；`coverage --browser-raw` 可直接挂接，`self-test` 覆盖正反例与缺原始结果拒绝。
+- `ci-shards.yml` test262 目录 filter 统一加尾 `/` 边界，`ci_discover_shards.py` 硬校验 test262 filter 分支边界与跨片不重叠，修复 C 中 for/for-of/for-in、new/new.target、in/instanceof 等子串吞并重叠（raw 25,892 vs 唯一 23,645 的根因）。
 - `ci_discover_shards.py` 拒绝重复/空分片 name；周对新版 aligned lock 做漂移检查，仅记录与上传报告，不自动改固定 pin。
 
 ### M3 双基线桥接（工具完成，真实新 SHA 配对运行待 CI/联网）
 
 - 新增 [`wptfyi_bridge.py`](../../tests/wpt-runner/scripts/wptfyi_bridge.py)：比较旧/新语料锁的 manifest 用例新增、删除、已验证改名（同 type/source 且文件摘要一致）、未验证改名（仅列候选，不自动迁移）、元数据变更、资源变化；按旧 pin/旧引擎、新 pin/旧引擎、新 pin/新引擎三阶段分类 `coverage_restored`、`manifest_added`、`result_lost`、`enumeration_change`、`fail_to_pass`、`timeout_recovered`、`pass_regression`、`upstream_resource_change` 等；旧验收线始终保留，默认 pin 仍为旧，只有提供完整配对结果、无冲突且显式 decision（approve + note）才标记可切新。`self-test` 通过。
 
-### M4 持续对账（进行中）
+### M4 持续对账（进行中，test262 分片去重已修）
 
 - 周跑已加入 aligned lock 生成与 drift-check artifact（不自动改锁）；双口径 `coverage` 快照支持附加 reftest 六片审计，审计不完整时只保留诊断快照/artifact、跳过回写 main。
 - 新增 [`wptfyi_reftest.py`](../../tests/wpt-runner/scripts/wptfyi_reftest.py)：按 runner 文件加载规则（skip list、render 面解锁、参考页排除、`<link rel=match|mismatch>`、query 剥离、about:blank、fuzzy/print 元数据）独立枚举 case，按 Rust 同款 FNV-1a 64 原始 case id 生成六片计划；`audit` 校验每片 JSON/计数/计划外/重复/缺片/跨片并集=计划、普通通过/严格可信通过/近纯色待审/非严格通过/失败/缺失账本，并校验每片 meta 的不可变产物摘要与绑定字段（源码 commit/tree、runner 哈希、后端/feature、语料 revision/摘要、计划 manifest、聚合器版本、CI run/job/attempt）。`self-test` 覆盖缺片/空/截断/计划外/计数不符/绑定缺失与近纯色分类。

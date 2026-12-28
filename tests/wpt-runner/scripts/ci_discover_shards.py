@@ -127,6 +127,17 @@ def main():
             if s not in runner:
                 sys.exit(f"手调分片 {shard['name']} 的套件 {s} 不在 runner 源码中（改名/删除未同步？）")
             tuned_suites.append(s)
+        for branch in (shard.get("filter", "") or "").split("|"):
+            branch = branch.strip()
+            if shard.get("suites", "").strip() == "test262" and branch and not branch.endswith(("/", ".js")):
+                sys.exit(f"test262 分片 {shard['name']} 的 filter 分支必须目录边界 '/' 或精确 .js: {branch}")
+    t262 = [s for s in tuned if s.get("suites", "").strip() == "test262" and s.get("filter")]
+    for i, a in enumerate(t262):
+        for b in t262[i + 1:]:
+            for x in a["filter"].split("|"):
+                for y in b["filter"].split("|"):
+                    if x and y and (x in y or y in x):
+                        sys.exit(f"test262 分片 filter 重叠: {a['name']} {x!r} 与 {b['name']} {y!r}")
     tuned_set = set(tuned_suites)
     leftovers = [s for s in runner if s not in tuned_set]
 

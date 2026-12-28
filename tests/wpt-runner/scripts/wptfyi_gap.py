@@ -41,10 +41,12 @@ from collections import defaultdict
 try:
     from wptfyi_aligned import build_lock as _build_aligned_lock
     from wptfyi_integrity import merge_slice_groups
+    from wptfyi_strict import load_browser_raw, load_zw_subtests, strict_subtest_metrics
 except ImportError:  # 从其他 cwd 以模块方式加载时的兜底
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from wptfyi_aligned import build_lock as _build_aligned_lock
     from wptfyi_integrity import merge_slice_groups
+    from wptfyi_strict import load_browser_raw, load_zw_subtests, strict_subtest_metrics
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -1281,6 +1283,16 @@ def cmd_coverage(args: argparse.Namespace) -> None:
             reftest_audit = json.loads(Path(audit_path).read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError, UnicodeDecodeError) as error:
             raise ToolError(f"读取 reftest 审计失败 {audit_path}: {error}") from error
+    strict_subtests = None
+    raw_path = getattr(args, "browser_raw", "")
+    if raw_path:
+        zw_subs, _conflicts = load_zw_subtests(Path(args.results))
+        strict_subtests = strict_subtest_metrics(
+            zw_subs, load_browser_raw(Path(raw_path)), args.env_marker)
+        metrics_v2["strict_subtest_comparison"] = {
+            "available": True, "source": strict_subtests["source"],
+            "counts": strict_subtests["counts"],
+        }
     out_md.parent.mkdir(parents=True, exist_ok=True)
     regressions = (
         [] if args.no_guard else guard_against_previous(out_md, groups)
@@ -1293,7 +1305,7 @@ def cmd_coverage(args: argparse.Namespace) -> None:
             multi_suite=multi_suite, zw_only=zw_only,
             compare_runs=compare_runs, regressions=regressions,
             reftest=reftest_summary, metrics_v2=metrics_v2,
-            reftest_audit=reftest_audit,
+            reftest_audit=reftest_audit, strict_subtests=strict_subtests,
         ),
         encoding="utf-8",
     )
@@ -1312,6 +1324,7 @@ def cmd_coverage(args: argparse.Namespace) -> None:
                 "metrics_v2": metrics_v2,
                 "reftest": reftest_summary,
                 "reftest_audit": reftest_audit,
+                "strict_subtests": strict_subtests,
                 "browsers": browser_totals({**summaries, **compare_summaries}),
                 "groups": dict(groups),
                 "zw_only_files": zw_only,
@@ -1356,6 +1369,7 @@ def render_coverage_markdown(
     reftest: dict | None = None,
     metrics_v2: dict | None = None,
     reftest_audit: dict | None = None,
+    strict_subtests: dict | None = None,
 ) -> str:
     def pct(rate: float) -> str:
         return f"{rate * 100:.2f}%"
@@ -1417,6 +1431,9 @@ def render_coverage_markdown(
         lines.append("- 严格子测交集：" + (
             "已计算" if metrics_v2["strict_subtest_comparison"]["available"]
             else "不可计算（" + metrics_v2["strict_subtest_comparison"]["reason"] + "）"))
+        if strict_subtests:
+            lines.append("- 严格子测计数：" + "，".join(
+                f"{k}={v}" for k, v in strict_subtests["counts"].items()))
     if reftest_audit:
         lines.append("")
         lines.append("## Reftest 六片审计")
@@ -2212,6 +2229,7 @@ def main() -> None:
         f"（默认 {','.join(DEFAULT_ENV_MARKERS)}）",
     )
     p_cov.add_argument("--reftest-audit", default="", help="reftest 六片审计 JSON 路径")
+    p_cov.add_argument("--browser-raw", default="", help="同 SHA 逐子测名浏览器原始结果 JSON")
     p_cov.add_argument(
         "--no-guard",
         action="store_true",
