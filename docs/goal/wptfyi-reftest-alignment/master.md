@@ -10,7 +10,7 @@
 | M1 语料试点 | 真实语料锁完成（reftest） | pinned 378208：75,792 文件/28,648 case，corpus digest `2171139e…`，manifest SHA `aeeba7df…`，`corpus-verify` 通过；摘要入库，完整锁本地 `/tmp` |
 | M2 结果完整性 | 工具完成 | `wptfyi_integrity.py` 精确身份/歧义变体/互斥切片、分片计划与聚合守恒/缺片诊断/绑定校验 + `self-test`；`coverage` 双口径 `metrics_v2` 与冲突待复跑；`wptfyi_strict.py` 严格逐子测交集自测；test262 六片 filter 尾 `/` 边界去重 + discover 硬校验 |
 | M3 双基线桥接 | 真实桥接完成（单轮） | 旧 pin 315976（69,010 文件/26,324 case）→新 pin 378208（75,792/28,648）同二进制完整六片与绑定审计；`pin_delta` 3,194（新增 2,544/删除 220/未验证改名 224/资源变化 63/fail→pass 71/pass→regression 72）；`engine_delta` 0；默认 pin=new 且旧验收记录保留；摘要 `reftest-pin-bridge-summary.json`；CI/local 243 项跨环境波动单独注明 |
-| M4 持续对账 | R0 真实六片完成 | pinned 378208 计划 28,648（六片 4810/4706/4728/4883/4749/4772 与 runner 一致），`audit --require-binding` complete/publishable=true、diagnostics=0；账本普通 23,089/严格 14,086/近纯色 1,284/非严格 8,178/失败 5,559；历史 run 52319979916 同语料账本 22,986/14,101/1,329/8,020/5,662 作为引擎差异对照；R1 Chrome 像素 oracle 与 R2 误绿/误红正反例待跑；weekly run 52340847483 待产出 |
+| M4 持续对账 | R0 真实六片完成 | pinned 378208 计划 28,648（六片 4810/4706/4728/4883/4749/4772 与 runner 一致），`audit --require-binding` complete/publishable=true、diagnostics=0；账本普通 23,089/严格 14,086/近纯色 1,284/非严格 8,178/失败 5,559；历史 run 52319979916 同语料账本 22,986/14,101/1,329/8,020/5,662 作为引擎差异对照；R1 已用同版本 Chrome 159.0.8154.112 对 pinned 子集 css/css-shapes 245 案（236 有 oracle）诊断：严格 8/近似 29/不一致 199，近纯色可疑 0；全量 Chrome oracle 与 R2 误绿/误红正反例待跑；weekly run 52340847483 待产出 |
 
 ## 当前卡点
 

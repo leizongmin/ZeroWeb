@@ -25,3 +25,4 @@
 - 2026-12-29 同语料跨环境差异初算：run 52319979916（ea6b）→ 本地 b929 在 pinned 378208 上 `wptfyi_bridge.py` 分类 243 项（fail_to_pass 173 / pass_regression 70）；因 ea6b..b929 无 Rust/Cargo 变更，归为 CI/本地环境渲染波动而非引擎改进；仅单轮，未做三轮配对波动，不改验收线。
 - 2026-12-29 真实 M3 旧/新 pin 桥接：旧 pin 315976 六片 26,324 case 审计 complete/publishable=true（普通 21,540/严格 13,392/近纯色 1,221/非严格 7,355/失败 4,784）；新 pin 378208 28,648（23,089/14,086/1,284/8,178/5,559）；`wptfyi_bridge.py` pin_delta 3,194（新增 2,544、删除 220、未验证改名 224、资源变化 63、fail→pass 71、pass→regression 72），engine_delta 0，默认 pin=new、旧验收保留。
 - 2026-12-29 R2 既有 oracle 诊断（旧冻结语料）：css-grid 49 案，真通过 12/近似 21/不一致 16，检出 3 个近纯色退化可疑 pass；未改 oracle 指标/验收线，不等同 pinned 378208 或 Chrome 159 对照。
+- 2026-12-29 R1 Chrome 159 子集诊断：同版本 Google Chrome 159.0.8154.112（Linux Debian 13、headless 800×600）+ pinned 378208；css/css-shapes 245 案，236 有 oracle、9 缺截图；严格真通过 8、近似 29、不一致 199，近纯色可疑 pass 0。仅子集诊断，不是全量基线/wpt.fyi run。

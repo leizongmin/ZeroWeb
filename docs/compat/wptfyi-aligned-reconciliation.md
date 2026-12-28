@@ -1,10 +1,10 @@
 # WPT 同版本对账与实施计划
 
-2026-12-29 · 用户决定直接切到与 Chrome aligned stable 一致的 WPT 版本 `378208ebc46feee452369329e2c06599f1d27ac8`，全部 WPT fetch/import pin 已统一切换；旧快照不可变，历史外部 reftest 语料另表保留。M0–M2 完整性工具、M3 双基线桥接工具与 M4 周跑/六片审计接线已离线实现并自测；尚未重跑新 SHA 浏览器。基于 ZeroWeb main `ea6b4648cbd09b80f723f34d5dece480d9d9dbdb`。本文件是版本迁移、计分与分片完整性的共同方案；[历史对账](wptfyi-gap-analysis.md)、[90%](wptfyi-90-plan.md)、[95%](wptfyi-95-plan.md) 的预算和专项原验收线保留。
+2026-12-29 · 用户决定直接切到与 Chrome aligned stable 一致的 WPT 版本 `378208ebc46feee452369329e2c06599f1d27ac8`，全部 WPT fetch/import pin 已统一切换；旧快照不可变，历史外部 reftest 语料另表保留。M0–M1 真实锁、R0 六片真实绑定审计、M3 旧/新 pin 真实桥接已完成；R1 已用 Chrome 159.0.8154.112 对 pinned 子集完成诊断，全量 Chrome oracle/R2 误绿误红正反例与 weekly CI 继续。基于 ZeroWeb main `ea6b4648cbd09b80f723f34d5dece480d9d9dbdb`。本文件是版本迁移、计分与分片完整性的共同方案；[历史对账](wptfyi-gap-analysis.md)、[90%](wptfyi-90-plan.md)、[95%](wptfyi-95-plan.md) 的预算和专项原验收线保留。
 
 ## 0. 执行摘要
 
-先把对账做准，再分派引擎缺口。以 wpt.fyi 三家 aligned stable 的同一上游 WPT 完整 SHA 建立新基线；旧 pin 语料与旧快照作为历史回归证据只读保留。2026-12-29 用户已明确授权直接切换默认 fetch/import pin 到 Chrome aligned SHA，切换记录在 `switch-decision.json`；真实新 SHA 配对结果仍待联网/CI。迁移完成后，所有专项使用同一清单、资源、变体身份及 CI 证据格式。Chrome 是主要差分参照，Firefox/Safari 提供互操作性参考；不是把 Chrome 的结果复制到 ZeroWeb。
+先把对账做准，再分派引擎缺口。以 wpt.fyi 三家 aligned stable 的同一上游 WPT 完整 SHA 建立新基线；旧 pin 语料与旧快照作为历史回归证据只读保留。2026-12-29 用户已明确授权直接切换默认 fetch/import pin 到 Chrome aligned SHA，切换记录在 `switch-decision.json`；旧/新 pin 单轮桥接已完成，三轮波动与 CI 快照继续。迁移完成后，所有专项使用同一清单、资源、变体身份及 CI 证据格式。Chrome 是主要差分参照，Firefox/Safari 提供互操作性参考；不是把 Chrome 的结果复制到 ZeroWeb。
 
 ## 1. 证据与计分边界
 
@@ -89,8 +89,8 @@ Spec Lint：设计范围、共同职责、阶段先后、计分身份与故障�
 - **历史 CI 对照**：run 52319979916（head `ea6b4648`、同语料 378208）六片并集 28,648，无重复；账本 22,986/14,101/1,329/8,020/5,662。与当前本地运行差异来自 `ea6b4648 → b92904d14` 的引擎变更，不是语料漂移；历史 run 无独立计划/meta，仍标记不可发布。
 - **同语料跨环境差异初算（FR-7/FR-8）**：CI run 52319979916（head `ea6b4648`）与本地 run（head `b92904d14`）使用同一 pinned 378208 语料，且 `ea6b4648..b92904d14` 无 `tests/wpt-runner/src`/Cargo 变更；`wptfyi_bridge.py` 初算 243 项状态变化（`fail_to_pass` 173、`pass_regression` 70）应归为 **CI 与本地环境/渲染波动**，不是引擎源码改进。该结果仅单轮、未做 FR-8 至少三轮配对波动核验，也不改验收线。
 - **M3 真实旧/新 pin 桥接**：旧 pin 315976（六片 `[4444,4327,4330,4489,4333,4401]`，绑定审计 complete/publishable=true，账本 21,540/13,392/1,221/7,355/4,784）与新 pin 378208（六片 `[4810,4706,4728,4883,4749,4772]`，账本 23,089/14,086/1,284/8,178/5,559）用同一当前 runner 二进制（`ea6b..HEAD` 无 Rust/Cargo 变更）完成 `wptfyi_bridge.py` 真实桥接：`pin_delta` 3,194 项 = 新增 manifest 2,544、删除 manifest 220、未证明改名 224（仅列候选不迁移）、资源变化 63、fail→pass 71、pass→regression 72；`engine_delta` 0；旧验收记录保留，默认 pin 按 `switch-decision.json` 为 new。单轮结果，未做 FR-8 三轮配对波动。
-- **R2 既有 oracle 诊断（旧冻结语料，不改验收线）**：`zero-wpt-runner reftest-oracle css-grid` 在既有 `wpt-data` v1.10 + oracle-shots 上跑 49 案：真通过 12（24.5%）、近似通过 21（42.9%）、不一致 16；检出 3 个近纯色退化可疑 pass。该结果验证近纯色/严格三态/误绿可疑旗标仍生效，但属于旧冻结渲染基线，不是 pinned 378208 或 Chrome 159 对照。
-- **R1/R2 边界**：同 SHA Chrome 159.0.8154.112 summary 已锁，但真实 Chrome 159 同 revision 截图 oracle 与误绿/误红正反例尚未运行（本机 Chromium 156 版本不同，不能冒充 Chrome 159 对照）；不把 wpt.fyi Chrome summary 当作像素 oracle。
+- **R1 Chrome 159 子集诊断**：本机下载并运行与版本锁 Chrome 版本一致的 **Google Chrome 159.0.8154.112**（Linux Debian 13；headless 800×600，默认等图/等字体 + 80ms；pinned 378208 语料；截图只在本地 `/tmp`，`capture-oracle-per-dir.mjs` 新增 `ORACLE_DATA_DIR/ORACLE_OUT_DIR` 支持分离目录）。`css/css-shapes` 过滤 245 案：236 案有 Chrome oracle、9 案缺截图（捕获进程偶发断连/超时），严格真通过 **8（3.4%）**、近似通过 **29（12.3%）**、不一致 **199**，oracle-pass 37（15.7%），近纯色退化可疑 pass **0**。这是同版本 Chrome 的 pinned 语料子集诊断，不是全量基线，也不假称为 wpt.fyi 同一 run。
+- **R2 既有 oracle 诊断（旧冻结语料，不改验收线）**：`zero-wpt-runner reftest-oracle css-grid` 在既有 `wpt-data` v1.10 + oracle-shots 上跑 49 案：真通过 12（24.5%）、近似通过 21（42.9%）、不一致 16；检出 3 个近纯色退化可疑 pass。该结果验证近纯色/严格三态/误绿可疑旗标仍生效，但属于旧冻结渲染基线，不是 pinned 378208 或 Chrome 159 全量对照；误绿/误红正反例完整验收仍待补。
 
 ### M4 持续对账（进行中，test262 分片去重已修）
 
@@ -98,4 +98,4 @@ Spec Lint：设计范围、共同职责、阶段先后、计分身份与故障�
 - 新增 [`wptfyi_reftest.py`](../../tests/wpt-runner/scripts/wptfyi_reftest.py)：按 runner 文件加载规则（skip list、render 面解锁、参考页排除、`<link rel=match|mismatch>`、query 剥离、about:blank、fuzzy/print 元数据）独立枚举 case，按 Rust 同款 FNV-1a 64 原始 case id 生成六片计划；`audit` 校验每片 JSON/计数/计划外/重复/缺片/跨片并集=计划、普通通过/严格可信通过/近纯色待审/非严格通过/失败/缺失账本，并校验每片 meta 的不可变产物摘要与绑定字段（源码 commit/tree、runner 哈希、后端/feature、语料 revision/摘要、计划 manifest、聚合器版本、CI run/job/attempt）。`self-test` 覆盖缺片/空/截断/计划外/计数不符/绑定缺失与近纯色分类。
 - 本地旧语料 `tests/wpt-runner/wpt-data` 验证：独立计划六片计数 `[3468, 3380, 3446, 3597, 3469, 3506]` 与 runner `reftest-upstream --case-shard N/6` 启动打印的六片 case 数逐一相同；因本地无 pinned 378208 语料与联网，真实新基线六片复跑仍由 weekly CI 产出证据，不伪填历史成绩。
 - 真实 pinned 六片产物（CI run [52319979916](https://github.com/leizongmin/ZeroWeb/actions/runs/52319979916)，head `ea6b4648`，语料 pin 378208）已用新增 `wptfyi_reftest.py audit-shard-set` 审计：六片 `[4810, 4706, 4728, 4883, 4749, 4772]`，并集=总数 **28,648**，无重复/错片/非法条目；普通通过 22,986、严格可信 14,101、近纯色待审 1,329、非严格通过 8,020、失败 5,662。该 run 早于计划/meta 代码，故 `publishable=false`、`plan_coverage_verified=false`，只作历史分片完整性证据，不替代当前带独立计划的六片基线。已触发当前代码的 weekly coverage run [52340847483](https://github.com/leizongmin/ZeroWeb/actions/runs/52340847483)，等待其产出计划/meta/审计。
-- 旧验收线与 `rendering-compat` oracle 指标不变；R1 的 Chrome 同 revision 对照与 R2 的误绿/误红正反例继续按 `wptfyi-reftest-alignment.md` 执行。
+- 旧验收线与 `rendering-compat` oracle 指标不变；R1 已完成 Chrome 159 子集诊断，全量 Chrome oracle 与 R2 误绿/误红正反例继续按 `wptfyi-reftest-alignment.md` 执行。

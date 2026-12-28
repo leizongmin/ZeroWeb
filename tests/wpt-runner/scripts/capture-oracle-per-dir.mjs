@@ -14,8 +14,8 @@ import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const DATA = join(HERE, '..', 'wpt-data');
-const OUT = join(HERE, '..', 'oracle-shots');
+const DATA = process.env.ORACLE_DATA_DIR || join(HERE, '..', 'wpt-data');
+const OUT = process.env.ORACLE_OUT_DIR || join(HERE, '..', 'oracle-shots');
 // R2423：创建输出目录（chromium-oracle-shot.mjs 已 mkdir recursive；本脚本此前假定目录存在，
 // 缺失时 page.screenshot({path}) 写入失败 → 全部捕获静默失败 0 ok/N fail，阻塞 oracle 测量）。
 mkdirSync(OUT, { recursive: true });
