@@ -1038,9 +1038,27 @@ jobs:
       - name: Fetch wpt.fyi aligned stable and build coverage snapshot
         run: |
           python3 tests/wpt-runner/scripts/wptfyi_gap.py fetch
+          python3 tests/wpt-runner/scripts/wptfyi_aligned.py lock \
+            --cache tests/wpt-runner/wptfyi-cache --out /tmp/aligned-lock-current.json
+          python3 tests/wpt-runner/scripts/wptfyi_aligned.py drift-check \
+            --lock tests/wpt-runner/wptfyi-aligned/lock.json \
+            --cache tests/wpt-runner/wptfyi-cache \
+            --out /tmp/aligned-lock-drift.json \
+            || echo "::warning::aligned stable 与固定版本锁存在漂移，仅记录不自动改锁"
           python3 tests/wpt-runner/scripts/wptfyi_gap.py coverage \
             --results /tmp/zw-results \
             --out "docs/compat/wptfyi/coverage-$(date -u +%F).md"
+
+      - name: Upload aligned lock drift report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aligned-lock-drift
+          path: |
+            /tmp/aligned-lock-current.json
+            /tmp/aligned-lock-drift.json
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload coverage snapshot artifact
         if: always()

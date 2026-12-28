@@ -68,6 +68,16 @@ Spec Lint：设计范围、共同职责、阶段先后、计分身份与故障�
 - `manifest-cases` 保留 `.any.html` / `.any.worker.html` 等独立变体，不折叠成同一 window 测试。
 - `wptfyi_aligned.py self-test` 覆盖上述正反例，全部通过。
 
-### M2–M4（进行中）
+### M2 结果完整性（工具完成，周跑接线继续）
 
-- M2 变体身份/分片唯一性与缺片诊断、M3 双基线桥接、M4 周跑接线与 reftest 六片有效基线在后续提交继续；旧验收线不变。
+- 新增 [`wptfyi_integrity.py`](../../tests/wpt-runner/scripts/wptfyi_integrity.py)：规范身份 `(WPT SHA, test type, 精确 URL, subtest)`；`map_runner_case` 歧义变体不折叠，普通 query 保留不合并，只有互斥数字切片才合并（重叠切片拒绝并诊断）；多次尝试保留历史，同身份冲突不择优、标待复跑；`plan_shards` 以 FNV-1a 64 stable case id 分片并校验 union=plan、交集为空；目录前缀用路径边界匹配；`aggregate` 校验每片唯一 ID、完整状态与起止时间、不可变产物摘要、绑定字段（源码 commit/tree、runner sha、后端/feature、语料 SHA/摘要、manifest、聚合器版本、CI run/job/attempt）、计划外/缺失/重复/截断/空 JSON、缺片与子测冲突；不完整产物输出诊断快照 `publishable=false` 并退出 2。`self-test` 覆盖全部合成故障 fixture。
+- `wptfyi_gap.py coverage` 接入精确变体（多变体同在清单不择优选 window）、冲突文件不入账（单列 `conflict_files`）、数字切片互斥校验，并输出 `metrics_v2`：全量/去 encoding/去 test262/双排除/一级 HTML+DOM+CSS 加权 P/N、状态分解（FAIL/TIMEOUT/CRASH/SKIP/NOTRUN/PRECONDITION/UNSUPPORTED/UNKNOWN/OTHER）、环境受限子测与严格子测交集可用性声明（summary_v2 只有计数时明确不可计算）。
+- `ci_discover_shards.py` 拒绝重复/空分片 name；周对新版 aligned lock 做漂移检查，仅记录与上传报告，不自动改固定 pin。
+
+### M3 双基线桥接（工具完成，真实新 SHA 配对运行待 CI/联网）
+
+- 新增 [`wptfyi_bridge.py`](../../tests/wpt-runner/scripts/wptfyi_bridge.py)：比较旧/新语料锁的 manifest 用例新增、删除、已验证改名（同 type/source 且文件摘要一致）、未验证改名（仅列候选，不自动迁移）、元数据变更、资源变化；按旧 pin/旧引擎、新 pin/旧引擎、新 pin/新引擎三阶段分类 `coverage_restored`、`manifest_added`、`result_lost`、`enumeration_change`、`fail_to_pass`、`timeout_recovered`、`pass_regression`、`upstream_resource_change` 等；旧验收线始终保留，默认 pin 仍为旧，只有提供完整配对结果、无冲突且显式 decision（approve + note）才标记可切新。`self-test` 通过。
+
+### M4 持续对账（进行中）
+
+- 周跑已加入 aligned lock 生成与 drift-check artifact；reftest 六片有效基线、缺片诊断接线、双口径快照发布与旧/新版本趋势分离继续推进；旧验收线不变。

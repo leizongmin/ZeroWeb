@@ -301,6 +301,7 @@ def build_corpus_lock(root: Path, revision: str, manifest_path: Path,
         "local_patches": sorted(local_patches, key=lambda x: json.dumps(x, sort_keys=True)),
         "files": files,
         "required": sorted(required),
+        "cases": cases,
     }
     digest = sha256_bytes(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode())
     return {
@@ -346,7 +347,7 @@ def verify_corpus_lock(lock: dict, root: Path, expected_revision: str | None = N
         raise ToolError(f"语料完整性失败：缺 {missing[:5]} 多 {extra[:5]} 变更 {changed[:5]}")
     payload = {k: lock[k] for k in (
         "revision", "manifest_sha256", "manifest_cases", "importer_version",
-        "import_rules", "local_patches", "files", "required",
+        "import_rules", "local_patches", "files", "required", "cases",
     )}
     digest = sha256_bytes(json.dumps(payload, sort_keys=True, separators=(",", ":")).encode())
     if digest != lock.get("corpus_digest"):
@@ -407,6 +408,45 @@ def cmd_corpus_verify(args) -> None:
     print(f"语料锁有效 @ {rev} files={len(lock['files'])}")
 
 
+def check_lock_drift(lock: dict, cache: Path) -> dict:
+    validate_lock(lock)
+    try:
+        runs = json.loads((Path(cache) / "runs.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise ToolError(f"读取 runs 缓存失败: {error}") from error
+    current = build_lock(runs, Path(cache))
+    locked_rev = lock["wpt_revision"]
+    current_rev = current["wpt_revision"]
+    changed = []
+    for product in ALIGNED_PRODUCTS:
+        old = lock["browsers"][product]
+        new = current["browsers"][product]
+        if old["run_id"] != new["run_id"] or old["summary_sha256"] != new["summary_sha256"] or old["browser_version"] != new["browser_version"]:
+            changed.append(product)
+    return {
+        "same_revision": locked_rev == current_rev,
+        "same_lock": locked_rev == current_rev and not changed,
+        "locked_revision": locked_rev,
+        "current_revision": current_rev,
+        "changed_browsers": changed,
+        "current_lock": current,
+    }
+
+
+def cmd_drift_check(args) -> None:
+    try:
+        lock = json.loads(Path(args.lock).read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError, UnicodeDecodeError) as error:
+        raise ToolError(f"读取版本锁失败: {error}") from error
+    report = check_lock_drift(lock, Path(args.cache))
+    if args.out:
+        _write_json(Path(args.out), report)
+    print(f"版本锁漂移检查: locked={report['locked_revision']} current={report['current_revision']} "
+          f"changed={report['changed_browsers']}")
+    if args.strict and not report["same_lock"]:
+        raise SystemExit(2)
+
+
 def cmd_manifest_cases(args) -> None:
     manifest = _load_json_bytes(Path(args.manifest).read_bytes(), args.manifest)
     cases = enumerate_manifest_cases(manifest)
@@ -433,9 +473,11 @@ def run_self_test() -> None:
                 "results_url": f"https://storage.example/{sha}/{product}.json.gz",
                 "raw_results_url": f"https://storage.example/raw/{sha}/{product}/report.json",
             })
+        (cache / "runs.json").write_text(json.dumps(runs), encoding="utf-8")
         lock = build_lock(runs, cache)
         assert lock["wpt_revision"] == sha
         assert validate_lock(lock, cache) == sha
+        assert check_lock_drift(lock, cache)["same_lock"] is True
         # 截断 SHA 不能单独成锁；错 SHA 拒绝；summary 漂移拒绝
         bad = [dict(r) for r in runs]
         bad[0].pop("full_revision_hash"); bad[0].pop("raw_results_url")
@@ -560,6 +602,12 @@ def main() -> None:
     p.add_argument("--expected-revision")
     p.add_argument("--expected-manifest")
     p.set_defaults(func=cmd_corpus_verify)
+    p = sub.add_parser("drift-check")
+    p.add_argument("--lock", default=str(DEFAULT_LOCK))
+    p.add_argument("--cache", default=str(DEFAULT_CACHE))
+    p.add_argument("--out", default="")
+    p.add_argument("--strict", action="store_true")
+    p.set_defaults(func=cmd_drift_check)
     p = sub.add_parser("manifest-cases")
     p.add_argument("--manifest", required=True)
     p.add_argument("--out", required=True)

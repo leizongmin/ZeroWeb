@@ -115,6 +115,10 @@ def main():
 
     runner = extract_runner_suites(args.runner_src)
     tuned = parse_tuned_shards(args.tuned)
+    names = [shard["name"] for shard in tuned]
+    dup_names = sorted({n for n in names if names.count(n) > 1})
+    if dup_names or any(not n for n in names):
+        sys.exit(f"手调分片 name 必须唯一且非空: {dup_names or 'empty'}")
     registry = parse_registry(args.registry) if args.registry else {}
 
     tuned_suites = []
@@ -146,6 +150,8 @@ def main():
         )
 
     shards = tuned + catchall
+    if len({shard["name"] for shard in shards}) != len(shards):
+        sys.exit("自动发现分片 name 不唯一")
     out = json.dumps(shards, ensure_ascii=False, separators=(",", ":"))
     if args.out_shards:
         open(args.out_shards, "w", encoding="utf-8").write(out)

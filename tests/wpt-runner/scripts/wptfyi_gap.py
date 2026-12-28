@@ -40,9 +40,11 @@ from collections import defaultdict
 
 try:
     from wptfyi_aligned import build_lock as _build_aligned_lock
+    from wptfyi_integrity import merge_slice_groups
 except ImportError:  # 从其他 cwd 以模块方式加载时的兜底
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     from wptfyi_aligned import build_lock as _build_aligned_lock
+    from wptfyi_integrity import merge_slice_groups
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -356,6 +358,8 @@ def load_zw_reftest_results(path: Path, data: dict) -> dict[str, dict]:
             "is_reftest": True,
             "strict_passed": bool(strict_passed) if isinstance(strict_passed, bool) else passed,
             "test_near_solid": bool(test_near_solid) if isinstance(test_near_solid, bool) else False,
+            "status_counts": {"Pass" if passed else "Fail": 1},
+            "outcomes": {"*": "Pass" if passed else "Fail"},
         }
     return files
 
@@ -409,6 +413,8 @@ def load_zw_results(path: Path, env_markers: list[str]) -> dict[str, dict]:
             continue
         seen.add(name)
         passes = fails = neutral = env_fails = 0
+        status_counts: dict[str, int] = {}
+        outcomes: dict[str, str] = {}
         for subtest in subtests:
             if not isinstance(subtest, dict) or not isinstance(
                 subtest.get("status"), str
@@ -416,6 +422,13 @@ def load_zw_results(path: Path, env_markers: list[str]) -> dict[str, dict]:
                 raise ToolError(f"{path} 子测试条目非法: {subtest!r}")
             status = subtest["status"]
             message = subtest.get("message")
+            status_counts[status] = status_counts.get(status, 0) + 1
+            sub_name = subtest.get("name")
+            if isinstance(sub_name, str):
+                if sub_name in outcomes and outcomes[sub_name] != status:
+                    outcomes[sub_name] = "<conflict>"
+                else:
+                    outcomes[sub_name] = status
             if status == "Pass":
                 passes += 1
                 continue
@@ -442,6 +455,9 @@ def load_zw_results(path: Path, env_markers: list[str]) -> dict[str, dict]:
             "env_fails": env_fails,
             "env_limited": False,
             "is_reftest": False,
+            "status_counts": status_counts,
+            "outcomes": outcomes,
+            "conflict": False,
         }
         if not files[name]["full_pass"] and env_fails > 0:
             not_pass = fails + neutral
@@ -527,22 +543,31 @@ def classify(zw_files: dict, summaries: dict[str, dict]) -> dict:
     }
     coverage_missing = 0
     skipped_suspicious = 0
+    skipped_conflict = 0
+    ambiguous_variant = 0
     variant_resolved = 0
 
     for name, zw in zw_files.items():
+        if zw.get("conflict"):
+            skipped_conflict += 1
+            continue
         if zw["suspicious"]:
             skipped_suspicious += 1
             continue
         entries = None
         resolved_by_variant = False
-        for candidate in variant_candidates(name):
-            if all(candidate in summary for summary in summaries.values()):
-                entries = {
-                    product: summary[candidate]
-                    for product, summary in summaries.items()
-                }
-                resolved_by_variant = True
-                break
+        matched = [
+            candidate for candidate in variant_candidates(name)
+            if all(candidate in summary for summary in summaries.values())
+        ]
+        if len(matched) > 1:
+            ambiguous_variant += 1
+            coverage_missing += 1
+            continue
+        if len(matched) == 1:
+            candidate = matched[0]
+            entries = {product: summary[candidate] for product, summary in summaries.items()}
+            resolved_by_variant = True
         if entries is None:
             exact = {product: s.get(name) for product, s in summaries.items()}
             if all(entry is not None for entry in exact.values()):
@@ -586,6 +611,8 @@ def classify(zw_files: dict, summaries: dict[str, dict]) -> dict:
         "buckets": buckets,
         "coverage_missing": coverage_missing,
         "skipped_suspicious": skipped_suspicious,
+        "skipped_conflict": skipped_conflict,
+        "ambiguous_variant": ambiguous_variant,
         "variant_resolved": variant_resolved,
     }
 
@@ -889,11 +916,15 @@ def merge_zw_results(
                 continue
             if name in merged:
                 multi_suite += 1
-                if (zw["total"], zw["passes"], int(zw["full_pass"])) > (
-                    merged[name]["total"],
-                    merged[name]["passes"],
-                    int(merged[name]["full_pass"]),
+                prev = merged[name]
+                if prev.get("outcomes") and zw.get("outcomes") and prev["outcomes"] != zw["outcomes"]:
+                    prev["conflict"] = True
+                    prev.setdefault("conflict_sources", []).append(path.name)
+                elif (zw["total"], zw["passes"], int(zw["full_pass"])) > (
+                    prev["total"], prev["passes"], int(prev["full_pass"])
                 ):
+                    if prev.get("conflict"):
+                        zw["conflict"] = True
                     merged[name] = zw
             else:
                 merged[name] = zw
@@ -913,42 +944,31 @@ def resolve_to_universe(
     ZW 整文件结果按变体规则解析不到。返回分片组 base 键（不在 universe），
     调用方按 [`build_sliced_totals`] 条目记账。
     """
-    for candidate in variant_candidates(name):
-        if candidate in universe:
-            return candidate
+    matched = [c for c in variant_candidates(name) if c in universe]
+    if len(matched) == 1:
+        return matched[0]
+    if len(matched) > 1:
+        return None  # 同源多变体都在清单时不可择优选 window
     if name in universe:
         return name
     if sliced_index:
-        for candidate in variant_candidates(name):
-            if candidate in sliced_index:
-                return candidate
+        matched = [c for c in variant_candidates(name) if c in sliced_index]
+        if len(matched) == 1:
+            return matched[0]
         if name in sliced_index:
             return name
     return None
 
 
 def build_sliced_totals(summaries: dict[str, dict]) -> dict[str, dict]:
-    """wpt.fyi 分片收录的整文件基路径索引：base → {paths, total}。
-
-    wpt.fyi runner 对超大文件（crypto derive_bits_keys 的 hkdf/pbkdf2/RSA
-    successes 族等）按 `?N-M` 分片收录，每家分片边界一致（同 revision stable
-    run 实测三家相同）；单家内分片是整文件的划分，跨家取各自 sum(c[1]) 的
-    最大值，与整文件口径一致，不双记。ZW 只报整文件路径，经
-    [`resolve_to_universe`] 分片组兜底命中 base 后，分子按 ZW 整文件结果记
-    一次，分母取 max(三家分片合计, ZW 实际)。
-    """
+    """仅合并同 base 内计划可证明互斥的数字切片；普通 query 不合并。"""
     paths_by_base: dict[str, set[str]] = defaultdict(set)
     totals_by_base: dict[str, dict[str, int]] = defaultdict(dict)
     for product, summary in summaries.items():
-        acc: dict[str, int] = defaultdict(int)
-        for path, entry in summary.items():
-            base, sep, _query = path.partition("?")
-            if not sep:
-                continue
-            paths_by_base[base].add(path)
-            acc[base] += entry["c"][1]
-        for base, total in acc.items():
-            totals_by_base[base][product] = total
+        merged, _diags = merge_slice_groups(summary)
+        for base, item in merged.items():
+            paths_by_base[base].update(item["paths"])
+            totals_by_base[base][product] = item["total"]
     return {
         base: {
             "paths": sorted(paths_by_base[base]),
@@ -956,7 +976,6 @@ def build_sliced_totals(summaries: dict[str, dict]) -> dict[str, dict]:
         }
         for base in paths_by_base
     }
-
 
 def group_key(path: str) -> str:
     """目录部分，最多两级：/dom/events/x.html → dom/events，
@@ -1030,6 +1049,112 @@ def browser_totals(summaries: dict[str, dict]) -> dict[str, dict]:
     return rates
 
 
+METRIC_SCOPES = (
+    "all", "no_encoding", "no_test262", "double_excluded",
+    "html_dom_css", "html", "dom", "css",
+)
+
+
+def _metric_topdir(path: str) -> str:
+    return path.lstrip("/").split("?", 1)[0].split("/", 1)[0]
+
+
+def _scope_match(path: str, scope: str) -> bool:
+    top = _metric_topdir(path)
+    is_enc = path.startswith("/encoding/")
+    is_t262 = path.startswith("/third_party/test262/")
+    if scope == "all":
+        return True
+    if scope == "no_encoding":
+        return not is_enc
+    if scope == "no_test262":
+        return not is_t262
+    if scope == "double_excluded":
+        return not is_enc and not is_t262
+    if scope == "html_dom_css":
+        return top in ("html", "dom", "css")
+    return top == scope
+
+
+def compute_dual_metrics(summaries: dict[str, dict], zw_merged: dict[str, dict],
+                         sliced_index: dict[str, dict], conflict_files: int = 0) -> dict:
+    """FR-6/7 双口径指标、状态分解与严格子测交集可用性声明。"""
+    universe = build_universe(summaries)
+    covered: set[str] = set()
+    accounts: list[tuple[list[str], int, dict | None]] = []
+    for name, zw in zw_merged.items():
+        if zw.get("conflict"):
+            continue
+        target = resolve_to_universe(name, universe, None if zw.get("is_reftest") else sliced_index)
+        if target is None:
+            continue
+        if target in universe:
+            covered.add(target)
+            accounts.append(([target], max(universe[target], zw["total"]), zw))
+        else:
+            sliced = sliced_index[target]
+            covered.update(sliced["paths"])
+            accounts.append((sliced["paths"], max(sliced["total"], zw["total"]), zw))
+    for path, total in universe.items():
+        if path not in covered:
+            accounts.append(([path], total, None))
+    scopes = {
+        scope: {"den_files": 0, "covered_files": 0, "full_pass_files": 0,
+                "den_subtests": 0, "zw_passes": 0}
+        for scope in METRIC_SCOPES
+    }
+    raw_status: dict[str, int] = defaultdict(int)
+    uncovered_subtests = 0
+    env_limited_subtests = 0
+    for paths, den, zw in accounts:
+        base = paths[0]
+        for scope in METRIC_SCOPES:
+            if not _scope_match(base, scope):
+                continue
+            item = scopes[scope]
+            item["den_files"] += len(paths)
+            if zw is not None:
+                item["covered_files"] += len(paths)
+                item["full_pass_files"] += len(paths) if zw["full_pass"] else 0
+            item["den_subtests"] += den
+            if zw is not None:
+                item["zw_passes"] += zw["passes"]
+        if zw is None:
+            uncovered_subtests += den
+        else:
+            for status, count in (zw.get("status_counts") or {}).items():
+                raw_status[status] += count
+            env_limited_subtests += zw.get("env_fails", 0)
+    for scope, item in scopes.items():
+        item["pass_rate"] = round(item["zw_passes"] / item["den_subtests"], 4) if item["den_subtests"] else 0.0
+        item["coverage_file_rate"] = round(item["covered_files"] / item["den_files"], 4) if item["den_files"] else 0.0
+    normalized = {
+        "PASS": raw_status.get("Pass", 0),
+        "FAIL": raw_status.get("Fail", 0),
+        "TIMEOUT": raw_status.get("Timeout", 0),
+        "CRASH": raw_status.get("Crash", 0) + raw_status.get("CrashOrTimeout", 0),
+        "SKIP": raw_status.get("Skip", 0) + raw_status.get("Skipped", 0),
+        "NOTRUN": raw_status.get("NotRun", 0),
+        "PRECONDITION": raw_status.get("PreconditionFailed", 0),
+        "UNSUPPORTED": raw_status.get("Unsupported", 0),
+        "UNKNOWN": uncovered_subtests,
+    }
+    known = {"Pass", "Fail", "Timeout", "Crash", "CrashOrTimeout", "Skip", "Skipped",
+             "NotRun", "PreconditionFailed", "Unsupported"}
+    normalized["OTHER"] = sum(c for k, c in raw_status.items() if k not in known)
+    return {
+        "scopes": scopes,
+        "status_raw": dict(sorted(raw_status.items())),
+        "status_breakdown": normalized,
+        "env_limited_subtests": env_limited_subtests,
+        "conflict_files": conflict_files,
+        "strict_subtest_comparison": {
+            "available": False,
+            "reason": "wpt.fyi summary_v2 只提供计数；无同名逐子测原始结果时不可计算严格子测交集（仅能做文件级或计数级近似）",
+        },
+    }
+
+
 def cmd_coverage(args: argparse.Namespace) -> None:
     if any(not marker.strip() for marker in args.env_marker):
         raise ToolError("--env-marker 不能为空字符串（空子串命中一切失败信息）")
@@ -1072,12 +1197,16 @@ def cmd_coverage(args: argparse.Namespace) -> None:
     )
     covered: set[str] = set()
     zw_only = 0
+    conflict_files = 0
     rt = {k: 0 for k in ("covered_files", "passed_files", "failed_files",
                          "strict_credible_files", "near_solid_passed_files", "zw_only_files")}
     rt_topdirs: dict[str, dict[str, int]] = defaultdict(
         lambda: {"covered": 0, "passed": 0, "strict_credible": 0, "failed": 0}
     )
     for name, zw in zw_merged.items():
+        if zw.get("conflict"):
+            conflict_files += 1
+            continue
         is_reftest = bool(zw.get("is_reftest"))
         target = resolve_to_universe(name, universe, None if is_reftest else sliced_index)
         if target is None:
@@ -1134,6 +1263,7 @@ def cmd_coverage(args: argparse.Namespace) -> None:
         "zw_passes": zw_passes,
         "pass_rate": round(zw_passes / den_subtests, 4) if den_subtests else 0.0,
         "coverage_file_rate": round(len(covered) / den_files, 4) if den_files else 0.0,
+        "conflict_files": conflict_files,
     }
     reftest_summary = {
         **rt,
@@ -1143,6 +1273,7 @@ def cmd_coverage(args: argparse.Namespace) -> None:
         "topdirs": dict(sorted(rt_topdirs.items())),
     }
 
+    metrics_v2 = compute_dual_metrics(summaries, zw_merged, sliced_index, conflict_files)
     out_md.parent.mkdir(parents=True, exist_ok=True)
     regressions = (
         [] if args.no_guard else guard_against_previous(out_md, groups)
@@ -1154,7 +1285,7 @@ def cmd_coverage(args: argparse.Namespace) -> None:
             zw_files=len(zw_merged), suspicious=suspicious,
             multi_suite=multi_suite, zw_only=zw_only,
             compare_runs=compare_runs, regressions=regressions,
-            reftest=reftest_summary,
+            reftest=reftest_summary, metrics_v2=metrics_v2,
         ),
         encoding="utf-8",
     )
@@ -1170,11 +1301,13 @@ def cmd_coverage(args: argparse.Namespace) -> None:
                     ),
                 },
                 "totals": totals,
+                "metrics_v2": metrics_v2,
                 "reftest": reftest_summary,
                 "browsers": browser_totals({**summaries, **compare_summaries}),
                 "groups": dict(groups),
                 "zw_only_files": zw_only,
                 "suspicious_files": suspicious,
+                "conflict_files": conflict_files,
                 "multi_suite_files": multi_suite,
             },
             ensure_ascii=False,
@@ -1212,6 +1345,7 @@ def render_coverage_markdown(
     compare_runs: list[dict] | None = None,
     regressions: list[str] | None = None,
     reftest: dict | None = None,
+    metrics_v2: dict | None = None,
 ) -> str:
     def pct(rate: float) -> str:
         return f"{rate * 100:.2f}%"
@@ -1247,6 +1381,32 @@ def render_coverage_markdown(
     lines.append("- 缺口分解：未覆盖子测试（扩语料导入）与已覆盖的失败子测试"
                  "（修引擎）分开看；失败中命中环境受限标记（zw-static-corpus）"
                  "的部分是语料边界，单列不计引擎缺口。")
+    if metrics_v2:
+        lines.append("")
+        lines.append("## 双口径指标")
+        lines.append("")
+        lines.append("| 范围 | 覆盖/分母文件 | 子测 P/N | 加权通过率 |")
+        lines.append("|---|---:|---:|---:|")
+        labels = {
+            "all": "全量", "no_encoding": "去 encoding",
+            "no_test262": "去 test262", "double_excluded": "双排除",
+            "html_dom_css": "HTML+DOM+CSS（一级同名）",
+            "html": "HTML 一级", "dom": "DOM 一级", "css": "CSS 一级",
+        }
+        for scope in METRIC_SCOPES:
+            item = metrics_v2["scopes"][scope]
+            lines.append(
+                f"| {labels.get(scope, scope)} | {item['covered_files']}/{item['den_files']} | "
+                f"{item['zw_passes']}/{item['den_subtests']} | {pct(item['pass_rate'])} |"
+            )
+        lines.append("")
+        lines.append("- 状态分解：" + "，".join(
+            f"{k}={v}" for k, v in metrics_v2["status_breakdown"].items()))
+        lines.append(f"- 环境受限子测：{metrics_v2['env_limited_subtests']}；"
+                     f"冲突待复跑文件：{metrics_v2['conflict_files']}")
+        lines.append("- 严格子测交集：" + (
+            "已计算" if metrics_v2["strict_subtest_comparison"]["available"]
+            else "不可计算（" + metrics_v2["strict_subtest_comparison"]["reason"] + "）"))
     if reftest and reftest.get("covered_files", 0) > 0:
         lines.append(
             "- reftest 渲染面：reftest 文件在 wpt.fyi 无子测试数（`c=[0,0]`），"
@@ -1768,6 +1928,15 @@ def run_self_test() -> None:
         assert data["browsers"]["ladybird"]["den_subtests"] == 7
         assert data["totals"]["den_files"] == 6  # /l/lvn.html 未混入清单
         assert data["meta"]["compare_runs"][0]["browser"] == "ladybird"
+        mv = data["metrics_v2"]
+        assert mv["scopes"]["all"]["den_subtests"] == 15, mv["scopes"]
+        assert mv["scopes"]["all"]["zw_passes"] == 6
+        assert mv["scopes"]["all"]["pass_rate"] == 0.4
+        assert mv["status_breakdown"]["PASS"] == 6
+        assert mv["status_breakdown"]["FAIL"] == 2
+        assert mv["status_breakdown"]["UNKNOWN"] == 5
+        assert mv["env_limited_subtests"] == 1
+        assert mv["strict_subtest_comparison"]["available"] is False
         # 组粒度：a/one.html 顶层文件 → 组 "a"；env/marker.html → 组 "env"
         assert data["groups"]["a"]["zw_passes"] == 1
         assert data["groups"]["d"]["zw_env_fails"] == 1
@@ -1866,6 +2035,47 @@ def run_self_test() -> None:
         {"/url/a-element.html?include=file": 100},
         {"/url/a-element.html": {"paths": ["/url/a-element.html?include=file"], "total": 100}},
     ) == "/url/a-element.html"
+    assert resolve_to_universe(
+        "/x/a.any.js", {"/x/a.any.html": 1, "/x/a.any.worker.html": 2}
+    ) is None  # 同源多变体都在清单时不得择优选 window
+
+    def _mk_zw(passes, total, status_counts):
+        return {"passes": passes, "fails": total - passes, "neutral": 0,
+                "total": total, "full_pass": passes == total, "suspicious": False,
+                "env_fails": 0, "env_limited": False, "is_reftest": False,
+                "status_counts": status_counts, "outcomes": {}, "conflict": False}
+
+    dual_sum = {p: {
+        "/encoding/e.html": {"s": "O", "c": [2, 2]},
+        "/third_party/test262/t.html": {"s": "O", "c": [3, 3]},
+        "/html/a.html": {"s": "O", "c": [1, 1]},
+        "/dom/b.html": {"s": "O", "c": [1, 1]},
+        "/css/c.html": {"s": "O", "c": [1, 1]},
+    } for p in ("chrome", "firefox", "safari")}
+    dual_zw = {
+        "/encoding/e.html": _mk_zw(2, 2, {"Pass": 2}),
+        "/html/a.html": _mk_zw(1, 1, {"Pass": 1}),
+        "/dom/b.html": _mk_zw(0, 1, {"Timeout": 1}),
+    }
+    dm = compute_dual_metrics(dual_sum, dual_zw, {})
+    assert (dm["scopes"]["all"]["zw_passes"], dm["scopes"]["all"]["den_subtests"]) == (3, 8)
+    assert dm["scopes"]["no_encoding"]["den_subtests"] == 6
+    assert dm["scopes"]["no_test262"]["den_subtests"] == 5
+    assert dm["scopes"]["double_excluded"]["den_subtests"] == 3
+    assert (dm["scopes"]["html_dom_css"]["zw_passes"],
+            dm["scopes"]["html_dom_css"]["den_subtests"]) == (1, 3)
+    assert dm["status_breakdown"]["TIMEOUT"] == 1
+    assert dm["status_breakdown"]["UNKNOWN"] == 4
+
+    # 多套件同 case 结果冲突 → 标记冲突待复跑，不择优
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp)
+        a = t / "a.json"
+        b = t / "b.json"
+        a.write_text(json.dumps([["x/c.html", [{"name": "s", "status": "Pass", "message": None}]]]))
+        b.write_text(json.dumps([["x/c.html", [{"name": "s", "status": "Fail", "message": None}]]]))
+        merged, _susp, _multi = merge_zw_results([a, b], DEFAULT_ENV_MARKERS)
+        assert merged["/x/c.html"]["conflict"] is True
 
     # reftest JSON：接入 coverage（抬升覆盖/全过文件，不污染子测试分母/分子）与 gap
     with tempfile.TemporaryDirectory() as tmp:
