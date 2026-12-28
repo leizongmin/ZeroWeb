@@ -1274,6 +1274,13 @@ def cmd_coverage(args: argparse.Namespace) -> None:
     }
 
     metrics_v2 = compute_dual_metrics(summaries, zw_merged, sliced_index, conflict_files)
+    reftest_audit = None
+    audit_path = getattr(args, "reftest_audit", "")
+    if audit_path:
+        try:
+            reftest_audit = json.loads(Path(audit_path).read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError, UnicodeDecodeError) as error:
+            raise ToolError(f"读取 reftest 审计失败 {audit_path}: {error}") from error
     out_md.parent.mkdir(parents=True, exist_ok=True)
     regressions = (
         [] if args.no_guard else guard_against_previous(out_md, groups)
@@ -1286,6 +1293,7 @@ def cmd_coverage(args: argparse.Namespace) -> None:
             multi_suite=multi_suite, zw_only=zw_only,
             compare_runs=compare_runs, regressions=regressions,
             reftest=reftest_summary, metrics_v2=metrics_v2,
+            reftest_audit=reftest_audit,
         ),
         encoding="utf-8",
     )
@@ -1303,6 +1311,7 @@ def cmd_coverage(args: argparse.Namespace) -> None:
                 "totals": totals,
                 "metrics_v2": metrics_v2,
                 "reftest": reftest_summary,
+                "reftest_audit": reftest_audit,
                 "browsers": browser_totals({**summaries, **compare_summaries}),
                 "groups": dict(groups),
                 "zw_only_files": zw_only,
@@ -1346,6 +1355,7 @@ def render_coverage_markdown(
     regressions: list[str] | None = None,
     reftest: dict | None = None,
     metrics_v2: dict | None = None,
+    reftest_audit: dict | None = None,
 ) -> str:
     def pct(rate: float) -> str:
         return f"{rate * 100:.2f}%"
@@ -1407,6 +1417,18 @@ def render_coverage_markdown(
         lines.append("- 严格子测交集：" + (
             "已计算" if metrics_v2["strict_subtest_comparison"]["available"]
             else "不可计算（" + metrics_v2["strict_subtest_comparison"]["reason"] + "）"))
+    if reftest_audit:
+        lines.append("")
+        lines.append("## Reftest 六片审计")
+        lines.append("")
+        lines.append(f"- 完整/可发布：`{reftest_audit.get('complete')}` / "
+                     f"`{reftest_audit.get('publishable')}`；缺片：`{reftest_audit.get('missing_shards')}`")
+        ledger = reftest_audit.get("ledger") or {}
+        lines.append("- 账本：" + "，".join(f"{k}={v}" for k, v in ledger.items()))
+        diags = reftest_audit.get("diagnostics") or []
+        if diags:
+            lines.append(f"- 诊断 {len(diags)} 条：" + "; ".join(
+                f"{d.get('shard')}:{d.get('reason')}" for d in diags[:10]))
     if reftest and reftest.get("covered_files", 0) > 0:
         lines.append(
             "- reftest 渲染面：reftest 文件在 wpt.fyi 无子测试数（`c=[0,0]`），"
@@ -2189,6 +2211,7 @@ def main() -> None:
         help="环境受限标记子串（可重复）；提供时替换默认集 "
         f"（默认 {','.join(DEFAULT_ENV_MARKERS)}）",
     )
+    p_cov.add_argument("--reftest-audit", default="", help="reftest 六片审计 JSON 路径")
     p_cov.add_argument(
         "--no-guard",
         action="store_true",

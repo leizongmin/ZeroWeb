@@ -14,3 +14,8 @@
 4. R3：优先领取 CSS align/grid、几何/滚动等与 CSS testharness 相互印证的剩余簇。已有 rendering-compat agent 负责布局/绘制改动；新专项只保证完整性、可信判定和差额分派。每批绑定旧新候选、保留常驻回归和相邻域基线。
 
 完成条件：新 SHA 计划覆盖与六片证据完整；普通/严格/近纯色账本可复算，缺失不得计 Pass；与 HTML/DOM/CSS 子测独立报表。当前没有新运行数据，不调整既有 rendering-compat oracle 指标和验收线。
+
+## 实施进度（2026-12-28）
+
+- 新增 `tests/wpt-runner/scripts/wptfyi_reftest.py`：独立枚举 pinned 语料 reftest case（skip list、render 面解锁、参考页排除、match/mismatch/about:blank/fuzzy/print）、FNV-1a 原始 case id 六片计划、每片 meta 绑定（源码/runner/语料/计划/CI run-job-attempt）及六片审计账本（普通/严格可信/近纯色/非严格/失败/缺失/计划外/重复）。`self-test` 通过；本地 `wpt-data` 六片计划计数与 runner `--case-shard N/6` 加载数逐一相同。
+- `weekly.yml` reftest 作业生成同一计划并产出 meta；aggregate 在回写前审计六片，缺片/截断/空 JSON/绑定缺失或失配时产出诊断快照但不提交 main。完整 pinned 新 SHA 六片成绩以 CI 实际产物为准，不补填历史数字。

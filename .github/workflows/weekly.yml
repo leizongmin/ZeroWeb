@@ -979,6 +979,14 @@ jobs:
       - name: Fetch pinned upstream reftest corpus
         run: make fetch-wpt-reftest-pinned
 
+      - name: Generate reftest six-shard plan from pinned corpus
+        run: |
+          mkdir -p /tmp/zw-results
+          python3 tests/wpt-runner/scripts/wptfyi_reftest.py plan \
+            --corpus tests/wpt-runner/wpt-data-reftest-pinned \
+            --skip-list tests/wpt-runner/reftest-skip-list.txt \
+            --total 6 --out /tmp/zw-results/reftest-plan.json
+
       - name: Build zero-wpt-runner and test-guard
         run: |
           cargo build --release --bin zero-wpt-runner
@@ -988,6 +996,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p /tmp/zw-results
+          started="$(date -u +%FT%TZ)"
           REFTEST_INCLUDE_RENDER_DOMAINS=1 ./target/test-guard --per-proc-mem 12 --total-mem 14 --time-limit 5400 -- \
             ./target/release/zero-wpt-runner reftest-upstream \
               --wpt-data tests/wpt-runner/wpt-data-reftest-pinned --json --jobs 8 \
@@ -995,7 +1004,19 @@ jobs:
             > "/tmp/zw-results/reftest-upstream-shard-${{ matrix.shard }}.json" \
             2> "/tmp/reftest-upstream-shard-${{ matrix.shard }}.stderr" \
             || echo "::warning::reftest-upstream 退出码非 0（存在失败用例属预期）"
+          finished="$(date -u +%FT%TZ)"
           tail -n 100 "/tmp/reftest-upstream-shard-${{ matrix.shard }}.stderr" || true
+          REV="$(sed -n 's/^WPT_REV="\([0-9a-f]\{40\}\)"$/\1/p' tests/wpt-runner/scripts/fetch-wpt-reftest-pinned.sh | head -1)"
+          TREE="$(git rev-parse HEAD^{tree})"
+          python3 tests/wpt-runner/scripts/wptfyi_reftest.py meta \
+            --shard ${{ matrix.shard }} --results /tmp/zw-results \
+            --plan /tmp/zw-results/reftest-plan.json \
+            --corpus tests/wpt-runner/wpt-data-reftest-pinned \
+            --corpus-revision "$REV" --runner target/release/zero-wpt-runner \
+            --backend cpu --feature v8 --source-commit "${{ github.sha }}" \
+            --source-tree "$TREE" --started-at "$started" --finished-at "$finished" \
+            --out "/tmp/zw-results/reftest-upstream-shard-${{ matrix.shard }}.meta.json" \
+            || echo "::warning::reftest shard ${{ matrix.shard }} meta 标记不完整"
           test -s "/tmp/zw-results/reftest-upstream-shard-${{ matrix.shard }}.json" \
             || { echo "::error::reftest-upstream shard ${{ matrix.shard }} 无 JSON 输出"; exit 1; }
 
@@ -1035,6 +1056,16 @@ jobs:
           path: /tmp/zw-results
           merge-multiple: true
 
+      - name: Audit reftest six shards (strict ledger + binding)
+        id: reftest_audit
+        continue-on-error: true
+        run: |
+          python3 tests/wpt-runner/scripts/wptfyi_reftest.py audit \
+            --plan /tmp/zw-results/reftest-plan.json \
+            --results /tmp/zw-results \
+            --require-binding \
+            --out /tmp/zw-results/reftest-audit.json
+
       - name: Fetch wpt.fyi aligned stable and build coverage snapshot
         run: |
           python3 tests/wpt-runner/scripts/wptfyi_gap.py fetch
@@ -1047,6 +1078,7 @@ jobs:
             || echo "::warning::aligned stable 与固定版本锁存在漂移，仅记录不自动改锁"
           python3 tests/wpt-runner/scripts/wptfyi_gap.py coverage \
             --results /tmp/zw-results \
+            --reftest-audit /tmp/zw-results/reftest-audit.json \
             --out "docs/compat/wptfyi/coverage-$(date -u +%F).md"
 
       - name: Upload aligned lock drift report
@@ -1070,7 +1102,7 @@ jobs:
           retention-days: 14
 
       - name: Commit coverage snapshot back to main
-        if: success()
+        if: success() && steps.reftest_audit.outcome == 'success'
         run: |
           git config user.name "zero-web-bot"
           git config user.email "zero-web-bot@users.noreply.github.com"

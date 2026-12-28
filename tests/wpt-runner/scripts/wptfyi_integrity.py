@@ -172,9 +172,16 @@ def _fnv1a64(text: str) -> int:
     return value
 
 
-def plan_shards(cases: list[dict], total_shards: int) -> dict:
+def _shard_index(case_id: str, total_shards: int, hash_mode: str) -> int:
+    raw = case_id.lstrip("/") if hash_mode == "reftest_id" else case_id
+    return _fnv1a64(raw) % total_shards + 1
+
+
+def plan_shards(cases: list[dict], total_shards: int, hash_mode: str = "url") -> dict:
     if total_shards <= 0:
         raise ToolError("分片总数必须为正")
+    if hash_mode not in ("url", "reftest_id"):
+        raise ToolError(f"未知 hash_mode: {hash_mode}")
     ids = []
     for case in cases:
         case_id = case if isinstance(case, str) else (case.get("id") or case.get("url"))
@@ -187,7 +194,7 @@ def plan_shards(cases: list[dict], total_shards: int) -> dict:
         raise ToolError("分片计划存在重复用例 ID")
     by_shard: dict[int, list[str]] = {i: [] for i in range(1, total_shards + 1)}
     for case_id in sorted(ids):
-        index = _fnv1a64(case_id) % total_shards + 1
+        index = _shard_index(case_id, total_shards, hash_mode)
         by_shard[index].append(case_id)
     shards = []
     for index in range(1, total_shards + 1):
@@ -195,12 +202,13 @@ def plan_shards(cases: list[dict], total_shards: int) -> dict:
         digest = _sha256_bytes(("\n".join(case_ids) + "\n").encode()) if case_ids else _sha256_bytes(b"")
         shards.append({"shard": index, "case_count": len(case_ids),
                        "case_ids_sha256": digest, "case_ids": case_ids})
-    plan_core = {"total_shards": total_shards, "cases": sorted(ids)}
+    plan_core = {"total_shards": total_shards, "cases": sorted(ids), "hash_mode": hash_mode}
     plan_id = _sha256_bytes(json.dumps(plan_core, sort_keys=True, separators=(",", ":")).encode())
     return {
         "schema": PLAN_SCHEMA,
         "plan_id": plan_id,
         "total_shards": total_shards,
+        "hash_mode": hash_mode,
         "case_count": len(ids),
         "cases": sorted(ids),
         "shards": shards,
@@ -217,6 +225,9 @@ def validate_plan(plan: dict) -> None:
         raise ToolError("分片计划形状非法")
     if len(shards) != total:
         raise ToolError("分片数量与 total_shards 不符")
+    hash_mode = plan.get("hash_mode", "url")
+    if hash_mode not in ("url", "reftest_id"):
+        raise ToolError(f"未知 hash_mode: {hash_mode}")
     union: list[str] = []
     for expected, shard in enumerate(shards, 1):
         if shard.get("shard") != expected or not isinstance(shard.get("case_ids"), list):
@@ -224,14 +235,14 @@ def validate_plan(plan: dict) -> None:
         if shard.get("case_count") != len(shard["case_ids"]):
             raise ToolError(f"分片 {expected} case_count 不一致")
         for case_id in shard["case_ids"]:
-            if _fnv1a64(case_id) % total + 1 != expected:
+            if _shard_index(case_id, total, hash_mode) != expected:
                 raise ToolError(f"分片 {expected} 含有不属于该片的用例 {case_id}")
         union.extend(shard["case_ids"])
     if len(union) != len(set(union)):
         raise ToolError("分片计划用例重复（交集非空）")
     if sorted(union) != sorted(cases):
         raise ToolError("分片计划并集不等于计划集合")
-    core = {"total_shards": total, "cases": sorted(cases)}
+    core = {"total_shards": total, "cases": sorted(cases), "hash_mode": hash_mode}
     plan_id = _sha256_bytes(json.dumps(core, sort_keys=True, separators=(",", ":")).encode())
     if plan.get("plan_id") != plan_id:
         raise ToolError("分片计划 plan_id 校验失败")

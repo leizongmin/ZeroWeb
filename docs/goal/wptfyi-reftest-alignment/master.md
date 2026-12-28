@@ -10,7 +10,7 @@
 | M1 语料试点 | 工具完成 | `wptfyi_aligned.py corpus-lock/corpus-verify/manifest-cases` 与 `self-test`（冷热摘要一致；缺 IDL/参考/错 pin/额外文件/空目录拒绝）；真实新 SHA 语料导入待联网/CI |
 | M2 结果完整性 | 工具完成 | `wptfyi_integrity.py` 精确身份/歧义变体/互斥切片、分片计划与聚合守恒/缺片诊断/绑定校验 + `self-test`；`coverage` 双口径 `metrics_v2` 与冲突待复跑 |
 | M3 双基线桥接 | 工具完成 | `wptfyi_bridge.py` 旧/新语料差额、三阶段逐 case 分类、未验证改名不迁移、旧验收保留与新阈值需显式 decision；`self-test` 通过；真实新 SHA 配对运行待 CI |
-| M4 持续对账 | 进行中 | 周跑 drift-check artifact 已接线；reftest 六片计划/有效账本与完整发布接线继续 |
+| M4 持续对账 | 进行中 | 周跑 drift-check artifact、reftest 六片计划/meta 绑定/审计/不完整跳过回写已接线；`wptfyi_reftest.py self-test` 通过；本地六片计划计数与 runner 六片加载数逐一一致（3468/3380/3446/3597/3469/3506）；真实 pinned 新基线六片由 weekly CI 产出 |
 
 ## 当前卡点
 
@@ -23,4 +23,5 @@
 - `python3 tests/wpt-runner/scripts/wptfyi_aligned.py drift-check --cache tests/wpt-runner/wptfyi-cache`
 - `python3 tests/wpt-runner/scripts/wptfyi_integrity.py self-test`
 - `python3 tests/wpt-runner/scripts/wptfyi_bridge.py self-test`
+- `python3 tests/wpt-runner/scripts/wptfyi_reftest.py self-test`
 - `python3 tests/wpt-runner/scripts/wptfyi_gap.py self-test`
