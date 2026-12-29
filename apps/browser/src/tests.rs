@@ -2445,6 +2445,8 @@ fn t28p37_menu_replay_keeps_css_box_shadow_inside_bbox() {
         retained.data[sentinel_base..sentinel_base + 3].copy_from_slice(&[255, 0, 255]);
     }
     app.show_context_menu_for_test(500.0, 350.0);
+    // Both rendering paths must sample the same opening opacity.
+    app.set_menu_animation_start_for_test(std::time::Instant::now() + std::time::Duration::from_secs(30));
     let replayed = app.render_cpu_frame_for_test(1024, 768);
     // engagement：哨兵存活（色相判据）= 帧 2 确走 can_reuse+bbox 重放臂。
     let (sr, sg, sb) = (
@@ -2456,8 +2458,7 @@ fn t28p37_menu_replay_keeps_css_box_shadow_inside_bbox() {
         sr > 150 && sg < 60 && sb > 150,
         "重放帧覆写页面区哨兵（r={sr} g={sg} b={sb}）——未走 can_reuse+bbox 重放臂（全量帧），钉面失效"
     );
-    // 紧接同场景生产全量光栅（渐入透明度漂移仅影响菜单面内像素——断言面已
-    // 排除菜单面及其 1px AA 缘）。
+    // Render the same scene with the menu and its shadow still at their opening opacity.
     let full = app.render_full_scene_with_webview_for_test(1024, 768);
 
     let x0 = bbox.origin.x.max(0.0) as usize;

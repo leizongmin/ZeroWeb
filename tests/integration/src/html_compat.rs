@@ -8,14 +8,15 @@ use zero_webview::{AsyncPageLoad, ResourceElementEvent, WebView, WebViewConfig};
 
 const CONFORMANCE_SCRIPT: &str = r#"
 globalThis.__events=[];
-var name=document.querySelector('#name');
+(function () {
+var nameInput=document.querySelector('#name');
 var check=document.querySelector('#check');
 var form=document.querySelector('#form');
-name.addEventListener('beforeinput',function(event){
+nameInput.addEventListener('beforeinput',function(event){
   globalThis.__events.push('beforeinput:'+event.data);
   if(globalThis.__prevented)event.preventDefault();
 });
-name.addEventListener('input',function(event){
+nameInput.addEventListener('input',function(event){
   globalThis.__events.push('input:'+event.data);
 });
 check.addEventListener('click',function(event){
@@ -36,6 +37,7 @@ form.addEventListener('submit',function(event){
   globalThis.__events.push('submit');
   if(globalThis.__prevented)event.preventDefault();
 });
+})();
 "#;
 
 fn conformance_html(prevented: bool) -> String {
@@ -496,10 +498,10 @@ fn disabled_fieldset_blocks_interaction_and_submission() {
         blocked_insert.noop_reason,
         Some(zero_page_runtime::ActionNoopReason::DisabledTarget)
     );
-    assert_eq!(
-        blocked_activate.noop_reason,
-        Some(zero_page_runtime::ActionNoopReason::DisabledTarget)
-    );
+    // Disabled controls can receive pointer events, but activation must have no default effect.
+    assert!(!blocked_activate.changed);
+    assert!(blocked_activate.effects.is_empty());
+    assert!(!zero_engine::has_attribute(webview.html_content(), "#check", "checked"));
     assert_eq!(
         webview
             .user_action_focus_owner()
@@ -1082,6 +1084,12 @@ fn text_control_hit_caret_and_ime_share_boundaries() {
     let target = webview.page_node_ref_for_selector("#name").expect("input target");
     let mut worker = zero_renderer::js_worker::RendererJsWorker::spawn(97);
     worker.set_dom_snapshot(html, url);
+    assert_eq!(
+        worker
+            .execute_script_direct("document.getElementById('name').value")
+            .expect("initialize text control before dispatching pointer input"),
+        "i中😀W"
+    );
     webview
         .set_external_text_control_selection(&worker, target, hit.utf16_offset as usize, hit.utf16_offset as usize)
         .expect("set pointer selection");

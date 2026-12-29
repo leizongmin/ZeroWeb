@@ -119,8 +119,7 @@ const S10K17_MEL_REGION_QUERY_PINS_JS: &str = r##"
   chk(eq(pCnt, 1, '⑥ parent 无双计'));
   chk(eq(tCnt, 1, '⑥ target 单计'));
   });
-  // ⑦ R518 基选择口径——getter base = 页面 URL（__zw_parse_url 主链路）＋
-  // R130 既有契约（特殊 query percent-encode／空 attr → ''）
+  // ⑦ URL reflection after insertion, including an empty or missing href.
   stage('7', function () {
   var a7 = kids[3].cloneNode(true);
   var w7 = document.createElement('div');
@@ -128,10 +127,14 @@ const S10K17_MEL_REGION_QUERY_PINS_JS: &str = r##"
   w7.appendChild(a7);
   a7.setAttribute('href', '/rel');
   chk(eq(String(a7.href), 'https://wpt.test/rel', '⑦ 根相对解析'));
+  chk(eq(a7.attributes.getNamedItem('href').value, '/rel', '⑦ attribute map reflects the update'));
+  chk(isTrue(a7.outerHTML.includes('href="/rel"'), '⑦ serializing the clone uses its live attributes'));
   a7.setAttribute('href', 'http://example.org/?ä');
   chk(eq(String(a7.href), 'http://example.org/?%C3%A4', '⑦ R130 特殊 query 编码'));
   a7.setAttribute('href', '');
-  chk(eq(String(a7.href), '', '⑦ 空 attr → 空（R130 旧口径保持）'));
+  chk(eq(String(a7.href), 'https://wpt.test/dom/events/pins-k17.html', '⑦ empty href resolves to document URL'));
+  a7.removeAttribute('href');
+  chk(eq(String(a7.href), '', '⑦ missing href returns an empty string'));
   });
   // ⑧ R517b（k17b）——TEMPLATE 子元素不下钻：嵌套 template 只在装配后可见
   //（WPT shadow-dom createTestTree 同构；v1 电池 36F 回归钉：fusion walk 经

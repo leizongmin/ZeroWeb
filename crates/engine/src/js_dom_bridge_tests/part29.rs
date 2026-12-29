@@ -103,7 +103,7 @@ out.join(' ; ');
 
 /// WC-M1 切片 4（web-components goal）：customized built-ins + whenDefined 真等待 +
 /// registry 按 document 隔离。
-/// 覆盖：① createElement(localName, {is}) 升级（ctor 体 + is 内容属性）；
+/// 覆盖：① createElement(localName, {is}) 升级（ctor 体 + is 序列化）；
 /// ② connected/attributeChanged 反应链对 customized built-in 生效；③ new klass()
 /// 产生真实元素（localName = extends tag，prototype = klass.prototype）；
 /// ④ whenDefined define 前挂起、define 后 microtask resolve；⑤ detached doc 的
@@ -129,7 +129,7 @@ fn wc_m1_ce_customized_builtins() {
     let js = r#"
 var out = [];
 var log = [];
-class CbiEl extends HTMLElement {
+class CbiEl extends HTMLImageElement {
   static get observedAttributes() { return ['alt']; }
   constructor() { super(); log.push('constructed'); }
   connectedCallback() { log.push('connected'); }
@@ -138,10 +138,10 @@ class CbiEl extends HTMLElement {
 }
 customElements.define('wc-cbi-img', CbiEl, { extends: 'img' });
 
-// A: createElement(tag, {is}) 升级 + is 内容属性
+// A: createElement(tag, {is}) carries the is value into HTML serialization.
 var a = document.createElement('img', { is: 'wc-cbi-img' });
 out.push('A-ctor:' + (a.constructor === CbiEl));
-out.push('A-is:' + a.getAttribute('is'));
+out.push('A-is:' + a.outerHTML.includes('is="wc-cbi-img"'));
 out.push('A-log:' + log.join(','));
 log.length = 0;
 
@@ -155,7 +155,7 @@ log.length = 0;
 
 // C: new klass() 真实元素
 var c = new CbiEl();
-out.push('C-new:' + (c.nodeType === 1) + ':' + (c.tagName === 'IMG') + ':' + (Object.getPrototypeOf(c) === CbiEl.prototype) + ':' + (c.getAttribute('is') === 'wc-cbi-img'));
+out.push('C-new:' + (c.nodeType === 1) + ':' + (c.tagName === 'IMG') + ':' + (Object.getPrototypeOf(c) === CbiEl.prototype) + ':' + c.outerHTML.includes('is="wc-cbi-img"'));
 
 // D: whenDefined 真等待
 var wdState = 'pending';
@@ -188,7 +188,7 @@ out.join(' ; ');
     let micro = sandbox.execute("'D-micro:' + wdState").unwrap().value;
     assert_eq!(
         out,
-        "A-ctor:true ; A-is:wc-cbi-img ; A-log:constructed ; \
+        "A-ctor:true ; A-is:true ; A-log:constructed ; \
          B-append:connected ; B-set:attr ; \
          C-new:true:true:true:true ; \
          D-sync:pending ; \
@@ -619,8 +619,8 @@ out.join(' ; ');
 // 初始 attr 派发（spec「upgrade a custom element」enqueue step：对升级时已存在的 observed
 // 属性派 (name, null, value)，先于 connected）。携带 markup 属性的未升级元素（createElement
 // 属性、克隆产物、innerHTML 产物同面）在升级点必须恰好初始派发一次，且重走不重放。
-// 本引擎克隆升级为延迟式（cloneNode 不同步构造，base 同源既有时序；克隆产物经
-// customElements.upgrade / 文档遍历升级），故克隆腿断言空、upgrade 腿断言完整派发。
+// Cloning into the same document upgrades the clone and delivers the initial
+// attribute reaction. A subsequent explicit upgrade must not repeat either.
 #[test]
 fn wc_m1_ce_clone_initial_attr() {
     use std::sync::{Arc, Mutex};
@@ -661,8 +661,7 @@ out.join(' ; ');
     let out = sandbox.execute(js).unwrap().value;
     assert_eq!(
         out,
-        "src[ctor,attr:foo:null->hello] ; clone[] ; rewalk[ctor,attr:foo:null->hello] ; proto[true,hello]",
-        "未升级元素在升级点 = ctor + 携带属性初始 attr 恰好一次（F1：升级原语统一派发，\
-         spec upgrade enqueue step 顺序 ctor→attr），重走不重放；克隆腿为本引擎既有延迟升级时序（base 同源）"
+        "src[ctor,attr:foo:null->hello] ; clone[ctor,attr:foo:null->hello] ; rewalk[] ; proto[true,hello]",
+        "cloning delivers the initial custom-element reactions exactly once"
     );
 }

@@ -524,16 +524,16 @@ fn test_element_inner_text_excludes_hidden_scripts() {
     );
     assert_eq!(
         wv.execute_script("String(globalThis.__ivTa)").unwrap(),
-        "area content",
-        "textarea.innerText 取 value"
+        "",
+        "textarea 的表单文本不参与元素的渲染文本"
     );
     let _ = wv.execute_script("String(globalThis.__ivLen)").unwrap();
 }
 
 // ── element.innerText：同 turn 写后读 + 隐藏根（P2 返修 B1/B2，R3260 第 2 版）──
 // B1：sel 路径 `el.textContent='X'` 后同 turn 读 `el.innerText` 须返 latest-wins 新文本 'X'
-// （不能读 stale host 快照旧值，回归 R3028）。B2：隐藏根（display:none / visibility:hidden）
-// 元素 innerText 应为空串（根自身可见性须判定，不只排除后代）。
+// （不能读 stale host 快照旧值，回归 R3028）。B2：display:none 根回退到
+// textContent，visibility:hidden 的已布局根则排除不可见文本。
 #[test]
 fn test_element_inner_text_same_turn_write_and_hidden_root() {
     let mut wv = WebView::new(WebViewConfig::default());
@@ -547,7 +547,7 @@ fn test_element_inner_text_same_turn_write_and_hidden_root() {
          _w.textContent = 'changed text';\
          globalThis.__b1 = String(_w.innerText);\
          globalThis.__b1OldGone = String(_w.innerText.indexOf('old text') < 0);\
-         globalThis.__b2Empty = String(document.getElementById('hdn').innerText === '');\
+         globalThis.__b2Text = document.getElementById('hdn').innerText;\
          globalThis.__b3Empty = String(document.getElementById('vhid').innerText === '');\
          </script>\
          </body></html>",
@@ -566,9 +566,9 @@ fn test_element_inner_text_same_turn_write_and_hidden_root() {
         "旧文本已从 innerText 消失（同 turn 替换已反映）"
     );
     assert_eq!(
-        wv.execute_script("String(globalThis.__b2Empty)").unwrap(),
-        "true",
-        "display:none 隐藏根 innerText 为空串（B2 根可见性）"
+        wv.execute_script("String(globalThis.__b2Text)").unwrap(),
+        "hidden root",
+        "display:none 根的 innerText 回退到 textContent"
     );
     assert_eq!(
         wv.execute_script("String(globalThis.__b3Empty)").unwrap(),
@@ -752,6 +752,11 @@ fn test_external_worker_fetch_r3091() {
     );
 }
 
+fn module_source_fixture_path(request: &str) -> Option<&str> {
+    let (path, query) = request.split_once('?')?;
+    query.split('&').any(|field| field == "__zw_mod=1").then_some(path)
+}
+
 // ── 动态 import() 外链 module（R3093）──
 // module 脚本 `import('./mod.js')` 经 prelude 改写 __zw_dynamic_import → __zw_load_module → __zw_compile_module
 //（host 回调 fetch './mod.js' 源 + compile_dependency_iife compile 为 IIFE → eval 为 namespace）。
@@ -762,7 +767,7 @@ fn test_dynamic_import_external_module_r3093() {
     use std::sync::Arc;
     let mut wv = crate::WebViewBuilder::new()
         .script_source_fetcher(Arc::new(|_page, src| {
-            if src == "./mod.js" {
+            if module_source_fixture_path(src) == Some("./mod.js") {
                 Ok("export default 42;".to_string())
             } else {
                 Err("not found".to_string())
@@ -791,9 +796,9 @@ fn test_dynamic_import_external_module_r3093() {
 fn test_transitive_module_graph_r3094() {
     use std::sync::Arc;
     let mut wv = crate::WebViewBuilder::new()
-        .script_source_fetcher(Arc::new(|_page, src| match src {
-            "./mod.js" => Ok("import { val } from './dep.js'; export default val * 2;".to_string()),
-            "./dep.js" => Ok("export const val = 21;".to_string()),
+        .script_source_fetcher(Arc::new(|_page, src| match module_source_fixture_path(src) {
+            Some("./mod.js") => Ok("import { val } from './dep.js'; export default val * 2;".to_string()),
+            Some("./dep.js") => Ok("export const val = 21;".to_string()),
             _ => Err("not found".to_string()),
         }))
         .build();

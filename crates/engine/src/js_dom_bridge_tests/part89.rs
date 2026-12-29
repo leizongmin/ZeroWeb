@@ -10,8 +10,8 @@
 // ② settle 集成——sweep/运行 fetch 臂 SVG 核前置（axes 元数据入 resourceState +
 // available-images 缓存并随 avail 命中传播）；③ IDL 面——naturalWidth/Height
 // 逐轴密度折算（axes：'both'/'width'/'height'/'none'，默认 300/150 具体对象轴
-// 不校正）+ .width/.height 未渲染臂（display:none → 原始 intrinsic 不折密度，
-// whatwg#11287）。
+// 不校正）。未渲染时 .width/.height 优先取内容属性，否则取密度校正后的自然尺寸。
+// https://html.spec.whatwg.org/multipage/embedded-content.html#dom-img-width
 // https://html.spec.whatwg.org/multipage/images.html#density-corrected-intrinsic-width-and-height
 // https://drafts.csswg.org/css-images/#natural-dimensions
 // https://github.com/whatwg/html/issues/11287
@@ -181,14 +181,14 @@ fn svg_intrinsic_dims_r5277() {
 /// 渲染 .width/.height 折算；(c) 逐轴面——仅 w 无 AR（axes width）：naturalWidth
 /// 折算、naturalHeight 150 不折；仅 viewBox（axes none）：双轴均不折；仅 h 无 AR
 ///（axes height）：naturalWidth 300 不折；(d) 未渲染臂——display:none 后
-/// .width/.height 回原始 intrinsic（不折密度），naturalWidth 不变（whatwg#11287）；
-/// (e) raster 同语义钉——avail 2x 命中 .width 折算、display:none 回原始；
+/// .width/.height 使用显式属性，缺省时取密度校正的自然尺寸，naturalWidth 不变；
+/// (e) raster 的 avail 2x 路径验证相同契约；
 /// (f) 运行期 avail 命中传播（sweep 写入的 axes 项）→ naturalWidth 按 axes 折算；
 /// (g) avail axes 传播——预置带 axes 的 avail 项命中后密度逐轴折算；
 /// (h) sweep 覆写面——无 axes 的 host 形态（999 证伪位）被 SVG 核原位覆写
 /// （viewBox AR 组合表 + axes），load 不重派。
 /// 断言翻转：SVG 前置撤（(a) 翻 999）；axes 折算撤（(b)(c) 翻原始）；未渲染
-/// 臂撤（(d)(e) 翻折算值）；avail 传播撤（(f)(g) 翻默认轴折算/miss）；覆写撤
+/// 臂撤（(d)(e) 翻原始尺寸或丢显式尺寸）；avail 传播撤（(f)(g) 翻默认轴折算/miss）；覆写撤
 ///（(h1) 翻回 999 并双派 load）。
 #[test]
 fn svg_img_settle_density_r5277() {
@@ -285,8 +285,8 @@ fn svg_img_settle_density_r5277() {
         r#"{"width":100,"height":50,"axes":"both","xo":"unset"}"#,
         "(a2) avail 缓存携 axes（s276 起条目携 CORS 态）"
     );
-    // (d) 未渲染臂：display:none 后 .width/.height 回原始 intrinsic（SVG 与
-    // raster 同语义），naturalWidth/Height 不变。
+    // 当前 HTML 规范规定未渲染时以内容属性优先，缺省使用密度校正的自然尺寸。
+    // https://html.spec.whatwg.org/multipage/embedded-content.html#img-dimensions
     sandbox
         .execute(
             "var _a = document.getElementById('a'), _b = document.getElementById('b'),\
@@ -299,30 +299,41 @@ fn svg_img_settle_density_r5277() {
              globalThis.__d3 = String(_w.width) + '/' + String(_w.height);\
              globalThis.__d4 = String(_v.width) + '/' + String(_v.height);\
              globalThis.__d5 = String(_h.width) + '/' + String(_h.height);\
-             globalThis.__d6 = String(_r.width) + '/' + String(_r.height) + '/' + String(_r.naturalWidth);",
+             globalThis.__d6 = String(_r.width) + '/' + String(_r.height) + '/' + String(_r.naturalWidth);\
+             _b.setAttribute('width', '23'); _b.setAttribute('height', '17');\
+             globalThis.__d7 = String(_b.width) + '/' + String(_b.height) + '/' + String(_b.naturalWidth) + '/' + String(_b.naturalHeight);",
         )
         .unwrap();
     assert_eq!(
         v(&mut sandbox, "__d1"),
         "100/50/100",
-        "(d1) SVG display:none → .width/.height 原始、naturalWidth 不变"
+        "(d1) SVG display:none → .width/.height 取自然尺寸"
     );
     assert_eq!(
         v(&mut sandbox, "__d2"),
-        "200/100/100/50",
-        "(d2) SVG 2x display:none → 原始 200/100（未折密度）、naturalWidth/Height 仍校正"
+        "100/50/100/50",
+        "(d2) SVG 2x display:none → .width/.height 取密度校正后的自然尺寸"
     );
     assert_eq!(
         v(&mut sandbox, "__d3"),
-        "100/150",
-        "(d3) 仅 w：width 原始 100"
+        "50/150",
+        "(d3) 仅有固有宽度的 SVG 按该轴密度校正"
     );
     assert_eq!(v(&mut sandbox, "__d4"), "300/150", "(d4) 仅 viewBox：无折算面（不变）");
-    assert_eq!(v(&mut sandbox, "__d5"), "300/100", "(d5) 仅 h：height 原始 100");
+    assert_eq!(
+        v(&mut sandbox, "__d5"),
+        "300/50",
+        "(d5) 仅有固有高度的 SVG 按该轴密度校正"
+    );
     assert_eq!(
         v(&mut sandbox, "__d6"),
-        "600/240/300",
-        "(e2) raster 2x display:none → 原始 600/240、naturalWidth 仍校正"
+        "300/120/300",
+        "(e2) raster 2x display:none → .width/.height 取密度校正后的自然尺寸"
+    );
+    assert_eq!(
+        v(&mut sandbox, "__d7"),
+        "23/17/100/50",
+        "(d6) 隐藏图像的显式尺寸优先，naturalWidth 和 naturalHeight 不变"
     );
     // (f) 运行期 avail 命中传播（真实 sweep 写入源）：sweep settle 已把 a 图的
     // data:SVG 连 axes 写入 avail（(a2)）；运行期新建 img 引同 URL → avail 命中

@@ -629,13 +629,16 @@ form > * { color: green; }
 .a.b * { color: cyan; }
 .x .y * { color: purple; }
 div *::before { content: "v"; }
+.w :first-child { color: lime; }
+.w :nth-of-type(2n) { color: teal; }
+form [type] { color: yellow; }
 * * { color: maroon; }
 [hidden] * { color: olive; }
 :is(.p,.q) * { color: navy; }
 s + * { color: gray; }
 "#;
     let html = r#"<html><body>
-<div class="w"><span class="s1">a</span><b>b-in</b>
+<div class="w"><span class="s1">a</span><b>b-in</b><b>second b</b>
   <div class="x"><p class="y"><u>yy</u></p></div>
 </div>
 <span class="s2 orphan">out</span>
@@ -645,8 +648,8 @@ s + * { color: gray; }
     let sheets = vec![sheet];
     let index = build_stylesheet_index(&sheets);
 
-    // 桶形状：univ_hinted 外层恰五键——w/a/y class 提示 + body/form tag
-    // 提示；`div *::before` 伪元素尾选择器只入 before 镜像桶不入常规主桶；sibling
+    // 裸后代、尾部预筛和普通祖先提示各入自己的桶。
+    // `div *::before` 只入 before 镜像桶；sibling
     // （`s + *`）、attr 前置（`[hidden] *`）、:is 前置、前置 universal（`* *`）留平桶（恰四条）。
     let top = &index.sheets[0].buckets;
     let hk = |kind: u8, name: &str| -> HintKey { (kind, fnv1a64(name.as_bytes())) };
@@ -657,29 +660,27 @@ s + * { color: gray; }
             ks
         },
         {
-            let mut ks = vec![
-                hk(b'c', "w"),
-                hk(b'c', "a"),
-                hk(b'c', "y"),
-                hk(b't', "body"),
-                hk(b't', "form"),
-            ];
+            let mut ks = vec![hk(b'c', "a"), hk(b'c', "y"), hk(b't', "form")];
             ks.sort();
             ks
         },
         "univ_hinted 键域不符"
     );
     assert_eq!(top.universal.len(), 4, "平桶应恰留四条无提示选择器");
-    assert!(
-        top.univ_hinted.get(&hk(b'c', "w")).is_some_and(|v| v.len() == 1),
-        ".w * 应单独入 w 提示桶"
-    );
+    assert_eq!(top.univ_hint_direct[&hk(b'c', "w")], [(0, 0)]);
+    assert_eq!(top.univ_hint_direct[&hk(b't', "body")], [(1, 0)]);
+    assert_eq!(top.univ_hinted_pc_first[&hk(b'c', "w")], [(6, 0)]);
+    assert_eq!(top.univ_hinted_nth[&hk(b'c', "w")], [(7, 0, 2, 0)]);
+    assert_eq!(top.univ_hinted_attr[&hk(b't', "form")][&fnv1a64(b"type")], [(8, 0)]);
 
     // 逐声明差分（常规 + ::before，无上下文变体——桶路由与媒体/容器正交）。
     let doc = parse_html(html);
-    let els = elements_by_tags(&doc, &["div", "span", "p", "b", "em", "u", "label", "section", "i"]);
+    let els = elements_by_tags(
+        &doc,
+        &["div", "span", "p", "b", "em", "u", "input", "label", "section", "i"],
+    );
     assert!(els.len() >= 8, "样本元素过少: {}", els.len());
-    for el in els {
+    for &el in &els {
         let desc = format!("{el:?}");
         let indexed = collect_matching_declarations_with_media(&doc, el, &sheets, &index, None, None);
         let full = full_scan(&doc, el, &sheets, None, None, None);
@@ -695,6 +696,25 @@ s + * { color: gray; }
             "univ_hinted ::before 差分失败: el={desc}\nindexed={:?}\nfull={:?}",
             ip, fp
         );
+    }
+
+    for selector in [
+        ".w *",
+        ".w :first-child",
+        ".w :last-child",
+        ".w :nth-of-type(2n)",
+        "form [type]",
+    ] {
+        let sheets = [Parser::parse_stylesheet(&format!("{selector} {{ color: red; }}"))];
+        let index = build_stylesheet_index(&sheets);
+        let mut hits = 0;
+        for &el in &els {
+            let full = full_scan(&doc, el, &sheets, None, None, None);
+            let indexed = collect_matching_declarations_with_media(&doc, el, &sheets, &index, None, None);
+            assert_eq!(indexed, full, "single bucket lost a match: {selector}");
+            hits += usize::from(!full.is_empty());
+        }
+        assert!(hits > 0, "fixture must match {selector}");
     }
 
     // 提示真命中（候选流经 univ_hinted 且匹配语义正确，声明存在性断言——
@@ -1027,9 +1047,6 @@ fn cut9_univ_hinted_shape_census() {
         }
     }
 
-    let shape_acc: std::collections::HashMap<(String, String), usize> = std::collections::HashMap::new();
-    let part_acc: std::collections::HashMap<usize, usize> = std::collections::HashMap::new();
-    let total = 0usize;
     fn walk(
         rules: &[zero_css_parser::ast::Rule],
         idx: &crate::matcher::RuleListIndex,

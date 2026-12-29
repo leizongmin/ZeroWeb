@@ -8,6 +8,7 @@
 |---|---|---|---|---|---|---|
 | `sample-mp4-h264.mp4` | mp4 | H.264 (baseline, yuv420p) | AAC LC | 320x240 / 44.1kHz 单声道 | 2s | 92KB |
 | `sample-webm-vp9.webm` | webm | VP9 (yuv420p) | 无 | 320x240 | 2s | 41KB |
+| `sample-webm-gbr-opus.webm` | webm | VP9 (gbrp, full range) | Opus | 2x2 / 48kHz 单声道 | 5.008s | 6KB |
 | `sample-webm-vp9-vorbis.webm` | webm | VP9 (yuv420p) | Vorbis (q4) | 320x240 / 44.1kHz 单声道 | 2s | 49KB |
 | `sample-webm-av1.webm` | webm | AV1 (yuv420p, libaom) | 无 | 320x240 | 2s | 57KB |
 | `sample-mp3.mp3` | mp3 | 无 | MP3 (libmp3lame 64k) | 44.1kHz 单声道 | 2s | 16KB |
@@ -29,6 +30,13 @@ ffmpeg -f lavfi -i "testsrc2=size=320x240:rate=24:duration=2" \
 # VP9（webm）——开源编解码路线（RFC 三路线之「开源先行」的评估对象）
 ffmpeg -f lavfi -i "testsrc2=size=320x240:rate=24:duration=2" \
        -c:v libvpx-vp9 -b:v 200k -pix_fmt yuv420p -y sample-webm-vp9.webm
+
+# 2×2 GBR 全范围绿帧 + Opus 单声道静音（在临时目录运行）
+python3 -c 'import sys; sys.stdout.buffer.write(bytes([127]*4+[0]*8)*5)' > green-2x2.gbr
+ffmpeg -f rawvideo -pixel_format gbrp -video_size 2x2 -framerate 1 -i green-2x2.gbr \
+       -f lavfi -i 'anullsrc=r=48000:cl=mono:d=5' \
+       -c:v libvpx-vp9 -lossless 1 -pix_fmt gbrp -color_range pc -colorspace rgb \
+       -c:a libopus -b:a 12k -map_metadata -1 -fflags +bitexact sample-webm-gbr-opus.webm
 
 # VP9 + Vorbis（webm 双轨——media-playback M2 切片 D：A/V 同源 demux +
 # 音频时钟主时钟的 e2e 输入；`open_webm_audio_track` 的验证资产）

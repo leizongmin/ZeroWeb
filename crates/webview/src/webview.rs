@@ -27,6 +27,7 @@ use zero_engine::{
 // 受 `#[cfg(feature = "v8")]` 门控——quickjs feature 下 unused import。独立 gated import 消 latent warning。
 #[cfg(feature = "v8")]
 use zero_engine::script_dispatch_native_event;
+use zero_net::file_url::check_file_subresource_scope;
 use zero_net::{
     FetchPriority, HttpClient, HttpResponse, NetError, ResourceLoader, ResourceRequest, is_file_url, is_javascript_mime,
 };
@@ -727,9 +728,8 @@ pub struct WebView {
     /// Isolate 绑定模板缓存，安装即全量重建）。
     #[cfg(feature = "v8")]
     native_state_gen: Option<u64>,
-    /// R384 性能：本 WebView 在当前代际已完成全量 install（模板/全局就位）——后续
-    /// install 走 `refresh_dom_source` 快路径（仅刷 DOM 源，不重建模板）。
-    #[cfg(feature = "v8")]
+    /// Native DOM bindings are installed for the current sandbox context.
+    #[cfg(any(feature = "v8", feature = "quickjs"))]
     native_installed_for_gen: bool,
     /// 外部 JS 执行器（专用 JS 线程）。
     external_script: Option<ExternalScriptExecutor>,
@@ -1062,7 +1062,7 @@ impl WebView {
             mo_host_trigger: std::env::var("ZW_MO_HOST_TRIGGER").as_deref() != Ok("0"),
             #[cfg(feature = "v8")]
             native_state_gen: None,
-            #[cfg(feature = "v8")]
+            #[cfg(any(feature = "v8", feature = "quickjs"))]
             native_installed_for_gen: false,
             external_script,
             iframe_paint_collect: None,
@@ -2042,6 +2042,7 @@ impl WebView {
         let batch_set: std::collections::HashSet<&str> = batch_reanchor.iter().map(|(h, _)| h.as_str()).collect();
         let current: std::collections::HashSet<String> = self.pipeline.registered_handle_ids().into_iter().collect();
         let mut candidates: Vec<(String, String)> = Vec::new();
+        let mut conflicted_handles = Vec::new();
         let mut guard_skip = 0u64;
         {
             let sel_map = self.selector_handle_map.lock().unwrap_or_else(|e| e.into_inner());
@@ -2053,6 +2054,7 @@ impl WebView {
                     // 前置守卫跳过（flush 路径有效；drain 路径该表不 merge，ledger
                     // 项天然走到 rebind 由 outcome 分类）。
                     guard_skip += 1;
+                    conflicted_handles.push(handle.clone());
                     continue;
                 }
                 candidates.push((handle.clone(), selector.clone()));
@@ -2070,8 +2072,15 @@ impl WebView {
                     // T71 返修（DF-1 根修）：唯一命中节点已被其他 handle 持久锚定
                     // ——lenient skip（宁漏勿错），死引用写保持不可见基线。
                     claimed_by_other += 1;
+                    conflicted_handles.push(handle.clone());
                 }
             }
+        }
+        // A replacement can reuse a selector without inheriting the old handle. Drop
+        // the conflicting ledger entry so the next batch cannot bypass the check via
+        // the selector fallback in persistent_handle_forward().
+        for handle in conflicted_handles {
+            self.handle_selector_ledger.remove(&handle);
         }
         self.handle_registry_counters.reregister_guard_skip += guard_skip;
         self.handle_registry_counters.reregister_dead_target += dead_target;
@@ -2248,6 +2257,9 @@ impl WebView {
             } else {
                 fetch_url
             };
+            if is_file_url(&fetch_url) && check_file_subresource_scope(&fetch_url, Some(base_url)).is_err() {
+                continue;
+            }
             // R34xx：headless/testharness 路径外链样式表经 image_source_fetcher 本地提供
             //（wpt-data 文件映射，与图片子资源同款；None → 回退 HTTP 网络）。
             let resp = if let Some(fetcher) = self.image_source_fetcher.as_ref()
@@ -2588,6 +2600,10 @@ impl WebView {
             } else {
                 abs.clone()
             };
+            if is_file_url(&fetch_url) && check_file_subresource_scope(&fetch_url, Some(base_url)).is_err() {
+                broken_src_hashes.insert(image_resource_key(src, None));
+                continue;
+            }
             // 性能门禁优化 S5（2026-08-08）：ImageCache 命中即跳过网络——DOM 变更后
             // reload_html_after_script 每次全页同步重抓图片（webview.rs:452 每图
             // 全新 TCP+TLS，UI 线程阻塞）是「日志资源请求不断」的最大来源。
@@ -2793,6 +2809,9 @@ impl WebView {
                         .and_then(|b| b.join(src).ok())
                         .map(|u| u.to_string())
                         .unwrap_or_else(|| src.clone());
+                    if is_file_url(&abs) && check_file_subresource_scope(&abs, Some(&base_url)).is_err() {
+                        continue;
+                    }
                     let key_hash = image_resource_key(&abs, None);
                     match self.image_cache.get(&ImageKey::new(key_hash)) {
                         Some(cached) => (cached.clone(), None, key_hash, true),
@@ -3828,6 +3847,9 @@ impl WebView {
 
     /// 抓取 URL 文本资源（用于外链脚本等）。
     pub fn fetch_text_at(&self, url: &str) -> Result<String, WebViewError> {
+        if is_file_url(url) {
+            check_file_subresource_scope(url, self.current_url.as_deref()).map_err(WebViewError::Navigation)?;
+        }
         let resp = self
             .resource_get(url, FetchPriority::HIGH, "script")
             .map_err(|e| WebViewError::Navigation(format!("fetch {url}: {e}")))?;
@@ -3882,6 +3904,14 @@ impl WebView {
                     NetError::Network(error)
                 }
             })
+    }
+
+    /// Count the parsed document's iframe elements, including frames hidden by CSS.
+    pub fn document_iframe_count(&self) -> u32 {
+        self.pipeline.cached_doc_shared().map_or(0, |document| {
+            let document = document.borrow();
+            u32::try_from(document.get_elements_by_tag_name("iframe").len()).unwrap_or(u32::MAX)
+        })
     }
 
     /// 文档布局高度（CSS 逻辑像素）。
@@ -4350,6 +4380,11 @@ impl WebView {
             return;
         };
         let live = self.pipeline.cached_doc_shared();
+        if self.native_installed_for_gen {
+            let document = live.unwrap_or_else(|| Rc::new(RefCell::new(zero_dom::parse_html(&self.cached_html))));
+            zero_engine::quickjs_dom_bindings::replace_quickjs_dom_source(document);
+            return;
+        }
         let html = self.cached_html.clone();
         let live_some = live.is_some();
         let installed = sandbox.install_native_bindings_quickjs(Box::new(move |ctx| {
@@ -4360,6 +4395,7 @@ impl WebView {
             }
         }));
         if installed {
+            self.native_installed_for_gen = true;
             tracing::debug!(
                 live = live_some,
                 "QuickJS native DOM bindings installed (native_dom=true)"
@@ -4378,6 +4414,10 @@ impl WebView {
     fn ensure_js_shim(&mut self) -> Result<(), WebViewError> {
         if self.js_shim_initialized {
             return Ok(());
+        }
+        #[cfg(all(feature = "quickjs", not(feature = "v8")))]
+        if !self.native_installed_for_gen {
+            self.install_native_dom_bindings();
         }
         let sandbox = self
             .js_sandbox
@@ -6459,6 +6499,45 @@ impl WebView {
                 "1".to_string()
             }),
         );
+        // Inline event handlers are subject to CSP even without an external script fetcher.
+        // https://w3c.github.io/webappsec-csp/#should-block-inline
+        let attr_ctx = self.config.csp_enforcement.then(|| self.security_context.clone());
+        sandbox.register_callback(
+            "__zwCspAttrAllowed",
+            Box::new(move |args: &[String]| -> String {
+                let code = args.first().map(String::as_str).unwrap_or("");
+                match attr_ctx.as_ref().and_then(|ctx| ctx.check_script_attr(code)) {
+                    None => "1".to_string(),
+                    Some(violation) => {
+                        // 刀rpcsp-attr：违规打包回传 shim 即派——旧入队
+                        // pending_csp_connect_violations 形两处断链：①该队列只在
+                        // page_scripts_initialized 轮尾一次排水，attr 编译发生在
+                        // 事件后置轮（img error → handler 编译）永不排水＝刀
+                        // rpcsp-cs 同形；②队目无 target（target_tag 空/selector
+                        // None），语料断言 violation.target 站元素。'0\x1f' 前缀
+                        // 打包 directive/policy/blockedURI/sample，shim 检查点解包
+                        // 即派（非 '1' 判定形各检查点照旧阻断，零变化）。sample =
+                        // policy 含 'report-sample' → handler 前按 CSP3
+                        // §create-violation-for-inline-script 取 40 字符，否则空串
+                        //（script-sample no-opt-in 断言面）。
+                        let wants_sample = violation
+                            .original_policy
+                            .split_whitespace()
+                            .any(|t| t.trim_end_matches(';') == "'report-sample'");
+                        let sample = if wants_sample {
+                            code.chars().take(40).collect::<String>()
+                        } else {
+                            String::new()
+                        };
+                        format!(
+                            "0\x1f{}\x1f{}\x1f{}\x1f{}",
+                            violation.effective_directive, violation.original_policy, violation.blocked_uri, sample
+                        )
+                    }
+                }
+            }),
+        );
+
         // R3091：__zw_fetch_script（进程内路径，backed by ScriptSourceFetcher）—— 供 shim Worker 构造器
         //（外链 URL）/ 动态 import() fetch 外链脚本源。fetcher 未配 → 不注册（shim typeof-check no-op）。
         if let Some(fetcher) = self.script_source_fetcher.clone() {
@@ -6833,49 +6912,6 @@ impl WebView {
                             };
                             format!(
                                 "0\u{1f}{}\u{1f}{}\u{1f}{}\u{1f}{}",
-                                violation.effective_directive, violation.original_policy, violation.blocked_uri, sample
-                            )
-                        }
-                    }
-                }),
-            );
-            // security-hardening M2-s7：script-src-attr 面——new Function 构造的处理器
-            // 内容 hash 经 is_script_attr_allowed 判定（unsafe-hashes 语义）；允许 →
-            // 走真实 Function（shim 处理器求值桥），阻止 → violation（script-src-attr）
-            // + EvalError。刀cspattr：注册点自 eval_wrap_active 块内迁出（旧形 eval
-            // 放行政策——`*` 经 is_eval_allowed 放行＝snapshot None——整块不执行，
-            // attr 门恒缺位：script-src-1_2 `script-src *;` handler 逃检＋无 SPV，
-            // probe-attr3 RAN:true SPVS:[] 定谳）。
-            let attr_ctx = self.security_context.clone();
-            sandbox.register_callback(
-                "__zwCspAttrAllowed",
-                Box::new(move |args: &[String]| -> String {
-                    let code = args.first().map(String::as_str).unwrap_or("");
-                    match attr_ctx.check_script_attr(code) {
-                        None => "1".to_string(),
-                        Some(violation) => {
-                            // 刀rpcsp-attr：违规打包回传 shim 即派——旧入队
-                            // pending_csp_connect_violations 形两处断链：①该队列只在
-                            // page_scripts_initialized 轮尾一次排水，attr 编译发生在
-                            // 事件后置轮（img error → handler 编译）永不排水＝刀
-                            // rpcsp-cs 同形；②队目无 target（target_tag 空/selector
-                            // None），语料断言 violation.target 站元素。'0\x1f' 前缀
-                            // 打包 directive/policy/blockedURI/sample，shim 检查点解包
-                            // 即派（非 '1' 判定形各检查点照旧阻断，零变化）。sample =
-                            // policy 含 'report-sample' → handler 前按 CSP3
-                            // §create-violation-for-inline-script 取 40 字符，否则空串
-                            //（script-sample no-opt-in 断言面）。
-                            let wants_sample = violation
-                                .original_policy
-                                .split_whitespace()
-                                .any(|t| t.trim_end_matches(';') == "'report-sample'");
-                            let sample = if wants_sample {
-                                code.chars().take(40).collect::<String>()
-                            } else {
-                                String::new()
-                            };
-                            format!(
-                                "0\x1f{}\x1f{}\x1f{}\x1f{}",
                                 violation.effective_directive, violation.original_policy, violation.blocked_uri, sample
                             )
                         }
@@ -7895,7 +7931,11 @@ impl WebView {
                 // 直接 SyntaxError，误 fetch 不发生）。
                 // https://tc39.es/ecma262/#sec-parsemodule
                 // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-single-module-script
-                if let Err(e) = sandbox.module_parse_check(&code, &module_cache_key) {
+                // Engines without native module parse checking still use the module
+                // transformer's validation and their normal compile/evaluate path.
+                if let Err(e) = sandbox.module_parse_check(&code, &module_cache_key)
+                    && !matches!(e, zero_script_sandbox::ScriptError::EngineUnavailable(_))
+                {
                     let _ = sandbox.execute(&script_report_module_failure_cached(
                         &format!("{e}"),
                         script_index,
@@ -12726,6 +12766,29 @@ impl Drop for WebView {
 mod tests {
     use super::*;
 
+    #[cfg(all(feature = "quickjs", not(feature = "v8")))]
+    #[test]
+    fn quickjs_document_refresh_preserves_trusted_event_dispatch() {
+        let mut webview = WebView::new(WebViewConfig::default());
+        webview.load_html("<iframe id='frame'></iframe>", None);
+        webview
+            .execute_script(
+                "globalThis.initialEventConstructor = Event;
+                 globalThis.iframeLoadTrusted = false;
+                 document.getElementById('frame').addEventListener('load', (event) => {
+                     globalThis.iframeLoadTrusted = event.isTrusted;
+                 }, { once: true });",
+            )
+            .unwrap();
+        let result = webview
+            .execute_script(
+                "document.getElementById('frame').dispatchEvent(__zwMakeTrustedEvent('load'));
+                 JSON.stringify([Event === globalThis.initialEventConstructor, globalThis.iframeLoadTrusted]);",
+            )
+            .unwrap();
+        assert_eq!(result, "[true,true]");
+    }
+
     /// s260 伴随钉（签名变更同伴，红态证据承 renderer/tab collect 钉）：apply_import_map
     /// 三态——映射命中按 base 绝对化、未命中 passthrough、Blocked → None（两个调用点
     /// let-else 落空契约：shim `__zw_compile_module` 与 native resolver 均返空串 →
@@ -13353,7 +13416,18 @@ mod tests {
             "#,
         )
         .expect("换代钩子安装成功");
-        let queue_len = |wv: &WebView| wv.shared_mutations.lock().unwrap_or_else(|e| e.into_inner()).len();
+        let assert_queued_text = |wv: &WebView, expected: &str| {
+            let queue = wv.shared_mutations.lock().unwrap_or_else(|e| e.into_inner());
+            assert!(
+                matches!(
+                    &queue[wv.applied_mutations..],
+                    [DomMutation::SetText { text, .. } | DomMutation::SetTextOnHandle { text, .. }]
+                        if text == expected
+                ),
+                "预期恰好一条未应用的文本变更 {expected}，队列为 {:?}",
+                &queue[wv.applied_mutations..]
+            );
+        };
 
         // 纯结构触发批 → 单步路径。护栏缺位时该调用无界重入（实测修复前单次
         // execute 内嵌套重入 ~100 层、游标推进 101，V8 栈限是唯一刹车）。
@@ -13365,12 +13439,8 @@ mod tests {
             "#,
         )
         .expect("单步 flush 必须终止（护栏缺位时此处无界重入）");
-        assert_eq!(wv.applied_mutations, 2, "游标恰好推进触发批（Create+Append）");
-        assert_eq!(
-            queue_len(&wv),
-            3,
-            "换代钩子必须恰好执行 1 次且其排队的 SetText 完整留队（生产者语义）——嵌套尾部 apply 未被跳过即逐层重入，修复前该值随递归深度膨胀"
-        );
+        assert!(wv.html_content().contains("<div></div>"), "触发批已应用");
+        assert_queued_text(&wv, "gen-1");
         assert!(
             !wv.html_content().contains("gen-1"),
             "钩子 mutation 不得在本次 execute 内被嵌套 apply 抢先落 DOM"
@@ -13378,12 +13448,17 @@ mod tests {
 
         // 每次显式 flush 恰好应用一条：gen-1 落 DOM，flush 尾部 bump 钩子再排队
         // gen-2 留队（等待下一次 flush）。
+        let applied = wv.applied_mutations;
         wv.flush_pending_shared_mutations().expect("显式 flush 成功");
-        assert_eq!(wv.applied_mutations, 3, "显式 flush 恰好应用钩子排队的 1 条");
+        assert_eq!(wv.applied_mutations, applied + 1, "显式 flush 恰好应用钩子排队的 1 条");
         assert!(wv.html_content().contains("gen-1"), "显式 flush 后钩子 mutation 落 DOM");
-        assert_eq!(queue_len(&wv), 4, "flush 尾部 bump 再排队一条，仍留队等下次 flush");
+        assert_queued_text(&wv, "gen-2");
         wv.flush_pending_shared_mutations().expect("第二次显式 flush 成功");
-        assert_eq!(wv.applied_mutations, 4, "第二条钩子 mutation 同样一次 flush 恰好一条");
+        assert_eq!(
+            wv.applied_mutations,
+            applied + 2,
+            "第二条钩子 mutation 同样一次 flush 恰好一条"
+        );
         assert!(wv.html_content().contains("gen-2"), "每次显式 flush 恰好推进一代");
     }
 
@@ -13426,7 +13501,12 @@ mod tests {
         // 活性：护栏若卡死，此处 execute_script 尾部 apply 被静默跳过、游标不再推进。
         wv.execute_script("document.querySelector('p.g1').textContent = 'alive';")
             .unwrap();
-        assert_eq!(wv.applied_mutations, 2, "后续 execute 尾部 flush 不得被残留护栏卡死");
+        let queued = wv.shared_mutations.lock().unwrap_or_else(|e| e.into_inner()).len();
+        assert_eq!(
+            wv.applied_mutations, queued,
+            "后续 execute 尾部 flush 必须消费全部已入队变更"
+        );
+        assert!(wv.html_content().contains(">alive</p>"), "后续文本变更必须成功应用");
         assert!(!wv.applying_mutations.load(Ordering::Relaxed));
     }
 
@@ -13656,10 +13736,11 @@ mod redirect_tests {
     fn module_graph_spelling_alias_registers_current_spec_s101() {
         let cfg = WebViewConfig {
             script_source_fetcher: Some(std::sync::Arc::new(|_parent: &str, spec: &str| {
-                if spec.ends_with("entry.js") {
+                let path = spec.split_once('?').map_or(spec, |(path, _)| path);
+                if path.ends_with("entry.js") {
                     return Ok("import I from '/t/inner.js';\nglobalThis.__alias = I;".to_string());
                 }
-                let resolved = resolve_document_url("https://wpt.test/a/page.html", spec);
+                let resolved = resolve_document_url("https://wpt.test/a/page.html", path);
                 if resolved.ends_with("/t/inner.js") {
                     return Ok("import S from './inner.js';\nexport default 'aliased';".to_string());
                 }
@@ -13694,7 +13775,8 @@ mod redirect_tests {
     fn inlined_module_dep_base_restored_from_data_inline_s336() {
         let cfg = WebViewConfig {
             script_source_fetcher: Some(std::sync::Arc::new(|parent: &str, spec: &str| {
-                let resolved = resolve_document_url(parent, spec);
+                let path = spec.split_once('?').map_or(spec, |(path, _)| path);
+                let resolved = resolve_document_url(parent, path);
                 if resolved.ends_with("/resources/dep.js") {
                     Ok("globalThis.__s336Dep = 41;".to_string())
                 } else {
@@ -13801,7 +13883,8 @@ mod redirect_tests {
         let cfg = WebViewConfig {
             script_source_fetcher: Some(std::sync::Arc::new(
                 |_parent: &str, spec: &str| -> Result<String, String> {
-                    if spec.ends_with("missing-dep.js") {
+                    let path = spec.split_once('?').map_or(spec, |(path, _)| path);
+                    if path.ends_with("missing-dep.js") {
                         Err(format!("404 at {spec}"))
                     } else {
                         Ok("import './missing-dep.js';\nglobalThis.__bodyRan = 1;".to_string())

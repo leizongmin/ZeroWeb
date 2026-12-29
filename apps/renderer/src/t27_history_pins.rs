@@ -111,6 +111,17 @@ fn fetch_requests(messages: &[IpcMessage]) -> Vec<(u64, String, String, Option<V
         .collect()
 }
 
+// UrlChanged is announced before the renderer initializes the new document
+// and sends the POST. A navigation notification alone does not witness the request.
+fn saw_post_replay_requests(messages: &[IpcMessage]) -> bool {
+    let changes = url_changes(messages);
+    changes.iter().any(|url| url.ends_with("/p2"))
+        && changes.iter().any(|url| url.ends_with("/submit"))
+        && messages.iter().any(|message| {
+            matches!(&message.kind, IpcMessageKind::FetchRequest(request) if request.url.ends_with("/submit"))
+        })
+}
+
 /// 轮询直到 `pred` 成立（超时 panic）；每拍先按 `responder` 应答新到 fetch 请求
 ///（`answered` 去重，扣住项返回 `None` 不应答）。
 fn wait_until(
@@ -373,13 +384,10 @@ fn t27p35_post_nav_arrival_order() {
         &buf,
         &tx,
         &mut answered,
-        "both commands executed",
+        "both navigations announced and submit request sent",
         Duration::from_secs(60),
         &pin_responder,
-        |ms| {
-            let changes = url_changes(ms);
-            changes.iter().any(|u| u.ends_with("/p2")) && changes.iter().any(|u| u.ends_with("/submit"))
-        },
+        saw_post_replay_requests,
     );
     let messages = outbound(&buf);
     let changes = url_changes(&messages);
@@ -487,13 +495,10 @@ fn t27p35_parked_post_yields_to_later_nav() {
         &buf,
         &tx,
         &mut answered,
-        "both commands executed",
+        "both navigations announced and submit request sent",
         Duration::from_secs(60),
         &pin_responder,
-        |ms| {
-            let changes = url_changes(ms);
-            changes.iter().any(|u| u.ends_with("/submit")) && changes.iter().any(|u| u.ends_with("/p2"))
-        },
+        saw_post_replay_requests,
     );
     let messages = outbound(&buf);
     let changes = url_changes(&messages);

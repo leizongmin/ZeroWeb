@@ -16,6 +16,16 @@ fn runtime_with_sink(renderer_id: u64) -> RendererRuntime {
     runtime
 }
 
+fn runtime_with_document(renderer_id: u64) -> RendererRuntime {
+    let mut runtime = runtime_with_sink(renderer_id);
+    runtime.stub_network = true;
+    // Match the committed document state used by the visibility IPC handler.
+    let url = "about:blank";
+    runtime.current_url = Some(url.to_string());
+    runtime.js_worker.set_dom_snapshot("<html><body></body></html>", url);
+    runtime
+}
+
 fn vis_state(runtime: &RendererRuntime) -> String {
     runtime
         .js_worker
@@ -25,12 +35,7 @@ fn vis_state(runtime: &RendererRuntime) -> String {
 
 #[test]
 fn set_visibility_ipc_flips_document_hidden_and_host_state() {
-    let mut runtime = runtime_with_sink(9401);
-    runtime.stub_network = true;
-    // 装载 shim（worker 初始文档），初态可见（headless 单 tab 零回归面）。
-    runtime
-        .js_worker
-        .set_dom_snapshot("<html><body></body></html>", "about:blank");
+    let mut runtime = runtime_with_document(9401);
     assert!(!runtime.page_hidden, "构造初态宿主可见");
     assert_eq!(vis_state(&runtime), "false,visible", "初态可见");
 
@@ -55,7 +60,7 @@ fn set_visibility_ipc_flips_document_hidden_and_host_state() {
 
 #[test]
 fn set_visibility_records_host_state_with_js_disabled() {
-    let mut runtime = runtime_with_sink(9402);
+    let mut runtime = runtime_with_document(9402);
     runtime.javascript_enabled = false;
     runtime
         .dispatch_message(IpcMessage {
@@ -75,11 +80,7 @@ fn set_visibility_records_host_state_with_js_disabled() {
 /// 防计入残留拍。
 #[test]
 fn background_timer_policy_throttles_interval_and_recovers() {
-    let mut runtime = runtime_with_sink(9403);
-    runtime.stub_network = true;
-    runtime
-        .js_worker
-        .set_dom_snapshot("<html><body></body></html>", "about:blank");
+    let mut runtime = runtime_with_document(9403);
     let tick = |runtime: &RendererRuntime| {
         runtime
             .js_worker

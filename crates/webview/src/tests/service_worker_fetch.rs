@@ -302,7 +302,7 @@ fn controlled_iframe_fetch_delivers_async_respond_with_result_message() {
 
     webview.load_url(PAGE_URL);
     webview.complete_load(
-        "<iframe id=\"frame\" src=\"resources/simple.html\"></iframe>
+        "<iframe id=\"frame\"></iframe>
          <script>
            globalThis.__swSetup = 'pending';
            globalThis.__swMessages = [];
@@ -316,7 +316,9 @@ fn controlled_iframe_fetch_delivers_async_respond_with_result_message() {
              globalThis.__swWorker = reg.installing || reg.active;
              function waitActive() {
                if (globalThis.__swWorker && globalThis.__swWorker.state === 'activated') {
-                 globalThis.__swSetup = 'ready';
+                 const frame = document.getElementById('frame');
+                 frame.addEventListener('load', () => { globalThis.__swSetup = 'ready'; }, {once:true});
+                 frame.src = 'resources/simple.html';
                } else {
                  setTimeout(waitActive, 0);
                }

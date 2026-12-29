@@ -423,23 +423,26 @@ fn test_webview_clear_timers_exist() {
 
 /// 测试 setTimeout 执行回调。
 ///
-/// R100：execute 路径不再覆写 shim（polyfill 幂等安装）——setTimeout 是 shim 的
-/// 真异步实现（spec：宏任务延迟执行），同步读 x 得 0；回调在本 execute 的
-/// microtask/宏任务排水后生效，第二次 execute 读到 42（与 run_page_scripts 页面的
-/// 定时器语义一致）。
+/// 定时器回调在当前脚本结束后异步执行。
 #[test]
 fn test_webview_set_timeout_calls_fn() {
     let mut wv = WebView::new(WebViewConfig::default());
-    let _ = wv.execute_script_with_dom(
-        "globalThis.__x = 0; setTimeout(function() { globalThis.__x = 42; }, 0); globalThis.__x;",
-    );
-    let result = wv.execute_script_with_dom("globalThis.__x;");
-    assert!(result.is_ok());
-    assert_eq!(
-        result.unwrap(),
-        "42",
-        "setTimeout callback should run after timer drain"
-    );
+    let initial = wv
+        .execute_script_with_dom(
+            "globalThis.__x = 0; setTimeout(function() { globalThis.__x = 42; }, 0); globalThis.__x;",
+        )
+        .expect("schedule timeout");
+    assert_eq!(initial, "0", "setTimeout must wait for the current script to finish");
+
+    let deadline = Instant::now() + Duration::from_secs(1);
+    let mut result = initial;
+    while result == "0" && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+        result = wv
+            .execute_script_with_dom("globalThis.__x;")
+            .expect("read timer result");
+    }
+    assert_eq!(result, "42", "setTimeout callback should run after timer drain");
 }
 
 /// 测试 setInterval 执行回调。

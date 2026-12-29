@@ -447,29 +447,35 @@ mod tests {
 
     #[test]
     fn sandbox_env_gates() {
-        // 主开关与 seccomp：默认启用；显式 0 禁用（kill-switch 语义）。
-        for key in ["ZW_RENDERER_SANDBOX", "ZW_RENDERER_SECCOMP"] {
-            unsafe {
-                std::env::set_var(key, "0");
+        const MODE: &str = "ZW_RENDERER_SANDBOX_GATE_TEST";
+        const GATES: [&str; 3] = ["ZW_RENDERER_SANDBOX", "ZW_RENDERER_SECCOMP", "ZW_RENDERER_LANDLOCK"];
+        if let Some(mode) = std::env::var_os(MODE) {
+            let enabled = mode == "default";
+            assert_eq!(renderer_sandbox_enabled(), enabled);
+            assert_eq!(renderer_seccomp_enabled(), enabled);
+            assert_eq!(renderer_landlock_enabled(), enabled);
+            return;
+        }
+
+        for mode in ["default", "disabled"] {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child
+                .args(["--exact", "sandbox::tests::sandbox_env_gates"])
+                .env(MODE, mode);
+            for gate in GATES {
+                if mode == "default" {
+                    child.env_remove(gate);
+                } else {
+                    child.env(gate, "0");
+                }
             }
-        }
-        assert!(!renderer_sandbox_enabled());
-        assert!(!renderer_seccomp_enabled());
-        for key in ["ZW_RENDERER_SANDBOX", "ZW_RENDERER_SECCOMP"] {
-            unsafe {
-                std::env::remove_var(key);
-            }
-        }
-        assert!(renderer_sandbox_enabled());
-        assert!(renderer_seccomp_enabled());
-        // landlock：默认启用（①-a 拍板翻默认）；显式 0 禁用（kill-switch 语义）。
-        assert!(renderer_landlock_enabled());
-        unsafe {
-            std::env::set_var("ZW_RENDERER_LANDLOCK", "0");
-        }
-        assert!(!renderer_landlock_enabled());
-        unsafe {
-            std::env::remove_var("ZW_RENDERER_LANDLOCK");
+            let output = child.output().expect("run sandbox gate assertions in a child");
+            assert!(
+                output.status.success(),
+                "{mode} gates: {}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            );
         }
     }
 

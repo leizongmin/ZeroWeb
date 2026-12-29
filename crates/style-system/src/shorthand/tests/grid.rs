@@ -227,15 +227,15 @@ fn test_flex_initial_keyword() {
 }
 
 #[test]
-/// animation 简写含全部 8 个子属性
-fn test_animation_shorthand_all_8_sub_properties() {
+/// animation 简写展开动画属性并重置时间线和范围
+fn test_animation_shorthand_expands_and_resets_timeline() {
     let result = expand_one(
         "animation",
         "fadeIn 1s ease-in 0.5s 3 reverse forwards paused",
         false,
         (0, 0, 1),
     );
-    assert_eq!(result.len(), 8);
+    super::assert_animation_reset_declarations(&result);
     assert_eq!(result[0].1, "fadeIn"); // name
     assert_eq!(result[1].1, "1s"); // duration
     assert_eq!(result[2].1, "ease-in"); // timing
@@ -250,7 +250,7 @@ fn test_animation_shorthand_all_8_sub_properties() {
 /// animation 简写含 steps() timing function
 fn test_animation_shorthand_with_steps() {
     let result = expand_one("animation", "bounce 0.5s steps(4) infinite", false, (0, 0, 1));
-    assert_eq!(result.len(), 8);
+    super::assert_animation_reset_declarations(&result);
     assert_eq!(result[0].1, "bounce");
     assert_eq!(result[2].1, "steps(4)");
     assert_eq!(result[4].1, "infinite");

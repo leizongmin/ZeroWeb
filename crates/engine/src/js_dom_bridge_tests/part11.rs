@@ -1199,14 +1199,14 @@ fn test_compression_stream_r2986() {
     sandbox
         .execute(
             "globalThis.__threw = 'no'; globalThis.__errName = '';\
-             try { new CompressionStream('brotli'); }\
+             try { new CompressionStream('toString'); }\
              catch (e) { globalThis.__threw = 'yes'; globalThis.__errName = (e && e.name) || ''; }",
         )
         .unwrap();
     assert_eq!(
         sandbox.execute("String(globalThis.__threw)").unwrap().value,
         "yes",
-        "不支持 format（brotli）→ 构造抛"
+        "未知格式应在构造时抛错"
     );
     assert_eq!(
         sandbox.execute("String(globalThis.__errName)").unwrap().value,
@@ -2104,15 +2104,11 @@ fn test_custom_elements_attr_changed_callback_r2992() {
              el.setAttribute('label', 'hi');",
         )
         .unwrap();
-    // 期望序列：count:null->5（首次 set old=null）| count:5->10 | label:null->hi |（data-x 未观察，跳过）
-    // | count:10->null（remove → new=null）|（label 同值 'hi'，无 change，跳过）。
-    // 注：remove 后再 setAttribute 的 old 值受 handle 元素 removeAttribute「set-empty 而非真移除」既有限制
-    // 影响（hasAttribute 仍 true、old=''），故本切片不测该复合边角——handle true-removal（RemoveAttrOnHandle
-    // 变体）为独立 follow-up（涉 DomMutation apply 管线，engine 共享面）。
+    // Updating an observed attribute queues a reaction even when its value
+    // stays the same. Unobserved attributes still produce no reaction.
     assert_eq!(
         sandbox.execute("globalThis.__calls.join('|')").unwrap().value,
-        "count:null->5|count:5->10|label:null->hi|count:10->null",
-        "attributeChangedCallback 按 observedAttributes 过滤分派，old(null on first set)/new(null on remove) 值正确，未观察/同值跳过"
+        "count:null->5|count:5->10|label:null->hi|count:10->null|label:hi->hi"
     );
 
     // 非自定义元素（<div>）setAttribute 不触发任何 CE 回调（registry 无 'div'）。

@@ -478,31 +478,47 @@ fn r388_iframe_history_navigation_preserves_session_history() {
         }),
     );
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#traverse-the-history-by-a-delta
-    // Cross-document iframe `src` navigation creates a replacement Window; history.go(-1)
-    // still traverses the iframe element's session history and marks the fetch as a history navigation.
+    // The WindowProxy persists across navigations. A new Document is committed
+    // while the frame's session history and fetch traversal metadata are retained.
+    sandbox
+        .execute("__zwStartParserIframes();")
+        .unwrap();
     sandbox
         .execute(
-            "try {\
-             var frame = document.querySelector('iframe');\
+            "var frame = document.querySelector('iframe');\
              var first = frame.contentWindow;\
-             frame.src = '../resources/blank.html?ignore';\
-             var second = frame.contentWindow;\
-             second.history.go(-1);\
-             var third = frame.contentWindow;\
-             globalThis.__r388a = JSON.stringify({\
-               same12: first === second,\
-               same23: second === third,\
-               href: third.location.href,\
-               historyLength: third.history.length\
-             });\
-             } catch (err) { globalThis.__r388a = 'ERR:' + err.message; }",
+             var firstDoc = frame.contentDocument;\
+             frame.src = '../resources/blank.html?ignore';",
         )
         .unwrap();
+    sandbox
+        .execute(
+            "var second = frame.contentWindow;\
+             var secondDoc = frame.contentDocument;\
+             second.history.go(-1);",
+        )
+        .unwrap();
+    for _ in 0..4 {
+        sandbox.execute("0").unwrap();
+    }
 
+    let result = sandbox
+        .execute(
+            "var third = frame.contentWindow;\
+             JSON.stringify({\
+               same12: first === second,\
+               same23: second === third,\
+               firstDocReplaced: firstDoc !== secondDoc,\
+               href: third.location.href,\
+               historyLength: third.history.length\
+             });",
+        )
+        .unwrap()
+        .value;
     assert_eq!(
-        sandbox.execute("globalThis.__r388a").unwrap().value,
-        r#"{"same12":false,"same23":false,"href":"https://wpt.test/service-workers/cache-storage/resources/blank.html?name=isHistoryNavigation","historyLength":1}"#,
-        "R388：iframe history.go(-1) 回到前一跨文档 entry，且新 Window 继承修剪后的 session history"
+        result,
+        r#"{"same12":true,"same23":true,"firstDocReplaced":true,"href":"https://wpt.test/service-workers/cache-storage/resources/blank.html?name=isHistoryNavigation","historyLength":1}"#,
+        "R388：iframe history.go(-1) 跨文档回退并保留原 WindowProxy"
     );
     assert_eq!(
         fetches.lock().unwrap().as_slice(),
@@ -581,6 +597,7 @@ fn r5010_r100_handle_proxy_child_reads_anchor_sel_after_iadj_html_apply() {
             }
         }),
     );
+    let _forward_map = TestForwardHandleMap::publish("__n226", "#s30-verdict");
     // ⑤ 修复面：handle-only proxy 的子读经 `_r100SelOfHandle` 锚回 sel 查 host。
     //    （JS 串内不用 `//` 行注释——Rust `\<newline>` 行继续使整串成单行。）
     sandbox

@@ -1356,6 +1356,12 @@ impl BrowserApp {
         self.menu_anim_start
     }
 
+    /// Set the start time for both sides of a frame comparison.
+    #[cfg(test)]
+    pub fn set_menu_animation_start_for_test(&mut self, start: Instant) {
+        self.menu_anim_start = Some(start);
+    }
+
     /// 测试用：注入菜单渐入已绘制透明度——驱动 [`Self::tick_menu_fade`] 的完成帧
     /// 自终止判定，无需真实光栅一帧。
     #[cfg(test)]
@@ -2023,28 +2029,26 @@ impl BrowserApp {
         self.needs_redraw = true;
     }
 
-    /// T28-P37：帧循环推进菜单渐入动画——渐入完成帧上屏前置 `needs_redraw`，
-    /// 经 Poll 心跳连续成帧（与 [`Self::tick_smooth_scroll`] 同款自续机制）。渐入期
-    /// `build_scene` 置位的续帧旗标会在渲染返回后被 main.rs 无条件清除（泵链断裂：
-    /// base 实测渐入仅 3 帧、最大断档 425ms），Poll tick 不经过该清除点，故由这里
-    /// 接棒连帧。终止判定看 [`Self::menu_anim_drawn_opacity`] 而非墙钟：若按 150ms
-    /// 停表，尾帧（~0.9→1.0）会落在停表线之后，菜单停在中间态（实测 0.91 停帧、
-    /// 356ms 后才被无关事件补画）；4 倍渐入时长为兜底上限，防帧长期无法调度时
-    /// 无限续帧。
-    pub fn tick_menu_fade(&mut self) {
+    /// Requests another menu frame while the last frame is still translucent.
+    ///
+    /// Call after rendering clears `needs_redraw` so the next request survives.
+    /// The final frame may arrive after the fade duration. The four-duration
+    /// cap bounds redraw requests if no frame can be presented.
+    pub fn tick_menu_fade(&mut self) -> bool {
         if !self.context_menu.visible {
-            return;
+            return false;
         }
         let Some(start) = self.menu_anim_start else {
-            return;
+            return false;
         };
         if self.menu_anim_drawn_opacity.is_some_and(|opacity| opacity >= 1.0) {
-            return;
+            return false;
         }
         if start.elapsed().as_secs_f32() > MENU_FADE_IN_SECONDS * 4.0 {
-            return;
+            return false;
         }
         self.needs_redraw = true;
+        true
     }
 
     /// T28-P37 S2：渐入时钟在打开点起表——打开→首帧的调度/光栅延迟不计入 150ms

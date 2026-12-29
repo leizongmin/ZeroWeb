@@ -20,7 +20,7 @@ fn css_cascade_interleaved_rules_later_wins() {
 <div class="item-link">L</div>
 </body></html>"#;
     let mut wv = WebView::new(zero_webview::webview::WebViewConfig::default());
-    wv.load_html(&html, None);
+    wv.load_html(html, None);
     let computed = wv
         .execute_script("getComputedStyle(document.getElementById('d')).float")
         .expect("execute");
@@ -32,7 +32,7 @@ fn css_cascade_interleaved_rules_later_wins() {
 .x { float: none; }
 </style></head><body><div class="x" id="x">X</div></body></html>"#;
     let mut wv2 = WebView::new(zero_webview::webview::WebViewConfig::default());
-    wv2.load_html(&html2, None);
+    wv2.load_html(html2, None);
     let adjacent = wv2
         .execute_script("getComputedStyle(document.getElementById('x')).float")
         .expect("execute");

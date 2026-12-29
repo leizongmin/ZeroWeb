@@ -105,6 +105,16 @@ pub fn refresh_quickjs_dom_source(dom: Rc<RefCell<Document>>) {
     DOM_SOURCE.with(|c| *c.borrow_mut() = Some(dom));
 }
 
+/// Replace the WebView document and invalidate cached native element wrappers.
+///
+/// A WebView can share its thread with another QuickJS context. Moving between
+/// documents must retain the identity invalidation used by full installation,
+/// without replacing constructors already supplied by the DOM shim.
+pub fn replace_quickjs_dom_source(dom: Rc<RefCell<Document>>) {
+    refresh_quickjs_dom_source(dom);
+    NODE_OBJECTS.with(|cache| cache.borrow_mut().clear());
+}
+
 /// R386：从 HTML 文本刷新线程局部 DOM 源（封装 parse，worker 快照换代快路径；
 /// 依赖边界同 [`install_dom_bindings_quickjs_from_html`]——调用方不直接依赖 `zero_dom`）。
 pub fn refresh_quickjs_dom_source_from_html(html: &str) {
@@ -363,8 +373,7 @@ fn element_string_of(this: &Object, f: impl FnOnce(&zero_dom::ElementData) -> St
 /// 幂等：重复调用重置 DOM 源 + 身份缓存换代全量清（导航/重载场景，R55 同款语义）。
 pub fn install_dom_bindings_quickjs<'js>(ctx: &Ctx<'js>, dom: Rc<RefCell<Document>>) {
     // 1. DOM 源注入 + 身份缓存换代（幂等）。
-    DOM_SOURCE.with(|c| *c.borrow_mut() = Some(dom));
-    NODE_OBJECTS.with(|c| c.borrow_mut().clear());
+    replace_quickjs_dom_source(dom);
 
     // 2. 全局工厂 `__zw_native_element_for_id(idStr)`（与 V8 版同名同 wire 形态，
     //    A/B 对照门/测试可双引擎复用同一调用脚本）。具名 fn 形态（见模块文档 HRP 注记）；

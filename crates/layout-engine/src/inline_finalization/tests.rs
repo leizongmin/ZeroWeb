@@ -410,10 +410,15 @@ fn r3991_run_in_prepended_collects_run_in_content_first() {
         Some(run_in),
         "run-in inline content should be prepended to the first line"
     );
+    let run_in_text: String = lines[0]
+        .fragments
+        .iter()
+        .take_while(|fragment| fragment.node_id == first.node_id)
+        .map(|fragment| fragment.text.as_str())
+        .collect();
     assert!(
-        first.text.contains("Run-in"),
-        "first fragment should be the run-in text, got {:?}",
-        first.text
+        run_in_text.starts_with("Run-in"),
+        "the first text fragments should contain the run-in prefix, got {run_in_text:?}"
     );
     // run-in 代理盒回填（hit-test 可见）+ paint_skip 登记（防双绘）。
     let run_in_box = layout_box

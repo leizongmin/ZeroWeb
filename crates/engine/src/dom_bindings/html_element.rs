@@ -52,6 +52,7 @@ fn install_element_interface(scope: &mut v8::PinScope, tmpl: v8::Local<v8::Objec
 
     // ── 只读属性 accessor ──
     set_getter(scope, tmpl, "nodeType", nd::native_node_type_getter);
+    set_getter(scope, tmpl, "ownerDocument", nd::native_owner_document_getter);
     set_getter(scope, tmpl, "tagName", el::native_tag_name_getter);
     set_getter(scope, tmpl, "namespaceURI", el::native_namespace_uri_getter);
     set_getter(scope, tmpl, "nodeName", nd::native_node_name_getter);

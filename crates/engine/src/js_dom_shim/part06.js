@@ -1104,6 +1104,13 @@
     return _hiOut;
   }
 
+  // OPTIMIZATION: Internal scans need a one-time list including pending DOM nodes.
+  // A live wildcard collection would keep updating on every later DOM mutation.
+  function _zwSnapshotDocumentElements() {
+    return _zwUpgradeTagEnumIdentity(_zwDocAllElements()).slice();
+  }
+  globalThis.__zwSnapshotDocumentElements = _zwSnapshotDocumentElements;
+
   // WAB2-M3-s1：fullscreen steps 异步化——spec「run the fullscreen steps」在渲染机会
   // （update the rendering）执行，非微任务/同步（WPT after-error 案：requestFullscreen 后
   // step_timeout(0) 内移除元素 → step 见 disconnected → 拒绝；同步/微任务 step 会先跑而误进
@@ -5952,7 +5959,11 @@
       // wire 触发＝常态路径零新开销；trim 空（无文本/纯空白 style）不写。
       if (!wire && !external && owner) {
         try {
-          var _dynText = String(owner.textContent == null ? '' : owner.textContent).trim();
+          // A queued CSSOM deletion can make the stylesheet legitimately empty.
+          // Use the latest host text before trying to restore any rules.
+          var _ownerText = sel && typeof __zw_get_text_lw === 'function'
+            ? __zw_get_text_lw(sel) : owner.textContent;
+          var _dynText = String(_ownerText == null ? '' : _ownerText).trim();
           if (_dynText) {
             if (handle && typeof __zw_set_text_handle === 'function') {
               __zw_set_text_handle(handle, _dynText);
@@ -11861,14 +11872,13 @@
         }
       }
       // 刀 WA：CSS animation 浮出面（css-animations-2 §getAnimations on
-      // Document——全文档走 `getElementsByTagName('*')` 元素 proxy 视图逐元素
+      // Document——全文档按元素快照逐元素
       // 收集 CSSAnimation；文档序。伪元素动画不浮出。详 part03
       // _zwCssAnimationsForElement）。刀77：query_all('*') 选择器串视图对
       // createElement 动态元素盲，gETN 文档序＝§composite-order 跨元素序。
       try {
         if (typeof _zwCssAnimationsForElement === 'function') {
-          var _allEls = (typeof globalThis.document.getElementsByTagName === 'function')
-            ? globalThis.document.getElementsByTagName('*') : null;
+          var _allEls = _zwSnapshotDocumentElements();
           var _seenEls = {};
           if (_allEls && _allEls.length) {
             for (var _ei = 0; _ei < _allEls.length; _ei++) {
@@ -12414,6 +12424,7 @@
             }
           }
           if (_k446tops.length) {
+            var replayedSelectors = new Set(_s44sels);
             var seen446 = {};
             for (var sk446 = 0; sk446 < out161.length; sk446++) {
               try { seen446[_elKeyOf(out161[sk446]) || ('s' + sk446)] = 1; } catch (_e446sk) {}
@@ -12438,7 +12449,14 @@
                 try { if (typeof _zwPRSet === 'function' && _zwPRSet().has(nd446)) removed446 = true; } catch (_e446pr) {}
                 if (!removed446) {
                   try { if (_zwK446ChainMatch(nd446, _k446chain)) {
-                    var dup446 = false;
+                    // The host query can already include an insertAdjacentHTML node.
+                    // Deduplicate its mirror by the path stamped during that replay.
+                    var pendingParent = nd446._zwSelPendingParent;
+                    var viewSelector = nd446.__zwViewSel;
+                    var dup446 = !!(pendingParent && pendingParent.inViewReplay && !pendingParent.noWire
+                      && viewSelector && globalThis._zwK197ViewSelMap
+                      && globalThis._zwK197ViewSelMap[viewSelector] === nd446
+                      && replayedSelectors.has(viewSelector));
                     if (_r446obj) {
                       if (_r446obj.has(nd446)) dup446 = true;
                       else _r446obj.add(nd446);
@@ -19293,10 +19311,10 @@
     // 全局序表换算。生命周期与 __zwParseScriptSelMap 同批：阶段起点重建；ceiling
     // =-1 窗外门全开不消费表（part05 门函数短路），宿主复位点无需清表。写流产物
     // 不在本快照域（阶段起点快照边界）→ sel 不在表内放行，判据三分同上方 s365 表。
-    // 大页面一次 O(n) 全量枚举（gET('*') R-baidu3 快道缓存复用），每文档一次。
+    // 大页面一次 O(n) 全量枚举（元素快照 R-baidu3 缓存复用），每文档一次。
     // https://html.spec.whatwg.org/multipage/parsing.html#script-parser-executing
     try {
-      var _k504All = globalThis.document.getElementsByTagName('*');
+      var _k504All = _zwSnapshotDocumentElements();
       var _k504Order = {};
       var _k504ScriptOrder = [];
       for (var _k504i = 0; _k504i < _k504All.length; _k504i++) {
@@ -30969,7 +30987,21 @@
     try {
       if (typeof __zw_handle_for_selector === 'function') r145Handle = __zw_handle_for_selector(sel) || '';
     } catch (_e145h) {}
-    var r145Key = r145Handle ? _elKey(null, r145Handle) : _elKey(sel, null);
+    var r145TargetSel = sel;
+    // A queried element registers listeners on its selector proxy before the host learns its handle.
+    // Keep that proxy for dispatch when the host handle is only the adopted selector's identity.
+    if (r145Handle && !_m3Cap && globalThis.__zwAdoptKeys &&
+        typeof __zw_adopt_sel_identity === 'function') {
+      try {
+        var frozenSel = typeof __zw_adopt_frozen_sel === 'function' ? __zw_adopt_frozen_sel(sel) : '';
+        frozenSel = frozenSel || sel;
+        if (globalThis.__zwAdoptKeys[frozenSel] && __zw_adopt_sel_identity(frozenSel) === r145Handle) {
+          r145Handle = '';
+          r145TargetSel = frozenSel;
+        }
+      } catch (_e145Adopt) {}
+    }
+    var r145Key = _elKey(r145TargetSel, r145Handle || null);
     // 刀109' Face D（wptfyi-dom，click-on-absolute-pseudo）：pseudoTarget 槽透传——
     // UA 指针序列命中伪元素替身时调用方经 detail._zwPseudoTarget 携 CSSPseudoElement
     //（普通元素命中显式 null；getter 回落 this.target 仅保 synthetic 构造事件面兼容
@@ -30981,7 +31013,7 @@
     // t8m：readystatechange 的 spec target 是 Document 本体（非 html 元素）——R40 targetSlot
     // 'doc'：target 站触发 doc 槽位（document.addEventListener + document.onreadystatechange），
     // bubbles:false（上方分支）不向 window 虚站冒泡。sel='html' 仅为 doc 槽位的三合一 key 入口。
-    var ok = _dispatchWithBubble(r145Key, r145Handle ? null : sel, r145Handle || null, ev,
+    var ok = _dispatchWithBubble(r145Key, r145Handle ? null : r145TargetSel, r145Handle || null, ev,
       type === 'readystatechange' ? 'doc' : undefined);
     // s432（html-semantics M2 切片 432）：UA 指针 click 的锚激活默认动作——spec
     // activation behavior：click 派发未被取消时 A/AREA 跑激活步骤
@@ -34655,9 +34687,12 @@
         || (f.targetKeyHandle !== undefined && f.targetKeyHandle !== null)) {
         var _tkSel = (f.targetKeySel === undefined || f.targetKeySel === null) ? null : f.targetKeySel;
         var _tkHandle = (f.targetKeyHandle === undefined || f.targetKeyHandle === null) ? null : f.targetKeyHandle;
-        if (_tkSel || _tkHandle) {
+        // CSP reports a violation on the document when the element is detached.
+        // https://w3c.github.io/webappsec-csp/#report-violation
+        var keyedTarget = (_tkSel || _tkHandle) ? _makeProxy(_tkHandle ? null : _tkSel, _tkHandle) : null;
+        if (keyedTarget && keyedTarget.isConnected) {
           var okTk = _dispatchWithBubble(_elKey(_tkSel, _tkHandle), _tkHandle ? null : _tkSel,
-            _tkHandle, ev, undefined, null);
+            _tkHandle, ev, undefined, keyedTarget);
           return okTk ? 'ok' : 'prevented';
         }
       }
@@ -35385,7 +35420,10 @@
   function _zwWalkIframePaintDocs(doc, depth) {
     if (!doc || depth > 3) return [];
     var frames;
-    try { frames = doc.getElementsByTagName('iframe'); } catch (_eQ) { return []; }
+    // OPTIMIZATION: This one-time traversal does not need live collection updates.
+    try {
+      frames = typeof doc.querySelectorAll === 'function' ? doc.querySelectorAll('iframe') : doc.getElementsByTagName('iframe');
+    } catch (_eQ) { return []; }
     var out = [];
     for (var i = 0; i < frames.length; i++) {
       var frame = frames[i];
@@ -35503,6 +35541,15 @@ function _zwIdlOwnMask(obj) {
     return null;
   };
   var _k94proxy = new Proxy(obj, {
+    set: function (t, p, value, receiver) {
+      // Masking a descriptor must not hide the writable state from the proxy's own setters.
+      // QuickJS otherwise attempts to create a property on the receiver instead of updating it.
+      if (receiver === _k94proxy && masked[p]) {
+        var own = Reflect.getOwnPropertyDescriptor(t, p);
+        if (own && own.writable) return Reflect.set(t, p, value, t);
+      }
+      return Reflect.set(t, p, value, receiver);
+    },
     getOwnPropertyDescriptor: function (t, p) {
       if (masked[p]) return undefined;
       if (typeof p === 'string' && p !== '' && p.charAt(0) !== '_'

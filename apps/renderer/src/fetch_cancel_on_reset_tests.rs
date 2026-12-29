@@ -117,11 +117,18 @@ fn navigation_cancels_pending_page_fetch_and_closes_connection() {
             runtime.js_worker.page_fetch_inflight_registry(),
         ));
 
-    // 源文档：永不完成的挂起 fetch。
-    let page1 = format!(
-        "<html><body><script>fetch('{base}/stall?tag=bg03').then(function(){{}}, function(){{}});</script></body></html>"
+    let page_url = format!("{base}/page1");
+    load_page(&mut runtime, "<html><body><p>source</p></body></html>", &page_url);
+    assert_eq!(
+        runtime.js_worker.execute_script_direct("location.href").unwrap(),
+        page_url
     );
-    load_page(&mut runtime, &page1, &format!("{base}/page1"));
+    runtime
+        .js_worker
+        .execute_script_direct(&format!(
+            "globalThis.pendingFetch = fetch('{base}/stall?tag=bg03', {{cache: 'no-store'}}).catch(() => {{}}); 0;"
+        ))
+        .expect("start the hanging request from the loaded document");
     server.wait_request();
 
     // 导航替换文档 → ResetDocumentState 臂 drain 登记并取消挂起 fetch。

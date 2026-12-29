@@ -334,11 +334,13 @@ fn k295_inline_custom_case_keys_computed_table_distinct() {
 }
 
 #[test]
-fn k295_inline_custom_name_with_whitespace_rejected() {
-    // Arm W：custom 名含空白（尾随/内嵌）＝拒收——判例「CSSOM.setProperty
-    // with space 1/2/3」期望 absent（真根因＝engine setProperty 名校验缺失，
-    // peer 域挂账；本臂＝声明摄取面补偿守门）。标准属性名 trim 形不受扰。
-    assert!(parse_inline_style("--varU2 : green").is_empty());
+fn k295_inline_custom_property_allows_whitespace_before_colon() {
+    // https://drafts.csswg.org/css-syntax-3/#consume-declaration
+    // Whitespace may separate a declaration name from its colon, but cannot split the name.
+    assert_eq!(
+        parse_inline_style("--varU2 : green"),
+        vec![("--varU2".to_string(), "green".to_string(), false)]
+    );
     assert!(parse_inline_style("--varU3 name : green").is_empty());
     assert_eq!(
         parse_inline_style("width : 200px"),

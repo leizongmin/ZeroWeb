@@ -2731,10 +2731,12 @@ fn test_treewalker_api_surface_r41() {
              globalThis.__c4 = [String(w), String(it)].join('|');\n\
              globalThis.__c5 = w.whatToShow;\n\
              globalThis.__c6 = w2.whatToShow;\n\
-             // readonly 判定与 testharness assert_readonly 同口径：accessor 属性 set===undefined（getter-only）。\n\
-             globalThis.__c7 = Object.getOwnPropertyDescriptor(w, 'root').set === undefined\n\
-               && Object.getOwnPropertyDescriptor(w, 'whatToShow').set === undefined\n\
-               && Object.getOwnPropertyDescriptor(w, 'filter').set === undefined;\n\
+             // Web IDL exposes readonly attributes as getter-only prototype properties.\n\
+             globalThis.__c7 = ['root', 'whatToShow', 'filter'].every(function (name) {\n\
+               var descriptor = Object.getOwnPropertyDescriptor(TreeWalker.prototype, name);\n\
+               return descriptor && typeof descriptor.get === 'function'\n\
+                 && descriptor.set === undefined && !Object.hasOwn(w, name);\n\
+             });\n\
              // ⑥ currentNode setter 校验\n\
              try { w.currentNode = null; globalThis.__c8 = 'no-throw'; }\n\
              catch (e) { globalThis.__c8 = (e instanceof TypeError) ? 'TypeError' : String(e); }\n\
@@ -5472,7 +5474,7 @@ fn test_style_proxy_invalid_value_rejected_t54() {
              globalThis.__r5 = (d.style.rotate = 'acos(1)', d.style.getPropertyValue('rotate'));\n\
              globalThis.__r6 = (d.style.zIndex = 'sign(-3)', d.style.getPropertyValue('z-index'));\n\
              globalThis.__r7 = (d.style.marginLeft = 'round(23px, 10px)', d.style.getPropertyValue('margin-left'));\n\
-             globalThis.__r8 = (d.style.height = 'not-a-width-grammar', d.style.getPropertyValue('height'));\n\
+             globalThis.__r8 = (d.style.height = 'invalid-height', d.style.getPropertyValue('height'));\n\
              globalThis.__r9 = (d.style.transform = 'inherit', d.style.getPropertyValue('transform'));\n\
              globalThis.__r10 = (d.style.transform = '', d.style.getPropertyValue('transform'));",
         )
@@ -5493,8 +5495,8 @@ fn test_style_proxy_invalid_value_rejected_t54() {
         "margin-left math 两参形折叠读出"
     );
     assert_eq!(
-        val("globalThis.__r8"), "not-a-width-grammar",
-        "白名单外属性放行（零回退钉；width 已入表——random 文法门槽）"
+        val("globalThis.__r8"), "",
+        "height 拒绝不符合语法的标识符"
     );
     assert_eq!(
         val("globalThis.__r9"), "inherit",

@@ -91,10 +91,8 @@ fn r5507_bare_fitcontent_outer_follows_floored_inner() {
     );
 }
 
-/// R4151 既有域 parity：`min-width: min-content` 关键字同形同修（is_kw 同桶，
-/// 缺陷与修复均沿同一路径——修复前塌 10 同证）。
 #[test]
-fn r5507_min_content_keyword_same_domain() {
+fn r5507_min_content_keyword_uses_the_widest_unbreakable_item() {
     let html = r#"<html><body style="margin:0">
 <div style="min-width: min-content; width: 10px;">
   <span style="display: inline-block; width: 50px;"></span><span style="display: inline-block; width: 50px;"></span>
@@ -104,10 +102,8 @@ fn r5507_min_content_keyword_same_domain() {
     let divs = doc.get_elements_by_tag_name("div");
     let id = *divs.first().expect("inner div");
     let w = find_box(&result.root, id).expect("inner box");
-    assert!(
-        (w - 100.0).abs() < 0.5,
-        "R5507: min-width:min-content 同域地板 100，实际 {w}"
-    );
+    // A soft wrap between the two atomic inline boxes allows one per line.
+    assert!((w - 50.0).abs() < 0.5, "expected 50px min-content width, got {w}");
 }
 
 /// own_def 侧守卫（css-sizing-3 §5.2 max(声明宽, 内容测量) 取大）：width:200px +

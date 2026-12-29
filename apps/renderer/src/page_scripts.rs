@@ -1278,6 +1278,15 @@ pub(crate) fn apply_recorded_mutations(ctx: &mut PageScriptContext<'_>, html: &s
     // 下一轮查询恰落同 count 时视图缓存精确命中会端出 pre-drain 视图。其余 drain
     // 站点均有配对 set_dom_snapshot（view_gen 换代）兜底，本站补行使不变式无条件。
     zero_engine::js_dom_bridge::bump_mut_drain_gen();
+    // The renderer's DOM replay treats style flush markers as read boundaries. A batch with
+    // no writes does not need a new snapshot, a generation notification, or a repaint.
+    if recorded
+        .iter()
+        .all(|mutation| matches!(mutation, DomMutation::StyleFlushBarrier))
+    {
+        return None;
+    }
+
     // R3254-M7'：JS focus()/blur() 是宿主状态变更（不写 DOM、不经渲染管线）——分离到
     // worker 的 focus 队列，renderer 事件循环在事务边界 drain 同步 retained 焦点状态。
     let focus_changes: Vec<Option<String>> = recorded
@@ -1698,6 +1707,7 @@ mod tests {
         let page_url = "https://zero.test/async-score";
         let mut worker = RendererJsWorker::spawn(151);
         worker.set_dom_snapshot(html, page_url);
+        worker.execute_script_direct("0").unwrap();
         let mut webview = zero_webview::WebView::new(zero_webview::WebViewConfig::default());
         webview.prepare_document_state(page_url);
         webview.load_html(html, None);
@@ -1728,15 +1738,14 @@ mod tests {
             .expect("schedule score mutation");
         // Timer expiry only queues a host callback; `drain_pending_dom_mutations`
         // must enter the worker once to execute it.
-        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(250);
-        let mut committed = false;
-        while !committed && std::time::Instant::now() < deadline {
-            committed = drain_pending_dom_mutations(&mut ctx);
-            if !committed {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while !ctx.html.contains("<strong>265</strong>") && std::time::Instant::now() < deadline {
+            drain_pending_dom_mutations(&mut ctx);
+            if !ctx.html.contains("<strong>265</strong>") {
                 std::thread::sleep(std::time::Duration::from_millis(5));
             }
         }
-        assert!(committed, "timer mutation was not committed before the deadline");
+        assert!(ctx.html.contains("<strong>265</strong>"), "mutated HTML: {}", ctx.html);
         // slice33：apply 代际换代通知（notify_shim_apply_generation）在 commit 时多一次
         // worker 执行（+1）——apply 边界的有意工作；空闲 drain 路径不触发（上方两条
         // 基线断言已证），V8 堆增长关注面不变。
@@ -1751,7 +1760,6 @@ mod tests {
             (execution_baseline + 2..=execution_baseline + 3).contains(&executions),
             "timer mutation commit executions {executions} must be baseline+2..=+3 (checkpoint skipped by mutation-arm race is benign)"
         );
-        assert!(ctx.html.contains("265"), "mutated HTML: {}", ctx.html);
         assert!(
             ctx.webview
                 .as_ref()
@@ -1893,7 +1901,12 @@ mod tests {
         // ⑤ 落定 = worker 侧复位臂清队：旧文档 mutation 被丢弃（t8 返修 D1 语义），不迟到
         //    新文档；drain 回到稳态 false。
         assert!(
-            worker.mutations().lock().unwrap_or_else(|e| e.into_inner()).is_empty(),
+            worker
+                .mutations()
+                .lock()
+                .unwrap()
+                .iter()
+                .all(|mutation| matches!(mutation, DomMutation::StyleFlushBarrier)),
             "复位落定后旧文档 mutation 应已由 worker 侧清队丢弃"
         );
         assert!(!drain_pending_dom_mutations(&mut ctx));
@@ -2407,12 +2420,12 @@ mod tests {
             <input id="name" value="base">
             <script>
               globalThis.__inputCount = 0;
-              var name = document.querySelector('#name');
-              name.setSelectionRange(4, 4);
-              name.addEventListener('beforeinput', function(event) {
+              const input = document.querySelector('#name');
+              input.setSelectionRange(4, 4);
+              input.addEventListener('beforeinput', function(event) {
                 if (event.inputType === 'insertText') event.preventDefault();
               });
-              name.addEventListener('input', function() { globalThis.__inputCount++; });
+              input.addEventListener('input', function() { globalThis.__inputCount++; });
             </script>
         </body></html>"#;
         let page_url = "https://example.com/page";

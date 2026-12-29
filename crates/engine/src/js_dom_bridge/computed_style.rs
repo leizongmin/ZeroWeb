@@ -1711,22 +1711,15 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         // Chromium oracle：`column wrap balance`→"column balance"、`balance`→"row
         // balance"、direction/wrap 初值段均恒发）。Chromium oracle 锚定（flex:1→"1 1 0%"）。
         "flex" => flex_shorthand_to_css(&style.flex_basis, font_size_px, style.flex_grow, style.flex_shrink),
-        "flex-flow" => {
-            // CSSOM shortest serialization (css-flexbox-1 §flex-flow): wrap initial
-            // `nowrap` is omitted when direction is non-initial; default row+nowrap
-            // serializes as `row` (WAAPI discrete tests expect `row`, not `row nowrap`).
-            let dir = flex_direction_str(&style.flex_direction);
-            let wrap = FlexWrapParsed {
+        "flex-flow" => format!(
+            "{} {}",
+            flex_direction_str(&style.flex_direction),
+            FlexWrapParsed {
                 wrap: style.flex_wrap.clone(),
                 balance: style.flex_wrap_balanced,
             }
-            .to_css_shortest();
-            if wrap.is_empty() || wrap == "nowrap" {
-                dir
-            } else {
-                format!("{dir} {wrap}")
-            }
-        }
+            .to_css_shortest()
+        ),
         "aspect-ratio" => aspect_ratio_str(style.aspect_ratio, style.aspect_ratio_wh, style.aspect_ratio_auto),
         // ── transform（R2715）── CSS Transforms L1/L2 计算值 = 函数列表（Chromium 返 resolved matrix，diverge）。
         // k239：共享串化器维持函数列表 canonical——transition 端点捕获
@@ -2793,13 +2786,7 @@ fn color_computed_to_css(c: &ColorValue, element_color: &ColorValue) -> String {
         // 其余插值空间（oklch/lab/oklab/xyz/srgb-linear/hsl）host 形式缺口挂账。
         // <https://drafts.csswg.org/css-color-5/#color-mix>
         ColorValue::Mix(spec) if spec.space == ColorMixSpace::Lch => {
-            let colors: Vec<zero_render_foundation::color::Color> = spec
-                .sides
-                .iter()
-                .map(|s| crate::resolve_color_current(&s.color, element_color))
-                .collect();
-            let pcts: Vec<Option<f64>> = spec.sides.iter().map(|s| s.percentage).collect();
-            let (l, c, h, alpha) = crate::mix_lch_f64(&colors, &pcts, spec.hue);
+            let (l, c, h, alpha) = crate::mix_lch_f64(spec, element_color);
             lch_form_to_css(l, c, h, alpha)
         }
         ColorValue::RelativeColor(spec) if spec.func == RelativeColorFunc::Rgb => {
@@ -9433,20 +9420,18 @@ mod k239_transform_matrix_gcs_tests {
             transform_matrix_to_css(&lst(vec![TransformFunction::TranslateMixed(50.0, true, 0.0, false)])),
             "matrix(1, 0, 0, 1, 0, 0)"
         );
-        // k38406：rotate3d(1,0,0,45)=rotateX(45) 走整列表 4×4 连乘，投影
-        //（1,0,0,cos45）det=cos45≠0 非奇异 → matrix()（X 膜方向：可降维不保 3D）。
+        // Rotation around the X axis retains its full 3D matrix.
         let s = transform_matrix_to_css(&lst(vec![TransformFunction::Rotate3d(1.0, 0.0, 0.0, 45.0)]));
         let inner = s
-            .strip_prefix("matrix(")
+            .strip_prefix("matrix3d(")
             .and_then(|r| r.strip_suffix(')'))
-            .expect("matrix shell");
+            .expect("matrix3d shell");
         let p: Vec<f64> = inner.split(", ").map(|x| x.parse::<f64>().expect("number")).collect();
-        assert_eq!(p.len(), 6, "{s}");
-        assert!(
-            (p[3] - (45.0_f64).to_radians().cos()).abs() < 1e-12,
-            "d=cos45: {}",
-            p[3]
-        );
+        let diagonal = (45.0_f64).to_radians().cos();
+        assert_eq!(p.len(), 16, "{s}");
+        assert!((p[5] - diagonal).abs() < 1e-6, "M22=cos45: {}", p[5]);
+        assert!((p[6] - diagonal).abs() < 1e-6, "M32=sin45: {}", p[6]);
+        assert!((p[9] + diagonal).abs() < 1e-6, "M23=-sin45: {}", p[9]);
     }
 
     /// k38406 A2 膜钉测：含 3D 函数列表 gCS matrix face 走整列表 4×4 连乘投影

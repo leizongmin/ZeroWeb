@@ -638,7 +638,7 @@ fn test_shadow_content_gbcr_webview_s370() {
     let html = "<html><body>\
                 <div id='unrelated'>Unrelated</div>\
                 <div class='testcase'><div id='host'><template shadowrootmode='open'>\
-                <div class='popoverA' popover style='position: fixed; top: 150px'>Popover 1<slot></slot></div>\
+                <div class='positioned' style='position: fixed; top: 150px'>Positioned shadow content<slot></slot></div>\
                 </template></div></div>\
                 </body></html>";
     wv.load_html(html, None);
@@ -647,7 +647,7 @@ fn test_shadow_content_gbcr_webview_s370() {
             "(function(){\
                var host = document.querySelector('#host');\
                var sr = host && host.shadowRoot;\
-               var pa = sr ? sr.querySelector('.popoverA') : null;\
+               var pa = sr ? sr.querySelector('.positioned') : null;\
                if (!pa) return 'NO-PA';\
                var sel = String(pa.__zwSelector || '');\
                var r = pa.getBoundingClientRect();\
@@ -683,7 +683,7 @@ fn test_shadow_content_gbcr_webview_s370() {
 
 /// s370（html-semantics）：三层嵌套摊平的 webview 全管线 gBCR 钉——engine 纯管线
 /// 同构单测绿（`test_shadow_nested_flatten_rect_s370`），runner 域跑同构页红态
-/// （zw-probe-a 定谳 popoverA rect 零）。本测分离 runner 侧断点（红 = webview
+/// （zw-probe-a 定谳 positioned rect 零）。本测分离 runner 侧断点（红 = webview
 /// 执行链缺口：live doc shadow 物化状态 / snapshot 刷新代际）。
 #[test]
 fn test_shadow_nested_flatten_gbcr_webview_s370() {
@@ -695,7 +695,7 @@ fn test_shadow_nested_flatten_gbcr_webview_s370() {
                 <div class='anchorA'>A<slot></slot></div>\
                 </template>\
                 <div id='host2'><template shadowrootmode='open'>\
-                <div class='popoverA' popover style='position: fixed; top: 150px'>Popover 1<slot></slot></div>\
+                <div class='positioned' style='position: fixed; top: 150px'>Positioned shadow content<slot></slot></div>\
                 </template></div>\
                 </div></div>\
                 </body></html>";
@@ -719,7 +719,7 @@ fn test_shadow_nested_flatten_gbcr_webview_s370() {
             "(function(){\
                var host = document.querySelector('#host2');\
                var sr = host && host.shadowRoot;\
-               var pa = sr ? sr.querySelector('.popoverA') : null;\
+               var pa = sr ? sr.querySelector('.positioned') : null;\
                if (!pa) return 'NO-PA';\
                var r = pa.getBoundingClientRect();\
                return JSON.stringify({ rect: [r.x, r.y, r.width, r.height] });\
@@ -735,7 +735,7 @@ fn test_shadow_nested_flatten_gbcr_webview_s370() {
             "(function(){\
                var host = document.querySelector('#host2');\
                var sr = host && host.shadowRoot;\
-               var pa = sr ? sr.querySelector('.popoverA') : null;\
+               var pa = sr ? sr.querySelector('.positioned') : null;\
                if (!pa) return 'NO-PA';\
                var sel = String(pa.__zwSelector || '');\
                var r = pa.getBoundingClientRect();\
@@ -767,7 +767,7 @@ fn test_runner_refresh_shadow_rect_s371() {
                 <div class='anchorA'>A<slot></slot></div>\
                 </template>\
                 <div id='host2'><template shadowrootmode='open'>\
-                <div class='popoverA' popover style='position: fixed; top: 150px'>Popover 1<slot></slot></div>\
+                <div class='positioned' style='position: fixed; top: 150px'>Positioned shadow content<slot></slot></div>\
                 </template></div>\
                 </div></div>\
                 </body></html>";
@@ -777,7 +777,7 @@ fn test_runner_refresh_shadow_rect_s371() {
             "(function(){\
                var host = document.querySelector('#host2');\
                var sr = host && host.shadowRoot;\
-               var pa = sr ? sr.querySelector('.popoverA') : null;\
+               var pa = sr ? sr.querySelector('.positioned') : null;\
                if (!pa) return 'NO-PA';\
                var r = pa.getBoundingClientRect();\
                return JSON.stringify([r.x, r.y, r.width, r.height]);\

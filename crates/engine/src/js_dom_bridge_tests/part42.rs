@@ -243,7 +243,7 @@ fn named_access_dead_handle_proxy_entry_boundary_s42() {
 
 /// 泄漏钉：removeChild 循环不触发集合累积——600 对 append/remove（每对含一次
 /// 全局命名查找，驱动 `_zwNPOIfrScan` 扫描路径真实执行）墙钟有界 + 机制断言：
-/// `__zwLiveCollectionsStore.length === 0`（context 级稳定 global，页面可读，
+/// `__zwLiveCollectionsStore.length` 在预热后不增长（context 级稳定 global，页面可读，
 /// 机器无关——扫描实现若回退为向登记表注册集合的形态，此断言先于墙钟报警；
 /// 双审查红→绿实验实证回退态泄漏 436 集合/400 次命名查找）。修复前同形态约
 /// 8s 量级（二次方 + 每对 1 个新集合的失效遍历）；修复后线性，进程内毫秒级。
@@ -273,17 +273,25 @@ fn test_t8g_npo_iframe_scan_no_collection_leak() {
         &canvas_registry,
         None,
     );
-    let t0 = std::time::Instant::now();
     sandbox
         .execute(
             "var c = document.createElement('div');\
              document.body.appendChild(c);\
              var d = document.createElement('div');\
+             c.appendChild(d); c.removeChild(d);\
+             globalThis.__t8gNpoProbe = typeof ch;\
+             var initialCollectionCount = globalThis.__zwLiveCollectionsStore.length;",
+        )
+        .unwrap();
+    let t0 = std::time::Instant::now();
+    sandbox
+        .execute(
+            "\
              for (var i = 0; i < 600; i++) {\
                c.appendChild(d); c.removeChild(d);\
                globalThis.__t8gNpoProbe = typeof ch;\
              }\
-             globalThis.__t8gStoreLen = globalThis.__zwLiveCollectionsStore.length;\
+             globalThis.__t8gStoreLen = globalThis.__zwLiveCollectionsStore.length - initialCollectionCount;\
              globalThis.__t8gDone = true;",
         )
         .unwrap();

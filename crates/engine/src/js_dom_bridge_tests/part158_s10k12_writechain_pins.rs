@@ -76,7 +76,9 @@ globalThis.__k12 = (function () {
   else if (kidsSig(w1.body) !== 'T(a )|C( c )|T( b)') bad.push('p4:' + kidsSig(w1.body));
   var w2 = globalThis.Document.parseHTMLUnsafe('<!-- c1 --><!-- c2 -->');
   if (!w2 || !w2.body) bad.push('p4b-nodoc');
-  else if (kidsSig(w2.body) !== 'C( c1 )|C( c2 )') bad.push('p4b:' + kidsSig(w2.body));
+  else if (kidsSig(w2) !== 'C( c1 )|C( c2 )|E<HTML>' || w2.body.childNodes.length !== 0) {
+    bad.push('p4b:' + kidsSig(w2) + ';body:' + kidsSig(w2.body));
+  }
   var w3 = globalThis.Document.parseHTMLUnsafe('<p>x</p>tail');
   if (!w3 || !w3.body) bad.push('p4c-nodoc');
   else if (kidsSig(w3.body) !== 'E<P>|T(tail)') bad.push('p4c:' + kidsSig(w3.body));

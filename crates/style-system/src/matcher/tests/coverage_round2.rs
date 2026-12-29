@@ -239,6 +239,7 @@ fn test_property_supported_table_and_ui_text_properties() {
     assert!(is_property_supported("text-align", "match-parent"));
     assert!(is_property_supported("text-align-last", "justify"));
     assert!(is_property_supported("white-space", "break-spaces"));
+    assert!(is_property_supported("white-space", "wrap"));
     assert!(is_property_supported("vertical-align", "middle"));
     assert!(is_property_supported("table-layout", "fixed"));
     assert!(is_property_supported("caption-side", "bottom"));
@@ -251,7 +252,7 @@ fn test_property_supported_table_and_ui_text_properties() {
 
     assert!(!is_property_supported("text-align", "sparkle"));
     assert!(!is_property_supported("text-align-last", "sparkle"));
-    assert!(!is_property_supported("white-space", "wrap"));
+    assert!(!is_property_supported("white-space", "wrap nowrap"));
     assert!(!is_property_supported("vertical-align", "center"));
     assert!(!is_property_supported("table-layout", "grid"));
     assert!(!is_property_supported("caption-side", "left"));
@@ -386,7 +387,8 @@ fn test_property_supported_extended_visual_and_layout_properties() {
     assert!(!is_property_supported("mix-blend-mode", "plus-lighter"));
     assert!(!is_property_supported("scrollbar-width", "wide"));
     assert!(!is_property_supported("scrollbar-gutter", "both-edges"));
-    assert!(!is_property_supported("text-wrap", "auto"));
+    assert!(is_property_supported("text-wrap", "auto"));
+    assert!(!is_property_supported("text-wrap", "auto pretty"));
     assert!(!is_property_supported("hyphens", "all"));
     assert!(!is_property_supported("line-clamp", "0"));
     assert!(!is_property_supported("object-fit", "stretch"));

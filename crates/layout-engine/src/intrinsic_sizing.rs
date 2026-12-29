@@ -5812,9 +5812,8 @@ AAAA</div></body></html>"#,
     }
 
     #[test]
-    fn test_grid_explicit_columns_fewer_tracks_takes_max() {
-        // 显式 1 个 track，2 个 item → item 会换行到第 2 行复用同一列；
-        // 保守取最大 item 宽度（不冒险过计），而非求和。
+    fn test_grid_intrinsic_width_respects_single_fixed_column() {
+        // Both items occupy the same fixed-size track on separate rows.
         let html = r#"<html><body style="margin:0">
           <div id="g" style="display:grid;grid-template-columns:100px">
             <div style="width:30px"></div>
@@ -5822,11 +5821,7 @@ AAAA</div></body></html>"#,
           </div>
         </body></html>"#;
         let w = compute_grid_intrinsic(html, "g").expect("grid intrinsic");
-        assert!(
-            (w - 50.0).abs() < 1.0,
-            "expected ~50px (max item, fewer tracks than items), got {}",
-            w
-        );
+        assert!((w - 100.0).abs() < 1.0, "expected a single 100px track, got {w}");
     }
 
     #[test]

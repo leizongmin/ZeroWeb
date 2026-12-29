@@ -16,6 +16,7 @@
 /// `_zwDocAllSnapEls` 快道以旧 stamp 拦截新 payload）。get_tag/get_ns 权威值均从
 /// payload 解析（sel\x1ftag[\x1fns] 记录）——stub 与宿主视图同源，ns 第三段缺席
 /// 即 HTML（XHTML ns）。
+/// Fixtures use only ID selectors so the selector itself cannot supply the tag name.
 struct P39Rig {
     sandbox: zero_script_sandbox::V8Sandbox,
     tag_calls: std::sync::Arc<std::sync::atomic::AtomicU32>,
@@ -151,11 +152,11 @@ impl P39Rig {
 
 #[test]
 fn realtag_stamp_mismatch_serves_seen_tag_epoch_scoped_p39() {
-    let mut rig = P39Rig::new("div#a\u{1f}DIV|span#b\u{1f}SPAN");
+    let mut rig = P39Rig::new("#a\u{1f}DIV|#b\u{1f}SPAN");
 
     // ①表权威路径首读（tagged 一次往返灌注 `_zwTagCache`+`_zwSelNsCache`，第三段
-    // 缺席即 HTML 归一 ''）→ ②模拟 mutation drain 失配（`_zwApplyGeneration` 换
-    // 返回值）→ ③失配窗口再读已权威读过的元素：r2 epoch 界定下章已清，同 sel
+    // 缺席即 HTML 归一 ''）→ ②模拟 mutation drain 失配（`__zw_apply_generation_bump` 推进
+    // 代际）→ ③失配窗口再读已权威读过的元素：r2 epoch 界定下章已清，同 sel
     // 首读付一次宿主重灌（返回当前权威 DIV），二读走章零宿主。红态（修复前）
     // 每次读打一次 `__zw_get_tag`（本测 2 次）；r1 永久章 0 次——0 次 = 跨 epoch
     // 服务旧值的不健全语义，本断言钉住「首读 1 次」的正确性价。
@@ -169,7 +170,7 @@ fn realtag_stamp_mismatch_serves_seen_tag_epoch_scoped_p39() {
     let ns_after_first = rig.ns_calls.load(std::sync::atomic::Ordering::Relaxed);
     let tag_after_first = rig.tag_calls.load(std::sync::atomic::Ordering::Relaxed);
     rig.run(
-        "globalThis._zwApplyGeneration = function () { return 999; };\n\
+        "globalThis.__zw_apply_generation_bump();\n\
          var t2 = els[0].tagName;\n\
          var t3 = els[0].tagName;\n\
          __zw_report([t2, t3].join(','));\n",
@@ -193,7 +194,7 @@ fn realtag_stamp_mismatch_serves_seen_tag_epoch_scoped_p39() {
 
 #[test]
 fn selns_stamp_mismatch_serves_seen_ns_epoch_scoped_p39() {
-    let mut rig = P39Rig::new("div#a\u{1f}DIV|span#b\u{1f}SPAN");
+    let mut rig = P39Rig::new("#a\u{1f}DIV|#b\u{1f}SPAN");
 
     // namespaceURI getter 走规范 face（WHATWG DOM：HTML 元素 namespaceURI = XHTML ns，
     // https://dom.spec.whatwg.org/#dom-node-namespaceuri——与 `_zwSelNs` 内部归一 ''
@@ -216,7 +217,7 @@ fn selns_stamp_mismatch_serves_seen_ns_epoch_scoped_p39() {
         "tagged 灌注后表权威路径零宿主（第三段缺席即 HTML ns）"
     );
     rig.run(
-        "globalThis._zwApplyGeneration = function () { return 4242; };\n\
+        "globalThis.__zw_apply_generation_bump();\n\
          var n2 = els[0].namespaceURI;\n\
          var n3 = els[0].namespaceURI;\n\
          __zw_report([String(n2), String(n3)].join(','));\n",
@@ -235,7 +236,7 @@ fn selns_stamp_mismatch_serves_seen_ns_epoch_scoped_p39() {
 
 #[test]
 fn tag_authority_evolution_refreshes_seen_tag_p39() {
-    let mut rig = P39Rig::new("div#a\u{1f}DIV");
+    let mut rig = P39Rig::new("#a\u{1f}DIV");
 
     // 权威演进：同 sel 重绑定换 tag（id-only sel 形态）——apply 后 stamp 新鲜窗口
     // 走重灌权威表（章不参与），表命中顺带刷新章；再入失配窗口须服务**新**权威，
@@ -243,19 +244,19 @@ fn tag_authority_evolution_refreshes_seen_tag_p39() {
     rig.run(
         "var els = document.getElementsByTagName('*');\n\
          var v1 = els[0].tagName;\n\
-         globalThis._zwApplyGeneration = function () { return 900; };\n\
+         globalThis.__zw_apply_generation_bump();\n\
          var v2 = els[0].tagName;\n\
          __zw_report([v1, v2].join(','));\n",
     );
     assert_eq!(rig.report(), "DIV,DIV", "视图1 权威 DIV：表读与失配章读一致");
 
     // 宿主权威演进（同 sel 换 tag + 换代 stamp——模拟 apply 后新树换代）。
-    rig.set_authority("div#a\u{1f}SPAN", "s2");
+    rig.set_authority("#a\u{1f}SPAN", "s2");
     rig.run(
-        "globalThis._zwApplyGeneration = function () { return 0; };\n\
+        "globalThis.__zw_apply_generation_bump();\n\
          var els = document.getElementsByTagName('*');\n\
          var v3 = els[0].tagName;\n\
-         globalThis._zwApplyGeneration = function () { return 901; };\n\
+         globalThis.__zw_apply_generation_bump();\n\
          var v4 = els[0].tagName;\n\
          __zw_report([v3, v4].join(','));\n",
     );
@@ -276,7 +277,7 @@ fn tag_authority_evolution_refreshes_seen_tag_p39() {
 /// 锚点，后者无法用行为断言单独钉住，见生产代码注释。
 #[test]
 fn realtag_accounting_evolution_serves_new_authority_p39r2() {
-    let mut rig = P39Rig::new("div#a\u{1f}DIV|span#b\u{1f}SPAN");
+    let mut rig = P39Rig::new("#a\u{1f}DIV|#b\u{1f}SPAN");
     rig.run(
         "var els = document.getElementsByTagName('*');\n\
          var t1 = els[0].tagName;\n\
@@ -286,7 +287,7 @@ fn realtag_accounting_evolution_serves_new_authority_p39r2() {
 
     // 宿主权威演进（同 sel 换 tag DIV→SPAN；sel 缺席会落空权威 sel 推断兜底，
     // 不是本测语义）+ 真实 DOM 变异驱动记账（gen 不变、pending 增长）。
-    rig.set_authority("div#a\u{1f}SPAN|span#b\u{1f}SPAN", "s2");
+    rig.set_authority("#a\u{1f}SPAN|#b\u{1f}SPAN", "s2");
     rig.run(
         "document.body.appendChild(document.createElement('hr'));\n\
          var t2 = els[0].tagName;\n\
@@ -299,7 +300,7 @@ fn realtag_accounting_evolution_serves_new_authority_p39r2() {
         "记账演进（gen 不变）后同 sel 读必须返回新权威（章随记账清空、宿主重灌），不得服务旧章 DIV"
     );
     assert_eq!(
-        rig.tag_calls_for("div#a"),
+        rig.tag_calls_for("#a"),
         1,
         "记账后同 sel 恰一次宿主重灌（per-sel 口径；二读章服务；appendChild 写链路的 body 等旁支查询不计）"
     );
@@ -316,7 +317,7 @@ fn realtag_accounting_evolution_serves_new_authority_p39r2() {
 fn selns_apply_evolution_serves_new_authority_p39r2() {
     const XHTML: &str = "http://www.w3.org/1999/xhtml";
     const SVG: &str = "http://www.w3.org/2000/svg";
-    let mut rig = P39Rig::new(&format!("svg#a\u{1f}SVG\u{1f}{SVG}"));
+    let mut rig = P39Rig::new(&format!("#a\u{1f}SVG\u{1f}{SVG}"));
     rig.run(
         "var els = document.getElementsByTagName('*');\n\
          var n1 = els[0].namespaceURI;\n\
@@ -325,7 +326,7 @@ fn selns_apply_evolution_serves_new_authority_p39r2() {
     assert_eq!(rig.report(), SVG, "SVG 权威：namespaceURI 返回 SVG ns");
 
     // 权威演进（第三段消失 = XHTML）+ 真实 apply 代际 bump。
-    rig.set_authority("div#a\u{1f}DIV", "s2");
+    rig.set_authority("#a\u{1f}DIV", "s2");
     rig.run(
         "globalThis.__zw_apply_generation_bump();\n\
          var n2 = els[0].namespaceURI;\n\
@@ -349,7 +350,7 @@ fn selns_apply_evolution_serves_new_authority_p39r2() {
 /// els[0] 的 DIV（def 首轮 cargo-wt-p39-mut2.log 实证旧测试 5/5 全绿拦不住）。
 #[test]
 fn stamp_memo_is_sel_keyed_two_sels_independent_p39r2() {
-    let mut rig = P39Rig::new("div#a\u{1f}DIV|span#b\u{1f}SPAN");
+    let mut rig = P39Rig::new("#a\u{1f}DIV|#b\u{1f}SPAN");
     rig.run(
         "var els = document.getElementsByTagName('*');\n\
          var a1 = els[0].tagName;\n\
@@ -358,7 +359,7 @@ fn stamp_memo_is_sel_keyed_two_sels_independent_p39r2() {
     );
     assert_eq!(rig.report(), "DIV,SPAN", "新鲜窗口两 sel 各取各值");
     rig.run(
-        "globalThis._zwApplyGeneration = function () { return 777; };\n\
+        "globalThis.__zw_apply_generation_bump();\n\
          var a2 = els[0].tagName;\n\
          var b2 = els[1].tagName;\n\
          __zw_report([a2, b2].join(','));\n",
@@ -384,9 +385,9 @@ fn stamp_memo_is_sel_keyed_two_sels_independent_p39r2() {
 /// SPAN（绿态）」两种可能。r2 由 reset 钩子强制清章覆盖。
 #[test]
 fn reset_pending_state_clears_stamp_memos_p39r2() {
-    let mut rig = P39Rig::new("div#a\u{1f}DIV|span#b\u{1f}SPAN");
+    let mut rig = P39Rig::new("#a\u{1f}DIV|#b\u{1f}SPAN");
     rig.run(
-        "globalThis._zwApplyGeneration = function () { return 999; };\n\
+        "globalThis.__zw_apply_generation_bump();\n\
          var els = document.getElementsByTagName('*');\n\
          var t1 = els[0].tagName;\n\
          __zw_report(t1);\n",
@@ -395,7 +396,7 @@ fn reset_pending_state_clears_stamp_memos_p39r2() {
 
     // 宿主权威演进（同 sel 换 tag）+ reset（gen 仍 999、pending 一直为空——指纹
     // 逐位不变，惰性闸 no-op；红态此处章服务旧 DIV）。
-    rig.set_authority("div#a\u{1f}SPAN|span#b\u{1f}SPAN", "s2");
+    rig.set_authority("#a\u{1f}SPAN|#b\u{1f}SPAN", "s2");
     rig.run(
         "globalThis.__zw_reset_pending_state();\n\
          var t2 = els[0].tagName;\n\
@@ -407,7 +408,7 @@ fn reset_pending_state_clears_stamp_memos_p39r2() {
         "reset（指纹不变）后章不得跨快照换代服务旧值，须宿主重灌新权威"
     );
     assert_eq!(
-        rig.tag_calls_for("div#a"),
+        rig.tag_calls_for("#a"),
         1,
         "reset 后恰一次宿主重灌（表已清 miss + 章已清）"
     );

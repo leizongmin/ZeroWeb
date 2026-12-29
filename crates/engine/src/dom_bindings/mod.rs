@@ -235,6 +235,9 @@ pub fn install_dom_bindings(scope: &mut v8::PinScope, ctx: v8::Local<v8::Context
     if let Some(k) = v8::String::new(scope, "nodeName") {
         tmpl.set_accessor(k.into(), node::native_node_name_getter);
     }
+    if let Some(k) = v8::String::new(scope, "ownerDocument") {
+        tmpl.set_accessor(k.into(), node::native_owner_document_getter);
+    }
     if let Some(k) = v8::String::new(scope, "id") {
         tmpl.set_accessor_with_setter(k.into(), element::native_id_getter, element::native_id_setter);
     }

@@ -1479,11 +1479,12 @@ fn matches_nth_pattern(index: i32, pattern: &zero_css_parser::ast::NthPattern) -
         index == b
     } else {
         // an+b：检查 (index - b) 是否能被 a 整除且结果 >= 0
-        let diff = index - b;
-        if a > 0 {
-            diff >= 0 && diff % a == 0
+        let diff = i64::from(index) - i64::from(b);
+        let step = i64::from(a);
+        if step > 0 {
+            diff >= 0 && diff % step == 0
         } else {
-            diff <= 0 && diff % a == 0
+            diff <= 0 && diff % step == 0
         }
     }
 }
@@ -4210,11 +4211,8 @@ struct RuleListBuckets {
     /// 1.4%，walk 主项）；与 univ_hinted/univ_attr/universal 互斥（每选择器
     /// 恰进一桶）。判据见 [`selector_is_bare_universal`]。
     universal_always: Vec<(usize, usize)>,
-    /// P-g2b 刀 8（t-g2b impl-010）：直判充分型桶——descendant 组合器 + 前置
-    /// 复合恰一 class/tag + 尾裸 universal（`.a *`/`div *` 形状）。探针命中即
-    /// 匹配（descendant 语义下「任一祖先持该键」= 匹配充要条件），drain 免
-    /// matches_selector；键 = [`prefix_compound_hint`] 与 univ_hinted 同源，
-    /// 路由互斥（每选择器恰进一桶）。判据见 [`selector_univ_hint_direct`]。
+    /// 裸后代选择器（`.a *`、`div *`）按单一祖先类名或标签分桶。
+    /// 出栈时校验完整选择器，哈希碰撞只会增加候选。
     univ_hint_direct: FastHashMap<HintKey, Vec<(usize, usize)>>,
     /// P-g2b 刀 9（t-g2b impl-010）：univ_hinted 预筛分流——尾部直属
     /// `:first-child`/`:only-child` 伪类的条目（元素为首个元素子 = 匹配必要
@@ -4553,11 +4551,7 @@ fn selector_univ_attr(selector: &Selector) -> Option<u64> {
     })
 }
 
-/// P-g2b 刀 8：直判充分型判据——`parts == 2`、descendant 组合器、尾裸
-/// universal、前置 compound 恰一 class 或恰一 tag。descendant 语义下「任一
-/// 祖先持该键」= 匹配充要条件——查询侧祖先遍历探针命中即直判，免
-/// matches_selector。child 组合器不入（全祖先探测对 child 过包含，直判会
-/// 误匹配）。键 = [`prefix_compound_hint`] 同源（univ_hinted 路由互斥）。
+/// 裸后代选择器的祖先提示：仅接受两个复合选择器，祖先恰有一个类名或标签。
 fn selector_univ_hint_direct(selector: &Selector) -> Option<HintKey> {
     use zero_css_parser::ast::{Combinator, SubclassSelector, TypeSelector};
     let parts = &selector.complex.parts;
@@ -4571,7 +4565,7 @@ fn selector_univ_hint_direct(selector: &Selector) -> Option<HintKey> {
     let tail_universal = match &tail.type_selector {
         None => true,
         Some(TypeSelector::Universal) => true,
-        Some(TypeSelector::Namespaced { name, .. }) if name.is_empty() => true,
+        Some(TypeSelector::Namespaced { ns: None, name }) if name.is_empty() => true,
         _ => false,
     };
     if !tail_universal || !tail.subclass_selectors.is_empty() {
@@ -4631,7 +4625,9 @@ fn selector_tail_prescreen(selector: &Selector) -> Option<TailPrescreen> {
         }
     }
     for sub in &right.subclass_selectors {
-        if let SubclassSelector::Attribute(a) = sub {
+        if let SubclassSelector::Attribute(a) = sub
+            && !a.name.contains(':')
+        {
             return Some(TailPrescreen::Attr(fnv1a64_ascii_lower(a.name.as_bytes())));
         }
     }
@@ -4818,43 +4814,43 @@ fn push_selector_bucket(b: &mut RuleListBuckets, selector: &Selector, pair: (usi
             if selector_is_bare_universal(selector) {
                 b.universal_always.push(pair);
                 return B_UNIVERSAL_ALWAYS;
-                // 刀 8：直判充分型桶次优先（与 univ_hinted 同键域，先到先路由互斥）
-                if let Some(hint) = selector_univ_hint_direct(selector) {
-                    b.univ_hint_direct.entry(hint).or_default().push(pair);
-                    return B_UNIV_HINT_DIRECT;
-                    // 刀 9：预筛分流——尾部结构伪类/直属 attr 的条目带元素侧必要条件，
-                    // 探针期先验（miss 免候选进表）
-                    if let Some(pre) = selector_tail_prescreen(selector) {
-                        match pre {
-                            TailPrescreen::FirstChild => {
-                                b.univ_hinted_pc_first.entry(hint).or_default().push(pair);
-                                return B_UNIV_HINTED_PC_FIRST;
-                            }
-                            TailPrescreen::LastChild => {
-                                b.univ_hinted_pc_last.entry(hint).or_default().push(pair);
-                                return B_UNIV_HINTED_PC_LAST;
-                            }
-                            TailPrescreen::NthOfType { a: na, b: nb } => {
-                                b.univ_hinted_nth
-                                    .entry(hint)
-                                    .or_default()
-                                    .push((pair.0, pair.1, na, nb));
-                                return B_UNIV_HINTED_NTH;
-                            }
-                            TailPrescreen::Attr(attr_k) => {
-                                b.univ_hinted_attr
-                                    .entry(hint)
-                                    .or_default()
-                                    .entry(attr_k)
-                                    .or_default()
-                                    .push(pair);
-                                return B_UNIV_HINTED_ATTR;
-                            }
+            }
+            // 刀 8：直判充分型桶次优先（与 univ_hinted 同键域，先到先路由互斥）
+            if let Some(hint) = selector_univ_hint_direct(selector) {
+                b.univ_hint_direct.entry(hint).or_default().push(pair);
+                return B_UNIV_HINT_DIRECT;
+            }
+            if let Some(hint) = selector_univ_hint(selector) {
+                // 刀 9：预筛分流——尾部结构伪类/直属 attr 的条目带元素侧必要条件，
+                // 探针期先验（miss 免候选进表）
+                if let Some(pre) = selector_tail_prescreen(selector) {
+                    match pre {
+                        TailPrescreen::FirstChild => {
+                            b.univ_hinted_pc_first.entry(hint).or_default().push(pair);
+                            return B_UNIV_HINTED_PC_FIRST;
+                        }
+                        TailPrescreen::LastChild => {
+                            b.univ_hinted_pc_last.entry(hint).or_default().push(pair);
+                            return B_UNIV_HINTED_PC_LAST;
+                        }
+                        TailPrescreen::NthOfType { a: na, b: nb } => {
+                            b.univ_hinted_nth
+                                .entry(hint)
+                                .or_default()
+                                .push((pair.0, pair.1, na, nb));
+                            return B_UNIV_HINTED_NTH;
+                        }
+                        TailPrescreen::Attr(attr_k) => {
+                            b.univ_hinted_attr
+                                .entry(hint)
+                                .or_default()
+                                .entry(attr_k)
+                                .or_default()
+                                .push(pair);
+                            return B_UNIV_HINTED_ATTR;
                         }
                     }
                 }
-            }
-            if let Some(hint) = selector_univ_hint(selector) {
                 // 刀 9z-D2：外层 class 需求集合随条目入桶（两级祖先预筛数据面）
                 let outer_cls = selector_nth_outer_class(selector);
                 b.univ_hinted.entry(hint).or_default().push((pair.0, pair.1, outer_cls));
@@ -5523,7 +5519,14 @@ fn element_candidates_with_ctx(
     // P-g2b 刀 5：univ_hinted（右端 universal 的提示桶）同走本遍历——tag/class
     // 键既探两级 hinted 外层也探单级 univ_hinted，一次遍历两桶齐探。
     let pre_hinted_len = candidates.len();
-    if !buckets.hinted.is_empty() || !buckets.univ_hinted.is_empty() {
+    if !buckets.hinted.is_empty()
+        || !buckets.univ_hinted.is_empty()
+        || !buckets.univ_hint_direct.is_empty()
+        || !buckets.univ_hinted_pc_first.is_empty()
+        || !buckets.univ_hinted_pc_last.is_empty()
+        || !buckets.univ_hinted_nth.is_empty()
+        || !buckets.univ_hinted_attr.is_empty()
+    {
         // t-g2b impl-010 刀 1c：两级桶融合单遍探测——祖先链边走边探外层（免提示
         // 枚举 Vec + 排序去重），命中 hint 才对 rkeys 探内层。重复提示（多祖先同
         // class）只多一次外层 miss（便宜），不改候选集。全程零 String 分配（tag
@@ -5543,7 +5546,7 @@ fn element_candidates_with_ctx(
         let mut univ_added: usize = 0;
         // 刀 9z-E2：first/last/nth 先验自缓存取（每元素一次）
         let (elem_is_first, elem_is_last) = (ctx.is_first, ctx.is_last);
-        let elem_nth_index: Option<u32> = ctx.nth_index;
+        let elem_nth_index = ctx.nth_index.and_then(|index| i32::try_from(index).ok());
         for snap in &ctx.chain {
             {
                 let tag_hint = snap.tag_hint;
@@ -5596,23 +5599,8 @@ fn element_candidates_with_ctx(
                 // 刀 9b nth 快筛：模式对元素位次不可满足 → 免进表（matches_nth_pattern 同式）
                 if let Some(list) = buckets.univ_hinted_nth.get(&tag_hint) {
                     for &(ri, si, pa, pb) in list {
-                        let ok = match elem_nth_index {
-                            Some(idx) => {
-                                let idx = idx as i32;
-                                if pa == 0 {
-                                    idx == pb
-                                } else {
-                                    let diff = idx - pb;
-                                    if pa > 0 {
-                                        diff >= 0 && diff % pa == 0
-                                    } else {
-                                        diff <= 0 && diff % pa == 0
-                                    }
-                                }
-                            }
-                            None => false,
-                        };
-                        if ok {
+                        let pattern = zero_css_parser::ast::NthPattern { a: pa, b: pb };
+                        if elem_nth_index.is_some_and(|index| matches_nth_pattern(index, &pattern)) {
                             candidates.push((ri, si));
                         }
                     }
@@ -5658,23 +5646,8 @@ fn element_candidates_with_ctx(
                     // 刀 9b nth 快筛：模式对元素位次不可满足 → 免进表
                     if let Some(list) = buckets.univ_hinted_nth.get(&ck) {
                         for &(ri, si, pa, pb) in list {
-                            let ok = match elem_nth_index {
-                                Some(idx) => {
-                                    let idx = idx as i32;
-                                    if pa == 0 {
-                                        idx == pb
-                                    } else {
-                                        let diff = idx - pb;
-                                        if pa > 0 {
-                                            diff >= 0 && diff % pa == 0
-                                        } else {
-                                            diff <= 0 && diff % pa == 0
-                                        }
-                                    }
-                                }
-                                None => false,
-                            };
-                            if ok {
+                            let pattern = zero_css_parser::ast::NthPattern { a: pa, b: pb };
+                            if elem_nth_index.is_some_and(|index| matches_nth_pattern(index, &pattern)) {
                                 candidates.push((ri, si));
                             }
                         }
@@ -5938,14 +5911,13 @@ fn drain_style_candidate(
     // t-g2b impl-010：命中计数诊断（候选拒绝率 = (cands-matched)/cands）。
     let cand_diag = crate::DFS_DIAG_ON.get().copied() == Some(true);
     let matched = ri != *last_matched_rule
-        && if (bucket == crate::B_UNIVERSAL_ALWAYS || bucket == crate::B_UNIV_HINT_DIRECT)
+        && if bucket == crate::B_UNIVERSAL_ALWAYS
             && pseudo.is_none()
             // bucket_by_rule 为 per-rule 单值：同规则多选择器跨桶时桶标签不可信，
             // 直判仅对单选择器规则生效（多选择器回落全匹配路径，无损正确性）
             && style_rule.selectors.len() == 1
         {
-            // 刀 7/8：裸 `*` 与直判充分型——匹配恒真，免 matches_selector；声明
-            // 照常出栈（specificity/级联序不受影响）。pseudo 臂不入（裸 `*` 无尾）。
+            // 裸 `*` 匹配任意元素，声明可直接出栈。
             push_style_rule_decls(style_rule, &style_rule.selectors[si], results, current_layer);
             true
         } else {

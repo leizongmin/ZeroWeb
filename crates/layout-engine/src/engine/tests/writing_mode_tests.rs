@@ -100,7 +100,7 @@ fn test_flex_item_float_is_ignored() {
 #[test]
 fn test_abspos_vertical_rl_height_auto_shrink_to_fit() {
     let html = r#"<html style="writing-mode:vertical-rl"><body>
-      <div id="cb" style="background:red; direction:ltr; font:80px/1 monospace; height:320px; width:320px; position:relative">12<span id="s" style="position:absolute; top:auto; bottom:auto; height:auto; color:green">X</span></div>
+      <div id="cb" style="background:red; direction:ltr; font:80px/1 Ahem; height:320px; width:320px; position:relative">12<span id="s" style="position:absolute; top:auto; bottom:auto; height:auto; color:green">X</span></div>
     </body></html>"#;
     let doc = zero_dom::parse_html(html);
     let mut sys = StyleSystem::new();
@@ -198,7 +198,7 @@ fn test_r1548_abspos_vertical_stores_font_metrics_for_self_paint() {
 #[test]
 fn test_r1550_abspos_vertical_non_auto_top_block_axis_corrected() {
     let html = r#"<html style="writing-mode:vertical-rl"><body>
-      <div id="cb" style="background:red; direction:ltr; font:80px/1 monospace; height:320px; width:320px; position:relative">1 2 34<span id="s" style="position:absolute; top:1em; bottom:auto; left:auto; right:auto; height:auto; color:green">X</span></div>
+      <div id="cb" style="background:red; direction:ltr; font:80px/1 Ahem; height:320px; width:320px; position:relative">1 2 34<span id="s" style="position:absolute; top:1em; bottom:auto; left:auto; right:auto; height:auto; color:green">X</span></div>
     </body></html>"#;
     let doc = zero_dom::parse_html(html);
     let mut sys = StyleSystem::new();

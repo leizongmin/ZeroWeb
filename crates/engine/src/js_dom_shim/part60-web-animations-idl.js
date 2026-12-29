@@ -1128,6 +1128,9 @@
   function _zwCssTrigAllElements(doc) {
     if (!doc) return [];
     try {
+      if (doc === globalThis.document && typeof globalThis.__zwSnapshotDocumentElements === 'function') {
+        return globalThis.__zwSnapshotDocumentElements();
+      }
       if (typeof doc.getElementsByTagName === 'function') {
         var live = doc.getElementsByTagName('*');
         if (live && typeof live.length === 'number') {

@@ -221,14 +221,13 @@ impl Drop for BrowserProcess {
     }
 }
 
-/// 定位 workspace 共享 target 目录下的二进制：测试可执行文件位于
-/// `<target>/debug/deps/`，上两级即 `<target>/debug`。
+/// Locate the profile's standalone binary from either Cargo test artifact layout.
 fn workspace_bin(name: &str) -> PathBuf {
     let exe = std::env::current_exe().expect("current test executable");
     exe.ancestors()
-        .nth(2)
+        .skip(1)
         .map(|dir| dir.join(name))
-        .filter(|path| path.is_file())
+        .find(|path| path.is_file())
         .unwrap_or_else(|| {
             panic!("{name} not found next to the test executable — build first: cargo build -p zero-browser -p zero-renderer")
         })

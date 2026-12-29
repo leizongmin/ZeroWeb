@@ -82,9 +82,10 @@ pub(super) fn apply_scripted_dom_mutations(
     use std::sync::Mutex;
     use zero_script_sandbox::SandboxConfig;
 
+    const PAGE_SCRIPT_TIMEOUT_MS: u64 = 5_000;
+    const DOM_SHIM_INIT_TIMEOUT_MS: u64 = 15_000;
     let config = SandboxConfig {
-        // DOM-mutating reftest 脚本通常很短；与既有 reftest JS 超时一致。
-        timeout_ms: 5000,
+        timeout_ms: PAGE_SCRIPT_TIMEOUT_MS,
         persistent_context: true,
         ..Default::default()
     };
@@ -201,7 +202,11 @@ pub(super) fn apply_scripted_dom_mutations(
         }),
     );
 
-    if let Err(e) = sandbox.execute(generate_js_dom_shim()) {
+    // The bundled DOM shim can take longer to compile than a page script under test load.
+    sandbox.set_timeout_ms(DOM_SHIM_INIT_TIMEOUT_MS);
+    let shim_result = sandbox.execute(generate_js_dom_shim());
+    sandbox.set_timeout_ms(PAGE_SCRIPT_TIMEOUT_MS);
+    if let Err(e) = shim_result {
         eprintln!("  [reftest JS] DOM shim init warning: {e}");
         return (html.to_string(), None, Vec::new(), Vec::new(), None, 0.0);
     }

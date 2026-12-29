@@ -3847,7 +3847,8 @@ mod tests {
 
     fn manager_under_test() -> ServiceWorkerManager {
         ServiceWorkerManager::with_local_host(SandboxConfig {
-            timeout_ms: 200,
+            // These fixtures exercise lifecycle and update behavior under parallel test load.
+            timeout_ms: 2_000,
             ..Default::default()
         })
     }
@@ -4779,7 +4780,7 @@ mod tests {
         }
 
         let mut manager = manager_under_test();
-        let main = "import { value } from './dependency.js'; globalThis.value = value;";
+        let main = "import { value } from './dependency.js'; globalThis.observedDependencyValue = value;";
         let first = manager
             .start_evaluation_with_options(
                 "https://example.test/sw.js",

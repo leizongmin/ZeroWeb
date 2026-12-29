@@ -90,10 +90,8 @@ fn r1982_overflow_visible_container_keeps_explicit_height() {
 }
 
 #[test]
-fn r1982_position_sticky_at_scroll0_acts_as_relative() {
-    // DC-11 sticky：scroll=0 时 sticky 应等价于 relative（offset 应用）。converter:366 把 Sticky
-    // 映射为 taffy Relative，postprocess.rs:1652 resolve_relative_inset 对 Relative|Sticky 应用 inset。本测试实证 sticky
-    // 静态 offset 生效（动态 sticking 是 host 层，非静态可验）。
+fn r1982_sticky_below_inset_keeps_normal_flow_position() {
+    // At scroll zero, the 50px normal position is already below the 10px top inset.
     let html = r#"<html><body style="margin:0">
 <div id="prev" style="height:50px"></div>
 <div id="target" style="position:sticky; top:10px; height:20px; width:80px"></div>
@@ -105,10 +103,10 @@ fn r1982_position_sticky_at_scroll0_acts_as_relative() {
     let mut engine = LayoutEngine::new(800.0, 600.0);
     let result = engine.compute(&doc, &styles);
     let target = find_target(&result.root, &doc).expect("should find #target");
-    // static 位置 y=50（前一个 50px 块之后）+ sticky/relative top:10px offset → y=60。
+    assert!(target.is_sticky);
     assert!(
-        (target.y - 60.0).abs() < 1.0,
-        "position:sticky top:10px y={} (expect 60 = static 50 + offset 10)",
+        (target.y - 50.0).abs() < 1.0,
+        "sticky box moved from its 50px normal-flow position to {}",
         target.y
     );
 }

@@ -133,6 +133,7 @@
     if (oldParent && typeof oldParent.removeChild === 'function') {
       try { oldParent.removeChild(node); } catch (_eJrmL) {}
     }
+    globalThis.__zwBindEditingTextForMove(node, newParent);
     var ref = newParent.childNodes && idx < newParent.childNodes.length
       ? newParent.childNodes[idx] : null;
     try {

@@ -55,7 +55,6 @@ const TEST_CDP_TOKEN: &str = "zw-integ-test-cdp-token";
 /// 测试页服务：线程化静态 HTTP（进程生命周期 = 测试函数）。
 struct TestSite {
     port: u16,
-    #[allow(dead_code)]
     shutdown: std::sync::Arc<std::sync::atomic::AtomicBool>,
 }
 
@@ -83,7 +82,10 @@ impl TestSite {
                 if shutdown_clone.load(std::sync::atomic::Ordering::Relaxed) {
                     break;
                 }
-                let Ok(mut stream) = stream else { continue };
+                let Ok(mut stream) = stream else {
+                    std::thread::sleep(Duration::from_millis(5));
+                    continue;
+                };
                 let mut buf = [0u8; 2048];
                 let n = stream.read(&mut buf).unwrap_or(0);
                 let req = String::from_utf8_lossy(&buf[..n]).to_string();
@@ -175,6 +177,12 @@ window.__dynFocused = (document.activeElement === __dyn);
 
     fn url(&self, path: &str) -> String {
         format!("http://127.0.0.1:{port}{path}", port = self.port)
+    }
+}
+
+impl Drop for TestSite {
+    fn drop(&mut self) {
+        self.shutdown.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }
 
@@ -370,6 +378,29 @@ impl CdpClient {
         response.pointer("/result/result/value").cloned().unwrap_or(Value::Null)
     }
 
+    fn navigate_ready(&mut self, url: &str, x: u32, y: u32, target: &str) {
+        self.call("Runtime.enable", serde_json::json!({}), Duration::from_secs(10));
+        let response = self.call(
+            "Page.navigate",
+            serde_json::json!({ "url": url }),
+            Duration::from_secs(15),
+        );
+        assert!(response.get("error").is_none(), "navigate {url}: {response}");
+        let condition = format!(
+            "location.href === {} && Array.isArray(window.__flog) && document.elementFromPoint({x}, {y})?.id === {}",
+            serde_json::json!(url),
+            serde_json::json!(target),
+        );
+        let deadline = Instant::now() + Duration::from_secs(15);
+        while self.evaluate(&condition, Duration::from_secs(10)).as_bool() != Some(true) {
+            assert!(
+                Instant::now() < deadline,
+                "focus fixture {url} must be ready to hit {target}"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
     /// CDP 点击：mousePressed + mouseReleased(clickCount:1)——mousedown 默认动作聚焦。
     fn click(&mut self, x: f64, y: f64) {
         self.call(
@@ -408,13 +439,7 @@ fn click_assigns_active_element_and_focus_event() {
     let site = TestSite::spawn();
     let (port, _browser) = spawn_browser();
     let mut cdp = CdpClient::connect(port);
-    cdp.call("Runtime.enable", serde_json::json!({}), Duration::from_secs(10));
-    cdp.call(
-        "Page.navigate",
-        serde_json::json!({ "url": site.url("/focustwo") }),
-        Duration::from_secs(15),
-    );
-    std::thread::sleep(Duration::from_millis(1200));
+    cdp.navigate_ready(&site.url("/focustwo"), 60, 50, "A");
 
     cdp.click(60.0, 50.0); // #A（left:40 top:40 200x28）
     std::thread::sleep(Duration::from_millis(1200));
@@ -455,13 +480,7 @@ fn kw_fallback_hidden_input_visible_textarea() {
     let site = TestSite::spawn();
     let (port, _browser) = spawn_browser();
     let mut cdp = CdpClient::connect(port);
-    cdp.call("Runtime.enable", serde_json::json!({}), Duration::from_secs(10));
-    cdp.call(
-        "Page.navigate",
-        serde_json::json!({ "url": site.url("/kwfallback") }),
-        Duration::from_secs(15),
-    );
-    std::thread::sleep(Duration::from_millis(1200));
+    cdp.navigate_ready(&site.url("/kwfallback"), 100, 60, "chat-textarea");
 
     // boot focus 已落 #kw：先自证前提（页面最后 focus() 的元素是 #kw）。
     let pre = cdp.evaluate(
@@ -516,13 +535,7 @@ fn kill_switch_off_keeps_legacy_active_element() {
     let site = TestSite::spawn();
     let (port, _browser) = spawn_browser_with_env(&[("ZW_HOST_FOCUS_STATE_SYNC", "0")]);
     let mut cdp = CdpClient::connect(port);
-    cdp.call("Runtime.enable", serde_json::json!({}), Duration::from_secs(10));
-    cdp.call(
-        "Page.navigate",
-        serde_json::json!({ "url": site.url("/kwfallback") }),
-        Duration::from_secs(15),
-    );
-    std::thread::sleep(Duration::from_millis(1200));
+    cdp.navigate_ready(&site.url("/kwfallback"), 100, 60, "chat-textarea");
 
     cdp.click(100.0, 60.0);
     std::thread::sleep(Duration::from_millis(1200));
@@ -560,13 +573,7 @@ fn tab_key_navigation_moves_active_element() {
     let site = TestSite::spawn();
     let (port, _browser) = spawn_browser();
     let mut cdp = CdpClient::connect(port);
-    cdp.call("Runtime.enable", serde_json::json!({}), Duration::from_secs(10));
-    cdp.call(
-        "Page.navigate",
-        serde_json::json!({ "url": site.url("/focustwo") }),
-        Duration::from_secs(15),
-    );
-    std::thread::sleep(Duration::from_millis(1200));
+    cdp.navigate_ready(&site.url("/focustwo"), 60, 50, "A");
 
     cdp.press_tab();
     std::thread::sleep(Duration::from_millis(1200));
@@ -624,13 +631,7 @@ fn blur_handler_samples_body_during_null_window() {
     let site = TestSite::spawn();
     let (port, _browser) = spawn_browser();
     let mut cdp = CdpClient::connect(port);
-    cdp.call("Runtime.enable", serde_json::json!({}), Duration::from_secs(10));
-    cdp.call(
-        "Page.navigate",
-        serde_json::json!({ "url": site.url("/focusblursample") }),
-        Duration::from_secs(15),
-    );
-    std::thread::sleep(Duration::from_millis(1200));
+    cdp.navigate_ready(&site.url("/focusblursample"), 60, 50, "A");
 
     cdp.click(60.0, 50.0); // #A 获焦
     std::thread::sleep(Duration::from_millis(1200));
@@ -682,13 +683,7 @@ fn host_migration_after_parsed_node_focus_emits_no_stale_blur() {
     let site = TestSite::spawn();
     let (port, _browser) = spawn_browser();
     let mut cdp = CdpClient::connect(port);
-    cdp.call("Runtime.enable", serde_json::json!({}), Duration::from_secs(10));
-    cdp.call(
-        "Page.navigate",
-        serde_json::json!({ "url": site.url("/parsedfocus") }),
-        Duration::from_secs(15),
-    );
-    std::thread::sleep(Duration::from_millis(1200));
+    cdp.navigate_ready(&site.url("/parsedfocus"), 60, 130, "B");
 
     // 前提自证：解析节点获焦成立（activeElement getter 返回 _zwMElFocused）。
     let pre = cdp.evaluate(

@@ -858,20 +858,16 @@ fn preceded_by_new_keyword(source: &str, import_start: usize) -> bool {
     trimmed.len() == 3 || !is_identifier_continue_byte(trimmed.as_bytes()[trimmed.len() - 4])
 }
 
-/// 动态 import 调用参数列表合法性预扫（重写前判定——形态严格化）：`open_paren`
-/// 指向实参 `(`，自其后扫到匹配 `)`。合法单参形——非空、无顶层 `...` rest、
-/// 无顶层 `,` 多参——返回 true；空参（`import()` / `import.defer()`）、rest、
-/// 多参、残缺未闭合返回 false（保留原文交 bundled V8 原生 parse 拒绝——
-/// dynamic-import/syntax/invalid 负例家族依赖引擎原生错误而非重写层放行；
-/// `import()` 空参 V8 报「import() requires a specifier」）。嵌套括号内的逗号与
-/// spread（`import([1, 2])` / `import([...r])`）不计顶层；字符串、注释内字符
-/// 不算 token；模板按 `${}` 嵌套深度跳过。轻量扫描器既限：正则字面量内引号
-/// 可能带偏字符串态（同主扫描器取舍，误判方向 = 不重写 → 原生通道兜底）。
-fn dynamic_import_args_well_formed(source: &str, open_paren: usize) -> bool {
+/// Check the argument shape before lowering an import into a normal function call.
+/// Options are supported by the QuickJS eager shim. V8 handles that form natively,
+/// while the deferred shim accepts one argument. Invalid forms stay in source
+/// for the engine parser to reject.
+fn dynamic_import_args_well_formed(source: &str, open_paren: usize, allow_options: bool) -> bool {
     let bytes = source.as_bytes();
     let mut i = open_paren + 1;
     let mut depth = 0usize;
     let mut seen_token = false;
+    let mut separators = 0;
     while i < source.len() {
         match bytes[i] {
             b'\'' | b'"' => {
@@ -970,13 +966,25 @@ fn dynamic_import_args_well_formed(source: &str, open_paren: usize) -> bool {
             }
             b')' | b']' | b'}' => {
                 if depth == 0 {
-                    // 实参括号闭合——无任何 token 即空参非法形。
-                    return seen_token;
+                    return bytes[i] == b')'
+                        && match separators {
+                            0 => seen_token,
+                            1 => allow_options,
+                            2 => allow_options && !seen_token,
+                            _ => false,
+                        };
                 }
                 depth -= 1;
                 i += 1;
             }
-            b',' if depth == 0 => return false,
+            b',' if depth == 0 => {
+                if !allow_options || !seen_token || separators == 2 {
+                    return false;
+                }
+                separators += 1;
+                seen_token = false;
+                i += 1;
+            }
             b'.' if depth == 0 && bytes.get(i + 1) == Some(&b'.') => return false,
             c if c.is_ascii_whitespace() => i += 1,
             _ => {
@@ -991,6 +999,7 @@ fn dynamic_import_args_well_formed(source: &str, open_paren: usize) -> bool {
 /// import 动态调用重写核心（[`rewrite_dynamic_imports`] 与
 /// [`rewrite_classic_deferred_imports`] 共享的上下文感知扫描器）。
 fn rewrite_imports_impl(source: &str, mode: ImportRewriteMode) -> String {
+    let quickjs_import_options = cfg!(all(feature = "quickjs", not(feature = "v8")));
     // s91（string-compilation module 面）：字符串/模板/注释上下文感知——旧版纯文本
     // 扫描把**字符串字面量内**的 `import(`（eval/Function/setTimeout 字符串、事件处
     // 理器属性体的源码形态）也重写并发射 `_importMeta.url`，该绑定是模块 IIFE 局部
@@ -1017,11 +1026,9 @@ fn rewrite_imports_impl(source: &str, mode: ImportRewriteMode) -> String {
             if source[i..].starts_with("import(")
                 && (i == 0 || !is_identifier_continue_byte(bytes[i - 1]))
                 && mode == ImportRewriteMode::Module
-                // 形态严格化（s360-r2）：`new import(` 与非法参形（空参 / rest /
-                // 多参）不重写——保留原文交 V8 原生 parse 拒绝（test262 负例）；
-                // 合法页面代码不受扰。
+                // Let the parser reject new, empty, spread and excess-argument forms.
                 && !preceded_by_new_keyword(source, i)
-                && dynamic_import_args_well_formed(source, i + "import(".len() - 1)
+                && dynamic_import_args_well_formed(source, i + "import(".len() - 1, quickjs_import_options)
             {
                 // t8j：经 `.call({referrer})` 把调用点 referrer 穿给 helper——重写点在模块 IIFE
                 // 内（build_module_script / build_dep_iife 均定义 `var _importMeta`；service_worker
@@ -1053,7 +1060,7 @@ fn rewrite_imports_impl(source: &str, mode: ImportRewriteMode) -> String {
             if source[i..].starts_with("import.defer(")
                 && (i == 0 || !is_identifier_continue_byte(bytes[i - 1]))
                 && !preceded_by_new_keyword(source, i)
-                && dynamic_import_args_well_formed(source, i + "import.defer(".len() - 1)
+                && dynamic_import_args_well_formed(source, i + "import.defer(".len() - 1, false)
             {
                 match mode {
                     ImportRewriteMode::Module => {
@@ -1133,7 +1140,7 @@ fn rewrite_imports_impl(source: &str, mode: ImportRewriteMode) -> String {
                     && mode == ImportRewriteMode::Module
                     // s360-r2 形态严格化守卫同栈空分支。
                     && !preceded_by_new_keyword(source, i)
-                    && dynamic_import_args_well_formed(source, i + "import(".len() - 1)
+                    && dynamic_import_args_well_formed(source, i + "import(".len() - 1, quickjs_import_options)
                 {
                     out.push_str("__zw_dynamic_import.call({ referrer: _importMeta.url, credentials: _importCred }, ");
                     i += "import(".len();
@@ -1146,7 +1153,7 @@ fn rewrite_imports_impl(source: &str, mode: ImportRewriteMode) -> String {
                 if source[i..].starts_with("import.defer(")
                     && (i == 0 || !is_identifier_continue_byte(bytes[i - 1]))
                     && !preceded_by_new_keyword(source, i)
-                    && dynamic_import_args_well_formed(source, i + "import.defer(".len() - 1)
+                    && dynamic_import_args_well_formed(source, i + "import.defer(".len() - 1, false)
                 {
                     match mode {
                         ImportRewriteMode::Module => {
@@ -4145,6 +4152,35 @@ mod tests {
         );
     }
 
+    #[test]
+    fn test_import_options_rewrite_on_the_quickjs_backend() {
+        for source in [
+            "import('./sheet.css', { with: { type: 'css' } });",
+            "import('./sheet.css', options,);",
+            "`sheet: ${import('./sheet.css', options)}`;",
+        ] {
+            let rewritten = rewrite_dynamic_imports(source);
+            if cfg!(all(feature = "quickjs", not(feature = "v8"))) {
+                assert!(rewritten.contains("__zw_dynamic_import"), "{rewritten}");
+            } else {
+                assert_eq!(rewritten, source);
+            }
+        }
+
+        for invalid in [
+            "import(, options)",
+            "import(a,,)",
+            "import(a, b, c)",
+            "import(a, ...options)",
+        ] {
+            assert_eq!(rewrite_dynamic_imports(invalid), invalid);
+        }
+        assert_eq!(
+            rewrite_dynamic_imports("import.defer(a, options)"),
+            "import.defer(a, options)"
+        );
+    }
+
     // s360-r2：参数列表预扫的上下文精度——嵌套括号内逗号/spread 是单参表达式
     // 的一部分（`import((a, b))` / `import([1, 2])` / `import([...r])` 合法照重）；
     // 顶层多参、注释后顶层逗号、模板区空参非法形不重写；残缺未闭合保守不重写。
@@ -4165,9 +4201,9 @@ mod tests {
             rewrite_dynamic_imports(spread_in_arr).contains("__zw_dynamic_import"),
             "数组内 spread 不计顶层 rest：{spread_in_arr}"
         );
-        let multi = "import(a, b);";
+        let multi = "import(a, b, c);";
         assert_eq!(rewrite_dynamic_imports(multi), multi, "顶层多参保留原文：{multi}");
-        let comment_comma = "import('a' /* , */, 'b');";
+        let comment_comma = "import('a' /* , */, 'b', 'c');";
         assert_eq!(
             rewrite_dynamic_imports(comment_comma),
             comment_comma,

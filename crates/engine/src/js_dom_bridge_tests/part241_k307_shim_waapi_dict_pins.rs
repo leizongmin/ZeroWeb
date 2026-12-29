@@ -6,7 +6,7 @@
 // ② random() 端点 dict 形注册：③ 门 random( 子串豁免（k306 引擎 station 2/3
 //    端点入钟替换承接）——--number（真页手写测 1 形，自洽中点断言对 SENTINEL
 //    seed 零依赖）与 camelCase fontWeight（真页手写测 2 形）双臂；
-// ③ 零漂对照：normal 关键字端点维持拦截（③ 门关键字臂不放宽 → gCS 恒静态）。
+// ③ fontStretch 的 normal 与 inherit 端点按父元素的计算值进行插值。
 // <https://drafts.csswg.org/web-animations-1/#processing-a-property-indexed-keyframes-argument>
 //（harness 形同 part08 R2965：V8Sandbox + register_dom_callbacks；断言走
 //  WAAPI hold 通道 pause + currentTime seek + __zw_get_computed_style——真页
@@ -25,7 +25,7 @@ fn test_k307_shim_dict_stdprop_and_random_registration() {
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
     let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
         "<html><head><style>@property --number { syntax: '<number>'; inherits: true; initial-value: 0; }</style></head>\
-         <body><div id='a'></div><div id='b'></div><div id='c'></div><div id='e'></div></body></html>"
+         <body><div id='a'></div><div id='b'></div><div id='c'></div><div style='font-stretch: 150%'><div id='e'></div></div></body></html>"
             .to_string(),
     ));
     let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
@@ -140,26 +140,21 @@ fn test_k307_shim_dict_stdprop_and_random_registration() {
         "dict fontWeight 自洽中点（刀前 expected 350 got 400）expected {exp_c} got {mid_c}"
     );
 
-    // ③ 零漂对照：normal 关键字端点维持拦截 → 不注册 → gCS 恒静态 'normal'。
-    sandbox
+    // The normal endpoint is 100%. The inherit endpoint uses the parent's 150%.
+    let stretch = sandbox
         .execute(
-            "globalThis.__animD = document.querySelector('#e').animate(\
-               {fontStretch: ['normal', 'inherit']}, {duration: 100000, fill: 'forwards'});\
-             globalThis.__animD.pause();\
-             globalThis.__animD.currentTime = 50000;\
-             globalThis.__regD = String(globalThis.__animD._zwRegId);\
-             globalThis.__midD = __zw_get_computed_style('#e', 'font-stretch');",
+            r#"(() => {
+              const target = document.querySelector('#e');
+              const animation = target.animate({fontStretch: ['normal', 'inherit']},
+                {duration: 100000, fill: 'forwards'});
+              animation.pause();
+              return [0, 50000, 100000].map(time => {
+                animation.currentTime = time;
+                return getComputedStyle(target).fontStretch;
+              }).join('|');
+            })()"#,
         )
-        .unwrap();
-    let reg_d = sandbox.execute("String(globalThis.__regD)").unwrap().value;
-    let mid_d = sandbox.execute("String(globalThis.__midD)").unwrap().value;
-    assert!(
-        reg_d == "null" || reg_d == "0" || reg_d == "undefined",
-        "normal 端点零漂：③ 门关键字臂维持拦截（不注册）regid got {reg_d}"
-    );
-    assert_eq!(
-        mid_d.trim(),
-        "100%",
-        "normal 端点零漂：gCS 恒静态初始值 got {mid_d}"
-    );
+        .unwrap()
+        .value;
+    assert_eq!(stretch, "100%|125%|150%");
 }

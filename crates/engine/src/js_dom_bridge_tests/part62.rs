@@ -404,7 +404,7 @@ fn m3s1_child_location_href_navigates_frame() {
             }
         }),
     );
-    sandbox.execute("document.querySelector('iframe').contentDocument;").unwrap();
+    sandbox.execute("__zwStartParserIframes()").unwrap();
     for _ in 0..4 {
         sandbox.execute("0").unwrap();
     }

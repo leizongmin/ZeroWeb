@@ -1053,11 +1053,25 @@ mod tests {
     // import 行分型＋占位符填充＋template 头面。
     #[test]
     fn scope_worker_py_arm_serves_filled_template() {
-        let (ctx, _stash) = test_ctx();
+        let (mut ctx, _stash) = test_ctx();
+        ctx.root = std::env::temp_dir().join(format!("zw-scope-worker-template-{}", std::process::id()));
+        std::fs::create_dir(&ctx.root).expect("create worker test directory");
+        let template = ctx.root.join("common/security-features/scope/template");
+        std::fs::create_dir_all(&template).expect("create worker template directory");
+        std::fs::write(
+            template.join("worker.js.template"),
+            "%(import)s\nconst error = \"%(error)s\";\nself.onmessage = onMessageFromParent;\n",
+        )
+        .expect("write worker template");
         let resp = hit(
             &ctx,
             "https://wpt.test:8444/common/security-features/scope/worker.py?policyDeliveries=%5B%5D",
         );
+        let module = hit(
+            &ctx,
+            "https://wpt.test:8444/common/security-features/scope/worker.py?policyDeliveries=%5B%5D&type=module",
+        );
+        std::fs::remove_dir_all(&ctx.root).expect("remove worker test directory");
         assert!(
             resp.body
                 .contains("importScripts(\"https://wpt.test:8444/common/security-features/resources/common.sub.js\");")
@@ -1069,10 +1083,6 @@ mod tests {
             resp.headers
                 .iter()
                 .any(|(n, v)| n.eq_ignore_ascii_case("content-type") && v.starts_with("application/javascript"))
-        );
-        let module = hit(
-            &ctx,
-            "https://wpt.test:8444/common/security-features/scope/worker.py?policyDeliveries=%5B%5D&type=module",
         );
         assert!(
             module

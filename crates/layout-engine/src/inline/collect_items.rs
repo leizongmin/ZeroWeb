@@ -2818,6 +2818,8 @@ is_isolated_bidi: style.is_some_and(|s| {
                             // `ZW_NESTED_INLINE_FLOAT=0`（与 remeasure 侧同一开关）。
                             !(crate::inline::nested_float::nested_inline_float_enabled()
                                 && !matches!(st.float, zero_css_parser::values::FloatValue::None))
+                                && !(runtime_flags::skip_oof()
+                                    && matches!(st.position, PositionValue::Absolute | PositionValue::Fixed))
                                 && !matches!(
                                     st.display,
                                     DisplayValue::Inline

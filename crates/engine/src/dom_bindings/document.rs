@@ -365,17 +365,18 @@ pub(super) fn native_get_document_invoke(
     _args: v8::FunctionCallbackArguments,
     mut rv: v8::ReturnValue<v8::Value>,
 ) {
+    if let Some(doc) = native_document_object(scope) {
+        rv.set(doc.into());
+    }
+}
+
+pub(super) fn native_document_object<'s>(scope: &mut v8::PinScope<'s, '_>) -> Option<v8::Local<'s, v8::Object>> {
     // 已缓存且存活 → 复用（spec `document === document` 身份）。
     if let Some(doc) = cached_document(scope) {
-        rv.set(doc.into());
-        return;
+        return Some(doc);
     }
-    let Some(tmpl) = document_template_local(scope) else {
-        return; // 模板未建 → undefined（防御）
-    };
-    let Some(obj) = tmpl.new_instance(scope) else {
-        return;
-    };
+    let tmpl = document_template_local(scope)?;
+    let obj = tmpl.new_instance(scope)?;
     cache_document(scope, obj);
-    rv.set(obj.into());
+    Some(obj)
 }

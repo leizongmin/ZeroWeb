@@ -818,12 +818,12 @@ impl RendererRuntime {
 
     fn automation_click(&mut self, selector: &str) -> Result<(), String> {
         // https://w3c.github.io/webdriver/#element-click
-        let (click, checked_handled) = self.dispatch_checked_click(selector.to_string())?;
+        let (click, activation_handled) = self.dispatch_activation_click(selector.to_string())?;
         if self.interaction.focus_owner() != Some(selector) {
             self.blur_focused()?;
             self.focus_target(selector)?;
         }
-        if click.default_allowed && !checked_handled && !self.activate_form_control_at(selector)? {
+        if click.default_allowed && !activation_handled && !self.activate_form_control_at(selector)? {
             self.activate_label_at(selector)?;
         }
         Ok(())

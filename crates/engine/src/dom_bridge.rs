@@ -359,28 +359,9 @@ fn extract_string_arg(input: &str) -> Option<String> {
 /// execute 路径既有契约不变；唯原生 `Memory` 构造器回挂到桥对象（桥不实现
 /// Memory，WPT /common/sab.js 探测依赖它——详见安装点注释）。
 pub fn generate_dom_api_polyfill() -> String {
+    // Instantiation sends __WASM_BRIDGE__ records to Rust. Export calls queue
+    // in WebAssembly._callQueue, and Rust injects __wasm_call_results__.
     r#"(function() {
-  // DOM API polyfill for ZeroBrowser
-  // Elements are represented as plain objects with __nodeId
-  // js-dom M3 R100：**幂等安装**——已有 document（js_dom_shim 在 run_page_scripts
-  // 装的真 document 桥）时不覆盖。旧版每次 execute_script_with_dom 都用全新空
-  // stub 覆写 globalThis.document——execute 路径上 getElementById/body 视图全空
-  //（Vue createApp().mount('#app') 在 execute 路径找不到宿主元素的根因），且两套
-  // DOM 实现互相不可见。无 document 的环境（dom polyfill 独立消费方）行为不变。
-  // ── WebAssembly API with Host Auto-Bridge ──
-  // Full WebAssembly JavaScript API surface with automatic bridge to the
-  // host WASM runtime (zero-wasm-sandbox / wasmi or wasmtime).
-  //
-  // Bridge protocol (instantiation):
-  //   JS emits: __WASM_BRIDGE__:{"id":N,"bytes":"base64...","importKeys":[...]}
-  //   Host compiles, instantiates, executes _start/_initialize, injects results.
-  //
-  // Bridge protocol (export calls):
-  //   JS queues calls in WebAssembly._callQueue
-  //   Host reads queue, executes via wasm-sandbox, injects results into
-  //   __wasm_call_results__ for the JS side to consume on next tick.
-
-  // Minimal base64 encoder for WASM bytes
   var __wasm_b64__ = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
   function __wasmToBase64(bytes) {
     var r = '';

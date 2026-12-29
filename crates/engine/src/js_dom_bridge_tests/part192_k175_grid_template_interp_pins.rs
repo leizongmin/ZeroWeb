@@ -87,7 +87,16 @@ fn test_k175_grid_template_transition_strict_interp() {
     register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
     let base = new.clone();
     let v = query_override_for_sel("#t", "grid-template-columns", &base, None).expect("strict 登记生效");
-    assert_eq!(v, "150px 100px", "at 0.5 同构轨对真插值，got {v}");
+    let tracks: Vec<f64> = v
+        .split_ascii_whitespace()
+        .map(|track| track.strip_suffix("px").unwrap().parse().unwrap())
+        .collect();
+    assert_eq!(tracks.len(), 2, "expected two interpolated tracks, got {v}");
+    // Registration and style lookup share a running clock, even under CPU contention.
+    assert!(
+        (tracks[0] - 150.0).abs() < 0.5 && (tracks[1] - 100.0).abs() < 0.5,
+        "expected tracks near the interpolation midpoint, got {v}"
+    );
     clear_all();
 }
 

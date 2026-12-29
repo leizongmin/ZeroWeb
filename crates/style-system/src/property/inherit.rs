@@ -1439,6 +1439,10 @@ pub fn apply_initial_value(style: &mut ComputedStyle, property: &str) -> bool {
             true
         }
         // 颜色和背景
+        "fill" => {
+            style.fill = default_style.fill;
+            true
+        }
         "color" => {
             style.color = default_style.color;
             true

@@ -110,12 +110,12 @@ impl TestSite {
                     ),
                     "/formpage" => (
                         "HTTP/1.1 200 OK",
-                        // 表单提交导航页：submit 按钮为页面唯一内容（click 命中面）。
+                        // 把 no-store 加载标记放在表单之后，保持 submit 按钮的命中位置。
                         // POST 经用户动作 → webview SubmitForm→Navigate → renderer
                         // fetch_post → browser proxy_fetch 非 GET 直发臂。
                         "<!DOCTYPE html><html><head><title>T25 Form</title></head><body>\
                          <form method=\"POST\" action=\"/probe\">\
-                         <input type=\"submit\" value=\"go\"></form></body></html>"
+                         <input type=\"submit\" value=\"go\"></form><img src=\"/marker\"></body></html>"
                             .to_string()
                             .into_bytes(),
                     ),
@@ -615,6 +615,7 @@ fn unsafe_method_invalidates_cached_entry() {
         "first navigation subresources",
     );
     let probe_get_base = site.probe_get_hits();
+    let marker_base = site.marker_hits();
     assert!(
         probe_get_base >= 1,
         "first navigation must fetch /probe subresource; log={:?}",
@@ -629,7 +630,7 @@ fn unsafe_method_invalidates_cached_entry() {
         Duration::from_secs(20),
     );
     site.wait_quiet(
-        2,
+        marker_base + 1,
         Duration::from_millis(1000),
         Duration::from_secs(20),
         "form page load",

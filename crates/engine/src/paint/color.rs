@@ -1,8 +1,8 @@
 //! 颜色转换工具 — CSS ColorValue 到渲染层 Color 的转换。
 
 use zero_css_parser::values::{
-    ColorHueMethod, ColorMixSpace, ColorValue, RcsAlpha, RcsChannel, RelativeColorFunc, RelativeColorSpec,
-    convert_predefined_to_srgb, lab_to_srgb_u8, lch_to_srgb_u8, oklab_to_srgb_u8, oklch_to_srgb_u8,
+    ColorHueMethod, ColorMixSpace, ColorMixSpec, ColorValue, RcsAlpha, RcsChannel, RelativeColorFunc,
+    RelativeColorSpec, convert_predefined_to_srgb, lab_to_srgb_u8, lch_to_srgb_u8, oklab_to_srgb_u8, oklch_to_srgb_u8,
     srgb_linear_to_srgb_u8, srgb_u8_to_lab, srgb_u8_to_lch, srgb_u8_to_oklab, srgb_u8_to_oklch, srgb_u8_to_predefined,
     srgb_u8_to_srgb_linear, srgb_u8_to_xyz, xyz_to_srgb_u8,
 };
@@ -272,10 +272,14 @@ fn mix_lch(colors: &[Color], pcts: &[Option<f64>], hue: ColorHueMethod) -> Color
 /// [`mix_weights`]。与 computed-color shim `_zwCCResolveMix` 同规（Chromium
 /// oracle 实证，刀k38440）。其余插值空间 host f64 形挂账 ledger。
 /// <https://drafts.csswg.org/css-color-5/#color-mix>
-pub(crate) fn mix_lch_f64(colors: &[Color], pcts: &[Option<f64>], hue: ColorHueMethod) -> (f64, f64, Option<f64>, f64) {
-    let (ch_w, alpha_mult) = mix_weights(pcts);
-    let als: Vec<f64> = colors.iter().map(|c| f64::from(c.a) / 255.0).collect();
-    let sides: Vec<(f64, f64, f64)> = colors.iter().map(|c| srgb_u8_to_lch(c.r, c.g, c.b)).collect();
+pub(crate) fn mix_lch_f64(spec: &ColorMixSpec, element_color: &ColorValue) -> (f64, f64, Option<f64>, f64) {
+    let pcts: Vec<Option<f64>> = spec.sides.iter().map(|side| side.percentage).collect();
+    let (ch_w, alpha_mult) = mix_weights(&pcts);
+    let (sides, als): (Vec<_>, Vec<_>) = spec
+        .sides
+        .iter()
+        .map(|side| computed_lch_channels(&side.color, element_color))
+        .unzip();
     let wp: f64 = ch_w.iter().zip(&als).map(|(w, a)| w * a).sum();
     let mut l_v = 0.0;
     let mut c_v = 0.0;
@@ -315,13 +319,33 @@ pub(crate) fn mix_lch_f64(colors: &[Color], pcts: &[Option<f64>], hue: ColorHueM
                 Some(ha) => {
                     let t = w / (w_acc + w);
                     w_acc += *w;
-                    interp_hue(ha, hv, t, map_hue_method(hue))
+                    interp_hue(ha, hv, t, map_hue_method(spec.hue))
                 }
             });
         }
         Some(h_acc.unwrap_or(0.0).rem_euclid(360.0))
     };
     (l, ch, h_final, alpha)
+}
+
+fn computed_lch_channels(color: &ColorValue, element_color: &ColorValue) -> ((f64, f64, f64), f64) {
+    match color {
+        ColorValue::ColorFunction(f) if f.space.as_ref() == "lab" => {
+            let [l, a, b] = f.comps;
+            return ((l, a.hypot(b), b.atan2(a).to_degrees().rem_euclid(360.0)), f.alpha);
+        }
+        ColorValue::ColorFunction(f) if f.space.as_ref() == "lch" => {
+            let [l, c, h] = f.comps;
+            return ((l, c.max(0.0), h), f.alpha);
+        }
+        ColorValue::Mix(spec) if spec.space == ColorMixSpace::Lch => {
+            let (l, c, h, alpha) = mix_lch_f64(spec, element_color);
+            return ((l, c, h.unwrap_or(0.0)), alpha);
+        }
+        _ => {}
+    }
+    let c = resolve_color_current(color, element_color);
+    (srgb_u8_to_lch(c.r, c.g, c.b), f64::from(c.a) / 255.0)
 }
 
 /// 笛卡尔色彩空间（`in lab` / `in oklab` / `in srgb-linear` / `in xyz`）color-mix 插值
@@ -1232,49 +1256,39 @@ fn test_contrast_color_currentcolor_arg() {
     );
 }
 
+#[cfg(test)]
+fn test_computed_lch_mix(css: &str) -> (f64, f64, Option<f64>, f64) {
+    let Some(ColorValue::Mix(spec)) = zero_css_parser::values::parse_color(css) else {
+        panic!("expected a valid color mix: {css}");
+    };
+    mix_lch_f64(&spec, &ColorValue::Rgba(0, 0, 0, 255))
+}
+
 #[test]
-/// 刀k38440：mix_lch_f64 computed 核语义（Chromium oracle 锚，driving:
-/// nested-color-mix-with-currentcolor + color-computed-color-mix-function
-/// achromatic/carry 行群）。两侧无彩色 → hue 全 none、L/C=0；混色侧 hue 保持。
 fn test_mix_lch_f64_achromatic_and_red() {
-    let black = Color::rgba(0, 0, 0, 255);
-    // mix(black, black)：L=C=0、两侧 C=0≤ε 功耗 → hue none、alpha=1。
-    let (l, c, h, a) = mix_lch_f64(&[black, black], &[None, None], ColorHueMethod::Shorter);
-    assert_eq!((l, c, h, a), (0.0, 0.0, None, 1.0), "black⊕black → lch(0 0 none)");
-    // mix(lab(50 0 0), black)：中性灰 L=50 与 black 对半 → L=25、C=0、hue none
-    //（语料锚 'lch(25 0 none)'）。u8 入参 lab(50 0 0)→srgb 量化→回转 L≈50。
-    let gray = color_value_to_render(&zero_css_parser::values::parse_color("lab(50 0 0)").unwrap());
-    let (l, c, h, a) = mix_lch_f64(&[gray, black], &[None, None], ColorHueMethod::Shorter);
-    assert!((l - 25.0).abs() < 0.01, "L=25 实得 {l}");
-    assert!(c < 0.01, "C≈0 实得 {c}");
-    assert_eq!(h, None, "中性对半 hue none");
-    assert!((a - 1.0).abs() < 1e-9);
-    // mix(red, black)：red LCH(54.29, 106.9, 40.86) 对半 → L≈27.15/C≈53.45。
-    let red = Color::rgba(255, 0, 0, 255);
-    let (l, c, h, a) = mix_lch_f64(&[red, black], &[None, None], ColorHueMethod::Shorter);
+    assert_eq!(
+        test_computed_lch_mix("color-mix(in lch, black, black)"),
+        (0.0, 0.0, None, 1.0)
+    );
+    assert_eq!(
+        test_computed_lch_mix("color-mix(in lch, lab(50 0 0), black)"),
+        (25.0, 0.0, None, 1.0)
+    );
+    let (l, c, h, a) = test_computed_lch_mix("color-mix(in lch, red, black)");
     let (lr, cr, hr) = srgb_u8_to_lch(255, 0, 0);
     assert!((l - lr / 2.0).abs() < 1e-9 && (c - cr / 2.0).abs() < 1e-9);
-    assert!(
-        (h.unwrap() - hr.rem_euclid(360.0)).abs() < 1e-9,
-        "hue 对半折返 red 侧非 none"
-    );
+    assert!((h.unwrap() - hr.rem_euclid(360.0)).abs() < 1e-9);
     assert!((a - 1.0).abs() < 1e-9);
 }
 
 #[test]
-/// 刀k38440：mix_lch_f64 alpha 预乘与缺省权重（css-color-5 normalization）——
-/// 50% 权重 alpha 对半、显式和 ≤100 缺省侧均摊。
 fn test_mix_lch_f64_alpha_and_weights() {
-    let red = Color::rgba(255, 0, 0, 255);
-    let half_red = Color::rgba(255, 0, 0, 128);
-    // mix(red, rgb(255 0 0 / 50%))：两参缺省 50/50 → alpha=(1+0.502)/2≈0.751。
-    let (_, _, _, a) = mix_lch_f64(&[red, half_red], &[None, None], ColorHueMethod::Shorter);
-    let expected = (1.0 + f64::from(half_red.a) / 255.0) / 2.0;
-    assert!((a - expected).abs() < 1e-9, "alpha 均权 {a} vs {expected}");
-    // 'red 25%, black'（缺省侧 75%）：权重 0.25/0.75，L = 0.25×54.29。
-    let black = Color::rgba(0, 0, 0, 255);
-    let (l, _, _, a) = mix_lch_f64(&[red, black], &[Some(25.0), None], ColorHueMethod::Shorter);
+    let (_, _, _, a) = test_computed_lch_mix("color-mix(in lch, red, rgb(255 0 0 / 50%))");
+    let expected = (1.0 + 128.0 / 255.0) / 2.0;
+    assert!((a - expected).abs() < 1e-9, "expected alpha {expected}, got {a}");
+
+    let (l, _, _, a) = test_computed_lch_mix("color-mix(in lch, red 25%, black)");
     let (lr, _, _) = srgb_u8_to_lch(255, 0, 0);
-    assert!((l - lr * 0.25).abs() < 1e-9, "L 权重 0.25 实得 {l}");
+    assert!((l - lr * 0.25).abs() < 1e-9);
     assert!((a - 1.0).abs() < 1e-9);
 }

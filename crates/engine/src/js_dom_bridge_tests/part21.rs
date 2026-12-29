@@ -1289,6 +1289,14 @@ fn test_cache_api_page_shim_put_response_validation_and_opaque_internal_response
             if request.contains(r#""op":"open""#) {
                 return r#"__zw_cache_ok:{"name":"assets"}"#.to_string();
             }
+            if request.contains(r#""op":"match""#) {
+                let response = if request.contains("redirect.txt") {
+                    "__zwcr2:302\x1fFound\x1fopaqueredirect\x1fhttps://example.com/redirect.txt\x1flocation\x1e/next\x1fredirect-hidden"
+                } else {
+                    "__zwcr2:206\x1fPartial Content\x1fopaque\x1f\x1fvary\x1e*\x1fhidden"
+                };
+                return format!("__zw_cache_ok:{}", serde_json::json!({ "response": response }));
+            }
             if request.contains(r#""op":"put""#) {
                 return "__zw_cache_ok:{}".to_string();
             }
@@ -1306,29 +1314,11 @@ fn test_cache_api_page_shim_put_response_validation_and_opaque_internal_response
     sandbox
         .execute(
             "globalThis.__cachePutValidation = 'pending';\
-             caches.open('assets').then(function (cache) {\
+             caches.open('assets').then(async function (cache) {\
                var consumed = new Response('consume-me');\
                var empty = new Response();\
-               var opaque = new Response('hidden');\
-               opaque.type = 'opaque';\
-               opaque.status = 0;\
-               opaque.ok = false;\
-               opaque._bodyText = '';\
-               opaque._bodyNull = true;\
-               opaque._zwOpaqueStatus = 206;\
-               opaque._zwOpaqueStatusText = 'Partial Content';\
-               opaque._zwOpaqueHeaders = new Headers({'Vary': '*'});\
-               opaque._zwOpaqueBodyText = 'hidden';\
-               var opaqueredirect = new Response('redirect-hidden');\
-               opaqueredirect.type = 'opaqueredirect';\
-               opaqueredirect.status = 0;\
-               opaqueredirect.ok = false;\
-               opaqueredirect._bodyText = '';\
-               opaqueredirect._bodyNull = true;\
-               opaqueredirect._zwOpaqueStatus = 302;\
-               opaqueredirect._zwOpaqueStatusText = 'Found';\
-               opaqueredirect._zwOpaqueHeaders = new Headers({'Location': '/next'});\
-               opaqueredirect._zwOpaqueBodyText = 'redirect-hidden';\
+               var opaque = await cache.match('https://example.com/opaque.txt');\
+               var opaqueredirect = await cache.match('https://example.com/redirect.txt');\
                return Promise.all([\
                  cache.put('https://example.com/bad.txt', 'not response').then(function () { return 'bad-resolved'; }, function (e) { return e instanceof TypeError ? 'bad-rejected' : 'bad-other'; }),\
                  cache.put('https://example.com/opaque.txt', opaque).then(function () { return 'opaque-resolved'; }, function (e) { return 'opaque-rejected:' + e.message; }),\
@@ -1366,14 +1356,20 @@ fn test_cache_api_page_shim_put_response_validation_and_opaque_internal_response
         .iter()
         .find(|call| call.contains(r#""type":"opaque""#))
         .expect("opaque put request should be sent to the host");
-    assert!(opaque_put.contains(r#""status":206"#));
-    assert!(opaque_put.contains(r#""vary\u001e*""#));
+    let opaque = serde_json::from_str::<serde_json::Value>(opaque_put).unwrap();
+    let headers = |request: &serde_json::Value, name, value| {
+        request["response"]["headers"].as_str().unwrap().split('\u{1e}').collect::<Vec<_>>()
+            .as_chunks::<2>().0.contains(&[name, value])
+    };
+    assert_eq!(opaque["response"]["status"], 206);
+    assert!(headers(&opaque, "vary", "*"));
     let opaqueredirect_put = put_calls
         .iter()
         .find(|call| call.contains(r#""type":"opaqueredirect""#))
         .expect("opaque-redirect put request should be sent to the host");
-    assert!(opaqueredirect_put.contains(r#""status":302"#));
-    assert!(opaqueredirect_put.contains(r#""location\u001e/next""#));
+    let redirect = serde_json::from_str::<serde_json::Value>(opaqueredirect_put).unwrap();
+    assert_eq!(redirect["response"]["status"], 302);
+    assert!(headers(&redirect, "location", "/next"));
 }
 
 /// Cache API shim 在没有宿主 bridge 时应 reject，而不是悬挂 Promise。
@@ -1521,7 +1517,7 @@ fn test_detached_focus_migration_event_order_t55() {
     sandbox.execute(generate_js_dom_shim()).unwrap();
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
     let dom_html: Arc<Mutex<String>> =
-        Arc::new(Mutex::new("<html><body><div id=\"a\">x</div></body></html>".to_string()));
+        Arc::new(Mutex::new("<html><body><div id=\"a\" tabindex=\"-1\">x</div></body></html>".to_string()));
     let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
     let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
         std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
@@ -1573,7 +1569,7 @@ fn test_mel_focus_migration_event_order_t57() {
     sandbox.execute(generate_js_dom_shim()).unwrap();
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
     let dom_html: Arc<Mutex<String>> =
-        Arc::new(Mutex::new("<html><body><div id=\"a\">x</div></body></html>".to_string()));
+        Arc::new(Mutex::new("<html><body><div id=\"a\" tabindex=\"-1\">x</div></body></html>".to_string()));
     let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
     let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
         std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
@@ -1929,16 +1925,19 @@ fn test_gamepad_event_constructor_r150() {
     let out = sandbox
         .execute(
             "var ev = new GamepadEvent('gamepadconnected');\
-             var ev2 = new GamepadEvent('gamepaddisconnected', { gamepad: { id: 'x' } });\
+             var ev2 = new GamepadEvent('gamepaddisconnected', { gamepad: null });\
+             var rejected = false;\
+             try { new GamepadEvent('gamepadconnected', { gamepad: { id: 'x' } }); }\
+             catch (e) { rejected = e instanceof TypeError; }\
              (ev instanceof GamepadEvent) + '~' + (ev instanceof Event) + '~'\
-               + (ev.gamepad === null) + '~' + (ev2.gamepad && ev2.gamepad.id)\
+               + (ev.gamepad === null) + '~' + (ev2.gamepad === null) + '~' + rejected\
                + '~' + (ev.timeStamp > 0)",
         )
         .unwrap()
         .value;
     assert_eq!(
-        out, "true~true~true~x~true",
-        "R150 GamepadEvent：instanceof 链 + gamepad 默认 null / init 透传 + timeStamp 单调正值"
+        out, "true~true~true~true~true~true",
+        "R150 GamepadEvent：instanceof 链 + gamepad 默认及显式 null，拒绝普通对象 + timeStamp 单调正值"
     );
 }
 
@@ -3393,11 +3392,7 @@ fn test_iframe_docelement_structure_r214() {
               out.push('clone-chain:' + (refDoc.documentElement ? refDoc.documentElement.tagName : 'null'));
             }
             // ④ docEl-rooted range 建立可用（12,x setup 路径）
-            // R288 注：工厂期 docEl.childNodes 恒空（R220 评估——head/body 不链入
-            // 运行时 docEl），[docEl,1] 超长按 spec 抛 IndexSizeError（旧 lax 校验
-            // 吞掉）。真实 harness 的 12,x 走 restoreIframe 后的克隆 docEl（含
-            // head/body 两子），[docEl,1] 合法——WPT 12,x 1840P/0F 保持。本单测
-            // 断言工厂期正确抛错 + 克隆链后 docEl 结构。
+            // The document element contains the parsed head and body, so offset 1 is valid.
             win.setupRangeTests();
             win.testNodeInput = 'paras[0]';
             win.testRangeInput = '[document.documentElement, 0, document.documentElement, 1]';
@@ -3405,8 +3400,8 @@ fn test_iframe_docelement_structure_r214() {
             if (win.unexpectedException) {
               out.push('range-setup:' + String(win.unexpectedException.name || win.unexpectedException.message).slice(0, 60));
               win.unexpectedException = null;
-            } else if (!win.testRange) {
-              out.push('range-setup:null');
+            } else if (!win.testRange || win.testRange.endContainer !== de || win.testRange.endOffset !== 1) {
+              out.push('range-setup:wrong-endpoint');
             }
             out.length ? out.join('\n') : 'ALL-OK'
             "#,
@@ -3414,8 +3409,8 @@ fn test_iframe_docelement_structure_r214() {
         .unwrap()
         .value;
     assert_eq!(
-        out, "range-setup:IndexSizeError",
-        "R214 iframe documentElement 结构（R288：工厂期 docEl 空子使 [docEl,1] 正确抛 IndexSizeError；克隆链/ownerDocument 断言全过）"
+        out, "ALL-OK",
+        "R214 iframe documentElement 结构、克隆及 Range 端点"
     );
 }
 /// R215（js-dom M4）：insertNode 的 **ensure-pre-insertion validity 前置**

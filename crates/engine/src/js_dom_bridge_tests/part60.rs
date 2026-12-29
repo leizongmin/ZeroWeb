@@ -1461,14 +1461,14 @@ fn test_details_name_exclusivity_r4100() {
     sandbox
         .execute(
             "var ctb = document.getElementById('ct4100b');\
-             ctb.innerHTML = '<details name=\"a\" id=\"y0\" open></details>'\
-               + '<details name=\"b\" id=\"y1\" open></details>';\
+             ctb.innerHTML = '<details name=\"rename-a\" id=\"y0\" open></details>'\
+               + '<details name=\"rename-b\" id=\"y1\" open></details>';\
              var y1 = document.getElementById('y1');\
-             y1.name = 'a';\
+             y1.name = 'rename-a';\
              globalThis.__s4 = Number(document.getElementById('y0').open) + ',' + Number(y1.open);\
-             y1.setAttribute('name', 'b'); y1.open = true;\
+             y1.setAttribute('name', 'rename-b'); y1.open = true;\
              globalThis.__s5 = Number(document.getElementById('y0').open) + ',' + Number(y1.open);\
-             y1.setAttribute('name', 'a');\
+             y1.setAttribute('name', 'rename-a');\
              globalThis.__s6 = Number(document.getElementById('y0').open) + ',' + Number(y1.open);",
         )
         .unwrap();
@@ -1484,8 +1484,8 @@ fn test_details_name_exclusivity_r4100() {
     sandbox
         .execute(
             "var ctc = document.getElementById('ct4100c');\
-             ctc.innerHTML = '<details name=\"a\" id=\"z0\" open></details>';\
-             var z1 = document.createElement('details'); z1.id = 'z1'; z1.name = 'a'; z1.open = true;\
+             ctc.innerHTML = '<details name=\"insert-a\" id=\"z0\" open></details>';\
+             var z1 = document.createElement('details'); z1.id = 'z1'; z1.name = 'insert-a'; z1.open = true;\
              globalThis.__t5z1 = [];\
              z1.addEventListener('toggle', function (ev) { globalThis.__t5z1.push(ev.oldState + '>' + ev.newState); });\
              ctc.appendChild(z1);\
@@ -1501,7 +1501,7 @@ fn test_details_name_exclusivity_r4100() {
     // T6：insertBefore 首位插入开元素同样让位（既存 open 成员不因树序变前而让）。
     sandbox
         .execute(
-            "var z2 = document.createElement('details'); z2.id = 'z2'; z2.name = 'a'; z2.open = true;\
+            "var z2 = document.createElement('details'); z2.id = 'z2'; z2.name = 'insert-a'; z2.open = true;\
              var ctc = document.getElementById('ct4100c');\
              ctc.insertBefore(z2, document.getElementById('z0'));\
              globalThis.__s8 = Number(z2.open) + ',' + Number(document.getElementById('z0').open);",
@@ -1892,6 +1892,10 @@ fn test_dialog_closedby_light_dismiss_r4300() {
     // dialog close request 默认动作——dialog-canceling swallow-input 面）。两面覆盖：
     // querySelector 产物（__zwSelector 直取）与 getElementById 产物（无 sel → id 属性
     // 选择器回落——语料 getElementById().focus() 真实形状）。
+    // Close dialogs from the earlier cases so their modal state does not make the inputs inert.
+    sandbox
+        .execute("for (const dialog of [...globalThis.__ds, globalThis.__l2D, globalThis.__l3D]) { if (dialog.open) dialog.close(); }")
+        .unwrap();
     sandbox
         .execute(
             "document.body.insertAdjacentHTML('beforeend', '<input id=kw5><input id=kw5b>');             globalThis.__kdT = '';             var mk = function (q) {               var inp = q === '#' ? document.querySelector('#kw5') : document.getElementById('kw5b');               inp.addEventListener('keydown', function (e) {                 globalThis.__kdT += e.key + '@' + inp.id + ';';                 e.preventDefault();               });               inp.focus();               return String(__zw_dispatch_key_at_active('keydown', '{\"key\":\"Escape\",\"code\":\"Escape\"}'));             };             globalThis.__r5a = mk('#') + ',' + mk('g');             globalThis.__r5b = globalThis.__kdT;",

@@ -10840,7 +10840,7 @@ fn route_secfeat_scope_worker(
     } else {
         ctx.case_page_url
     };
-    secfeat_scope_worker_body(&ctx.root, origin_base, query, clean)
+    secfeat_scope_worker_body(ctx.root, origin_base, query, clean)
 }
 
 /// scope/worker.py 模板体共享构建——script fetcher 臂 [`route_secfeat_scope_worker`]
@@ -12339,15 +12339,17 @@ pub(crate) fn wpt_cache_py_fixture(
 /// - 响应臂：逐响应 Set-Cookie 落 jar（redirect 逐跳经 shim 重发起，每跳独立
 ///   过本包裹器——cors-cookies-redirect 跨源跳后目标臂按目标 host 取 jar）。
 /// - 用户显式 `Cookie` 头不覆盖（fetch forbidden header，shim 不产生；防御保留）。
+///
 /// 刀initdisp（wptfyi-network inheritance-from-initiator 簇）：`/common/dispatcher/
 /// dispatcher.py` eventqueue 端点仿真——上游 wptserve dispatcher.py 1:1 移植
-///（web-platform-tests master common/dispatcher/dispatcher.py）：
+/// （web-platform-tests master common/dispatcher/dispatcher.py）：
 /// - `POST ?uuid=X`（body = 消息原文）→ 该 uuid 队列尾插，回 "done"（客户端
 ///   sendItem 重试循环以此确认成功）；
 /// - `GET ?uuid=X` → 该 uuid 队列首出队回消息体；空队回 "not ready"（客户端
 ///   receive 轮询 randomDelay 重试直至取到）；per-uuid FIFO 独立队列；
 /// - `&show-headers` → 回请求头 JSON（`&cacheable` 变体同面——上游语义差仅在
 ///   Cache-Control 响应头，eventqueue 面无差）。
+///
 /// 该通道激活 Executor/RemoteContext 跨窗脚本会话（dispatcher.js 语料依赖面
 /// ——inheritance-from-initiator 三 variant、bfcache 通道外的 execute_script 族）。
 /// executor 轮询与结果回传同栈：Executor `receive(uuid)` 取任务→eval→
@@ -15177,9 +15179,7 @@ fn next_top_level_script(rest: &str) -> Option<usize> {
             (Some(s), None) => return Some(s),
             (Some(_), Some(c)) | (None, Some(c)) => {
                 // 注释体无开标签界：跳闭合序列之后；未闭合（文档截断）→ 余下全文皆注释体。
-                let Some(rc) = rest[c + 4..].find("-->") else {
-                    return None;
-                };
+                let rc = rest[c + 4..].find("-->")?;
                 offset = c + 4 + rc + 3;
             }
             (None, None) => return None,
@@ -15711,7 +15711,7 @@ pub(crate) fn inline_local_scripts_with_anchor(
                 // extract_script_csp_info 走解析 DOM get_attribute（entity 解码回原文），
                 // 帧合并臂 raw 正则读形仅做 /testharness/ 检测不受转义影响。
                 // https://w3c.github.io/webappsec-csp/#create-violation-for-global
-                let inline_label = match src.as_deref().and_then(|s| s.split_once('?')) {
+                let inline_label = match src.and_then(|s| s.split_once('?')) {
                     Some((_, q)) if !q.is_empty() => {
                         format!("{combined}?{}", q.replace('&', "&amp;").replace('"', "&quot;"))
                     }
@@ -17368,15 +17368,9 @@ fn apply_testdriver_command(
             // Arrow/Shift+Arrow 断言面恒红根因；readonly 目标 caret/selection 移动
             // 不受 readonly 抑制——spec 只抑制 value 修改）。Shift 粘滞位透传
             // extend；消费/非消费均 return None（滚动/CE 面不扩，同既有挂账）。
-            if matches!(
-                nav_key_name.as_deref(),
-                Some("ArrowLeft") | Some("ArrowUp") | Some("ArrowRight") | Some("ArrowDown")
-            ) {
-                let _k578 = webview.execute_script(&zero_engine::script_text_caret_move(
-                    &selector,
-                    nav_key_name.as_deref().unwrap_or_default(),
-                    *shift_sticky,
-                ));
+            if let Some(nav_key @ ("ArrowLeft" | "ArrowUp" | "ArrowRight" | "ArrowDown")) = nav_key_name {
+                let _k578 =
+                    webview.execute_script(&zero_engine::script_text_caret_move(&selector, nav_key, *shift_sticky));
                 return None;
             }
             if nav_key_name.is_some() {

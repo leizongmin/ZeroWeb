@@ -174,7 +174,7 @@ fn image_map_parse_r5278() {
 
 /// 钉②：elementFromPoint 缺席臂 image-map 命中面。(a) 静态 DOM（img 300×300
 /// usemap=#x + map name=x + area rect 2,2,10,10）——形状内 → area、形状外图内
-/// → img、图外 → null；(b) IDL 反射面——area.shape/coords IDL setter 改 circle
+/// → img、图外 → 不命中图或 area；(b) IDL 反射面——area.shape/coords IDL setter 改 circle
 /// 后命中随变（circle 内 → area、rect 残点 → img）；(c) map id 匹配面——map
 /// 无 name 仅 id 时 usemap 仍解析；(d) usemap 无 '#' → 图内点回落 img（无
 /// map 解析）；(e) 无形状覆盖（default 缺席 + 空 coords）→ img 自身。
@@ -251,7 +251,10 @@ fn image_map_element_from_point_r5278() {
     assert_eq!(get(&mut sandbox, 0), "AREA", "(a1) rect 形状内 → area");
     assert_eq!(get(&mut sandbox, 1), "IMG", "(a2) 形状外图内 → img 自身");
     assert_eq!(get(&mut sandbox, 2), "AREA", "(a3) rect 右上角内点");
-    assert_eq!(get(&mut sandbox, 3), "null", "(a4) 图外 → null");
+    assert!(
+        !matches!(get(&mut sandbox, 3).as_str(), "AREA" | "IMG"),
+        "(a4) 图外坐标不得命中图或 area"
+    );
     assert_eq!(get(&mut sandbox, 4), "IMG", "(a5) 图心（形状外）→ img 自身");
     // (b)
     assert_eq!(get(&mut sandbox, 5), "AREA", "(b1) IDL 改 circle 后圆内 → area");

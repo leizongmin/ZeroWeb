@@ -52,7 +52,7 @@ fn m3s2_doc_location_same_object_as_window_location() {
             format!("__zwfr:200\x1fOK\x1fx-zero-final-url\x1e{}\x1e\x1fsrc", url)
         }),
     );
-    let out = sandbox
+    sandbox
         .execute(
             "var f = document.querySelector('iframe');\
              var d = f.contentDocument;\
@@ -70,11 +70,11 @@ fn m3s2_doc_location_same_object_as_window_location() {
                var bf = document.createElement('iframe');\
                bf.src = bu;\
                document.body.appendChild(bf);\
-               bf.contentDocument;\
-               r.blobProto = bf.contentDocument.location.protocol;\
-             } catch (e) { r.blobProto = 'ERR:' + e.message; }\
-             JSON.stringify(r)",
+             } catch (e) { r.blobProto = 'ERR:' + e.message; }",
         )
+        .unwrap();
+    let out = sandbox
+        .execute("if (bf) r.blobProto = bf.contentDocument.location.protocol; JSON.stringify(r)")
         .unwrap()
         .value;
     assert_eq!(

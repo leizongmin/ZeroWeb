@@ -54,10 +54,7 @@ try { (function () {
 try { (function () {
   // ⑦ R168 裸属性 + body 视图（probe7 面）：srcdoc `<body customelementregistry>`
   //    裸属性（无 =值）→ body 视图 resolve null。
-  var f1 = document.createElement('iframe');
-  f1.setAttribute('srcdoc', '<!DOCTYPE html><body customelementregistry id=\"bx\"><div id=\"sd\"></div></body>');
-  document.body.appendChild(f1);
-  var d1 = f1.contentDocument;
+  var d1 = document.getElementById('k122-srcdoc').contentDocument;
   if (!d1) { globalThis.__p.push('r1:nodoc'); return; }
   var b1 = d1.body;
   globalThis.__p.push('r1:' + (b1 && b1.getAttribute && b1.getAttribute('customelementregistry') != null ? 'attr' : 'BAD'));
@@ -121,6 +118,16 @@ fn k122_registries_clone_pins() {
     let canvas_registry: Arc<Mutex<crate::js_dom_bridge::CanvasRegistry>> =
         Arc::new(Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
     register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+
+    sandbox
+        .execute(
+            "var frame = document.createElement('iframe');\
+             frame.id = 'k122-srcdoc';\
+             frame.srcdoc = '<!doctype html><body customelementregistry id=bx><div id=sd></div></body>';\
+             document.body.appendChild(frame);",
+        )
+        .unwrap();
+    sandbox.execute("0").unwrap();
 
     let out = sandbox
         .execute(K122_REGISTRIES_CLONE_PINS_JS)

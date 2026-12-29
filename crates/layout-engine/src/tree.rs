@@ -1002,6 +1002,7 @@ fn apply_replaced_element_sizing(
     doc: &Document,
     styles: &HashMap<NodeId, ComputedStyle>,
     dom_id: NodeId,
+    swap_vertical_axes: bool,
     img_intrinsic_sizes: &HashMap<NodeId, (f32, f32)>,
     img_intrinsic_ratios: &HashMap<NodeId, f32>,
     img_intrinsic_no_ratio: &HashMap<NodeId, (Option<f32>, Option<f32>)>,
@@ -1045,8 +1046,11 @@ fn apply_replaced_element_sizing(
             DisplayValue::Flex | DisplayValue::InlineFlex | DisplayValue::Grid | DisplayValue::InlineGrid
         )
     });
-    let height_pct_auto = std::env::var("ZW_REPLACED_PCT_H_AUTO").as_deref() != Ok("0")
-        && matches!(computed.height, LengthValue::Percentage(_))
+    // Preserve the percentage for vertical axis conversion, including its legacy fallback.
+    let height_pct_auto = matches!(computed.height, LengthValue::Percentage(_))
+        && !swap_vertical_axes
+        && is_replaced_element_tag(doc, dom_id)
+        && std::env::var("ZW_REPLACED_PCT_H_AUTO").as_deref() != Ok("0")
         && !matches!(computed.position, PositionValue::Absolute | PositionValue::Fixed)
         && !parent_display_flex_grid
         && !replaced_cb_height_definite(doc, styles, dom_id);
@@ -4642,12 +4646,15 @@ fn build_subtree(
 
     // 替换元素固有尺寸：检测 <img> 元素并注入 HTML 属性中的 width/height，
     // 无属性时回退到解码后的固有尺寸（img_intrinsic_sizes）
+    let is_vertical = parent_writing_mode.is_vertical_block_flow();
+    let swap_vertical_axes = is_vertical && !parent_in_r6922_zone;
     apply_replaced_element_sizing(
         &mut taffy_style,
         &computed,
         doc,
         styles,
         dom_id,
+        swap_vertical_axes,
         &ctx.img_intrinsic_sizes,
         &ctx.img_intrinsic_ratios,
         &ctx.img_intrinsic_no_ratio,
@@ -5076,7 +5083,6 @@ fn build_subtree(
     //
     // 注意：此轴交换仅影响布局盒的几何位置。文本字符的垂直排列（逐字竖排）
     // 和字符旋转由 paint 层的 GlyphPrimitive.rotation 字段控制。
-    let is_vertical = parent_writing_mode.is_vertical_block_flow();
     // 刀 k38391（css-writing-modes-3 §7.1）：own-vertical grid 物理帧空间转置门。
     // 父横排（本节点未进 converter 交换帧，taffy 空间槽＝物理轴）＋自身竖排＋
     // grid 容器＋非 R6922 免交换域：taffy grid compute 内部做空间轴转置（行/块
@@ -5096,7 +5102,7 @@ fn build_subtree(
     // b(width:auto) 内 fixedSizeChild 实证：孙 w30 交换成 taffy w10 → b intrinsic
     // 30→10 → 行 stretch 分布全错）。与 engine.rs extract_layout 的 R6922 免
     // un-transpose 域同构，两处须同步修改。
-    if is_vertical && !parent_in_r6922_zone {
+    if swap_vertical_axes {
         // R5467 缺陷 2¹²（css-sizing-3 §5.2.2 + css-writing-modes-3 §7.3 正交链）：
         // 交换帧 % 尺寸解析基址错位——taffy 把子 % 对父 taffy 槽可用空间解析，而
         // 竖排容器的 taffy 槽是交换帧 junk（探针 2026-12-04：img height:50% 竖排

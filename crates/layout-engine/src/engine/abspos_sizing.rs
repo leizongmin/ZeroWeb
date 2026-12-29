@@ -79,7 +79,6 @@ pub(super) fn fix_abspos_height_content_keyword(
             && let Some(id) = child.node_id
             && let Some(s) = styles.get(&id)
         {
-            let content_top = child.padding_top + child.border_top;
             let pb = child.padding_top + child.padding_bottom + child.border_top + child.border_bottom;
             let mut k214_done = false;
             // k214 文本权威臂：definite 内联尺寸下同源测量（契约宽度为 content 坐标，
@@ -199,7 +198,7 @@ pub(super) fn fix_abspos_height_content_keyword(
                 //（abspos-auto-sizing-fit-content-percentage ×17 @2.08% 同值簇：fit-content
                 // 语义下百分比子按 indefinite 解析，fit-content 应取到固定高孙的 100px）。
                 // fit-content/max-content 本就按全部内容度量——溢出的固定高后代照样贡献。
-                let content_h = subtree_content_bottom(child, content_top);
+                let content_h = in_flow_child_bottom(child);
                 let target = content_h + pb;
                 if target > 0.0 && child.height < target - 0.5 {
                     child.height = target;
@@ -211,18 +210,17 @@ pub(super) fn fix_abspos_height_content_keyword(
     }
 }
 
-/// R4037：子树内容底（相对 `content_top` 的 max(y+height)，仅 in-flow 可见盒）——
-/// 供 [`fix_abspos_height_content_keyword`] 度量 fit-content 内容高。跳过
-/// abspos/fixed 后代（脱流，不贡献固有高）。
-fn subtree_content_bottom(box_node: &LayoutBox, content_top: f32) -> f32 {
-    let mut bottom = (box_node.y + box_node.height - content_top).max(0.0);
-    for c in &box_node.children {
-        if c.is_absolute || c.is_fixed {
-            continue;
-        }
-        bottom = bottom.max(subtree_content_bottom(c, content_top));
-    }
-    bottom
+/// Measure in-flow descendants relative to the parent's content origin.
+fn in_flow_child_bottom(parent: &LayoutBox) -> f32 {
+    parent
+        .children
+        .iter()
+        .filter(|child| !child.is_absolute && !child.is_fixed)
+        .map(|child| {
+            let content_bottom = child.border_top + child.padding_top + in_flow_child_bottom(child);
+            child.y + child.height.max(content_bottom)
+        })
+        .fold(0.0, f32::max)
 }
 
 /// R4987（css-sizing-4 §5.2 transferred size suggestion + shrink-to-fit·abspos 臂）：

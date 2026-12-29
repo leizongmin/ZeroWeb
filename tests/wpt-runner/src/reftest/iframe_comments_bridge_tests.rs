@@ -297,7 +297,7 @@ fn iframe_fetched_script_exports_var_to_window() {
     // `void` 不能进导出名单；压缩脚本常见 `var x = (0, void 0)`。
     let export_js = "var zwVoidPad = (0, void 0); var zwExportProbe = 41; function zwExportFn(){ return 7; }";
     let read_js =
-        "parent.postMessage('export:' + window.zwExportProbe + ':' + zwExportFn() + ':' + location.protocol, '*');";
+        "parent.postMessage('export:' + (window.zwExportProbe === zwExportProbe ? zwExportProbe : 'bad') + ':' + zwExportFn() + ':' + location.protocol, '*');";
     let frame = "<!DOCTYPE html><html><body><script>\
 var first = document.createElement('script');\
 first.src = 'export.js';\

@@ -2582,7 +2582,7 @@ fn test_iframe_final_url_header_r360() {
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
     let dom_html: Arc<Mutex<String>> =
         Arc::new(Mutex::new("<html><body></body></html>".to_string()));
-    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
+    let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("https://wpt.test/redirect-fixture".to_string()));
     let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
         std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
     register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
@@ -2596,16 +2596,15 @@ fn test_iframe_final_url_header_r360() {
     );
     sandbox
         .execute(
-            "try {\
-             var ifr = document.createElement('iframe');\
-             ifr.setAttribute('src', '/common/redirect.py?location=/common/blank.html');\
-             document.body.appendChild(ifr);\
-             var doc = ifr.contentDocument;\
-             globalThis.__r360e = [String(doc.URL), String(doc.documentURI)].join('|');\
-             } catch (err) { globalThis.__r360e = 'ERR:' + err.message; }",
+            "var ifr = document.createElement('iframe');\
+             ifr.src = '/common/redirect.py?location=/common/blank.html';\
+             document.body.appendChild(ifr);",
         )
         .unwrap();
-    let out = sandbox.execute("globalThis.__r360e").unwrap().value;
+    let out = sandbox
+        .execute("var doc = ifr.contentDocument; [String(doc.URL), String(doc.documentURI)].join('|');")
+        .unwrap()
+        .value;
     assert_eq!(
         out, "https://wpt.test/common/blank.html|https://wpt.test/common/blank.html",
         "R360 iframe 加载 X-Zero-Final-URL 头覆盖 doc._zwURL → URL/documentURI 反映最终地址"

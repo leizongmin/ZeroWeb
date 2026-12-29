@@ -263,3 +263,7 @@ zero-browser-shell = { path = "crates/browser-shell", default-features = false }
 [patch.crates-io]
 taffy = { path = "crates/taffy-local" }
 html5ever = { path = "crates/html5ever-local" }
+
+# Optimize the native QuickJS interpreter in development and test builds.
+[profile.dev.package.rquickjs-sys]
+opt-level = 3

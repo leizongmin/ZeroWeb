@@ -3,19 +3,8 @@
 //! M3-S9 增量渲染前置验证——决定 render_with_dom_mutations 能否对属性类
 //! mutation 走增量布局（compute_incremental），还是必须退化为全量。
 //!
-//! 结论（2026-08-09）：
-//! - **文本/内容变更可增量**：`text_change_incremental_matches_full` 证明增量 == 全量
-//!   （measure 回调消费新 styles，经 mark_dirty 重算）。——该结论**仅对双块无定位页
-//!   成立**。slice14（2026-10-01）实证含 absolute 定位 / inline 锚页面增量 ≠ 全量：
-//!   compute_incremental 复用 taffy 缓存、不跑全量 compute 的后处理族
-//!   （compute_final_inline_layouts 的 reported rect、margin 折叠逃逸 + abs 修正、
-//!   float/root-margin 等），pipeline 已撤用该臂（SetText 与结构变更同走快照全量
-//!   重建，见 render_with_dom_mutations_persistent 注释）。重新启用前置条件：
-//!   本实验补齐上述后处理族的 parity 用例并全绿。
-//! - **样式属性变更不可增量**：`compute_incremental` 的 taffy 树样式是树构建时快照的
-//!   （mark_dirty 只重算布局，不更新 taffy style）——增量保留旧值
-//!   （`style_change_incremental_keeps_old_taffy_style_boundary` 文档化该边界）。
-//!   taffy style 单节点更新为 M3-S9 后续专项。
+//! The cached layout tree survives attribute changes and in-place text edits. Replacing
+//! children invalidates it. Dirty tracking must include every node whose style or text changes.
 
 use zero_dom::parse_html;
 use zero_style_system::StyleSystem;
@@ -63,34 +52,53 @@ fn style_change_incremental_matches_full() {
     );
 }
 
-/// 文本内容变更（SetText 语义）后：增量 vs 全量一致性。
+/// In-place text edits and text-node replacement both match a fresh layout.
 #[test]
-fn text_change_incremental_matches_full() {
+fn text_changes_match_fresh_compute() {
     let html = r#"<!DOCTYPE html><html><body><div id="a" style="width:100px">short</div><div id="b" style="width:50px">B</div></body></html>"#;
-    let mut doc = parse_html(html);
+    for replace_child in [false, true] {
+        let mut doc = parse_html(html);
+        let mut sys = StyleSystem::new();
+        sys.set_viewport(800.0, 600.0);
+        let styles_v1 = sys.compute_styles(&doc, &[]);
+        let mut incr_engine = LayoutEngine::new(800.0, 600.0);
+        incr_engine.compute(&doc, &styles_v1);
+
+        let a = doc.query_selector(doc.root(), "#a").expect("#a");
+        let text_target = if replace_child { a } else { doc.child_nodes(a)[0] };
+        doc.set_text_content(text_target, "a much longer text that should wrap differently");
+        let styles_v2 = sys.compute_styles(&doc, &[]);
+        let mut tracker = LayoutDirtyTracker::new();
+        tracker.mark_dirty(a);
+        let (incr_result, stats) =
+            incr_engine.compute_incremental(&doc, &styles_v2, &mut tracker, &std::collections::HashMap::new());
+        assert_eq!(stats.was_full_recalc, replace_child);
+
+        let mut full_engine = LayoutEngine::new(800.0, 600.0);
+        assert_eq!(full_engine.compute(&doc, &styles_v2).snapshot(), incr_result.snapshot());
+    }
+}
+
+#[test]
+fn structural_append_matches_fresh_compute() {
+    let mut doc =
+        parse_html(r#"<!DOCTYPE html><html><body><div id="feed"><div style="height:20px"></div></div></body></html>"#);
+    let viewport = (800.0_f32, 600.0_f32);
     let mut sys = StyleSystem::new();
-    sys.set_viewport(800.0, 600.0);
-    let styles_v1 = sys.compute_styles(&doc, &[]);
+    sys.set_viewport(f64::from(viewport.0), f64::from(viewport.1));
+    let mut incremental = LayoutEngine::new(viewport.0, viewport.1);
+    incremental.compute(&doc, &sys.compute_styles(&doc, &[]));
 
-    let mut incr_engine = LayoutEngine::new(800.0, 600.0);
-    incr_engine.compute(&doc, &styles_v1);
-
-    let a = doc.query_selector(doc.root(), "#a").expect("#a");
-    doc.set_text_content(a, "a much longer text that should wrap differently");
-    let styles_v2 = sys.compute_styles(&doc, &[]);
-
-    let mut tracker = LayoutDirtyTracker::new();
-    tracker.mark_dirty(a);
-    let (incr_result, stats) =
-        incr_engine.compute_incremental(&doc, &styles_v2, &mut tracker, &std::collections::HashMap::new());
-    assert!(!stats.was_full_recalc, "should be incremental");
-
-    let mut full_engine = LayoutEngine::new(800.0, 600.0);
-    let full_result = full_engine.compute(&doc, &styles_v2);
-
-    assert_eq!(
-        full_result.snapshot(),
-        incr_result.snapshot(),
-        "incremental layout must match full layout after text change"
-    );
+    let feed = doc.query_selector(doc.root(), "#feed").expect("#feed");
+    let item = doc.create_element("div");
+    doc.set_attribute(item, "style", "height:37px");
+    doc.append_child(feed, item).expect("append item");
+    let styles = sys.compute_styles(&doc, &[]);
+    assert!(incremental.apply_structural_tree_mutation(&doc, &styles, viewport));
+    let mut dirty = LayoutDirtyTracker::new();
+    dirty.mark_dirty(feed);
+    let (result, stats) = incremental.compute_incremental(&doc, &styles, &mut dirty, &Default::default());
+    assert!(!stats.was_full_recalc);
+    let mut fresh = LayoutEngine::new(viewport.0, viewport.1);
+    assert_eq!(result.snapshot(), fresh.compute(&doc, &styles).snapshot());
 }

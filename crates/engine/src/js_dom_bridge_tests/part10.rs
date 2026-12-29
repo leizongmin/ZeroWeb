@@ -1994,9 +1994,8 @@ fn test_blob_stream_response_body_readers_r2978() {
 
 #[test]
 fn test_window_dialog_methods_r2979() {
-    // R2979：window.alert/confirm/prompt/open——此前全缺，`if (confirm(...))` / `alert(...)` / `prompt(...)`
-    // 抛 ReferenceError 中断脚本。headless 无 UI 用户交互 → spec dismiss 语义：alert 返 undefined（不阻塞）、
-    // confirm 返 false、prompt 返 null、open 返 null（popup-blocked）。
+    // Headless dialogs dismiss without user input. Window.open can still
+    // create a companion browsing context for scripts.
     use std::sync::{Arc, Mutex};
     use zero_script_sandbox::{Sandbox, V8Sandbox};
     let config = zero_script_sandbox::SandboxConfig {
@@ -2020,7 +2019,10 @@ fn test_window_dialog_methods_r2979() {
              globalThis.__openType = typeof open;\
              globalThis.__confirmR = String(confirm('Delete?'));\
              globalThis.__promptR = (prompt('Name', 'x') === null ? 'null' : 'other');\
-             globalThis.__openR = (window.open('http://test.local/popup') === null ? 'null' : 'other');\
+             var companion = window.open('about:blank');\
+             globalThis.__openR = String(companion !== null && companion.closed === false);\
+             if (companion) companion.close();\
+             globalThis.__noopenerR = String(window.open('about:blank', '_blank', 'noopener') === null);\
              try { alert('hi'); globalThis.__alertNoThrow = 'ok'; } catch (e) { globalThis.__alertNoThrow = 'err'; }",
         )
         .unwrap();
@@ -2040,9 +2042,10 @@ fn test_window_dialog_methods_r2979() {
     );
     assert_eq!(
         sandbox.execute("String(globalThis.__openR)").unwrap().value,
-        "null",
-        "window.open() → null（headless 弹窗被阻 = popup-blocked 语义）"
+        "true",
+        "window.open exposes an open companion window"
     );
+    assert_eq!(sandbox.execute("globalThis.__noopenerR").unwrap().value, "true");
     assert_eq!(
         sandbox.execute("String(globalThis.__alertNoThrow)").unwrap().value,
         "ok",
@@ -2865,6 +2868,14 @@ fn test_response_body_used_redirect_and_blob_formdata_cache_put_support() {
         ..Default::default()
     })
     .unwrap();
+    sandbox.register_callback(
+        "__zw_parse_url",
+        Box::new(|args| {
+            let url = args.first().map(String::as_str).unwrap_or("");
+            let base = args.get(1).map(String::as_str).filter(|base| !base.is_empty());
+            parse_url_to_json(url, base)
+        }),
+    );
     sandbox.execute(generate_js_dom_shim()).unwrap();
 
     sandbox

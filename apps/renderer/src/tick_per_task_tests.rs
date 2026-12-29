@@ -114,12 +114,15 @@ fn tick_combined_mode_default_does_not_call_tick_once() {
         "0",
         "默认合并模式走 __zw_observers_tick 整批，不经 tick_once"
     );
-    // 合并模式交付面不变：初通知已在 run_page_scripts 派发（双数组各 1 条）。
     let delivered = runtime
         .js_worker
-        .execute_script_direct("globalThis.__obs1.length + '/' + globalThis.__obs2.length")
+        .execute_script_direct("String(globalThis.__obs1.includes('t1') && globalThis.__obs2.includes('t2'))")
         .unwrap();
-    assert_eq!(delivered.trim(), "1/1", "双 observer 初通知均可达");
+    assert_eq!(
+        delivered.trim(),
+        "true",
+        "both observers receive their target in combined mode"
+    );
 }
 
 #[test]
@@ -465,15 +468,20 @@ fn late_media_resource_events_dispatched_after_script_finish_t8o() {
     // 媒体 fetch 走 IPC 挂起（outbound 吞请求）→ pending_load 保持活跃、prefetch
     // （无外链脚本）先收口——复现「finish 先于 load 完成」迟到序。
     let mut ticks = 0;
-    loop {
+    let request_id = loop {
         runtime.tick_pending_load().unwrap();
         runtime.tick_script_prefetch().unwrap();
-        if runtime.pending_load.is_some() && runtime.pending_script_prefetch.is_none() {
-            break;
+        let scripts_finished = runtime
+            .pending_load
+            .as_ref()
+            .is_some_and(|load| !load.run_scripts_after)
+            && runtime.pending_script_prefetch.is_none();
+        if scripts_finished && let Some(id) = runtime.inflight_fetches.pending_request_ids().first() {
+            break *id;
         }
         ticks += 1;
-        assert!(ticks < 500, "prefetch 未先于挂起媒体收口");
-    }
+        assert!(ticks < 500, "scripts must finish with the media request still pending");
+    };
     let cur_before = runtime
         .js_worker
         .execute_script_direct("document.getElementById('v').currentSrc")
@@ -486,11 +494,6 @@ fn late_media_resource_events_dispatched_after_script_finish_t8o() {
     // 注入迟到 FetchResponse（媒体字节垃圾 → 探针 None → Available w0h0 合成序，
     // 与 decode feature 无关）并推 load 至完成 drain。settle 状态同步写——
     // currentSrc 非空即迟到派发达成，不定时器面。
-    let request_id = *runtime
-        .inflight_fetches
-        .pending_request_ids()
-        .first()
-        .expect("媒体 IPC fetch 应在飞");
     let (inject_tx, inject_rx) = mpsc::channel();
     inject_tx
         .send(IpcMessage {

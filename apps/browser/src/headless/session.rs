@@ -230,6 +230,8 @@ pub(super) struct HeadlessSession {
     /// 尚未到达（全量 load 未落定）。true 时 load 生命周期族由 LoadComplete 到达
     /// 时经 pending_network_events 延迟补发；false = load 已随导航事件族同步发出。
     pub(super) load_event_pending: bool,
+    /// Parsed iframe count paired with the renderer's document-ready navigation epoch.
+    pub(super) parsed_iframe_count: Option<(u64, u32)>,
     /// 未捕获脚本错误队列（R-baidu2/P3：renderer `ScriptError` →
     /// `Runtime.exceptionThrown` 事件源）。
     pub(super) pending_script_errors: Vec<zero_protocol::message::ScriptErrorParams>,
@@ -341,6 +343,7 @@ impl HeadlessSession {
             pending_network_events: Vec::new(),
             pending_console_events: Vec::new(),
             load_event_pending: false,
+            parsed_iframe_count: None,
             pending_script_errors: Vec::new(),
             active_child_frames: std::collections::HashMap::new(),
             next_frame_seq: 1,
@@ -404,6 +407,7 @@ impl HeadlessSession {
             pending_network_events: Vec::new(),
             pending_console_events: Vec::new(),
             load_event_pending: false,
+            parsed_iframe_count: None,
             pending_script_errors: Vec::new(),
             active_child_frames: std::collections::HashMap::new(),
             next_frame_seq: 1,
@@ -632,7 +636,14 @@ impl HeadlessSession {
             // 可续加载）；全量 load 生命周期族延迟到 LoadComplete 到达时经
             // pending_network_events 补发（同 S16 document.write 通道）。
             // https://html.spec.whatwg.org/multipage/#the-end
-            IpcMessageKind::DomContentLoaded => {
+            IpcMessageKind::DomContentLoaded {
+                navigation_epoch,
+                iframe_count,
+            } => {
+                if navigation_epoch != self.navigation_epoch {
+                    return Ok(None);
+                }
+                self.parsed_iframe_count = Some((navigation_epoch, iframe_count));
                 self.load_event_pending = true;
                 Ok(Some(Ok(())))
             }
@@ -1321,7 +1332,7 @@ impl HeadlessSession {
                             // NavigationCommitted 同列（t4 返修 D1：迟到的上一文档 commit
                             // 不得冒充本次导航——模型面兜底在 apply_renderer_navigation_commit
                             // 的世代校验，此处仅免其无效分派）。
-                            IpcMessageKind::DomContentLoaded
+                            IpcMessageKind::DomContentLoaded { .. }
                             | IpcMessageKind::LoadComplete
                             | IpcMessageKind::LoadFailed(_)
                             | IpcMessageKind::CrashNotification(_)

@@ -512,7 +512,7 @@ fn test_r2464_audit_other_shorthands_wide_keyword() {
 #[test]
 fn test_animation_shorthand_none() {
     let result = expand_one("animation", "none", false, (0, 0, 1));
-    assert_eq!(result.len(), 8);
+    super::assert_animation_reset_declarations(&result);
     assert_eq!(result[0].0, "animation-name");
     assert_eq!(result[0].1, "none");
 }
@@ -520,7 +520,7 @@ fn test_animation_shorthand_none() {
 #[test]
 fn test_animation_shorthand_name_duration() {
     let result = expand_one("animation", "fadeIn 0.5s", false, (0, 0, 1));
-    assert_eq!(result.len(), 8);
+    super::assert_animation_reset_declarations(&result);
     assert_eq!(result[0].1, "fadeIn");
     assert_eq!(result[1].1, "0.5s");
 }
@@ -533,7 +533,7 @@ fn test_animation_shorthand_full() {
         false,
         (0, 0, 1),
     );
-    assert_eq!(result.len(), 8);
+    super::assert_animation_reset_declarations(&result);
     assert_eq!(result[0].1, "slideIn"); // name
     assert_eq!(result[1].1, "0.3s"); // duration
     assert_eq!(result[2].1, "ease-in"); // timing
@@ -546,7 +546,7 @@ fn test_animation_shorthand_full() {
 #[test]
 fn test_animation_shorthand_infinite() {
     let result = expand_one("animation", "bounce 1s linear infinite", false, (0, 0, 1));
-    assert_eq!(result.len(), 8);
+    super::assert_animation_reset_declarations(&result);
     assert_eq!(result[0].1, "bounce");
     assert_eq!(result[1].1, "1s");
     assert_eq!(result[2].1, "linear");
@@ -556,7 +556,7 @@ fn test_animation_shorthand_infinite() {
 #[test]
 fn test_animation_shorthand_paused() {
     let result = expand_one("animation", "spin 2s paused", false, (0, 0, 1));
-    assert_eq!(result.len(), 8);
+    super::assert_animation_reset_declarations(&result);
     assert_eq!(result[0].1, "spin");
     assert_eq!(result[7].1, "paused");
 }
@@ -567,7 +567,7 @@ fn test_animation_shorthand_paused() {
 fn test_animation_shorthand_multiple_comma() {
     // 两条 animation：逗号分割，各 longhand 跨条目用 ", " 连接
     let result = expand_one("animation", "spin 2s linear infinite, fade 1s ease 2", false, (0, 0, 1));
-    assert_eq!(result.len(), 8);
+    super::assert_animation_reset_declarations(&result);
     assert_eq!(result[0].0, "animation-name");
     assert_eq!(result[0].1, "spin, fade");
     assert_eq!(result[1].1, "2s, 1s");
@@ -584,7 +584,7 @@ fn test_animation_shorthand_multiple_with_steps() {
         false,
         (0, 0, 1),
     );
-    assert_eq!(result.len(), 8);
+    super::assert_animation_reset_declarations(&result);
     assert_eq!(result[0].1, "bounce, spin");
     assert_eq!(result[2].1, "steps(4, end), ease", "steps() 内部逗号必须保持一体");
 }
@@ -610,7 +610,7 @@ fn test_animation_rejects_duplicate_or_empty_components() {
 #[test]
 fn test_animation_preserves_none_name_fill_mode_ambiguity() {
     let result = expand_one("animation", "none backwards 1s", false, (0, 0, 1));
-    assert_eq!(result.len(), 8);
+    super::assert_animation_reset_declarations(&result);
     assert_eq!(result[0].1, "none");
     assert_eq!(result[1].1, "1s");
     assert_eq!(result[6].1, "backwards");
@@ -622,14 +622,14 @@ fn test_animation_rejects_invalid_name_ident_tokens() {
     assert!(expand_one("animation", "1fade 1s", false, (0, 0, 1)).is_empty());
 
     let result = expand_one("animation", "--spin 1s", false, (0, 0, 1));
-    assert_eq!(result.len(), 8);
+    super::assert_animation_reset_declarations(&result);
     assert_eq!(result[0].1, "--spin");
 }
 
 #[test]
 fn test_animation_iteration_count_zero_is_valid_and_negative_invalid() {
     let zero = expand_one("animation", "fade 1s 0", false, (0, 0, 1));
-    assert_eq!(zero.len(), 8);
+    super::assert_animation_reset_declarations(&zero);
     assert_eq!(zero[4].1, "0");
 
     assert!(expand_one("animation", "fade 1s -1", false, (0, 0, 1)).is_empty());
@@ -685,7 +685,7 @@ fn test_animation_shorthand_negative_delay() {
         false,
         (0, 0, 1),
     );
-    assert_eq!(result.len(), 8);
+    super::assert_animation_reset_declarations(&result);
     assert_eq!(result[0].1, "bgcolor"); // name
     assert_eq!(result[1].1, "1000000s"); // duration
     assert_eq!(result[2].1, "cubic-bezier(0,1,1,0)"); // timing

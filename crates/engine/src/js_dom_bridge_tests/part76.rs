@@ -72,6 +72,7 @@ fn is_connected_handle_orphan_identity_recheck_r5247() {
             }
         }),
     );
+    let _forward_map = TestForwardHandleMap::publish("k47a", "#i47a");
     sandbox
         .execute("globalThis.__zw_apply_generation_bump && globalThis.__zw_apply_generation_bump();")
         .unwrap();
@@ -150,6 +151,7 @@ fn active_element_light_anchor_no_retarget_r5247() {
             }
         }),
     );
+    let _forward_map = TestForwardHandleMap::publish("k47f", "#i47f");
     sandbox
         .execute("globalThis.__zw_apply_generation_bump && globalThis.__zw_apply_generation_bump();")
         .unwrap();

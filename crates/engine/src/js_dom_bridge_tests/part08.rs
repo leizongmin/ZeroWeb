@@ -558,10 +558,7 @@ fn test_isequalnode_r2819() {
 
 #[test]
 fn test_navigator_geolocation_r2820() {
-    // R2820：navigator.geolocation——地理位置 API（地图/天气/本地化 feature-detect 后调 getCurrentPosition）。
-    // headless 无真 GPS → fake 零坐标位置（latitude/longitude 0，accuracy Infinity = 无精度承诺），让 location
-    // 脚本走 success 路径不抛。getCurrentPosition/watchPosition 经 _defer microtask 异步调 success（execute 末
-    // checkpoint 派发，下 execute 可读，同 R2774/R2814）；watchPosition 返唯一 watch id；clearWatch no-op。
+    // The test runtime supplies deterministic coordinates without a device provider.
     use std::sync::{Arc, Mutex};
     use zero_script_sandbox::{Sandbox, V8Sandbox};
     let config = zero_script_sandbox::SandboxConfig {
@@ -640,8 +637,8 @@ fn test_navigator_geolocation_r2820() {
     );
     assert_eq!(
         sandbox.execute("String(globalThis.__acc)").unwrap().value,
-        "Infinity",
-        "coords.accuracy===Infinity（无精度承诺）"
+        "1",
+        "the synthetic position supplies 1 m accuracy"
     );
     assert_eq!(
         sandbox.execute("String(globalThis.__hdg)").unwrap().value,
@@ -654,16 +651,16 @@ fn test_navigator_geolocation_r2820() {
         "coords.speed===null"
     );
     assert_eq!(
-        sandbox.execute("String(globalThis.__ts)").unwrap().value,
-        "0",
-        "timestamp===0"
+        sandbox.execute("String(__ts > 0 && __ts <= Date.now())").unwrap().value,
+        "true",
+        "position timestamp is a recent wall-clock value"
     );
 
-    // watchPosition 返唯一正 watch id（首个为 1）+ 经 microtask 调 success；clearWatch no-op 不抛。
+    // Clearing a watch before its first delivery suppresses that callback.
     sandbox
         .execute(
-            "globalThis.__id = navigator.geolocation.watchPosition(function(p){ globalThis.__wl = p.coords.latitude; });\
-             globalThis.__id2 = navigator.geolocation.watchPosition(function(){});\
+            "globalThis.__id = navigator.geolocation.watchPosition(function(){ globalThis.__cancelledWatchCalled = true; });\
+             globalThis.__id2 = navigator.geolocation.watchPosition(function(p){ globalThis.__wl = p.coords.latitude; });\
              globalThis.__cleared = 'no';\
              try { navigator.geolocation.clearWatch(globalThis.__id); globalThis.__cleared = 'yes'; } catch(_e){}",
         )
@@ -681,7 +678,7 @@ fn test_navigator_geolocation_r2820() {
     assert_eq!(
         sandbox.execute("String(globalThis.__cleared)").unwrap().value,
         "yes",
-        "clearWatch no-op 不抛"
+        "clearWatch accepts a returned watch ID"
     );
     assert_eq!(
         sandbox.execute("String(globalThis.__wl)").unwrap().value,
@@ -689,14 +686,20 @@ fn test_navigator_geolocation_r2820() {
         "watchPosition success coords.latitude===0"
     );
 
-    // getCurrentPosition 无 success 回调静默 no-op 不抛（lenient，非真 GPS 不强求回调）。
+    assert_eq!(
+        sandbox.execute("typeof globalThis.__cancelledWatchCalled").unwrap().value,
+        "undefined",
+        "the cancelled watch must not deliver a position"
+    );
+
+    // The success callback is a required WebIDL argument.
     sandbox
-        .execute("globalThis.__n = 'no'; try { navigator.geolocation.getCurrentPosition(); globalThis.__n = 'yes'; } catch(_e){}")
+        .execute("globalThis.__n = 'no'; try { navigator.geolocation.getCurrentPosition(); globalThis.__n = 'unexpected'; } catch(e){ globalThis.__n = e.name; }")
         .unwrap();
     assert_eq!(
         sandbox.execute("String(globalThis.__n)").unwrap().value,
-        "yes",
-        "getCurrentPosition 无回调 lenient 不抛"
+        "TypeError",
+        "getCurrentPosition requires a success callback"
     );
 }
 
@@ -1327,9 +1330,7 @@ fn test_exec_command_and_select_r2826() {
 
 #[test]
 fn test_element_animate_r2827() {
-    // R2827：Element.animate（Web Animations API permissive stub）。headless 无真时间轴 → 动画瞬间完成
-    //（playState 'running'→'finished' + finished Promise resolve + onfinish 触发，经 _defer microtask）。
-    // modern 动画库（Framer Motion/GSAP/Lottie）feature-detect + 链式高频。关键帧不真应用（documented）。
+    use std::sync::atomic::{AtomicU32, Ordering};
     use std::sync::{Arc, Mutex};
     use zero_script_sandbox::{Sandbox, V8Sandbox};
     let config = zero_script_sandbox::SandboxConfig {
@@ -1344,6 +1345,23 @@ fn test_element_animate_r2827() {
     let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
         std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
     register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+
+    let clock = Arc::new(AtomicU32::new(1000));
+    let now = Arc::clone(&clock);
+    sandbox.register_callback("__zw_performance_now", Box::new(move |_| now.load(Ordering::Relaxed).to_string()));
+
+    // Drive the real finish scheduler with a controlled timeline and timer queue.
+    sandbox
+        .execute(
+            "globalThis.__finishTimers = new Map();
+             globalThis.setTimeout = (callback, delay) => {
+               const id = Symbol();
+               globalThis.__finishTimers.set(id, { callback, delay });
+               return id;
+             };
+             globalThis.clearTimeout = id => globalThis.__finishTimers.delete(id);",
+        )
+        .unwrap();
 
     // animate 返 Animation 对象；初始 playState='running'（同步读，checkpoint 前）；duration 从 options 取。
     sandbox
@@ -1366,11 +1384,28 @@ fn test_element_animate_r2827() {
         "200",
         "duration 从 options（number）取 200"
     );
-    // microtask checkpoint 后：playState='finished' + finished Promise resolve + onfinish 触发。
+    assert_eq!(
+        sandbox.execute("String(globalThis.__anim.playState)").unwrap().value,
+        "running",
+        "the first microtask checkpoint must not finish a 200 ms animation"
+    );
+    assert_eq!(
+        sandbox.execute("[...globalThis.__finishTimers.values()].map(timer => timer.delay).join(',')").unwrap().value,
+        "200",
+        "the timer must target the end of the animation"
+    );
+    clock.store(1200, Ordering::Relaxed);
+    sandbox
+        .execute(
+            "const [id, timer] = globalThis.__finishTimers.entries().next().value;
+             globalThis.__finishTimers.delete(id);
+             timer.callback();",
+        )
+        .unwrap();
     assert_eq!(
         sandbox.execute("String(globalThis.__anim.playState)").unwrap().value,
         "finished",
-        "microtask 后 playState='finished'"
+        "timeline reaches its end: playState='finished'"
     );
     assert_eq!(
         sandbox.execute("String(globalThis.__got)").unwrap().value,
@@ -1412,10 +1447,7 @@ fn test_element_animate_r2827() {
 
 #[test]
 fn test_element_animate_real_playback_r2965() {
-    // R2965：el.animate() 真关键帧应用（R2827 permissive stub 升级）。headless 瞬间完成模型下，finish 时按
-    // fill 把末关键帧 CSS 属性写入元素 inline style（经样式→布局→渲染管线可见）；commitStyles() 显式提交当前态。
-    // 验证：① fill:'forwards' → 末态应用（含多属性 + camelCase→kebab）；② commitStyles 不依赖 fill；
-    // ③ fill:'none'（默认）不持久化（无 SetStyle）；④ 空关键帧 commitStyles no-op。既有语义不变（R2827 测覆盖）。
+    // A forwards fill affects computed style. Only commitStyles writes inline declarations.
     use std::sync::{Arc, Mutex};
     use zero_script_sandbox::{Sandbox, V8Sandbox};
     let config = zero_script_sandbox::SandboxConfig {
@@ -1434,43 +1466,43 @@ fn test_element_animate_real_playback_r2965() {
         std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
     register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
 
-    // ① fill:'forwards' + 多属性 + camelCase（backgroundColor→background-color）→ finish 后末态应用。
-    sandbox
+    let filled = sandbox
         .execute(
-            "document.querySelector('#a').animate(\
+            "var a = document.querySelector('#a');\
+             var filled = a.animate(\
                [{opacity:0, backgroundColor:'red'}, \
                 {opacity:1, backgroundColor:'blue', transform:'scale(2)'}], \
-               {duration:200, fill:'forwards'});",
+               {duration:200, fill:'forwards'});\
+             filled.finish();\
+             var style = getComputedStyle(a);\
+             [style.opacity, style.backgroundColor, style.transform, a.getAttribute('style') || ''].join('|');",
         )
-        .unwrap();
-    // _defer microtask 在 execute 末 checkpoint 已 fire → SetStyle 已 push。apply_mutations_to_html 验真。
-    let ms = mutations.lock().unwrap().clone();
-    let out = apply_mutations_to_html(&dom_html.lock().unwrap(), &ms).unwrap();
-    assert!(out.contains("opacity: 1"), "fill:forwards 末态 opacity 应用\n{out}");
+        .unwrap()
+        .value;
+    assert_eq!(filled, "1|rgb(0, 0, 255)|matrix(2, 0, 0, 2, 0, 0)|");
     assert!(
-        out.contains("background-color: blue"),
-        "camelCase backgroundColor→kebab 末态应用\n{out}"
-    );
-    assert!(
-        out.contains("transform: scale(2)"),
-        "末态 transform 应用\n{out}"
+        mutations.lock().unwrap().iter().all(|m| !matches!(m, DomMutation::SetStyle { .. })),
+        "forwards fill must leave inline declarations untouched"
     );
 
-    // ② commitStyles() 不依赖 fill：fill 默认 none（不自动持久化），但 commitStyles 显式提交末态。
+    // Explicitly committing an active animation copies its sampled value to inline style.
     mutations.lock().unwrap().clear();
-    // 测试内 drain → 同步 bump drain 代际（增量视图链前提，见 MUT_DRAIN_GEN）。
     crate::js_dom_bridge::bump_mut_drain_gen();
-    sandbox
+    let committed = sandbox
         .execute(
-            "var a2 = document.querySelector('#b').animate([{color:'red'},{color:'blue'}], 100);\
-             a2.commitStyles();",
+            "var b = document.querySelector('#b');\
+             var a2 = b.animate([{color:'red'},{color:'blue'}], 100);\
+             a2.pause(); a2.currentTime = 75;\
+             var sampled = getComputedStyle(b).color;\
+             a2.commitStyles(); a2.cancel();\
+             String(b.style.color !== '' && getComputedStyle(b).color === sampled);",
         )
-        .unwrap();
-    let ms2 = mutations.lock().unwrap().clone();
-    let out2 = apply_mutations_to_html(&dom_html.lock().unwrap(), &ms2).unwrap();
+        .unwrap()
+        .value;
+    assert_eq!(committed, "true", "commitStyles must preserve the sampled color after cancel");
     assert!(
-        out2.contains("color: blue"),
-        "commitStyles 提交末态 color（不依赖 fill）\n{out2}"
+        mutations.lock().unwrap().iter().any(|m| matches!(m, DomMutation::SetStyle { .. })),
+        "commitStyles must record the inline change"
     );
 
     // ③ fill:'none'（默认）→ finish 后不持久化（无末态 SetStyle）。
@@ -1479,7 +1511,7 @@ fn test_element_animate_real_playback_r2965() {
     crate::js_dom_bridge::bump_mut_drain_gen();
     sandbox
         .execute(
-            "document.querySelector('#c').animate([{opacity:0},{opacity:1}], {duration:50, fill:'none'});",
+            "document.querySelector('#c').animate([{opacity:0},{opacity:1}], {duration:50, fill:'none'}).finish();",
         )
         .unwrap();
     let set_style_none = mutations
@@ -2286,11 +2318,7 @@ fn test_option_constructor_and_select_add_r2832() {
 
 #[test]
 fn test_element_get_animations_r3067() {
-    // R3067：Element.getAnimations() / Document.getAnimations()（Web Animations API）——闭合 Element.animate()
-    //（R2965）查询缺口。动画库（GSAP/Framer Motion/Lottie）调用 getAnimations() 查询/提交动画。headless 瞬间完成
-    //（_defer microtask 后 playState='finished'）→ finished 动画仍含（可查询/commitStyles）；cancelled（idle）排除。
-    // 验证：① el.getAnimations() per-element 计数 + 返回对象身份；② cancelled 排除；③ document.getAnimations() flat；
-    // ④ 无动画元素返空数组。
+    // Sample paused animations inside their active intervals to avoid depending on wall time.
     use std::sync::{Arc, Mutex};
     use zero_script_sandbox::{Sandbox, V8Sandbox};
     let config = zero_script_sandbox::SandboxConfig { persistent_context: true, ..Default::default() };
@@ -2305,17 +2333,19 @@ fn test_element_get_animations_r3067() {
         std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
     register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
 
-    // 建 3 动画：#a 两个（a2 cancel→idle），#b 一个。execute 末 microtask checkpoint 后 a1/b1=finished，a2=idle。
+    // 建 3 动画：#a 两个（a2 cancel→idle），#b 一个。a1/b1 暂停于活动区间，a2=idle。
     sandbox
         .execute(
             "globalThis.__a1 = document.querySelector('#a').animate([{opacity:0},{opacity:1}], 100);\
              globalThis.__a2 = document.querySelector('#a').animate([{color:'red'},{color:'blue'}], 50);\
              globalThis.__a2.cancel();\
-             globalThis.__b1 = document.querySelector('#b').animate([{transform:'none'},{transform:'scale(2)'}], 200);",
+             globalThis.__b1 = document.querySelector('#b').animate([{transform:'none'},{transform:'scale(2)'}], 200);\
+             __a1.pause(); __a1.currentTime = 50;\
+             __b1.pause(); __b1.currentTime = 100;",
         )
         .unwrap();
 
-    // ① #a.getAnimations()：返 1（a2 cancelled/idle 排除，a1 finished 含）+ 对象身份 === a1。
+    // ① #a.getAnimations()：返 1（a2 cancelled/idle 排除，a1 活动区间内）+ 对象身份 === a1。
     assert_eq!(
         sandbox
             .execute("String(document.querySelector('#a').getAnimations().length)")

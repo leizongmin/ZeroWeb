@@ -262,13 +262,15 @@ QUICKJS_CLIPPY_CRATES = zero-dom zero-css-parser zero-style-system zero-layout-e
 QUICKJS_TEST_CRATES = zero-script-sandbox zero-webview zero-browser zero-renderer zero-webview-demo zero-integration-tests zero-wpt-runner
 QUICKJS_TEST_CRATES_WITHOUT_BROWSER = $(filter-out zero-browser,$(QUICKJS_TEST_CRATES))
 QUICKJS_TEST_CRATES_WITHOUT_BROWSER_OR_RENDERER = $(filter-out zero-browser zero-renderer,$(QUICKJS_TEST_CRATES))
+# Per-artifact guard for the workspace legs, including the large engine and WebView suites.
+WORKSPACE_TEST_TIME_LIMIT ?= 900
 ifeq ($(OS),Windows_NT)
 # Windows GUI 测试共享进程级 compositor；并行执行会让测试互相关闭其子进程。
 test: target-disk-guard target/test-guard
 	# T58（2026-10-17）：fmt 门禁前置快速失败（格式漂移不等全量测试尾部才暴露）。
 	cargo fmt --all -- --check
 	cargo build -p zero-renderer -p zero-compositor -p zero-image-decoder -p zero-media-host
-	set ZERO_NOPROXY=1&& .\target\test-guard --compile-first --per-proc-mem 4 --total-mem 8 --time-limit 900 -- cargo test --workspace --exclude zero-browser --exclude zero-renderer
+	set ZERO_NOPROXY=1&& .\target\test-guard --compile-first --per-proc-mem 4 --total-mem 8 --time-limit $(WORKSPACE_TEST_TIME_LIMIT) -- cargo test --workspace --exclude zero-browser --exclude zero-renderer
 	set ZERO_NOPROXY=1&& .\target\test-guard --compile-first --per-proc-mem 4 --total-mem 8 --time-limit 900 -- cargo test -p zero-renderer --bin zero-renderer -- --test-threads=1
 	set ZERO_NOPROXY=1&& .\target\test-guard --compile-first --per-proc-mem 4 --total-mem 8 --time-limit 900 -- cargo test -p zero-browser --bin zero-browser -- --test-threads=1
 	# T58（2026-10-17）：v8 浏览器腿补跑集成套件（apps/browser/tests/ cdp_* 三件）——
@@ -277,7 +279,7 @@ test: target-disk-guard target/test-guard
 	# 浏览器进程互相挤占；test-guard 运行段内存/墙钟与 bin 腿同口径。
 	set ZERO_NOPROXY=1&& .\target\test-guard --compile-first --per-proc-mem 4 --total-mem 8 --time-limit 900 -- cargo test -p zero-browser --tests -- --test-threads=1
 	cargo clippy --no-default-features --features quickjs $(addprefix -p ,$(QUICKJS_CLIPPY_CRATES)) --all-targets -- -D warnings
-	set ZERO_NOPROXY=1&& .\target\test-guard --compile-first --per-proc-mem 4 --total-mem 8 --time-limit 900 -- cargo test --no-default-features --features quickjs $(addprefix -p ,$(QUICKJS_TEST_CRATES_WITHOUT_BROWSER_OR_RENDERER))
+	set ZERO_NOPROXY=1&& .\target\test-guard --compile-first --per-proc-mem 4 --total-mem 8 --time-limit $(WORKSPACE_TEST_TIME_LIMIT) -- cargo test --no-default-features --features quickjs $(addprefix -p ,$(QUICKJS_TEST_CRATES_WITHOUT_BROWSER_OR_RENDERER))
 	set ZERO_NOPROXY=1&& .\target\test-guard --compile-first --per-proc-mem 4 --total-mem 8 --time-limit 900 -- cargo test --no-default-features --features quickjs -p zero-renderer --bin zero-renderer -- --test-threads=1
 	set ZERO_NOPROXY=1&& .\target\test-guard --compile-first --per-proc-mem 4 --total-mem 8 --time-limit 900 -- cargo test --no-default-features --features quickjs -p zero-browser -- --test-threads=1
 else
@@ -328,7 +330,7 @@ test: target-disk-guard target/test-guard
 	# 10.4s→0.51s / 300-930MB→148-185MB；runner bin 全量 4G 常态阈值 RC=0
 	# （286P/0F/76I 零位移），峰 4,212,376→1,235,072 KB、墙钟 17.2→8.4s。
 	# workspace 腿回归 per-proc-mem 4 / total-mem 8 常态口径（R5389 校准解除）。
-	ZERO_NOPROXY=1 RUST_MIN_STACK=33554432 ./target/test-guard --compile-first --per-proc-mem 4 --total-mem 8 --time-limit 900 -- cargo test --workspace --exclude zero-browser --exclude zero-renderer -- --skip gpu::renderer:: --skip surface::tests::test_gpu_cpu_rendering_consistency_solid_fill & test_pid=$$!; \
+	ZERO_NOPROXY=1 RUST_MIN_STACK=33554432 ./target/test-guard --compile-first --per-proc-mem 4 --total-mem 8 --time-limit $(WORKSPACE_TEST_TIME_LIMIT) -- cargo test --workspace --exclude zero-browser --exclude zero-renderer -- --skip gpu::renderer:: --skip surface::tests::test_gpu_cpu_rendering_consistency_solid_fill & test_pid=$$!; \
 	cargo clippy --no-default-features --features quickjs $(addprefix -p ,$(QUICKJS_CLIPPY_CRATES)) --all-targets -- -D warnings & clippy_pid=$$!; \
 	rc=0; wait $$test_pid || rc=$$?; wait $$clippy_pid || rc=$$?; exit $$rc
 	ZERO_NOPROXY=1 ./target/test-guard --compile-first --per-proc-mem 4 --total-mem 8 --time-limit 900 -- cargo test -p zero-renderer --bin zero-renderer -- --test-threads=1
@@ -355,7 +357,7 @@ test: target-disk-guard target/test-guard
 		echo "wgpu adapter unavailable; adapter-only GPU tests skipped"; \
 	fi
 	# QuickJS 运行测试（v8/quickjs 接口一致性保证）
-	ZERO_NOPROXY=1 ./target/test-guard --compile-first --per-proc-mem 4 --total-mem 8 --time-limit 900 -- cargo test --no-default-features --features quickjs $(addprefix -p ,$(QUICKJS_TEST_CRATES_WITHOUT_BROWSER_OR_RENDERER))
+	ZERO_NOPROXY=1 ./target/test-guard --compile-first --per-proc-mem 4 --total-mem 8 --time-limit $(WORKSPACE_TEST_TIME_LIMIT) -- cargo test --no-default-features --features quickjs $(addprefix -p ,$(QUICKJS_TEST_CRATES_WITHOUT_BROWSER_OR_RENDERER))
 	ZERO_NOPROXY=1 ./target/test-guard --compile-first --per-proc-mem 4 --total-mem 8 --time-limit 900 -- cargo test --no-default-features --features quickjs -p zero-renderer --bin zero-renderer -- --test-threads=1
 	# slice35（RP-3 调用点钉收口，2026-10-06）：renderer lib 专项腿补 quickjs feature
 	# 组合——page_scripts/js_worker（slice33/34 残影修复面钉所在）均属 lib target，

@@ -1023,7 +1023,7 @@ fn test_attr_identity_and_multi_instance_r122() {
 // ① createPI 属性五件套（hasAttributes/getAttributeNames/getAttribute/hasAttribute/setAttribute/
 //    removeAttribute/toggleAttribute）+ data 重序列化（改值原位、新增尾追、移除收缩）
 // ② data= 重解析（清空 → 无属性；'blabla=""' → getAttribute('blabla')=''）
-// ③ Name production 校验（'=' '>' '/' 空白 → InvalidCharacterError；'$' '_' 合法）
+// ③ Name production 校验（'=' '$' → InvalidCharacterError；'_' 与 'a_b' 合法）
 // ④ 大小写敏感（ABC ≠ abc distinct）+ 值转义往返（& " < > 与 element outerHTML 同款全集）
 // ⑤ bogus comment innerHTML 派生 PI 视图（html-parser source）+ 主文档 parse 同款
 // https://github.com/WICG/declarative-partial-updates
@@ -1062,10 +1062,10 @@ fn test_pi_attribute_layer_r123() {
              pi.data = 'blabla=\"\"';\
              parts.push('reparse:' + pi.getAttribute('blabla') + ':' + pi.getAttribute('BLABLA') + ':' + pi.getAttributeNames().join(','));\
              var threw = '';\
-             try { pi.setAttribute('a=', 'v'); } catch (e) { threw = e.name; }\
+             ['a=', '$'].forEach(function (name) { try { pi.setAttribute(name, 'v'); } catch (e) { threw += e.name + ','; } });\
              parts.push('invalid:' + threw);\
-             pi.setAttribute('$', 'd'); pi.setAttribute('a_b', 'e');\
-             parts.push('valid:' + pi.getAttribute('$') + ':' + pi.getAttribute('a_b'));\
+             pi.setAttribute('_', 'd'); pi.setAttribute('a_b', 'e');\
+             parts.push('valid:' + pi.getAttribute('_') + ':' + pi.getAttribute('a_b'));\
              pi.setAttribute('ABC', 'up');\
              parts.push('case:' + pi.getAttribute('ABC') + ':' + pi.getAttribute('abc'));\
              pi.setAttribute('esc', 'a<b>&\"c');\
@@ -1086,7 +1086,7 @@ fn test_pi_attribute_layer_r123() {
         .value;
     assert_eq!(
         out,
-        "init:7:true:a,x:b:null|mod:a=\"b\" x=\"yy2\":yy2|add:a=\"b\" x=\"yy2\" z=\"1\":a,x,z|rm:a=\"b\" z=\"1\":null:a,z|clear:false:0|reparse::null:blabla|invalid:InvalidCharacterError|valid:d:e|case:up:null|esc:blabla=\"\" $=\"d\" a_b=\"e\" ABC=\"up\" esc=\"a&lt;b&gt;&amp;&quot;c\"|toggle1:true:|toggle2:false:false|htmlp:7:t:b|mainp:7:processing:null:data",
+        "init:7:true:a,x:b:null|mod:a=\"b\" x=\"yy2\":yy2|add:a=\"b\" x=\"yy2\" z=\"1\":a,x,z|rm:a=\"b\" z=\"1\":null:a,z|clear:false:0|reparse::null:blabla|invalid:InvalidCharacterError,InvalidCharacterError,|valid:d:e|case:up:null|esc:blabla=\"\" _=\"d\" a_b=\"e\" ABC=\"up\" esc=\"a&lt;b&gt;&amp;&quot;c\"|toggle1:true:|toggle2:false:false|htmlp:7:t:b|mainp:7:processing:null:data",
         "PI 属性层：五件套 + data 双向同步 + 校验 + 大小写敏感 + 转义 + toggle + 双 parse 派生视图"
     );
 }
@@ -1475,8 +1475,10 @@ fn test_clone_node_all_node_kinds_r128() {
                && dc2.childNodes[0].nodeType === 10 && dc2.childNodes[0].name === 'html'));\
              var hd = document.implementation.createHTMLDocument('T');\
              parts.push('htmldoc:' + (hd.cloneNode().title === ''));\
-             var unk = document.createElement('zz-unknown');\
+             var unk = document.createElement('zzunknown');\
              parts.push('unknown:' + (unk.cloneNode() instanceof HTMLUnknownElement));\
+             var customName = document.createElement('zz-unknown').cloneNode();\
+             parts.push('unregistered:' + (customName.constructor === HTMLElement));\
              var nsEl = document.createElementNS('http://www.w3.org/1999/xhtml', 'foo:div');\
              parts.push('ns:' + (nsEl.cloneNode().nodeName === 'FOO:DIV'));\
              var proto = Object.create(HTMLElement.prototype);\
@@ -1492,7 +1494,7 @@ fn test_clone_node_all_node_kinds_r128() {
         .value;
     assert_eq!(
         out,
-        "text:true|comment:true|pi:true|frag:true|attr:true|dt:true|doc:true|doc-deep:true|htmldoc:true|unknown:true|ns:true|custproto:true",
+        "text:true|comment:true|pi:true|frag:true|attr:true|dt:true|doc:true|doc-deep:true|htmldoc:true|unknown:true|unregistered:true|ns:true|custproto:true",
         "cloneNode 全节点形态：text/comment/PI/fragment/Attr/doctype/doc deep/unknown/NS prefix/自定义原型不传染"
     );
 }
@@ -2061,13 +2063,13 @@ fn test_event_proto_methods_native_overlay_r138() {
              parts.push('proto-stop:' + (typeof Event.prototype.stopPropagation === 'function'));\
              parts.push('proto-prevent:' + (typeof Event.prototype.preventDefault === 'function'));\
              parts.push('proto-imm:' + (typeof Event.prototype.stopImmediatePropagation === 'function'));\
-             parts.push('proto-rv:' + (typeof Event.prototype.returnValue));\
-             parts.push('proto-src:' + (typeof Event.prototype.srcElement));\
+             parts.push('proto-rv:' + (typeof Object.getOwnPropertyDescriptor(Event.prototype, 'returnValue').get));\
+             parts.push('proto-src:' + (typeof Object.getOwnPropertyDescriptor(Event.prototype, 'srcElement').get));\
              // dispatch：capture stopPropagation 止同元素 bubble listener（WPT
              // Event-stopPropagation-cancel-bubbling 语义）+ srcElement own-set。
              var el = document.createElement('div');\
              var bubbleRan = false;\
-             el.addEventListener('click', function () { event.stopPropagation(); }, { capture: true });\
+             el.addEventListener('click', function (e) { e.stopPropagation(); }, { capture: true });\
              el.addEventListener('click', function () { bubbleRan = true; });\
              var ce = new MouseEvent('click', { bubbles: true, cancelable: true });\
              el.dispatchEvent(ce);\
@@ -2082,7 +2084,7 @@ fn test_event_proto_methods_native_overlay_r138() {
         .value;
     assert_eq!(
         out,
-        "proto-stop:true|proto-prevent:true|proto-imm:true|proto-rv:boolean|proto-src:undefined|\
+        "proto-stop:true|proto-prevent:true|proto-imm:true|proto-rv:function|proto-src:function|\
 bubble-stopped:true|src-is-target:true|rv-true:true|phase-0:true|ct-null:true"
             ,
         "R138 事件方法族原型补挂 + dispatch srcElement/returnValue"

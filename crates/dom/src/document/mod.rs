@@ -248,6 +248,8 @@ pub struct Document {
     /// 逐查询 O(n) 重建。Cell 与 [`Self::invalidate_query_pos_index`] 同式
     ///（&self 写点）。
     content_rev: std::cell::Cell<u64>,
+    /// Revision of parent-child relationships, independent of attribute changes.
+    tree_revision: std::cell::Cell<u64>,
     /// 刀127：进程级单调实例号（构造点铸造，见 [`DOC_INSTANCE_SEQ`]）。engine
     /// 侧查询缓存键域用其做 `Document` 实例身份——重解析/换代必然换号，杜绝
     /// Arc 地址复用与重解析 ABA 下的伪键命中（旧 node_count 指纹域的残留面）。
@@ -297,6 +299,7 @@ impl Document {
             selector_chain_cache: std::cell::RefCell::new(HashMap::new()),
             simple_selector_cache: std::cell::RefCell::new(HashMap::new()),
             content_rev: std::cell::Cell::new(0),
+            tree_revision: std::cell::Cell::new(0),
             instance_id: DOC_INSTANCE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         }
     }
@@ -343,6 +346,7 @@ impl Document {
             selector_chain_cache: std::cell::RefCell::new(HashMap::new()),
             simple_selector_cache: std::cell::RefCell::new(HashMap::new()),
             content_rev: std::cell::Cell::new(0),
+            tree_revision: std::cell::Cell::new(0),
             instance_id: DOC_INSTANCE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         };
         // 重建 id 索引（builder 的 TreeSink 不维护 id_map；成本与旧实现（builder 的 TreeSink 不维护 id_map；成本与旧实现
@@ -2927,6 +2931,7 @@ impl Document {
     pub(crate) fn invalidate_query_pos_index(&self) {
         // 刀127：内容代际同点 bump（选择器可观测面与位置索引同域，见字段注记）。
         self.content_rev.set(self.content_rev.get().wrapping_add(1));
+        self.tree_revision.set(self.tree_revision.get().wrapping_add(1));
         self.query_pos_index.borrow_mut().clear();
     }
 
@@ -2934,6 +2939,11 @@ impl Document {
     /// 纯只读快照，无失效语义。
     pub fn content_rev(&self) -> u64 {
         self.content_rev.get()
+    }
+
+    /// Revision used by consumers which cache the document tree's structure.
+    pub fn tree_revision(&self) -> u64 {
+        self.tree_revision.get()
     }
 
     /// 刀127：进程级单调实例号（铸造面见 [`Self::instance_id`] 字段注记）。纯只读。

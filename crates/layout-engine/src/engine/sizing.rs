@@ -3808,6 +3808,34 @@ impl LayoutEngine {
     ) -> bool {
         use zero_css_parser::values::{BoxSizingValue, DisplayValue, FloatValue, LengthValue, PositionValue};
 
+        fn apply_resolved_percent_height(
+            st: &mut taffy::style::Style,
+            b: &LayoutBox,
+            s: &ComputedStyle,
+            resolved: f32,
+            intrinsic: Option<&(f32, f32)>,
+        ) {
+            st.size.height = taffy::style::Dimension::length(resolved);
+            if matches!(s.width, LengthValue::Auto)
+                && let Some(&(width, height)) = intrinsic
+                && width > 0.0
+                && height > 0.0
+                && let ratio = st.aspect_ratio.unwrap_or(width / height)
+                && ratio.is_finite()
+                && ratio > 0.0
+            {
+                let border_box = matches!(st.box_sizing, taffy::style::BoxSizing::BorderBox);
+                let frame_x = b.border_left + b.border_right + b.padding_left + b.padding_right;
+                let frame_y = b.border_top + b.border_bottom + b.padding_top + b.padding_bottom;
+                let width = if border_box && (s.aspect_ratio.is_none() || s.aspect_ratio_auto) {
+                    (resolved - frame_y).max(0.0) * ratio + frame_x
+                } else {
+                    resolved * ratio
+                };
+                st.size.width = taffy::style::Dimension::length(width);
+            }
+        }
+
         #[allow(clippy::too_many_arguments)]
         fn walk(
             b: &LayoutBox,
@@ -4036,7 +4064,12 @@ impl LayoutEngine {
                             Some(cbh) => {
                                 // 明确 CB → 解析为百分比（明确），供子元素继续链。
                                 let resolved = *p as f32 / 100.0 * cbh;
-                                my_definite = Some(resolved);
+                                let frame = b.padding_top + b.padding_bottom + b.border_top + b.border_bottom;
+                                my_definite = Some(if matches!(s.box_sizing, BoxSizingValue::BorderBox) {
+                                    (resolved - frame).max(0.0)
+                                } else {
+                                    resolved
+                                });
                                 // R5514：CB 链经 inline 壳——taffy 直属父是壳（height:auto，
                                 // 内容定高），原生 % 解析基准不可达链上块容器，walk 代写 px
                                 // 钉死（CSS2 §10.1 包含块判定；壳随后由内容撑起）。直连父
@@ -4053,21 +4086,31 @@ impl LayoutEngine {
                                     && let Some(&tid) = dom_to_taffy.get(&id)
                                     && let Ok(mut st) = taffy_tree.style(tid).cloned()
                                 {
-                                    st.size.height = taffy::style::Dimension::length(resolved.max(0.0));
-                                    // k38461 三段（CSS2 §10.3.2 replaced sizing）：替换元素
-                                    // % 高解为定值后，CSS auto 宽按固有比传送——attr 双值
-                                    // 编码的 width 定值会压住 taffy 比传送（flex-basis-013
-                                    // canvas attr 5×5 + height:100% → 高 50 写通而宽仍
-                                    // attr 5，§9.9.2 flex base 断链后半段实录）。R5106
-                                    // svg 同法（显式写 transferred 宽）。仅 k38461 路径
-                                    //（stretched item 后代）生效，R5514 inline 壳路径不变。
-                                    if parent_stretched_row_item
-                                        && b.is_replaced
-                                        && st.size.width.tag() == taffy::style::CompactLength::LENGTH_TAG
-                                        && let Some(r) = st.aspect_ratio.filter(|v| v.is_finite() && *v > 0.0)
-                                    {
-                                        st.size.width =
-                                            taffy::style::Dimension::length((resolved.max(0.0) * r).max(0.5));
+                                    if is_html_attr_intrinsic_replaced {
+                                        apply_resolved_percent_height(
+                                            &mut st,
+                                            b,
+                                            s,
+                                            resolved.max(0.0),
+                                            img_intrinsic_sizes.get(&id).filter(|_| is_html_attr_intrinsic_replaced),
+                                        );
+                                    } else {
+                                        st.size.height = taffy::style::Dimension::length(resolved.max(0.0));
+                                        // k38461 三段（CSS2 §10.3.2 replaced sizing）：替换元素
+                                        // % 高解为定值后，CSS auto 宽按固有比传送——attr 双值
+                                        // 编码的 width 定值会压住 taffy 比传送（flex-basis-013
+                                        // canvas attr 5×5 + height:100% → 高 50 写通而宽仍
+                                        // attr 5，§9.9.2 flex base 断链后半段实录）。R5106
+                                        // svg 同法（显式写 transferred 宽）。仅 k38461 路径
+                                        //（stretched item 后代）生效，R5514 inline 壳路径不变。
+                                        if parent_stretched_row_item
+                                            && b.is_replaced
+                                            && st.size.width.tag() == taffy::style::CompactLength::LENGTH_TAG
+                                            && let Some(r) = st.aspect_ratio.filter(|v| v.is_finite() && *v > 0.0)
+                                        {
+                                            st.size.width =
+                                                taffy::style::Dimension::length((resolved.max(0.0) * r).max(0.5));
+                                        }
                                     }
                                     let _ = taffy_tree.set_style(tid, st);
                                     let _ = taffy_tree.mark_dirty(tid);
@@ -4126,7 +4169,13 @@ impl LayoutEngine {
                                         && let Some(&tid) = dom_to_taffy.get(&id)
                                         && let Ok(mut st) = taffy_tree.style(tid).cloned()
                                     {
-                                        st.size.height = taffy::style::Dimension::length(resolved);
+                                        apply_resolved_percent_height(
+                                            &mut st,
+                                            b,
+                                            s,
+                                            resolved,
+                                            img_intrinsic_sizes.get(&id).filter(|_| is_html_attr_intrinsic_replaced),
+                                        );
                                         let _ = taffy_tree.set_style(tid, st);
                                         let _ = taffy_tree.mark_dirty(tid);
                                         changed = true;

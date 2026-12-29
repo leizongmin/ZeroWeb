@@ -1543,7 +1543,7 @@
           // 扫不到（基础全量扫描可命中）。登记对象走 `_makeProxy`（本臂 sel/handle
           // 是选择器键/handle 键，非元素 proxy——pending 集合按 proxy 身份记账）；
           // 须在实例层同步之后读（读侧种子 latest-wins），登记点契约见
-          // `_zwPANamedPending` 声明；非 pending 元素由 `_zwPANameMark` 滤除。
+          // `_zwPendingByName` 声明；非 pending 元素由 `_zwPANameMark` 滤除。
           if (_refAttr === 'name' || _refAttr === 'id') {
             _zwPANameMark(_makeProxy(sel, handle));
           }
@@ -3191,7 +3191,7 @@
     // 不参与 named access（spec named access 仅无命名空间属性），ns 非空不登记；
     // 已绑定 Attr 的 `value=` 写传播走 `setAttribute`（R122 setter）已有尾钩覆盖。
     // 登记对象走 `_makeProxy`（本核心 sel/handle 是选择器键/handle 键——pending
-    // 集合按 proxy 身份记账），登记点契约见 `_zwPANamedPending` 声明。
+    // 集合按 proxy 身份记账），登记点契约见 `_zwPendingByName` 声明。
     if (ns == null && (local === 'name' || local === 'id')) {
       _zwPANameMark(_makeProxy(sel, handle));
     }
@@ -5128,6 +5128,11 @@
           var w = _r115WinRef;
           if (w && typeof globalThis.__zwFrameInactive === 'function') {
             try { if (globalThis.__zwFrameInactive(w)) return null; } catch (_eDvInact) {}
+          }
+          // A document and its embedding iframe expose the same live WindowProxy.
+          if (w && doc.__zwFrameKey439) {
+            var frame = _iframeDocCache[String(doc.__zwFrameKey439)];
+            if (frame && frame.doc === doc && frame.win === w) return _zwIframeProxy43(frame);
           }
           if (w && typeof globalThis.Window === 'function'
               && !(w instanceof globalThis.Window)) {
@@ -9244,7 +9249,7 @@
         }
       }
     }
-    if (s.indexOf('about:blank') === 0 || s === 'about:srcdoc') {
+    if (s.indexOf('about:blank') === 0 || s === 'about:srcdoc' || s.indexOf('about:srcdoc#') === 0) {
       if (!containerEl && fl && fl.__zwFrameEl) containerEl = fl.__zwFrameEl;
       var hostDoc = null;
       try {
@@ -9386,8 +9391,8 @@
         var worker = iframeServiceWorkerControllers[id];
         if (!worker) continue;
         var previousState = worker.state;
-        worker.scriptURL = rawWorker.scriptURL || '';
-        worker.state = rawWorker.state || 'activated';
+        worker._scriptURL = rawWorker.scriptURL || '';
+        worker._state = rawWorker.state || 'activated';
         if (previousState !== worker.state &&
             typeof worker.dispatchEvent === 'function' &&
             typeof globalThis.Event === 'function') {
@@ -9445,8 +9450,8 @@
         worker._controllerEventState = null;
         iframeServiceWorkerControllers[id] = worker;
       }
-      worker.scriptURL = controller.scriptURL || '';
-      worker.state = controller.state || 'activated';
+      worker._scriptURL = controller.scriptURL || '';
+      worker._state = controller.state || 'activated';
       if (typeof globalThis.__zwInitServiceWorkerMessageBridge === 'function') {
         globalThis.__zwInitServiceWorkerMessageBridge(worker, {
           id: doc && doc._zwSwClientId ? doc._zwSwClientId : '',
@@ -9460,6 +9465,7 @@
       globalThis.ServiceWorkerContainer ?
         globalThis.ServiceWorkerContainer.prototype : Object.prototype) : undefined;
     if (serviceWorker) {
+      _zwServiceWorkerContainers.add(serviceWorker);
       serviceWorker._et_listeners = {};
       serviceWorker.oncontrollerchange = null;
       serviceWorker.onmessage = null;
@@ -10408,14 +10414,17 @@
       // globalThis.Navigator 为无 prototype 普通对象后，裸读 .prototype 抛 TypeError。
       // 降级语义：全局 Navigator 被破坏时 iframe navigator 原型链降级
       // Object.prototype、构造不抛、功能面（serviceWorker 槽）保留（part119 钉④）。
-      navigator: Object.assign(
-        Object.create(
-          globalThis.Navigator && globalThis.Navigator.prototype
-            ? globalThis.Navigator.prototype
-            : Object.prototype
+      navigator: Object.defineProperty(
+        Object.assign(
+          Object.create(
+            globalThis.Navigator && globalThis.Navigator.prototype
+              ? globalThis.Navigator.prototype
+              : Object.prototype
+          ),
+          { serviceWorker: serviceWorker }
         ),
+        'sendBeacon',
         {
-          serviceWorker: serviceWorker,
           // 刀mx-fr3el（wptfyi-network DC-2 mixed gen 帧族③）：帧 navigator
           // sendBeacon——mixed gen beacon allowed 面 2F（sendBeacon undefined
           // → invoker throw → 全臂 judge blocked）根因。对齐 part02 主窗面
@@ -10427,7 +10436,7 @@
           // 面：corpus beacon 判据无 data——仅 string 提取（完整 BodyInit
           // 面照 part02 主窗实现，FIXME: 帧面 BodyInit 全类型提取）。
           // https://www.w3.org/TR/beacon/#sec-processing-model
-          sendBeacon: function (url, data) {
+          value: function sendBeacon(url, data) {
             if (url === undefined) {
               throw new TypeError("Failed to execute 'sendBeacon' on 'Navigator': 1 argument required, but only 0 present.");
             }
@@ -10464,6 +10473,8 @@
             }
             return true;
           },
+          writable: true,
+          configurable: true,
         }
       ),
       // 刀k291（wptfyi-html）：clientInformation [Replaceable] readonly alias——主窗
@@ -12891,6 +12902,8 @@
       var _zwPmSrcRptag2 = (globalThis.__zwActiveIframeWin != null)
         ? globalThis.__zwActiveIframeWin
         : (function () {
+            // Use the top window's identity only for a verified same-origin recipient.
+            if (origin && origin !== 'null' && origin === sourceOrigin) return globalThis;
             try { return (win && win.parent) || globalThis; } catch (_ePmParent43) { return globalThis; }
           })();
       // 刀initdisp face3：source = 调用帧 WindowProxy 壳——active 帧 win 反查
@@ -13117,6 +13130,19 @@
       };
       try { win.Object = _zwCtorClone37(globalThis.Object, 'Object', 1, _zwCloneOP37); } catch (_e37ob) {}
       try { win.EventTarget = _zwCtorClone37(globalThis.EventTarget, 'EventTarget', 0, _zwCloneETp37); } catch (_e37eb) {}
+      if (serviceWorker && typeof globalThis.ServiceWorkerContainer === 'function') {
+        var containerPrototype = Object.create(_zwCloneETp37);
+        Object.defineProperties(containerPrototype, Object.getOwnPropertyDescriptors(
+          globalThis.ServiceWorkerContainer.prototype
+        ));
+        var containerConstructor = _zwCtorClone37(globalThis.ServiceWorkerContainer,
+          'ServiceWorkerContainer', 0, containerPrototype);
+        Object.setPrototypeOf(containerConstructor, win.EventTarget);
+        Object.defineProperty(containerPrototype, 'constructor',
+          { value: containerConstructor, writable: true, configurable: true });
+        Object.setPrototypeOf(serviceWorker, containerPrototype);
+        win.ServiceWorkerContainer = containerConstructor;
+      }
     } catch (_e37cw2) {}
     }
     // 刀174（wptfyi-dom）：frame win 入 k174 window 品牌集合——win [Global] 成员
@@ -14976,7 +15002,7 @@
               var _k237curV = _k237had ? _k237back[_uPid] : undefined;
               if (!_k237had) {
                 _zwNADefineNA(_uPid, _uPn);
-                _zwNADynEls[_uPid] = _uPn;
+                _zwNARecordDynamicElement(_uPid, _uPn);
                 var _k237L = globalThis.__zwNamedAccessInstalled;
                 if (_k237L) { try { _k237L[_uPid] = true; } catch (_eL237) {} }
                 _k237naDone = true;
@@ -14985,7 +15011,7 @@
                   && _k237curV && _k237curV.nodeType === 1) {
                 if (_k237curV !== _uPn) {
                   _zwNADefineNA(_uPid, _uPn);
-                  _zwNADynEls[_uPid] = _uPn;
+                  _zwNARecordDynamicElement(_uPid, _uPn);
                 }
                 _k237naDone = true;
               }
@@ -24334,11 +24360,15 @@
   // 防跨回合读到旧基底）③ remove 消零节点的 proxy 清理不动本缓存（缓存键是父 sel，子对象由父
   // 生命周期持有）。容量守卫：512 sel 软上限（超限全清——单 turn 常见页数百容器级，防御性）。
   var _zwChildBaseCache = new Map();
-  function _zwChildBaseInvalidateAll() { _zwChildBaseCache.clear(); }
+  var _zwChildBaseRevision = 0;
+  function _zwChildBaseInvalidateAll() {
+    _zwChildBaseCache.clear();
+    _zwChildBaseRevision++;
+  }
   // R55：暴露到 globalThis——host `register_dom_callbacks` 开头注入失效脚本（注册即 dom_html
   // 换代），IIFE 内函数 host 侧不可达。
   globalThis._zwChildBaseInvalidateAll = function () {
-    _zwChildBaseCache.clear();
+    _zwChildBaseInvalidateAll();
     // T70（t69 诊断 Gap B）：live childNodes 承载数组与 mutation 同步表**跨换代保留**
     //（spec：Node.childNodes 返 live NodeList，https://dom.spec.whatwg.org/
     // #dom-node-childnodes；同一 node 重复读返同一 collection 对象 = [SameObject]，
@@ -25657,7 +25687,8 @@
     _zwPendingRemovedSet = null;
     _zwPRSelsMemo = null; // 刀127：查询漏斗 memo 随换代作废（懒重建）
     _zwPRHdlsMemo = null;
-    _zwPANamedPending.clear(); // T84：named 候选集随换代清空（旧 pending 条目全失真）
+    _zwPendingByName.clear();
+    _zwPendingNamesByNode = new WeakMap();
     _zwPendingByParent.clear();
     _zwPendingAddedById.clear();
     // 刀127：墓碑基建随换代全量重置——旧快照的死印记/tag 索引对新文档无意义
@@ -25841,29 +25872,45 @@
   // R51c：pending added 按 id 索引（querySelector('#id') host-miss 回落 O(1)；invalidate
   // 记账时维护——added 入对桶、对冲剔除时同步删）。
   var _zwPendingAddedById = new Map();
-  // OPTIMIZATION（T84 归因轮，2026-11-19）：pending added **named 候选集**——id 或 name
-  // 属性非空的 pending 元素超集。消费方 `_zwNACollectMatches` 的 pending 命中扫描原先
-  // 遍历全量 `_zwPendingAdded`（每条目两条 attr 读）判 id/name 命中，pending 千级时
-  // 每次名注册付 O(pending)（a4 形态探针：500 次带 id 子移动 × ~4000 pending 条目
-  // ≈ 7.1s，随 pending 增长线性放大——bilibili 加载期 pending 持续累积即平方总量）。
-  // 未得名条目对任意名恒不命中，收窄到候选集扫描面等价。登记点：invalidate push
-  //（`_zwPANameMark`）、`_zwPAIdAdd`（id 属性授予）、`_zwNAAttrChanged`/
-  // `_zwNAAttrDynamicSync`（id/name 属性授予）。不做定点注销：remove 面只减不增
-  //（负向 verdict 不会出新命中），失真条目由扫描时 `_zwPASet().has` 现场过滤、
-  // `__zw_reset_pending_state` 整集清空兜底。
-  var _zwPANamedPending = new Set();
-  function _zwPANameMark(nd) {
-    if (!nd || nd.nodeType !== 1) return;
-    // T84（R2 F1）：仅 pending 元素入集——反射直写/setAttributeNode 臂对已 flush
-    // 元素也调本函数，非 pending 条目对采集恒不命中（扫描面以 `_zwPASet().has`
-    // 现场过滤），不设防会让候选集随全文档授名无界增长（重走本刀要消的超线性）。
-    if (!_zwPASet().has(nd)) return;
-    var nm84 = '';
-    try { nm84 = nd.id != null ? String(nd.id) : ''; } catch (_e84mi) { nm84 = ''; }
-    if (!nm84) {
-      try { nm84 = (nd.getAttribute && nd.getAttribute('name')) || ''; } catch (_e84mn) { nm84 = ''; }
+  // Index pending elements by their current names. Looking up a single name
+  // must not reread every previously named element during a batch insert.
+  var _zwPendingByName = new Map();
+  var _zwPendingNamesByNode = new WeakMap();
+  function _zwNAHasNameAttribute(el) {
+    var tag = String(el.tagName || '').toLowerCase();
+    return tag === 'embed' || tag === 'form' || tag === 'img' || tag === 'object';
+  }
+  function _zwPANameUnmark(node) {
+    var previous = _zwPendingNamesByNode.get(node);
+    if (!previous) return;
+    for (var i = 0; i < previous.length; i++) {
+      var bucket = _zwPendingByName.get(previous[i]);
+      if (bucket) {
+        bucket.delete(node);
+        if (!bucket.size) _zwPendingByName.delete(previous[i]);
+      }
     }
-    if (nm84) _zwPANamedPending.add(nd);
+    _zwPendingNamesByNode.delete(node);
+  }
+  function _zwPANameMark(node, knownId) {
+    if (!node || node.nodeType !== 1 || !_zwPASet().has(node)) return;
+    var id = knownId;
+    if (id === undefined) {
+      try { id = node.getAttribute('id'); } catch (_ePNId) { id = ''; }
+    }
+    var name = '';
+    try { if (_zwNAHasNameAttribute(node)) name = node.getAttribute('name'); } catch (_ePNName) {}
+    var previous = _zwPendingNamesByNode.get(node);
+    if ((!previous && !id && !name) || (previous && previous[0] === id && previous[1] === name)) return;
+    _zwPANameUnmark(node);
+    if (!id && !name) return;
+    _zwPendingNamesByNode.set(node, [id, name]);
+    for (var value of [id, name]) {
+      if (!value) continue;
+      var bucket = _zwPendingByName.get(value);
+      if (!bucket) { bucket = new Set(); _zwPendingByName.set(value, bucket); }
+      bucket.add(node);
+    }
   }
   // js-dom M4 R125：sel-based 元素 id 的 latest-wins 覆盖表（elKey → 新 id | null）。
   // host 快照不反映同 execute 的 setAttribute('id')/removeAttribute('id')/Attr.value=/
@@ -25942,12 +25989,14 @@
     if (nd && nd._zwPaGen45 == null) {
       try { nd._zwPaGen45 = (typeof _zwApplyGeneration === 'function' ? _zwApplyGeneration() : 0); } catch (_e45s2) {}
     }
+    if (!nd || nd.nodeType !== 1) return;
     var id = '';
-    try { id = nd && nd.id != null ? String(nd.id) : ''; } catch (_e) { id = ''; }
+    try {
+      var currentId = nd.id;
+      if (currentId != null) id = String(currentId);
+    } catch (_e) {}
+    _zwPANameMark(nd, id);
     if (!id) return;
-    // T84：属性期得名（push 后 id 授予）补登 named 候选集——`_zwNACollectMatches`
-    // pending 扫描面以此集收窄（登记点契约见 `_zwPANamedPending` 声明）。
-    _zwPANamedPending.add(nd);
     // slice45：登记时盖 id 戳——登记点的 attr 读链可用（同 turn 队列未 drain，
     // `__zw_get_attr_handle` latest-wins 命中 SetAttrOnHandle）；remove 侧（跨 apply）
     // 读链落空（队列已 drain，attr 无 history/快照回落）→ `_zwPAIdRemove` 回退读戳。
@@ -25957,6 +26006,7 @@
     if (arr.indexOf(nd) < 0) arr.push(nd);
   }
   function _zwPAIdRemove(nd) {
+    _zwPANameUnmark(nd);
     // OPTIMIZATION（editing-compat 簇 A 归因轮，2026-10-31）：by-id 索引空表快出——
     // Map 空时任意 id 的 get 恒 miss（本函数唯一效果就是命中条目剔除），O(1) 等价预筛。
     // bulk 移除路径（innerHTML 整体重设 ×3 消费点：setter R125 尾扫 2 次 + invalidate
@@ -26294,24 +26344,27 @@
   // 重绑到新节点后误判旧条目真含）。任一桥未注册/调用失败/未锚定 → 返 false
   //（消零保持 = 修复前行为，零回归）。html/body/head 层级免 contains（文档级节点
   // 恒在快照，且 element_contains_doc 的容器自含语义不必依赖）。
-  function _zwHandleInHostSnapshot(handle) {
+  function _zwResolveMountedSelector(handle) {
     var h = String(handle == null ? '' : handle);
-    if (!h || typeof __zw_selector_for_handle !== 'function') return false;
+    if (!h || typeof __zw_selector_for_handle !== 'function') return '';
     var sel = '';
-    try { sel = String(__zw_selector_for_handle(h) || ''); } catch (_e45a) { return false; }
-    if (!sel) return false;
+    try { sel = String(__zw_selector_for_handle(h) || ''); } catch (_e45a) { return ''; }
+    if (!sel) return '';
     if (sel !== 'html' && sel !== 'body' && sel !== 'head') {
-      if (typeof __zw_contains !== 'function') return false;
+      if (typeof __zw_contains !== 'function') return '';
       try {
-        if (__zw_contains('html', sel) !== '1') return false;
-      } catch (_e45b) { return false; }
+        if (__zw_contains('html', sel) !== '1') return '';
+      } catch (_e45b) { return ''; }
     }
     if (typeof __zw_handle_for_selector === 'function') {
       try {
-        if (String(__zw_handle_for_selector(sel) || '') !== h) return false;
-      } catch (_e45c) { return false; }
+        if (String(__zw_handle_for_selector(sel) || '') !== h) return '';
+      } catch (_e45c) { return ''; }
     }
-    return true;
+    return sel;
+  }
+  function _zwHandleInHostSnapshot(handle) {
+    return Boolean(_zwResolveMountedSelector(handle));
   }
   // slice46：sel 条目的 host 快照真含判定（R51c 消零前提修复的 sel-form 谓词，与
   // `_zwHandleInHostSnapshot` 同构）。sel 即身份锚——`__zw_contains('html', sel)` 直判
@@ -26459,6 +26512,7 @@
       _zwPendingRemovedSet = null; // 惰性重建（_zwPRSet）
     }
     var addFlat = [], remFlat = [];
+    var inDocCache = new Map();
     if (removedNodes) for (var r0 = 0; r0 < removedNodes.length; r0++) _zwHCCollectSubtree(removedNodes[r0], remFlat);
     if (addedNodes) for (var a0 = 0; a0 < addedNodes.length; a0++) {
       var _a0off = addFlat.length;
@@ -26772,15 +26826,27 @@
         // childNodes 一步滞后，洞位 undefined＝集合幻影槽（钉测 dyn 探针复现）。同族
         // 簿记 push（removed 表/桶 added/removed/R371 合并/R51 fallback）一并换
         // _zwSafePush（[[DefineOwnProperty]] 免分流，append 语义与 push 观测恒等）。
-        if (!_zwPASet().has(nd0)) { _zwSafePush(_zwPendingAdded, nd0); _zwPendingAddedSet.add(nd0); _zwPAIdAdd(nd0); _zwPANameMark(nd0); _zwPAGen++; }
+        if (!_zwPASet().has(nd0)) { _zwSafePush(_zwPendingAdded, nd0); _zwPendingAddedSet.add(nd0); _zwPAIdAdd(nd0); _zwPAGen++; }
         // 刀127：tag 索引刷新对**所有** addFlat 条目（含已 live 的——detached 容器先
         // 登记、后随容器整体挂载时，子孙 in-doc 状态随本批翻转，登记分支被 `!has` 挡住
         // 必须在此补登）。R346 孤儿排除/R5331 解析产物槽锚放行同门同源（判定从每查询
         // 付变登记付一次）；unreg 幂等（非元素/未登记零成本），reg 按新挂载点刷新。
-        var _t145ok = false;
-        try { _t145ok = _zwPendingNodeInDoc(nd0); } catch (_e145rg) { _t145ok = false; }
-        _zwPendTagUnreg(nd0);
-        if (_t145ok) _zwPendTagReg(nd0);
+        var tag = _zwPendTagKey(nd0);
+        if (tag !== null) {
+          var inDocument = false;
+          try { inDocument = _zwPendingNodeInDoc(nd0, inDocCache); } catch (_e145rg) {}
+          var entries = _zwPendByTag.get(tag);
+          if (entries) entries.delete(nd0);
+          if (inDocument) {
+            if (!entries) {
+              entries = new Set();
+              _zwPendByTag.set(tag, entries);
+            }
+            entries.add(nd0);
+          } else if (entries && !entries.size) {
+            _zwPendByTag.delete(tag);
+          }
+        }
         // R51c：removed 剔除不再全表重建——Set 命中才 splice（多数 mutation 不命中，零分配）。
         if (_zwPendingRemovedSet && _zwPendingRemovedSet.has(nd0)) {
           var ri = _zwPendingRemoved.indexOf(nd0);
@@ -26818,7 +26884,7 @@
     }
     // R54：本批挂载点非主文档树（detached/foreign/shadow 容器）→ 子树不并入文档级 live collection
     //（els 泄漏源；els 快照基线与 removed 剔除路径不动）。noShadow=true 严守 document tree 边界。
-    var _r54InDoc = _zwMutationInDoc(mutSel, mutHandle, true);
+    var _r54InDoc = _zwMutationInDoc(mutSel, mutHandle, true, inDocCache);
     for (var i = 0; i < _zwLiveCollections.length; i++) {
       var lc = _zwLiveCollections[i];
       // slice32（RP-3）：同名新集合重装（换代/重装）后旧 NA 集合停维护。
@@ -26890,6 +26956,11 @@
               ? _zwNodeParent[_k373dMH] : null;
             _k373dGhost = (_k373dInHostM && (_k373dCrossM || _k373dAgeM == null))
               || (!_k373dInHostM && !_k373dLinkM);
+            // Window named collections retain their mounted handle members across snapshots.
+            // Scoped collections refresh those entries from their host child list separately.
+            if (_k373dGhost && lc.naName && _k373dInHostM) {
+              _k373dGhost = !_zwNAElemMatches(lc.naName, _k373dM) || !_zwDocContains36(_k373dM);
+            }
           }
           if (!_k373dGhost) _zwSafePush(_k373dKept, _k373dM);
         }
@@ -27395,15 +27466,8 @@
   // https://html.spec.whatwg.org/multipage/window-object.html#named-access-on-the-window-object
   function _zwNAElemMatches(name, el) {
     if (!el || el.nodeType !== 1) return false;
-    var idv = null, nmv = null;
-    try { idv = el.getAttribute('id'); } catch (_e32i) {}
-    try { nmv = el.getAttribute('name'); } catch (_e32n) {}
-    if (idv === name) return true;
-    if (nmv !== name) return false;
-    var tn = '';
-    try { tn = String(el.tagName || ''); } catch (_e32t) {}
-    var low = tn.toLowerCase();
-    return low === 'embed' || low === 'form' || low === 'img' || low === 'object';
+    try { if (el.getAttribute('id') === name) return true; } catch (_e32i) {}
+    try { return _zwNAHasNameAttribute(el) && el.getAttribute('name') === name; } catch (_e32n) { return false; }
   }
   function _zwNALiveSpec(name) {
     return {
@@ -27498,7 +27562,7 @@
   function _zwNAAttrChanged(el) {
     // T84：pending 元素 push 后经属性写得名（setAttribute/removeAttribute 'id'/'name'）
     // → 补登 named 候选集（`_zwNACollectMatches` pending 扫描面契约，见其声明）。
-    if (el && el.nodeType === 1 && _zwPASet().has(el)) _zwPANamedPending.add(el);
+    _zwPANameMark(el);
     for (var i32 = 0; i32 < _zwLiveCollections.length; i32++) {
       var lc32 = _zwLiveCollections[i32];
       if (!lc32 || !lc32.naName || lc32.dead) continue;
@@ -27580,6 +27644,19 @@
   // 注销的「本特性安装值」判据；跨 shim 重执行存活（`_zwNAInstalledStore` 同款）。
   var _zwNADynEls = globalThis.__zwNADynElsStore
     || (globalThis.__zwNADynElsStore = {});
+  // A newly named element has no dynamic name to remove. Track previously
+  // registered elements without retaining removed elements.
+  var _zwNADynamicElements = new WeakSet();
+  for (var dynamicName in _zwNADynEls) {
+    var registeredElement = _zwNADynEls[dynamicName];
+    if (registeredElement && typeof registeredElement === 'object') {
+      _zwNADynamicElements.add(registeredElement);
+    }
+  }
+  function _zwNARecordDynamicElement(name, element) {
+    _zwNADynEls[name] = element;
+    _zwNADynamicElements.add(element);
+  }
   // 文档树成员判定——R79 `_zwNodeContains`（JS 链 + pending 即时真值）。isConnected
   // / `__zw_contains` 走 host 视图，同 execute 内 remove 后仍 true（host 批量应用
   // 滞后，探针实证 body.children/contains 即时而 isConnected 滞后）。
@@ -27616,21 +27693,28 @@
     var map36 = null;
     try {
       map36 = new Map();
-      var all36 = globalThis.document.querySelectorAll('[id]');
-      for (var i36 = 0; i36 < all36.length; i36++) {
-        var e36 = all36[i36];
-        var v36 = null;
-        try { v36 = e36.getAttribute('id'); } catch (_e36sv) { v36 = null; }
-        if (!v36) continue;
-        var s36 = map36.get(v36);
-        if (!s36) { s36 = new Set(); map36.set(v36, s36); }
-        s36.add(e36);
+      var addOwner = function (id, element) {
+        if (!id || !element) return;
+        var owners = map36.get(id);
+        if (!owners) { owners = new Set(); map36.set(id, owners); }
+        owners.add(element);
+      };
+      // OPTIMIZATION: The pending indexes already record ids. Only query the host
+      // snapshot here, so a backlog of unrelated pending elements stays unvisited.
+      var all = typeof __zw_query_all === 'function'
+        ? String(__zw_query_all('[id]') || '').split('|').filter(Boolean).map(_zwQueryWrapIdentity)
+        : globalThis.document.querySelectorAll('[id]');
+      for (var i36 = 0; i36 < all.length; i36++) {
+        var element = all[i36];
+        if (element) addOwner(_zwAttrDirect36(element, 'id'), element);
       }
-      _zwPendingAddedById.forEach(function (arr36, pid36) {
-        if (!arr36 || !arr36.length) return;
-        var s36p = map36.get(pid36);
-        if (!s36p) { s36p = new Set(); map36.set(pid36, s36p); }
-        for (var j36 = 0; j36 < arr36.length; j36++) if (arr36[j36]) s36p.add(arr36[j36]);
+      _zwIdOverrides.forEach(function (id, selector) {
+        if (id) addOwner(id, _zwQueryWrapIdentity(selector));
+      });
+      _zwPendingByName.forEach(function (nodes, id) {
+        nodes.forEach(function (node) {
+          if (_zwAttrDirect36(node, 'id') === id) addOwner(id, node);
+        });
       });
     } catch (_e36seed) { map36 = null; }
     if (map36 && map36.size > 8192) map36 = false; // 容量保守：弃用即恒走查
@@ -27639,7 +27723,7 @@
   // 增量入账：挂既有两挂点（attr 面 `_zwNAAttrDynamicSync` 注册门、childList
   // addFlat `_zwNADynamicSync` 候选名收集处）的候选名计算点，零新增属性读。
   // 只增不减：失真条目（移除/改名载体）使 size===1 判不成立 → 回退走查，保守
-  // 方向不破语义（对照 `_zwPANamedPending` 同款不做定点注销的取舍）。
+  // 方向不破语义（对照 `_zwPendingByName` 同款不做定点注销的取舍）。
   function _zwNAIdOwnersAdd(el36, nm36) {
     if (_zwNAIdOwners === null) _zwNAIdOwnersSeed();
     if (!_zwNAIdOwners || !el36 || !nm36) return;
@@ -27668,16 +27752,10 @@
   }
   function _zwNACandidateName(el) {
     if (!el || el.nodeType !== 1) return null;
-    var idv36 = null, nmv36 = null;
-    idv36 = _zwAttrDirect36(el, 'id');
+    var idv36 = _zwAttrDirect36(el, 'id');
     if (idv36) return idv36;
-    nmv36 = _zwAttrDirect36(el, 'name');
-    if (!nmv36) return null;
-    var tn36 = '';
-    try { tn36 = String(el.tagName || ''); } catch (_e36ct) {}
-    var low36 = tn36.toLowerCase();
-    return (low36 === 'embed' || low36 === 'form' || low36 === 'img' || low36 === 'object')
-      ? nmv36 : null;
+    try { return _zwNAHasNameAttribute(el) ? _zwAttrDirect36(el, 'name') || null : null; }
+    catch (_e36ct) { return null; }
   }
   // 名的当前文档树命中全集（spec named objects 每读求值的增量面近似）：getElementById
   //（id 面 parsed/attr 改值即时）∪ pending 扫描（脚本新建未应用节点——查询面不可见）
@@ -27706,6 +27784,7 @@
     // 贡献，省略整树走查。载体失真（移除/改名/未入账）任一不成立即回退走查，
     // 命中判定语义不变。
     var _owSkip36 = false;
+    var pendingByName = _zwPendingByName.get(name);
     if (_zwNAIdOwners === null) _zwNAIdOwnersSeed();
     if (_zwNAIdOwners) {
       var _ow36 = _zwNAIdOwners.get(name);
@@ -27713,20 +27792,15 @@
         var _owEl36 = null;
         _ow36.forEach(function (o36) { _owEl36 = o36; });
         if (_owEl36 && (extra === _owEl36
-            || (_zwPANamedPending.has(_owEl36) && _zwPASet().has(_owEl36)))) {
+            || (pendingByName && pendingByName.has(_owEl36) && _zwPASet().has(_owEl36)))) {
           _owSkip36 = true;
         }
       }
     }
     if (!_owSkip36) { try { push36(globalThis.document.getElementById(name)); } catch (_e36ge) {} }
-    // OPTIMIZATION（T84 归因轮）：pending 命中采集收窄到 named 候选集（`_zwPANamedPending`，
-    // 登记点契约见其声明）——全量 `_zwPendingAdded` 逐条 `_zwNAElemMatches` 在 pending
-    // 千级时每次注册 O(pending)，候选集只含 id/name 非空条目，扫描面等价（未得名条目
-    // 恒不命中）。集合无定点注销，已离 pending 条目经 `_zwPASet().has` 现场过滤；遍历
-    // 序与数组序的差异由末端树序排序归一（spec concept-collection 树序）。
-    if (_zwPANamedPending.size) {
+    if (pendingByName) {
       var _cmPA36 = _zwPASet();
-      _zwPANamedPending.forEach(function (nd36) {
+      pendingByName.forEach(function (nd36) {
         if (!_cmPA36.has(nd36)) return;
         var m36 = false;
         try { m36 = _zwNAElemMatches(name, nd36); } catch (_e36nm) { m36 = false; }
@@ -27735,9 +27809,11 @@
     }
     if (extra) push36(extra);
     // 树序（spec：集合成员按树序）——DOCUMENT_POSITION_FOLLOWING=4（R2815 常量）。
-    els36.sort(function (a36, b36) {
-      try { return (a36.compareDocumentPosition(b36) & 4) ? -1 : 1; } catch (_e36s) { return 0; }
-    });
+    if (els36.length > 1) {
+      els36.sort(function (a36, b36) {
+        try { return (a36.compareDocumentPosition(b36) & 4) ? -1 : 1; } catch (_e36s) { return 0; }
+      });
+    }
     return els36;
   }
   // 非枚举可删数据属性定义（spec：named property 位于 WindowProperties 层——不可
@@ -27808,13 +27884,11 @@
     var b37na = null;
     try { b37na = globalThis.__zwNPO.wired ? globalThis.__zwNPO.back : globalThis; } catch (_e36nb) { return; }
     try { has36 = Object.prototype.hasOwnProperty.call(b37na, name); } catch (_e36gh) { return; }
-    var g36;
-    try { g36 = b37na[name]; } catch (_e36gr) { return; }
     if (!has36) {
       var els36 = _zwNACollectMatches(name, triggerEl);
       if (els36.length === 1) {
         _zwNADefineNA(name, els36[0]);
-        _zwNADynEls[name] = els36[0];
+        _zwNARecordDynamicElement(name, els36[0]);
         var L36e = globalThis.__zwNamedAccessInstalled;
         if (L36e) { try { L36e[name] = true; } catch (_e36Le) {} }
       } else if (els36.length > 1) {
@@ -27823,6 +27897,8 @@
       return;
     }
     if (_zwNAInstalled[name]) return;
+    var g36;
+    try { g36 = b37na[name]; } catch (_e36gr) { return; }
     if (_zwNADynEls[name] !== undefined && g36 === _zwNADynEls[name]) {
       var elsB36 = _zwNACollectMatches(name, triggerEl);
       if (elsB36.length > 1) _zwNAInstallCollection(name, elsB36);
@@ -27847,6 +27923,7 @@
   // 脚本自有改写不追删）+ 清两账本。集合成员失格由既有重核/morph 面接管（不入此路）。
   // slice37（NPO 收口）：删写面 = backing（原 globalThis own delete 在 NPO 化后 no-op）。
   function _zwNAUnregisterEl(el) {
+    if (!_zwNADynamicElements.has(el)) return;
     for (var k36 in _zwNADynEls) {
       if (_zwNADynEls[k36] !== el) continue;
       var still36 = false;
@@ -27879,6 +27956,8 @@
   // 无意义；播种后的新增必经本面（两挂点与 bump 同漏斗：part01 _mo_notify childList
   // 尾叫 + _zwNAAttrChanged/__zw_mo_notify_native attributes 臂）。
   function _zwNPONoteIfr(el) {
+    var npo = globalThis.__zwNPO;
+    if (!npo || npo.namedIfrCount === null) return;
     // OPTIMIZATION：先判 tag（纯 JS/本地表），非 iframe 早退——原末尾判 tag 前先对每个
     // 插入元素付一次 name attr 宿主读（插入批被放大成宿主回调洪峰）。
     var tgN = '';
@@ -27892,7 +27971,7 @@
     var nmN = _zwAttrDirect36(el, 'name');
     if (!nmN) return;
     try {
-      if (globalThis.__zwNPO && globalThis.__zwNPO.namedIfrCount !== null) globalThis.__zwNPO.namedIfrCount++;
+      if (npo.namedIfrCount !== null) npo.namedIfrCount++;
     } catch (_eNc) {}
   }
   // attr 面尾叫：先注销（id 改名换轨 / name 失格），后按当下资格注册。连接性门用
@@ -27902,7 +27981,7 @@
     if (!el || el.nodeType !== 1) return;
     // T84：pending 元素 push 后经属性写得名（notify attributes 臂）→ 补登 named 候选集
     //（`_zwNACollectMatches` pending 扫描面契约，见其声明）。
-    if (_zwPASet().has(el)) _zwPANamedPending.add(el);
+    _zwPANameMark(el);
     _zwNAUnregisterEl(el);
     var cn36 = null;
     try { cn36 = _zwNACandidateName(el); } catch (_e36cc) { cn36 = null; }
@@ -28014,7 +28093,7 @@
   // 回调插入。仅 sel-based（已挂载）目标；handle-only（detached）无操作（同 insertAdjacent 家族）。
   // `reverseOrder`：afterbegin（prepend）/afterend（after）需反序插入以保持「参数序 == DOM 序」
   //（每插一项后参考子/兄弟前移）；beforebegin（before）正序即可（参考 = target 固定）。
-  function _insertAdjacentVariadic(sel, position, args, reverseOrder) {
+  function _insertAdjacentVariadic(sel, position, args, reverseOrder, replacementNextSibling) {
     if (!sel || typeof __zw_insert_adjacent_element !== 'function') return;
     // R377（js-dom M4）：**插入期脚本执行**（R328 遗留「克隆 script 插入期执行」的
     // shim 侧落点）——script 节点（handle）入树后收集其 registry 文本子，按 classic
@@ -28112,8 +28191,10 @@
     var _r4600nxtFor = null;
     if (position === 'beforebegin') {
       _r4600nxtFor = [];
+      // The replacement removes the target from the pending view, so keep its successor as the anchor.
+      var insertionEnd = replacementNextSibling === undefined ? _makeProxy(sel, null) : replacementNextSibling;
       for (var _r4600nb = 0; _r4600nb < items.length; _r4600nb++) {
-        _r4600nxtFor.push(_r4600nb + 1 < items.length ? items[_r4600nb + 1] : _makeProxy(sel, null));
+        _r4600nxtFor.push(_r4600nb + 1 < items.length ? items[_r4600nb + 1] : insertionEnd);
       }
     } else if (position === 'beforeend' || position === 'afterend') {
       // 刀㊽（wptfyi-dom s10k48）：per-item 后继链扩位——多项同批全 null 锚实证散架
@@ -34403,13 +34484,13 @@
   // save/restore 赋值对经 setter/getter 兼容（赋值即 setter 写槽、读取即 getter）。
   // https://html.spec.whatwg.org/multipage/window-object.html#dom-window-event
   var _zwK102EvGet = function () {
-    if (this !== undefined && this !== null && !(this instanceof Window)) {
+    if (this != null && this !== globalThis && !(this instanceof Window)) {
       throw new TypeError('Illegal invocation');
     }
     return _zwK102CurEv;
   };
   var _zwK102EvSet = function (v) {
-    if (this !== undefined && this !== null && !(this instanceof Window)) {
+    if (this != null && this !== globalThis && !(this instanceof Window)) {
       throw new TypeError('Illegal invocation');
     }
     // 刀181：[Replaceable] set 抛脸——own non-configurable 上 CreateDataProperty

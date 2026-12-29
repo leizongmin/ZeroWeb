@@ -1357,7 +1357,7 @@ fn test_reflected_bool_attrs_expanded_r3040() {
          <ol id='ol' reversed><li>a</li></ol>\
          <img id='img' ismap>\
          <div id='d' itemscope></div>\
-         <script id='sc2'></script>\
+         <script id='sc2'>void 0;</script>\
          <video id='v2'></video>\
          </body></html>"
             .to_string(),
@@ -1366,6 +1366,8 @@ fn test_reflected_bool_attrs_expanded_r3040() {
     let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
         std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
     register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+    sandbox.execute("__zw_stamp_parser_scripts([1])").unwrap();
+
 
     // ① presence 读（boolean true，旧恒 undefined）——camelCase 映射（noValidate/playsInline/isMap/itemScope）。
     sandbox

@@ -1213,10 +1213,9 @@ mod action_adapter_tests {
             zero_page_runtime::HtmlUserAction::Activate,
         )
         .expect("disabled checkbox");
-        assert_eq!(
-            disabled.noop_reason,
-            Some(zero_page_runtime::ActionNoopReason::DisabledTarget)
-        );
+        // A disabled control receives the generic pointer action, without activation effects.
+        assert_eq!(disabled.noop_reason, None);
+        assert!(!disabled.changed);
         assert_eq!(
             worker
                 .execute_script_direct("String(document.querySelector('#disabled').checked)")

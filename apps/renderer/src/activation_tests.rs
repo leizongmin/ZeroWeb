@@ -22,6 +22,53 @@ fn runtime_with_scripts(html: &str, renderer_id: u64) -> RendererRuntime {
 }
 
 #[test]
+fn summary_activation_toggles_details_for_click_and_keyboard() {
+    let html = r#"<details id="details">
+        <summary id="summary">More information</summary>
+        <p>Technical details</p>
+    </details>
+    <script>globalThis.summaryClickCount = 0;
+      document.getElementById("summary").addEventListener("click", () => {
+        globalThis.summaryClickCount++;
+      });
+    </script>"#;
+    let mut runtime = runtime_with_scripts(html, 928);
+
+    let (click, handled) = runtime.dispatch_activation_click("#summary".to_string()).unwrap();
+    assert!(handled && click.default_allowed);
+    assert!(zero_engine::has_attribute(&runtime.cached_html, "#details", "open"));
+
+    runtime
+        .apply_keydown_default("#summary", " ", Some(" "), false, false)
+        .unwrap();
+    assert!(!zero_engine::has_attribute(&runtime.cached_html, "#details", "open"));
+
+    runtime
+        .apply_keydown_default("#summary", "Enter", None, false, false)
+        .unwrap();
+    assert!(zero_engine::has_attribute(&runtime.cached_html, "#details", "open"));
+}
+
+#[test]
+fn error_page_disclosure_works_without_a_page_script() {
+    let html = r#"<details id="details">
+        <summary id="summary">Technical details</summary>
+        <p>Connection reset</p>
+    </details>"#;
+    let mut runtime = runtime_with_scripts(html, 929);
+    runtime.current_url = Some("error://https://zero.test/error".into());
+
+    let (click, handled) = runtime.dispatch_activation_click("#summary".to_string()).unwrap();
+    assert!(handled && click.default_allowed);
+    assert!(zero_engine::has_attribute(&runtime.cached_html, "#details", "open"));
+
+    runtime
+        .apply_keydown_default("#summary", "Enter", None, false, false)
+        .unwrap();
+    assert!(!zero_engine::has_attribute(&runtime.cached_html, "#details", "open"));
+}
+
+#[test]
 fn label_click_activates_associated_control_once() {
     let html = r#"<html><body>
         <label id="label" for="check">Subscribe</label>
@@ -73,7 +120,7 @@ fn prevented_checkbox_click_rolls_back_checkedness() {
     </body></html>"#;
     let mut runtime = runtime_with_scripts(html, 921);
 
-    let (click, handled) = runtime.dispatch_checked_click("#check".to_string()).unwrap();
+    let (click, handled) = runtime.dispatch_activation_click("#check".to_string()).unwrap();
     assert!(handled);
     assert!(!click.default_allowed);
     assert!(!zero_engine::has_attribute(&runtime.cached_html, "#check", "checked"));
@@ -127,7 +174,7 @@ fn focused_checkbox_keeps_undimmed_accent_after_activation() {
     </body></html>"#;
     let mut runtime = runtime_with_scripts(unchecked_html, 927);
     runtime.focus_target("#check").unwrap();
-    let (click, handled) = runtime.dispatch_checked_click("#check".to_string()).unwrap();
+    let (click, handled) = runtime.dispatch_activation_click("#check".to_string()).unwrap();
     assert!(click.default_allowed);
     assert!(handled);
     assert!(zero_engine::has_attribute(&runtime.cached_html, "#check", "checked"));
@@ -168,7 +215,7 @@ fn prevented_radio_click_restores_previous_group_member() {
     </body></html>"#;
     let mut runtime = runtime_with_scripts(html, 922);
 
-    let (click, handled) = runtime.dispatch_checked_click("#b".to_string()).unwrap();
+    let (click, handled) = runtime.dispatch_activation_click("#b".to_string()).unwrap();
     assert!(handled);
     assert!(!click.default_allowed);
     assert!(zero_engine::has_attribute(&runtime.cached_html, "#a", "checked"));
@@ -195,7 +242,7 @@ fn checked_radio_reactivation_does_not_dispatch_change() {
     </body></html>"#;
     let mut runtime = runtime_with_scripts(html, 923);
 
-    let (click, handled) = runtime.dispatch_checked_click("#a".to_string()).unwrap();
+    let (click, handled) = runtime.dispatch_activation_click("#a".to_string()).unwrap();
     assert!(handled);
     assert!(click.default_allowed);
     assert!(zero_engine::has_attribute(&runtime.cached_html, "#a", "checked"));
@@ -355,21 +402,40 @@ fn typed_key_render_keeps_h1_glyph_positions_aligned_with_initial_layout() {
         <hr style=\"border:none;border-top:1px solid #dadce0;margin:18px 0;\">\
         <p style=\"font-size:14px;color:#3c4043;\">Or import directly from a file:</p>\
         <form action=\"zero://bookmarks/import/file\" method=\"get\" style=\"margin:0;\">\
-        <input type=\"text\" name=\"path\" value=\"\" placeholder=\"Path to bookmarks HTML file\" aria-label=\"Path to bookmarks HTML file\" style=\"font-size:14px;padding:6px 10px;border:1px solid #dadce0;border-radius:4px;width:420px;\">\
+        <input id=\"import-path\" type=\"text\" name=\"path\" value=\"\" placeholder=\"Path to bookmarks HTML file\" aria-label=\"Path to bookmarks HTML file\" style=\"font-size:14px;padding:6px 10px;border:1px solid #dadce0;border-radius:4px;width:420px;\">\
         <button type=\"submit\" style=\"margin-left:8px;font-size:14px;padding:7px 16px;background:#1a73e8;color:#fff;border:none;border-radius:4px;\">Import from File</button>\
         </form></body></html>";
     let mut runtime = RendererRuntime::new(3468);
     runtime.compositor_publish = None;
     runtime.outbound = PipeTransport::new(std::io::empty(), Box::new(std::io::sink()));
-    runtime.current_url = Some("zero://t68-probe".to_string());
+    let page_url = "zero://t68-probe";
+    runtime.current_url = Some(page_url.to_string());
     {
         let font_loader = &runtime.font_loader;
         let font_id = runtime.font_id;
         let wv = runtime.webview.as_mut().unwrap();
         text_metrics::with_measure_ctx_opt(font_loader, font_id, || {
+            wv.prepare_document_state(page_url);
             wv.load_html(html, None);
         });
     }
+    // This fixture loads HTML directly and bypasses the renderer's document-ready sequence.
+    // Wait for the JS context before measuring the normal key dispatch and its frame.
+    runtime.sync_cached_html_from_webview();
+    runtime
+        .js_worker
+        .set_dom_snapshot_priority(&runtime.cached_html, page_url);
+    let field_value = "document.querySelector('#import-path').value";
+    assert_eq!(
+        zero_page_runtime::JsExecutor::execute_script_priority_bounded(
+            &runtime.js_worker,
+            field_value,
+            Duration::from_secs(15),
+        )
+        .expect("typed key fixture is ready"),
+        ""
+    );
+    runtime.focus_target("#import-path").expect("focus path input");
     let h1: Vec<char> = "Import Bookmarks — ZeroBrowser".chars().collect();
     let extract = |glyphs: &[zero_render_foundation::primitive::GlyphPrimitive], text: &[char]| -> Vec<(char, i64)> {
         // 按码点子序列匹配 h1（跨元素噪声过滤），返回 (码点, x 的 1/1000 整数)。
@@ -404,8 +470,9 @@ fn typed_key_render_keeps_h1_glyph_positions_aligned_with_initial_layout() {
     );
     // 生产键入入口（runtime.rs apply_text_input_at → execute_shared_action）。
     runtime
-        .apply_text_input_at("input[name=\"path\"]", "a")
+        .apply_text_input_at("#import-path", "a")
         .expect("typed key dispatch");
+    assert_eq!(runtime.js_worker.execute_script_direct(field_value).unwrap(), "a");
     let typed = extract(
         runtime
             .webview

@@ -4,13 +4,31 @@
 //! - `ZW_WS_BREAKSPACES_SPACE_GLUE=0`：preserve 分词空格独立成词（断点在空格前）；
 //! - `ZW_WS_PSEUDO_FLATTEN_WS=0`：flatten run \A 按宿主继承折叠（nowrap 丢断行）。
 //!
-//! 独立 bin 设置 env（Rust 2024 `unsafe { std::env::set_var }`，LazyLock 首读前
-//! 生效，测试并行进程隔离）。
+//! 每个开关在独立子进程启动前设置，避免并行用例抢先初始化其他开关的 LazyLock。
 
 use zero_layout_engine::{LayoutEngine, LayoutResult};
 
 type StyleMap = std::collections::HashMap<zero_dom::NodeId, zero_style_system::ComputedStyle>;
 type InjectFn = dyn Fn(&mut zero_dom::Document, &mut StyleMap);
+
+fn with_disabled_switch(test: &str, variable: &str, check: impl FnOnce()) {
+    if std::env::var(variable).as_deref() == Ok("0") {
+        check();
+        return;
+    }
+
+    let output = std::process::Command::new(std::env::current_exe().expect("测试程序路径"))
+        .args(["--exact", test])
+        .env(variable, "0")
+        .output()
+        .expect("启动独立开关测试进程");
+    assert!(
+        output.status.success(),
+        "{test} ({variable}=0) failed:\n{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+}
 
 fn layout_with_styles(inner: &str, inject: Option<&InjectFn>) -> (LayoutResult, zero_dom::Document) {
     let html = format!(r#"<html><body style="margin:0">{}</body>"#, inner);
@@ -45,8 +63,14 @@ fn find_width_height(r: &LayoutResult, doc: &zero_dom::Document, id: &str) -> (f
 
 #[test]
 fn kill_switch_a_breakspaces_measure_preserve() {
-    // SAFETY: 测试进程独占，先于任何布局调用（LazyLock 首读前）设置。
-    unsafe { std::env::set_var("ZW_WS_BREAKSPACES_MEASURE_PRESERVE", "0") };
+    with_disabled_switch(
+        stringify!(kill_switch_a_breakspaces_measure_preserve),
+        "ZW_WS_BREAKSPACES_MEASURE_PRESERVE",
+        check_breakspaces_measure_preserve,
+    );
+}
+
+fn check_breakspaces_measure_preserve() {
     let (r, doc) = layout_with_styles(
         r#"<div style="float:left;width:0;font:10px/1 Ahem"><div id="a" style="display:inline-block;white-space:break-spaces"> </div></div>"#,
         None,
@@ -57,7 +81,14 @@ fn kill_switch_a_breakspaces_measure_preserve() {
 
 #[test]
 fn kill_switch_b_hang_extent_exclude() {
-    unsafe { std::env::set_var("ZW_WS_HANG_EXTENT_EXCLUDE", "0") };
+    with_disabled_switch(
+        stringify!(kill_switch_b_hang_extent_exclude),
+        "ZW_WS_HANG_EXTENT_EXCLUDE",
+        check_hang_extent_exclude,
+    );
+}
+
+fn check_hang_extent_exclude() {
     let (r, doc) = layout_with_styles(
         r#"<div style="float:left;width:0;font:10px/1 Ahem"><div id="a" style="display:inline-block;white-space:pre-wrap"> </div></div>"#,
         None,
@@ -71,7 +102,14 @@ fn kill_switch_b_hang_extent_exclude() {
 
 #[test]
 fn kill_switch_c_breakspaces_space_glue() {
-    unsafe { std::env::set_var("ZW_WS_BREAKSPACES_SPACE_GLUE", "0") };
+    with_disabled_switch(
+        stringify!(kill_switch_c_breakspaces_space_glue),
+        "ZW_WS_BREAKSPACES_SPACE_GLUE",
+        check_breakspaces_space_glue,
+    );
+}
+
+fn check_breakspaces_space_glue() {
     let (r, doc) = layout_with_styles(
         r#"<div style="float:left;width:0;font:10px/1 Ahem"><div id="a" style="display:inline-block;white-space:break-spaces">X É</div></div>"#,
         None,
@@ -85,7 +123,14 @@ fn kill_switch_c_breakspaces_space_glue() {
 
 #[test]
 fn kill_switch_e_pseudo_flatten_ws() {
-    unsafe { std::env::set_var("ZW_WS_PSEUDO_FLATTEN_WS", "0") };
+    with_disabled_switch(
+        stringify!(kill_switch_e_pseudo_flatten_ws),
+        "ZW_WS_PSEUDO_FLATTEN_WS",
+        check_pseudo_flatten_ws,
+    );
+}
+
+fn check_pseudo_flatten_ws() {
     let inject = |doc: &mut zero_dom::Document, styles: &mut StyleMap| {
         fn find_xbr(doc: &zero_dom::Document, id: zero_dom::NodeId) -> Option<zero_dom::NodeId> {
             if let Some(node) = doc.get(id) {

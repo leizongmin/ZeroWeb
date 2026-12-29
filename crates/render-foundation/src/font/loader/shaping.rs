@@ -433,7 +433,6 @@ mod tests {
 #[cfg(test)]
 mod t79_cache_readings_tests {
     use super::super::FontLoader;
-    use crate::font::TextShaper;
 
     const LATO_TTF: &[u8] = include_bytes!("../../../../../tests/wpt-runner/fonts/Lato-Medium.ttf");
 
@@ -443,8 +442,8 @@ mod t79_cache_readings_tests {
         let mut loader = FontLoader::new();
         let font_id = loader.load_font(LATO_TTF).expect("register bundled Lato font");
         assert_eq!(loader.shape_cache_bytes(), 0);
-        let shaper = TextShaper::new(&loader, Some(crate::primitive::FontId(font_id)));
-        shaper.shape_single_line("hello world", 16.0);
+        let glyphs = loader.shape_text_cached(font_id, "hello world", 16.0).unwrap();
+        assert!(!glyphs.is_empty());
         let bytes = loader.shape_cache_bytes();
         assert!(bytes > 0, "cached shaping should report bytes, got {bytes}");
     }

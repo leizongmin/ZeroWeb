@@ -13,31 +13,6 @@
 
 use super::*;
 
-/// 加载 WPT floats 域页面并布局，返回 (根盒, styles)。
-fn layout_wpt_floats_page(name: &str) -> (std::sync::Arc<LayoutBox>, HashMap<NodeId, ComputedStyle>) {
-    let path = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../tests/wpt-runner/wpt-data/css/CSS2/floats/"
-    )
-    .to_string()
-        + name;
-    let src = std::fs::read_to_string(&path).expect("WPT floats 页面应存在");
-    let doc = zero_dom::parse_html(&src);
-    // 手抠 <style> 文本（zero-engine collect_stylesheets 不在依赖内）。
-    let css = src
-        .split("<style type=\"text/css\">")
-        .nth(1)
-        .and_then(|s| s.split("</style>").next())
-        .unwrap_or("");
-    let sheets = vec![zero_css_parser::Parser::parse_stylesheet(css)];
-    let mut sys = zero_style_system::StyleSystem::new();
-    sys.set_viewport(800.0, 600.0);
-    let styles = sys.compute_styles(&doc, &sheets);
-    let mut engine = LayoutEngine::new(800.0, 600.0);
-    let result = engine.compute(&doc, &styles);
-    (result.root, styles)
-}
-
 /// root(html) 的首个元素子 = body。
 fn body_of(root: &LayoutBox) -> &LayoutBox {
     root.children
@@ -62,7 +37,9 @@ fn assert_box(b: &LayoutBox, what: &str, x: f32, y: f32, w: f32, h: f32) {
 /// span1 (150,0)；span2 (0,150)；body 406×206。
 #[test]
 fn r5215_bfc_002l_block_children_flow_positions() {
-    let (root, _styles) = layout_wpt_floats_page("floats-wrap-top-below-bfc-002l.xht");
+    let (root, _styles) = layout_wpt_floats_page(include_str!(
+        "fixtures/wpt-css2-floats/floats-wrap-top-below-bfc-002l.xht"
+    ));
     let body = body_of(&root);
     assert_box(body, "body", 8.0, 8.0, 406.0, 206.0);
     let kids = &body.children;
@@ -78,7 +55,9 @@ fn r5215_bfc_002l_block_children_flow_positions() {
 /// body 406×206。R5215 前 span2 被同步到 IFC 伪行 y=50、body 被重叠回推 +100 至 306。
 #[test]
 fn r5215_002l_ref_mixed_atomic_flow_positions() {
-    let (root, _styles) = layout_wpt_floats_page("floats-wrap-top-below-002l-ref.xht");
+    let (root, _styles) = layout_wpt_floats_page(include_str!(
+        "fixtures/wpt-css2-floats/floats-wrap-top-below-002l-ref.xht"
+    ));
     let body = body_of(&root);
     assert_box(body, "body", 8.0, 8.0, 406.0, 206.0);
     let kids = &body.children;

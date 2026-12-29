@@ -162,9 +162,8 @@ fn k229_class_data_attr_mixed_window_e2e() {
 }
 
 /// 钉⑤（k229 v2 LRS 排除臂）：cv:hidden 目标在 pending 窗内不进现算视图——
-/// skipped 元素规格几何＝last remembered size（上个渲染记录），视图 re-parse 无
-/// 上渲染状态，回落快照臂（快照＝上个渲染布局＝LRS 语义；s437 img 排除同形）。
-/// 判别：无规则时现算给 0（cv hidden 无 cis 兜底），有规则走快照 100（写前态）。
+/// A hidden element using an auto intrinsic size retains the size from when it
+/// was rendered. The pending view lacks that history; the rendered snapshot has it.
 /// https://drafts.csswg.org/css-sizing-4/#last-remembered
 #[test]
 fn k229_cv_hidden_last_remembered_fallback_e2e() {
@@ -172,13 +171,12 @@ fn k229_cv_hidden_last_remembered_fallback_e2e() {
     use zero_script_sandbox::{Sandbox, V8Sandbox};
     crate::js_dom_bridge::publish_mut_applied_cursor(0);
 
-    let html = "<html><head><style>\
-.group { display: inline-block; vertical-align: top; }\
-.group > .cb { width: 100px; height: 100px; margin: 25px; }\
-.group.cvh > .cb { content-visibility: hidden; }\
-.test { margin: 25px; height: stretch; background: cyan; }\
+    let html = "<!doctype html><html><head><style>\
+#t { contain-intrinsic-size: auto 23px; }\
+#t.cvh { content-visibility: hidden; }\
+.tall { height: 100px; }\
 </style></head><body>\
-<div class=\"group\" id=\"g\"><div class=\"cb\"><div class=\"test\" id=\"t\"></div></div></div>\
+<div id=\"t\"><div class=\"tall\"></div></div>\
 </body></html>";
 
     let stale_doc = zero_dom::parse_html(html);
@@ -206,7 +204,7 @@ fn k229_cv_hidden_last_remembered_fallback_e2e() {
     // class 写（attr 族）开 pending 窗 → 视图内 #t 所在 .cb cv:hidden → 排除臂
     // 回落快照 → 100（LRS 语义）而非现算 0。
     sandbox
-        .execute("document.getElementById('g').classList.add('cvh')")
+        .execute("document.getElementById('t').classList.add('cvh')")
         .unwrap();
     let got = sandbox
         .execute(

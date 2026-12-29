@@ -143,7 +143,7 @@ fn k214_max_cap_repairs_r2057_garbage_damage() {
 /// ④ 含 in-flow 子盒：域门跳过（measure 闭包不得被调用——防 text-only 测值低估
 /// 块级内容 P2F），legacy subtree 臂保持原语义（lift 到子底 + pb）。
 #[test]
-fn k214_block_children_skip_keeps_legacy_subtree_arm() {
+fn k214_block_children_use_content_origin() {
     let (mut parent, styles) = make_abspos_kw_box(
         LengthValue::MaxContent,
         LengthValue::Auto,
@@ -175,8 +175,10 @@ fn k214_block_children_skip_keeps_legacy_subtree_arm() {
         !closure_fired.get(),
         "measure closure must not be consulted for boxes with in-flow children"
     );
-    // legacy subtree 臂：content_h = max(自身 20−5=15, 子 200−5=195) = 195 → 205。
-    assert_eq!(parent.children[0].height, 205.0, "legacy subtree lift preserved");
+    // The child's y is relative to the parent's content box. The measured
+    // content is 200px, with the parent's 10px frame added once.
+    assert_eq!(parent.children[0].content_height, 200.0);
+    assert_eq!(parent.children[0].height, 210.0);
 }
 
 /// ⑤ measure 契约：known.width 与 available.width 槽 = definite content 宽（80），

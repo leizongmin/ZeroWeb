@@ -6,6 +6,22 @@ use zero_dom::Document;
 use zero_dom::NodeId;
 use zero_style_system::{ComputedStyle, StyleSystem};
 
+fn layout_wpt_floats_page(src: &str) -> (std::sync::Arc<LayoutBox>, HashMap<NodeId, ComputedStyle>) {
+    let doc = zero_dom::parse_html(src);
+    let css = src
+        .split_once("<style type=\"text/css\">")
+        .and_then(|(_, style)| style.split_once("</style>"))
+        .map(|(css, _)| css)
+        .expect("float fixture must contain a stylesheet");
+    let sheets = [zero_css_parser::Parser::parse_stylesheet(css)];
+    let mut sys = zero_style_system::StyleSystem::new();
+    sys.set_viewport(800.0, 600.0);
+    let styles = sys.compute_styles(&doc, &sheets);
+    let mut engine = crate::engine::LayoutEngine::new(800.0, 600.0);
+    let result = engine.compute(&doc, &styles);
+    (result.root, styles)
+}
+
 pub(super) fn make_style_with_display(display: DisplayValue, width: f64, height: f64) -> ComputedStyle {
     let mut style = ComputedStyle::default();
     style.display = display;
@@ -794,6 +810,7 @@ mod r5214_float_earliest_fit_tests;
 mod r5215_atomic_flow_tests;
 /// R5216（CSS2 §9.5 rule 8）行盒避 float 下绕——inline-002l/r 断行新行几何锚点。
 mod r5216_line_float_fit_tests;
+
 /// R5217（CSS2 §9.5 规则 2 × §10.3.3）BFC 旁置 float margin-aware 钉位解几何锚点。
 mod r5217_bfc_margin_pin_beside_tests;
 /// R5218（CSS2 §9.2.1 × §10.6.3）含 inline-flex/inline-grid 子的块容器行盒高合成锚点。

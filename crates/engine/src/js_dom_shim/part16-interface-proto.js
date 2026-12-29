@@ -1060,6 +1060,8 @@
           var og = d.get, os = d.set;
           var g = function () { _k90Brand(this); return og.apply(this, arguments); };
           var s = function (v) { _k90Brand(this); return os.apply(this, arguments); };
+          // Preserve routing so custom elements reach the DOM setter in the proxy trap.
+          if (os.__zwK80Route === true) s.__zwK80Route = true;
           try { Object.defineProperty(g, 'name', { value: 'get ' + nm, configurable: true }); } catch (_e90gn2) {}
           try { Object.defineProperty(s, 'name', { value: 'set ' + nm, configurable: true }); } catch (_e90sn3) {}
           try { Object.defineProperty(s, 'length', { value: 1, configurable: true }); } catch (_e90sl2) {}
@@ -1102,6 +1104,11 @@
       }
     };
     var _k90BrandT = function (o) {
+      // Some QuickJS contexts cannot link the global object into the Window prototype chain.
+      if (o === globalThis) return;
+      // A container from a child window inherits that window's EventTarget.
+      if (typeof globalThis.__zwIsServiceWorkerContainer === 'function'
+          && globalThis.__zwIsServiceWorkerContainer(o)) return;
       if (o == null || o !== Object(o) || !(_k90ETp && _k90ETp.isPrototypeOf(o))) {
         throw new TypeError('Illegal invocation');
       }
@@ -1883,13 +1890,9 @@
             if (this && this.nodeType === 1
                 && (!this.ownerDocument || this.ownerDocument === globalThis.document)
                 && typeof this.getAttribute === 'function') {
-              var _attr115 = null;
-              try { _attr115 = this.getAttribute(prop); } catch (_e115a) {}
-              if (typeof _attr115 === 'string') {
-                var _fn115 = null;
-                try {
-                  _fn115 = new Function('event', 'with(document){with(this){\n' + _attr115 + '\n}}');
-                } catch (_e115f) { _fn115 = null; }
+              var _fn115;
+              try { _fn115 = globalThis.__zwCompileElementEventHandler(this, prop); } catch (_e115f) { _fn115 = null; }
+              if (_fn115 !== undefined) {
                 try {
                   Object.defineProperty(this, slotKey,
                     { value: _fn115, writable: true, enumerable: false, configurable: true });

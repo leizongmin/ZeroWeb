@@ -1178,17 +1178,26 @@ impl AsyncPageLoad {
                 Some(u) => u.to_string(),
                 None => img.src,
             };
-            if img.lazy {
-                if seen.insert(abs.clone()) {
-                    self.lazy_urls.push(abs);
-                }
-                continue;
-            }
             if !seen.insert(abs.clone()) {
                 // 重复引用（重复 <img src> 或已由 CSS url()/lazy 提交）→ 跳过
                 continue;
             }
             let key = image_resource_key(&abs, None);
+            if let Some(image) = webview.image_cache().get(&ImageKey::new(key)) {
+                self.resource_element_events.push(ResourceElementEvent {
+                    tag: "img",
+                    url: abs,
+                    outcome: ResourceElementOutcome::Loaded,
+                    natural_width: image.width,
+                    natural_height: image.height,
+                    media_duration_ms: None,
+                });
+                continue;
+            }
+            if img.lazy {
+                self.lazy_urls.push(abs);
+                continue;
+            }
             // https://html.spec.whatwg.org/multipage/urls-and-fetching.html#attr-fetchpriority
             let mut meta = ResourceFetchMeta::IMAGE;
             match img.fetchpriority.as_deref().map(str::trim) {
@@ -1230,6 +1239,9 @@ impl AsyncPageLoad {
                 continue;
             }
             let key = image_resource_key(&abs, None);
+            if webview.image_cache().get(&ImageKey::new(key)).is_some() {
+                continue;
+            }
             self.img_pending
                 .push((abs.clone(), key, host.fetch_bytes_meta(&abs, ResourceFetchMeta::IMAGE)));
         }
@@ -1248,7 +1260,6 @@ impl AsyncPageLoad {
         } else {
             self.begin_lazy_image_fetch(host);
         }
-        let _ = webview;
     }
 
     fn begin_lazy_image_fetch(&mut self, host: &mut dyn AsyncFetchHost) {

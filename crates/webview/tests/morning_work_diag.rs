@@ -14,9 +14,11 @@ const MW_HTML_PATH: &str = r"C:\Temp\zw\mw.html";
 
 fn diag_at(width: u32, height: u32) -> (f32, String, String) {
     let html = std::fs::read_to_string(MW_HTML_PATH).expect("read mw.html");
-    let mut cfg = zero_webview::webview::WebViewConfig::default();
-    cfg.width = width;
-    cfg.height = height;
+    let cfg = zero_webview::webview::WebViewConfig {
+        width,
+        height,
+        ..Default::default()
+    };
     let mut wv = WebView::new(cfg);
     wv.load_html(&html, None);
 

@@ -623,30 +623,32 @@ fn alpha_to_u8(a: Option<f64>) -> Option<u8> {
 
 /// `lab(L a b [/ alpha])`：L∈[0,100]（% of 100），a/b（% of 125 或数字）。
 fn parse_lab(value: &str) -> Option<ColorValue> {
-    let inner = inner_of_parens(value)?;
-    let (comps, alpha) = split_color_components(&inner)?;
-    if comps.len() != 3 {
-        return None;
-    }
-    let l = parse_scaled_component(comps[0], 100.0)?.clamp(0.0, 100.0);
-    let a = parse_scaled_component(comps[1], 125.0)?;
-    let b = parse_scaled_component(comps[2], 125.0)?;
+    let ([l, a, b], alpha) = parse_lab_or_lch_components(value, false)?;
     let (r, g, b) = lab_to_srgb_u8(l, a, b);
     Some(ColorValue::Rgba(r, g, b, alpha_to_u8(alpha)?))
 }
 
-/// `lch(L C h [/ alpha])`：L∈[0,100]（% of 100），C（% of 150 或数字），h 为角度。
+/// `lch(L C h [/ alpha])`: L and C accept percentages, and h is an angle.
 fn parse_lch(value: &str) -> Option<ColorValue> {
+    let ([l, c, h], alpha) = parse_lab_or_lch_components(value, true)?;
+    let (r, g, b) = lch_to_srgb_u8(l, c, h);
+    Some(ColorValue::Rgba(r, g, b, alpha_to_u8(alpha)?))
+}
+
+fn parse_lab_or_lch_components(value: &str, lch: bool) -> Option<([f64; 3], Option<f64>)> {
     let inner = inner_of_parens(value)?;
     let (comps, alpha) = split_color_components(&inner)?;
-    if comps.len() != 3 {
+    let [first, second, third] = comps.as_slice() else {
         return None;
-    }
-    let l = parse_scaled_component(comps[0], 100.0)?.clamp(0.0, 100.0);
-    let c = parse_scaled_component(comps[1], 150.0)?;
-    let h_deg = parse_finite_hue_angle(comps[2])?;
-    let (r, g, b) = lch_to_srgb_u8(l, c, h_deg);
-    Some(ColorValue::Rgba(r, g, b, alpha_to_u8(alpha)?))
+    };
+    let lightness = parse_scaled_component(first, 100.0)?.clamp(0.0, 100.0);
+    let second_channel = parse_scaled_component(second, if lch { 150.0 } else { 125.0 })?;
+    let third_channel = if lch {
+        parse_finite_hue_angle(third)?
+    } else {
+        parse_scaled_component(third, 125.0)?
+    };
+    Some(([lightness, second_channel, third_channel], alpha))
 }
 
 /// `oklab(L a b [/ alpha])`：L∈[0,1]（% of 1），a/b（% of 0.4 或数字）。
@@ -822,11 +824,11 @@ fn parse_color_mix(value: &str, dark: bool) -> Option<ColorValue> {
     loop {
         match top_level_byte_index(seg, b',') {
             Some(idx) => {
-                sides.push(parse_color_mix_component(seg[..idx].trim(), dark)?);
+                sides.push(parse_color_mix_component(seg[..idx].trim(), dark, mix_space)?);
                 seg = seg[idx + 1..].trim();
             }
             None => {
-                sides.push(parse_color_mix_component(seg, dark)?);
+                sides.push(parse_color_mix_component(seg, dark, mix_space)?);
                 break;
             }
         }
@@ -892,24 +894,30 @@ fn parse_color_mix_space(s: &str) -> Option<(ColorMixSpace, crate::values::parse
 
 /// 解析 color-mix 单分量：`<color>` 或 `<color> <百分比>`（CSS Color 4 空白语法）。
 /// 分量色经 `parse_color_with_scheme`（`dark` 传播——分量可含 `light-dark()`）。
-fn parse_color_mix_component(s: &str, dark: bool) -> Option<ColorMixComponent> {
+fn parse_color_mix_component(s: &str, dark: bool, space: ColorMixSpace) -> Option<ColorMixComponent> {
     let s = s.trim();
-    // 末尾百分比：最后一个**顶层**空白之后是 `<num>%`。
-    if let Some(ws) = trailing_percentage_pos(s) {
-        let color_str = s[..ws].trim();
-        let pct_str = s[ws..].trim();
-        let pct = parse_color_mix_percentage(pct_str)?;
-        let color = parse_color_with_scheme(color_str, dark)?;
-        return Some(ColorMixComponent {
-            color,
-            percentage: Some(pct),
-        });
+    let (color_text, percentage) = match trailing_percentage_pos(s) {
+        Some(index) => (s[..index].trim(), Some(parse_color_mix_percentage(s[index..].trim())?)),
+        None => (s, None),
+    };
+
+    // Keep native channels when interpolating in LCH. An RGB round trip
+    // quantizes lightness and can give neutral Lab colors a spurious hue.
+    if space == ColorMixSpace::Lch {
+        let lower = color_text.to_ascii_lowercase();
+        let lch = lower.starts_with("lch(");
+        if lch || lower.starts_with("lab(") {
+            let (comps, alpha) = parse_lab_or_lch_components(&lower, lch)?;
+            let color = ColorValue::ColorFunction(Box::new(crate::values::types::ColorFunctionSpec {
+                space: if lch { "lch".into() } else { "lab".into() },
+                comps,
+                alpha: alpha.unwrap_or(1.0),
+            }));
+            return Some(ColorMixComponent { color, percentage });
+        }
     }
-    let color = parse_color_with_scheme(s, dark)?;
-    Some(ColorMixComponent {
-        color,
-        percentage: None,
-    })
+    let color = parse_color_with_scheme(color_text, dark)?;
+    Some(ColorMixComponent { color, percentage })
 }
 
 fn parse_color_mix_percentage(s: &str) -> Option<f64> {

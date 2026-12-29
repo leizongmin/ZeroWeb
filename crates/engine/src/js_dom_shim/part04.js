@@ -4036,7 +4036,9 @@
             // <span>ABC</span>}</shadow-root></div>`：deleteContents 后期望 "" got
             // "<span>ABC</span>"）。容器以 registry 为唯一事实源：空 registry → ''。
             if (_isContainerHandle(handle)) return '';
-            return __zw_get_inner_html_handle(handle);
+            var _innerMountedSel = !_zwIsRemovedNode(proxy) ? _zwResolveMountedSelector(handle) : '';
+            if (_innerMountedSel) sel = _innerMountedSel;
+            else return __zw_get_inner_html_handle(handle);
           }
           // R380/pa3 sel 域融合（含 R3254-E2 子树脏门）抽为 `_zwFusedInnerHtmlSel`
           // 共享——cloneNode 深克隆同消费（stale host 串使克隆丢 pending 子：
@@ -4070,6 +4072,9 @@
         // void 元素（br/img/input 等）无闭合标签；属性值转义 `&`/`"`（HTML 序列化 §attribute value）。isEqualNode
         // handle 经 outerHTML 比对亦受益。
         if (prop === 'outerHTML') {
+          if (!sel && handle && !_isContainerHandle(handle) && !_zwIsRemovedNode(proxy)) {
+            sel = _zwResolveMountedSelector(handle) || sel;
+          }
           if (sel && typeof __zw_get_outer_html === 'function') {
             // R3254-E2 切片（editing goal，2026-09-07）：**R380 同款融合门**——pending 桶
             // 非空（apply 前 stale 补偿语义）时从融合 childNodes 视图序列化 outerHTML
@@ -4582,12 +4587,12 @@
         // 即此处；本地子注册表非空（createElement pending 容器族）保持原分支零漂移。
         // 门按 prop 收窄到遍历视图族——本块在 get trap 体上游，改写会泄入下游**方法**
         // 闭包的捕获坐标（remove 捕获 (sel,null) → removedNodes 载 sel 形 wrapper 丢
-        // handle，s45 移除记账身份分裂 P→F 实证）；childNodes 另有 _childNodeList 内
-        // 同款锚回，入列仅保持与本刀验证态一致。
+        // handle，s45 移除记账身份分裂 P→F 实证）。
+        // Keep childNodes on its own handle-aware path so text children retain their parent identity.
         if (!sel && handle && typeof _r100SelOfHandle === 'function'
             && (prop === 'children' || prop === 'firstElementChild' || prop === 'lastElementChild'
                 || prop === 'childElementCount' || prop === 'previousElementSibling'
-                || prop === 'nextElementSibling' || prop === 'childNodes')) {
+                || prop === 'nextElementSibling')) {
           var _k496Local = false;
           try { _k496Local = !!(_handleChildren[handle] && _handleChildren[handle].length); } catch (_e496lk) {}
           if (!_k496Local) {
@@ -4978,7 +4983,7 @@
           // 代际或 `_zwLiveNLSync` 强制刷新时重算。
           var _r140HasRefreshed = false;
           var _r140LastRev = -1, _r140LastGen = -1, _r140LastPL = -1, _r140LastAdd = -1, _r140LastRem = -1;
-          var _r140LastSt = -1;
+          var _r140LastSt = -1, _r140LastBase = -1;
           var _r140Refresh = function (arr) {
             var _r140RevNow = globalThis.__zwXPathDocRev | 0;
             var _r140GenNow = (typeof _zwApplyGeneration === 'function') ? _zwApplyGeneration() : 0;
@@ -4996,12 +5001,14 @@
             if (_r140HasRefreshed
                 && _r140RevNow === _r140LastRev && _r140GenNow === _r140LastGen
                 && _r140PLNow === _r140LastPL && _r140AddNow === _r140LastAdd
-                && _r140RemNow === _r140LastRem && _r140StNow === _r140LastSt) {
+                && _r140RemNow === _r140LastRem && _r140StNow === _r140LastSt
+                && _zwChildBaseRevision === _r140LastBase) {
               return arr.length;
             }
             _r140HasRefreshed = true;
             _r140LastRev = _r140RevNow; _r140LastGen = _r140GenNow; _r140LastPL = _r140PLNow;
             _r140LastAdd = _r140AddNow; _r140LastRem = _r140RemNow; _r140LastSt = _r140StNow;
+            _r140LastBase = _zwChildBaseRevision;
             var view;
             if (_r140IsContainer) {
               // k131（css-mixins mixin-shadow-dom 判读黑根因收口）：shadow 容器的
@@ -12877,7 +12884,10 @@
             };
             var _foB131 = undefined;
             try {
-              if (child && child.nodeType === 1) _foB131 = _foKeyIns131(child.form);
+              // Only input elements can participate in a radio group.
+              if (child && child.nodeType === 1 && String(child.localName || '').toLowerCase() === 'input') {
+                _foB131 = _foKeyIns131(child.form);
+              }
             } catch (_e131fb) {}
             // IP-M3 归因轮（2026-11-14 editing-compat）：move-in Remove 线章→append
             // 线章传递槽（函数顶声明保证每次调用重置——`var` 初始化随调用执行，
@@ -12951,7 +12961,9 @@
             // 期有源脚本宿主已投递执行）。仅 SCRIPT 父快照，其余 appends 零成本穿透。
             // https://html.spec.whatwg.org/multipage/scripting.html#script-children-changed-steps
             var _s95PreText = null;
-            if (typeof _realTag === 'function' && _zwTagFast(sel, handle) === 'SCRIPT') {
+            var _s95AppendType = child.nodeType;
+            if ((_s95AppendType === 3 || _s95AppendType === 11)
+                && typeof _realTag === 'function' && _zwTagFast(sel, handle) === 'SCRIPT') {
               _s95PreText = _zwS95ChildText(sel, handle);
             }
             // R368（js-dom M4）：**无身份 plain 元素的 host 身份盖章**——iframe 工厂/detached
@@ -13081,8 +13093,44 @@
               try {
                 var _r4004Add = child.addEventListener, _r4004Rem = child.removeEventListener,
                     _r4004Dis = child.dispatchEvent, _r4004Clk = child.click,
-                    _r4004SetA = child.setAttribute, _r4004RmA = child.removeAttribute,
-                    _r4004Rm = child.remove;
+                    _r4004GetA = child.getAttribute, _r4004SetA = child.setAttribute,
+                    _r4004GetNames = child.getAttributeNames, _r4004HasA = child.hasAttributes,
+                    _r4004RmA = child.removeAttribute, _r4004Rm = child.remove;
+                var _r4004Live = function () {
+                  var live = child.__zwHandle && _makeProxy(null, child.__zwHandle);
+                  return live && live !== child ? live : null;
+                };
+                // Read the live attributes through the same handle used by writes.
+                // The detached clone's original attributes are only the insertion snapshot.
+                child.getAttribute = function (name) {
+                  var live = _r4004Live();
+                  if (live) return live.getAttribute(name);
+                  return _r4004GetA && _r4004GetA.call(child, name);
+                };
+                child.getAttributeNames = function () {
+                  var live = _r4004Live();
+                  if (live) return live.getAttributeNames();
+                  return _r4004GetNames ? _r4004GetNames.call(child) : [];
+                };
+                child.hasAttributes = function () {
+                  var live = _r4004Live();
+                  if (live) return live.hasAttributes();
+                  return _r4004HasA ? _r4004HasA.call(child) : false;
+                };
+                try {
+                  var _r4004Attrs = Object.getOwnPropertyDescriptor(child, 'attributes');
+                  if (_r4004Attrs && _r4004Attrs.configurable) {
+                    Object.defineProperty(child, 'attributes', {
+                      configurable: true,
+                      enumerable: _r4004Attrs.enumerable,
+                      get: function () {
+                        var live = _r4004Live();
+                        if (live) return live.attributes;
+                        return _r4004Attrs.get ? _r4004Attrs.get.call(child) : _r4004Attrs.value;
+                      }
+                    });
+                  }
+                } catch (_e4004Attrs) {}
                 child.setAttribute = function (name, value) {
                   var _h = child.__zwHandle;
                   if (_h) {
@@ -14163,9 +14211,14 @@
                 }
               }
               // R2994 connectedCallback：子树按父连接态传播（父连入 → 子树连入；未观察/非 custom 仅传播）。
-              var cePconn = _ceParentConnected(sel, handle);
+              // Resolve connectivity only for a registered custom element reaction
+              // or a resource whose insertion needs a connected parent.
+              var cePconn;
               for (var ci = 0; ci < ceAdded.length; ci++) {
-                _ceApplyConn(ceAdded[ci], cePconn);
+                if (_ceHasDefinitions()) {
+                  if (cePconn === undefined) cePconn = _ceParentConnected(sel, handle);
+                  _ceApplyConn(ceAdded[ci], cePconn);
+                }
                 // OPTIMIZATION: 三 start-connected 臂（iframe/object/embed）共享单次
                 // _realTag host 读——CE 插入 walk 每新增节点 3→1 次 __zw_* 回调往返
                 //（learnings #26 trap 域成本；tag 判定表达式与三臂原逻辑逐字同形，
@@ -14179,6 +14232,10 @@
                   _scTagUp = String(ceAdded[ci].tagName || '');
                 }
                 _scTagUp = String(_scTagUp || ceAdded[ci].tagName || '').toUpperCase();
+                if (cePconn === undefined && (_scTagUp === 'IFRAME' || _scTagUp === 'FRAME'
+                    || _scTagUp === 'OBJECT' || _scTagUp === 'EMBED')) {
+                  cePconn = _ceParentConnected(sel, handle);
+                }
                 _zwStartConnectedIframe(ceAdded[ci], cePconn, _scTagUp);
                 // s399：object 插入步同排（动态插入启动资源取回 + 终态 load/error）。
                 _zwStartConnectedObject(ceAdded[ci], cePconn, undefined, _scTagUp);
@@ -17914,7 +17971,7 @@
                 }
                 if (!_r371Next) _r371Next = _makeProxy(sel, handle).nextSibling || null;
               } catch (_e371nx) {}
-              _insertAdjacentVariadic(sel, 'beforebegin', arguments, false);
+              _insertAdjacentVariadic(sel, 'beforebegin', arguments, false, _r371Next);
               _zwRemoveIframeWindowClientForNode(_makeProxy(sel, handle));
               if (handle) { __zw_remove_handle(handle); if (typeof _zwMarkRemovedHandle === 'function') _zwMarkRemovedHandle(handle); }
               else { __zw_remove(sel); if (typeof _zwMarkRemoved === 'function') _zwMarkRemoved(sel, handle, _zwK411SigOf(this)); }
@@ -19538,10 +19595,17 @@
                             // 物化（CE ctor 可同步执行页面代码）后写前校验桶槽未被重入
                             // 改动——重入 splice/清空时按物化前索引写会腐化无关条目。
                             if (_r322bq.added[_r322qa] !== _r322qn) continue;
+                            var mountedSelector = _zwPendingParsedElementSelector(_r322qn);
+                            if (mountedSelector && typeof __zw_bind_handle_to_selector === 'function') {
+                              __zw_bind_handle_to_selector(mountedSelector, _r322mw.__zwHandle);
+                              var mountedKey = _elKey(null, _r322mw.__zwHandle);
+                              _zwBoundParsedElements.add(_expando[mountedKey] || (_expando[mountedKey] = {}));
+                            }
                             // T84：槽内 identity 替换（缓存 res/merged 镜像持旧 wrapper，
                             // ai 水位不缩不换）——保守作废，下次读全量重建（CE 物化低频）。
                             _r322bq._oc = null;
                             _r322bq.added[_r322qa] = _r322mw;
+                            _zwParsedElementReplacements.set(_r322qn, _r322mw);
                             if (_r322bq.addedSet) { _r322bq.addedSet.delete(_r322qn); _r322bq.addedSet.add(_r322mw); }
                             var _r322gi = _zwPendingAdded.indexOf(_r322qn);
                             if (_r322gi >= 0) _zwPendingAdded[_r322gi] = _r322mw;
@@ -19557,7 +19621,7 @@
                             // 换 identity 之后调——物化期 `_wcRebuildAsHandle` 的 attr 复制
                             // 虽走 setAttribute 尾钩，彼时 wrapper 未入 pending 集被
                             // `_zwPANameMark` pending 闸滤除。登记点契约见
-                            // `_zwPANamedPending` 声明。
+                            // `_zwPendingByName` 声明。
                             _zwPANameMark(_r322mw);
                             _r322mw._zwMatParsed = true;
                             if (_zwNodeParent) {
@@ -24104,60 +24168,6 @@
             if (_zwIhQueueSlotchange) {
               try { globalThis.__zwMaybeQueueSlotchange(handle); } catch (_eScIh) {}
             }
-            // WC-M3 切片 8 第十一小步（web-components goal，spec replace-all → 移除步）：
-            // 被替换子树的 CE 断连——innerHTML 整体替换前已连的 custom element（前一轮
-            // 解析产物）派 disconnectedCallback（WPT reactions testNodeDisconnector
-            // 'parentNode.innerHTML = ""' 簇——got [] 根因：只插新不删旧）。
-            if (typeof _ceApplyConn === 'function' && _ihRemoved && _ihRemoved.length) {
-              for (var _ihR = 0; _ihR < _ihRemoved.length; _ihR++) {
-                try { _ceApplyConn(_ihRemoved[_ihR], false); } catch (_eCeIhR) {}
-              }
-            }
-            // WC-M3 切片 8 第十一小步（web-components goal，spec create-element 步）：
-            // markup 解析产物的 CE 构造/连接——registry 命中 → construct（ctor + 初始
-            // attributeChanged），容器已连 → connectedCallback（WPT reactions
-            // 'innerHTML on ...' inserting-markup 簇 + builtin-coverage 解析实例化面）。
-            if (typeof globalThis.__zwCeAttachForAdded === 'function') {
-              try {
-                if (_ihMat) {
-                  // t8r 返修（N1）：物化生效时顶层元素子已经 createElement 构造
-                  //（registry 命中的 CE ctor 在 createElement 内跑过一次），不能再对
-                  // 原解析代理整表 upgrade——_ceUpgradeNode 无幂等门（_ceRunCtor 无条件
-                  // 执行），重复 ctor 副作用翻倍，且 connectedCallback 会派发到被丢弃
-                  // 的孤儿代理上。改为：物化失败回退的代理（未构造）仍走 upgrade；
-                  // 成功 wrapper 只补连接态派发（同 __zwCeAttachForAdded 的 pc 双源
-                  // 判定 + _ceApplyConn 递归派发，无 ctor）。
-                  // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-innerhtml
-                  var _ihPc = _ceParentConnected(sel, handle);
-                  if (_ihFallback.length) globalThis.__zwCeAttachForAdded(_ihFallback, _ihPc);
-                  // 连接态继承父判定（DOM spec `concept-connected`：节点 connected ⇔
-                  // shadow-including root 是 document；子代刚装入本容器，root 与父同一，
-                  // 父断 ⇒ 子必断，per-child 树上行冗余）。且 bulk 桶替换不记
-                  // _zwNodeParent 反链，per-child `parentNode` 读在 `_parentNodeFor` 落
-                  // R155 全表反查 O(registry)（innerHTML 2000 子实测 6022 次全 miss，
-                  // ≈2.5ms/次，纯浪费）；R155 miss → null 父 → false，原升级路径在批量
-                  // 解析流恒不触发。子代独立连接态（如 subtree 移入）由对应 mutation
-                  // 路径的 `_ceApplyConn` 显式派发，不经此处。
-                  if (_ihPc === true) {
-                    for (var _ihCi = 0; _ihCi < _ihMat.length; _ihCi++) {
-                      var _ihCw = _ihMat[_ihCi];
-                      if (_ihCw && _ihCw.__zwHandle && typeof _ceApplyConn === 'function') {
-                        try { _ceApplyConn(_ihCw, true); } catch (_eIhCc) {}
-                      }
-                    }
-                  }
-                  // R4100（html-semantics M2 切片 21）：物化（handle 树）解析产物 details
-                  // 扫描——parser-open toggle 排程 + given-prong 互斥。`_ihMat` 路径不经
-                  // `__zwCeAttachForAdded`（仅回退代理走），本尾钩补解析面（WPT
-                  // name-attribute.html test 16/17 走 innerHTML-into-handle 容器场景）。
-                  try {
-                    if (typeof globalThis.__zwDetailsScan4100 === 'function') globalThis.__zwDetailsScan4100(_ihMat, true);
-                  } catch (_eIhD4100) {}
-                } else {
-                  globalThis.__zwCeAttachForAdded(_ihAdded, _ceParentConnected(sel, handle));
-                }
-              } catch (_eCeIh) {}
-            }
             // R304（js-dom M4）：innerHTML 解析 wrapper 打挂父槽（sel 容器的同 turn
             // 可见性——wrapper 无 handle/sel，_zwOverlayPendingChildNodes 的反链
             // miss 使 firstChild/childNodes 在 host apply 前读 stale 快照；R303
@@ -24393,6 +24403,62 @@
               }
             } catch (_eK493sw) {}
             _mo_notify(sel, handle, { type: 'childList', addedNodes: _ihAdded, removedNodes: _ihRemoved });
+            // Deliver reactions after attaching the parsed roots and publishing
+            // the child-list change, so callbacks read the current tree.
+            // WC-M3 切片 8 第十一小步（web-components goal，spec replace-all → 移除步）：
+            // 被替换子树的 CE 断连——innerHTML 整体替换前已连的 custom element（前一轮
+            // 解析产物）派 disconnectedCallback（WPT reactions testNodeDisconnector
+            // 'parentNode.innerHTML = ""' 簇——got [] 根因：只插新不删旧）。
+            if (typeof _ceApplyConn === 'function' && _ihRemoved && _ihRemoved.length) {
+              for (var _ihR = 0; _ihR < _ihRemoved.length; _ihR++) {
+                try { _ceApplyConn(_ihRemoved[_ihR], false); } catch (_eCeIhR) {}
+              }
+            }
+            // WC-M3 切片 8 第十一小步（web-components goal，spec create-element 步）：
+            // markup 解析产物的 CE 构造/连接——registry 命中 → construct（ctor + 初始
+            // attributeChanged），容器已连 → connectedCallback（WPT reactions
+            // 'innerHTML on ...' inserting-markup 簇 + builtin-coverage 解析实例化面）。
+            if (typeof globalThis.__zwCeAttachForAdded === 'function') {
+              try {
+                if (_ihMat) {
+                  // t8r 返修（N1）：物化生效时顶层元素子已经 createElement 构造
+                  //（registry 命中的 CE ctor 在 createElement 内跑过一次），不能再对
+                  // 原解析代理整表 upgrade——_ceUpgradeNode 无幂等门（_ceRunCtor 无条件
+                  // 执行），重复 ctor 副作用翻倍，且 connectedCallback 会派发到被丢弃
+                  // 的孤儿代理上。改为：物化失败回退的代理（未构造）仍走 upgrade；
+                  // 成功 wrapper 只补连接态派发（同 __zwCeAttachForAdded 的 pc 双源
+                  // 判定 + _ceApplyConn 递归派发，无 ctor）。
+                  // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-innerhtml
+                  var _ihPc = _ceParentConnected(sel, handle);
+                  if (_ihFallback.length) globalThis.__zwCeAttachForAdded(_ihFallback, _ihPc);
+                  // 连接态继承父判定（DOM spec `concept-connected`：节点 connected ⇔
+                  // shadow-including root 是 document；子代刚装入本容器，root 与父同一，
+                  // 父断 ⇒ 子必断，per-child 树上行冗余）。且 bulk 桶替换不记
+                  // _zwNodeParent 反链，per-child `parentNode` 读在 `_parentNodeFor` 落
+                  // R155 全表反查 O(registry)（innerHTML 2000 子实测 6022 次全 miss，
+                  // ≈2.5ms/次，纯浪费）；R155 miss → null 父 → false，原升级路径在批量
+                  // 解析流恒不触发。子代独立连接态（如 subtree 移入）由对应 mutation
+                  // 路径的 `_ceApplyConn` 显式派发，不经此处。
+                  if (_ihPc === true) {
+                    for (var _ihCi = 0; _ihCi < _ihMat.length; _ihCi++) {
+                      var _ihCw = _ihMat[_ihCi];
+                      if (_ihCw && _ihCw.__zwHandle && typeof _ceApplyConn === 'function') {
+                        try { _ceApplyConn(_ihCw, true); } catch (_eIhCc) {}
+                      }
+                    }
+                  }
+                  // R4100（html-semantics M2 切片 21）：物化（handle 树）解析产物 details
+                  // 扫描——parser-open toggle 排程 + given-prong 互斥。`_ihMat` 路径不经
+                  // `__zwCeAttachForAdded`（仅回退代理走），本尾钩补解析面（WPT
+                  // name-attribute.html test 16/17 走 innerHTML-into-handle 容器场景）。
+                  try {
+                    if (typeof globalThis.__zwDetailsScan4100 === 'function') globalThis.__zwDetailsScan4100(_ihMat, true);
+                  } catch (_eIhD4100) {}
+                } else {
+                  globalThis.__zwCeAttachForAdded(_ihAdded, _ceParentConnected(sel, handle));
+                }
+              } catch (_eCeIh) {}
+            }
             // s162/刀rpcsp-ss2：STYLE 元素 innerHTML bulk 臂——子文本入 style 即
             // style block 更新（spec queue a task update a style block；此前
             // textContent 以外子变更未挂臂——nonce-blocked-error-event step3
@@ -24456,7 +24522,8 @@
             var _tcCur = '';
             var _tcHasLocal = false;
             if (handle) {
-              _tcCur = String(_makeProxy(sel, handle).textContent != null ? _makeProxy(sel, handle).textContent : '');
+              var _tcPreviousText = _makeProxy(sel, handle).textContent;
+              _tcCur = String(_tcPreviousText != null ? _tcPreviousText : '');
               _tcHasLocal = true; // 融合视图已是权威（同值判定用）
             } else if (typeof _zwLocalChildNodes === 'function') {
               var _tcLocal = _zwLocalChildNodes(sel, handle);

@@ -88,15 +88,18 @@ try { (function () {
     + ',iN=' + String(!!(inner5 && inner5 instanceof NXEl))));
   // ⑥ cer DSR 宿主 importNode 克隆影树 null 粘滞：内容候选不被全局升级（全局
   //    define x-k124-dsr 在场——旧形 R5433 克隆臂全局升级伪影在此可观测）。
+  var fixture6 = document.createElement('div');
+  fixture6.setHTMLUnsafe('<div><template shadowrootmode="open" shadowrootclonable shadowrootcustomelementregistry><x-k124-dsr></x-k124-dsr></template></div>');
+  var host124 = fixture6.firstElementChild;
+  var source6 = host124 && host124.shadowRoot && host124.shadowRoot.querySelector('x-k124-dsr');
   class DXEl extends HTMLElement {};
   customElements.define('x-k124-dsr', DXEl);
-  var host124 = document.getElementById('k124host');
   var c6 = host124 && document.importNode(host124, { selfOnly: false, customElementRegistry: scoped });
   var sr6 = c6 && c6.shadowRoot;
   var d6 = sr6 && sr6.querySelector('x-k124-dsr');
-  var f6 = !!d6 && d6.customElementRegistry === null && !(d6 instanceof DXEl);
+  var f6 = !!source6 && !!d6 && d6 !== source6 && d6.customElementRegistry === null && !(d6 instanceof DXEl);
   globalThis.__p.push('f6:' + (f6 ? 'nullsticky' : 'BAD:sr=' + String(!!sr6)
-    + ',reg=' + String(!!(d6 && d6.customElementRegistry === null))
+    + ',source=' + String(!!source6) + ',reg=' + String(!!(d6 && d6.customElementRegistry === null))
     + ',isD=' + String(!!(d6 && d6 instanceof DXEl))));
   // ⑦ 源 emptyRegistry 域保持：克隆子树不落全局域不升级（期望域重钉）。
   var d7 = document.createElement('div', { customElementRegistry: empty });
@@ -147,7 +150,7 @@ fn k124_registries_face_pins() {
     sandbox.execute(generate_js_dom_shim()).unwrap();
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
     let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
-        "<html><body><div id=\"k124host\"><template shadowrootmode=\"open\" shadowrootclonable=\"true\" shadowrootcustomelementregistry><x-k124-dsr></x-k124-dsr></template></div><div id=\"anchor\"></div></body></html>".to_string(),
+        "<html><body><div id=\"anchor\"></div></body></html>".to_string(),
     ));
     let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("https://zero.test/k124".to_string()));
     let canvas_registry: Arc<Mutex<crate::js_dom_bridge::CanvasRegistry>> =

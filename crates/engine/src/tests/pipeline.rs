@@ -1850,10 +1850,9 @@ fn gcr_inline_atomic_nested_chain_wraps_innermost_first() {
     );
 }
 
-/// subtree_has_no_text 门（含文本包装不合成，p109 问题池挂账）：含非空白文本的
-/// 包装其几何须并入容器 IFC 片段域，不得被合成并集盒（否则与行内文本几何双算）。
+/// Inline geometry includes the text next to the atomic inline SVG.
 #[test]
-fn gcr_inline_atomic_wrapper_with_text_not_synthesized() {
+fn gcr_inline_atomic_wrapper_includes_adjacent_text() {
     let html = r#"<html><body><div><a style="font-size:14px"><svg width="32" height="32" viewBox="0 0 16 16"></svg>logo</a></div></body></html>"#;
     let doc = zero_dom::parse_html(html);
     let a_id = doc.get_elements_by_tag_name("a")[0];
@@ -1861,9 +1860,10 @@ fn gcr_inline_atomic_wrapper_with_text_not_synthesized() {
     let mut pipeline = RenderPipeline::new(800.0, 600.0);
     pipeline.render_html(html, "");
     let layout = pipeline.layout().expect("layout");
+    let bounds = find_layout_box_geometry(&layout.root, a_id, 0.0).expect("inline link geometry");
     assert!(
-        find_layout_box_geometry(&layout.root, a_id, 0.0).is_none(),
-        "含文本包装不应被合成并集盒（挂账：几何并入 IFC 片段域）"
+        bounds.2 > 32.0 && bounds.3 > 0.0,
+        "link rectangle must include the SVG and the label: {bounds:?}"
     );
 }
 

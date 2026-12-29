@@ -1999,6 +1999,27 @@
       var ipM1OrigNode = node;
       // piece 3 存活判据用：同点捕获拆分位偏移（归一提升后 offset 已换义）。
       var ipM1OrigOff = offset;
+      // End-of-text in a bare blockquote or table cell needs two paragraphs.
+      // Keep the text before replacing the children, which invalidates that range.
+      if (node.nodeType === 3 && offset > 0 && offset === _zwJusNodeLength(node)) {
+        var bareContainer = node.parentNode;
+        if (_zwJusIsHtmlElement(bareContainer, ['blockquote', 'td', 'th'])
+            && bareContainer.firstChild === node && !node.nextSibling) {
+          var paragraphTag = _zwIpWrapTag || sep;
+          var leftParagraph = document.createElement(paragraphTag);
+          var rightParagraph = document.createElement(paragraphTag);
+          leftParagraph.appendChild(document.createTextNode(node.nodeValue));
+          rightParagraph.appendChild(document.createElement('br'));
+          bareContainer.innerHTML = leftParagraph.outerHTML + rightParagraph.outerHTML;
+          var insertedParagraph = bareContainer.lastChild;
+          if (insertedParagraph) {
+            var placeholder = insertedParagraph.firstChild;
+            if (placeholder) placeholder.__zwPlaceholderBr = true;
+            globalThis.getSelection().collapse(insertedParagraph, 0);
+          }
+          return true;
+        }
+      }
       if (node.nodeType === 3 && offset == _zwJusNodeLength(node)) {
         offset = 1 + _zwJusNodeIndex(node);
         node = node.parentNode;
@@ -2827,19 +2848,26 @@
       // 垫底 br 壳链 = 样式壳携全链、`<a>` 弃携。仅零可见内容空块面；非空块
       // a 携内容不扰（`<a href>foo[]bar</a>` 双侧 a 形照落）。
       (function () {
-        if (_zwIparaHasVisibleChild(newContainer)) return;
         var ipSpineR = [];
         var ipScanR = newContainer;
         var ipGR = 0;
+        var onlyChildChain = true;
+        var hasSingleBreak = false;
         while (ipScanR && ipGR++ < 32) {
           var ipFcR = ipScanR.firstChild;
           if (!ipFcR || ipFcR.nodeType !== 1) break;
+          if (ipFcR.nextSibling) onlyChildChain = false;
           var ipTR = _zwJusTag(ipFcR);
+          if (ipTR === 'br') {
+            hasSingleBreak = onlyChildChain;
+            break;
+          }
           if (ipTR !== 'a' && !_zwIparaIsFmtShellTag(ipTR)) break;
           ipSpineR.push(ipFcR);
           ipScanR = ipFcR;
         }
-        if (!ipSpineR.length) return;
+        // A trailing break can appear visible before the paragraph is fully attached.
+        if (!ipSpineR.length || (!hasSingleBreak && _zwIparaHasVisibleChild(newContainer))) return;
         // F 族（6 键，`foo&nbsp;[]<br>` a/b 链全弃）：携带 spine 含 a → spine
         // 根整棵摘除（内裹 br 同弃），空块交下方垫底臂裸垫（exp 两备选右块均
         // 裸 `<p><br></p>`；a-outer/b-outer 两方向同弃）。

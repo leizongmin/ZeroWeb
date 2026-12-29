@@ -492,7 +492,19 @@ fn navigator_platform_object_t66() {
                Object.prototype.toString.call(navigator),
                String(Object.getPrototypeOf(globalThis.Navigator.prototype) === Object.prototype),
                String(navigator instanceof globalThis.Navigator),
-               String(Object.keys(globalThis.Navigator.prototype).length),
+               (function () {
+                 var required = [
+                   'registerProtocolHandler', 'unregisterProtocolHandler', 'appCodeName',
+                   'appName', 'appVersion', 'platform', 'product', 'productSub', 'userAgent',
+                   'vendor', 'vendorSub', 'taintEnabled', 'oscpu', 'language', 'languages',
+                   'onLine', 'cookieEnabled', 'plugins', 'mimeTypes', 'javaEnabled',
+                   'pdfViewerEnabled', 'hardwareConcurrency', 'maxTouchPoints'
+                 ];
+                 var proto = globalThis.Navigator.prototype;
+                 return required.filter(function(key) {
+                   return !Object.prototype.propertyIsEnumerable.call(proto, key);
+                 }).join(',');
+               })(),
                (function () { var ex = ''; try { new globalThis.Navigator(); } catch (e) { ex = e.constructor.name + ':' + e.message; } return ex; })(),
                (function () { var ks = []; for (var k in {}) ks.push(k); return ks.join(','); })(),
                Object.getOwnPropertyNames(navigator).slice(0, 3).join(','),
@@ -516,12 +528,7 @@ fn navigator_platform_object_t66() {
         "原型链 navigator → Navigator.prototype → Object.prototype"
     );
     assert_eq!(parts[5], "true", "navigator instanceof Navigator（品牌可判别）");
-    assert_eq!(
-        parts[6], "25",
-        "接口原型 own enumerable 键＝25（k124 idlharness exclude 宿主原型挂载面： \
-         23 个 Navigator IDL 成员 accessor Enumerable:true＋刀99 两 protocol handler \
-         op；constructor/@@toStringTag 仍不可枚举，WPT idlharness 同钉面）"
-    );
+    assert_eq!(parts[6], "", "expected these enumerable Navigator members: {}", parts[6]);
     assert_eq!(
         parts[7], "TypeError:Illegal constructor",
         "接口不可 new（WebIDL 无 [Constructor]，Chrome 同语义）"

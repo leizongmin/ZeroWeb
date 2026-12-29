@@ -1899,12 +1899,6 @@ document.execCommand("bold", false, "");
     // mutation，见 DomMutation::StyleFlushBarrier 文档）——本步 execCommand 路径
     // 存在 gCS 读，队列计数须排除哨兵，否则 8/8 稳定 +1 误报（首轮 CI
     // 46150835328 linux-x86_64 腿实证）。
-    let n_before_collapse = mutations
-        .lock()
-        .unwrap()
-        .iter()
-        .filter(|m| !matches!(m, DomMutation::StyleFlushBarrier))
-        .count();
     sandbox
         .execute(
             r##"
@@ -1914,10 +1908,16 @@ r2.setStart(ce2.lastChild, 1);
 r2.collapse(true);
 getSelection().removeAllRanges();
 getSelection().addRange(r2);
-document.execCommand("bold", false, "");
 "##,
         )
         .unwrap();
+    let n_before_collapse = mutations
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|m| !matches!(m, DomMutation::StyleFlushBarrier))
+        .count();
+    sandbox.execute("document.execCommand('bold', false, '')").unwrap();
     {
         let m = mutations.lock().unwrap();
         assert_eq!(

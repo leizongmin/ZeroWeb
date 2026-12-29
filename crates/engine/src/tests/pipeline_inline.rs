@@ -828,7 +828,7 @@ fn test_pipeline_render_inline_style_tag_applies_css() {
 #[test]
 fn test_pipeline_inline_style_grid_two_columns() {
     let mut pipeline = RenderPipeline::new(800.0, 600.0);
-    let html = r#"<html><head><style>
+    let html = r#"<!doctype html><html><head><style>
       .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
       .cell { height: 50px; background: red; }
     </style></head><body><div class="grid">
@@ -848,7 +848,7 @@ fn test_pipeline_inline_style_grid_two_columns() {
 #[test]
 fn test_inline_style_tag_hidden_in_layout() {
     let mut pipeline = RenderPipeline::new(800.0, 600.0);
-    let html = r#"<html><head><style>
+    let html = r#"<!doctype html><html><head><style>
       head, style, title { display: none; }
       body { margin: 0; }
       .box { height: 40px; background: red; }

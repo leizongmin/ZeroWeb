@@ -632,7 +632,8 @@ fn r55_reregister_invalidates_base_cache() {
     sandbox
         .execute(
             "var p = document.getElementById('t');\n\
-             globalThis.__firstRead = p.childNodes[0].nodeValue;",
+             globalThis.__heldChildNodes = p.childNodes;\n\
+             globalThis.__firstRead = globalThis.__heldChildNodes[0].nodeValue;",
         )
         .unwrap();
     assert_eq!(
@@ -649,7 +650,8 @@ fn r55_reregister_invalidates_base_cache() {
     sandbox
         .execute(
             "var p2 = document.getElementById('t');\n\
-             globalThis.__secondRead = p2.childNodes[0].nodeValue;",
+             globalThis.__secondRead = p2.childNodes[0].nodeValue;\n\
+             globalThis.__sameChildNodes = p2.childNodes === globalThis.__heldChildNodes;",
         )
         .unwrap();
     assert_eq!(
@@ -657,6 +659,7 @@ fn r55_reregister_invalidates_base_cache() {
         "new",
         "R55：重注册后基底缓存失效，读到新快照 'new'（旧缓存会返回 'old'）"
     );
+    assert_eq!(sandbox.execute("globalThis.__sameChildNodes").unwrap().value, "true");
 }
 
 // R56c（M8/DC-8）：fill(fillRule) 透传端到端——evenodd/缺省 nonzero 两形式。

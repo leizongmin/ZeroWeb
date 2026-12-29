@@ -514,7 +514,7 @@ impl QuickJSSandbox {
             let func = rquickjs::Function::new(
                 ctx.clone(),
                 move |args: rquickjs::function::Rest<rquickjs::Coerced<String>>| -> String {
-                    let strs: Vec<String> = args.0.iter().map(|c| c.0.clone()).collect();
+                    let strs: Vec<String> = args.0.into_iter().map(|value| value.0).collect();
                     // P105 诊断：慢宿主调用归因（见 HOST_CALL_TRACE 注释）。
                     let _trace = HostCallTraceGuard::arm(&trace_name, &strs);
                     cb(&strs)
@@ -544,21 +544,23 @@ impl QuickJSSandbox {
     ///
     /// V8 后端无本全局：part14 以 typeof 守卫整刀跳过（划界，与回调注册面解耦）。
     fn install_tt_compile_trampoline(&self, ctx: &rquickjs::Ctx) {
-        let func = rquickjs::Function::new(ctx.clone(), Self::tt_trampoline_fn);
-        if let Ok(f) = func {
-            let f = f.with_constructor(true);
-            let _ = ctx.globals().set("__zwTtMakeCompileTrampoline", f);
+        if let Ok(factory) = rquickjs::Function::new(ctx.clone(), Self::make_tt_trampoline) {
+            let _ = ctx.globals().set("__zwTtMakeCompileTrampoline", factory);
         }
     }
 
-    /// 跳板宿主函数体：rquickjs 闭包语法无法标注 `'js`，返回 `Result<Value<'js>>`
-    /// 时高阶生命周期推断不成立（`Value` 对 `'js` 不变），故用具名 fn 显式绑定。
-    fn tt_trampoline_fn<'js>(
+    fn make_tt_trampoline<'js>(
         ctx: rquickjs::Ctx<'js>,
         idx: rquickjs::Coerced<String>,
-        args: rquickjs::function::Rest<rquickjs::Value<'js>>,
-    ) -> rquickjs::Result<rquickjs::Value<'js>> {
-        Self::tt_trampoline_call(&ctx, idx.0.as_str(), &args)
+    ) -> rquickjs::Result<rquickjs::Function<'js>> {
+        let idx = idx.0;
+        let trampoline = rquickjs::Function::new(
+            ctx,
+            move |ctx: rquickjs::Ctx<'js>, args: rquickjs::function::Rest<rquickjs::Value<'js>>| {
+                Self::tt_trampoline_call(&ctx, &idx, &args)
+            },
+        )?;
+        Ok(trampoline.with_constructor(true))
     }
 
     /// 跳板单次调用体：注册表取 `{orig, gate, sink}`，参数装 JS 数组后交 gate 分派。

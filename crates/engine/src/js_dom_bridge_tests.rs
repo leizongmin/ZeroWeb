@@ -807,3 +807,45 @@ include!("js_dom_bridge_tests/part271_k564_base_href_cache.rs");
 include!("js_dom_bridge_tests/part272_k564_streams_idl.rs");
 // 刀k564（wptfyi-mathml）：IAH 后 getElementsByClassName 去重与 pending MathML ns/逻辑属性。
 include!("js_dom_bridge_tests/part273_k564_mathml_pending_dedup.rs");
+
+/// Install the forward handle mapping the web view publishes after a drain.
+struct TestForwardHandleMap;
+
+impl TestForwardHandleMap {
+    fn publish(handle: &str, selector: &str) -> Self {
+        use std::collections::HashMap;
+        use std::sync::{Arc, Mutex};
+        crate::js_dom_bridge::callbacks::publish_forward_handle_map(Some(Arc::new(Mutex::new(HashMap::from([(
+            handle.to_owned(),
+            selector.to_owned(),
+        )])))));
+        Self
+    }
+}
+
+impl Drop for TestForwardHandleMap {
+    fn drop(&mut self) {
+        crate::js_dom_bridge::callbacks::publish_forward_handle_map(None);
+    }
+}
+
+/// Use the native document installed during browser navigation in V8 tests.
+struct TestNativeDocument;
+
+impl TestNativeDocument {
+    fn install(sandbox: &mut zero_script_sandbox::V8Sandbox, html: &str) -> Self {
+        crate::dom_bindings::reset_native_state();
+        let cleanup = Self;
+        let html = html.to_owned();
+        assert!(sandbox.install_native_bindings(Box::new(move |scope, context| {
+            crate::dom_bindings::install_dom_bindings_from_html(scope, context, &html);
+        })));
+        cleanup
+    }
+}
+
+impl Drop for TestNativeDocument {
+    fn drop(&mut self) {
+        crate::dom_bindings::reset_native_state();
+    }
+}

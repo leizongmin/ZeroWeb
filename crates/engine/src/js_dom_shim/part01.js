@@ -51,19 +51,6 @@
     // _zwJusWhiteSpaceOf 同款缺口）——style attr/继承链为过渡臂，FIXME。
     // https://html.spec.whatwg.org/multipage/dom.html#the-innertext-idl-attribute
     // https://drafts.csswg.org/css-text-3/#white-space-processing
-    // —— 刀96（wptfyi-html，2026-11-30）：根不渲染回落 textContent ——
-    // get the text steps 首步：元素「not being rendered」时直接返回 textContent
-    //（无折叠、无 trim——getter.html "display:none container" 三案钉面：
-    // "abc  def"/" abc def " 原样保留，旧实现收集器剔除自身得 ""）。仅判定根自身
-    // display:none；visibility:hidden 仍属渲染中（盒在、不可见）走正常收集＝空文本；
-    // 子树隐藏由父循环逐点剔除不受此影响。
-    try {
-      var _nrrCs = globalThis.getComputedStyle ? globalThis.getComputedStyle(root) : null;
-      if (_nrrCs && _nrrCs.display === 'none') {
-        var _nrrTc = root.textContent;
-        return _nrrTc != null ? String(_nrrTc) : '';
-      }
-    } catch (_eNrr) {}
     var _lines = [];
     var _seps = [];
     var _cur = '';
@@ -270,6 +257,18 @@
     // 外层**：IIFE 实参在包围作用域求值，函数体内 var 对实参不可达（首轮误置体内
     // 致 ReferenceError _zwRootPg，收集器全量回落 textContent 拼串）。
     var _rootStylePg = _styleOf(root);
+    // —— 刀96（wptfyi-html，2026-11-30）：根不渲染回落 textContent ——
+    // get the text steps 首步：元素「not being rendered」时直接返回 textContent
+    //（无折叠、无 trim——getter.html "display:none container" 三案钉面：
+    // "abc  def"/" abc def " 原样保留，旧实现收集器剔除自身得 ""）。仅判定根自身
+    // display:none；visibility:hidden 仍属渲染中（盒在、不可见）走正常收集＝空文本；
+    // 子树隐藏由父循环逐点剔除不受此影响。
+    try {
+      if (_rootStylePg && _rootStylePg.display === 'none') {
+        var _nrrTc = root.textContent;
+        return _nrrTc != null ? String(_nrrTc) : '';
+      }
+    } catch (_eNrr) {}
     var _zwRootPg = !!(_rootStylePg && (_rootStylePg.display === 'flex'
       || _rootStylePg.display === 'grid' || _rootStylePg.display === 'inline-flex'
       || _rootStylePg.display === 'inline-grid'));
@@ -6745,46 +6744,57 @@
   // https://html.spec.whatwg.org/multipage/nav-history-apis.html#windowproxy
   function _zwIframeProxy43(entry) {
     if (entry.shell43) return entry.shell43;
+    function liveEntry() {
+      // Navigation can retarget the shell after its original entry is retired.
+      try {
+        var key = entry.win && entry.win.__zwFrameKey439;
+        if (key && _iframeDocCache[String(key)]) return _iframeDocCache[String(key)];
+      } catch (_e43lv) {}
+      return entry;
+    }
     var shell = new Proxy(entry.win || {}, {
-      get: function (_t, p) {
-        // 刀initdisp face3：活体 entry 解析——壳闭包持**创建时** entry，retarget
-        // 随迁壳对象后闭包 entry 成死代（E1.win＝初始 about:blank win 恒被服务：
-        // history-iframe 二次 `contentWindow.location = 'about:blank'` 落死代 win
-        // 的 k175 setter，`_cur` 恒 about:blank 触 fragment-only 判同静默吞＝无导航
-        // ＋contentDocument 恒旧文档，img 写进导航前文档无 CSP 继承＝"img loaded"
-        // 直因；探针 K175SET→零 HREFSET 链实锤）。按当前 win 的 439 键现查 cache
-        // 活体 entry；键孤（object 嵌套 win 入 _zwObjectNavCache、卸载后 cache 清）
-        // 回退闭包 entry 旧行为零漂移。
-        var _e43live = entry;
-        try {
-          var _w43q = entry.win;
-          var _k43q = _w43q && _w43q.__zwFrameKey439;
-          if (_k43q && _iframeDocCache[String(_k43q)]) {
-            _e43live = _iframeDocCache[String(_k43q)];
-          }
-        } catch (_e43lv) {}
+      get: function (_t, p, receiver) {
+        var _e43live = liveEntry();
         var w = _e43live.win;
         if (!w) return undefined;
-        if (p === 'self' || p === 'window' || p === 'frames') return shell;
-        return Reflect.get(w, p);
+        if (p === 'frames') return shell;
+        var value = Reflect.get(w, p, receiver === shell ? w : receiver);
+        if ((p === 'self' || p === 'window') && value === w) return shell;
+        // Resolve the parent for a same-origin outer caller. In-frame calls
+        // keep the wrapper that supplies the sender's context to postMessage.
+        if (p === 'parent' && receiver === shell && !globalThis.__zwActiveIframeWin
+            && (!w.__zwParentWin || w.__zwParentWin === globalThis)) {
+          var parentDescriptor = Object.getOwnPropertyDescriptor(w, 'parent');
+          if (parentDescriptor && typeof parentDescriptor.get === 'function') {
+            var outerOrigin = _zwDocOriginFA(globalThis.document, _zwCurrentHref(), null, null, 0);
+            var frameDocument = _e43live.doc;
+            var frameElement = _e43live._zwFrameEl
+              || (_e43live.flags && _e43live.flags.__zwFrameEl)
+              || _proxyCache[w.__zwFrameKey439];
+            var frameOrigin = frameDocument && _zwDocOriginFA(frameDocument,
+              frameDocument._zwURL || _e43live.url || 'about:blank', frameElement, _e43live.flags, 0);
+            if (outerOrigin && outerOrigin !== 'null' && frameOrigin === outerOrigin) return globalThis;
+          }
+        }
+        return value;
+      },
+      has: function (target, name) {
+        if (Reflect.has(target, name)) return true;
+        var win = liveEntry().win;
+        // Classic scripts resolve unqualified names through the active frame's window.
+        // https://html.spec.whatwg.org/multipage/webappapis.html#run-a-classic-script
+        return !!(win && (_zwCurExecFrameWin === shell || _zwCurExecFrameWin === win)
+          && Reflect.has(win, name));
       },
       // 刀initdisp face3：写面转发真 win（receiver=w——location setter 等
       // brand-check 存取器 this 须真窗；history-iframe 八案
       // `contentWindow.location = url` 经壳赋值 receiver=壳＝Illegal invocation
       // 全灭判例，套件 8P→0P 回归定谳）。活体 entry 解析同 get trap（死代闭包
       // 面同一根因）。
-      set: function (_t, p, v) {
-        var _e43live = entry;
-        try {
-          var _w43q = entry.win;
-          var _k43q = _w43q && _w43q.__zwFrameKey439;
-          if (_k43q && _iframeDocCache[String(_k43q)]) {
-            _e43live = _iframeDocCache[String(_k43q)];
-          }
-        } catch (_e43lv2) {}
-        var w = _e43live.win;
+      set: function (_t, p, v, receiver) {
+        var w = liveEntry().win;
         if (!w) return false;
-        return Reflect.set(w, p, v, w);
+        return Reflect.set(w, p, v, receiver === shell ? w : receiver);
       },
     });
     entry.shell43 = shell;
@@ -9946,7 +9956,7 @@
     // reload_iframe 后置记账幂等重放（previous.history.slice() 重继承＋dedupe
     // push）收敛同终态。
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#session-history
-    _r115Entry.history = (_fsPrev && _fsPrev.history) ? _fsPrev.history.slice() : [];
+    _r115Entry.history = (_fsPrev && !_fsPrev._zwInitialPending && _fsPrev.history) ? _fsPrev.history.slice() : [];
     _r115Entry.loadedOnce = !!(_fsPrev && _fsPrev.loadedOnce);
     var _r115Src = String(rawSrc || '');
     // navigation-compat M3：srcdoc 属性在场 → 导航到 srcdoc 文档（spec
@@ -10861,13 +10871,15 @@
     // 触发、poll 臂只能靠 10ms 重臂轮询（工厂 doc 无 readyState 时序）。
     // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#the-iframe-element
     try {
-      _zwWhenIframeEntrySettled(frameKey, entry, function () {
+      if (!frame.__zwHandle && !frame.__zwSelector) _zwWhenIframeEntrySettled(frameKey, entry, function () {
+        if (_iframeDocCache[frameKey] !== entry) return;
         try {
           var _zwIframeWinFa = frame.contentWindow;
           if (_zwIframeWinFa && typeof _zwIframeWinFa.__zwRunInlineScripts === 'function') {
             _zwIframeWinFa.__zwRunInlineScripts();
           }
         } catch (_eFaWinFa) {}
+        if (_iframeDocCache[frameKey] !== entry) return;
         try { entry.loadedOnce = true; } catch (_eFaLo) {}
         // 刀docwfr：load 派发＝transient 窗闭（旗标清除，见 finish 戳记章）。
         try { if (entry.doc && entry.doc._zwPreLoadTransient) entry.doc._zwPreLoadTransient = false; } catch (_eFaTr) {}
@@ -10920,7 +10932,7 @@
     // an iframe away from it exposes the new document immediately.
     // https://html.spec.whatwg.org/multipage/document-lifecycle.html#is-initial-about:blank
     if (_zwPrevServed && previous.doc && !previous._zwInitialPending) entry.servedDoc = previous.doc;
-    entry.history = previous && previous.history ? previous.history.slice() : [];
+    entry.history = previous && !previous._zwInitialPending && previous.history ? previous.history.slice() : [];
     // navigation-compat M3-S4：replace-before-load（spec
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#navigate
     // 「置换前载入」面——iframe 首次 load 事件未派前的自导航**替换**当前会话条目，
@@ -10959,6 +10971,14 @@
       entry._zwFrameElementLoadQueued = true;
       _zwWhenIframeEntrySettled(frameKey, entry, function() {
         _defer(function() {
+          if (_iframeDocCache[frameKey] !== entry) return;
+          try {
+            if (entry.win && typeof entry.win.__zwRunInlineScripts === 'function') {
+              entry.win.__zwRunInlineScripts();
+            }
+          } catch (_eIframeScript) {}
+          // A script in the loaded document can navigate the same frame again.
+          if (_iframeDocCache[frameKey] !== entry) return;
           // 成熟翻转：servedDoc 槽指向自身 doc（fetch/srcdoc 管线 'done'、无 fetch
           // 通道回落 'no-src'——同为终态文档）。error 态 doc 为 null，翻转即回归
           // 既有「contentDocument null」语义。
@@ -11063,6 +11083,7 @@
             _zwIframeWin.__zwRunInlineScripts();
           }
         } catch (_eIframeScript) {}
+        if (entry && frameKey && _iframeDocCache[frameKey] !== entry) return;
         // navigation-compat M3-S4：与 reload 路径同批的首 load 翻转（src 先于插入
         // 设定的 iframe 走本通道——loadedOnce 翻转点不缺位）。
         try { entry.loadedOnce = true; } catch (_eLoadOnce) {}
@@ -11261,6 +11282,17 @@
   // P1a Text（R2816）：已创建的 text handle 集合（nodeType=3 / nodeName '#text' 标识）——修正旧实现 created
   // text 节点误报 nodeType 1（element）的 bug（与 _commentHandles 对称）。createTextNode 经 __zw_create_text。
   var _textHandles = {};
+  // Give moved text one identity in both the host and the editable tree.
+  // The normal insertion path can then place it at the requested position.
+  globalThis.__zwBindEditingTextForMove = function (node, newParent) {
+    if (node.nodeType !== 3 || node.__zwHandle || !newParent.__zwHandle
+        || typeof __zw_create_text !== 'function') return;
+    var handle = __zw_create_text(String(node.data != null ? node.data : (node.__nv || '')));
+    if (!handle) return;
+    _textHandles[handle] = true;
+    node.__zwHandle = handle;
+  };
+
   // js-dom M4 ProcessingInstruction（spec `dom-document-createprocessinginstruction`）：已创建的 PI handle
   // 集合（nodeType=7），存 { target, data }（PI 无独立 selector，区别于普通元素句柄；与 _commentHandles 对称）。
   // target/data/nodeName(=target) 经此读回（PI 节点无 CharacterData 编辑方法）。
@@ -17978,7 +18010,6 @@
         // 臂本体＋源组合见下方 k538 块。
       } catch (_e109) {}
     }
-    var id = _mo_id(handle, sel);
     // 刀98：characterData 记录调用点自填 target（多为 _makeProxy wrapper 形）——工厂
     // 产物（createTextNode/comment/PI 出口 mask，刀94）页面持 mask 形，WPT 断言
     // assert_equals(record.target, 注册时查询形) 以 === 比对——按 handle 反查
@@ -17995,7 +18026,10 @@
     // 不覆盖；_makeProxy 不可用时（极早初始化）缺省 document 观察代理（deliverToId 回落）。
     // 刀98：工厂产物容器（df/NS——刀96；text/comment/PI——刀98 登记）优先返回页面形
     // mask proxy（同上 === 断言面）；未登记回落 wrapper。
-    if (baseRecord && baseRecord.type !== 'characterData' && baseRecord._r188Target === undefined) {
+    var observers = globalThis.__zw_mo_observers;
+    var hasObservers = observers && observers.length !== 0;
+    if (hasObservers && baseRecord && baseRecord.type !== 'characterData'
+        && baseRecord._r188Target === undefined) {
       try {
         var _k98face = (handle && typeof _zwPageFaceOf === 'function') ? _zwPageFaceOf(handle) : undefined;
         if (typeof _makeProxy === 'function') {
@@ -18007,7 +18041,8 @@
     if (baseRecord && baseRecord.type === 'childList') {
       _moClampRecordToParseFrontier(sel, handle, baseRecord);
     }
-    _mo_deliverToId(id, baseRecord, false); // 精确 id，不要求 subtree
+    if (hasObservers) _mo_deliverToId(_mo_id(handle, sel), baseRecord, false);
+    var hasSubtreeObservers = hasObservers && _mo_any_subtree();
     // R3026：subtree——mutation 冒泡到 subtree:true 的祖先 observer（R311：record.target=
     // mutation 目标自身——祖先观察只决定谁收到记录，不改变 target 值；spec
     // dom-mutationrecord-target）。
@@ -18018,7 +18053,7 @@
     // WPT ParentNode-replaceChildren "MutationRecords for the nodes removed from
     // another parent" 两测观察 a（detached）收 b 容器 replace-all 记录——旧缺
     // #2 记录 n=2→assert 异常→Timeout 2T）。
-    if (sel && typeof __zw_parent === 'function' && _mo_any_subtree()) {
+    if (sel && typeof __zw_parent === 'function' && hasSubtreeObservers) {
       var chain = _ancestorChain(sel); // [self, parent, ..., root]
       for (var k = 1; k < chain.length; k++) { // 跳过 self（chain[0]，精确 id 已投）
         _mo_deliverToId('s:' + chain[k], baseRecord, true);
@@ -18029,7 +18064,7 @@
       // mutation 目标——deliverToId 的 _targetProxies 语义见上）。仅 sel-based 路径
       //（live DOM 变更）；handle-only detached 树不属于 document。
       _mo_deliverToId('doc', baseRecord, true);
-    } else if (handle && _mo_any_subtree()
+    } else if (handle && hasSubtreeObservers
                && typeof _zwNodeParent !== 'undefined' && _zwNodeParent) {
       // 刀59：handle-only 冒泡——反链爬父 handle（proxy 双键形态 sel 有值走上方
       // sel 臂不变；本臂仅 handle-only）。doc 站不投（detached 不属 document，
@@ -24194,11 +24229,11 @@
     }
     return [H, T];
   }
-  function _zwCeWsSignificant(from, host) {
+  function _zwCeWsSignificant(from, host, declaredOnly) {
     var n = (from && from.nodeType === 1) ? from : (from ? from.parentNode : null);
     var g = 0;
     while (n && g++ < 256) {
-      var ws = _zwCeWsDeclared(n);
+      var ws = _zwCeWsDeclared(n, declaredOnly);
       if (ws != null) return ws === 'pre' || ws === 'pre-line' || ws === 'pre-wrap';
       if (n === host) break;
       n = n.parentNode;
@@ -24347,7 +24382,12 @@
     return false;
   }
   function _zwCeLineBreakAt(boundaryParent, boundaryText, boundaryNode, boundaryOff, eo, host, forceLf) {
-    var wsSig = !!forceLf || _zwCeWsSignificant(boundaryText || boundaryNode || boundaryParent, host);
+    // Rich editing inserts a br in a bare <pre>, while retaining its existing
+    // newline content. Plaintext-only editing also uses computed white-space.
+    var editable = host.getAttribute('contenteditable');
+    var declaredOnly = _zwCeAttrState(editable, editable !== null) !== 'plaintext-only';
+    var wsSig = !!forceLf || _zwCeWsSignificant(
+      boundaryText || boundaryNode || boundaryParent, host, declaredOnly);
     var brk3 = wsSig ? document.createTextNode('\n') : document.createElement('br');
     if (boundaryText) {
       // 头段留在原节点（尾段成独立节点随断点后移——不可回拼进头段，否则尾重复）。
@@ -27500,7 +27540,7 @@
       for (var i = 0; i < iKeys.length; i++) {
         var ie = _iframeDocCache[iKeys[i]];
         if (ie && ie.win && !ie._zwSwDestroyed) {
-          if (n === idx) return ie.win;
+          if (n === idx) return _zwIframeProxy43(ie);
           n++;
         }
       }

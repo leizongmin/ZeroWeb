@@ -44,6 +44,31 @@ pub(super) fn native_node_type_getter(
     }
 }
 
+/// Native nodes retain their document when detached from the tree.
+pub(super) fn native_owner_document_getter(
+    scope: &mut v8::PinScope,
+    _name: v8::Local<v8::Name>,
+    args: v8::PropertyCallbackArguments,
+    mut rv: v8::ReturnValue<v8::Value>,
+) {
+    let Some(id) = read_node_id(scope, &args.holder()) else {
+        return;
+    };
+    let in_live_document = with_dom(|doc| {
+        let ancestor = doc.owner_document(id)?;
+        let node_type = doc.node_type(id)?;
+        Some(node_type != 9 && (ancestor == doc.root() || doc.node_type(ancestor) != Some(9)))
+    })
+    .flatten();
+    if in_live_document == Some(true) {
+        if let Some(doc) = super::document::native_document_object(scope) {
+            rv.set(doc.into());
+        }
+    } else if in_live_document == Some(false) {
+        rv.set(v8::null(scope).into());
+    }
+}
+
 /// `nodeName` getter：spec `dom-node-nodename`——Element=tagName（HTML 大写），
 /// 其他节点类型为固定串（#text/#comment/#document/#document-fragment）。
 ///

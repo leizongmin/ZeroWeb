@@ -504,10 +504,24 @@ pub fn make_effective_dom_rect_handler(
             let _t = RTimer::start("h_resolve");
             resolve_selector_node_cached(&html, &selector)?
         };
-        // pending 判定只读 len，不 clone 队列（gCS 热 path 同款考量，P104）。
-        let mlen = mutations.lock().ok()?.len();
-        let applied = crate::js_dom_bridge::applied_mutations_cursor().min(mlen);
-        if mlen <= applied {
+        let (mlen, applied, has_layout_changes) = {
+            use crate::js_dom_bridge::DomMutation;
+
+            let pending = mutations.lock().ok()?;
+            let mlen = pending.len();
+            let applied = crate::js_dom_bridge::applied_mutations_cursor().min(mlen);
+            // Flush markers and identity bindings affect replay but do not dirty geometry by themselves.
+            let has_layout_changes = pending[applied..].iter().any(|mutation| {
+                !matches!(
+                    mutation,
+                    DomMutation::StyleFlushBarrier
+                        | DomMutation::BindHandleByPath { .. }
+                        | DomMutation::BindHandleToSel { .. }
+                )
+            });
+            (mlen, applied, has_layout_changes)
+        };
+        if !has_layout_changes {
             // 快路径：无未应用尾 → renderer 渲染后 snapshot 是真值（旧行为逐字节）。
             rect_timing_count("fast_snapshot");
             let snap = snapshot.lock().ok()?;

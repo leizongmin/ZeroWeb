@@ -370,28 +370,43 @@ fn index_of(log: &[Value], event_type: &str, data: Option<&str>, key: Option<&st
     })
 }
 
-/// 导航 path 并点击目标控件聚焦（返回前 settle 1.2s——注入时机已修面）。
+/// Wait for the fixture's listeners and the renderer's hit test before clicking.
 fn navigate_and_focus(cdp: &mut CdpClient, site: &TestSite, path: &str, focus_id: &str) {
+    let url = site.url(path);
     cdp.call("Runtime.enable", serde_json::json!({}), Duration::from_secs(10));
     cdp.call(
         "Page.navigate",
-        serde_json::json!({ "url": site.url(path) }),
+        serde_json::json!({ "url": &url }),
         Duration::from_secs(15),
     );
-    std::thread::sleep(Duration::from_millis(1200));
-    cdp.click(100.0, 60.0); // #T/#I（left:40 top:40，宽 300 高 60/28——中心命中）
-    std::thread::sleep(Duration::from_millis(1200));
-    // 前提自证：焦点已落目标控件（slice22 已修的状态轴面）。
-    let active = cdp.evaluate(
-        "JSON.stringify({active: (document.activeElement && document.activeElement.id) || '', value: document.activeElement && document.activeElement.value !== undefined ? document.activeElement.value : null})",
-        Duration::from_secs(10),
+
+    let ready = format!(
+        "location.href === {} && Array.isArray(window.__elog) && document.elementFromPoint(100, 60)?.id === {}",
+        serde_json::json!(url),
+        serde_json::json!(focus_id),
     );
-    let parsed: Value = serde_json::from_str(active.as_str().expect("active json")).expect("parse active");
-    assert_eq!(
-        parsed.get("active").and_then(Value::as_str),
-        Some(focus_id),
-        "click must focus the target control before typing (got {active}) — slice22 focus face regression"
-    );
+    let deadline = Instant::now() + Duration::from_secs(15);
+    while cdp.evaluate(&ready, Duration::from_secs(10)).as_bool() != Some(true) {
+        assert!(
+            Instant::now() < deadline,
+            "input fixture {url} must be ready to hit {focus_id}"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    cdp.click(100.0, 60.0);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let active = cdp.evaluate("document.activeElement?.id || ''", Duration::from_secs(10));
+        if active.as_str() == Some(focus_id) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "click must focus {focus_id} before typing (got {active})"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 /// 钉 1（宿主插入事件钉，RED 先行）：CDP 逐键键入 "we" → 逐字符

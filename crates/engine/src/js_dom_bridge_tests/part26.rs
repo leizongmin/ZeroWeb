@@ -81,6 +81,13 @@ fn test_service_worker_post_message_routes_canvas_track_to_messageerror() {
     let posted = Arc::new(Mutex::new(Vec::new()));
     let posted_for_callback = posted.clone();
     sandbox.register_callback(
+        "__zw_sw_controller",
+        Box::new(|_| {
+            r#"{"ok":true,"controller":{"id":"r1","scriptURL":"https://example.test/sw.js","scope":"https://example.test/","state":"activated"}}"#
+                .to_string()
+        }),
+    );
+    sandbox.register_callback(
         "__zw_sw_post_message",
         Box::new(move |args| {
             posted_for_callback.lock().unwrap().push(format!(
@@ -97,9 +104,7 @@ fn test_service_worker_post_message_routes_canvas_track_to_messageerror() {
 
     sandbox
         .execute(
-            "var worker = new ServiceWorker('https://example.test/sw.js', 'activated');\
-             worker._id = 'r1';\
-             __zwInitServiceWorkerMessageBridge(worker, { id: 'client-1', url: 'https://example.test/page' });\
+            "var worker = navigator.serviceWorker.controller;\
              var track = { kind: 'video' };\
              Object.defineProperty(track, '__zwServiceWorkerMessageErrorTransfer', { value: true });\
              globalThis.__posted = 'no';\

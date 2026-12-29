@@ -39,7 +39,7 @@ macro_rules! t72_sandbox {
 
 // ①核心语义钉：iframe navigator 原型链恒等 + '[object Navigator]' 品牌 + instanceof
 // + Illegal constructor 双臂（调用臂与 new 臂均 TypeError「Illegal constructor」）+
-// own 键面不扩（serviceWorker 单键恒一）+ 主窗 navigator 面零污染（跨面守卫——
+// 可枚举 own 键面（serviceWorker 单键恒一）+ 主窗 navigator 面零污染（跨面守卫——
 // 主窗 T66 面读数与本钉同沙箱并测，防修复面串扰）。
 #[test]
 fn iframe_navigator_plane_object_t72() {
@@ -62,11 +62,12 @@ fn iframe_navigator_plane_object_t72() {
                String(cw72.navigator instanceof globalThis.Navigator),
                ctor72,
                ctorNew72,
-               Object.getOwnPropertyNames(cw72.navigator).join(','),
+               Object.keys(cw72.navigator).join(','),
                d72.writable + ':' + d72.enumerable + ':' + d72.configurable,
                String(Object.getPrototypeOf(globalThis.navigator) === globalThis.Navigator.prototype),
                Object.getOwnPropertyNames(globalThis.navigator).slice(0, 3).join(','),
                Object.prototype.toString.call(globalThis.navigator),
+               typeof cw72.navigator.sendBeacon,
              ].join('|');",
         )
         .unwrap();
@@ -79,11 +80,12 @@ fn iframe_navigator_plane_object_t72() {
     assert_eq!(parts[4], "true", "iframe navigator instanceof Navigator（品牌可判别）");
     assert_eq!(parts[5], "TypeError:Illegal constructor", "接口调用臂 TypeError（WebIDL 无 [Constructor]，同主窗 T66）");
     assert_eq!(parts[6], "TypeError:Illegal constructor", "接口 new 臂 TypeError（Illegal constructor 双臂）");
-    assert_eq!(parts[7], "serviceWorker", "iframe navigator own 键面不扩（userAgent/platform 缺位是既有面，本切片不硬扩）");
+    assert_eq!(parts[7], "serviceWorker", "iframe navigator 的可枚举 own 键仅有 serviceWorker");
     assert_eq!(parts[8], "true:true:true", "serviceWorker 槽 own 数据属性 {{w,e,c}}=true（原字面量描述符恒等）");
     assert_eq!(parts[9], "true", "主窗 navigator 原型链零变化（跨面守卫）");
     assert_eq!(parts[10], "doNotTrack,deviceMemory,connection", "主窗 navigator own 键面＝k127 单例供体 own-影蔽转换后余面（表内 IDL 成员 own 槽删位露原型 accessor，T66 part95 同款读数；原型链/品牌面 parts[9][11] 不变）");
     assert_eq!(parts[11], "[object Navigator]", "主窗 navigator 品牌零变化（跨面守卫）");
+    assert_eq!(parts[12], "function", "frame navigator retains sendBeacon");
 }
 
 // ②serviceWorker 槽恒一钉（无回退面）：iframe navigator.serviceWorker 仍为
@@ -102,7 +104,7 @@ fn iframe_navigator_service_worker_slot_t72() {
              var sw72 = cw72.navigator.serviceWorker;
              globalThis.__r72sw = [
                typeof sw72,
-               String(Object.getPrototypeOf(sw72) === globalThis.ServiceWorkerContainer.prototype),
+               String(Object.getPrototypeOf(sw72) === cw72.ServiceWorkerContainer.prototype),
                String(cw72.navigator === cw72b.navigator),
                String(cw72b.navigator.serviceWorker === sw72),
                typeof sw72.register,
@@ -114,7 +116,7 @@ fn iframe_navigator_service_worker_slot_t72() {
     let out = sandbox.execute("globalThis.__r72sw").unwrap().value;
     let parts: Vec<&str> = out.split('|').collect();
     assert_eq!(parts[0], "object", "serviceWorker 槽实体在案（主窗 navigator.serviceWorker 派生 wrapper，非 undefined）");
-    assert_eq!(parts[1], "true", "wrapper 原型恒为 ServiceWorkerContainer.prototype（实体不换实现）");
+    assert_eq!(parts[1], "true", "the iframe container inherits its own realm's interface");
     assert_eq!(parts[2], "true", "win 缓存下 navigator 对象 identity 恒一");
     assert_eq!(parts[3], "true", "serviceWorker wrapper identity 恒一（同 win 槽同实体）");
     assert_eq!(parts[4], "function", "register 操作面在案（part05 原实现，无回退）");

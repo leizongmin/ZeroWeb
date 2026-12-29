@@ -607,11 +607,13 @@ impl super::super::Painter {
         // 行几何收集：cso 在场片段即内容证据（空列无片段 → 无规则，§5.2 两列有
         // 内容语义由「间隙两侧列位在行内同现」承载）。
         // R5604B：spanner wrap 路径容器级行带优先——cso col_top 聚类被填满切片边界
-        // 碎裂、R4499 又清 region 子 cso，layout 记录的 column_wrap_row_bands 是唯一
-        // 可靠源；行规则带直接消费 column_wrap_gap_bands（排除 spanner 叠带伪行隙）。
+        // 碎裂、R4499 又清 region 子 cso，layout 记录的 wrap_row_bands 是唯一
+        // 可靠源；行规则带直接消费 wrap_gap_bands（排除 spanner 叠带伪行隙）。
         let mut gap_bands: Option<Vec<(f32, f32)>> = None;
         let mut rows: Vec<(f32, f32, Vec<(f32, f32)>)> = Vec::new(); // (top, bottom, [(x, w)])
-        if !box_node.column_wrap_row_bands.is_empty() {
+        if let Some(hints) = box_node.multicol_extent_hints.as_deref()
+            && !hints.wrap_row_bands.is_empty()
+        {
             let mut cols: Vec<(f32, f32)> = Vec::new();
             for child in &box_node.children {
                 if child.is_absolute || child.is_fixed {
@@ -627,10 +629,10 @@ impl super::super::Painter {
                 }
             }
             cols.sort_by(|a, b| a.0.total_cmp(&b.0));
-            for &(top, bottom) in &box_node.column_wrap_row_bands {
+            for &(top, bottom) in &hints.wrap_row_bands {
                 rows.push((top, bottom, cols.clone()));
             }
-            let mut gb = box_node.column_wrap_gap_bands.clone();
+            let mut gb = hints.wrap_gap_bands.clone();
             gb.sort_by(|a, b| a.0.total_cmp(&b.0));
             gap_bands = Some(gb);
         } else {

@@ -15,7 +15,7 @@ fn css_cascade_later_rule_wins_float() {
 <div class="item-date" id="d">DATE</div>
 </body></html>"#;
     let mut wv = WebView::new(zero_webview::webview::WebViewConfig::default());
-    wv.load_html(&html, None);
+    wv.load_html(html, None);
     let computed = wv
         .execute_script("getComputedStyle(document.getElementById('d')).float")
         .expect("execute");

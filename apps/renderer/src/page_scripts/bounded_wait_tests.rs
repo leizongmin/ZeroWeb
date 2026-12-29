@@ -44,8 +44,8 @@ fn s39_wait_until(mut cond: impl FnMut() -> bool, timeout_ms: u64) -> bool {
 /// 在 helper 线程占住 worker（忙臂被领取后返回 join 句柄）。
 fn s39_occupy_worker(worker: &RendererJsWorker) -> std::thread::JoinHandle<Result<String, String>> {
     let exec = worker.executor();
-    let busy = std::thread::spawn(move || exec(&s39_busy_script()));
     let baseline = worker.execution_count_for_test();
+    let busy = std::thread::spawn(move || exec(&s39_busy_script()));
     assert!(
         s39_wait_until(|| worker.execution_count_for_test() > baseline, 2000),
         "忙臂须被 worker 领取（execution_count 前进）"
@@ -79,7 +79,15 @@ fn drain_timeout_applies_recorded_and_recovers_backlog_s39() {
         .unwrap();
     assert!(
         s39_wait_until(
-            || !worker.mutations().lock().unwrap_or_else(|e| e.into_inner()).is_empty(),
+            || worker
+                .mutations()
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .iter()
+                .any(|mutation| matches!(mutation,
+                    DomMutation::SetAttr { name, .. } | DomMutation::SetAttrOnHandle { name, .. }
+                        if name == "data-c1"
+                )),
             2000
         ),
         "C1 回调须在空闲 worker 上执行并入队 mutation"
@@ -208,6 +216,7 @@ fn apply_generation_state_isolated_across_tab_instances_s39() {
     let wv_b_html_before = wv_b.html_content().to_string();
     let gen_a0 = s39_apply_generation(&worker_a);
     let gen_b0 = s39_apply_generation(&worker_b);
+    let pending_b0 = worker_b.mutations().lock().unwrap().clone();
 
     // Tab A：记录 + apply（webview 在场臂 path A——含 evict + publish + notify 全链）。
     worker_a
@@ -233,12 +242,9 @@ fn apply_generation_state_isolated_across_tab_instances_s39() {
         gen_b0,
         "A 的 apply/notify 不得推进 B 的 shim 代际（per-sandbox 状态）"
     );
-    assert!(
-        worker_b
-            .mutations()
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .is_empty(),
+    assert_eq!(
+        *worker_b.mutations().lock().unwrap(),
+        pending_b0,
         "A 的 apply 不得向 B 的 mutation 队列投递"
     );
     assert_eq!(buf_b, html_b, "A 的 apply 不得改写 B 的宿主 HTML");
@@ -344,10 +350,18 @@ fn lingering_bump_dropped_by_navigation_reset_seq_sweep_s41() {
         gen_fresh, 0,
         "新文档 shim context 全新（代际归零，滞留 bump 不落新文档）"
     );
-    assert!(
-        worker.mutations().lock().unwrap_or_else(|e| e.into_inner()).is_empty(),
-        "reset 臂清空 mutation 队列（旧文档残留不入新文档）"
-    );
+    {
+        let mutations = worker.mutations();
+        let mut pending = mutations.lock().unwrap();
+        assert!(
+            pending
+                .iter()
+                .all(|mutation| matches!(mutation, DomMutation::StyleFlushBarrier)),
+            "old document mutations survived reset: {pending:?}"
+        );
+        // Isolate the idle-drain assertion from style reads during the new worker's bootstrap.
+        pending.clear();
+    }
 
     // drain 面无残留：ready 旗标已随导航 reset 置 false——drain no-op、新文档宿主 HTML
     // 不被改写。

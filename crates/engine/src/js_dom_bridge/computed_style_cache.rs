@@ -2434,6 +2434,7 @@ fn ensure_handle_view_slot_from(
                     if can_sync {
                         strip_synthetic_pseudo_nodes(&mut pd, &mut ps);
                         if let Some((changed, removed)) = sync_handle_view_drain(
+                            &HANDLE_DRAIN_RECORDS,
                             &prev_html,
                             prev_v,
                             &mut pd,
@@ -3246,19 +3247,12 @@ fn collect_handle_view_changes(
     sheets: &[Stylesheet],
     base_html: Option<&str>,
 ) -> Option<HandleViewChangeSet> {
-    // 刀 9e：基线 parse 惰性缓存（selmiss 身份传递用；同串确定性解析 →
-    // NodeId 与视图 doc 基节点同址对齐，仅首次 selmiss 回退时付出 parse）
-    let mut base_doc_cache: Option<zero_dom::Document> = None;
+    // 基线与视图使用同一段 HTML 解析，选择器回退时由 NodeId 定位到对应元素。
+    let base_doc_cache = base_html.map(zero_dom::parse_html);
     let mut plan = HandleViewChangeSet::default();
     let mut sens_cache: Option<zero_style_system::StructuralMutationSensitivity> = None;
     let mut created_non_elements: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut created_tags: HashMap<String, String> = HashMap::new();
-    // 刀 9e：基线 parse 惰性初始化（首次 selmiss 回退时 parse；同串确定性解析）
-    if base_doc_cache.is_none()
-        && let Some(bh) = base_html
-    {
-        base_doc_cache = Some(zero_dom::parse_html(bh));
-    }
     for m in slice {
         match m {
             DomMutation::SetAttr { selector, .. }
@@ -4307,7 +4301,9 @@ fn _hv_apply_drain_slice(
 /// 兜底；成功后也保留——rect/gCS 两通道共享队列，先到通道的消费会偷走后到通道的
 /// 续链起点（sync_none_2_ret/7_ret 链断实测）。陈旧记录无害：rposition 最新匹配 +
 /// 容量淘汰 + 文档代际清理。
+#[allow(clippy::too_many_arguments)]
 fn sync_handle_view_drain(
+    drain_records: &Mutex<VecDeque<Arc<GcsDrainRecord>>>,
     old_html: &str,
     prev_v: usize,
     doc: &mut Document,
@@ -4319,7 +4315,7 @@ fn sync_handle_view_drain(
     pending_from: &mut impl FnMut(usize) -> Vec<DomMutation>,
 ) -> Option<(Vec<NodeId>, Vec<NodeId>)> {
     let (chain, chain_uptodate): (Vec<Arc<GcsDrainRecord>>, bool) = {
-        let records = HANDLE_DRAIN_RECORDS.lock().ok()?;
+        let records = drain_records.lock().ok()?;
         // 刀 9b（t-g2b impl-010）：rposition 取**最新**匹配——快照串在页面 JS 循环
         // DOM 状态时会跨 regrow epoch 重复，position 命中陈旧小批次（prev_v 跨
         // epoch 不可比 → prev_v > len 恒败 = sync_none_5 主源）；最新匹配的后续
@@ -4551,18 +4547,16 @@ fn sync_handle_view_drain(
     // 态，applied=0 差分回到 0 全史重放与链恢复语义冲突 → 8_q 指纹
     // applied=0/start=0/slice_len=2016 实证）。起点 = max(chain_covered,
     // applied) 保守防双重。
-    // 刀 9z-B5（2026-12-28）：uptodate（槽基线 == 链尾 == 当前 html）→ 槽已含
-    // 全史效果（槽历经全代重放），**零重放**（旧 [0..end) 全史重放撞槽中已有
-    // 效果 = 8_q clear+regrow 残余形态实证）；非 uptodate 起点 =
-    // max(chain_covered, applied)——chain_covered（链 mutations 数）与
-    // style_version（队列 mutation 数）同坐标系（drain 批 = 队列切片）。
+    // 槽基线已到达链尾时，applied 为零的 clear+regrow 队列可能仍含已物化的历史。
+    // 此时跳过重放以保留 9z-B5 的去重行为。非零 applied 界定了已应用的前缀，
+    // 其后的当前代变更仍需重放。未到达链尾时同时排除链刚重放的前缀。
     let m = pending_from(0);
     let end = style_version.min(m.len());
     if end < style_version {
         crate::rect_bridge::rect_timing::count("ens_full/sync_none_7_ret");
         return None;
     }
-    let start = if chain_uptodate {
+    let start = if chain_uptodate && applied == 0 {
         end
     } else {
         chain_covered.max(applied).min(end)
@@ -4889,7 +4883,7 @@ fn compute_bridge_layout(
                     slot.len() - 1
                 }
             };
-            let (_, engine) = slot.as_mut_slice().get_mut(idx).expect("just ensured");
+            let (_, engine) = slot.get_mut(idx).expect("just ensured");
             if engine.viewport_width != viewport.0 || engine.viewport_height != viewport.1 {
                 engine.set_viewport(viewport.0, viewport.1);
             }
@@ -9095,156 +9089,154 @@ mod k75_post_drain_handle_seed_tests {
 
 #[cfg(test)]
 mod drain_record_retention_tests {
-    //! handle 视图 drain 记录消费时机：校验/apply 失败不得提前清队，成功只消费已重放
-    //! 的前缀并保留并发新发布的后续批。
-    use super::{GcsDrainRecord, HANDLE_DRAIN_RECORDS, clear_generation_cache, sync_handle_view_drain};
+    use super::{GcsDrainRecord, sync_handle_view_drain};
     use crate::js_dom_bridge::DomMutation;
     use std::collections::{HashMap, VecDeque};
-    use std::sync::Arc;
+    use std::sync::{Arc, Mutex};
     use zero_dom::parse_html;
 
-    fn has_ptr(records: &VecDeque<Arc<GcsDrainRecord>>, target: &Arc<GcsDrainRecord>) -> bool {
-        records.iter().any(|r| Arc::ptr_eq(r, target))
+    const HTML_BEFORE: &str = "<html><body><div id=target>x</div></body></html>";
+    const HTML_AFTER: &str = "<html><body><div id=target class=n>x</div></body></html>";
+
+    fn completed_record() -> Arc<GcsDrainRecord> {
+        Arc::new(GcsDrainRecord {
+            old_html: Arc::from(HTML_BEFORE),
+            new_html: Arc::from(HTML_AFTER),
+            mutations: vec![DomMutation::SetAttr {
+                selector: "#target".into(),
+                name: "class".into(),
+                value: "n".into(),
+            }],
+        })
     }
 
     #[test]
-    fn sync_uptodate_new_html_anchor_succeeds_without_chain_replay() {
-        // 刀 9f：槽基线 == 链尾 new_html（「已同步」态）——旧实现 1_q 误判链断 →
-        // 全量 parse+cascade 白付（真页 4 次/窗）。新实现 new_html 锚定 → 空链成功。
-        let html0 = "<html><body><div id=\"zw-9f\">x</div></body></html>";
-        let html1 = "<html><body><div id=\"zw-9f\" class=\"n\">x</div></body></html>";
-        let mutation = DomMutation::SetAttr {
-            selector: "#zw-9f".into(),
-            name: "class".into(),
-            value: "n".into(),
+    fn handle_drain_already_up_to_date_replays_only_known_pending_suffix() {
+        let html_with_discard = "<html><body><div id=discard>old</div><div id=target class=n>x</div></body></html>";
+        let applied = DomMutation::Remove {
+            selector: "#discard".into(),
         };
-        let mut verified = false;
-        for _ in 0..8 {
-            clear_generation_cache();
-            let rec = Arc::new(GcsDrainRecord {
-                old_html: Arc::from(html0),
-                new_html: Arc::from(html1),
-                mutations: vec![mutation.clone()],
-            });
-            HANDLE_DRAIN_RECORDS.lock().unwrap().push_back(Arc::clone(&rec));
-            // 槽基线 = html1（链尾末端态）；当前请求 html 也 = html1；prev_v 与旧
-            // 语义不可比（真实场景为跨代游标）——新锚定不消费 prev_v。
-            let mut doc = parse_html(html1);
-            let mut nodes = HashMap::new();
-            let ok = sync_handle_view_drain(html1, 999, &mut doc, &mut nodes, &[], html1, 0, 0, &mut |_| Vec::new());
-            if ok.is_some() {
-                verified = true;
-                break;
-            }
+        let queue = Mutex::new(VecDeque::from([Arc::new(GcsDrainRecord {
+            old_html: Arc::from(html_with_discard),
+            new_html: Arc::from(HTML_AFTER),
+            mutations: vec![applied.clone()],
+        })]));
+        let mutation = DomMutation::SetAttr {
+            selector: "#target".into(),
+            name: "title".into(),
+            value: "pending".into(),
+        };
+        for (applied_count, expected_title) in [(0, None), (1, Some("pending"))] {
+            let mut doc = parse_html(HTML_AFTER);
+            let result = sync_handle_view_drain(
+                &queue,
+                HTML_AFTER,
+                999,
+                &mut doc,
+                &mut HashMap::new(),
+                &[],
+                HTML_AFTER,
+                2,
+                applied_count,
+                &mut |offset| {
+                    assert_eq!(offset, 0);
+                    vec![applied.clone(), mutation.clone()]
+                },
+            );
+            assert!(result.is_some());
+            assert_eq!(
+                doc.get_attribute_str(doc.get_element_by_id("target").unwrap(), "title"),
+                expected_title
+            );
         }
-        assert!(verified, "up-to-date 槽基线（链尾 new_html）应空链成功而非 1_q 链断");
+        assert_eq!(queue.lock().unwrap().len(), 1);
     }
 
     #[test]
     fn sync_5ret_stale_cursor_clamps_to_full_chain_replay() {
-        // 刀 9h：prev_v 超越首记录批长但 < 链累积总长 = 跨 epoch 陈旧游标——
-        // 槽基线字节等价 chain[0].old_html（锚定已保证链起始态）→ 钳制 prev_v=0
-        // 全链重放。真页取证：prev_v=136 lens=[31,141] accumulated=172。
-        let html0 = "<html><body><div id=\"zw-9h\">x</div></body></html>";
-        let html1 = "<html><body><div id=\"zw-9h\" class=\"a\">x</div></body></html>";
-        let html2 = "<html><body><div id=\"zw-9h\" class=\"b\">x</div></body></html>";
-        let ma = DomMutation::SetAttr {
-            selector: "#zw-9h".into(),
-            name: "class".into(),
-            value: "a".into(),
-        };
-        let mb = DomMutation::SetAttr {
-            selector: "#zw-9h".into(),
+        let html_final = "<html><body><div id=target class=b>x</div></body></html>";
+        let second_mutation = DomMutation::SetAttr {
+            selector: "#target".into(),
             name: "class".into(),
             value: "b".into(),
         };
-        let mut verified = false;
-        for _ in 0..8 {
-            clear_generation_cache();
-            let ra = Arc::new(GcsDrainRecord {
-                old_html: Arc::from(html0),
-                new_html: Arc::from(html1),
-                mutations: vec![ma.clone(), ma.clone()],
-            });
-            let rb = Arc::new(GcsDrainRecord {
-                old_html: Arc::from(html1),
-                new_html: Arc::from(html2),
-                mutations: vec![mb.clone(), mb.clone(), mb.clone()],
-            });
-            {
-                let mut q = HANDLE_DRAIN_RECORDS.lock().unwrap();
-                q.push_back(Arc::clone(&ra));
-                q.push_back(Arc::clone(&rb));
-            }
-            // 槽基线 = html0（链起始态，字节等价 ra.old_html）+ 陈旧 prev_v=4
-            //（> chain[0].len=2，< 累积 5）——旧实现 5_ret 拒绝；新实现钳制全链重放。
-            let mut doc = parse_html(html0);
-            let mut nodes = HashMap::new();
-            let ok = sync_handle_view_drain(html0, 4, &mut doc, &mut nodes, &[], html2, 0, 0, &mut |_| Vec::new());
-            if ok.is_some() {
-                verified = true;
-                break;
-            }
-        }
-        assert!(verified, "陈旧 prev_v（链内）应钳制全链重放成功而非 5_ret 拒绝");
+        let second = Arc::new(GcsDrainRecord {
+            old_html: Arc::from(HTML_AFTER),
+            new_html: Arc::from(html_final),
+            mutations: vec![second_mutation; 2],
+        });
+        let queue = Mutex::new(VecDeque::from([completed_record(), second]));
+        let mut doc = parse_html(HTML_BEFORE);
+        let target = doc.get_element_by_id("target").unwrap();
+        let result = sync_handle_view_drain(
+            &queue,
+            HTML_BEFORE,
+            2,
+            &mut doc,
+            &mut HashMap::new(),
+            &[],
+            html_final,
+            0,
+            0,
+            &mut |_| Vec::new(),
+        );
+
+        assert!(result.is_some());
+        assert_eq!(doc.get_attribute_str(target, "class"), Some("b"));
+        assert_eq!(queue.lock().unwrap().len(), 2);
     }
 
     #[test]
-    fn handle_drain_failure_keeps_records_and_success_preserves_newer() {
-        let html0 = "<html><body><div id=\"zw-ret0\">x</div><style>#zw-ret0 { color: red }</style></body></html>";
-        let html1 =
-            "<html><body><div id=\"zw-ret0\" class=\"n\">x</div><style>#zw-ret0 { color: red }</style></body></html>";
-        let mutation = DomMutation::SetAttr {
-            selector: "#zw-ret0".into(),
-            name: "class".into(),
-            value: "n".into(),
-        };
-        let mut verified = false;
-        for _ in 0..64 {
-            clear_generation_cache();
-            let rec = Arc::new(GcsDrainRecord {
-                old_html: Arc::from(html0),
-                new_html: Arc::from(html1),
-                mutations: vec![mutation.clone()],
-            });
-            HANDLE_DRAIN_RECORDS.lock().unwrap().push_back(Arc::clone(&rec));
-            // prev_v 越界（跨 drain 代竞态）→ 拒绝同步，但记录不得被提前清掉。
-            let mut doc = parse_html(html0);
-            let mut nodes = HashMap::new();
-            let failed = sync_handle_view_drain(html0, 2, &mut doc, &mut nodes, &[], html1, 0, 0, &mut |_| Vec::new());
-            if failed.is_some() || !has_ptr(&HANDLE_DRAIN_RECORDS.lock().unwrap(), &rec) {
-                continue;
-            }
-            // 合法槽重放成功：消费链内记录，同时保留 replay 期间新发布的后续批。
-            let rec2 = Arc::new(GcsDrainRecord {
-                old_html: Arc::from(html1),
-                new_html: Arc::from(html1),
-                mutations: Vec::new(),
-            });
-            let mut newer = Some(Arc::clone(&rec2));
-            let mut doc2 = parse_html(html0);
-            let mut nodes2 = HashMap::new();
-            let ok = sync_handle_view_drain(html0, 0, &mut doc2, &mut nodes2, &[], html1, 0, 0, &mut |_| {
-                if let Some(r) = newer.take() {
-                    HANDLE_DRAIN_RECORDS.lock().unwrap().push_back(r);
-                }
-                Vec::new()
-            });
-            let guard = HANDLE_DRAIN_RECORDS.lock().unwrap();
-            // 刀 9z 断言更新：9c 起成功臂**不再消费**链内记录（消费会偷走
-            // rect/gCS 后到通道的续链起点，sync_none_2_ret/7_ret 实测）——
-            // rec 与 rec2 均应保留。旧断言期望消费系 9c 前语义，并行下靠
-            // 其他测试清队列 masking 通过，单线程暴露。
-            if ok.is_none() || !has_ptr(&guard, &rec) || !has_ptr(&guard, &rec2) {
-                continue;
-            }
-            verified = true;
-            break;
-        }
-        assert!(
-            verified,
-            "重试窗口内未获得无并发干扰的断言：失败保留记录、成功消费链并保留新发布记录"
+    fn handle_drain_keeps_records_for_other_readers_after_failure_and_success() {
+        let record = completed_record();
+        let queue = Mutex::new(VecDeque::from([Arc::clone(&record)]));
+        let mut doc = parse_html(HTML_BEFORE);
+        let mut nodes = HashMap::new();
+        let target = doc.get_element_by_id("target").unwrap();
+
+        // 请求的 HTML 尚未到达已发布链的末端，必须拒绝重放。
+        let failed = sync_handle_view_drain(
+            &queue,
+            HTML_BEFORE,
+            0,
+            &mut doc,
+            &mut nodes,
+            &[],
+            HTML_BEFORE,
+            0,
+            0,
+            &mut |_| Vec::new(),
         );
+        assert!(failed.is_none());
+        assert_eq!(doc.get_attribute_str(target, "class"), None);
+        assert!(Arc::ptr_eq(&queue.lock().unwrap()[0], &record));
+
+        let newer = Arc::new(GcsDrainRecord {
+            old_html: Arc::from(HTML_AFTER),
+            new_html: Arc::from(HTML_AFTER),
+            mutations: Vec::new(),
+        });
+        let ok = sync_handle_view_drain(
+            &queue,
+            HTML_BEFORE,
+            0,
+            &mut doc,
+            &mut nodes,
+            &[],
+            HTML_AFTER,
+            0,
+            0,
+            &mut |_| {
+                queue.lock().unwrap().push_back(Arc::clone(&newer));
+                Vec::new()
+            },
+        );
+        assert!(ok.is_some());
+        assert_eq!(doc.get_attribute_str(target, "class"), Some("n"));
+        let records = queue.lock().unwrap();
+        assert_eq!(records.len(), 2);
+        assert!(Arc::ptr_eq(&records[0], &record));
+        assert!(Arc::ptr_eq(&records[1], &newer));
     }
 }
 

@@ -1530,18 +1530,9 @@ fn test_popover_target_connectivity_k117g() {
 
 #[test]
 fn test_custom_element_upgrade_failure_k117h() {
-    // k117h：custom element 升级失败原型面分歧（spec custom-elements.html
-    // #upgrade-a-custom-element catch 段 + WPT 双页定谳）。**autonomous**（tag 不在
-    // HTML 元素接口表）升级抛错 → 所有升级面对称回滚 HTMLUnknownElement 面
-    //（WPT upgrade-custom-element-error-event createElement 形 + parser-fallsback-
-    // to-unknown-element parse 形双钉）；**customized built-in**（tag 在表）升级
-    // 抛错 → 不回滚（保留已置换 custom 原型，WPT customized-built-in-constructor-
-    // exceptions parse 形 `<video is>` 钉 instanceof MyCustomVideo true）。附加面：
-    // ctor return 非 Element object 视同 throw 进失败臂（parser-fallsback return
-    // Text/non-Element 双钉）；失败异常经 window error 事件上报（event.error 承载）。
-    // k111 暗雷（s10k133）同域：升级失败上报 target 须定向 definition realm——
-    // 主文档 define 无 realm 印记走主窗路径，本钉只验主窗事件面（iframe realm
-    // 定向由 WPT 常驻 corpus upgrade-custom-element-error-event 2P 守护）。
+    // Existing elements keep the prototype installed by super() when an upgrade
+    // fails. Synchronous createElement failures return HTMLUnknownElement.
+    // Both paths report the exception through a window error event.
     use std::sync::{Arc, Mutex};
     use zero_script_sandbox::{Sandbox, V8Sandbox};
     let config = zero_script_sandbox::SandboxConfig {
@@ -1563,8 +1554,6 @@ fn test_custom_element_upgrade_failure_k117h() {
         std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
     register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
 
-    // ① autonomous parse 形升级抛错 → walk 面回滚 HTMLUnknownElement（②）；③
-    //    customized parse 形升级抛错 → 保留 MyVideo 原型（不回滚）。
     let out = sandbox
         .execute(
             "var parts = [];\
@@ -1574,13 +1563,12 @@ fn test_custom_element_upgrade_failure_k117h() {
              class WalkThr extends HTMLElement { constructor() { super(); throw new Error('walk-boom'); } }\
              customElements.define('my-walk-thr', WalkThr);\
              var wEl = document.querySelector('my-walk-thr');\
-             parts.push('walk:' + (wEl instanceof HTMLUnknownElement));\
+             parts.push('walk:' + (wEl instanceof WalkThr));\
              class VidThr extends HTMLVideoElement { constructor() { super(); throw new Error('vid-boom'); } }\
              customElements.define('vid-walk-thr', VidThr, { extends: 'video' });\
              var vEl = document.getElementById('vidWalkThr');\
              parts.push('vidCustom:' + (vEl instanceof VidThr));\
              parts.push('vidBuiltin:' + (vEl instanceof HTMLVideoElement));\
-             // ④ autonomous createElement 升级抛错 → createElement 面回滚（对称）。
              class CreateThr extends HTMLElement { constructor() { super(); throw new Error('create-boom'); } }\
              customElements.define('my-create-thr', CreateThr);\
              var cEl = document.createElement('my-create-thr');\
@@ -1600,7 +1588,7 @@ fn test_custom_element_upgrade_failure_k117h() {
     assert_eq!(
         out,
         "err:true|walk:true|err:true|vidCustom:true|vidBuiltin:true|err:true|create:true|err:true|retText:true",
-        "k117h 升级失败原型面：autonomous walk/createElement 对称回滚 unknown、customized 保留 custom 原型、ctor return 非 Element 视同 throw、每相升级失败同步派发 error 事件（event.error 承载）"
+        "failed upgrades retain installed prototypes and report their errors"
     );
 }
 
@@ -1651,26 +1639,21 @@ fn test_custom_element_ctor_return_override_k119() {
              // 异名已升级元素（供 ①② 的 return-override 载体）。
              customElements.define('my-other-ce', class Other extends HTMLElement {});\
              var otherUp = document.createElement('my-other-ce');\
-             // ① walk 升级面 ctor return 异名元素：同名判据 false → 恒 TypeError →\
-             //    失败臂回滚 HTMLUnknownElement（宿主无 currentScript，create 臂\
-             //    同名放行由 WPT parser-uses-constructed-element 守护）。
              class RetOvWalk extends HTMLElement { constructor() { super(); return otherUp; } }\
              customElements.define('my-ret-ov-walk', RetOvWalk);\
              var wEl = document.querySelector('my-ret-ov-walk');\
-             parts.push('walkUnknown:' + (wEl instanceof HTMLUnknownElement));\
+             parts.push('walkPrototype:' + (wEl instanceof RetOvWalk));\
              // ② cbi 升级面 ctor return 异名元素：isCustomizedBuiltIn 门先拦 →\
              //    TypeError → cbi 失败臂不回滚（k117h 定谳，custom 原型保留）。
              class VidRetOv extends HTMLVideoElement { constructor() { super(); return otherUp; } }\
              customElements.define('vid-ret-ov', VidRetOv, { extends: 'video' });\
              var vEl = document.getElementById('vidRetOv');\
              parts.push('vidCustom:' + (vEl instanceof VidRetOv));\
-             // ③ walk 升级面 ctor return Text（非 Element object）：nodeType 判据\
-             //    false → TypeError → unknown 回滚（k117h ⑤ 的 walk 面对称版）。
              class RetTextWalk extends HTMLElement { constructor() { super(); return document.createTextNode('t'); } }\
              customElements.define('my-ret-text-walk', RetTextWalk);\
              customElements.define('zz-svg-ret', class SvgRet extends HTMLElement { constructor() { super(); } });\
              var tEl = document.querySelector('my-ret-text-walk');\
-             parts.push('textWalkUnknown:' + (tEl instanceof HTMLUnknownElement));\
+             parts.push('textWalkPrototype:' + (tEl instanceof RetTextWalk));\
              // ④ svg 子树 hyphen tag 有 define：ns 门不升级（instanceof RetClass\
              //    false）＋ part05 原型路由回落 SVGElement.prototype。
              var sEl = document.getElementById('svgRet');\
@@ -1682,7 +1665,7 @@ fn test_custom_element_ctor_return_override_k119() {
         .value;
     assert_eq!(
         out,
-        "err:true|walkUnknown:true|err:true|vidCustom:true|err:true|textWalkUnknown:true|svgNotUp:false|svgProto:true",
+        "err:true|walkPrototype:true|err:true|vidCustom:true|err:true|textWalkPrototype:true|svgNotUp:false|svgProto:true",
         "k119 return-override 分流：walk/cbi/Text 三 upgrade 面恒 TypeError（宿主无 currentScript 树序判据 false）且每相同步 error 上报、cbi 失败臂不回滚、svg ns 门不升级＋原型路由 SVGElement（create 臂同名放行由 WPT corpus 守护）"
     );
 }

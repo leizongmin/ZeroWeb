@@ -303,17 +303,22 @@ document.addEventListener('securitypolicyviolation', function(e) {
 /// 被阻止（reject 面）+ violation document 站派发（effectiveDirective=connect-src）。
 #[test]
 fn csp_connect_gate_blocks_fetch_sh1_m2s5() {
+    let requested = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let fetch_requested = requested.clone();
     let mut wv = WebView::new(WebViewConfig {
         csp_enforcement: true,
-        fetch_handler: Some(std::sync::Arc::new(|_req: &zero_engine::fetch_bridge::FetchRequest| {
-            Ok(zero_engine::fetch_bridge::FetchResponse {
-                status: 200,
-                status_text: "OK".into(),
-                headers: vec![("content-type".into(), "text/plain".into())],
-                body: "ok".into(),
-                body_bytes: None,
-            })
-        })),
+        fetch_handler: Some(std::sync::Arc::new(
+            move |_req: &zero_engine::fetch_bridge::FetchRequest| {
+                fetch_requested.store(true, std::sync::atomic::Ordering::Relaxed);
+                Ok(zero_engine::fetch_bridge::FetchResponse {
+                    status: 200,
+                    status_text: "OK".into(),
+                    headers: vec![("content-type".into(), "text/plain".into())],
+                    body: "ok".into(),
+                    body_bytes: None,
+                })
+            },
+        )),
         ..WebViewConfig::default()
     });
     wv.prepare_document_state("https://wpt.test/csp/case.html");
@@ -338,13 +343,12 @@ fetch('/content-security-policy/support/fail.txt')
     for _ in 0..10 {
         let _ = wv.execute_script("0;");
     }
-    // shim 契约：host 错误 wire → resolve(ok:false) Response（网络错误语义走 XHR
-    // error 面——connect-src-blocked corpus 的 XHR 族依赖）。
     assert_eq!(
         wv.execute_script("String(globalThis.__fetchOutcome)").unwrap(),
-        "resolved:ok=false:status=0",
-        "被 connect-src 阻止的 fetch 返回 ok:false（网络错误语义）"
+        "rejected",
+        "被 connect-src 阻止的 fetch 必须拒绝 Promise"
     );
+    assert!(!requested.load(std::sync::atomic::Ordering::Relaxed));
     let vio = wv.execute_script("JSON.stringify(globalThis.__vio)").unwrap();
     assert!(vio.contains(r#""d":"connect-src""#), "effectiveDirective: {vio}");
     assert!(
@@ -574,7 +578,7 @@ fn csp_attr_gate_hash_allows_and_blocks_sh1_m2s7() {
 <script nonce="dummy">
 globalThis.__vio = [];
 document.addEventListener('securitypolicyviolation', function(e) {{
-  globalThis.__vio.push({{ d: e.effectiveDirective }});
+  globalThis.__vio.push({{ d: e.effectiveDirective, atDocument: e.target === document }});
 }});
 window.eventHandlerExecuted = false;
 var ok = document.createElement('div');
@@ -594,10 +598,7 @@ bad.dispatchEvent(new Event('click'));
         "hash 匹配处理器放行执行"
     );
     let vio = wv.execute_script("JSON.stringify(globalThis.__vio)").unwrap();
-    assert!(
-        vio.contains(r#""d":"script-src-attr""#),
-        "不匹配处理器阻止 + script-src-attr 口径: {vio}"
-    );
+    assert_eq!(vio, r#"[{"d":"script-src-attr","atDocument":true}]"#);
 }
 
 /// 内联 hash 源 = 元素 child text content 原文（s349）：带首/尾换行的内联脚本按

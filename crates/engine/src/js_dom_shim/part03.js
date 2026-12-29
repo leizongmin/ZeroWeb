@@ -19427,6 +19427,9 @@
     try { _d = doc._zwCERegistry; } catch (_eDd) { _d = undefined; }
     if (_d !== undefined) return _zwCeIsRegNullMark(_d) ? null : _d;
     if (doc === globalThis.document) return globalThis.customElements;
+    if (doc && typeof __zw_native_get_document === 'function' && doc === __zw_native_get_document()) {
+      return globalThis.customElements;
+    }
     return null;
   }
   // k363（wptfyi-dom）：HTML ns 判定双层读——先 shim 侧 namespaceURI（重解析产物
@@ -24917,13 +24920,7 @@
   //   时记当下 root-walk 判得的树文档，断开时保留（供再连接比对）。判定链：
   //   上次记账文档 ≠ 本次树文档 → adopted；首次连接（无记账）→ 不派发（spec：新
   //   元素首次插入无 old document）。
-  function _ceApplyConn(rootProxy, connected, hintDoc, adoptOnly, _k200Synthetic) {
-    // s10k30 刀㉚（wptfyi-dom）：registry 空表快径——全局与 scoped 表均无注册时
-    // 任何连接/adopt/disconnect 派发都无观测面（回调不存在；记账消费面只有
-    // define 后 upgrade walk，其重走树自身判定），跳过整树 walk。否则 shadow
-    // appendChild 新派发面对零 CE 大 shadow 树构建页引入 O(n²) 聚集 walk
-    //（gethtml.html 零注册页 WC 腿 Pass 3508→2736 截断实测；dom 语料同险）。
-    // 全局 + scoped（_zwCeRegEntries per-instance Map）双源探测，O(1)。
+  function _ceHasDefinitions() {
     var _k30HasReg = false;
     for (var _k30rk in _ce_registry) { _k30HasReg = true; break; }
     if (!_k30HasReg && typeof _zwCeRegEntries !== 'undefined' && _zwCeRegEntries
@@ -24936,7 +24933,17 @@
         && globalThis.__zwCeRealmRegCount > 0) {
       _k30HasReg = true;
     }
-    if (!_k30HasReg) return;
+    return _k30HasReg;
+  }
+
+  function _ceApplyConn(rootProxy, connected, hintDoc, adoptOnly, _k200Synthetic) {
+    // s10k30 刀㉚（wptfyi-dom）：registry 空表快径——全局与 scoped 表均无注册时
+    // 任何连接/adopt/disconnect 派发都无观测面（回调不存在；记账消费面只有
+    // define 后 upgrade walk，其重走树自身判定），跳过整树 walk。否则 shadow
+    // appendChild 新派发面对零 CE 大 shadow 树构建页引入 O(n²) 聚集 walk
+    //（gethtml.html 零注册页 WC 腿 Pass 3508→2736 截断实测；dom 语料同险）。
+    // 全局 + scoped（_zwCeRegEntries per-instance Map）双源探测，O(1)。
+    if (!_ceHasDefinitions()) return;
     // 刀k246：op 边界开——本调用即一次变异 op（appendChild/removeChild/adopt 等
     // 站点；嵌套调用＝回调内变异的嵌套 op，spec 嵌套 op 尾先排空受累队列）。
     // 前置 FACE sweep 与走查的全部生命周期/attr 派发改入队（前提门原位不动），
@@ -33811,6 +33818,21 @@
     return function () { return _zwCallHandlerDocBase(fnC, this, arguments, foV); };
   }
 
+  // Keep content-attribute compilation in the scope that owns the native constructor.
+  globalThis.__zwCompileElementEventHandler = function (element, attribute) {
+    var code;
+    try { code = element.getAttribute(attribute); } catch (_eReadHandler) { return undefined; }
+    if (typeof code !== 'string') return undefined;
+    var allowed = typeof __zwCspAttrAllowed === 'function' ? __zwCspAttrAllowed(code) : '1';
+    if (allowed !== '1') {
+      if (typeof __zwAttrSpvFromPacked === 'function') {
+        __zwAttrSpvFromPacked(allowed, element.__zwSelector, element.__zwHandle);
+      }
+      return null;
+    }
+    return _zwWrapHandlerDocBase(new __zwNativeFunction('event', 'with(document){with(this){\n' + code + '\n}}'));
+  };
+
   // 刀k266：event handler 处理算法返回值语义——handler（on* IDL 属性/内容属性编译）
   // 调用返回 false 等价 preventDefault（仅 cancelable 事件；返回值本身透传给调用方）。
   // addEventListener 注册的 listener 返回值恒忽略，wrapper 只用于 handler 槽 record
@@ -38496,6 +38518,13 @@
         // polyfill 路径与原全扫 miss 汇点一致）。
         }
       }
+      // Materialized innerHTML wrappers keep their handle after the pending parent
+      // link is retired. Resolve their parent through the bound host node.
+      // https://dom.spec.whatwg.org/#dom-node-parentnode
+      if (!_zwRemovedHandles[handle] && _zwBoundParsedElements.has(_expando[_elKey(null, handle)])) {
+        var mounted = _zwResolveMountedSelector(handle);
+        if (mounted) return _parentNodeFor(mounted, null, elementOnly);
+      }
       // R51：无链的纯 detached handle 节点（createElement 后未 append）→ null（spec：
       // detached 节点 parentNode 为 null）。旧 fallback 猜 body 是 WPT dom/common.js
       // indexOf 死循环根因（假父快照永不含该节点）。
@@ -40033,7 +40062,10 @@
     // `_zwPANameMark` pending 闸滤除（扫描面同款现场过滤，无副作用漂移）。
     // 登记点契约见 `_zwPANamedPending` 声明。
     var _naTail = function () {
-      if (n.toLowerCase() === 'id' || n.toLowerCase() === 'name') _zwPANameMark(node);
+      var name = n.toLowerCase();
+      if (name !== 'id' && name !== 'name') return;
+      _zwUpdatePendingElementName(node, name, sv);
+      _zwPANameMark(node);
     };
     // 刀117d：form-associated owner 反应尾（spec reset-the-form-owner 反应面）——
     // form 内容属性写 → 本元素 owner 重解析派发；FORM 元素 id 变化 → attr 关联
@@ -40104,6 +40136,11 @@
     }
     var _hadSlotAttr = attrs.some(function (a) { return a.name === n; }) && (n === 'slot' || String(n).toLowerCase() === 'name');
     for (var i = attrs.length - 1; i >= 0; i--) { if (attrs[i].name === n) attrs.splice(i, 1); }
+    var namedAttr = n.toLowerCase();
+    if (namedAttr === 'id' || namedAttr === 'name') {
+      _zwUpdatePendingElementName(node, namedAttr, null);
+      _zwPANameMark(node);
+    }
     _zwMReflectIdl(node, n);
     if (_hadSlotAttr) _zwMQueueSlotAttr(node, n);
     // R4100（html-semantics M2 切片 21）：DETAILS open 移除 → toggle 排程（had 为
@@ -42325,7 +42362,7 @@
               _zwEvSetM(ev, 'eventPhase', _s8EffPhase);
               _h186.call(node, ev);
             } catch (_e186h) {}
-          } else if (t !== 'click' && t !== 'input' && t !== 'change') {
+          } else if (t !== 'click' && t !== 'input' && t !== 'change' && node['_zwOnH_' + t] === undefined) {
             // R519（刀⑱）：inline on* **属性** handler 消费——_zwMEl plain object 无
             // 属性↔属性反射（上方 s186 注记的 expando 死槽只覆盖 JS 属性赋值面），
             // 模板源 `onsubmit/ontoggle/onreset="…"` 属性形旧不激活 → WPT
@@ -43108,13 +43145,15 @@
         if (_k502IdSetSnap && typeof _zwK502OwnerSweepPost502 === 'function') {
           try { _zwK502OwnerSweepPost502(_k502IdSetSnap); } catch (_e502pm) {}
         }
-        _zwPANameMark(this);
+        _zwUpdatePendingElementName(this, 'id', sv);
+        _zwPANameMark(this, sv);
         return;
       }
     }
     _zwMElQIdxInvalidate(this);
     attrs.push({ name: 'id', value: sv });
-    _zwPANameMark(this);
+    _zwUpdatePendingElementName(this, 'id', sv);
+    _zwPANameMark(this, sv);
   }
   function _zwClassNameGet() {
     var attrs = this[_zwAttrsSlotKey];
@@ -44399,9 +44438,6 @@
           // hashchange e.newURL（location.hash setter 绝对形）同形比对。
           // https://html.spec.whatwg.org/multipage/links.html#dom-hyperlink-href
           var rawS = String(raw);
-          // 空 attr（存在但 ''）/缺失 → ''（R130 旧口径 / R5009 片 e 空串钉形同
-          // img src 臂早退——空串 parse 会落 base 本身，不走解析）。
-          if (rawS === '') return '';
           if (typeof __zw_parse_url === 'function') {
             try {
               var _hBase = null;
@@ -48160,11 +48196,47 @@
   // guard 整体关闭）。
   // FIXME：祖先元素经既有 mock removeChild 摘除后后代未标死，其后代写仍按路径入队
   // ——现行消费面（setupEditingHost 剥离只删文本节点）不触达。
+  var _zwPendingParsedElements = new WeakMap();
+  var _zwBoundParsedElements = new WeakSet();
+  var _zwParsedElementReplacements = new WeakMap();
+  globalThis.__zwResolveParsedElement = function (node) {
+    return _zwParsedElementReplacements.get(node) || node;
+  };
+  function _zwPendingParsedElementSelector(node) {
+    var mounted = _zwPendingParsedElements && _zwPendingParsedElements.get(node);
+    var pendingRoots = globalThis.__zwSelPendingTops;
+    if (!mounted || !pendingRoots || pendingRoots[mounted.sel] !== mounted.entry
+        || mounted.entry.generation !== _zwApplyGeneration()) return '';
+    // Resolve the pending wrapper through its current element sibling positions.
+    // The host applies the earlier innerHTML write before resolving this selector.
+    var path = [], current = node;
+    while (current && current !== mounted.host && path.length < 64) {
+      var parent = current.parentNode;
+      if (!parent) return '';
+      var children = parent.childNodes, index = 0, found = false;
+      for (var i = 0; i < children.length; i++) {
+        if (children[i].nodeType !== 1) continue;
+        index++;
+        if (children[i] === current) { found = true; break; }
+      }
+      if (!found) return '';
+      path.unshift(':nth-child(' + index + ')');
+      current = parent;
+    }
+    if (current !== mounted.host || !path.length) return '';
+    return mounted.sel + ' > ' + path.join(' > ');
+  }
+  function _zwUpdatePendingElementName(node, name, value) {
+    var selector = _zwPendingParsedElementSelector(node);
+    if (!selector) return;
+    if (value === null) __zw_remove_attr(selector, name);
+    else __zw_set_attr(selector, name, value);
+  }
   function _zwSelStampParseTree(added, sel, hostProxy) {
     if (!sel || !hostProxy || typeof __zw_set_child_text_path !== 'function') return;
     var reg = globalThis.__zwSelPendingTops || (globalThis.__zwSelPendingTops = {});
     var prev = reg[sel];
-    var entry = { tops: [], round: prev ? prev.round + 1 : 1 };
+    var entry = { tops: [], round: prev ? prev.round + 1 : 1, generation: _zwApplyGeneration() };
     reg[sel] = entry;
     for (var i = 0; i < added.length; i++) {
       if (!added[i]) continue;
@@ -48178,6 +48250,7 @@
       _zwSelStampCharData(node, sel, hostProxy, entry);
       return;
     }
+    if (nt === 1) _zwPendingParsedElements.set(node, { sel: sel, host: hostProxy, entry: entry });
     var kids = node.childNodes;
     if (!kids || !kids.length) return;
     for (var i = 0; i < kids.length; i++) _zwSelStampSubtree(kids[i], sel, hostProxy, entry);
@@ -54878,7 +54951,7 @@ return e;
       // re-fallback 清掉，R3909 回归根因），且每步列表视图为**增量**形态：
       // 簿记原子化后用 suffix skipKeys 把后插兄弟从先行步骤走查中隐身
       //（wrapper「先 selected option 后插 wrapper」绝对胜出两向钉面）。
-      var _batch = [];
+      var _batch = [], parentSelect;
       for (i = 0; i < added.length; i++) {
         n = added[i];
         if (!n || n.nodeType !== 1) continue;
@@ -54924,12 +54997,11 @@ return e;
         // 内层 select、sc 子树 option 不参与 list（cloned-option 钉面），整枝
         // 同时即「moving an ancestor of the select 不重置」的判据（候选最近
         // select 恒在本加入点子树之外）。
-        // 廉价门：仅当记录父是 select 或在 select 子树内才下钻（本钩在全量
-        // childList 汇流上跑，任意外元素插入零成本早退）。
-        s = (pSel != null || pHnd != null) ? _zwOptNearestSelect(pSel, pHnd) : null;
-        if (!s) continue;
+        // Look up the parent's select only after finding an eligible option. An
+        // ordinary append of an element with only text children needs no ancestor walk.
+        if (pSel == null && pHnd == null) continue;
         var _sw = function (_nd, _dep) {
-          if (_dep > 64) return;
+          if (_dep > 64 || parentSelect === null) return;
           var _kids = null;
           if (typeof _zwScChildrenOf === 'function') {
             try { _kids = _zwScChildrenOf(_nd); } catch (_eSwC) { _kids = null; }
@@ -54948,7 +55020,12 @@ return e;
             if (!_st) {
               try { _st = String(_sn.tagName || '').toUpperCase(); } catch (_eSwT2) { _st = null; }
             }
-            if (_st === 'OPTION') { _batch.push(_sn); continue; }
+            if (_st === 'OPTION') {
+              if (parentSelect === undefined) parentSelect = _zwOptNearestSelect(pSel, pHnd);
+              if (!parentSelect) return;
+              _batch.push(_sn);
+              continue;
+            }
             if (_st === 'HR' || _st === 'SELECT' || _st === 'DATALIST'
                 || _st === 'SELECTEDCONTENT') continue;
             _sw(_sn, _dep + 1);
@@ -60210,7 +60287,8 @@ return e;
         if (prop === 'options' && _zwTagFast(sel, handle) === 'DATALIST') {
           return _zwDatalistOptionsCollection(sel, handle);
         }
-        if (_zwIsSelectTag(sel, handle)) {
+        if ((prop === 'options' || prop === 'selectedOptions' || prop === 'namedItem'
+            || prop === 'selectedContentElement') && _zwIsSelectTag(sel, handle)) {
           // R3908：options/selectedOptions/namedItem 双形态（sel 解析快照 + handle
           // createElement detached select——此前仅 sel 形，handle 形 `selly.options.add`
           // /`selly.namedItem`/`selectedOptions.length` 全 TypeError 面）。
@@ -60766,7 +60844,8 @@ return e;
             // 对齐翻面）。
             // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflect
             // https://url.spec.whatwg.org/#resolve-a-url
-            var aEmptyPresent = (handle ? __zw_has_attr_handle(handle, 'href') : __zw_has_attr(sel, 'href')) === '1';
+            var aEmptyPresent = (handle ? __zw_has_attr_handle(handle, 'href')
+              : (typeof __zw_has_attr_lw === 'function' ? __zw_has_attr_lw(sel, 'href') : __zw_has_attr(sel, 'href'))) === '1';
             if (!aEmptyPresent) return '';
           }
           if (typeof __zw_parse_url !== 'function') return prop === 'href' ? aRaw : '';

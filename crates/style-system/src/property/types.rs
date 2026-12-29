@@ -2427,6 +2427,8 @@ pub enum ContainerType {
 /// 属性值枚举，用于 PropertyRegistry 返回的初始值。
 #[derive(Debug, Clone, PartialEq)]
 pub enum PropertyValue {
+    /// Computed CSS text for properties stored in the shared keyword table.
+    CssText(&'static str),
     /// 长度值。
     Length(LengthValue),
     /// 颜色值。

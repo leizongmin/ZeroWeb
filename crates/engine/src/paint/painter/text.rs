@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use zero_css_parser::values::types::FontStyleValue;
-use zero_css_parser::values::{ColorValue, DisplayValue, FloatValue, LengthValue, VisibilityValue};
+use zero_css_parser::values::{ColorValue, DisplayValue, FloatValue, LengthValue, PositionValue, VisibilityValue};
 use zero_dom::{Document, NodeId, NodeKind};
 use zero_layout_engine::inline_finalization::{
     build_text_parent_override_map, resolve_tab_size_length_px, resolve_text_align, resolve_text_align_last,
@@ -391,6 +391,58 @@ use text_shaping::{
 };
 
 impl super::Painter {
+    fn paints_inline_fragment_background(
+        &self,
+        owner: NodeId,
+        style: &ComputedStyle,
+        font_size: f32,
+        container: &LayoutBox,
+    ) -> bool {
+        if container.is_absolute || container.is_fixed || !matches!(style.display, DisplayValue::Inline) {
+            return false;
+        }
+
+        let height = self.inline_heights.get(&owner).copied().unwrap_or(0.0);
+        if height == 0.0 {
+            return std::env::var("ZW_PHASEA_MULTI_INLINE").as_deref() != Ok("0");
+        }
+
+        let mut line_height = font_size;
+        if self.inline_bg_ml_gate_enabled {
+            let own_line_height = match &style.line_height {
+                zero_style_system::LineHeightValue::Normal => font_size * 1.2,
+                zero_style_system::LineHeightValue::Number(n) => font_size * (*n as f32),
+                zero_style_system::LineHeightValue::Length(l) => {
+                    zero_style_system::computed::resolve_length(l, font_size as f64, None, None) as f32
+                }
+            };
+            let measured = self.inline_owner_max_lh.get(&owner).copied().unwrap_or(0.0);
+            line_height = line_height.max(own_line_height).max(measured);
+        }
+        height > line_height * 1.5
+    }
+
+    fn inline_fragment_selection_fill(&self, owner: NodeId, style: &ComputedStyle, doc: &Document) -> Option<Color> {
+        let &(start, end) = self.text_selections.get(&owner)?;
+        let pseudo = style.selection_pseudo.as_ref()?;
+        if start != 0 || pseudo.background_color == ColorValue::Transparent {
+            return None;
+        }
+        if end
+            < doc
+                .text_content(owner)
+                .map(|text| text.encode_utf16().count())
+                .unwrap_or(0)
+            || bg_clip_text_solid_color(style, &self.image_solid_colors, self.document_url.as_deref()).is_some()
+        {
+            return None;
+        }
+        Some(super::super::color::resolve_color_current(
+            &pseudo.background_color,
+            &style.color,
+        ))
+    }
+
     /// 收集浮动子元素的排除区域（带样式映射版本）。
     ///
     /// 遍历 `box_node` 的直接子元素，找出带有 `float: left/right` 样式的子元素，
@@ -3020,6 +3072,15 @@ impl super::Painter {
                                         styles,
                                         $frag_nid,
                                     );
+                                    if !box_node.inline_nested_atomic_nodes.is_empty() {
+                                        mark_nested_atomic_wrappers_painted(
+                                            &mut self.painted_inline_nodes,
+                                            box_node,
+                                            doc,
+                                            styles,
+                                            r4332_owner,
+                                        );
+                                    }
                                 }
                                 // R5177：color 差异拆分归因的外层 inline 载体补标在渲染
                                 // 循环前统一处理（mark_split_owner_ancestor_chain_painted，
@@ -3398,64 +3459,14 @@ impl super::Painter {
                                 }
                             }
 
-                            // R639 Phase A slice：per-line-fragment inline background，仅对跨多行
-                            // 的 inline 生效。关键修复（R638 锁定 blocker）：宏的 box_node 是 **IFC
-                            // owner**（文本所在容器）非 inline 本身，故多行门控用 **owner inline 自身
-                            // height**（self.inline_heights 按 owner_id 查），而非 box_node.height
-                            //（IFC owner 的）——后者在 inline 文本处于父 IFC 时与 paint_node 抑制
-                            //（inline 自身 box 上）分歧致 bg 消失。两处现均用 inline 自身 height → 一致。
-                            // frag_base_x 已含 text-indent（IFC 首行 current_x=text_indent），首行从缩进后起。
-                            let owner_h = self.inline_heights.get(&owner_id).copied().unwrap_or(0.0);
-                            // R2160 Phase A slice 2 part2：env `ZW_PHASEA_MULTI_INLINE`（**R2198 default-on**；
-                            // `=0` kill-switch。R2163 曾 REVERT default-on：orphan 丢 LayoutBox 致 hit_test.rs
-                            // 漏收 `<a>`；R2197 slice 3 回填 + R2198 struct-check paint_skip-aware 后复开）
-                            // 时，R639 per-fragment bg/border 也对 **orphan inline**（owner_h==0.0，即
-                            // part1 skip-taffy 致 inline_heights 无条目）触发——补 part1 丢的 LayoutBox
-                            // bg/border 绘制（解 R1492）。单行非 orphan（owner_h∈(0,1.5·fs]）不触发=
-                            // 无双绘。orphan 信号（owner_h==0）天然耦合 part1。
-                            let phasea_orphan_fire = std::env::var("ZW_PHASEA_MULTI_INLINE").as_deref() != Ok("0")
-                                && owner_h == 0.0;
-                            // R5296：多行判据升级（与 painter/mod.rs box-level bg 抑制门同源
-                            // 同值，成对不变量：box-level 抑制 ⇔ 本臂生效）——第二输入取
-                            // owner 自身 computed line-height 解析值（继承链含大 line-height
-                            // 时 owner 盒 content_height 随行盒膨胀，旧 `1.5×fs` 高度代理误判
-                            // 多行：content-height-001 单行 span 误入本臂，旧 frag.y 位 =
-                            // baseline−lh 上溢覆盖邻块）。kill-switch 共用 ZW_INLINE_BG_ML_GATE。
-                            let ml_gate_lh = if self.inline_bg_ml_gate_enabled {
-                                let own_lh = owner_style_opt.map(|os| match &os.line_height {
-                                    zero_style_system::LineHeightValue::Normal => {
-                                        $frag_fs * 1.2
-                                    }
-                                    zero_style_system::LineHeightValue::Number(n) => {
-                                        $frag_fs * (*n as f32)
-                                    }
-                                    zero_style_system::LineHeightValue::Length(l) => {
-                                        zero_style_system::computed::resolve_length(
-                                            l,
-                                            $frag_fs as f64,
-                                            None,
-                                            None,
-                                        ) as f32
-                                    }
-                                });
-                                let measured_max_lh =
-                                    self.inline_owner_max_lh.get(&owner_id).copied().unwrap_or(0.0);
-                                $frag_fs.max(own_lh.unwrap_or(0.0)).max(measured_max_lh)
-                            } else {
-                                $frag_fs
-                            };
                             let shaping_font_ids = self.fragment_shaping_font_ids(
                                 owner_style_opt,
                                 text_node_shaping_font_ids.get(&$frag_nid).map(Vec::as_slice),
                                 frag_font_id,
                             );
                             if !is_vertical
-                                && !box_node.is_absolute
-                                && !box_node.is_fixed
-                                // R5296：门值 ml_gate_lh 见上（owner 自身 line-height 入阈）。
-                                && (owner_h > ml_gate_lh * 1.5 || phasea_orphan_fire)
                                 && let Some(owner_style) = styles.and_then(|s| s.get(&owner_id))
-                                && matches!(owner_style.display, zero_css_parser::values::DisplayValue::Inline)
+                                && self.paints_inline_fragment_background(owner_id, owner_style, $frag_fs, box_node)
                             {
                                 // R1442：inline padding/border 不入 line box 高度（CSS §10.8.1）但渲染于
                                 // inline box 之外，可上溢/下溢覆盖邻接 line box（border-padding-bleed
@@ -3532,29 +3543,7 @@ impl super::Painter {
                                 //（start==0 且 end ≥ textContent utf16 长，≡ R5256 口径）+
                                 // owner 自持 ::selection bg 非透明；部分行高亮维持挂账；
                                 // clip:text 恒色 owner 与 has_bg 同款抑制（高亮域未见案形）。
-                                let owner_sel_fill = if !self.text_selections.is_empty()
-                                    && let Some(&(sel_start, sel_end)) = self.text_selections.get(&owner_id)
-                                    && sel_start == 0
-                                    && sel_end >= doc
-                                        .text_content(owner_id)
-                                        .map(|t| t.encode_utf16().count())
-                                        .unwrap_or(0)
-                                    && let Some(sel_pseudo) = owner_style.selection_pseudo.as_ref()
-                                    && sel_pseudo.background_color != ColorValue::Transparent
-                                    && bg_clip_text_solid_color(
-                                        &owner_style,
-                                        &self.image_solid_colors,
-                                        self.document_url.as_deref(),
-                                    )
-                                    .is_none()
-                                {
-                                    Some(super::super::color::resolve_color_current(
-                                        &sel_pseudo.background_color,
-                                        &owner_style.color,
-                                    ))
-                                } else {
-                                    None
-                                };
+                                let owner_sel_fill = self.inline_fragment_selection_fill(owner_id, owner_style, doc);
                                 // R4332：仅**真多片段**（跨行）owner 走 per-fragment 边框——
                                 // 单片段 owner（含 line-height 撑大 content_height 的单行 span，
                                 // bidi-003 的 line-height:3em 形态）保留 box-level border-box
@@ -4624,6 +4613,18 @@ impl super::Painter {
                     let mut sel_line_colors: HashMap<(NodeId, u32), Color> = HashMap::new();
                     let mut sel_padbox_fill: Option<Color> = None;
                     let mut sel_line_fills: Vec<(Rect, Color)> = Vec::new();
+                    // Both line-level paths leave the fill to the fragment painter when
+                    // it will paint the owner's full selection along with its background.
+                    let fragment_paints_selection = |painter: &Self, owner: NodeId| {
+                        styles.and_then(|styles| styles.get(&owner)).is_some_and(|os| {
+                            let owner_font_size = match os.font_size {
+                                LengthValue::Px(size) => size as f32,
+                                _ => font_size,
+                            };
+                            painter.paints_inline_fragment_background(owner, os, owner_font_size, box_node)
+                                && painter.inline_fragment_selection_fill(owner, os, doc).is_some()
+                        })
+                    };
                     // R5389：部分行选区分段染（css-pseudo-4 §highlight-painting——选中部分
                     // 字形与 originating decoration 以 ::selection color 重绘）。键 =
                     // (owner, 行盒顶)，值 = (选区 UTF-16 区间, ::selection color)；仅
@@ -5042,7 +5043,7 @@ impl super::Painter {
                                         .unwrap_or((sel_color, sel_bg))
                                 };
                                 sel_line_colors.insert((*owner, *ltb), line_color);
-                                if !owner_is_text_control && line_bg.a > 0 {
+                                if !owner_is_text_control && line_bg.a > 0 && !fragment_paints_selection(self, *owner) {
                                     // R5350：内容区带 [基线−a, 基线+d]（owner 字体度量，
                                     // ≡ 扩轴后 A 门 r5120 内容区锚；行盒顶锚仅在关/度量
                                     // 缺失回退时使用）。
@@ -5152,25 +5153,7 @@ impl super::Painter {
                             let clip_ok =
                                 bg_clip_text_solid_color(os, &self.image_solid_colors, self.document_url.as_deref())
                                     .is_none();
-                            let station_fills = clip_ok
-                                && os
-                                    .selection_pseudo
-                                    .as_ref()
-                                    .is_some_and(|p| p.background_color != ColorValue::Transparent)
-                                && sel_start == 0
-                                && sel_end >= doc.text_content(*owner).map(|t| t.encode_utf16().count()).unwrap_or(0)
-                                && std::env::var("ZW_PHASEA_MULTI_INLINE").as_deref() != Ok("0")
-                                && match self.inline_heights.get(owner) {
-                                    None => true,
-                                    Some(&h) => {
-                                        let fs = match os.font_size {
-                                            zero_style_system::LengthValue::Px(v) => v,
-                                            _ => 0.0,
-                                        };
-                                        h as f64 > fs * 1.5
-                                    }
-                                };
-                            if line_bg.a > 0 && clip_ok && !station_fills {
+                            if line_bg.a > 0 && clip_ok && !fragment_paints_selection(self, *owner) {
                                 // 行高 ≡ 盒级臂口径（容器 line_height 折算，3584 同式——
                                 // 高亮行界随行盒非 owner 伪样式）。
                                 let owner_line_h = match &style.line_height {
@@ -6094,6 +6077,32 @@ pub(super) fn mark_inline_wrapper_chain_painted(
         }
         painted.insert(id);
         stack.extend(doc.child_nodes(id));
+    }
+}
+
+/// The nested-atomic walk can assign a fragment to a text node inside a
+/// retained inline wrapper. The ancestor IFC already positioned that text.
+fn mark_nested_atomic_wrappers_painted(
+    painted: &mut std::collections::HashSet<NodeId>,
+    box_node: &LayoutBox,
+    doc: &Document,
+    styles: &HashMap<NodeId, ComputedStyle>,
+    owner: NodeId,
+) {
+    let mut ancestor = Some(owner);
+    while let Some(id) = ancestor {
+        if box_node.node_id == Some(id)
+            || !styles.get(&id).is_some_and(|style| {
+                matches!(style.display, DisplayValue::Inline)
+                    && !matches!(style.position, PositionValue::Absolute | PositionValue::Fixed)
+            })
+        {
+            break;
+        }
+        if box_node.inline_nested_atomic_nodes.contains(&id) {
+            painted.insert(id);
+        }
+        ancestor = doc.parent_node(id);
     }
 }
 

@@ -380,7 +380,7 @@
       } else if (name === 'WEBGL_lose_context') {
         // WEBGL_lose_context（WebGL 1.0 §5.15.3）：lose/restore 触发
         // webglcontextlost/restored 事件（WebGLContextEvent，lost 可取消——
-        // preventDefault 抑制后续 restore）。
+        // preventDefault 允许后续 restore）。
         ext = {
           loseContext: function () {
             if (state._lost) return;
@@ -388,13 +388,13 @@
             state._lostErrPending = true;
             state._err = 0;
             _zwGlFireContextEvent(state, 'webglcontextlost', true, function (ev) {
-              if (ev.defaultPrevented) state._restoreSuppressed = true;
+              state._restoreAllowed = ev.defaultPrevented;
             });
           },
           restoreContext: function () {
-            if (!state._lost) return;
+            if (!state._lost || !state._restoreAllowed) return;
             state._lost = false;
-            state._restoreSuppressed = false;
+            state._restoreAllowed = false;
             state._lostErrPending = false;
             _zwGlFireContextEvent(state, 'webglcontextrestored', false, null);
           }
@@ -1432,7 +1432,7 @@
       // —— 上下文丢失（WebGL 1.0 §5.15——WEBGL_lose_context 驱动）——
       _lost: false,
       _lostErrPending: false,   // 丢失后首次 getError 返 CONTEXT_LOST_WEBGL
-      _restoreSuppressed: false // webglcontextlost 被 preventDefault → 恢复抑制
+      _restoreAllowed: false // webglcontextlost 经 preventDefault 取消后允许恢复
     };
     return ctx;
   };

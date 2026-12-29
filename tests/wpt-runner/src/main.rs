@@ -4208,10 +4208,10 @@ fn cmd_reftest_upstream(options: &CliOptions, filter: Option<&str>) {
     let filtered: Vec<&wpt_file_loader::FileReftestCase> = file_cases
         .iter()
         .filter(|case| {
-            if let Some((index, total)) = options.case_shard {
-                if !case_shard_matches(&case.id, (index, total)) {
-                    return false;
-                }
+            if let Some((index, total)) = options.case_shard
+                && !case_shard_matches(&case.id, (index, total))
+            {
+                return false;
             }
             if let Some(f) = filter {
                 case.id.contains(f)

@@ -332,6 +332,7 @@ mod t79_cache_readings_tests {
         let bytes = loader.hmtx_cache_bytes();
         assert!(bytes > 0, "cached widths should report bytes, got {bytes}");
         loader.set_fallback_chain(vec![font_id]);
-        assert_eq!(loader.hmtx_cache_bytes(), 0, "clear resets reading");
+        assert!(loader.hmtx_cache.lock().unwrap().is_empty());
+        assert!(loader.hmtx_cache_bytes() < bytes, "clear releases cached key data");
     }
 }

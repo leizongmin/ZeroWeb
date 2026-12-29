@@ -3,7 +3,7 @@
 //! 子进程 main 自装沙箱（默认开启：seccomp 网络/exec 黑名单 + landlock 空
 //! allowed-set），本测试证明默认沙箱不破坏 stdio IPC 与解码主路径——隔离语义与
 //! 生产 renderer→decoder 链路同构（`child_process_args(ProcessRole::ImageDecoder)` +
-//! `PipeTransport`），非 mock 通道。
+//! `PipeTransport`），非 mock 通道。当前内核不提供 Landlock 时，验证默认配置拒绝启动。
 
 use std::process::{Command, Stdio};
 
@@ -19,12 +19,46 @@ const ONE_PX_RED_PNG: &[u8] = &[
     0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
 ];
 
+#[cfg(target_os = "linux")]
+fn landlock_unavailable() -> bool {
+    const LANDLOCK_CREATE_RULESET_VERSION: libc::c_uint = 1;
+    // SAFETY: Version queries require a null attributes pointer and a zero size.
+    let version = unsafe {
+        libc::syscall(
+            libc::SYS_landlock_create_ruleset,
+            std::ptr::null::<libc::c_void>(),
+            0usize,
+            LANDLOCK_CREATE_RULESET_VERSION,
+        )
+    };
+    version < 0
+        && matches!(
+            std::io::Error::last_os_error().raw_os_error(),
+            Some(libc::ENOSYS | libc::EOPNOTSUPP | libc::EPERM)
+        )
+}
+
 #[test]
-fn real_decoder_binary_decodes_with_default_sandbox() {
+fn real_decoder_binary_enforces_default_sandbox() {
     let mut cmd = Command::new(env!("CARGO_BIN_EXE_zero-image-decoder"));
-    for arg in child_process_args(ProcessRole::ImageDecoder, 0) {
-        cmd.arg(arg);
+    cmd.args(child_process_args(ProcessRole::ImageDecoder, 0))
+        .env_remove("ZW_IMAGE_DECODER_SANDBOX")
+        .env_remove("ZW_IMAGE_DECODER_SECCOMP")
+        .env_remove("ZW_IMAGE_DECODER_LANDLOCK");
+
+    #[cfg(target_os = "linux")]
+    if landlock_unavailable() {
+        let output = cmd.output().expect("run zero-image-decoder");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{stderr}");
+        assert!(
+            stderr.contains("sandbox install failed, refusing to run: landlock:"),
+            "{stderr}"
+        );
+        assert!(output.stdout.is_empty());
+        return;
     }
+
     let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

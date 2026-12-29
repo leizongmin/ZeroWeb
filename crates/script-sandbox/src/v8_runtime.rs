@@ -1136,6 +1136,8 @@ pub fn ensure_v8_initialized() {
 /// [`UNCAUGHT_REPORTS`] thread_local；`take_uncaught_reports` 在 JS 执行线程排空）。
 pub type UncaughtReport = (String, u32, u32);
 
+type PendingPromiseReject = (v8::Global<v8::Promise>, usize);
+
 thread_local! {
     // 报告以 `Option` 存储：retraction（见下）置 None，排空时过滤。
     static UNCAUGHT_REPORTS: std::cell::RefCell<std::mem::ManuallyDrop<Vec<Option<UncaughtReport>>>> = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(Vec::new())) };
@@ -1143,7 +1145,7 @@ thread_local! {
     // 后挂 handler 时按 promise 身份撤回报告；`take_uncaught_reports` 排空即清，
     // 故跨 execute 才挂 handler 的报告照常上报（Chrome 语义：微任务检查点末
     // 仍无 handler 才上报）。
-    static PENDING_REJECTS: std::cell::RefCell<std::mem::ManuallyDrop<Vec<(v8::Global<v8::Promise>, usize)>>> = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(Vec::new())) };
+    static PENDING_REJECTS: std::cell::RefCell<std::mem::ManuallyDrop<Vec<PendingPromiseReject>>> = const { std::cell::RefCell::new(std::mem::ManuallyDrop::new(Vec::new())) };
 }
 
 /// promise-reject 回调入口（值传参，V8 要求）。
@@ -1386,16 +1388,6 @@ pub struct V8Sandbox {
 thread_local! {
     static CODE_CACHE_LRU: std::cell::RefCell<std::collections::HashMap<u64, Vec<u8>>> =
         std::cell::RefCell::new(std::collections::HashMap::new());
-}
-
-/// code FNV-1a hash（code cache 键——进程内稳定）。
-fn code_fnv1a_hash(data: &str) -> u64 {
-    let mut hash: u64 = 0xcbf29ce484222325;
-    for byte in data.as_bytes() {
-        hash ^= *byte as u64;
-        hash = hash.wrapping_mul(0x100000001b3);
-    }
-    hash
 }
 
 /// ZW_CODE_CACHE=1 启用 code cache（默认 off——首次实施保守）。

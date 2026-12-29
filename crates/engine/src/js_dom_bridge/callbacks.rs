@@ -2914,7 +2914,7 @@ return format!("{x},{y},{w},{h}");
         "__zw_style_rules_stale",
         Box::new(move |args| {
             let sel = args.first().map(String::from).unwrap_or_default();
-            let cache_text = args.get(1).filter(|s| !s.is_empty());
+            let cache_text = args.get(1);
             let list = mstale.lock().unwrap_or_else(|e| e.into_inner());
             if list.is_empty() && cache_text.is_none() {
                 return "0".into();
@@ -3530,7 +3530,13 @@ return format!("{x},{y},{w},{h}");
             }) {
                 return tag;
             }
-            let tag = with_query_view_doc(&html, &m, |doc, _| query_tag_from_html_doc(doc, &sel));
+            let tag = with_query_view_doc(&html, &m, |doc, served_stale| {
+                let ctx = uniq_sel_ctx(&html, &m, doc, served_stale);
+                find_by_selector_cached(doc, ctx, &sel)
+                    .map(|node| element_local_name(doc, node))
+                    .unwrap_or_default()
+                    .to_owned()
+            });
             TAG_MEMO.with(|slot| {
                 let mut guard = slot.borrow_mut();
                 let stale = guard
@@ -6158,6 +6164,23 @@ return format!("{x},{y},{w},{h}");
         }),
     );
 
+    // Bind the shim wrapper to the element created by the earlier innerHTML write.
+    let m = Arc::clone(mutations);
+    sandbox.register_callback(
+        "__zw_bind_handle_to_selector",
+        Box::new(move |args| {
+            if let [selector, handle] = args {
+                m.lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(DomMutation::BindHandleToSel {
+                        selector: selector.clone(),
+                        handle: handle.clone(),
+                    });
+            }
+            "ok".into()
+        }),
+    );
+
     let m = Arc::clone(mutations);
     sandbox.register_callback(
         "__zw_append_child_sel_path",
@@ -7260,24 +7283,14 @@ return format!("{x},{y},{w},{h}");
     // DF-3 同语义）；合法返 canonical 串（`0`→`0px` CSSOM-1 serialize 唯一
     // 重写点；CSS-wide echo 小写；其余保形）。JS 臂按 kebab 属性名精确匹配，
     // 宿主无 camelCase 面（grid 臂防御折叠先例不适用）。纯函数，无 DOM 状态。
-    // 非 v8 腿回落 "null"（拒写），与 grid/APC「双引擎缺席回落同口径」先例
-    // 一致（R5334）。
     sandbox.register_callback(
         "__zw_sizing_normalize_decl",
         Box::new(|args: &[String]| -> String {
             let prop = args.first().map(String::as_str).unwrap_or("");
             let value = args.get(1).map(String::as_str).unwrap_or("");
-            #[cfg(feature = "v8")]
-            {
-                match sizing_decl_normalize(prop, value) {
-                    Some(v) => v,
-                    None => "null".to_string(),
-                }
-            }
-            #[cfg(not(feature = "v8"))]
-            {
-                let _ = (prop, value);
-                "null".to_string()
+            match sizing_decl_normalize(prop, value) {
+                Some(v) => v,
+                None => "null".to_string(),
             }
         }),
     );
@@ -7911,7 +7924,6 @@ fn camel_to_kebab_name(name: &str) -> String {
 /// Px(1/3/5)，尺寸文法无此关键字（`sizing_length_is_valid` 同口径先例）。
 /// `0`→`0px` 为 CSSOM-1 §serialize 的 canonical 唯一重写点（valid 语料
 /// serialization 期望靶）。
-#[cfg(feature = "v8")]
 fn sizing_decl_normalize(prop: &str, raw: &str) -> Option<String> {
     let is_min = prop == "min-width" || prop == "min-height";
     let is_max = prop == "max-width" || prop == "max-height";

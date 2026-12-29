@@ -461,6 +461,7 @@ fn t84_named_access_late_attribute_grant() {
           && collHas(window.reflName84, globalThis.__d3)
           && collHas(window.attrNode84, globalThis.__f3)
           && collHas(window.attrNode84, globalThis.__d4)
+          && globalThis.__hitEl.parentNode === document.getElementById('app')
           && collHas(window.mat84, globalThis.__hitEl)
           && collHas(window.mat84, globalThis.__d5)
           && collHas(window.pfname84, globalThis.__d6)

@@ -79,6 +79,7 @@ impl Document {
             // 刀127：快照 = fresh parse 语义 → 实例号新铸（防与源文档共键伪命中）、
             // 内容代际复位 0（树态即初态；契约「快照 = 同 HTML fresh parse」）。
             content_rev: std::cell::Cell::new(0),
+            tree_revision: std::cell::Cell::new(0),
             instance_id: super::DOC_INSTANCE_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
         }
     }

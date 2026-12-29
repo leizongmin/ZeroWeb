@@ -80,14 +80,11 @@ fn fade_color(color: Color, opacity: f32) -> Color {
     }
 }
 
-/// T28-P37 生产泵 e2e 钉观察窗：`ZW_MENU_FRAME_TRACE=<path>` 门控的菜单渐入帧
-/// 轨迹——菜单可见期每帧追加一行 `menu_frame elapsed_ms=<f> opacity=<f>`。
-/// 行序即帧序：行数 = 渐入期出帧数，末行 opacity = 动画到达的最深透明度。
-/// env 未设零行为；env 进程级一次读取（边界快照，不进逐帧热路径）。
-fn menu_frame_trace(menu_anim_start: Option<Instant>, opacity: f32) {
+/// Records menu frames and animation redraw requests between them when
+/// `ZW_MENU_FRAME_TRACE` is set.
+fn menu_animation_trace(event: &str, menu_anim_start: Option<Instant>, opacity: f32) {
     static TRACE_PATH: std::sync::OnceLock<Option<std::path::PathBuf>> = std::sync::OnceLock::new();
-    let Some(path) = TRACE_PATH
-        .get_or_init(|| std::env::var("ZW_MENU_FRAME_TRACE").ok().map(std::path::PathBuf::from))
+    let Some(path) = TRACE_PATH.get_or_init(|| std::env::var("ZW_MENU_FRAME_TRACE").ok().map(std::path::PathBuf::from))
     else {
         return;
     };
@@ -98,7 +95,7 @@ fn menu_frame_trace(menu_anim_start: Option<Instant>, opacity: f32) {
     let elapsed_ms = menu_anim_start
         .map(|start| start.elapsed().as_secs_f32() * 1000.0)
         .unwrap_or(0.0);
-    let _ = writeln!(file, "menu_frame elapsed_ms={elapsed_ms:.2} opacity={opacity:.4}");
+    let _ = writeln!(file, "{event} elapsed_ms={elapsed_ms:.2} opacity={opacity:.4}");
 }
 
 impl BrowserApp {
@@ -1731,6 +1728,15 @@ impl BrowserApp {
         }
     }
 
+    /// Records an animation redraw request after the first unfinished menu frame.
+    pub(crate) fn trace_menu_animation_redraw(&self) {
+        if let Some(opacity) = self.menu_anim_drawn_opacity
+            && opacity < 1.0
+        {
+            menu_animation_trace("menu_animation_redraw", self.menu_anim_start, opacity);
+        }
+    }
+
     /// 渲染右键上下文菜单
     fn render_context_menu(&mut self, fills: &mut Vec<FillPrimitive>, glyphs: &mut Vec<GlyphDraw>, s: f32) {
         if self.font_id.is_none() {
@@ -1743,7 +1749,7 @@ impl BrowserApp {
             Some(start) => (start.elapsed().as_secs_f32() / MENU_FADE_IN_SECONDS).min(1.0),
             None => 1.0,
         };
-        menu_frame_trace(self.menu_anim_start, opacity);
+        menu_animation_trace("menu_frame", self.menu_anim_start, opacity);
         // T28-P37：记录已绘制透明度——tick_menu_fade 据此判定完成帧已上屏并自终止。
         self.menu_anim_drawn_opacity = Some(opacity);
         if opacity < 1.0 {

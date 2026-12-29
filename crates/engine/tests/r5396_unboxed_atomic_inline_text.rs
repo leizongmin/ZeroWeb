@@ -68,10 +68,9 @@ fn neighbor_forms_unaffected() {
     let uniform = r##"<body style="margin:0"><div style="font-family:Ahem;font-size:20px;font-weight:600"><a href="#"><span style="display:inline-block;width:16px;height:16px"></span> agent</a></div></body>"##;
     let result = RenderPipeline::new(400.0, 300.0).render_html(uniform, "");
     let text = rendered_text(&result);
-    assert!(
-        text.contains("agent"),
-        "无字重切换形（修复前已绘）必须保持，实际 {text:?}"
-    );
+    assert_eq!(text, "agent", "保留的行内盒不得重复绘制 IFC 已定位的文字");
+    let first_glyph = &result.primitives().glyphs[0];
+    assert!(first_glyph.x >= 35.5, "应保留 16px 原子和 20px Ahem 空格的推进量");
 
     // 字重切换但无原子：行内子盒（a/span）存在，由子盒 Path B 自绘，不经本修复面。
     let no_atomic = r##"<body style="margin:0"><div style="font-family:Ahem;font-size:20px;font-weight:600"><a href="#"><span style="font-weight:400">repo /</span> agent</a></div></body>"##;

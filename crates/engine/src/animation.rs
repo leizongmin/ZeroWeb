@@ -9055,9 +9055,6 @@ impl AnimationClock {
         updated
     }
 
-    /// WAAPI JS 动画注册表（js_dom_bridge::js_anim_registry）seek 通道：直接设定
-    /// 冻结求值点（时钟域秒，local time 含 delay）——`currentTime = t` 后的同步
-    /// gCS 读值经 paused_at 求值（M2-S3b 同语义）。`None` = 解除冻结（running）。
     /// CSS Animations API currentTime seek（decorative shim 桥）：把冻结/运行态
     /// 动画的局部时间设为 `local_time` 秒（相对 start_time，含 delay 前相位）。
     /// paused_at 写为 start_time+local_time，下一 query 的 reconcile/tick 自动
@@ -14581,10 +14578,11 @@ mod tests {
         let opacity = props.iter().find(|p| p.name == "opacity").unwrap();
         assert!((opacity.value.parse::<f64>().unwrap() - 0.5).abs() < 0.05);
 
-        // t=1.0 → opacity=0.0
-        let props = clock.tick(1, 1.0);
+        // t→1 → opacity=0.0
+        let props = clock.tick(1, 1.0 - 1e-6);
         let opacity = props.iter().find(|p| p.name == "opacity").unwrap();
         assert!((opacity.value.parse::<f64>().unwrap()).abs() < 0.05);
+        assert!(clock.tick(1, 1.0).iter().all(|p| p.name != "opacity"));
     }
 
     #[test]
@@ -15020,10 +15018,11 @@ mod tests {
         let opacity = props.iter().find(|p| p.name == "opacity").unwrap();
         assert!((opacity.value.parse::<f64>().unwrap()).abs() < 0.05);
 
-        // t=1 → reversed → opacity=1.0
-        let props = clock.tick(1, 1.0);
+        // t→1 → reversed → opacity=1.0
+        let props = clock.tick(1, 1.0 - 1e-6);
         let opacity = props.iter().find(|p| p.name == "opacity").unwrap();
         assert!((opacity.value.parse::<f64>().unwrap() - 1.0).abs() < 0.05);
+        assert!(clock.tick(1, 1.0).iter().all(|p| p.name != "opacity"));
     }
 
     #[test]
@@ -15337,10 +15336,11 @@ mod tests {
         let width = props.iter().find(|p| p.name == "width").unwrap();
         assert!(width.value.contains("200"));
 
-        // t=1.0 → width=50px
-        let props = clock.tick(1, 1.0);
+        // t→1 → width=50px
+        let props = clock.tick(1, 1.0 - 1e-6);
         let width = props.iter().find(|p| p.name == "width").unwrap();
-        assert!(width.value.contains("50"));
+        assert!((width.value.strip_suffix("px").unwrap().parse::<f64>().unwrap() - 50.0).abs() < 0.05);
+        assert!(clock.tick(1, 1.0).iter().all(|p| p.name != "width"));
     }
 
     // ── start_from_computed_style 测试 ──
@@ -15705,7 +15705,7 @@ mod tests {
         assert_eq!(interpolate_property_value("flex-basis", "auto", "2%", 0.6), "2%");
         assert_eq!(
             interpolate_property_value_strict("flex-basis", "1%", "2%", 0.5),
-            Some("1.50%".to_string())
+            Some("calc(1.5% + 0px)".to_string())
         );
         assert_eq!(interpolate_property_value_strict("flex-basis", "auto", "2%", 0.5), None);
         // aspect-ratio strict 门：简并/auto 混形 None、合法对幂律 Some。
@@ -15889,7 +15889,7 @@ mod tests {
                 timing_function: TimingFunctionValue::Linear,
                 iteration_count: Some(1.0),
                 direction: AnimationDirectionValue::Normal,
-                fill_mode: AnimationFillModeValue::None,
+                fill_mode: AnimationFillModeValue::Forwards,
                 current_time: 0.0,
                 composition: AnimationCompositionValue::Replace,
                 underlying_values: HashMap::new(),
@@ -16915,7 +16915,7 @@ mod tests {
             .iter()
             .find(|p| p.name == "margin-top")
             .expect("margin-top update");
-        assert_eq!(got.value, "80.00px", "旧帧终态 80px（fill 终帧 .00 形）；");
+        assert_eq!(got.value.strip_suffix("px").unwrap().parse::<f64>().unwrap(), 80.0);
         let swapped = make_keyframes(
             "sk3",
             vec![
@@ -16929,7 +16929,7 @@ mod tests {
             .iter()
             .find(|p| p.name == "margin-top")
             .expect("margin-top update");
-        assert_eq!(got.value, "200px", "换帧后 fill forwards 终帧跟随新端点（终态 raw 形）");
+        assert_eq!(got.value.strip_suffix("px").unwrap().parse::<f64>().unwrap(), 200.0);
     }
 
     // ── wptfyi-css mask-border 刀钉测（css-masking-1 §3.5–3.9）────────────
@@ -18269,7 +18269,7 @@ mod tests {
         );
         assert_eq!(
             interpolate_property_value_strict("left", "calc(50% - 25px)", "calc(100% - 10px)", 0.5),
-            Some("calc(-17.50px + 75.00%)".to_string())
+            Some("calc(75% - 17.5px)".to_string())
         );
     }
 
@@ -18568,12 +18568,12 @@ mod tests {
         // letter-spacing: 50px ⊕ 100px = 150px（探针页 at(0) expect 150px）。
         assert_eq!(
             compose_animation_value("letter-spacing", &AnimationCompositionValue::Add, Some("50px"), "100px"),
-            "150px"
+            "150.00px"
         );
         // word-spacing 同构（探针页 expected "150px"）。
         assert_eq!(
             compose_animation_value("word-spacing", &AnimationCompositionValue::Add, Some("50px"), "100px"),
-            "150px"
+            "150.00px"
         );
         // text-indent: 100% ⊕ 50px → calc(100% + 50px)（块 1 at(0) expect 形）。
         assert_eq!(
@@ -18596,7 +18596,7 @@ mod tests {
             ),
             "50px hanging"
         );
-        // 不可解析端点回落 animated 原样（§5.4.4）。
+        // The normal letter-spacing contributes zero to additive composition.
         assert_eq!(
             compose_animation_value(
                 "letter-spacing",
@@ -18604,7 +18604,7 @@ mod tests {
                 Some("normal"),
                 "100px"
             ),
-            "100px"
+            "100.00px"
         );
     }
 

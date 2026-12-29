@@ -3995,7 +3995,6 @@
   //   （双侧 error，write/read 双 reject——bad-chunks 面）；
   // - 解压错误全量 TypeError（corrupt-input 以 e instanceof TypeError 判定）；out/err
   //   可并存 wire（trailing junk 面：错误前产出先 enqueue 再 throw——enqueue-then-throw）。
-  // brotli mission-defer 挂账（需 brotli crate，不引重依赖）——枚举不含即 TypeError。
   // host 未注册（engine polyfill/reftest 无 script-runtime）→ transform/flush no-op（零回归）。
   // **已知限制**：CSV byte wire ~4× 开销（V8 字符串往返，大流慢）；流表 64 条封顶
   //（超期逐出 → TypeError，见 STREAM_TABLE_CAP）。
@@ -4003,7 +4002,7 @@
   // WebIDL enum 转换：ToString + 枚举精确匹配（大小写敏感），失败 → TypeError。
   function _csFormat(which, format) {
     var fmt = String(format); // toString 抛错原样传播（enum 转换第一步）
-    if (!_CS_FORMATS[fmt]) {
+    if (!Object.prototype.hasOwnProperty.call(_CS_FORMATS, fmt)) {
       throw new TypeError("Failed to construct '" + which + "': Unsupported compression format, '" + fmt + "'. Supported values are: 'gzip', 'deflate', 'deflate-raw', 'brotli'.");
     }
     return fmt;
@@ -6497,6 +6496,9 @@
   // 委托 querySelectorAll（outerHTML 重解析 + 镜像剔除 + per-element 缓存）。
   // https://dom.spec.whatwg.org/#dom-element-getelementsbytagname
   _zwParseEl.prototype.getElementsByTagName = function (tag) {
+    if (this._zwOwnerDoc && this._zwOwnerDoc._htmlDoc === false) {
+      return this._ensureMutTree().getElementsByTagName(tag);
+    }
     return this.querySelectorAll(String(tag));
   };
   // R3019：lazy 可变子树桥——DOMPurify / sanitizer / 树遍历库经 DOMParser.parseFromString 拿到 body 后，
@@ -13966,6 +13968,10 @@
   //（键序/可枚举性/值）与原字面量恒等，仅 [[Prototype]] 换 Navigator.prototype
   //（WebIDL 平台对象品牌语义）。
   var _zwNavLanguages = Object.freeze(['en-US', 'en']);
+  var _zwServiceWorkerContainers = new WeakSet();
+  Object.defineProperty(globalThis, '__zwIsServiceWorkerContainer', {
+    value: function (value) { return _zwServiceWorkerContainers.has(value); }
+  });
   globalThis.navigator = Object.assign(Object.create(globalThis.Navigator.prototype), {
     // https://html.spec.whatwg.org/multipage/system-state.html#dom-navigator-useragent
     userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) ZeroBrowser/__ZERO_BUILD_VERSION__ Chrome/120.0.0.0',
@@ -15710,12 +15716,15 @@
       }
       function _zwSwDefHandler(proto, prop, Ctor) {
         var slot = '_' + prop;
+        function hasBrand(value) {
+          return Ctor === ServiceWorkerContainer ? _zwServiceWorkerContainers.has(value) : value instanceof Ctor;
+        }
         var g = function () {
-          if (!(this instanceof Ctor)) throw new TypeError('Illegal invocation');
+          if (!hasBrand(this)) throw new TypeError('Illegal invocation');
           return this[slot] !== undefined ? this[slot] : null;
         };
         var s = function (v) {
-          if (!(this instanceof Ctor)) throw new TypeError('Illegal invocation');
+          if (!hasBrand(this)) throw new TypeError('Illegal invocation');
           this[slot] = (typeof v === 'function') ? v : null;
         };
         try { Object.defineProperty(g, 'name', { value: 'get ' + prop, configurable: true }); } catch (_eSwH1) {}
@@ -15779,36 +15788,37 @@
         });
       }
       _zwSwDefGetter(globalThis.ServiceWorkerContainer.prototype, 'controller', function () {
-        if (!(this instanceof globalThis.ServiceWorkerContainer)) throw new TypeError('Illegal invocation');
+        if (!_zwServiceWorkerContainers.has(this)) throw new TypeError('Illegal invocation');
         return typeof this._zwSwControllerGetter === 'function' ? this._zwSwControllerGetter() : null;
       });
       _zwSwDefGetter(globalThis.ServiceWorkerContainer.prototype, 'ready', function () {
-        if (!(this instanceof globalThis.ServiceWorkerContainer)) return Promise.reject(new TypeError('Illegal invocation'));
+        if (!_zwServiceWorkerContainers.has(this)) return Promise.reject(new TypeError('Illegal invocation'));
         return typeof this._zwSwReadyGetter === 'function' ? this._zwSwReadyGetter() : new Promise(function () {});
       });
       _zwSwDefHandler(globalThis.ServiceWorkerContainer.prototype, 'oncontrollerchange', globalThis.ServiceWorkerContainer);
       _zwSwDefHandler(globalThis.ServiceWorkerContainer.prototype, 'onmessage', globalThis.ServiceWorkerContainer);
       _zwSwDefHandler(globalThis.ServiceWorkerContainer.prototype, 'onmessageerror', globalThis.ServiceWorkerContainer);
       globalThis.ServiceWorkerContainer.prototype.register = function register(scriptURL) {
-        if (!(this instanceof globalThis.ServiceWorkerContainer)) return Promise.reject(new TypeError('Illegal invocation'));
+        if (!_zwServiceWorkerContainers.has(this)) return Promise.reject(new TypeError('Illegal invocation'));
         if (arguments.length < 1) return Promise.reject(new TypeError('ServiceWorkerContainer.register: scriptURL is required'));
         if (typeof this._zwSwRegisterImpl === 'function') return this._zwSwRegisterImpl(scriptURL, arguments[1]);
         return Promise.reject(new TypeError('Service Worker register unavailable'));
       };
       globalThis.ServiceWorkerContainer.prototype.getRegistration = function getRegistration() {
-        if (!(this instanceof globalThis.ServiceWorkerContainer)) return Promise.reject(new TypeError('Illegal invocation'));
+        if (!_zwServiceWorkerContainers.has(this)) return Promise.reject(new TypeError('Illegal invocation'));
         if (typeof this._zwSwGetRegistrationImpl === 'function') return this._zwSwGetRegistrationImpl(arguments[0]);
         return Promise.resolve(undefined);
       };
       globalThis.ServiceWorkerContainer.prototype.getRegistrations = function getRegistrations() {
-        if (!(this instanceof globalThis.ServiceWorkerContainer)) return Promise.reject(new TypeError('Illegal invocation'));
+        if (!_zwServiceWorkerContainers.has(this)) return Promise.reject(new TypeError('Illegal invocation'));
         if (typeof this._zwSwGetRegistrationsImpl === 'function') return this._zwSwGetRegistrationsImpl();
         return Promise.resolve([]);
       };
       globalThis.ServiceWorkerContainer.prototype.startMessages = function startMessages() {
-        if (!(this instanceof globalThis.ServiceWorkerContainer)) throw new TypeError('Illegal invocation');
+        if (!_zwServiceWorkerContainers.has(this)) throw new TypeError('Illegal invocation');
       };
       var _container = Object.create(globalThis.ServiceWorkerContainer.prototype);
+      _zwServiceWorkerContainers.add(_container);
       _container._et_listeners = {};
       _container._oncontrollerchange = null;
       _container._onmessage = null;

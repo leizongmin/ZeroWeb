@@ -2474,13 +2474,21 @@ fn layout_multicol_with_spanners_inner(
                     let top = (row_idx0 + k) as f32 * pitch;
                     let band = (top, top + used.min(col_h));
                     consumed_rows.push(band);
-                    container.column_wrap_row_bands.push(band);
+                    container
+                        .multicol_extent_hints
+                        .get_or_insert_with(Box::default)
+                        .wrap_row_bands
+                        .push(band);
                 }
             }
             for w in consumed_rows.windows(2) {
                 let band = (w[0].0 + col_h, w[1].0);
                 if band.1 > band.0 {
-                    container.column_wrap_gap_bands.push(band);
+                    container
+                        .multicol_extent_hints
+                        .get_or_insert_with(Box::default)
+                        .wrap_gap_bands
+                        .push(band);
                 }
             }
         }
@@ -2506,7 +2514,9 @@ fn layout_multicol_with_spanners_inner(
         // 可小于 col_h——ref 002 row0 40px——网格名义行底不受其影响）。
         if spanner_wrap.is_some() && region_idx == 0 && region_height > 1e-4 {
             container
-                .column_wrap_row_bands
+                .multicol_extent_hints
+                .get_or_insert_with(Box::default)
+                .wrap_row_bands
                 .push((region_y_start, region_y_start + region_height));
         }
         // R4499：区域平衡 inline 片段自绘容器列组（paint_text 多列分支按 4 列分配行），

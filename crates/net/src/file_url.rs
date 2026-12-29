@@ -22,6 +22,34 @@ pub fn file_url_to_path(url: &str) -> Result<PathBuf, NetError> {
         .map_err(|()| NetError::UrlParse(format!("file URL cannot be converted to path: {url}")))
 }
 
+/// Constrain local subresources to the committed file document's directory subtree.
+/// Use the document URL before resolving any markup-provided base URL.
+pub fn check_file_subresource_scope(request_url: &str, document_url: Option<&str>) -> Result<(), String> {
+    let Some(doc_url) = document_url.filter(|doc| is_file_url(doc)) else {
+        return Err("file subresource requires file:// committed document".into());
+    };
+    let request_path = match file_url_to_path(request_url) {
+        Ok(path) => path,
+        Err(e) => return Err(format!("file URL unparseable: {e}")),
+    };
+    let Ok(doc_path) = file_url_to_path(doc_url) else {
+        return Err("committed file document URL unparseable".into());
+    };
+    let Some(doc_dir) = doc_path.parent() else {
+        return Err("committed file document has no parent directory".into());
+    };
+    // same-dir-or-below：PathBuf 组件级前缀比较（`..` 已被 url crate
+    // WHATWG 规范化，R3367 属性钉在案）。
+    if request_path.starts_with(doc_dir) {
+        Ok(())
+    } else {
+        Err(format!(
+            "file subresource outside committed document directory subtree: {}",
+            doc_dir.display()
+        ))
+    }
+}
+
 fn guess_content_type(path: &Path) -> &'static str {
     match path
         .extension()

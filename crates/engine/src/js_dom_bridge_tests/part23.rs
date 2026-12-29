@@ -475,7 +475,7 @@ fn test_iframe_service_worker_controller_identity_is_stable() {
         Box::new(|args| {
             if args.first().map(String::as_str)
                 == Some("https://wpt.test/service-workers/service-worker/resources/unregister-controller-page.html?load-before-unregister")
-                && args.get(1).map(String::as_str) == Some("iframe:iframe")
+                && args.get(1).is_some_and(|id| id.starts_with("iframe:"))
             {
                 r#"{"ok":true,"controller":{"id":"r1","scriptURL":"https://wpt.test/service-workers/service-worker/resources/simple-intercept-worker.js","state":"activated"}}"#.to_string()
             } else {
@@ -488,12 +488,14 @@ fn test_iframe_service_worker_controller_identity_is_stable() {
         Box::new(|args| {
             let url = args.get(2).map(String::as_str).unwrap_or("");
             if url.contains("resources/unregister-controller-page.html") {
-                "__zwfr:200\x1fOK\x1f\x1f<script></script>".to_string()
+                "__zwfr:200\x1fOK\x1fcontent-type\x1etext/html\x1f<!doctype html>".to_string()
             } else {
                 "__zw_fetch_error:not found".to_string()
             }
         }),
     );
+
+    sandbox.execute("__zwStartParserIframes()").unwrap();
 
     assert_eq!(
         sandbox
@@ -734,7 +736,7 @@ fn test_iframe_service_worker_message_poll_refreshes_controller() {
             if claimed_for_controller.load(Ordering::Relaxed)
                 && args.first().map(String::as_str)
                     == Some("https://wpt.test/service-workers/service-worker/resources/blank.html")
-                && args.get(1).map(String::as_str) == Some("iframe:iframe")
+                && args.get(1).is_some_and(|id| id.starts_with("iframe:"))
             {
                 r#"{"ok":true,"controller":{"id":"r1","scriptURL":"https://wpt.test/service-workers/service-worker/resources/claim-worker.js","state":"activated"}}"#.to_string()
             } else {
@@ -747,7 +749,7 @@ fn test_iframe_service_worker_message_poll_refreshes_controller() {
         Box::new(|args| {
             let url = args.get(2).map(String::as_str).unwrap_or("");
             if url.ends_with("resources/blank.html") {
-                "__zwfr:200\x1fOK\x1f\x1f<script></script>".to_string()
+                "__zwfr:200\x1fOK\x1fcontent-type\x1etext/html\x1f<!doctype html>".to_string()
             } else {
                 "__zw_fetch_error:not found".to_string()
             }
@@ -770,6 +772,8 @@ fn test_iframe_service_worker_message_poll_refreshes_controller() {
         }),
     );
 
+    sandbox.execute("__zwStartParserIframes()").unwrap();
+
     sandbox
         .execute(
             "globalThis.__iframeClaimControllerChange = 'pending';\
@@ -786,7 +790,7 @@ fn test_iframe_service_worker_message_poll_refreshes_controller() {
              worker.scriptURL = 'https://wpt.test/service-workers/service-worker/resources/claim-worker.js';\
              worker.state = 'activated';\
              __zwInitServiceWorkerMessageBridge(worker, {\
-               id: 'iframe:iframe',\
+               id: frame.contentDocument._zwSwClientId,\
                url: 'https://wpt.test/service-workers/service-worker/resources/blank.html',\
                container: win.navigator.serviceWorker\
              });\
@@ -843,7 +847,7 @@ fn test_iframe_service_worker_container_constructor_brand() {
         Box::new(move |args| {
             if args.first().map(String::as_str)
                 == Some("https://wpt.test/service-workers/service-worker/resources/blank.html")
-                && args.get(1).map(String::as_str) == Some("iframe:iframe")
+                && args.get(1).is_some_and(|id| id.starts_with("iframe:"))
             {
                 let call = query_count_for_callback.fetch_add(1, Ordering::SeqCst);
                 if call == 0 {
@@ -861,12 +865,14 @@ fn test_iframe_service_worker_container_constructor_brand() {
         Box::new(|args| {
             let url = args.get(2).map(String::as_str).unwrap_or("");
             if url.ends_with("resources/blank.html") {
-                "__zwfr:200\x1fOK\x1f\x1f<script></script>".to_string()
+                "__zwfr:200\x1fOK\x1fcontent-type\x1etext/html\x1f<!doctype html>".to_string()
             } else {
                 "__zw_fetch_error:not found".to_string()
             }
         }),
     );
+
+    sandbox.execute("__zwStartParserIframes()").unwrap();
 
     assert_eq!(
         sandbox
@@ -925,8 +931,12 @@ fn test_iframe_content_window_post_message_transfers_ports() {
             "globalThis.__iframeMessageResult = 'pending';\
              var frame = document.createElement('iframe');\
              frame.src = 'resources/iso-latin1-header-iframe.html';\
-             document.body.appendChild(frame);\
-             var win = frame.contentWindow;\
+             document.body.appendChild(frame);",
+        )
+        .unwrap();
+    sandbox
+        .execute(
+            "var win = frame.contentWindow;\
              win.addEventListener('message', function(evt) {\
                evt.ports[0].postMessage({ result: evt.data.kind + ':' + evt.origin + ':' + (evt.source === window) });\
              });\
@@ -1305,35 +1315,6 @@ fn test_cache_api_storage_buckets_namespace_and_delete() {
         ..Default::default()
     })
     .unwrap();
-    let calls: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-    let calls_for_callback = calls.clone();
-    sandbox.register_callback(
-        "__zw_cache_storage",
-        Box::new(move |args| {
-            let request = args.first().cloned().unwrap_or_default();
-            calls_for_callback.lock().unwrap().push(request.clone());
-            if request.contains(r#""op":"open""#) && request.contains("attachments") {
-                let name = if request.contains("__zw_storage_bucket__0069006e0062006f0078:attachments") {
-                    "__zw_storage_bucket__0069006e0062006f0078:attachments"
-                } else if request.contains("__zw_storage_bucket__006400720061006600740073:attachments") {
-                    "__zw_storage_bucket__006400720061006600740073:attachments"
-                } else {
-                    return "__zw_cache_error:unexpected open".to_string();
-                };
-                return format!(r#"__zw_cache_ok:{{"name":"{name}"}}"#);
-            }
-            if request.contains(r#""op":"put""#) {
-                return r#"__zw_cache_ok:{"ok":true}"#.to_string();
-            }
-            if request.contains(r#""op":"keys""#) {
-                return r#"__zw_cache_ok:{"keys":["__zw_storage_bucket__0069006e0062006f0078:attachments","__zw_storage_bucket__006400720061006600740073:attachments","global"]}"#.to_string();
-            }
-            if request.contains(r#""op":"delete""#) {
-                return r#"__zw_cache_ok:{"deleted":true}"#.to_string();
-            }
-            "__zw_cache_error:unexpected request".to_string()
-        }),
-    );
     sandbox.execute(generate_js_dom_shim()).unwrap();
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
     let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new("<html><body></body></html>".to_string()));
@@ -1342,78 +1323,43 @@ fn test_cache_api_storage_buckets_namespace_and_delete() {
         std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
     register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
 
+    // Exercise the public bucket API, including distinct content behind the
+    // same cache name, stale handles after deletion, and an empty reopened bucket.
     sandbox
         .execute(
-            "globalThis.__bucketCacheResult = 'pending';\
-             Promise.all([\
-               navigator.storageBuckets.open('inbox'),\
-               navigator.storageBuckets.open('drafts')\
-             ]).then(function (buckets) {\
-               return Promise.all([\
-                 buckets[0].caches.open('attachments'),\
-                 buckets[1].caches.open('attachments')\
-               ]).then(function (caches) {\
-                 return caches[0].put('receipt.txt', new Response('bread')).then(function () {\
-                   return caches[1].put('receipt.txt', new Response('eggs'));\
-                 }).then(function () {\
-                   return Promise.all([buckets[0].caches.keys(), buckets[1].caches.keys()]);\
-                 }).then(function (keys) {\
-                   return navigator.storageBuckets.delete('inbox').then(function (deleted) {\
-                     return buckets[0].caches.open('attachments').then(function () {\
-                       return 'old-open-resolved';\
-                     }, function (error) {\
-                       return navigator.storageBuckets.open('inbox').then(function (newInbox) {\
-                         return newInbox.caches.open('attachments').then(function () {\
-                           return buckets[0].caches.has('attachments').then(function () {\
-                             return 'old-has-resolved';\
-                           }, function (oldError) {\
-                             return [\
-                               keys[0].join(','),\
-                               keys[1].join(','),\
-                               String(deleted),\
-                               error.name,\
-                               newInbox.name,\
-                               oldError.name\
-                             ].join('|');\
-                           });\
-                         });\
-                       });\
-                     });\
-                   });\
-                 });\
-               });\
-             }).then(function (result) {\
-               globalThis.__bucketCacheResult = result;\
-             }, function (error) {\
-               globalThis.__bucketCacheResult = 'error:' + String(error && error.message ? error.message : error);\
-             });",
+            r#"
+globalThis.__bucketCacheResult = 'pending';
+(async () => {
+    const inbox = await navigator.storageBuckets.open('inbox');
+    const drafts = await navigator.storageBuckets.open('drafts');
+    const [first, second] = await Promise.all([
+        inbox.caches.open('attachments'), drafts.caches.open('attachments')
+    ]);
+    const key = 'https://example.com/receipt.txt';
+    await first.put(key, new Response('bread'));
+    await second.put(key, new Response('eggs'));
+    const texts = await Promise.all([first, second].map(async cache => (await cache.match(key)).text()));
+    const keys = await Promise.all([inbox, drafts].map(bucket => bucket.caches.keys()));
+    const deleted = String(await navigator.storageBuckets.delete('inbox'));
+    const errors = await Promise.all([
+        inbox.caches.open('attachments'), inbox.caches.has('attachments')
+    ].map(operation => operation.then(() => 'resolved', error => error.name)));
+    const reopened = await navigator.storageBuckets.open('inbox');
+    const fresh = await reopened.caches.open('attachments');
+    const empty = (await fresh.match(key)) === undefined;
+    const draftsIntact = (await (await second.match(key)).text()) === 'eggs';
+    globalThis.__bucketCacheResult = JSON.stringify({ texts, keys, deleted, errors, empty, draftsIntact });
+})().catch(error => { globalThis.__bucketCacheResult = String(error); });
+"#,
         )
         .unwrap();
-    for i in 0..12 {
-        sandbox.execute(&format!("globalThis.__bucketCachePump = {i};")).unwrap();
+    for _ in 0..12 {
+        sandbox.execute("0").unwrap();
     }
-
     assert_eq!(
-        sandbox.execute("String(globalThis.__bucketCacheResult)").unwrap().value,
-        "attachments|attachments|true|UnknownError|inbox|UnknownError",
-        "bucket cache result mismatch; host calls: {:?}",
-        calls.lock().unwrap()
+        sandbox.execute("globalThis.__bucketCacheResult").unwrap().value,
+        r#"{"texts":["bread","eggs"],"keys":[["attachments"],["attachments"]],"deleted":"undefined","errors":["UnknownError","UnknownError"],"empty":true,"draftsIntact":true}"#
     );
-    let calls = calls.lock().unwrap();
-    assert!(calls.iter().any(|request| {
-        request.contains(r#""op":"put""#)
-            && request.contains("__zw_storage_bucket__0069006e0062006f0078:attachments")
-            && request.contains(r#""body":"bread""#)
-    }));
-    assert!(calls.iter().any(|request| {
-        request.contains(r#""op":"put""#)
-            && request.contains("__zw_storage_bucket__006400720061006600740073:attachments")
-            && request.contains(r#""body":"eggs""#)
-    }));
-    assert!(calls.iter().any(|request| {
-        request.contains(r#""op":"delete""#)
-            && request.contains("__zw_storage_bucket__0069006e0062006f0078:attachments")
-    }));
 }
 
 // R175（js-dom M4 DBG）：fragment 子串直发后的合成 body 过滤——host 侧

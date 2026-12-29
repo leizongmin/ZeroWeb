@@ -116,6 +116,10 @@ fn r5561_height_min_content_canvas() {
     let c = find_id(&doc, &root, "c").expect("canvas box");
     let t = find_id(&doc, &root, "t").expect("test box");
     assert!(
+        (t.content_height - 20.0).abs() < 0.5,
+        "repeated sizing must keep the same content height"
+    );
+    assert!(
         (c.width - 10.0).abs() < 0.5 && (c.height - 20.0).abs() < 0.5,
         "height:min-content canvas re-resolves against measured content 20, got {}x{}; t={}x{} content={}x{}",
         c.width,

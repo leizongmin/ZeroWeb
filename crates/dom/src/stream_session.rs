@@ -409,8 +409,8 @@ mod k324_stream_ops_tests {
         assert!(o2.contains("\"k\":\"T\",\"v\":\"Filler Text\""), "文本兄弟 op：{o2}");
         assert!(o2.contains("\"k\":\"E\",\"tag\":\"script\""), "script 整装入册：{o2}");
         assert!(
-            o2.contains("\"pop\":[4294967302]"),
-            "script fid pop（＝闭标签观测点）：{o2}"
+            o2.contains("\"pop\":[4294967300,4294967302,4294967305]"),
+            "i、script、div 按闭标签顺序出栈：{o2}"
         );
         let o3 = s.close();
         assert!(o3.contains("\"popEof\":[4294967299]"), "EOF 只弹流容器：{o3}");

@@ -4662,7 +4662,7 @@ pub fn validate_decl_value(property: &str, value: &str) -> bool {
     // css-wide 关键字先放行（本表十属性不在 VALIDATED_PROPERTIES 白名单，
     // 下方通用臂 fail-open，本臂是唯一文法裁决点）；其余按表裁决 valid
     // canonical 形。表族与求值臂同源 [`super::keyword_extras`]。
-    if super::keyword_extras::is_keyword_extra(&prop) {
+    if prop != "text-size-adjust" && super::keyword_extras::is_keyword_extra(&prop) {
         if crate::cascade::is_css_wide_keyword(sv) {
             return true;
         }

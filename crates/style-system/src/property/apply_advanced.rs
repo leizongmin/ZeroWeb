@@ -1691,22 +1691,25 @@ pub fn apply_advanced_property_value(
             return true;
         }
         "animation-duration" => {
-            let Some(parts) = split_top_level_commas(value) else {
+            // https://drafts.csswg.org/css-animations-2/#propdef-animation-duration
+            // https://drafts.csswg.org/css-values-4/#calc-range
+            let balanced = values::balance_eof_parens(value);
+            let Some(parts) = split_top_level_commas(&balanced) else {
                 return false;
             };
-            let mut durations = Vec::new();
+            let mut durations = Vec::with_capacity(parts.len());
             for part in parts {
                 if part.eq_ignore_ascii_case("auto") {
                     durations.push(0.0);
                 } else {
-                    let Some(d) = values::parse_time_with_font(part, Some(own_font_size_px(style))) else {
+                    let Some(duration) = values::parse_time_with_font(part, Some(own_font_size_px(style))) else {
                         return false;
                     };
-                    durations.push(d);
+                    if duration < 0.0 && !values::is_math_function_value(part) {
+                        return false;
+                    }
+                    durations.push(duration.max(0.0));
                 }
-            }
-            if durations.iter().any(|d| *d < 0.0) {
-                return false;
             }
             style.animation_duration = durations;
             return true;

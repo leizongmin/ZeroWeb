@@ -17,12 +17,12 @@ fn text_focus_and_stale_actions_use_scoped_identity() {
         <script>
           globalThis.__init=(globalThis.__init||0)+1;
           globalThis.__events=[];
-          var name=document.querySelector('#name');
-          name.addEventListener('beforeinput',function(event){
+          const nameInput=document.querySelector('#name');
+          nameInput.addEventListener('beforeinput',function(event){
             globalThis.__events.push('beforeinput:'+event.data);
             if(event.data==='X')event.preventDefault();
           });
-          name.addEventListener('input',function(event){
+          nameInput.addEventListener('input',function(event){
             globalThis.__events.push('input:'+event.data);
           });
         </script>

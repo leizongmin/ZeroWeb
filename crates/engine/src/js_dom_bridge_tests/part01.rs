@@ -1623,7 +1623,6 @@ fn test_form_named_access_shadowing_t2pb1() {
     use zero_script_sandbox::{Sandbox, V8Sandbox};
     let config = zero_script_sandbox::SandboxConfig { persistent_context: true, ..Default::default() };
     let mut sandbox = V8Sandbox::with_config(config).unwrap();
-    sandbox.execute(generate_js_dom_shim()).unwrap();
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
     let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
         "<html><body>\
@@ -1639,6 +1638,13 @@ fn test_form_named_access_shadowing_t2pb1() {
     let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
         std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
     register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
+    let _document = TestNativeDocument::install(&mut sandbox, &dom_html.lock().unwrap());
+    crate::dom_bindings::set_pending_attr_read_source(dom_html.clone(), mutations.clone());
+    crate::dom_bindings::set_mutation_record_sink(mutations.clone());
+    sandbox.execute("globalThis.__ZW_NATIVE_ROUTE = 1").unwrap();
+    sandbox.execute(generate_js_dom_shim()).unwrap();
+
+
 
     sandbox
         .execute(
@@ -2281,10 +2287,12 @@ fn test_url_constructor_r2778() {
             .value,
         "true|false"
     );
-    // 无 new 调用亦返 URL 实例。
     assert_eq!(
-        sandbox.execute("URL('https://example.com/').hostname").unwrap().value,
-        "example.com"
+        sandbox
+            .execute("try { URL('https://example.com/'); 'no-throw'; } catch (e) { e.name; }")
+            .unwrap()
+            .value,
+        "TypeError"
     );
 }
 

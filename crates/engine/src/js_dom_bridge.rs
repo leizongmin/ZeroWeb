@@ -6464,13 +6464,9 @@ pub fn query_tag_from_html(html: &str, selector: &str) -> String {
 /// 查询 doc 版本（免每次查询重新 parse——见 register_dom_callbacks 查询缓存）。
 pub fn query_tag_from_html_doc(doc: &Document, selector: &str) -> String {
     find_by_selector(doc, selector)
-        .and_then(|n| {
-            doc.get(n).and_then(|node| match &node.kind {
-                NodeKind::Element(e) => Some(e.local_name().to_string()),
-                _ => None,
-            })
-        })
+        .map(|node| element_local_name(doc, node))
         .unwrap_or_default()
+        .to_owned()
 }
 
 /// R185（js-dom M4）：按 selector 取元素的 namespace（`__zw_get_ns` 回调的消费端）。

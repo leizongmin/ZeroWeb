@@ -3,9 +3,8 @@
 //!
 //! 无 env 覆盖直接 spawn 生产二进制（默认双沙箱自装 + fail-closed）：stdio
 //! 收发 register → data → play 消息族，须产出 `MediaStateUpdate(Playing)`——
-//! 沙箱安装不破坏解码内核与事件循环；安装失败会即时 exit(1) 使 recv 命中
-//! EOF 而非假绿。子进程健康路径数毫秒内回包；若回归成卡死形态，由测试守卫
-//! 墙钟兜底终止。
+//! 沙箱安装不破坏解码内核与事件循环；内核不提供 Landlock 时默认启动必须拒绝。
+//! 子进程健康路径数毫秒内回包；若回归成卡死形态，由测试守卫墙钟兜底终止。
 
 use std::io::{self, Read};
 use std::process::{Command, Stdio};
@@ -25,9 +24,46 @@ fn fixture_bytes(name: &str) -> Vec<u8> {
     std::fs::read(p).expect("media fixture present")
 }
 
+#[cfg(target_os = "linux")]
+fn landlock_unavailable() -> bool {
+    const LANDLOCK_CREATE_RULESET_VERSION: libc::c_uint = 1;
+    // SAFETY: The ABI version query takes a null attributes pointer and zero size.
+    let version = unsafe {
+        libc::syscall(
+            libc::SYS_landlock_create_ruleset,
+            std::ptr::null::<libc::c_void>(),
+            0usize,
+            LANDLOCK_CREATE_RULESET_VERSION,
+        )
+    };
+    version < 0
+        && matches!(
+            io::Error::last_os_error().raw_os_error(),
+            Some(libc::ENOSYS | libc::EOPNOTSUPP | libc::EPERM)
+        )
+}
+
 #[test]
-fn real_binary_serves_media_family_under_default_sandbox() {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_zero-media-host"))
+fn real_binary_enforces_default_sandbox() {
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_zero-media-host"));
+    cmd.env_remove("ZW_MEDIA_HOST_SANDBOX")
+        .env_remove("ZW_MEDIA_HOST_SECCOMP")
+        .env_remove("ZW_MEDIA_HOST_LANDLOCK");
+
+    #[cfg(target_os = "linux")]
+    if landlock_unavailable() {
+        let output = cmd.output().expect("run media-host with default sandbox");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{stderr}");
+        assert!(
+            stderr.contains("sandbox install failed, refusing to run: landlock:"),
+            "{stderr}"
+        );
+        assert!(output.stdout.is_empty());
+        return;
+    }
+
+    let mut child = cmd
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -97,9 +133,15 @@ fn real_binary_serves_media_family_under_default_sandbox() {
     // 真实进程安装日志（验收形态）：默认档 seccomp/landlock 安装成功可见。
     let mut stderr_text = String::new();
     stderr_pipe.read_to_string(&mut stderr_text).expect("read stderr");
+    #[cfg(target_os = "linux")]
     assert!(
         stderr_text.contains("seccomp 网络/exec 过滤已启用") && stderr_text.contains("landlock 已启用"),
         "缺沙箱安装成功日志，stderr={stderr_text:?}"
+    );
+    #[cfg(not(target_os = "linux"))]
+    assert!(
+        stderr_text.contains("seccomp/landlock 仅 Linux 可用"),
+        "{stderr_text:?}"
     );
     assert!(!stderr_text.contains("未沙箱运行"), "默认档不应出现未沙箱警告");
 }

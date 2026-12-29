@@ -1255,7 +1255,7 @@ pub fn query_override_for_sel(
     if prop == SURFACE_SENTINEL {
         return Some(snapshot_active(World::Gen, sel));
     }
-    query_core(World::Gen, sel, prop, base, sibling)
+    query_core(World::Gen, sel, prop, base, sibling, None)
 }
 
 // k186 pair 折叠 declined 抑制位（css-transitions §starting-of-transitions
@@ -1291,7 +1291,7 @@ pub fn query_override_for_handle(
     if prop == SURFACE_SENTINEL {
         return Some(snapshot_active(World::View, hnd));
     }
-    query_core(World::View, hnd, prop, base, sibling)
+    query_core(World::View, hnd, prop, base, sibling, None)
 }
 
 /// KC-5-r72 pair 端点对咨询（handle 通道，2026-11-24）：进度/eased 数学与
@@ -1549,11 +1549,12 @@ fn query_core(
     prop: &str,
     base: &ComputedStyle,
     sibling: Option<(u64, u64)>,
+    sample_time_s: Option<f64>,
 ) -> Option<String> {
     if !ENTRIES.with(|cell| !cell.borrow().is_empty()) {
         return None;
     }
-    let now = MONOTONIC_START.elapsed().as_secs_f64();
+    let now = sample_time_s.unwrap_or_else(|| MONOTONIC_START.elapsed().as_secs_f64());
     let entries = ENTRIES.with(|cell| cell.borrow().clone());
     // 刀 k38349（wptfyi-css，2026-12-19）：死简写查询名 × 长手名条目批量合成。
     // CT-all 通道 `all` 通配按 [`TRANSITIONABLE_PROPERTIES`] 长手清单入
@@ -1790,6 +1791,18 @@ mod tests {
         (prev, new)
     }
 
+    fn query_at_registration(sel: &str, property: &str, base: &ComputedStyle) -> Option<String> {
+        let registered_at = ENTRIES.with(|entries| {
+            entries
+                .borrow()
+                .iter()
+                .filter(|entry| entry.world == World::Gen && entry.identity == sel)
+                .map(|entry| entry.start_s)
+                .max_by(f64::total_cmp)
+        })?;
+        query_core(World::Gen, sel, property, base, None, Some(registered_at))
+    }
+
     /// harness 语义端到端钉：duration=100s + delay=-50s 钉 progress=0.5，linear
     /// 下中点=端点中值；at 经 timing 编码（bezier 对称点 y(0.5)=at 精确）。
     #[test]
@@ -1801,9 +1814,9 @@ mod tests {
         let (prev, new) = make_pair(50.0, 150.0, TimingFunctionValue::Linear, -50.0);
         register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
 
-        // 同轮次咨询（elapsed≈0 → progress≈0.5）：线性中点 100px。
+        // 在登记时刻取样，负延迟使进度精确落在 0.5。
         let base = new.clone();
-        let v = query_override_for_sel("#t", "width", &base, None).expect("mid override");
+        let v = query_at_registration("#t", "width", &base).expect("mid override");
         assert_eq!(v, "100px", "linear progress=0.5 中点，got {v}");
         clear_all();
     }
@@ -1882,7 +1895,7 @@ mod tests {
         new.transition_timing_function = vec![TimingFunctionValue::Linear];
         register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
         let base = new.clone();
-        let v = query_override_for_sel("#t", "margin", &base, None).expect("margin mid override");
+        let v = query_at_registration("#t", "margin", &base).expect("margin mid override");
         assert_eq!(v, "25px", "dead shorthand CT per-longhand midpoint, got {v}");
         clear_all();
     }
@@ -1911,7 +1924,7 @@ mod tests {
         new.transition_timing_function = vec![TimingFunctionValue::Linear];
         register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
         let base = new.clone();
-        let v = query_override_for_sel("#t", "margin", &base, None).expect("mixed mid override");
+        let v = query_at_registration("#t", "margin", &base).expect("mixed mid override");
         assert_eq!(v, "25px 45px", "dead shorthand CT mixed 2-value midpoint, got {v}");
         clear_all();
     }
@@ -1940,7 +1953,7 @@ mod tests {
         new.transition_timing_function = vec![TimingFunctionValue::Linear];
         register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
         let base = new.clone();
-        let v = query_override_for_sel("#t", "margin", &base, None).expect("ct-all margin mid override");
+        let v = query_at_registration("#t", "margin", &base).expect("ct-all margin mid override");
         assert_eq!(v, "22.5px", "CT-all longhand entries shorthand query midpoint, got {v}");
         clear_all();
     }
@@ -1973,7 +1986,7 @@ mod tests {
         new.transition_timing_function = vec![TimingFunctionValue::Linear];
         register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
         let base = new.clone();
-        let v = query_override_for_sel("#t", "border-width", &base, None).expect("border-width mid override");
+        let v = query_at_registration("#t", "border-width", &base).expect("border-width mid override");
         assert_eq!(v, "25px", "border-width dead shorthand CT midpoint, got {v}");
         clear_all();
     }
@@ -2000,7 +2013,7 @@ mod tests {
         new.transition_timing_function = vec![TimingFunctionValue::Linear];
         register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
         let base = new.clone();
-        let v = query_override_for_sel("#t", "border-left-width", &base, None).expect("bw longhand CT override");
+        let v = query_at_registration("#t", "border-left-width", &base).expect("bw longhand CT override");
         assert_eq!(v, "5px", "border-left-width CT gate midpoint, got {v}");
         clear_all();
     }
@@ -2478,7 +2491,7 @@ mod tests {
         let (prev2, new2) = make_pair(200.0, 300.0, TimingFunctionValue::Linear, -50.0);
         register_from_style_change(World::Gen, "#t", &prev2, &new2, &doc, nid);
         let base = new2.clone();
-        let v = query_override_for_sel("#t", "width", &base, None).expect("latest wins");
+        let v = query_at_registration("#t", "width", &base).expect("latest wins");
         assert_eq!(v, "250px", "后注册覆盖先注册，got {v}");
         clear_all();
     }
@@ -2595,7 +2608,7 @@ mod tests {
         new.transition_timing_function = vec![TimingFunctionValue::Linear];
         register_from_style_change(World::Gen, "#t", &prev, &new, &doc, nid);
         let base = new.clone();
-        let v = query_override_for_sel("#t", "width", &base, None).expect("all 通配登记 width");
+        let v = query_at_registration("#t", "width", &base).expect("all 通配登记 width");
         assert_eq!(v, "25px", "all 通配 linear 中点，got {v}");
         assert!(
             query_override_for_sel("#t", "opacity", &base, None).is_none(),

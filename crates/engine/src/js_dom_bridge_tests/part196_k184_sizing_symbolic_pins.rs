@@ -2,7 +2,7 @@
 // ① 静态承载槽 echo：min/max calc-size 非 definite 形 gCS 计算值保形
 //    （cssom-1 min/max 非 resolved 特例，css-values-5 §8 承载槽）；
 // ② 组合连续（allow-keywords）：同基 sym⊕sym `(Npx + size) * <1-e>` 项序、
-//    sym⊕plain from 项序（`calc-size(fit-content, 100px + (100px + size) * 0.5)`
+//    sym⊕plain from 项序（`calc-size(fit-content, 100px + (0.5 * (100px + size)))`
 //    max-width arm1 页锚）；
 // ③ 离散翻转：异基符号对端点静态形，合成端 px 前置
 //    `calc-size(max-content, 100px + size)`、裸 kw 原样；
@@ -100,11 +100,11 @@ min-width:100px}}</style></head>\
     );
     assert_eq!(
         got.as_deref(),
-        Some("calc-size(fit-content, 100px + (100px + size) * 0.5)"),
+        Some("calc-size(fit-content, 100px + (0.5 * (100px + size)))"),
         "plain⊕sym from 项序（max-width arm1 at 0.5 页锚）"
     );
     // min-width arm1 页锚（t=0.5）：U=100px ⊕ (max-content→100px) ⇒
-    // V0=rule4 合成 Sym(max,100)、V1=200px 预合成 ⇒ `(100px + size) * 0.5 + 100px`。
+    // V0=rule4 合成 Sym(max,100)、V1=200px 预合成 ⇒ `(0.5 * (100px + size)) + 100px`。
     let got = k184_waapi_symbolic(
         "__k184w2",
         "min-width",
@@ -117,10 +117,10 @@ min-width:100px}}</style></head>\
     );
     assert_eq!(
         got.as_deref(),
-        Some("calc-size(max-content, (100px + size) * 0.5 + 100px)"),
+        Some("calc-size(max-content, (0.5 * (100px + size)) + 100px)"),
         "sym⊕plain from 项序（min-width arm1 at 0.5 页锚）"
     );
-    // t=0.25/0.75 系数面（min-width arm1 at 0.25 页锚 ≈ `(100px + size) * 0.75 + 50px`）。
+    // t=0.25/0.75 系数面（min-width arm1 at 0.25 页锚 ≈ `(0.75 * (100px + size)) + 50px`）。
     let got = k184_waapi_symbolic(
         "__k184w3",
         "min-width",
@@ -133,7 +133,7 @@ min-width:100px}}</style></head>\
     );
     assert_eq!(
         got.as_deref(),
-        Some("calc-size(max-content, (100px + size) * 0.75 + 50px)"),
+        Some("calc-size(max-content, (0.75 * (100px + size)) + 50px)"),
         "eased 0.25 系数折叠"
     );
     let _ = (&doc, &nid);
@@ -266,7 +266,7 @@ animation:k184h1 100s -25s linear forwards add}}</style></head>\
         .expect("同基符号对串化受理");
     assert_eq!(
         px,
-        "calc-size(fit-content, (100px + size) * 0.75 + (200px + size) * 0.25)",
+        "calc-size(fit-content, (0.75 * (100px + size)) + (0.25 * (200px + size)))",
         "sym⊕sym 同基连续（min-height arm1 形，eased 0.25）"
     );
 }
@@ -275,7 +275,7 @@ animation:k184h1 100s -25s linear forwards add}}</style></head>\
 fn test_k184_plain_interpolation_const_first_form() {
     // 插值页（无 underlying）形：bare kw ⊕ plain px 常量项序
     // `calc-size(kw, <M*e>px + size * <1-e>)`——interpolate-size-max-width-
-    // interpolation 页锚 `calc-size(fit-content, 15px + size * 0.7)`（eased 0.3）。
+    // interpolation 页锚 `calc-size(fit-content, 15px + (0.7 * size))`（eased 0.3）。
     let html = format!(
         "<html><head>{K184_PAGE_HEAD}<style>.p > #t{{width:100px}}</style></head>\
 <body><div class=p><div id=t></div></div></body></html>"
@@ -295,7 +295,7 @@ fn test_k184_plain_interpolation_const_first_form() {
     let got = serialize_sizing_symbolic_pair("max-width", &f, &t, eased, false, &style, None);
     assert_eq!(
         got.as_deref(),
-        Some("calc-size(fit-content, 15px + size * 0.7)"),
+        Some("calc-size(fit-content, 15px + (0.7 * size))"),
         "插值页常量项序（eased 0.3 页锚）"
     );
     // 反向（neutral from 150px → fit-content）@ eased 0.5：const=75px、size*0.5。
@@ -309,7 +309,7 @@ fn test_k184_plain_interpolation_const_first_form() {
     let got = serialize_sizing_symbolic_pair("max-width", &f, &t, eased, false, &style, None);
     assert_eq!(
         got.as_deref(),
-        Some("calc-size(fit-content, 75px + size * 0.5)"),
+        Some("calc-size(fit-content, 75px + (0.5 * size))"),
         "plain⊕sym 插值页形（const=150*0.5）"
     );
     let _ = (&doc, &nid);
@@ -367,16 +367,16 @@ fn test_k184_interpolation_page_shapes() {
     let nid = find_by_selector(&doc, "#t").expect("目标元素在树");
     let style = styles.get(&nid).unwrap().clone();
     // 族 A：auto 基连续（css-values-4 calc-size basis 文法含 auto）——
-    // `from [initial] to [20px]` at 0.3 → `calc-size(auto, 6px + size * 0.7)`。
+    // `from [initial] to [20px]` at 0.3 → `calc-size(auto, 6px + (0.7 * size))`。
     assert_eq!(
         serialize_sizing_symbolic_pair("min-width", "auto", "20px", 0.3, false, &style, None).as_deref(),
-        Some("calc-size(auto, 6px + size * 0.7)"),
+        Some("calc-size(auto, 6px + (0.7 * size))"),
         "族 A：auto⊕plain 连续符号形（常量项序）"
     );
-    // 族 A 外插臂 at -0.3：`calc-size(auto, -6px + size * 1.3)`（系数不钳）。
+    // 族 A 外插臂 at -0.3：`calc-size(auto, -6px + (1.3 * size))`（系数不钳）。
     assert_eq!(
         serialize_sizing_symbolic_pair("min-width", "auto", "20px", -0.3, false, &style, None).as_deref(),
-        Some("calc-size(auto, -6px + size * 1.3)"),
+        Some("calc-size(auto, -6px + (1.3 * size))"),
         "族 A：外插负 at 系数直拼"
     );
     // 族 B：`from neutral(0px) to [stretch]` at -0.3 → `calc-size(stretch, 0px + size * -0.3)`。
@@ -385,10 +385,10 @@ fn test_k184_interpolation_page_shapes() {
         Some("calc-size(stretch, 0px + size * -0.3)"),
         "族 B：plain(0)⊕sym 至 neutral 页形"
     );
-    // 族 C：`from [fit-content] to neutral(10px)` at 0.3 → `calc-size(fit-content, 3px + size * 0.7)`。
+    // 族 C：`from [fit-content] to neutral(10px)` at 0.3 → `calc-size(fit-content, 3px + (0.7 * size))`。
     assert_eq!(
         serialize_sizing_symbolic_pair("min-width", "fit-content", "10px", 0.3, false, &style, None).as_deref(),
-        Some("calc-size(fit-content, 3px + size * 0.7)"),
+        Some("calc-size(fit-content, 3px + (0.7 * size))"),
         "族 C：sym⊕plain(10) 常量项序"
     );
     // 族 D：异基裸对离散翻转 at 0.3 → from 端点裸串（`from [auto] to [max-content]`）。
@@ -431,7 +431,7 @@ fn test_k305_min_max_stretch_keyword_echo() {
     let style = styles.get(&nid).unwrap().clone();
     assert_eq!(
         serialize_sizing_symbolic_pair("min-width", "0px", "stretch", 0.3, false, &style, None).as_deref(),
-        Some("calc-size(stretch, 0px + size * 0.3)"),
+        Some("calc-size(stretch, 0px + (0.3 * size))"),
         "族 B 消费端形零漂移"
     );
 }

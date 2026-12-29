@@ -68,7 +68,8 @@ impl PropertyRegistry {
             "outline-color" => Some(Color(ColorValue::CurrentColor)),
 
             // 颜色和背景
-            "color" => Some(Color(ColorValue::Rgba(0, 0, 0, 255))),
+            "color" | "fill" => Some(Color(ColorValue::Rgba(0, 0, 0, 255))),
+            "stroke-color" => Some(Color(ColorValue::Transparent)),
             "background-color" => Some(Color(ColorValue::Transparent)),
             // color-scheme 初始 = normal → light（dark=false）。CSS Color Adjust。
             "color-scheme" => Some(ColorScheme(false)),
@@ -701,8 +702,8 @@ impl PropertyRegistry {
 
             // Clip (deprecated CSS2)
             "clip" => Some(Clip(ClipRectComputedValue::Auto)),
-
-            _ => None,
+            "link-parameters" => Some(CssText("")),
+            _ => super::keyword_extras::keyword_extra_initial(property).map(CssText),
         }
     }
 

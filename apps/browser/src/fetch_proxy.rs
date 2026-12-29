@@ -5,12 +5,11 @@ use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 use tokio::sync::Semaphore;
 
-use std::path::Path;
-
 use zero_browser_shell::TabId;
+use zero_net::file_url::check_file_subresource_scope;
 use zero_net::{
     CacheLookup, FetchPriority, HttpCache, HttpClient, HttpMethod, HttpRequest, HttpResponse, ResourceLoader,
-    ResourceRequest, file_url_to_path, is_file_url, read_file_url,
+    ResourceRequest, is_file_url, read_file_url,
 };
 use zero_protocol::message::FetchParams;
 use zero_script_sandbox::ServiceWorkerFetchRequest;
@@ -77,29 +76,7 @@ pub(crate) fn check_file_url_scope(
             if face == FileFetchFace::ServiceWorker && sanctioned_hit {
                 return Ok(());
             }
-            let Some(doc_url) = last_document_url.filter(|doc| is_file_url(doc)) else {
-                return Err("file subresource requires file:// committed document".into());
-            };
-            let request_path = match file_url_to_path(url) {
-                Ok(path) => path,
-                Err(e) => return Err(format!("file URL unparseable: {e}")),
-            };
-            let Ok(doc_path) = file_url_to_path(doc_url) else {
-                return Err("committed file document URL unparseable".into());
-            };
-            let Some(doc_dir) = doc_path.parent().map(Path::to_path_buf) else {
-                return Err("committed file document has no parent directory".into());
-            };
-            // same-dir-or-below：PathBuf 组件级前缀比较（`..` 已被 url crate
-            // WHATWG 规范化，R3367 属性钉在案）。
-            if request_path.starts_with(&doc_dir) {
-                Ok(())
-            } else {
-                Err(format!(
-                    "file subresource outside committed document directory subtree: {}",
-                    doc_dir.display()
-                ))
-            }
+            check_file_subresource_scope(url, last_document_url)
         }
     }
 }

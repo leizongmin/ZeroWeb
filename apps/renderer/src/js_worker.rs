@@ -1657,6 +1657,7 @@ fn refresh_worker_native_dom_source(
     // `with_dom_mut` 入口）才 parse 换入。装载期 ~10 次快照 × ~15ms 全量 parse 的
     // 税只在「换代间确有原生绑定读」时支付，语义与 eager 逐位一致（读前必刷新）。
     // kill-switch `ZW_DOM_LAZY_REFRESH=0` 回退 eager re-parse 旧行为（工厂单读）。
+    #[cfg(feature = "v8")]
     static LAZY_DOM_REFRESH: std::sync::LazyLock<bool> =
         std::sync::LazyLock::new(|| std::env::var("ZW_DOM_LAZY_REFRESH").as_deref() != Ok("0"));
     #[cfg(feature = "v8")]
@@ -1797,6 +1798,35 @@ fn take_snapshot_barrier(
         }
     }
     (prefix, post)
+}
+
+/// A reset retains priority commands before normal commands. Restore the snapshot barrier
+/// before executing any retained script, including when the host's confirmation wait timed out.
+fn take_retained_snapshot_before(
+    retained: &mut VecDeque<JsWorkerCommand>,
+    execute_seq: u64,
+) -> Option<JsWorkerCommand> {
+    let (index, newest_seq) = retained
+        .iter()
+        .enumerate()
+        .filter_map(|(index, cmd)| match cmd {
+            JsWorkerCommand::SetDomSnapshot { seq, .. } if *seq < execute_seq => Some((index, *seq)),
+            _ => None,
+        })
+        .max_by_key(|&(_, seq)| seq)?;
+    let newest = retained.remove(index);
+    retained.retain(|cmd| {
+        if let JsWorkerCommand::SetDomSnapshot { seq, reply, .. } = cmd
+            && *seq < newest_seq
+        {
+            if let Some(reply) = reply {
+                let _ = reply.send(());
+            }
+            return false;
+        }
+        true
+    });
+    newest
 }
 
 /// t7 诊断基座：js worker 命令成本普查（`ZW_JS_WORKER_CENSUS` 启用）。
@@ -2875,6 +2905,12 @@ fn js_worker_main(
         let next_cmd = 'dispatch: loop {
             // F1：复位臂存活的滞留命令按原序先于一切新到命令续派。
             if let Some(cmd) = retained_after_reset.pop_front() {
+                if let JsWorkerCommand::Execute { seq, .. } = &cmd
+                    && let Some(snapshot) = take_retained_snapshot_before(&mut retained_after_reset, *seq)
+                {
+                    retained_after_reset.push_front(cmd);
+                    break 'dispatch Some(snapshot);
+                }
                 break 'dispatch Some(cmd);
             }
             // t-g2b R4：自动化求值独立通道——retained 之后、屏障 drain 之前最先检查。
@@ -4419,41 +4455,42 @@ mod tests {
         );
     }
 
-    /// T8/P7 回归钉：自动化求值路径（`execute_script_priority_deferrable`，CDP
-    /// Runtime.evaluate / AutomationRequest 与页面用户动作脚本派发同走此 renderer
-    /// 消费面）与 T66 bounded 路径同判据——空闲 worker 上必须被 WakePrio 即时唤醒，
-    /// 不能等满 WORKER_IDLE_POLL 轮询量子。缺唤醒时串行请求-应答负载下每条求值
-    /// 叠加近满量子（~50ms/条，headless 实测 CDP eval RTT 恒定 ~51ms：worker 每次
-    /// 应答后即刻驻回 recv_timeout，下一条请求总在量子窗口内到达）。变异验证：
-    /// 移除 deferrable 的 WakePrio 发送，10 条期望 ~500ms，远超 100ms 上限即红。
+    /// The idle dispatcher blocks on the normal channel, so a deferrable priority execute must wake it there.
     #[test]
     fn priority_deferrable_execute_wakes_idle_dispatch_loop() {
-        let worker = RendererJsWorker::spawn(6142);
-        // 预热同 T66 钉：首条强制完成 spawn 侧 setup 并进入分派环，再静置 150ms
-        //（3 个轮询量子），worker 必已驻留在 recv_timeout(WORKER_IDLE_POLL) 等待。
-        let warmup = worker
-            .execute_script_priority_deferrable("1+1", Duration::from_secs(2))
-            .ok()
-            .and_then(|r| r.ok())
-            .expect("warmup execute failed");
-        assert_eq!(warmup, "2");
-        std::thread::sleep(Duration::from_millis(150));
-        // 缺唤醒时 ~50ms/条（10 条 ~500ms），唤醒路径 ~2ms/条（总 ~20ms）；对
-        // 100ms 上限：变异方向 5 倍越限必红，唤醒方向 5 倍余量耐慢机。
-        let started = std::time::Instant::now();
-        for _ in 0..10 {
-            let result = worker
-                .execute_script_priority_deferrable("2+2", Duration::from_secs(2))
-                .expect("deferrable execute should complete synchronously on idle worker")
-                .expect("deferrable execute failed");
-            assert_eq!(result, "4");
-        }
-        let elapsed = started.elapsed();
-        assert!(
-            elapsed < Duration::from_millis(100),
-            "10 deferrable executes took {elapsed:?} on idle worker; WakePrio wake is missing \
-             (WORKER_IDLE_POLL quantum leaked into the automation eval path)"
-        );
+        let mut worker = RendererJsWorker::spawn(6142);
+        worker.shutdown();
+        let (cmd_tx, cmd_rx) = mpsc::channel();
+        let (prio_tx, prio_rx) = mpsc::channel();
+        worker.cmd_tx = cmd_tx;
+        worker.prio_tx = prio_tx;
+
+        let reply_rx = worker
+            .execute_script_priority_deferrable("2+2", Duration::ZERO)
+            .expect_err("execute should park while the reply is pending");
+        assert!(matches!(cmd_rx.try_recv(), Ok(JsWorkerCommand::WakePrio)));
+        let JsWorkerCommand::Execute { script, reply, .. } = prio_rx.try_recv().unwrap() else {
+            panic!("expected a priority execution command");
+        };
+        assert_eq!(script, "2+2");
+        reply.send(Ok("4".to_string())).unwrap();
+        assert_eq!(reply_rx.try_recv().unwrap().as_deref(), Ok("4"));
+    }
+
+    fn install_resolve_order_probe(worker: &RendererJsWorker, work_ms: u32) {
+        worker
+            .execute_script_direct(&format!(
+                r#"globalThis.__ords = [];
+                   const originalResolve = globalThis.__zwResolveCallback;
+                   globalThis.__zwResolveCallback = function(id, value) {{
+                     if (!/^(?:[ab]|R)\d+$/.test(id)) return originalResolve.call(this, id, value);
+                     globalThis.__ords.push(id);
+                     if (id === 'R1' && {work_ms} > 0) console.log('resolve-slice-started');
+                     const deadline = Date.now() + {work_ms};
+                     while (Date.now() < deadline) {{}}
+                   }};"#
+            ))
+            .expect("install synthetic resolver probe");
     }
 
     /// t-p103 D2-1：决议批吸取行为钉——保序（= FIFO 提交序）、普通通道非 Resolve
@@ -4464,11 +4501,7 @@ mod tests {
     fn resolve_batch_drain_preserves_order_and_keeps_aside_command_p103() {
         let worker = RendererJsWorker::spawn(6143);
         let resolver = worker.async_resolver();
-        worker
-            .execute_script_direct(
-                "globalThis.__zw_ords=[];globalThis.__zwResolveCallback=function(id){globalThis.__zw_ords.push(id);};",
-            )
-            .expect("注入探针 shim");
+        install_resolve_order_probe(&worker, 0);
         // 风暴夹普通通道 Execute：吸取若在此处撞上非 Resolve 命令，必须停下且不丢。
         for i in 0..50 {
             resolver.resolve(&format!("a{i}"), "v");
@@ -4489,7 +4522,7 @@ mod tests {
         let mut joined = String::new();
         while std::time::Instant::now() < deadline {
             joined = worker
-                .execute_script_direct("globalThis.__zw_ords.join(',')")
+                .execute_script_direct("globalThis.__ords.join(',')")
                 .expect("探针执行");
             if joined == expected {
                 break;
@@ -4518,11 +4551,7 @@ mod tests {
     fn resolve_aside_preserves_fifo_behind_stash_p103() {
         let worker = std::sync::Arc::new(RendererJsWorker::spawn(6141));
         let resolver = worker.async_resolver();
-        worker
-            .execute_script_direct(
-                "globalThis.__ords=[];globalThis.__zwResolveCallback=function(id){globalThis.__ords.push(id);};",
-            )
-            .expect("注入探针 shim");
+        install_resolve_order_probe(&worker, 0);
         // t0：优先通道 busy(400ms) 占住 worker——保证 R1/Z 在 worker 空闲前排齐。
         worker
             .submit_script_priority("const t0=Date.now();while(Date.now()-t0<400){}")
@@ -4572,14 +4601,9 @@ mod tests {
     /// "R1..R12,P2"（P2 整臂饿死）；修复后 ords="R1,R2,R3,R4,P2,R5..R12"。
     #[test]
     fn resolve_slice_yields_prio_boundary_t86() {
-        let worker = std::sync::Arc::new(RendererJsWorker::spawn(6143));
+        let worker = RendererJsWorker::spawn(6143);
         let resolver = worker.async_resolver();
-        worker
-            .execute_script_direct(
-                // 每条决议烧 ~300ms 页面 JS（模拟级联成本），落序探针同 p103。
-                "globalThis.__ords=[];globalThis.__zwResolveCallback=function(id){globalThis.__ords.push(id);const t=Date.now();while(Date.now()-t<300){}};",
-            )
-            .expect("注入贵决议探针 shim");
+        install_resolve_order_probe(&worker, 300);
         // t0：优先通道 busy(400ms) 占住 worker——R1..R12 在 worker 空闲前排齐通道。
         worker
             .submit_script_priority("const t0=Date.now();while(Date.now()-t0<400){}")
@@ -4588,15 +4612,25 @@ mod tests {
         for i in 1..=12 {
             resolver.resolve(&format!("R{i}"), "v");
         }
-        // P2 于 ≈900ms 提交（独立线程）：busy 结束（≈450-750ms）后首片执行中
-        // （首片 4×300ms，臂窗 ≈450-1950ms）——落窗余量 ±450ms。
-        let prio_worker = std::sync::Arc::clone(&worker);
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(900));
-            prio_worker
-                .execute_script_direct_priority("globalThis.__ords.push('P2');")
-                .expect("优先命令提交");
-        });
+        // Wait for the first resolver to enter its slice before enqueuing priority work.
+        let started = std::time::Instant::now();
+        loop {
+            if worker
+                .take_console_logs()
+                .iter()
+                .any(|(_, text, _)| text == "resolve-slice-started")
+            {
+                break;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(5),
+                "first resolver did not start"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        worker
+            .execute_script_direct_priority("globalThis.__ords.push('P2');")
+            .expect("priority command");
         // 期望序：首片 R1..R4 → 预算切断 → P2（臂间优先派发）→ 余量 R5..R12
         // 经 stash 重入臂（4 条/臂 × 3 臂，每臂内首片即超预算）。
         let expected = "R1,R2,R3,R4,P2,R5,R6,R7,R8,R9,R10,R11,R12";
@@ -4629,11 +4663,7 @@ mod tests {
     fn resolve_slice_preserves_dn_tail_order_t86() {
         let worker = std::sync::Arc::new(RendererJsWorker::spawn(6144));
         let resolver = worker.async_resolver();
-        worker
-            .execute_script_direct(
-                "globalThis.__ords=[];globalThis.__zwResolveCallback=function(id){globalThis.__ords.push(id);const t=Date.now();while(Date.now()-t<300){}};",
-            )
-            .expect("注入贵决议探针 shim");
+        install_resolve_order_probe(&worker, 300);
         // ①busy(400ms) 占住 worker：后续通道内容在其执行期内排齐。
         worker
             .submit_script_priority("const t0=Date.now();while(Date.now()-t0<400){}")
@@ -6080,6 +6110,12 @@ mod tests {
             r#"<html><body><div id="m">old-doc</div></body></html>"#,
             "https://zero.test/list",
         );
+        assert_eq!(
+            worker
+                .execute_script_direct("document.getElementById('m').textContent")
+                .unwrap(),
+            "old-doc"
+        );
         // 忙臂 450ms：sleep 100ms 后臂剩 ~345ms ∈ (255, 500] 带内——250ms 窗超时、
         // 500ms 窗确认到达（50ms 有界放行惯用法同上钉）。
         let _ = worker.execute_script_direct_bounded(
@@ -6228,13 +6264,11 @@ mod tests {
         assert!(!worker.take_pending_async_callbacks());
 
         worker.async_resolver().resolve("unknown-id", "value");
-        let deadline = std::time::Instant::now() + Duration::from_secs(1);
-        while !worker.take_pending_async_callbacks() && std::time::Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(5));
-        }
+        // Resolve and direct execution share the normal FIFO. The reply proves resolve ran.
+        worker.execute_script_direct("0").unwrap();
 
         assert!(
-            std::time::Instant::now() < deadline,
+            worker.take_pending_async_callbacks(),
             "resolved callback should wake the renderer drain"
         );
         assert!(!worker.take_pending_async_callbacks(), "wake is consumed once");
@@ -7770,9 +7804,15 @@ mod tests {
         worker.mutations().lock().unwrap().clear();
         zero_engine::js_dom_bridge::bump_mut_drain_gen();
         let (html1, handle_map) = apply_mutations_to_html_with_handles(html0, &recorded).unwrap();
-        assert_eq!(handle_map.len(), 1, "一个 createElement handle");
-        let (handle, sel) = handle_map.iter().next().unwrap();
-        let sel = sel.clone();
+        // Reading the existing sibling may also bind a handle. Follow the newly created node.
+        let handle = recorded
+            .iter()
+            .find_map(|mutation| match mutation {
+                DomMutation::CreateElement { handle, .. } => Some(handle),
+                _ => None,
+            })
+            .expect("createElement mutation");
+        let sel = handle_map.get(handle).expect("new element selector").clone();
         assert!(
             sel.contains("nth-child"),
             "歧义 tag 应回落 nth-child 结构路径，got handle={handle} sel={sel}"
@@ -7952,8 +7992,8 @@ mod tests {
             .execute_script_direct(
                 "var opts = document.querySelectorAll('#s option');\
                  globalThis.__n = opts.length;\
-                 globalThis.__vals = opts.map(function(o){ return o.value; }).join(',');\
-                 globalThis.__sels = opts.map(function(o){ return o.selected ? '1':'0'; }).join(',');",
+                 globalThis.__vals = Array.from(opts, function(o){ return o.value; }).join(',');\
+                 globalThis.__sels = Array.from(opts, function(o){ return o.selected ? '1':'0'; }).join(',');",
             )
             .unwrap();
         assert_eq!(worker.execute_script_direct("String(globalThis.__n)").unwrap(), "3");
@@ -9075,7 +9115,7 @@ mod tests {
         worker
             .cmd_tx
             .send(JsWorkerCommand::Execute {
-                script: "var s=0;for(var i=0;i<5e8;i++)s+=i;String(s)".to_string(),
+                script: "var until = Date.now() + 2000; while (Date.now() < until) {} 'done'".to_string(),
                 reply: busy_tx,
                 seq: 0,
             })
@@ -9086,9 +9126,8 @@ mod tests {
         worker.reset_document_state();
         // 复位后 worker 继续服务：快照换代使滞留视口提示生效（shim 缺省 1280x800 失配校正）。
         worker.set_dom_snapshot("<html><body></body></html>", "https://example.test/");
-        // R5012：有界等待 5s → 30s（R3254-K5/R5005/R5006 谱系第 5 例——长臂 5e8 循环
-        // 在本机 ~6s，5s 窗口在负载窗/慢机时刻间歇超限（实测 solo 也折，base 树同折
-        // 3/3 非回归）；断言在滞留配置生效（顺序语义）非时序，30s 只在真挂起时咬合）。
+        // Wall time keeps the in-flight window comparable across V8 and QuickJS.
+        // The longer reply bound still detects a worker stalled by reset.
         let value = worker
             .execute_script_direct_bounded("String(globalThis.innerWidth)", Duration::from_secs(30))
             .expect("复位后 worker 须继续服务");

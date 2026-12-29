@@ -699,11 +699,19 @@ fn busy_worker_bounded_input_call_degrades_instead_of_blocking_t8() {
         r#"<form id="f" action="/search"><input id="q" name="q" value="x"></form>"#,
     );
     runtime.focus_target("#q").unwrap();
-    // ① 3s 忙臂经 50ms 有界等待放行：worker 占用至 t0+3000（超过 2s 有界上限）。
-    let _ = runtime.js_worker.execute_script_direct_bounded(
-        "const __t_arm = Date.now(); while (Date.now() - __t_arm < 3000) {}",
-        std::time::Duration::from_millis(50),
-    );
+    runtime.js_worker.execute_script_direct("0").unwrap();
+    let started = runtime.js_worker.execution_count_for_test();
+    let execute = runtime.js_worker.executor();
+    let busy =
+        std::thread::spawn(move || execute("const __t_arm = Date.now(); while (Date.now() - __t_arm < 3400) {}"));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while runtime.js_worker.execution_count_for_test() == started {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "worker did not start the blocking script"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
     // ② 有界调用：2s 上限到期必返回（降级 None），不得等忙臂走完（≥3s）。
     let t0 = std::time::Instant::now();
     let snap = runtime.text_control_state_from_worker("#q");
@@ -713,6 +721,9 @@ fn busy_worker_bounded_input_call_degrades_instead_of_blocking_t8() {
         "忙臂下有界调用须在超时上限附近返回（实际 {elapsed:?}；≥3s 即回退为无界直呼）"
     );
     assert!(snap.is_none(), "超时按「结果未知」降级为 None（fix#13 同语义）");
+    busy.join()
+        .unwrap()
+        .expect("blocking script completes after the bounded input call");
 }
 
 /// P38 缺帧修复钉：焦点转移不改 DOM、不产生样式失效，但焦点环/插入 caret 是 paint
@@ -785,7 +796,10 @@ fn focus_change_publishes_frame_for_focus_feedback_p38() {
         )
     };
     let before_focus = frames();
-    runtime.focus_target("#name").unwrap();
+    runtime
+        .run_frame_transaction(|runtime| runtime.focus_target("#name"))
+        .unwrap();
+    runtime.flush_pending_focus_repaint().unwrap();
     assert_eq!(
         frames(),
         before_focus + 1,
@@ -793,17 +807,24 @@ fn focus_change_publishes_frame_for_focus_feedback_p38() {
     );
 
     let after_focus = frames();
-    runtime.focus_target("#name").unwrap();
+    runtime
+        .run_frame_transaction(|runtime| runtime.focus_target("#name"))
+        .unwrap();
+    runtime.flush_pending_focus_repaint().unwrap();
     assert_eq!(
         frames(),
         after_focus,
         "重复聚焦同一目标（焦点所有者未变）不得重复发布帧（R3254-H1 同语义）"
     );
 
-    runtime.focus_target("#other").unwrap();
+    runtime
+        .run_frame_transaction(|runtime| runtime.focus_target("#other"))
+        .unwrap();
+    runtime.flush_pending_focus_repaint().unwrap();
     assert_eq!(frames(), after_focus + 1, "焦点转移到另一目标须再次发布帧");
 
     let after_second_focus = frames();
-    runtime.blur_focused().unwrap();
+    runtime.run_frame_transaction(RendererRuntime::blur_focused).unwrap();
+    runtime.flush_pending_focus_repaint().unwrap();
     assert_eq!(frames(), after_second_focus + 1, "失焦清除焦点环同样必须发布新帧");
 }

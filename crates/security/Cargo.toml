@@ -8,7 +8,6 @@ license.workspace = true
 [dependencies]
 url = { workspace = true }
 thiserror = { workspace = true }
-serde = { workspace = true }
 zero-psl = { workspace = true }
 sha2 = { workspace = true }
 

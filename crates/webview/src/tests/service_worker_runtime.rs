@@ -1129,17 +1129,28 @@ fn navigator_update_activates_replacement_without_a_controlled_client() {
             "globalThis.__uncontrolledUpdate = 'pending';
              navigator.serviceWorker.register('/sw.js', {scope:'/out-of-scope/'}).then(function(reg) {
                globalThis.__uncontrolledReg = reg;
-               return navigator.serviceWorker.ready;
-             }).then(function() {
-               globalThis.__uncontrolledActive = globalThis.__uncontrolledReg.active;
-               globalThis.__uncontrolledUpdate = 'ready';
              });",
         )
         .unwrap();
-    assert_eq!(
-        webview.execute_script("globalThis.__uncontrolledUpdate").unwrap(),
-        "ready"
-    );
+    // An out-of-scope document waits indefinitely on navigator.serviceWorker.ready.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let value = webview
+            .execute_script(
+                "var active = globalThis.__uncontrolledReg?.active;
+                 if (active?.state === 'activated') globalThis.__uncontrolledActive = active;
+                 [active?.state, navigator.serviceWorker.controller === null].join('|')",
+            )
+            .unwrap();
+        if value == "activated|true" {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "out-of-scope worker failed to activate: {value}"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
 
     *source.lock().unwrap() = "globalThis.version = 2;".to_string();
     webview

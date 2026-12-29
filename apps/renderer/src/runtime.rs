@@ -1828,7 +1828,9 @@ impl RendererRuntime {
         // K1（T98，2026-11-23）：批状态跨 publish 持久化，resolve 非阻塞收取已到
         // 响应（不再内联等待全部缺图往返——T97 定谳 publish 重事件刀位）；未到
         // 部分由主循环 tick 收齐后重发布（渐进 pop-in）。
-        let payloads = if allow_network_fetch && !self.stub_network {
+        // A staged document load owns its subresources. Publishing its paint must
+        // not start a second request while the loader is still fetching the image.
+        let payloads = if allow_network_fetch && self.pending_load.is_none() && !self.stub_network {
             let mut batch = crate::ipc_image_batch::IpcImageBatch::new(
                 &mut self.outbound,
                 &self.inbound_rx,
@@ -2038,6 +2040,41 @@ impl RendererRuntime {
         selector: &str,
         action: zero_page_runtime::HtmlUserAction,
     ) -> Result<Option<zero_webview::WebViewUserActionResult>, String> {
+        // Error pages never run page scripts. Keep their disclosure working without
+        // starting or consulting a worker for the failed document.
+        if matches!(action, zero_page_runtime::HtmlUserAction::Activate)
+            && self
+                .current_url
+                .as_deref()
+                .is_some_and(|url| url.starts_with("error://"))
+            && let Some(summary) = zero_engine::summary_activation_snapshot(&self.cached_html, selector)
+            && let Some(webview) = self.webview.as_mut()
+        {
+            let mutation = if summary.open {
+                zero_engine::DomMutation::RemoveAttr {
+                    selector: summary.details_selector,
+                    name: "open".into(),
+                }
+            } else {
+                zero_engine::DomMutation::SetAttr {
+                    selector: summary.details_selector,
+                    name: "open".into(),
+                    value: String::new(),
+                }
+            };
+            text_metrics::with_measure_ctx_opt(&self.font_loader, self.font_id, || {
+                webview.apply_dom_mutations_and_render(&[mutation])
+            })?;
+            self.sync_cached_html_from_webview();
+            self.publish_webview(None, true)?;
+            return Ok(Some(zero_webview::WebViewUserActionResult {
+                changed: true,
+                canceled: false,
+                noop_reason: None,
+                effects: Vec::new(),
+                invalidation: zero_page_runtime::InvalidationKind::Paint,
+            }));
+        }
         let Some(target) = self
             .webview
             .as_ref()
@@ -2184,6 +2221,10 @@ impl RendererRuntime {
             self.execute_shared_action(target, zero_page_runtime::HtmlUserAction::MoveFocus { forward: !shift })?;
         } else if key == "Backspace" {
             self.apply_text_delete_at(target)?;
+        } else if matches!(key, "Enter" | " " | "Space")
+            && zero_engine::summary_activation_snapshot(&self.cached_html, target).is_some()
+        {
+            self.execute_shared_action(target, zero_page_runtime::HtmlUserAction::Activate)?;
         } else if key == "Enter" {
             // HTML §4.10.2 implicit submission：Enter 在表单控件上派发 submit 事件，未取消
             // 则按 §4.10.22 提交——SubmitForm 效果由 webview 层转换为 Navigate（Rust 端
@@ -2510,18 +2551,26 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         Ok(())
     }
 
-    fn dispatch_checked_click(&mut self, target: String) -> Result<(DomDispatchResult, bool), String> {
-        self.dispatch_checked_click_with_pointer(target, DomEventDetail::default())
+    fn dispatch_activation_click(&mut self, target: String) -> Result<(DomDispatchResult, bool), String> {
+        self.dispatch_activation_click_with_pointer(target, DomEventDetail::default())
     }
 
-    /// [`Self::dispatch_checked_click`] 带指针坐标变体：click 事件携带 clientX/Y（CDP
+    /// [`Self::dispatch_activation_click`] 带指针坐标变体：click 事件携带 clientX/Y（CDP
     /// Input 面的 PW hit-target 拦截器读坐标复核；W3C WebDriver 面用缺省值）。
-    fn dispatch_checked_click_with_pointer(
+    fn dispatch_activation_click_with_pointer(
         &mut self,
         target: String,
         pointer_detail: DomEventDetail,
     ) -> Result<(DomDispatchResult, bool), String> {
-        if !zero_engine::is_checkbox(&self.cached_html, &target) && !zero_engine::is_radio(&self.cached_html, &target) {
+        let tag = zero_engine::query_tag_from_html(&self.cached_html, &target);
+        let shared_activation = tag.eq_ignore_ascii_case("summary")
+            || (tag.eq_ignore_ascii_case("input") && {
+                let input_type = zero_engine::query_attr_from_html(&self.cached_html, &target, "type");
+                input_type.eq_ignore_ascii_case("checkbox") || input_type.eq_ignore_ascii_case("radio")
+            });
+        // A summary's owning details is resolved by the same activation plan as in WebView.
+        // https://html.spec.whatwg.org/multipage/interactive-elements.html#the-summary-element
+        if !shared_activation {
             return Ok((
                 self.dispatch_dom_at(Some(target), 0.0, 0.0, "click", Some(pointer_detail)),
                 false,
@@ -2570,8 +2619,8 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             self.blur_focused()?;
             self.focus_target(&control)?;
         }
-        let (click, checked_handled) = self.dispatch_checked_click(control.clone())?;
-        if click.default_allowed && !checked_handled {
+        let (click, activation_handled) = self.dispatch_activation_click(control.clone())?;
+        if click.default_allowed && !activation_handled {
             self.activate_form_control_at(&control)?;
         }
         Ok(true)
@@ -2702,6 +2751,8 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             }
         };
         if changed {
+            // This render already includes the new focus. Do not repeat it in the idle loop.
+            self.pending_focus_repaint = false;
             self.rerender_publish_webview()?;
         }
         Ok(())
@@ -3142,19 +3193,6 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             return Ok(());
         };
 
-        // DCL 里程碑：文档已解析且样式已应用（StyledPaint 及其后），图片/字体等
-        // 非阻塞子资源可继续加载——对应 DOMContentLoaded 事件时点语义。
-        // https://html.spec.whatwg.org/multipage/#the-end
-        if !pending.dcl_sent
-            && matches!(
-                pending.load.stage(),
-                zero_webview::PageLoadStage::StyledPaint | zero_webview::PageLoadStage::FetchingImages
-            )
-        {
-            pending.dcl_sent = true;
-            self.send_regular(IpcMessageKind::DomContentLoaded)?;
-        }
-
         if Instant::now() >= pending.deadline {
             if matches!(pending.load.stage(), zero_webview::PageLoadStage::FetchingImages) {
                 tracing::warn!(url = %pending.page_url, "非关键子资源加载超时，保留已呈现页面");
@@ -3240,7 +3278,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         if pending.emit_load_complete && !pending.load_complete_emitted && pending.load.ready_for_load_event() {
             pending.load_complete_emitted = true;
             self.sync_cached_html_from_webview();
-            self.try_publish_progress(true)?;
+            self.try_publish_progress(false)?;
             let page_url = pending.page_url.clone();
             self.send_regular(IpcMessageKind::NavigationCommitted(NavigationCommittedParams {
                 url: page_url.clone(),
@@ -3255,6 +3293,25 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             tracing::info!(url = %pending.page_url, stage = ?stage, "progressive paint publish");
             // 加载过程中仅用已解码 cache，避免同步 IPC fetch 阻塞 async 子资源。
             self.try_publish_progress(false)?;
+        }
+
+        // Send the existing document-ready IPC on the tick that first reaches styled
+        // paint. Waiting for the next tick can put the signal behind inline page scripts.
+        if !pending.dcl_sent
+            && matches!(
+                stage,
+                zero_webview::PageLoadStage::StyledPaint | zero_webview::PageLoadStage::FetchingImages
+            )
+        {
+            pending.dcl_sent = true;
+            let iframe_count = self
+                .webview
+                .as_ref()
+                .map_or(0, zero_webview::WebView::document_iframe_count);
+            self.send_regular(IpcMessageKind::DomContentLoaded {
+                navigation_epoch: self.navigation_epoch,
+                iframe_count,
+            })?;
         }
 
         // 页面脚本预取尽早启动：HTML 一到就与样式表并行抓取（预加载扫描器语义），
@@ -3338,7 +3395,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         }
 
         self.sync_cached_html_from_webview();
-        self.try_publish_progress(true)?;
+        self.try_publish_progress(false)?;
         if emit_complete && !pending.load_complete_emitted {
             self.send_regular(IpcMessageKind::NavigationCommitted(NavigationCommittedParams {
                 url: page_url.clone(),
@@ -3882,7 +3939,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         // Android Chrome 对齐：file:// 本地文件导航不打开（Chrome Android 同样拒绝，
         // 避免 renderer 无差别直读本地文件的安全面）；也不送 reqwest（builder error
         // 技术性文案对用户无意义）——渲染专属双语说明页（2026-12-26）。
-        if params.url.starts_with("file://") {
+        if cfg!(target_os = "android") && params.url.starts_with("file://") {
             return self.show_error_page(&params.url, crate::error_page::local_file_unsupported_message());
         }
         tracing::info!("导航到: {} ({})", params.url, method);
@@ -4145,7 +4202,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         // g49 接线：shim innerWidth/媒体查询/getComputedStyle 视口同源（CSS px）。
         // Android 宿主此前未接线，gcs_viewport_dims 回落 1280×800 → @media
         // (max-width) 全按 1280 评估，响应式布局规则失效（2026-12-27 排查）。
-        zero_engine::js_dom_bridge::set_pending_layout_viewport(params.width as u32, params.height as u32);
+        zero_engine::js_dom_bridge::set_pending_layout_viewport(params.width, params.height);
         resize_trace(format!(
             "set_viewport {}x{} dsf={:.2}",
             params.width, params.height, params.device_scale_factor
@@ -4175,7 +4232,9 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         // R3254（CSSOM View §resizing / UI Events §resize）：视口尺寸变化注入 `__zw_user_resize(w,h)` →
         // 更新 innerWidth/innerHeight + 派 'resize' 到 window（响应式 JS / innerWidth watcher / matchMedia）。
         // gate javascript_enabled + best-effort（先于 republish，使本帧派发）。
-        if self.javascript_enabled {
+        // Initial viewport setup already sets the worker's hint. There is no
+        // loaded page to receive a resize event before the first navigation.
+        if self.javascript_enabled && self.current_url.is_some() {
             let script = zero_engine::script_user_resize(params.width as f64, params.height as f64);
             // t8：有界（用户 resize 路径，t11 风暴面同族）。
             if let Err(e) = zero_page_runtime::JsExecutor::execute_script_priority_bounded(
@@ -4219,7 +4278,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         {
             tracing::warn!("hidden-edge v8 pressure release submit failed: {e}");
         }
-        if !self.javascript_enabled {
+        if !self.javascript_enabled || self.current_url.is_none() {
             return Ok(());
         }
         // 有界（宿主驱动 UI 态，同 handle_set_viewport resize 派发 t11 风暴面同族）。
@@ -4504,7 +4563,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         } else {
             None
         };
-        let (result, checked_handled) = if event_type == "click" {
+        let (result, activation_handled) = if event_type == "click" {
             let target = params.selector.clone().or_else(|| {
                 self.webview
                     .as_ref()
@@ -4512,7 +4571,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
                     .map(|hit| selector_from_element_hit(&hit))
             });
             if let Some(target) = target {
-                self.dispatch_checked_click(target)?
+                self.dispatch_activation_click(target)?
             } else {
                 (
                     self.dispatch_dom_at(None, params.x, params.y, &event_type, detail),
@@ -4561,7 +4620,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
                 self.blur_focused()?;
                 self.focus_target(&target)?;
             }
-            if !checked_handled && !self.activate_form_control_at(&target)? {
+            if !activation_handled && !self.activate_form_control_at(&target)? {
                 self.activate_label_at(&target)?;
             }
         }
@@ -4645,14 +4704,14 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             client_y: Some(params.y),
             ..Default::default()
         };
-        let (dispatch_result, checked_handled) = if event_type == "click" {
+        let (dispatch_result, activation_handled) = if event_type == "click" {
             let target = self
                 .webview
                 .as_ref()
                 .and_then(|webview| webview.hit_test_element(params.x, params.y))
                 .map(|hit| selector_from_element_hit(&hit));
             if let Some(target) = target {
-                self.dispatch_checked_click_with_pointer(target, pointer_detail)?
+                self.dispatch_activation_click_with_pointer(target, pointer_detail)?
             } else {
                 (
                     self.dispatch_dom_at(None, params.x, params.y, event_type, Some(pointer_detail)),
@@ -4691,8 +4750,8 @@ return JSON.stringify({{action:action,name:name,val:val}});\
                 self.focus_target(&target)?;
             }
             // P1a form submit/checkbox/radio/reset/label：仅 click 未取消时执行默认动作。
-            if checked_handled {
-                // checkedness transaction already committed or rolled back.
+            if activation_handled {
+                // The shared activation plan handled the default action.
             } else if click_default_allowed && self.activate_form_control_at(&target)? {
                 // 已激活。
             } else if click_default_allowed && self.activate_label_at(&target)? {
@@ -4969,7 +5028,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             | IpcMessageKind::TitleChanged(_)
             | IpcMessageKind::UrlChanged(_)
             | IpcMessageKind::LoadComplete
-            | IpcMessageKind::DomContentLoaded
+            | IpcMessageKind::DomContentLoaded { .. }
             | IpcMessageKind::LoadFailed(_)
             | IpcMessageKind::ViewPainted(_)
             | IpcMessageKind::HitTestLinkResult(_)
@@ -5502,21 +5561,21 @@ fn publish_render_with_layout(
             (Instant::now() - *FRAME_PUBLISH_T0).as_millis()
         );
     }
-    if let Ok(mut guard) = FRAME_PUBLISH_SINK.lock() {
-        if let Some(f) = guard.as_mut() {
-            use std::io::Write as _;
-            let mode = match publish_state.mode {
-                FramePublishMode::Legacy => "legacy",
-                FramePublishMode::Compositor => "compositor",
-            };
-            let _ = writeln!(
-                f,
-                "[frame-publish] frame_id={frame_id} surface={} epoch={} elapsed_ms={} mode={mode}",
-                publish_state.surface_id,
-                paint.navigation_epoch,
-                (Instant::now() - *FRAME_PUBLISH_T0).as_millis()
-            );
-        }
+    if let Ok(mut guard) = FRAME_PUBLISH_SINK.lock()
+        && let Some(f) = guard.as_mut()
+    {
+        use std::io::Write as _;
+        let mode = match publish_state.mode {
+            FramePublishMode::Legacy => "legacy",
+            FramePublishMode::Compositor => "compositor",
+        };
+        let _ = writeln!(
+            f,
+            "[frame-publish] frame_id={frame_id} surface={} epoch={} elapsed_ms={} mode={mode}",
+            publish_state.surface_id,
+            paint.navigation_epoch,
+            (Instant::now() - *FRAME_PUBLISH_T0).as_millis()
+        );
     }
     if std::env::var("ZERO_BROWSER_PRODUCT_SMOKE").as_deref() == Ok("1") {
         let (mode, event) = match publish_state.mode {

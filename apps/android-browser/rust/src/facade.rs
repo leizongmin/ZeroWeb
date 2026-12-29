@@ -4,9 +4,12 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 
-use jni::JNIEnv;
-use jni::objects::{JClass, JString};
-use jni::sys::{JNI_FALSE, JNI_TRUE, jboolean, jstring};
+#[cfg(target_os = "android")]
+use jni::{
+    JNIEnv,
+    objects::{JClass, JString},
+    sys::{JNI_FALSE, JNI_TRUE, jboolean, jstring},
+};
 use serde_json::{Value, json};
 use zero_browser_shell::{BrowserShell, History, ProfilePaths, SearchEngine, TabId};
 
@@ -378,6 +381,7 @@ pub(crate) fn page_loaded(title: &str) -> Result<(), String> {
 /// （slot_tenants 反查）——路由到活动 tab 会在多 tab 并发装载时串扰 title 与
 /// history（2026-12-27 荣耀真机取证：example.com tab 的 title 被新闻 tab 覆盖）。
 /// 槽无租户（已释放竞态）回落活动 tab 保守兼容。
+#[cfg(target_os = "android")]
 pub(crate) fn page_loaded_for_slot(slot: usize, title: &str) -> Result<(), String> {
     mutate(|browser| {
         let tab_id = browser.slot_tenants.get(slot).copied().flatten().map(|t| t.0);
@@ -393,6 +397,7 @@ pub(crate) fn page_loaded_for_slot(slot: usize, title: &str) -> Result<(), Strin
 /// 地址栏/会话历史停滞在旧页（morning.work 真机实报；桌面 78c64f81d 同款问题
 /// 的 Android 面）。按 tab 帧路由（slot_tenants 反查）同步；槽无租户回落活动
 /// tab 保守兼容。幂等：URL 未变（shell 主动导航回执的重复提交）由 shell 层跳过。
+#[cfg(target_os = "android")]
 pub(crate) fn page_navigated_for_slot(slot: usize, url: &str) -> Result<(), String> {
     mutate(|browser| {
         let tab_id = browser.slot_tenants.get(slot).copied().flatten().map(|t| t.0);

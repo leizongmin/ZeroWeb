@@ -514,7 +514,7 @@ fn internals_form_domain_k117d() {
              __k117dj.push('fv:' + (i4f.form && i4f.form.id));
              i4f.setFormValue('x');
              i4f.setValidity({ valueMissing: true }, 'need');
-             __k117dj.push('val:' + (i4f.validity.valueMissing && i4f.validity.customError && !i4f.validity.valid));
+             __k117dj.push('val:' + [i4f.validity.valueMissing, i4f.validity.customError, i4f.validity.valid].join(','));
              __k117dj.push('vm:' + i4f.validationMessage);
              __k117dj.push('cv:' + i4f.checkValidity());
              __k117dj.push('lbl:' + (i4f.labels instanceof NodeList) + ':' + i4f.labels.length);
@@ -534,7 +534,8 @@ fn internals_form_domain_k117d() {
         );
     }
     assert_eq!(parts[9], "fv:vf", "FACE internals.form owner: {}", parts[9]);
-    assert_eq!(parts[10], "val:true", "setValidity 存储 → validity 三态: {}", parts[10]);
+    // Providing a message does not set the independent customError flag.
+    assert_eq!(parts[10], "val:true,false,false");
     assert_eq!(parts[11], "vm:need", "validationMessage 透传: {}", parts[11]);
     assert_eq!(parts[12], "cv:false", "checkValidity 失败态: {}", parts[12]);
     assert_eq!(parts[13], "lbl:true:1", "labels instanceof NodeList＋收集: {}", parts[13]);

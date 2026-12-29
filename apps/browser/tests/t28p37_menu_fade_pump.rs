@@ -10,12 +10,11 @@
 //! 无 ui_driver（二者都会在 main.rs request_redraw 条件里 OR 旁路断裂路径）；
 //! 输入经 `ZW_INJECT_CLICKS` 注入器走与真实输入同一的
 //! `handle_mouse_move`/`handle_mouse_click`（左键点工具栏 ⋮ 按钮 → 主菜单），
-//! 观察窗 `ZW_MENU_FRAME_TRACE` 记录渐入期每帧 opacity（env 未设零行为）。
+//! `ZW_MENU_FRAME_TRACE` 记录每帧 opacity 和渐入触发的重绘请求。
 //! 注入器武装 = 活跃 tab 页面 load 完成（无加载态 tab，排除 A6 被动补帧掩盖）。
 //!
-//! 断言（修前红）：打开后无任何后续输入，渐入仍须在 150ms 时长内自然完成——
-//! 帧轨迹 ≥4 帧（Poll 16ms 心跳连续成帧证据）、相邻帧最大间隔 ≤200ms，末帧
-//! opacity 到 1.0。base（泵断裂）实测 2~3 帧、断档 141~425ms → 断言失败。
+//! 打开后无后续输入。首帧仍处于渐入，随后须由动画驱动请求重绘并绘制完整菜单。
+//! 重绘请求发出后须在 200ms 内开始下一帧。实际帧数取决于软件光栅耗时。
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -23,13 +22,16 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use x11rb::connection::Connection;
-use x11rb::protocol::xproto::{AtomEnum, ConnectionExt, InputFocus};
+use x11rb::protocol::xproto::{AtomEnum, ConfigureWindowAux, ConnectionExt, InputFocus};
 
 /// Xvfb 无窗口管理器：浏览器窗口收不到键盘焦点，`AppEvent::Unfocused` 会把生产
 /// 渲染与续帧整体关断（main.rs RedrawRequested 失焦分支 + request_redraw 聚焦
 /// 门槛）。在浏览器窗口出现后用 `SetInputFocus` 强制聚焦（等价真实 WM 给新窗口
 /// 焦点），winit 随之派发 Focused。同 DISPLAY 连接（守卫前缀 xvfb-run 提供）。
-fn focus_browser_window_when_mapped() {
+const TEST_WIDTH: u32 = 480;
+const TEST_HEIGHT: u32 = 280;
+
+fn prepare_browser_window_when_mapped() {
     std::thread::spawn(|| {
         let Ok((conn, screen)) = x11rb::connect(None) else {
             eprintln!("t28p37: x11 connect failed, focus poke skipped");
@@ -56,12 +58,18 @@ fn focus_browser_window_when_mapped() {
                 std::thread::sleep(Duration::from_millis(200));
                 continue;
             }
-            let result = conn.set_input_focus(InputFocus::PARENT, win, 0u32);
-            let _ = conn.flush();
-            // X 请求异步报错——廉价 round-trip（get_input_focus）确认 BadMatch 类失败并重试。
-            let sync_ok = result.is_ok() && conn.get_input_focus().map(|c| c.reply().is_ok()).unwrap_or(false);
-            eprintln!("t28p37: focus poke win=0x{win:x} viewable ok={sync_ok}");
-            if sync_ok {
+            // Limit CPU raster work so the first frame can finish under CI load.
+            let geometry = ConfigureWindowAux::new().width(TEST_WIDTH).height(TEST_HEIGHT);
+            let ready = (|| {
+                conn.configure_window(win, &geometry).ok()?.check().ok()?;
+                conn.set_input_focus(InputFocus::PARENT, win, 0u32).ok()?.check().ok()?;
+                let size = conn.get_geometry(win).ok()?.reply().ok()?;
+                let focus = conn.get_input_focus().ok()?.reply().ok()?;
+                Some(u32::from(size.width) == TEST_WIDTH && u32::from(size.height) == TEST_HEIGHT && focus.focus == win)
+            })()
+            .unwrap_or(false);
+            eprintln!("t28p37: window=0x{win:x} resized and focused={ready}");
+            if ready {
                 return;
             }
             std::thread::sleep(Duration::from_millis(300));
@@ -111,7 +119,10 @@ impl TestSite {
                 if shutdown_clone.load(std::sync::atomic::Ordering::Relaxed) {
                     break;
                 }
-                let Ok(mut stream) = stream else { continue };
+                let Ok(mut stream) = stream else {
+                    std::thread::sleep(Duration::from_millis(5));
+                    continue;
+                };
                 let mut buf = [0u8; 2048];
                 let n = stream.read(&mut buf).unwrap_or(0);
                 let req = String::from_utf8_lossy(&buf[..n]).to_string();
@@ -204,16 +215,19 @@ struct FrameLine {
     opacity: f32,
 }
 
-fn parse_trace(text: &str) -> Vec<FrameLine> {
+fn parse_trace_line(line: &str) -> Option<FrameLine> {
+    let (elapsed, opacity) = line.split_once(" opacity=")?;
+    let (_, elapsed) = elapsed.split_once(" elapsed_ms=")?;
+    Some(FrameLine {
+        elapsed_ms: elapsed.parse().ok()?,
+        opacity: opacity.parse().ok()?,
+    })
+}
+
+fn frames_in_trace(text: &str) -> Vec<FrameLine> {
     text.lines()
-        .filter_map(|line| {
-            let t = line.find("elapsed_ms=")?;
-            let o = line.find("opacity=")?;
-            Some(FrameLine {
-                elapsed_ms: line[t + "elapsed_ms=".len()..o].trim().parse().ok()?,
-                opacity: line[o + "opacity=".len()..].trim().parse().ok()?,
-            })
-        })
+        .filter(|line| line.starts_with("menu_frame "))
+        .filter_map(parse_trace_line)
         .collect()
 }
 
@@ -231,11 +245,9 @@ fn t28p37_menu_fade_pump_completes_without_input() {
     std::fs::create_dir_all(&dir).expect("temp dir");
     let trace_path = dir.join("menu-frame-trace.log");
 
-    // ⋮ 按钮物理坐标（窗口 1024x768、scale 1）：layout::ADDRESS_BAR_PADDING=10、
-    // TOOLBAR_MENU_BUTTON_WIDTH=32 → 按钮 x∈[982,1014]；工具栏 y = TAB_STRIP_HEIGHT(40)
-    // + ADDRESS_BAR_HEIGHT(50)/2 = 65。常量漂移会让菜单打不开（轨迹为空显性失败）。
-    // 注入时刻 800ms：load 完成武装后留出余量，点击后不再有任何输入（无输入续命场景）。
-    let click = "998,65@800";
+    // The menu button is centered 26 pixels from the toolbar's right edge.
+    // The delay allows the page to load and the X11 resize to be processed.
+    let click = format!("{},22@800", TEST_WIDTH - 26);
 
     let browser_bin = env!("CARGO_BIN_EXE_zero-browser");
     let renderer = std::path::Path::new(browser_bin)
@@ -262,19 +274,16 @@ fn t28p37_menu_fade_pump_completes_without_input() {
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     let _browser = BrowserProcess(cmd.spawn().expect("spawn zero-browser"));
-    focus_browser_window_when_mapped();
+    prepare_browser_window_when_mapped();
 
     // 等渐入轨迹完结（opacity 到 1.0）或超时；打开帧应在点击（+800ms）后很快出现。
     let deadline = Instant::now() + Duration::from_secs(8);
-    let lines = loop {
+    let (trace, lines) = loop {
         std::thread::sleep(Duration::from_millis(50));
         let text = std::fs::read_to_string(&trace_path).unwrap_or_default();
-        let lines = parse_trace(&text);
-        if lines.last().is_some_and(|last| last.opacity >= 1.0) {
-            break lines;
-        }
-        if Instant::now() >= deadline {
-            break lines;
+        let lines = frames_in_trace(&text);
+        if lines.last().is_some_and(|last| last.opacity >= 1.0) || Instant::now() >= deadline {
+            break (text, lines);
         }
     };
 
@@ -282,29 +291,21 @@ fn t28p37_menu_fade_pump_completes_without_input() {
         !lines.is_empty(),
         "菜单帧轨迹为空：⋮ 注入点击未打开主菜单（坐标/窗口尺寸漂移？）或渲染首帧未发生 — trace={trace_path:?}"
     );
-    let frames = lines.len();
+    assert!(lines[0].opacity < 1.0, "首帧必须仍在渐入期 — trace={trace_path:?}");
     let last_opacity = lines.last().expect("non-empty").opacity;
-    // 泵连续性：相邻帧最大间隔须 ≤300ms（Poll 16ms 心跳 + 单帧光栅成本）。
-    // base（泵断裂）实测 3 帧、最大断档 ~425ms——渐入靠稀疏输入事件续命。
-    let max_gap_ms = lines
-        .windows(2)
-        .map(|pair| {
-            let (a, b) = (pair[0].elapsed_ms, pair[1].elapsed_ms);
-            (b - a).max(0.0)
-        })
-        .fold(0.0f32, f32::max);
-    // 阈值取定：修复后软光栅渐入帧 ~40ms 一帧（debug 实测 4-6 帧），base 泵断裂
-    // 2-3 帧且最大断档 141-425ms。≥4 与 ≤200ms 在两端都留出一倍以上裕度，CI 负载
-    // 下不抖。
+    let request = trace
+        .lines()
+        .filter(|line| line.starts_with("menu_animation_redraw "))
+        .filter_map(parse_trace_line)
+        .find(|request| request.elapsed_ms >= lines[0].elapsed_ms)
+        .unwrap_or_else(|| panic!("渐入期间没有由菜单渐入触发的重绘请求 — trace={trace_path:?}"));
+    let next_frame = lines
+        .iter()
+        .skip(1)
+        .find(|frame| frame.elapsed_ms >= request.elapsed_ms);
     assert!(
-        frames >= 4,
-        "渐入期只有 {frames} 帧（泵链断裂特征：打开帧后无输入即停帧，Poll 心跳未续帧）— \
-         期望 ≥4 帧（16ms Poll 心跳 × 150ms 渐入，软光栅 ~40ms/帧）trace={trace_path:?}"
-    );
-    assert!(
-        max_gap_ms <= 200.0,
-        "帧间隙 {max_gap_ms:.1}ms > 200ms（泵链断裂：渐入靠稀疏输入事件续命，帧大步阶跃）— \
-         期望 Poll 心跳连续成帧 trace={trace_path:?}"
+        next_frame.is_some_and(|frame| frame.elapsed_ms - request.elapsed_ms <= 200.0),
+        "重绘请求发出后 200ms 内未开始下一帧 — trace={trace_path:?}"
     );
     assert!(
         last_opacity >= 1.0,

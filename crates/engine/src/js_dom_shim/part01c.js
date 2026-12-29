@@ -798,26 +798,7 @@
     if (oldParent && typeof oldParent.removeChild === 'function') {
       try { oldParent.removeChild(node); } catch (_eJrm) {}
     }
-    // 嵌套簇 B2（2026-11-12）：bare 文本子（sel 域解析 wrapper / 工厂产物，无 handle）
-    // 入 **handle 壳**（createElement 产物容器）——appendChild trap 对该形态只做本地
-    // `_handleChildren` 记账（R84 臂）不发 host mutation，壳内容在 host 侧永久为空
-    //（嵌套 wrap 语料 `<i>foo</i>` 壳空根因）。摘挂已完成（上方 removeChild 的
-    // RemoveChildAt 已先出批），此处补「CreateTextNode + AppendChildByHandle」净效果
-    // 等价发射：host 侧以新句柄文本子落地（同批 Create 注册后 append 解析）。本函数
-    // 只服务编辑 move/wrap 流（innerHTML 解析 / cloneNode / shadow 装配不经此处），
-    // 发射面天然限于编辑域。
-    if (node && node.nodeType === 3 && !node.__zwHandle && newParent.__zwHandle
-        && typeof __zw_create_text === 'function' && typeof __zw_append_child_handle === 'function') {
-      try {
-        var _b2h = __zw_create_text(String(node.data != null ? node.data : (node.__nv || '')));
-        if (_b2h) {
-          // 表 stamp 补印（s433 补门依赖三表完备——全部 __zw_create_text 创建点均须
-          // 印 _textHandles，漏印则 '*' 快道非元素补门对此类 handle 失聪）。
-          try { _textHandles[_b2h] = true; } catch (_eJb2t) {}
-          __zw_append_child_handle(newParent.__zwHandle, _b2h);
-        }
-      } catch (_eJb2) {}
-    }
+    globalThis.__zwBindEditingTextForMove(node, newParent);
     var ref = newParent.childNodes && idx < newParent.childNodes.length
       ? newParent.childNodes[idx] : null;
     try {
@@ -1188,6 +1169,10 @@
   function _zwJusWrap(nodeList, siblingCriteria, newParentInstructions,
       plainSkipViaHtml, zwNoBrPull) {
     var i;
+    // A query can materialize parsed children while editing still holds their old references.
+    for (i = 0; i < nodeList.length; i++) {
+      nodeList[i] = globalThis.__zwResolveParsedElement(nodeList[i]);
+    }
     var anyBr = false;
     for (i = 0; i < nodeList.length; i++) {
       if (_zwJusIsHtmlElement(nodeList[i], 'br')) { anyBr = true; break; }

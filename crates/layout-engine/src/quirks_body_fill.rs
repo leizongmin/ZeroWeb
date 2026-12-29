@@ -55,8 +55,12 @@ pub fn apply_quirks_body_fill(
     if !html_auto {
         return;
     }
-    fill_icb_height(root, icb_height);
-    // body（html 的 body element 子盒）auto 高同 fills。
+    // The root margin box fills the viewport. The body's margin box then fills
+    // the part of that viewport inside the root's border and padding.
+    let root_height = (icb_height - root.margin_top - root.margin_bottom).max(0.0);
+    fill_icb_height(root, root_height);
+    let body_available_height =
+        (root_height - root.border_top - root.border_bottom - root.padding_top - root.padding_bottom).max(0.0);
     for child in &mut root.children {
         let is_body = child
             .node_id
@@ -68,7 +72,10 @@ pub fn apply_quirks_body_fill(
                 .and_then(|id| styles.get(&id))
                 .is_some_and(height_slot_is_auto)
         {
-            fill_icb_height(child, icb_height);
+            fill_icb_height(
+                child,
+                (body_available_height - child.margin_top - child.margin_bottom).max(0.0),
+            );
         }
     }
 }
@@ -92,4 +99,30 @@ fn fill_icb_height(b: &mut LayoutBox, icb_height: f32) {
     let delta = icb_height - b.height;
     b.height = icb_height;
     b.content_height += delta;
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn quirks_root_and_body_fill_the_viewport_inside_margins() {
+        let doc = zero_dom::parse_html(
+            "<html style='margin:7px 0 11px; padding:2px 0 4px; border:5px solid'>\
+             <body style='margin:20px 5px 30px; padding:12px; border:3px solid'>\
+             <div style='height:40px'></div></body></html>",
+        );
+        let mut style_system = zero_style_system::StyleSystem::new();
+        style_system.set_viewport(800.0, 600.0);
+        let styles = style_system.compute_styles(&doc, &[]);
+        let layout = crate::LayoutEngine::new(800.0, 600.0).compute(&doc, &styles);
+        let body_id = doc.get_elements_by_tag_name("body")[0];
+        let body = layout
+            .root
+            .children
+            .iter()
+            .find(|child| child.node_id == Some(body_id))
+            .unwrap();
+
+        assert_eq!(layout.root.height, 582.0);
+        assert_eq!(body.height, 516.0);
+    }
 }

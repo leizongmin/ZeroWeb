@@ -312,8 +312,8 @@ fn npo_enumerable_faces_s37() {
 }
 
 // ⑥子 realm 链（cross-global 面）：iframe contentWindow → childWinProto（own
-// constructor=Object）→ childNPO（class string WindowProperties）→ EventTarget.prototype
-//（共享主 realm）→ Object.prototype——cross-global-npo.html 五层走查的结构钉。
+// constructor=Window）→ childNPO（class string WindowProperties）→ 子帧 EventTarget.prototype
+// → 子帧 Object.prototype——cross-global-npo.html 五层走查的结构钉。
 #[test]
 fn npo_child_realm_chain_s37() {
     let mut sandbox = s37_sandbox!("<html><body><iframe name='cw37'></iframe></body></html>");
@@ -322,10 +322,11 @@ fn npo_child_realm_chain_s37() {
             "var cw37 = document.getElementsByTagName('iframe')[0].contentWindow;
              globalThis.__r_main_sees = window.cw37 === cw37;
              var p1 = Object.getPrototypeOf(cw37);
-             globalThis.__r_child_ctor = p1.constructor === Object;
+             globalThis.__r_child_ctor = p1.constructor.name === 'Window';
              var p2 = Object.getPrototypeOf(p1);
              globalThis.__r_child_npo_str = Object.prototype.toString.call(p2);
-             globalThis.__r_child_npo_et = Object.getPrototypeOf(p2) === EventTarget.prototype;
+             globalThis.__r_child_npo_et = Object.getPrototypeOf(p2) === cw37.EventTarget.prototype
+               && Object.getPrototypeOf(p2) !== EventTarget.prototype;
              globalThis.__r_child_npo_not_main = p2 !== Object.getPrototypeOf(Object.getPrototypeOf(window));",
         )
         .unwrap();
@@ -337,7 +338,7 @@ fn npo_child_realm_chain_s37() {
     assert_eq!(
         sandbox.execute("globalThis.__r_child_ctor").unwrap().value,
         "true",
-        "child window [[Prototype]] own constructor = Object（cross-global 口径）"
+        "child WindowProxy 的原型构造器名为 Window"
     );
     assert_eq!(
         sandbox.execute("globalThis.__r_child_npo_str").unwrap().value,
@@ -347,7 +348,7 @@ fn npo_child_realm_chain_s37() {
     assert_eq!(
         sandbox.execute("globalThis.__r_child_npo_et").unwrap().value,
         "true",
-        "child NPO [[Prototype]] = EventTarget.prototype（共享主 realm）"
+        "child NPO [[Prototype]] 使用自己的 EventTarget.prototype"
     );
     assert_eq!(
         sandbox.execute("globalThis.__r_child_npo_not_main").unwrap().value,

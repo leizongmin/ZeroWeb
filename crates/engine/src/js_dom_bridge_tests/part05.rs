@@ -1604,7 +1604,7 @@ fn test_canvas_get_context_r2795() {
         "true"
     );
     // M2（webgl-compat goal）：fresh canvas 'webgl' → WebGL 上下文（part66 详测）；
-    // 已持 2d 后 'webgl' → null（HTML spec 上下文类型冲突）；'webgl2' → null（实例面 M4 挂账）。
+    // 已持 2d 后 'webgl' → null（HTML spec 上下文类型冲突）；新 canvas 可取得 WebGL 2 上下文。
     sandbox.execute("__c.width = 4; __c.height = 4;").unwrap();
     assert_eq!(
         sandbox
@@ -1615,7 +1615,7 @@ fn test_canvas_get_context_r2795() {
     );
     assert_eq!(
         sandbox
-            .execute("String(document.createElement('canvas').getContext('webgl2') === null)")
+            .execute("String(document.createElement('canvas').getContext('webgl2') instanceof WebGL2RenderingContext)")
             .unwrap()
             .value,
         "true"

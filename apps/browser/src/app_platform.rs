@@ -597,7 +597,7 @@ impl BrowserApp {
             // 渐入帧 ~35ms → 连续成帧；保留则 ~115ms → 渐入仅 2 帧。含于 bbox 的
             // chrome 阴影保留，拷回行与全量一致。
             let mut replay_scene = scene_primitives.clone();
-            replay_scene.shadows = Self::replay_menu_shadows(&scene_primitives.shadows, bbox);
+            Self::retain_menu_replay_shadows(&mut replay_scene, bbox);
             zero_render_foundation::cpu::render_full_scene_region_into(
                 &mut scratch,
                 &replay_scene,
@@ -741,22 +741,35 @@ impl BrowserApp {
     /// 不变。边界：rect 贴包围盒边缘时 blur 溢出（3σ）越界部分不随拷回返回——
     /// 包围盒行内墨迹仍与全量逐位一致，越界行承袭保留帧（与页框投影环带同一
     /// 披露口径）。
-    fn replay_menu_shadows(
-        shadows: &[zero_render_foundation::primitive::ShadowPrimitive],
+    fn retain_menu_replay_shadows(
+        scene: &mut zero_render_foundation::primitive::RenderPrimitives,
         bbox: zero_render_foundation::geometry::Rect,
-    ) -> Vec<zero_render_foundation::primitive::ShadowPrimitive> {
-        shadows
-            .iter()
-            .filter(|shadow| {
-                bbox.origin.x <= shadow.rect.origin.x
-                    && bbox.origin.y <= shadow.rect.origin.y
-                    && shadow.rect.origin.x + shadow.rect.size.width
-                        <= bbox.origin.x + bbox.size.width
-                    && shadow.rect.origin.y + shadow.rect.size.height
-                        <= bbox.origin.y + bbox.size.height
-            })
-            .cloned()
-            .collect()
+    ) {
+        use zero_render_foundation::primitive::DrawOp;
+
+        let mut shadow_indices = Vec::with_capacity(scene.shadows.len());
+        let mut next_index = 0;
+        scene.shadows.retain(|shadow| {
+            let contained = bbox.origin.x <= shadow.rect.origin.x
+                && bbox.origin.y <= shadow.rect.origin.y
+                && shadow.rect.origin.x + shadow.rect.size.width <= bbox.origin.x + bbox.size.width
+                && shadow.rect.origin.y + shadow.rect.size.height <= bbox.origin.y + bbox.size.height;
+            shadow_indices.push(contained.then_some(next_index));
+            next_index += usize::from(contained);
+            contained
+        });
+        // The viewport and page shadows share a vector. Keep each surviving
+        // shadow at its original paint position when the vector is compacted.
+        scene.draw_order.retain_mut(|op| {
+            let DrawOp::Shadow(index) = op else {
+                return true;
+            };
+            let Some(new_index) = shadow_indices.get(*index).copied().flatten() else {
+                return false;
+            };
+            *index = new_index;
+            true
+        });
     }
 
     /// 光栅化场景（性能门禁优化 S1，2026-08-08）。
@@ -1023,7 +1036,7 @@ impl BrowserApp {
                 // 覆盖，页顶上缘 ≤3σ 环带外无差异；含于 bbox 的元素 CSS 阴影保留，
                 // 包围盒行与全量光栅逐位一致。
                 let mut replay_scene = scene_primitives.clone();
-                replay_scene.shadows = Self::replay_menu_shadows(&scene_primitives.shadows, bbox);
+                Self::retain_menu_replay_shadows(&mut replay_scene, bbox);
                 zero_render_foundation::cpu::render_full_scene_region_into(
                     &mut scratch,
                     &replay_scene,

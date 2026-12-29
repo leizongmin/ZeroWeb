@@ -58,17 +58,13 @@ fn form_owner_attribute_does_not_fall_back_to_ancestor() {
     let canvas_registry = Arc::new(Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
     register_dom_callbacks(&mut sandbox, &mutations, &dom_html, &page_url, &canvas_registry, None);
 
-    assert_eq!(
-        sandbox
-            .execute(
-                "['nested','empty','missing','nonform','external'].map(function(id){\
-                   var owner=document.getElementById(id).form;return owner?owner.id:'-';\
-                 }).join('|')"
-            )
-            .unwrap()
-            .value,
-        "a|-|-|-|b"
+    let _document = TestNativeDocument::install(&mut sandbox, &dom_html.lock().unwrap());
+    let result = sandbox.execute(
+        "['nested','empty','missing','nonform','external'].map(function(id){\
+           var owner = document.getElementById(id).form; return owner ? owner.id : '-';\
+         }).join('|')",
     );
+    assert_eq!(result.unwrap().value, "a|-|-|-|b");
 }
 
 #[test]

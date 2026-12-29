@@ -2,9 +2,10 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use zero_browser_shell::TabId;
 use zero_engine::{
@@ -23,6 +24,8 @@ use zero_script_sandbox::{
 pub const PAGE_SCRIPT_TIMEOUT_MS: u64 = 2_500;
 /// 宿主事件 / `execute_script_direct` 超时。
 pub const TAB_JS_EVENT_TIMEOUT_MS: u64 = 5_000;
+// The bundled DOM shim is loaded before the worker accepts page scripts.
+const TAB_JS_BOOTSTRAP_TIMEOUT_MS: u64 = 30_000;
 
 /// P1a gBCR kill-switch：默认 on；`ZW_REAL_RECT=0` 关闭 RectBridge（`__zw_getBoundingClientRect`
 /// 不注册 → shim 回落零 rect = 当前行为，零回归）。与 renderer `js_worker::real_rect_enabled` 同实现。
@@ -30,8 +33,20 @@ fn real_rect_enabled() -> bool {
     !matches!(std::env::var("ZW_REAL_RECT").as_deref(), Ok("0"))
 }
 
-fn channel_timeout_for(exec_timeout_ms: u64) -> Duration {
-    Duration::from_millis(exec_timeout_ms + 2_000)
+struct TabJsBootstrap {
+    deadline: Instant,
+    ready: AtomicBool,
+}
+
+impl TabJsBootstrap {
+    fn reply_timeout(&self, exec_timeout_ms: u64, now: Instant) -> Duration {
+        let execution = Duration::from_millis(exec_timeout_ms + 2_000);
+        if self.ready.load(Ordering::Acquire) {
+            return execution;
+        }
+        // The worker consumes queued scripts only after the bundled shim is ready.
+        execution + self.deadline.saturating_duration_since(now)
+    }
 }
 
 type ScriptFn = Arc<dyn Fn(&str, u64) -> Result<String, String> + Send + Sync>;
@@ -139,6 +154,12 @@ impl TabJsWorkerHandle {
         // import 读取）。宿主侧预取（tab_scripts）从同一份 HTML 自行解析同型 map。
         let import_map_for_worker: Arc<std::sync::Mutex<Option<ImportMap>>> = Arc::default();
 
+        let bootstrap = Arc::new(TabJsBootstrap {
+            deadline: Instant::now() + Duration::from_millis(TAB_JS_BOOTSTRAP_TIMEOUT_MS),
+            ready: AtomicBool::new(false),
+        });
+        let worker_bootstrap = Arc::clone(&bootstrap);
+        let script_bootstrap = Arc::clone(&bootstrap);
         let join = thread::Builder::new()
             .name(format!("tab-js-{}", tab_id.0))
             .spawn(move || {
@@ -151,6 +172,7 @@ impl TabJsWorkerHandle {
                     element_from_point_cache_for_worker,
                     hist_bridge,
                     import_map_for_worker,
+                    worker_bootstrap,
                 )
             })
             .expect("spawn tab js worker");
@@ -165,7 +187,7 @@ impl TabJsWorkerHandle {
                 })
                 .map_err(|e| e.to_string())?;
             reply_rx
-                .recv_timeout(channel_timeout_for(timeout_ms))
+                .recv_timeout(script_bootstrap.reply_timeout(timeout_ms, Instant::now()))
                 .map_err(|e| e.to_string())?
         });
 
@@ -182,7 +204,7 @@ impl TabJsWorkerHandle {
                     })
                     .map_err(|e| e.to_string())?;
                 reply_rx
-                    .recv_timeout(channel_timeout_for(TAB_JS_EVENT_TIMEOUT_MS))
+                    .recv_timeout(bootstrap.reply_timeout(TAB_JS_EVENT_TIMEOUT_MS, Instant::now()))
                     .map_err(|e| e.to_string())?
             },
         );
@@ -424,10 +446,11 @@ fn js_worker_main(
     element_from_point_cache: ElementFromPointCache,
     hist_bridge: zero_engine::HistoryBridge,
     import_map: Arc<std::sync::Mutex<Option<ImportMap>>>,
+    bootstrap: Arc<TabJsBootstrap>,
 ) {
     let js_config = SandboxConfig {
         persistent_context: true,
-        timeout_ms: TAB_JS_EVENT_TIMEOUT_MS,
+        timeout_ms: TAB_JS_BOOTSTRAP_TIMEOUT_MS,
         ..Default::default()
     };
     #[cfg(feature = "v8")]
@@ -519,6 +542,8 @@ fn js_worker_main(
     {
         tracing::error!("JS DOM privilege counter-plugin init failed: {e}");
     }
+    sandbox.set_timeout_ms(TAB_JS_EVENT_TIMEOUT_MS);
+    bootstrap.ready.store(true, Ordering::Release);
 
     while let Ok(cmd) = cmd_rx.recv() {
         match cmd {
@@ -941,6 +966,22 @@ impl zero_page_runtime::JsExecutor for TabJsWorkerHandle {
 mod tests {
     use super::*;
     use zero_browser_shell::TabId;
+
+    #[test]
+    fn script_reply_budget_includes_only_unfinished_bootstrap() {
+        let now = Instant::now();
+        let bootstrap = TabJsBootstrap {
+            deadline: now + Duration::from_secs(9),
+            ready: AtomicBool::new(false),
+        };
+        assert_eq!(bootstrap.reply_timeout(5_000, now), Duration::from_secs(16));
+        assert_eq!(
+            bootstrap.reply_timeout(5_000, now + Duration::from_secs(11)),
+            Duration::from_secs(7),
+        );
+        bootstrap.ready.store(true, Ordering::Release);
+        assert_eq!(bootstrap.reply_timeout(5_000, now), Duration::from_secs(7));
+    }
 
     /// t8j（site-compat bilibili laputa-home）：tab 侧模块依赖收集只取**静态** import——
     /// 动态 `import()` spec（Vite `import("_")` 探测形态）不得当硬依赖 fetch 中止模块。

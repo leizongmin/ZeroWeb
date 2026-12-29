@@ -61,20 +61,17 @@ Preceding text <span id=a style="position: absolute">BEFORE</span><b>target elem
 #[test]
 fn r5166_nested_abspos_anchor_uses_container_inline_position() {
     let html = r#"<html><body style="margin:0">
-<div style="position: relative; width: 400px; font: 16px/2 monospace;">
+<div style="position: relative; width: 650px; font: 16px/2 Ahem;">
 Preceding text <b id=wrap>target <span id=inner style="position: absolute">IN</span> element</b> following text.
 </div>
 </body></html>"#;
     let (doc, result) = layout(html);
     let (ix, iy) = box_pos(&result, &doc, "inner").expect("span#inner 盒应存在");
     let (bx, _) = box_pos(&result, &doc, "wrap").expect("b#wrap 盒应存在");
-    // "Preceding text target " = 22ch ≈ 179.5px（16px monospace ch≈8.16）；span.x 为
-    // b 内容坐标，合成 b 原点后 = 行内流位（taffy 旧行为落块游标 (0,0)）。
+    // Ahem advances 16px per character. The absolute child follows both
+    // "Preceding text " and "target " in the same line.
     let abs_x = bx + ix;
-    assert!(
-        (abs_x - 179.5).abs() < 2.0,
-        "b 内 abs span 合成位应 ≈179.5（行内流位），实际 b.x={bx} span.x={ix} 合成={abs_x}"
-    );
+    assert!((abs_x - 22.0 * 16.0).abs() < 1.0, "expected x=352px, got {abs_x}");
     assert_eq!(iy, 0.0, "应锚在第 1 行行顶，实际 y={iy}");
 }
 

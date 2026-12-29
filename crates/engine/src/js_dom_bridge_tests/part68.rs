@@ -166,16 +166,14 @@ fn test_webgl_context_lost_restored_face() {
         )
         .unwrap();
     let r2 = sandbox.execute("globalThis.__r2").unwrap().value;
-    // preventDefault 已抑制 restore：restoreContext no-op、restored 事件 0 次。
+    // Cancellation allows the extension to restore the context and dispatch one event.
     // 注：listener 内的 push 发生在 loseContext() 调用中，先于其后的 isContextLost push。
     assert_eq!(
         r2,
-        "1|1|evt=WebGLContextEvent:true:string|1|1|1|1|1|1|1|1#0",
-        "丢失事件（可取消 WebGLContextEvent）+ CONTEXT_LOST_WEBGL 首查 + 丢失态旁路 + 幂等 lose + preventDefault 抑制恢复"
+        "1|1|evt=WebGLContextEvent:true:string|1|1|1|1|1|1|1|0#1",
+        "丢失事件（可取消 WebGLContextEvent）+ CONTEXT_LOST_WEBGL 首查 + 丢失态旁路 + 幂等 lose + preventDefault 允许恢复"
     );
-    // 恢复路径需新上下文（§5.15.3：被 preventDefault 抑制后 restoreContext
-    // 对该上下文永久失效，已由上段 isContextLost===true 断言）；此处用沙盒
-    // 预置的第二 canvas（part04 getElementById 代理路径）走完整 lost→restored 链。
+    // A second canvas leaves the loss event uncancelled, so it cannot be restored.
     sandbox
         .execute(
             "var cvB = document.getElementById('cv2');\
@@ -186,12 +184,12 @@ fn test_webgl_context_lost_restored_face() {
              cvB.addEventListener('webglcontextrestored', function () { restoredB++; });\
              lcB.loseContext();\
              lcB.restoreContext();\
-             globalThis.__r3 = glB.isContextLost() === false && restoredB === 1 && lostB === 1 && glB.getError() === 0 && gl.isContextLost() === true ? 1 : 0;",
+             globalThis.__r3 = glB.isContextLost() === true && restoredB === 0 && lostB === 1 && glB.getError() === glB.CONTEXT_LOST_WEBGL && gl.isContextLost() === false ? 1 : 0;",
         )
         .unwrap();
     assert_eq!(
         sandbox.execute("globalThis.__r3").unwrap().value,
         "1",
-        "未被取消的丢失经 restoreContext 恢复 + webglcontextrestored 事件 + 抑制态上下文保持丢失"
+        "未取消丢失事件的上下文保持丢失，已恢复的上下文不受影响"
     );
 }

@@ -812,7 +812,7 @@ fn cross_renderer_transactions_wait_for_conflicting_scope() {
             &mut snapshots,
             writer_tab,
             &mut request_id,
-            "globalThis.__writerState"
+            "globalThis.__writerState === 'releasing' ? 'pending' : globalThis.__writerState"
         ),
         "complete"
     );

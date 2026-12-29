@@ -1826,12 +1826,15 @@
     try {
       var _k21Node = globalThis.Node && globalThis.Node.prototype;
       if (_k21Node && !Object.prototype.hasOwnProperty.call(_k21Node, 'textContent')) {
+        var setNodeTextContent = function (v) {
+          _zwTtAccBypass(function () { Reflect.set(this, 'textContent', v); }.bind(this));
+        };
+        // The proxy handles ordinary Node writes. Explicit descriptor calls still delegate through this setter.
+        setNodeTextContent.__zwK80Route = true;
         Object.defineProperty(_k21Node, 'textContent', {
           configurable: true, enumerable: true,
           get: function () { return _zwTtChildTextFused(this); },
-          set: function (v) {
-            _zwTtAccBypass(function () { Reflect.set(this, 'textContent', v); }.bind(this));
-          },
+          set: setNodeTextContent,
         });
       }
     } catch (_eK21n) {}

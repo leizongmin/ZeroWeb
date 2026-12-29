@@ -131,6 +131,7 @@ fn warm_claim_binds_virgin_spare_with_allowlisted_command_face() {
             IpcMessageKind::SetViewport(_)
                 | IpcMessageKind::SetJavascriptEnabled(_)
                 | IpcMessageKind::SetFramePublishMode(_)
+                | IpcMessageKind::SetColorScheme(_)
                 | IpcMessageKind::LoadHtml(_)
         )),
         "认领尾段+首文档不得含 Execute 族命令: {face_after:?}"

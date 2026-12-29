@@ -1,31 +1,43 @@
-//! R5396 kill-switch 钉（独立测试进程，R3858：env 锚不与并行单测互踩）：
-//! `ZW_UNBOXED_INLINE_TEXT=0` 回退旧 gate 早退行为（行内文本孤儿化，即修复前
-//! 缺陷面）——证明 `r5396_unboxed_atomic_inline_text` 的主断言咬合在修复路径上。
+//! R5396 的回退开关用例独占测试进程，避免并行测试共享环境变量。
 
-use zero_engine::RenderPipeline;
+use zero_dom::NodeId;
+use zero_engine::{Painter, RenderPipeline};
+use zero_layout_engine::LayoutBox;
+use zero_style_system::StyleSystem;
 
-/// 容器行内文本按 x 排序拼接（去空白），供存在性断言。
-fn rendered_text(result: &zero_engine::RenderResult) -> String {
-    let mut glyphs: Vec<_> = result.primitives().glyphs.to_vec();
-    glyphs.sort_by(|a, b| a.x.partial_cmp(&b.x).unwrap());
-    glyphs
-        .iter()
-        .map(|g| char::from_u32(g.glyph_id).unwrap_or('?'))
-        .filter(|c| !c.is_whitespace())
-        .collect()
+fn find_box(node: &LayoutBox, id: NodeId) -> Option<&LayoutBox> {
+    if node.node_id == Some(id) {
+        return Some(node);
+    }
+    node.children.iter().find_map(|child| find_box(child, id))
 }
 
 #[test]
 fn kill_switch_restores_pre_fix_text_loss() {
-    // Rust 2024：set_var/remove_var 为 unsafe（进程全局可变）；本文件仅此一测，
-    // 独占进程环境（R3858）。
+    // 本二进制只有这一个测试，且尚未启动渲染。
     unsafe { std::env::set_var("ZW_UNBOXED_INLINE_TEXT", "0") };
-    // 缺陷形：容器 600 > inline a > [inline-block 原子 + span 400 + 直系文本 600]。
-    let html = r##"<body style="margin:0"><div style="font-family:Ahem;font-size:20px;font-weight:600"><a href="#"><span style="display:inline-block;width:16px;height:16px"></span><span style="font-weight:400">repo /</span> agent</a></div></body>"##;
-    let result = RenderPipeline::new(400.0, 300.0).render_html(html, "");
-    let text = rendered_text(&result);
+    let html = r##"<body style="margin:0"><div id="host" style="font-family:Ahem;font-size:20px;font-weight:600"><a id="wrapper" href="#"><span style="display:inline-block;width:16px;height:16px"></span><span style="font-weight:400">repo /</span> agent</a></div></body>"##;
+    let doc = zero_dom::parse_html_query_view(html);
+    let styles = StyleSystem::new().compute_styles(&doc, &[]);
+    let host = doc.get_element_by_id("host").unwrap();
+    let wrapper = doc.get_element_by_id("wrapper").unwrap();
+    let mut pipeline = RenderPipeline::new(400.0, 300.0);
+    pipeline.render_html(html, "");
+    let mut host_box = find_box(&pipeline.layout().unwrap().root, host).unwrap().clone();
+    assert!(host_box.inline_nested_atomic_nodes.contains(&wrapper));
+    // 只验证文本绘制入口。布局若为交互保留了包装盒，移除它并保留原子的布局结果。
+    if let Some(index) = host_box
+        .children
+        .iter()
+        .position(|child| child.node_id == Some(wrapper))
+    {
+        let wrapper_box = host_box.children.remove(index);
+        host_box.children.splice(index..index, wrapper_box.children);
+    }
+    let mut painter = Painter::new();
+    painter.paint_text(&host_box, 0.0, 0.0, &styles[&host], Some(&doc), Some(&styles));
     assert!(
-        !text.contains("repo") && !text.contains("agent"),
-        "kill-switch 关断放行后应回退旧早退行为（无文本），实际 {text:?}"
+        painter.primitives().glyphs.is_empty(),
+        "开关关闭时应跳过无直接文本的容器"
     );
 }

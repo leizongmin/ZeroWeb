@@ -393,7 +393,7 @@ impl std::hash::Hash for ColorValue {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ColorFunctionSpec {
     /// canonical 空间名：`srgb` / `srgb-linear` / `display-p3` / `a98-rgb` /
-    /// `prophoto-rgb` / `rec2020` / `xyz-d50` / `xyz-d65`（`xyz` 输入已展开）。
+    /// `prophoto-rgb` / `rec2020` / `xyz-d50` / `xyz-d65`（`xyz` 输入已展开）。LCH 插值输入也保留 `lab` 或 `lch`。
     pub space: Box<str>,
     /// 三分量（number 或 percent→/100 归一、`none`→0）。
     pub comps: [f64; 3],
@@ -414,8 +414,12 @@ impl ColorFunctionSpec {
     /// 回退转换 gamma-encoded sRGB u8（R2288 无色彩管理管线口径；未知空间不可达
     /// ——parse 期白名单校验）。分量按各空间域 clamp 后交给既有转换器。
     pub fn to_srgb_rgba(&self) -> Option<(u8, u8, u8, u8)> {
-        let (r, g, b) =
-            super::color_math::convert_predefined_to_srgb(&self.space, self.comps[0], self.comps[1], self.comps[2])?;
+        let [first, second, third] = self.comps;
+        let (r, g, b) = match self.space.as_ref() {
+            "lab" => super::color_math::lab_to_srgb_u8(first, second, third),
+            "lch" => super::color_math::lch_to_srgb_u8(first, second, third),
+            space => super::color_math::convert_predefined_to_srgb(space, first, second, third)?,
+        };
         let a = (self.alpha.clamp(0.0, 1.0) * 255.0).round().clamp(0.0, 255.0) as u8;
         Some((r, g, b, a))
     }

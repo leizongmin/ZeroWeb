@@ -7803,7 +7803,6 @@ dependencies = [
  "hashbrown 0.17.1",
  "html5ever",
  "markup5ever",
- "serde",
  "slotmap",
  "tendril",
  "thiserror 2.0.18",
@@ -8129,7 +8128,6 @@ name = "zero-security"
 version = "0.1.0"
 dependencies = [
  "criterion",
- "serde",
  "sha2 0.10.9",
  "thiserror 2.0.18",
  "url",

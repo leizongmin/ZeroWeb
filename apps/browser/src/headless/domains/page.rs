@@ -564,7 +564,13 @@ impl HeadlessServer {
         // 探测（probe_iframes_deferred，超界按 0 子帧放弃）；kill-switch
         // `ZW_CDP_NAV_IFRAME_PROBE_ASYNC=0` 回落旧的无界阻塞探测（逐字节旧行为面）。
         let iframe_count = if navigation_iframe_probe_async() {
-            session.probe_iframes_deferred(NAV_IFRAME_PROBE_SCRIPT, std::time::Duration::from_millis(250))
+            if let Some((epoch, count)) = session.parsed_iframe_count
+                && epoch == session.navigation_epoch
+            {
+                count
+            } else {
+                session.probe_iframes_deferred(NAV_IFRAME_PROBE_SCRIPT, std::time::Duration::from_millis(250))
+            }
         } else {
             session
                 .execute_script_typed(NAV_IFRAME_PROBE_SCRIPT)

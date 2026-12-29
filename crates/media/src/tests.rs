@@ -119,14 +119,8 @@ fn webm_vp9_seek_to_zero_replays_full_stream() {
 
 #[test]
 fn webm_colour_identity_full_range_passthrough() {
-    // M2 色度精化：reftest-upstream replaced-element-003 的 support 素材
-    //（2x2-green.webm，ffprobe: color_range=pc + color_space=gbr）→ identity
-    // 矩阵 + full range → 平面 GBR 直传不做 YUV 数学。解码位形 = 位面内容
-    //（0,127,0——上游编码器的位面真值）vs ref #008000 差 1 ≤ fuzzy 0-30
-    //（chromium 同样在此预算内通过——identity 直传即正确行为面）。
-    let path =
-        super::decode::workspace_path("tests/wpt-runner/wpt-data/css/css-sizing/aspect-ratio/support/2x2-green.webm");
-    let data = fs::read(&path).unwrap();
+    // 2×2 synthetic full-range GBR frame pins identity conversion to the encoded planes.
+    let data = fs::read(fixture_path("sample-webm-gbr-opus.webm")).unwrap();
     let mut dec = VideoDecoder::open_webm_vp9(&data).unwrap();
     let f = dec.next_frame().unwrap().expect("2x2 帧应可解");
     assert_eq!((f.width, f.height), (2, 2));
@@ -443,19 +437,14 @@ fn audio_ogg_opus_garbage_rejected() {
 
 #[test]
 fn webm_av_opus_track_decode_chain() {
-    // M3 扩批（2026-09-02，fixture-mounted 播放切片前置）：webm A_OPUS 轨直解——
-    // Matroska demux + CodecPrivate(OpusHead) 解析 + opus-decoder 逐包解码（无 OGG
-    // 重封装）。WPT 上游 media/*.webm 实测全为 VP9+Opus 双轨——本面是 WPT 播放推进
-    // 族（track-cues-* / time-marches-on）媒体源的解码前置。素材：movie_5.webm
-    //（wpt-data fetch 白名单；5s VP9 视频 + 单声道 Opus 48kHz）。
-    // 输出契约锚点：48kHz / 单声道 / 总时长 ≈ 容器 5.008s（pre-skip 与包边界容差）。
+    // Matroska A_OPUS packets decode directly without repackaging in Ogg.
+    // The synthetic VP9+Opus fixture has five seconds of mono audio at 48 kHz.
     use crate::av_decode::open_webm_opus_audio_track;
 
-    let path = super::decode::workspace_path("tests/wpt-runner/wpt-data/media/movie_5.webm");
-    let data = fs::read(&path).unwrap();
+    let data = fs::read(fixture_path("sample-webm-gbr-opus.webm")).unwrap();
     let mut track = open_webm_opus_audio_track(&data).unwrap();
     assert_eq!(track.sample_rate(), 48_000, "Opus 规范输出率 48kHz");
-    assert_eq!(track.channels(), 1, "movie_5.webm 单声道 Opus");
+    assert_eq!(track.channels(), 1, "fixture 单声道 Opus");
 
     let mut batches = 0u32;
     let mut total_samples = 0usize;
