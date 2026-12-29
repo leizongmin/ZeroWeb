@@ -138,7 +138,9 @@ run 52418743276 的 test262 分片结果核验发现：`test262-builtins-a/b` �
 
 ### 2026-12-30 新快照：覆盖恢复已进入 main
 
-run 52539621356（head `0f3a7a9d5`）全部 137 jobs：131 success / 6 skipped / 0 failure；aggregate 成功回写 `coverage-2026-12-29.json/.md`（提交 `3e563156b`）。新快照：全量 **92.75%**（2,123,353 / 2,289,262），文件覆盖 **85.82%**（111,478 / 129,898），全过文件 95,199，conflict 578；`metrics_v2`：no_encoding 85.45%、no_test262 92.66%、double_excluded 84.90%、html_dom_css 82.86%；六片 reftest 审计 complete/publishable=true、diagnostics=0，账本 23,048/14,180/1,317/8,009/5,600。与上一版 12-29 快照（约 88.8%、2,032,973/2,289,153）相比 +90,380 子测、+3.94pp，文件覆盖 +19.44pp，总缺口从 256,295 降至 **165,941**。
+run 52539621356（head `0f3a7a9d5`）全部 137 jobs：131 success / 6 skipped / 0 failure；aggregate 成功回写 `coverage-2026-12-29.json/.md`（提交 `3e563156b`）。该轮快照：全量 **92.75%**（2,123,353 / 2,289,262），文件覆盖 **85.82%**（111,478 / 129,898），全过文件 95,199，conflict 578；`metrics_v2`：no_encoding 85.45%、no_test262 92.66%、double_excluded 84.90%、html_dom_css 82.86%；六片 reftest 审计 complete/publishable=true、diagnostics=0，账本 23,048/14,180/1,317/8,009/5,600。与上一版 12-29 快照（约 88.8%、2,032,973/2,289,153）相比 +90,380 子测、+3.94pp，文件覆盖 +19.44pp，总缺口从 256,295 降至 **165,941**。
+
+run 52597787536（head `11756c5fa`，html-semantics 支撑资产补齐）全部 137 jobs：131 success / 6 skipped / 0 failure；新快照全量 **92.76%**（2,123,471 / 2,289,260），文件覆盖 **85.83%**（111,487 / 129,898），全过文件 95,219，conflict 569；`metrics_v2`：no_encoding 85.46%、no_test262 92.67%、double_excluded 84.91%、html_dom_css 82.88%；六片 reftest 审计 complete/publishable=true、diagnostics=0，账本 23,053/14,178/1,324/8,014/5,595。`html/semantics` 15,875 → 16,026（+151），`token`/`get_host_info`/`pressAccessKey` 目标错误在 `html-sem-a/b` 产物中为 0 条；仍属覆盖恢复，不改断言。
 
 覆盖恢复归因（均非引擎改进）：
 
@@ -148,8 +150,9 @@ run 52539621356（head `0f3a7a9d5`）全部 137 jobs：131 success / 6 skipped /
 - url：5,519 → **6,619**（+1,100），覆盖 27 → 48/79；同源恢复，仍有 31 个 query 变体文件未跑。
 - fetch/xhr/streams/eventsource/html-syntax 等同源 window 腿恢复，合计构成剩余增量。
 
-新缺口排序（总 165,941）：css 40,942（24.7%）、html 27,472（16.6%）、webdriver 10,712（0 覆盖）、editing 7,682、url 6,564、dom 5,322、fetch 4,010、content-security-policy 3,978、svg 3,946、service-workers 2,554、referrer-policy 2,281、webaudio 2,198；`third_party/test262` 已降至 1,868。下一批优先：html 内 `html/dom` 7,317、`html/semantics` 7,271、`html/canvas` 3,343、`html/rendering` 2,818、`html/browsers` 2,273；css 内 `css/css-grid` 2,229、`css/css-align` 2,217、`css/cssom` 1,811、`css/selectors` 1,614；url 的 31 个 query 变体文件与 webdriver 的 harness 可行性评估。与旧峰值 93.12% 相比仅差 **8,408 子测**。
+新缺口排序（总 165,789）：css 40,942（24.7%）、html 27,472（16.6%）、webdriver 10,712（0 覆盖）、editing 7,682、url 6,564、dom 5,322、fetch 4,010、content-security-policy 3,978、svg 3,946、service-workers 2,554、referrer-policy 2,281、webaudio 2,198；`third_party/test262` 已降至 1,868。下一批优先：html 内 `html/dom` 7,317、`html/semantics` 7,271、`html/canvas` 3,343、`html/rendering` 2,818、`html/browsers` 2,273；css 内 `css/css-grid` 2,229、`css/css-align` 2,217、`css/cssom` 1,811、`css/selectors` 1,614；url 的 31 个 query 变体文件与 webdriver 的 harness 可行性评估。与旧峰值 93.12% 相比仅差 **8,288 子测**。
+
 
 ### 2026-12-30 下一批：html-semantics 跨目录支撑资产补齐
 
-对 run 52539621356 的 `html-sem-a/b` 产物按失败消息聚类，发现一批同源假 Fail：`ReferenceError: token is not defined`、`get_host_info is not defined`、`pressAccessKey is not defined`，对应缺失 `/common/utils.js`、`/common/get-host-info.sub.js`、`/resources/accesskey.js`。CI 新鲜语料只执行 html-sem 分片的 fetch 链，未包含其他 goal 顺带拉取的这三件资产；本地因其他 goal 已拉而不暴露。已在 `25-html-semantics-compat.sh` 显式补拉（幂等），预计消除 `html/semantics/document-metadata`、`embedded-content/the-img-element`、`interactive-elements/commands` 等簇的假 Fail；需下一轮 weekly coverage 核验实际恢复量，仍按覆盖恢复记账，不改断言。
+对 run 52539621356 的 `html-sem-a/b` 产物按失败消息聚类，发现一批同源假 Fail：`ReferenceError: token is not defined`、`get_host_info is not defined`、`pressAccessKey is not defined`，对应缺失 `/common/utils.js`、`/common/get-host-info.sub.js`、`/resources/accesskey.js`。CI 新鲜语料只执行 html-sem 分片的 fetch 链，未包含其他 goal 顺带拉取的这三件资产；本地因其他 goal 已拉而不暴露。已在 `25-html-semantics-compat.sh` 显式补拉（幂等）。run 52597787536 已核验：目标错误在 `html-sem-a/b` 产物中为 0 条，`html/semantics` 15,875→16,026（+151）；仍按覆盖恢复记账，不改断言。
