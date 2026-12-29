@@ -160,3 +160,7 @@ run 52597787536（head `11756c5fa`，html-semantics 支撑资产补齐）全部 
 ### 2026-12-30 下一批：dom 支撑资产补齐
 
 对 run 52539621356 的 `syntax-dom` 产物按失败消息聚类，发现 `addFrame`/`addSrcFrame`/`garbageCollect` 缺失，对应 `dom/events/resources/not-fully-active-helpers.js` 与 `/common/gc.js` 未被 `fetch-dom-subset.sh` 拉取（`fetch_dir_html` 不递归 resources/ 子目录）。已在该脚本显式补拉两件资产（幂等），预计消除 `dom/events/event-listener-not-fully-active-*` 与 `dom/nodes/attr-identity-preserved-across-gc.html` 等假 Fail；需下一轮 weekly coverage 核验实际恢复量，不改断言。
+
+### 2026-12-30 下一批：net-api query 变体展开
+
+`url/a-element.html`、`url/url-constructor.any.js` 等以 `<meta name="variant">` / `// META: variant=` 声明 `?include=`/`?exclude=` 变体，但 `run_net_api_cases` 未开启 `expand_variants`/`any_js_variants`，导致 wpt.fyi 清单中 31 个 url 变体文件（约 6.5k 子测）未跑。已在 net-api 通道开启两项变体枚举（net-api 语料内仅 url/fetch/xhr 少量文件声明变体，不改变基础 URL 记账）。本地验证：`testharness-net-api --json url/` 74 案（28 个 query 变体）/10,821 子测，Pass 10,571、Fail 250；url 清单 79 文件中 74 个解析入账、仅剩 5 个未跑，较旧快照 url 6,619/13,183 预计 +约 3,952 子测。`fetch/` 本地 454 案/6,736 子测（7 个 query 变体），Pass 6,503、Fail 225、Timeout 5、NotRun 3。需下一轮 weekly coverage 核验实际恢复量，不改断言。

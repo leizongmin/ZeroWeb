@@ -6926,6 +6926,14 @@ pub fn run_net_api_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, 
         ],
         CorpusRunOptions {
             extra_forms: true,
+            // 2026-12-30：url/a-element.html、url/url-constructor.any.js 等以
+            // `<meta name="variant">` / `// META: variant=` 声明 `?include=` /
+            // `?exclude=` query 变体；此前未展开，wpt.fyi 清单中的 31 个 url
+            // 变体文件（约 6.5k 子测）整块未跑。net-api 语料内 html 变体仅
+            // url/fetch/xhr 少量文件，any.js 变体仅 url/fetch 各 3 个，开启后
+            // 分母/分子按上游清单对齐，不改变既有基础 URL 记账。
+            expand_variants: true,
+            any_js_variants: true,
             // 2026-12-19：net-api `.any.js` 开启 dedicated worker 变体（encoding /
             // html-syntax / wasm-core 同款——url / fetch / streams / xhr / mimesniff
             // 等 `.any.js` 源的 `.any.worker.html` 分母由此入账）。配套 ci-shards.yml
