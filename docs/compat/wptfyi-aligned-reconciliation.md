@@ -134,4 +134,4 @@ Spec Lint：设计范围、共同职责、阶段先后、计分身份与故障�
 
 ### 2026-12-29 更新：test262 `built-ins` 分片 filter 修复（覆盖恢复，非引擎改进）
 
-run 52418743276 的 test262 分片结果核验发现：`test262-builtins-a/b` 两片虽成功但各产 0 案（JSON 为 `[]`）。原因是 `ci-shards.yml` filter 写成 `third_party/test262/test/built-ins/A/` 等“首字母目录”，而真实目录是 `Array/`、`Object/` 等完整名，路径边界永远不命中，导致 23,909 个 built-ins 文件从未运行，构成 test262 24,881 缺口的主体。已改为按 built-ins 下 64 个真实一级子目录逐一列出并等分两片（a 11,955 / b 11,954 文件，无重叠、无遗漏，已用缓存清单核对）；`ci_discover_shards.py` 校验通过。下一次 weekly coverage 将首次实际运行该语料。
+run 52418743276 的 test262 分片结果核验发现：`test262-builtins-a/b` 两片虽成功但各产 0 案（JSON 为 `[]`）。原因是 `ci-shards.yml` filter 写成 `third_party/test262/test/built-ins/A/` 等“首字母目录”，而真实目录是 `Array/`、`Object/` 等完整名，路径边界永远不命中，导致 23,909 个 built-ins 文件从未运行，构成 test262 24,881 缺口的主体。已改为按 built-ins 下 64 个真实一级子目录逐一列出并等分两片（a 11,955 / b 11,954 文件，无重叠、无遗漏，已用缓存清单核对）；`ci_discover_shards.py` 校验通过。下一次 weekly coverage 将首次实际运行该语料。run 52539621356 的 builtins 分片产物已核验：a 11,951 案、b 11,954 案（合计 23,905 案 / 23,909 子测），Pass 23,018、Fail 846、Timeout 45；23,905 案全部解析到 manifest，剩余 4 个 manifest 文件受 runner skip 规则影响未入账。test262 built-ins 从“整块 0 案”恢复为 23,018 个通过子测（覆盖恢复，非引擎改进）。
