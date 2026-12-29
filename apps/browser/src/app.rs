@@ -225,6 +225,8 @@ pub struct BrowserApp {
     page_selection: HashMap<TabId, GlyphSelection>,
     /// 页面选区拖拽中
     page_selection_drag: bool,
+    pointer_selection: Option<PointerSelection>,
+    pointer_selection_sequence: u64,
     page_selection_last_click: Option<PageSelectionClick>,
     /// 左键是否按下
     left_button_down: bool,
@@ -471,6 +473,8 @@ impl BrowserApp {
             retained_fb_menu_ink: false,
             page_selection: HashMap::new(),
             page_selection_drag: false,
+            pointer_selection: None,
+            pointer_selection_sequence: 0,
             page_selection_last_click: None,
             left_button_down: false,
             pending_window_chrome_action: None,
@@ -668,6 +672,18 @@ impl BrowserApp {
                             .and_then(|tab| tab.url()),
                     );
                     self.new_tab_background(&href);
+                }
+                PendingTabAction::SelectAll { epoch, .. } => {
+                    if self.can_select_all_page(tab_id, epoch) {
+                        self.select_all_page(tab_id);
+                    }
+                }
+                PendingTabAction::PointerSelection {
+                    gesture,
+                    selectstart,
+                    allowed,
+                } => {
+                    self.resolve_pointer_selection(tab_id, gesture, selectstart, allowed);
                 }
                 PendingTabAction::RequestRedraw => {
                     self.needs_redraw = true;
@@ -2717,6 +2733,13 @@ impl BrowserApp {
         }
         self.scroll_anim.remove(&tab_id);
         self.page_selection.remove(&tab_id);
+        if self
+            .pointer_selection
+            .as_ref()
+            .is_some_and(|gesture| gesture.tab_id == tab_id)
+        {
+            self.pointer_selection = None;
+        }
         if self
             .page_selection_last_click
             .is_some_and(|click| click.tab_id == tab_id)

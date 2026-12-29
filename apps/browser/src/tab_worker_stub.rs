@@ -35,6 +35,10 @@ pub enum TabWorkerCommand {
         key: Option<String>,
         code: Option<String>,
         shift: bool,
+        ctrl: bool,
+        meta: bool,
+        document_selection_active: Option<bool>,
+        client_position: Option<[f32; 2]>,
         selection: Option<(u32, u32)>,
     },
     ImeEvent {

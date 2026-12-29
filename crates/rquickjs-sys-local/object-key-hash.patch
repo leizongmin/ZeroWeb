@@ -1,0 +1,14 @@
+--- a/quickjs.c
++++ b/quickjs.c
+@@ -48976,7 +48976,10 @@
+         break;
+     case JS_TAG_OBJECT:
+     case JS_TAG_SYMBOL:
+-        h = (uintptr_t)JS_VALUE_GET_PTR(key) * 3163;
++        {
++            uintptr_t p = (uintptr_t)JS_VALUE_GET_PTR(key);
++            h = ((p >> 4) ^ (p >> 17)) * 3163;
++        }
+         break;
+     case JS_TAG_INT:
+         d = JS_VALUE_GET_INT(key);

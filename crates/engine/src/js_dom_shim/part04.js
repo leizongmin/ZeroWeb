@@ -14188,8 +14188,12 @@
               // nextSibling 恒 null（append 到尾）。WPT "fragment addition mutations" 断言 previousSibling。
               var _apPrev = null;
               try {
-                var _kidsBefore = _isContainerHandle(handle) ? _handleChildNodes(handle) : _childNodeList(sel, handle);
-                if (_kidsBefore.length) _apPrev = _kidsBefore[_kidsBefore.length - 1];
+                if (_isContainerHandle(handle)) {
+                  var _kidsBefore = _handleChildNodes(handle);
+                  if (_kidsBefore.length) _apPrev = _kidsBefore[_kidsBefore.length - 1];
+                } else {
+                  _apPrev = _childNodeList(sel, handle, true);
+                }
               } catch (_e) {}
               _mo_notify(sel, handle, { type: 'childList', addedNodes: ceAdded, removedNodes: [], previousSibling: _apPrev, nextSibling: null });
               // R140 续：notify 后同步 live childNodes（pending added 桶记账后 refresh 生效）。

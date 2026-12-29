@@ -147,7 +147,8 @@ fn test_canvas_to_blob_r3296() {
         .unwrap();
     sandbox.execute("globalThis.__noop3 = 1;").unwrap(); // drain microtask
     assert_eq!(
-        sandbox.execute("String(globalThis.__blankBlob != null && globalThis.__blankBlob !== 'pending')")
+        sandbox
+            .execute("String(globalThis.__blankBlob != null && globalThis.__blankBlob !== 'pending')")
             .unwrap()
             .value,
         "true",
@@ -551,7 +552,14 @@ fn test_document_metadata_r2800() {
     let page_url2: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
     let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
         std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
-    register_dom_callbacks(&mut sandbox2, &mutations2, &dom_html2, &page_url2, &canvas_registry, None);
+    register_dom_callbacks(
+        &mut sandbox2,
+        &mutations2,
+        &dom_html2,
+        &page_url2,
+        &canvas_registry,
+        None,
+    );
     assert_eq!(
         sandbox2.execute("String(document.title)").unwrap().value,
         "",
@@ -1045,7 +1053,11 @@ fn test_tree_walker_hierarchical_methods_r3257() {
              globalThis.__ps = w4.previousSibling().tagName;",
         )
         .unwrap();
-    assert_eq!(sandbox.execute("String(globalThis.__ps)").unwrap().value, "P", "previousSibling SPAN→P");
+    assert_eq!(
+        sandbox.execute("String(globalThis.__ps)").unwrap().value,
+        "P",
+        "previousSibling SPAN→P"
+    );
 
     // ⑤ nextNode 在层级移动后续接（idx 同步）：firstChild→P 后 nextNode→SPAN。
     sandbox
@@ -1055,7 +1067,11 @@ fn test_tree_walker_hierarchical_methods_r3257() {
              globalThis.__nn = w5.nextNode().tagName;  /* idx=2 → SPAN */",
         )
         .unwrap();
-    assert_eq!(sandbox.execute("String(globalThis.__nn)").unwrap().value, "SPAN", "层级移动后 nextNode 续接（idx 同步）");
+    assert_eq!(
+        sandbox.execute("String(globalThis.__nn)").unwrap().value,
+        "SPAN",
+        "层级移动后 nextNode 续接（idx 同步）"
+    );
 
     // ⑥ NodeIterator 不暴露层级方法（spec §4.2.5）。
     sandbox.execute("globalThis.__niHas = (typeof document.createNodeIterator(root, NodeFilter.SHOW_ELEMENT).parentNode === 'function');").unwrap();
@@ -1398,7 +1414,11 @@ fn test_selection_surface_r3254_m1() {
         "collapse 后 isCollapsed 须为 true"
     );
     assert!(
-        sandbox.execute("String(globalThis.__t1)").unwrap().value.contains("hello"),
+        sandbox
+            .execute("String(globalThis.__t1)")
+            .unwrap()
+            .value
+            .contains("hello"),
         "selectNode(p1) 未 collapse 时 toString 须含子树文本 'hello'"
     );
     // ⑥b collapseToStart 不得改写原 addedRange 边界（新 range 语义，WPT
@@ -1457,7 +1477,7 @@ fn test_selection_surface_r3254_m1() {
     );
     assert_eq!(
         sandbox.execute("String(globalThis.__d3)").unwrap().value,
-        "hello\nworld",
+        "hello\n\nworld",
         "selectAllChildren(#r) toString 须为渲染文本（selection-compat M2 切片 1：\
          Selection.toString 走 rendered text 语义——selection-api §stringifier，\
          块级 <p> 边界产出换行；Range.toString 保持 raw 拼接不受影响）"
@@ -1474,6 +1494,7 @@ fn test_selection_surface_r3254_m1() {
              var t2 = document.getElementById('p2').firstChild;\
              window.getSelection().setBaseAndExtent(t1, 1, t2, 3);\
              globalThis.__s1 = window.getSelection().toString();\
+             globalThis.__rawRange = window.getSelection().getRangeAt(0).toString();\
              globalThis.__s2 = window.getSelection().type;\
              window.getSelection().setPosition(t1, 2);\
              globalThis.__s3 = window.getSelection().isCollapsed;\
@@ -1482,10 +1503,13 @@ fn test_selection_surface_r3254_m1() {
         .unwrap();
     assert_eq!(
         sandbox.execute("String(globalThis.__s1)").unwrap().value,
-        "elloworld".chars().take(4).collect::<String>() + "\n"
-            + &"world".chars().take(3).collect::<String>(),
-        "setBaseAndExtent(t1,1,t2,3) toString 须为 'ello'+'\\n'+'wor'（跨 <p> 块边界，\
-         rendered text 语义同 selectAllChildren 断言）"
+        "ello\n\nwor",
+        "Selection.toString() must preserve the two rendered newlines between paragraphs"
+    );
+    assert_eq!(
+        sandbox.execute("String(globalThis.__rawRange)").unwrap().value,
+        "ellowor",
+        "Range.toString() must preserve the raw text of the selected nodes"
     );
     assert_eq!(
         sandbox.execute("String(globalThis.__s2)").unwrap().value,
@@ -1689,7 +1713,8 @@ fn test_execcommand_editing_host_events_r3254_m2() {
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
     let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
         "<html><body><div id=test><div contenteditable>foo<b>bar</b>baz</div>\
-         <div contenteditable id=second>qux</div><p id=plain>nohost</p></div></body></html>".to_string(),
+         <div contenteditable id=second>qux</div><p id=plain>nohost</p></div></body></html>"
+            .to_string(),
     ));
     let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
     let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
@@ -1844,8 +1869,7 @@ fn test_execcommand_format_apply_r3254_m3() {
     sandbox.execute(generate_js_dom_shim()).unwrap();
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
     let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
-        "<html><body><div id=ce-flat contenteditable>foobaz</div>"
-            .to_string()
+        "<html><body><div id=ce-flat contenteditable>foobaz</div>".to_string()
             + "<div id=ce contenteditable>foo<b>bar</b>baz</div>"
             + "<div id=ce-flat2 contenteditable>foobaz</div>"
             + "<div id=ce-flat3 contenteditable>foobaz</div></body></html>",
@@ -2032,9 +2056,7 @@ document.execCommand("bold", false, "");
         .unwrap();
     {
         let m = mutations.lock().unwrap().clone();
-        let mut doc = parse_html(
-            "<html><body><div id=ce contenteditable>foo<b>bar</b>baz</div></body></html>",
-        );
+        let mut doc = parse_html("<html><body><div id=ce contenteditable>foo<b>bar</b>baz</div></body></html>");
         apply_dom_mutations(&mut doc, &m).expect("nested bold batch must apply");
         let host = find_by_selector(&doc, "#ce").expect("ce must resolve");
         assert_eq!(
@@ -2085,9 +2107,7 @@ document.execCommand("italic", false, "");
         // movePreserving B2 发射）后双侧净效果 <i>foo</i>baz（r7 三场景探针定谳，
         // evidence/2026-11-12-nested-cluster-d1d2-probe-verdict.md 延记）。
         let m = mutations.lock().unwrap().clone();
-        let mut doc = parse_html(
-            "<html><body><div id=ce-flat2 contenteditable>foobaz</div></body></html>",
-        );
+        let mut doc = parse_html("<html><body><div id=ce-flat2 contenteditable>foobaz</div></body></html>");
         apply_dom_mutations(&mut doc, &m).expect("italic batch must apply");
         let host = find_by_selector(&doc, "#ce-flat2").expect("ce-flat2 must resolve");
         assert_eq!(
@@ -2118,9 +2138,7 @@ fn test_execcommand_format_apply_doc_end_selection_r3254_m3() {
     let mut sandbox = V8Sandbox::with_config(config).unwrap();
     sandbox.execute(generate_js_dom_shim()).unwrap();
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
-    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
-        "<html><body></body></html>".to_string(),
-    ));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new("<html><body></body></html>".to_string()));
     let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
     let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
         std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
@@ -2181,8 +2199,7 @@ fn test_query_command_reflect_r3254_m3_slice3() {
     sandbox.execute(generate_js_dom_shim()).unwrap();
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
     let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
-        "<html><body><div id=ce contenteditable>foo</div><p id=plain>bar</p></body></html>"
-            .to_string(),
+        "<html><body><div id=ce contenteditable>foo</div><p id=plain>bar</p></body></html>".to_string(),
     ));
     let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
     let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
@@ -2342,7 +2359,10 @@ globalThis.__unen = {
     );
     // ⑤：queryCommandValue 保持 ''（值面未接，documented）。
     assert_eq!(
-        sandbox.execute("String(document.queryCommandValue('fontSize'))").unwrap().value,
+        sandbox
+            .execute("String(document.queryCommandValue('fontSize'))")
+            .unwrap()
+            .value,
         "",
         "queryCommandValue 保持 ''（值面未接）"
     );
@@ -2438,9 +2458,7 @@ globalThis.__rv2 = d2.returnValue;
         "reason=cancel 关闭不得改 returnValue"
     );
     // ③：无 open dialog → false no-op。
-    sandbox
-        .execute("globalThis.__r3 = __zw_esc_dialog_cancel();")
-        .unwrap();
+    sandbox.execute("globalThis.__r3 = __zw_esc_dialog_cancel();").unwrap();
     assert_eq!(
         sandbox.execute("String(globalThis.__r3)").unwrap().value,
         "false",
@@ -2466,7 +2484,8 @@ fn test_select_key_navigation_r3254_k5() {
     let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
         "<html><body><select id=s><option>a</option><option disabled>b</option>\
 <option selected>c</option><option>d</option></select>\
-<input id=notsel></body></html>".to_string(),
+<input id=notsel></body></html>"
+            .to_string(),
     ));
     let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
     let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
@@ -2583,7 +2602,8 @@ fn test_radio_arrow_navigation_r3254_k5() {
         "<html><body><input type=radio name=g id=r1 value=1>\
 <input type=radio name=g id=r2 value=2 disabled>\
 <input type=radio name=g id=r3 value=3 checked>\
-<input type=radio name=g id=r4 value=4></body></html>".to_string(),
+<input type=radio name=g id=r4 value=4></body></html>"
+            .to_string(),
     ));
     let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
     let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
@@ -2650,13 +2670,14 @@ globalThis.__c3b = r4b.checked;
         "ArrowUp 被消费"
     );
     assert_eq!(
-        sandbox.execute("String(globalThis.__c3a + '/' + String(globalThis.__c3b))").unwrap().value,
+        sandbox
+            .execute("String(globalThis.__c3a + '/' + String(globalThis.__c3b))")
+            .unwrap()
+            .value,
         "true/false",
         "ArrowUp 须迁移 checked：r3=true、r4=false"
     );
 }
-
-
 
 #[test]
 fn test_contenteditable_typing_r3254_m2() {
@@ -2760,31 +2781,43 @@ globalThis.__evLen5b = globalThis.__ev.length;
         "空选区键入须零 DOM 变异"
     );
     assert_eq!(
-        sandbox.execute("String(globalThis.__t5 === globalThis.__t5b)").unwrap().value,
+        sandbox
+            .execute("String(globalThis.__t5 === globalThis.__t5b)")
+            .unwrap()
+            .value,
         "true",
         "空选区键入须 no-op（textContent 不变）"
     );
     assert_eq!(
-        sandbox.execute("String(globalThis.__evLen5 === globalThis.__evLen5b)").unwrap().value,
+        sandbox
+            .execute("String(globalThis.__evLen5 === globalThis.__evLen5b)")
+            .unwrap()
+            .value,
         "true",
         "空选区键入须零事件"
     );
     // ③：非 CE 元素 no-op。
     sandbox
-        .execute(r##"
+        .execute(
+            r##"
 globalThis.__t3 = document.getElementById("p").textContent;
 __zw_ce_insert("#p", "Y");
 globalThis.__t3b = document.getElementById("p").textContent;
-"##)
+"##,
+        )
         .unwrap();
     assert_eq!(
-        sandbox.execute("String(globalThis.__t3 === globalThis.__t3b)").unwrap().value,
+        sandbox
+            .execute("String(globalThis.__t3 === globalThis.__t3b)")
+            .unwrap()
+            .value,
         "true",
         "非 CE 元素 __zw_ce_insert 须 no-op"
     );
     // ④：caret 在文本中间（offset 2，'Xab' 中 a 后）Backspace 删 'a' → 'Xb'，caret 回落 1。
     sandbox
-        .execute(r##"
+        .execute(
+            r##"
 var ce2 = document.getElementById("ce");
 var tn = ce2.firstChild;
 var r2 = document.createRange();
@@ -2797,7 +2830,8 @@ ce2.addEventListener("input", function (e) { __ev4.push("in:" + e.inputType); })
 __zw_ce_delete("#ce");
 globalThis.__text4 = ce2.textContent;
 globalThis.__caret4 = getSelection()._ranges[0].startOffset;
-"##)
+"##,
+        )
         .unwrap();
     {
         let m = mutations.lock().unwrap();
@@ -2823,7 +2857,8 @@ globalThis.__caret4 = getSelection()._ranges[0].startOffset;
     );
     // ⑤：caret 在文本节点起点 Backspace no-op（跨节点回退不做，记录限制）。
     sandbox
-        .execute(r##"
+        .execute(
+            r##"
 var ce3 = document.getElementById("ce");
 var r3 = document.createRange();
 r3.setStart(ce3.firstChild, 0);
@@ -2833,10 +2868,14 @@ getSelection().addRange(r3);
 globalThis.__text5 = ce3.textContent;
 __zw_ce_delete("#ce");
 globalThis.__text5b = ce3.textContent;
-"##)
+"##,
+        )
         .unwrap();
     assert_eq!(
-        sandbox.execute("String(globalThis.__text5 === globalThis.__text5b)").unwrap().value,
+        sandbox
+            .execute("String(globalThis.__text5 === globalThis.__text5b)")
+            .unwrap()
+            .value,
         "true",
         "caret 在文本节点起点 Backspace 须 no-op（起点无前单元）"
     );
@@ -3115,12 +3154,13 @@ globalThis.__caret = getSelection()._ranges[0].startContainer === ce
         // 同步读空——同族可见性修复）。正序：SetChildText → CreateElement(br) →
         // AppendChild(br) → CreateTextNode(tail) → AppendChild(tail)。
         let m = mutations.lock().unwrap();
-        let has_br = m.iter().any(|mm| {
-            matches!(mm, DomMutation::CreateElement { tag, .. } if tag == "br")
-        }) && m.iter().any(|mm| {
-            matches!(mm, DomMutation::AppendChild { parent_selector, .. }
+        let has_br = m
+            .iter()
+            .any(|mm| matches!(mm, DomMutation::CreateElement { tag, .. } if tag == "br"))
+            && m.iter().any(|mm| {
+                matches!(mm, DomMutation::AppendChild { parent_selector, .. }
                 if parent_selector.contains("ce"))
-        });
+            });
         assert!(
             has_br,
             "CE Enter 须经本地树 mutation 插 <br>（CreateElement(br)+AppendChild），实际: {:?}",
@@ -3139,7 +3179,8 @@ globalThis.__caret = getSelection()._ranges[0].startContainer === ce
     );
     // ④：caret 在非直子文本（<p> 内）→ no-op。
     sandbox
-        .execute(r##"
+        .execute(
+            r##"
 globalThis.__ev2 = [];
 var p = document.getElementById("p");
 var tn2 = p.firstChild;
@@ -3149,7 +3190,8 @@ r2.collapse(true);
 getSelection().removeAllRanges();
 getSelection().addRange(r2);
 __zw_ce_enter("#p");
-"##)
+"##,
+        )
         .unwrap();
     assert_eq!(
         sandbox.execute("String(globalThis.__ev2)").unwrap().value,
@@ -3364,7 +3406,14 @@ fn test_document_stylesheets_r2808() {
     sandbox2.execute(generate_js_dom_shim()).unwrap();
     let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
         std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
-    register_dom_callbacks(&mut sandbox2, &mutations2, &dom_html2, &page_url2, &canvas_registry, None);
+    register_dom_callbacks(
+        &mut sandbox2,
+        &mutations2,
+        &dom_html2,
+        &page_url2,
+        &canvas_registry,
+        None,
+    );
     assert_eq!(
         sandbox2.execute("String(document.styleSheets.length)").unwrap().value,
         "0",
@@ -4038,11 +4087,15 @@ fn test_scroll_into_view_r3060() {
     //（y=1000，innerHeight=800）使 block 各对齐产生可区分值：start→1000 / end→250 / center→625。
     use std::sync::{Arc, Mutex};
     use zero_script_sandbox::{Sandbox, V8Sandbox};
-    let config = zero_script_sandbox::SandboxConfig { persistent_context: true, ..Default::default() };
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
     let mut sandbox = V8Sandbox::with_config(config).unwrap();
     sandbox.execute(generate_js_dom_shim()).unwrap();
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
-    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new("<html><body><div id='d'>x</div></body></html>".to_string()));
+    let dom_html: Arc<Mutex<String>> =
+        Arc::new(Mutex::new("<html><body><div id='d'>x</div></body></html>".to_string()));
     let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
     let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
         std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
@@ -4055,28 +4108,62 @@ fn test_scroll_into_view_r3060() {
             _ => "0,1000,100,50".to_string(),
         }),
     );
-    assert_eq!(sandbox.execute("String(globalThis.innerHeight)").unwrap().value, "800", "innerHeight=800（视口高）");
+    assert_eq!(
+        sandbox.execute("String(globalThis.innerHeight)").unwrap().value,
+        "800",
+        "innerHeight=800（视口高）"
+    );
 
     // 初始 scrollY=0；注册 scroll listener 计数。
     assert_eq!(sandbox.execute("window.scrollY").unwrap().value, "0", "初始 scrollY=0");
-    sandbox.execute("globalThis.__sc=0; addEventListener('scroll', function(){ globalThis.__sc++; });").unwrap();
+    sandbox
+        .execute("globalThis.__sc=0; addEventListener('scroll', function(){ globalThis.__sc++; });")
+        .unwrap();
 
     // ① scrollIntoView()（block start）→ newTop=y=1000 + scroll 事件。
-    sandbox.execute("document.querySelector('#d').scrollIntoView();").unwrap();
-    assert_eq!(sandbox.execute("window.scrollY").unwrap().value, "1000", "scrollIntoView()（start）→ scrollY=1000（元素 y）");
-    assert_eq!(sandbox.execute("String(globalThis.__sc)").unwrap().value, "1", "scrollIntoView → 派发 scroll 事件");
+    sandbox
+        .execute("document.querySelector('#d').scrollIntoView();")
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("window.scrollY").unwrap().value,
+        "1000",
+        "scrollIntoView()（start）→ scrollY=1000（元素 y）"
+    );
+    assert_eq!(
+        sandbox.execute("String(globalThis.__sc)").unwrap().value,
+        "1",
+        "scrollIntoView → 派发 scroll 事件"
+    );
 
     // ② scrollIntoView({block:'end'}) → newTop = y + h - vh = 1000+50-800 = 250。
-    sandbox.execute("globalThis.__sc=0; document.querySelector('#d').scrollIntoView({block:'end'});").unwrap();
-    assert_eq!(sandbox.execute("window.scrollY").unwrap().value, "250", "scrollIntoView(block:end) -> scrollY=250 (y+h-vh)");
+    sandbox
+        .execute("globalThis.__sc=0; document.querySelector('#d').scrollIntoView({block:'end'});")
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("window.scrollY").unwrap().value,
+        "250",
+        "scrollIntoView(block:end) -> scrollY=250 (y+h-vh)"
+    );
 
     // ③ scrollIntoView({block:'center'}) → newTop = y - vh/2 + h/2 = 1000-400+25 = 625。
-    sandbox.execute("globalThis.__sc=0; document.querySelector('#d').scrollIntoView({block:'center'});").unwrap();
-    assert_eq!(sandbox.execute("window.scrollY").unwrap().value, "625", "scrollIntoView(block:center) -> scrollY=625 (y-vh/2+h/2)");
+    sandbox
+        .execute("globalThis.__sc=0; document.querySelector('#d').scrollIntoView({block:'center'});")
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("window.scrollY").unwrap().value,
+        "625",
+        "scrollIntoView(block:center) -> scrollY=625 (y-vh/2+h/2)"
+    );
 
     // ④ 无 rect（detached createElement 元素）→ no-op（scrollY 不变，不派 scroll）。
-    sandbox.execute("globalThis.__sc=0; var e=document.createElement('div'); e.scrollIntoView();").unwrap();
-    assert_eq!(sandbox.execute("String(globalThis.__sc)").unwrap().value, "0", "detached 元素无 rect → scrollIntoView no-op（不派 scroll）");
+    sandbox
+        .execute("globalThis.__sc=0; var e=document.createElement('div'); e.scrollIntoView();")
+        .unwrap();
+    assert_eq!(
+        sandbox.execute("String(globalThis.__sc)").unwrap().value,
+        "0",
+        "detached 元素无 rect → scrollIntoView no-op（不派 scroll）"
+    );
 }
 
 #[test]
@@ -4087,12 +4174,16 @@ fn test_hash_scroll_to_anchor_r3061() {
     // target element 为 null 时 scroll to the beginning；WPT fragment-and-encoding goToTop）。
     use std::sync::{Arc, Mutex};
     use zero_script_sandbox::{Sandbox, V8Sandbox};
-    let config = zero_script_sandbox::SandboxConfig { persistent_context: true, ..Default::default() };
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
     let mut sandbox = V8Sandbox::with_config(config).unwrap();
     sandbox.execute(generate_js_dom_shim()).unwrap();
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
-    let dom_html: Arc<Mutex<String>> =
-        Arc::new(Mutex::new("<html><body><div id='sec'>x</div></body></html>".to_string()));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
+        "<html><body><div id='sec'>x</div></body></html>".to_string(),
+    ));
     let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("https://example.com/page".to_string()));
     let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
         std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));
@@ -4107,7 +4198,9 @@ fn test_hash_scroll_to_anchor_r3061() {
     );
 
     assert_eq!(sandbox.execute("window.scrollY").unwrap().value, "0", "初始 scrollY=0");
-    sandbox.execute("globalThis.__hc=0; addEventListener('hashchange', function(){ globalThis.__hc++; });").unwrap();
+    sandbox
+        .execute("globalThis.__hc=0; addEventListener('hashchange', function(){ globalThis.__hc++; });")
+        .unwrap();
 
     // ① location.hash='#sec' → 滚到 #sec 元素（y=500）+ hashchange（R3006 不受影响）。
     sandbox.execute("location.hash = '#sec';").unwrap();
@@ -4144,7 +4237,10 @@ fn test_history_back_forward_cross_hash_scroll_r3065() {
     //（back 到 #sec entry 滚到 id/name="sec"）。同步滚（mirror _setLocationHash），popstate/hashchange 仍 defer。
     use std::sync::{Arc, Mutex};
     use zero_script_sandbox::{Sandbox, V8Sandbox};
-    let config = zero_script_sandbox::SandboxConfig { persistent_context: true, ..Default::default() };
+    let config = zero_script_sandbox::SandboxConfig {
+        persistent_context: true,
+        ..Default::default()
+    };
     let mut sandbox = V8Sandbox::with_config(config).unwrap();
     sandbox.execute(generate_js_dom_shim()).unwrap();
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
@@ -4170,9 +4266,17 @@ fn test_history_back_forward_cross_hash_scroll_r3065() {
 
     // 建 history：page → page#sec → page#other（每步 location.hash= 滚到锚，R3061）。
     sandbox.execute("location.hash = '#sec';").unwrap();
-    assert_eq!(sandbox.execute("window.scrollY").unwrap().value, "500", "location.hash='#sec' -> scrollY=500");
+    assert_eq!(
+        sandbox.execute("window.scrollY").unwrap().value,
+        "500",
+        "location.hash='#sec' -> scrollY=500"
+    );
     sandbox.execute("location.hash = '#other';").unwrap();
-    assert_eq!(sandbox.execute("window.scrollY").unwrap().value, "900", "location.hash='#other' -> scrollY=900");
+    assert_eq!(
+        sandbox.execute("window.scrollY").unwrap().value,
+        "900",
+        "location.hash='#other' -> scrollY=900"
+    );
 
     // history.back() → 回 page#sec entry，hashChanged(other->sec) → 滚到 #sec（scrollY 900->500）。
     sandbox.execute("history.back();").unwrap();
@@ -4525,8 +4629,7 @@ fn test_selection_direction_r3254_m1_slice2() {
     sandbox.execute(generate_js_dom_shim()).unwrap();
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
     let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
-        "<html><body><div id=host><p id=p1>hello</p><p id=p2>world</p></div></body></html>"
-            .to_string(),
+        "<html><body><div id=host><p id=p1>hello</p><p id=p2>world</p></div></body></html>".to_string(),
     ));
     let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
     let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
@@ -4623,7 +4726,8 @@ fn test_selectionchange_dispatch_r3254_m1_slice3() {
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
     let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
         "<html><body><div id=container><br><br></div>\
-         <input id=input1 value=hello><input id=input2 value=world></body></html>".to_string(),
+         <input id=input1 value=hello><input id=input2 value=world></body></html>"
+            .to_string(),
     ));
     let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
     let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
@@ -4646,7 +4750,10 @@ globalThis.__sync = __count;
     // 无 host timer 的裸沙箱：setTimeout 落 microtask fallback——execute 间隙 flush。
     sandbox.execute("globalThis.__after = __count;").unwrap();
     assert_eq!(
-        sandbox.execute("String(globalThis.__sync + '/' + globalThis.__after)").unwrap().value,
+        sandbox
+            .execute("String(globalThis.__sync + '/' + globalThis.__after)")
+            .unwrap()
+            .value,
         "0/1",
         "document 级 selectionchange：同步 0 → timer 后 1（多次变更合并一次）"
     );
@@ -4809,7 +4916,8 @@ fn test_execcommand_toggle_state_r3254_m3_slice4() {
     let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
         "<html><body><div id=ce-flat contenteditable>foobaz</div>\
          <div id=ce-pre contenteditable>pre<b>ob</b>post</div>\
-         <div id=ce-nest contenteditable>foo<b>bar</b>baz</div></body></html>".to_string(),
+         <div id=ce-nest contenteditable>foo<b>bar</b>baz</div></body></html>"
+            .to_string(),
     ));
     let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
     let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
@@ -4920,7 +5028,8 @@ fn test_insert_paragraph_split_r3254_m3_slice5() {
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
     let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
         "<html><body><div id=ce contenteditable>headtail</div>\
-         <div id=ce2 contenteditable>ab</div></body></html>".to_string(),
+         <div id=ce2 contenteditable>ab</div></body></html>"
+            .to_string(),
     ));
     let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
     let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
@@ -4963,14 +5072,16 @@ document.execCommand("insertparagraph", false, "");
         // collapsed caret 先行 style 命令（stateOverride 挂起）的 multitest
         // foo[]bar rich/B 族仍走双面制产线缺省 p（双源判别面，part01 sepTag 刀注）。
         let m = mutations.lock().unwrap();
-        let has_sep = m.iter().any(|mm| {
-            matches!(mm, DomMutation::CreateElement { tag, .. } if tag == "div")
-        }) && m.iter().any(|mm| {
-            matches!(mm, DomMutation::AppendChild { parent_selector, .. }
+        let has_sep = m
+            .iter()
+            .any(|mm| matches!(mm, DomMutation::CreateElement { tag, .. } if tag == "div"))
+            && m.iter().any(|mm| {
+                matches!(mm, DomMutation::AppendChild { parent_selector, .. }
                 if parent_selector.contains("ce"))
-        }) && m.iter().any(|mm| {
-            matches!(mm, DomMutation::RemoveChildAt { parent_selector, .. } if parent_selector.contains("ce"))
-        });
+            })
+            && m.iter().any(
+                |mm| matches!(mm, DomMutation::RemoveChildAt { parent_selector, .. } if parent_selector.contains("ce")),
+            );
         assert!(
             has_sep,
             "insertParagraph 须经本地树 mutation 双块拆分（CreateElement×2+RemoveChildAt+AppendChild），实际: {:?}",
@@ -4996,12 +5107,13 @@ globalThis.__zw_ce_insert_paragraph("#ce2");
         // ③ 同款本地树 mutation 面：CreateElement(div)+AppendChild @ ce2（'b' 尾段
         // 移入新 separator 块，'a' 头段留在宿主；v3 ①臂 unset 面 host-copy，同上注）。
         let m = mutations.lock().unwrap();
-        let has_sep = m.iter().any(|mm| {
-            matches!(mm, DomMutation::CreateElement { tag, .. } if tag == "div")
-        }) && m.iter().any(|mm| {
-            matches!(mm, DomMutation::AppendChild { parent_selector, .. }
+        let has_sep = m
+            .iter()
+            .any(|mm| matches!(mm, DomMutation::CreateElement { tag, .. } if tag == "div"))
+            && m.iter().any(|mm| {
+                matches!(mm, DomMutation::AppendChild { parent_selector, .. }
                 if parent_selector.contains("ce2"))
-        });
+            });
         assert!(
             has_sep,
             "__zw_ce_insert_paragraph 须就地拆分（CreateElement+AppendChild @ ce2），实际: {:?}",
@@ -5031,7 +5143,8 @@ fn test_insert_html_r3254_m3_slice6() {
     let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
         "<html><body><div id=ce1 contenteditable>headtail</div>\\
          <div id=ce2 contenteditable>headtail</div>\\
-         <div id=ce3 contenteditable>abcdef</div></body></html>".to_string(),
+         <div id=ce3 contenteditable>abcdef</div></body></html>"
+            .to_string(),
     ));
     let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
     let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
@@ -5054,7 +5167,11 @@ document.execCommand("insertHTML", false, "XY");
         .unwrap();
     {
         let m = mutations.lock().unwrap();
-        let found = m.iter().rev().find(|mm| matches!(mm, DomMutation::SetInnerHtml { selector, html } if selector.contains("ce1"))).cloned();
+        let found = m
+            .iter()
+            .rev()
+            .find(|mm| matches!(mm, DomMutation::SetInnerHtml { selector, html } if selector.contains("ce1")))
+            .cloned();
         assert!(
             matches!(&found, Some(DomMutation::SetInnerHtml { html, .. }) if html == "headXYtail"),
             "collapsed caret insertHTML('XY') 须 headXYtail，实际: {found:?}"
@@ -5076,7 +5193,11 @@ document.execCommand("insertHTML", false, "<b>x</b>");
         .unwrap();
     {
         let m = mutations.lock().unwrap();
-        let found = m.iter().rev().find(|mm| matches!(mm, DomMutation::SetInnerHtml { selector, html } if selector.contains("ce2"))).cloned();
+        let found = m
+            .iter()
+            .rev()
+            .find(|mm| matches!(mm, DomMutation::SetInnerHtml { selector, html } if selector.contains("ce2")))
+            .cloned();
         assert!(
             matches!(&found, Some(DomMutation::SetInnerHtml { html, .. }) if html == "head<b>x</b>tail"),
             "insertHTML('<b>x</b>') 须原样 splice（head<b>x</b>tail），实际: {found:?}"
@@ -5098,7 +5219,11 @@ document.execCommand("insertHTML", false, "Z");
         .unwrap();
     {
         let m = mutations.lock().unwrap();
-        let found = m.iter().rev().find(|mm| matches!(mm, DomMutation::SetInnerHtml { selector, html } if selector.contains("ce3"))).cloned();
+        let found = m
+            .iter()
+            .rev()
+            .find(|mm| matches!(mm, DomMutation::SetInnerHtml { selector, html } if selector.contains("ce3")))
+            .cloned();
         assert!(
             matches!(&found, Some(DomMutation::SetInnerHtml { html, .. }) if html == "Zdef"),
             "选区非空 insertHTML 须先删选中段（Zdef），实际: {found:?}"
@@ -5125,8 +5250,7 @@ fn test_scroll_key_default_r3254_kp5() {
     sandbox.execute(generate_js_dom_shim()).unwrap();
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
     let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new(
-        "<html><body><div id=scroller style='overflow:scroll' tabindex=0></div></body></html>"
-            .to_string(),
+        "<html><body><div id=scroller style='overflow:scroll' tabindex=0></div></body></html>".to_string(),
     ));
     let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
     let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
@@ -5232,7 +5356,10 @@ fn test_buttonish_probe_r3254_k4_slice2() {
         let script = crate::js_dom_bridge::script_buttonish_probe(&format!("#{id}"));
         let wrapped = format!("globalThis.__zw_probe_result = (function(){{ return {script}; }})();");
         sandbox.execute(&wrapped).unwrap();
-        let got = sandbox.execute("String(globalThis.__zw_probe_result === undefined ? '' : globalThis.__zw_probe_result)").unwrap().value;
+        let got = sandbox
+            .execute("String(globalThis.__zw_probe_result === undefined ? '' : globalThis.__zw_probe_result)")
+            .unwrap()
+            .value;
         assert_eq!(got, expect, "#{id} buttonish 判定");
     }
 }
@@ -5363,8 +5490,7 @@ out.join(' ; ');
 "#;
     let out = sandbox.execute(js).unwrap().value;
     assert_eq!(
-        out,
-        "ch=1 ; fe=HTML ; le=HTML ; cc=1 ; fe_is_le=true ; classlist=ok ; contains_html=true",
+        out, "ch=1 ; fe=HTML ; le=HTML ; cc=1 ; fe_is_le=true ; classlist=ok ; contains_html=true",
         "Document ParentNode 读侧四 getter：只含元素子节点（html），classList 可达\
          （exc2 原 TypeError 面）"
     );
@@ -5386,8 +5512,7 @@ fn test_change_on_blur_dedup_latch_zrg() {
     let mut sandbox = V8Sandbox::with_config(config).unwrap();
     sandbox.execute(generate_js_dom_shim()).unwrap();
     let mutations: Arc<Mutex<Vec<DomMutation>>> = Arc::new(Mutex::new(vec![]));
-    let dom_html: Arc<Mutex<String>> =
-        Arc::new(Mutex::new("<html><body><input id=i></body></html>".to_string()));
+    let dom_html: Arc<Mutex<String>> = Arc::new(Mutex::new("<html><body><input id=i></body></html>".to_string()));
     let page_url: Arc<Mutex<String>> = Arc::new(Mutex::new("about:blank".to_string()));
     let canvas_registry: std::sync::Arc<std::sync::Mutex<crate::js_dom_bridge::CanvasRegistry>> =
         std::sync::Arc::new(std::sync::Mutex::new(crate::js_dom_bridge::CanvasRegistry::new()));

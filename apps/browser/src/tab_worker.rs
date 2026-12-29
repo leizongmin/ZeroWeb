@@ -126,6 +126,10 @@ pub enum TabWorkerCommand {
         code: Option<String>,
         /// Shift 修饰键（R3254-M10：Shift+Tab 反向焦点导航）。
         shift: bool,
+        ctrl: bool,
+        meta: bool,
+        document_selection_active: Option<bool>,
+        client_position: Option<[f32; 2]>,
         /// 指针定位得到的 UTF-16 selection。
         selection: Option<(u32, u32)>,
     },
@@ -446,6 +450,10 @@ fn tab_worker_main(
                     key,
                     code,
                     shift,
+                    ctrl,
+                    meta,
+                    document_selection_active,
+                    client_position,
                     selection,
                 } => {
                     let html = wv.html_content().to_string();
@@ -456,12 +464,19 @@ fn tab_worker_main(
                         Some(zero_engine::DomEventDetail {
                             key: key.clone(),
                             code: code.clone(),
+                            shift_key: shift,
+                            ctrl_key: ctrl,
+                            meta_key: meta,
                             ..Default::default()
                         })
                     } else {
-                        None
+                        client_position.map(|[x, y]| zero_engine::DomEventDetail {
+                            client_x: Some(x),
+                            client_y: Some(y),
+                            ..Default::default()
+                        })
                     };
-                    let result = if event_type == "click" {
+                    let mut result = if event_type == "click" {
                         let is_checked_control =
                             zero_engine::is_checkbox(&html, &selector) || zero_engine::is_radio(&html, &selector);
                         let is_disabled_button = zero_engine::has_attribute(&html, &selector, "disabled")
@@ -524,7 +539,25 @@ fn tab_worker_main(
                     let mut navigation: Option<(String, String, Option<String>)> = None;
                     let mut input_changed = false;
                     if result.default_allowed && event_type == "keydown" {
-                        if key.as_deref() == Some("Tab") {
+                        if (ctrl || meta) && key.as_deref().is_some_and(|key| key.eq_ignore_ascii_case("a")) {
+                            if zero_engine::is_text_input(&html, &selector) {
+                                // setSelectionRange clamps the UTF-16 end to the live control value.
+                                set_shared_text_selection(&mut wv, _js_worker.as_ref(), &selector, Some((0, u32::MAX)));
+                                result.default_allowed = false;
+                            } else if let Some(extend) = document_selection_active
+                                && javascript_enabled
+                            {
+                                let executor = _js_worker
+                                    .as_ref()
+                                    .map(|worker| worker as &dyn zero_page_runtime::JsExecutor);
+                                if let Ok(selection) = wv.select_document_text(executor, extend) {
+                                    result.default_allowed = !selection.canceled;
+                                    input_changed |= selection.changed;
+                                } else {
+                                    result.default_allowed = false;
+                                }
+                            }
+                        } else if key.as_deref() == Some("Tab") {
                             if let Some(action) = execute_shared_action(
                                 &mut wv,
                                 _js_worker.as_ref(),

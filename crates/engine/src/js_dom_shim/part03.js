@@ -34775,6 +34775,8 @@
       _k265dk = _elKey(targetSel, targetHandle) || _k265dk;
     }
     var target = _makeProxy(targetSel, targetHandle);
+    var textSelectTarget = event && event.type === 'selectstart'
+      && receiverProxy && receiverProxy.nodeType === 3;
     // WC-M3 切片 8 第九增量（web-components goal）：**receiver identity 保持**——
     // dispatchEvent 的接收者本身是页面持有的 proxy；R52 消零清 `_proxyCache` 后
     // `_makeProxy` 重建分裂 proxy B，event.target 与页面持有对象分裂（WPT
@@ -35358,6 +35360,7 @@
     var passWin = !isWinTarget && (isDocTarget || inDoc) && !_r114SelPostRoot;
     // target 是 document/window 时，元素链（targetSel='html' 的祖先链）不应派发——document.dispatchEvent
     // 的 path 不含 html 元素站。用空元素链实现。
+    if (textSelectTarget) chain.unshift({ sel: targetSel, handle: targetHandle });
     var elemChain = (isDocTarget || isWinTarget) ? [] : chain;
 
     // 刀176 臂②（whatwg/html#5886 tentative）：UA 通道 compat 族链截断——链上
@@ -35568,7 +35571,7 @@
       var _s328OwnOn = (!isDocTarget && !isWinTarget && target && target.__zwTdAdopted === true
         && !(globalThis._ZW_SMIL_BASE_TO_TYPE && globalThis._ZW_SMIL_BASE_TO_TYPE[event.type]))
         ? target['on' + _s328OnT] : undefined;
-      if (!isDocTarget && !isWinTarget) {
+      if (!textSelectTarget && !isDocTarget && !isWinTarget) {
         if (typeof _s328OwnOn !== 'function') {
           // svg-compat-v2 B5：保留事件名（裸 begin/end/repeat）跳过 on* 编译。
           if (!(globalThis._ZW_SMIL_BASE_TO_TYPE && globalThis._ZW_SMIL_BASE_TO_TYPE[event.type])) {
@@ -35593,7 +35596,9 @@
       }
       // R114：target 在 shadow 树内 → target 站派发期间 window.event 抑制为 undefined。
       if (_r114Suppress) globalThis.event = undefined;
-      _dispatchToListeners(_k265dk, event, 'all', target, tgtSlotFilter, asyncDrain); // k265 槽键重键
+      if (!textSelectTarget) {
+        _dispatchToListeners(_k265dk, event, 'all', target, tgtSlotFilter, asyncDrain); // k265 槽键重键
+      }
       // s328：采纳对象 own on* 触发——站内 listener 序（store listeners 之后，
       // 同站 listener 全跑完再判传播停止）。
       if (typeof _s328OwnOn === 'function') {

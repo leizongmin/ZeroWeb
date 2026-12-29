@@ -29,6 +29,14 @@ pub enum PendingTabAction {
     OpenBackgroundTab(String),
     /// 请求主线程重绘。
     RequestRedraw,
+    /// Select the current document after the page has allowed the action.
+    SelectAll { epoch: u64, extend: bool },
+    /// Report the result of one of the two cancelable pointer selection events.
+    PointerSelection {
+        gesture: u64,
+        selectstart: bool,
+        allowed: bool,
+    },
     /// R3254-M9：滚动页面视口（keydown 回执 default_allowed 后才执行——页面 keydown
     /// handler 的 preventDefault 可阻止浏览器滚动；守卫见 `take_pending_actions` 消费处）。
     ScrollViewport {
@@ -50,6 +58,28 @@ pub enum TabUrlChangeKind {
 struct PendingDispatch {
     tab_id: TabId,
     on_allowed: Option<PendingTabAction>,
+}
+
+/// A physical pointer mapped to document and viewport CSS coordinates.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PagePointerPosition {
+    pub document: [f32; 2],
+    pub client: [f32; 2],
+}
+
+enum PointerSelectionUpdate {
+    TextControl(u32, u32),
+    DocumentDrag([f32; 2]),
+}
+
+impl PagePointerPosition {
+    fn event_detail(self) -> DomEventDetail {
+        DomEventDetail {
+            client_x: Some(self.client[0]),
+            client_y: Some(self.client[1]),
+            ..Default::default()
+        }
+    }
 }
 
 /// 武装中的拖放会话：武装点（文档 CSS 像素，供取消步复用）与是否已越过起拖阈值。
@@ -649,9 +679,13 @@ impl TabManager {
         default_allowed: bool,
     ) {
         if let Some(dispatch) = pending_dispatch.remove(&dispatch_id)
-            && default_allowed
-            && let Some(action) = dispatch.on_allowed
+            && let Some(mut action) = dispatch.on_allowed
         {
+            if let PendingTabAction::PointerSelection { allowed, .. } = &mut action {
+                *allowed = default_allowed;
+            } else if !default_allowed {
+                return;
+            }
             pending_actions.push_back((dispatch.tab_id, action));
         }
     }
@@ -797,14 +831,28 @@ impl TabManager {
         event_type: &str,
         detail: Option<DomEventDetail>,
         shift: bool,
-        selection: Option<(u32, u32)>,
+        selection: Option<PointerSelectionUpdate>,
         on_allowed: Option<PendingTabAction>,
     ) {
         let dispatch_id = self.next_dispatch_id;
         self.next_dispatch_id += 1;
         let key = detail.as_ref().and_then(|d| d.key.clone());
         let code = detail.as_ref().and_then(|d| d.code.clone());
+        let ctrl = detail.as_ref().is_some_and(|detail| detail.ctrl_key);
+        let meta = detail.as_ref().is_some_and(|detail| detail.meta_key);
+        let client_position = detail
+            .as_ref()
+            .and_then(|detail| Some([detail.client_x?, detail.client_y?]));
+        let document_selection_active = match on_allowed.as_ref() {
+            Some(PendingTabAction::SelectAll { extend, .. }) => Some(*extend),
+            _ => None,
+        };
 
+        let (selection, document_drag_anchor) = match selection {
+            Some(PointerSelectionUpdate::TextControl(start, end)) => (Some((start, end)), None),
+            Some(PointerSelectionUpdate::DocumentDrag(anchor)) => (None, Some(anchor)),
+            None => (None, None),
+        };
         let sent = if let Some(ref mut backend) = self.process_backend {
             backend.dispatch_dom_event_fire_and_forget(
                 tab_id,
@@ -813,10 +861,15 @@ impl TabManager {
                     selector: selector.map(str::to_string),
                     x,
                     y,
+                    client_position,
+                    document_drag_anchor,
                     event_type: event_type.to_string(),
                     key,
                     code,
                     shift,
+                    ctrl,
+                    meta,
+                    document_selection_active,
                     selection_start: selection.map(|range| range.0),
                     selection_end: selection.map(|range| range.1),
                 },
@@ -831,6 +884,10 @@ impl TabManager {
                 code,
                 // R3254-M10：Shift 修饰键（Shift+Tab 反向焦点导航）。
                 shift,
+                ctrl,
+                meta,
+                document_selection_active,
+                client_position,
                 selection,
             });
             true
@@ -873,45 +930,59 @@ impl TabManager {
             code: Some(code.to_string()),
             ..Default::default()
         };
-        if let Some(selector) = self.event_targets.get(&tab_id).cloned() {
-            self.dispatch_dom_event_async(
-                tab_id,
-                Some(&selector),
-                0.0,
-                0.0,
-                event_type,
-                Some(detail),
-                shift,
-                None,
-                on_allowed,
-            );
-        } else if self.process_backend.is_some() {
-            // 指针事件曾因浏览器侧命中缓存缺失而由渲染进程命中时，保留渲染进程
-            // 已建立的事件目标，而不是用 body 覆盖它。
-            self.dispatch_dom_event_async(
-                tab_id,
-                None,
-                0.0,
-                0.0,
-                event_type,
-                Some(detail),
-                shift,
-                None,
-                on_allowed,
-            );
-        } else {
-            self.dispatch_dom_event_async(
-                tab_id,
-                Some("body"),
-                0.0,
-                0.0,
-                event_type,
-                Some(detail),
-                shift,
-                None,
-                on_allowed,
-            );
-        }
+        self.dispatch_key_detail(tab_id, event_type, detail, shift, on_allowed);
+    }
+
+    /// Dispatch native Ctrl/Cmd+A before applying its default selection action.
+    pub(crate) fn dispatch_select_all_shortcut(
+        &mut self,
+        tab_id: TabId,
+        pressed: bool,
+        ctrl: bool,
+        meta: bool,
+        extend: bool,
+    ) {
+        let detail = DomEventDetail {
+            key: Some("a".to_string()),
+            code: Some("KeyA".to_string()),
+            ctrl_key: ctrl,
+            meta_key: meta,
+            ..Default::default()
+        };
+        let action = self
+            .snapshot(tab_id)
+            .filter(|_| pressed)
+            .map(|snapshot| PendingTabAction::SelectAll {
+                epoch: snapshot.navigation_epoch,
+                extend,
+            });
+        self.dispatch_key_detail(tab_id, if pressed { "keydown" } else { "keyup" }, detail, false, action);
+    }
+
+    fn dispatch_key_detail(
+        &mut self,
+        tab_id: TabId,
+        event_type: &str,
+        detail: DomEventDetail,
+        shift: bool,
+        on_allowed: Option<PendingTabAction>,
+    ) {
+        let target = self.event_targets.get(&tab_id).cloned();
+        // With a peer, an absent selector keeps the renderer's current focus owner.
+        let selector = target
+            .as_deref()
+            .or_else(|| self.process_backend.is_none().then_some("body"));
+        self.dispatch_dom_event_async(
+            tab_id,
+            selector,
+            0.0,
+            0.0,
+            event_type,
+            Some(detail),
+            shift,
+            None,
+            on_allowed,
+        );
     }
 
     /// 转发完整 IME 生命周期；Preedit 只更新临时合成态，Commit 才写入 value。
@@ -1000,7 +1071,13 @@ impl TabManager {
     }
 
     /// Finish a page text drag at the release target without activating it.
-    pub(crate) fn dispatch_page_selection_mouseup(&mut self, tab_id: TabId, doc_x: f32, doc_y: f32) {
+    pub(crate) fn dispatch_page_selection_mouseup(
+        &mut self,
+        tab_id: TabId,
+        position: PagePointerPosition,
+        document_drag_anchor: Option<[f32; 2]>,
+    ) {
+        let [doc_x, doc_y] = position.document;
         if let Some(pressed) = self.pressed_targets.remove(&tab_id)
             && !self.target_is_current(tab_id, &pressed)
         {
@@ -1016,9 +1093,9 @@ impl TabManager {
             doc_x,
             doc_y,
             "mouseup",
-            None,
+            Some(position.event_detail()),
             false,
-            None,
+            document_drag_anchor.map(PointerSelectionUpdate::DocumentDrag),
             None,
         );
     }
@@ -1026,7 +1103,31 @@ impl TabManager {
     /// 处理页面按下：异步派发 mousedown；命中可拖源（`drag_source`）时武装
     /// 拖放会话并下发 `DragInput{Down}`（dnd-compat M3，仅多进程 peer 通道——worker 通道
     /// 由 WPT runner 注入承担）。返回是否武装（宿主据此抑制 scroll-drag 手势创建）。
+    #[cfg(test)]
     pub fn dispatch_page_mousedown(&mut self, tab_id: TabId, doc_x: f32, doc_y: f32) -> bool {
+        let document = [doc_x, doc_y];
+        self.dispatch_page_selection_mousedown(
+            tab_id,
+            PagePointerPosition {
+                document,
+                client: document,
+            },
+            None,
+        )
+    }
+
+    pub(crate) fn dispatch_page_selection_mousedown(
+        &mut self,
+        tab_id: TabId,
+        position: PagePointerPosition,
+        gesture: Option<u64>,
+    ) -> bool {
+        let [doc_x, doc_y] = position.document;
+        let action = gesture.map(|gesture| PendingTabAction::PointerSelection {
+            gesture,
+            selectstart: false,
+            allowed: true,
+        });
         if let Some(hit) = self.hit_test_element(tab_id, doc_x, doc_y) {
             let selector = selector_from_element_hit(&hit);
             if let Some(target) = self.page_target_for_hit(tab_id, &hit) {
@@ -1039,13 +1140,13 @@ impl TabManager {
             self.dispatch_dom_event_async(
                 tab_id,
                 Some(&selector),
-                0.0,
-                0.0,
+                doc_x,
+                doc_y,
                 "mousedown",
-                None,
+                Some(position.event_detail()),
                 false,
-                selection.map(|offset| (offset, offset)),
-                None,
+                selection.map(|offset| PointerSelectionUpdate::TextControl(offset, offset)),
+                action,
             );
             let armed = hit.drag_source.is_some() && self.process_backend.is_some();
             if armed {
@@ -1067,9 +1168,41 @@ impl TabManager {
             self.drag_sessions.remove(&tab_id);
             // https://w3c.github.io/uievents/#event-type-mousedown
             // 与 click 一致：命中缓存缺失不能阻断真实的页面指针事件。
-            self.dispatch_dom_event_async(tab_id, None, doc_x, doc_y, "mousedown", None, false, None, None);
+            self.dispatch_dom_event_async(
+                tab_id,
+                None,
+                doc_x,
+                doc_y,
+                "mousedown",
+                Some(position.event_detail()),
+                false,
+                None,
+                action,
+            );
             false
         }
+    }
+
+    pub(crate) fn dispatch_pointer_selectstart(&mut self, tab_id: TabId, x: f32, y: f32, gesture: u64) {
+        let selector = self
+            .hit_test_element(tab_id, x, y)
+            .as_ref()
+            .map(selector_from_element_hit);
+        self.dispatch_dom_event_async(
+            tab_id,
+            selector.as_deref(),
+            x,
+            y,
+            "selectstart",
+            None,
+            false,
+            None,
+            Some(PendingTabAction::PointerSelection {
+                gesture,
+                selectstart: true,
+                allowed: true,
+            }),
+        );
     }
 
     /// 转发拖放会话的 mousemove（仅武装会话有 IPC 代价；dnd-compat M3）。
@@ -1650,7 +1783,14 @@ mod ime_tests {
         assert!(!manager.dispatch_page_mousedown(tab_id, 10.0, 10.0));
         assert_eq!(manager.event_targets.get(&tab_id).map(String::as_str), Some("#start"));
         let dispatch_id = manager.next_dispatch_id;
-        manager.dispatch_page_selection_mouseup(tab_id, 10.0, 50.0);
+        manager.dispatch_page_selection_mouseup(
+            tab_id,
+            PagePointerPosition {
+                document: [10.0, 50.0],
+                client: [10.0, 50.0],
+            },
+            None,
+        );
         assert_eq!(manager.event_targets.get(&tab_id).map(String::as_str), Some("#end"));
         assert_eq!(manager.next_dispatch_id, dispatch_id + 1);
         assert!(manager.pending_dispatch[&dispatch_id].on_allowed.is_none());
@@ -1659,7 +1799,14 @@ mod ime_tests {
         assert!(!manager.dispatch_page_mousedown(tab_id, 10.0, 10.0));
         manager.snapshots.get_mut(&tab_id).unwrap().document_generation += 1;
         let dispatch_id = manager.next_dispatch_id;
-        manager.dispatch_page_selection_mouseup(tab_id, 10.0, 50.0);
+        manager.dispatch_page_selection_mouseup(
+            tab_id,
+            PagePointerPosition {
+                document: [10.0, 50.0],
+                client: [10.0, 50.0],
+            },
+            None,
+        );
         assert_eq!(manager.next_dispatch_id, dispatch_id);
         assert!(!manager.pressed_targets.contains_key(&tab_id));
     }

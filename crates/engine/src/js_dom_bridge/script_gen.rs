@@ -41,6 +41,8 @@ pub struct DomEventDetail {
     pub client_x: Option<f32>,
     /// MouseEvent.clientY——同上。
     pub client_y: Option<f32>,
+    /// Viewport anchor of an allowed native document drag, carried with mouseup.
+    pub document_drag_anchor: Option<[f32; 2]>,
     /// MouseEvent.button——按下的指针键（uievents-compat M2 片 1；-1 = move 无变化）。
     pub button: Option<i16>,
     /// MouseEvent.buttons——按下键位掩码（down=1、up/move=0）。
@@ -116,6 +118,10 @@ pub fn script_dispatch_dom_event(selector: &str, event_type: &str, detail: Optio
             let meta_key = d.meta_key;
             let client_x = d.client_x.map(|v| format!("{v}")).unwrap_or_else(|| "null".to_string());
             let client_y = d.client_y.map(|v| format!("{v}")).unwrap_or_else(|| "null".to_string());
+            let drag_anchor = d
+                .document_drag_anchor
+                .filter(|coords| coords.iter().all(|coord| coord.is_finite()))
+                .map_or_else(|| "null".to_string(), |[x, y]| format!("[{x},{y}]"));
             // uievents-compat M2 片 1：指针字段透传（null = 缺省由 shim 分支按事件类型定）。
             let button = d.button.map(|v| format!("{v}")).unwrap_or_else(|| "null".to_string());
             let buttons = d.buttons.map(|v| format!("{v}")).unwrap_or_else(|| "null".to_string());
@@ -149,7 +155,7 @@ pub fn script_dispatch_dom_event(selector: &str, event_type: &str, detail: Optio
             let key_code = d.key_code.map(|v| format!("{v}")).unwrap_or_else(|| "null".to_string());
             let which = d.which.map(|v| format!("{v}")).unwrap_or_else(|| "null".to_string());
             format!(
-                "{{key:{key},code:{code},keyCode:{key_code},which:{which},submitter:{submitter},data:{data},inputType:{input_type},isComposing:{is_composing},shiftKey:{shift_key},ctrlKey:{ctrl_key},altKey:{alt_key},metaKey:{meta_key},clientX:{client_x},clientY:{client_y},button:{button},buttons:{buttons},detail:{detail_count},relatedTarget:{related_target},bubbles:{bubbles},pointerType:{pointer_type},pointerId:{pointer_id},dataTransferId:{data_transfer_id},movementX:{movement_x},movementY:{movement_y}}}"
+                "{{key:{key},code:{code},keyCode:{key_code},which:{which},submitter:{submitter},data:{data},inputType:{input_type},isComposing:{is_composing},shiftKey:{shift_key},ctrlKey:{ctrl_key},altKey:{alt_key},metaKey:{meta_key},clientX:{client_x},clientY:{client_y},documentDragAnchor:{drag_anchor},button:{button},buttons:{buttons},detail:{detail_count},relatedTarget:{related_target},bubbles:{bubbles},pointerType:{pointer_type},pointerId:{pointer_id},dataTransferId:{data_transfer_id},movementX:{movement_x},movementY:{movement_y}}}"
             )
         }
     };

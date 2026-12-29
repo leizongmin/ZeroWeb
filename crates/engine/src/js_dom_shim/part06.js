@@ -7054,6 +7054,54 @@
   }
 
   // spec：insertText/insertHTML/insertImage 的 data = 插入内容；format 族 data = null。
+  // Shared by document.execCommand('selectAll') and the native keyboard default action.
+  function _zwApplyDocumentSelectAll(extend, nativeShortcut) {
+    var selection = (typeof _getSelection === 'function') ? _getSelection() : null;
+    if (!selection || typeof selection.selectAllChildren !== 'function') return false;
+    var modal = null;
+    if (typeof _zwDialogModalTopSel === 'function') {
+      var modalSelector = _zwDialogModalTopSel();
+      if (modalSelector) modal = document.querySelector(modalSelector);
+    }
+    var scope = modal || document.body || document.documentElement;
+    var active = document.activeElement;
+    if (!scope) return false;
+    if (nativeShortcut && active && typeof globalThis.__zw_is_ce_host === 'function' &&
+        globalThis.__zw_is_ce_host(active)) return false;
+    if (!extend && selection.isCollapsed) {
+      var target = active || scope;
+      var event = new Event('selectstart', { bubbles: true, cancelable: true });
+      if (nativeShortcut) {
+        event._zwTrustedV = true;
+        event._zwUaDispatch = true;
+      }
+      try {
+        if (!target.dispatchEvent(event)) return false;
+      } catch (_error) {
+        if (nativeShortcut) return false;
+      } finally {
+        if (nativeShortcut) event._zwUaDispatch = false;
+      }
+    }
+    selection.selectAllChildren(scope);
+    // The browser host represents a document-wide highlight. A modal has a narrower DOM scope.
+    return !nativeShortcut || !modal;
+  }
+  globalThis.__zw_select_all_document = function(extend) {
+    return _zwApplyDocumentSelectAll(extend, true) ? '1' : '0';
+  };
+
+  function _zwSyncNativeDocumentDrag(ax, ay, fx, fy) {
+    var anchor = _zwCaretLocate(ax, ay);
+    var focus = _zwCaretLocate(fx, fy);
+    if (!anchor || !focus || !anchor.offsetNode || !focus.offsetNode ||
+        anchor.offsetNode.nodeType !== 3 || focus.offsetNode.nodeType !== 3 ||
+        !_zwDocDragSelectAllowed(anchor.offsetNode) || !_zwDocDragSelectAllowed(focus.offsetNode)) return '0';
+    var selection = _getSelection();
+    selection.setBaseAndExtent(anchor.offsetNode, anchor.offset, focus.offsetNode, focus.offset);
+    return '1';
+  }
+
   function _zwExecCmdEventData(cmd, value) {
     if (cmd === 'inserttext' || cmd === 'inserthtml' || cmd === 'insertimage' || cmd === 'createlink') {
       return value == null ? null : String(value);
@@ -14416,42 +14464,8 @@
         // 不改 mode，入口快照语义不变（justifycenter 250/250 口径）。
         globalThis.__zwStyleWithCSSQuery = !!globalThis.__zwStyleWithCSS;
       } else if (cmd === 'selectall') {
-        // R5264（M2 切片 57，2026-10-24）：execCommand('selectAll') 选区应用——
-        // 此前未接（permissive no-op → toString 恒 ''）。作用域取模态 inert 遮罩：
-        // 栈顶模态 dialog 存在 → 仅其子树（HTML inert——模态 open dialog 外文档
-        // 内容不可选；inert-node-is-unselectable 断言面：SelectAll 后 toString
-        // 只含 dialog 内文本）；无模态 → body。复用 _selection.selectAllChildren
-        //（R2804 面，DocumentType 门 / detached no-op 内建）；不派 beforeinput/
-        // input（选区命令不经编辑宿主事件序，与 undo/redo 同口径）。
-        try {
-          var selSA = (typeof _getSelection === 'function') ? _getSelection() : null;
-          if (selSA && typeof selSA.selectAllChildren === 'function') {
-            var scopeSA = null;
-            try {
-              if (typeof _zwDialogModalTopSel === 'function') {
-                var _saTopSel = _zwDialogModalTopSel();
-                scopeSA = _saTopSel ? document.querySelector(_saTopSel) : null;
-              }
-            } catch (_eSaTop) {}
-            if (!scopeSA) scopeSA = document.body || document.documentElement;
-            // selection-compat M2（2026-11-04）：selectAll 前置 selectstart（cancelable,
-            // bubbles，target = 焦点元素回落作用域根）——**仅塌陷选区**派发（非塌陷
-            // 选区不触发新选择手势，onselectstart-on-key 语料「Select All when d[e]f<br>」
-            // 断言面：非塌陷下 selectstartEvent 恒 null，两 variant 同判）；preventDefault
-            // 即不应用选区（selection-api「selectstart 取消 → 后续选区变更中止」；
-            // preventDefault=yes 塌陷断言面：选区保持塌陷原位）。
-            var _saOk = true;
-            if (selSA.isCollapsed) {
-              var _saTarget = document.activeElement || scopeSA;
-              try {
-                if (_saTarget && typeof _saTarget.dispatchEvent === 'function') {
-                  _saOk = _saTarget.dispatchEvent(new Event('selectstart', { bubbles: true, cancelable: true }));
-                }
-              } catch (_eSaSs) {}
-            }
-            if (_saOk && scopeSA) selSA.selectAllChildren(scopeSA);
-          }
-        } catch (_eSa) {}
+        // Keep execCommand's success result and its cancelable, modal-scoped default action.
+        try { _zwApplyDocumentSelectAll(false, false); } catch (_error) {}
       }
       return fbqRet2 !== false;
     },
@@ -23863,6 +23877,8 @@
     if (!cac) return '';
     var out = '';
     var pendingSpace = false;
+    var pendingParagraphBreak = false;
+    var textRuns = 0;
     var _displayOf = function (el) {
       if (!el || !globalThis.getComputedStyle) return '';
       try { return String(globalThis.getComputedStyle(el).display || ''); } catch (_eD1) { return ''; }
@@ -23908,6 +23924,15 @@
         if (out !== '' && out.charAt(out.length - 1) !== '\n') pendingSpace = true;
       }
       if (core !== '') {
+        // https://html.spec.whatwg.org/multipage/dom.html#rendered-text-collection-steps
+        // A paragraph contributes two breaks before the next selected text.
+        if (pendingParagraphBreak) {
+          if (out.charAt(out.length - 1) !== '\n') out += '\n';
+          if (out.charAt(out.length - 2) !== '\n') out += '\n';
+          pendingParagraphBreak = false;
+          pendingSpace = false;
+        }
+        textRuns++;
         if (pendingSpace && out !== '' && out.charAt(out.length - 1) !== '\n') out += ' ';
         pendingSpace = false;
         out += core;
@@ -23941,8 +23966,12 @@
           pendingSpace = false;
         }
       }
+      var paragraphStart = textRuns;
       var kids = node.childNodes;
       for (var i = 0; i < kids.length; i++) walk(kids[i]);
+      if (textRuns > paragraphStart && disp === 'block' && node.localName === 'p') {
+        pendingParagraphBreak = true;
+      }
     })(cac);
     return out;
   }
@@ -31013,8 +31042,27 @@
     // t8m：readystatechange 的 spec target 是 Document 本体（非 html 元素）——R40 targetSlot
     // 'doc'：target 站触发 doc 槽位（document.addEventListener + document.onreadystatechange），
     // bubbles:false（上方分支）不向 window 虚站冒泡。sel='html' 仅为 doc 槽位的三合一 key 入口。
+    var selectionText = null;
+    if (type === 'selectstart' && detail && Number.isFinite(detail.clientX) && Number.isFinite(detail.clientY)) {
+      try {
+        var selectionElement = _makeProxy(r145Handle ? null : r145TargetSel, r145Handle || null);
+        var selectionChildren = selectionElement && selectionElement.childNodes;
+        // Only use the caret when the hit element has a single direct text child.
+        if (selectionChildren && selectionChildren.length === 1 && selectionChildren[0].nodeType === 3) {
+          var selectionCaret = _zwCaretFromPointDoc(detail.clientX, detail.clientY, selectionElement);
+          if (selectionCaret) selectionText = selectionCaret.offsetNode;
+        }
+      } catch (_selectionTextError) {}
+    }
+    if (type === 'mouseup' && detail && detail.documentDragAnchor &&
+        Number.isFinite(detail.clientX) && Number.isFinite(detail.clientY)) {
+      try {
+        _zwSyncNativeDocumentDrag(detail.documentDragAnchor[0], detail.documentDragAnchor[1],
+          detail.clientX, detail.clientY);
+      } catch (_nativeDragError) {}
+    }
     var ok = _dispatchWithBubble(r145Key, r145Handle ? null : r145TargetSel, r145Handle || null, ev,
-      type === 'readystatechange' ? 'doc' : undefined);
+      type === 'readystatechange' ? 'doc' : undefined, selectionText);
     // s432（html-semantics M2 切片 432）：UA 指针 click 的锚激活默认动作——spec
     // activation behavior：click 派发未被取消时 A/AREA 跑激活步骤
     //（https://html.spec.whatwg.org/multipage/interaction.html#run-post-click-activation-steps
@@ -36519,6 +36567,16 @@ function _zwCPTextOffset(el, x, y) {
   var len = 0;
   try { len = String(el.textContent || '').length; } catch (_e) { return null; }
   if (len <= 0) return null;
+  if (kids.length === 1 && typeof __zw_paintedCaret === 'function') {
+    try {
+      var coordinates = __zw_paintedCaret(String(text.data), String(x), String(y),
+        String(r.left), String(r.top), String(r.right), String(r.bottom));
+      if (coordinates) {
+        var hit = coordinates.split(',');
+        return { node: text, offset: Number(hit[0]), rect: [Number(hit[1]), r.top, 0, r.height] };
+      }
+    } catch (_paintedCaretError) {}
+  }
   var charW = r.width / len;
   if (!(charW > 0)) return null;
   var off = Math.floor((x - r.left) / charW);
@@ -36613,6 +36671,14 @@ function _zwCPFormControlOffset(el, tag, x, y) {
 // `(parentNode, childIndex)`——spec：命中内容在未开放 SR 内经引擎 retarget 落
 // host，host 无可定位文本时 caret 锚 host 的树位置（⑨⑩⑪⑬ 断言形
 // offsetNode=container/outerShadowRoot、offset=子索引）。
+function _zwCaretViewportLayer(element) {
+  for (var node = element; node && node.nodeType === 1; node = node.parentElement) {
+    var position = getComputedStyle(node).position;
+    if (position === 'fixed' || position === 'sticky') return true;
+  }
+  return false;
+}
+
 function _zwCaretLocate(x, y, srs) {
   if (!isFinite(x) || !isFinite(y)) return null;
   srs = srs || [];
@@ -36629,6 +36695,22 @@ function _zwCaretLocate(x, y, srs) {
   // 争，efp 入口保 8P/6F。⑫⑬ 嵌套深入（efp 返回 SR 内元素）与 body 入口两形
   // 一起下轮重设计（NOTICE k519 r5 待办）。
   try { el = (typeof document.elementFromPoint === 'function') ? document.elementFromPoint(x, y) : null; } catch (_e) { el = null; }
+  var scrollX = 0, scrollY = 0;
+  var viewportScrollX = Number(globalThis.scrollX) || 0;
+  var viewportScrollY = Number(globalThis.scrollY) || 0;
+  if (!srs.length && typeof __zw_elementFromPoint === 'function' && (viewportScrollX || viewportScrollY)) {
+    try {
+      if (!_zwCaretViewportLayer(el)) {
+        var documentHit = __zw_elementFromPoint(String(x + viewportScrollX), String(y + viewportScrollY));
+        var hitElement = documentHit ? document.querySelector(documentHit) : null;
+        if (hitElement && !_zwCaretViewportLayer(hitElement)) {
+          el = hitElement;
+          scrollX = viewportScrollX;
+          scrollY = viewportScrollY;
+        }
+      }
+    } catch (_caretScrollError) {}
+  }
   if (!el) return null;
   // 传入 SR 逐层深入。
   var guard = 0;
@@ -36672,8 +36754,12 @@ function _zwCaretLocate(x, y, srs) {
   var tag = '';
   try { tag = String(el.tagName || '').toLowerCase(); } catch (_e) {}
   if (tag === 'input' || tag === 'textarea') {
-    var fc = _zwCPFormControlOffset(el, tag, x, y);
-    if (fc) return _zwCaretPositionMake(el, fc.offset, fc.rect);
+    var fc = _zwCPFormControlOffset(el, tag, x + scrollX, y + scrollY);
+    if (fc) {
+      fc.rect[0] -= scrollX;
+      fc.rect[1] -= scrollY;
+      return _zwCaretPositionMake(el, fc.offset, fc.rect);
+    }
   }
   // 刀k519 r5：Deepest 隐藏同位覆盖标记（__zwCpSkipText）终局——跳过文本路由，
   // 落 (parentNode, childIndex) 树根边界（cpOuter 期望 outerShadowRoot off 1 =
@@ -36693,8 +36779,12 @@ function _zwCaretLocate(x, y, srs) {
     }
   }
   // 文本级。
-  var to = _zwCPTextOffset(el, x, y);
-  if (to) return _zwCaretPositionMake(to.node, to.offset, to.rect);
+  var to = _zwCPTextOffset(el, x + scrollX, y + scrollY);
+  if (to) {
+    to.rect[0] -= scrollX;
+    to.rect[1] -= scrollY;
+    return _zwCaretPositionMake(to.node, to.offset, to.rect);
+  }
   // retarget 落点：(parentNode, childIndex)。
   var par = null;
   try { par = el.parentNode; } catch (_e) { par = null; }
@@ -36707,7 +36797,7 @@ function _zwCaretLocate(x, y, srs) {
   if (idx < 0) return null;
   var rr = null;
   try { rr = el.getBoundingClientRect(); } catch (_e) { rr = null; }
-  var crect = rr ? [rr.left, rr.top, 0, rr.height] : null;
+  var crect = rr ? [rr.left - scrollX, rr.top - scrollY, 0, rr.height] : null;
   return _zwCaretPositionMake(par, idx, crect);
 }
 // selection-compat M2 拖选切片：**文档级 caret 命中**（视口 CSS 像素 → 文本节点 +
@@ -36720,7 +36810,7 @@ function _zwCaretLocate(x, y, srs) {
 // 内联元素子间隙暂不计宽（FIXME：混排内联命中）；行盒垂直带取元素盒近似
 //（FIXME：多行折行的行级路由）。与 R34xx caretPositionFromPoint 域无关（后者 =
 // 注册表域）；本函数服务 UA 拖选默认动作。
-function _zwCaretFromPointDoc(x, y) {
+function _zwCaretFromPointDoc(x, y, hitElement) {
   x = +x || 0; y = +y || 0;
   // 候选资格：有**非空白**直接文本子（纯空白文本子是块级排版的 inter-element
   // 空白——选区锚进恒错误，anchor-removal 面：host 命中/最小盒落在容器 div，
@@ -36738,9 +36828,9 @@ function _zwCaretFromPointDoc(x, y) {
     }
     return false;
   };
-  var el = null;
+  var el = hitElement || null;
   try {
-    if (typeof __zw_elementFromPoint === 'function') {
+    if (!el && typeof __zw_elementFromPoint === 'function') {
       var hsel = __zw_elementFromPoint(String(x), String(y));
       if (hsel && typeof document.querySelector === 'function') {
         var hel = document.querySelector(hsel);
@@ -36778,7 +36868,7 @@ function _zwCaretFromPointDoc(x, y) {
   // 距离闸：点距元素盒超过盒自身尺寸 → 不命中（远点不建选区）。
   var dxG = x < gr.left ? gr.left - x : (x > gr.right ? x - gr.right : 0);
   var dyG = y < gr.top ? gr.top - y : (y > gr.bottom ? y - gr.bottom : 0);
-  if (dxG + dyG > Math.max(gr.width, gr.height, 1)) return null;
+  if (hitElement ? dxG + dyG > 0 : dxG + dyG > Math.max(gr.width, gr.height, 1)) return null;
   var kids = null;
   try { kids = el.childNodes; } catch (_eKdD) {}
   if (!kids || !kids.length) return null;
@@ -36849,12 +36939,14 @@ function _zwCaretFromPointDoc(x, y) {
         if ((geom.pens[gi] + nextPen) / 2 < lx) cnt++;
       }
     }
-    if (lx <= geom.width) return { offsetNode: _zwSelNAHome(tn), offset: cnt };
+    if (lx <= geom.width && (!hitElement || lx >= 0)) {
+      return { offsetNode: hitElement ? tn : _zwSelNAHome(tn), offset: cnt };
+    }
     lastNode = tn; lastOff = cnt;
     lx -= geom.width;
   }
   // x 超出全部文本 advance（拖出行尾）→ clamp 末文本节点末端。
-  if (lastNode) return { offsetNode: _zwSelNAHome(lastNode), offset: lastOff };
+  if (!hitElement && lastNode) return { offsetNode: _zwSelNAHome(lastNode), offset: lastOff };
   return null;
 }
 // 拖选默认动作的作用域闸：文本控件（input/textarea——选区是 value 内部形态）与

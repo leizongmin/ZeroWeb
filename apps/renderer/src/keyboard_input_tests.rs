@@ -81,16 +81,139 @@ fn keyboard_entry_points_share_prevented_default_action() {
                 selector: Some("#name".to_string()),
                 x: 0.0,
                 y: 0.0,
+                client_position: None,
+                document_drag_anchor: None,
                 event_type: "keydown".to_string(),
                 key: Some("A".to_string()),
                 code: Some("KeyA".to_string()),
                 shift: false,
+                ctrl: false,
+                meta: false,
+                document_selection_active: None,
                 selection_start: None,
                 selection_end: None,
             },
         )
         .unwrap();
     assert_keydown_prevented(&dispatch);
+}
+
+#[test]
+fn deferred_focus_repaint_preserves_live_form_values() {
+    let url = "https://zero.test/focus-repaint";
+    let html = r#"<style>button:focus { color: rgb(209, 2, 3) }</style>
+    <form method="get" action="/submitted">
+        <input id="name" name="name">
+        <button id="submit">Submit</button>
+    </form>"#;
+    let mut runtime = RendererRuntime::new(912);
+    runtime.compositor_publish = None;
+    runtime.outbound = PipeTransport::new(std::io::empty(), Box::new(std::io::sink()));
+    runtime.current_url = Some(url.into());
+    runtime.cached_html = html.into();
+    runtime.javascript_enabled = false;
+    let webview = runtime.webview.as_mut().unwrap();
+    webview.prepare_document_state(url);
+    webview.load_html(html, None);
+
+    runtime.focus_target("#name").unwrap();
+    runtime.apply_text_input_at("#name", "edited").unwrap();
+    runtime.blur_focused().unwrap();
+    runtime.focus_target("#submit").unwrap();
+    let live_value = |runtime: &RendererRuntime| {
+        runtime
+            .webview
+            .as_ref()
+            .unwrap()
+            .form_control_value_overrides()
+            .get("#name")
+            .cloned()
+    };
+    assert_eq!(live_value(&runtime).as_deref(), Some("edited"));
+    assert!(runtime.pending_focus_repaint);
+
+    runtime.flush_pending_focus_repaint().unwrap();
+
+    assert_eq!(live_value(&runtime).as_deref(), Some("edited"));
+    assert_eq!(runtime.interaction.focus_owner(), Some("#submit"));
+    let render = runtime.webview.as_ref().unwrap().last_render().unwrap();
+    assert!(
+        render
+            .primitives
+            .glyphs
+            .iter()
+            .any(|glyph| glyph.color == zero_render_foundation::color::Color::rgb(209, 2, 3))
+    );
+    assert!(!runtime.pending_focus_repaint);
+}
+
+#[test]
+fn desktop_select_all_updates_document_selection_after_selectstart() {
+    let url = "https://zero.test/document-selection";
+    let html = r#"<html><body><p>Ordinary page text</p><script>
+        globalThis.selectionEvents = 0;
+        globalThis.cancelSelection = false;
+        document.addEventListener('selectstart', function (event) {
+            globalThis.selectionEvents++;
+            if (globalThis.cancelSelection) event.preventDefault();
+        });
+    </script></body></html>"#;
+    let mut runtime = RendererRuntime::new(932);
+    runtime.compositor_publish = None;
+    runtime.outbound = PipeTransport::new(std::io::empty(), Box::new(std::io::sink()));
+    runtime.current_url = Some(url.to_string());
+    runtime.cached_html = html.to_string();
+    runtime.webview.as_mut().unwrap().prepare_document_state(url);
+    runtime.webview.as_mut().unwrap().load_html(html, None);
+    {
+        let mut context = PageScriptContext {
+            html: &mut runtime.cached_html,
+            url,
+            js_worker: &runtime.js_worker,
+            webview: runtime.webview.as_mut(),
+        };
+        page_scripts::run_page_scripts(&mut context, true, |_| Err::<String, String>("no fetch".into()));
+    }
+    let request = DispatchDomEventParams {
+        selector: Some("body".into()),
+        x: 0.0,
+        y: 0.0,
+        client_position: None,
+        document_drag_anchor: None,
+        event_type: "keydown".into(),
+        key: Some("a".into()),
+        code: Some("KeyA".into()),
+        shift: false,
+        ctrl: true,
+        meta: false,
+        document_selection_active: Some(false),
+        selection_start: None,
+        selection_end: None,
+    };
+    runtime
+        .js_worker
+        .execute_script_direct("globalThis.cancelSelection = true")
+        .unwrap();
+    runtime.handle_dispatch_dom_event(1, request.clone()).unwrap();
+    assert_eq!(
+        runtime
+            .js_worker
+            .execute_script_direct("String(selectionEvents) + ':' + getSelection().rangeCount")
+            .unwrap(),
+        "1:0",
+    );
+    runtime
+        .js_worker
+        .execute_script_direct("globalThis.cancelSelection = false")
+        .unwrap();
+    runtime.handle_dispatch_dom_event(2, request).unwrap();
+    assert_eq!(
+        runtime
+            .js_worker
+            .execute_script_direct("String(selectionEvents) + ':' + getSelection().toString().trim()")
+            .unwrap(),
+        "2:Ordinary page text",
+    );
 }
 
 #[test]
@@ -238,7 +361,14 @@ fn keyboard_defaults_enforce_readonly_and_maxlength() {
 fn pointer_selection_uses_utf16_paint_boundary() {
     let html = r#"<html><body>
         <input id="name" value="i中😀W">
-        <script>globalThis.__ready=true;</script>
+        <script>
+            globalThis.pointerCoordinates = [];
+            for (const type of ['mousedown', 'mouseup']) {
+                document.addEventListener(type, event => {
+                    pointerCoordinates.push([event.type, event.clientX, event.clientY].join(':'));
+                });
+            }
+        </script>
     </body></html>"#;
     let url = "https://zero.test/pointer-selection";
     let mut runtime = RendererRuntime::new(915);
@@ -263,17 +393,50 @@ fn pointer_selection_uses_utf16_paint_boundary() {
             1,
             DispatchDomEventParams {
                 selector: Some("#name".to_string()),
-                x: 0.0,
-                y: 0.0,
+                x: 129.0,
+                y: 248.0,
+                client_position: Some([29.0, 48.0]),
+                document_drag_anchor: None,
                 event_type: "mousedown".to_string(),
                 key: None,
                 code: None,
                 shift: false,
+                ctrl: false,
+                meta: false,
+                document_selection_active: None,
                 selection_start: Some(2),
                 selection_end: Some(2),
             },
         )
         .unwrap();
+    runtime
+        .handle_dispatch_dom_event(
+            2,
+            DispatchDomEventParams {
+                selector: Some("#name".to_string()),
+                x: 140.0,
+                y: 251.0,
+                client_position: Some([40.0, 51.0]),
+                document_drag_anchor: None,
+                event_type: "mouseup".to_string(),
+                key: None,
+                code: None,
+                shift: false,
+                ctrl: false,
+                meta: false,
+                document_selection_active: None,
+                selection_start: None,
+                selection_end: None,
+            },
+        )
+        .unwrap();
+    assert_eq!(
+        runtime
+            .js_worker
+            .execute_script_direct("pointerCoordinates.join('|')")
+            .unwrap(),
+        "mousedown:29:48|mouseup:40:51"
+    );
     runtime
         .apply_keydown_default("#name", "X", Some("X"), false, false)
         .unwrap();

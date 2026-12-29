@@ -2592,6 +2592,12 @@ pub struct DispatchDomEventParams {
     pub x: f32,
     /// 文档坐标 y。
     pub y: f32,
+    /// Viewport CSS coordinates for a physical mouse event.
+    #[serde(default)]
+    pub client_position: Option<[f32; 2]>,
+    /// Viewport anchor for the completed native document drag, when the page allowed selection.
+    #[serde(default)]
+    pub document_drag_anchor: Option<[f32; 2]>,
     /// 事件类型（`click`、`keydown` 等）。
     pub event_type: String,
     /// `KeyboardEvent.key`
@@ -2601,6 +2607,15 @@ pub struct DispatchDomEventParams {
     /// Shift 键是否按下（Tab 反向焦点导航等默认行为）。
     #[serde(default)]
     pub shift: bool,
+    /// Keyboard Control modifier.
+    #[serde(default)]
+    pub ctrl: bool,
+    /// Keyboard Meta modifier.
+    #[serde(default)]
+    pub meta: bool,
+    /// Keyboard select-all request. The value reports a preexisting native range.
+    #[serde(default)]
+    pub document_selection_active: Option<bool>,
     /// 指针定位得到的文本控件 UTF-16 selection 起点。
     #[serde(default)]
     pub selection_start: Option<u32>,

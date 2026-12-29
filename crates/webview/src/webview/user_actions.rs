@@ -121,6 +121,29 @@ impl WebView {
         self.set_text_control_selection_impl(Some(executor), target, selection_start, selection_end)
     }
 
+    /// Apply the native document shortcut to the live Selection object.
+    ///
+    /// The host can highlight the whole document only if the page allowed this action.
+    #[doc(hidden)]
+    pub fn select_document_text(
+        &mut self,
+        executor: Option<&dyn JsExecutor>,
+        extend: bool,
+    ) -> Result<WebViewUserActionResult, WebViewError> {
+        let action = self.execute_dom_script(executor, &format!("globalThis.__zw_select_all_document({extend})"))?;
+        Ok(WebViewUserActionResult {
+            changed: action.changed,
+            canceled: action.value != "1",
+            noop_reason: None,
+            effects: Vec::new(),
+            invalidation: if action.changed {
+                InvalidationKind::Paint
+            } else {
+                InvalidationKind::None
+            },
+        })
+    }
+
     fn set_text_control_selection_impl(
         &mut self,
         executor: Option<&dyn JsExecutor>,

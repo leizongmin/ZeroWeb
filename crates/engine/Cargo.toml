@@ -90,7 +90,7 @@ optional = true
 # js-dom goal M6 S0q：QuickJS 原生 DOM 绑定（feature-gated quickjs）。与 script-sandbox
 # 同版本同 feature 对齐（bindgen），Cargo 去重同一 rquickjs crate 实例。v8 模式下不启用。
 [dependencies.rquickjs]
-version = "0.7"
+version = "0.10"
 optional = true
 features = ["bindgen"]
 

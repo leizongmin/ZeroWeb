@@ -1560,7 +1560,11 @@ fn main() {
         });
     let config = browser_window_config(&app, smoke_viewport);
     let scale_override = cli.scale_override;
-    let forced_physical_size = scale_override.map(|_| (config.width, config.height));
+    // The window manager owns the size of a maximized window. Waiting for the
+    // normal window size here prevents the first frame if the resize is ignored.
+    let forced_physical_size = scale_override
+        .filter(|_| !config.maximized)
+        .map(|_| (config.width, config.height));
     let runtime = HostRuntime::new(config);
     let smoke_capture_path = cli.smoke_capture;
     let mut gui_smoke = cli.gui_smoke.map(gui_smoke::GuiSmoke::new);

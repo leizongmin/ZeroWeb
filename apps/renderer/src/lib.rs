@@ -1,5 +1,6 @@
 //! Shared ZeroWeb renderer role entry points.
 
+mod caret_glyphs;
 mod compositor_publish_thread;
 mod error_page;
 mod font_payloads;

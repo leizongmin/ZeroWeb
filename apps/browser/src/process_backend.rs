@@ -3098,6 +3098,7 @@ mod navigation_contract_tests {
             parents: [(2, 1)].into_iter().collect(),
             hidden_nodes: Vec::new(),
             pe_none_nodes: Vec::new(),
+            selection_regions: Vec::new(),
         });
 
         ProcessTabBackend::apply_inbound_message(

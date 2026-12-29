@@ -1706,8 +1706,6 @@ mod tests {
         let html = r#"<html><body><div id="score"></div></body></html>"#;
         let page_url = "https://zero.test/async-score";
         let mut worker = RendererJsWorker::spawn(151);
-        worker.set_dom_snapshot(html, page_url);
-        worker.execute_script_direct("0").unwrap();
         let mut webview = zero_webview::WebView::new(zero_webview::WebViewConfig::default());
         webview.prepare_document_state(page_url);
         webview.load_html(html, None);
@@ -1719,32 +1717,50 @@ mod tests {
             webview: Some(&mut webview),
         };
 
-        // Drain startup microtasks before measuring the steady-state idle path.
+        // Check the idle path before document bootstrap can queue its own jobs.
+        let idle_executions = worker.execution_count_for_test();
         for _ in 0..16 {
             assert!(!drain_pending_dom_mutations(&mut ctx));
         }
+        assert_eq!(worker.execution_count_for_test(), idle_executions);
+
+        worker.set_dom_snapshot(html, page_url);
+        assert_eq!(
+            worker
+                .execute_script_direct("String(globalThis.__zwHostApplyBumpSeen)")
+                .unwrap(),
+            "undefined",
+            "apply notification must not have run before the timer"
+        );
         let execution_baseline = worker.execution_count_for_test();
-        // 空闲 drain 不得为探测异步任务而进入 JS worker；否则 renderer 会以主循环频率
-        // 反复编译空脚本并引发 V8 堆增长。
-        for _ in 0..16 {
-            assert!(!drain_pending_dom_mutations(&mut ctx));
-        }
-        assert_eq!(worker.execution_count_for_test(), execution_baseline);
 
         worker
             .execute_script_direct(
                 "setTimeout(function() { document.querySelector('#score').innerHTML = '<strong>265</strong>'; }, 10);",
             )
             .expect("schedule score mutation");
-        // Timer expiry only queues a host callback; `drain_pending_dom_mutations`
-        // must enter the worker once to execute it.
+        // The worker runs timer callbacks independently. Wait for this timer's write so
+        // bootstrap callbacks cannot introduce extra checkpoints into the measured commit.
+        let mutations = worker.mutations();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        while !ctx.html.contains("<strong>265</strong>") && std::time::Instant::now() < deadline {
-            drain_pending_dom_mutations(&mut ctx);
-            if !ctx.html.contains("<strong>265</strong>") {
-                std::thread::sleep(std::time::Duration::from_millis(5));
+        loop {
+            let timer_ready = mutations.lock().unwrap().iter().any(|mutation| {
+                matches!(
+                    mutation,
+                    DomMutation::SetInnerHtml { html, .. } | DomMutation::SetInnerHtmlOnHandle { html, .. }
+                        if html == "<strong>265</strong>"
+                )
+            });
+            if timer_ready {
+                break;
             }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "timer never recorded the score mutation"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
         }
+        assert!(drain_pending_dom_mutations(&mut ctx));
         assert!(ctx.html.contains("<strong>265</strong>"), "mutated HTML: {}", ctx.html);
         // slice33：apply 代际换代通知（notify_shim_apply_generation）在 commit 时多一次
         // worker 执行（+1）——apply 边界的有意工作；空闲 drain 路径不触发（上方两条
@@ -1755,7 +1771,17 @@ mod tests {
         // 非空臂直接 apply，比 checkpoint 臂少一次空脚本 execute（+2 而非 +3）。提交
         // 完整（apply + notify 均已发生）、无泄漏，生产行为无损失——断言放宽为区间
         // 只不钉旧执行形状；落 +1 以下仍说明提交/notify 丢失，照常咬合。
-        let executions = worker.execution_count_for_test();
+        // The notification is queued without blocking the renderer. A read on the same FIFO
+        // runs after it and proves the notification reached JavaScript. Exclude this test read
+        // from the existing execution-count bounds.
+        assert_eq!(
+            worker
+                .execute_script_direct("String(globalThis.__zwHostApplyBumpSeen)")
+                .unwrap(),
+            "true",
+            "timer mutation must notify the JS worker that the host applied it"
+        );
+        let executions = worker.execution_count_for_test() - 1;
         assert!(
             (execution_baseline + 2..=execution_baseline + 3).contains(&executions),
             "timer mutation commit executions {executions} must be baseline+2..=+3 (checkpoint skipped by mutation-arm race is benign)"
@@ -3651,6 +3677,15 @@ mod tests {
         let mut worker = RendererJsWorker::spawn(143);
         let html = "<html><body><a id='a' href=\"javascript:document.body.setAttribute('data-x','hit')\">run</a></body></html>";
         worker.set_dom_snapshot(html, "https://example.com/page");
+
+        // The first snapshot is queued while the worker installs the DOM shim.
+        // Confirm the fixture before exercising the synchronous user-action path.
+        assert_eq!(
+            worker
+                .execute_script_direct("document.getElementById('a').id")
+                .as_deref(),
+            Ok("a")
+        );
 
         // ① javascript: 体执行 → 改 body 的 data-x 属性 → apply 返 true（DOM 变更）。
         let mut buf = html.to_string();

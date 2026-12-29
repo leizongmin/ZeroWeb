@@ -779,6 +779,28 @@ fn hit_test_cache_to_ipc(cache: &HitTestCache) -> IpcHitTestCache {
             .collect(),
         hidden_nodes: snap.hidden_nodes,
         pe_none_nodes: snap.pe_none_nodes,
+        selection_regions: snap
+            .selection_regions
+            .into_iter()
+            .map(|region| {
+                use zero_engine::hit_test::UserSelection;
+                use zero_protocol::paint_snapshot::{IpcSelectionRegion, IpcUserSelection};
+                IpcSelectionRegion {
+                    rect: [
+                        region.rect.origin.x,
+                        region.rect.origin.y,
+                        region.rect.size.width,
+                        region.rect.size.height,
+                    ],
+                    depth: region.depth,
+                    behavior: match region.behavior {
+                        UserSelection::Text => IpcUserSelection::Text,
+                        UserSelection::None => IpcUserSelection::None,
+                        UserSelection::All(owner) => IpcUserSelection::All(owner),
+                    },
+                }
+            })
+            .collect(),
     }
 }
 

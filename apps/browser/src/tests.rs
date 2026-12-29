@@ -6277,6 +6277,7 @@ fn inject_anchor_doc(app: &mut BrowserApp, tab: TabId, anchor_y: f32) {
         parents: vec![(id_anchor, id_root)],
         hidden_nodes: Vec::new(),
         pe_none_nodes: Vec::new(),
+        selection_regions: Vec::new(),
     });
     app.inject_hit_test_for_test(tab, cache);
     inject_scrollable_doc(app, tab);
@@ -6654,8 +6655,8 @@ fn page_context_menu_save_as_writes_page_html_to_download_dir() {
     app.shell
         .apply_settings(|s| s.download_directory = dir.display().to_string());
 
-    // navigate_to 置 shell 标签 URL（另存为可用性与抓取目标都按 shell URL）。
-    app.navigate_to(&url);
+    // Reserve the one-shot HTTP response for the context-menu request.
+    app.shell.navigate(&url);
 
     // 右键页面空白区 → Page 菜单含 save_as 且启用。
     let (cx, cy, _, _) = app.page_content_rect();
@@ -6791,7 +6792,8 @@ fn page_context_menu_view_source_opens_view_source_tab_via_fetch() {
     let mut app = BrowserApp::new(RenderMode::Cpu);
     app.physical_size = (1280, 900);
     app.scale_factor = 1.0;
-    app.navigate_to(&url);
+    // Seed the document URL used by View Source without fetching it during setup.
+    app.open_internal_document_tab("<p>Loaded page</p>".to_string(), &url, "Loaded page");
 
     // 右键页面空白区 → Page 菜单含「查看源代码」且启用。
     let (cx, cy, _, _) = app.page_content_rect();
@@ -6832,7 +6834,6 @@ fn page_context_menu_view_source_opens_view_source_tab_via_fetch() {
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    server.join().expect("一次性 HTTP 线程应正常结束");
     assert!(opened, "「查看源代码」应经后台抓取开出 view-source 内页");
 
     // TV-2：oracle 强化——URL 前缀无法判别成功/失败（抓取失败也开同 URL 错误页），
@@ -6852,6 +6853,7 @@ fn page_context_menu_view_source_opens_view_source_tab_via_fetch() {
         html.as_deref().is_some_and(|h| h.contains("SrcTarget")),
         "成功页应含源码正文而非错误页，got: {html:?}"
     );
+    server.join().expect("一次性 HTTP 线程应正常结束");
 }
 
 /// D1：附件管线同名文件不静默覆盖——同目录连存两次同名，第二个实际落盘为
@@ -7011,8 +7013,10 @@ fn page_context_menu_save_as_records_failed_download_on_http_error() {
         let mut stream = stream;
         use std::io::{Read, Write};
         let mut buf = [0u8; 1024];
-        let _ = stream.read(&mut buf);
-        let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        assert!(stream.read(&mut buf).expect("read save-as request") > 0);
+        stream
+            .write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n")
+            .expect("send HTTP 404 for the save-as request");
     });
     let url = format!("http://127.0.0.1:{port}/missing.html");
 
@@ -7023,7 +7027,8 @@ fn page_context_menu_save_as_records_failed_download_on_http_error() {
     let _ = std::fs::remove_dir_all(&dir);
     app.shell
         .apply_settings(|s| s.download_directory = dir.display().to_string());
-    app.navigate_to(&url);
+    // Reserve the one-shot HTTP response for the context-menu request.
+    app.shell.navigate(&url);
 
     // 右键页面 → 点「另存为」。
     let (cx, cy, _, _) = app.page_content_rect();

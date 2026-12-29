@@ -92,6 +92,24 @@ fn hit_test_cache_from_ipc(cache: IpcHitTestCache) -> Option<HitTestCache> {
         parents,
         hidden_nodes: cache.hidden_nodes,
         pe_none_nodes: cache.pe_none_nodes,
+        selection_regions: cache
+            .selection_regions
+            .into_iter()
+            .map(|region| {
+                use zero_engine::hit_test::{SelectionRegion, UserSelection};
+                use zero_protocol::paint_snapshot::IpcUserSelection;
+                let [x, y, width, height] = region.rect;
+                SelectionRegion {
+                    rect: zero_render_foundation::geometry::Rect::new(x, y, width, height),
+                    depth: region.depth,
+                    behavior: match region.behavior {
+                        IpcUserSelection::Text => UserSelection::Text,
+                        IpcUserSelection::None => UserSelection::None,
+                        IpcUserSelection::All(owner) => UserSelection::All(owner),
+                    },
+                }
+            })
+            .collect(),
     }))
 }
 
@@ -182,6 +200,18 @@ mod tests {
                 parents: [(2, 1)].into_iter().collect(),
                 hidden_nodes: Vec::new(),
                 pe_none_nodes: Vec::new(),
+                selection_regions: vec![
+                    zero_protocol::paint_snapshot::IpcSelectionRegion {
+                        rect: [0.0, 0.0, 10.0, 10.0],
+                        depth: 0,
+                        behavior: zero_protocol::paint_snapshot::IpcUserSelection::None,
+                    },
+                    zero_protocol::paint_snapshot::IpcSelectionRegion {
+                        rect: [2.0, 2.0, 4.0, 4.0],
+                        depth: 1,
+                        behavior: zero_protocol::paint_snapshot::IpcUserSelection::All(2),
+                    },
+                ],
             }),
             ..Default::default()
         };
@@ -199,6 +229,11 @@ mod tests {
             .hit_test
             .as_ref()
             .expect("browser should restore hit-test cache from IPC snapshot");
+        use zero_engine::hit_test::UserSelection;
+        assert!(cache.has_unselectable_text());
+        assert_eq!(cache.selection_at(1.0, 1.0), UserSelection::None);
+        assert_eq!(cache.selection_at(3.0, 3.0), UserSelection::All(2));
+        assert_eq!(cache.selection_at(30.0, 3.0), UserSelection::Text);
         let restored_layout = cache.snapshot().layout_root;
         assert_eq!(
             restored_layout.children.first().map(|n| n.reported),

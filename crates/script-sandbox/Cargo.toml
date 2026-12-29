@@ -23,7 +23,7 @@ workspace = true
 optional = true
 
 [dependencies.rquickjs]
-version = "0.7"
+version = "0.10"
 optional = true
 features = ["bindgen"]
 

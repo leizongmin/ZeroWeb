@@ -1192,10 +1192,14 @@ mod tests {
     use super::*;
 
     fn runtime() -> RendererRuntime {
+        runtime_with_outbound(Box::new(std::io::sink()))
+    }
+
+    fn runtime_with_outbound(outbound: Box<dyn std::io::Write + Send>) -> RendererRuntime {
         let html = "<html><body><input id=\"name\"><input id=\"check\" type=\"checkbox\"></body></html>";
         let url = "https://zero.test/automation";
         let (_tx, rx) = mpsc::channel();
-        let mut runtime = RendererRuntime::with_io(301, FramePublishMode::Legacy, Box::new(std::io::sink()), rx);
+        let mut runtime = RendererRuntime::with_io(301, FramePublishMode::Legacy, outbound, rx);
         runtime.compositor_publish = None;
         runtime.stub_network = true;
         runtime.current_url = Some(url.into());
@@ -1215,6 +1219,9 @@ mod tests {
                 Err::<String, String>("no fetch".into())
             });
         }
+        // Warm the script worker so the automation requests exercise the ready-worker path.
+        let initialized = runtime.js_worker.execute_script_direct("typeof document");
+        assert_eq!(initialized.as_deref(), Ok("object"));
         runtime
     }
 
@@ -1379,35 +1386,38 @@ mod tests {
     /// completion value + `var` 全局可见四断言。
     #[test]
     fn evaluate_accepts_statement_sequences() {
-        let mut runtime = runtime();
-        // 语句序列 + 尾分号：旧包装 `(a(); b)` 编译失败，Chrome 返回 completion value 2。
-        let result = runtime
-            .execute_automation_request(
-                1,
-                AutomationRequest {
-                    operation: AutomationOperation::EvaluateRetaining {
-                        script: "globalThis.__zwT6Seq = 1; __zwT6Seq + 1;".into(),
-                        group: None,
-                        return_by_value: true,
+        let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut runtime = runtime_with_outbound(Box::new(CaptureWriter(std::sync::Arc::clone(&captured))));
+        for (request_id, script, expected) in [
+            (1, "globalThis.__zwT6Seq = 1; __zwT6Seq + 1;", 2.0),
+            (2, "var __zwT6Var = 41; __zwT6Var + 1", 42.0),
+            (3, "__zwT6Var + 2", 43.0),
+        ] {
+            runtime
+                .handle_automation_request(
+                    request_id,
+                    AutomationRequest {
+                        operation: AutomationOperation::EvaluateRetaining {
+                            script: script.into(),
+                            group: None,
+                            return_by_value: true,
+                        },
                     },
-                },
-            )
-            .expect("statement sequence must evaluate");
-        assert_eq!(result, AutomationResult::Value(AutomationValue::Number(2.0)));
-        // `var` 声明落全局（indirect eval global-scope 语义，Chrome 对齐）：后续 evaluate 可见。
-        let result = runtime
-            .execute_automation_request(
-                1,
-                AutomationRequest {
-                    operation: AutomationOperation::EvaluateRetaining {
-                        script: "var __zwT6Var = 41; __zwT6Var + 1".into(),
-                        group: None,
-                        return_by_value: true,
-                    },
-                },
-            )
-            .expect("var declare evaluate");
-        assert_eq!(result, AutomationResult::Value(AutomationValue::Number(42.0)));
+                )
+                .expect("dispatch statement evaluation");
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            let result = loop {
+                runtime
+                    .poll_deferred_automation_replies()
+                    .expect("poll evaluation reply");
+                if let Some(result) = captured_automation_result(&captured, request_id) {
+                    break result;
+                }
+                assert!(std::time::Instant::now() < deadline, "no reply for {script}");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            };
+            assert_eq!(result, Ok(AutomationResult::Value(AutomationValue::Number(expected))));
+        }
     }
 
     /// 保留对象返回句柄引用、原始类型按值返回。
@@ -1714,6 +1724,22 @@ mod tests {
         }
     }
 
+    fn captured_automation_result(
+        captured: &std::sync::Mutex<Vec<u8>>,
+        request_id: u64,
+    ) -> Option<Result<AutomationResult, AutomationError>> {
+        let captured = captured.lock().expect("capture lock");
+        let mut transport = zero_protocol::PipeTransport::new(captured.as_slice(), std::io::sink());
+        while let Ok(message) = zero_protocol::IpcChannel::recv(&mut transport) {
+            if message.id == request_id
+                && let IpcMessageKind::AutomationResponse(response) = message.kind
+            {
+                return Some(response.result);
+            }
+        }
+        None
+    }
+
     /// t-p106 形态 A 回归：挂起求值就绪后、同步页面脚本阶段阻塞主循环期间，回复必须在
     /// 阶段内（脚本间让路点）送达 outbound——此前唯一交付点是主循环 16ms tick 的
     /// [`RendererRuntime::poll_deferred_automation_replies`]，整段阶段不可达（github.com
@@ -1769,28 +1795,8 @@ mod tests {
         rt.after_page_html_loaded_with_cache(std::collections::HashMap::new())
             .expect("阶段执行");
 
-        let captured_bytes = captured.lock().expect("capture lock");
-        // outbound 是 4 字节 LE 长度前缀 + bincode 载荷的帧流（PipeTransport::send_frame），
-        // 用协议自身解码器逐帧解出后断言（字符串断言对二进制帧不成立）。
-        let mut delivered_reply = None;
-        {
-            let mut rest = &captured_bytes[..];
-            while rest.len() >= 4 {
-                let len = u32::from_le_bytes([rest[0], rest[1], rest[2], rest[3]]) as usize;
-                if rest.len() < 4 + len {
-                    break;
-                }
-                let (payload, tail) = rest.split_at(4 + len);
-                rest = tail;
-                if let Ok(msg) = zero_protocol::deserialize(&payload[4..])
-                    && let zero_protocol::message::IpcMessageKind::AutomationResponse(response) = msg.kind
-                    && msg.id == 77
-                {
-                    delivered_reply = Some(response.result);
-                }
-            }
-        }
-        let reply = delivered_reply.expect("挂起回复帧须在阶段内写出（形态 A：主循环被阶段阻塞时迟到回复被丢弃）");
+        let reply = captured_automation_result(&captured, 77)
+            .expect("挂起回复帧须在阶段内写出（形态 A：主循环被阶段阻塞时迟到回复被丢弃）");
         assert_eq!(
             reply,
             Ok(AutomationResult::Value(AutomationValue::String(

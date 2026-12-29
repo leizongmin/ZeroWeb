@@ -326,6 +326,7 @@ impl BrowserApp {
         }
 
         self.page_selection_drag = false;
+        self.pointer_selection = None;
         self.content_pointer_drag = None;
         self.needs_redraw = true;
     }
@@ -381,6 +382,7 @@ impl BrowserApp {
 
         if start_scrolling {
             self.page_selection_drag = false;
+            self.pointer_selection = None;
             if let Some(tab_id) = clear_selection_for {
                 self.page_selection.remove(&tab_id);
             }
@@ -945,7 +947,7 @@ impl BrowserApp {
                             self.extend_page_pointer_selection(tab_id, caret, x, y, pointer_drag);
                         }
                         if moved_beyond_click_threshold {
-                            self.tabs.dispatch_page_selection_mouseup(tab_id, doc_x, doc_y);
+                            self.finish_pointer_selection(tab_id, doc_x, doc_y);
                         } else {
                             // https://w3c.github.io/uievents/#event-type-click
                             // click 由同一次按下/释放及移动阈值决定；文字选区是否折叠不能作为
@@ -1436,8 +1438,12 @@ impl BrowserApp {
                 if let Some((tab_id, doc_x, doc_y)) = self.page_doc_point(x_f, y_f) {
                     // dnd-compat M3：命中可拖源时武装拖放会话——抑制 scroll-drag 手势
                     // 与文本选区拖拽，mousemove/up 改走 DragInput 通道。
-                    let drag_armed = self.tabs.dispatch_page_mousedown(tab_id, doc_x, doc_y);
+                    self.pointer_selection_sequence += 1;
+                    let gesture = self.pointer_selection_sequence;
+                    let position = self.page_pointer_position(tab_id, doc_x, doc_y);
+                    let drag_armed = self.tabs.dispatch_page_selection_mousedown(tab_id, position, Some(gesture));
                     if drag_armed {
+                        self.pointer_selection = None;
                         self.page_selection_last_click = None;
                         self.page_selection.remove(&tab_id);
                         self.needs_redraw = true;
@@ -1636,20 +1642,25 @@ impl BrowserApp {
         let hit = self
             .page_glyphs(tab_id)
             .and_then(|glyphs| crate::page_selection::hit_test_glyph(glyphs, doc_x, doc_y));
-        let word_selection = hit.filter(|hit| double_click && hit.on_text).and_then(|hit| {
+        let hit_test = self.tabs.snapshot(tab_id).and_then(|snapshot| snapshot.hit_test.as_ref());
+        let behavior = hit_test.map_or(zero_engine::hit_test::UserSelection::Text, |hit_test| {
+            hit_test.selection_at(doc_x, doc_y)
+        });
+        let atomic_target = match behavior {
+            zero_engine::hit_test::UserSelection::All(owner) => Some((owner, self.atomic_selection(tab_id, owner))),
+            _ => None,
+        };
+        let word_selection = atomic_target.and_then(|(_, selection)| selection).or_else(|| hit.filter(|hit| double_click && hit.on_text).and_then(|hit| {
             let glyphs = self.page_glyphs(tab_id)?;
             crate::page_selection::word_glyph_range(glyphs, hit.glyph, |glyph, ch| {
                 self.measure_page_glyph_advance(glyph, ch)
             })
-        });
+        })).filter(|_| behavior != zero_engine::hit_test::UserSelection::None);
         let on_text = hit.is_some_and(|hit| hit.on_text);
         let click_candidate =
-            (on_text && word_selection.is_none() && !(self.shift_pressed || self.ctrl_pressed || self.cmd_pressed))
+            (on_text && behavior == zero_engine::hit_test::UserSelection::Text
+                && word_selection.is_none() && !(self.shift_pressed || self.ctrl_pressed || self.cmd_pressed))
                 .then_some(tab_id);
-        let had_highlight = self
-            .page_selection
-            .get(&tab_id)
-            .is_some_and(|selection| !selection.is_collapsed());
         self.content_pointer_drag = Some(ContentPointerDrag {
             start_x: x,
             start_y: y,
@@ -1659,27 +1670,25 @@ impl BrowserApp {
             word_selection,
             click_candidate,
         });
-        if let Some(hit) = hit {
-            let selection = self
-                .page_selection
-                .entry(tab_id)
-                .or_insert_with(|| GlyphSelection::collapsed(hit.caret));
-            if let Some(word) = word_selection {
-                *selection = word;
-            } else if self.shift_pressed {
-                selection.focus = hit.caret;
-            } else {
-                *selection = GlyphSelection::collapsed(hit.caret);
-            }
-        } else {
-            self.page_selection.remove(&tab_id);
-        }
+        self.pointer_selection = self.tabs.snapshot(tab_id).map(|snapshot| PointerSelection {
+            gesture: self.pointer_selection_sequence,
+            tab_id,
+            epoch: snapshot.navigation_epoch,
+            origin: (doc_x, doc_y),
+            proposed: hit.filter(|_| behavior != zero_engine::hit_test::UserSelection::None).map(|hit| {
+                word_selection.unwrap_or_else(|| {
+                    if self.shift_pressed && let Some(selection) = self.page_selection.get(&tab_id) {
+                        return GlyphSelection { anchor: selection.anchor, focus: hit.caret };
+                    }
+                    GlyphSelection::collapsed(hit.caret)
+                })
+            }),
+            plain_text_drag: click_candidate.is_some(),
+            atomic_target,
+            pending_mouseup: None,
+            gate: PointerSelectionGate::MouseDown,
+        });
         self.page_selection_drag = true;
-        self.needs_redraw |= had_highlight
-            || self
-                .page_selection
-                .get(&tab_id)
-                .is_some_and(|selection| !selection.is_collapsed());
     }
 
     fn extend_page_pointer_selection(
@@ -1709,15 +1718,117 @@ impl BrowserApp {
                 }
             })
         });
-        if let Some(selection) = self.page_selection.get_mut(&tab_id) {
-            let next = word.unwrap_or(GlyphSelection {
-                anchor: selection.anchor,
-                focus: caret,
-            });
-            if *selection != next {
-                *selection = next;
-                self.needs_redraw = true;
+        if let Some(current) = self.pointer_selection.as_ref().filter(|gesture| gesture.tab_id == tab_id)
+            .and_then(|gesture| gesture.proposed)
+        {
+            let mut next = word.unwrap_or(GlyphSelection { anchor: current.anchor, focus: caret });
+            if !next.is_collapsed()
+                && let Some((_, doc_x, doc_y)) = self.page_doc_point(x as f32, y as f32)
+                && let Some(hit_test) = self.tabs.snapshot(tab_id).and_then(|snapshot| snapshot.hit_test.as_ref())
+                && let zero_engine::hit_test::UserSelection::All(owner) = hit_test.selection_at(doc_x, doc_y)
+            {
+                let cached = self.pointer_selection.as_ref().and_then(|gesture| gesture.atomic_target);
+                let atomic = cached.filter(|(previous, _)| *previous == owner)
+                    .map_or_else(|| self.atomic_selection(tab_id, owner), |(_, selection)| selection);
+                if let Some(gesture) = self.pointer_selection.as_mut() {
+                    gesture.atomic_target = Some((owner, atomic));
+                }
+                if let Some(atomic) = atomic {
+                    next.focus = if next.focus < next.anchor { atomic.anchor } else { atomic.focus };
+                }
             }
+            if let Some(gesture) = self.pointer_selection.as_mut() {
+                gesture.proposed = Some(next);
+            }
+            self.update_pointer_selection();
+        }
+    }
+
+    fn resolve_pointer_selection(&mut self, tab_id: TabId, id: u64, selectstart: bool, allowed: bool) {
+        let Some(gesture) = self.pointer_selection.as_mut().filter(|gesture| {
+            gesture.tab_id == tab_id && gesture.gesture == id
+                && self.tabs.snapshot(tab_id).is_some_and(|snapshot| snapshot.navigation_epoch == gesture.epoch)
+        }) else {
+            return;
+        };
+        gesture.gate = match (selectstart, allowed) {
+            (false, true) => PointerSelectionGate::WaitingForRange,
+            (true, true) => PointerSelectionGate::Allowed,
+            (_, false) => PointerSelectionGate::Canceled,
+        };
+        self.update_pointer_selection();
+    }
+
+    fn update_pointer_selection(&mut self) {
+        let Some(gesture) = self.pointer_selection.as_mut() else { return };
+        let tab_id = gesture.tab_id;
+        let next = gesture.proposed;
+        let has_range = next.is_some_and(|selection| !selection.is_collapsed());
+        if gesture.gate == PointerSelectionGate::WaitingForRange
+            && has_range
+            && self.page_selection.get(&tab_id).is_none_or(GlyphSelection::is_collapsed)
+        {
+            gesture.gate = PointerSelectionGate::SelectStart;
+            self.tabs.dispatch_pointer_selectstart(tab_id, gesture.origin.0, gesture.origin.1, gesture.gesture);
+            return;
+        }
+        if matches!(gesture.gate, PointerSelectionGate::MouseDown | PointerSelectionGate::SelectStart) {
+            return;
+        }
+        if gesture.gate != PointerSelectionGate::Canceled {
+            if has_range {
+                gesture.gate = PointerSelectionGate::Allowed;
+            }
+            let previous = if let Some(selection) = next {
+                self.page_selection.insert(tab_id, selection)
+            } else {
+                self.page_selection.remove(&tab_id)
+            };
+            self.needs_redraw |= previous != next;
+        }
+        if let Some(position) = gesture.pending_mouseup.take() {
+            self.dispatch_committed_drag_mouseup(tab_id, position);
+        }
+    }
+
+    fn finish_pointer_selection(&mut self, tab_id: TabId, x: f32, y: f32) {
+        let position = self.page_pointer_position(tab_id, x, y);
+        if let Some(gesture) = self.pointer_selection.as_mut().filter(|gesture| {
+            gesture.tab_id == tab_id
+                && matches!(gesture.gate, PointerSelectionGate::MouseDown | PointerSelectionGate::SelectStart)
+        }) {
+            gesture.pending_mouseup = Some(position);
+        } else {
+            self.dispatch_committed_drag_mouseup(tab_id, position);
+        }
+    }
+
+    fn dispatch_committed_drag_mouseup(&mut self, tab_id: TabId, position: crate::tab_manager::PagePointerPosition) {
+        let anchor = self.pointer_selection.as_ref().filter(|gesture| {
+            gesture.tab_id == tab_id
+                && gesture.gate == PointerSelectionGate::Allowed
+                && gesture.plain_text_drag
+                && gesture.atomic_target.is_none()
+                && gesture.proposed.is_some_and(|selection| !selection.is_collapsed())
+                && self.page_selection.get(&tab_id) == gesture.proposed.as_ref()
+                && self.tabs.snapshot(tab_id).is_some_and(|snapshot| snapshot.navigation_epoch == gesture.epoch)
+                && self.selection_hit_test_with_exclusions(tab_id).is_none()
+        }).map(|gesture| self.page_pointer_position(tab_id, gesture.origin.0, gesture.origin.1).client);
+        self.tabs.dispatch_page_selection_mouseup(tab_id, position, anchor);
+    }
+
+    fn can_select_all_page(&self, tab_id: TabId, epoch: u64) -> bool {
+        self.shell.active_tab_id() == Some(tab_id)
+            && !self.address_bar_focused
+            && !self.shell.find_state().is_active()
+            && !self.tabs.page_focus_in_text_input(tab_id)
+            && self.tabs.snapshot(tab_id).is_some_and(|snapshot| snapshot.navigation_epoch == epoch)
+    }
+
+    fn select_all_page(&mut self, tab_id: TabId) {
+        if let Some(glyphs) = self.page_glyphs(tab_id).filter(|glyphs| !glyphs.is_empty()) {
+            self.page_selection.insert(tab_id, GlyphSelection { anchor: 0, focus: glyphs.len() });
+            self.needs_redraw = true;
         }
     }
 
@@ -1737,6 +1848,7 @@ impl BrowserApp {
         }
         let glyphs = self.page_glyphs(tab_id)?;
         let paragraphs = std::cell::OnceCell::new();
+        let hit_test = self.selection_hit_test_with_exclusions(tab_id);
         let text = GlyphSelection::selected_text_with_paragraphs(
             glyphs,
             sel,
@@ -1748,8 +1860,33 @@ impl BrowserApp {
                 });
                 paragraphs.as_ref()?.at(x, y)
             },
+            |glyph| hit_test.is_none_or(|hit_test| self.glyph_selection_behavior(hit_test, glyph) != zero_engine::hit_test::UserSelection::None),
         );
         if text.is_empty() { None } else { Some(text) }
+    }
+
+    fn selection_hit_test_with_exclusions(&self, tab_id: TabId) -> Option<&zero_engine::hit_test::HitTestCache> {
+        self.tabs.snapshot(tab_id)?.hit_test.as_deref().filter(|cache| cache.has_unselectable_text())
+    }
+
+    fn glyph_selection_behavior(
+        &self,
+        hit_test: &zero_engine::hit_test::HitTestCache,
+        glyph: &GlyphPrimitive,
+    ) -> zero_engine::hit_test::UserSelection {
+        let advance = crate::page_selection::glyph_width(glyph, |glyph, ch| self.measure_page_glyph_advance(glyph, ch));
+        hit_test.selection_at(glyph.x + advance * 0.5, glyph.y - glyph.font_size * 0.5)
+    }
+
+    fn atomic_selection(&self, tab_id: TabId, owner: u64) -> Option<GlyphSelection> {
+        let hit_test = self.tabs.snapshot(tab_id)?.hit_test.as_ref()?;
+        let glyphs = self.page_glyphs(tab_id)?;
+        let in_group = |glyph: &GlyphPrimitive| {
+            self.glyph_selection_behavior(hit_test, glyph) == zero_engine::hit_test::UserSelection::All(owner)
+        };
+        let anchor = glyphs.iter().position(in_group)?;
+        let focus = glyphs.iter().rposition(in_group)? + 1;
+        Some(GlyphSelection { anchor, focus })
     }
 
     /// 用浏览器本地字体 ID 量取页面字形 advance，供复制与查找恢复布局省略的空格。
@@ -1760,6 +1897,15 @@ impl BrowserApp {
             .copied()
             .unwrap_or(glyph.font_id.0);
         self.font_loader.measure_advance(font_id, ch, glyph.font_size)
+    }
+
+    fn page_pointer_position(&self, tab_id: TabId, x: f32, y: f32) -> crate::tab_manager::PagePointerPosition {
+        let scroll = self.tab_scroll_state(tab_id);
+        let scale = self.page_render_scale();
+        crate::tab_manager::PagePointerPosition {
+            document: [x, y],
+            client: [x - scroll.x / scale, y - scroll.y / scale],
+        }
     }
 
     fn page_doc_point(&self, x_f: f32, y_f: f32) -> Option<(TabId, f32, f32)> {

@@ -1965,6 +1965,8 @@ impl RendererRuntime {
         ));
         // R3254-M1：legacy 同步路径写出的帧在此标记 sent（compositor 路径由发布线程回传）。
         self.sent_image_keys.extend(sent_now);
+        // Reuse the glyph vector already cloned for frame publication.
+        self.js_worker.caret_glyphs.replace(frame.primitives.glyphs);
         // P1a Slice 2b：render 填完 rect snapshot 后触发 observer 重算——IO `_crossed`（threshold
         // 越界）/ RO size-diff 仅在变化时派发，故 observe() 之后的真实 layout 变化能触发 observer 回调
         // （observe 仅派发 initial）。depth 守卫防 tick→rerender→publish→tick 反馈环（observer 本身
@@ -2694,7 +2696,14 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         if !std::mem::take(&mut self.pending_focus_repaint) {
             return Ok(());
         }
-        self.rerender_publish_webview()
+        self.invalidate_script_render();
+        if let Some(webview) = self.webview.as_mut() {
+            let font_loader = &self.font_loader;
+            let font_id = self.font_id;
+            text_metrics::with_measure_ctx_opt(font_loader, font_id, || webview.render_focus_update());
+            self.publish_webview(None, true)?;
+        }
+        Ok(())
     }
 
     /// P1a change-on-blur：获焦——若 `selector` 是文本输入，建立 retained 值基线并派发 'focus'。
@@ -4561,12 +4570,26 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             Some(DomEventDetail {
                 key: params.key,
                 code: params.code,
+                shift_key: params.shift,
+                ctrl_key: params.ctrl,
+                meta_key: params.meta,
+                ..Default::default()
+            })
+        } else if event_type == "selectstart" {
+            Some(DomEventDetail {
+                client_x: Some(params.x),
+                client_y: Some(params.y),
                 ..Default::default()
             })
         } else {
-            None
+            params.client_position.map(|[x, y]| DomEventDetail {
+                client_x: Some(x),
+                client_y: Some(y),
+                document_drag_anchor: params.document_drag_anchor,
+                ..Default::default()
+            })
         };
-        let (result, activation_handled) = if event_type == "click" {
+        let (mut result, activation_handled) = if event_type == "click" {
             let target = params.selector.clone().or_else(|| {
                 self.webview
                     .as_ref()
@@ -4602,7 +4625,22 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             // text 字段）：以单字符可打印 key 回填字符值——桌面窗口模式既有插入行为
             // 逐字节保持。CDP KeyboardEvent 通道已走忠实 text 语义（slice23）。
             let text = is_printable_key(key).then(|| key.to_string());
-            self.apply_keydown_default(&target, key, text.as_deref(), params.shift, false)?;
+            self.apply_keydown_default(&target, key, text.as_deref(), params.shift, params.ctrl || params.meta)?;
+            if let Some(extend) = params.document_selection_active {
+                if zero_engine::is_text_input(&self.cached_html, &target) {
+                    result.default_allowed = false;
+                } else if self.javascript_enabled
+                    && let Some(webview) = self.webview.as_mut()
+                {
+                    let action = webview.select_document_text(Some(&self.js_worker), extend);
+                    result.default_allowed = action.as_ref().is_ok_and(|selection| !selection.canceled);
+                    if action.is_ok_and(|selection| selection.changed) {
+                        self.sync_cached_html_from_webview();
+                        self.invalidate_script_render();
+                        self.publish_webview(None, true)?;
+                    }
+                }
+            }
         } else if result.default_allowed && event_type == "mousedown" {
             // R3254-M8：焦点切换在 mousedown（UI Events：focus 是 mousedown 默认动作，与
             // Chrome/Firefox 一致——mousedown preventDefault 阻止聚焦）。blur/change/focus

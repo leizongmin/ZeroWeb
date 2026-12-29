@@ -116,7 +116,7 @@ impl GlyphSelection {
         sel: &GlyphSelection,
         measure_advance: impl Fn(&GlyphPrimitive, char) -> f32,
     ) -> String {
-        Self::selected_text_with_paragraphs(glyphs, sel, measure_advance, |_, _| None)
+        Self::selected_text_with_paragraphs(glyphs, sel, measure_advance, |_, _| None, |_| true)
     }
 
     pub(crate) fn selected_text_with_paragraphs(
@@ -124,6 +124,7 @@ impl GlyphSelection {
         sel: &GlyphSelection,
         measure_advance: impl Fn(&GlyphPrimitive, char) -> f32,
         paragraph_at: impl Fn(f32, f32) -> Option<u64>,
+        is_selectable: impl Fn(&GlyphPrimitive) -> bool,
     ) -> String {
         if glyphs.is_empty() || sel.is_collapsed() {
             return String::new();
@@ -169,6 +170,14 @@ impl GlyphSelection {
                 if !text.ends_with('\n') {
                     text.push('\n');
                 }
+            }
+            if !is_selectable(glyph) {
+                append_source_run(&mut text, &mut source_run);
+                if gap_space && !text.is_empty() {
+                    text.push(' ');
+                }
+                previous = Some((glyph, glyph_width(glyph, &measure_advance)));
+                continue;
             }
             if let Some(source) = &glyph.source {
                 // 簇文本按逻辑源字节序在 run 结束时统一输出；补插空格前先落盘 run，
@@ -249,7 +258,7 @@ pub fn highlight_spans(
     spans
 }
 
-fn glyph_width(glyph: &GlyphPrimitive, measure_advance: impl Fn(&GlyphPrimitive, char) -> f32) -> f32 {
+pub(crate) fn glyph_width(glyph: &GlyphPrimitive, measure_advance: impl Fn(&GlyphPrimitive, char) -> f32) -> f32 {
     let width = glyph.source.as_ref().map_or_else(
         || measure_advance(glyph, glyph_char(glyph)),
         |source| source.as_str().chars().map(|ch| measure_advance(glyph, ch)).sum(),
@@ -508,6 +517,29 @@ mod tests {
     }
 
     #[test]
+    fn copied_text_keeps_spaces_on_both_sides_of_excluded_glyphs() {
+        let glyphs = [
+            sample_glyph(0.0, 'a'),
+            sample_glyph(13.0, 'b'),
+            sample_glyph(21.8, 'c'),
+            sample_glyph(34.8, 'd'),
+        ];
+        for selection in [
+            GlyphSelection { anchor: 0, focus: 4 },
+            GlyphSelection { anchor: 4, focus: 0 },
+        ] {
+            let copied = GlyphSelection::selected_text_with_paragraphs(
+                &glyphs,
+                &selection,
+                ratio_advance,
+                |_, _| None,
+                |glyph| matches!(glyph_char(glyph), 'a' | 'd'),
+            );
+            assert_eq!(copied, "a  d");
+        }
+    }
+
+    #[test]
     fn selected_text_separates_tightly_spaced_paragraphs() {
         let first = sample_glyph(0.0, 'a');
         let mut second = sample_glyph(0.0, 'b');
@@ -518,9 +550,13 @@ mod tests {
             GlyphSelection { anchor: 2, focus: 0 },
         ] {
             assert_eq!(
-                GlyphSelection::selected_text_with_paragraphs(&glyphs, &sel, ratio_advance, |_, y| {
-                    Some(if y < 24.0 { 1 } else { 2 })
-                }),
+                GlyphSelection::selected_text_with_paragraphs(
+                    &glyphs,
+                    &sel,
+                    ratio_advance,
+                    |_, y| { Some(if y < 24.0 { 1 } else { 2 }) },
+                    |_| true
+                ),
                 "a\n\nb"
             );
         }

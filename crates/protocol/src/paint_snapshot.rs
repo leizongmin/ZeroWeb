@@ -696,6 +696,31 @@ pub struct IpcHitTestCache {
     /// https://drafts.csswg.org/css-ui-4/#pointer-events
     #[serde(default)]
     pub pe_none_nodes: Vec<u64>,
+    /// Sparse user-select regions in document coordinates.
+    #[serde(default)]
+    pub selection_regions: Vec<IpcSelectionRegion>,
+}
+
+/// Computed behavior for mouse selection in a page region.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub enum IpcUserSelection {
+    /// Select the text at the pointer.
+    Text,
+    /// Exclude the region from page text selection.
+    None,
+    /// Select the full group identified by its DOM node handle.
+    All(u64),
+}
+
+/// Document-space bounds of a CSS user-select override.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct IpcSelectionRegion {
+    /// The left, top, width and height in CSS pixels.
+    pub rect: [f32; 4],
+    /// Layout depth used to resolve nested regions.
+    pub depth: u32,
+    /// The selection behavior inside the bounds.
+    pub behavior: IpcUserSelection,
 }
 
 impl Default for PaintSnapshotParams {

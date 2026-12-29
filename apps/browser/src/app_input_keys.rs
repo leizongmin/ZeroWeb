@@ -136,6 +136,21 @@ impl BrowserApp {
             }
         }
 
+        if !self.address_bar_focused
+            && !self.shell.find_state().is_active()
+            && !self.context_menu.visible
+            && self.is_modifier_pressed()
+            && !self.alt_pressed
+            && !self.shift_pressed
+            && key.eq_ignore_ascii_case("a")
+            && let Some(tab_id) = self.shell.active_tab_id()
+            && !self.tabs.page_pointer_lock_active(tab_id)
+        {
+            let extend = self.page_selection.get(&tab_id).is_some_and(|selection| !selection.is_collapsed());
+            self.tabs.dispatch_select_all_shortcut(tab_id, pressed, self.ctrl_pressed, self.cmd_pressed, extend);
+            return;
+        }
+
         // 页面获得输入焦点时，非浏览器快捷键的编辑键也应继续传给页面。此前仅转发
         // 单字符，导致 Backspace、Tab 和 Enter 等表单默认行为永远不会到达渲染端。
         if !self.address_bar_focused

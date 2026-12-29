@@ -11,7 +11,7 @@ use zero_css_parser::values::FlexDirectionValue;
 use zero_dom::{Document, NodeId, NodeKind};
 use zero_layout_engine::{LayoutBox, OverflowClip};
 use zero_render_foundation::geometry::{Point, Rect};
-use zero_style_system::property::types::{PointerEventsValue, VisibilityValue};
+use zero_style_system::property::types::{PointerEventsValue, UserSelectValue, VisibilityValue};
 use zero_style_system::{ComputedStyle, DirectionValue, WritingModeValue};
 
 use crate::animation::hit_provider;
@@ -114,6 +114,7 @@ pub struct HitTestCache {
     /// 构建期 computed `pointer-events: none` 的元素（快照导出为 `pe_none_nodes`，
     /// 跨进程恢复后语义一致）。https://drafts.csswg.org/css-ui-4/#pointer-events
     pe_none: HashSet<NodeId>,
+    selection: SelectionRegions,
     /// M2-S201：SVG 形状子元素屏幕矩形（键 = [`node_id_to_u64`]）。布局只为 `<svg>`
     /// 建替换盒（usvg/resvg 整体栅格化）；形状子元素的盒是退化体（高度 0，几何不参与
     /// 布局）——gBCR rect 快照对形状不可用，[`Self::from_document`] 按 viewBox 映射
@@ -208,6 +209,149 @@ struct HitTestNodeMeta {
     drag_barrier: bool,
 }
 
+/// Effective user selection behavior in a rendered text region.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum UserSelection {
+    #[default]
+    /// Normal character selection.
+    Text,
+    /// Excluded from pointer and clipboard selection.
+    None,
+    /// An atomic group identified by its DOM node handle.
+    All(u64),
+}
+
+/// A selection rule attached to the bounds of a layout box.
+#[derive(Debug, Clone, Copy)]
+pub struct SelectionRegion {
+    /// Bounds in document CSS pixels.
+    pub rect: Rect,
+    /// Layout depth for resolving nested regions.
+    pub depth: u32,
+    /// The effective selection rule inside the region.
+    pub behavior: UserSelection,
+}
+
+#[derive(Debug, Clone, Default)]
+struct SelectionRegions {
+    entries: Vec<(SelectionRegion, f32)>,
+    has_excluded_text: bool,
+}
+
+impl SelectionRegions {
+    fn new(mut regions: Vec<SelectionRegion>) -> Self {
+        regions.sort_by(|a, b| a.rect.top().total_cmp(&b.rect.top()));
+        let has_excluded_text = regions.iter().any(|region| region.behavior == UserSelection::None);
+        let mut bottom = f32::NEG_INFINITY;
+        let entries = regions
+            .into_iter()
+            .map(|region| {
+                bottom = bottom.max(region.rect.bottom());
+                (region, bottom)
+            })
+            .collect();
+        Self {
+            entries,
+            has_excluded_text,
+        }
+    }
+
+    fn at(&self, x: f32, y: f32) -> UserSelection {
+        let end = self.entries.partition_point(|(region, _)| region.rect.top() <= y);
+        let point = Point::new(x, y);
+        self.entries[..end]
+            .iter()
+            .rev()
+            .take_while(|(_, bottom)| *bottom > y)
+            .filter(|(region, _)| region.rect.contains(point))
+            .max_by_key(|(region, _)| region.depth)
+            .map_or(UserSelection::Text, |(region, _)| region.behavior)
+    }
+}
+
+fn selection_regions(layout: &LayoutBox, doc: &Document, styles: &HashMap<NodeId, ComputedStyle>) -> SelectionRegions {
+    fn behavior_for(
+        node: NodeId,
+        doc: &Document,
+        styles: &HashMap<NodeId, ComputedStyle>,
+        computed: &mut HashMap<NodeId, UserSelection>,
+    ) -> UserSelection {
+        if let Some(behavior) = computed.get(&node) {
+            return *behavior;
+        }
+        let own = styles
+            .get(&node)
+            .map_or(UserSelectValue::Auto, |style| style.user_select.clone());
+        let parent = doc.parent_node(node);
+        let behavior = match own {
+            UserSelectValue::Text | UserSelectValue::Contain => UserSelection::Text,
+            UserSelectValue::None => UserSelection::None,
+            UserSelectValue::Auto | UserSelectValue::All => {
+                let inherited = parent.map_or(UserSelection::Text, |parent| {
+                    behavior_for(parent, doc, styles, computed)
+                });
+                match (own, inherited) {
+                    (UserSelectValue::All, UserSelection::Text | UserSelection::None) => {
+                        UserSelection::All(node_id_to_u64(node))
+                    }
+                    (_, behavior) => behavior,
+                }
+            }
+        };
+        computed.insert(node, behavior);
+        behavior
+    }
+
+    struct Walk<'a> {
+        doc: &'a Document,
+        styles: &'a HashMap<NodeId, ComputedStyle>,
+        computed: HashMap<NodeId, UserSelection>,
+        regions: Vec<SelectionRegion>,
+    }
+    impl Walk<'_> {
+        fn visit(&mut self, layout: &LayoutBox, x: f32, y: f32, depth: u32, enclosing: UserSelection) {
+            let behavior = layout.node_id.map_or(enclosing, |node| {
+                behavior_for(node, self.doc, self.styles, &mut self.computed)
+            });
+            let box_x = x + layout.x;
+            let (top, height) = hit_extent(layout);
+            let has_area = layout.width > 0.0 && height > 0.0;
+            if behavior != enclosing && has_area {
+                self.regions.push(SelectionRegion {
+                    rect: Rect::new(box_x, y + top, layout.width, height),
+                    depth,
+                    behavior,
+                });
+            }
+            let (child_x, child_y) = child_origin(layout, box_x, y + layout.y);
+            for child in &layout.children {
+                self.visit(
+                    child,
+                    child_x,
+                    child_y,
+                    depth + 1,
+                    if has_area { behavior } else { enclosing },
+                );
+            }
+        }
+    }
+
+    if !styles
+        .values()
+        .any(|style| matches!(style.user_select, UserSelectValue::None | UserSelectValue::All))
+    {
+        return SelectionRegions::default();
+    }
+    let mut walk = Walk {
+        doc,
+        styles,
+        computed: HashMap::new(),
+        regions: Vec::new(),
+    };
+    walk.visit(layout, 0.0, 0.0, 0, UserSelection::Text);
+    SelectionRegions::new(walk.regions)
+}
+
 /// An interval index for paragraph bounds, built only when copying multiple lines.
 pub struct ParagraphHitIndex(Vec<(u64, Rect, f32)>);
 
@@ -285,8 +429,19 @@ impl HitTestCache {
                 })
                 .map(|(id, _)| *id)
                 .collect(),
+            selection: selection_regions(layout_root, doc, styles),
             scroll_origin_masks,
         }
+    }
+
+    /// Returns the effective selection rule at a document-space point.
+    pub fn selection_at(&self, x: f32, y: f32) -> UserSelection {
+        self.selection.at(x, y)
+    }
+
+    /// Whether a selection can cross text that should be excluded from copying.
+    pub fn has_unselectable_text(&self) -> bool {
+        self.selection.has_excluded_text
     }
 
     /// 命中测试链接，返回 `href`（若存在）。
@@ -452,6 +607,7 @@ impl HitTestCache {
             parents: self.parents.iter().map(|(c, p)| (*c, *p)).collect(),
             hidden_nodes: self.hidden.iter().map(|id| node_id_to_u64(*id)).collect(),
             pe_none_nodes: self.pe_none.iter().map(|id| node_id_to_u64(*id)).collect(),
+            selection_regions: self.selection.entries.iter().map(|(region, _)| *region).collect(),
         }
     }
 
@@ -483,6 +639,7 @@ impl HitTestCache {
             parents: snap.parents.into_iter().collect(),
             hidden: snap.hidden_nodes.into_iter().map(node_id_from_u64).collect(),
             pe_none: snap.pe_none_nodes.into_iter().map(node_id_from_u64).collect(),
+            selection: SelectionRegions::new(snap.selection_regions),
             // FIXME(M2-S201)：跨进程快照未携带 svg 形状几何（见字段文档），恢复后
             // 形状命中回落 `<svg>` 本体。
             svg_shape_rects: HashMap::new(),
@@ -806,6 +963,8 @@ pub struct HitTestCacheSnapshot {
     /// computed `pointer-events: none` 的元素（[`node_id_to_u64`] 编码；命中穿透）。
     /// https://drafts.csswg.org/css-ui-4/#pointer-events
     pub pe_none_nodes: Vec<u64>,
+    /// Sparse regions with a CSS selection override.
+    pub selection_regions: Vec<SelectionRegion>,
 }
 
 fn layout_snapshot_from_box(layout: &LayoutBox) -> HitTestLayoutSnapshot {

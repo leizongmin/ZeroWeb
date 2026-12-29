@@ -24390,7 +24390,7 @@
       globalThis._zwLiveNLSync = {};
     }
   };
-  function _childNodeList(sel, handle) {
+  function _childNodeList(sel, handle, lastOnly) {
     // R100 锚回（mm-regression 根修，2026-10-07）：handle-only proxy（`_zwQueryWrapIdentity`
     // R100 反查命中后 `_wrapHandle` 产物，`__zwSelector` 为空）的子读链（childNodes/
     // firstChild/textContent getter 终落本函数）此前在 `!sel` 直接返 []——此时 apply 已把
@@ -24406,10 +24406,10 @@
         sel = _r100SelOfHandle(handle) || sel;
       } catch (_e100cl) {}
     }
-    if (!sel || typeof __zw_child_nodes !== 'function') return [];
+    if (!sel || typeof __zw_child_nodes !== 'function') return lastOnly ? null : [];
     if (!handle) {
       var cached = _zwChildBaseCache.get(sel);
-      if (cached) return _zwOverlayPendingChildNodes(cached, sel, _wrapSelector(sel), null);
+      if (cached) return _zwOverlayPendingChildNodes(cached, sel, _wrapSelector(sel), null, lastOnly);
     }
     try {
       var arr = JSON.parse(__zw_child_nodes(sel) || '[]');
@@ -24424,8 +24424,8 @@
         if (_zwChildBaseCache.size > 512) _zwChildBaseCache.clear();
         _zwChildBaseCache.set(sel, out);
       }
-      return _zwOverlayPendingChildNodes(out, sel, parent, handle || null);
-    } catch (_e) { return []; }
+      return _zwOverlayPendingChildNodes(out, sel, parent, handle || null, lastOnly);
+    } catch (_e) { return lastOnly ? null : []; }
   }
   // s324（html-semantics M2 切片 324）：**sel 域融合 textContent 拼串**——R380 同款
   // 三臂门（同 turn 内 pending 视图激活：innerHTML=/appendChild/子树脏）激活时沿
@@ -24556,7 +24556,7 @@
   // WPT dom/common.js indexOf 等 identity 循环依赖「parentNode.childNodes 含本节点」：
   // pending added（_zwNodeParent 反向链父 sel 匹配）按 nextSibling 定位插入；pending removed
   // 剔除。无匹配 nextSibling（append 到尾 / nextSibling 也是 pending）→ 尾部追加（保守）。
-  function _zwOverlayPendingChildNodes(out, sel, parent, handle) {
+  function _zwOverlayPendingChildNodes(out, sel, parent, handle, lastOnly) {
     // T84（perf-mem bilibili hydration 归因轮，2026-11-19）：种子源 token——R5273 命中
     // 时记录种子条目 identity + nodes 长度（part04 R5356b live-list 同步会对 nodes
     // 原地 splice/push 而不换条目对象，长度是唯一廉价结构信号），供下方 `_oc` 增量
@@ -24629,14 +24629,14 @@
     var _s325BucketGate = (sel != null) ? _zwPendingByParent.get(sel) : null;
     if (!_zwPendingAdded.length && !_zwPendingRemoved.length
         && (!_s325BucketGate || (!_s325BucketGate.added.length && !_s325BucketGate.removed.length))) {
-      return out.slice();
+      return lastOnly ? (out[out.length - 1] || null) : out.slice();
     }
     // js-dom M4 R51c：按 parentSel 分桶查询（桶在 _zwHCLiveInvalidate 记账时维护）——旧实现每次
     // childNodes 读全表扫 pending（testharness 单 turn 数千 subtest 全量重建 → 万级表 × 每读 O(n)
     // 线性增速，Range-mutations-dataChange 实测 250 次/5s → 1250 次/31s O(n²) 超时）。桶 miss 且
     // 全局表空则零成本快出。
     var bucket = _s325BucketGate;
-    if (!bucket || (!bucket.added.length && !bucket.removed.length)) return out;
+    if (!bucket || (!bucket.added.length && !bucket.removed.length)) return lastOnly ? (out[out.length - 1] || null) : out;
     // R383（editing-compat attr 门轮归因，2026-10-31）：**跨代际桶不并入序列化视图**——
     // R381 的桶级代际门只护「是否走融合」决策（R380 门），门内 `_childNodeList` 经本函数
     // 并桶时不再看代际：apply 换代后桶为 identity 记账保留（pa2b 只作废不清桶），条目已落
@@ -24670,7 +24670,7 @@
     // 旁路由本收缩自然覆盖，条件不再单列 `!__zwCeWalkMerging`。
     if (_zwSerSkipCrossGen
         && globalThis._zwApplyGeneration && bucket.stamp !== globalThis._zwApplyGeneration()
-        && (typeof _zwApplyPairedEnv !== 'function' || _zwApplyPairedEnv())) return out;
+        && (typeof _zwApplyPairedEnv !== 'function' || _zwApplyPairedEnv())) return lastOnly ? (out[out.length - 1] || null) : out;
     // T84（perf-mem bilibili hydration 归因轮，2026-11-19）：**桶级增量合并缓存**——
     // 热病理实证（t84 沙箱 bench，RUN/bench/results/t84/fix bench7-8）：handle-form
     // 无基底缓存，pending 桶承载整张子列表，每次视图读（每 mutation ~4-6 次：R140
@@ -24697,6 +24697,9 @@
         // 批量新 removed（innerHTML 整体重设静态容器）走全量臂更便宜：后缀逐条
         // 逆序扫 O(k×res)，removedSet 单遍过滤 O(res)——k 大即放弃增量。
         && bucket.removed.length - _oc.ri <= 64);
+    if (_ocFresh && _oc.ai === bucket.added.length && _oc.ri === bucket.removed.length) {
+      return lastOnly ? (_oc.res[_oc.res.length - 1] || null) : _oc.res.slice();
+    }
     var res, _resSeen, _ocMerged, _aStart;
     if (_ocFresh) {
       // 增量臂：缓存 res 原地推进（缓存即最新视图），只处理两水位增量段。
@@ -24930,7 +24933,8 @@
         // R5450：nextSibling 锚同 turn 被移除（overlay 先剔 removed 后并 added——
         // insertBefore(ob, b) 后同 turn removeChild(b)，锚 b 已剔，prev 兄弟仍在）
         // → 回落 prev 后插 = 被移除锚的原位。无该字段的旧 link 行为不变（尾插）。
-        for (var q5450 = 0; q5450 < res.length; q5450++) {
+        // appendChild normally anchors to the last item in this unique node list.
+        for (var q5450 = res.length - 1; q5450 >= 0; q5450--) {
           if (res[q5450] === link.prevSibling) { pos = q5450 + 1; break; }
         }
       }
@@ -24964,7 +24968,7 @@
     bucket._oc = { res: res, seen: _resSeen, merged: _ocMerged, ai: bucket.added.length,
         ri: bucket.removed.length, gen: _ocGen, seedTok: _ocSeedTok, seedN: _ocSeedN,
         serWalk: _ocSerWalk };
-    return res.slice();
+    return lastOnly ? (res[res.length - 1] || null) : res.slice();
   }
 
   // R3033：把元素数组包成 spec 集合——补 `.item(i)`（HTMLCollection/NodeList 共有），`htmlCollection=true`

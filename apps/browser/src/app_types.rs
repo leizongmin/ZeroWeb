@@ -15,6 +15,27 @@ struct ContentPointerDrag {
     click_candidate: Option<TabId>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PointerSelectionGate {
+    MouseDown,
+    WaitingForRange,
+    SelectStart,
+    Allowed,
+    Canceled,
+}
+
+struct PointerSelection {
+    gesture: u64,
+    tab_id: TabId,
+    epoch: u64,
+    origin: (f32, f32),
+    proposed: Option<GlyphSelection>,
+    plain_text_drag: bool,
+    atomic_target: Option<(u64, Option<GlyphSelection>)>,
+    gate: PointerSelectionGate,
+    pending_mouseup: Option<crate::tab_manager::PagePointerPosition>,
+}
+
 #[derive(Clone, Copy)]
 struct PageSelectionClick {
     tab_id: TabId,

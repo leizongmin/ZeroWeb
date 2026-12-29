@@ -762,9 +762,17 @@ impl BrowserApp {
         if start >= end {
             return;
         }
-        let spans = crate::page_selection::highlight_spans(&primitives.glyphs[start..end], |glyph, ch| {
-            self.measure_page_glyph_advance(glyph, ch)
-        });
+        let glyphs = &primitives.glyphs[start..end];
+        let measure = |glyph: &GlyphPrimitive, ch| self.measure_page_glyph_advance(glyph, ch);
+        let hit_test = self.selection_hit_test_with_exclusions(tab_id);
+        let spans = if let Some(hit_test) = hit_test {
+            glyphs
+                .split(|glyph| self.glyph_selection_behavior(hit_test, glyph) == zero_engine::hit_test::UserSelection::None)
+                .flat_map(|run| crate::page_selection::highlight_spans(run, measure))
+                .collect()
+        } else {
+            crate::page_selection::highlight_spans(glyphs, measure)
+        };
         for (left, span_top, span_right, span_bottom) in spans {
             let x = left * s + content_x_draw;
             let top = span_top * s + content_y_draw;

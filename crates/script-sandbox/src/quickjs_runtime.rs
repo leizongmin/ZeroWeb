@@ -324,7 +324,7 @@ impl QuickJSSandbox {
         unsafe {
             let sval = qjs_sys::JS_ToString(ctx.as_raw().as_ptr(), raw);
             let mut len = 0u64;
-            let cstr = qjs_sys::JS_ToCStringLen2(ctx.as_raw().as_ptr(), &mut len, sval, 0);
+            let cstr = qjs_sys::JS_ToCStringLen2(ctx.as_raw().as_ptr(), &mut len, sval, false);
             let out = if cstr.is_null() {
                 Err(ScriptError::RuntimeError("failed to convert result".into()))
             } else {

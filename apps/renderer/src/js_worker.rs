@@ -367,6 +367,7 @@ pub struct RendererJsWorker {
     /// P1a elementFromPoint：共享 hit-test 缓存槽——renderer 主循环 render 后 swap 最新
     /// `Arc<HitTestCache>`，js_worker 的 `ElementFromPointBridge` 读它求 `(x,y)` 命中元素。
     element_from_point_cache: ElementFromPointCache,
+    pub(crate) caret_glyphs: crate::caret_glyphs::CaretGlyphs,
     /// R2949 FontFace.load() 请求队列——`__zw_load_font` 回调（worker 线程）push，renderer 主循环
     /// drain 后 fetch_get 字节 + load_font/register/set_resolver + async_resolver.resolve 解析 Promise。
     font_loads: Arc<std::sync::Mutex<Vec<zero_engine::FontLoadRequest>>>,
@@ -564,6 +565,8 @@ impl RendererJsWorker {
         let dom_html = Arc::new(std::sync::Mutex::new(String::new()));
         let dom_html_for_worker = Arc::clone(&dom_html);
         let handle_selector_map_for_worker = Arc::clone(&handle_selector_map);
+        let caret_glyphs = crate::caret_glyphs::CaretGlyphs::default();
+        let caret_glyphs_for_worker = caret_glyphs.clone();
         let element_from_point_cache_for_worker = Arc::clone(&element_from_point_cache);
         let async_callbacks_ready_for_worker = Arc::clone(&async_callbacks_ready);
         #[cfg(test)]
@@ -593,6 +596,7 @@ impl RendererJsWorker {
                     scroll_overflow_snapshot_for_worker,
                     handle_selector_map_for_worker,
                     element_from_point_cache_for_worker,
+                    caret_glyphs_for_worker,
                     font_bridge,
                     nav_bridge,
                     hist_bridge,
@@ -695,6 +699,7 @@ impl RendererJsWorker {
             dom_html,
             handle_selector_map,
             element_from_point_cache,
+            caret_glyphs,
             font_loads,
             navigations,
             history_traverses,
@@ -1296,6 +1301,7 @@ impl RendererJsWorker {
     /// renderer 保持同一个 JS worker，但导航不能让旧 document 的 timer、DOM mutation 或
     /// deferred navigation 在新 document 中继续执行。
     pub fn reset_document_state(&self) {
+        self.caret_glyphs.replace(Vec::new());
         if let Ok(mut mutations) = self.mutations.lock() {
             mutations.clear();
         }
@@ -2516,6 +2522,7 @@ fn js_worker_main(
     scroll_overflow_snapshot: zero_engine::ScrollOverflowSnapshot,
     handle_selector_map: HandleSelectorMap,
     element_from_point_cache: ElementFromPointCache,
+    caret_glyphs: crate::caret_glyphs::CaretGlyphs,
     font_bridge: zero_engine::FontLoadBridge,
     nav_bridge: zero_engine::NavigationBridge,
     hist_bridge: zero_engine::HistoryBridge,
@@ -2761,6 +2768,7 @@ fn js_worker_main(
     // + `selector_from_element_hit` → 稳定选择器。未注入 cache / 无命中 → 空串（shim 返 null）。
     let element_from_point_bridge = ElementFromPointBridge::new(element_from_point_cache);
     element_from_point_bridge.register(&mut *sandbox);
+    sandbox.register_callback("__zw_paintedCaret", Box::new(move |args| caret_glyphs.lookup(args)));
     // P1b S1/S3：AsyncResolver（跨线程 resolve Promise）+ FetchBridge（__zw_fetch 注册 +
     // handler cell）。fetch_bridge 经 SetFetchHandler 命令在 WebView 初始化后注入生产 handler
     // （chicken-and-egg——js_worker spawn 早于 WebView）；未注入时 __zw_fetch resolve 错误 Promise。
@@ -6713,6 +6721,7 @@ mod tests {
             parents: vec![(id2, id1)],
             hidden_nodes: Vec::new(),
             pe_none_nodes: Vec::new(),
+            selection_regions: Vec::new(),
         });
         *worker.element_from_point_cache().lock().unwrap() = Some(Arc::new(cache));
         worker
@@ -6810,6 +6819,7 @@ mod tests {
             parents: vec![(id2, id1)],
             hidden_nodes: Vec::new(),
             pe_none_nodes: Vec::new(),
+            selection_regions: Vec::new(),
         });
         *worker.element_from_point_cache().lock().unwrap() = Some(Arc::new(cache));
         worker
@@ -8869,9 +8879,9 @@ mod tests {
     #[test]
     fn automation_eval_idle_roundtrip() {
         let worker = RendererJsWorker::spawn(90);
-        worker
-            .execute_script_direct_bounded("", Duration::from_secs(5))
-            .expect("置位载荷执行");
+        // Wait for the worker to install the DOM shim using the regular script timeout.
+        // The idle round trip below has its own latency budget.
+        assert_eq!(worker.execute_script_direct("1+1").as_deref(), Ok("2"));
         let started = std::time::Instant::now();
         let value = worker.execute_automation_eval("1+2", None).expect("idle eval 完成");
         assert_eq!(value, "3");

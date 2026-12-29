@@ -3397,6 +3397,22 @@ impl WebView {
         Some(render_result)
     }
 
+    /// Repaint a focus change while preserving live form values and document identity.
+    #[doc(hidden)]
+    pub fn render_focus_update(&mut self) -> WebViewRenderResult {
+        if let Some(doc) = self.pipeline.cached_doc_shared() {
+            let mut doc = doc.borrow_mut();
+            // Selectors Level 4 §9.3: author focus styles match the focused element in the live DOM.
+            // https://drafts.csswg.org/selectors/#the-focus-pseudo
+            let owner = self
+                .pipeline
+                .focused_selector()
+                .and_then(|selector| zero_engine::js_dom_bridge::find_by_selector(&doc, selector));
+            doc.set_focus_element(owner);
+        }
+        self.render_incremental().unwrap_or_else(|| self.render())
+    }
+
     /// 导航前设置文档 URL 与 pipeline 状态（供异步加载使用）。
     ///
     /// 必须丢弃上一文档的 `last_render` / 缓存，否则多进程增量 publish 会把旧帧 IPC 到浏览器。
