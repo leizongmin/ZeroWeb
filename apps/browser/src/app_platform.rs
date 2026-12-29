@@ -101,6 +101,10 @@ impl BrowserApp {
         } else {
             self.suspend_gpu_present();
         }
+        // Keep the active control and its draft so typing can continue after switching back.
+        self.window_focused = false;
+        self.needs_redraw = false;
+        self.gpu_surface_stale = true;
     }
 
     /// 初始化 CPU 软件渲染 surface
@@ -222,7 +226,18 @@ impl BrowserApp {
             && present_pixels_available
     }
 
+    fn page_needs_local_overlay(&self) -> bool {
+        self.shell.find_state().is_active()
+            || self.shell.active_tab_id().is_some_and(|tab_id| {
+                self.page_selection.get(&tab_id).is_some_and(|selection| !selection.is_collapsed())
+            })
+    }
+
     fn skip_local_composite_for_owned_present(&self, width: u32, height: u32) -> bool {
+        // The compositor's whole-window frame clears the page area of its UI bitmap.
+        if self.page_needs_local_overlay() {
+            return false;
+        }
         let active_tab = self.shell.active_tab_id();
         if let Some(tab_id) = active_tab {
             let scroll = self.tab_scroll_state(tab_id);
@@ -502,7 +517,7 @@ impl BrowserApp {
             softbuffer::Surface<std::sync::Arc<winit::window::Window>, std::sync::Arc<winit::window::Window>>,
         >,
     ) -> Option<zero_render_foundation::surface::FrameBuffer> {
-        if !crate::compositor_client::present_enabled() {
+        if !crate::compositor_client::present_enabled() || self.page_needs_local_overlay() {
             return None;
         }
         let tab_id = self.shell.active_tab_id()?;
@@ -668,7 +683,7 @@ impl BrowserApp {
     }
 
     fn maybe_request_compositor_present(&self, width: u32, height: u32) {
-        if !crate::compositor_client::present_enabled() {
+        if !crate::compositor_client::present_enabled() || self.page_needs_local_overlay() {
             return;
         }
         let Some(tab_id) = self.shell.active_tab_id() else {
@@ -1048,7 +1063,8 @@ impl BrowserApp {
                 overlay_glyphs,
                 overlay_rounded_rects,
             );
-            self.retained_fb = Some(fb.clone());
+            // Selection overlays are painted anew while active. Cache only clean page pixels.
+            self.retained_fb = (!selection_active).then(|| fb.clone());
             self.fb_cache_scroll = (scroll.x, scroll.y);
             self.fb_cache_epoch = epoch;
             // T28-P37 R1（DF-F4）：菜单可见帧的全量光栅含菜单墨迹——记录之，供
@@ -1959,6 +1975,7 @@ mod tests {
                 primitives: result.primitives().clone(),
                 dirty_rects: result.display_list.dirty_rects.clone(),
             });
+            snap.loading = false;
             snap.document_height = pipeline.document_height();
         }
 

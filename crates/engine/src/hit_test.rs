@@ -10,6 +10,7 @@ use slotmap::{Key, KeyData};
 use zero_css_parser::values::FlexDirectionValue;
 use zero_dom::{Document, NodeId, NodeKind};
 use zero_layout_engine::{LayoutBox, OverflowClip};
+use zero_render_foundation::geometry::{Point, Rect};
 use zero_style_system::property::types::{PointerEventsValue, VisibilityValue};
 use zero_style_system::{ComputedStyle, DirectionValue, WritingModeValue};
 
@@ -207,6 +208,44 @@ struct HitTestNodeMeta {
     drag_barrier: bool,
 }
 
+/// An interval index for paragraph bounds, built only when copying multiple lines.
+pub struct ParagraphHitIndex(Vec<(u64, Rect, f32)>);
+
+impl ParagraphHitIndex {
+    fn new(rects: Vec<(u64, crate::rect_bridge::Rect4)>) -> Self {
+        let mut rects: Vec<_> = rects
+            .into_iter()
+            .map(|(id, (x, y, width, height))| (id, Rect::new(x, y, width, height), 0.0))
+            .collect();
+        rects.sort_unstable_by(|(_, a, _), (_, b, _)| a.top().total_cmp(&b.top()));
+        let mut previous_bottom = f32::NEG_INFINITY;
+        for (_, rect, bottom) in &mut rects {
+            previous_bottom = previous_bottom.max(rect.bottom());
+            *bottom = previous_bottom;
+        }
+        Self(rects)
+    }
+
+    /// Return the unique paragraph containing the document-space point.
+    pub fn at(&self, x: f32, y: f32) -> Option<u64> {
+        let end = self.0.partition_point(|(_, rect, _)| rect.top() <= y);
+        let point = Point::new(x, y);
+        let mut paragraph = None;
+        for (id, rect, bottom) in self.0[..end].iter().rev() {
+            if *bottom <= y {
+                break;
+            }
+            if rect.contains(point) {
+                if paragraph.is_some_and(|previous| previous != *id) {
+                    return None;
+                }
+                paragraph = Some(*id);
+            }
+        }
+        paragraph
+    }
+}
+
 impl HitTestCache {
     /// 从管线缓存的 DOM 与布局树构建命中测试快照。
     ///
@@ -308,6 +347,35 @@ impl HitTestCache {
         let mut best = (0, self.doc_root);
         deepest_node_at(&self.layout_root, 0.0, 0.0, 0, &mut best, &walk);
         element_hit_from_cache(&self.layout_root, best.1, &self.nodes, &self.parents)
+    }
+
+    /// Collect the rendered bounds of visible HTML paragraph elements.
+    pub fn paragraph_hit_index(&self) -> ParagraphHitIndex {
+        fn collect(
+            cache: &HitTestCache,
+            layout: &LayoutBox,
+            parent_x: f32,
+            parent_y: f32,
+            out: &mut Vec<(u64, crate::rect_bridge::Rect4)>,
+        ) {
+            let x = parent_x + layout.x;
+            let y = parent_y + layout.y;
+            if let Some(node) = layout.node_id
+                && !cache.hidden.contains(&node)
+                && cache.nodes.get(&node).is_some_and(|meta| meta.tag_name == "p")
+                && layout.width > 0.0
+                && layout.height > 0.0
+            {
+                out.push((node_id_to_u64(node), (x, y, layout.width, layout.height)));
+            }
+            let (child_x, child_y) = child_origin(layout, x, y);
+            for child in &layout.children {
+                collect(cache, child, child_x, child_y, out);
+            }
+        }
+        let mut paragraphs = Vec::new();
+        collect(self, &self.layout_root, 0.0, 0.0, &mut paragraphs);
+        ParagraphHitIndex::new(paragraphs)
     }
 
     /// 命中测试：返回 `(x,y)` 处所有元素，按绘制序（最前/最深在前 → 最后/最浅在后）。

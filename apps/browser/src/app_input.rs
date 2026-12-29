@@ -366,7 +366,7 @@ impl BrowserApp {
             if !drag.scrolling {
                 let dy = (y - drag.start_y).abs();
                 let dx = (x - drag.start_x).abs();
-                if dy >= threshold && dy >= dx {
+                if drag.allow_scroll && dy >= threshold && dy >= dx {
                     drag.scrolling = true;
                     start_scrolling = true;
                     clear_selection_for = self.shell.active_tab_id();
@@ -711,11 +711,9 @@ impl BrowserApp {
             && self.content_pointer_drag.as_ref().is_none_or(|d| !d.scrolling)
             && let Some((tab_id, doc_x, doc_y)) = self.page_doc_point(x as f32, y as f32)
             && let Some(glyphs) = self.page_glyphs(tab_id)
-            && let Some(idx) = hit_test_caret(&glyphs, doc_x, doc_y)
-            && let Some(sel) = self.page_selection.get_mut(&tab_id)
+            && let Some(idx) = hit_test_caret(glyphs, doc_x, doc_y)
         {
-            sel.focus = idx;
-            self.needs_redraw = true;
+            self.extend_page_pointer_selection(tab_id, idx, x, y, self.content_pointer_drag);
         }
 
         if !page_locked {
@@ -803,6 +801,10 @@ impl BrowserApp {
 
     /// 处理鼠标点击（物理像素坐标）
     pub fn handle_mouse_click(&mut self, x: f64, y: f64, pressed: bool, button: &str) {
+        self.handle_mouse_click_at(x, y, pressed, button, Instant::now());
+    }
+
+    pub(crate) fn handle_mouse_click_at(&mut self, x: f64, y: f64, pressed: bool, button: &str, received_at: Instant) {
         if button == "Left" {
             if pressed {
                 self.left_button_down = true;
@@ -860,6 +862,20 @@ impl BrowserApp {
                     let dy = y - d.start_y;
                     dx.hypot(dy) >= self.content_scroll_drag_threshold()
                 });
+                if let Some(drag) = pointer_drag.as_ref().filter(|_| !moved_beyond_click_threshold)
+                    && let Some(tab_id) = drag.click_candidate
+                    && self
+                        .page_doc_point(x as f32, y as f32)
+                        .is_some_and(|(tab, _, _)| tab == tab_id)
+                {
+                    // Complete the first click before timing the interval to the second press.
+                    self.page_selection_last_click = Some(PageSelectionClick {
+                        tab_id,
+                        released_at: received_at,
+                        position: (drag.start_x, drag.start_y),
+                        render_delay: Duration::ZERO,
+                    });
+                }
                 self.tab_bar_drag_press = None;
                 self.address_bar_drag = false;
                 // 标签拖拽释放：若已激活，按鼠标 y 计算目标 index 重排序。
@@ -920,7 +936,17 @@ impl BrowserApp {
                         return;
                     }
                     if let Some((tab_id, doc_x, doc_y)) = page_point {
-                        if !moved_beyond_click_threshold {
+                        if moved_beyond_click_threshold
+                            && let Some(caret) = self
+                                .page_glyphs(tab_id)
+                                .and_then(|glyphs| hit_test_caret(glyphs, doc_x, doc_y))
+                        {
+                            // The release carries the final coordinate even if a move was coalesced.
+                            self.extend_page_pointer_selection(tab_id, caret, x, y, pointer_drag);
+                        }
+                        if moved_beyond_click_threshold {
+                            self.tabs.dispatch_page_selection_mouseup(tab_id, doc_x, doc_y);
+                        } else {
                             // https://w3c.github.io/uievents/#event-type-click
                             // click 由同一次按下/释放及移动阈值决定；文字选区是否折叠不能作为
                             // 激活条件，否则输入框内一次轻微抖动就会吞掉 textarea/button click。
@@ -1411,29 +1437,13 @@ impl BrowserApp {
                     // dnd-compat M3：命中可拖源时武装拖放会话——抑制 scroll-drag 手势
                     // 与文本选区拖拽，mousemove/up 改走 DragInput 通道。
                     let drag_armed = self.tabs.dispatch_page_mousedown(tab_id, doc_x, doc_y);
-                    if !drag_armed {
-                        self.content_pointer_drag = Some(ContentPointerDrag {
-                            start_x: x,
-                            start_y: y,
-                            last_y: y,
-                            scrolling: false,
-                        });
-                    }
-                    let idx = self
-                        .page_glyphs(tab_id)
-                        .and_then(|glyphs| hit_test_caret(&glyphs, doc_x, doc_y))
-                        .unwrap_or(0);
-                    if self.shift_pressed {
-                        if let Some(sel) = self.page_selection.get_mut(&tab_id) {
-                            sel.focus = idx;
-                        } else {
-                            self.page_selection.insert(tab_id, GlyphSelection::collapsed(idx));
-                        }
+                    if drag_armed {
+                        self.page_selection_last_click = None;
+                        self.page_selection.remove(&tab_id);
+                        self.needs_redraw = true;
                     } else {
-                        self.page_selection.insert(tab_id, GlyphSelection::collapsed(idx));
+                        self.start_page_pointer_selection(tab_id, doc_x, doc_y, x, y, received_at);
                     }
-                    self.page_selection_drag = !drag_armed;
-                    self.needs_redraw = true;
                 }
             }
 
@@ -1612,6 +1622,105 @@ impl BrowserApp {
         }
     }
 
+    pub(crate) fn account_page_selection_render(&mut self, start: Instant) {
+        if let Some(click) = self.page_selection_last_click.as_mut() {
+            click.account_render(start, start.elapsed());
+        }
+    }
+
+    fn start_page_pointer_selection(&mut self, tab_id: TabId, doc_x: f32, doc_y: f32, x: f64, y: f64, received_at: Instant) {
+        let click = self.page_selection_last_click.take();
+        let distance_threshold = 5.0 * f64::from(self.scale_factor);
+        let double_click = !(self.shift_pressed || self.ctrl_pressed || self.cmd_pressed)
+            && click.is_some_and(|click| click.accepts(tab_id, received_at, (x, y), distance_threshold));
+        let hit = self
+            .page_glyphs(tab_id)
+            .and_then(|glyphs| crate::page_selection::hit_test_glyph(glyphs, doc_x, doc_y));
+        let word_selection = hit.filter(|hit| double_click && hit.on_text).and_then(|hit| {
+            let glyphs = self.page_glyphs(tab_id)?;
+            crate::page_selection::word_glyph_range(glyphs, hit.glyph, |glyph, ch| {
+                self.measure_page_glyph_advance(glyph, ch)
+            })
+        });
+        let on_text = hit.is_some_and(|hit| hit.on_text);
+        let click_candidate =
+            (on_text && word_selection.is_none() && !(self.shift_pressed || self.ctrl_pressed || self.cmd_pressed))
+                .then_some(tab_id);
+        let had_highlight = self
+            .page_selection
+            .get(&tab_id)
+            .is_some_and(|selection| !selection.is_collapsed());
+        self.content_pointer_drag = Some(ContentPointerDrag {
+            start_x: x,
+            start_y: y,
+            last_y: y,
+            scrolling: false,
+            allow_scroll: !on_text,
+            word_selection,
+            click_candidate,
+        });
+        if let Some(hit) = hit {
+            let selection = self
+                .page_selection
+                .entry(tab_id)
+                .or_insert_with(|| GlyphSelection::collapsed(hit.caret));
+            if let Some(word) = word_selection {
+                *selection = word;
+            } else if self.shift_pressed {
+                selection.focus = hit.caret;
+            } else {
+                *selection = GlyphSelection::collapsed(hit.caret);
+            }
+        } else {
+            self.page_selection.remove(&tab_id);
+        }
+        self.page_selection_drag = true;
+        self.needs_redraw |= had_highlight
+            || self
+                .page_selection
+                .get(&tab_id)
+                .is_some_and(|selection| !selection.is_collapsed());
+    }
+
+    fn extend_page_pointer_selection(
+        &mut self,
+        tab_id: TabId,
+        caret: usize,
+        x: f64,
+        y: f64,
+        pointer_drag: Option<ContentPointerDrag>,
+    ) {
+        let word = pointer_drag.and_then(|drag| {
+            drag.word_selection.map(|word| {
+                let distance = (x - drag.start_x).hypot(y - drag.start_y);
+                if distance < self.content_scroll_drag_threshold() {
+                    return word;
+                }
+                if caret < word.anchor {
+                    GlyphSelection {
+                        anchor: word.focus,
+                        focus: caret,
+                    }
+                } else {
+                    GlyphSelection {
+                        anchor: word.anchor,
+                        focus: caret.max(word.focus),
+                    }
+                }
+            })
+        });
+        if let Some(selection) = self.page_selection.get_mut(&tab_id) {
+            let next = word.unwrap_or(GlyphSelection {
+                anchor: selection.anchor,
+                focus: caret,
+            });
+            if *selection != next {
+                *selection = next;
+                self.needs_redraw = true;
+            }
+        }
+    }
+
     fn copy_page_selection(&self) -> bool {
         match self.page_selection_text() {
             Some(text) if !text.is_empty() => crate::clipboard::write_text(&text),
@@ -1627,7 +1736,19 @@ impl BrowserApp {
             return None;
         }
         let glyphs = self.page_glyphs(tab_id)?;
-        let text = GlyphSelection::selected_text(&glyphs, sel, |glyph, ch| self.measure_page_glyph_advance(glyph, ch));
+        let paragraphs = std::cell::OnceCell::new();
+        let text = GlyphSelection::selected_text_with_paragraphs(
+            glyphs,
+            sel,
+            |glyph, ch| self.measure_page_glyph_advance(glyph, ch),
+            |x, y| {
+                let paragraphs = paragraphs.get_or_init(|| {
+                    let hit_test = self.tabs.snapshot(tab_id)?.hit_test.as_ref()?;
+                    Some(hit_test.paragraph_hit_index())
+                });
+                paragraphs.as_ref()?.at(x, y)
+            },
+        );
         if text.is_empty() { None } else { Some(text) }
     }
 
@@ -1663,8 +1784,8 @@ impl BrowserApp {
     }
 
     /// 与渲染一致的页面 glyph 列表。
-    fn page_glyphs(&self, tab_id: TabId) -> Option<Vec<zero_render_foundation::primitive::GlyphPrimitive>> {
-        Some(self.tabs.last_render(tab_id)?.primitives.glyphs.clone())
+    fn page_glyphs(&self, tab_id: TabId) -> Option<&[zero_render_foundation::primitive::GlyphPrimitive]> {
+        Some(&self.tabs.last_render(tab_id)?.primitives.glyphs)
     }
 
     /// macOS traffic lights 水平占位（物理像素）：仅一体化标题栏且非全屏时生效。

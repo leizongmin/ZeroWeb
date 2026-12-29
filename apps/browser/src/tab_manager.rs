@@ -990,6 +990,30 @@ impl TabManager {
         );
     }
 
+    /// Finish a page text drag at the release target without activating it.
+    pub(crate) fn dispatch_page_selection_mouseup(&mut self, tab_id: TabId, doc_x: f32, doc_y: f32) {
+        if let Some(pressed) = self.pressed_targets.remove(&tab_id)
+            && !self.target_is_current(tab_id, &pressed)
+        {
+            return;
+        }
+        let selector = self
+            .hit_test_element(tab_id, doc_x, doc_y)
+            .as_ref()
+            .map(selector_from_element_hit);
+        self.dispatch_dom_event_async(
+            tab_id,
+            selector.as_deref(),
+            doc_x,
+            doc_y,
+            "mouseup",
+            None,
+            false,
+            None,
+            None,
+        );
+    }
+
     /// 处理页面按下：异步派发 mousedown；命中可拖源（`drag_source`）时武装
     /// 拖放会话并下发 `DragInput{Down}`（dnd-compat M3，仅多进程 peer 通道——worker 通道
     /// 由 WPT runner 注入承担）。返回是否武装（宿主据此抑制 scroll-drag 手势创建）。
@@ -1586,6 +1610,43 @@ mod ime_tests {
         manager.snapshots.get_mut(&tab_id).unwrap().document_generation = 3;
         manager.dispatch_page_click(tab_id, b.0, b.1, false);
         assert_eq!(manager.event_targets.get(&tab_id).map(String::as_str), Some("#a"));
+        assert!(!manager.pressed_targets.contains_key(&tab_id));
+    }
+
+    #[test]
+    fn text_drag_releases_at_the_new_target_without_activation() {
+        let tab_id = TabId(13);
+        let mut webview = zero_webview::WebView::new(zero_webview::WebViewConfig {
+            width: 320,
+            height: 120,
+            ..Default::default()
+        });
+        webview.load_html(
+            "<html><body style='margin:0'><p id='start' style='margin:0;height:40px'>Start</p><p id='end' style='margin:0;height:40px'>End</p></body></html>",
+            None,
+        );
+        let mut snapshot = TabSnapshot::from_webview(&webview);
+        snapshot.navigation_epoch = 1;
+        snapshot.document_generation = 1;
+
+        let mut manager = TabManager::new((320, 120), PrefersColorSchemeValue::Light);
+        manager.enable_multiprocess_for_test();
+        manager.snapshots.insert(tab_id, snapshot);
+
+        assert!(!manager.dispatch_page_mousedown(tab_id, 10.0, 10.0));
+        assert_eq!(manager.event_targets.get(&tab_id).map(String::as_str), Some("#start"));
+        let dispatch_id = manager.next_dispatch_id;
+        manager.dispatch_page_selection_mouseup(tab_id, 10.0, 50.0);
+        assert_eq!(manager.event_targets.get(&tab_id).map(String::as_str), Some("#end"));
+        assert_eq!(manager.next_dispatch_id, dispatch_id + 1);
+        assert!(manager.pending_dispatch[&dispatch_id].on_allowed.is_none());
+        assert!(!manager.pressed_targets.contains_key(&tab_id));
+
+        assert!(!manager.dispatch_page_mousedown(tab_id, 10.0, 10.0));
+        manager.snapshots.get_mut(&tab_id).unwrap().document_generation += 1;
+        let dispatch_id = manager.next_dispatch_id;
+        manager.dispatch_page_selection_mouseup(tab_id, 10.0, 50.0);
+        assert_eq!(manager.next_dispatch_id, dispatch_id);
         assert!(!manager.pressed_targets.contains_key(&tab_id));
     }
 

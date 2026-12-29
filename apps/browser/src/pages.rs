@@ -13,18 +13,26 @@ pub fn error_page_tab_title() -> &'static str {
 
 /// 生成错误页面 HTML。
 ///
-/// Chrome 风格：标题 + 建议 + 可点击 URL + 重试按钮（重试 = 再次导航到原 URL）。
+/// 显示重试入口，技术信息可按需展开。重试沿用原 URL。
 /// URL 与错误文字均经 HTML 转义——错误文字可能内嵌远端派生内容，属不可信输入。
 pub fn generate_error_page(url: &str, error: &str) -> String {
     use zero_browser_shell::UiLanguage;
     let lang = UiLanguage::detect_from_env();
     let heading = error_page_tab_title();
-    let (url_label, suggestions, reload_label) = match lang {
-        UiLanguage::ZhCn => ("目标地址", ["检查网络连接。", "检查网址是否正确。"], "重新加载"),
+    let (page_lang, url_label, suggestions, reload_label, details_label) = match lang {
+        UiLanguage::ZhCn => (
+            "zh-CN",
+            "目标地址",
+            ["检查网络连接。", "检查网址是否正确。"],
+            "重新加载",
+            "技术详情",
+        ),
         UiLanguage::EnUs => (
+            "en",
             "Address",
             ["Check your network connection.", "Check the web address."],
             "Reload",
+            "Technical details",
         ),
     };
     let escaped_url = html_escape(url);
@@ -34,16 +42,19 @@ pub fn generate_error_page(url: &str, error: &str) -> String {
         .collect::<String>();
     format!(
         r#"<!DOCTYPE html>
-<html>
-<head><title>{heading}</title></head>
-<body style="font-family: Segoe UI, sans-serif; margin: 0; background: #fff; color: #202124; display: flex; justify-content: center;">
-  <div style="max-width: 600px; margin-top: 12vh;">
+<html lang="{page_lang}">
+<head><meta charset="utf-8"><title>{heading}</title></head>
+<body style="font-family: Segoe UI, sans-serif; margin: 0; background: #fff; color: #202124;">
+  <main style="max-width: 600px; margin: 12vh auto 0; padding: 0 24px 24px; overflow-wrap: anywhere;">
     <h1 style="font-size: 22px; font-weight: 400; color: #202124; margin: 0 0 16px;">{heading}</h1>
     <p style="font-size: 14px; color: #5f6368; margin: 0 0 16px;">{url_label}: <a href="{href}" style="color: #1a73e8; text-decoration: none;"><code>{escaped_url}</code></a></p>
     <ul style="font-size: 14px; color: #5f6368; padding-left: 20px; margin: 0 0 24px;">{suggestions_html}</ul>
-    <p style="font-size: 12px; color: #9aa0a6; margin: 0 0 24px;">{error_detail}</p>
     <a href="{href}" style="display: inline-block; background: #1a73e8; color: #fff; font-size: 14px; padding: 9px 22px; border-radius: 4px; text-decoration: none;">{reload_label}</a>
-  </div>
+    <details style="font-size: 13px; color: #5f6368; margin-top: 20px;">
+      <summary style="cursor: pointer;">{details_label}</summary>
+      <p style="margin: 8px 0 0;">{error_detail}</p>
+    </details>
+  </main>
 </body>
 </html>"#,
         href = escaped_url,
@@ -2136,7 +2147,9 @@ mod tests {
         assert_eq!(html.matches(r#"href="http://127.0.0.1:9/x""#).count(), 2);
         // 错误文字（远端派生）必须转义，不得注入标签。
         assert!(!html.contains("<script>alert(1)</script>"));
-        assert!(html.contains("&lt;script&gt;"));
+        let details = html.split_once("<details ").expect("exposes technical details").1;
+        assert!(!details.split_once('>').unwrap().0.contains(" open"));
+        assert!(details.contains("&lt;script&gt;"));
         // 标题与 tab 标题同源。
         assert!(html.contains(error_page_tab_title()));
     }

@@ -7723,6 +7723,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "tungstenite",
+ "unicode-segmentation",
  "url",
  "windows-sys 0.59.0",
  "winit",

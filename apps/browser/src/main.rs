@@ -1591,6 +1591,7 @@ fn main() {
     let poll_active = Arc::new(AtomicBool::new(true));
 
     if let Err(e) = runtime.run_with_window_polling(Duration::from_millis(16), poll_active, move |event, window| {
+        let event_received_at = Instant::now();
         // Ctrl+C / 系统关机信号：走和窗口关闭按钮一样的清理路径，
         // 避免 process::exit 跳过 Drop 导致 zero-renderer 子进程成为孤儿。
         if shutdown_signal::is_set() {
@@ -1841,6 +1842,7 @@ fn main() {
                             || menu_zoom_smoke.is_some()
                             || find_smoke.is_some()
                             || data_smoke.is_some());
+                    let render_started = Instant::now();
                     let presented_frame = if app.gpu_renderer_is_some() {
                         app.render_frame(app.physical_size.0, app.physical_size.1, true);
                         if capture_gpu_frame {
@@ -1858,6 +1860,7 @@ fn main() {
                     } else {
                         app.render_cpu(app.physical_size.0, app.physical_size.1, &mut cpu_surface, true)
                     };
+                    app.account_page_selection_render(render_started);
                     app.needs_redraw = false;
                     app.poll_tab_fetch();
                     app.begin_tab_fetch_after_paint();
@@ -2108,7 +2111,7 @@ fn main() {
                     _ => "Other",
                 };
                 app.handle_mouse_move(x, y);
-                app.handle_mouse_click(x, y, pressed, btn_str);
+                app.handle_mouse_click_at(x, y, pressed, btn_str, event_received_at);
             }
             AppEvent::MouseWheel { delta, x, y } => {
                 app.handle_scroll(delta, x, y);
@@ -2137,10 +2140,6 @@ fn main() {
             AppEvent::Unfocused => {
                 tracing::debug!("Window unfocused");
                 app.on_window_unfocused();
-                app.window_focused = false;
-                app.address_bar_focused = false;
-                app.needs_redraw = false;
-                app.gpu_surface_stale = true;
             }
             _ => {}
         }

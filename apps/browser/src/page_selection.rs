@@ -1,5 +1,6 @@
 //! WebView 页面文本选区（基于渲染 glyph 图元）。
 
+use unicode_segmentation::UnicodeSegmentation;
 use zero_render_foundation::primitive::{GlyphPrimitive, GlyphSource, TextControlBoundary};
 
 /// 文本控件内一次 caret 边界命中。
@@ -115,6 +116,15 @@ impl GlyphSelection {
         sel: &GlyphSelection,
         measure_advance: impl Fn(&GlyphPrimitive, char) -> f32,
     ) -> String {
+        Self::selected_text_with_paragraphs(glyphs, sel, measure_advance, |_, _| None)
+    }
+
+    pub(crate) fn selected_text_with_paragraphs(
+        glyphs: &[GlyphPrimitive],
+        sel: &GlyphSelection,
+        measure_advance: impl Fn(&GlyphPrimitive, char) -> f32,
+        paragraph_at: impl Fn(f32, f32) -> Option<u64>,
+    ) -> String {
         if glyphs.is_empty() || sel.is_collapsed() {
             return String::new();
         }
@@ -128,9 +138,38 @@ impl GlyphSelection {
         // 留下空格宽度（glyph_gap_has_space 补插）。
         let mut previous: Option<(&GlyphPrimitive, f32)> = None;
         for glyph in &glyphs[start..end] {
-            let gap_space = previous.is_some_and(|(previous_glyph, previous_advance)| {
-                glyph_gap_has_space(previous_glyph, previous_advance, glyph)
+            let paragraph_break = previous.is_some_and(|(prev, advance)| {
+                if (glyph.y - prev.y).abs() <= 0.5 || glyph.rotation != 0.0 || prev.rotation != 0.0 {
+                    return false;
+                }
+                let previous_paragraph = paragraph_at(prev.x + advance * 0.5, prev.y - prev.font_size * 0.5);
+                let current_paragraph = paragraph_at(
+                    glyph.x + glyph_width(glyph, &measure_advance) * 0.5,
+                    glyph.y - glyph.font_size * 0.5,
+                );
+                matches!((previous_paragraph, current_paragraph), (Some(a), Some(b)) if a != b)
             });
+            let gap_space = !paragraph_break
+                && previous.is_some_and(|(previous_glyph, previous_advance)| {
+                    glyph_gap_has_space(previous_glyph, previous_advance, glyph)
+                });
+            // Separate blocks when their baselines are farther apart than a normal wrapped line.
+            if paragraph_break {
+                append_source_run(&mut text, &mut source_run);
+                if !text.ends_with("\n\n") {
+                    if !text.ends_with('\n') {
+                        text.push('\n');
+                    }
+                    text.push('\n');
+                }
+            } else if previous
+                .is_some_and(|(previous, _)| glyph.y - previous.y > previous.font_size.max(glyph.font_size) * 1.5)
+            {
+                append_source_run(&mut text, &mut source_run);
+                if !text.ends_with('\n') {
+                    text.push('\n');
+                }
+            }
             if let Some(source) = &glyph.source {
                 // 簇文本按逻辑源字节序在 run 结束时统一输出；补插空格前先落盘 run，
                 // 保证空格落在已输出的 run 文本之后。
@@ -168,6 +207,60 @@ impl GlyphSelection {
     }
 }
 
+/// Group adjacent selected glyphs on the same line into continuous highlight spans.
+pub fn highlight_spans(
+    glyphs: &[GlyphPrimitive],
+    measure_advance: impl Fn(&GlyphPrimitive, char) -> f32,
+) -> Vec<(f32, f32, f32, f32)> {
+    let mut spans = Vec::new();
+    let mut previous: Option<&GlyphPrimitive> = None;
+    let mut span: Option<(f32, f32, &GlyphPrimitive, f32)> = None;
+    for glyph in glyphs {
+        let left = glyph.x;
+        let top = glyph.y - glyph.font_size;
+        let bottom = glyph.y + glyph.font_size * 0.22;
+        let adjacent = previous.is_some_and(|previous| {
+            let em = previous.font_size.max(glyph.font_size);
+            (previous.y - glyph.y).abs() <= 0.5 && (previous.x - left).abs() <= em * 1.55
+        });
+        if let Some((span_left, span_top, rightmost, span_bottom)) = span.take() {
+            if adjacent {
+                let rightmost = if left >= rightmost.x { glyph } else { rightmost };
+                span = Some((
+                    span_left.min(left),
+                    span_top.min(top),
+                    rightmost,
+                    span_bottom.max(bottom),
+                ));
+            } else {
+                let right = rightmost.x + glyph_width(rightmost, &measure_advance);
+                spans.push((span_left, span_top, right, span_bottom));
+            }
+        }
+        if span.is_none() {
+            span = Some((left, top, glyph, bottom));
+        }
+        previous = Some(glyph);
+    }
+    if let Some((left, top, rightmost, bottom)) = span {
+        let right = rightmost.x + glyph_width(rightmost, &measure_advance);
+        spans.push((left, top, right, bottom));
+    }
+    spans
+}
+
+fn glyph_width(glyph: &GlyphPrimitive, measure_advance: impl Fn(&GlyphPrimitive, char) -> f32) -> f32 {
+    let width = glyph.source.as_ref().map_or_else(
+        || measure_advance(glyph, glyph_char(glyph)),
+        |source| source.as_str().chars().map(|ch| measure_advance(glyph, ch)).sum(),
+    );
+    if width > 0.0 {
+        width
+    } else {
+        glyph.font_size * glyph_advance_ratio(glyph_char(glyph))
+    }
+}
+
 fn caret_boundary(glyphs: &[GlyphPrimitive], glyph_index: usize, after: bool) -> usize {
     let mut boundary = glyph_index + usize::from(after);
     if after {
@@ -194,63 +287,128 @@ fn caret_boundary(glyphs: &[GlyphPrimitive], glyph_index: usize, after: bool) ->
     boundary
 }
 
-/// 在文档坐标下命中 glyph 间的 caret boundary。
-pub fn hit_test_caret(glyphs: &[GlyphPrimitive], x: f32, y: f32) -> Option<usize> {
-    let mut best: Option<(usize, f32, bool)> = None;
+#[derive(Clone, Copy)]
+pub struct GlyphHit {
+    pub caret: usize,
+    pub glyph: usize,
+    pub on_text: bool,
+}
+
+/// Hit-test the visible glyph first. Outside text, retain the nearest caret for drag extension.
+pub fn hit_test_glyph(glyphs: &[GlyphPrimitive], x: f32, y: f32) -> Option<GlyphHit> {
+    let mut best: Option<(f32, GlyphHit)> = None;
+    let mut on_text = false;
     for (i, glyph) in glyphs.iter().enumerate() {
-        let Some(ch) = char::from_u32(glyph.glyph_id) else {
-            continue;
-        };
+        let ch = glyph_char(glyph);
         if ch == '\0' {
             continue;
         }
         let top = glyph.y - glyph.font_size;
         let bottom = glyph.y + glyph.font_size * 0.25;
-        let width = glyph.font_size * glyph_advance_ratio(ch);
-        let right = glyph.x + width;
-        if x >= glyph.x && x <= right && y >= top && y <= bottom {
-            let mid = glyph.x + width * 0.5;
-            return Some(caret_boundary(glyphs, i, x > mid));
+        let approximate_width = glyph.font_size * glyph_advance_ratio(ch);
+        let width = glyphs
+            .get(i + 1)
+            .filter(|next| {
+                (next.y - glyph.y).abs() <= 0.5 && next.x > glyph.x && next.x - glyph.x <= approximate_width * 1.35
+            })
+            .map_or(approximate_width, |next| next.x - glyph.x);
+        let center_x = glyph.x + width * 0.5;
+        let on_line = y >= top && y <= bottom;
+        let on_glyph = on_line && x >= glyph.x && x <= glyph.x + width;
+        if on_line && x > glyph.x + width {
+            // A collapsed word space may have advance and no glyph. Keep a drag from this caret
+            // in selection mode, with a cap that excludes whitespace between distant columns.
+            on_text |= glyphs.get(i + 1).is_some_and(|next| {
+                (next.y - glyph.y).abs() <= 0.5 && x < next.x && next.x - glyph.x <= glyph.font_size * 1.55
+            });
         }
-        let cx = glyph.x + width * 0.5;
-        let cy = glyph.y - glyph.font_size * 0.5;
-        let dist = (x - cx).powi(2) + (y - cy).powi(2);
-        if best.is_none_or(|(_, best_dist, _)| dist < best_dist) {
-            best = Some((i, dist, x > cx));
+        if on_glyph {
+            return Some(GlyphHit {
+                caret: caret_boundary(glyphs, i, x > center_x),
+                glyph: i,
+                on_text: true,
+            });
+        }
+        let center_y = glyph.y - glyph.font_size * 0.5;
+        let distance = (x - center_x).powi(2) + (y - center_y).powi(2);
+        if best.is_none_or(|(best_distance, _)| distance < best_distance) {
+            best = Some((
+                distance,
+                GlyphHit {
+                    caret: i + usize::from(x > center_x),
+                    glyph: i,
+                    on_text: false,
+                },
+            ));
         }
     }
-    best.map(|(i, _, after)| caret_boundary(glyphs, i, after))
+    best.map(|(_, mut hit)| {
+        hit.caret = caret_boundary(glyphs, hit.glyph, hit.caret > hit.glyph);
+        hit.on_text = on_text;
+        hit
+    })
 }
 
-/// 双击选词：扩展 glyph 索引到相邻“词”字符。
-#[allow(dead_code)]
-pub fn word_glyph_range(glyphs: &[GlyphPrimitive], index: usize) -> (usize, usize) {
-    if glyphs.is_empty() {
-        return (0, 0);
-    }
-    let index = index.min(glyphs.len() - 1);
-    let mut start = index;
-    let mut end = index;
-    while start > 0 {
-        let ch = glyph_char(&glyphs[start - 1]);
-        if is_word_char(ch) {
-            start -= 1;
-        } else {
-            break;
-        }
-    }
-    while end + 1 < glyphs.len() {
-        let ch = glyph_char(&glyphs[end + 1]);
-        if is_word_char(ch) {
-            end += 1;
-        } else {
-            break;
-        }
-    }
-    (start, end + 1)
+/// 在文档坐标下命中 glyph 间的 caret boundary。
+pub fn hit_test_caret(glyphs: &[GlyphPrimitive], x: f32, y: f32) -> Option<usize> {
+    hit_test_glyph(glyphs, x, y).map(|hit| hit.caret)
 }
 
-#[allow(dead_code)]
+/// Select the Unicode word containing the clicked glyph, including any shared shaping clusters.
+pub fn word_glyph_range(
+    glyphs: &[GlyphPrimitive],
+    index: usize,
+    measure_advance: impl Fn(&GlyphPrimitive, char) -> f32,
+) -> Option<GlyphSelection> {
+    let line_y = glyphs.get(index)?.y;
+    let same_line = |glyph: &GlyphPrimitive| (glyph.y - line_y).abs() <= 0.5;
+    let start = index
+        - glyphs[..index]
+            .iter()
+            .rev()
+            .take_while(|glyph| same_line(glyph))
+            .count();
+    let end = index + glyphs[index..].iter().take_while(|glyph| same_line(glyph)).count();
+    let mut line = String::new();
+    let mut offsets = Vec::with_capacity(end - start);
+    let mut previous: Option<&GlyphPrimitive> = None;
+    for glyph in &glyphs[start..end] {
+        if let Some(last) = previous {
+            if last
+                .source
+                .as_ref()
+                .zip(glyph.source.as_ref())
+                .is_some_and(|(a, b)| a.same_cluster(b))
+            {
+                offsets.push(*offsets.last()?);
+                previous = Some(glyph);
+                continue;
+            }
+            let advance = last.source.as_ref().map_or_else(
+                || measure_advance(last, glyph_char(last)),
+                |source| source.as_str().chars().map(|ch| measure_advance(last, ch)).sum(),
+            );
+            if glyph_gap_has_space(last, advance, glyph) {
+                line.push(' ');
+            }
+        }
+        offsets.push(line.len());
+        if let Some(source) = &glyph.source {
+            line.push_str(source.as_str());
+        } else {
+            line.push(glyph_char(glyph));
+        }
+        previous = Some(glyph);
+    }
+    let clicked = offsets[index - start];
+    let (word_start, word) = line
+        .split_word_bound_indices()
+        .find(|(word_start, word)| (*word_start..*word_start + word.len()).contains(&clicked))?;
+    let anchor = start + offsets.partition_point(|offset| *offset < word_start);
+    let focus = start + offsets.partition_point(|offset| *offset < word_start + word.len());
+    Some(GlyphSelection { anchor, focus })
+}
+
 fn glyph_char(glyph: &GlyphPrimitive) -> char {
     glyph
         .source
@@ -258,11 +416,6 @@ fn glyph_char(glyph: &GlyphPrimitive) -> char {
         .and_then(|source| source.as_str().chars().next())
         .or_else(|| char::from_u32(glyph.glyph_id))
         .unwrap_or('\0')
-}
-
-#[allow(dead_code)]
-fn is_word_char(c: char) -> bool {
-    !c.is_whitespace() && c != '\0'
 }
 
 fn glyph_advance_ratio(c: char) -> f32 {
@@ -309,6 +462,68 @@ mod tests {
     fn hit_test_returns_nearest_glyph_outside_tight_bounds() {
         let glyphs = vec![sample_glyph(0.0, 'H'), sample_glyph(10.0, 'i')];
         assert_eq!(hit_test_caret(&glyphs, 25.0, 20.0), Some(2));
+    }
+
+    #[test]
+    fn highlight_spans_include_word_gaps_and_descenders() {
+        let mut next_line = sample_glyph(0.0, 'y');
+        next_line.y = 45.0;
+        let glyphs = [sample_glyph(1.0, 'a'), sample_glyph(14.0, 'g'), next_line];
+        let spans = highlight_spans(&glyphs, ratio_advance);
+        assert_eq!(spans.len(), 2);
+        assert_eq!(spans[0], (1.0, 4.0, 22.8, 23.52));
+        assert!(spans[1].3 > 45.0);
+    }
+
+    #[test]
+    fn only_gaps_between_adjacent_glyphs_count_as_selectable_text() {
+        let glyphs = [sample_glyph(0.0, 'a'), sample_glyph(14.0, 'b'), sample_glyph(60.0, 'c')];
+        let gap = hit_test_glyph(&glyphs, 11.0, 15.0).expect("word-space caret");
+        assert!(gap.on_text);
+        assert_eq!(gap.caret, 1);
+        assert!(!hit_test_glyph(&glyphs, 31.0, 15.0).expect("distant caret").on_text);
+    }
+
+    #[test]
+    fn double_click_word_stops_at_unpainted_whitespace_and_line_boundaries() {
+        let mut glyphs = Vec::new();
+        for (index, ch) in "oldsignal".chars().enumerate() {
+            let gap = if index >= 3 { 4.0 } else { 0.0 };
+            glyphs.push(sample_glyph(index as f32 * 8.8 + gap, ch));
+        }
+        let mut next = sample_glyph(0.0, 'x');
+        next.y += 40.0;
+        glyphs.push(next);
+        let selection = word_glyph_range(&glyphs, 5, ratio_advance).expect("signal word");
+        assert_eq!(selection.glyph_range(glyphs.len()), 3..9);
+        assert_eq!(
+            GlyphSelection::selected_text(&glyphs, &selection, ratio_advance),
+            "signal"
+        );
+        let selection = GlyphSelection { anchor: 3, focus: 10 };
+        assert_eq!(
+            GlyphSelection::selected_text(&glyphs, &selection, ratio_advance),
+            "signal\nx"
+        );
+    }
+
+    #[test]
+    fn selected_text_separates_tightly_spaced_paragraphs() {
+        let first = sample_glyph(0.0, 'a');
+        let mut second = sample_glyph(0.0, 'b');
+        second.y = first.y + 18.0;
+        let glyphs = [first, second];
+        for sel in [
+            GlyphSelection { anchor: 0, focus: 2 },
+            GlyphSelection { anchor: 2, focus: 0 },
+        ] {
+            assert_eq!(
+                GlyphSelection::selected_text_with_paragraphs(&glyphs, &sel, ratio_advance, |_, y| {
+                    Some(if y < 24.0 { 1 } else { 2 })
+                }),
+                "a\n\nb"
+            );
+        }
     }
 
     #[test]

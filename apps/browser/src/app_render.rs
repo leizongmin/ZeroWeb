@@ -710,14 +710,22 @@ impl BrowserApp {
                 continue;
             }
             if is_current {
-                // 当前匹配加描边便于区分（1 物理像素内框 + 外框）。
-                overlay_fills.push(rect_fill(
-                    dx - 1.0,
-                    dt - 1.0,
-                    dw + 2.0,
-                    dh + 2.0,
-                    self.chrome_palette.find_current_match_border,
-                ));
+                // 只画四条边，避免描边在文字下方再叠一层填色。
+                let left = (dx - 1.0).max(clip_left);
+                let top = (dt - 1.0).max(clip_top);
+                let right = (clipped_right + 1.0).min(clip_right);
+                let bottom = (clipped_bottom + 1.0).min(clip_bottom);
+                let border = self.chrome_palette.find_current_match_border;
+                for (x, y, w, h) in [
+                    (left, top, right - left, dt - top),
+                    (left, clipped_bottom, right - left, bottom - clipped_bottom),
+                    (left, dt, dx - left, dh),
+                    (clipped_right, dt, right - clipped_right, dh),
+                ] {
+                    if w > 0.0 && h > 0.0 {
+                        overlay_fills.push(rect_fill(x, y, w, h, border));
+                    }
+                }
             }
             overlay_fills.push(rect_fill(dx, dt, dw.max(1.0), dh, fill));
         }
@@ -757,13 +765,14 @@ impl BrowserApp {
         if start >= end {
             return;
         }
-        for glyph in &primitives.glyphs[start..end] {
-            let x = glyph.x * s + content_x_draw;
-            let top = glyph.y * s + content_y_draw - glyph.font_size * s;
-            let w = glyph.font_size * s * 0.55;
-            let h = glyph.font_size * s;
-            let right = x + w;
-            let bottom = top + h;
+        let spans = crate::page_selection::highlight_spans(&primitives.glyphs[start..end], |glyph, ch| {
+            self.measure_page_glyph_advance(glyph, ch)
+        });
+        for (left, span_top, span_right, span_bottom) in spans {
+            let x = left * s + content_x_draw;
+            let top = span_top * s + content_y_draw;
+            let right = span_right * s + content_x_draw;
+            let bottom = span_bottom * s + content_y_draw;
             if bottom <= clip_top || top >= clip_bottom || right <= clip_left || x >= clip_right {
                 continue;
             }

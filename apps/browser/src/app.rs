@@ -225,6 +225,7 @@ pub struct BrowserApp {
     page_selection: HashMap<TabId, GlyphSelection>,
     /// 页面选区拖拽中
     page_selection_drag: bool,
+    page_selection_last_click: Option<PageSelectionClick>,
     /// 左键是否按下
     left_button_down: bool,
     /// 站点权限管理器（按 origin 隔离的 Web API 授权状态）。
@@ -470,6 +471,7 @@ impl BrowserApp {
             retained_fb_menu_ink: false,
             page_selection: HashMap::new(),
             page_selection_drag: false,
+            page_selection_last_click: None,
             left_button_down: false,
             pending_window_chrome_action: None,
             window_control_hover: None,
@@ -2702,6 +2704,12 @@ impl BrowserApp {
         }
         self.scroll_anim.remove(&tab_id);
         self.page_selection.remove(&tab_id);
+        if self
+            .page_selection_last_click
+            .is_some_and(|click| click.tab_id == tab_id)
+        {
+            self.page_selection_last_click = None;
+        }
         self.clear_tab_favicon(tab_id);
 
         self.start_tab_request(tab_id, url, method, body);
@@ -3906,7 +3914,7 @@ impl BrowserApp {
             self.shell.find_set_matches(0);
             return;
         };
-        let matches = crate::page_find::find_matches(&glyphs, &query, case_sensitive, whole_word, |glyph, ch| {
+        let matches = crate::page_find::find_matches(glyphs, &query, case_sensitive, whole_word, |glyph, ch| {
             self.measure_page_glyph_advance(glyph, ch)
         });
         self.shell.find_set_matches(matches.len());

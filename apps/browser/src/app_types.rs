@@ -4,11 +4,67 @@
 // 与 app_render_geometry.rs 等同模式（pub/私有字段、impl 直接可达，无可见性变化）。
 
 /// 页面内容区指针拖拽（鼠标左键；RDP/远程桌面触摸常模拟为此路径）
+#[derive(Clone, Copy)]
 struct ContentPointerDrag {
     start_x: f64,
     start_y: f64,
     last_y: f64,
     scrolling: bool,
+    allow_scroll: bool,
+    word_selection: Option<GlyphSelection>,
+    click_candidate: Option<TabId>,
+}
+
+#[derive(Clone, Copy)]
+struct PageSelectionClick {
+    tab_id: TabId,
+    released_at: Instant,
+    position: (f64, f64),
+    render_delay: Duration,
+}
+
+impl PageSelectionClick {
+    fn accepts(&self, tab_id: TabId, time: Instant, position: (f64, f64), distance_limit: f64) -> bool {
+        self.tab_id == tab_id
+            && time.saturating_duration_since(self.released_at) <= TAB_BAR_DOUBLE_CLICK_INTERVAL + self.render_delay
+            && (position.0 - self.position.0).hypot(position.1 - self.position.1) <= distance_limit
+    }
+
+    fn account_render(&mut self, start: Instant, duration: Duration) {
+        if duration >= Duration::from_millis(50)
+            && start.saturating_duration_since(self.released_at) <= TAB_BAR_DOUBLE_CLICK_INTERVAL + self.render_delay
+        {
+            // Input waits while the window thread renders. Account for the longest measured
+            // frame, with an absolute cap so animation cannot keep a click pair alive.
+            self.render_delay = self.render_delay.max(duration).min(Duration::from_secs(2));
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn page_selection_double_click_compensates_only_for_bounded_render_delay() {
+    let released_at = Instant::now();
+    let tab = TabId(42);
+    let point = (9.0, 12.0);
+    let mut click = PageSelectionClick {
+        tab_id: tab,
+        released_at,
+        position: point,
+        render_delay: Duration::ZERO,
+    };
+    let delayed = released_at + Duration::from_millis(1_392);
+    assert!(!click.accepts(tab, delayed, point, 5.0));
+
+    click.account_render(released_at + Duration::from_millis(20), Duration::from_millis(1_370));
+    assert!(click.accepts(tab, delayed, point, 5.0));
+    assert!(!click.accepts(TabId(43), delayed, point, 5.0));
+
+    click.account_render(delayed, Duration::from_millis(400));
+    assert!(!click.accepts(tab, released_at + Duration::from_millis(1_821), point, 5.0));
+
+    click.account_render(delayed, Duration::from_secs(3));
+    assert!(!click.accepts(tab, released_at + Duration::from_millis(2_451), point, 5.0));
 }
 
 /// 滚动条滑块拖拽。
