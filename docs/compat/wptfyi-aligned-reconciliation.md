@@ -130,3 +130,7 @@ Spec Lint：设计范围、共同职责、阶段先后、计分身份与故障�
 ### 2026-12-29 更新：`.any.js` 显式 worker 腿的 window 变体映射修复（覆盖恢复，非引擎改进）
 
 本地跑通 WebCryptoAPI `testharness-webcrypto --json`：272 case（137 window + 135 worker）、70,909 子测、通过 70,179 / 失败 730。核对发现 `coverage-2026-12-29` 只计入了 worker 变体（WebCryptoAPI 总通过 35,093），window 腿源名 `foo.any.js` 因 manifest 同时存在 `.any.html` 与 `.any.worker.html` 被判 `ambiguous_variant` 而整批落到 UNKNOWN，形成约 35k 的假缺口。修复 `wptfyi_gap.py`：对同时上报 `.any.worker.js` 的 `.any.js` 源名，按显式 worker 腿证据解析到 window `.any.html`（含分片组）；未上报 worker 腿时仍保持歧义、不猜测。自测覆盖普通与分片分支；本地以同缓存重算 WebCrypto 结果后 272 案全部解析，WebCryptoAPI 通过数从 35,093 恢复为 70,179（+35,086；属于覆盖恢复，不是引擎改进）。该修复需下一次 weekly coverage 才进入发布快照。
+
+### 2026-12-29 更新：test262 `built-ins` 分片 filter 修复（覆盖恢复，非引擎改进）
+
+run 52418743276 的 test262 分片结果核验发现：`test262-builtins-a/b` 两片虽成功但各产 0 案（JSON 为 `[]`）。原因是 `ci-shards.yml` filter 写成 `third_party/test262/test/built-ins/A/` 等“首字母目录”，而真实目录是 `Array/`、`Object/` 等完整名，路径边界永远不命中，导致 23,909 个 built-ins 文件从未运行，构成 test262 24,881 缺口的主体。已改为按 built-ins 下 64 个真实一级子目录逐一列出并等分两片（a 11,955 / b 11,954 文件，无重叠、无遗漏，已用缓存清单核对）；`ci_discover_shards.py` 校验通过。下一次 weekly coverage 将首次实际运行该语料。

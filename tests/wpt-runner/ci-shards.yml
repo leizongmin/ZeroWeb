@@ -372,14 +372,15 @@ shards:
     job_timeout: 260
   # 2026-12-23：run 51229834458 实证单分片 test262-builtins 22,920 案在 2h17m 处触
   # test-guard 单进程 6GB RSS 顶（6,358,268 KB > 6,291,456 KB）被杀 → third_party 跌 44%
-  # 拦住周报回写。按一级子目录首字母精确无重叠拆为 a/b 两片（各 ~11k 案，峰值 RSS 减半、
-  # 墙钟减半），消除 OOM 风险并加速整体对账。
+  # 拦住周报回写。原按首字母写 built-ins/A/ 等路径不匹配真实目录名（Array 等），
+  # 两片均 0 案导致 23,909 文件整块漏跑；现按 built-ins 下真实一级子目录逐项精确
+  # 列出并无重叠拆为 a/b 两片（各 ~11.9k 案，峰值 RSS 减半、墙钟减半）。
   - name: test262-builtins-a
     suites: "test262"
     fetch: "fetch-wpt-test262"
     fetch_scripts: ""
     filter: >-
-      third_party/test262/test/built-ins/A/|third_party/test262/test/built-ins/B/|third_party/test262/test/built-ins/D/|third_party/test262/test/built-ins/E/|third_party/test262/test/built-ins/F/|third_party/test262/test/built-ins/G/|third_party/test262/test/built-ins/I/|third_party/test262/test/built-ins/J/|third_party/test262/test/built-ins/M/|third_party/test262/test/built-ins/N/|third_party/test262/test/built-ins/O/|third_party/test262/test/built-ins/P/|third_party/test262/test/built-ins/d/|third_party/test262/test/built-ins/e/|third_party/test262/test/built-ins/g/|third_party/test262/test/built-ins/i/|third_party/test262/test/built-ins/p/
+      third_party/test262/test/built-ins/Temporal/|third_party/test262/test/built-ins/RegExp/|third_party/test262/test/built-ins/String/|third_party/test262/test/built-ins/TypedArrayConstructors/|third_party/test262/test/built-ins/Iterator/|third_party/test262/test/built-ins/DataView/|third_party/test262/test/built-ins/Atomics/|third_party/test262/test/built-ins/Number/|third_party/test262/test/built-ins/Proxy/|third_party/test262/test/built-ins/JSON/|third_party/test262/test/built-ins/Reflect/|third_party/test262/test/built-ins/SharedArrayBuffer/|third_party/test262/test/built-ins/NativeErrors/|third_party/test262/test/built-ins/DisposableStack/|third_party/test262/test/built-ins/WeakSet/|third_party/test262/test/built-ins/ShadowRealm/|third_party/test262/test/built-ins/GeneratorPrototype/|third_party/test262/test/built-ins/decodeURI/|third_party/test262/test/built-ins/Boolean/|third_party/test262/test/built-ins/FinalizationRegistry/|third_party/test262/test/built-ins/encodeURI/|third_party/test262/test/built-ins/encodeURIComponent/|third_party/test262/test/built-ins/global/|third_party/test262/test/built-ins/AggregateError/|third_party/test262/test/built-ins/AsyncGeneratorFunction/|third_party/test262/test/built-ins/AsyncFunction/|third_party/test262/test/built-ins/isNaN/|third_party/test262/test/built-ins/AsyncIteratorPrototype/|third_party/test262/test/built-ins/SetIteratorPrototype/|third_party/test262/test/built-ins/eval/|third_party/test262/test/built-ins/StringIteratorPrototype/|third_party/test262/test/built-ins/Infinity/
     result_tag: builtins-a
     time_limit: 14400
     job_timeout: 260
@@ -388,7 +389,7 @@ shards:
     fetch: "fetch-wpt-test262"
     fetch_scripts: ""
     filter: >-
-      third_party/test262/test/built-ins/R/|third_party/test262/test/built-ins/S/|third_party/test262/test/built-ins/T/|third_party/test262/test/built-ins/U/|third_party/test262/test/built-ins/W/|third_party/test262/test/built-ins/u/
+      third_party/test262/test/built-ins/Object/|third_party/test262/test/built-ins/Array/|third_party/test262/test/built-ins/TypedArray/|third_party/test262/test/built-ins/Promise/|third_party/test262/test/built-ins/Date/|third_party/test262/test/built-ins/Function/|third_party/test262/test/built-ins/Set/|third_party/test262/test/built-ins/Math/|third_party/test262/test/built-ins/ArrayBuffer/|third_party/test262/test/built-ins/Map/|third_party/test262/test/built-ins/WeakMap/|third_party/test262/test/built-ins/AsyncDisposableStack/|third_party/test262/test/built-ins/Symbol/|third_party/test262/test/built-ins/Error/|third_party/test262/test/built-ins/BigInt/|third_party/test262/test/built-ins/Uint8Array/|third_party/test262/test/built-ins/decodeURIComponent/|third_party/test262/test/built-ins/parseInt/|third_party/test262/test/built-ins/parseFloat/|third_party/test262/test/built-ins/AsyncGeneratorPrototype/|third_party/test262/test/built-ins/AsyncFromSyncIteratorPrototype/|third_party/test262/test/built-ins/WeakRef/|third_party/test262/test/built-ins/ArrayIteratorPrototype/|third_party/test262/test/built-ins/GeneratorFunction/|third_party/test262/test/built-ins/SuppressedError/|third_party/test262/test/built-ins/RegExpStringIteratorPrototype/|third_party/test262/test/built-ins/isFinite/|third_party/test262/test/built-ins/ThrowTypeError/|third_party/test262/test/built-ins/MapIteratorPrototype/|third_party/test262/test/built-ins/AbstractModuleSource/|third_party/test262/test/built-ins/undefined/|third_party/test262/test/built-ins/NaN/
     result_tag: builtins-b
     time_limit: 14400
     job_timeout: 260
