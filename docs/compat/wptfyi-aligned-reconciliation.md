@@ -156,3 +156,7 @@ run 52597787536（head `11756c5fa`，html-semantics 支撑资产补齐）全部 
 ### 2026-12-30 下一批：html-semantics 跨目录支撑资产补齐
 
 对 run 52539621356 的 `html-sem-a/b` 产物按失败消息聚类，发现一批同源假 Fail：`ReferenceError: token is not defined`、`get_host_info is not defined`、`pressAccessKey is not defined`，对应缺失 `/common/utils.js`、`/common/get-host-info.sub.js`、`/resources/accesskey.js`。CI 新鲜语料只执行 html-sem 分片的 fetch 链，未包含其他 goal 顺带拉取的这三件资产；本地因其他 goal 已拉而不暴露。已在 `25-html-semantics-compat.sh` 显式补拉（幂等）。run 52597787536 已核验：目标错误在 `html-sem-a/b` 产物中为 0 条，`html/semantics` 15,875→16,026（+151）；仍按覆盖恢复记账，不改断言。
+
+### 2026-12-30 下一批：dom 支撑资产补齐
+
+对 run 52539621356 的 `syntax-dom` 产物按失败消息聚类，发现 `addFrame`/`addSrcFrame`/`garbageCollect` 缺失，对应 `dom/events/resources/not-fully-active-helpers.js` 与 `/common/gc.js` 未被 `fetch-dom-subset.sh` 拉取（`fetch_dir_html` 不递归 resources/ 子目录）。已在该脚本显式补拉两件资产（幂等），预计消除 `dom/events/event-listener-not-fully-active-*` 与 `dom/nodes/attr-identity-preserved-across-gc.html` 等假 Fail；需下一轮 weekly coverage 核验实际恢复量，不改断言。

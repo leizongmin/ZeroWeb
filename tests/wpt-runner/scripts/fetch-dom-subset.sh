@@ -126,6 +126,12 @@ done
 # dom/events 共享 JS（js-dom R113：webkit-animation/transition 四用例引用
 # resources/prefixed-animation-event-tests.js——缺文件时 runner 报 script fetch failed）。
 fetch_raw "dom/events/resources/prefixed-animation-event-tests.js"
+# 2026-12-30：event-listener-not-fully-active-* 系列依赖 not-fully-active-helpers.js
+# （addFrame/addSrcFrame/navigateFrame）；缺文件时 runner 报 ReferenceError 假 Fail。
+# 同时补 common/gc.js（dom/nodes/attr-identity-preserved-across-gc 等用例的
+# garbageCollect()）。fetch_dir_html 不递归 resources/ 子目录，需显式补拉。
+fetch_raw "dom/events/resources/not-fully-active-helpers.js"
+fetch_raw "common/gc.js"
 # js-dom R198：dom/nodes/support/ 共享 JS（NodeList-static-length-getter-tampered-{1..3,-indexOf-{1..3}}
 # 六用例引用 support/NodeList-static-length-tampered.js——fetch_dir_html 只列子目录顶层 .html/.js，
 # 不递归 support/；缺文件时六用例 "script fetch failed" 整簇 fail）。
