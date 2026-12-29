@@ -716,6 +716,7 @@ impl BrowserApp {
                 self.shell.set_tab_needs_attention(tab_id, true);
             }
         }
+        self.sync_rendered_tab_titles();
         if self.shell.find_state().is_active()
             && !self.find_input.is_empty()
             && let Some(tab_id) = self.shell.active_tab_id()
@@ -1654,6 +1655,14 @@ impl BrowserApp {
             self.tabs.compositor_submission_frame_id(tab_id),
             self.tabs.compositor_frame_id(tab_id),
         )
+    }
+
+    fn sync_rendered_tab_titles(&mut self) {
+        for (id, url, title) in self.tabs.take_rendered_titles() {
+            if self.shell.tab(id).and_then(|tab| tab.url()) == Some(url.as_str()) {
+                self.needs_redraw |= self.shell.set_rendered_tab_title(id, &title);
+            }
+        }
     }
 
     /// 测试用：当前 live renderer 数量。
@@ -4650,3 +4659,34 @@ include!("app_platform.rs");
 include!("app_image_save.rs");
 include!("app_page_fonts.rs");
 include!("app_smoke_state.rs");
+
+#[cfg(test)]
+mod late_tab_title_tests {
+    use super::*;
+
+    #[test]
+    fn rendered_title_updates_after_first_paint_and_skips_a_different_url() {
+        let mut app = BrowserApp::new(RenderMode::Cpu);
+        let url = "https://test.example/first";
+        let id = app.shell.new_tab(Some(url));
+        app.tabs.ensure_snapshot_for_test(id);
+        app.shell.on_tab_page_loaded(id, "");
+
+        let snapshot = app.tabs.snapshot_mut(id).unwrap();
+        snapshot.begin_navigation(url.to_string());
+        snapshot.loading = false;
+        snapshot.title = Some("Late title".to_string());
+        snapshot.title_dirty = true;
+        app.tabs.poll(Some(id), false);
+        app.sync_rendered_tab_titles();
+        assert_eq!(app.shell.tab(id).unwrap().title(), Some("Late title"));
+
+        let snapshot = app.tabs.snapshot_mut(id).unwrap();
+        snapshot.title = Some("Wrong document".to_string());
+        snapshot.url = Some("https://test.example/other".to_string());
+        snapshot.title_dirty = true;
+        app.tabs.poll(Some(id), false);
+        app.sync_rendered_tab_titles();
+        assert_eq!(app.shell.tab(id).unwrap().title(), Some("Late title"));
+    }
+}

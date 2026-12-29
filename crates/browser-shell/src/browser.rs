@@ -420,6 +420,18 @@ impl BrowserShell {
         self.tabs.get_tab(id)
     }
 
+    /// Synchronize a rendered title independently of the page-load event.
+    pub fn set_rendered_tab_title(&mut self, id: TabId, title: &str) -> bool {
+        let Some(tab) = self.tabs.get_tab_mut(id) else {
+            return false;
+        };
+        if tab.title() == Some(title) {
+            return false;
+        }
+        tab.set_title(title);
+        true
+    }
+
     /// 设置标签页固定状态。
     pub fn set_tab_pinned(&mut self, id: TabId, pinned: bool) {
         if let Some(tab) = self.tabs.get_tab_mut(id) {

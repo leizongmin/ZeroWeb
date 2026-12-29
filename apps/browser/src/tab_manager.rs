@@ -88,6 +88,7 @@ pub struct TabManager {
     /// 当前用户打印页面设置（T61 打印预览设置；None = 引擎 `@page`/默认链）。
     print_page_setup: Option<zero_engine::PrintPageSetup>,
     pending_loaded: Vec<(TabId, String, String)>,
+    pending_titles: Vec<(TabId, String, String)>,
     /// 待落盘的附件下载（backend 拦截，BrowserApp 消费落盘 + 记账）。
     pending_downloads: Vec<crate::process_backend::PendingAttachmentDownload>,
     pending_errors: Vec<(TabId, String)>,
@@ -152,6 +153,7 @@ impl TabManager {
             media_type: MediaType::Screen,
             print_page_setup: None,
             pending_loaded: Vec::new(),
+            pending_titles: Vec::new(),
             pending_downloads: Vec::new(),
             pending_errors: Vec::new(),
             pending_renderer_crashes: Vec::new(),
@@ -372,6 +374,7 @@ impl TabManager {
             return false;
         }
         self.pending_loaded.is_empty()
+            && self.pending_titles.is_empty()
             && self.pending_downloads.is_empty()
             && self.pending_errors.is_empty()
             && self.pending_renderer_crashes.is_empty()
@@ -596,23 +599,29 @@ impl TabManager {
                 }
             }
         }
-        self.collect_snapshot_url_changes();
+        self.collect_snapshot_changes();
         changed
     }
 
-    /// 比对快照 URL/导航世代变化，产出渲染端自导航 URL 变更事件。
+    /// Collect renderer navigation and title changes from the latest snapshots.
     ///
     /// - 世代变化 → 新导航（`Navigate`，追加历史条目）；
     /// - 同世代 URL 变化 → 重定向（`Replace`，替换当前条目）；
     /// - `error://` 内部错误页 URL 不同步到地址栏（保留用户请求的 URL）。
-    fn collect_snapshot_url_changes(&mut self) {
-        for (&tab_id, snap) in &self.snapshots {
+    fn collect_snapshot_changes(&mut self) {
+        for (&tab_id, snap) in &mut self.snapshots {
             let current_url = snap.url.clone();
             let epoch = snap.navigation_epoch;
             let previous = self.observed_snapshot_urls.insert(tab_id, (current_url.clone(), epoch));
             let Some(url) = current_url else { continue };
             if url.is_empty() || url.starts_with("error://") {
                 continue;
+            }
+            if !snap.loading
+                && std::mem::take(&mut snap.title_dirty)
+                && let Some(title) = &snap.title
+            {
+                self.pending_titles.push((tab_id, url.clone(), title.clone()));
             }
             let kind = match previous {
                 None => TabUrlChangeKind::Navigate,
@@ -1351,6 +1360,11 @@ impl TabManager {
     /// 取出待处理的页面加载完成事件。
     pub fn take_page_loaded_events(&mut self) -> Vec<(TabId, String, String)> {
         std::mem::take(&mut self.pending_loaded)
+    }
+
+    /// Takes renderer title changes tagged with the snapshot URL.
+    pub fn take_rendered_titles(&mut self) -> Vec<(TabId, String, String)> {
+        std::mem::take(&mut self.pending_titles)
     }
 
     /// 取出待落盘的附件下载。

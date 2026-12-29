@@ -492,7 +492,10 @@ impl ProcessTabBackend {
                         title.len()
                     );
                 }
-                snap.title = Some(title);
+                if snap.title.as_deref() != Some(title.as_str()) {
+                    snap.title = Some(title);
+                    snap.title_dirty = true;
+                }
             }
             IpcMessageKind::LoadComplete => {
                 // loading 结束与 paint 提交仅由 ViewPainted / LoadFailed 驱动。

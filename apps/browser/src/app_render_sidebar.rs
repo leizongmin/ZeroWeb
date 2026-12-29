@@ -25,12 +25,22 @@ struct SidebarRow {
     html_hint: Option<&'static str>,
 }
 
+fn sidebar_tab_label(tab: &zero_browser_shell::Tab) -> String {
+    let label = tab
+        .title()
+        .filter(|title| !title.trim().is_empty())
+        .or(tab.url())
+        .unwrap_or("New Tab");
+    if tab.is_private() {
+        format!("无痕 · {label}")
+    } else {
+        label.to_string()
+    }
+}
+
 impl SidebarRow {
     fn from_tab(tab: &zero_browser_shell::Tab, active_id: Option<TabId>) -> Self {
-        let mut label = tab.title().or(tab.url()).unwrap_or("New Tab").to_string();
-        if tab.is_private() {
-            label = format!("无痕 · {label}");
-        }
+        let label = sidebar_tab_label(tab);
         let pinned = tab.is_pinned();
         Self {
             id: tab.id(),
@@ -558,10 +568,7 @@ impl BrowserApp {
         if self.font_id.is_none() {
             return false;
         }
-        let mut label = tab.title().or(tab.url()).unwrap_or("New Tab").to_string();
-        if tab.is_private() {
-            label = format!("无痕 · {label}");
-        }
+        let label = sidebar_tab_label(tab);
         let s = self.scale_factor;
         let sidebar_w = self.sidebar_width_for(s);
         let row_w = sidebar_w - 2.0 * layout::SIDEBAR_PAD_H * s;

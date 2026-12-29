@@ -91,6 +91,8 @@ pub struct TabSnapshot {
     pub resources_settled: bool,
     /// 页面标题。
     pub title: Option<String>,
+    /// Title changed since the last browser poll.
+    pub title_dirty: bool,
     /// 当前 URL。
     pub url: Option<String>,
     /// 最近一次渲染使用的 HTML 源码。
@@ -151,6 +153,7 @@ impl TabSnapshot {
             loading: wv.is_loading(),
             resources_settled: !wv.is_loading(),
             title: wv.title().map(str::to_string),
+            title_dirty: false,
             url: wv.url().map(str::to_string),
             html_source: if html.is_empty() { None } else { Some(html.to_string()) },
             hit_test: wv.build_hit_test_cache(),
@@ -175,6 +178,8 @@ impl TabSnapshot {
         self.document_generation = 0;
         self.clear_paint();
         self.loading = true;
+        self.title = None;
+        self.title_dirty = false;
         self.url = Some(url);
     }
 

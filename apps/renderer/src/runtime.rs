@@ -1400,7 +1400,10 @@ impl RendererRuntime {
                 pending.load.sync_html(self.cached_html.clone());
             }
             self.execute_new_dynamic_scripts();
-            self.try_publish_progress(true)?;
+            // Timers can change the title after the initial load metadata is set.
+            // Read the retained DOM without reparsing the serialized page.
+            let title = self.webview.as_ref().and_then(|webview| webview.live_document_title());
+            self.publish_webview(title, true)?;
         }
         Ok(())
     }

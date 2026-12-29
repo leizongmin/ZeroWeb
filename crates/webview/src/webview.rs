@@ -3585,6 +3585,16 @@ impl WebView {
         self.title.as_deref()
     }
 
+    /// Returns the title from the retained DOM after applying script mutations.
+    ///
+    /// An empty title means the document has no title. `None` means that no live
+    /// document is available yet.
+    pub fn live_document_title(&self) -> Option<String> {
+        let document = self.pipeline.cached_doc_shared()?;
+        let document = document.try_borrow().ok()?;
+        Some(zero_engine::js_dom_bridge::query_text_from_html_doc(&document, "title"))
+    }
+
     /// 当前缓存的 HTML 源码（用于提取 `<title>` 等）。
     pub fn html_content(&self) -> &str {
         &self.cached_html
@@ -13103,6 +13113,20 @@ mod tests {
             Some("h2"),
             "sel_map 已重绑新 handle：不被旧 handle 移除误杀（等值守卫）"
         );
+    }
+
+    #[test]
+    fn live_document_title_reads_the_mutated_dom() {
+        let mut wv = wv();
+        wv.load_html("<!doctype html><title>Initial</title><p>Page</p>", None);
+        assert_eq!(wv.live_document_title().as_deref(), Some("Initial"));
+
+        wv.apply_dom_mutations_and_render(&[DomMutation::SetText {
+            selector: "title".into(),
+            text: "Updated".into(),
+        }])
+        .unwrap();
+        assert_eq!(wv.live_document_title().as_deref(), Some("Updated"));
     }
 
     // slice35（slice34 testeff I-1 二阶盲区收口·调用点面）：apply_dom_mutations_and_render
