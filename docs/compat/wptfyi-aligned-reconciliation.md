@@ -135,3 +135,17 @@ Spec Lint：设计范围、共同职责、阶段先后、计分身份与故障�
 ### 2026-12-29 更新：test262 `built-ins` 分片 filter 修复（覆盖恢复，非引擎改进）
 
 run 52418743276 的 test262 分片结果核验发现：`test262-builtins-a/b` 两片虽成功但各产 0 案（JSON 为 `[]`）。原因是 `ci-shards.yml` filter 写成 `third_party/test262/test/built-ins/A/` 等“首字母目录”，而真实目录是 `Array/`、`Object/` 等完整名，路径边界永远不命中，导致 23,909 个 built-ins 文件从未运行，构成 test262 24,881 缺口的主体。已改为按 built-ins 下 64 个真实一级子目录逐一列出并等分两片（a 11,955 / b 11,954 文件，无重叠、无遗漏，已用缓存清单核对）；`ci_discover_shards.py` 校验通过。下一次 weekly coverage 将首次实际运行该语料。run 52539621356 的 builtins 分片产物已核验：a 11,951 案、b 11,954 案（合计 23,905 案 / 23,909 子测），Pass 23,018、Fail 846、Timeout 45；23,905 案全部解析到 manifest，剩余 4 个 manifest 文件受 runner skip 规则影响未入账。test262 built-ins 从“整块 0 案”恢复为 23,018 个通过子测（覆盖恢复，非引擎改进）。
+
+### 2026-12-30 新快照：覆盖恢复已进入 main
+
+run 52539621356（head `0f3a7a9d5`）全部 137 jobs：131 success / 6 skipped / 0 failure；aggregate 成功回写 `coverage-2026-12-29.json/.md`（提交 `3e563156b`）。新快照：全量 **92.75%**（2,123,353 / 2,289,262），文件覆盖 **85.82%**（111,478 / 129,898），全过文件 95,199，conflict 578；`metrics_v2`：no_encoding 85.45%、no_test262 92.66%、double_excluded 84.90%、html_dom_css 82.86%；六片 reftest 审计 complete/publishable=true、diagnostics=0，账本 23,048/14,180/1,317/8,009/5,600。与上一版 12-29 快照（约 88.8%、2,032,973/2,289,153）相比 +90,380 子测、+3.94pp，文件覆盖 +19.44pp，总缺口从 256,295 降至 **165,941**。
+
+覆盖恢复归因（均非引擎改进）：
+
+- WebCryptoAPI：35,093 → **70,179**（+35,086），覆盖文件 169 → 336/340；来自 `.any.js` window 腿显式 worker 腿解析修复。
+- test262：29,162 → **52,180**（+23,018），覆盖文件 30,090 → 53,995/54,042；来自 built-ins 分片 filter 修复（23,905 案全部入账，Pass 23,018/Fail 846/Timeout 45）。
+- encoding 顶层：12,011 → **23,339**（+11,328），覆盖 48 → 82/96；同源 window 变体恢复。
+- url：5,519 → **6,619**（+1,100），覆盖 27 → 48/79；同源恢复，仍有 31 个 query 变体文件未跑。
+- fetch/xhr/streams/eventsource/html-syntax 等同源 window 腿恢复，合计构成剩余增量。
+
+新缺口排序（总 165,941）：css 40,942（24.7%）、html 27,472（16.6%）、webdriver 10,712（0 覆盖）、editing 7,682、url 6,564、dom 5,322、fetch 4,010、content-security-policy 3,978、svg 3,946、service-workers 2,554、referrer-policy 2,281、webaudio 2,198；`third_party/test262` 已降至 1,868。下一批优先：html 内 `html/dom` 7,317、`html/semantics` 7,271、`html/canvas` 3,343、`html/rendering` 2,818、`html/browsers` 2,273；css 内 `css/css-grid` 2,229、`css/css-align` 2,217、`css/cssom` 1,811、`css/selectors` 1,614；url 的 31 个 query 变体文件与 webdriver 的 harness 可行性评估。与旧峰值 93.12% 相比仅差 **8,408 子测**。
