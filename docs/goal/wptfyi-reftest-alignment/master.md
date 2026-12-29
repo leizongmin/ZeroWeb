@@ -1,6 +1,6 @@
 # wptfyi-reftest-alignment 控制面
 
-2026-12-29 · **Active**。归属 rendering-compat；共享语料、分片和产物绑定按 [同版本对账方案](../../compat/wptfyi-aligned-reconciliation.md) 执行。当前状态：2026-12-29 用户决定直接切到与 Chrome 一致的 WPT 版本 `378208ebc4...`，全部 WPT fetch/import pin 已统一切换并审计通过；M0–M3 工具与 M4 周跑 drift-check/reftest 六片计划绑定审计已落地，离线专项门禁 PASS；pinned 六片、R1 子集/多目录 oracle、R2 合成正/反例与 M3 旧/新 pin 单轮桥接已有真实证据；全量 Chrome oracle 与全量 FR-8 三轮待继续，不伪填。历史成绩不改。
+2026-12-29 · **Active**。归属 rendering-compat；共享语料、分片和产物绑定按 [同版本对账方案](../../compat/wptfyi-aligned-reconciliation.md) 执行。当前状态：2026-12-29 用户决定直接切到与 Chrome 一致的 WPT 版本 `378208ebc4...`，全部 WPT fetch/import pin 已统一切换并审计通过；M0–M3 工具与 M4 周跑 drift-check/reftest 六片计划绑定审计已落地，离线专项门禁 PASS；pinned 六片、R1 子集/多目录 oracle、R2 合成正/反例与 M3 旧/新 pin 单轮桥接已有真实证据；全量 Chrome oracle 继续扩展；全量 FR-8 三轮已完成（`noise_free=false`，flaky_old 73/flaky_new 66，confirmed 41/78，差异不作引擎改进），不伪填。历史成绩不改。
 
 ## 里程碑
 
@@ -14,7 +14,7 @@
 
 ## 当前卡点
 
-- M1/M3 语料锁与单轮桥接、R0 六片、R1 子集/多目录诊断、R2 合成正/反例已完成；剩余全量 Chrome 159 oracle、全量 FR-8 三轮配对与 CI 修复后发布复核，不能用同语料引擎差异冒充。
+- M1/M3 语料锁与单轮桥接、R0 六片、R1 子集/多目录诊断、R2 合成正/反例、全量 FR-8 三轮配对及 CI 修复后发布复核已完成；剩余全量 Chrome 159 oracle 继续扩展与全量 flaky 根因定位，不能用同语料引擎差异冒充。
 
 ## 验证
 

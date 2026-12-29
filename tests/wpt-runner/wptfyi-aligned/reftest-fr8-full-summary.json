@@ -1,0 +1,56 @@
+{
+ "schema": "zeroweb-wpt-reftest-fr8-full-summary/v1",
+ "old_revision": "315976933870b34d6ea30e3f6643403edae678ba",
+ "new_revision": "378208ebc46feee452369329e2c06599f1d27ac8",
+ "rounds": {
+  "old-1": {
+   "total": 26324,
+   "passed": 21594,
+   "strict_credible": 13432
+  },
+  "old-2": {
+   "total": 26324,
+   "passed": 21561,
+   "strict_credible": 13403
+  },
+  "old-3": {
+   "total": 26324,
+   "passed": 21602,
+   "strict_credible": 13433
+  },
+  "new-1": {
+   "total": 28648,
+   "passed": 23111,
+   "strict_credible": 14086
+  },
+  "new-2": {
+   "total": 28648,
+   "passed": 23077,
+   "strict_credible": 14053
+  },
+  "new-3": {
+   "total": 28648,
+   "passed": 23067,
+   "strict_credible": 14065
+  }
+ },
+ "arm_urls": {
+  "old_unique": 26324,
+  "new_unique": 28648,
+  "shared": 25880,
+  "new_only": 2768,
+  "old_only": 444
+ },
+ "counts": {
+  "confirmed_improvement": 41,
+  "confirmed_regression": 78,
+  "confirmed_status_change": 0,
+  "flaky_old_arm": 73,
+  "flaky_new_arm": 66,
+  "missing_round": 0,
+  "arm_only": 3212,
+  "unchanged": 25622
+ },
+ "noise_free": false,
+ "notes": "Same release runner binary; old/new corpus pin delta only. Full 28,648-case new round 3 was split into 6 shards after local shard 4/6 hang; shard 4/6 split into 4/12 + 10/12. Flaky cases mean full-corpus noise_free=false; confirmed differences not attributed to engine changes."
+}
