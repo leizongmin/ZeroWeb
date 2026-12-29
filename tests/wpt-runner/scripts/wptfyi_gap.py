@@ -328,6 +328,31 @@ def variant_candidates(path: str) -> list[str]:
     return []
 
 
+def _explicit_window_variant(
+    name: str, candidates: list[str], runner_names
+) -> str | None:
+    """`.any.js` 同时还上报了 `.any.worker.js` 时，源名只能指 window 变体。
+
+    WPT `.any.js` 同时生成 `.any.html`（window）和 `.any.worker.html`（worker）。
+    有些通道（如 testharness-webcrypto）直接以源名上报 window 腿、以
+    `.any.worker.js` 上报 worker 腿；此时两者同时存在，把源名解析到
+    `.any.html` 有明确证据，不属于在多变体间无依据择优选 window。未上报
+    worker 腿时仍保持歧义、不猜测。
+    """
+    base, sep, query = name.partition("?")
+    if not base.endswith(".any.js") or not runner_names:
+        return None
+    sibling = base[: -len(".any.js")] + ".any.worker.js"
+    if sep:
+        sibling += f"?{query}"
+    if sibling not in runner_names:
+        return None
+    window = base[: -len(".any.js")] + ".any.html"
+    if sep:
+        window += f"?{query}"
+    return window if window in candidates else None
+
+
 def load_zw_reftest_results(path: Path, data: dict) -> dict[str, dict]:
     """加载 zero-wpt-runner `reftest-upstream --json` 输出。
 
@@ -580,9 +605,12 @@ def classify(zw_files: dict, summaries: dict[str, dict]) -> dict:
             if all(candidate in summary for summary in summaries.values())
         ]
         if len(matched) > 1:
-            ambiguous_variant += 1
-            coverage_missing += 1
-            continue
+            explicit = _explicit_window_variant(name, matched, zw_files)
+            if explicit is None:
+                ambiguous_variant += 1
+                coverage_missing += 1
+                continue
+            matched = [explicit]
         if len(matched) == 1:
             candidate = matched[0]
             entries = {product: summary[candidate] for product, summary in summaries.items()}
@@ -951,7 +979,10 @@ def merge_zw_results(
 
 
 def resolve_to_universe(
-    name: str, universe: dict[str, int], sliced_index: dict[str, dict] | None = None
+    name: str,
+    universe: dict[str, int],
+    sliced_index: dict[str, dict] | None = None,
+    runner_names=None,
 ) -> str | None:
     """ZeroWeb 上报名 → 全量清单路径：变体按执行 scope 优先，exact 兜底，
     最后分片组兜底。
@@ -962,18 +993,23 @@ def resolve_to_universe(
     分片组兜底：wpt.fyi 对超大文件按 `?N-M` 分片收录（整文件路径不在清单），
     ZW 整文件结果按变体规则解析不到。返回分片组 base 键（不在 universe），
     调用方按 [`build_sliced_totals`] 条目记账。
+
+    同源多变体都在清单时，只有 `runner_names` 同时含明确的 `.any.worker.js`
+    结果才把 `.any.js` 源名解析到 window `.any.html`；否则仍拒绝猜测。
     """
     matched = [c for c in variant_candidates(name) if c in universe]
     if len(matched) == 1:
         return matched[0]
     if len(matched) > 1:
-        return None  # 同源多变体都在清单时不可择优选 window
+        return _explicit_window_variant(name, matched, runner_names)
     if name in universe:
         return name
     if sliced_index:
         matched = [c for c in variant_candidates(name) if c in sliced_index]
         if len(matched) == 1:
             return matched[0]
+        if len(matched) > 1:
+            return _explicit_window_variant(name, matched, runner_names)
         if name in sliced_index:
             return name
     return None
@@ -1110,10 +1146,14 @@ def compute_dual_metrics(summaries: dict[str, dict], zw_merged: dict[str, dict],
     universe = build_universe(summaries)
     covered: set[str] = set()
     accounts: list[tuple[list[str], int, dict | None]] = []
+    runner_names = set(zw_merged)
     for name, zw in zw_merged.items():
         if zw.get("conflict"):
             continue
-        target = resolve_to_universe(name, universe, None if zw.get("is_reftest") else sliced_index)
+        target = resolve_to_universe(
+            name, universe, None if zw.get("is_reftest") else sliced_index,
+            runner_names,
+        )
         if target is None:
             continue
         if target in universe:
@@ -1233,12 +1273,15 @@ def cmd_coverage(args: argparse.Namespace) -> None:
     rt_topdirs: dict[str, dict[str, int]] = defaultdict(
         lambda: {"covered": 0, "passed": 0, "strict_credible": 0, "failed": 0}
     )
+    runner_names = set(zw_merged)
     for name, zw in zw_merged.items():
         if zw.get("conflict"):
             conflict_files += 1
             continue
         is_reftest = bool(zw.get("is_reftest"))
-        target = resolve_to_universe(name, universe, None if is_reftest else sliced_index)
+        target = resolve_to_universe(
+            name, universe, None if is_reftest else sliced_index, runner_names
+        )
         if target is None:
             zw_only += 1
             if is_reftest:
@@ -2126,6 +2169,30 @@ def run_self_test() -> None:
     assert resolve_to_universe(
         "/x/a.any.js", {"/x/a.any.html": 1, "/x/a.any.worker.html": 2}
     ) is None  # 同源多变体都在清单时不得择优选 window
+    # 明确同时上报 .any.worker.js 时，源名有证据指 window 变体
+    assert resolve_to_universe(
+        "/x/a.any.js",
+        {"/x/a.any.html": 1, "/x/a.any.worker.html": 2},
+        runner_names={"/x/a.any.js", "/x/a.any.worker.js"},
+    ) == "/x/a.any.html"
+    assert resolve_to_universe(
+        "/x/a.any.js?1-10",
+        {"/x/a.any.html?1-10": 1, "/x/a.any.worker.html?1-10": 2},
+        runner_names={"/x/a.any.js?1-10", "/x/a.any.worker.js?1-10"},
+    ) == "/x/a.any.html?1-10"
+    # 分片组同样按显式 worker 腿把源名解析到 window 分片组
+    sliced = {
+        "/x/a.any.html": {"paths": ["/x/a.any.html?1-2"], "total": 10},
+        "/x/a.any.worker.html": {"paths": ["/x/a.any.worker.html?1-2"], "total": 20},
+    }
+    assert resolve_to_universe(
+        "/x/a.any.js", {}, sliced,
+        runner_names={"/x/a.any.js", "/x/a.any.worker.js"},
+    ) == "/x/a.any.html"
+    assert resolve_to_universe(
+        "/x/a.any.js", {}, sliced,
+        runner_names={"/x/a.any.js"},
+    ) is None  # 无显式 worker 腿仍不猜
 
     def _mk_zw(passes, total, status_counts):
         return {"passes": passes, "fails": total - passes, "neutral": 0,

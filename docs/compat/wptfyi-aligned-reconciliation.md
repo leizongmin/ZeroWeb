@@ -126,3 +126,7 @@ Spec Lint：设计范围、共同职责、阶段先后、计分身份与故障�
 3. **第三梯队（高难/低杠杆暂后）**：`content-security-policy`（CSP/gen 2,240，当前 921 / 4,899）、`webgl`（2,152）、`webcodecs`（2,945）、`websockets`（2,021）、`webrtc`（1,694）及需要完整基础设施的套件；没有明确共享修复路径前不优先投入。
 
 历史 `93.12%` 是旧混合 pin 快照，不作为新基线目标；新基线目标是先把当前 256,295 缺口按上述梯队逐批收敛，并持续保持快照/分片/绑定门禁通过。
+
+### 2026-12-29 更新：`.any.js` 显式 worker 腿的 window 变体映射修复（覆盖恢复，非引擎改进）
+
+本地跑通 WebCryptoAPI `testharness-webcrypto --json`：272 case（137 window + 135 worker）、70,909 子测、通过 70,179 / 失败 730。核对发现 `coverage-2026-12-29` 只计入了 worker 变体（WebCryptoAPI 总通过 35,093），window 腿源名 `foo.any.js` 因 manifest 同时存在 `.any.html` 与 `.any.worker.html` 被判 `ambiguous_variant` 而整批落到 UNKNOWN，形成约 35k 的假缺口。修复 `wptfyi_gap.py`：对同时上报 `.any.worker.js` 的 `.any.js` 源名，按显式 worker 腿证据解析到 window `.any.html`（含分片组）；未上报 worker 腿时仍保持歧义、不猜测。自测覆盖普通与分片分支；本地以同缓存重算 WebCrypto 结果后 272 案全部解析，WebCryptoAPI 通过数从 35,093 恢复为 70,179（+35,086；属于覆盖恢复，不是引擎改进）。该修复需下一次 weekly coverage 才进入发布快照。
