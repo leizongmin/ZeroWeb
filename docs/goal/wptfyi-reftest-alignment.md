@@ -1,6 +1,6 @@
 # WPT reftest 同版本完整性与可信渲染专项
 
-2026-12-29 · 执行中（R0 真实六片已完成：pinned 378208、28,648 case、六片与 runner 一致、绑定审计 complete/publishable=true；R1 Chrome 像素 oracle、R2 误绿/误红正反例、M3 旧 pin 双基线差额待环境/旧语料）。归属既有 [rendering-compat](rendering-compat.md)，共享 CI 与语料由 [WPT 同版本对账专项](../compat/wptfyi-aligned-reconciliation.md) 负责，不另起渲染引擎改造流。
+2026-12-29 · 执行中（R0 真实六片已完成：pinned 378208、28,648 case、六片与 runner 一致、绑定审计 complete/publishable=true；R1 Chrome 159 子集/多目录 oracle 已完成、R2 合成正/反例已验收、M3 旧/新 pin 单轮桥接完成；全量 Chrome oracle 与全量 FR-8 三轮待继续）。归属既有 [rendering-compat](rendering-compat.md)，共享 CI 与语料由 [WPT 同版本对账专项](../compat/wptfyi-aligned-reconciliation.md) 负责，不另起渲染引擎改造流。
 
 ## 现状
 
@@ -25,7 +25,9 @@
 - 2026-12-29 同语料跨环境差异初算：run 52319979916（ea6b）→ 本地 b929 在 pinned 378208 上 `wptfyi_bridge.py` 分类 243 项（fail_to_pass 173 / pass_regression 70）；因 ea6b..b929 无 Rust/Cargo 变更，归为 CI/本地环境渲染波动而非引擎改进；仅单轮，未做三轮配对波动，不改验收线。
 - 2026-12-29 真实 M3 旧/新 pin 桥接：旧 pin 315976 六片 26,324 case 审计 complete/publishable=true（普通 21,540/严格 13,392/近纯色 1,221/非严格 7,355/失败 4,784）；新 pin 378208 28,648（23,089/14,086/1,284/8,178/5,559）；`wptfyi_bridge.py` pin_delta 3,194（新增 2,544、删除 220、未验证改名 224、资源变化 63、fail→pass 71、pass→regression 72），engine_delta 0，默认 pin=new、旧验收保留。
 - 2026-12-29 R2 既有 oracle 诊断（旧冻结语料）：css-grid 49 案，真通过 12/近似 21/不一致 16，检出 3 个近纯色退化可疑 pass；未改 oracle 指标/验收线，不等同 pinned 378208 或 Chrome 159 对照。
+- 2026-12-29 R2 合成正/反例验收（本地 `/tmp/opencode/r2-oracle`）：5 案中空白退化 pass 被近纯色排除、精确匹配严格可信通过、单像素 ±1 噪声严格通过、0.13% 差异判近似、2.08% 差异判不一致；oracle-pass 4/5、退化可疑 1、credible 3/5、严格 3/5、近似 1/5、不一致 1/5。验证误绿排除与误红边界，阈值未改。
 - 2026-12-29 R1 Chrome 159 子集诊断：同版本 Google Chrome 159.0.8154.112（Linux Debian 13、headless 800×600）+ pinned 378208；css/css-shapes 245 案，236 有 oracle、9 缺截图；严格真通过 8、近似 29、不一致 199，近纯色可疑 pass 0。仅子集诊断，不是全量基线/wpt.fyi run。
+- 2026-12-29 R1 Chrome 159 扩展目录诊断（pinned 378208）：`css/css-tables` 181 案全有 oracle：oracle-pass 114/63.0%、退化 12、credible 102/56.4%、严格 19/10.5%、近似 95/52.5%、不一致 67；`css/css-position` 260 案：oracle-pass 172/66.2%、退化 7、credible 165/63.5%、严格 40/15.4%、近似 132/50.8%、不一致 88。
 - 2026-12-29 FR-8 子集三轮稳定性：`wptfyi_paired.py` old/new `css/css-shapes` 各三轮（旧 232/新 245），共享 232 全一致、arm_only 13、flaky 0、missing_round 0、confirmed 变化 0，noise_free=true；同二进制/子集，不冒充未来全量旧新引擎配对。
 - 2026-12-29 已取消阻塞的旧 run 52319979916/旧代码 run 52340847483，当前 main `ec6e2172b` weekly run 52352395904 已触发，六个 reftest 分片运行中。
 - 2026-12-29 CI run 52352395904 六片真实审计：计划 28,648、complete/publishable=true、diagnostics=0，账本普通 22,964/严格 14,088/近纯色 1,324/非严格 8,012/失败 5,684；aggregate 因结果目录辅助 JSON 误读失败已修，service-workers/misc/ui-edit/test262-language-d 失败分别完成新 pin 资产清单、canvas 缺目录跳过、time_limit/超时提额；已触发修复后 run 52394493200。
