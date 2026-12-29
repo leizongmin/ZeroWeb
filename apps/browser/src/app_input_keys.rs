@@ -306,6 +306,11 @@ impl BrowserApp {
     }
 
     fn handle_find_key(&mut self, key: &str, text: Option<&str>) {
+        if self.is_modifier_pressed() && matches!(key, "+" | "=" | "-" | "0") {
+            self.handle_global_key(key);
+            return;
+        }
+
         match key {
             "Enter" => {
                 if self.find_input.is_empty() {

@@ -5880,6 +5880,28 @@ fn find_highlight_paints_current_and_other_matches() {
     }
 }
 
+#[test]
+fn zoom_shortcut_keeps_the_find_bar_and_query_active() {
+    let mut app = BrowserApp::new(RenderMode::Cpu);
+    app.shell.set_zoom(1.0);
+    app.handle_key("Control", true, None);
+    app.handle_key("f", true, None);
+    app.handle_key("Control", false, None);
+    app.handle_key("a", true, Some("a"));
+    let before = app.smoke_find_state();
+    assert!(before.0);
+    assert_eq!(before.1, "a");
+
+    app.handle_key("Control", true, None);
+    app.handle_key("=", true, Some("="));
+    app.handle_key("Control", false, None);
+    assert!((app.shell.zoom() - 1.1).abs() < 0.001);
+    assert_eq!(app.smoke_find_state(), before);
+
+    app.handle_key("-", true, Some("-"));
+    assert_eq!(app.smoke_find_state().1, "a-");
+}
+
 /// T36：地址栏下拉历史项 URL 的匹配段（输入 "127"）应使用深色
 /// （autocomplete_text），其余 URL 字段保持灰（autocomplete_url）——对照
 /// Chrome omnibox 匹配文字加深。
