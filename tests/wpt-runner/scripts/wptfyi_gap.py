@@ -1019,6 +1019,7 @@ def guard_against_previous(out_md: Path, groups: dict[str, dict]) -> list[str]:
 
     「既有」排除本次输出同名 .json（同日重跑对比的是更早一份）；目录里没有
     既有快照（首跑/新目录）或解析失败时跳过护栏——护栏自身不得成为出数障碍。
+    语料 pin 集合变化时也不比较：跨 pin 的通过数变化属于版本迁移，不是回归。
     """
     previous_name = out_md.with_suffix(".json").name
     candidates = sorted(
@@ -1032,6 +1033,14 @@ def guard_against_previous(out_md: Path, groups: dict[str, dict]) -> list[str]:
     except (OSError, ValueError, KeyError, TypeError):
         print(
             f"::warning::环比护栏跳过：无法解析既有快照 {candidates[-1].name}",
+        )
+        return []
+    prev_revs = previous.get("meta", {}).get("corpus_revs")
+    current_revs = sorted({rev for _, rev in collect_wpt_revs()})
+    if prev_revs and current_revs and set(prev_revs) != set(current_revs):
+        print(
+            f"::warning::环比护栏跳过：语料 pin 变更 {sorted(prev_revs)} -> {current_revs}；"
+            "跨 pin 差异单独归因，不与旧快照直接比通过数"
         )
         return []
     new_tops = aggregate_groups_to_topdir(groups)
@@ -2063,6 +2072,17 @@ def run_self_test() -> None:
         (empty_dir / "coverage-2026-10-29.json").write_text("{}")
         assert guard_against_previous(
             empty_dir / "coverage-2026-10-29.md", {"a/b": group(1, 1)}
+        ) == []
+        # 语料 pin 变更时不与旧快照跨 pin 比较通过数
+        pin_dir = cov_dir / "pin"
+        pin_dir.mkdir()
+        (pin_dir / "coverage-2026-10-28.json").write_text(json.dumps({
+            "meta": {"corpus_revs": ["a" * 40]},
+            "groups": {"encoding/japanese": group(9000, 10000)},
+        }))
+        assert guard_against_previous(
+            pin_dir / "coverage-2026-10-29.md",
+            {"encoding/japanese": group(200, 10000)},
         ) == []
 
     # WPT_REV 解析（合成脚本目录）
