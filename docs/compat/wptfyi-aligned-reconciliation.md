@@ -149,3 +149,7 @@ run 52539621356（head `0f3a7a9d5`）全部 137 jobs：131 success / 6 skipped /
 - fetch/xhr/streams/eventsource/html-syntax 等同源 window 腿恢复，合计构成剩余增量。
 
 新缺口排序（总 165,941）：css 40,942（24.7%）、html 27,472（16.6%）、webdriver 10,712（0 覆盖）、editing 7,682、url 6,564、dom 5,322、fetch 4,010、content-security-policy 3,978、svg 3,946、service-workers 2,554、referrer-policy 2,281、webaudio 2,198；`third_party/test262` 已降至 1,868。下一批优先：html 内 `html/dom` 7,317、`html/semantics` 7,271、`html/canvas` 3,343、`html/rendering` 2,818、`html/browsers` 2,273；css 内 `css/css-grid` 2,229、`css/css-align` 2,217、`css/cssom` 1,811、`css/selectors` 1,614；url 的 31 个 query 变体文件与 webdriver 的 harness 可行性评估。与旧峰值 93.12% 相比仅差 **8,408 子测**。
+
+### 2026-12-30 下一批：html-semantics 跨目录支撑资产补齐
+
+对 run 52539621356 的 `html-sem-a/b` 产物按失败消息聚类，发现一批同源假 Fail：`ReferenceError: token is not defined`、`get_host_info is not defined`、`pressAccessKey is not defined`，对应缺失 `/common/utils.js`、`/common/get-host-info.sub.js`、`/resources/accesskey.js`。CI 新鲜语料只执行 html-sem 分片的 fetch 链，未包含其他 goal 顺带拉取的这三件资产；本地因其他 goal 已拉而不暴露。已在 `25-html-semantics-compat.sh` 显式补拉（幂等），预计消除 `html/semantics/document-metadata`、`embedded-content/the-img-element`、`interactive-elements/commands` 等簇的假 Fail；需下一轮 weekly coverage 核验实际恢复量，仍按覆盖恢复记账，不改断言。

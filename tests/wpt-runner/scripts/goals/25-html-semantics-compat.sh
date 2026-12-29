@@ -148,6 +148,13 @@ fetch_raw "close-watcher/resources/helpers.js"
 fetch_raw "html/interaction/focus/the-autofocus-attribute/resources/utils.js"
 fetch_raw "html/semantics/popovers/resources/popover-utils.js"
 fetch_raw "html/semantics/popovers/resources/toggle-event-source-test.js"
+# 2026-12-30：html-sem 新鲜语料缺三件跨目录助资产，造成成批假 Fail：
+# common/utils.js 的 token()、common/get-host-info.sub.js 的 get_host_info()、
+# resources/accesskey.js 的 pressAccessKey()。CI 分片 fetch 链只含本脚本，本地
+# 因其他 goal 已拉而不暴露；显式补拉，幂等。
+fetch_raw "common/utils.js"
+fetch_raw "common/get-host-info.sub.js"
+fetch_raw "resources/accesskey.js"
 # s404：顶层 /resources/ 助资产——object/embed-javascript-url 双案
 # insertObjectNavigable 以 data|src=/resources/blank.html 导航（语料 resources/
 # 仅 testharness 基建 5 件，blank.html 缺 404 → error 代替 load → await onload
