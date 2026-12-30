@@ -214,3 +214,21 @@ run 52657885422（head `118e715a5`）成功发布 `coverage-2026-12-30.json/.md`
 **同轮撤回**：`weekly.yml` 把 reftest shard 4 拆成 4/12+10/12 的改动。此前 9 轮 shard 4 均 6–10 分钟完成，52727900591 的 5400s 卡死发生在 runner/引擎代码与 pinned 语料均未变化的两轮之间，属非确定性挂起；且 `reftest-upstream` 无单案超时，单案挂起即烧光整片预算并产出 0 字节 JSON。拆分不解决问题，记为 runner 健壮性待办（单案超时/挂起定位）。
 
 均需下一轮 weekly coverage 核验实际恢复量。
+
+### 2026-12-30 UNKNOWN 74,752 全量分解（run 52695979128 全部 128 产物 + 三家清单，与快照口径一致：covered 112,033 / uncovered 17,865 文件）
+
+复用 `wptfyi_gap.py` 的 `build_universe`/`merge_zw_results`/`resolve_to_universe` 做文件级 uncovered，再按「本地语料是否存在」与命名形态分桶，逐项核对 runner skip 规则：
+
+| 桶 | 文件 | 子测 | 性质 | 可动性 |
+|---|---|---|---|---|
+| webdriver/tests（`.py` pytest） | 714 | 10,712 | 需独立 WebDriver/Python harness | 待 harness 决策 |
+| 本地语料有、runner 未跑 | 3,825 | 15,392 | **全部是有据可查的能力边界**：iframe/多文档（`url/failure.html` 1,387 含 `<iframe`）、worker/SW/Worklet（csp/gen 120 个 worker 变体 1,120）、`.https`、template/media-elements 目录（html/semantics 453 文件 3,162）、touch testdriver（touch-events 8 文件 827） | 翻回只会 UNKNOWN→FAIL，不涨通过率；归各能力 goal |
+| 本地语料无 | 13,279 | 48,601 | 混合：`.https`/SW/query 变体需服务端或 TLS；**`.xht/.xhtml/.svg/.xml` 文档形态与 `.window.html/.worker.html` 变体占大头**（dom/nodes 203、html/dom 150、html/webappapis 129、custom-elements/registries 27 几乎全是这两种形态）；真 plain `.html` 仅 mathml/relations 2 文件（~556） | 见下两条交接 |
+
+**结论**：靠 fetch/配置回收 UNKNOWN 的空间已基本耗尽（剩余干净项 <1k）。到 96% 还差的 61,074 必须主要来自 FAIL 桶（62,200）的引擎修复与下列能力项，不是覆盖恢复。
+
+交接项（量化，归对应 Agent）：
+- **XML 文档形态 testharness**（`.xhtml`/`.xml` 约 1,000 + 单文件 1,975；未覆盖的 `.xht`/`.svg` 另有 ~4,000 但多为 reftest，属 reftest 六片计划 skip-list 范围，勿混淆）：`RenderPipeline` 的测试文档装载只有 HTML 解析器（`parse_html_query_view`），reftest 的 `xml_form` 也只是 `xml:lang` 旗标不切解析器；`<script><![CDATA[` 在 HTML 解析下成 SyntaxError。首个目标 `dom/nodes/ParentNode-querySelector-All-xht.xht` **单文件 1,975 子测**，其 HTML 孪生 1975/1975 全过；另需 dom 通道扫 `.xht/.xhtml`。归引擎/DOM。
+- **按通道展开 `.window.js`/`.worker.html` 变体**：dom/events 81 文件、html/webappapis 129、custom-elements/registries 27 等，单文件 1–17 子测，合计约 1–2k；dom 通道目前只扫 `.html`。
+- **webdriver harness**：10,712，需专项决策。
+- 上一节 `url/failure.html`、html/semantics 434 文件等已核实为既有 skip 规则（iframe/worker/目录），**不要**当作配置缺口去翻。

@@ -1,6 +1,6 @@
 # wptfyi-reftest-alignment 控制面
 
-2026-12-29 · **Active**。首轮目标（2026-12-30 用户确认）：同版本全量通过率 **96%+**（当前 92.76%，需再增 74,160 子测）。归属 rendering-compat；共享语料、分片和产物绑定按 [同版本对账方案](../../compat/wptfyi-aligned-reconciliation.md) 执行。当前状态：2026-12-29 用户决定直接切到与 Chrome 一致的 WPT 版本 `378208ebc4...`，全部 WPT fetch/import pin 已统一切换并审计通过；M0–M3 工具与 M4 周跑 drift-check/reftest 六片计划绑定审计已落地，离线专项门禁 PASS；pinned 六片、R1 子集/多目录 oracle、R2 合成正/反例与 M3 旧/新 pin 单轮桥接已有真实证据；全量 Chrome oracle 继续扩展；全量 FR-8 三轮已完成（`noise_free=false`，flaky_old 73/flaky_new 66，confirmed 41/78，差异不作引擎改进），不伪填。历史成绩不改。
+2026-12-30 · **Active**。最终目标（用户确认）：同版本全量通过率 **100%**，96% 为首轮里程碑（当前 93.33%，2,136,799/2,289,451，需再增 61,074 子测到 96%）。归属 rendering-compat；共享语料、分片和产物绑定按 [同版本对账方案](../../compat/wptfyi-aligned-reconciliation.md) 执行。当前状态：2026-12-29 用户决定直接切到与 Chrome 一致的 WPT 版本 `378208ebc4...`，全部 WPT fetch/import pin 已统一切换并审计通过；M0–M3 工具与 M4 周跑 drift-check/reftest 六片计划绑定审计已落地，离线专项门禁 PASS；pinned 六片、R1 子集/多目录 oracle、R2 合成正/反例与 M3 旧/新 pin 单轮桥接已有真实证据；全量 Chrome oracle 继续扩展；全量 FR-8 三轮已完成（`noise_free=false`，flaky_old 73/flaky_new 66，confirmed 41/78，差异不作引擎改进），不伪填。历史成绩不改。
 
 ## 里程碑
 
@@ -14,6 +14,8 @@
 
 ## 当前卡点
 
+- **reftest CI 分片非确定性挂起（2026-12-30 新增）**：run 52727900591 的 shard 4 跑满 test-guard 5400s 被杀、JSON 0 字节，aggregate 因 cancelled 跳过、本轮未发布快照；此前 9 轮 shard 4 均 6–10 分钟完成，且两轮之间 runner/引擎代码与 pinned 语料均未变化。`reftest-upstream` 无单案超时，任一案挂起即烧光整片预算。拆分分片不解决（已撤回该改动）。已做：CI 步骤 stderr 改落产物目录随 shard 上传并开 `ZW_CASE_STAGES=1`（本地 1/2000 片实跑 9 案 19 行计时），下次挂起可定位在跑案。待办：拿到痕迹后定位挂起案并评估单案看门狗；归 runner 健壮性，与 rendering-compat 协调。
+- 下一轮 run 52753502921 已在 `59e441e5b` 触发（含 CSS 剩余 IDL 与按证据补齐的分片资产），待核验快照与六片审计。
 - M1/M3 语料锁与单轮桥接、R0 六片、R1 子集/多目录诊断、R2 合成正/反例、全量 FR-8 三轮配对及 CI 修复后发布复核已完成；剩余全量 Chrome 159 oracle 继续扩展与全量 flaky 根因定位，不能用同语料引擎差异冒充。
 
 ## 验证
