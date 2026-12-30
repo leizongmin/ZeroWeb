@@ -128,6 +128,13 @@ alert 行为）、`websocket_url` 1（BiDi）。`get_title` 7/9 等回归不变�
 `cargo clippy -p zero-webdriver -p zero-renderer -p zero-protocol --all-targets -D warnings`
 零 warning；`cargo test -p zero-webdriver` 14 unit + 11 integration 通过。
 
+## 2026-12-31 CI 核验：run 52823055464 入账 776 / 3,914
+
+run 52823055464（head `db05aef96`，含 capabilities + 多窗口）webdriver shard 成功：
+快照 `webdriver/tests` **355 → 776**（+421），与本地全量 classic 776 一致；后续
+`3d6594598`（参数校验 + element_clear）与 `272b9c5aa`（脚本引用参数校验）本地
+full classic **944 / 3,914**（+168），待下一轮 CI 核验。
+
 ## 验证（本地）
 
 ```bash

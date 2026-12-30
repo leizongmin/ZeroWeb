@@ -252,3 +252,12 @@ run 52785042781 全部成功（132 success / 6 skipped），aggregate 发布 `co
 主要恢复：`webdriver/tests` **+355（255 文件首次入账**：classic 3,914 子测，其余 3,559 为服务端能力缺口）；`css/css-ui` +341（`appearance-cssom-001` 2 变体 341/341）；`encoding` +336（`single-byte-decoder` 2 变体 336/336）；`dom/nodes` +84（XML 形态 `.xht/.xhtml` 入扫）；`sanitizer-api` +22、`css/css-sizing` +15、`css/css-values` +15、`html/semantics` +8、`html/rendering` +5、`shadow-dom` +4、`custom-elements` +3 等。回退：`html/infrastructure` -47（仅 `messagechannel.any.worker.js` 98→51，1 案 Timeout 86 unreported——两轮间无相关 runner 改动，worker 超时 flake），`css/css-borders` -8、`css/css-fonts` -6、`css/css-transitions` -4 等 -23。
 
 同轮产物发现：`css/css-cascade/all-prop-revert-*` 16 个变体在 `css-v2-face-b` 缺 `html/resources/common.js`（`HTML5_ELEMENTS is not defined`，每例仅 1 子测 0 通过；本地有该 helper 时 14-15/15）。已将 `html/resources/common.js` 加入 `35/41` CSS 共享 helper 循环，预计下一轮 +约 214。
+
+
+### 2026-12-30 快照更新：WebDriver capabilities/多窗口 + common.js 后 93.47%（run 52823055464，head `db05aef96`）
+
+run 52823055464 全部成功（132 success / 6 skipped），aggregate 发布 `coverage-2026-12-30.json/.md`（`c712def44`）：全量 **93.47%**（2,139,843 / 2,289,450），文件覆盖 112,406/129,898（86.53%），六片审计 complete/publishable=true、diagnostics=0，reftest ledger 22,987/14,118/1,319/8,011/5,661，conflict 567；较上一轮 **+696 子测**（组增 +738 / 回退 -42）。
+
+主要恢复：`webdriver/tests` **355 → 776（+421**：New Session capabilities 360/369 + 多窗口 `window/new`/切换/关闭 的 closed_window 系列）；`css/css-cascade` **231 → 445（+214**：`html/resources/common.js` 的 `HTML5_ELEMENTS` 使 16 变体 14-15/15 通过）；`html/infrastructure` 659 → 716（+57，上一轮 worker 超时 flake 恢复）；`css/css-shadow` +16、`webrtc` +13、`shadow-dom` +12 等。回退：`css/css-values` -17、`css/css-position` -10、`css/css-borders` -5、`webcodecs` -3 等 -42（环境波动量级）。距 96% 还差 **58,029 子测**。
+
+本轮未含 `3d6594598`（参数校验 + element_clear）+ `272b9c5aa`（脚本引用参数校验）：本地 full classic **944 / 3,914**（339 文件通过率口径；较上轮本地 776 +168，与预期 +165 一致）。
