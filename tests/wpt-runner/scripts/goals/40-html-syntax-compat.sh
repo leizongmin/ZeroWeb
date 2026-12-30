@@ -68,6 +68,9 @@ fetch_raw "interfaces/FileAPI.idl"
 fetch_raw "interfaces/mediacapture-streams.idl"
 fetch_raw "interfaces/performance-timeline.idl"
 fetch_raw "interfaces/trusted-types.idl"
+# 2026-12-30：html/dom/idlharness.https.html 的 idl_test setup 报
+# Error fetching /interfaces/mathml-core.idl——补拉该依赖（幂等）。
+fetch_raw "interfaces/mathml-core.idl"
 # dom.idl 是 idl_test(['html'], ['dom']) 的依赖基座（webgl M2 先例：webref 提取生成物，
 # 上游 pin 在册）。批十六「除 dom.idl 外逐个补拉」的前提是同目录在册——本地由
 # 99-webgl-compat.sh 带入、CI syntax-dom 分片只跑本 goal fetch（分片语料隔离律）恒缺

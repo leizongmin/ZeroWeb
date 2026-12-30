@@ -123,6 +123,9 @@ fetch_raw "common/subset-tests-by-key.js"
 for idl in dom html fullscreen; do
   fetch_raw "interfaces/${idl}.idl"
 done
+# 2026-12-30：dom/idlharness.window.js 的 idl_test setup 报
+# Error fetching /interfaces/document-load-promises.tentative.idl——补拉该依赖。
+fetch_raw "interfaces/document-load-promises.tentative.idl"
 # dom/events 共享 JS（js-dom R113：webkit-animation/transition 四用例引用
 # resources/prefixed-animation-event-tests.js——缺文件时 runner 报 script fetch failed）。
 fetch_raw "dom/events/resources/prefixed-animation-event-tests.js"
