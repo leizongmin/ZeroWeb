@@ -243,3 +243,12 @@ run 52657885422（head `118e715a5`）成功发布 `coverage-2026-12-30.json/.md`
 run 52753502921 全部成功（131 success / 6 skipped），aggregate 发布新 `coverage-2026-12-30.json/.md`（`e40698ea2`）：全量 **93.39%**（2,138,023 / 2,289,453），文件覆盖 112,032/129,898（86.25%），六片审计 complete/publishable=true、diagnostics=0，reftest ledger 23,055/14,174/1,329/8,015/5,593（plan 28,648 收齐），conflict 568；较上一轮 **+1,224 子测**（组增 +1,317 / 回退 -19，均按覆盖恢复记账，非引擎改进）。
 
 主要恢复：`webxr` +642（webxr 316 / layers 145 / hit-test 57 / depth-sensing 54 / dom-overlay 41 / light-estimation 29，依赖 IDL 补齐生效）、`webcodecs` +212、`preload` +64、`input-events` +51、`wasm/webapi` +48、`domparsing` +42、`html/canvas` +31、`html/infrastructure` +29、`css/css-variables` +28、`css/css-masking` +28、`css/css-logical` +10、`html/semantics` +12 等；回退 9 组共 -19（最大 `css/css-borders` -6，属环境波动量级）。距 96% 还差 **59,851 子测**。
+
+
+### 2026-12-30 快照更新：WebDriver classic 首次入账 + 变体展开 93.43%（run 52785042781，head `fe0e9386b`）
+
+run 52785042781 全部成功（132 success / 6 skipped），aggregate 发布 `coverage-2026-12-30.json/.md`（`6531c6d4f`）：全量 **93.43%**（2,139,147 / 2,289,453），文件覆盖 112,406/129,898（86.53%），六片审计 complete/publishable=true、diagnostics=0，reftest ledger 23,047/14,177/1,331/8,003/5,601，conflict 567；较上一轮 **+1,124 子测**（组增 +1,194 / 回退 -70）。
+
+主要恢复：`webdriver/tests` **+355（255 文件首次入账**：classic 3,914 子测，其余 3,559 为服务端能力缺口）；`css/css-ui` +341（`appearance-cssom-001` 2 变体 341/341）；`encoding` +336（`single-byte-decoder` 2 变体 336/336）；`dom/nodes` +84（XML 形态 `.xht/.xhtml` 入扫）；`sanitizer-api` +22、`css/css-sizing` +15、`css/css-values` +15、`html/semantics` +8、`html/rendering` +5、`shadow-dom` +4、`custom-elements` +3 等。回退：`html/infrastructure` -47（仅 `messagechannel.any.worker.js` 98→51，1 案 Timeout 86 unreported——两轮间无相关 runner 改动，worker 超时 flake），`css/css-borders` -8、`css/css-fonts` -6、`css/css-transitions` -4 等 -23。
+
+同轮产物发现：`css/css-cascade/all-prop-revert-*` 16 个变体在 `css-v2-face-b` 缺 `html/resources/common.js`（`HTML5_ELEMENTS is not defined`，每例仅 1 子测 0 通过；本地有该 helper 时 14-15/15）。已将 `html/resources/common.js` 加入 `35/41` CSS 共享 helper 循环，预计下一轮 +约 214。

@@ -391,6 +391,7 @@ for css_support in \
   "dom/events/scrolling/scroll_support.js" \
   "common/media.js" \
   "common/utils.js" \
+  "html/resources/common.js" \
   "common/subset-tests-by-key.js" \
   "css/css-scroll-snap/support/common.js" \
   "css/css-transitions/support/helper.js" \

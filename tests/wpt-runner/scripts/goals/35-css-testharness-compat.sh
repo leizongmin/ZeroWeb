@@ -135,6 +135,7 @@ for css_support in \
   "dom/events/scrolling/scroll_support.js" \
   "common/media.js" \
   "common/utils.js" \
+  "html/resources/common.js" \
   "common/subset-tests-by-key.js" \
   "css/css-transitions/support/helper.js" \
   "css/mediaqueries/resources/matchmedia-utils.js" \
