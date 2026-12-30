@@ -760,7 +760,7 @@ fn webdriver_status_and_capabilities_readback() {
     let (status, body) = http_request(port, "GET", "/session/deadbeef", None);
     assert_eq!(status, 404, "不存在的 session 应 404: {body}");
     let value: serde_json::Value = serde_json::from_str(&body).expect("json");
-    assert_eq!(value["value"]["error"], "no such session");
+    assert_eq!(value["value"]["error"], "invalid session id");
     assert!(value["value"]["message"].is_string(), "message 必带: {body}");
     assert!(
         value["value"].get("stacktrace").is_some(),

@@ -1,7 +1,7 @@
 //! WebDriver session actor backed by a live `zero-renderer` child.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use zero_net::{HttpClient, HttpMethod, HttpRequest};
@@ -69,20 +69,18 @@ struct ElementRecord {
     history_epoch: u64,
 }
 
-struct Session {
+/// 单个顶层 browsing context（窗口）的页面态。
+///
+/// 2026-12-31 多窗口：`Session.window` 为当前窗口；其他窗口按 handle 暂存于
+/// `stashed_windows`，切换时整块 `std::mem::swap`（每窗口独立 renderer 子进程）。
+struct SessionWindow {
     renderer: RendererHandle,
-    http: HttpClient,
-    /// New Session 处理后的 capability 响应（GET /session/{id} 回读）。
-    capabilities: serde_json::Value,
     title: String,
     url: String,
     navigation_epoch: u64,
     history_epoch: u64,
-    timeouts: SessionTimeouts,
     viewport: (u32, u32),
-    window_state: WindowState,
-    next_request_id: u64,
-    next_element_id: u64,
+    state: WindowState,
     elements: HashMap<String, ElementRecord>,
     reverse_elements: HashMap<AutomationElementRef, String>,
     /// 最近一帧绘制快照（Legacy 模式 ViewPainted 维护）——screenshot 数据源。
@@ -92,6 +90,41 @@ struct Session {
     /// 导航保活；renderer 侧 key 随 `sent_image_keys.clear()` 重置——新页同 key
     /// 会重发 payload，`insert_with_key` 覆盖即正确语义）。
     image_cache: ImageCache,
+}
+
+impl SessionWindow {
+    fn new(renderer: RendererHandle) -> Self {
+        Self {
+            renderer,
+            title: String::new(),
+            url: "about:blank".to_string(),
+            navigation_epoch: 0,
+            history_epoch: 1,
+            viewport: (800, 600),
+            state: WindowState::Normal,
+            elements: HashMap::new(),
+            reverse_elements: HashMap::new(),
+            last_paint: None,
+            image_cache: ImageCache::new(64, 64 << 20),
+        }
+    }
+}
+
+struct Session {
+    window: SessionWindow,
+    /// 非当前窗口状态（handle → 页面态）。
+    stashed_windows: HashMap<String, SessionWindow>,
+    /// 打开窗口句柄（创建序；GET /window/handles 返回序）。
+    handles: Vec<String>,
+    /// 当前窗口句柄；关闭后仍保留原值，后续窗口命令返回 no such window（WPT 契约）。
+    current_handle: String,
+    next_window_id: u64,
+    http: HttpClient,
+    /// New Session 处理后的 capability 响应（GET /session/{id} 回读）。
+    capabilities: serde_json::Value,
+    timeouts: SessionTimeouts,
+    next_request_id: u64,
+    next_element_id: u64,
 }
 
 #[derive(Debug)]
@@ -107,6 +140,32 @@ impl DriverError {
             message: message.into(),
         }
     }
+}
+
+/// 启动一个窗口的独立 renderer（Legacy 帧发布 + 固定初始视口）。
+fn spawn_session_window(
+    renderer_bin: &Path,
+    error_code: &'static str,
+) -> Result<SessionWindow, DriverError> {
+    let mut renderer = RendererHandle::spawn(renderer_bin.to_string_lossy().as_ref())
+        .map_err(|error| DriverError::new(error_code, error.to_string()))?;
+    renderer
+        .send(IpcMessage {
+            id: 0,
+            kind: IpcMessageKind::SetFramePublishMode(FramePublishMode::Legacy),
+        })
+        .map_err(protocol_error)?;
+    renderer
+        .send(IpcMessage {
+            id: 0,
+            kind: IpcMessageKind::SetViewport(SetViewportParams {
+                width: 800,
+                height: 600,
+                device_scale_factor: 1.0,
+            }),
+        })
+        .map_err(protocol_error)?;
+    Ok(SessionWindow::new(renderer))
 }
 
 impl Driver {
@@ -142,24 +201,7 @@ impl Driver {
         // WPT response.py::test_sessionid 以 uuid.UUID(hex=...) 解析 → 32 位十六进制。
         let id = format!("{:032x}", self.next_session_id);
         self.next_session_id += 1;
-        let mut renderer = RendererHandle::spawn(self.renderer_bin.to_string_lossy().as_ref())
-            .map_err(|error| DriverError::new("session not created", error.to_string()))?;
-        renderer
-            .send(IpcMessage {
-                id: 0,
-                kind: IpcMessageKind::SetFramePublishMode(FramePublishMode::Legacy),
-            })
-            .map_err(protocol_error)?;
-        renderer
-            .send(IpcMessage {
-                id: 0,
-                kind: IpcMessageKind::SetViewport(SetViewportParams {
-                    width: 800,
-                    height: 600,
-                    device_scale_factor: 1.0,
-                }),
-            })
-            .map_err(protocol_error)?;
+        let window = spawn_session_window(&self.renderer_bin, "session not created")?;
         let mut timeouts = SessionTimeouts::default();
         if let Some(ms) = resolved.requested_timeouts[0] {
             timeouts.implicit = Duration::from_millis(ms);
@@ -173,22 +215,16 @@ impl Driver {
         self.sessions.insert(
             id.clone(),
             Session {
-                renderer,
+                window,
+                stashed_windows: HashMap::new(),
+                handles: vec![WINDOW_HANDLE.to_string()],
+                current_handle: WINDOW_HANDLE.to_string(),
+                next_window_id: 2,
                 http: HttpClient::new(),
                 capabilities: resolved.capabilities.clone(),
-                title: String::new(),
-                url: "about:blank".to_string(),
-                navigation_epoch: 0,
-                history_epoch: 1,
                 timeouts,
-                viewport: (800, 600),
-                window_state: WindowState::Normal,
                 next_request_id: 1,
                 next_element_id: 1,
-                elements: HashMap::new(),
-                reverse_elements: HashMap::new(),
-                last_paint: None,
-                image_cache: ImageCache::new(64, 64 << 20),
             },
         );
         Ok((id, resolved.capabilities))
@@ -203,34 +239,35 @@ impl Driver {
     }
 
     pub fn navigate(&mut self, id: &str, url: &str) -> Result<(), DriverError> {
-        self.session_mut(id)?.navigate(url)
+        self.session_window_mut(id)?.navigate(url)
     }
 
     /// Get Current URL。以 renderer UrlChanged 维护的会话态为准。
     pub fn url(&mut self, id: &str) -> Result<String, DriverError> {
-        Ok(self.session_mut(id)?.url.clone())
+        Ok(self.session_window_mut(id)?.window.url.clone())
     }
 
     /// Back。跨历史条目 → 本地 history_epoch 递增（renderer back 路径不 bump
     /// document_generation，元素引用守卫由本层负责）。
     pub fn go_back(&mut self, id: &str) -> Result<(), DriverError> {
-        let session = self.session_mut(id)?;
-        session.renderer.go_back().map_err(protocol_error)?;
+        let session = self.session_window_mut(id)?;
+        session.window.renderer.go_back().map_err(protocol_error)?;
         session.await_history_navigation()
     }
 
     /// Forward。语义同 go_back。
     pub fn go_forward(&mut self, id: &str) -> Result<(), DriverError> {
-        let session = self.session_mut(id)?;
-        session.renderer.go_forward().map_err(protocol_error)?;
+        let session = self.session_window_mut(id)?;
+        session.window.renderer.go_forward().map_err(protocol_error)?;
         session.await_history_navigation()
     }
 
     /// Refresh。导航语义（epoch+1），走既有 navigate 等待路径。
     pub fn refresh(&mut self, id: &str) -> Result<(), DriverError> {
-        let session = self.session_mut(id)?;
-        session.history_epoch = session.history_epoch.wrapping_add(1).max(1);
+        let session = self.session_window_mut(id)?;
+        session.window.history_epoch = session.window.history_epoch.wrapping_add(1).max(1);
         session
+            .window
             .renderer
             .send(zero_protocol::IpcMessage {
                 id: 0,
@@ -266,34 +303,107 @@ impl Driver {
         Ok(())
     }
 
-    /// GET /window/handle（当前窗口句柄；单窗口架构）。
-    pub fn window_handle(&mut self, id: &str) -> Result<&'static str, DriverError> {
-        self.session_mut(id)?;
-        Ok(WINDOW_HANDLE)
+    /// GET /window/handle。当前窗口已关闭 → no such window。
+    pub fn window_handle(&mut self, id: &str) -> Result<String, DriverError> {
+        let session = self.session_window_mut(id)?;
+        Ok(session.current_handle.clone())
     }
 
     /// GET /session/{id}/screenshot（W3C Take Screenshot，视口语义）。
     pub fn screenshot(&mut self, id: &str) -> Result<String, DriverError> {
-        let session = self.session_mut(id)?;
+        let session = self.session_window_mut(id)?;
         session_screenshot(session)
     }
 
-    /// GET /window/handles（单窗口 → 单元素列表）。
-    pub fn window_handles(&mut self, id: &str) -> Result<Vec<&'static str>, DriverError> {
-        self.session_mut(id)?;
-        Ok(vec![WINDOW_HANDLE])
+    /// GET /window/handles：打开窗口句柄列表（创建序；当前窗口已关闭仍可读）。
+    pub fn window_handles(&mut self, id: &str) -> Result<Vec<String>, DriverError> {
+        let session = self.session_mut(id)?;
+        Ok(session.handles.clone())
+    }
+
+    /// POST /window/new（W3C New Window）：新建独立 renderer 的顶层窗口，不切换当前
+    /// 窗口。type：缺省/null/未知字符串归一 "tab"（默认）；非字符串 JSON 类型 →
+    /// invalid argument。
+    pub fn new_window(
+        &mut self,
+        id: &str,
+        type_hint: Option<&serde_json::Value>,
+    ) -> Result<(String, String), DriverError> {
+        let _ = self.session_window_mut(id)?;
+        let window_type = match type_hint {
+            None | Some(serde_json::Value::Null) => "tab".to_string(),
+            Some(serde_json::Value::String(text)) => match text.as_str() {
+                "tab" | "window" => text.clone(),
+                _ => "tab".to_string(),
+            },
+            Some(_) => {
+                return Err(DriverError::new(
+                    "invalid argument",
+                    "window type must be a string",
+                ));
+            }
+        };
+        let renderer_bin = self.renderer_bin.clone();
+        let window = spawn_session_window(&renderer_bin, "unknown error")?;
+        let session = self.session_window_mut(id)?;
+        let handle = format!("zero-{}", session.next_window_id);
+        session.next_window_id += 1;
+        session.handles.push(handle.clone());
+        session.stashed_windows.insert(handle.clone(), window);
+        Ok((handle, window_type))
+    }
+
+    /// POST /window — 切换当前顶层 browsing context。当前窗口已关闭时仍允许切到
+    /// 其它打开窗口（WPT switch_to_window/test_no_top_browsing_context）。
+    pub fn switch_window(&mut self, id: &str, handle: &str) -> Result<(), DriverError> {
+        let session = self.session_mut(id)?;
+        if !session.handles.iter().any(|open| open == handle) {
+            return Err(DriverError::new("no such window", "no such window handle"));
+        }
+        if handle == session.current_handle {
+            return Ok(());
+        }
+        let current_open = session
+            .handles
+            .iter()
+            .any(|open| open == &session.current_handle);
+        let Some(target) = session.stashed_windows.remove(handle) else {
+            return Err(DriverError::new("no such window", "window state unavailable"));
+        };
+        if current_open {
+            let previous_handle = session.current_handle.clone();
+            let previous = std::mem::replace(&mut session.window, target);
+            session.stashed_windows.insert(previous_handle, previous);
+        } else {
+            session.window = target;
+        }
+        session.current_handle = handle.to_string();
+        Ok(())
+    }
+
+    /// DELETE /window — 关闭当前窗口，返回剩余句柄；关最后一个窗口会删除会话。
+    pub fn close_window(&mut self, id: &str) -> Result<Vec<String>, DriverError> {
+        let session = self.session_window_mut(id)?;
+        let closed = session.current_handle.clone();
+        session.handles.retain(|open| open != &closed);
+        let remaining = session.handles.clone();
+        if remaining.is_empty() {
+            self.sessions.remove(id);
+        }
+        Ok(remaining)
     }
 
     /// GET /window/rect。x/y 恒 0（无宿主窗口坐标）；width/height 为会话视口。
     pub fn window_rect(&mut self, id: &str) -> Result<(u32, u32, u32, u32), DriverError> {
-        let session = self.session_mut(id)?;
-        Ok((0, 0, session.viewport.0, session.viewport.1))
+        let session = self.session_window_mut(id)?;
+        Ok((0, 0, session.window.viewport.0, session.window.viewport.1))
     }
 
     /// POST /window/rect：调整视口（经 SetViewport 既有链路）。x/y 忽略（无宿主窗口）。
     pub fn set_window_rect(&mut self, id: &str, width: u32, height: u32) -> Result<(), DriverError> {
-        let session = self.session_mut(id)?;
+        let session = self.session_window_mut(id)?;
         session
+            .window
             .renderer
             .send(IpcMessage {
                 id: 0,
@@ -304,26 +414,26 @@ impl Driver {
                 }),
             })
             .map_err(protocol_error)?;
-        session.viewport = (width, height);
+        session.window.viewport = (width, height);
         Ok(())
     }
 
     /// POST /window/maximize：单窗口 headless 场景记状态并回最大视口（无宿主窗口语义）。
     pub fn maximize_window(&mut self, id: &str) -> Result<(), DriverError> {
-        let session = self.session_mut(id)?;
-        session.window_state = WindowState::Maximized;
+        let session = self.session_window_mut(id)?;
+        session.window.state = WindowState::Maximized;
         Ok(())
     }
 
     /// POST /window/fullscreen：同 maximize 的状态记录路线。
     pub fn fullscreen_window(&mut self, id: &str) -> Result<(), DriverError> {
-        let session = self.session_mut(id)?;
-        session.window_state = WindowState::Fullscreen;
+        let session = self.session_window_mut(id)?;
+        session.window.state = WindowState::Fullscreen;
         Ok(())
     }
 
     pub fn title(&mut self, id: &str) -> Result<String, DriverError> {
-        let result = self.session_mut(id)?.request(AutomationOperation::ExecuteScript {
+        let result = self.session_window_mut(id)?.request(AutomationOperation::ExecuteScript {
             script: "return document.title;".into(),
             arguments: Vec::new(),
         })?;
@@ -334,7 +444,7 @@ impl Driver {
     }
 
     pub fn find_element(&mut self, id: &str, selector: String) -> Result<String, DriverError> {
-        let session = self.session_mut(id)?;
+        let session = self.session_window_mut(id)?;
         let result = session.request(AutomationOperation::FindElement {
             using: AutomationLocatorStrategy::CssSelector,
             value: selector,
@@ -346,7 +456,7 @@ impl Driver {
     }
 
     pub fn click_element(&mut self, id: &str, opaque_id: &str) -> Result<(), DriverError> {
-        let session = self.session_mut(id)?;
+        let session = self.session_window_mut(id)?;
         let element = session.element(opaque_id)?;
         session
             .request(AutomationOperation::ElementClick { element })
@@ -354,7 +464,7 @@ impl Driver {
     }
 
     pub fn send_keys(&mut self, id: &str, opaque_id: &str, keys: Vec<AutomationKey>) -> Result<(), DriverError> {
-        let session = self.session_mut(id)?;
+        let session = self.session_window_mut(id)?;
         let element = session.element(opaque_id)?;
         session
             .request(AutomationOperation::SendKeys { element, keys })
@@ -362,7 +472,7 @@ impl Driver {
     }
 
     pub fn active_element(&mut self, id: &str) -> Result<Option<String>, DriverError> {
-        let session = self.session_mut(id)?;
+        let session = self.session_window_mut(id)?;
         let result = session.request(AutomationOperation::GetActiveElement)?;
         let AutomationResult::Element(element) = result else {
             return Err(DriverError::new("unknown error", "invalid active element response"));
@@ -372,7 +482,7 @@ impl Driver {
 
     /// Find Elements（复数）。空匹配返回空 Vec（W3C：非错误）。
     pub fn find_elements(&mut self, id: &str, selector: String) -> Result<Vec<String>, DriverError> {
-        let session = self.session_mut(id)?;
+        let session = self.session_window_mut(id)?;
         let result = session.request(AutomationOperation::FindElements {
             using: AutomationLocatorStrategy::CssSelector,
             value: selector,
@@ -393,7 +503,7 @@ impl Driver {
         opaque_id: &str,
         query: AutomationStateQuery,
     ) -> Result<serde_json::Value, DriverError> {
-        let session = self.session_mut(id)?;
+        let session = self.session_window_mut(id)?;
         let element = session.element(opaque_id)?;
         let result = session.request(AutomationOperation::ElementState { element, query })?;
         let AutomationResult::Value(value) = result else {
@@ -461,7 +571,7 @@ impl Driver {
 
     /// Element Clear。可编辑元素置空 value。
     pub fn clear_element(&mut self, id: &str, opaque_id: &str) -> Result<(), DriverError> {
-        let session = self.session_mut(id)?;
+        let session = self.session_window_mut(id)?;
         let element = session.element(opaque_id)?;
         session
             .request(AutomationOperation::ElementClear { element })
@@ -470,7 +580,7 @@ impl Driver {
 
     /// Get Page Source。以 live document 序列化为准（ExecuteScript outerHTML）。
     pub fn page_source(&mut self, id: &str) -> Result<String, DriverError> {
-        let result = self.session_mut(id)?.request(AutomationOperation::ExecuteScript {
+        let result = self.session_window_mut(id)?.request(AutomationOperation::ExecuteScript {
             script: "return document.documentElement.outerHTML;".into(),
             arguments: Vec::new(),
         })?;
@@ -518,7 +628,7 @@ impl Driver {
                 .map(automation_value_to_json)
                 .collect(),
         );
-        let session = self.session_mut(id)?;
+        let session = self.session_window_mut(id)?;
         let ticket = format!("__zw_async_{}", session.next_request_id);
         // 1) 装载：定义全局 ticket（undefined）+ callback 写入器，立即执行脚本体。
         let install = format!(
@@ -565,24 +675,39 @@ impl Driver {
         }
     }
 
+    /// 窗口相关命令入口：当前窗口句柄不在打开列表 → no such window（WPT
+    /// closed_window / test_close_browsing_context 契约）。
+    fn session_window_mut(&mut self, id: &str) -> Result<&mut Session, DriverError> {
+        let session = self.session_mut(id)?;
+        if session
+            .handles
+            .iter()
+            .any(|handle| handle == &session.current_handle)
+        {
+            Ok(session)
+        } else {
+            Err(DriverError::new("no such window", "current window is closed"))
+        }
+    }
+
     fn session_mut(&mut self, id: &str) -> Result<&mut Session, DriverError> {
         self.sessions
             .get_mut(id)
-            .ok_or_else(|| DriverError::new("no such session", "session not found"))
+            .ok_or_else(|| DriverError::new("invalid session id", "session not found"))
     }
 }
 
 impl Session {
     fn navigate(&mut self, url: &str) -> Result<(), DriverError> {
-        self.navigation_epoch = self.navigation_epoch.wrapping_add(1).max(1);
-        self.history_epoch = self.history_epoch.wrapping_add(1).max(1);
-        self.title.clear();
+        self.window.navigation_epoch = self.window.navigation_epoch.wrapping_add(1).max(1);
+        self.window.history_epoch = self.window.history_epoch.wrapping_add(1).max(1);
+        self.window.title.clear();
         let timeout = self.timeouts.page_load;
-        self.renderer
-            .navigate(url, None, self.navigation_epoch)
+        self.window.renderer
+            .navigate(url, None, self.window.navigation_epoch)
             .map_err(protocol_error)?;
         self.await_load_complete_with(timeout)?;
-        self.url = url.to_string();
+        self.window.url = url.to_string();
         Ok(())
     }
 
@@ -591,8 +716,8 @@ impl Session {
     /// renderer 历史边界 no-op（栈起点/终点直接回 Ok，不发生加载）→ 立即返回成功，
     /// 与 ChromeDriver 边界行为一致（见 master.md 决策记录）。
     fn await_history_navigation(&mut self) -> Result<(), DriverError> {
-        self.history_epoch = self.history_epoch.wrapping_add(1).max(1);
-        self.title.clear();
+        self.window.history_epoch = self.window.history_epoch.wrapping_add(1).max(1);
+        self.window.title.clear();
         self.await_load_complete_with(self.timeouts.page_load)
     }
 
@@ -605,7 +730,7 @@ impl Session {
         let deadline = Instant::now() + timeout;
         loop {
             if Instant::now() >= deadline {
-                let stderr_tail = self.renderer.stderr_tail();
+                let stderr_tail = self.window.renderer.stderr_tail();
                 if stderr_tail.is_empty() {
                     return Err(DriverError::new("timeout", "navigation timed out"));
                 }
@@ -614,13 +739,13 @@ impl Session {
                     format!("navigation timed out; renderer stderr tail: {stderr_tail}"),
                 ));
             }
-            match self.renderer.try_recv().map_err(protocol_error)? {
+            match self.window.renderer.try_recv().map_err(protocol_error)? {
                 Some(message) => {
                     if let IpcMessageKind::ViewPainted(paint) = message.kind {
                         record_paint_snapshot(
-                            &mut self.last_paint,
-                            &mut self.image_cache,
-                            self.navigation_epoch,
+                            &mut self.window.last_paint,
+                            &mut self.window.image_cache,
+                            self.window.navigation_epoch,
                             &paint,
                         );
                         continue;
@@ -632,8 +757,8 @@ impl Session {
                     } = message.kind
                     {
                         record_image_batch(
-                            &mut self.image_cache,
-                            self.navigation_epoch,
+                            &mut self.window.image_cache,
+                            self.window.navigation_epoch,
                             navigation_epoch,
                             &payloads,
                         );
@@ -641,9 +766,9 @@ impl Session {
                     }
                     match handle_renderer_message(
                         &self.http,
-                        &mut self.title,
-                        &mut self.url,
-                        &mut self.renderer,
+                        &mut self.window.title,
+                        &mut self.window.url,
+                        &mut self.window.renderer,
                         message,
                     )? {
                         RendererEvent::LoadComplete => return Ok(()),
@@ -654,7 +779,7 @@ impl Session {
                     }
                 }
                 None => {
-                    if !self.renderer.is_alive() {
+                    if !self.window.renderer.is_alive() {
                         return Err(DriverError::new("unknown error", "renderer exited during navigation"));
                     }
                     std::thread::sleep(Duration::from_millis(2));
@@ -667,13 +792,14 @@ impl Session {
         let request_id = self.next_request_id;
         self.next_request_id = self.next_request_id.wrapping_add(1).max(1);
         let http = &self.http;
-        let title = &mut self.title;
-        let url = &mut self.url;
-        let epoch = self.navigation_epoch;
-        let last_paint = &mut self.last_paint;
-        let image_cache = &mut self.image_cache;
+        let title = &mut self.window.title;
+        let url = &mut self.window.url;
+        let epoch = self.window.navigation_epoch;
+        let last_paint = &mut self.window.last_paint;
+        let image_cache = &mut self.window.image_cache;
         let timeout = self.timeouts.script;
         let response = self
+            .window
             .renderer
             .request_automation(
                 request_id,
@@ -703,31 +829,32 @@ impl Session {
     }
 
     fn register_element(&mut self, element: AutomationElementRef) -> Result<String, DriverError> {
-        if let Some(existing) = self.reverse_elements.get(&element) {
+        if let Some(existing) = self.window.reverse_elements.get(&element) {
             return Ok(existing.clone());
         }
-        if self.elements.len() >= MAX_ELEMENT_REFERENCES {
+        if self.window.elements.len() >= MAX_ELEMENT_REFERENCES {
             return Err(DriverError::new("unknown error", "element reference limit reached"));
         }
         let id = format!("e{:016x}", self.next_element_id);
         self.next_element_id += 1;
-        self.elements.insert(
+        self.window.elements.insert(
             id.clone(),
             ElementRecord {
                 reference: element,
-                history_epoch: self.history_epoch,
+                history_epoch: self.window.history_epoch,
             },
         );
-        self.reverse_elements.insert(element, id.clone());
+        self.window.reverse_elements.insert(element, id.clone());
         Ok(id)
     }
 
     fn element(&self, opaque_id: &str) -> Result<AutomationElementRef, DriverError> {
         let record = self
+            .window
             .elements
             .get(opaque_id)
             .ok_or_else(|| DriverError::new("no such element", "unknown element reference"))?;
-        if record.history_epoch != self.history_epoch {
+        if record.history_epoch != self.window.history_epoch {
             // https://w3c.github.io/webdriver/#dfn-stale — 跨导航/历史条目的引用一律 stale。
             return Err(DriverError::new(
                 "stale element reference",
@@ -808,7 +935,7 @@ fn record_image_batch(
 /// → PNG。W3C Take Screenshot 语义按视口截取（`screenWidth`/`screenHeight`
 /// = 会话视口；初始 about:blank 无帧时对齐规范 unable to capture screen）。
 fn session_screenshot(session: &mut Session) -> Result<String, DriverError> {
-    let Some(paint) = session.last_paint.as_ref() else {
+    let Some(paint) = session.window.last_paint.as_ref() else {
         return Err(DriverError::new(
             "unable to capture screen",
             "no painted frame available for screenshot",
@@ -828,7 +955,7 @@ fn session_screenshot(session: &mut Session) -> Result<String, DriverError> {
         &primitives,
         &font_loader,
         &mut glyph_cache,
-        Some(&mut session.image_cache),
+        Some(&mut session.window.image_cache),
         &[],
         &[],
         &[],

@@ -85,6 +85,25 @@ wpt.fyi 该文件 `[9,9]` 与本机 `pytest --collect-only` 9 items 一致。
 alert 行为）、`websocket_url` 1（BiDi）。`get_title` 7/9 等回归不变；
 `cargo test -p zero-webdriver` 14 unit + 11 integration 通过；clippy 零 warning。
 
+## 2026-12-31 服务端协议补齐：多窗口（window/new / switch / close）
+
+`apps/webdriver/src/session.rs` 引入 `SessionWindow`（每窗口独立 renderer 子进程 +
+页面态）与 `stashed_windows`/`handles`/`current_handle`；Driver 新增 `new_window` /
+`switch_window` / `close_window`，`POST /session/{id}/window/new|window|DELETE window`
+路由；当前句柄不在打开列表时窗口类命令返回 `no such window`（404）；关闭最后窗口删除
+会话；`sessionId` 32 位 hex。按 W3C 错误码把 `no such session` 修正为 `invalid session id`
+（WPT 客户端映射为 InvalidSessionIdException）。`new_window` type：缺省/null/未知字符串
+归一 `tab`，非字符串 JSON → invalid argument。
+`POST /session/{id}/window/new` 不切换当前窗口；切窗用整块 `std::mem::swap`。
+
+本地 harness 实测：`new_window/new.py` **9/10**、`new_tab.py` 6/7、`new_window.py` 6/7
+（剩余为 contenteditable 初始选区语义）；`close_window/close.py` **4/7**（含
+`test_close_last_browsing_context`、`test_close_browsing_context` 通过，剩余需 frame/alert）；
+`switch_to_window/switch.py` 4/9（剩余需 alert/frame）；`get_window_handle/get.py` 2/4；
+`get_window_handles/get.py` 3/4；**`get_title/get.py` 7/9 → 8/9**（`closed_window` fixture
+路径打通：`test_no_top_browsing_context` 通过，另一项需 `/frame` 端点）。
+`cargo test -p zero-webdriver` 14 unit + 11 integration 通过；clippy 零 warning。
+
 ## 验证（本地）
 
 ```bash

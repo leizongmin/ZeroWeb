@@ -135,7 +135,7 @@ fn driver_error_response(stream: &mut TcpStream, error: DriverError) {
     let status = match error.code {
         "invalid argument" => 400,
         "timeout" => 408,
-        "no such session" | "no such element" | "stale element reference" => 404,
+        "invalid session id" | "no such element" | "no such window" | "stale element reference" => 404,
         _ => 500,
     };
     error_response(stream, status, error.code, &error.message);
@@ -439,6 +439,52 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
             Ok(handles) => json_response(stream, serde_json::json!({ "value": handles })),
             Err(error) => driver_error_response(stream, error),
         },
+        // POST /session/{id}/window — Switch To Window（body {"handle": ...}）
+        ("POST", ["session", id, "window"]) => {
+            let body = match serde_json::from_slice::<serde_json::Value>(&req.body) {
+                Ok(value) => value,
+                Err(_) => {
+                    error_response(stream, 400, "invalid argument", "invalid JSON body");
+                    return;
+                }
+            };
+            let Some(handle) = body
+                .get("handle")
+                .and_then(|value| value.as_str())
+                .filter(|text| !text.is_empty())
+            else {
+                error_response(stream, 400, "invalid argument", "missing window handle");
+                return;
+            };
+            match driver.switch_window(id, handle) {
+                Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        // DELETE /session/{id}/window — Close Window（返回剩余句柄；关最后窗口删会话）
+        ("DELETE", ["session", id, "window"]) => match driver.close_window(id) {
+            Ok(handles) => json_response(stream, serde_json::json!({ "value": handles })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // POST /session/{id}/window/new — New Window（独立 renderer，不切换当前窗口）
+        ("POST", ["session", id, "window", "new"]) => {
+            let body = match serde_json::from_slice::<serde_json::Value>(&req.body) {
+                Ok(value) => value,
+                Err(_) => {
+                    error_response(stream, 400, "invalid argument", "invalid JSON body");
+                    return;
+                }
+            };
+            match driver.new_window(id, body.get("type")) {
+                Ok((handle, window_type)) => json_response(
+                    stream,
+                    serde_json::json!({
+                        "value": { "handle": handle, "type": window_type }
+                    }),
+                ),
+                Err(error) => driver_error_response(stream, error),
+            }
+        },
         // GET /session/{id}/window/rect — Window Rect。
         ("GET", ["session", id, "window", "rect"]) => match driver.window_rect(id) {
             Ok((x, y, width, height)) => json_response(
@@ -507,14 +553,14 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
                     }
                 }),
             ),
-            None => error_response(stream, 404, "no such session", "session not found"),
+            None => error_response(stream, 404, "invalid session id", "session not found"),
         },
         // DELETE /session/{id} — Delete Session
         ("DELETE", ["session", id]) => {
             if driver.delete_session(id) {
                 json_response(stream, serde_json::json!({ "value": null }));
             } else {
-                error_response(stream, 404, "no such session", "session not found");
+                error_response(stream, 404, "invalid session id", "session not found");
             }
         }
         _ => error_response(stream, 404, "unknown command", &format!("{} {}", req.method, req.path)),
