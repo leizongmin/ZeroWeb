@@ -28,7 +28,8 @@
 //!   解析路径缺位（svg `.svg` 同口径）——计入口账。
 
 use crate::testharness::{
-    HarnessStatus, HarnessSubtestResult, corpus_case_timeout, run_any_js_window_case, run_testharness_html_inner,
+    HarnessStatus, HarnessSubtestResult, case_variants, corpus_case_timeout, run_any_js_window_case,
+    run_testharness_html_inner,
 };
 use crate::wpt_file_loader::read_corpus_to_string;
 use std::path::Path;
@@ -188,19 +189,40 @@ fn run_css_corpus_dir(
             if css_testharness_case_skipped(&relative, &source) {
                 continue;
             }
-            let results = if is_any_js {
-                run_any_js_window_case(wpt_root, &relative, &source, &harness_source)
-            } else {
-                run_testharness_html_inner(
+            if is_any_js {
+                let results = run_any_js_window_case(wpt_root, &relative, &source, &harness_source);
+                cases.push((relative, results));
+                continue;
+            }
+            // 2026-12-30：`<meta name=variant>` query 变体展开（dom 通道 R329 先例同口径）。
+            // css-text text-spacing-trim 等 151 案此前只跑基础 URL，而基础 URL 不注册
+            // 测试（依赖 ?class=/?test= 参数读 variant），wpt.fyi 清单 1,686 子测零入账
+            //（UNKNOWN 分解实证）。基础 URL 有变体时跳过：0 子测空转防超时伪败。
+            let variants = case_variants(&source);
+            if variants.is_empty() {
+                let results = run_testharness_html_inner(
                     wpt_root,
                     &relative,
                     &source,
                     &harness_source,
                     &[],
                     corpus_case_timeout(),
-                )
-            };
-            cases.push((relative, results));
+                );
+                cases.push((relative, results));
+                continue;
+            }
+            for variant in variants {
+                let case_name = format!("{relative}{variant}");
+                let results = run_testharness_html_inner(
+                    wpt_root,
+                    &case_name,
+                    &source,
+                    &harness_source,
+                    &[],
+                    corpus_case_timeout(),
+                );
+                cases.push((case_name, results));
+            }
         }
     }
     cases.sort_by(|a, b| a.0.cmp(&b.0));
