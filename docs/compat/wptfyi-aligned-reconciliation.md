@@ -186,3 +186,7 @@ CSS 分片产物按失败消息聚类发现跨目录资产缺失（`createDiv/ad
 ### 2026-12-30 下一批：idlharness 依赖 IDL 补齐
 
 `syntax-dom` 产物中 `html/dom/idlharness.https.html?*` 与 `dom/idlharness.window.js?*` 的 `idl_test setup` 因 `Error fetching /interfaces/mathml-core.idl`、`Error fetching /interfaces/document-load-promises.tentative.idl` 整页失败（html/dom idlharness.https 浏览器分母约 3,981 子测，页面仅 1 条 setup Fail）。已在 `40-html-syntax-compat.sh` 补拉 `interfaces/mathml-core.idl`、在 `fetch-dom-subset.sh` 补拉 `interfaces/document-load-promises.tentative.idl`（幂等）；需下一轮 weekly coverage 核验实际恢复量，不改断言。
+
+### 2026-12-30 快照更新：idlharness / html 资产恢复后 93.32%
+
+run 52657885422（head `118e715a5`）成功发布 `coverage-2026-12-30.json/.md`：全量 **93.32%**（2,136,445 / 2,289,450），文件覆盖 112,031/129,898（86.25%），六片审计 complete/publishable=true、diagnostics=0，账本 23,021/14,165/1,324/7,993/5,627；总缺口 153,005，距 96% 目标还差 **61,427 子测**。本轮恢复：`html/dom` 65,187→71,080（+5,893，mathml-core.idl 解锁 idlharness）、`dom` 1,570→2,843（+1,273，document-load-promises.tentative.idl）、`html/canvas` 3,914→4,279（+365，manual harness 资产）、`html/rendering` 8,925→9,004（+79，common.js）。run 52634166661 的 net-api 变体修复已在此前快照体现：url 6,619→11,521（+4,902）、websockets +382、xhr +19。CSS 共享 helper/idlharness 资产补齐已在 `1f8b8a2b4` 提交，run 52695979128 运行中，待核验。
