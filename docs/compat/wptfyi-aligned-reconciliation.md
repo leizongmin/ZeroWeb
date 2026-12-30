@@ -237,3 +237,9 @@ run 52657885422（head `118e715a5`）成功发布 `coverage-2026-12-30.json/.md`
 - **encoding 通道 `// META: variant=` 展开（2026-12-30 已落地）**：`run_encoding_cases` 开 `any_js_variants`（net-api 同款）。本地实跑：`single-byte-decoder.any.js?XMLHttpRequest`/`?TextDecoder` 各 168/168（**+336**，此前只跑基础 URL 无清单映射零入账）；`api-invalid-label` 4 窗口+4 worker 变体 6,842、`textdecoder-fatal-single-byte` 8+8 变体 14,336 逐变体精确映射清单、总数与原 sliced 组兜底一致（全过，无回归）。其余非 CSS query 变体本地可展开的仅 ~670（fetch/h1-parsing 204、websockets/constructor 185、sri 84…），多数需服务端/TLS，低优先级。
 - **webdriver harness**：10,712，需专项决策——**2026-12-30 已立项**（用户批准），见 [wptfyi-webdriver.md](../goal/wptfyi-webdriver.md)。MVP 落地：`fetch-webdriver-subset.sh` 拉 pin 语料、`wptfyi_webdriver.py` + pytest 插件 + `zero-webdriver` 服务端、`testharness-webdriver` runner 入口、`webdriver` CI shard（classic 3,928 子测；BiDi 6,709 待 BiDi 服务端）。本地 `get_title/get.py` 7/9 通过、服务端响应头补 `Cache-Control: no-cache`（WPT `assert_response_headers` 硬断言）。
 - 上一节 `url/failure.html`、html/semantics 434 文件等已核实为既有 skip 规则（iframe/worker/目录），**不要**当作配置缺口去翻。
+
+### 2026-12-30 快照更新：分片资产/IDL 补齐后 93.39%（run 52753502921，head `59e441e5b`）
+
+run 52753502921 全部成功（131 success / 6 skipped），aggregate 发布新 `coverage-2026-12-30.json/.md`（`e40698ea2`）：全量 **93.39%**（2,138,023 / 2,289,453），文件覆盖 112,032/129,898（86.25%），六片审计 complete/publishable=true、diagnostics=0，reftest ledger 23,055/14,174/1,329/8,015/5,593（plan 28,648 收齐），conflict 568；较上一轮 **+1,224 子测**（组增 +1,317 / 回退 -19，均按覆盖恢复记账，非引擎改进）。
+
+主要恢复：`webxr` +642（webxr 316 / layers 145 / hit-test 57 / depth-sensing 54 / dom-overlay 41 / light-estimation 29，依赖 IDL 补齐生效）、`webcodecs` +212、`preload` +64、`input-events` +51、`wasm/webapi` +48、`domparsing` +42、`html/canvas` +31、`html/infrastructure` +29、`css/css-variables` +28、`css/css-masking` +28、`css/css-logical` +10、`html/semantics` +12 等；回退 9 组共 -19（最大 `css/css-borders` -6，属环境波动量级）。距 96% 还差 **59,851 子测**。
