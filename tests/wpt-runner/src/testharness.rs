@@ -7007,6 +7007,11 @@ pub fn run_encoding_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String,
             // single-byte-decoder-iframe / streams/realms / streams/invalid-realm），
             // 其余通道账分母不动。
             extra_forms: true,
+            // 2026-12-30：`// META: variant=` 展开（encoding 仅 3 源声明：single-byte-decoder
+            // `?XMLHttpRequest`/`?TextDecoder` 两变体 = 336 子测此前只跑基础 URL 无清单映射
+            // 零入账；api-invalid-label / textdecoder-fatal-single-byte 的数字切片变体
+            // 此前走 sliced 组兜底，展开后逐变体匹配清单、合计不变）。
+            any_js_variants: true,
             ..CorpusRunOptions::default()
         },
     )
