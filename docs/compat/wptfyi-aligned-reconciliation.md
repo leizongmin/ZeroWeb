@@ -229,6 +229,8 @@ run 52657885422（head `118e715a5`）成功发布 `coverage-2026-12-30.json/.md`
 
 交接项（量化，归对应 Agent）：
 - **XML 文档形态 testharness**（`.xhtml`/`.xml` 约 1,000 + 单文件 1,975；未覆盖的 `.xht`/`.svg` 另有 ~4,000 但多为 reftest，属 reftest 六片计划 skip-list 范围，勿混淆）：`RenderPipeline` 的测试文档装载只有 HTML 解析器（`parse_html_query_view`），reftest 的 `xml_form` 也只是 `xml:lang` 旗标不切解析器；`<script><![CDATA[` 在 HTML 解析下成 SyntaxError。首个目标 `dom/nodes/ParentNode-querySelector-All-xht.xht` **单文件 1,975 子测**，其 HTML 孪生 1975/1975 全过；另需 dom 通道扫 `.xht/.xhtml`。归引擎/DOM。
+  - **2026-12-30 runner 侧过渡面已落地**（`testharness_xml_form.rs`）：dom 通道收录 `.xht/.xhtml`，装载前剥离 `<script>` 内 CDATA 定界符（等价 XML 解析器对 script 文本的处理，XML §2.7；仅覆盖「HTML/XML 同 DOM」页，无自闭合非空元素）；`fetch-dom-subset.sh` 模式补 `*.xht`（原漏拉）；非 testharness 的 iframe fixture（`*-content.xht`）不入账。本地实跑 dom/nodes 26 案 73 子测：**Pass 45**（`Document-createProcessingInstruction-xhtml` 12/12 等）、Fail 27——失败均为真实 XML 语义缺口（"Cannot create CDATASection nodes in HTML documents"、`nodeName` 大小写 `"I"`/`"i"`、`lookupPrefix` Illegal invocation、实体子节点 null），由 UNKNOWN 转为带原因的 FAIL，供 DOM Agent 认领。`.html` 路径零变化（变换单元测试恒等；HTML 孪生本地 1975/1975 与 CI 一致）。
+  - **1,975 文件仍被第二个阻塞卡住**：其 iframe fixture `ParentNode-querySelector-All-content.xht` 经 `__zw_fetch` 装载后 `contentType=application/xml` 且文档为空（探针实证 0 节点；`.html` fixture 同路径正常填充 14,937 字符）。引擎子文档管线对 XML MIME 走无解析器空路径，需引擎侧重定向到 HTML 解析或接 XML 解析器；该案当前记 1 Fail（`contentDocument.body` null）。
 - **按通道展开 `.window.js`/`.worker.html` 变体**：dom/events 81 文件、html/webappapis 129、custom-elements/registries 27 等，单文件 1–17 子测，合计约 1–2k；dom 通道目前只扫 `.html`。
 - **webdriver harness**：10,712，需专项决策。
 - 上一节 `url/failure.html`、html/semantics 434 文件等已核实为既有 skip 规则（iframe/worker/目录），**不要**当作配置缺口去翻。

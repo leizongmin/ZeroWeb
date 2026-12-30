@@ -1147,7 +1147,14 @@ pub fn run_dom_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<
         };
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.extension().is_none_or(|ext| ext != "html") {
+            // 2026-12-30：`.xht`/`.xhtml` XML 文档形态 testharness 页入扫描（此前只收
+            // .html：dom/nodes/ParentNode-querySelector-All-xht.xht 1,975 子测零入账，
+            // HTML 孪生 1975/1975）。装载前按 testharness_xml_form 剥离 script 内 CDATA
+            // 定界符（引擎 XML 解析路径落地前的过渡面，见该模块文档）。
+            if path
+                .extension()
+                .is_none_or(|ext| !matches!(ext.to_str(), Some("html" | "xht" | "xhtml")))
+            {
                 continue;
             }
             let relative = format!("{}/{}", subdir, entry.file_name().to_string_lossy());
@@ -1168,6 +1175,16 @@ pub fn run_dom_cases(wpt_root: &Path, filter: Option<&str>) -> Vec<(String, Vec<
                     continue;
                 }
             };
+            let source = crate::testharness_xml_form::xml_form_testharness_source(&relative, &source);
+            // XML 形态目录混有 iframe fixture（dom/nodes/*-content.xht，非 testharness 页），
+            // 不入账防 zw_only 噪声；.html 面全为用例，不设此门。
+            if path
+                .extension()
+                .is_some_and(|ext| matches!(ext.to_str(), Some("xht" | "xhtml")))
+                && !source.contains("testharness")
+            {
+                continue;
+            }
             // dom-expansion goal M1：dom/ranges 面 per-dir skip（其余子域不变）。
             if relative.starts_with("dom/ranges") && ranges_case_skipped(&relative, &source) {
                 continue;

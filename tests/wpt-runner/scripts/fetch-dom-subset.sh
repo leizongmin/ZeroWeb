@@ -94,8 +94,10 @@ fetch_dir_html() {
     # 排除 .worker.js / .any.js 变体（需 dedicated worker / 不同 harness）。
     # R176：追加 .xml/.xhtml/.svg——Document-createElement-namespace-tests 子目录的
     # iframe fixture 是四扩展全集（fetch_dir_html 复用于该子目录时需要）。
+    # 2026-12-30：追加 .xht——dom/nodes/ParentNode-querySelector-All-xht.xht（1,975 子测，
+    # HTML 孪生全过）此前漏拉；runner dom 通道同步收录 .xht/.xhtml（testharness_xml_form）。
     case "${name}" in
-      *.html | *.js | *.xml | *.xhtml | *.svg) fetch_raw "${dir}/${name}" ;;
+      *.html | *.js | *.xml | *.xhtml | *.svg | *.xht) fetch_raw "${dir}/${name}" ;;
     esac
   done <<< "${names}"
 }

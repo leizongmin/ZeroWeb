@@ -72,6 +72,7 @@ mod testharness_webnn;
 mod testharness_webrtc;
 mod testharness_webusb;
 mod testharness_webvtt;
+mod testharness_xml_form;
 mod testharness_webxr;
 mod testharness_workers;
 mod testharness_worklets;
