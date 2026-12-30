@@ -179,6 +179,10 @@ run 52597787536（head `11756c5fa`，html-semantics 支撑资产补齐）全部 
 
 均为幂等补拉，需下一轮 weekly coverage 核验实际恢复量，不改断言。
 
+### 2026-12-30 下一批：CSS testharness 共享 helper / idlharness 资产补齐
+
+CSS 分片产物按失败消息聚类发现跨目录资产缺失（`createDiv/addStyle/addDiv`、`waitForScrollReset/waitForCompositorCommit/waitForScrollEndFallbackToDelayWithoutScrollEvent/waitForAnimationFrames`、`getVideoURI`、`token`、`idl_test`）。对应 `/web-animations/testcommon.js`、`/dom/events/scrolling/scroll_support.js`、`/common/media.js`、`/common/utils.js`、`/common/subset-tests-by-key.js`、`/resources/idlharness.js`、`/resources/webidl2/lib/webidl2.js` 及 CSS/dom/html `interfaces/*.idl`。已在 `35-css-testharness-compat.sh` 与 `41-css-testharness-compat-v2.sh` 幂等补拉（并通过 `goals_fetch_idlharness` 补 19 个 CSS idlharness 依赖面）；需下一轮 weekly coverage 核验实际恢复量，不改断言。
+
 ### 2026-12-30 下一批：idlharness 依赖 IDL 补齐
 
 `syntax-dom` 产物中 `html/dom/idlharness.https.html?*` 与 `dom/idlharness.window.js?*` 的 `idl_test setup` 因 `Error fetching /interfaces/mathml-core.idl`、`Error fetching /interfaces/document-load-promises.tentative.idl` 整页失败（html/dom idlharness.https 浏览器分母约 3,981 子测，页面仅 1 条 setup Fail）。已在 `40-html-syntax-compat.sh` 补拉 `interfaces/mathml-core.idl`、在 `fetch-dom-subset.sh` 补拉 `interfaces/document-load-promises.tentative.idl`（幂等）；需下一轮 weekly coverage 核验实际恢复量，不改断言。

@@ -378,6 +378,25 @@ fetch_raw "resources/check-layout-th.js" \
 # computed-value.html 123 子测 ReferenceError createDiv，补齐后入账。
 fetch_raw "web-animations/testcommon.js" \
   || echo "  ⚠ web-animations/testcommon.js 拉取失败（重跑脚本幂等续拉）" >&2
+# 2026-12-30：CSS testharness 跨目录共享 helper 与 idlharness 资产（CI 分片
+# 新鲜语料缺失导致 scroll helper、getVideoURI、addStyle/addDiv、idl_test 等
+# 成批假 Fail）。全部幂等补拉。
+for css_support in \
+  "dom/events/scrolling/scroll_support.js" \
+  "common/media.js" \
+  "common/utils.js" \
+  "common/subset-tests-by-key.js"; do
+  fetch_raw "${css_support}" || echo "  ⚠ ${css_support} 拉取失败（重跑续拉）" >&2
+done
+goals_fetch_idlharness \
+  css-anchor-position css-animations css-animations-2 css-animation-worklet \
+  css-cascade css-cascade-6 css-color-5 css-conditional css-conditional-5 \
+  css-contain css-counter-styles css-font-loading css-fonts css-fonts-5 \
+  css-highlight-api css-images-4 css-layout-api css-masking css-mixins css-nav \
+  css-nesting css-paint-api css-parser-api css-properties-values-api css-pseudo \
+  css-regions css-scroll-snap-2 css-shadow css-sizing-4 css-transitions \
+  css-transitions-2 css-typed-om css-viewport css-view-transitions \
+  cssom cssom-view dom html
 
 echo "== sync 结果：${SYNC_OK} 目录 missing=0，${SYNC_FAIL} 目录有缺失（重跑续拉）=="
 if [[ "${SYNC_FAIL}" -ne 0 ]]; then
