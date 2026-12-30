@@ -155,6 +155,10 @@ fetch_raw "html/semantics/popovers/resources/toggle-event-source-test.js"
 fetch_raw "common/utils.js"
 fetch_raw "common/get-host-info.sub.js"
 fetch_raw "resources/accesskey.js"
+# 2026-12-30：a-/area-stringifier 两页引用 /common/stringifiers.js（本地静态核对）。
+# 同轮复核撤回 gc/media/dynamic-import-credentials-helper 三项：本树 common/gc 零引用，
+# common/media 已由引导脚本统一供给，dynamic-import 用例实际跑在 syntax-dom 分片（40 脚本）。
+fetch_raw "common/stringifiers.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 # s404：顶层 /resources/ 助资产——object/embed-javascript-url 双案
 # insertObjectNavigable 以 data|src=/resources/blank.html 导航（语料 resources/
 # 仅 testharness 基建 5 件，blank.html 缺 404 → error 代替 load → await onload

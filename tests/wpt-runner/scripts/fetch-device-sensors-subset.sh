@@ -39,6 +39,10 @@ SUPPORT_FILES=(
   "resources/testdriver-vendor.js"
   "resources/test-only-api.js"
   "common/utils.js"
+  # 2026-12-30：generic-sensor 用例（Accelerometer.https.html 等 11 页）引用
+  # window_state_context.js（runBfcacheTest 等状态切换 helper）；CI device-sensors
+  # 分片新鲜语料缺该 page-visibility 跨套件文件时整页 ReferenceError 零注册。
+  "page-visibility/resources/window_state_context.js"
   "interfaces/badging.idl"
   "interfaces/geolocation.idl"
   "interfaces/screen-wake-lock.idl"

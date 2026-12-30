@@ -91,7 +91,8 @@ git -C "${TMP}/wpt" sparse-checkout set --no-cone \
   "resources/sriharness.js" \
   "resources/check-layout-th.js" \
   "common/dispatcher/**" \
-  "common/security-features/**"
+  "common/security-features/**" \
+  "editing/include/editor-test-utils.js"
 git -C "${TMP}/wpt" fetch --filter=blob:none --depth 1 --no-tags origin "${WPT_REV}" 2>&1 | tail -1
 checkout_ok=0
 for attempt in 1 2 3 4 5; do
@@ -126,6 +127,13 @@ cp -R "${TMP}/wpt/common/dispatcher/." "${WPT_DATA}/common/dispatcher/"
 # referrer-policy generic/css-integration 判据 helper（common.sub.js 42 引用）。
 mkdir -p "${WPT_DATA}/common/security-features"
 cp -R "${TMP}/wpt/common/security-features/." "${WPT_DATA}/common/security-features/"
+# input-events 用例（contenteditable-insertfrompaste-* 等 4 页）引用
+# ../editing/include/editor-test-utils.js（EditorTestUtils）；CI catch-all-5 新鲜语料
+# 缺该跨套件 helper 时整页 ReferenceError 零注册（run 52695979128 产物）。
+if [[ -f "${TMP}/wpt/editing/include/editor-test-utils.js" ]]; then
+  mkdir -p "${WPT_DATA}/editing/include"
+  cp "${TMP}/wpt/editing/include/editor-test-utils.js" "${WPT_DATA}/editing/include/editor-test-utils.js"
+fi
 fi
 
 # domparsing post-pin 同步（c154e12b61）：上游将 domparsing/tentative/ 流式解析与

@@ -381,11 +381,21 @@ fetch_raw "web-animations/testcommon.js" \
 # 2026-12-30：CSS testharness 跨目录共享 helper 与 idlharness 资产（CI 分片
 # 新鲜语料缺失导致 scroll helper、getVideoURI、addStyle/addDiv、idl_test 等
 # 成批假 Fail）。全部幂等补拉。
+# 2026-12-30 复核（run 52695979128 产物逐用例解析 script src）：本分片面（css-v2-
+# face-a/c/d + catch-all-1 的 css-ruby）真实缺的是 transitions helper（face-c 13 页
+# waitForAnimationFrames）、css-animations testcommon（addStyle/addDiv）、scroll-snap
+# common（waitForWheelEvent/waitForScrollEvent）、css-ruby 的 inheritance-testcommon；
+# common/gc、get-host-info 改走引导脚本，computed-testcommon 已由 css/support 目录
+# 覆盖。scroll-to-text-fragment/stash.js 依赖 stash.py 服务端点，补了仍 Fail，不补。
 for css_support in \
   "dom/events/scrolling/scroll_support.js" \
   "common/media.js" \
   "common/utils.js" \
-  "common/subset-tests-by-key.js"; do
+  "common/subset-tests-by-key.js" \
+  "css/css-scroll-snap/support/common.js" \
+  "css/css-transitions/support/helper.js" \
+  "css/css-animations/support/testcommon.js" \
+  "css/support/inheritance-testcommon.js"; do
   fetch_raw "${css_support}" || echo "  ⚠ ${css_support} 拉取失败（重跑续拉）" >&2
 done
 goals_fetch_idlharness \

@@ -77,6 +77,10 @@ fetch_raw "interfaces/mathml-core.idl"
 # → idl_test setup 三查询键各 1 Fail（批十七 run 45008050513 实证
 # Error fetching /interfaces/dom.idl，5,822 子测试零注册形的真实根因）。
 fetch_raw "interfaces/dom.idl"
+# 2026-12-30：module/dynamic-import/dynamic-imports-credentials{,-setTimeout}.sub.html 两页
+# 的子文档 helper；本分片新鲜语料缺它时整页 ReferenceError 零注册（run 52695979128
+# 产物 syntax-dom 面实证，此前误登记在 25 脚本）。
+fetch_raw "html/semantics/scripting-1/the-script-element/module/resources/dynamic-import-credentials-helper.sub.js"
 
 # dom-expansion goal M1（docs/goal/archive/dom-expansion.md DC-1/DC-2）：html/dom 深层叶子
 # 目录补拉——34 号 deep 语料（git trees recursive）扩进来、runner 通道

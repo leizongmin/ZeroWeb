@@ -37,6 +37,17 @@ FILES=(
   "html/semantics/embedded-content/media-elements/readyState_initial.html"
   "html/semantics/embedded-content/media-elements/interfaces/HTMLElement/HTMLTrackElement/readyState.html"
   "uievents/constructors/inputevent-constructor.html"
+  # 2026-12-30：跨分片共享 helper——run 52695979128 产物按 `X is not defined` 聚类，
+  # 逐用例解析 <script src> 定位到以下 5 个文件；全部未被 git 跟踪、不属于任何单一
+  # 套件，按分片各自补拉既啰嗦又易漏（preload/csp/navigation-api 报 token、cors/csp/
+  # css-sizing/rp/trusted-types 报 get_host_info、webrtc-GC/cssom 报 garbageCollect、
+  # html-rendering 报 getVideoURI、css-selectors/shadow-dom 报 pressAccessKey）。
+  # 与 blank.html 同属「缺失即整面假 Fail」的引导资产，同走 jsdelivr→raw 回落。
+  "common/utils.js"
+  "common/get-host-info.sub.js"
+  "common/gc.js"
+  "common/media.js"
+  "resources/accesskey.js"
 )
 
 for relative in "${FILES[@]}"; do

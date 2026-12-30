@@ -42,6 +42,14 @@ SUPPORT_FILES=(
   "interfaces/html.idl"
   "interfaces/dom.idl"
   "interfaces/webidl.idl"
+  # 2026-12-30：webxr/{,depth-sensing,layers,light-estimation}/idlharness 的依赖 IDL
+  # （run 52695979128 产物 6 页 Error fetching /interfaces/*.idl，各只注册 1 子测；
+  # 对照 anchors 34/34、hand-input 35/35）。SVG 为 html.idl 的传递依赖。
+  "interfaces/webgl1.idl"
+  "interfaces/webgl2.idl"
+  "interfaces/SVG.idl"
+  "interfaces/geometry.idl"
+  "interfaces/permissions.idl"
   "page-visibility/resources/window_state_context.js"
 )
 

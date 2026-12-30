@@ -18,6 +18,13 @@ RAW_ROOT="https://raw.githubusercontent.com/web-platform-tests/wpt/${WPT_REV}"
 FILES=(
   "resources/testharness.js"
   "resources/testharnessreport.js"
+  # 2026-12-30：css-variables 用例树引用的跨目录 helper（CI misc 分片新鲜语料缺，
+  # run 52695979128 产物报 test_computed_value / interpolation helpers / checkLayout /
+  # waitForAnimationFrames is not defined）。common/gc、get_host_info 本树零引用，不补。
+  "css/support/computed-testcommon.js"
+  "css/support/interpolation-testcommon.js"
+  "web-animations/testcommon.js"
+  "resources/check-layout-th.js"
 )
 
 for relative in "${FILES[@]}"; do

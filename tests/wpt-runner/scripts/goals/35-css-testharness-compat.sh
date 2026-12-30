@@ -125,12 +125,22 @@ fetch_raw "resources/check-layout-th.js" \
 # 2026-12-30：CSS testharness 跨目录共享 helper 与 idlharness 资产（CI 分片
 # 新鲜语料缺失导致 createDiv/addStyle/addDiv、scroll helper、getVideoURI、
 # idl_test 等成批假 Fail；本地因其他 goal 已拉不暴露）。全部幂等补拉。
+# 2026-12-30 复核（run 52695979128 产物逐用例解析 script src）：本分片面（css-face-a/b、
+# selectors）真实缺的是 css-transforms 的 transitions helper（waitForAnimationFrames）、
+# css-values 的 matchmedia-utils、css-anchor-position 的 cq-testcommon/popover-utils、
+# selectors 的 autofocus utils；common/gc、get-host-info、accesskey 改走引导脚本
+# （fetch-html-testharness-subset.sh），computed-testcommon 已由 css/support 目录覆盖。
 for css_support in \
   "web-animations/testcommon.js" \
   "dom/events/scrolling/scroll_support.js" \
   "common/media.js" \
   "common/utils.js" \
-  "common/subset-tests-by-key.js"; do
+  "common/subset-tests-by-key.js" \
+  "css/css-transitions/support/helper.js" \
+  "css/mediaqueries/resources/matchmedia-utils.js" \
+  "css/css-conditional/container-queries/support/cq-testcommon.js" \
+  "html/semantics/popovers/resources/popover-utils.js" \
+  "html/interaction/focus/the-autofocus-attribute/resources/utils.js"; do
   fetch_raw "${css_support}" || echo "  ⚠ ${css_support} 拉取失败（重跑续拉）" >&2
 done
 goals_fetch_idlharness \
