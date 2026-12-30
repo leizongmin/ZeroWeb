@@ -92,10 +92,14 @@ fn read_request(stream: &mut TcpStream) -> Option<HttpRequest> {
 }
 
 fn write_response(stream: &mut TcpStream, status: u16, reason: &str, body: &[u8]) {
+    // W3C WebDriver §processing-model：所有响应须带 `Cache-Control: no-cache`——
+    // WPT 断言 helper `assert_response_headers`（tests/support/classic/asserts.py）
+    // 对每个成功/错误响应硬断言 `cache-control: no-cache` 与 JSON content-type。
     let header = format!(
         "HTTP/1.1 {status} {reason}\r\n\
          Content-Type: application/json; charset=utf-8\r\n\
          Content-Length: {}\r\n\
+         Cache-Control: no-cache\r\n\
          Access-Control-Allow-Origin: *\r\n\
          Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n\
          Access-Control-Allow-Headers: Content-Type\r\n\

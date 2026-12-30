@@ -1067,3 +1067,16 @@ shards:
     job_timeout: 300
     script_timeout: 600000
     case_timeout: 30
+  # 2026-12-30：WPT WebDriver（webdriver/tests pytest 语料，清单 714 文件 / 10,712 子测；
+  # 首期 classic 3,928 子测，BiDi 6,709 待零 WebSocket BiDi 服务端）。独立 Python
+  # harness：wptfyi_webdriver.py + zero-webdriver（36 endpoint classic 服务端）+
+  # tests/wpt-runner/wpt-data/webdriver 语料（fetch-webdriver-subset.sh 拉
+  # webdriver/** 与 tools/webdriver/**）。设置见 docs/goal/wptfyi-webdriver.md。
+  - name: webdriver
+    suites: "webdriver"
+    fetch: "fetch-wpt-webdriver"
+    fetch_scripts: ""
+    # classic 全量 ~3.9k pytest item，本地实测 ~1s/item（session 复用 + renderer
+    # 子进程），留 7200s 余量；首轮 CI 核验后可按实测调。
+    time_limit: 7200
+    job_timeout: 300

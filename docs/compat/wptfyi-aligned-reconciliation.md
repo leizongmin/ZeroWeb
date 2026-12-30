@@ -221,7 +221,7 @@ run 52657885422（head `118e715a5`）成功发布 `coverage-2026-12-30.json/.md`
 
 | 桶 | 文件 | 子测 | 性质 | 可动性 |
 |---|---|---|---|---|
-| webdriver/tests（`.py` pytest） | 714 | 10,712 | 需独立 WebDriver/Python harness | 待 harness 决策 |
+| webdriver/tests（`.py` pytest） | 714 | 10,712 | 独立 WebDriver/Python harness（2026-12-30 立项，见 [wptfyi-webdriver.md](../goal/wptfyi-webdriver.md)） | classic 3,928 首期已接入（`webdriver` shard）；BiDi 6,709 待 BiDi 服务端 |
 | 本地语料有、runner 未跑 | 3,825 | 15,392 | **全部是有据可查的能力边界**：iframe/多文档（`url/failure.html` 1,387 含 `<iframe`）、worker/SW/Worklet（csp/gen 120 个 worker 变体 1,120）、`.https`、template/media-elements 目录（html/semantics 453 文件 3,162）、touch testdriver（touch-events 8 文件 827） | 翻回只会 UNKNOWN→FAIL，不涨通过率；归各能力 goal |
 | 本地语料无 | 13,279 | 48,601 | 混合：`.https`/SW/query 变体需服务端或 TLS；**`.xht/.xhtml/.svg/.xml` 文档形态与 `.window.html/.worker.html` 变体占大头**（dom/nodes 203、html/dom 150、html/webappapis 129、custom-elements/registries 27 几乎全是这两种形态）；真 plain `.html` 仅 mathml/relations 2 文件（~556） | 见下两条交接 |
 
@@ -235,5 +235,5 @@ run 52657885422（head `118e715a5`）成功发布 `coverage-2026-12-30.json/.md`
 - **已核实非问题**：testharness 通道对 reftest 格式文件记 NotRun（894 个，html/canvas 等），其中 526 个同路径出现在 reftest 结果 → 合并判 conflict 被淘汰（快照 conflict 567）。该 526 路径在清单 `den_subtests=0`（浏览器侧同不计 testharness 子测，reftest 另账），冲突淘汰不丢分子；余 368 不在清单。无需改合并逻辑。
 - **CSS 通道 `<meta name=variant>` query 变体展开（2026-12-30 已落地）**：`run_css_corpus_dir` 此前每案只跑基础 URL，而基础 URL 不在 wpt.fyi 清单、不注册测试，css/ 下 13 个基文件的变体 1,686 子测零入账。按 dom 通道 R329 先例用 `case_variants` 展开（基础 URL 有变体时跳过）。本地实跑子测数与 wpt.fyi 逐一精确一致：css-ui `appearance-cssom-001` 2 变体 **341/341**、css-cascade `all-prop-revert-{layer-,}noop` 16 变体 **214/229**、css-sizing responsive-iframe 变体 21/51 → 预计 **+576**；css-text `text-spacing-trim-combinations-001` 10 变体 **0/1,040**（`assert_equals: expected "HF" but got "HH"`——`text-spacing-trim` 属性存在但行首字形裁剪排版行为未实现，CSS Text 4 缺口，归 CSS Agent；由 UNKNOWN 转为带原因 FAIL）。
 - **encoding 通道 `// META: variant=` 展开（2026-12-30 已落地）**：`run_encoding_cases` 开 `any_js_variants`（net-api 同款）。本地实跑：`single-byte-decoder.any.js?XMLHttpRequest`/`?TextDecoder` 各 168/168（**+336**，此前只跑基础 URL 无清单映射零入账）；`api-invalid-label` 4 窗口+4 worker 变体 6,842、`textdecoder-fatal-single-byte` 8+8 变体 14,336 逐变体精确映射清单、总数与原 sliced 组兜底一致（全过，无回归）。其余非 CSS query 变体本地可展开的仅 ~670（fetch/h1-parsing 204、websockets/constructor 185、sri 84…），多数需服务端/TLS，低优先级。
-- **webdriver harness**：10,712，需专项决策。
+- **webdriver harness**：10,712，需专项决策——**2026-12-30 已立项**（用户批准），见 [wptfyi-webdriver.md](../goal/wptfyi-webdriver.md)。MVP 落地：`fetch-webdriver-subset.sh` 拉 pin 语料、`wptfyi_webdriver.py` + pytest 插件 + `zero-webdriver` 服务端、`testharness-webdriver` runner 入口、`webdriver` CI shard（classic 3,928 子测；BiDi 6,709 待 BiDi 服务端）。本地 `get_title/get.py` 7/9 通过、服务端响应头补 `Cache-Control: no-cache`（WPT `assert_response_headers` 硬断言）。
 - 上一节 `url/failure.html`、html/semantics 434 文件等已核实为既有 skip 规则（iframe/worker/目录），**不要**当作配置缺口去翻。

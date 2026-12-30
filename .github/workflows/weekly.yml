@@ -843,7 +843,21 @@ jobs:
       - name: Build zero-wpt-runner and test-guard
         run: |
           cargo build --release --bin zero-wpt-runner
+          # 2026-12-30：webdriver 分片额外需要 classic WebDriver 服务端 + 其
+          # renderer 子进程（tests/wpt-runner/scripts/wptfyi_webdriver.py 启动）。
+          if [ "${{ matrix.shard.name }}" = "webdriver" ]; then
+            cargo build --release --bin zero-webdriver --bin zero-renderer
+          fi
           make target/test-guard
+
+      # 2026-12-30：WebDriver harness 的 Python 依赖（pytest / pytest-asyncio /
+      # websockets；WPT 客户端 BiDi 模块 import 期需要）。--target 落 /tmp，
+      # 由 ZW_WD_PYTHONPATH 注入 harness 子进程。
+      - name: Install WebDriver harness Python deps
+        if: matrix.shard.name == 'webdriver'
+        run: |
+          python3 -m pip install --target /tmp/zw-wd-py pytest pytest-asyncio websockets
+          echo "ZW_WD_PYTHONPATH=/tmp/zw-wd-py" >> "$GITHUB_ENV"
 
       # 与 wptfyi-gap 相同的语料坑：GITHUB_TOKEN 认证列目录（未认证 60 req/h
       # 静默降级产出残缺语料）；fetch-wpt-html-testharness 引导共享 resources。

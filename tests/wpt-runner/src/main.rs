@@ -412,6 +412,9 @@ Commands:
   testharness-encoding  Run pinned encoding corpus (TextEncoder/TextDecoder/labels/
                        legacy-mb) window testharness cases
                        (encoding-compat goal M1 / DC-1)
+  testharness-webdriver  Run pinned webdriver/tests pytest corpus via the Python
+                       WebDriver harness (wptfyi_webdriver.py + zero-webdriver) —
+                       classic WebDriver suite; JSON output same shape as runner
   testharness-encoding-legacy-mb  Run legacy-mb document-family decode wrapper pages
                        (chars iframe + variant windows) window testharness cases
                        (encoding-legacy-mb goal M1 / DC-2)
@@ -1026,6 +1029,7 @@ fn run_main() {
         "testharness-server-timing" => cmd_testharness_server_timing(&options, filter.as_deref()),
         "testharness-net-api" => cmd_testharness_net_api(&options, filter.as_deref()),
         "testharness-encoding" => cmd_testharness_encoding(&options, filter.as_deref()),
+        "testharness-webdriver" => cmd_testharness_webdriver(&options, filter.as_deref()),
         "testharness-encoding-legacy-mb" => cmd_testharness_encoding_legacy_mb(&options, filter.as_deref()),
         "testharness-form-url-encoding" => cmd_testharness_form_url_encoding(&options, filter.as_deref()),
         "testharness-html-syntax" => cmd_testharness_html_syntax(&options, filter.as_deref()),
@@ -3064,6 +3068,44 @@ fn cmd_testharness_encoding(options: &CliOptions, filter: Option<&str>) {
     run_observers_cmd(options, filter, |wpt_root, filter| {
         testharness::run_encoding_cases(wpt_root, filter)
     });
+}
+
+/// `testharness-webdriver` 子命令 — WPT `webdriver/tests` pytest 语料独立 harness
+/// （2026-12-30 立项，`docs/goal/wptfyi-webdriver.md`）。经 `tests/wpt-runner/scripts/
+/// wptfyi_webdriver.py` 调 `zero-webdriver` + pytest，stdout 即 runner `--json` 同形
+/// 输出（`[[case, [{name,status,message}]]]`）。filter 透传为路径子串。
+fn cmd_testharness_webdriver(options: &CliOptions, filter: Option<&str>) {
+    let wpt_root = options
+        .wpt_data
+        .as_deref()
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| std::path::PathBuf::from("tests/wpt-runner/wpt-data"));
+    let script = std::path::Path::new(&wpt_root)
+        .parent()
+        .map(|parent| parent.join("scripts").join("wptfyi_webdriver.py"))
+        .unwrap_or_else(|| std::path::PathBuf::from("tests/wpt-runner/scripts/wptfyi_webdriver.py"));
+    let mut command = std::process::Command::new("python3");
+    command
+        .arg(&script)
+        .arg("--wpt-data")
+        .arg(&wpt_root);
+    if matches!(options.format, OutputFormat::Json) {
+        command.arg("--json");
+    }
+    if let Some(filter) = filter {
+        command.arg(filter);
+    }
+    match command.status() {
+        Ok(status) if status.success() => {}
+        Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+        Err(error) => {
+            eprintln!(
+                "testharness-webdriver: 无法启动 python3 {}: {error}",
+                script.display()
+            );
+            std::process::exit(1);
+        }
+    }
 }
 
 /// `testharness-encoding-legacy-mb` 子命令 — 跑导入的 encoding/legacy-mb 文档族
