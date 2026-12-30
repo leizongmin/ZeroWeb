@@ -396,7 +396,7 @@ goals_fetch_idlharness \
   css-nesting css-paint-api css-parser-api css-properties-values-api css-pseudo \
   css-regions css-scroll-snap-2 css-shadow css-sizing-4 css-transitions \
   css-transitions-2 css-typed-om css-viewport css-view-transitions \
-  cssom cssom-view dom html
+  cssom cssom-view dom html SVG pointerevents web-animations
 
 echo "== sync 结果：${SYNC_OK} 目录 missing=0，${SYNC_FAIL} 目录有缺失（重跑续拉）=="
 if [[ "${SYNC_FAIL}" -ne 0 ]]; then
