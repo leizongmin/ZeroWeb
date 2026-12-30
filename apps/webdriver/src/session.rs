@@ -53,6 +53,53 @@ pub struct Driver {
 /// 会话窗口句柄（单窗口架构固定值；W3C window handle 为不透明字符串）。
 const WINDOW_HANDLE: &str = "zero-1";
 
+/// W3C WebDriver 脚本参数字典引用键（element/shadow/frame/window）。
+const WEBDRIVER_REFERENCE_KEYS: [&str; 4] = [
+    "element-6066-11e4-a52e-4f735466cecf",
+    "shadow-6066-11e4-a52e-4f735466cecf",
+    "frame-075b-4da1-b6ba-e579c2d3230a",
+    "window-fcc6-11e5-b4f8-330a88ab9d7f",
+];
+
+/// 脚本参数中的 webdriver 引用必须是字符串（WPT execute_script/arguments
+/// test_invalid_argument_for_reference_with_invalid_type；集合递归校验）。
+fn validate_script_arguments(arguments: &[serde_json::Value]) -> Result<(), DriverError> {
+    fn check(value: &serde_json::Value) -> Result<(), DriverError> {
+        match value {
+            serde_json::Value::Array(items) => {
+                for item in items {
+                    check(item)?;
+                }
+            }
+            serde_json::Value::Object(map) => {
+                let mut has_reference = false;
+                for key in WEBDRIVER_REFERENCE_KEYS {
+                    if let Some(entry) = map.get(key) {
+                        has_reference = true;
+                        if !entry.is_string() {
+                            return Err(DriverError::new(
+                                "invalid argument",
+                                format!("webdriver reference {key} must be a string"),
+                            ));
+                        }
+                    }
+                }
+                if !has_reference {
+                    for entry in map.values() {
+                        check(entry)?;
+                    }
+                }
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+    for argument in arguments {
+        check(argument)?;
+    }
+    Ok(())
+}
+
 /// 会话窗口状态（W3C WindowRect/maximize/fullscreen 面）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WindowState {
@@ -630,6 +677,7 @@ impl Driver {
         script: String,
         arguments: Vec<serde_json::Value>,
     ) -> Result<serde_json::Value, DriverError> {
+        validate_script_arguments(&arguments)?;
         let arguments = arguments.into_iter().map(automation_value_from_json).collect();
         let result = self
             .session_mut(id)?
@@ -652,6 +700,7 @@ impl Driver {
         script: String,
         arguments: Vec<serde_json::Value>,
     ) -> Result<serde_json::Value, DriverError> {
+        validate_script_arguments(&arguments)?;
         let arguments_json = serde_json::Value::Array(
             arguments
                 .into_iter()

@@ -121,6 +121,10 @@ alert 行为）、`websocket_url` 1（BiDi）。`get_title` 7/9 等回归不变�
   `clear.py` **7/73 → 33/73（+26）**、`disabled.py` **1/38 → 38/38（+37）**；剩余 clear.py
   需 focus/change/blur 事件与脚本元素参数解析（引擎侧）。
 
+- `execute_script` / `execute_async_script`：脚本参数字典中的 webdriver 引用键
+  （`element-`/`shadow-`/`frame-`/`window-` 标识符）值必须为字符串（递归校验），
+  非法类型 → invalid argument；两文件 `arguments.py` 各 9 → **29**（+40）。
+
 `cargo clippy -p zero-webdriver -p zero-renderer -p zero-protocol --all-targets -D warnings`
 零 warning；`cargo test -p zero-webdriver` 14 unit + 11 integration 通过。
 
