@@ -108,6 +108,7 @@ done
 for support in \
   common/sab.js \
   common/utils.js \
+  common/gc.js \
   common/get-host-info.sub.js \
   common/dispatcher/dispatcher.js \
   common/subset-tests-by-key.js \

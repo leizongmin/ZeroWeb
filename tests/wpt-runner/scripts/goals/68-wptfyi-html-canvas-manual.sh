@@ -68,6 +68,15 @@ done
 # 子测 ReferenceError waitForCanvasPaint）+ get-host-info.sub.js（跨源 imagebitmap）。
 fetch_raw "html/canvas/resources/wait-for-canvas-paint.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 fetch_raw "common/get-host-info.sub.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+# 2026-12-30：draw-element-image/canvas-content-attribute-reflection.tentative.html
+# 引用 /html/dom/original-harness.js、new-harness.js、reflection.js（mergeElements）；
+# canvas manual 分片链此前不含这些跨域资产，整页 ReferenceError 假 Fail。
+for support in \
+  html/dom/original-harness.js \
+  html/dom/new-harness.js \
+  html/dom/reflection.js; do
+  fetch_raw "${support}" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+done
 
 if [[ "${FAILED_FETCHES}" -ne 0 ]]; then
   echo "${GOAL}: ${FAILED_FETCHES} fetch(es) failed" >&2

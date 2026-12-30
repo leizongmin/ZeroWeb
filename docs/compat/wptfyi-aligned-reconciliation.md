@@ -169,6 +169,16 @@ run 52597787536（head `11756c5fa`，html-semantics 支撑资产补齐）全部 
 
 `url/a-element.html`、`url/url-constructor.any.js` 等以 `<meta name="variant">` / `// META: variant=` 声明 `?include=`/`?exclude=` 变体，但 `run_net_api_cases` 未开启 `expand_variants`/`any_js_variants`，导致 wpt.fyi 清单中 31 个 url 变体文件（约 6.5k 子测）未跑。已在 net-api 通道开启两项变体枚举（net-api 语料内仅 url/fetch/xhr 少量文件声明变体，不改变基础 URL 记账）。本地验证：`testharness-net-api --json url/` 74 案（28 个 query 变体）/10,821 子测，Pass 10,571、Fail 250；url 清单 79 文件中 74 个解析入账、仅剩 5 个未跑，较旧快照 url 6,619/13,183 预计 +约 3,952 子测。`fetch/` 本地 454 案/6,736 子测（7 个 query 变体），Pass 6,503、Fail 225、Timeout 5、NotRun 3。需下一轮 weekly coverage 核验实际恢复量，不改断言。
 
+### 2026-12-30 下一批：html-rendering / canvas-manual / html-infra 支撑资产补齐
+
+按 `catch-all-4` 与 `misc` 产物失败消息定位三组跨目录资产缺口（CI 分片新鲜语料隔离导致本地不暴露）：
+
+- `html/rendering/bidi-rendering/unicode-bidi-ua-rules.html` 引用 `html/resources/common.js`（`HTML5_ELEMENTS`），`56-wptfyi-html-rendering.sh` 补拉。
+- `html/canvas/element/manual/draw-element-image/canvas-content-attribute-reflection.tentative.html` 引用 `html/dom/original-harness.js`、`new-harness.js`、`reflection.js`（`mergeElements`），`68-wptfyi-html-canvas-manual.sh` 补拉。
+- `html/infrastructure` `garbageCollect` 缺失，`62-wptfyi-html-infra.sh` 补 `common/gc.js`。
+
+均为幂等补拉，需下一轮 weekly coverage 核验实际恢复量，不改断言。
+
 ### 2026-12-30 下一批：idlharness 依赖 IDL 补齐
 
 `syntax-dom` 产物中 `html/dom/idlharness.https.html?*` 与 `dom/idlharness.window.js?*` 的 `idl_test setup` 因 `Error fetching /interfaces/mathml-core.idl`、`Error fetching /interfaces/document-load-promises.tentative.idl` 整页失败（html/dom idlharness.https 浏览器分母约 3,981 子测，页面仅 1 条 setup Fail）。已在 `40-html-syntax-compat.sh` 补拉 `interfaces/mathml-core.idl`、在 `fetch-dom-subset.sh` 补拉 `interfaces/document-load-promises.tentative.idl`（幂等）；需下一轮 weekly coverage 核验实际恢复量，不改断言。

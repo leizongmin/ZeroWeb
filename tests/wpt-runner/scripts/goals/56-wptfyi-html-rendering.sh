@@ -81,6 +81,10 @@ fetch_dir_html "html/rendering/widgets/the-select-element"
 
 # html/rendering 根级 5 文件（fetch_dir_html 清单只覆盖子目录，根级不在其中）
 fetch_raw "html/rendering/cdata-001.xhtml" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
+# 2026-12-30：bidi-rendering/unicode-bidi-ua-rules.html 引用 ../../resources/common.js
+# （HTML5_ELEMENTS）；fetch-wpt-html-rendering 分片链此前不含该资产，整页
+# ReferenceError 假 Fail。显式补拉（幂等）。
+fetch_raw "html/resources/common.js" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 fetch_raw "html/rendering/cdata-002.xhtml" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 fetch_raw "html/rendering/dimension-attributes.html" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
 fetch_raw "html/rendering/pixel-length-attributes.html" || FAILED_FETCHES=$((FAILED_FETCHES + 1))
