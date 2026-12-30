@@ -80,6 +80,8 @@ struct SessionWindow {
     navigation_epoch: u64,
     history_epoch: u64,
     viewport: (u32, u32),
+    /// 窗口左上角坐标（W3C Set Window Rect 的 x/y；headless 仅记录与回显）。
+    window_pos: (i64, i64),
     state: WindowState,
     elements: HashMap<String, ElementRecord>,
     reverse_elements: HashMap<AutomationElementRef, String>,
@@ -101,6 +103,7 @@ impl SessionWindow {
             navigation_epoch: 0,
             history_epoch: 1,
             viewport: (800, 600),
+            window_pos: (0, 0),
             state: WindowState::Normal,
             elements: HashMap::new(),
             reverse_elements: HashMap::new(),
@@ -394,28 +397,56 @@ impl Driver {
     }
 
     /// GET /window/rect。x/y 恒 0（无宿主窗口坐标）；width/height 为会话视口。
-    pub fn window_rect(&mut self, id: &str) -> Result<(u32, u32, u32, u32), DriverError> {
+    pub fn window_rect(&mut self, id: &str) -> Result<(i64, i64, u32, u32), DriverError> {
         let session = self.session_window_mut(id)?;
-        Ok((0, 0, session.window.viewport.0, session.window.viewport.1))
+        Ok((
+            session.window.window_pos.0,
+            session.window.window_pos.1,
+            session.window.viewport.0,
+            session.window.viewport.1,
+        ))
     }
 
-    /// POST /window/rect：调整视口（经 SetViewport 既有链路）。x/y 忽略（无宿主窗口）。
-    pub fn set_window_rect(&mut self, id: &str, width: u32, height: u32) -> Result<(), DriverError> {
+    /// POST /window/rect：部分更新（None 保持原值）。x/y 记录回显；宽高经 SetViewport
+    /// 既有链路生效。返回更新后的完整 rect。
+    pub fn set_window_rect(
+        &mut self,
+        id: &str,
+        x: Option<i64>,
+        y: Option<i64>,
+        width: Option<u32>,
+        height: Option<u32>,
+    ) -> Result<(i64, i64, u32, u32), DriverError> {
         let session = self.session_window_mut(id)?;
-        session
-            .window
-            .renderer
-            .send(IpcMessage {
-                id: 0,
-                kind: IpcMessageKind::SetViewport(SetViewportParams {
-                    width,
-                    height,
-                    device_scale_factor: 1.0,
-                }),
-            })
-            .map_err(protocol_error)?;
-        session.window.viewport = (width, height);
-        Ok(())
+        if let Some(x) = x {
+            session.window.window_pos.0 = x;
+        }
+        if let Some(y) = y {
+            session.window.window_pos.1 = y;
+        }
+        if width.is_some() || height.is_some() {
+            let new_width = width.unwrap_or(session.window.viewport.0);
+            let new_height = height.unwrap_or(session.window.viewport.1);
+            session
+                .window
+                .renderer
+                .send(IpcMessage {
+                    id: 0,
+                    kind: IpcMessageKind::SetViewport(SetViewportParams {
+                        width: new_width,
+                        height: new_height,
+                        device_scale_factor: 1.0,
+                    }),
+                })
+                .map_err(protocol_error)?;
+            session.window.viewport = (new_width, new_height);
+        }
+        Ok((
+            session.window.window_pos.0,
+            session.window.window_pos.1,
+            session.window.viewport.0,
+            session.window.viewport.1,
+        ))
     }
 
     /// POST /window/maximize：单窗口 headless 场景记状态并回最大视口（无宿主窗口语义）。
@@ -1106,6 +1137,7 @@ fn automation_error(error: AutomationError) -> DriverError {
         AutomationErrorCode::NoSuchElement => "no such element",
         AutomationErrorCode::StaleElementReference => "stale element reference",
         AutomationErrorCode::InvalidArgument => "invalid argument",
+        AutomationErrorCode::InvalidElementState => "invalid element state",
         AutomationErrorCode::UnsupportedOperation => "unsupported operation",
         AutomationErrorCode::JavascriptError => "javascript error",
         AutomationErrorCode::Timeout => "timeout",

@@ -12,7 +12,7 @@
 | H1 harness MVP | 完成（本地实测） | `wptfyi_webdriver.py` + `wptfyi_webdriver_plugin.py`：启动 `zero-webdriver` + 本地 HTTP 资源服务（静态 + `inline.py`），覆盖 `url` fixture 走 HTTP，pytest 结果归并为 `[[case, subtests]]` JSON。`get_title/get.py` 9 项 **7 Pass**（2 项 `window/new` 缺端点）；collection 计数与 wpt.fyi 一致（9） |
 | H2 CI 接入 | 完成（待首轮 CI 核验） | `zero-wpt-runner testharness-webdriver` 子命令；`ci-shards.yml` 独立 `webdriver` shard（`time_limit: 5400`）；`weekly.yml` 条件构建 `zero-webdriver`/`zero-renderer` + `pip install --target` pytest/pytest-asyncio/websockets。`zero-webdriver` 补 `Cache-Control: no-cache`（WPT `assert_response_headers` 硬断言） |
 | H3 首轮核验 | 完成（run 52785042781） | `webdriver` shard 成功 28 分钟：255 classic 文件 / 3,914 子测（与 wpt.fyi 逐文件计数 0 差异），**355 Pass / 3,559 Fail**；失败为服务端能力边界（`window/new` 354、user_prompts/async 723、cookie 下游 978、actions 204、frame 203、shadow 165、webauthn 95 等） |
-| H4 服务端缺口 | 进行中 | **New Session capabilities 已补**（360/369，+323）。**多窗口已补**（`SessionWindow` + stashed + handles；new/switch/close 路由；no such window 404；`invalid session id` 规范错误码）：`get_title` 8/9（closed_window 通过）、`new_window/new.py` 9/10、`close_window/close.py` 4/7。剩余：cookie 下游、user_prompts/alert（含 async 723）、actions 204、frame 203、shadow 165、webauthn 95、element-in-element 136 |
+| H4 服务端缺口 | 进行中 | 已补：New Session capabilities（360/369，+323）；多窗口 new/switch/close（get_title 8/9、new_window/new.py 9/10、close_window/close.py 4/7）；参数校验（set_window_rect 67/72、set_timeouts 40/43、send_keys text 类型）；element_clear 可编辑性 + InvalidElementState（clear.py 33/73、disabled.py 38/38）。本地 full classic：**355 → 776 / 3,914**（capabilities+多窗口，+421）。剩余：cookie、user_prompts/alert（含 async）、actions、frame、shadow、webauthn、element-in-element；脚本元素参数解析；focus/change/blur 事件 |
 | H5 BiDi | 未立项 | 449 文件 / 6,709 子测，需 WebSocket BiDi 服务端 |
 
 ## 当前卡点

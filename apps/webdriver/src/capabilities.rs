@@ -55,7 +55,7 @@ fn invalid(message: impl Into<String>) -> CapError {
 }
 
 /// 整数值（接受 JSON `2.0` 这类整值浮点；拒绝负数/小数/非数字/布尔/字符串）。
-fn timeout_number(value: &Value) -> Option<u64> {
+pub(crate) fn timeout_number(value: &Value) -> Option<u64> {
     if let Some(i) = value.as_i64() {
         if i >= 0 && (i as u64) <= MAX_TIMEOUT {
             return Some(i as u64);

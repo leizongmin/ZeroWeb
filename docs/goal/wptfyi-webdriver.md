@@ -104,6 +104,26 @@ alert 行为）、`websocket_url` 1（BiDi）。`get_title` 7/9 等回归不变�
 路径打通：`test_no_top_browsing_context` 通过，另一项需 `/frame` 端点）。
 `cargo test -p zero-webdriver` 14 unit + 11 integration 通过；clippy 零 warning。
 
+## 2026-12-31 服务端协议补齐：参数校验与 element_clear
+
+`apps/webdriver` 补 W3C 参数校验（无效 → `invalid argument` 400）：
+- `POST /window/rect`：JSON 对象校验、x/y/width/height 必须为数值（null 保持原值、浮点截断、
+  width/height 负数拒绝、x/y 允许负坐标）、部分更新、保存并回显 x/y；本地
+  `set_window_rect/set.py` **22/72 → 67/72（+45）**（剩 5 项需 JS `screen.availLeft`/窗口状态）。
+- `POST /timeouts`：非对象 body 拒绝、字段值须为 0..2^53-1 整数（2.0 接受、2.5/-1/2^53 拒绝），
+  复用 capabilities `timeout_number`；`set_timeouts/set.py` **29/43 → 40/43（+11）**（剩 3 项
+  需 GET 回显 null 语义）。
+- `POST /element/{ref}/value`：`text` 非字符串拒绝；`element_send_keys/send_keys.py`
+  **6/18 → 12/18（+6）**。
+- `element_clear`：新增 `AutomationErrorCode::InvalidElementState`（protocol/renderer/session/main
+  映射 400 `invalid element state`）；renderer ElementClear 脚本判定可编辑性（textarea/可行
+  input 且非 disabled/readonly，button/checkbox/radio/file 等不可编辑，`:disabled` 继承兜底）；
+  `clear.py` **7/73 → 33/73（+26）**、`disabled.py` **1/38 → 38/38（+37）**；剩余 clear.py
+  需 focus/change/blur 事件与脚本元素参数解析（引擎侧）。
+
+`cargo clippy -p zero-webdriver -p zero-renderer -p zero-protocol --all-targets -D warnings`
+零 warning；`cargo test -p zero-webdriver` 14 unit + 11 integration 通过。
+
 ## 验证（本地）
 
 ```bash

@@ -526,11 +526,21 @@ impl RendererRuntime {
                     self.blur_focused().map_err(internal_error)?;
                     self.focus_target(&selector).map_err(internal_error)?;
                 }
+                // https://w3c.github.io/webdriver/#element-clear — 仅可编辑元素可清空；
+                // 非可编辑（button/checkbox/radio/file 等）／readonly／disabled（含
+                // fieldset 继承）→ invalid element state（WPT element_clear 契约）。
                 let script = format!(
                     "(function(){{var el=document.querySelector({selector:?});\
                      if(!el)return JSON.stringify({{ok:false}});\
                      var tag=el.tagName.toLowerCase();\
-                     if(tag==='textarea'||(tag==='input'&&el.type!=='checkbox'&&el.type!=='radio'&&el.type!=='file')){{\
+                     var clearable=false;\
+                     if(tag==='textarea')clearable=!el.disabled&&!el.readOnly&&!(el.hasAttribute&&el.hasAttribute('readonly'));\
+                     else if(tag==='input'){{var t=String(el.type||'text').toLowerCase();\
+                       var bad=['button','submit','reset','checkbox','radio','hidden','image'];\
+                       clearable=bad.indexOf(t)<0&&!el.disabled&&!el.readOnly&&!(el.hasAttribute&&el.hasAttribute('readonly'));}}\
+                     if(clearable){{try{{if(el.matches&&el.matches(':disabled'))clearable=false;}}catch(e){{}}}}\
+                     if(!clearable)return JSON.stringify({{ok:true,state:'invalid'}});\
+                     if(tag==='textarea'||tag==='input'){{\
                      el.value='';el.dispatchEvent(new Event('input',{{bubbles:true}}));}}\
                      return JSON.stringify({{ok:true}});}})()"
                 );
@@ -542,10 +552,19 @@ impl RendererRuntime {
                 let ok = entries
                     .iter()
                     .any(|(k, v)| k == "ok" && *v == AutomationValue::Bool(true));
+                let invalid_state = entries
+                    .iter()
+                    .any(|(k, v)| k == "state" && *v == AutomationValue::String("invalid".into()));
                 if !ok {
                     return Err(automation_error(
                         AutomationErrorCode::InvalidArgument,
                         "element is not clearable",
+                    ));
+                }
+                if invalid_state {
+                    return Err(automation_error(
+                        AutomationErrorCode::InvalidElementState,
+                        "element is not editable",
                     ));
                 }
                 Ok(AutomationResult::Empty)

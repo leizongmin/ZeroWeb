@@ -752,6 +752,8 @@ pub enum AutomationErrorCode {
     StaleElementReference,
     /// 请求参数不合法。
     InvalidArgument,
+    /// 元素状态不允许该操作（W3C invalid element state，如清空只读/禁用/非可编辑元素）。
+    InvalidElementState,
     /// 操作不在当前支持面内。
     UnsupportedOperation,
     /// 页面脚本执行失败。

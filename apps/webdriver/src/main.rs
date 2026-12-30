@@ -133,7 +133,7 @@ fn driver_error_response(stream: &mut TcpStream, error: DriverError) {
     // https://w3c.github.io/webdriver/#processing-model — 错误码到 HTTP 状态映射：
     // timeout → 408，invalid argument → 400，会话/元素类 → 404，其余 → 500。
     let status = match error.code {
-        "invalid argument" => 400,
+        "invalid argument" | "invalid element state" => 400,
         "timeout" => 408,
         "invalid session id" | "no such element" | "no such window" | "stale element reference" => 404,
         _ => 500,
@@ -242,12 +242,23 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
         },
         // POST /session/{id}/timeouts — Set Timeouts（字段可选，只更新出现的字段）
         ("POST", ["session", id, "timeouts"]) => {
-            let body = serde_json::from_slice::<serde_json::Value>(&req.body).unwrap_or_default();
+            let body = match serde_json::from_slice::<serde_json::Value>(&req.body) {
+                Ok(value) => value,
+                Err(_) => {
+                    error_response(stream, 400, "invalid argument", "invalid JSON body");
+                    return;
+                }
+            };
+            let Some(object) = body.as_object() else {
+                error_response(stream, 400, "invalid argument", "timeouts must be an object");
+                return;
+            };
             let parse_ms = |key: &str| -> Result<Option<std::time::Duration>, String> {
-                match body.get(key) {
+                match object.get(key) {
                     None | Some(serde_json::Value::Null) => Ok(None),
                     Some(value) => {
-                        let ms = value.as_u64().ok_or(format!("{key} must be a non-negative integer"))?;
+                        let ms = crate::capabilities::timeout_number(value)
+                            .ok_or(format!("{key} must be an integer between 0 and 2^53-1"))?;
                         Ok(Some(std::time::Duration::from_millis(ms)))
                     }
                 }
@@ -325,19 +336,25 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
         },
         // POST /session/{id}/element/{ref}/value — Element Send Keys。
         ("POST", ["session", id, "element", reference, "value"]) => {
-            let body = serde_json::from_slice::<serde_json::Value>(&req.body).unwrap_or_default();
-            let text = body
-                .get("text")
-                .and_then(|value| value.as_str())
-                .map(str::to_string)
-                .or_else(|| {
-                    body.get("value").and_then(|value| {
-                        value
-                            .as_array()
-                            .map(|items| items.iter().filter_map(|item| item.as_str()).collect::<String>())
-                    })
-                })
-                .unwrap_or_default();
+            let body = match serde_json::from_slice::<serde_json::Value>(&req.body) {
+                Ok(value) => value,
+                Err(_) => {
+                    error_response(stream, 400, "invalid argument", "invalid JSON body");
+                    return;
+                }
+            };
+            let text = match body.get("text") {
+                Some(serde_json::Value::String(text)) => text.clone(),
+                Some(_) => {
+                    error_response(stream, 400, "invalid argument", "text must be a string");
+                    return;
+                }
+                None => body
+                    .get("value")
+                    .and_then(|value| value.as_array())
+                    .map(|items| items.iter().filter_map(|item| item.as_str()).collect::<String>())
+                    .unwrap_or_default(),
+            };
             if text.len() > 64 * 1024 {
                 error_response(stream, 400, "invalid argument", "send keys payload exceeds 64 KiB");
                 return;
@@ -493,15 +510,58 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
             ),
             Err(error) => driver_error_response(stream, error),
         },
-        // POST /session/{id}/window/rect — Set Window Rect（x/y 接受但忽略；宽高生效于视口）。
+        // POST /session/{id}/window/rect — Set Window Rect（W3C 部分更新；x/y 记录回显，
+        // 宽高生效于视口；非数字/负数/非法类型 → invalid argument，null/缺省保持原值）。
         ("POST", ["session", id, "window", "rect"]) => {
-            let body = serde_json::from_slice::<serde_json::Value>(&req.body).unwrap_or_default();
-            let width = body.get("width").and_then(|v| v.as_u64()).unwrap_or(800) as u32;
-            let height = body.get("height").and_then(|v| v.as_u64()).unwrap_or(600) as u32;
-            match driver.set_window_rect(id, width, height) {
-                Ok(()) => json_response(
+            let body = match serde_json::from_slice::<serde_json::Value>(&req.body) {
+                Ok(value) => value,
+                Err(_) => {
+                    error_response(stream, 400, "invalid argument", "invalid JSON body");
+                    return;
+                }
+            };
+            let Some(object) = body.as_object() else {
+                error_response(stream, 400, "invalid argument", "window rect must be an object");
+                return;
+            };
+            let parse_coord = |key: &str, allow_negative: bool| -> Result<Option<i64>, String> {
+                match object.get(key) {
+                    None | Some(serde_json::Value::Null) => Ok(None),
+                    Some(value) => {
+                        let Some(number) = value.as_f64() else {
+                            return Err(format!("{key} must be an integer"));
+                        };
+                        if !number.is_finite()
+                            || (!allow_negative && number < 0.0)
+                            || number.abs() > 9_007_199_254_740_991.0
+                        {
+                            return Err(format!("{key} out of range"));
+                        }
+                        Ok(Some(number.trunc() as i64))
+                    }
+                }
+            };
+            let (x, y, width, height) = match (
+                parse_coord("x", true),
+                parse_coord("y", true),
+                parse_coord("width", false),
+                parse_coord("height", false),
+            ) {
+                (Ok(x), Ok(y), Ok(width), Ok(height)) => (x, y, width, height),
+                (Err(message), _, _, _)
+                | (_, Err(message), _, _)
+                | (_, _, Err(message), _)
+                | (_, _, _, Err(message)) => {
+                    error_response(stream, 400, "invalid argument", &message);
+                    return;
+                }
+            };
+            let width = width.map(|value| value.min(u32::MAX as i64) as u32);
+            let height = height.map(|value| value.min(u32::MAX as i64) as u32);
+            match driver.set_window_rect(id, x, y, width, height) {
+                Ok((x, y, width, height)) => json_response(
                     stream,
-                    serde_json::json!({ "value": { "x": 0, "y": 0, "width": width, "height": height } }),
+                    serde_json::json!({ "value": { "x": x, "y": y, "width": width, "height": height } }),
                 ),
                 Err(error) => driver_error_response(stream, error),
             }
