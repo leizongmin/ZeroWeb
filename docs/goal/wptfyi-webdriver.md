@@ -67,6 +67,24 @@ wpt.fyi 该文件 `[9,9]` 与本机 `pytest --collect-only` 9 items 一致。
 | `alert/{text,accept,dismiss}` | 42 | user prompt |
 | `POST /session/{id}/print` 等 | 19 | print |
 
+## 2026-12-31 服务端协议补齐：New Session capabilities
+
+`apps/webdriver/src/capabilities.rs` 实现 W3C capabilities 处理（[New Session](https://w3c.github.io/webdriver/#new-session) /
+[processing capabilities](https://w3c.github.io/webdriver/#processing-capabilities)）：
+标准 capability 表校验（含 `timeouts` 2^53-1/整数/空值语义、`proxy`、`unhandledPromptBehavior`
+字符串与对象、`pageLoadStrategy` 等）、扩展键（`:` 前缀）放行、`alwaysMatch`+`firstMatch`
+合并与重叠判 invalid、候选匹配（`browserName`/`platformName` 大小写敏感、`webSocketUrl:true`
+不匹配）、响应 capabilities 含全部默认字段（`proxy`/`setWindowRect`/`timeouts`/`strictFileInteractability`/
+`unhandledPromptBehavior`/`userAgent`）、`sessionId` 32 位十六进制（`uuid.UUID(hex=...)` 可解析）、
+单会话（重复 New Session → `session not created`）、GET `/session/{id}` 回读实际 capabilities。
+
+本地 harness 实测 `webdriver/tests/classic/new_session/*`：**37/369 → 360/369（+323）**。
+`create_alwaysMatch` 24/24、`create_firstMatch` 24/24、`invalid_capabilities` 214/214、
+`merge` 9/9、`response` 19/19、`timeouts` 28/28、`default_values` 6/6、`no_capabilities` 1/1、
+`page_load_strategy` 1/1、`platform_name` 1/1；剩余 9：`unhandled_prompt_behavior` 8（需
+alert 行为）、`websocket_url` 1（BiDi）。`get_title` 7/9 等回归不变；
+`cargo test -p zero-webdriver` 14 unit + 11 integration 通过；clippy 零 warning。
+
 ## 验证（本地）
 
 ```bash

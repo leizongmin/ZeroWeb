@@ -104,7 +104,7 @@ fn spawn_test_page_server_with_button() -> (std::thread::JoinHandle<()>, u16) {
 fn webdriver_find_elements_and_page_source() {
     let (_driver, port) = spawn_driver();
     let (_page_server, page_port) = spawn_test_page_server_with_button();
-    let (status, body) = http_request(port, "POST", "/session", Some("{}"));
+    let (status, body) = http_request(port, "POST", "/session", Some(r#"{"capabilities":{}}"#));
     assert_eq!(status, 200);
     let value: serde_json::Value = serde_json::from_str(&body).expect("json");
     let session_id = value["value"]["sessionId"].as_str().expect("id").to_string();
@@ -170,7 +170,7 @@ fn webdriver_find_elements_and_page_source() {
 fn webdriver_element_state_family_reads_live_document() {
     let (_driver, port) = spawn_driver();
     let (_page_server, page_port) = spawn_test_page_server_with_button();
-    let (status, body) = http_request(port, "POST", "/session", Some("{}"));
+    let (status, body) = http_request(port, "POST", "/session", Some(r#"{"capabilities":{}}"#));
     assert_eq!(status, 200);
     let value: serde_json::Value = serde_json::from_str(&body).expect("json");
     let session_id = value["value"]["sessionId"].as_str().expect("id").to_string();
@@ -339,7 +339,7 @@ fn webdriver_element_state_family_reads_live_document() {
 fn webdriver_execute_async_script_completion_paths() {
     let (_driver, port) = spawn_driver();
     let (_page_server, page_port) = spawn_test_page_server_with_button();
-    let (status, body) = http_request(port, "POST", "/session", Some("{}"));
+    let (status, body) = http_request(port, "POST", "/session", Some(r#"{"capabilities":{}}"#));
     assert_eq!(status, 200);
     let value: serde_json::Value = serde_json::from_str(&body).expect("json");
     let session_id = value["value"]["sessionId"].as_str().expect("id").to_string();
@@ -423,7 +423,7 @@ fn webdriver_execute_async_script_completion_paths() {
 #[test]
 fn webdriver_window_endpoints_single_window_architecture() {
     let (_driver, port) = spawn_driver();
-    let (status, body) = http_request(port, "POST", "/session", Some("{}"));
+    let (status, body) = http_request(port, "POST", "/session", Some(r#"{"capabilities":{}}"#));
     assert_eq!(status, 200);
     let value: serde_json::Value = serde_json::from_str(&body).expect("json");
     let session_id = value["value"]["sessionId"].as_str().expect("id").to_string();
@@ -483,7 +483,7 @@ fn webdriver_drives_live_form_controls() {
     let (_page_server, page_port) = spawn_test_page_server_with_button();
 
     // New Session
-    let (status, body) = http_request(port, "POST", "/session", Some("{}"));
+    let (status, body) = http_request(port, "POST", "/session", Some(r#"{"capabilities":{}}"#));
     assert_eq!(status, 200);
     let v: serde_json::Value = serde_json::from_str(&body).expect("json");
     let session_id = v["value"]["sessionId"].as_str().expect("sessionId").to_string();
@@ -610,7 +610,7 @@ fn webdriver_drives_live_form_controls() {
 fn webdriver_rejects_missing_and_stale_element_references() {
     let (_driver, port) = spawn_driver();
     let (_page_server, page_port) = spawn_test_page_server_with_button();
-    let (status, body) = http_request(port, "POST", "/session", Some("{}"));
+    let (status, body) = http_request(port, "POST", "/session", Some(r#"{"capabilities":{}}"#));
     assert_eq!(status, 200);
     let value: serde_json::Value = serde_json::from_str(&body).expect("json");
     let session_id = value["value"]["sessionId"].as_str().expect("sessionId");
@@ -741,7 +741,7 @@ fn webdriver_status_and_capabilities_readback() {
     );
 
     // GET /session/{id} — New Session 后 capabilities 回读与 New Session 一致。
-    let (status, body) = http_request(port, "POST", "/session", Some("{}"));
+    let (status, body) = http_request(port, "POST", "/session", Some(r#"{"capabilities":{}}"#));
     assert_eq!(status, 200, "New Session 应 200: {body}");
     let value: serde_json::Value = serde_json::from_str(&body).expect("json");
     let session_id = value["value"]["sessionId"].as_str().expect("sessionId").to_string();
@@ -773,7 +773,7 @@ fn webdriver_session_lifecycle() {
     let (_driver, port) = spawn_driver();
 
     // 1. New Session
-    let (status, body) = http_request(port, "POST", "/session", Some("{}"));
+    let (status, body) = http_request(port, "POST", "/session", Some(r#"{"capabilities":{}}"#));
     assert_eq!(status, 200, "New Session 应 200: {body}");
     let v: serde_json::Value = serde_json::from_str(&body).expect("json");
     let session_id = v["value"]["sessionId"].as_str().expect("sessionId").to_string();
@@ -820,7 +820,7 @@ fn webdriver_session_lifecycle() {
 fn webdriver_navigation_family_url_back_forward_refresh() {
     let (_driver, port) = spawn_driver();
     let (_page_server, page_port) = spawn_multi_page_server();
-    let (status, body) = http_request(port, "POST", "/session", Some("{}"));
+    let (status, body) = http_request(port, "POST", "/session", Some(r#"{"capabilities":{}}"#));
     assert_eq!(status, 200);
     let value: serde_json::Value = serde_json::from_str(&body).expect("json");
     let session = format!("/session/{}", value["value"]["sessionId"].as_str().expect("id"));
@@ -906,7 +906,7 @@ fn webdriver_navigation_family_url_back_forward_refresh() {
 #[test]
 fn webdriver_timeouts_roundtrip_and_validation() {
     let (_driver, port) = spawn_driver();
-    let (status, body) = http_request(port, "POST", "/session", Some("{}"));
+    let (status, body) = http_request(port, "POST", "/session", Some(r#"{"capabilities":{}}"#));
     assert_eq!(status, 200);
     let value: serde_json::Value = serde_json::from_str(&body).expect("json");
     let session = format!("/session/{}", value["value"]["sessionId"].as_str().expect("id"));
@@ -1006,7 +1006,7 @@ fn decode_png_dimensions(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>)> {
 fn webdriver_screenshot_error_and_success_paths() {
     let (_driver, port) = spawn_driver();
     let (_page_server, page_port) = spawn_screenshot_page_server();
-    let (status, body) = http_request(port, "POST", "/session", Some("{}"));
+    let (status, body) = http_request(port, "POST", "/session", Some(r#"{"capabilities":{}}"#));
     assert_eq!(status, 200);
     let value: serde_json::Value = serde_json::from_str(&body).expect("json");
     let session = format!("/session/{}", value["value"]["sessionId"].as_str().expect("id"));

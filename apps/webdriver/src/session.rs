@@ -72,6 +72,8 @@ struct ElementRecord {
 struct Session {
     renderer: RendererHandle,
     http: HttpClient,
+    /// New Session 处理后的 capability 响应（GET /session/{id} 回读）。
+    capabilities: serde_json::Value,
     title: String,
     url: String,
     navigation_epoch: u64,
@@ -118,8 +120,27 @@ impl Driver {
         })
     }
 
-    pub fn create_session(&mut self) -> Result<String, DriverError> {
-        let id = format!("{:016x}", self.next_session_id);
+    pub fn create_session(
+        &mut self,
+        capabilities_body: &serde_json::Value,
+    ) -> Result<(String, serde_json::Value), DriverError> {
+        // W3C WebDriver：服务器同一时间只允许一个会话（WPT new_session/default_values
+        // test_repeat_new_session 断言第二次返回 session not created）。
+        if !self.sessions.is_empty() {
+            return Err(DriverError::new(
+                "session not created",
+                "session already exists",
+            ));
+        }
+        let resolved = crate::capabilities::resolve(
+            capabilities_body,
+            "linux",
+            "zero-browser",
+            zero_product_version::VERSION,
+        )
+        .map_err(|(code, message)| DriverError::new(code, message))?;
+        // WPT response.py::test_sessionid 以 uuid.UUID(hex=...) 解析 → 32 位十六进制。
+        let id = format!("{:032x}", self.next_session_id);
         self.next_session_id += 1;
         let mut renderer = RendererHandle::spawn(self.renderer_bin.to_string_lossy().as_ref())
             .map_err(|error| DriverError::new("session not created", error.to_string()))?;
@@ -139,16 +160,27 @@ impl Driver {
                 }),
             })
             .map_err(protocol_error)?;
+        let mut timeouts = SessionTimeouts::default();
+        if let Some(ms) = resolved.requested_timeouts[0] {
+            timeouts.implicit = Duration::from_millis(ms);
+        }
+        if let Some(ms) = resolved.requested_timeouts[1] {
+            timeouts.page_load = Duration::from_millis(ms);
+        }
+        if let Some(ms) = resolved.requested_timeouts[2] {
+            timeouts.script = Duration::from_millis(ms);
+        }
         self.sessions.insert(
             id.clone(),
             Session {
                 renderer,
                 http: HttpClient::new(),
+                capabilities: resolved.capabilities.clone(),
                 title: String::new(),
                 url: "about:blank".to_string(),
                 navigation_epoch: 0,
                 history_epoch: 1,
-                timeouts: SessionTimeouts::default(),
+                timeouts,
                 viewport: (800, 600),
                 window_state: WindowState::Normal,
                 next_request_id: 1,
@@ -159,16 +191,15 @@ impl Driver {
                 image_cache: ImageCache::new(64, 64 << 20),
             },
         );
-        Ok(id)
+        Ok((id, resolved.capabilities))
+    }
+
+    pub fn session_capabilities(&self, id: &str) -> Option<&serde_json::Value> {
+        self.sessions.get(id).map(|session| &session.capabilities)
     }
 
     pub fn delete_session(&mut self, id: &str) -> bool {
         self.sessions.remove(id).is_some()
-    }
-
-    /// 查询 session 是否存活（Get Session Capabilities 用）。
-    pub fn session_exists(&self, id: &str) -> bool {
-        self.sessions.contains_key(id)
     }
 
     pub fn navigate(&mut self, id: &str, url: &str) -> Result<(), DriverError> {

@@ -27,6 +27,7 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 
+mod capabilities;
 mod session;
 
 use session::{Driver, DriverError, parse_webdriver_keys};
@@ -166,24 +167,30 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
                 }),
             );
         }
-        // POST /session — New Session
-        ("POST", ["session"]) => match driver.create_session() {
-            Ok(id) => {
-                json_response(
-                    stream,
-                    serde_json::json!({
-                        "value": {
-                            "sessionId": id,
-                            "capabilities": {
-                                "browserName": "zero-browser",
-                                "browserVersion": zero_product_version::VERSION,
+        // POST /session — New Session（W3C capabilities 校验/合并见 capabilities.rs）
+        ("POST", ["session"]) => {
+            let body = match serde_json::from_slice::<serde_json::Value>(&req.body) {
+                Ok(value) => value,
+                Err(_) => {
+                    error_response(stream, 400, "invalid argument", "invalid JSON body");
+                    return;
+                }
+            };
+            match driver.create_session(&body) {
+                Ok((id, capabilities)) => {
+                    json_response(
+                        stream,
+                        serde_json::json!({
+                            "value": {
+                                "sessionId": id,
+                                "capabilities": capabilities,
                             }
-                        }
-                    }),
-                );
+                        }),
+                    );
+                }
+                Err(error) => driver_error_response(stream, error),
             }
-            Err(error) => driver_error_response(stream, error),
-        },
+        }
         // POST /session/{id}/url — Navigate To
         ("POST", ["session", id, "url"]) => {
             let url = match serde_json::from_slice::<serde_json::Value>(&req.body) {
@@ -490,20 +497,17 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
             }
         }
         // GET /session/{id} — Get Session Capabilities（capabilities 回读）。
-        ("GET", ["session", id]) => match driver.session_exists(id) {
-            true => json_response(
+        ("GET", ["session", id]) => match driver.session_capabilities(id) {
+            Some(capabilities) => json_response(
                 stream,
                 serde_json::json!({
                     "value": {
                         "sessionId": id,
-                        "capabilities": {
-                            "browserName": "zero-browser",
-                            "browserVersion": zero_product_version::VERSION,
-                        }
+                        "capabilities": capabilities.clone(),
                     }
                 }),
             ),
-            false => error_response(stream, 404, "no such session", "session not found"),
+            None => error_response(stream, 404, "no such session", "session not found"),
         },
         // DELETE /session/{id} — Delete Session
         ("DELETE", ["session", id]) => {
