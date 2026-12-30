@@ -45,6 +45,28 @@ wpt.fyi 该文件 `[9,9]` 与本机 `pytest --collect-only` 9 items 一致。
   fixture 涉及 116 个 classic 文件）、alerts/user prompts、`execute_async_script`
   回调、`/session/{id}/frame` 等，按真实 Fail 记账，后续由 WebDriver 服务端补齐。
 
+## 首轮 CI 核验（run 52785042781，head `fe0e9386b`）
+
+- `webdriver` shard 成功（**28 分钟**）：`pytest` 收集 **255 个 classic 文件 / 3,914 子测**
+  （与 wpt.fyi 清单逐文件计数 0 差异；仅 `classic/idlharness.window.html` 14 子测为
+  HTML testharness 形态，非 pytest，未纳入）。
+- 结果：**355 Pass / 3,559 Fail**（首期服务端能力边界，非 harness 缺陷）。
+- 失败根因排行（按子测）：
+
+| 根因 | 子测 | 说明 |
+|---|---|---|
+| `POST /session/{id}/window/new` | 354 | `closed_window` fixture（多窗口）|
+| `execute_async_script` 回调未调用 | 723 | 全部来自 40 个 `user_prompts.py`（依赖 alert/user prompt 能力）|
+| `assert_error` 状态不符（缺 endpoint 下游） | 978 | 多为 `POST /cookie` 等未实现 → 404 而非期望错误码 |
+| `POST /session/{id}/actions` | 204 | Actions API（pointer/keyboard）|
+| `POST /session/{id}/frame` | 203 | frame 切换 |
+| `GET /session/{id}/element/{id}/shadow` | 165 | shadow root |
+| `POST /session/{id}/webauthn/authenticator` | 95 | WebAuthn 虚拟认证器 |
+| `POST /session/{id}/cookie` / 其他 cookie | 84+ | cookie jar |
+| `element/{id}/element(s)` | 43 | 元素内查找 |
+| `alert/{text,accept,dismiss}` | 42 | user prompt |
+| `POST /session/{id}/print` 等 | 19 | print |
+
 ## 验证（本地）
 
 ```bash

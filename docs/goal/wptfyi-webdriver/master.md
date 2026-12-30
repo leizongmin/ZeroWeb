@@ -11,14 +11,14 @@
 | H0 立项 + 语料 | 完成 | `fetch-webdriver-subset.sh` 拉 pin rev 的 `webdriver/**` + `tools/webdriver/**`（987 个 .py；本地实跑成功）；`make fetch-wpt-webdriver` |
 | H1 harness MVP | 完成（本地实测） | `wptfyi_webdriver.py` + `wptfyi_webdriver_plugin.py`：启动 `zero-webdriver` + 本地 HTTP 资源服务（静态 + `inline.py`），覆盖 `url` fixture 走 HTTP，pytest 结果归并为 `[[case, subtests]]` JSON。`get_title/get.py` 9 项 **7 Pass**（2 项 `window/new` 缺端点）；collection 计数与 wpt.fyi 一致（9） |
 | H2 CI 接入 | 完成（待首轮 CI 核验） | `zero-wpt-runner testharness-webdriver` 子命令；`ci-shards.yml` 独立 `webdriver` shard（`time_limit: 5400`）；`weekly.yml` 条件构建 `zero-webdriver`/`zero-renderer` + `pip install --target` pytest/pytest-asyncio/websockets。`zero-webdriver` 补 `Cache-Control: no-cache`（WPT `assert_response_headers` 硬断言） |
-| H3 首轮核验 | 待跑 | 下一轮 weekly coverage 后看 `/webdriver/tests/classic` 覆盖与通过数（快照 714 文件 / 10,712 子测当前 UNKNOWN） |
-| H4 服务端缺口 | 待办（WebDriver 服务端） | `POST /session/{id}/window/new`（`closed_window` fixture 116 文件）、alerts/user prompts、`execute_async_script` 回调、`POST /session/{id}/frame` 等按首轮 FAIL 簇补 |
+| H3 首轮核验 | 完成（run 52785042781） | `webdriver` shard 成功 28 分钟：255 classic 文件 / 3,914 子测（与 wpt.fyi 逐文件计数 0 差异），**355 Pass / 3,559 Fail**；失败为服务端能力边界（`window/new` 354、user_prompts/async 723、cookie 下游 978、actions 204、frame 203、shadow 165、webauthn 95 等） |
+| H4 服务端缺口 | 待办（WebDriver 服务端） | 按首轮排行：`window/new`/多窗口、cookie API、alert/user prompts、actions、frame、shadow root、element-in-element 查找、webauthn；按子测收益逐项补 |
 | H5 BiDi | 未立项 | 449 文件 / 6,709 子测，需 WebSocket BiDi 服务端 |
 
 ## 当前卡点
 
-- 首轮 CI 未跑：`webdriver` shard 尚未进入任何快照；`H2` 的 workflow 改动下次 `run_wptfyi_coverage` 验证。
-- 已知限制：无本地 TLS（`url` fixture https→http 映射）；BiDi 不在首期。
+- 首轮 CI 已跑（run 52785042781），快照待该 run aggregate 发布后核验 classic 入账数字。
+- 已知限制：无本地 TLS（`url` fixture https→http 映射）；BiDi 不在首期；`classic/idlharness.window.html` 14 子测为 HTML testharness 形态未纳入。
 
 ## 验证
 
