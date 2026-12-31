@@ -162,7 +162,7 @@ impl SessionWindow {
     }
 }
 
-struct Session {
+pub(crate) struct Session {
     window: SessionWindow,
     /// 非当前窗口状态（handle → 页面态）。
     stashed_windows: HashMap<String, SessionWindow>,
@@ -186,7 +186,7 @@ pub struct DriverError {
 }
 
 impl DriverError {
-    fn new(code: &'static str, message: impl Into<String>) -> Self {
+    pub(crate) fn new(code: &'static str, message: impl Into<String>) -> Self {
         Self {
             code,
             message: message.into(),
@@ -537,6 +537,18 @@ impl Driver {
         session
             .request(AutomationOperation::ElementClick { element })
             .map(|_| ())
+    }
+
+    /// Perform Actions：当前先做 W3C 输入源/动作结构校验。
+    pub fn perform_actions(&mut self, id: &str, body: &serde_json::Value) -> Result<(), DriverError> {
+        let session = self.session_window_mut(id)?;
+        crate::actions::validate_actions(session, body)
+    }
+
+    /// Release Actions：校验当前窗口有效后清空（无状态动作实现）。
+    pub fn release_actions(&mut self, id: &str) -> Result<(), DriverError> {
+        let _session = self.session_window_mut(id)?;
+        Ok(())
     }
 
     pub fn send_keys(&mut self, id: &str, opaque_id: &str, keys: Vec<AutomationKey>) -> Result<(), DriverError> {
@@ -1049,6 +1061,10 @@ impl Session {
         );
         self.window.reverse_elements.insert(element, id.clone());
         Ok(id)
+    }
+
+    pub(crate) fn validate_element_reference(&self, opaque_id: &str) -> Result<(), DriverError> {
+        self.element(opaque_id).map(|_| ())
     }
 
     fn element(&self, opaque_id: &str) -> Result<AutomationElementRef, DriverError> {

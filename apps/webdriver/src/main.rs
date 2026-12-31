@@ -27,6 +27,7 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 
+mod actions;
 mod capabilities;
 mod session;
 
@@ -229,6 +230,25 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
         },
         // POST /session/{id}/refresh — Refresh
         ("POST", ["session", id, "refresh"]) => match driver.refresh(id) {
+            Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // POST /session/{id}/actions — Perform Actions（校验输入源/动作结构）
+        ("POST", ["session", id, "actions"]) => {
+            let body = match serde_json::from_slice::<serde_json::Value>(&req.body) {
+                Ok(value) => value,
+                Err(_) => {
+                    error_response(stream, 400, "invalid argument", "invalid JSON body");
+                    return;
+                }
+            };
+            match driver.perform_actions(id, &body) {
+                Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        // DELETE /session/{id}/actions — Release Actions
+        ("DELETE", ["session", id, "actions"]) => match driver.release_actions(id) {
             Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
             Err(error) => driver_error_response(stream, error),
         },
