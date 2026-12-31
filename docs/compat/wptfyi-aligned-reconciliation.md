@@ -275,3 +275,10 @@ run 52851853986 全部成功（132 success / 6 skipped），aggregate 发布新�
 run 52875504519 全部成功（132 success / 6 skipped），aggregate 发布 `coverage-2026-12-31.json/.md`（`b4614e2e0`）：全量 **93.47%**（2,140,015 / 2,289,452），文件覆盖 112,406/129,898（86.53%），六片审计 complete/publishable=true、diagnostics=0，reftest ledger 23,032/14,158/1,327/8,008/5,616，conflict 567；较上一轮 **+24 子测**（组增 +93 / 回退 -69，分母不变）。
 
 `webdriver/tests` **944 → 972（+28**：脚本参数 `AutomationValue::Element` 元素引用解析在 CI 生效，超出本地定向抽样 +19）；回升：`shadow-dom` +12、`webrtc` +10、`input-events` +10、`mediacapture-record/MediaRecorder-stop...?mimeType=video` +9、`css/css-borders` +7、`css/css-fonts` +6 等；回退 -69 分散为环境波动。距 96% 还差 **57,858 子测**。WebDriver classic 现状：255 文件 / 3,914 子测中 **972 Pass**（残余：frame 297、actions 232、shadow 171、webauthn 95、cookie 84、alert/user_prompts 780、file_upload 与脚本元素返回等更深能力）。
+
+
+### 2026-12-31 快照：93.47%（run 52901621927，head `256810376`）
+
+run 52901621927 全部成功（132 success / 6 skipped），aggregate 发布 `coverage-2026-12-31.json/.md`（`98f4b4425`）：全量 **93.47%**（2,140,040 / 2,289,454），文件覆盖 112,406/129,898（86.53%），六片审计 complete/publishable=true、diagnostics=0，reftest ledger 23,049/14,181/1,324/8,008/5,599，conflict 567；较上一轮 **+25 子测**（组增 +73 / 回退 -48，分母 +2）。
+
+`webdriver/tests` **972 → 991（+19**：点击事件携带 W3C in-view center `client_x/client_y`，超本地 center_point 0→11/11 的预期）；`webcodecs` +19、`css/css-values` +19、`css/css-borders` +10 等回升；回退 -48 分散。本轮同时含并行 Agent 的 selection 优化（`ea2688125`）。距 96% 还差 **57,835 子测**；WebDriver classic 当前 991 / 3,914。

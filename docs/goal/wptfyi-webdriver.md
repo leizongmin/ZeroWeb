@@ -161,6 +161,11 @@ webauthn、file_upload、click 坐标、脚本返回元素引用）与引擎交�
 事件；`element_click/center_point.py` **0/11 → 11/11**（此前为 `(None, None)`）。
 `element_click/click.py` 5/11、`bubbling.py` 1/3 不变（其余需元素遮挡/指针事件语义）。
 
+## 2026-12-31 CI 核验：run 52901621927 入账 991 / 3,914
+
+run 52901621927（head `256810376`）快照 `webdriver/tests` **972 → 991（+19）**：
+点击中心点坐标（`DomEventDetail.client_x/client_y`）CI 生效。
+
 ## 验证（本地）
 
 ```bash
