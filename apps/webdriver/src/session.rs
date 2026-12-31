@@ -21,6 +21,8 @@ use zero_render_foundation::image_cache::{ImageCache, ImageData};
 
 const NAVIGATION_TIMEOUT: Duration = Duration::from_secs(15);
 const AUTOMATION_TIMEOUT: Duration = Duration::from_secs(10);
+/// W3C timeouts 为 null 表示不强制超时；内部等待循环需要有限时长，取 10 年等价无限。
+const UNRESTRICTED_TIMEOUT: Duration = Duration::from_secs(10 * 365 * 24 * 60 * 60);
 const MAX_ELEMENT_REFERENCES: usize = 4096;
 
 /// 会话脚本/页面加载/隐式等待超时配置（W3C timeouts endpoint 的存储态）。
@@ -29,17 +31,17 @@ const MAX_ELEMENT_REFERENCES: usize = 4096;
 /// 且既有集成测试依赖 15s 导航上限。见 evidence/endpoint-matrix.md 注记。
 #[derive(Debug, Clone, Copy)]
 pub struct SessionTimeouts {
-    pub script: Duration,
-    pub page_load: Duration,
-    pub implicit: Duration,
+    pub script: Option<Duration>,
+    pub page_load: Option<Duration>,
+    pub implicit: Option<Duration>,
 }
 
 impl Default for SessionTimeouts {
     fn default() -> Self {
         Self {
-            script: AUTOMATION_TIMEOUT,
-            page_load: NAVIGATION_TIMEOUT,
-            implicit: Duration::ZERO,
+            script: Some(AUTOMATION_TIMEOUT),
+            page_load: Some(NAVIGATION_TIMEOUT),
+            implicit: Some(Duration::ZERO),
         }
     }
 }
@@ -248,13 +250,13 @@ impl Driver {
         let window = spawn_session_window(&self.renderer_bin, "session not created")?;
         let mut timeouts = SessionTimeouts::default();
         if let Some(ms) = resolved.requested_timeouts[0] {
-            timeouts.implicit = Duration::from_millis(ms);
+            timeouts.implicit = Some(Duration::from_millis(ms));
         }
         if let Some(ms) = resolved.requested_timeouts[1] {
-            timeouts.page_load = Duration::from_millis(ms);
+            timeouts.page_load = Some(Duration::from_millis(ms));
         }
         if let Some(ms) = resolved.requested_timeouts[2] {
-            timeouts.script = Duration::from_millis(ms);
+            timeouts.script = Some(Duration::from_millis(ms));
         }
         self.sessions.insert(
             id.clone(),
@@ -330,11 +332,12 @@ impl Driver {
     pub fn set_timeouts(
         &mut self,
         id: &str,
-        script: Option<Duration>,
-        page_load: Option<Duration>,
-        implicit: Option<Duration>,
+        script: Option<Option<Duration>>,
+        page_load: Option<Option<Duration>>,
+        implicit: Option<Option<Duration>>,
     ) -> Result<(), DriverError> {
         let session = self.session_mut(id)?;
+        // 外层 None = 字段缺省不更新；内层 None = 显式 null（不强制超时）。
         if let Some(value) = script {
             session.timeouts.script = value;
         }
@@ -709,7 +712,7 @@ impl Driver {
         })?;
 
         // 2) 轮询：probe → 命中即读取 + 清理；未命中等待后继续（renderer 主循环推进页面任务）。
-        let timeout = session.timeouts.script;
+        let timeout = session.timeouts.script.unwrap_or(UNRESTRICTED_TIMEOUT);
         let deadline = Instant::now() + timeout;
         loop {
             let result = session.request(AutomationOperation::ExecuteScript {
@@ -765,7 +768,7 @@ impl Session {
         self.window.navigation_epoch = self.window.navigation_epoch.wrapping_add(1).max(1);
         self.window.history_epoch = self.window.history_epoch.wrapping_add(1).max(1);
         self.window.title.clear();
-        let timeout = self.timeouts.page_load;
+        let timeout = self.timeouts.page_load.unwrap_or(UNRESTRICTED_TIMEOUT);
         self.window
             .renderer
             .navigate(url, None, self.window.navigation_epoch)
@@ -782,12 +785,12 @@ impl Session {
     fn await_history_navigation(&mut self) -> Result<(), DriverError> {
         self.window.history_epoch = self.window.history_epoch.wrapping_add(1).max(1);
         self.window.title.clear();
-        self.await_load_complete_with(self.timeouts.page_load)
+        self.await_load_complete_with(self.timeouts.page_load.unwrap_or(UNRESTRICTED_TIMEOUT))
     }
 
     /// 以会话配置的 page load 超时等待 LoadComplete。
     fn await_load_complete(&mut self) -> Result<(), DriverError> {
-        self.await_load_complete_with(self.timeouts.page_load)
+        self.await_load_complete_with(self.timeouts.page_load.unwrap_or(UNRESTRICTED_TIMEOUT))
     }
 
     fn await_load_complete_with(&mut self, timeout: Duration) -> Result<(), DriverError> {
@@ -861,7 +864,7 @@ impl Session {
         let epoch = self.window.navigation_epoch;
         let last_paint = &mut self.window.last_paint;
         let image_cache = &mut self.window.image_cache;
-        let timeout = self.timeouts.script;
+        let timeout = self.timeouts.script.unwrap_or(UNRESTRICTED_TIMEOUT);
         let response = self
             .window
             .renderer

@@ -232,9 +232,9 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
                 stream,
                 serde_json::json!({
                     "value": {
-                        "script": timeouts.script.as_millis() as u64,
-                        "pageLoad": timeouts.page_load.as_millis() as u64,
-                        "implicit": timeouts.implicit.as_millis() as u64,
+                        "script": timeouts.script.map(|value| value.as_millis() as u64),
+                        "pageLoad": timeouts.page_load.map(|value| value.as_millis() as u64),
+                        "implicit": timeouts.implicit.map(|value| value.as_millis() as u64),
                     }
                 }),
             ),
@@ -253,13 +253,14 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
                 error_response(stream, 400, "invalid argument", "timeouts must be an object");
                 return;
             };
-            let parse_ms = |key: &str| -> Result<Option<std::time::Duration>, String> {
+            let parse_ms = |key: &str| -> Result<Option<Option<std::time::Duration>>, String> {
                 match object.get(key) {
-                    None | Some(serde_json::Value::Null) => Ok(None),
+                    None => Ok(None),
+                    Some(serde_json::Value::Null) => Ok(Some(None)),
                     Some(value) => {
                         let ms = crate::capabilities::timeout_number(value)
                             .ok_or(format!("{key} must be an integer between 0 and 2^53-1"))?;
-                        Ok(Some(std::time::Duration::from_millis(ms)))
+                        Ok(Some(Some(std::time::Duration::from_millis(ms))))
                     }
                 }
             };
