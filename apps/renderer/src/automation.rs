@@ -599,32 +599,33 @@ impl RendererRuntime {
                 self.execute_state_script(script)
             }
             AutomationOperation::ElementClear { element } => {
-                // https://w3c.github.io/webdriver/#element-clear — 可编辑元素置空 value，
-                // 可勾选元素保持勾选语义不变（仅清文本类）。
+                // https://w3c.github.io/webdriver/#element-clear — 仅可编辑/可重置
+                // 元素可清空；readonly/disabled/非可编辑返回 invalid element state。
+                // 先探测状态（空可重置元素零事件），非空则滚动入视口、经宿主焦点
+                // 通道聚焦，脚本清值并派发 input/change，最后宿主失焦回 body。
                 let selector = self.selector_for_automation_element(element)?;
-                if self.interaction.focus_owner() != Some(selector.as_str()) {
-                    self.blur_focused().map_err(internal_error)?;
-                    self.focus_target(&selector).map_err(internal_error)?;
-                }
-                // https://w3c.github.io/webdriver/#element-clear — 仅可编辑元素可清空；
-                // 非可编辑（button/checkbox/radio/file 等）／readonly／disabled（含
-                // fieldset 继承）→ invalid element state（WPT element_clear 契约）。
-                let script = format!(
+                let probe = format!(
                     "(function(){{var el=document.querySelector({selector:?});\
                      if(!el)return JSON.stringify({{ok:false}});\
-                     var tag=el.tagName.toLowerCase();\
-                     var clearable=false;\
-                     if(tag==='textarea')clearable=!el.disabled&&!el.readOnly&&!(el.hasAttribute&&el.hasAttribute('readonly'));\
+                     var tag=String(el.tagName||'').toLowerCase();\
+                     var clearable=false,resettable=false;\
+                     if(tag==='textarea'){{resettable=true;clearable=!el.disabled&&!el.readOnly&&!(el.hasAttribute&&el.hasAttribute('readonly'));}}\
                      else if(tag==='input'){{var t=String(el.type||'text').toLowerCase();\
                        var bad=['button','submit','reset','checkbox','radio','hidden','image'];\
-                       clearable=bad.indexOf(t)<0&&!el.disabled&&!el.readOnly&&!(el.hasAttribute&&el.hasAttribute('readonly'));}}\
+                       resettable=bad.indexOf(t)<0;\
+                       clearable=resettable&&!el.disabled&&!el.readOnly&&!(el.hasAttribute&&el.hasAttribute('readonly'));}}\
+                     else{{clearable=el.isContentEditable===true;\
+                       try{{if(!clearable&&el.ownerDocument&&String(el.ownerDocument.designMode||'').toLowerCase()==='on')clearable=true;}}catch(e){{}}}}\
                      if(clearable){{try{{if(el.matches&&el.matches(':disabled'))clearable=false;}}catch(e){{}}}}\
                      if(!clearable)return JSON.stringify({{ok:true,state:'invalid'}});\
-                     if(tag==='textarea'||tag==='input'){{\
-                     el.value='';el.dispatchEvent(new Event('input',{{bubbles:true}}));}}\
-                     return JSON.stringify({{ok:true}});}})()"
+                     var empty=resettable?(String(el.value)===''):(String(el.innerHTML===undefined?'':el.innerHTML)==='');\
+                     if(empty)return JSON.stringify({{ok:true,state:'empty'}});\
+                     try{{var rr=el.getBoundingClientRect();var vw=window.innerWidth||0,vh=window.innerHeight||0;\
+                       if(rr&&((rr.width<=0&&rr.height<=0)||(vw>0&&(rr.right<=0||rr.left>=vw))||(vh>0&&(rr.bottom<=0||rr.top>=vh))))\
+                         return JSON.stringify({{ok:true,state:'notinteractable'}});}}catch(e){{}}\
+                     return JSON.stringify({{ok:true,state:'ready'}});}})()"
                 );
-                let value = self.run_page_context_script(&script)?;
+                let value = self.run_page_context_script(&probe)?;
                 let parsed = automation_value_from_script(&value);
                 let AutomationValue::Object(entries) = parsed else {
                     return Err(internal_error("unexpected clear result".into()));
@@ -632,21 +633,65 @@ impl RendererRuntime {
                 let ok = entries
                     .iter()
                     .any(|(k, v)| k == "ok" && *v == AutomationValue::Bool(true));
-                let invalid_state = entries
-                    .iter()
-                    .any(|(k, v)| k == "state" && *v == AutomationValue::String("invalid".into()));
+                let status = entries.iter().find_map(|(k, v)| match (k.as_str(), v) {
+                    ("state", AutomationValue::String(state)) => Some(state.clone()),
+                    _ => None,
+                });
                 if !ok {
                     return Err(automation_error(
                         AutomationErrorCode::InvalidArgument,
                         "element is not clearable",
                     ));
                 }
-                if invalid_state {
+                match status.as_deref() {
+                    Some("invalid") => {
+                        return Err(automation_error(
+                            AutomationErrorCode::InvalidElementState,
+                            "element is not editable",
+                        ));
+                    }
+                    Some("empty") => return Ok(AutomationResult::Empty),
+                    Some("notinteractable") => {
+                        return Err(automation_error(
+                            AutomationErrorCode::ElementNotInteractable,
+                            "element is not interactable",
+                        ));
+                    }
+                    Some("ready") => {}
+                    _ => {
+                        return Err(internal_error("unexpected clear state".into()));
+                    }
+                }
+                if self.interaction.focus_owner() != Some(selector.as_str()) {
+                    self.blur_focused().map_err(internal_error)?;
+                    self.focus_target(&selector).map_err(internal_error)?;
+                }
+                let clear_script = format!(
+                    "(function(){{var el=document.querySelector({selector:?});\
+                     if(!el)return JSON.stringify({{ok:false}});\
+                     var tag=String(el.tagName||'').toLowerCase();\
+                     if(tag==='input'||tag==='textarea'){{\
+                       try{{el.value='';}}catch(e){{}}\
+                       try{{el.dispatchEvent(new Event('input',{{bubbles:true}}));}}catch(e){{}}\
+                       try{{el.dispatchEvent(new Event('change',{{bubbles:true}}));}}catch(e){{}}\
+                     }}else{{try{{el.innerHTML='';}}catch(e){{}}\
+                       try{{el.dispatchEvent(new Event('blur',{{bubbles:false}}));}}catch(e){{}}}}\
+                     return JSON.stringify({{ok:true}});}})()"
+                );
+                let cleared = self.run_page_context_script(&clear_script)?;
+                let cleared = automation_value_from_script(&cleared);
+                let cleared_ok = matches!(
+                    cleared,
+                    AutomationValue::Object(ref entries)
+                        if entries.iter().any(|(k, v)| k == "ok" && *v == AutomationValue::Bool(true))
+                );
+                if !cleared_ok {
                     return Err(automation_error(
-                        AutomationErrorCode::InvalidElementState,
-                        "element is not editable",
+                        AutomationErrorCode::Internal,
+                        "element disappeared while clearing",
                     ));
                 }
+                self.blur_focused().map_err(internal_error)?;
                 Ok(AutomationResult::Empty)
             }
             AutomationOperation::GetActiveElement => {

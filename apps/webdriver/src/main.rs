@@ -133,7 +133,7 @@ fn driver_error_response(stream: &mut TcpStream, error: DriverError) {
     // https://w3c.github.io/webdriver/#processing-model — 错误码到 HTTP 状态映射：
     // timeout → 408，invalid argument → 400，会话/元素类 → 404，其余 → 500。
     let status = match error.code {
-        "invalid argument" | "invalid element state" => 400,
+        "invalid argument" | "invalid element state" | "element not interactable" => 400,
         "timeout" => 408,
         "invalid session id" | "no such element" | "no such window" | "stale element reference" => 404,
         _ => 500,
