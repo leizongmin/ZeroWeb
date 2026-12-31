@@ -678,10 +678,9 @@ impl Driver {
         arguments: Vec<serde_json::Value>,
     ) -> Result<serde_json::Value, DriverError> {
         validate_script_arguments(&arguments)?;
-        let arguments = arguments.into_iter().map(automation_value_from_json).collect();
-        let result = self
-            .session_mut(id)?
-            .request(AutomationOperation::ExecuteScript { script, arguments })?;
+        let session = self.session_window_mut(id)?;
+        let arguments = script_arguments_with_elements(session, &arguments)?;
+        let result = session.request(AutomationOperation::ExecuteScript { script, arguments })?;
         let AutomationResult::Value(value) = result else {
             return Ok(serde_json::Value::Null);
         };
@@ -701,24 +700,20 @@ impl Driver {
         arguments: Vec<serde_json::Value>,
     ) -> Result<serde_json::Value, DriverError> {
         validate_script_arguments(&arguments)?;
-        let arguments_json = serde_json::Value::Array(
-            arguments
-                .into_iter()
-                .map(automation_value_from_json)
-                .map(automation_value_to_json)
-                .collect(),
-        );
         let session = self.session_window_mut(id)?;
+        let arguments = script_arguments_with_elements(session, &arguments)?;
         let ticket = format!("__zw_async_{}", session.next_request_id);
         // 1) 装载：定义全局 ticket（undefined）+ callback 写入器，立即执行脚本体。
+        //    用户参数经 ExecuteScript arguments 传入（support element arguments），
+        //    wrapper 的 `arguments` 即这些值；追加 callback 作为末位实参。
         let install = format!(
-            "(function(){{globalThis.{ticket}=undefined;\
+            "globalThis.{ticket}=undefined;\
              var __zw_callback=function(v){{globalThis.{ticket}=(v===undefined)?null:v;}};\
-             (function(){{{script}\n}}).apply(null,{arguments_json}.concat([__zw_callback]));}})()"
+             (function(){{{script}\n}}).apply(null,Array.prototype.slice.call(arguments).concat([__zw_callback]));"
         );
         session.request(AutomationOperation::ExecuteScript {
             script: install,
-            arguments: Vec::new(),
+            arguments,
         })?;
 
         // 2) 轮询：probe → 命中即读取 + 清理；未命中等待后继续（renderer 主循环推进页面任务）。
@@ -1181,6 +1176,50 @@ fn proxy_fetch(http: &HttpClient, renderer: &mut RendererHandle, params: FetchPa
     }
 }
 
+/// 脚本参数 JSON → AutomationValue：element 引用对象解析为当前窗口元素引用
+/// （未知/跨窗口 → no such element；跨导航 → stale element reference）。
+fn script_arguments_with_elements(
+    session: &Session,
+    arguments: &[serde_json::Value],
+) -> Result<Vec<AutomationValue>, DriverError> {
+    fn convert(
+        session: &Session,
+        value: &serde_json::Value,
+    ) -> Result<AutomationValue, DriverError> {
+        match value {
+            serde_json::Value::Null => Ok(AutomationValue::Null),
+            serde_json::Value::Bool(bit) => Ok(AutomationValue::Bool(*bit)),
+            serde_json::Value::Number(number) => {
+                Ok(AutomationValue::Number(number.as_f64().unwrap_or_default()))
+            }
+            serde_json::Value::String(text) => Ok(AutomationValue::String(text.clone())),
+            serde_json::Value::Array(items) => Ok(AutomationValue::Array(
+                items
+                    .iter()
+                    .map(|item| convert(session, item))
+                    .collect::<Result<Vec<_>, _>>()?,
+            )),
+            serde_json::Value::Object(map) => {
+                if let Some(reference) = map.get(WEBDRIVER_REFERENCE_KEYS[0]) {
+                    let Some(id) = reference.as_str() else {
+                        return Err(DriverError::new(
+                            "invalid argument",
+                            "webdriver element reference must be a string",
+                        ));
+                    };
+                    return Ok(AutomationValue::Element(session.element(id)?));
+                }
+                Ok(AutomationValue::Object(
+                    map.iter()
+                        .map(|(key, entry)| Ok((key.clone(), convert(session, entry)?)))
+                        .collect::<Result<Vec<_>, DriverError>>()?,
+                ))
+            }
+        }
+    }
+    arguments.iter().map(|value| convert(session, value)).collect()
+}
+
 fn automation_error(error: AutomationError) -> DriverError {
     let code = match error.code {
         AutomationErrorCode::NoSuchElement => "no such element",
@@ -1282,7 +1321,7 @@ fn automation_value_to_json(value: AutomationValue) -> serde_json::Value {
                 .collect(),
         ),
         // webdriver 面不产出句柄引用（仅 CDP objectId 桥使用）；防御性降级为 null。
-        AutomationValue::Handle(_) => serde_json::Value::Null,
+        AutomationValue::Handle(_) | AutomationValue::Element(_) => serde_json::Value::Null,
     }
 }
 

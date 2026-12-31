@@ -588,8 +588,26 @@ impl RendererRuntime {
                         "script must not be empty",
                     ));
                 }
-                let arguments =
-                    serde_json::Value::Array(arguments.iter().map(automation_value_to_json).collect::<Vec<_>>());
+                // WebDriver element arguments：按 selector 注册表还原为 DOM 元素表达式
+                // （其余值 JSON 序列化）。execute_script(element) 的 arguments[0] 因此是
+                // 真元素（WPT addEventListener/getClientRects 等脚本用法）。
+                let mut argument_exprs = Vec::with_capacity(arguments.len());
+                for argument in &arguments {
+                    match argument {
+                        AutomationValue::Element(element) => {
+                            let selector = self.selector_for_automation_element(*element)?;
+                            let selector_json = serde_json::to_string(&selector)
+                                .unwrap_or_else(|_| "null".to_string());
+                            argument_exprs
+                                .push(format!("document.querySelector({selector_json})"));
+                        }
+                        other => {
+                            let json = automation_value_to_json(other);
+                            argument_exprs.push(json.to_string());
+                        }
+                    }
+                }
+                let arguments = format!("[{}]", argument_exprs.join(","));
                 let source = format!(
                     "(function(){{var __zw_value=(function(){{{script}\n}}).apply(null,{arguments});\
                      return JSON.stringify({{defined:typeof __zw_value!=='undefined',value:__zw_value}});}})()"
@@ -980,6 +998,9 @@ fn automation_value_to_json(value: &AutomationValue) -> serde_json::Value {
         // 句柄参数以标记对象下传，页面脚本在实参列表顶层还原为保留对象
         //（CDP `Runtime.callFunctionOn` 的 `arguments[].objectId` 只出现在实参顶层）。
         AutomationValue::Handle(handle) => serde_json::json!({ "__zwHandleRef": handle.id }),
+        // 元素引用只在 ExecuteScript 参数装配位按 selector 还原（见该分支）；
+        // 其余 JSON 序列化上下文降级 null。
+        AutomationValue::Element(_) => serde_json::Value::Null,
     }
 }
 

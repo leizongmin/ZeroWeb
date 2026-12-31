@@ -135,6 +135,18 @@ run 52823055464（head `db05aef96`，含 capabilities + 多窗口）webdriver sh
 `3d6594598`（参数校验 + element_clear）与 `272b9c5aa`（脚本引用参数校验）本地
 full classic **944 / 3,914**（+168），待下一轮 CI 核验。
 
+## 2026-12-31 服务端协议补齐：脚本参数元素引用解析
+
+协议 `AutomationValue` 新增 `Element(AutomationElementRef)`；renderer ExecuteScript
+参数装配把元素引用经 selector 注册表还原为 `document.querySelector(...)` 表达式；
+webdriver `execute_script`/`execute_async_script` 把参数字典中的 element 引用解析为
+当前窗口元素（未知/跨窗口 → no such element，跨导航 → stale element reference）。
+之前参数字典以普通 JSON 对象传入，导致 `arguments[0].addEventListener/getClientRects/
+scrollIntoView is not a function` 等成批假 Fail。实测：`element_clear/clear.py`
+33→44/73（+11）、`execute_script/arguments.py` 29→32（+3）、
+`execute_async_script/arguments.py` 29→32（+3）、`element_send_keys/events.py` 0→2/5，
+合计 +19（其余依赖 click clientX/clientY 等引擎行为未动）。
+
 ## 验证（本地）
 
 ```bash

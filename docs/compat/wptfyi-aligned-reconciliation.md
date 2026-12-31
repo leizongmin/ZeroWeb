@@ -261,3 +261,10 @@ run 52823055464 全部成功（132 success / 6 skipped），aggregate 发布 `co
 主要恢复：`webdriver/tests` **355 → 776（+421**：New Session capabilities 360/369 + 多窗口 `window/new`/切换/关闭 的 closed_window 系列）；`css/css-cascade` **231 → 445（+214**：`html/resources/common.js` 的 `HTML5_ELEMENTS` 使 16 变体 14-15/15 通过）；`html/infrastructure` 659 → 716（+57，上一轮 worker 超时 flake 恢复）；`css/css-shadow` +16、`webrtc` +13、`shadow-dom` +12 等。回退：`css/css-values` -17、`css/css-position` -10、`css/css-borders` -5、`webcodecs` -3 等 -42（环境波动量级）。距 96% 还差 **58,029 子测**。
 
 本轮未含 `3d6594598`（参数校验 + element_clear）+ `272b9c5aa`（脚本引用参数校验）：本地 full classic **944 / 3,914**（339 文件通过率口径；较上轮本地 776 +168，与预期 +165 一致）。
+
+
+### 2026-12-31 快照：93.47%（run 52851853986，head `b4407217e`；`coverage-2026-12-31`）
+
+run 52851853986 全部成功（132 success / 6 skipped），aggregate 发布新日期快照 `coverage-2026-12-31.json/.md`（`97bdefd66`）：全量 **93.47%**（2,139,991 / 2,289,452），文件覆盖 112,406/129,898（86.53%），六片审计 complete/publishable=true、diagnostics=0，reftest ledger 23,051/14,176/1,332/8,008/5,597，conflict 567；较上一轮（93.47% 近似，2,139,843/2,289,450）**+148 子测**（组增 +195 / 回退 -47，分母 +2）。
+
+恢复：`webdriver/tests` **776 → 944（+168**，与本地 full classic 一致：`3d6594598` 参数校验/element_clear +125 与 `272b9c5aa` 脚本引用参数校验 +40 的 CI 实证）；`css/css-position` +10、`css/css-animations` +4、`webcodecs` +3、`html/semantics` +3、`css/css-transitions` +3 等。回退：`shadow-dom` -12、`input-events` -10、`webrtc` -9、`css/css-borders` -6 等 -47（波动量级）。距 96% 还差 **57,882 子测**。

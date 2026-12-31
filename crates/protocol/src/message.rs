@@ -722,6 +722,9 @@ pub enum AutomationValue {
     /// [`AutomationOperation::CallFunctionOnHandle`] 消费；经既有
     /// `ExecuteScript` 传参时按 `null` 降级（WebDriver/WPT 面不产出此变体）。
     Handle(AutomationHandleRef),
+    /// WebDriver 脚本参数中的元素引用（W3C Execute Script element argument）：
+    /// renderer 在 ExecuteScript 参数装配时经元素 selector 注册表解析为 DOM 元素。
+    Element(AutomationElementRef),
 }
 
 /// 保留句柄引用及其节点性（CDP remoteObject `subtype:"node"`——Playwright 据
