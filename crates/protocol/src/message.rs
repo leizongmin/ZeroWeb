@@ -568,6 +568,16 @@ pub enum AutomationOperation {
         /// 未支持命令名。
         name: String,
     },
+    /// 向 `<input type=file>` 上传文件（W3C Element Send Keys 文件路径语义）；
+    /// 文件内容由 webdriver 宿主进程读取后随协议传入 renderer。
+    UploadFiles {
+        /// 带文档作用域的元素引用。
+        element: AutomationElementRef,
+        /// 上传文件列表（名称 + 内容字节）。
+        files: Vec<AutomationFile>,
+        /// strictFileInteractability：为 true 时校验可见性并聚焦文件控件。
+        strict_interactability: bool,
+    },
 }
 
 /// 自动化元素定位策略。
@@ -605,6 +615,15 @@ pub struct AutomationElementRef {
     pub document_generation: u64,
     /// 当前 document 内的 opaque node handle。
     pub node_handle: u64,
+}
+
+/// WebDriver 上传文件载荷（文件名 + 内容）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AutomationFile {
+    /// 文件名（basename）。
+    pub name: String,
+    /// 文件内容字节。
+    pub bytes: Vec<u8>,
 }
 
 /// 自动化发送键。

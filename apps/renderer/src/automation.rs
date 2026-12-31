@@ -576,10 +576,10 @@ impl RendererRuntime {
                 let selector = self.selector_for_automation_element(element)?;
                 // W3C Element Send Keys：input type=file 空文本 → invalid argument
                 // （WPT element_send_keys/file_upload.py::test_empty_text）。
-                if is_file_input(&self.cached_html, &selector) && keys.is_empty() {
+                if is_file_input(&self.cached_html, &selector) {
                     return Err(automation_error(
                         AutomationErrorCode::InvalidArgument,
-                        "file input requires at least one file path",
+                        "file input requires UploadFiles operation",
                     ));
                 }
                 // https://w3c.github.io/webdriver/#element-send-keys — 元素须可交互
@@ -662,6 +662,103 @@ impl RendererRuntime {
                 }
                 Ok(AutomationResult::Empty)
             }
+            AutomationOperation::UploadFiles {
+                element,
+                files,
+                strict_interactability,
+            } => {
+                let selector = self.selector_for_automation_element(element)?;
+                if !is_file_input(&self.cached_html, &selector) {
+                    return Err(automation_error(
+                        AutomationErrorCode::InvalidArgument,
+                        "element is not a file input",
+                    ));
+                }
+                let multiple = zero_engine::has_attribute(&self.cached_html, &selector, "multiple");
+                if files.len() > 1 && !multiple {
+                    return Err(automation_error(
+                        AutomationErrorCode::InvalidArgument,
+                        "multiple file paths require a multiple file input",
+                    ));
+                }
+                let selector_json = serde_json::to_string(&selector).unwrap_or_else(|_| "null".to_string());
+                let defs_json: Vec<serde_json::Value> = files
+                    .iter()
+                    .map(|file| {
+                        serde_json::json!({
+                            "name": file.name,
+                            "bytes": file.bytes,
+                        })
+                    })
+                    .collect();
+                let defs_json = serde_json::Value::Array(defs_json).to_string();
+                let strict_js = if strict_interactability { "true" } else { "false" };
+                let script = r#"(function(){var el=document.querySelector(__SEL__);
+                  if(!el)return JSON.stringify({ok:false,state:'missing'});
+                  var strict=__STRICT__;
+                  if(strict){
+                    try{var cs=window.getComputedStyle(el);
+                      if(cs&&(cs.display==='none'||cs.visibility==='hidden'||cs.visibility==='collapse'))
+                        return JSON.stringify({ok:false,state:'notinteractable'});}catch(e){}
+                    if(el.hasAttribute&&el.hasAttribute('hidden'))
+                      return JSON.stringify({ok:false,state:'notinteractable'});
+                  }
+                  function dec(arr){var u=new Uint8Array(arr.length);
+                    for(var i=0;i<arr.length;i++)u[i]=arr[i]&255;return u;}
+                  try{
+                  var defs=__DEFS__;
+                  var multi=!!(el.multiple||(el.hasAttribute&&el.hasAttribute('multiple')));
+                  var old=[];var fl0=null;
+                  try{fl0=el.files;}catch(e){}
+                  if(multi&&fl0){for(var j=0;j<fl0.length;j++)old.push(fl0[j]);}
+                  var list=new FileList();
+                  list._zwFiles=old;
+                  for(var d=0;d<defs.length;d++){
+                    list._zwFiles.push(new File([dec(defs[d].bytes)],defs[d].name,{type:'',lastModified:0}));
+                  }
+                  for(var q=0;q<list._zwFiles.length;q++)list[q]=list._zwFiles[q];
+                  el.files=list;
+                  try{el.dispatchEvent(new Event('input',{bubbles:true}));}catch(e){}
+                  try{el.dispatchEvent(new Event('change',{bubbles:true}));}catch(e){}
+                  if(strict){try{if(typeof el.focus==='function')el.focus();}catch(e){}}
+                  return JSON.stringify({ok:true});
+                  }catch(ee){return JSON.stringify({ok:false,state:'js:'+String(ee)});}
+                  })()"#
+                    .replace("__SEL__", &selector_json)
+                    .replace("__STRICT__", strict_js)
+                    .replace("__DEFS__", &defs_json);
+                let result = self.run_page_context_script(&script)?;
+                let parsed = automation_value_from_script(&result);
+                let mut ok = false;
+                let mut state = String::new();
+                if let AutomationValue::Object(entries) = parsed {
+                    for (key, entry) in entries {
+                        match (key.as_str(), entry) {
+                            ("ok", AutomationValue::Bool(value)) => ok = value,
+                            ("state", AutomationValue::String(value)) => state = value,
+                            _ => {}
+                        }
+                    }
+                }
+                if ok {
+                    Ok(AutomationResult::Empty)
+                } else if state == "notinteractable" {
+                    Err(automation_error(
+                        AutomationErrorCode::ElementNotInteractable,
+                        "element is not interactable",
+                    ))
+                } else if state == "missing" {
+                    Err(automation_error(
+                        AutomationErrorCode::NoSuchElement,
+                        "element not found",
+                    ))
+                } else {
+                    Err(automation_error(
+                        AutomationErrorCode::Internal,
+                        format!("upload files failed: {state}"),
+                    ))
+                }
+            }
             AutomationOperation::ElementState { element, query } => {
                 // https://w3c.github.io/webdriver/#element-state — 状态读经唯一选择器在
                 // 页面脚本上下文求值，与渲染管线同一 live document。
@@ -679,9 +776,9 @@ impl RendererRuntime {
                     "(function(){{var el=document.querySelector({selector:?});\
                      if(!el)return JSON.stringify({{ok:false}});\
                      var tag=String(el.tagName||'').toLowerCase();\
-                     var clearable=false,resettable=false;\
+                     var clearable=false,resettable=false,inputType='';\
                      if(tag==='textarea'){{resettable=true;clearable=!el.disabled&&!el.readOnly&&!(el.hasAttribute&&el.hasAttribute('readonly'));}}\
-                     else if(tag==='input'){{var t=String(el.type||'text').toLowerCase();\
+                     else if(tag==='input'){{var t=String(el.type||'text').toLowerCase();inputType=t;\
                        var bad=['button','submit','reset','checkbox','radio','hidden','image'];\
                        resettable=bad.indexOf(t)<0;\
                        clearable=resettable&&!el.disabled&&!el.readOnly&&!(el.hasAttribute&&el.hasAttribute('readonly'));}}\
@@ -689,7 +786,7 @@ impl RendererRuntime {
                        try{{if(!clearable&&el.ownerDocument&&String(el.ownerDocument.designMode||'').toLowerCase()==='on')clearable=true;}}catch(e){{}}}}\
                      if(clearable){{try{{if(el.matches&&el.matches(':disabled'))clearable=false;}}catch(e){{}}}}\
                      if(!clearable)return JSON.stringify({{ok:true,state:'invalid'}});\
-                     var empty=resettable?(String(el.value)===''):(String(el.innerHTML===undefined?'':el.innerHTML)==='');\
+                     var empty=resettable?((tag==='input'&&inputType==='file')?(el.files?el.files.length===0:true):(String(el.value)==='')):(String(el.innerHTML===undefined?'':el.innerHTML)==='');\
                      if(empty)return JSON.stringify({{ok:true,state:'empty'}});\
                      try{{var rr=el.getBoundingClientRect();var vw=window.innerWidth||0,vh=window.innerHeight||0;\
                        if(rr&&((rr.width<=0&&rr.height<=0)||(vw>0&&(rr.right<=0||rr.left>=vw))||(vh>0&&(rr.bottom<=0||rr.top>=vh))))\
@@ -742,6 +839,8 @@ impl RendererRuntime {
                      if(!el)return JSON.stringify({{ok:false}});\
                      var tag=String(el.tagName||'').toLowerCase();\
                      if(tag==='input'||tag==='textarea'){{\
+                       if(tag==='input'&&String(el.type||'').toLowerCase()==='file'){{\
+                         try{{el.files=new FileList();}}catch(e){{}}}}\
                        try{{el.value='';}}catch(e){{}}\
                        try{{el.dispatchEvent(new Event('input',{{bubbles:true}}));}}catch(e){{}}\
                        try{{el.dispatchEvent(new Event('change',{{bubbles:true}}));}}catch(e){{}}\

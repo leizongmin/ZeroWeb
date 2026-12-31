@@ -7,11 +7,11 @@ use std::time::{Duration, Instant};
 use zero_net::{HttpClient, HttpMethod, HttpRequest};
 use zero_protocol::ProtocolError;
 use zero_protocol::message::{
-    AutomationElementRef, AutomationError, AutomationErrorCode, AutomationKey, AutomationLocatorStrategy,
-    AutomationOperation, AutomationRequest, AutomationResult, AutomationStateQuery, AutomationValue, FetchParams,
-    FramePublishMode, IpcMessage, IpcMessageKind, ServiceWorkerClientMessages, ServiceWorkerError,
-    ServiceWorkerErrorCode, ServiceWorkerOperation, ServiceWorkerRequestParams, ServiceWorkerResponseParams,
-    ServiceWorkerResult, ServiceWorkerStateChanges, SetViewportParams,
+    AutomationElementRef, AutomationError, AutomationErrorCode, AutomationFile, AutomationKey,
+    AutomationLocatorStrategy, AutomationOperation, AutomationRequest, AutomationResult, AutomationStateQuery,
+    AutomationValue, FetchParams, FramePublishMode, IpcMessage, IpcMessageKind, ServiceWorkerClientMessages,
+    ServiceWorkerError, ServiceWorkerErrorCode, ServiceWorkerOperation, ServiceWorkerRequestParams,
+    ServiceWorkerResponseParams, ServiceWorkerResult, ServiceWorkerStateChanges, SetViewportParams,
 };
 use zero_protocol::paint_snapshot::{IpcImagePayload, PaintSnapshotParams};
 use zero_protocol::process::RendererHandle;
@@ -540,10 +540,78 @@ impl Driver {
     }
 
     pub fn send_keys(&mut self, id: &str, opaque_id: &str, keys: Vec<AutomationKey>) -> Result<(), DriverError> {
+        // file input 的文本是换行分隔本地路径：在 webdriver 宿主进程读文件（renderer
+        // 受 landlock 限制不能任意读宿主文件），经 UploadFiles 传内容给 renderer。
+        let text: String = keys
+            .iter()
+            .filter_map(|key| match key {
+                AutomationKey::Text(part) => Some(part.as_str()),
+                _ => None,
+            })
+            .collect();
+        if (text.contains('/') || text.contains('\\') || text.contains('\n'))
+            && let Ok(serde_json::Value::String(kind)) =
+                self.element_state(id, opaque_id, AutomationStateQuery::Property("type".into()))
+            && kind.eq_ignore_ascii_case("file")
+        {
+            let strict = self
+                .session_capabilities(id)
+                .and_then(|caps| caps.get("strictFileInteractability"))
+                .and_then(serde_json::Value::as_bool)
+                .unwrap_or(false);
+            return self.upload_files(id, opaque_id, &text, strict);
+        }
         let session = self.session_window_mut(id)?;
         let element = session.element(opaque_id)?;
         session
             .request(AutomationOperation::SendKeys { element, keys })
+            .map(|_| ())
+    }
+
+    fn upload_files(
+        &mut self,
+        id: &str,
+        opaque_id: &str,
+        text: &str,
+        strict_interactability: bool,
+    ) -> Result<(), DriverError> {
+        let paths: Vec<&str> = text
+            .split('\n')
+            .map(|part| part.trim_end_matches('\r'))
+            .filter(|part| !part.is_empty())
+            .collect();
+        if paths.is_empty() {
+            return Err(DriverError::new(
+                "invalid argument",
+                "file input requires at least one file path",
+            ));
+        }
+        let mut files = Vec::with_capacity(paths.len());
+        for path in paths {
+            let metadata = std::fs::metadata(path)
+                .map_err(|error| DriverError::new("invalid argument", format!("file not found: {path}: {error}")))?;
+            if !metadata.is_file() {
+                return Err(DriverError::new(
+                    "invalid argument",
+                    format!("not a regular file: {path}"),
+                ));
+            }
+            let bytes = std::fs::read(path)
+                .map_err(|error| DriverError::new("invalid argument", format!("cannot read file: {path}: {error}")))?;
+            let name = std::path::Path::new(path)
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned())
+                .unwrap_or_else(|| path.to_string());
+            files.push(AutomationFile { name, bytes });
+        }
+        let session = self.session_window_mut(id)?;
+        let element = session.element(opaque_id)?;
+        session
+            .request(AutomationOperation::UploadFiles {
+                element,
+                files,
+                strict_interactability,
+            })
             .map(|_| ())
     }
 
