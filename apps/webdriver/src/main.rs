@@ -326,7 +326,9 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
             Ok(Some(reference)) => {
                 json_response(stream, serde_json::json!({ "value": { ELEMENT_KEY: reference } }));
             }
-            Ok(None) => json_response(stream, serde_json::json!({ "value": null })),
+            // W3C Get Active Element：无焦点元素 → no such element（WPT
+            // get_active_element/get.py::test_no_such_element）。
+            Ok(None) => error_response(stream, 404, "no such element", "no active element"),
             Err(error) => driver_error_response(stream, error),
         },
         // POST /session/{id}/element/{ref}/click — Element Click。
