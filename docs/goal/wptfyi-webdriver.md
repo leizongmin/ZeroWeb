@@ -177,3 +177,40 @@ ZW_WD_PYTHONPATH=/tmp/zw-wd-py \
   ./target/release/zero-wpt-runner testharness-webdriver get_title/get.py --json
 # → [["/webdriver/tests/classic/get_title/get.py", [...9 subtests, 7 Pass...]]]
 ```
+## 2026-12-31 服务端补齐：脚本元素/集合/Promise、点击交互、Send Keys 与文件上传
+
+本轮在本地 classic harness 实测并提交的服务端能力（详见各提交与 `git log`）：
+
+- **脚本结果与 Promise**：ExecuteScript 以 async 函数包装并轮询页面 ticket，等待
+  Promise/top-level await 落定；结果中的 DOM 节点转为 W3C 元素引用标记并在
+  renderer/webdriver 还原注册，arguments/NodeList/HTMLCollection/DOMTokenList/
+  FileList 等 Array-like 集合转数组；ExecuteAsyncScript 同型支持 callback 传
+  Promise、top-level await 与元素/集合序列化，超时返回 `script timeout`。
+  本地 `execute_script/promise.py` 2/20→20/20、`collections.py` 2/10→9/10，
+  `execute_async_script/promise.py` 2/20→20/20、`collections.py` 2/10→8/10、
+  `execute_script/cyclic.py` 4/7→7/7、`execute_async_script/cyclic.py` 4/7→7/7。
+- **Element Click**：元素 pointer 序列 mousemove→mousedown→mouseup→click 与
+  clientX/Y/button/buttons 补齐；可交互性校验（display/visibility/pointer-events/
+  hidden/零尺寸/视口外/overflow hidden 裁剪）与遮挡检测；OPTION 点击走 PointerEvent
+  触发 shim `act:option` 选择激活（单选互斥/已选保持/multiple 翻转/disabled no-op）；
+  链接默认动作补导航/#hash/javascript:。本地 `element_click/interactability.py`
+  4/15→12/15、`select.py` 1/11→11/11、`navigate.py` 0/16→4/16、全片 33/122→57/122。
+- **Element Clear**：可编辑性/空值探测、host focus/blur 事件与 input/change 派发、
+  contenteditable/designMode 清空、视口外元素 `element not interactable`；file input
+  清空 files；`element_clear/clear.py` 44/73→66/73、`disabled.py` 38/38。
+- **Element Send Keys**：可见/启用/可聚焦校验与 `element not interactable`；
+  documentElement/iframe 聚焦；contenteditable 未聚焦时聚焦并置插入点到末尾；
+  file input 经新增协议 `UploadFiles`（webdriver 宿主读取文件内容，renderer 构造
+  File/FileList，支持 multiple 追加/单选替换/strictFileInteractability）。
+  本地 `element_send_keys/file_upload.py` 1/18→18/18、`events.py` 4/5→5/5、
+  `interactability.py` 4/11→10/11、`content_editable.py` 1/3→3/3。
+- **其他**：Set Timeouts 显式 null 存储/回显（`set_timeouts/set.py` 40/43→43/43）、
+  `GET /status` 活动会话 ready=false（`status.py` 1/2→2/2）、Get Active Element 读
+  `document.activeElement`（2/8→6/8）、input type=file 点击/空文本 invalid argument
+  （`element_click/file_upload.py` 1/1）。
+
+`cargo clippy -p zero-renderer -p zero-webdriver -p zero-protocol --all-targets -- -D warnings`
+零 warning；`cargo test -p zero-protocol`、`cargo test -p zero-webdriver`（14+11）、
+automation 测试通过；专项门禁 PASS。CI run 52948415107（head `3d73da51a`，含前段
+Promise/元素返回/点击事件修复）排队/运行中，后续提交待该 run 结束后触发下一轮核验。
+
