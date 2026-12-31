@@ -60,6 +60,27 @@ function __zwWdReplacer(k, v) {
       }
       if (sel) { var out = {}; out['element-6066-11e4-a52e-4f735466cecf'] = sel; return out; }
     }
+    // WebDriver 序列化：Array-like 集合（arguments/NodeList/HTMLCollection/
+    // DOMTokenList/FileList 等）转为数组。
+    if (v && typeof v === 'object' && !Array.isArray(v) && typeof v.length === 'number'
+        && !v.nodeType) {
+      var tag = '';
+      try { tag = Object.prototype.toString.call(v); } catch (e3) {}
+      var coll = tag === '[object Arguments]' || tag === '[object NodeList]'
+        || tag === '[object HTMLCollection]' || tag === '[object DOMTokenList]'
+        || tag === '[object FileList]' || tag === '[object HTMLOptionsCollection]'
+        || tag === '[object HTMLFormControlsCollection]' || tag === '[object HTMLAllCollection]'
+        || tag === '[object NamedNodeMap]' || tag === '[object DOMStringMap]';
+      if (!coll && tag !== '[object Object]' && tag !== '[object Window]'
+          && tag !== '[object HTMLDocument]' && tag !== '[object Document]'
+          && typeof v.item === 'function') coll = true;
+      if (!coll && tag === '[object Arguments]') coll = true;
+      if (coll) {
+        var arr = [];
+        for (var ai = 0; ai < v.length; ai++) arr.push(v[ai]);
+        return arr;
+      }
+    }
   } catch (e2) {}
   return v;
 }

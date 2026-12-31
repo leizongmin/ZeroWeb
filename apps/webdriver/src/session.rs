@@ -680,11 +680,58 @@ impl Driver {
         validate_script_arguments(&arguments)?;
         let session = self.session_window_mut(id)?;
         let arguments = script_arguments_with_elements(session, &arguments)?;
-        let result = session.request(AutomationOperation::ExecuteScript { script, arguments })?;
-        let AutomationResult::Value(value) = result else {
-            return Ok(serde_json::Value::Null);
-        };
-        script_result_to_json(session, value)
+        // https://w3c.github.io/webdriver/#execute-script — 脚本在 async 函数体内
+        // 执行（支持 top-level await）；返回值/异常可能是 Promise。结果写入页面
+        // ticket，再经短轮询读取（同步驱动 worker 推进 microtask/timer）。
+        let ticket = format!("__zw_exec_{}", session.next_request_id);
+        let install = format!(
+            "globalThis.{ticket}=null;\
+             try{{\
+               var __zw_p=(async function(){{{script}\n}}).apply(null,arguments);\
+               if(__zw_p&&typeof __zw_p.then==='function'){{\
+                 __zw_p.then(function(v){{globalThis.{ticket}={{ok:true,value:v}};}},\
+                             function(e){{globalThis.{ticket}={{ok:false,value:e}};}});\
+               }}else{{globalThis.{ticket}={{ok:true,value:__zw_p}};}}\
+             }}catch(e){{globalThis.{ticket}={{ok:false,value:e}};}}"
+        );
+        session.request(AutomationOperation::ExecuteScript {
+            script: install,
+            arguments,
+        })?;
+        let timeout = session.timeouts.script.unwrap_or(UNRESTRICTED_TIMEOUT);
+        let deadline = Instant::now() + timeout;
+        loop {
+            let result = session.request(AutomationOperation::ExecuteScript {
+                script: format!(
+                    "return (function(){{var __zw_t=globalThis.{ticket};\
+                     if(!__zw_t)return '__ZW_EXEC_PENDING__';\
+                     globalThis.{ticket}=null;\
+                     if(__zw_t.ok)return __zw_t.value;\
+                     throw __zw_t.value;}})();"
+                ),
+                arguments: Vec::new(),
+            })?;
+            if let AutomationResult::Value(AutomationValue::String(raw)) = &result
+                && raw == "__ZW_EXEC_PENDING__"
+            {
+                if Instant::now() >= deadline {
+                    let _ = session.request(AutomationOperation::ExecuteScript {
+                        script: format!("globalThis.{ticket}=null;"),
+                        arguments: Vec::new(),
+                    });
+                    return Err(DriverError::new(
+                        "script timeout",
+                        format!("script did not complete within {timeout:?}"),
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            }
+            let AutomationResult::Value(value) = result else {
+                return Ok(serde_json::Value::Null);
+            };
+            return script_result_to_json(session, value);
+        }
     }
 
     /// Execute Async Script（https://w3c.github.io/webdriver/#execute-async-script）。
