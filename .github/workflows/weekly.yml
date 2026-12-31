@@ -951,8 +951,9 @@ jobs:
     # 全量 reftest ~28.6k 案在 GitHub runner 上远慢于本机，单 runner 5400/7200s
     # 仍超时。按 case id 稳定哈希拆 6 个互斥分片并行（runner `--case-shard`），
     # 每片输出 `reftest-upstream-shard-N.json`；aggregate 按 JSON 路径 merge，
-    # reftest 条目互斥不冲突。单片预算 5400s / job 90min。
-    timeout-minutes: 90
+    # reftest 条目互斥不冲突。单片预算 7200s / job 130min（run 52978740870
+    # shard 4 在 90min 时 4880/4883 案、差最后 3 案被杀导致整轮 cancelled）。
+    timeout-minutes: 130
     strategy:
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
@@ -1014,7 +1015,7 @@ jobs:
           # 2026-12-30：stderr 落到产物目录随 shard 上传（此前在 /tmp 根，被 test-guard
           # 杀掉时零痕迹——run 52727900591 shard 4 跑满 5400s 0 字节 JSON 无从定位）；
           # ZW_CASE_STAGES=1 每案一行计时，末行即挂起时在跑的案。
-          REFTEST_INCLUDE_RENDER_DOMAINS=1 ZW_CASE_STAGES=1 ./target/test-guard --per-proc-mem 12 --total-mem 14 --time-limit 5400 -- \
+          REFTEST_INCLUDE_RENDER_DOMAINS=1 ZW_CASE_STAGES=1 ./target/test-guard --per-proc-mem 12 --total-mem 14 --time-limit 7200 -- \
             ./target/release/zero-wpt-runner reftest-upstream \
               --wpt-data tests/wpt-runner/wpt-data-reftest-pinned --json --jobs 8 \
               --case-shard ${{ matrix.shard }}/6 \
