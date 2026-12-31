@@ -569,7 +569,7 @@ impl RendererRuntime {
                         "cannot click an input type=file element",
                     ));
                 }
-                self.automation_click(&selector).map_err(internal_error)?;
+                self.automation_click(&selector)?;
                 Ok(AutomationResult::Empty)
             }
             AutomationOperation::SendKeys { element, keys } => {
@@ -1017,45 +1017,100 @@ impl RendererRuntime {
             })
     }
 
-    fn automation_click(&mut self, selector: &str) -> Result<(), String> {
+    fn automation_click(&mut self, selector: &str) -> Result<(), AutomationError> {
         // https://w3c.github.io/webdriver/#element-click
         // https://w3c.github.io/webdriver/#dfn-center-point — 计算元素首个非空
         // client rect 与视口交集的中心（向下取整），经 DomEventDetail.client_x/y
         // 令 click 事件携带 clientX/clientY（WPT element_click/center_point）。
-        let center_script = format!(
-            "(function(){{var el=document.querySelector({selector:?});\
-             if(!el)return 'null';\
-             var rects=Array.prototype.slice.call(el.getClientRects?el.getClientRects():[]);\
-             var rect=null;for(var i=0;i<rects.length;i++){{if(rects[i].width!==0&&rects[i].height!==0){{rect=rects[i];break;}}}}\
-             if(!rect)rect=rects.length?rects[0]:el.getBoundingClientRect();\
-             if(!rect)return 'null';\
-             var iw=window.innerWidth||0,ih=window.innerHeight||0;\
-             var left=Math.max(0,Math.min(rect.x,rect.x+rect.width));\
-             var right=Math.min(iw,Math.max(rect.x,rect.x+rect.width));\
-             var top=Math.max(0,Math.min(rect.y,rect.y+rect.height));\
-             var bottom=Math.min(ih,Math.max(rect.y,rect.y+rect.height));\
-             return JSON.stringify({{x:Math.floor((left+right)/2),y:Math.floor((top+bottom)/2)}});}})()"
-        );
-        let mut pointer_detail = DomEventDetail::default();
-        if let Ok(value) = self.run_page_context_script(&center_script) {
-            let parsed = automation_value_from_script(&value);
-            if let AutomationValue::Object(entries) = parsed {
-                let mut x = None;
-                let mut y = None;
-                for (key, entry) in &entries {
-                    if let AutomationValue::Number(number) = entry {
-                        if key == "x" {
-                            x = Some(*number as f32);
-                        } else if key == "y" {
-                            y = Some(*number as f32);
-                        }
-                    }
-                }
-                if let (Some(x), Some(y)) = (x, y) {
-                    pointer_detail.client_x = Some(x);
-                    pointer_detail.client_y = Some(y);
-                }
+        // 同时检查可交互性：display/visibility/pointer-events/hidden、零尺寸、
+        // 视口外 → element not interactable；中心点被其他元素遮挡 → element
+        // click intercepted。
+        let selector_json = serde_json::to_string(selector).unwrap_or_else(|_| "null".to_string());
+        let center_script = r#"(function(){var el=document.querySelector(__SEL__);
+          if(!el)return JSON.stringify({state:'missing'});
+          if(String(el.tagName||'').toUpperCase()==='OPTION')return JSON.stringify({x:0,y:0});
+          try{var cs=window.getComputedStyle?window.getComputedStyle(el):null;
+            if(cs&&(cs.display==='none'||cs.visibility==='hidden'||cs.visibility==='collapse'||cs.pointerEvents==='none'))
+              return JSON.stringify({state:'notinteractable'});}catch(e){}
+          if(el.hasAttribute&&el.hasAttribute('hidden'))return JSON.stringify({state:'notinteractable'});
+          var rects=Array.prototype.slice.call(el.getClientRects?el.getClientRects():[]);
+          var rect=null;for(var i=0;i<rects.length;i++){if(rects[i].width!==0&&rects[i].height!==0){rect=rects[i];break;}}
+          if(!rect)rect=rects.length?rects[0]:el.getBoundingClientRect();
+          if(!rect||(rect.width<=0&&rect.height<=0)){
+            try{var ds=el.getElementsByTagName?el.getElementsByTagName('*'):[];
+              for(var di=0;di<ds.length;di++){var dr=ds[di].getBoundingClientRect?ds[di].getBoundingClientRect():null;
+                if(dr&&dr.width>0&&dr.height>0){rect=dr;break;}}}catch(e){}
+          }
+          if(!rect)return JSON.stringify({state:'notinteractable'});
+          var raw=el.getBoundingClientRect?el.getBoundingClientRect():null;
+          var bounds=(raw&&raw.width>0&&raw.height>0)?raw:rect;
+          var iw=window.innerWidth||0,ih=window.innerHeight||0;
+          if(bounds.width<=0||bounds.height<=0)return JSON.stringify({state:'notinteractable'});
+          if(iw>0&&(bounds.x+bounds.width<=0||bounds.x>=iw))return JSON.stringify({state:'notinteractable'});
+          if(ih>0&&(bounds.y+bounds.height<=0||bounds.y>=ih))return JSON.stringify({state:'notinteractable'});
+          var cc={x:bounds.x,y:bounds.y,width:bounds.width,height:bounds.height};
+          try{var pn=el.parentNode,pg=0;
+            while(pn&&pn.nodeType===1&&pg++<64){
+              var pcs=window.getComputedStyle(pn);
+              var ov=(pcs.overflow||'')+' '+(pcs.overflowX||'')+' '+(pcs.overflowY||'');
+              if(ov.indexOf('hidden')>=0||ov.indexOf('clip')>=0){
+                var pr=pn.getBoundingClientRect();
+                var cx=Math.max(cc.x,pr.x),cy=Math.max(cc.y,pr.y);
+                var crx=Math.min(cc.x+cc.width,pr.x+pr.width),cby=Math.min(cc.y+cc.height,pr.y+pr.height);
+                if(crx<=cx||cby<=cy)return JSON.stringify({state:'notinteractable'});
+                cc={x:cx,y:cy,width:crx-cx,height:cby-cy};
+              }
+              pn=pn.parentNode;
+            }}catch(e){}
+          var left=Math.max(0,Math.min(cc.x,cc.x+cc.width));
+          var right=Math.min(iw,Math.max(cc.x,cc.x+cc.width));
+          var top=Math.max(0,Math.min(cc.y,cc.y+cc.height));
+          var bottom=Math.min(ih,Math.max(cc.y,cc.y+cc.height));
+          var x=Math.floor((left+right)/2),y=Math.floor((top+bottom)/2);
+          try{if(typeof document.elementFromPoint==='function'){
+            var hit=document.elementFromPoint(x,y);
+            if(hit&&hit!==el&&!(el.contains&&el.contains(hit))){
+              if(hit.contains&&hit.contains(el))return JSON.stringify({state:'notinteractable'});
+              return JSON.stringify({state:'intercepted'});
             }
+          }}catch(e){}
+          return JSON.stringify({x:x,y:y});})()"#.replace("__SEL__", &selector_json);
+        let value = self.run_page_context_script(&center_script)?;
+        let parsed = automation_value_from_script(&value);
+        let AutomationValue::Object(entries) = parsed else {
+            return Err(internal_error("unexpected click probe result".into()));
+        };
+        let mut x = None;
+        let mut y = None;
+        for (key, entry) in &entries {
+            match (key.as_str(), entry) {
+                ("x", AutomationValue::Number(number)) => x = Some(*number as f32),
+                ("y", AutomationValue::Number(number)) => y = Some(*number as f32),
+                ("state", AutomationValue::String(state)) if state == "notinteractable" => {
+                    return Err(automation_error(
+                        AutomationErrorCode::ElementNotInteractable,
+                        "element is not interactable",
+                    ));
+                }
+                ("state", AutomationValue::String(state)) if state == "intercepted" => {
+                    return Err(automation_error(
+                        AutomationErrorCode::ElementClickIntercepted,
+                        "click point is intercepted by another element",
+                    ));
+                }
+                ("state", AutomationValue::String(state)) if state == "missing" => {
+                    return Err(automation_error(
+                        AutomationErrorCode::NoSuchElement,
+                        "element not found",
+                    ));
+                }
+                _ => {}
+            }
+        }
+        let mut pointer_detail = DomEventDetail::default();
+        if let (Some(x), Some(y)) = (x, y) {
+            pointer_detail.client_x = Some(x);
+            pointer_detail.client_y = Some(y);
         }
         // W3C element click 的指针事件序列：mousemove → mousedown → mouseup → click。
         // 事件都携带中心点 client 坐标与主键 button=0；down 时 buttons=1，其余 0。
@@ -1068,14 +1123,23 @@ impl RendererRuntime {
         }
         pointer_detail.button = Some(0);
         pointer_detail.buttons = Some(0);
-        let (click, activation_handled) =
-            self.dispatch_activation_click_with_pointer(selector.to_string(), pointer_detail)?;
-        if self.interaction.focus_owner() != Some(selector) {
-            self.blur_focused()?;
-            self.focus_target(selector)?;
+        // OPTION 点击走 PointerEvent（MouseEvent 子类）以触发 shim 的 act:option
+        // 列表选择激活（单选互斥 / multiple 翻转 / disabled no-op）。
+        if zero_engine::query_tag_from_html(&self.cached_html, selector).eq_ignore_ascii_case("option") {
+            pointer_detail.pointer_type = Some("mouse".into());
         }
-        if click.default_allowed && !activation_handled && !self.activate_form_control_at(selector)? {
-            self.activate_label_at(selector)?;
+        let (click, activation_handled) = self
+            .dispatch_activation_click_with_pointer(selector.to_string(), pointer_detail)
+            .map_err(internal_error)?;
+        if self.interaction.focus_owner() != Some(selector) {
+            self.blur_focused().map_err(internal_error)?;
+            self.focus_target(selector).map_err(internal_error)?;
+        }
+        if click.default_allowed
+            && !activation_handled
+            && !self.activate_form_control_at(selector).map_err(internal_error)?
+        {
+            self.activate_label_at(selector).map_err(internal_error)?;
         }
         Ok(())
     }

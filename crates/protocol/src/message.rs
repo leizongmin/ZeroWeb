@@ -759,6 +759,8 @@ pub enum AutomationErrorCode {
     InvalidElementState,
     /// 元素不可交互（W3C element not interactable，如不可见/视口外/被禁用交互）。
     ElementNotInteractable,
+    /// 点击点被其他元素遮挡（W3C element click intercepted）。
+    ElementClickIntercepted,
     /// 操作不在当前支持面内。
     UnsupportedOperation,
     /// 页面脚本执行失败。

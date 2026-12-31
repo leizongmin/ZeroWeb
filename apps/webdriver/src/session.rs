@@ -1282,6 +1282,7 @@ fn automation_error(error: AutomationError) -> DriverError {
         AutomationErrorCode::InvalidArgument => "invalid argument",
         AutomationErrorCode::InvalidElementState => "invalid element state",
         AutomationErrorCode::ElementNotInteractable => "element not interactable",
+        AutomationErrorCode::ElementClickIntercepted => "element click intercepted",
         AutomationErrorCode::UnsupportedOperation => "unsupported operation",
         AutomationErrorCode::JavascriptError => "javascript error",
         AutomationErrorCode::Timeout => "timeout",

@@ -35917,9 +35917,13 @@
               if (_r5530Dis !== '1') {
                 var _r5530Opt = _makeProxy(_r112Act.sel, _r112Act.handle);
                 var _r5530Before = !!_r5530Opt.selected;
-                _r5530Opt.selected = !_r5530Before;
+                var _r5530Sel = _makeProxy(_r5530Os.sel, _r5530Os.hnd);
+                var _r5530Multi = false;
+                try { _r5530Multi = !!_r5530Sel.multiple; } catch (_e5530m) {}
+                // 单选下拉点击已选中 option 保持选中（HTML select 不可空选）。
+                if (!_r5530Multi && _r5530Before) _r5530Opt.selected = true;
+                else _r5530Opt.selected = !_r5530Before;
                 if (!!_r5530Opt.selected !== _r5530Before) {
-                  var _r5530Sel = _makeProxy(_r5530Os.sel, _r5530Os.hnd);
                   _r5530Sel.dispatchEvent(new Event('input', { bubbles: true, cancelable: false, composed: true }));
                   _r5530Sel.dispatchEvent(new Event('change', { bubbles: true, cancelable: false }));
                 }
