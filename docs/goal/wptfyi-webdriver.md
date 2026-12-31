@@ -228,4 +228,15 @@ run 52978740870（head `5b09a2d31`）排队待核验。本地 full classic 255 �
   `element_clear/clear.py::test_null_response_value` 与
   `element_send_keys/send_keys.py::test_null_response_value` 受前序测试状态影响
   出现 2 个跨文件顺序回归（定向单文件均通过），待后续定位共享状态污染。
+## 2026-12-31 Actions 参数校验与本地 full classic 1647 / 3914
+
+新增 `apps/webdriver/src/actions.rs`：按 W3C Actions 规范校验 input state
+（none/key/pointer/wheel）、动作类型与属性（duration、key 单字符、pointer
+button/坐标/origin/尺寸/压力/角度、wheel scroll 坐标/delta/origin、
+parameters.pointerType、元素 origin 解析），非法请求返回 `invalid argument`，
+未知元素 origin 返回 `no such element`；补 `POST/DELETE /session/{id}/actions`
+路由。本地实测：`perform_actions/invalid.py` **0/424→424/424**、
+`perform.py` **0/27→26/27**，`perform_actions/` 与 `release_actions/` 合计
+**477** 项通过；本地 full classic **255 文件 / 3,914 子测 1,647 Pass**
+（此前 1,170，+477，逐项比较零回归）。clippy、webdriver 测试与专项门禁 PASS。
 
