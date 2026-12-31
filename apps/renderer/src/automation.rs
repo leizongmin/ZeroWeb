@@ -908,6 +908,21 @@ impl RendererRuntime {
                 }
             }
         }
+        // W3C element click 的指针事件序列：mousemove → mousedown → mouseup → click。
+        // 事件都携带中心点 client 坐标与主键 button=0；down 时 buttons=1，其余 0。
+        let pointer_sequence = [
+            ("mousemove", 0u16),
+            ("mousedown", 1u16),
+            ("mouseup", 0u16),
+        ];
+        for (event_type, buttons) in pointer_sequence {
+            let mut detail = pointer_detail.clone();
+            detail.button = Some(0);
+            detail.buttons = Some(buttons);
+            let _ = self.dispatch_dom_at(Some(selector.to_string()), 0.0, 0.0, event_type, Some(detail));
+        }
+        pointer_detail.button = Some(0);
+        pointer_detail.buttons = Some(0);
         let (click, activation_handled) =
             self.dispatch_activation_click_with_pointer(selector.to_string(), pointer_detail)?;
         if self.interaction.focus_owner() != Some(selector) {

@@ -30885,6 +30885,15 @@
       // 的中心坐标须一致）。own-property 注入同 ev.detail 泛型注入形态——
       // R108 泛型协议保持不改为 MouseEvent（见上支注记）。
       if (type === 'click' || type === 'dblclick') {
+        // 通用 click/dblclick 事件补齐 MouseEventInit 的 button/buttons own 属性
+        // （宿主 WebDriver 指针序列透传 detail.button/buttons；WPT element_click
+        // events 事件序列断言 button/buttons）。
+        if (detail && typeof detail.button === 'number') {
+          try {
+            ev.button = detail.button;
+            ev.buttons = (typeof detail.buttons === 'number') ? detail.buttons : 0;
+          } catch (_eGenBtn) {}
+        }
         // s378：floor 保留但语义重锚——trusted 注入与手动 ctor（part05
         // `_zwMouseCoordInit` WebIDL long truncate）同构整数化，两通道 ev.clientX
         // 恒等 → R150 dispatch 期 offsetX 派生、part06/part04 recorder selected
