@@ -147,6 +147,13 @@ scrollIntoView is not a function` 等成批假 Fail。实测：`element_clear/cl
 `execute_async_script/arguments.py` 29→32（+3）、`element_send_keys/events.py` 0→2/5，
 合计 +19（其余依赖 click clientX/clientY 等引擎行为未动）。
 
+## 2026-12-31 CI 核验：run 52875504519 入账 972 / 3,914
+
+run 52875504519（head `43086371d`）快照 `webdriver/tests` **944 → 972（+28）**，
+证明脚本参数元素引用解析在 CI 生效（本地定向抽样 +19）；距 96% 尚差 57,859。
+剩余缺口为服务端更深能力（frame、alert/user_prompts、actions、cookie、shadow、
+webauthn、file_upload、click 坐标、脚本返回元素引用）与引擎交接项。
+
 ## 验证（本地）
 
 ```bash
