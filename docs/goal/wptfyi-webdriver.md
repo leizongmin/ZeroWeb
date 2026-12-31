@@ -213,4 +213,16 @@ ZW_WD_PYTHONPATH=/tmp/zw-wd-py \
 零 warning；`cargo test -p zero-protocol`、`cargo test -p zero-webdriver`（14+11）、
 automation 测试通过；专项门禁 PASS。CI run 52948415107（head `3d73da51a`，含前段
 Promise/元素返回/点击事件修复）排队/运行中，后续提交待该 run 结束后触发下一轮核验。
+- **Window/Frame 引用**：ExecuteScript/ExecuteAsyncScript 结果将 window/window.open
+  对象转为 window 引用、iframe window 转为 frame 引用（webdriver 归一化当前窗口句柄），
+  参数端还原 window / window.frames[0] 并校验 no such window / no such frame（404）。
+  本地 `execute_script/window.py` 0/8→7/8、`arguments.py` 34/53→40/53；
+  `execute_async_script/window.py` 0/3→3/3、`arguments.py` 34/51→40/51。
+- **本地 full classic 验证**：255 文件 / 3,914 子测 **1,170 Pass**（此前本地 full2
+  944；本轮 +226），其中主要增益：clear.py +32、execute/async promise 各 +18、
+  file_upload +18、arguments 各 +11、click center_point/select +11/+10、
+  interactability +8、window +7、collections +7 等；全量排序下仅
+  `element_clear/clear.py::test_null_response_value` 与
+  `element_send_keys/send_keys.py::test_null_response_value` 受前序测试状态影响
+  出现 2 个跨文件顺序回归（定向单文件均通过），待后续定位共享状态污染。
 
