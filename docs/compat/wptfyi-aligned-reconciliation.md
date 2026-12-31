@@ -282,3 +282,10 @@ run 52875504519 全部成功（132 success / 6 skipped），aggregate 发布 `co
 run 52901621927 全部成功（132 success / 6 skipped），aggregate 发布 `coverage-2026-12-31.json/.md`（`98f4b4425`）：全量 **93.47%**（2,140,040 / 2,289,454），文件覆盖 112,406/129,898（86.53%），六片审计 complete/publishable=true、diagnostics=0，reftest ledger 23,049/14,181/1,324/8,008/5,599，conflict 567；较上一轮 **+25 子测**（组增 +73 / 回退 -48，分母 +2）。
 
 `webdriver/tests` **972 → 991（+19**：点击事件携带 W3C in-view center `client_x/client_y`，超本地 center_point 0→11/11 的预期）；`webcodecs` +19、`css/css-values` +19、`css/css-borders` +10 等回升；回退 -48 分散。本轮同时含并行 Agent 的 selection 优化（`ea2688125`）。距 96% 还差 **57,835 子测**；WebDriver classic 当前 991 / 3,914。
+
+### 2026-12-31 快照：93.47%（run 52948415107，head `3d73da51a`；后续提交待下一轮）
+
+run 52948415107 全部成功（132 success / 6 skipped），aggregate 发布 `coverage-2026-12-31.json/.md`（`5b09a2d31`）：全量 **93.47%**（2,140,055 / 2,289,452），文件覆盖 112,407/129,898（86.53%），六片审计 complete/publishable=true、diagnostics=0，reftest ledger 23,035/14,162/1,325/8,008/5,613，conflict 566；较上一轮 **+15 子测**（组增 +113 / 回退 -98，分母 -2）。
+
+`webdriver/tests` **991 → 1,049（+58**：ExecuteScript/ExecuteAsyncScript Promise 与元素/集合结果序列化、Element Click 指针事件序列与 button/buttons、Set Timeouts null、status ready、Get Active Element、file input 校验等）；回升 `webrtc` +12、`sanitizer-api` +12、`html/semantics` +12、`html/infrastructure` +7 等；回退 `input-events` -44、`webcodecs` -16、`css/css-borders` -13、`shadow-dom` -12 等。距 96% 还差 **57,818 子测**。下一轮 run 52978740870（head `5b09a2d31`，包含本轮后续 WebDriver 全部提交：`window/frame` 引用、file_upload、Element Clear 事件/contenteditable、Element Click 可交互/OPTION 选择、Send Keys 可交互等）已排队。
+

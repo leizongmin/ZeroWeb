@@ -212,7 +212,10 @@ ZW_WD_PYTHONPATH=/tmp/zw-wd-py \
 `cargo clippy -p zero-renderer -p zero-webdriver -p zero-protocol --all-targets -- -D warnings`
 零 warning；`cargo test -p zero-protocol`、`cargo test -p zero-webdriver`（14+11）、
 automation 测试通过；专项门禁 PASS。CI run 52948415107（head `3d73da51a`，含前段
-Promise/元素返回/点击事件修复）排队/运行中，后续提交待该 run 结束后触发下一轮核验。
+Promise/元素返回/点击事件修复）快照已核验：`webdriver/tests` **991 → 1,049（+58）**；
+后续提交（window/frame 引用、file_upload、Element Clear/Click/Send Keys 增强）已在
+run 52978740870（head `5b09a2d31`）排队待核验。本地 full classic 255 文件 / 3,914 子测
+**1,170 Pass**（此前 944，+226）。
 - **Window/Frame 引用**：ExecuteScript/ExecuteAsyncScript 结果将 window/window.open
   对象转为 window 引用、iframe window 转为 frame 引用（webdriver 归一化当前窗口句柄），
   参数端还原 window / window.frames[0] 并校验 no such window / no such frame（404）。
