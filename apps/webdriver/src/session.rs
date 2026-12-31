@@ -1332,6 +1332,36 @@ fn script_arguments_with_elements(
                     };
                     return Ok(AutomationValue::Element(session.element(id)?));
                 }
+                if let Some(reference) = map.get(WEBDRIVER_REFERENCE_KEYS[3]) {
+                    let Some(id) = reference.as_str() else {
+                        return Err(DriverError::new(
+                            "invalid argument",
+                            "webdriver window reference must be a string",
+                        ));
+                    };
+                    if id != session.current_handle {
+                        return Err(DriverError::new("no such window", "unknown window handle"));
+                    }
+                    return Ok(AutomationValue::Object(vec![(
+                        WEBDRIVER_REFERENCE_KEYS[3].to_string(),
+                        AutomationValue::String(id.to_string()),
+                    )]));
+                }
+                if let Some(reference) = map.get(WEBDRIVER_REFERENCE_KEYS[2]) {
+                    let Some(id) = reference.as_str() else {
+                        return Err(DriverError::new(
+                            "invalid argument",
+                            "webdriver frame reference must be a string",
+                        ));
+                    };
+                    if id != "frame-1" {
+                        return Err(DriverError::new("no such frame", "unknown frame reference"));
+                    }
+                    return Ok(AutomationValue::Object(vec![(
+                        WEBDRIVER_REFERENCE_KEYS[2].to_string(),
+                        AutomationValue::String(id.to_string()),
+                    )]));
+                }
                 Ok(AutomationValue::Object(
                     map.iter()
                         .map(|(key, entry)| Ok((key.clone(), convert(session, entry)?)))
@@ -1427,6 +1457,17 @@ fn script_result_to_json(session: &mut Session, value: AutomationValue) -> Resul
                 .collect::<Result<Vec<_>, _>>()?,
         ),
         AutomationValue::Object(entries) => {
+            if entries.len() == 1
+                && entries[0].0 == WEBDRIVER_REFERENCE_KEYS[3]
+                && matches!(entries[0].1, AutomationValue::String(_))
+            {
+                let mut map = serde_json::Map::new();
+                map.insert(
+                    WEBDRIVER_REFERENCE_KEYS[3].to_string(),
+                    serde_json::Value::String(session.current_handle.clone()),
+                );
+                return Ok(serde_json::Value::Object(map));
+            }
             let mut map = serde_json::Map::new();
             for (key, entry) in entries {
                 map.insert(key, script_result_to_json(session, entry)?);

@@ -60,6 +60,21 @@ function __zwWdReplacer(k, v) {
       }
       if (sel) { var out = {}; out['element-6066-11e4-a52e-4f735466cecf'] = sel; return out; }
     }
+    if (v && typeof v === 'object' && !v.nodeType) {
+      var wtag = '';
+      try { wtag = Object.prototype.toString.call(v); } catch (e3) {}
+      if (wtag === '[object Window]'
+          || (v.opener === globalThis && v.document && typeof v.document === 'object')) {
+        var isFrame = false;
+        try {
+          isFrame = (v !== globalThis) && (wtag === '[object Window]');
+        } catch (e4) {}
+        var wout = {};
+        if (isFrame) wout['frame-075b-4da1-b6ba-e579c2d3230a'] = 'frame-1';
+        else wout['window-fcc6-11e5-b4f8-330a88ab9d7f'] = 'zero-1';
+        return wout;
+      }
+    }
     // WebDriver 序列化：Array-like 集合（arguments/NodeList/HTMLCollection/
     // DOMTokenList/FileList 等）转为数组。
     if (v && typeof v === 'object' && !Array.isArray(v) && typeof v.length === 'number'
@@ -897,6 +912,16 @@ impl RendererRuntime {
                             let selector = self.selector_for_automation_element(*element)?;
                             let selector_json = serde_json::to_string(&selector).unwrap_or_else(|_| "null".to_string());
                             argument_exprs.push(format!("document.querySelector({selector_json})"));
+                        }
+                        AutomationValue::Object(entries)
+                            if entries.len() == 1 && entries[0].0 == "window-fcc6-11e5-b4f8-330a88ab9d7f" =>
+                        {
+                            argument_exprs.push("window".to_string());
+                        }
+                        AutomationValue::Object(entries)
+                            if entries.len() == 1 && entries[0].0 == "frame-075b-4da1-b6ba-e579c2d3230a" =>
+                        {
+                            argument_exprs.push("window.frames[0]".to_string());
                         }
                         other => {
                             let json = automation_value_to_json(other);

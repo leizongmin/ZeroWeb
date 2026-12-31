@@ -135,7 +135,12 @@ fn driver_error_response(stream: &mut TcpStream, error: DriverError) {
     let status = match error.code {
         "invalid argument" | "invalid element state" | "element not interactable" | "element click intercepted" => 400,
         "timeout" => 408,
-        "invalid session id" | "no such element" | "no such window" | "stale element reference" => 404,
+        "invalid session id"
+        | "no such element"
+        | "no such window"
+        | "no such frame"
+        | "no such shadow root"
+        | "stale element reference" => 404,
         _ => 500,
     };
     error_response(stream, status, error.code, &error.message);
