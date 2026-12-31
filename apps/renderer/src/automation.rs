@@ -1209,8 +1209,25 @@ impl RendererRuntime {
         if click.default_allowed
             && !activation_handled
             && !self.activate_form_control_at(selector).map_err(internal_error)?
+            && !self.activate_label_at(selector).map_err(internal_error)?
         {
-            self.activate_label_at(selector).map_err(internal_error)?;
+            // 链接默认动作（与 WebView 点击路径同源）：a[href] 导航、#hash 更新、
+            // javascript: 执行；click 被 preventDefault 时不触发。
+            if let Some(url) = zero_engine::anchor_click_target(
+                &self.cached_html,
+                selector,
+                self.current_url.as_deref().unwrap_or("about:blank"),
+            ) {
+                let _ = self.handle_navigate(zero_protocol::message::NavigateParams {
+                    url,
+                    referrer: self.current_url.clone(),
+                    navigation_epoch: self.navigation_epoch.wrapping_add(1),
+                });
+            } else if zero_engine::anchor_hash_target(&self.cached_html, selector).is_some() {
+                let _ = self.set_hash_on_click_at(selector);
+            } else if zero_engine::anchor_javascript_target(&self.cached_html, selector).is_some() {
+                let _ = self.eval_javascript_on_click_at(selector);
+            }
         }
         Ok(())
     }
