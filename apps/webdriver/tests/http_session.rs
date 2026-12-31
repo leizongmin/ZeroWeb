@@ -406,9 +406,9 @@ fn webdriver_execute_async_script_completion_paths() {
             .to_string(),
         ),
     );
-    assert_eq!(status, 500, "callback 未调用应 javascript error: {body}");
+    assert_eq!(status, 500, "callback 未调用应 script timeout: {body}");
     let value: serde_json::Value = serde_json::from_str(&body).expect("json");
-    assert_eq!(value["value"]["error"], "javascript error");
+    assert_eq!(value["value"]["error"], "script timeout");
 
     // 空脚本 → 400。
     let (status, _) = http_request(

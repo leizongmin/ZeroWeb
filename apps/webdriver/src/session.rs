@@ -736,10 +736,9 @@ impl Driver {
 
     /// Execute Async Script（https://w3c.github.io/webdriver/#execute-async-script）。
     ///
-    /// 实现路线：脚本包 `function(arguments, callback)` 装载进页面全局 ticket 变量，
-    /// callback 调用即写 ticket；随后经同步 ExecuteScript 轮询 ticket——探测间隙 renderer
-    /// 主循环自然驱动 microtask/定时器回调（drain_pending_script_mutations 每拍执行），
-    /// 完成条件与脚本超时都在本层（会话 timeouts.script 持有方），零协议/零 runtime.rs 改动。
+    /// 脚本包 async 函数（支持 top-level await），末位参数为 callback；callback
+    /// 可传普通值或 Promise（等待落定），结果写入页面 ticket 后短轮询读取并由
+    /// renderer 统一序列化（元素引用/Array-like 集合）。
     pub fn execute_script_async(
         &mut self,
         id: &str,
@@ -750,50 +749,67 @@ impl Driver {
         let session = self.session_window_mut(id)?;
         let arguments = script_arguments_with_elements(session, &arguments)?;
         let ticket = format!("__zw_async_{}", session.next_request_id);
-        // 1) 装载：定义全局 ticket（undefined）+ callback 写入器，立即执行脚本体。
-        //    用户参数经 ExecuteScript arguments 传入（support element arguments），
-        //    wrapper 的 `arguments` 即这些值；追加 callback 作为末位实参。
         let install = format!(
-            "globalThis.{ticket}=undefined;\
-             var __zw_callback=function(v){{globalThis.{ticket}=(v===undefined)?null:v;}};\
-             (function(){{{script}\n}}).apply(null,Array.prototype.slice.call(arguments).concat([__zw_callback]));"
+            "globalThis.{ticket}=null;\
+             var __zw_called=false;\
+             var __zw_done=function(v){{\
+               if(__zw_called)return;\
+               __zw_called=true;\
+               if(v&&typeof v.then==='function'){{\
+                 try{{v.then(function(r){{globalThis.{ticket}={{ok:true,value:r}};}},\
+                             function(e){{globalThis.{ticket}={{ok:false,value:e}};}});return;}}\
+                 catch(e){{globalThis.{ticket}={{ok:false,value:e}};return;}}\
+               }}\
+               globalThis.{ticket}={{ok:true,value:v}};\
+             }};\
+             try{{\
+               var __zw_args=Array.prototype.slice.call(arguments);\
+               __zw_args.push(__zw_done);\
+               var __zw_p=(async function(){{{script}\n}}).apply(null,__zw_args);\
+               if(__zw_p&&typeof __zw_p.then==='function'){{\
+                 __zw_p.then(undefined,function(e){{\
+                   if(!__zw_called){{__zw_called=true;globalThis.{ticket}={{ok:false,value:e}};}}\
+                 }});\
+               }}\
+             }}catch(e){{if(!__zw_called){{__zw_called=true;globalThis.{ticket}={{ok:false,value:e}};}}}}"
         );
         session.request(AutomationOperation::ExecuteScript {
             script: install,
             arguments,
         })?;
-
-        // 2) 轮询：probe → 命中即读取 + 清理；未命中等待后继续（renderer 主循环推进页面任务）。
         let timeout = session.timeouts.script.unwrap_or(UNRESTRICTED_TIMEOUT);
         let deadline = Instant::now() + timeout;
         loop {
             let result = session.request(AutomationOperation::ExecuteScript {
-                // String() 包一层：JSON.stringify(undefined) 返 JS undefined（非字符串），
-                // 未命中时脚本值会是 Null——统一为字符串 "undefined" 哨兵。
-                script: format!("return String(JSON.stringify(globalThis.{ticket}));"),
+                script: format!(
+                    "return (function(){{var __zw_t=globalThis.{ticket};\
+                     if(!__zw_t)return '__ZW_ASYNC_PENDING__';\
+                     globalThis.{ticket}=null;\
+                     if(__zw_t.ok)return __zw_t.value;\
+                     throw __zw_t.value;}})();"
+                ),
                 arguments: Vec::new(),
             })?;
-            let AutomationResult::Value(AutomationValue::String(raw)) = result else {
-                return Err(DriverError::new("unknown error", "async probe failed"));
+            if let AutomationResult::Value(AutomationValue::String(raw)) = &result
+                && raw == "__ZW_ASYNC_PENDING__"
+            {
+                if Instant::now() >= deadline {
+                    let _ = session.request(AutomationOperation::ExecuteScript {
+                        script: format!("globalThis.{ticket}=null;"),
+                        arguments: Vec::new(),
+                    });
+                    return Err(DriverError::new(
+                        "script timeout",
+                        format!("async script did not complete within {timeout:?}"),
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            }
+            let AutomationResult::Value(value) = result else {
+                return Ok(serde_json::Value::Null);
             };
-            if raw != "undefined" {
-                let _ = session.request(AutomationOperation::ExecuteScript {
-                    script: format!("globalThis.{ticket}=undefined;"),
-                    arguments: Vec::new(),
-                });
-                let value = serde_json::from_str::<serde_json::Value>(&raw)
-                    .map(automation_value_from_json)
-                    .map(automation_value_to_json)
-                    .unwrap_or(serde_json::Value::Null);
-                return Ok(value);
-            }
-            if Instant::now() >= deadline {
-                return Err(DriverError::new(
-                    "javascript error",
-                    format!("async script callback not called within {timeout:?}"),
-                ));
-            }
-            std::thread::sleep(Duration::from_millis(5));
+            return script_result_to_json(session, value);
         }
     }
 
@@ -1322,24 +1338,6 @@ pub fn parse_webdriver_keys(text: &str) -> Vec<AutomationKey> {
     }
     flush(&mut result, &mut buffer);
     result
-}
-
-fn automation_value_from_json(value: serde_json::Value) -> AutomationValue {
-    match value {
-        serde_json::Value::Null => AutomationValue::Null,
-        serde_json::Value::Bool(value) => AutomationValue::Bool(value),
-        serde_json::Value::Number(value) => AutomationValue::Number(value.as_f64().unwrap_or_default()),
-        serde_json::Value::String(value) => AutomationValue::String(value),
-        serde_json::Value::Array(values) => {
-            AutomationValue::Array(values.into_iter().map(automation_value_from_json).collect())
-        }
-        serde_json::Value::Object(entries) => AutomationValue::Object(
-            entries
-                .into_iter()
-                .map(|(key, value)| (key, automation_value_from_json(value)))
-                .collect(),
-        ),
-    }
 }
 
 /// ExecuteScript 结果转 W3C JSON：DOM 元素引用注册为会话元素并输出
