@@ -153,15 +153,16 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
         ("OPTIONS", _) => {
             write_response(stream, 204, "No Content", b"");
         }
-        // GET /status — Status。无需 session；ready = 服务可达（本实现 session 创建按需 spawn renderer）。
+        // GET /status — Status。无需 session；单会话节点已有活动会话时 ready=false。
         ("GET", ["status"]) => {
             // https://w3c.github.io/webdriver/#status
+            let ready = !driver.has_active_session();
             json_response(
                 stream,
                 serde_json::json!({
                     "value": {
-                        "ready": true,
-                        "message": "zero-webdriver is ready",
+                        "ready": ready,
+                        "message": if ready { "zero-webdriver is ready" } else { "a session is already running" },
                         "quit": null,
                     }
                 }),

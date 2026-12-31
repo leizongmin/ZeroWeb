@@ -323,6 +323,11 @@ impl Driver {
         session.await_load_complete()
     }
 
+    /// 当前是否有活动会话（单会话节点：有会话时 GET /status ready=false）。
+    pub fn has_active_session(&self) -> bool {
+        !self.sessions.is_empty()
+    }
+
     /// GET /session/{id}/timeouts。
     pub fn timeouts(&mut self, id: &str) -> Result<SessionTimeouts, DriverError> {
         Ok(self.session_mut(id)?.timeouts)
