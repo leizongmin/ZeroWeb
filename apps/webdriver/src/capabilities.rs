@@ -28,13 +28,7 @@ const STANDARD_CAPABILITIES: &[&str] = &[
 ];
 
 const PAGE_LOAD_STRATEGIES: &[&str] = &["none", "eager", "normal"];
-const PROMPT_HANDLERS: &[&str] = &[
-    "accept",
-    "accept and notify",
-    "dismiss",
-    "dismiss and notify",
-    "ignore",
-];
+const PROMPT_HANDLERS: &[&str] = &["accept", "accept and notify", "dismiss", "dismiss and notify", "ignore"];
 const PROMPT_TYPES: &[&str] = &["alert", "beforeUnload", "confirm", "default", "prompt"];
 const PROXY_TYPES: &[&str] = &["pac", "direct", "autodetect", "system", "manual"];
 /// timeouts 值上限 2^53-1（W3C `timeouts` 校验）。
@@ -73,10 +67,7 @@ pub(crate) fn timeout_number(value: &Value) -> Option<u64> {
 }
 
 fn valid_page_load_strategy(value: &Value) -> bool {
-    value.is_null()
-        || value
-            .as_str()
-            .is_some_and(|s| PAGE_LOAD_STRATEGIES.contains(&s))
+    value.is_null() || value.as_str().is_some_and(|s| PAGE_LOAD_STRATEGIES.contains(&s))
 }
 
 fn valid_timeouts(value: &Value) -> bool {
@@ -111,9 +102,8 @@ fn valid_unhandled_prompt_behavior(value: &Value) -> bool {
     let Some(map) = value.as_object() else {
         return false;
     };
-    map.iter().all(|(key, entry)| {
-        PROMPT_TYPES.contains(&key.as_str()) && valid_prompt_handler_str(entry)
-    })
+    map.iter()
+        .all(|(key, entry)| PROMPT_TYPES.contains(&key.as_str()) && valid_prompt_handler_str(entry))
 }
 
 fn valid_proxy(value: &Value) -> bool {
@@ -160,10 +150,7 @@ fn valid_proxy(value: &Value) -> bool {
         return false;
     };
     if proxy_type == "pac" {
-        if !map
-            .get("proxyAutoconfigUrl")
-            .is_some_and(Value::is_string)
-        {
+        if !map.get("proxyAutoconfigUrl").is_some_and(Value::is_string) {
             return false;
         }
     } else if map.contains_key("proxyAutoconfigUrl") {
@@ -192,13 +179,10 @@ fn validate_capabilities(caps: &Map<String, Value>) -> Result<(), CapError> {
             return Err(invalid(format!("unrecognised capability: {key}")));
         }
         let ok = match key.as_str() {
-            "acceptInsecureCerts"
-            | "strictFileInteractability"
-            | "setWindowRect"
-            | "webSocketUrl" => value.is_boolean() || value.is_null(),
-            "browserName" | "browserVersion" | "platformName" => {
-                value.is_string() || value.is_null()
+            "acceptInsecureCerts" | "strictFileInteractability" | "setWindowRect" | "webSocketUrl" => {
+                value.is_boolean() || value.is_null()
             }
+            "browserName" | "browserVersion" | "platformName" => value.is_string() || value.is_null(),
             "pageLoadStrategy" => valid_page_load_strategy(value),
             "proxy" => valid_proxy(value),
             "timeouts" => valid_timeouts(value),
@@ -326,10 +310,7 @@ pub fn resolve(
             .unwrap_or(Value::Bool(false)),
     );
     response.insert("browserName".into(), Value::String(browser_name.to_string()));
-    response.insert(
-        "browserVersion".into(),
-        Value::String(browser_version.to_string()),
-    );
+    response.insert("browserVersion".into(), Value::String(browser_version.to_string()));
     response.insert(
         "platformName".into(),
         Value::String(
@@ -391,10 +372,7 @@ pub fn resolve(
             .cloned()
             .unwrap_or_else(|| Value::String("dismiss and notify".into())),
     );
-    response.insert(
-        "userAgent".into(),
-        Value::String(format!("ZeroWeb/{browser_version}")),
-    );
+    response.insert("userAgent".into(), Value::String(format!("ZeroWeb/{browser_version}")));
 
     Ok(ResolvedCapabilities {
         capabilities: Value::Object(response),
@@ -536,9 +514,6 @@ mod tests {
             "alwaysMatch": {},
             "firstMatch": [{"browserName": "zero-browser-invalid"}]
         }});
-        assert_eq!(
-            run(body).err().map(|(c, _)| c),
-            Some("session not created")
-        );
+        assert_eq!(run(body).err().map(|(c, _)| c), Some("session not created"));
     }
 }

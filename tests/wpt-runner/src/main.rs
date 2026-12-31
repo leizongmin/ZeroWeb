@@ -72,11 +72,11 @@ mod testharness_webnn;
 mod testharness_webrtc;
 mod testharness_webusb;
 mod testharness_webvtt;
-mod testharness_xml_form;
 mod testharness_webxr;
 mod testharness_workers;
 mod testharness_worklets;
 mod testharness_xhtml_syntax;
+mod testharness_xml_form;
 mod wpt_file_loader;
 mod ws_fixture;
 
@@ -3085,10 +3085,7 @@ fn cmd_testharness_webdriver(options: &CliOptions, filter: Option<&str>) {
         .map(|parent| parent.join("scripts").join("wptfyi_webdriver.py"))
         .unwrap_or_else(|| std::path::PathBuf::from("tests/wpt-runner/scripts/wptfyi_webdriver.py"));
     let mut command = std::process::Command::new("python3");
-    command
-        .arg(&script)
-        .arg("--wpt-data")
-        .arg(&wpt_root);
+    command.arg(&script).arg("--wpt-data").arg(&wpt_root);
     if matches!(options.format, OutputFormat::Json) {
         command.arg("--json");
     }
@@ -3099,10 +3096,7 @@ fn cmd_testharness_webdriver(options: &CliOptions, filter: Option<&str>) {
         Ok(status) if status.success() => {}
         Ok(status) => std::process::exit(status.code().unwrap_or(1)),
         Err(error) => {
-            eprintln!(
-                "testharness-webdriver: 无法启动 python3 {}: {error}",
-                script.display()
-            );
+            eprintln!("testharness-webdriver: 无法启动 python3 {}: {error}", script.display());
             std::process::exit(1);
         }
     }

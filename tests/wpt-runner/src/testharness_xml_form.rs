@@ -50,9 +50,7 @@ pub(crate) fn xml_form_testharness_source(case_path: &str, source: &str) -> Stri
 
 /// 只删 CDATA 定界符，内容不动（含内部的 `<`/`>`/`&`，XML 解析器同样不转义）。
 fn strip_cdata_delims(script_body: &str) -> String {
-    script_body
-        .replace("<![CDATA[", "")
-        .replace("]]>", "")
+    script_body.replace("<![CDATA[", "").replace("]]>", "")
 }
 
 #[cfg(test)]
@@ -75,7 +73,11 @@ mod tests {
                    ]]></script><p><![CDATA[ also keep ]]></p>";
         let out = xml_form_testharness_source(XHT, src);
         assert!(out.starts_with("<body><![CDATA[ keep ]]>"), "script 外不动: {out}");
-        assert!(out.contains("<script type=\"text/javascript\">\nasync_test(function() { assert_true(1 < 2); });\n</script>"));
+        assert!(
+            out.contains(
+                "<script type=\"text/javascript\">\nasync_test(function() { assert_true(1 < 2); });\n</script>"
+            )
+        );
         assert!(out.ends_with("<p><![CDATA[ also keep ]]></p>"));
         // 定界符删除后字节长度精确减少两处定界符长度。
         assert_eq!(src.len() - out.len(), "<![CDATA[".len() + "]]>".len());

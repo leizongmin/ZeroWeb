@@ -501,7 +501,7 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
                 ),
                 Err(error) => driver_error_response(stream, error),
             }
-        },
+        }
         // GET /session/{id}/window/rect — Window Rect。
         ("GET", ["session", id, "window", "rect"]) => match driver.window_rect(id) {
             Ok((x, y, width, height)) => json_response(

@@ -7,8 +7,8 @@ use zero_protocol::message::{
 };
 
 use super::{PageScriptContext, RendererRuntime};
-use zero_engine::DomEventDetail;
 use crate::js_worker::RendererJsWorker;
+use zero_engine::DomEventDetail;
 
 use std::collections::VecDeque;
 
@@ -597,10 +597,8 @@ impl RendererRuntime {
                     match argument {
                         AutomationValue::Element(element) => {
                             let selector = self.selector_for_automation_element(*element)?;
-                            let selector_json = serde_json::to_string(&selector)
-                                .unwrap_or_else(|_| "null".to_string());
-                            argument_exprs
-                                .push(format!("document.querySelector({selector_json})"));
+                            let selector_json = serde_json::to_string(&selector).unwrap_or_else(|_| "null".to_string());
+                            argument_exprs.push(format!("document.querySelector({selector_json})"));
                         }
                         other => {
                             let json = automation_value_to_json(other);

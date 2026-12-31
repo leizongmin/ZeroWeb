@@ -23955,10 +23955,13 @@
         if (_bpInside(node, from, to)) _emitText(node, from, to);
         return;
       }
-      if (!node.childNodes) return;
+      // Skip out-of-range subtrees before requesting computed styles from the host.
+      if (node !== cac && !_elIntersects(node)) return;
+      var kids = node.childNodes;
+      if (!kids) return;
       var disp = _displayOf(node);
       if (disp === 'none') return; // not being rendered → 子树不产出（也无边界换行）
-      if (node !== cac && _elIntersects(node) && disp !== '' &&
+      if (node !== cac && disp !== '' &&
           { block: 1, 'list-item': 1, table: 1, flex: 1, grid: 1, 'flow-root': 1, 'table-caption': 1 }[disp] === 1) {
         // 块级边界换行（required line break）；pre 族无条件（white-space:pre 不折叠）
         if (_isPreformatted(node) || (out !== '' && out.charAt(out.length - 1) !== '\n')) {
@@ -23967,7 +23970,6 @@
         }
       }
       var paragraphStart = textRuns;
-      var kids = node.childNodes;
       for (var i = 0; i < kids.length; i++) walk(kids[i]);
       if (textRuns > paragraphStart && disp === 'block' && node.localName === 'p') {
         pendingParagraphBreak = true;

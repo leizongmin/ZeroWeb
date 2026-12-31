@@ -633,7 +633,7 @@ fn automation_value_to_json(value: AutomationValue) -> Value {
                 .collect(),
         ),
         // parity 面不产出句柄引用（仅 CDP objectId 桥使用）；防御性降级为 null。
-        AutomationValue::Handle(_) => Value::Null,
+        AutomationValue::Handle(_) | AutomationValue::Element(_) => Value::Null,
     }
 }
 

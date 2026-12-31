@@ -148,6 +148,38 @@ fn deferred_focus_repaint_preserves_live_form_values() {
 }
 
 #[test]
+fn selection_stringification_skips_style_reads_outside_the_range() {
+    let url = "https://zero.test/selection-only-style";
+    let html = r#"<p id="first">violet signal amber</p><span style="display:none">hidden</span><p id="last">cobalt harbor green</p><footer id="outside"><div id="outside-child">outside</div></footer>"#;
+    let runtime = RendererRuntime::new(935);
+    runtime.js_worker.set_dom_snapshot(html, url);
+    let value = runtime
+        .js_worker
+        .execute_script_direct(
+            r#"(function () {
+                const range = document.createRange();
+                range.setStart(document.getElementById('first').firstChild, 1);
+                range.setEnd(document.getElementById('last').firstChild, 6);
+                const selection = getSelection();
+                selection.addRange(range);
+                const readStyle = globalThis.getComputedStyle;
+                let outsideReads = 0;
+                globalThis.getComputedStyle = function (element, pseudo) {
+                    if (element.id === 'outside' || element.id === 'outside-child') outsideReads++;
+                    return readStyle(element, pseudo);
+                };
+                try {
+                    return JSON.stringify([String(selection), outsideReads]);
+                } finally {
+                    globalThis.getComputedStyle = readStyle;
+                }
+            })()"#,
+        )
+        .unwrap();
+    assert_eq!(value, r#"["iolet signal amber\n\ncobalt",0]"#);
+}
+
+#[test]
 fn desktop_select_all_updates_document_selection_after_selectstart() {
     let url = "https://zero.test/document-selection";
     let html = r#"<html><body><p>Ordinary page text</p><script>

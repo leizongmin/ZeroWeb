@@ -64,7 +64,10 @@ pub(super) fn handle_to_remote_object(handle: zero_protocol::message::Automation
 pub(super) fn automation_value_to_remote_object(value: &AutomationValue) -> Value {
     match value {
         AutomationValue::Handle(handle) => handle_to_remote_object(*handle),
-        AutomationValue::Null => serde_json::json!({ "type": "object", "subtype": "null", "value": null }),
+        // WebDriver element references are script arguments. CDP objects use renderer handles.
+        AutomationValue::Null | AutomationValue::Element(_) => {
+            serde_json::json!({ "type": "object", "subtype": "null", "value": null })
+        }
         AutomationValue::Bool(v) => serde_json::json!({ "type": "boolean", "value": v }),
         AutomationValue::Number(v) => serde_json::json!({ "type": "number", "value": v }),
         AutomationValue::String(v) => serde_json::json!({ "type": "string", "value": v }),
@@ -104,7 +107,7 @@ pub(super) fn automation_value_to_remote_object_value(value: &AutomationValue) -
                 .collect::<serde_json::Map<String, Value>>(),
         ),
         // 句柄仅在 remoteObject 顶层有 `objectId` 形态；嵌套句柄无纯 JSON 形态，防御性降级。
-        AutomationValue::Handle(_) => Value::Null,
+        AutomationValue::Handle(_) | AutomationValue::Element(_) => Value::Null,
     }
 }
 

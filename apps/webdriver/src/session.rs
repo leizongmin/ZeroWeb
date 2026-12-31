@@ -193,10 +193,7 @@ impl DriverError {
 }
 
 /// 启动一个窗口的独立 renderer（Legacy 帧发布 + 固定初始视口）。
-fn spawn_session_window(
-    renderer_bin: &Path,
-    error_code: &'static str,
-) -> Result<SessionWindow, DriverError> {
+fn spawn_session_window(renderer_bin: &Path, error_code: &'static str) -> Result<SessionWindow, DriverError> {
     let mut renderer = RendererHandle::spawn(renderer_bin.to_string_lossy().as_ref())
         .map_err(|error| DriverError::new(error_code, error.to_string()))?;
     renderer
@@ -236,10 +233,7 @@ impl Driver {
         // W3C WebDriver：服务器同一时间只允许一个会话（WPT new_session/default_values
         // test_repeat_new_session 断言第二次返回 session not created）。
         if !self.sessions.is_empty() {
-            return Err(DriverError::new(
-                "session not created",
-                "session already exists",
-            ));
+            return Err(DriverError::new("session not created", "session already exists"));
         }
         let resolved = crate::capabilities::resolve(
             capabilities_body,
@@ -387,10 +381,7 @@ impl Driver {
                 _ => "tab".to_string(),
             },
             Some(_) => {
-                return Err(DriverError::new(
-                    "invalid argument",
-                    "window type must be a string",
-                ));
+                return Err(DriverError::new("invalid argument", "window type must be a string"));
             }
         };
         let renderer_bin = self.renderer_bin.clone();
@@ -413,10 +404,7 @@ impl Driver {
         if handle == session.current_handle {
             return Ok(());
         }
-        let current_open = session
-            .handles
-            .iter()
-            .any(|open| open == &session.current_handle);
+        let current_open = session.handles.iter().any(|open| open == &session.current_handle);
         let Some(target) = session.stashed_windows.remove(handle) else {
             return Err(DriverError::new("no such window", "window state unavailable"));
         };
@@ -511,10 +499,12 @@ impl Driver {
     }
 
     pub fn title(&mut self, id: &str) -> Result<String, DriverError> {
-        let result = self.session_window_mut(id)?.request(AutomationOperation::ExecuteScript {
-            script: "return document.title;".into(),
-            arguments: Vec::new(),
-        })?;
+        let result = self
+            .session_window_mut(id)?
+            .request(AutomationOperation::ExecuteScript {
+                script: "return document.title;".into(),
+                arguments: Vec::new(),
+            })?;
         match result {
             AutomationResult::Value(AutomationValue::String(title)) => Ok(title),
             _ => Ok(String::new()),
@@ -658,10 +648,12 @@ impl Driver {
 
     /// Get Page Source。以 live document 序列化为准（ExecuteScript outerHTML）。
     pub fn page_source(&mut self, id: &str) -> Result<String, DriverError> {
-        let result = self.session_window_mut(id)?.request(AutomationOperation::ExecuteScript {
-            script: "return document.documentElement.outerHTML;".into(),
-            arguments: Vec::new(),
-        })?;
+        let result = self
+            .session_window_mut(id)?
+            .request(AutomationOperation::ExecuteScript {
+                script: "return document.documentElement.outerHTML;".into(),
+                arguments: Vec::new(),
+            })?;
         let AutomationResult::Value(AutomationValue::String(source)) = result else {
             return Err(DriverError::new(
                 "unknown error",
@@ -754,11 +746,7 @@ impl Driver {
     /// closed_window / test_close_browsing_context 契约）。
     fn session_window_mut(&mut self, id: &str) -> Result<&mut Session, DriverError> {
         let session = self.session_mut(id)?;
-        if session
-            .handles
-            .iter()
-            .any(|handle| handle == &session.current_handle)
-        {
+        if session.handles.iter().any(|handle| handle == &session.current_handle) {
             Ok(session)
         } else {
             Err(DriverError::new("no such window", "current window is closed"))
@@ -778,7 +766,8 @@ impl Session {
         self.window.history_epoch = self.window.history_epoch.wrapping_add(1).max(1);
         self.window.title.clear();
         let timeout = self.timeouts.page_load;
-        self.window.renderer
+        self.window
+            .renderer
             .navigate(url, None, self.window.navigation_epoch)
             .map_err(protocol_error)?;
         self.await_load_complete_with(timeout)?;
@@ -1182,16 +1171,11 @@ fn script_arguments_with_elements(
     session: &Session,
     arguments: &[serde_json::Value],
 ) -> Result<Vec<AutomationValue>, DriverError> {
-    fn convert(
-        session: &Session,
-        value: &serde_json::Value,
-    ) -> Result<AutomationValue, DriverError> {
+    fn convert(session: &Session, value: &serde_json::Value) -> Result<AutomationValue, DriverError> {
         match value {
             serde_json::Value::Null => Ok(AutomationValue::Null),
             serde_json::Value::Bool(bit) => Ok(AutomationValue::Bool(*bit)),
-            serde_json::Value::Number(number) => {
-                Ok(AutomationValue::Number(number.as_f64().unwrap_or_default()))
-            }
+            serde_json::Value::Number(number) => Ok(AutomationValue::Number(number.as_f64().unwrap_or_default())),
             serde_json::Value::String(text) => Ok(AutomationValue::String(text.clone())),
             serde_json::Value::Array(items) => Ok(AutomationValue::Array(
                 items
