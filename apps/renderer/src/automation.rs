@@ -582,6 +582,77 @@ impl RendererRuntime {
                         "file input requires at least one file path",
                     ));
                 }
+                // https://w3c.github.io/webdriver/#element-send-keys — 元素须可交互
+                // 且可聚焦（隐藏/禁用/普通 div 返回 element not interactable）。
+                let selector_json = serde_json::to_string(&selector).unwrap_or_else(|_| "null".to_string());
+                let probe = r#"(function(){var el=document.querySelector(__SEL__);
+                  if(!el)return JSON.stringify({state:'missing'});
+                  var tag=String(el.tagName||'').toLowerCase();
+                  try{var cs=window.getComputedStyle(el);
+                    if(cs.display==='none'||cs.visibility==='hidden'||cs.visibility==='collapse'||cs.pointerEvents==='none')
+                      return JSON.stringify({state:'notinteractable'});}catch(e){}
+                  if(el.hasAttribute&&el.hasAttribute('hidden'))return JSON.stringify({state:'notinteractable'});
+                  if(el.disabled===true)return JSON.stringify({state:'notinteractable'});
+                  try{if(el.matches&&el.matches(':disabled'))return JSON.stringify({state:'notinteractable'});}catch(e){}
+                  var ok=(tag==='body'||tag==='html'||tag==='iframe'||tag==='input'||tag==='textarea'
+                    ||tag==='select'||tag==='button'||tag==='a'||tag==='area'||el.isContentEditable===true);
+                  if(!ok){try{var ti=el.getAttribute&&el.getAttribute('tabindex');
+                    if(ti!==null&&Number(ti)>=0)ok=true;}catch(e){}}
+                  return JSON.stringify({state:ok?'ok':'notinteractable',
+                    ce:el.isContentEditable===true,focused:document.activeElement===el});})()"#
+                    .replace("__SEL__", &selector_json);
+                let probe_value = self.run_page_context_script(&probe)?;
+                let probe_parsed = automation_value_from_script(&probe_value);
+                let mut is_contenteditable = false;
+                let mut is_focused = false;
+                if let AutomationValue::Object(entries) = probe_parsed {
+                    for (key, entry) in entries {
+                        match (key.as_str(), entry) {
+                            ("state", AutomationValue::String(state)) => match state.as_str() {
+                                "missing" => {
+                                    return Err(automation_error(
+                                        AutomationErrorCode::NoSuchElement,
+                                        "element not found",
+                                    ));
+                                }
+                                "notinteractable" => {
+                                    return Err(automation_error(
+                                        AutomationErrorCode::ElementNotInteractable,
+                                        "element is not interactable",
+                                    ));
+                                }
+                                _ => {}
+                            },
+                            ("ce", AutomationValue::Bool(value)) => is_contenteditable = value,
+                            ("focused", AutomationValue::Bool(value)) => is_focused = value,
+                            _ => {}
+                        }
+                    }
+                }
+                if is_contenteditable && !is_focused {
+                    // 未聚焦的 contenteditable：聚焦并把插入点放到内容末尾
+                    // （WPT element_send_keys/content_editable）。
+                    let focus_script = format!(
+                        "(function(){{var el=document.querySelector({selector:?});\
+                         if(!el)return 'missing';\
+                         try{{if(typeof el.focus==='function')el.focus();}}catch(e){{}}\
+                         try{{var doc=el.ownerDocument,sel=doc.getSelection?doc.getSelection():null;\
+                           if(sel&&doc.createRange){{var rg=doc.createRange();rg.selectNodeContents(el);\
+                             rg.collapse(false);sel.removeAllRanges();sel.addRange(rg);}}}}catch(e){{}}\
+                         return 'ok';}})()"
+                    );
+                    let _ = self.run_page_context_script(&focus_script)?;
+                }
+                // documentElement/iframe 不在 tab 焦点顺序，但 SendKeys 须将它们
+                // 设为 activeElement（WPT element_send_keys/interactability）。
+                let tag = zero_engine::query_tag_from_html(&self.cached_html, &selector);
+                if tag.eq_ignore_ascii_case("html") || tag.eq_ignore_ascii_case("iframe") {
+                    let focus_script = format!(
+                        "(function(){{var el=document.querySelector({selector:?});\
+                         if(el&&typeof el.focus==='function')el.focus();return 'ok';}})()"
+                    );
+                    let _ = self.run_page_context_script(&focus_script)?;
+                }
                 if self.interaction.focus_owner() != Some(selector.as_str()) {
                     self.blur_focused().map_err(internal_error)?;
                     self.focus_target(&selector).map_err(internal_error)?;
