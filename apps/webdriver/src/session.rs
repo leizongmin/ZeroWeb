@@ -684,7 +684,7 @@ impl Driver {
         let AutomationResult::Value(value) = result else {
             return Ok(serde_json::Value::Null);
         };
-        Ok(automation_value_to_json(value))
+        script_result_to_json(session, value)
     }
 
     /// Execute Async Script（https://w3c.github.io/webdriver/#execute-async-script）。
@@ -1293,6 +1293,33 @@ fn automation_value_from_json(value: serde_json::Value) -> AutomationValue {
                 .collect(),
         ),
     }
+}
+
+/// ExecuteScript 结果转 W3C JSON：DOM 元素引用注册为会话元素并输出
+/// `{"element-6066-...": id}`，数组/对象递归处理。
+fn script_result_to_json(session: &mut Session, value: AutomationValue) -> Result<serde_json::Value, DriverError> {
+    Ok(match value {
+        AutomationValue::Element(element) => {
+            let id = session.register_element(element)?;
+            let mut map = serde_json::Map::new();
+            map.insert(WEBDRIVER_REFERENCE_KEYS[0].to_string(), serde_json::Value::String(id));
+            serde_json::Value::Object(map)
+        }
+        AutomationValue::Array(values) => serde_json::Value::Array(
+            values
+                .into_iter()
+                .map(|item| script_result_to_json(session, item))
+                .collect::<Result<Vec<_>, _>>()?,
+        ),
+        AutomationValue::Object(entries) => {
+            let mut map = serde_json::Map::new();
+            for (key, entry) in entries {
+                map.insert(key, script_result_to_json(session, entry)?);
+            }
+            serde_json::Value::Object(map)
+        }
+        other => automation_value_to_json(other),
+    })
 }
 
 fn automation_value_to_json(value: AutomationValue) -> serde_json::Value {

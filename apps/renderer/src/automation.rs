@@ -22,6 +22,49 @@ pub(crate) struct PendingAutomationReply {
     pub(crate) kind: DeferredEvalKind,
 }
 
+/// W3C WebDriver 元素引用键（脚本结果中的 DOM 节点经此键包装为元素引用）。
+const SCRIPT_ELEMENT_KEY: &str = "element-6066-11e4-a52e-4f735466cecf";
+
+/// ExecuteScript 包装脚本：序列化结果时把 DOM 元素节点转成
+/// `{"element-6066-...": selector}` 标记，供 renderer/webdriver 还原成元素引用。
+/// selector 优先取 shim 节点的 `__zwSelector`，缺失时（documentElement/body 等）
+/// 自文档根按元素序生成 `html > tag:nth-child(n)` 路径。
+const SCRIPT_ELEMENT_REPLACER_JS: &str = r#"
+function __zwWdReplacer(k, v) {
+  try {
+    if (v && typeof v === 'object' && v.nodeType === 1) {
+      var sel = '';
+      try { if (typeof v.__zwSelector === 'string' && v.__zwSelector) sel = v.__zwSelector; } catch (e0) {}
+      if (!sel) {
+        var parts = [], cur = v, base = '', guard = 0;
+        while (cur && cur.nodeType === 1 && guard++ < 64) {
+          var a = '';
+          try { if (typeof cur.__zwSelector === 'string' && cur.__zwSelector) a = cur.__zwSelector; } catch (e1) {}
+          if (a) { base = a; break; }
+          var tag = String(cur.nodeName || cur.tagName || '').toLowerCase();
+          if (!tag) break;
+          var par = cur.parentNode;
+          if (par && par.nodeType === 9) { base = tag; break; }
+          var pos = 1;
+          if (par && par.childNodes) {
+            pos = 0;
+            for (var i = 0; i < par.childNodes.length; i++) {
+              var c = par.childNodes[i];
+              if (c && c.nodeType === 1) { pos++; if (c === cur) break; }
+            }
+          }
+          parts.unshift(tag + ':nth-child(' + pos + ')');
+          cur = par;
+        }
+        if (base) sel = base + (parts.length ? ' > ' + parts.join(' > ') : '');
+      }
+      if (sel) { var out = {}; out['element-6066-11e4-a52e-4f735466cecf'] = sel; return out; }
+    }
+  } catch (e2) {}
+  return v;
+}
+"#;
+
 /// t2-pb1 fix#15：挂起求值的响应构造方式（与同步路径同一段包络解析）。
 pub(crate) enum DeferredEvalKind {
     /// ExecuteScript：JSON 包络字符串 → [`AutomationResult::Value`]。
@@ -201,8 +244,8 @@ pub(super) fn dispatch_staged_automation_evals(
                     Some((
                         message.id,
                         format!(
-                            "(function(){{var __zw_value=(function(){{{script}\n}}).apply(null,{arguments});\
-                             return JSON.stringify({{defined:typeof __zw_value!=='undefined',value:__zw_value}});}})()"
+                            "(function(){{{SCRIPT_ELEMENT_REPLACER_JS}\nvar __zw_value=(function(){{{script}\n}}).apply(null,{arguments});\
+                             return JSON.stringify({{defined:typeof __zw_value!=='undefined',value:__zw_value}},__zwWdReplacer);}})()"
                         ),
                         DeferredEvalKind::ScriptValue,
                     ))
@@ -326,7 +369,7 @@ impl RendererRuntime {
                     outcome.map_err(|message| automation_error(AutomationErrorCode::JavascriptError, message))?;
                 self.automation_eval_sync_tail(changed)?;
                 Ok(match kind {
-                    DeferredEvalKind::ScriptValue => AutomationResult::Value(automation_value_from_script(&value)),
+                    DeferredEvalKind::ScriptValue => self.script_value_to_result(&value),
                     DeferredEvalKind::Retaining => match parse_handle_operation_envelope(&value)? {
                         HandleOutcome::Result(result) => result,
                         HandleOutcome::Pending => {
@@ -373,9 +416,8 @@ impl RendererRuntime {
                 // t-p106：ScriptValue/Retaining 映射抽为 [`eval_value_to_result`]，与
                 // 页面脚本阶段中交付（[`deliver_ready_deferred_replies`]）共用。
                 Ok(Ok(value)) => match reply.kind {
-                    DeferredEvalKind::ScriptValue | DeferredEvalKind::Retaining => {
-                        eval_value_to_result(&reply.kind, &value)
-                    }
+                    DeferredEvalKind::ScriptValue => Ok(self.script_value_to_result(&value)),
+                    DeferredEvalKind::Retaining => eval_value_to_result(&reply.kind, &value),
                     // fix#15b：句柄操作补答后按状态机收尾——pending 信号续跑 awaitPromise
                     // 落定循环（此时 worker 已空闲，循环内每轮执行不再排长臂之后）。
                     DeferredEvalKind::HandleOp { group, return_by_value } => {
@@ -587,16 +629,20 @@ impl RendererRuntime {
                 Ok(AutomationResult::Empty)
             }
             AutomationOperation::GetActiveElement => {
-                let element = self
-                    .interaction
-                    .focus_owner()
-                    .and_then(|selector| {
-                        self.webview
-                            .as_ref()
-                            .and_then(|webview| webview.page_node_handle_for_selector(selector))
-                    })
-                    .map(|handle| self.automation_element_ref(handle));
-                Ok(AutomationResult::Element(element))
+                // 以页面 document.activeElement 为准（含缺省 body、显式 JS focus、
+                // body 被移除后的 null；WPT get_active_element 契约）。
+                let source = format!(
+                    "(function(){{{SCRIPT_ELEMENT_REPLACER_JS}\nvar __zw_ae=document.activeElement;\
+                     if(!__zw_ae||__zw_ae.nodeType!==1||__zw_ae.isConnected===false||!__zw_ae.parentNode)return 'null';\
+                     if(String(__zw_ae.tagName||'').toLowerCase()==='body'&&document.getElementsByTagName('body').length===0)return 'null';\
+                     return JSON.stringify(__zw_ae,__zwWdReplacer);}})()"
+                );
+                let value = self.run_page_context_script(&source)?;
+                let resolved = self.resolve_script_elements(automation_value_from_script(&value));
+                match resolved {
+                    AutomationValue::Element(element) => Ok(AutomationResult::Element(Some(element))),
+                    _ => Ok(AutomationResult::Element(None)),
+                }
             }
             AutomationOperation::ExecuteScript { script, arguments } => {
                 if script.is_empty() {
@@ -624,8 +670,8 @@ impl RendererRuntime {
                 }
                 let arguments = format!("[{}]", argument_exprs.join(","));
                 let source = format!(
-                    "(function(){{var __zw_value=(function(){{{script}\n}}).apply(null,{arguments});\
-                     return JSON.stringify({{defined:typeof __zw_value!=='undefined',value:__zw_value}});}})()"
+                    "(function(){{{SCRIPT_ELEMENT_REPLACER_JS}\nvar __zw_value=(function(){{{script}\n}}).apply(null,{arguments});\
+                     return JSON.stringify({{defined:typeof __zw_value!=='undefined',value:__zw_value}},__zwWdReplacer);}})()"
                 );
                 // t2-pb1 fix#15：Evaluate 家族可挂起（worker 长臂时主循环 2s 放行）。
                 self.execute_eval_deferrable(request_id, source, DeferredEvalKind::ScriptValue)
@@ -849,6 +895,43 @@ impl RendererRuntime {
         Ok(AutomationResult::Value(automation_value_from_script(&value)))
     }
 
+    /// ExecuteScript 结果包络 → AutomationResult：把 DOM 元素标记对象解析为
+    /// AutomationValue::Element（经当前 webview 查 node handle，含嵌套数组/对象）。
+    fn script_value_to_result(&self, value: &str) -> AutomationResult {
+        let parsed = automation_value_from_script(value);
+        AutomationResult::Value(self.resolve_script_elements(parsed))
+    }
+
+    fn resolve_script_elements(&self, value: AutomationValue) -> AutomationValue {
+        match value {
+            AutomationValue::Array(items) => AutomationValue::Array(
+                items
+                    .into_iter()
+                    .map(|item| self.resolve_script_elements(item))
+                    .collect(),
+            ),
+            AutomationValue::Object(entries) => {
+                if entries.len() == 1
+                    && entries[0].0 == SCRIPT_ELEMENT_KEY
+                    && let AutomationValue::String(selector) = &entries[0].1
+                    && let Some(handle) = self
+                        .webview
+                        .as_ref()
+                        .and_then(|webview| webview.page_node_handle_for_selector(selector))
+                {
+                    return AutomationValue::Element(self.automation_element_ref(handle));
+                }
+                AutomationValue::Object(
+                    entries
+                        .into_iter()
+                        .map(|(key, entry)| (key, self.resolve_script_elements(entry)))
+                        .collect(),
+                )
+            }
+            other => other,
+        }
+    }
+
     fn selector_for_automation_element(&self, element: AutomationElementRef) -> Result<String, AutomationError> {
         if element.navigation_epoch != self.navigation_epoch || element.document_generation != self.document_generation
         {
@@ -910,11 +993,7 @@ impl RendererRuntime {
         }
         // W3C element click 的指针事件序列：mousemove → mousedown → mouseup → click。
         // 事件都携带中心点 client 坐标与主键 button=0；down 时 buttons=1，其余 0。
-        let pointer_sequence = [
-            ("mousemove", 0u16),
-            ("mousedown", 1u16),
-            ("mouseup", 0u16),
-        ];
+        let pointer_sequence = [("mousemove", 0u16), ("mousedown", 1u16), ("mouseup", 0u16)];
         for (event_type, buttons) in pointer_sequence {
             let mut detail = pointer_detail.clone();
             detail.button = Some(0);
