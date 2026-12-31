@@ -498,11 +498,27 @@ impl RendererRuntime {
             }
             AutomationOperation::ElementClick { element } => {
                 let selector = self.selector_for_automation_element(element)?;
+                // W3C Element Click：input type=file 不可点击 → invalid argument
+                // （WPT element_click/file_upload.py::test_file_upload_state）。
+                if is_file_input(&self.cached_html, &selector) {
+                    return Err(automation_error(
+                        AutomationErrorCode::InvalidArgument,
+                        "cannot click an input type=file element",
+                    ));
+                }
                 self.automation_click(&selector).map_err(internal_error)?;
                 Ok(AutomationResult::Empty)
             }
             AutomationOperation::SendKeys { element, keys } => {
                 let selector = self.selector_for_automation_element(element)?;
+                // W3C Element Send Keys：input type=file 空文本 → invalid argument
+                // （WPT element_send_keys/file_upload.py::test_empty_text）。
+                if is_file_input(&self.cached_html, &selector) && keys.is_empty() {
+                    return Err(automation_error(
+                        AutomationErrorCode::InvalidArgument,
+                        "file input requires at least one file path",
+                    ));
+                }
                 if self.interaction.focus_owner() != Some(selector.as_str()) {
                     self.blur_focused().map_err(internal_error)?;
                     self.focus_target(&selector).map_err(internal_error)?;
@@ -1014,6 +1030,12 @@ fn automation_error(code: AutomationErrorCode, message: impl Into<String>) -> Au
 
 fn internal_error(message: String) -> AutomationError {
     automation_error(AutomationErrorCode::Internal, message)
+}
+
+/// 元素是否为 `<input type=file>`（HTML 标签/属性读自当前 cached_html）。
+fn is_file_input(html: &str, selector: &str) -> bool {
+    zero_engine::query_tag_from_html(html, selector).eq_ignore_ascii_case("input")
+        && zero_engine::query_attr_from_html(html, selector, "type").eq_ignore_ascii_case("file")
 }
 
 fn automation_value_to_json(value: &AutomationValue) -> serde_json::Value {
