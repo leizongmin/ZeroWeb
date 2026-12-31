@@ -154,6 +154,13 @@ run 52875504519（head `43086371d`）快照 `webdriver/tests` **944 → 972（+2
 剩余缺口为服务端更深能力（frame、alert/user_prompts、actions、cookie、shadow、
 webauthn、file_upload、click 坐标、脚本返回元素引用）与引擎交接项。
 
+## 2026-12-31 服务端补齐：点击中心点坐标（W3C in-view center）
+
+`renderer::automation_click` 计算元素首个非空 client rect 与视口交集的中心（向下
+取整，WPT `center_point` 同公式），经 `DomEventDetail.client_x/client_y` 传给 click
+事件；`element_click/center_point.py` **0/11 → 11/11**（此前为 `(None, None)`）。
+`element_click/click.py` 5/11、`bubbling.py` 1/3 不变（其余需元素遮挡/指针事件语义）。
+
 ## 验证（本地）
 
 ```bash

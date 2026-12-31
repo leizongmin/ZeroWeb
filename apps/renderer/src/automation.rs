@@ -7,6 +7,7 @@ use zero_protocol::message::{
 };
 
 use super::{PageScriptContext, RendererRuntime};
+use zero_engine::DomEventDetail;
 use crate::js_worker::RendererJsWorker;
 
 use std::collections::VecDeque;
@@ -855,7 +856,46 @@ impl RendererRuntime {
 
     fn automation_click(&mut self, selector: &str) -> Result<(), String> {
         // https://w3c.github.io/webdriver/#element-click
-        let (click, activation_handled) = self.dispatch_activation_click(selector.to_string())?;
+        // https://w3c.github.io/webdriver/#dfn-center-point — 计算元素首个非空
+        // client rect 与视口交集的中心（向下取整），经 DomEventDetail.client_x/y
+        // 令 click 事件携带 clientX/clientY（WPT element_click/center_point）。
+        let center_script = format!(
+            "(function(){{var el=document.querySelector({selector:?});\
+             if(!el)return 'null';\
+             var rects=Array.prototype.slice.call(el.getClientRects?el.getClientRects():[]);\
+             var rect=null;for(var i=0;i<rects.length;i++){{if(rects[i].width!==0&&rects[i].height!==0){{rect=rects[i];break;}}}}\
+             if(!rect)rect=rects.length?rects[0]:el.getBoundingClientRect();\
+             if(!rect)return 'null';\
+             var iw=window.innerWidth||0,ih=window.innerHeight||0;\
+             var left=Math.max(0,Math.min(rect.x,rect.x+rect.width));\
+             var right=Math.min(iw,Math.max(rect.x,rect.x+rect.width));\
+             var top=Math.max(0,Math.min(rect.y,rect.y+rect.height));\
+             var bottom=Math.min(ih,Math.max(rect.y,rect.y+rect.height));\
+             return JSON.stringify({{x:Math.floor((left+right)/2),y:Math.floor((top+bottom)/2)}});}})()"
+        );
+        let mut pointer_detail = DomEventDetail::default();
+        if let Ok(value) = self.run_page_context_script(&center_script) {
+            let parsed = automation_value_from_script(&value);
+            if let AutomationValue::Object(entries) = parsed {
+                let mut x = None;
+                let mut y = None;
+                for (key, entry) in &entries {
+                    if let AutomationValue::Number(number) = entry {
+                        if key == "x" {
+                            x = Some(*number as f32);
+                        } else if key == "y" {
+                            y = Some(*number as f32);
+                        }
+                    }
+                }
+                if let (Some(x), Some(y)) = (x, y) {
+                    pointer_detail.client_x = Some(x);
+                    pointer_detail.client_y = Some(y);
+                }
+            }
+        }
+        let (click, activation_handled) =
+            self.dispatch_activation_click_with_pointer(selector.to_string(), pointer_detail)?;
         if self.interaction.focus_owner() != Some(selector) {
             self.blur_focused()?;
             self.focus_target(selector)?;
