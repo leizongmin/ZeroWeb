@@ -289,3 +289,11 @@ run 52948415107 全部成功（132 success / 6 skipped），aggregate 发布 `co
 
 `webdriver/tests` **991 → 1,049（+58**：ExecuteScript/ExecuteAsyncScript Promise 与元素/集合结果序列化、Element Click 指针事件序列与 button/buttons、Set Timeouts null、status ready、Get Active Element、file input 校验等）；回升 `webrtc` +12、`sanitizer-api` +12、`html/semantics` +12、`html/infrastructure` +7 等；回退 `input-events` -44、`webcodecs` -16、`css/css-borders` -13、`shadow-dom` -12 等。距 96% 还差 **57,818 子测**。下一轮 run 52978740870（head `5b09a2d31`，包含本轮后续 WebDriver 全部提交：`window/frame` 引用、file_upload、Element Clear 事件/contenteditable、Element Click 可交互/OPTION 选择、Send Keys 可交互等）已排队。
 
+### 2026-12-31 快照：93.50%（run 53007914374，head `2fc6920fc`）
+
+run 53007914374 全部成功（132 success / 6 skipped），aggregate 发布 `coverage-2026-12-31.json/.md`（`d7b726716`）：全量 **93.50%**（2,140,666 / 2,289,452），文件覆盖 112,406/129,898（86.53%），六片审计 complete/publishable=true、diagnostics=0，reftest ledger 23,050/14,174/1,328/8,010/5,598，conflict 567；较上一轮 **+611 子测**（分母相同）。
+
+`webdriver/tests` **1,049 → 1,649（+600**：Window/Frame 引用、file_upload、Element Clear/Click/Send Keys 增强、Actions 参数校验及路由全量入账，与本地 full classic 1,647 基本一致、CI 顺序下 2 个 null_response_value 通过）；回升 `input-events` +44、`html/rendering` +7、`webcodecs` +6 等；回退 `sanitizer-api` -13、`html/infrastructure` -12、`webrtc` -11、`html/semantics` -10 等（环境波动）。距 96% 还差 **57,207 子测**；WebDriver classic 当前 **1,649 / 3,914**。
+
+本轮同时修复 reftest 分片超时：run 52978740870 因 shard 4 在 90min 时 4880/4883 案被杀导致整轮 cancelled；`2fc6920fc` 将六片 job timeout-minutes 提至 130、test-guard time-limit 提至 7200s 后，本轮六片审计 complete/publishable=true。
+
