@@ -30,6 +30,7 @@ use std::net::{TcpListener, TcpStream};
 mod actions;
 mod capabilities;
 mod cookies;
+mod print;
 mod session;
 mod webauthn;
 
@@ -830,6 +831,20 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
             Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
             Err(error) => driver_error_response(stream, error),
         },
+        // POST /session/{id}/print — W3C Print。
+        ("POST", ["session", id, "print"]) => {
+            let body = match serde_json::from_slice::<serde_json::Value>(&req.body) {
+                Ok(value) => value,
+                Err(_) => {
+                    error_response(stream, 400, "invalid argument", "invalid JSON body");
+                    return;
+                }
+            };
+            match driver.print(id, &body) {
+                Ok(data) => json_response(stream, serde_json::json!({ "value": data })),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
         // GET /session/{id}/window — 当前窗口句柄（单窗口架构）。
         ("GET", ["session", id, "window"]) => match driver.window_handle(id) {
             Ok(handle) => json_response(stream, serde_json::json!({ "value": handle })),

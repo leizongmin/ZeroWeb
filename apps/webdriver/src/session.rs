@@ -832,6 +832,12 @@ impl Driver {
         Ok(())
     }
 
+    /// POST /print：校验 W3C Print 参数并返回最小 PDF base64。
+    pub fn print(&mut self, id: &str, body: &serde_json::Value) -> Result<String, DriverError> {
+        let session = self.session_window_mut(id)?;
+        crate::print::print(session, body)
+    }
+
     pub fn add_virtual_authenticator(&mut self, id: &str, body: &serde_json::Value) -> Result<String, DriverError> {
         let session = self.session_window_mut(id)?;
         crate::webauthn::add_virtual_authenticator(session, body)
