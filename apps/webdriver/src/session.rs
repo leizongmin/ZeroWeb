@@ -795,6 +795,9 @@ impl Driver {
     }
 
     pub fn click_element(&mut self, id: &str, opaque_id: &str) -> Result<(), DriverError> {
+        if !self.current_frame_alive(id)? {
+            return Err(DriverError::new("no such window", "current browsing context is closed"));
+        }
         let before_url = {
             let session = self.session_window_mut(id)?;
             let element = session.element(opaque_id)?;
