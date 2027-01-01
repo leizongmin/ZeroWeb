@@ -735,15 +735,48 @@ impl Driver {
             .map(|_| ())
     }
 
-    /// Perform Actions：当前先做 W3C 输入源/动作结构校验。
+    /// Perform Actions：W3C 校验后把动作序列交给页面脚本执行真实 DOM 事件。
     pub fn perform_actions(&mut self, id: &str, body: &serde_json::Value) -> Result<(), DriverError> {
-        let session = self.session_window_mut(id)?;
-        crate::actions::validate_actions(session, body)
+        let prepared = {
+            let session = self.session_window_mut(id)?;
+            crate::actions::validate_actions(session, body)?;
+            crate::actions::prepare_actions(session, body)?
+        };
+        let actions = prepared
+            .get("actions")
+            .cloned()
+            .unwrap_or_else(|| serde_json::Value::Array(Vec::new()));
+        let previous = {
+            let session = self.session_window_mut(id)?;
+            let previous = session.timeouts.script;
+            session.timeouts.script = Some(std::time::Duration::from_secs(30));
+            previous
+        };
+        let result = self.execute_script(id, crate::actions::runtime_script().to_string(), vec![actions]);
+        if let Ok(session) = self.session_window_mut(id) {
+            session.timeouts.script = previous;
+        }
+        let result = result?;
+        crate::actions::check_actions_result(&result)
     }
 
-    /// Release Actions：校验当前窗口有效后清空（无状态动作实现）。
+    /// Release Actions：释放已按下的键/指针并清空行为状态。
     pub fn release_actions(&mut self, id: &str) -> Result<(), DriverError> {
-        let _session = self.session_window_mut(id)?;
+        let previous = {
+            let session = self.session_window_mut(id)?;
+            let previous = session.timeouts.script;
+            session.timeouts.script = Some(std::time::Duration::from_secs(30));
+            previous
+        };
+        let result = self.execute_script(
+            id,
+            crate::actions::runtime_script().to_string(),
+            vec![serde_json::Value::Null, serde_json::Value::String("release".into())],
+        );
+        if let Ok(session) = self.session_window_mut(id) {
+            session.timeouts.script = previous;
+        }
+        let _ = result?;
         Ok(())
     }
 
@@ -1529,6 +1562,13 @@ impl Session {
 
     pub(crate) fn current_url_value(&self) -> String {
         self.window.url.clone()
+    }
+
+    pub(crate) fn element_origin_selector(&self, opaque_id: &str) -> Result<String, DriverError> {
+        let reference = self.element(opaque_id)?;
+        reference
+            .selector
+            .ok_or_else(|| DriverError::new("no such element", "element has no addressable selector"))
     }
 
     fn register_shadow_for_selector(&mut self, selector: &str) -> Result<String, DriverError> {

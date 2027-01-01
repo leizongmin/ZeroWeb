@@ -1,0 +1,433 @@
+var __KEY_MAP = {"\ue025":{"key":"+","code":"NumpadAdd","location":3,"ctrl":false,"meta":false,"shift":false},"\ue00a":{"key":"Alt","code":"AltLeft","location":1,"ctrl":false,"meta":false,"shift":false},"\ue003":{"key":"Backspace","code":"Backspace","location":0,"ctrl":false,"meta":false,"shift":false},"\ue001":{"key":"Cancel","code":"","location":0,"ctrl":false,"meta":false,"shift":false},"\ue005":{"key":"Clear","code":"","location":0,"ctrl":false,"meta":false,"shift":false},"\ue009":{"key":"Control","code":"ControlLeft","location":1,"ctrl":true,"meta":false,"shift":false},"\ue028":{"key":".","code":"NumpadDecimal","location":3,"ctrl":false,"meta":false,"shift":false},"\ue017":{"key":"Delete","code":"Delete","location":0,"ctrl":false,"meta":false,"shift":false},"\ue029":{"key":"/","code":"NumpadDivide","location":3,"ctrl":false,"meta":false,"shift":false},"\ue015":{"key":"ArrowDown","code":"ArrowDown","location":0,"ctrl":false,"meta":false,"shift":false},"\ue010":{"key":"End","code":"End","location":0,"ctrl":false,"meta":false,"shift":false},"\ue007":{"key":"Enter","code":"NumpadEnter","location":1,"ctrl":false,"meta":false,"shift":false},"\ue019":{"key":"=","code":"NumpadEqual","location":3,"ctrl":false,"meta":false,"shift":false},"\ue00c":{"key":"Escape","code":"Escape","location":0,"ctrl":false,"meta":false,"shift":false},"\ue031":{"key":"F1","code":"F1","location":0,"ctrl":false,"meta":false,"shift":false},"\ue03a":{"key":"F10","code":"F10","location":0,"ctrl":false,"meta":false,"shift":false},"\ue03b":{"key":"F11","code":"F11","location":0,"ctrl":false,"meta":false,"shift":false},"\ue03c":{"key":"F12","code":"F12","location":0,"ctrl":false,"meta":false,"shift":false},"\ue032":{"key":"F2","code":"F2","location":0,"ctrl":false,"meta":false,"shift":false},"\ue033":{"key":"F3","code":"F3","location":0,"ctrl":false,"meta":false,"shift":false},"\ue034":{"key":"F4","code":"F4","location":0,"ctrl":false,"meta":false,"shift":false},"\ue035":{"key":"F5","code":"F5","location":0,"ctrl":false,"meta":false,"shift":false},"\ue036":{"key":"F6","code":"F6","location":0,"ctrl":false,"meta":false,"shift":false},"\ue037":{"key":"F7","code":"F7","location":0,"ctrl":false,"meta":false,"shift":false},"\ue038":{"key":"F8","code":"F8","location":0,"ctrl":false,"meta":false,"shift":false},"\ue039":{"key":"F9","code":"F9","location":0,"ctrl":false,"meta":false,"shift":false},"\ue002":{"key":"Help","code":"Help","location":0,"ctrl":false,"meta":false,"shift":false},"\ue011":{"key":"Home","code":"Home","location":0,"ctrl":false,"meta":false,"shift":false},"\ue016":{"key":"Insert","code":"Insert","location":0,"ctrl":false,"meta":false,"shift":false},"\ue012":{"key":"ArrowLeft","code":"ArrowLeft","location":0,"ctrl":false,"meta":false,"shift":false},"\ue03d":{"key":"Meta","code":"MetaLeft","location":1,"ctrl":false,"meta":true,"shift":false},"\ue024":{"key":"*","code":"NumpadMultiply","location":3,"ctrl":false,"meta":false,"shift":false},"\ue000":{"key":"Unidentified","code":"","location":0,"ctrl":false,"meta":false,"shift":false},"\ue01a":{"key":"0","code":"Numpad0","location":3,"ctrl":false,"meta":false,"shift":false},"\ue01b":{"key":"1","code":"Numpad1","location":3,"ctrl":false,"meta":false,"shift":false},"\ue01c":{"key":"2","code":"Numpad2","location":3,"ctrl":false,"meta":false,"shift":false},"\ue01d":{"key":"3","code":"Numpad3","location":3,"ctrl":false,"meta":false,"shift":false},"\ue01e":{"key":"4","code":"Numpad4","location":3,"ctrl":false,"meta":false,"shift":false},"\ue01f":{"key":"5","code":"Numpad5","location":3,"ctrl":false,"meta":false,"shift":false},"\ue020":{"key":"6","code":"Numpad6","location":3,"ctrl":false,"meta":false,"shift":false},"\ue021":{"key":"7","code":"Numpad7","location":3,"ctrl":false,"meta":false,"shift":false},"\ue022":{"key":"8","code":"Numpad8","location":3,"ctrl":false,"meta":false,"shift":false},"\ue023":{"key":"9","code":"Numpad9","location":3,"ctrl":false,"meta":false,"shift":false},"\ue00f":{"key":"PageDown","code":"PageDown","location":0,"ctrl":false,"meta":false,"shift":false},"\ue00e":{"key":"PageUp","code":"PageUp","location":0,"ctrl":false,"meta":false,"shift":false},"\ue00b":{"key":"Pause","code":"Pause","location":0,"ctrl":false,"meta":false,"shift":false},"\ue006":{"key":"Enter","code":"Enter","location":0,"ctrl":false,"meta":false,"shift":false},"\ue014":{"key":"ArrowRight","code":"ArrowRight","location":0,"ctrl":false,"meta":false,"shift":false},"\ue052":{"key":"Alt","code":"AltRight","location":2,"ctrl":false,"meta":false,"shift":false},"\ue05b":{"key":"ArrowDown","code":"Numpad2","location":3,"ctrl":false,"meta":false,"shift":false},"\ue058":{"key":"ArrowLeft","code":"Numpad4","location":3,"ctrl":false,"meta":false,"shift":false},"\ue05a":{"key":"ArrowRight","code":"Numpad6","location":3,"ctrl":false,"meta":false,"shift":false},"\ue059":{"key":"ArrowUp","code":"Numpad8","location":3,"ctrl":false,"meta":false,"shift":false},"\ue051":{"key":"Control","code":"ControlRight","location":2,"ctrl":true,"meta":false,"shift":false},"\ue05d":{"key":"Delete","code":"NumpadDecimal","location":3,"ctrl":false,"meta":false,"shift":false},"\ue056":{"key":"End","code":"Numpad1","location":3,"ctrl":false,"meta":false,"shift":false},"\ue057":{"key":"Home","code":"Numpad7","location":3,"ctrl":false,"meta":false,"shift":false},"\ue05c":{"key":"Insert","code":"Numpad0","location":3,"ctrl":false,"meta":false,"shift":false},"\ue053":{"key":"Meta","code":"MetaRight","location":2,"ctrl":false,"meta":true,"shift":false},"\ue055":{"key":"PageDown","code":"Numpad3","location":3,"ctrl":false,"meta":false,"shift":false},"\ue054":{"key":"PageUp","code":"Numpad9","location":3,"ctrl":false,"meta":false,"shift":false},"\ue050":{"key":"Shift","code":"ShiftRight","location":2,"ctrl":false,"meta":false,"shift":true},"\ue018":{"key":";","code":"","location":0,"ctrl":false,"meta":false,"shift":false},"\ue026":{"key":",","code":"NumpadComma","location":3,"ctrl":false,"meta":false,"shift":false},"\ue008":{"key":"Shift","code":"ShiftLeft","location":1,"ctrl":false,"meta":false,"shift":true},"\ue00d":{"key":" ","code":"Space","location":0,"ctrl":false,"meta":false,"shift":false},"\ue027":{"key":"-","code":"NumpadSubtract","location":3,"ctrl":false,"meta":false,"shift":false},"\ue004":{"key":"Tab","code":"Tab","location":0,"ctrl":false,"meta":false,"shift":false},"\ue013":{"key":"ArrowUp","code":"ArrowUp","location":0,"ctrl":false,"meta":false,"shift":false},"\ue040":{"key":"ZenkakuHankaku","code":"","location":0,"ctrl":false,"meta":false,"shift":false}};
+function __cpLength(s) { var n = 0; for (var i = 0; i < s.length; i++) { var c = s.charCodeAt(i); if (c >= 0xD800 && c <= 0xDBFF && i + 1 < s.length) i++; n++; } return n; }
+function __mapKey(value) {
+  var v = String(value);
+  if (Object.prototype.hasOwnProperty.call(__KEY_MAP, v)) {
+    var e = __KEY_MAP[v];
+    return {key: e.key, code: e.code, location: e.location, special: true, ctrl: e.ctrl, meta: e.meta, shift: e.shift};
+  }
+  var code = '';
+  if (/^[a-z]$/.test(v)) code = 'Key' + v.toUpperCase();
+  else if (/^[A-Z]$/.test(v)) code = 'Key' + v;
+  else if (/^[0-9]$/.test(v)) code = 'Digit' + v;
+  else {
+    var punct = {' ':'Space','`':'Backquote','-':'Minus','=':'Equal','[':'BracketLeft',']':'BracketRight','\\':'Backslash',';':'Semicolon',"'":'Quote',',':'Comma','.':'Period','/':'Slash','!':'Digit1','@':'Digit2','#':'Digit3','$':'Digit4','%':'Digit5','^':'Digit6','&':'Digit7','*':'Digit8','(':'Digit9',')':'Digit0','_':'Minus','+':'Equal','{':'BracketLeft','}':'BracketRight','|':'Backslash',':':'Semicolon','"':'Quote','<':'Comma','>':'Period','?':'Slash','~':'Backquote'};
+    code = punct[v] || '';
+  }
+  return {key: v, code: code, location: 0, special: false, ctrl: false, meta: false, shift: false};
+}
+function __activeElement() {
+  try { var ae = document.activeElement; if (ae && ae.nodeType === 1) return ae; } catch (e) {}
+  try { return document.body || document.documentElement; } catch (e2) { return null; }
+}
+function __isEditable(el) {
+  if (!el || el.nodeType !== 1) return false;
+  try {
+    var tag = String(el.localName || el.tagName || '').toLowerCase();
+    if (tag === 'textarea') return !el.disabled && !el.readOnly;
+    if (tag === 'input') {
+      var t = String(el.type || 'text').toLowerCase();
+      var bad = {button:1,submit:1,reset:1,checkbox:1,radio:1,file:1,hidden:1,image:1,range:1,color:1};
+      return !bad[t] && !el.disabled && !el.readOnly;
+    }
+    if (el.isContentEditable === true) return true;
+    if (el.ownerDocument && String(el.ownerDocument.designMode || '').toLowerCase() === 'on') return true;
+  } catch (e) {}
+  return false;
+}
+function __setEditableValue(el, value) {
+  try {
+    if (el && el.nodeType === 1) {
+      var tag = String(el.localName || el.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea') {
+        if (String(el.type || '').toLowerCase() === 'file') return;
+        el.value = value;
+        try { el.dispatchEvent(new Event('input', {bubbles:true})); } catch (e) {}
+      } else if (el.isContentEditable === true || (el.ownerDocument && String(el.ownerDocument.designMode || '').toLowerCase() === 'on')) {
+        el.textContent = value;
+        try { el.dispatchEvent(new Event('input', {bubbles:true})); } catch (e) {}
+      }
+    }
+  } catch (e) {}
+}
+function __insertText(el, text) {
+  if (!__isEditable(el)) return;
+  try {
+    var tag = String(el.localName || el.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea') {
+      var old = String(el.value == null ? '' : el.value);
+      var start = typeof el.selectionStart === 'number' ? el.selectionStart : old.length;
+      var end = typeof el.selectionEnd === 'number' ? el.selectionEnd : old.length;
+      if (start < 0 || start > old.length) start = old.length;
+      if (end < start || end > old.length) end = start;
+      __setEditableValue(el, old.slice(0, start) + text + old.slice(end));
+      try { el.selectionStart = el.selectionEnd = start + text.length; } catch (e) {}
+    } else {
+      __setEditableValue(el, String(el.textContent == null ? '' : el.textContent) + text);
+    }
+  } catch (e) {}
+}
+function __eraseBackward(el) {
+  if (!__isEditable(el)) return;
+  try {
+    var tag = String(el.localName || el.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'textarea') {
+      var old = String(el.value == null ? '' : el.value);
+      var start = typeof el.selectionStart === 'number' ? el.selectionStart : old.length;
+      var end = typeof el.selectionEnd === 'number' ? el.selectionEnd : old.length;
+      if (start === end && start > 0) start--;
+      __setEditableValue(el, old.slice(0, start) + old.slice(end));
+      try { el.selectionStart = el.selectionEnd = start; } catch (e) {}
+    }
+  } catch (e) {}
+}
+function __mkEvent(type, ctorName, init) {
+  try {
+    var Ctor = globalThis[ctorName];
+    if (typeof Ctor === 'function') return new Ctor(type, init);
+  } catch (e) {}
+  try {
+    var ev = new Event(type, {bubbles: init.bubbles !== false, cancelable: init.cancelable !== false});
+    for (var k in init) {
+      if (k === 'bubbles' || k === 'cancelable') continue;
+      try { Object.defineProperty(ev, k, {value: init[k], configurable:true}); } catch (e2) {}
+    }
+    return ev;
+  } catch (e3) { return null; }
+}
+function __modState(st) {
+  var m = {ctrlKey:false, metaKey:false, shiftKey:false, altKey:false};
+  for (var sid in st.keys) {
+    var src = st.keys[sid];
+    if (!src || !src.pressed) continue;
+    for (var k in src.pressed) {
+      if (!src.pressed[k]) continue;
+      var info = __mapKey(k);
+      if (info.key === 'Control') m.ctrlKey = true;
+      else if (info.key === 'Shift') m.shiftKey = true;
+      else if (info.key === 'Alt') m.altKey = true;
+      else if (info.key === 'Meta') m.metaKey = true;
+    }
+  }
+  return m;
+}
+function __dispatchKey(st, sid, type, value) {
+  var src = st.keys[sid];
+  if (!src) src = st.keys[sid] = {pressed: {}};
+  if (type === 'keyUp' && !src.pressed[value]) return;
+  var info = __mapKey(value);
+  var repeat = false;
+  if (type === 'keyDown') { repeat = !!src.pressed[value]; src.pressed[value] = true; }
+  var mods = __modState(st);
+  var evKey = info.key;
+  if (mods.shiftKey && evKey && evKey.length === 1 && evKey >= 'a' && evKey <= 'z') evKey = evKey.toUpperCase();
+  var keyCode = 0;
+  if (info.key && info.key.length === 1) keyCode = info.key.toUpperCase().charCodeAt(0);
+  var target = __activeElement();
+  if (!target) return;
+  var init = {key:evKey, code:info.code, location:info.location, repeat:repeat,
+    bubbles:true, cancelable:true, composed:true,
+    ctrlKey:mods.ctrlKey, metaKey:mods.metaKey, shiftKey:mods.shiftKey, altKey:mods.altKey,
+    which:keyCode, keyCode:keyCode};
+  var __evType = (type === 'keyDown') ? 'keydown' : (type === 'keyUp' ? 'keyup' : type);
+  var ev = __mkEvent(__evType, 'KeyboardEvent', init);
+  if (ev) {
+    if (ev.key === undefined || ev.key === '') { try { ev.key = info.key; } catch (e) {} }
+    if (ev.code === undefined || ev.code === '') { try { ev.code = info.code; } catch (e) {} }
+    try { target.dispatchEvent(ev); } catch (e) {}
+  }
+  if (type === 'keyDown') {
+    var prevented = !!(ev && ev.defaultPrevented);
+    var modOnly = info.key === 'Shift' || info.key === 'Control' || info.key === 'Alt' || info.key === 'Meta';
+    var printable = info.key && (!info.special || __cpLength(info.key) === 1);
+    if (!modOnly && printable && info.key !== 'Backspace' && info.key !== 'Delete') {
+      if (!prevented) __insertText(target, evKey);
+    }
+    if (!modOnly && printable) {
+      var press = __mkEvent('keypress', 'KeyboardEvent', init);
+      if (press) { try { target.dispatchEvent(press); } catch (e) {} }
+    }
+    if (info.key === 'Backspace' && !prevented) __eraseBackward(target);
+  }
+  if (type === 'keyUp') delete src.pressed[value];
+}
+function __bitForButton(button) {
+  if (button === 0) return 1;
+  if (button === 1) return 4;
+  if (button === 2) return 2;
+  if (button === 3) return 8;
+  if (button === 4) return 16;
+  return 1;
+}
+function __hitTarget(x, y) {
+  try { var el = document.elementFromPoint(x, y); if (el) return el; } catch (e) {}
+  try {
+    var all = document.querySelectorAll('*');
+    for (var i = all.length - 1; i >= 0; i--) {
+      var e = all[i];
+      try { var r = e.getBoundingClientRect();
+        if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return e; } catch (e2) {}
+    }
+    return document.body || document.documentElement;
+  } catch (e3) { return null; }
+}
+function __pointerInit(st, sid, pointerType) {
+  var p = st.pointers[sid];
+  if (!p) p = st.pointers[sid] = {x:0, y:0, buttons:0, pressed:{}, pointerType: pointerType || 'mouse', pointerId: 1 + Object.keys(st.pointers).length};
+  if (pointerType) p.pointerType = pointerType;
+  return p;
+}
+function __dispatchPointerEvent(type, p, target, button, mods, mouseType) {
+  if (!target) return;
+  var base = {bubbles:true, cancelable:true, composed:true, view:window,
+    clientX:p.x, clientY:p.y, screenX:p.x, screenY:p.y, pageX:p.x, pageY:p.y,
+    button:button, buttons:p.buttons, ctrlKey:mods.ctrlKey, metaKey:mods.metaKey,
+    shiftKey:mods.shiftKey, altKey:mods.altKey, pointerId:p.pointerId,
+    pointerType:p.pointerType, isPrimary:true, width:1, height:1, pressure:p.buttons?0.5:0};
+  var pe = null;
+  if (p.pointerType === 'mouse') {
+    pe = __mkEvent(type, 'PointerEvent', base);
+  } else {
+    pe = __mkEvent(type, 'PointerEvent', base);
+  }
+  if (pe) { try { target.dispatchEvent(pe); } catch (e) {} }
+  if (p.pointerType === 'mouse' && mouseType && mouseType !== type) {
+    var me = __mkEvent(mouseType, 'MouseEvent', base);
+    if (me) { try { target.dispatchEvent(me); } catch (e3) {} }
+  }
+}
+function __wheelScrollTarget(target, dx, dy) {
+  var el = target;
+  while (el && el.nodeType === 1) {
+    try {
+      var sw = Number(el.scrollWidth || 0), cw = Number(el.clientWidth || 0);
+      var sh = Number(el.scrollHeight || 0), ch = Number(el.clientHeight || 0);
+      if ((dx !== 0 && sw > cw) || (dy !== 0 && sh > ch)) {
+        if (typeof el.scrollBy === 'function') {
+          el.scrollBy(dx, dy);
+        } else {
+          if (dx !== 0) el.scrollLeft = Number(el.scrollLeft || 0) + dx;
+          if (dy !== 0) el.scrollTop = Number(el.scrollTop || 0) + dy;
+        }
+        return el;
+      }
+    } catch (e) {}
+    el = el.parentNode;
+  }
+  try { window.scrollBy(dx, dy); } catch (e) {}
+  return null;
+}
+function __sleep(ms) { return new Promise(function(resolve) { setTimeout(resolve, ms); }); }
+function __inViewCenter(el) {
+  var rect = null;
+  try {
+    if (typeof el.getClientRects === 'function') {
+      var rects = el.getClientRects();
+      for (var i = 0; i < rects.length; i++) { if (rects[i].width !== 0 && rects[i].height !== 0) { rect = rects[i]; break; } }
+      if (!rect && rects.length) rect = rects[0];
+    }
+  } catch (e) {}
+  if (!rect) rect = el.getBoundingClientRect();
+  var vw = Number(window.innerWidth || 0), vh = Number(window.innerHeight || 0);
+  var left = Math.max(0, Math.min(rect.left, rect.right));
+  var right = Math.min(vw, Math.max(rect.left, rect.right));
+  var top = Math.max(0, Math.min(rect.top, rect.bottom));
+  var bottom = Math.min(vh, Math.max(rect.top, rect.bottom));
+  return {x:(left+right)/2, y:(top+bottom)/2, empty:right<=left||bottom<=top,
+    outside:rect.right<=0||rect.bottom<=0||rect.left>=vw||rect.top>=vh};
+}
+function __resolveOrigin(st, action, p) {
+  var origin = action.origin;
+  var ox = Number(action.x || 0), oy = Number(action.y || 0);
+  if (origin === undefined || origin === null || origin === 'viewport') return {x:ox, y:oy};
+  if (origin === 'pointer') return {x:p.x + ox, y:p.y + oy};
+  if (origin && typeof origin === 'object' && origin.__zwSelector) {
+    var el = null;
+    try { el = document.querySelector(origin.__zwSelector); } catch (e) {}
+    if (!el) throw {actionError:'stale element reference', message:'origin element no longer exists'};
+    var c = __inViewCenter(el);
+    if (c.outside || c.empty) throw {actionError:'move target out of bounds', message:'origin element outside viewport'};
+    return {x:c.x + ox, y:c.y + oy};
+  }
+  throw {actionError:'invalid argument', message:'invalid origin'};
+}
+function __checkBounds(x, y) {
+  var vw = Number(window.innerWidth || 0), vh = Number(window.innerHeight || 0);
+  if (x < 0 || y < 0 || x >= vw || y >= vh) throw {actionError:'move target out of bounds', message:'pointer target outside viewport'};
+}
+async function __pointerMove(st, sid, p, action, mods) {
+  var dest = __resolveOrigin(st, action, p);
+  __checkBounds(dest.x, dest.y);
+  var sx = p.x, sy = p.y;
+  var duration = Number(action.duration || 0);
+  if (dest.x === sx && dest.y === sy && duration === 0) return 0;
+  if (dest.x !== sx || dest.y !== sy) { st.lastClick.count = 0; st.lastClick.target = null; }
+  var steps = duration > 0 ? Math.max(2, Math.ceil(duration / 10)) : 1;
+  var per = steps > 1 ? duration / steps : 0;
+  for (var s = 1; s <= steps; s++) {
+    var t = s / steps;
+    p.x = sx + (dest.x - sx) * t;
+    p.y = sy + (dest.y - sy) * t;
+    var target = __hitTarget(p.x, p.y);
+    __dispatchPointerEvent('pointermove', p, target, 0, mods, 'mousemove');
+    if (per > 0 && s < steps) await __sleep(per);
+  }
+  return duration;
+}
+var __actions = (arguments[0] && arguments[0].actions) ? arguments[0].actions : (arguments[0] || []);
+var __st = window.__zwWdActionsState;
+if (!__st || typeof __st !== 'object') __st = window.__zwWdActionsState = {keys:{}, pointers:{}, wheel:{}, lastClick:{t:0, count:0, x:-1, y:-1, target:null}};
+if (!__st.keys) __st.keys = {};
+if (!__st.pointers) __st.pointers = {};
+if (!__st.wheel) __st.wheel = {};
+if (!__st.lastClick) __st.lastClick = {t:0, count:0, x:-1, y:-1, target:null};
+if (arguments[1] === 'release') {
+  try {
+    for (var __rid in __st.pointers) {
+      var __rp = __st.pointers[__rid];
+      if (!__rp) continue;
+      var __rbuttons = __rp.buttons;
+      for (var __rb in __rp.pressed) {
+        if (!__rp.pressed[__rb]) continue;
+        var __rbtn = Number(__rb);
+        var __rbit = __bitForButton(__rbtn);
+        var __rt = __hitTarget(__rp.x, __rp.y);
+        __rp.buttons = __rp.buttons & ~__rbit;
+        var __rmods = __modState(__st);
+        __dispatchPointerEvent('pointerup', __rp, __rt, __rbtn, __rmods, 'mouseup');
+        delete __rp.pressed[__rb];
+      }
+      __rp.buttons = 0;
+    }
+    for (var __rks in __st.keys) {
+      var __rksrc = __st.keys[__rks];
+      if (!__rksrc || !__rksrc.pressed) continue;
+      var __rklist = [];
+      for (var __rk in __rksrc.pressed) if (__rksrc.pressed[__rk]) __rklist.push(__rk);
+      for (var __rki = __rklist.length - 1; __rki >= 0; __rki--) {
+        __dispatchKey(__st, __rks, 'keyUp', __rklist[__rki]);
+      }
+    }
+  } catch (e) {}
+  __st.keys = {}; __st.pointers = {}; __st.wheel = {}; __st.lastClick = {t:0, count:0, x:-1, y:-1, target:null};
+  return JSON.stringify({ok:true});
+}
+try {
+  var __maxTicks = 0;
+  for (var __si = 0; __si < __actions.length; __si++) {
+    var __src = __actions[__si];
+    if (__src && Array.isArray(__src.actions) && __src.actions.length > __maxTicks) __maxTicks = __src.actions.length;
+  }
+  for (var __tick = 0; __tick < __maxTicks; __tick++) {
+    var __tickDuration = 0;
+    for (var __sj = 0; __sj < __actions.length; __sj++) {
+      var __source = __actions[__sj];
+      if (!__source) continue;
+      var __sid = String(__source.id);
+      var __type = String(__source.type);
+      var __action = (__source.actions && __tick < __source.actions.length) ? __source.actions[__tick] : {type:'pause'};
+      if (!__action || __action.type === 'pause') {
+        if (__action && __action.duration) __tickDuration = Math.max(__tickDuration, Number(__action.duration || 0));
+        continue;
+      }
+      if (__action.duration && (__type === 'pointer' || __type === 'wheel')) __tickDuration = Math.max(__tickDuration, Number(__action.duration || 0));
+      if (__type === 'key') {
+        if (__action.type === 'keyDown') __dispatchKey(__st, __sid, 'keyDown', __action.value);
+        else if (__action.type === 'keyUp') __dispatchKey(__st, __sid, 'keyUp', __action.value);
+      } else if (__type === 'pointer') {
+        var __ptype = 'mouse';
+        try { if (__source.parameters && __source.parameters.pointerType) __ptype = String(__source.parameters.pointerType); } catch (e) {}
+        var __p = __pointerInit(__st, __sid, __ptype);
+        var __mods = __modState(__st);
+        if (__action.type === 'pointerMove') {
+          await __pointerMove(__st, __sid, __p, __action, __mods);
+        } else if (__action.type === 'pointerDown') {
+          var __btn = Number(__action.button || 0);
+          var __bit = __bitForButton(__btn);
+          __p.pressed[__btn] = true;
+          __p.buttons = __p.buttons | __bit;
+          var __tgt = __hitTarget(__p.x, __p.y);
+          __p.downTarget = __tgt;
+          if (__btn === 0) {
+            var __dn = Date.now();
+            if (__st.lastClick && __st.lastClick.target === __tgt && __dn - __st.lastClick.t < 500) __st.lastClick.count++;
+            else __st.lastClick = {t:__dn, count:1, x:__p.x, y:__p.y, target:__tgt};
+            __st.lastClick.t = __dn;
+            __p.clickCount = __st.lastClick.count;
+          }
+          __dispatchPointerEvent('pointerdown', __p, __tgt, __btn, __mods, 'mousedown');
+        } else if (__action.type === 'pointerUp') {
+          var __btn2 = Number(__action.button || 0);
+          var __bit2 = __bitForButton(__btn2);
+          var __tgt2 = __hitTarget(__p.x, __p.y);
+          var __downTgt = __p.downTarget || __tgt2;
+          __p.buttons = __p.buttons & ~__bit2;
+          delete __p.pressed[__btn2];
+          var __upMods = __modState(__st);
+          __dispatchPointerEvent('pointerup', __p, __tgt2, __btn2, __upMods, 'mouseup');
+          if (__btn2 === 2) {
+            __dispatchPointerEvent('contextmenu', __p, __tgt2, __btn2, __upMods, 'contextmenu');
+          } else if (__btn2 === 0) {
+            var __ct = __downTgt || __tgt2;
+            if (__ct) {
+              try { __ct.dispatchEvent(__mkEvent('click', 'MouseEvent', {bubbles:true, cancelable:true, view:window,
+                clientX:__p.x, clientY:__p.y, screenX:__p.x, screenY:__p.y, pageX:__p.x, pageY:__p.y,
+                button:0, buttons:__p.buttons, ctrlKey:__upMods.ctrlKey, metaKey:__upMods.metaKey,
+                shiftKey:__upMods.shiftKey, altKey:__upMods.altKey})); } catch (e) {}
+              var __clickCount = __p.clickCount || 1;
+              if (__clickCount === 2 || __clickCount === 3) {
+                try { __ct.dispatchEvent(__mkEvent('dblclick', 'MouseEvent', {bubbles:true, cancelable:true, view:window,
+                  clientX:__p.x, clientY:__p.y, screenX:__p.x, screenY:__p.y, pageX:__p.x, pageY:__p.y,
+                  button:0, buttons:__p.buttons, ctrlKey:__upMods.ctrlKey, metaKey:__upMods.metaKey,
+                  shiftKey:__upMods.shiftKey, altKey:__upMods.altKey})); } catch (e) {}
+              }
+              if (__clickCount >= 3) {
+                try {
+                  var __sel = window.getSelection && window.getSelection();
+                  if (__sel && document.createRange) {
+                    var __rng = document.createRange();
+                    __rng.selectNodeContents(__ct);
+                    __sel.removeAllRanges(); __sel.addRange(__rng);
+                  }
+                } catch (e) {}
+              }
+            }
+          }
+        }
+      } else if (__type === 'wheel') {
+        if (__action.type === 'scroll') {
+          var __wdest = __resolveOrigin(__st, __action, {x:0, y:0});
+          __checkBounds(__wdest.x, __wdest.y);
+          var __wt = __hitTarget(__wdest.x, __wdest.y);
+          var __dx = Number(__action.deltaX || 0), __dy = Number(__action.deltaY || 0);
+          var __wmods = __modState(__st);
+          var __wdur = Number(__action.duration || 0);
+          var __wsteps = __wdur > 0 ? Math.max(2, Math.ceil(__wdur / 10)) : 1;
+          var __prevX = 0, __prevY = 0, __wlastScrolled = null;
+          for (var __ws = 1; __ws <= __wsteps; __ws++) {
+            var __cumX = Math.round(__dx * __ws / __wsteps);
+            var __cumY = Math.round(__dy * __ws / __wsteps);
+            var __stepX = __cumX - __prevX, __stepY = __cumY - __prevY;
+            __prevX = __cumX; __prevY = __cumY;
+            if (__wt) {
+              try { __wt.dispatchEvent(__mkEvent('wheel', 'WheelEvent', {bubbles:true, cancelable:true, view:window,
+                clientX:__wdest.x, clientY:__wdest.y, deltaX:__stepX, deltaY:__stepY, deltaMode:0,
+                ctrlKey:__wmods.ctrlKey, metaKey:__wmods.metaKey, shiftKey:__wmods.shiftKey, altKey:__wmods.altKey})); } catch (e) {}
+            }
+            var __scrolled = __wheelScrollTarget(__wt, __stepX, __stepY);
+            if (__scrolled) __wlastScrolled = __scrolled;
+          }
+          if (__wlastScrolled) {
+            try { __wlastScrolled.dispatchEvent(__mkEvent('scrollend', 'Event', {bubbles:false, cancelable:false})); } catch (e) {}
+          }
+        }
+      }
+    }
+    if (__tickDuration > 0) await __sleep(__tickDuration);
+  }
+  return JSON.stringify({ok:true});
+} catch (err) {
+  var __code = (err && err.actionError) ? String(err.actionError) : 'unknown error';
+  var __msg = (err && err.message) ? String(err.message) : String(err);
+  return JSON.stringify({ok:false, error:__code, message:__msg});
+}
