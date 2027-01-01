@@ -35,8 +35,11 @@ function __zwWdReplacer(k, v) {
     if (v && typeof v === 'object' && v.nodeType === 11 && v.host) {
       var hs = '';
       try { hs = __zwWdSelector(v.host); } catch (e0s) {}
+      if (hs && globalThis.__zwWdFramePath && globalThis.__zwWdFramePath.length) {
+        hs = '__zwf' + globalThis.__zwWdFramePath.join('.') + '|' + hs;
+      }
       var sout = {};
-      sout['shadow-6066-11e4-a52e-4f735466cecf'] = hs || '__shadow__';
+      sout['shadow-6066-11e4-a52e-4f735466cecf'] = hs || '__zw_detached_shadow__';
       return sout;
     }
     function __zwEscTag(tag) {
@@ -151,7 +154,9 @@ function __zwWdReplacer(k, v) {
       if (sel && globalThis.__zwWdFramePath && globalThis.__zwWdFramePath.length) {
         sel = '__zwf' + globalThis.__zwWdFramePath.join('.') + '|' + sel;
       }
-      if (sel) { var out = {}; out['element-6066-11e4-a52e-4f735466cecf'] = sel; return out; }
+      var out = {};
+      out['element-6066-11e4-a52e-4f735466cecf'] = sel || '__zw_stale_element__';
+      return out;
     }
     if (v && typeof v === 'object' && !v.nodeType) {
       var wtag = '';
@@ -167,6 +172,12 @@ function __zwWdReplacer(k, v) {
         else wout['window-fcc6-11e5-b4f8-330a88ab9d7f'] = 'zero-1';
         return wout;
       }
+    }
+    // WebDriver 序列化：非 Element/ShadowRoot/Document 的 Node（Attr/Text/CDATA/
+    // Comment/PI/Doctype 等）按规范序列化为空对象，避免把 shim 内部可枚举槽带出。
+    if (v && typeof v === 'object' && typeof v.nodeType === 'number'
+        && v.nodeType !== 1 && v.nodeType !== 9 && v.nodeType !== 11) {
+      return {};
     }
     // WebDriver 序列化：Array-like 集合（arguments/NodeList/HTMLCollection/
     // DOMTokenList/FileList 等）转为数组。

@@ -19249,6 +19249,9 @@
         // _zwCeRealmDefineUpgradeWalk 注。
         if (opts && opts.doc && typeof _ceRunCtor === 'function') {
           try {
+            // iframe 文档的 body/doc 视图懒物化；define 前先经查询入口触发解析树，
+            // 否则存量升级走查只见空 childNodes 而漏掉解析期自定义元素。
+            if (typeof opts.doc.querySelectorAll === 'function') opts.doc.querySelectorAll('*');
             var _k122nm = String(name).toLowerCase();
             // 刀k210：extends 定义（customized built-in）传 extends localName——
             // 走查按 is 值通道命中升级候选（walk 内 k210 臂）。

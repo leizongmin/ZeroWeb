@@ -9092,7 +9092,7 @@
           'public', 'arguments', 'eval', 'undefined', 'NaN', 'Infinity', 'globalThis'];
         var _zwNAFixed206 = ['window', 'self', 'parent', 'top', 'document', 'location',
           'navigator', 'XMLHttpRequest', 'fetch', 'Headers', 'Request', 'Response',
-          'URL', 'caches', 'history', 'frames', 'opener', 'close'];
+          'URL', 'caches', 'history', 'frames', 'customElements', 'opener', 'close'];
         if (_zwRealmShadow) {
           _zwNAFixed206 = _zwNAFixed206.concat(['test', 'async_test', 'promise_test',
             'generate_tests', 'setup', 'promise_setup', 'done', 'on_event',
@@ -9163,7 +9163,7 @@
          // 刀83：裸 `frames` 形参——子文档脚本裸名须解析到**本帧** frame 集
          // （无形参时落穿 globalThis.frames＝顶层集，incumbent 链二跳错投根因；
          // 帧域对应物 = win.frames own getter，part05 win 工厂同刀装配）。
-        'frames']
+        'frames', 'customElements']
           .concat(_zwAuxNames206).concat(_zwNAParamNames206).join(','),
         _omWrapped);
       // s339：上方注入段的注册包装对**宿主全局** `promise_test`/`test`/`async_test`
@@ -9213,7 +9213,7 @@
            win.navigator, win.XMLHttpRequest, win.fetch, win.Headers, win.Request,
            win.Response, win.URL, win.caches, win.history,
            // 刀83：本帧 frames（win.frames own getter，lazy 单例代理）。
-           win.frames].concat(_zwAuxVals206).concat(_zwNAVals206)
+           win.frames, win.customElements].concat(_zwAuxVals206).concat(_zwNAVals206)
         );
       } finally {
         _zwCurExecFrameWin = _zwPrevFrameWin107v; // 刀107'v：章复位（仅覆盖同步执行窗）

@@ -1860,12 +1860,11 @@ impl Session {
     }
 
     fn register_shadow_for_selector(&mut self, selector: &str) -> Result<String, DriverError> {
-        if let Some((id, _)) = self
-            .window
-            .shadows
-            .iter()
-            .find(|(_, record)| record.host.selector.as_deref() == Some(selector))
-        {
+        if let Some((id, _)) = self.window.shadows.iter().find(|(_, record)| {
+            record.host.selector.as_deref() == Some(selector)
+                && record.history_epoch == self.window.history_epoch
+                && record.frame_path == self.window.frame_path
+        }) {
             return Ok(id.clone());
         }
         let host = self
@@ -2206,7 +2205,23 @@ fn script_arguments_with_elements(
                             "webdriver element reference must be a string",
                         ));
                     };
-                    return Ok(AutomationValue::Element(session.element(id)?));
+                    let element = session.element(id)?;
+                    if let Some(selector) = element.selector.as_deref() {
+                        let selector_json = serde_json::to_string(selector).unwrap_or_else(|_| "null".to_string());
+                        let live = session
+                            .request(AutomationOperation::ExecuteScript {
+                                script: format!("return !!__zwSelectorProxy({selector_json});"),
+                                arguments: Vec::new(),
+                            })
+                            .ok();
+                        if !matches!(live, Some(AutomationResult::Value(AutomationValue::Bool(true)))) {
+                            return Err(DriverError::new(
+                                "stale element reference",
+                                "element is no longer in the current document",
+                            ));
+                        }
+                    }
+                    return Ok(AutomationValue::Element(element));
                 }
                 if let Some(reference) = map.get(WEBDRIVER_REFERENCE_KEYS[1]) {
                     let Some(id) = reference.as_str() else {
@@ -2222,7 +2237,7 @@ fn script_arguments_with_elements(
                     let selector_json = serde_json::to_string(&selector).unwrap_or_else(|_| "null".to_string());
                     let live = session
                         .request(AutomationOperation::ExecuteScript {
-                            script: format!("return !!document.querySelector({selector_json});"),
+                            script: format!("return !!__zwSelectorProxy({selector_json});"),
                             arguments: Vec::new(),
                         })
                         .ok();
@@ -2359,11 +2374,30 @@ pub fn parse_webdriver_keys(text: &str) -> Vec<AutomationKey> {
     result
 }
 
+fn selector_is_live(session: &mut Session, selector: &str) -> bool {
+    let selector_json = serde_json::to_string(selector).unwrap_or_else(|_| "null".to_string());
+    let live = session
+        .request(AutomationOperation::ExecuteScript {
+            script: format!("return !!__zwSelectorProxy({selector_json});"),
+            arguments: Vec::new(),
+        })
+        .ok();
+    matches!(live, Some(AutomationResult::Value(AutomationValue::Bool(true))))
+}
+
 /// ExecuteScript 结果转 W3C JSON：DOM 元素引用注册为会话元素并输出
 /// `{"element-6066-...": id}`，数组/对象递归处理。
 fn script_result_to_json(session: &mut Session, value: AutomationValue) -> Result<serde_json::Value, DriverError> {
     Ok(match value {
         AutomationValue::Element(element) => {
+            if let Some(selector) = element.selector.as_deref()
+                && !selector_is_live(session, selector)
+            {
+                return Err(DriverError::new(
+                    "stale element reference",
+                    "element is no longer in the current document",
+                ));
+            }
             let id = session.register_element(element)?;
             let mut map = serde_json::Map::new();
             map.insert(WEBDRIVER_REFERENCE_KEYS[0].to_string(), serde_json::Value::String(id));
@@ -2380,6 +2414,18 @@ fn script_result_to_json(session: &mut Session, value: AutomationValue) -> Resul
                 && entries[0].0 == WEBDRIVER_REFERENCE_KEYS[1]
                 && let AutomationValue::String(selector) = &entries[0].1
             {
+                if selector == "__zw_detached_shadow__" || selector == "__shadow__" {
+                    return Err(DriverError::new(
+                        "detached shadow root",
+                        "shadow root host is no longer in the document",
+                    ));
+                }
+                if !selector_is_live(session, selector) {
+                    return Err(DriverError::new(
+                        "detached shadow root",
+                        "shadow root host is no longer in the document",
+                    ));
+                }
                 let id = session.register_shadow_for_selector(selector)?;
                 let mut map = serde_json::Map::new();
                 map.insert(WEBDRIVER_REFERENCE_KEYS[1].to_string(), serde_json::Value::String(id));
