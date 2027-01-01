@@ -34,7 +34,7 @@ function __zwWdReplacer(k, v) {
   try {
     if (v && typeof v === 'object' && v.nodeType === 11 && v.host) {
       var hs = '';
-      try { if (typeof v.host.__zwSelector === 'string' && v.host.__zwSelector) hs = v.host.__zwSelector; } catch (e0s) {}
+      try { hs = __zwWdSelector(v.host); } catch (e0s) {}
       var sout = {};
       sout['shadow-6066-11e4-a52e-4f735466cecf'] = hs || '__shadow__';
       return sout;
@@ -1009,6 +1009,20 @@ impl RendererRuntime {
                             if entries.len() == 1 && entries[0].0 == "frame-075b-4da1-b6ba-e579c2d3230a" =>
                         {
                             argument_exprs.push("window.frames[0]".to_string());
+                        }
+                        AutomationValue::Object(entries)
+                            if entries.len() == 1
+                                && entries[0].0 == "shadow-6066-11e4-a52e-4f735466cecf"
+                                && let AutomationValue::String(selector) = &entries[0].1 =>
+                        {
+                            let selector_json = serde_json::to_string(selector).unwrap_or_else(|_| "null".to_string());
+                            argument_exprs.push(format!(
+                                "(function(){{var __h=document.querySelector({selector_json});\
+                                 if(!__h)return null;\
+                                 if(typeof globalThis.__zw_shadow_root_of==='function')\
+                                   return globalThis.__zw_shadow_root_of(__h);\
+                                 return __h.shadowRoot||null;}})()"
+                            ));
                         }
                         other => {
                             let json = automation_value_to_json(other);

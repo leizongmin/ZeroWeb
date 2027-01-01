@@ -1531,6 +1531,36 @@ impl Session {
         self.window.url.clone()
     }
 
+    fn register_shadow_for_selector(&mut self, selector: &str) -> Result<String, DriverError> {
+        if let Some((id, _)) = self
+            .window
+            .shadows
+            .iter()
+            .find(|(_, record)| record.host.selector.as_deref() == Some(selector))
+        {
+            return Ok(id.clone());
+        }
+        let host = self
+            .window
+            .elements
+            .values()
+            .find(|record| record.reference.selector.as_deref() == Some(selector))
+            .map(|record| record.reference.clone())
+            .unwrap_or_else(|| AutomationElementRef {
+                navigation_epoch: self.window.navigation_epoch,
+                document_generation: self
+                    .window
+                    .elements
+                    .values()
+                    .next()
+                    .map(|record| record.reference.document_generation)
+                    .unwrap_or(0),
+                node_handle: 0,
+                selector: Some(selector.to_string()),
+            });
+        self.register_shadow(host)
+    }
+
     fn register_shadow(&mut self, host: AutomationElementRef) -> Result<String, DriverError> {
         let id = format!("s{:016x}", self.window.next_shadow_id);
         self.window.next_shadow_id += 1;
@@ -1815,10 +1845,10 @@ fn proxy_fetch(http: &HttpClient, renderer: &mut RendererHandle, params: FetchPa
 /// 脚本参数 JSON → AutomationValue：element 引用对象解析为当前窗口元素引用
 /// （未知/跨窗口 → no such element；跨导航 → stale element reference）。
 fn script_arguments_with_elements(
-    session: &Session,
+    session: &mut Session,
     arguments: &[serde_json::Value],
 ) -> Result<Vec<AutomationValue>, DriverError> {
-    fn convert(session: &Session, value: &serde_json::Value) -> Result<AutomationValue, DriverError> {
+    fn convert(session: &mut Session, value: &serde_json::Value) -> Result<AutomationValue, DriverError> {
         match value {
             serde_json::Value::Null => Ok(AutomationValue::Null),
             serde_json::Value::Bool(bit) => Ok(AutomationValue::Bool(*bit)),
@@ -1839,6 +1869,35 @@ fn script_arguments_with_elements(
                         ));
                     };
                     return Ok(AutomationValue::Element(session.element(id)?));
+                }
+                if let Some(reference) = map.get(WEBDRIVER_REFERENCE_KEYS[1]) {
+                    let Some(id) = reference.as_str() else {
+                        return Err(DriverError::new(
+                            "invalid argument",
+                            "webdriver shadow root reference must be a string",
+                        ));
+                    };
+                    let host = session.shadow(id)?;
+                    let selector = host
+                        .selector
+                        .ok_or_else(|| DriverError::new("no such shadow root", "shadow root host is unavailable"))?;
+                    let selector_json = serde_json::to_string(&selector).unwrap_or_else(|_| "null".to_string());
+                    let live = session
+                        .request(AutomationOperation::ExecuteScript {
+                            script: format!("return !!document.querySelector({selector_json});"),
+                            arguments: Vec::new(),
+                        })
+                        .ok();
+                    if !matches!(live, Some(AutomationResult::Value(AutomationValue::Bool(true)))) {
+                        return Err(DriverError::new(
+                            "detached shadow root",
+                            "shadow root host is no longer in the document",
+                        ));
+                    }
+                    return Ok(AutomationValue::Object(vec![(
+                        WEBDRIVER_REFERENCE_KEYS[1].to_string(),
+                        AutomationValue::String(selector),
+                    )]));
                 }
                 if let Some(reference) = map.get(WEBDRIVER_REFERENCE_KEYS[3]) {
                     let Some(id) = reference.as_str() else {
@@ -1979,6 +2038,15 @@ fn script_result_to_json(session: &mut Session, value: AutomationValue) -> Resul
                 .collect::<Result<Vec<_>, _>>()?,
         ),
         AutomationValue::Object(entries) => {
+            if entries.len() == 1
+                && entries[0].0 == WEBDRIVER_REFERENCE_KEYS[1]
+                && let AutomationValue::String(selector) = &entries[0].1
+            {
+                let id = session.register_shadow_for_selector(selector)?;
+                let mut map = serde_json::Map::new();
+                map.insert(WEBDRIVER_REFERENCE_KEYS[1].to_string(), serde_json::Value::String(id));
+                return Ok(serde_json::Value::Object(map));
+            }
             if entries.len() == 1
                 && entries[0].0 == WEBDRIVER_REFERENCE_KEYS[3]
                 && matches!(entries[0].1, AutomationValue::String(_))

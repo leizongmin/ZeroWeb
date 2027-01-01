@@ -231,10 +231,8 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
     // 的 alert/confirm/prompt；alert 端点自身负责读取/接受/关闭，不在此自动处理。
     if let ["session", id, rest @ ..] = segments.as_slice()
         && !matches!(rest.first(), Some(&"alert"))
-        && !matches!(
-            rest,
-            ["window"] | ["window", "handle"] | ["window", "handles"] | ["timeouts"]
-        )
+        && !matches!(rest, ["timeouts"])
+        && !(req.method == "GET" && matches!(rest, ["window"] | ["window", "handle"] | ["window", "handles"]))
         && let Some(text) = driver.handle_unhandled_prompt(id)
     {
         unexpected_alert_response(stream, &text);
