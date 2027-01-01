@@ -530,16 +530,36 @@ impl Driver {
         }
     }
 
-    pub fn find_element(&mut self, id: &str, selector: String) -> Result<String, DriverError> {
-        let session = self.session_window_mut(id)?;
-        let result = session.request(AutomationOperation::FindElement {
-            using: AutomationLocatorStrategy::CssSelector,
-            value: selector,
-        })?;
-        let AutomationResult::Element(Some(element)) = result else {
-            return Err(DriverError::new("no such element", "element not found"));
-        };
-        session.register_element(element)
+    pub fn find_element(
+        &mut self,
+        id: &str,
+        using: AutomationLocatorStrategy,
+        selector: String,
+    ) -> Result<String, DriverError> {
+        let implicit = self
+            .session_window_mut(id)?
+            .timeouts
+            .implicit
+            .unwrap_or(std::time::Duration::from_secs(5));
+        let deadline = std::time::Instant::now() + implicit;
+        loop {
+            let session = self.session_window_mut(id)?;
+            let result = session.request(AutomationOperation::FindElement {
+                using,
+                value: selector.clone(),
+            });
+            match result {
+                Ok(AutomationResult::Element(Some(element))) => return session.register_element(element),
+                Ok(AutomationResult::Element(None)) => {}
+                Ok(_) => return Err(DriverError::new("unknown error", "invalid find element response")),
+                Err(error) if error.code == "no such element" => {}
+                Err(error) => return Err(error),
+            }
+            if std::time::Instant::now() >= deadline {
+                return Err(DriverError::new("no such element", "element not found"));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
     }
 
     pub fn click_element(&mut self, id: &str, opaque_id: &str) -> Result<(), DriverError> {
@@ -693,20 +713,36 @@ impl Driver {
         element.map(|element| session.register_element(element)).transpose()
     }
 
-    /// Find Elements（复数）。空匹配返回空 Vec（W3C：非错误）。
-    pub fn find_elements(&mut self, id: &str, selector: String) -> Result<Vec<String>, DriverError> {
-        let session = self.session_window_mut(id)?;
-        let result = session.request(AutomationOperation::FindElements {
-            using: AutomationLocatorStrategy::CssSelector,
-            value: selector,
-        })?;
-        let AutomationResult::Elements(references) = result else {
-            return Err(DriverError::new("unknown error", "invalid find elements response"));
-        };
-        references
-            .into_iter()
-            .map(|element| session.register_element(element))
-            .collect()
+    /// Find Elements（复数）。空匹配返回空 Vec（W3C：非错误）；隐式等待内重试。
+    pub fn find_elements(
+        &mut self,
+        id: &str,
+        using: AutomationLocatorStrategy,
+        selector: String,
+    ) -> Result<Vec<String>, DriverError> {
+        let implicit = self
+            .session_window_mut(id)?
+            .timeouts
+            .implicit
+            .unwrap_or(std::time::Duration::from_secs(5));
+        let deadline = std::time::Instant::now() + implicit;
+        loop {
+            let session = self.session_window_mut(id)?;
+            let result = session.request(AutomationOperation::FindElements {
+                using,
+                value: selector.clone(),
+            })?;
+            let AutomationResult::Elements(references) = result else {
+                return Err(DriverError::new("unknown error", "invalid find elements response"));
+            };
+            if !references.is_empty() || std::time::Instant::now() >= deadline {
+                return references
+                    .into_iter()
+                    .map(|element| session.register_element(element))
+                    .collect();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
     }
 
     /// 元素状态读族公共体：按引用 + query 求值，解 AutomationValue。
@@ -757,6 +793,16 @@ impl Driver {
     pub fn element_selected(&mut self, id: &str, opaque_id: &str) -> Result<bool, DriverError> {
         let value = self.element_state(id, opaque_id, AutomationStateQuery::Selected)?;
         Ok(value.as_bool().unwrap_or(false))
+    }
+
+    pub fn element_tag_name(&mut self, id: &str, opaque_id: &str) -> Result<String, DriverError> {
+        let local = self.element_state(id, opaque_id, AutomationStateQuery::Property("localName".into()))?;
+        let prefix = self.element_state(id, opaque_id, AutomationStateQuery::Property("prefix".into()))?;
+        let local = local.as_str().unwrap_or_default();
+        Ok(match prefix.as_str() {
+            Some(prefix) if !prefix.is_empty() => format!("{prefix}:{local}"),
+            _ => local.to_string(),
+        })
     }
 
     pub fn element_attribute(
@@ -1112,7 +1158,7 @@ impl Session {
         self.window.elements.insert(
             id.clone(),
             ElementRecord {
-                reference: element,
+                reference: element.clone(),
                 history_epoch: self.window.history_epoch,
             },
         );
@@ -1137,7 +1183,7 @@ impl Session {
                 "element belongs to an earlier navigation",
             ));
         }
-        Ok(record.reference)
+        Ok(record.reference.clone())
     }
 }
 

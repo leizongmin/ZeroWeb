@@ -157,9 +157,9 @@ fn webdriver_find_elements_and_page_source() {
         port,
         "POST",
         &format!("/session/{session_id}/elements"),
-        Some(&serde_json::json!({ "using": "xpath", "value": "//div" }).to_string()),
+        Some(&serde_json::json!({ "using": "unknown strategy", "value": "//div" }).to_string()),
     );
-    assert_eq!(status, 400, "非 css 策略应 400: {body}");
+    assert_eq!(status, 400, "未知策略应 400: {body}");
 
     // 不存在的 session → 404。
     let (status, _) = http_request(port, "GET", "/session/deadbeef/source", None);

@@ -585,6 +585,14 @@ pub enum AutomationOperation {
 pub enum AutomationLocatorStrategy {
     /// CSS selector。
     CssSelector,
+    /// Tag name。
+    TagName,
+    /// Link text（精确匹配）。
+    LinkText,
+    /// Partial link text（子串匹配）。
+    PartialLinkText,
+    /// XPath 表达式。
+    XPath,
 }
 
 /// 元素状态查询项（W3C 元素状态族 endpoint 到单操作的映射）。
@@ -607,7 +615,7 @@ pub enum AutomationStateQuery {
 }
 
 /// 带 live document 作用域的自动化元素引用。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct AutomationElementRef {
     /// 所属导航 epoch。
     pub navigation_epoch: u64,
@@ -615,6 +623,10 @@ pub struct AutomationElementRef {
     pub document_generation: u64,
     /// 当前 document 内的 opaque node handle。
     pub node_handle: u64,
+    /// 创建引用时的唯一选择器；结构性 DOM mutation 触发整树重解析后 NodeId 会
+    /// 换代，元素引用以选择器重新锚定当前 live node，保持元素身份并识别移除。
+    #[serde(default)]
+    pub selector: Option<String>,
 }
 
 /// WebDriver 上传文件载荷（文件名 + 内容）。

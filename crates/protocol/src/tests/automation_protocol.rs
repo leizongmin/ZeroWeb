@@ -7,6 +7,7 @@ fn element() -> AutomationElementRef {
         navigation_epoch: 7,
         document_generation: 3,
         node_handle: 42,
+        selector: None,
     }
 }
 

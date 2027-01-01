@@ -131,6 +131,18 @@ fn error_response(stream: &mut TcpStream, status: u16, reason: &str, message: &s
 /// WebDriver 元素引用键（规范固定值）。
 const ELEMENT_KEY: &str = "element-6066-11e4-a52e-4f735466cecf";
 
+fn parse_locator_strategy(name: &str) -> Option<zero_protocol::message::AutomationLocatorStrategy> {
+    use zero_protocol::message::AutomationLocatorStrategy as Strategy;
+    match name {
+        "css selector" => Some(Strategy::CssSelector),
+        "tag name" => Some(Strategy::TagName),
+        "link text" => Some(Strategy::LinkText),
+        "partial link text" => Some(Strategy::PartialLinkText),
+        "xpath" => Some(Strategy::XPath),
+        _ => None,
+    }
+}
+
 fn parse_json_body(stream: &mut TcpStream, body: &[u8]) -> Option<serde_json::Value> {
     match serde_json::from_slice::<serde_json::Value>(body) {
         Ok(value) => Some(value),
@@ -406,14 +418,32 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
         },
         // POST /session/{id}/element — Find Element。
         ("POST", ["session", id, "element"]) => {
-            let body = serde_json::from_slice::<serde_json::Value>(&req.body).unwrap_or_default();
-            let using = body.get("using").and_then(|value| value.as_str()).unwrap_or("");
-            let selector = body.get("value").and_then(|value| value.as_str()).unwrap_or("");
-            if using != "css selector" {
-                error_response(stream, 400, "invalid argument", "only css selector is supported");
+            let body = match serde_json::from_slice::<serde_json::Value>(&req.body) {
+                Ok(value) => value,
+                Err(_) => {
+                    error_response(stream, 400, "invalid argument", "invalid JSON body");
+                    return;
+                }
+            };
+            let using_name = match body.get("using").and_then(|value| value.as_str()) {
+                Some(value) => value,
+                None => {
+                    error_response(stream, 400, "invalid argument", "using must be a string");
+                    return;
+                }
+            };
+            let Some(using) = parse_locator_strategy(using_name) else {
+                error_response(stream, 400, "invalid argument", "unknown locator strategy");
                 return;
-            }
-            match driver.find_element(id, selector.to_string()) {
+            };
+            let selector = match body.get("value").and_then(|value| value.as_str()) {
+                Some(value) => value.to_string(),
+                None => {
+                    error_response(stream, 400, "invalid argument", "value must be a string");
+                    return;
+                }
+            };
+            match driver.find_element(id, using, selector) {
                 Ok(reference) => {
                     json_response(stream, serde_json::json!({ "value": { ELEMENT_KEY: reference } }));
                 }
@@ -422,14 +452,32 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
         }
         // POST /session/{id}/elements — Find Elements（复数；空匹配返回空数组）。
         ("POST", ["session", id, "elements"]) => {
-            let body = serde_json::from_slice::<serde_json::Value>(&req.body).unwrap_or_default();
-            let using = body.get("using").and_then(|value| value.as_str()).unwrap_or("");
-            let selector = body.get("value").and_then(|value| value.as_str()).unwrap_or("");
-            if using != "css selector" {
-                error_response(stream, 400, "invalid argument", "only css selector is supported");
+            let body = match serde_json::from_slice::<serde_json::Value>(&req.body) {
+                Ok(value) => value,
+                Err(_) => {
+                    error_response(stream, 400, "invalid argument", "invalid JSON body");
+                    return;
+                }
+            };
+            let using_name = match body.get("using").and_then(|value| value.as_str()) {
+                Some(value) => value,
+                None => {
+                    error_response(stream, 400, "invalid argument", "using must be a string");
+                    return;
+                }
+            };
+            let Some(using) = parse_locator_strategy(using_name) else {
+                error_response(stream, 400, "invalid argument", "unknown locator strategy");
                 return;
-            }
-            match driver.find_elements(id, selector.to_string()) {
+            };
+            let selector = match body.get("value").and_then(|value| value.as_str()) {
+                Some(value) => value.to_string(),
+                None => {
+                    error_response(stream, 400, "invalid argument", "value must be a string");
+                    return;
+                }
+            };
+            match driver.find_elements(id, using, selector) {
                 Ok(references) => {
                     let items: Vec<serde_json::Value> = references
                         .into_iter()
@@ -534,6 +582,11 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
         // GET /session/{id}/element/{ref}/selected — Is Element Selected。
         ("GET", ["session", id, "element", reference, "selected"]) => match driver.element_selected(id, reference) {
             Ok(selected) => json_response(stream, serde_json::json!({ "value": selected })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // GET /session/{id}/element/{ref}/name — Get Element Tag Name。
+        ("GET", ["session", id, "element", reference, "name"]) => match driver.element_tag_name(id, reference) {
+            Ok(name) => json_response(stream, serde_json::json!({ "value": name })),
             Err(error) => driver_error_response(stream, error),
         },
         // GET /session/{id}/element/{ref}/attribute/{name} — Get Element Attribute。

@@ -32,6 +32,13 @@ const SCRIPT_ELEMENT_KEY: &str = "element-6066-11e4-a52e-4f735466cecf";
 const SCRIPT_ELEMENT_REPLACER_JS: &str = r#"
 function __zwWdReplacer(k, v) {
   try {
+    if (v && typeof v === 'object' && v.nodeType === 11 && v.host) {
+      var hs = '';
+      try { if (typeof v.host.__zwSelector === 'string' && v.host.__zwSelector) hs = v.host.__zwSelector; } catch (e0s) {}
+      var sout = {};
+      sout['shadow-6066-11e4-a52e-4f735466cecf'] = hs || '__shadow__';
+      return sout;
+    }
     if (v && typeof v === 'object' && v.nodeType === 1) {
       var sel = '';
       try { if (typeof v.__zwSelector === 'string' && v.__zwSelector) sel = v.__zwSelector; } catch (e0) {}
@@ -41,8 +48,15 @@ function __zwWdReplacer(k, v) {
           var a = '';
           try { if (typeof cur.__zwSelector === 'string' && cur.__zwSelector) a = cur.__zwSelector; } catch (e1) {}
           if (a) { base = a; break; }
-          var tag = String(cur.nodeName || cur.tagName || '').toLowerCase();
+          var tag = String(cur.localName || cur.nodeName || cur.tagName || '').toLowerCase();
           if (!tag) break;
+          var escTag = '';
+          for (var ti = 0; ti < tag.length; ti++) {
+            var tc = tag.charAt(ti);
+            escTag += ((tc >= 'a' && tc <= 'z') || (tc >= '0' && tc <= '9')
+              || tc === '-' || tc === '_') ? tc : '\\' + tc;
+          }
+          tag = escTag;
           var par = cur.parentNode;
           if (par && par.nodeType === 9) { base = tag; break; }
           var pos = 1;
@@ -541,21 +555,21 @@ impl RendererRuntime {
         operation: AutomationOperation,
     ) -> Result<AutomationResult, AutomationError> {
         match operation {
-            AutomationOperation::FindElement { using: _, value } => {
+            AutomationOperation::FindElement { using, value } => {
                 if value.is_empty() {
                     return Err(automation_error(
                         AutomationErrorCode::InvalidArgument,
                         "element locator must not be empty",
                     ));
                 }
-                let handle = self
-                    .webview
-                    .as_ref()
-                    .and_then(|webview| webview.page_node_handle_for_selector(&value))
-                    .ok_or_else(|| automation_error(AutomationErrorCode::NoSuchElement, "element not found"))?;
-                Ok(AutomationResult::Element(Some(self.automation_element_ref(handle))))
+                let elements = self.locate_elements(&using, &value)?;
+                elements
+                    .first()
+                    .cloned()
+                    .map(|element| AutomationResult::Element(Some(element)))
+                    .ok_or_else(|| automation_error(AutomationErrorCode::NoSuchElement, "element not found"))
             }
-            AutomationOperation::FindElements { using: _, value } => {
+            AutomationOperation::FindElements { using, value } => {
                 if value.is_empty() {
                     return Err(automation_error(
                         AutomationErrorCode::InvalidArgument,
@@ -563,15 +577,7 @@ impl RendererRuntime {
                     ));
                 }
                 // https://w3c.github.io/webdriver/#find-elements — 无匹配返回空列表而非错误。
-                let handles = self
-                    .webview
-                    .as_ref()
-                    .map(|webview| webview.page_node_handles_for_selector(&value))
-                    .unwrap_or_default();
-                let references = handles
-                    .into_iter()
-                    .map(|handle| self.automation_element_ref(handle))
-                    .collect();
+                let references = self.locate_elements(&using, &value)?;
                 Ok(AutomationResult::Elements(references))
             }
             AutomationOperation::ElementClick { element } => {
@@ -909,7 +915,7 @@ impl RendererRuntime {
                 for argument in &arguments {
                     match argument {
                         AutomationValue::Element(element) => {
-                            let selector = self.selector_for_automation_element(*element)?;
+                            let selector = self.selector_for_automation_element(element.clone())?;
                             let selector_json = serde_json::to_string(&selector).unwrap_or_else(|_| "null".to_string());
                             argument_exprs.push(format!("document.querySelector({selector_json})"));
                         }
@@ -1009,11 +1015,99 @@ impl RendererRuntime {
         }
     }
 
+    /// 按 W3C locator strategy 在当前 live document 中查找元素（CSS/tag/link text/
+    /// partial link text/XPath）。经页面上下文脚本求值并复用 `__zwWdReplacer` 将
+    /// DOM 元素标记为选择器，再还原为稳定的 live node handle。
+    fn locate_elements(
+        &mut self,
+        using: &zero_protocol::message::AutomationLocatorStrategy,
+        value: &str,
+    ) -> Result<Vec<AutomationElementRef>, AutomationError> {
+        use zero_protocol::message::AutomationLocatorStrategy as Strategy;
+        let value_json = serde_json::to_string(value).unwrap_or_else(|_| "\"\"".to_string());
+        let body = match using {
+            Strategy::CssSelector => format!(
+                "var list=[];try{{var nodes=document.querySelectorAll({value_json});\
+                 for(var i=0;i<nodes.length;i++)list.push(nodes[i]);}}catch(e){{return JSON.stringify({{invalid:true}});}}"
+            ),
+            Strategy::TagName => format!(
+                "var list=[];try{{var nodes=document.getElementsByTagName({value_json});\
+                 for(var i=0;i<nodes.length;i++)list.push(nodes[i]);}}catch(e){{return JSON.stringify({{invalid:true}});}}"
+            ),
+            Strategy::LinkText | Strategy::PartialLinkText => {
+                let predicate = if matches!(using, Strategy::PartialLinkText) {
+                    "t.indexOf(want)>=0"
+                } else {
+                    "t===want"
+                };
+                format!(
+                    "function __zwText(el){{\
+                       var out='';for(var i=0;i<el.childNodes.length;i++){{\
+                         var n=el.childNodes[i];\
+                         if(n.nodeType===3)out+=String(n.nodeValue||'');\
+                         else if(n.nodeType===1){{\
+                           var tn=String(n.tagName||'').toLowerCase();\
+                           if(tn==='br')out+='\\n';\
+                           else if(tn!=='script'&&tn!=='style')out+=__zwText(n);\
+                         }}\
+                       }}return out;}}\
+                     function __zwNorm(v){{return String(v).replace(/^[\\s\\u00a0]+|[\\s\\u00a0]+$/g,'');}}\
+                     var list=[];var anchors=document.getElementsByTagName('a');\
+                     var want=__zwNorm({value_json});\
+                     for(var i=0;i<anchors.length;i++){{\
+                       var a=anchors[i];var t=__zwNorm(__zwText(a));\
+                       try{{var cs=getComputedStyle(a);\
+                         if(cs&&cs.textTransform==='uppercase')t=t.toUpperCase();\
+                         else if(cs&&cs.textTransform==='lowercase')t=t.toLowerCase();}}catch(e){{}}\
+                       var hit={predicate};\
+                       if(hit)list.push(a);\
+                     }}"
+                )
+            }
+            Strategy::XPath => format!(
+                "var list=[];try{{var r=document.evaluate({value_json},document,null,\
+                 XPathResult.ORDERED_NODE_SNAPSHOT_TYPE,null);\
+                 for(var i=0;i<r.snapshotLength;i++){{var n=r.snapshotItem(i);\
+                   if(n&&n.nodeType===1)list.push(n);}}}}catch(e){{return JSON.stringify({{invalid:true}});}}"
+            ),
+        };
+        let source = format!(
+            "(function(){{{SCRIPT_ELEMENT_REPLACER_JS}\n{body}\nreturn JSON.stringify(list,__zwWdReplacer);}})()"
+        );
+        let value = self.run_page_context_script(&source)?;
+        if value.contains("\"invalid\"") {
+            return Err(automation_error(
+                AutomationErrorCode::InvalidArgument,
+                "invalid element locator",
+            ));
+        }
+        let parsed = self.resolve_script_elements(automation_value_from_script(&value));
+        match parsed {
+            AutomationValue::Array(items) => Ok(items
+                .into_iter()
+                .filter_map(|item| match item {
+                    AutomationValue::Element(element) => Some(element),
+                    _ => None,
+                })
+                .collect()),
+            AutomationValue::Object(entries) if entries.iter().any(|(key, _)| key == "invalid") => Err(
+                automation_error(AutomationErrorCode::InvalidArgument, "invalid element locator"),
+            ),
+            AutomationValue::Null => Ok(Vec::new()),
+            _ => Ok(Vec::new()),
+        }
+    }
+
     fn automation_element_ref(&self, node_handle: u64) -> AutomationElementRef {
+        let selector = self
+            .webview
+            .as_ref()
+            .and_then(|webview| webview.selector_for_page_node_handle(node_handle));
         AutomationElementRef {
             navigation_epoch: self.navigation_epoch,
             document_generation: self.document_generation,
             node_handle,
+            selector,
         }
     }
 
@@ -1201,7 +1295,21 @@ impl RendererRuntime {
                 "element belongs to an old document",
             ));
         }
-        self.webview
+        if let Some(selector) = element.selector.as_deref() {
+            let current = self
+                .webview
+                .as_ref()
+                .and_then(|webview| webview.page_node_handle_for_selector(selector));
+            if current.is_some() {
+                return Ok(selector.to_string());
+            }
+            return Err(automation_error(
+                AutomationErrorCode::StaleElementReference,
+                "element no longer exists in the live document",
+            ));
+        }
+        let selector = self
+            .webview
             .as_ref()
             .and_then(|webview| webview.selector_for_page_node_handle(element.node_handle))
             .ok_or_else(|| {
@@ -1209,7 +1317,21 @@ impl RendererRuntime {
                     AutomationErrorCode::StaleElementReference,
                     "element no longer exists in the live document",
                 )
-            })
+            })?;
+        // 选择器往返校验：节点被移除后若 slotmap/索引残留且选择器命中其它节点，
+        // 仍必须按 stale element reference 处理而非读到错误元素。
+        if self
+            .webview
+            .as_ref()
+            .and_then(|webview| webview.page_node_handle_for_selector(&selector))
+            != Some(element.node_handle)
+        {
+            return Err(automation_error(
+                AutomationErrorCode::StaleElementReference,
+                "element no longer exists in the live document",
+            ));
+        }
+        Ok(selector)
     }
 
     fn automation_click(&mut self, selector: &str) -> Result<(), AutomationError> {
@@ -1415,10 +1537,38 @@ impl RendererRuntime {
 fn element_state_script(selector: &str, query: &AutomationStateQuery) -> String {
     let find = format!("var el=document.querySelector({selector:?});if(!el)return JSON.stringify({{ok:false}});");
     let body = match query {
-        // W3C Get Element Text：渲染文本近似 = textContent（可见性过滤未实现，FIXME）。
-        AutomationStateQuery::Text => {
-            format!("{find}return JSON.stringify({{ok:true,value:el.textContent==null?null:String(el.textContent)}});")
-        }
+        // W3C Get Element Text：渲染文本（skipped hidden/script、shadow root slot
+        // 合成树与 text-transform；复杂布局换行/空白折叠仍为近似，FIXME）。
+        AutomationStateQuery::Text => format!(
+            "{find}var out='';\
+             function hiddenEl(e){{try{{var cs=getComputedStyle(e);\
+               if(cs&&(cs.display==='none'||cs.visibility==='hidden'||cs.visibility==='collapse'))return true;}}catch(x){{}}\
+               var tn=String(e.localName||e.tagName||'').toLowerCase();\
+               if(tn==='script'||tn==='style'||tn==='noscript'||tn==='template')return true;\
+               try{{if(n.hasAttribute&&(n.hasAttribute('hidden')||/display\\s*:\\s*none/i.test(String(n.getAttribute('style')||''))))return true;}}catch(x){{}}\
+               return false;}}\
+             function walk(n){{if(!n)return;\
+               if(n.nodeType===3){{out+=String(n.nodeValue||'');return;}}\
+               if(n.nodeType===11){{for(var i=0;i<n.childNodes.length;i++)walk(n.childNodes[i]);return;}}\
+               if(n.nodeType!==1)return;\
+               if(hiddenEl(n))return;\
+               var tn=String(n.localName||n.tagName||'').toLowerCase();\
+               if(tn==='br'){{out+='\\n';return;}}\
+               if(tn==='slot'){{var assigned=null;try{{if(typeof n.assignedNodes==='function')assigned=n.assignedNodes({{flatten:true}});}}catch(x){{}}\
+                 if(assigned&&assigned.length){{for(var j=0;j<assigned.length;j++)walk(assigned[j]);return;}}}}\
+               if(n.shadowRoot){{for(var k=0;k<n.shadowRoot.childNodes.length;k++)walk(n.shadowRoot.childNodes[k]);return;}}\
+               for(var c=0;c<n.childNodes.length;c++)walk(n.childNodes[c]);}}\
+             if(el.shadowRoot){{for(var s0=0;s0<el.shadowRoot.childNodes.length;s0++)walk(el.shadowRoot.childNodes[s0]);}}\
+             else walk(el);\
+             try{{var tt=String((getComputedStyle(el)||{{}}).textTransform||'none');\
+               if(tt==='uppercase')out=out.toUpperCase();\
+               else if(tt==='lowercase')out=out.toLowerCase();\
+               else if(tt==='capitalize'){{var cp='',b=true;for(var i=0;i<out.length;i++){{var ch=out.charAt(i);\
+                 if(b&&/[A-Za-z\\u00c0-\\u024f]/.test(ch))ch=ch.toUpperCase();\
+                 cp+=ch;b=(ch===' '||ch==='\\t'||ch==='\\n'||ch==='\\r'||ch==='-');}}out=cp;}}\
+             }}catch(x){{}}\
+             return JSON.stringify({{ok:true,value:out}});"
+        ),
         // W3C Get Element Rect：shim `getBoundingClientRect` 真值（RectBridge 注册时）。
         AutomationStateQuery::Rect => format!(
             "{find}var r=el.getBoundingClientRect();\
@@ -1426,9 +1576,35 @@ fn element_state_script(selector: &str, query: &AutomationStateQuery) -> String 
         ),
         // W3C Is Element Enabled：非表单元素恒 true（无 disabled 语义）。
         AutomationStateQuery::Enabled => format!(
-            "{find}var disabled=false;\
-             if(el.disabled===true)disabled=true;\
-             else if(typeof el.hasAttribute==='function'&&el.hasAttribute('disabled'))disabled=true;\
+            "{find}var name=String(el.localName||el.tagName||'').toLowerCase();\
+             var controls={{button:1,input:1,select:1,textarea:1,optgroup:1,option:1,fieldset:1,menuitem:1}};\
+             if(!controls[name]){{\
+               var ns='';try{{ns=String(el.namespaceURI||'');}}catch(e){{}}\
+               var ct='text/html';try{{ct=String(document.contentType||'text/html');}}catch(e){{}}\
+               if(ct!=='text/html'&&ns!=='http://www.w3.org/1999/xhtml')return JSON.stringify({{ok:true,value:false}});\
+               return JSON.stringify({{ok:true,value:true}});\
+             }}\
+             var disabled=false;\
+             function hasDis(v){{return !!(v&&typeof v.hasAttribute==='function'&&v.hasAttribute('disabled'));}}\
+             if(hasDis(el)||el.disabled===true)disabled=true;\
+             var cur=el;var guard=0;\
+             while(cur&&guard++<256){{\
+               if(cur.nodeType===1){{\
+                 var cn=String(cur.localName||cur.tagName||'').toLowerCase();\
+                 if(cn==='fieldset'&&hasDis(cur)){{\
+                   var firstLeg=null;var ch=cur.children||cur.childNodes||[];\
+                   for(var i=0;i<ch.length;i++){{if(ch[i].nodeType===1&&String(ch[i].localName||ch[i].tagName||'').toLowerCase()==='legend'){{firstLeg=ch[i];break;}}}}\
+                   var exempt=false;\
+                   if(firstLeg&&firstLeg.nodeType===1){{\
+                     var w=el;var g2=0;while(w&&w!==cur&&g2++<256){{if(w===firstLeg){{exempt=true;break;}}w=w.parentNode;}}\
+                   }}\
+                   if(!exempt)disabled=true;\
+                 }}\
+                 if(cn==='optgroup'&&hasDis(cur)&&(name==='option'||name==='optgroup'))disabled=true;\
+                 if(cn==='select'&&hasDis(cur)&&(name==='option'||name==='optgroup'))disabled=true;\
+               }}\
+               cur=cur.parentNode;\
+             }}\
              return JSON.stringify({{ok:true,value:!disabled}});"
         ),
         // W3C Is Element Selected：option 的 selected / checkbox·radio 的 checkedness。
@@ -1438,15 +1614,21 @@ fn element_state_script(selector: &str, query: &AutomationStateQuery) -> String 
              else if(el.type==='checkbox'||el.type==='radio')selected=!!el.checked;\
              return JSON.stringify({{ok:true,value:selected}});"
         ),
-        // W3C Get Element Attribute：内容属性值（不存在 → null）。
+        // W3C Get Element Attribute：内容属性值（不存在 → null；布尔属性存在 →
+        // "true"）。
         AutomationStateQuery::Attribute(name) => format!(
             "{find}var v=el.getAttribute({name:?});\
+             if(v===''){{var bn={name:?}.toLowerCase();\
+               var boolAttrs={{allowfullscreen:1,async:1,autofocus:1,autoplay:1,checked:1,compact:1,controls:1,declare:1,default:1,defer:1,disabled:1,formnovalidate:1,hidden:1,inert:1,ismap:1,itemscope:1,loop:1,multiple:1,muted:1,nohref:1,nomodule:1,noresize:1,noshade:1,novalidate:1,nowrap:1,open:1,playsinline:1,readonly:1,required:1,reversed:1,scoped:1,selected:1,sortable:1,truespeed:1,typemustmatch:1}};\
+               if(boolAttrs[bn])v='true';}}\
              return JSON.stringify({{ok:true,value:v===null?null:String(v)}});"
         ),
-        // W3C Get Element Property：DOM 属性直读（undefined → null）。
+        // W3C Get Element Property：DOM 属性直读（undefined → null），DOM 集合按
+        // WebDriver 序列化规则转数组，元素/window/frame/shadow 引用经 replacer 标记。
         AutomationStateQuery::Property(name) => format!(
-            "{find}var v=el[{name:?}];\
-             return JSON.stringify({{ok:true,value:v===undefined?null:v}});"
+            "{find}{SCRIPT_ELEMENT_REPLACER_JS}\
+             var v=el[{name:?}];\
+             return JSON.stringify({{ok:true,value:v===undefined?null:v}},__zwWdReplacer);"
         ),
         // W3C Get Element CSS Value：计算样式（shim getComputedStyle → host 真值）。
         AutomationStateQuery::CssValue(name) => format!(
@@ -1815,7 +1997,7 @@ mod tests {
             .execute_automation_request(
                 1,
                 AutomationRequest {
-                    operation: AutomationOperation::ElementClick { element: check },
+                    operation: AutomationOperation::ElementClick { element: check.clone() },
                 },
             )
             .expect("click checkbox");
@@ -1833,17 +2015,15 @@ mod tests {
                 .expect("read live checkedness"),
             AutomationResult::Value(AutomationValue::Bool(true))
         );
-        assert_eq!(
-            runtime
-                .execute_automation_request(
-                    1,
-                    AutomationRequest {
-                        operation: AutomationOperation::GetActiveElement,
-                    }
-                )
-                .expect("active element"),
-            AutomationResult::Element(Some(check))
-        );
+        let active = runtime
+            .execute_automation_request(
+                1,
+                AutomationRequest {
+                    operation: AutomationOperation::GetActiveElement,
+                },
+            )
+            .expect("active element");
+        assert_eq!(active, AutomationResult::Element(Some(check.clone())));
 
         let stale = AutomationElementRef {
             document_generation: check.document_generation.saturating_sub(1),
