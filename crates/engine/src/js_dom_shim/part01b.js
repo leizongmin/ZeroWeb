@@ -1216,19 +1216,41 @@
       throw new TypeError('Illegal invocation');
     }
   }
+  function _zwWdPromptPolicy() {
+    try { return String(globalThis.__zwWdPromptPolicy || 'dismiss and notify'); } catch (e) { return 'dismiss and notify'; }
+  }
+  function _zwWdRecordPrompt(type, text, def) {
+    var policy = _zwWdPromptPolicy();
+    var accepted = policy === 'accept' || policy === 'accept and notify';
+    var result = type === 'confirm' ? accepted
+      : (type === 'prompt' ? (accepted ? String(def === undefined || def === null ? '' : def) : null) : undefined);
+    try {
+      globalThis.__zwWdDialogSeq = (globalThis.__zwWdDialogSeq || 0) + 1;
+      globalThis.__zwWdDialog = {
+        seq: globalThis.__zwWdDialogSeq,
+        type: type,
+        text: text === undefined || text === null ? '' : String(text),
+        defaultValue: def === undefined || def === null ? null : String(def),
+        accepted: accepted,
+        result: result === undefined ? null : result,
+      };
+    } catch (e) {}
+    return result;
+  }
   globalThis.alert = globalThis.alert || function alert() {
     _zw139WinGate.call(this);
     _zwEvtModalAt = _perfNow();
+    _zwWdRecordPrompt('alert', arguments[0], undefined);
   };
   globalThis.confirm = globalThis.confirm || function confirm() {
     _zw139WinGate.call(this);
     _zwEvtModalAt = _perfNow();
-    return false;
+    return _zwWdRecordPrompt('confirm', arguments[0], undefined) === true;
   };
   globalThis.prompt = globalThis.prompt || function prompt() {
     _zw139WinGate.call(this);
     _zwEvtModalAt = _perfNow();
-    return null;
+    return _zwWdRecordPrompt('prompt', arguments[0], arguments[1]);
   };
   // 刀174（wptfyi-dom，2026-12-04）：window [Global] 成员品牌门——implicit-this
   // 族（webidl global-object-implicit-this-value.any 7F）：getter/setter/operation

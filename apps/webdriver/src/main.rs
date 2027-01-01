@@ -164,10 +164,25 @@ fn driver_error_response(stream: &mut TcpStream, error: DriverError) {
         | "no such window"
         | "no such frame"
         | "no such shadow root"
+        | "no such alert"
+        | "detached shadow root"
         | "stale element reference" => 404,
         _ => 500,
     };
     error_response(stream, status, error.code, &error.message);
+}
+
+fn unexpected_alert_response(stream: &mut TcpStream, text: &str) {
+    let body = serde_json::json!({
+        "value": {
+            "error": "unexpected alert open",
+            "message": format!("unexpected alert open: {text}"),
+            "data": { "text": text },
+            "stacktrace": ""
+        }
+    });
+    let body = serde_json::to_vec(&body).unwrap_or_default();
+    write_response(stream, 500, "Unexpected Alert Open", &body);
 }
 
 // ── 端点路由 ──
@@ -177,6 +192,16 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
 
     // 路径解析：/session 与 /session/{id}/xxx
     let segments: Vec<&str> = path.split('/').filter(|s| !s.is_empty()).collect();
+
+    // W3C user prompt handling：普通命令开始前按 unhandledPromptBehavior 处理已打开
+    // 的 alert/confirm/prompt；alert 端点自身负责读取/接受/关闭，不在此自动处理。
+    if let ["session", id, rest @ ..] = segments.as_slice()
+        && !matches!(rest.first(), Some(&"alert"))
+        && let Some(text) = driver.handle_unhandled_prompt(id)
+    {
+        unexpected_alert_response(stream, &text);
+        return;
+    }
 
     match (req.method.as_str(), segments.as_slice()) {
         ("OPTIONS", _) => {
@@ -256,6 +281,42 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
             Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
             Err(error) => driver_error_response(stream, error),
         },
+        // GET /session/{id}/alert/text — Get Alert Text
+        ("GET", ["session", id, "alert", "text"]) => match driver.alert_text(id) {
+            Ok(text) => json_response(stream, serde_json::json!({ "value": text })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // POST /session/{id}/alert/accept — Accept Alert
+        ("POST", ["session", id, "alert", "accept"]) => match driver.accept_alert(id) {
+            Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // POST /session/{id}/alert/dismiss — Dismiss Alert
+        ("POST", ["session", id, "alert", "dismiss"]) => match driver.dismiss_alert(id) {
+            Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // POST /session/{id}/alert/text — Send Alert Text
+        ("POST", ["session", id, "alert", "text"]) => {
+            let body = match serde_json::from_slice::<serde_json::Value>(&req.body) {
+                Ok(value) => value,
+                Err(_) => {
+                    error_response(stream, 400, "invalid argument", "invalid JSON body");
+                    return;
+                }
+            };
+            let text = match body.get("text").and_then(|value| value.as_str()) {
+                Some(value) => value.to_string(),
+                None => {
+                    error_response(stream, 400, "invalid argument", "text must be a string");
+                    return;
+                }
+            };
+            match driver.send_alert_text(id, text) {
+                Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
         // WebAuthn virtual authenticator endpoints
         ("POST", ["session", id, "webauthn", "authenticator"]) => {
             let body = match parse_json_body(stream, &req.body) {

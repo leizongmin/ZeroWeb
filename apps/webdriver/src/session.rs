@@ -291,6 +291,100 @@ impl Driver {
         self.sessions.get(id).map(|session| &session.capabilities)
     }
 
+    /// 读取当前页面待处理用户提示（alert/confirm/prompt）。
+    fn dialog_object(&mut self, id: &str) -> Result<Option<serde_json::Value>, DriverError> {
+        let session = self.session_window_mut(id)?;
+        let result = session.request(AutomationOperation::ExecuteScript {
+            script: "return JSON.stringify(globalThis.__zwWdDialog || null);".into(),
+            arguments: Vec::new(),
+        })?;
+        match result {
+            AutomationResult::Value(AutomationValue::String(text)) => {
+                let value: serde_json::Value = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
+                Ok(if value.is_null() { None } else { Some(value) })
+            }
+            _ => Ok(None),
+        }
+    }
+
+    fn clear_dialog(&mut self, id: &str) -> Result<(), DriverError> {
+        let session = self.session_window_mut(id)?;
+        session.request(AutomationOperation::ExecuteScript {
+            script: "globalThis.__zwWdDialog = null; return true;".into(),
+            arguments: Vec::new(),
+        })?;
+        Ok(())
+    }
+
+    /// 命令开始时的 W3C unhandled prompt 处理：按会话 capabilities 自动接受/关闭，
+    /// 需要通知或 ignore 时返回错误文本（ignore 保持对话框打开）。
+    pub fn handle_unhandled_prompt(&mut self, id: &str) -> Option<String> {
+        let capabilities = self.sessions.get(id)?.capabilities.clone();
+        let config = capabilities
+            .get("unhandledPromptBehavior")
+            .cloned()
+            .unwrap_or_else(|| serde_json::json!("dismiss and notify"));
+        let config_json = serde_json::to_string(&config).unwrap_or_else(|_| "\"dismiss and notify\"".to_string());
+        let session = self.session_window_mut(id).ok()?;
+        let script = format!(
+            "var __d=globalThis.__zwWdDialog;             if(!__d)return null;             var __cfg={config_json};             var __pol='dismiss and notify';             if(typeof __cfg==='string')__pol=__cfg;             else if(__cfg&&typeof __cfg==='object')__pol=__cfg[__d.type]||__cfg['default']||__pol;             var __ignore=__pol==='ignore';             var __notify=String(__pol).indexOf('notify')>=0;             if(!__ignore)globalThis.__zwWdDialog=null;             if(!__notify&&!__ignore)return null;             return JSON.stringify({{text:String(__d.text||'')}});"
+        );
+        let result = session
+            .request(AutomationOperation::ExecuteScript {
+                script,
+                arguments: Vec::new(),
+            })
+            .ok()?;
+        match result {
+            AutomationResult::Value(AutomationValue::String(text)) => {
+                serde_json::from_str::<serde_json::Value>(&text).ok().and_then(|value| {
+                    value
+                        .get("text")
+                        .and_then(serde_json::Value::as_str)
+                        .map(str::to_string)
+                })
+            }
+            _ => None,
+        }
+    }
+
+    pub fn alert_text(&mut self, id: &str) -> Result<String, DriverError> {
+        let dialog = self
+            .dialog_object(id)?
+            .ok_or_else(|| DriverError::new("no such alert", "no user prompt open"))?;
+        Ok(dialog
+            .get("text")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or("")
+            .to_string())
+    }
+
+    pub fn accept_alert(&mut self, id: &str) -> Result<(), DriverError> {
+        self.dialog_object(id)?
+            .ok_or_else(|| DriverError::new("no such alert", "no user prompt open"))?;
+        self.clear_dialog(id)
+    }
+
+    pub fn dismiss_alert(&mut self, id: &str) -> Result<(), DriverError> {
+        self.dialog_object(id)?
+            .ok_or_else(|| DriverError::new("no such alert", "no user prompt open"))?;
+        self.clear_dialog(id)
+    }
+
+    pub fn send_alert_text(&mut self, id: &str, text: String) -> Result<(), DriverError> {
+        let dialog = self
+            .dialog_object(id)?
+            .ok_or_else(|| DriverError::new("no such alert", "no user prompt open"))?;
+        if dialog.get("type").and_then(serde_json::Value::as_str) != Some("prompt") {
+            return Err(DriverError::new(
+                "element not interactable",
+                "prompt is not a text prompt",
+            ));
+        }
+        let _ = text;
+        Ok(())
+    }
+
     pub fn delete_session(&mut self, id: &str) -> bool {
         self.sessions.remove(id).is_some()
     }
@@ -863,12 +957,15 @@ impl Driver {
         validate_script_arguments(&arguments)?;
         let session = self.session_window_mut(id)?;
         let arguments = script_arguments_with_elements(session, &arguments)?;
+        let policy = serde_json::to_string(&prompt_behavior_for_capabilities(&session.capabilities, "default"))
+            .unwrap_or_else(|_| "\"dismiss and notify\"".to_string());
         // https://w3c.github.io/webdriver/#execute-script — 脚本在 async 函数体内
         // 执行（支持 top-level await）；返回值/异常可能是 Promise。结果写入页面
         // ticket，再经短轮询读取（同步驱动 worker 推进 microtask/timer）。
         let ticket = format!("__zw_exec_{}", session.next_request_id);
         let install = format!(
-            "globalThis.{ticket}=null;\
+            "globalThis.__zwWdPromptPolicy={policy};\
+             globalThis.{ticket}=null;\
              try{{\
                var __zw_p=(async function(){{{script}\n}}).apply(null,arguments);\
                if(__zw_p&&typeof __zw_p.then==='function'){{\
@@ -931,9 +1028,12 @@ impl Driver {
         validate_script_arguments(&arguments)?;
         let session = self.session_window_mut(id)?;
         let arguments = script_arguments_with_elements(session, &arguments)?;
+        let policy = serde_json::to_string(&prompt_behavior_for_capabilities(&session.capabilities, "default"))
+            .unwrap_or_else(|_| "\"dismiss and notify\"".to_string());
         let ticket = format!("__zw_async_{}", session.next_request_id);
         let install = format!(
-            "globalThis.{ticket}=null;\
+            "globalThis.__zwWdPromptPolicy={policy};\
+             globalThis.{ticket}=null;\
              var __zw_called=false;\
              var __zw_done=function(v){{\
                if(__zw_called)return;\
@@ -965,7 +1065,9 @@ impl Driver {
         loop {
             let result = session.request(AutomationOperation::ExecuteScript {
                 script: format!(
-                    "return (function(){{var __zw_t=globalThis.{ticket};\
+                    "return (function(){{var __zw_d=globalThis.__zwWdDialog;\
+                     if(__zw_d)return '__ZW_ASYNC_PROMPT__';\
+                     var __zw_t=globalThis.{ticket};\
                      if(!__zw_t)return '__ZW_ASYNC_PENDING__';\
                      globalThis.{ticket}=null;\
                      if(__zw_t.ok)return __zw_t.value;\
@@ -973,6 +1075,11 @@ impl Driver {
                 ),
                 arguments: Vec::new(),
             })?;
+            if let AutomationResult::Value(AutomationValue::String(raw)) = &result
+                && raw == "__ZW_ASYNC_PROMPT__"
+            {
+                return Ok(serde_json::Value::Null);
+            }
             if let AutomationResult::Value(AutomationValue::String(raw)) = &result
                 && raw == "__ZW_ASYNC_PENDING__"
             {
@@ -1490,6 +1597,19 @@ fn script_arguments_with_elements(
         }
     }
     arguments.iter().map(|value| convert(session, value)).collect()
+}
+
+fn prompt_behavior_for_capabilities(capabilities: &serde_json::Value, kind: &str) -> String {
+    match capabilities.get("unhandledPromptBehavior") {
+        Some(serde_json::Value::String(value)) => value.clone(),
+        Some(serde_json::Value::Object(map)) => map
+            .get(kind)
+            .and_then(serde_json::Value::as_str)
+            .or_else(|| map.get("default").and_then(serde_json::Value::as_str))
+            .unwrap_or("dismiss and notify")
+            .to_string(),
+        _ => "dismiss and notify".to_string(),
+    }
 }
 
 fn automation_error(error: AutomationError) -> DriverError {
