@@ -413,14 +413,47 @@ impl Driver {
         self.session_window_mut(id)?.navigate(url)
     }
 
-    /// Get Current URL。以 renderer UrlChanged 维护的会话态为准。
+    /// Get Current URL。优先读取当前顶层文档 location（含 pushState/fragment），
+    /// 读取失败时回落到 renderer UrlChanged 维护的会话态。
     pub fn url(&mut self, id: &str) -> Result<String, DriverError> {
+        let live = {
+            let session = self.session_window_mut(id)?;
+            session
+                .request(AutomationOperation::ExecuteScript {
+                    script: "/*__zwWdTopLevelBypass*/return String(location.href);".into(),
+                    arguments: Vec::new(),
+                })
+                .ok()
+        };
+        if let Some(AutomationResult::Value(AutomationValue::String(url))) = live
+            && !url.is_empty()
+            && !url.starts_with("error://")
+        {
+            self.session_window_mut(id)?.window.url = url.clone();
+            return Ok(url);
+        }
         Ok(self.session_window_mut(id)?.window.url.clone())
+    }
+
+    fn try_history_traverse(&mut self, id: &str, delta: i32) -> Result<bool, DriverError> {
+        let script = format!(
+            "/*__zwWdTopLevelBypass*/return (typeof globalThis.__zwWdHistoryTraverse === 'function') ? globalThis.__zwWdHistoryTraverse({delta}) : 'none';"
+        );
+        let result = self.execute_script(id, script, Vec::new());
+        if let Ok(serde_json::Value::String(mode)) = result
+            && (mode == "same" || mode == "frame")
+        {
+            return Ok(true);
+        }
+        Ok(false)
     }
 
     /// Back。跨历史条目 → 本地 history_epoch 递增（renderer back 路径不 bump
     /// document_generation，元素引用守卫由本层负责）。
     pub fn go_back(&mut self, id: &str) -> Result<(), DriverError> {
+        if self.try_history_traverse(id, -1)? {
+            return Ok(());
+        }
         let session = self.session_window_mut(id)?;
         session.window.renderer.go_back().map_err(protocol_error)?;
         session.await_history_navigation()
@@ -428,6 +461,9 @@ impl Driver {
 
     /// Forward。语义同 go_back。
     pub fn go_forward(&mut self, id: &str) -> Result<(), DriverError> {
+        if self.try_history_traverse(id, 1)? {
+            return Ok(());
+        }
         let session = self.session_window_mut(id)?;
         session.window.renderer.go_forward().map_err(protocol_error)?;
         session.await_history_navigation()
@@ -862,7 +898,7 @@ impl Driver {
     fn frame_child_count(&mut self, id: &str) -> Result<usize, DriverError> {
         let value = self.execute_script(
             id,
-            "var n=0;try{n+=document.getElementsByTagName('iframe').length;}catch(e){}try{n+=document.getElementsByTagName('frame').length;}catch(e2){}return n;".into(),
+            "try{return document.querySelectorAll('iframe, frame').length;}catch(e0){}var n=0;try{n+=document.getElementsByTagName('iframe').length;}catch(e){}try{n+=document.getElementsByTagName('frame').length;}catch(e2){}return n;".into(),
             Vec::new(),
         )?;
         Ok(value.as_u64().or_else(|| value.as_f64().map(|v| v as u64)).unwrap_or(0) as usize)
@@ -929,7 +965,7 @@ impl Driver {
     }
 
     fn resolve_frame_element_index(&mut self, id: &str, opaque_id: &str) -> Result<usize, DriverError> {
-        let script = "var el=arguments[0];if(!el)return -99;var list=[];try{var a=document.getElementsByTagName('iframe');for(var i=0;i<a.length;i++)list.push(a[i]);}catch(e){}try{var b=document.getElementsByTagName('frame');for(var j=0;j<b.length;j++)list.push(b[j]);}catch(e2){}for(var k=0;k<list.length;k++){var n=list[k];if(n===el)return k;try{if(n.__zwSelector&&el.__zwSelector&&n.__zwSelector===el.__zwSelector)return k;if(n.__zwHandle&&el.__zwHandle&&n.__zwHandle===el.__zwHandle)return k;}catch(e3){}}return -1;".to_string();
+        let script = "var el=arguments[0];if(!el)return -99;var list=[];try{var q=document.querySelectorAll('iframe, frame');for(var qi=0;qi<q.length;qi++)list.push(q[qi]);}catch(e0){}if(!list.length){try{var a=document.getElementsByTagName('iframe');for(var i=0;i<a.length;i++)list.push(a[i]);}catch(e){}try{var b=document.getElementsByTagName('frame');for(var j=0;j<b.length;j++)list.push(b[j]);}catch(e2){}}for(var k=0;k<list.length;k++){var n=list[k];if(n===el)return k;try{if(n.__zwSelector&&el.__zwSelector&&n.__zwSelector===el.__zwSelector)return k;if(n.__zwHandle&&el.__zwHandle&&n.__zwHandle===el.__zwHandle)return k;}catch(e3){}}return -1;".to_string();
         let value = self.execute_script(
             id,
             script,
@@ -1508,10 +1544,14 @@ impl Driver {
                }}else{{globalThis.{ticket}={{ok:true,value:__zw_p}};}}\
              }}catch(e){{globalThis.{ticket}={{ok:false,value:e}};}}"
         );
+        let start_url = session.window.url.clone();
         session.request(AutomationOperation::ExecuteScript {
             script: install,
             arguments,
         })?;
+        if session.window.url != start_url {
+            return Ok(serde_json::Value::Null);
+        }
         let timeout = session.timeouts.script.unwrap_or(UNRESTRICTED_TIMEOUT);
         let deadline = Instant::now() + timeout;
         let top_bypass = if script.contains("__zwWdTopLevelBypass") {
@@ -1530,6 +1570,9 @@ impl Driver {
                 ),
                 arguments: Vec::new(),
             })?;
+            if session.window.url != start_url {
+                return Ok(serde_json::Value::Null);
+            }
             if let AutomationResult::Value(AutomationValue::String(raw)) = &result
                 && raw == "__ZW_EXEC_PENDING__"
             {
@@ -1676,7 +1719,7 @@ impl Session {
             .renderer
             .navigate(url, None, self.window.navigation_epoch)
             .map_err(protocol_error)?;
-        self.await_load_complete_with(timeout)?;
+        let _ = self.await_load_complete_with(timeout, false)?;
         self.window.url = url.to_string();
         Ok(())
     }
@@ -1686,18 +1729,22 @@ impl Session {
     /// renderer 历史边界 no-op（栈起点/终点直接回 Ok，不发生加载）→ 立即返回成功，
     /// 与 ChromeDriver 边界行为一致（见 master.md 决策记录）。
     fn await_history_navigation(&mut self) -> Result<(), DriverError> {
-        self.window.history_epoch = self.window.history_epoch.wrapping_add(1).max(1);
-        self.window.frame_path.clear();
-        self.window.title.clear();
-        self.await_load_complete_with(self.timeouts.page_load.unwrap_or(UNRESTRICTED_TIMEOUT))
+        let navigated = self.await_load_complete_with(self.timeouts.page_load.unwrap_or(UNRESTRICTED_TIMEOUT), true)?;
+        if navigated {
+            self.window.history_epoch = self.window.history_epoch.wrapping_add(1).max(1);
+            self.window.frame_path.clear();
+            self.window.title.clear();
+        }
+        Ok(())
     }
 
     /// 以会话配置的 page load 超时等待 LoadComplete。
     fn await_load_complete(&mut self) -> Result<(), DriverError> {
-        self.await_load_complete_with(self.timeouts.page_load.unwrap_or(UNRESTRICTED_TIMEOUT))
+        let _ = self.await_load_complete_with(self.timeouts.page_load.unwrap_or(UNRESTRICTED_TIMEOUT), false)?;
+        Ok(())
     }
 
-    fn await_load_complete_with(&mut self, timeout: Duration) -> Result<(), DriverError> {
+    fn await_load_complete_with(&mut self, timeout: Duration, history_noop: bool) -> Result<bool, DriverError> {
         let deadline = Instant::now() + timeout;
         loop {
             if Instant::now() >= deadline {
@@ -1712,6 +1759,9 @@ impl Session {
             }
             match self.window.renderer.try_recv().map_err(protocol_error)? {
                 Some(message) => {
+                    if history_noop && matches!(message.kind, IpcMessageKind::Ok) {
+                        return Ok(false);
+                    }
                     if let IpcMessageKind::ViewPainted(paint) = message.kind {
                         record_paint_snapshot(
                             &mut self.window.last_paint,
@@ -1742,7 +1792,7 @@ impl Session {
                         &mut self.window.renderer,
                         message,
                     )? {
-                        RendererEvent::LoadComplete => return Ok(()),
+                        RendererEvent::LoadComplete => return Ok(true),
                         RendererEvent::LoadFailed(message) => {
                             return Err(DriverError::new("unknown error", message));
                         }
@@ -2081,6 +2131,17 @@ fn handle_renderer_message(
         // 重定向 / hash 导航等场景 renderer 会主动发 UrlChanged——会话态 URL 跟随真值。
         IpcMessageKind::UrlChanged(value) => {
             *url = value;
+            Ok(RendererEvent::Other)
+        }
+        IpcMessageKind::HistoryTraverse { delta } => {
+            let forward = delta > 0;
+            for _ in 0..delta.unsigned_abs() {
+                if forward {
+                    renderer.go_forward().map_err(protocol_error)?;
+                } else {
+                    renderer.go_back().map_err(protocol_error)?;
+                }
+            }
             Ok(RendererEvent::Other)
         }
         IpcMessageKind::LoadComplete => Ok(RendererEvent::LoadComplete),

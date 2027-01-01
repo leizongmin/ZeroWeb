@@ -2132,6 +2132,11 @@ fn wrap_automation_frame_script(script: &str) -> String {
   var __zwInFrame = !!(__zwPath && __zwPath.length);
   function __zwFrames(doc) {{
     var out = [];
+    try {{
+      var q = doc.querySelectorAll('iframe, frame');
+      for (var qi = 0; qi < q.length; qi++) out.push(q[qi]);
+      return out;
+    }} catch (e0) {{}}
     try {{ var a = doc.getElementsByTagName('iframe'); for (var i = 0; i < a.length; i++) out.push(a[i]); }} catch (e) {{}}
     try {{ var b = doc.getElementsByTagName('frame'); for (var j = 0; j < b.length; j++) out.push(b[j]); }} catch (e2) {{}}
     return out;
@@ -2376,11 +2381,18 @@ fn apply_dom_snapshot_arm(
     let _ = sandbox.execute(
         "__zw_adopted_restore(typeof __zw_adopted_restore_text === 'function' ? __zw_adopted_restore_text() : '');",
     );
+    // 同文档 pushState/hash 导航会在 worker 内更新 page_url，而宿主提交快照仍
+    // 携带载入时的基 URL；两者仅 fragment 不同时保留 worker 当前 URL，避免下一次
+    // 自动化求值把同文档 history 重置回初始条目。
+    let prev_page_url = page_url.lock().map(|u| u.clone()).unwrap_or_default();
+    let fragment_only_url =
+        !prev_page_url.is_empty() && prev_page_url != url && prev_page_url.split('#').next() == url.split('#').next();
+    let effective_url = if fragment_only_url { prev_page_url } else { url };
     // P6 import map：快照换代即从页面 HTML 重取 `<script type="importmap">`——
     // 后续 ExecuteModule 编译与动态 import 均按本代 map 解析。每代无条件清空
     // 重设（无 map/解析失败 → None，按规范整张不注册；保留上一代会跨页污染）。
     if let Ok(mut slot) = import_map.lock() {
-        *slot = parse_page_import_map(&html, &url);
+        *slot = parse_page_import_map(&html, &effective_url);
     }
     // 视口提示校正：shim 缺省 innerWidth/innerHeight 1280x800 与真实视口失配时
     // （首次 install 后必失配）按 hint 校正（幂等——匹配即 no-op，零事件噪声）。
@@ -2401,7 +2413,7 @@ fn apply_dom_snapshot_arm(
     // https://html.spec.whatwg.org/multipage/scripting.html#fetch-a-classic-script
     let _ = sandbox.execute("globalThis.__zwHostOwnsDynamicScripts = true;");
     // P1a form input：URL 变化（导航）→ 清 shim value 缓存，防跨页同选择器 stale value。
-    let url_changed = page_url.lock().map(|u| *u != url).unwrap_or(true);
+    let url_changed = page_url.lock().map(|u| *u != effective_url).unwrap_or(true);
     let was_native_installed = *native_installed;
     if let Ok(mut snap) = dom_html.lock() {
         // js-dom R386：快照换代同步刷新原生绑定 DOM 源（native 路径与 polyfill
@@ -2549,7 +2561,7 @@ fn apply_dom_snapshot_arm(
 })()"#,
     );
     if let Ok(mut u) = page_url.lock() {
-        *u = url;
+        *u = effective_url;
     }
     if url_changed {
         let _ = sandbox.execute("__zw_reset_form_state && __zw_reset_form_state();");
@@ -3468,6 +3480,11 @@ fn js_worker_main(
                 // bootstrap 已装入等价 shim/原生绑定/counter-plugin/宿主旗标，后续首次
                 // SetDomSnapshot 走同代 refresh 快路。任何页面脚本/快照已执行则照旧复位。
                 let reuse_bootstrap_context = document_context_pristine;
+                // 新文档复位后清空旧页 URL 槽，避免下一次快照把同为 base 的
+                // fragment-only 导航误判为同文档 pushState 而保留旧 URL。
+                if let Ok(mut u) = page_url.lock() {
+                    u.clear();
+                }
                 if !reuse_bootstrap_context {
                     sandbox.reset_context();
                     // WHATWG HTML navigate：cross-document navigation creates a new global

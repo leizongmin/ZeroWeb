@@ -7512,8 +7512,13 @@
       // 截断前进面 / __zwChildNav 前载入原地替换 / 常规 push；childNav 的
       // previous.loadedOnce 语义由 _zwLoadIframeEntry 预播种印承继）。ready 即
       // back 形页脚本在此读到的帧局部 history 已含本次导航条目。
-      if (entry.flags && entry.flags.history && entry.history.length > 1) {
+      var _finHistTarget = (entry.flags && typeof entry.flags.__zwHistoryTargetIndex === 'number')
+        ? entry.flags.__zwHistoryTargetIndex : -1;
+      if (entry.flags && entry.flags.history && _finHistTarget >= 0 && _finHistTarget < entry.history.length) {
+        entry._zwHistoryIndex = _finHistTarget;
+      } else if (entry.flags && entry.flags.history && entry.history.length > 1) {
         entry.history.pop();
+        entry._zwHistoryIndex = entry.history.length - 1;
       } else if (entry.url && (!entry.history.length || entry.history[entry.history.length - 1] !== entry.url)) {
         if (entry.flags && entry.flags.__zwChildNav &&
             entry.history.length && !entry.loadedOnce) {
@@ -7521,6 +7526,9 @@
         } else {
           entry.history.push(entry.url);
         }
+        entry._zwHistoryIndex = entry.history.length - 1;
+      } else if (typeof entry._zwHistoryIndex !== 'number') {
+        entry._zwHistoryIndex = entry.history.length ? entry.history.length - 1 : 0;
       }
       _zwSyncIframeWindowHistory(entry);
       _zwObserveIframeWindowClient(entry, frameKey, url);
@@ -10820,13 +10828,14 @@
       entry.win.history._entries = entry.history.map(function(url) {
         return { state: null, url: String(url) };
       });
-      entry.win.history._cursor = entry.win.history._entries.length
-        ? entry.win.history._entries.length - 1
-        : 0;
+      var _syncIdx = (typeof entry._zwHistoryIndex === 'number'
+        && entry._zwHistoryIndex >= 0 && entry._zwHistoryIndex < entry.history.length)
+        ? entry._zwHistoryIndex : entry.history.length - 1;
+      entry.win.history._cursor = _syncIdx;
       // navigation-compat M3-S6：跨文档重载同步后重置文档代基线——新 Document
-      // 代从当前顶开始（此前条目属先前文档，子窗遍历走 iframeReload 重载路径；
-      // 字面量构造期的基线会被本同步整体覆盖，故此处必须一并刷新）。
-      entry.win.history._zwDocBase = entry.win.history._cursor;
+      // 代从当前顶开始（此前条目属先前文档，子窗遍历走 iframeReload 重载路径）；
+      // 字面量构造期的基线会被本同步整体覆盖，故此处必须一并刷新。
+      entry.win.history._zwDocBase = _syncIdx;
     } catch (_eIframeHistorySyncWin) {}
   }
   globalThis.__zw_reload_iframe = globalThis.__zw_reload_iframe || function(frame, rawSrc, flags) {
@@ -11017,15 +11026,29 @@
     // 「置换前载入」面——iframe 首次 load 事件未派前的自导航**替换**当前会话条目，
     // 不 push；replace-before-load 38 案簇断言面）。loadedOnce 随 entry 链承继。
     entry.loadedOnce = !!(previous && previous.loadedOnce);
-    if (flags && flags.history && entry.history.length > 1) {
+    var _reloadHistTarget = (flags && typeof flags.__zwHistoryTargetIndex === 'number')
+      ? flags.__zwHistoryTargetIndex : -1;
+    var _prevHistIndex = (previous && typeof previous._zwHistoryIndex === 'number')
+      ? previous._zwHistoryIndex : -1;
+    if (flags && flags.history && _reloadHistTarget >= 0 && _reloadHistTarget < entry.history.length) {
+      // WebDriver/frame 历史遍历显式指定目标条目：保留前向条目并更新当前游标。
+      entry._zwHistoryIndex = _reloadHistTarget;
+    } else if (flags && flags.history && entry.history.length > 1) {
       entry.history.pop();
+      entry._zwHistoryIndex = entry.history.length - 1;
     } else if (entry.url && (!entry.history.length || entry.history[entry.history.length - 1] !== entry.url)) {
+      if (_prevHistIndex >= 0 && _prevHistIndex < entry.history.length - 1) {
+        entry.history = entry.history.slice(0, _prevHistIndex + 1);
+      }
       if (flags && flags.__zwChildNav &&
           previous && previous.history && previous.history.length && !previous.loadedOnce) {
         entry.history[entry.history.length - 1] = entry.url; // 前载入被取代文档：原地替换
       } else {
         entry.history.push(entry.url);
       }
+      entry._zwHistoryIndex = entry.history.length - 1;
+    } else if (typeof entry._zwHistoryIndex !== 'number') {
+      entry._zwHistoryIndex = entry.history.length ? entry.history.length - 1 : 0;
     }
     entry._zwNavSeq = ++_zwIframeNavSeq;
     // https://html.spec.whatwg.org/multipage/nav-history-apis.html#session-history

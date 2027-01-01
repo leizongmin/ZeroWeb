@@ -11932,6 +11932,43 @@
     Object.defineProperty(Object.getOwnPropertyDescriptor(globalThis, 'history').get, 'name',
       { value: 'get history', writable: false, enumerable: false, configurable: true });
   } catch (_eK139hn) {}
+  // WebDriver Back/Forward：先遍历同文档本地 history 栈，再遍历嵌套 frame 的跨文档
+  // 历史条目；返回 'same' / 'frame' 表示已处理，'none' 交给宿主 renderer 的顶层
+  // 跨文档历史栈。
+  globalThis.__zwWdHistoryTraverse = function (delta) {
+    var d = Number(delta) || 0;
+    if (!d) return 'none';
+    var target = _hist_cursor + d;
+    if (target >= 0 && target < _hist_entries.length) {
+      _hist_applyTopTraversal(d, null, false, null);
+      return 'same';
+    }
+    var bestKey = null, bestSeq = -1, bestTarget = -1, bestUrl = null;
+    try {
+      for (var key in _iframeDocCache) {
+        var e = _iframeDocCache[key];
+        if (!e || !e.doc || !e.history || e.history.length < 2) continue;
+        var cur = (typeof e._zwHistoryIndex === 'number' && e._zwHistoryIndex >= 0
+          && e._zwHistoryIndex < e.history.length) ? e._zwHistoryIndex : e.history.length - 1;
+        var t = cur + d;
+        if (t < 0 || t >= e.history.length) continue;
+        var seq = e._zwNavSeq || 0;
+        if (seq > bestSeq) { bestSeq = seq; bestKey = key; bestTarget = t; bestUrl = e.history[t]; }
+      }
+    } catch (_eWdHistScan) {}
+    if (bestKey != null) {
+      var frame = null;
+      try { frame = _proxyCache[bestKey] || null; } catch (_eWdHistFrame) {}
+      if (frame && typeof globalThis.__zw_reload_iframe === 'function') {
+        globalThis.__zw_reload_iframe(frame, bestUrl, {
+          history: true,
+          __zwHistoryTargetIndex: bestTarget,
+        });
+        return 'frame';
+      }
+    }
+    return 'none';
+  };
 
   // R3059：导航后重置 history——真跨文档导航（anchor/form/JS redirect）加载新文档时，host 经
   // `set_dom_snapshot(new_url)`（url 变化）调本函数清旧页 _hist_entries（pushState/hash-setter 残留）。
