@@ -3572,7 +3572,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         if let Some(DeferredCommand::Message(msg)) = head.as_ref()
             && !matches!(
                 msg.kind,
-                IpcMessageKind::Navigate(_) | IpcMessageKind::AutomationRequest(_)
+                IpcMessageKind::Navigate(_) | IpcMessageKind::AutomationRequest(_) | IpcMessageKind::SetViewport(_)
             )
         {
             head = Self::promote_pending_automation_request(head, &mut self.deferred_inbound, || {

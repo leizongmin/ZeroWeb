@@ -818,6 +818,13 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
                 Err(error) => driver_error_response(stream, error),
             }
         }
+        // GET /session/{id}/element/{ref}/screenshot — Take Element Screenshot。
+        ("GET", ["session", id, "element", reference, "screenshot"]) => {
+            match driver.element_screenshot(id, reference) {
+                Ok(data) => json_response(stream, serde_json::json!({ "value": data })),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
         // POST /session/{id}/element/{ref}/clear — Element Clear。
         ("POST", ["session", id, "element", reference, "clear"]) => match driver.clear_element(id, reference) {
             Ok(()) => json_response(stream, serde_json::json!({ "value": null })),

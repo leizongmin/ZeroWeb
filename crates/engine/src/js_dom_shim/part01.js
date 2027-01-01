@@ -27646,6 +27646,8 @@
     height: 800,
     availWidth: 1280,
     availHeight: 760,
+    availLeft: 0,
+    availTop: 0,
     colorDepth: 24,
     pixelDepth: 24,
     left: 0,

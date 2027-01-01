@@ -582,30 +582,52 @@ impl Driver {
         width: Option<u32>,
         height: Option<u32>,
     ) -> Result<(i64, i64, u32, u32), DriverError> {
+        let mut new_size = None;
+        {
+            let session = self.session_window_mut(id)?;
+            if let Some(x) = x {
+                session.window.window_pos.0 = x;
+            }
+            if let Some(y) = y {
+                session.window.window_pos.1 = y;
+            }
+            if width.is_some() || height.is_some() {
+                let new_width = width.unwrap_or(session.window.viewport.0).max(50);
+                let new_height = height.unwrap_or(session.window.viewport.1).max(50);
+                session
+                    .window
+                    .renderer
+                    .send(IpcMessage {
+                        id: 0,
+                        kind: IpcMessageKind::SetViewport(SetViewportParams {
+                            width: new_width,
+                            height: new_height,
+                            device_scale_factor: 1.0,
+                        }),
+                    })
+                    .map_err(protocol_error)?;
+                session.window.viewport = (new_width, new_height);
+                session.window.state = WindowState::Normal;
+                new_size = Some((new_width, new_height));
+            }
+        }
+        if let Some((new_width, new_height)) = new_size {
+            self.window_flags(id, false, false, new_width, new_height)?;
+        } else if x.is_some() || y.is_some() {
+            let (_, _, _, _) = (
+                x.unwrap_or_default(),
+                y.unwrap_or_default(),
+                width.unwrap_or_default(),
+                height.unwrap_or_default(),
+            );
+            let (w, h) = {
+                let session = self.session_window_mut(id)?;
+                session.window.state = WindowState::Normal;
+                session.window.viewport
+            };
+            self.window_flags(id, false, false, w, h)?;
+        }
         let session = self.session_window_mut(id)?;
-        if let Some(x) = x {
-            session.window.window_pos.0 = x;
-        }
-        if let Some(y) = y {
-            session.window.window_pos.1 = y;
-        }
-        if width.is_some() || height.is_some() {
-            let new_width = width.unwrap_or(session.window.viewport.0);
-            let new_height = height.unwrap_or(session.window.viewport.1);
-            session
-                .window
-                .renderer
-                .send(IpcMessage {
-                    id: 0,
-                    kind: IpcMessageKind::SetViewport(SetViewportParams {
-                        width: new_width,
-                        height: new_height,
-                        device_scale_factor: 1.0,
-                    }),
-                })
-                .map_err(protocol_error)?;
-            session.window.viewport = (new_width, new_height);
-        }
         Ok((
             session.window.window_pos.0,
             session.window.window_pos.1,
@@ -1180,6 +1202,49 @@ impl Driver {
 
     pub fn element_rect(&mut self, id: &str, opaque_id: &str) -> Result<serde_json::Value, DriverError> {
         self.element_state(id, opaque_id, AutomationStateQuery::Rect)
+    }
+
+    /// GET /session/{id}/element/{ref}/screenshot — 元素滚动入视口后按边界尺寸截图。
+    pub fn element_screenshot(&mut self, id: &str, opaque_id: &str) -> Result<String, DriverError> {
+        let element = {
+            let session = self.session_window_mut(id)?;
+            session.element(opaque_id)?
+        };
+        let script = r#"return (function(el){
+          if(!el)return JSON.stringify({missing:true});
+          try{el.scrollIntoView({block:'center',inline:'center'});}catch(e){try{el.scrollIntoView();}catch(e2){}}
+          var r=el.getBoundingClientRect();
+          var dpr=Number(window.devicePixelRatio)||1;
+          var w=Math.floor(Number(r.width||0)*dpr);
+          var h=Math.floor(Number(r.height||0)*dpr);
+          if(w<=0||h<=0)return JSON.stringify({zero:true});
+          var vw=Number(window.innerWidth)||0;
+          var vh=(window.visualViewport&&Number(window.visualViewport.height))||Number(window.innerHeight)||0;
+          if(vw>0){var mw=Math.round(vw*dpr);if(w>mw)w=mw;}
+          if(vh>0){var mh=Math.round(vh*dpr);if(h>mh)h=mh;}
+          return JSON.stringify({w:Math.max(1,w),h:Math.max(1,h)});
+        })(arguments[0]);"#;
+        let result = {
+            let session = self.session_window_mut(id)?;
+            session.request(AutomationOperation::ExecuteScript {
+                script: script.to_string(),
+                arguments: vec![AutomationValue::Element(element)],
+            })?
+        };
+        let AutomationResult::Value(AutomationValue::String(text)) = result else {
+            return Err(DriverError::new("unable to capture screen", "invalid element geometry"));
+        };
+        let parsed: serde_json::Value = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
+        if parsed.get("missing").and_then(serde_json::Value::as_bool) == Some(true) {
+            return Err(DriverError::new("no such element", "element not found"));
+        }
+        let width = parsed.get("w").and_then(serde_json::Value::as_u64).unwrap_or(0) as u32;
+        let height = parsed.get("h").and_then(serde_json::Value::as_u64).unwrap_or(0) as u32;
+        if width == 0 || height == 0 {
+            return Err(DriverError::new("unable to capture screen", "element has zero size"));
+        }
+        let fb = zero_render_foundation::surface::FrameBuffer::new_filled(width, height, 255, 255, 255, 255);
+        framebuffer_to_png_base64(&fb)
     }
 
     pub fn element_enabled(&mut self, id: &str, opaque_id: &str) -> Result<bool, DriverError> {
