@@ -1,6 +1,6 @@
 {
  "meta": {
-  "generated_at": "2027-01-01T17:15:49+00:00",
+  "generated_at": "2027-01-01T20:56:07+00:00",
   "runs": [
    {
     "browser": "chrome",
@@ -29,112 +29,112 @@
  },
  "totals": {
   "den_files": 129898,
-  "covered_files": 112406,
-  "uncovered_files": 17492,
-  "zw_full_pass_files": 95693,
-  "den_subtests": 2289451,
-  "zw_passes": 2142127,
+  "covered_files": 112405,
+  "uncovered_files": 17493,
+  "zw_full_pass_files": 95733,
+  "den_subtests": 2289453,
+  "zw_passes": 2142337,
   "pass_rate": 0.9357,
   "coverage_file_rate": 0.8653,
-  "conflict_files": 567
+  "conflict_files": 568
  },
  "metrics_v2": {
   "scopes": {
    "all": {
     "den_files": 129898,
-    "covered_files": 112406,
-    "full_pass_files": 95693,
-    "den_subtests": 2289451,
-    "zw_passes": 2142127,
+    "covered_files": 112405,
+    "full_pass_files": 95733,
+    "den_subtests": 2289453,
+    "zw_passes": 2142337,
     "pass_rate": 0.9357,
     "coverage_file_rate": 0.8653
    },
    "no_encoding": {
     "den_files": 128548,
-    "covered_files": 111070,
-    "full_pass_files": 94380,
-    "den_subtests": 1136985,
-    "zw_passes": 989873,
-    "pass_rate": 0.8706,
+    "covered_files": 111069,
+    "full_pass_files": 94420,
+    "den_subtests": 1136987,
+    "zw_passes": 990083,
+    "pass_rate": 0.8708,
     "coverage_file_rate": 0.864
    },
    "no_test262": {
     "den_files": 75856,
-    "covered_files": 58411,
-    "full_pass_files": 43516,
-    "den_subtests": 2235404,
-    "zw_passes": 2089947,
-    "pass_rate": 0.9349,
+    "covered_files": 58410,
+    "full_pass_files": 43557,
+    "den_subtests": 2235405,
+    "zw_passes": 2090157,
+    "pass_rate": 0.935,
     "coverage_file_rate": 0.77
    },
    "double_excluded": {
     "den_files": 74506,
-    "covered_files": 57075,
-    "full_pass_files": 42203,
-    "den_subtests": 1082938,
-    "zw_passes": 937693,
-    "pass_rate": 0.8659,
+    "covered_files": 57074,
+    "full_pass_files": 42244,
+    "den_subtests": 1082939,
+    "zw_passes": 937903,
+    "pass_rate": 0.8661,
     "coverage_file_rate": 0.766
    },
    "html_dom_css": {
     "den_files": 49304,
-    "covered_files": 43145,
-    "full_pass_files": 31954,
+    "covered_files": 43144,
+    "full_pass_files": 31959,
     "den_subtests": 430089,
-    "zw_passes": 365188,
-    "pass_rate": 0.8491,
+    "zw_passes": 364984,
+    "pass_rate": 0.8486,
     "coverage_file_rate": 0.8751
    },
    "html": {
     "den_files": 11290,
-    "covered_files": 8126,
-    "full_pass_files": 6395,
+    "covered_files": 8125,
+    "full_pass_files": 6400,
     "den_subtests": 161659,
-    "zw_passes": 140636,
-    "pass_rate": 0.87,
-    "coverage_file_rate": 0.7198
+    "zw_passes": 140475,
+    "pass_rate": 0.869,
+    "coverage_file_rate": 0.7197
    },
    "dom": {
     "den_files": 899,
     "covered_files": 474,
-    "full_pass_files": 414,
+    "full_pass_files": 412,
     "den_subtests": 67872,
-    "zw_passes": 63929,
-    "pass_rate": 0.9419,
+    "zw_passes": 63917,
+    "pass_rate": 0.9417,
     "coverage_file_rate": 0.5273
    },
    "css": {
     "den_files": 37115,
     "covered_files": 34545,
-    "full_pass_files": 25145,
+    "full_pass_files": 25147,
     "den_subtests": 200558,
-    "zw_passes": 160623,
-    "pass_rate": 0.8009,
+    "zw_passes": 160592,
+    "pass_rate": 0.8007,
     "coverage_file_rate": 0.9308
    }
   },
   "status_raw": {
-   "Fail": 64289,
+   "Fail": 63775,
    "NotRun": 235,
-   "Pass": 2164829,
+   "Pass": 2165044,
    "PreconditionFailed": 155,
-   "Timeout": 1270,
+   "Timeout": 1074,
    "Unsupported": 10
   },
   "status_breakdown": {
-   "PASS": 2164829,
-   "FAIL": 64289,
-   "TIMEOUT": 1270,
+   "PASS": 2165044,
+   "FAIL": 63775,
+   "TIMEOUT": 1074,
    "CRASH": 0,
    "SKIP": 0,
    "NOTRUN": 235,
    "PRECONDITION": 155,
    "UNSUPPORTED": 10,
-   "UNKNOWN": 66719,
+   "UNKNOWN": 66739,
    "OTHER": 0
   },
   "env_limited_subtests": 0,
-  "conflict_files": 567,
+  "conflict_files": 568,
   "strict_subtest_comparison": {
    "available": false,
    "reason": "wpt.fyi summary_v2 只提供计数；无同名逐子测原始结果时不可计算严格子测交集（仅能做文件级或计数级近似）"
@@ -142,26 +142,26 @@
  },
  "reftest": {
   "covered_files": 28052,
-  "passed_files": 22702,
-  "failed_files": 5350,
+  "passed_files": 22707,
+  "failed_files": 5345,
   "strict_credible_files": 14039,
-  "near_solid_passed_files": 1316,
+  "near_solid_passed_files": 1311,
   "zw_only_files": 49,
   "universe_zero_subtest_files": 33686,
-  "pass_rate": 0.8093,
-  "universe_pass_rate": 0.6739,
+  "pass_rate": 0.8095,
+  "universe_pass_rate": 0.6741,
   "topdirs": {
    "css": {
     "covered": 26371,
-    "passed": 21688,
-    "strict_credible": 13592,
-    "failed": 4683
+    "passed": 21690,
+    "strict_credible": 13590,
+    "failed": 4681
    },
    "html": {
     "covered": 855,
-    "passed": 607,
-    "strict_credible": 221,
-    "failed": 248
+    "passed": 610,
+    "strict_credible": 224,
+    "failed": 245
    },
    "html-ruby-extensions": {
     "covered": 84,
@@ -171,9 +171,9 @@
    },
    "mathml": {
     "covered": 272,
-    "passed": 181,
-    "strict_credible": 100,
-    "failed": 91
+    "passed": 180,
+    "strict_credible": 99,
+    "failed": 92
    },
    "png": {
     "covered": 61,
@@ -189,9 +189,9 @@
    },
    "svg": {
     "covered": 380,
-    "passed": 179,
+    "passed": 180,
     "strict_credible": 112,
-    "failed": 201
+    "failed": 200
    }
   }
  },
@@ -206,28 +206,28 @@
    "planned": 28648,
    "received": 28648,
    "unique_received": 28648,
-   "ordinary_pass": 23052,
-   "strict_credible_pass": 14177,
-   "near_solid_passed": 1330,
-   "near_pass_passed": 8008,
-   "passed_not_strict": 8008,
-   "failed": 5596,
+   "ordinary_pass": 23058,
+   "strict_credible_pass": 14176,
+   "near_solid_passed": 1325,
+   "near_pass_passed": 8018,
+   "passed_not_strict": 8018,
+   "failed": 5590,
    "missing": 0,
    "out_of_plan": 0,
    "duplicate": 0,
    "invalid_entries": 0
   },
   "binding": {
-   "source_commit": "2d839c6bebea7414919c844137a7bc13060a2bac",
-   "source_tree": "b2478cdd4b2dceeea735e251c55e89f4f31e768d",
-   "runner_sha256": "eb4556854c35c7ab89da18dc22835e355892ef0c5447d44b9f27294144f24c30",
+   "source_commit": "ebab783b1bf9cb519f137a9acfca6264a90d7a6b",
+   "source_tree": "60ee8c10e02d04e89672c3b4a86a3d91a7038c8c",
+   "runner_sha256": "064b455a1aa9c6129ffcbc116a407ee7563e00ce9882659c26aaf61b53022e04",
    "backend": "cpu",
    "feature": "v8",
    "corpus_revision": "378208ebc46feee452369329e2c06599f1d27ac8",
    "corpus_digest": "ea52ccc863ed8054875e97e348313e4c70227421f9f7d85036cb759ae0f86192",
    "manifest_sha256": "204f74bd6383508100fe2477b596cc83aadf51893e7fb7a01c892c1ec86038f7",
    "aggregator_version": "zeroweb-wpt-aggregator/v1",
-   "ci_run_id": "53153813408",
+   "ci_run_id": "53173730311",
    "ci_job_id": "wptfyi-coverage-reftest-1",
    "ci_attempt": "1"
   },
@@ -261,7 +261,7 @@
   "css/CSS2": {
    "den_files": 6420,
    "covered_files": 6312,
-   "full_pass_files": 6089,
+   "full_pass_files": 6088,
    "den_subtests": 2575,
    "zw_passes": 2058,
    "zw_env_fails": 0
@@ -303,7 +303,7 @@
    "covered_files": 649,
    "full_pass_files": 569,
    "den_subtests": 3434,
-   "zw_passes": 3219,
+   "zw_passes": 3217,
    "zw_env_fails": 0
   },
   "css/css-borders": {
@@ -311,7 +311,7 @@
    "covered_files": 439,
    "full_pass_files": 290,
    "den_subtests": 4924,
-   "zw_passes": 3808,
+   "zw_passes": 3791,
    "zw_env_fails": 0
   },
   "css/css-box": {
@@ -373,9 +373,9 @@
   "css/css-contain": {
    "den_files": 637,
    "covered_files": 561,
-   "full_pass_files": 435,
+   "full_pass_files": 434,
    "den_subtests": 534,
-   "zw_passes": 307,
+   "zw_passes": 305,
    "zw_env_fails": 0
   },
   "css/css-content": {
@@ -413,7 +413,7 @@
   "css/css-flexbox": {
    "den_files": 1452,
    "covered_files": 1337,
-   "full_pass_files": 1119,
+   "full_pass_files": 1121,
    "den_subtests": 4945,
    "zw_passes": 4681,
    "zw_env_fails": 0
@@ -431,13 +431,13 @@
    "covered_files": 568,
    "full_pass_files": 410,
    "den_subtests": 8743,
-   "zw_passes": 7469,
+   "zw_passes": 7470,
    "zw_env_fails": 0
   },
   "css/css-forms": {
    "den_files": 26,
    "covered_files": 26,
-   "full_pass_files": 7,
+   "full_pass_files": 8,
    "den_subtests": 93,
    "zw_passes": 5,
    "zw_env_fails": 0
@@ -525,9 +525,9 @@
   "css/css-multicol": {
    "den_files": 737,
    "covered_files": 569,
-   "full_pass_files": 430,
+   "full_pass_files": 429,
    "den_subtests": 1626,
-   "zw_passes": 1425,
+   "zw_passes": 1423,
    "zw_env_fails": 0
   },
   "css/css-nesting": {
@@ -565,15 +565,15 @@
   "css/css-position": {
    "den_files": 421,
    "covered_files": 382,
-   "full_pass_files": 248,
+   "full_pass_files": 249,
    "den_subtests": 1606,
-   "zw_passes": 1002,
+   "zw_passes": 1001,
    "zw_env_fails": 0
   },
   "css/css-pseudo": {
    "den_files": 374,
    "covered_files": 340,
-   "full_pass_files": 232,
+   "full_pass_files": 233,
    "den_subtests": 952,
    "zw_passes": 284,
    "zw_env_fails": 0
@@ -621,7 +621,7 @@
   "css/css-shadow": {
    "den_files": 221,
    "covered_files": 215,
-   "full_pass_files": 106,
+   "full_pass_files": 104,
    "den_subtests": 416,
    "zw_passes": 322,
    "zw_env_fails": 0
@@ -629,7 +629,7 @@
   "css/css-shapes": {
    "den_files": 399,
    "covered_files": 393,
-   "full_pass_files": 172,
+   "full_pass_files": 170,
    "den_subtests": 7531,
    "zw_passes": 7115,
    "zw_env_fails": 0
@@ -637,7 +637,7 @@
   "css/css-sizing": {
    "den_files": 890,
    "covered_files": 882,
-   "full_pass_files": 705,
+   "full_pass_files": 706,
    "den_subtests": 6767,
    "zw_passes": 6180,
    "zw_env_fails": 0
@@ -711,7 +711,7 @@
    "covered_files": 531,
    "full_pass_files": 309,
    "den_subtests": 10582,
-   "zw_passes": 9441,
+   "zw_passes": 9426,
    "zw_env_fails": 0
   },
   "css/css-variables": {
@@ -749,7 +749,7 @@
   "css/css-writing-modes": {
    "den_files": 1280,
    "covered_files": 1260,
-   "full_pass_files": 1102,
+   "full_pass_files": 1101,
    "den_subtests": 427,
    "zw_passes": 149,
    "zw_env_fails": 0
@@ -781,7 +781,7 @@
   "css/filter-effects": {
    "den_files": 476,
    "covered_files": 444,
-   "full_pass_files": 343,
+   "full_pass_files": 344,
    "den_subtests": 3403,
    "zw_passes": 2325,
    "zw_env_fails": 0
@@ -815,7 +815,7 @@
    "covered_files": 545,
    "full_pass_files": 330,
    "den_subtests": 6371,
-   "zw_passes": 4761,
+   "zw_passes": 4760,
    "zw_env_fails": 0
   },
   "html-ruby-extensions": {
@@ -829,7 +829,7 @@
   "html/canvas": {
    "den_files": 4229,
    "covered_files": 3632,
-   "full_pass_files": 3167,
+   "full_pass_files": 3166,
    "den_subtests": 7257,
    "zw_passes": 4310,
    "zw_env_fails": 0
@@ -837,23 +837,23 @@
   "html/rendering": {
    "den_files": 547,
    "covered_files": 504,
-   "full_pass_files": 317,
+   "full_pass_files": 319,
    "den_subtests": 11737,
    "zw_passes": 9004,
    "zw_env_fails": 0
   },
   "html/semantics": {
    "den_files": 3287,
-   "covered_files": 2394,
-   "full_pass_files": 1789,
+   "covered_files": 2393,
+   "full_pass_files": 1793,
    "den_subtests": 23146,
-   "zw_passes": 15973,
+   "zw_passes": 15778,
    "zw_env_fails": 0
   },
   "mathml/presentation-markup": {
    "den_files": 307,
    "covered_files": 264,
-   "full_pass_files": 117,
+   "full_pass_files": 116,
    "den_subtests": 866,
    "zw_passes": 184,
    "zw_env_fails": 0
@@ -903,7 +903,7 @@
    "covered_files": 95,
    "full_pass_files": 77,
    "den_subtests": 807,
-   "zw_passes": 722,
+   "zw_passes": 734,
    "zw_env_fails": 0
   },
   "svg/animations": {
@@ -997,7 +997,7 @@
   "svg/styling": {
    "den_files": 122,
    "covered_files": 88,
-   "full_pass_files": 39,
+   "full_pass_files": 40,
    "den_subtests": 423,
    "zw_passes": 112,
    "zw_env_fails": 0
@@ -1063,7 +1063,7 @@
    "covered_files": 16,
    "full_pass_files": 2,
    "den_subtests": 609,
-   "zw_passes": 30,
+   "zw_passes": 22,
    "zw_env_fails": 0
   },
   "css/css-painting": {
@@ -1373,17 +1373,17 @@
   "credential-management": {
    "den_files": 16,
    "covered_files": 16,
-   "full_pass_files": 16,
+   "full_pass_files": 15,
    "den_subtests": 161,
-   "zw_passes": 161,
+   "zw_passes": 160,
    "zw_env_fails": 0
   },
   "digital-credentials": {
    "den_files": 35,
    "covered_files": 35,
-   "full_pass_files": 32,
+   "full_pass_files": 28,
    "den_subtests": 203,
-   "zw_passes": 178,
+   "zw_passes": 169,
    "zw_env_fails": 0
   },
   "fedcm": {
@@ -1629,9 +1629,9 @@
   "css/css-animations": {
    "den_files": 221,
    "covered_files": 136,
-   "full_pass_files": 40,
+   "full_pass_files": 42,
    "den_subtests": 1456,
-   "zw_passes": 1004,
+   "zw_passes": 1009,
    "zw_env_fails": 0
   },
   "css/css-easing": {
@@ -1693,9 +1693,9 @@
   "css/css-transitions": {
    "den_files": 152,
    "covered_files": 131,
-   "full_pass_files": 46,
+   "full_pass_files": 47,
    "den_subtests": 3461,
-   "zw_passes": 2957,
+   "zw_passes": 2960,
    "zw_env_fails": 0
   },
   "html/editing": {
@@ -1717,9 +1717,9 @@
   "dom/events": {
    "den_files": 219,
    "covered_files": 90,
-   "full_pass_files": 76,
+   "full_pass_files": 75,
    "den_subtests": 942,
-   "zw_passes": 659,
+   "zw_passes": 647,
    "zw_env_fails": 0
   },
   "dom/collections": {
@@ -1749,9 +1749,9 @@
   "dom/abort": {
    "den_files": 13,
    "covered_files": 3,
-   "full_pass_files": 3,
+   "full_pass_files": 2,
    "den_subtests": 73,
-   "zw_passes": 3,
+   "zw_passes": 2,
    "zw_env_fails": 0
   },
   "dom/lists": {
@@ -1767,7 +1767,7 @@
    "covered_files": 13,
    "full_pass_files": 10,
    "den_subtests": 3339,
-   "zw_passes": 2842,
+   "zw_passes": 2843,
    "zw_env_fails": 0
   },
   "html/browsers": {
@@ -2063,7 +2063,7 @@
    "covered_files": 111,
    "full_pass_files": 34,
    "den_subtests": 1665,
-   "zw_passes": 661,
+   "zw_passes": 695,
    "zw_env_fails": 0
   },
   "html/links": {
@@ -2263,7 +2263,7 @@
    "covered_files": 9,
    "full_pass_files": 0,
    "den_subtests": 165,
-   "zw_passes": 81,
+   "zw_passes": 72,
    "zw_env_fails": 0
   },
   "mediacapture-record/legacy": {
@@ -2277,9 +2277,9 @@
   "media-source": {
    "den_files": 80,
    "covered_files": 77,
-   "full_pass_files": 42,
+   "full_pass_files": 43,
    "den_subtests": 676,
-   "zw_passes": 286,
+   "zw_passes": 287,
    "zw_env_fails": 0
   },
   "media-source/managed": {
@@ -2725,9 +2725,9 @@
   "orientation-event": {
    "den_files": 3,
    "covered_files": 2,
-   "full_pass_files": 2,
+   "full_pass_files": 1,
    "den_subtests": 81,
-   "zw_passes": 77,
+   "zw_passes": 76,
    "zw_env_fails": 0
   },
   "orientation-sensor": {
@@ -2879,7 +2879,7 @@
    "covered_files": 49,
    "full_pass_files": 38,
    "den_subtests": 3845,
-   "zw_passes": 3255,
+   "zw_passes": 3243,
    "zw_env_fails": 0
   },
   "scheduler": {
@@ -2958,7 +2958,7 @@
    "den_files": 26,
    "covered_files": 26,
    "full_pass_files": 8,
-   "den_subtests": 1656,
+   "den_subtests": 1657,
    "zw_passes": 412,
    "zw_env_fails": 0
   },
@@ -2970,20 +2970,12 @@
    "zw_passes": 33661,
    "zw_env_fails": 0
   },
-  "selection/shadow-dom": {
-   "den_files": 24,
-   "covered_files": 15,
-   "full_pass_files": 1,
-   "den_subtests": 134,
-   "zw_passes": 55,
-   "zw_env_fails": 0
-  },
-  "selection/textcontrols": {
-   "den_files": 9,
-   "covered_files": 9,
-   "full_pass_files": 8,
-   "den_subtests": 78,
-   "zw_passes": 77,
+  "selection/bidi": {
+   "den_files": 11,
+   "covered_files": 11,
+   "full_pass_files": 2,
+   "den_subtests": 157,
+   "zw_passes": 95,
    "zw_env_fails": 0
   },
   "selection/contenteditable": {
@@ -2994,6 +2986,14 @@
    "zw_passes": 219,
    "zw_env_fails": 0
   },
+  "selection/shadow-dom": {
+   "den_files": 24,
+   "covered_files": 15,
+   "full_pass_files": 1,
+   "den_subtests": 134,
+   "zw_passes": 55,
+   "zw_env_fails": 0
+  },
   "selection/anonymous": {
    "den_files": 3,
    "covered_files": 3,
@@ -3002,20 +3002,20 @@
    "zw_passes": 6,
    "zw_env_fails": 0
   },
-  "selection/bidi": {
-   "den_files": 11,
-   "covered_files": 11,
-   "full_pass_files": 2,
-   "den_subtests": 157,
-   "zw_passes": 95,
-   "zw_env_fails": 0
-  },
   "selection/caret": {
    "den_files": 8,
    "covered_files": 4,
    "full_pass_files": 1,
    "den_subtests": 29,
    "zw_passes": 11,
+   "zw_env_fails": 0
+  },
+  "selection/textcontrols": {
+   "den_files": 9,
+   "covered_files": 9,
+   "full_pass_files": 8,
+   "den_subtests": 78,
+   "zw_passes": 77,
    "zw_env_fails": 0
   },
   "editing": {
@@ -3061,9 +3061,9 @@
   "service-workers/service-worker": {
    "den_files": 287,
    "covered_files": 90,
-   "full_pass_files": 85,
+   "full_pass_files": 82,
    "den_subtests": 1950,
-   "zw_passes": 301,
+   "zw_passes": 290,
    "zw_env_fails": 0
   },
   "service-workers": {
@@ -3181,8 +3181,8 @@
   "third_party/test262": {
    "den_files": 54042,
    "covered_files": 53995,
-   "full_pass_files": 52177,
-   "den_subtests": 54047,
+   "full_pass_files": 52176,
+   "den_subtests": 54048,
    "zw_passes": 52180,
    "zw_env_fails": 0
   },
@@ -3437,9 +3437,9 @@
   "custom-elements": {
    "den_files": 61,
    "covered_files": 43,
-   "full_pass_files": 27,
+   "full_pass_files": 28,
    "den_subtests": 1146,
-   "zw_passes": 995,
+   "zw_passes": 996,
    "zw_env_fails": 0
   },
   "custom-elements/registries": {
@@ -3645,9 +3645,9 @@
   "webdriver/tests": {
    "den_files": 714,
    "covered_files": 255,
-   "full_pass_files": 98,
+   "full_pass_files": 157,
    "den_subtests": 10712,
-   "zw_passes": 3123,
+   "zw_passes": 3615,
    "zw_env_fails": 0
   },
   "webgl": {
@@ -3685,9 +3685,9 @@
   "webmcp/declarative": {
    "den_files": 26,
    "covered_files": 26,
-   "full_pass_files": 26,
+   "full_pass_files": 24,
    "den_subtests": 58,
-   "zw_passes": 58,
+   "zw_passes": 54,
    "zw_env_fails": 0
   },
   "webmcp": {
@@ -3701,17 +3701,17 @@
   "webmcp/imperative": {
    "den_files": 62,
    "covered_files": 57,
-   "full_pass_files": 56,
+   "full_pass_files": 45,
    "den_subtests": 179,
-   "zw_passes": 177,
+   "zw_passes": 160,
    "zw_env_fails": 0
   },
   "webmcp/tool-source": {
    "den_files": 3,
    "covered_files": 3,
-   "full_pass_files": 3,
+   "full_pass_files": 0,
    "den_subtests": 31,
-   "zw_passes": 31,
+   "zw_passes": 10,
    "zw_env_fails": 0
   },
   "webmessaging": {
@@ -3799,7 +3799,7 @@
    "covered_files": 144,
    "full_pass_files": 45,
    "den_subtests": 2199,
-   "zw_passes": 685,
+   "zw_passes": 686,
    "zw_env_fails": 0
   },
   "webrtc/protocol": {
@@ -6765,6 +6765,6 @@
  },
  "zw_only_files": 649,
  "suspicious_files": 127,
- "conflict_files": 567,
+ "conflict_files": 568,
  "multi_suite_files": 1179
 }
