@@ -3811,6 +3811,9 @@
     // 树提升路径序列化——docEl innerHTML 双 title 即此根因）。doc.title 读面不
     // 变（headEl 无 title 后全树走查同落空，getter 恒 ''）。
     var doc = _makeDetachedDocument(undefined);
+    // 浏览上下文子文档标记：part03 detached document.activeElement getter 对帧文档
+    // 返回帧内当前聚焦元素（doc.__zwActiveElement），而非恒回落 body。
+    try { doc.__zwIsFrameDoc = true; } catch (_eFrameDocMark) {}
     // 刀k554（wptfyi-html）：iframe 子文档＝完整文档解析语义（whatwg/dom#831
     // 收敛：full document parse 物化、inert doc 创建不物化）——srcdoc 源经 body
     // innerHTML setter 存串，懒解析物化门在 part03 ensureTree 读此章。仅置章不
@@ -7568,6 +7571,13 @@
       focus: function () {
         if (globalThis._zwMElFocused === el) return; // 已聚焦 no-op（spec 不重派）
         var _k229Old = globalThis._zwMElFocused || null;
+        var _k229SetDocActive = function (node, value) {
+          try {
+            var d = node && node.ownerDocument;
+            if (d && d.__zwIsFrameDoc) d.__zwActiveElement = value;
+          } catch (_eK229DocAct) {}
+        };
+        if (_k229Old) _k229SetDocActive(_k229Old, null);
         var _k229Mk = function (type, bubbles, rt) {
           var ev = null;
           try {
@@ -7601,11 +7611,18 @@
         }
         // 获焦相位落新：focus → focusin → DOMFocusIn@新。
         globalThis._zwMElFocused = el;
+        _k229SetDocActive(el, el);
         _k229Disp(el, _k229Mk('focus', false, _k229Old));
         _k229Disp(el, _k229Mk('focusin', true, _k229Old));
         _k229Disp(el, _k229Mk('DOMFocusIn', true, _k229Old));
       },
-      blur: function () {},
+      blur: function () {
+        try {
+          if (globalThis._zwMElFocused === el) globalThis._zwMElFocused = null;
+          var d = el.ownerDocument;
+          if (d && d.__zwIsFrameDoc && d.__zwActiveElement === el) d.__zwActiveElement = null;
+        } catch (_eK229BlurFrame) {}
+      },
       get isConnected() {
         var cur = el.parentNode, guard = 0;
         while (cur && guard++ < 64) {
@@ -10264,6 +10281,13 @@
     }
     // 刀fa（overrides-xfo face1）：Window origin [Replaceable] 子文档面闭包槽。
     var _zwWinOriginSlotFA;
+    var _zwFrameScroll = { left: 0, top: 0 };
+    var _zwFrameScrollPos = function (a, b) {
+      if (a && typeof a === 'object') {
+        return { left: Number(a.left || 0) || 0, top: Number(a.top || 0) || 0 };
+      }
+      return { left: Number(a || 0) || 0, top: Number(b || 0) || 0 };
+    };
     var win = {
       document: doc,
       get name() { return _zwBcNameInit68(); },
@@ -10351,6 +10375,19 @@
       // globalThis.focus（part01b R5520）同语义。
       // https://html.spec.whatwg.org/multipage/interaction.html#dom-window-focus
       focus: function () {},
+      get innerWidth() { try { return Number(globalThis.innerWidth || 0) || 0; } catch (_eIw) { return 0; } },
+      get innerHeight() { try { return Number(globalThis.innerHeight || 0) || 0; } catch (_eIh) { return 0; } },
+      get outerWidth() { try { return Number(globalThis.outerWidth || 0) || 0; } catch (_eOw) { return 0; } },
+      get outerHeight() { try { return Number(globalThis.outerHeight || 0) || 0; } catch (_eOh) { return 0; } },
+      get scrollX() { return _zwFrameScroll.left; },
+      set scrollX(v) { _zwFrameScroll.left = Number(v || 0) || 0; },
+      get scrollY() { return _zwFrameScroll.top; },
+      set scrollY(v) { _zwFrameScroll.top = Number(v || 0) || 0; },
+      get pageXOffset() { return _zwFrameScroll.left; },
+      get pageYOffset() { return _zwFrameScroll.top; },
+      scrollTo: function (a, b) { var p = _zwFrameScrollPos(a, b); _zwFrameScroll.left = p.left; _zwFrameScroll.top = p.top; },
+      scroll: function (a, b) { var p = _zwFrameScrollPos(a, b); _zwFrameScroll.left = p.left; _zwFrameScroll.top = p.top; },
+      scrollBy: function (a, b) { var p = _zwFrameScrollPos(a, b); _zwFrameScroll.left += p.left; _zwFrameScroll.top += p.top; },
       history: {
         // https://html.spec.whatwg.org/multipage/nav-history-apis.html#session-history
         // A same iframe element keeps its session history when a navigation creates a

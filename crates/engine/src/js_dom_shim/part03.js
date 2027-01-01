@@ -33820,6 +33820,19 @@
   function _zwCallHandlerDocBase(fn, thisArg, ev, foV) {
     var _zwActiveWin = ('__zwActiveIframeWin' in globalThis) ? globalThis.__zwActiveIframeWin : undefined;
     var _zwActiveDoc = ('__zwActiveIframeDoc' in globalThis) ? globalThis.__zwActiveIframeDoc : undefined;
+    if (!_zwActiveDoc && thisArg && thisArg.ownerDocument && thisArg.ownerDocument.__zwIsFrameDoc) {
+      try {
+        _zwActiveDoc = thisArg.ownerDocument;
+        _zwActiveWin = _zwActiveDoc.__zwFrameWin439 || null;
+        if (!_zwActiveWin && typeof _iframeDocCache !== 'undefined') {
+          var _zwHKeys = Object.keys(_iframeDocCache);
+          for (var _zwHi = 0; _zwHi < _zwHKeys.length; _zwHi++) {
+            var _zwHe = _iframeDocCache[_zwHKeys[_zwHi]];
+            if (_zwHe && _zwHe.doc === _zwActiveDoc && _zwHe.win) { _zwActiveWin = _zwHe.win; break; }
+          }
+        }
+      } catch (_eDocActFallback) {}
+    }
     return _zwCallHandlerSwapBase(fn, thisArg, ev,
       typeof globalThis._zwDocBaseURL === 'function' ? globalThis._zwDocBaseURL() : null, '',
       undefined, _zwActiveWin, _zwActiveDoc, foV);
@@ -39922,6 +39935,10 @@
   function _zwMElBlur() {
     var node = this;
     if (globalThis._zwMElFocused === node) globalThis._zwMElFocused = null;
+    try {
+      var _bDoc = node.ownerDocument;
+      if (_bDoc && _bDoc.__zwIsFrameDoc && _bDoc.__zwActiveElement === node) _bDoc.__zwActiveElement = null;
+    } catch (_e114bf) {}
     try { node.dispatchEvent(_makeEvent('blur', { bubbles: false, cancelable: false })); } catch (_e114b) {}
   }
   function _zwMElRemove() {
@@ -41344,7 +41361,10 @@
     // 焦点未变 → focus no-op，WPT shadow-relatedTarget 第二 subtest pending 悬死）。
     var _r148OldKey = (typeof _activeElKey !== 'undefined') ? _activeElKey : null;
     var _r148OldProxy = (_r148OldKey && _proxyCache[_r148OldKey]) ? _proxyCache[_r148OldKey] : null;
-    if (globalThis._zwMElFocused === node) return; // 已聚焦 → no-op（spec 不重派）
+    if (globalThis._zwMElFocused === node) {
+      try { var _fSameDoc = node.ownerDocument; if (_fSameDoc && _fSameDoc.__zwIsFrameDoc) _fSameDoc.__zwActiveElement = node; } catch (_eFocSame) {}
+      return; // 已聚焦 → no-op（spec 不重派）
+    }
     if (_r148OldKey) _activeElKey = null;
     if (_r148OldProxy) {
       // uievents-compat M3 尾簇 6b（2026-10-04，同 part04 proxy/detached 臂）：
@@ -41372,6 +41392,10 @@
     // 获焦相位落新——赋值在旧焦点失焦派发之后，旧 blur 监听内 activeElement
     // 不得已是新节点。
     globalThis._zwMElFocused = node;
+    try {
+      var _fDoc = node.ownerDocument;
+      if (_fDoc && _fDoc.__zwIsFrameDoc) _fDoc.__zwActiveElement = node;
+    } catch (_eFocDoc) {}
     try { node.dispatchEvent(_makeEvent('focus', { bubbles: false, cancelable: false })); } catch (_e114f) {}
   }
 
@@ -50599,6 +50623,12 @@ return e;
       // 引用恒等（assert_equals true 路径零 format_value，clone 树元素无 attributes
       // 槽的 format 炸点不触达）。
       get activeElement() {
+        try {
+          if (doc.__zwIsFrameDoc) {
+            var _zwFrameAe = doc.__zwActiveElement || null;
+            if (_zwFrameAe) return _zwFrameAe;
+          }
+        } catch (_eFrameAeGet) {}
         if (!this.documentElement) return null;
         return this.body;
       },

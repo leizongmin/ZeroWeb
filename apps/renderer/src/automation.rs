@@ -698,10 +698,17 @@ impl RendererRuntime {
                 if selector.starts_with("__zwf") {
                     let selector_json = serde_json::to_string(&selector).unwrap_or_else(|_| "null".to_string());
                     let script = format!(
-                        "(function(){{var el=__zwSelectorProxy({selector_json});\
-                         if(!el)return JSON.stringify({{state:'missing'}});\
-                         try{{if(typeof el.click==='function')el.click();}}catch(e){{return JSON.stringify({{state:'error'}});}}\
-                         return JSON.stringify({{state:'ok'}});}})()"
+                        r#"(function(){{
+  var el=__zwSelectorProxy({selector_json});
+  if(!el)return JSON.stringify({{state:'missing'}});
+  try{{if(typeof el.focus==='function'&&!el.disabled)el.focus();}}catch(eFocus){{}}
+  var cx=0,cy=0;
+  try{{var r=el.getBoundingClientRect();cx=(r.left+r.right)/2;cy=(r.top+r.bottom)/2;}}catch(eRect){{}}
+  try{{if(typeof el.click==='function')el.click();}}catch(e){{return JSON.stringify({{state:'error'}});}}
+  // 帧文档 plain 元素的冒泡链止于 document，window 站由这里补发同坐标点击。
+  try{{var wev=new MouseEvent('click',{{bubbles:true,cancelable:true,clientX:cx,clientY:cy}});window.dispatchEvent(wev);}}catch(eWin){{}}
+  return JSON.stringify({{state:'ok'}});
+}})()"#
                     );
                     let value = self.run_page_context_script(&script)?;
                     let parsed = automation_value_from_script(&value);
@@ -737,6 +744,125 @@ impl RendererRuntime {
             }
             AutomationOperation::SendKeys { element, keys } => {
                 let selector = self.selector_for_automation_element(element)?;
+                if selector.starts_with("__zwf") {
+                    let selector_json = serde_json::to_string(&selector).unwrap_or_else(|_| "null".to_string());
+                    let keys_json = serde_json::to_string(&keys).unwrap_or_else(|_| "[]".to_string());
+                    let script = format!(
+                        r#"(function(){{
+  var el=__zwSelectorProxy({selector_json});
+  if(!el)return JSON.stringify({{state:'missing'}});
+  try{{
+    var cs=window.getComputedStyle(el);
+    if(cs&&(cs.display==='none'||cs.visibility==='hidden'||cs.visibility==='collapse'||cs.pointerEvents==='none'))
+      return JSON.stringify({{state:'notinteractable'}});
+  }}catch(eStyle){{}}
+  if(el.hasAttribute&&el.hasAttribute('hidden'))return JSON.stringify({{state:'notinteractable'}});
+  if(el.disabled===true)return JSON.stringify({{state:'notinteractable'}});
+  try{{if(el.matches&&el.matches(':disabled'))return JSON.stringify({{state:'notinteractable'}});}}catch(eDis){{}}
+  var tag=String(el.tagName||'').toUpperCase();
+  var ok=(tag==='BODY'||tag==='HTML'||tag==='IFRAME'||tag==='INPUT'||tag==='TEXTAREA'
+    ||tag==='SELECT'||tag==='BUTTON'||tag==='A'||tag==='AREA'||el.isContentEditable===true);
+  if(!ok){{try{{var ti=el.getAttribute&&el.getAttribute('tabindex');
+    if(ti!==null&&Number(ti)>=0)ok=true;}}catch(eTab){{}}}}
+  if(!ok)return JSON.stringify({{state:'notinteractable'}});
+  try{{if(typeof el.focus==='function')el.focus();}}catch(eFocus){{}}
+  function insertText(text){{
+    if(!text)return;
+    var isInput=(tag==='INPUT'||tag==='TEXTAREA');
+    if(isInput){{
+      var v=String(el.value==null?'':el.value);
+      var s=Number(el.selectionStart),e=Number(el.selectionEnd);
+      if(!isFinite(s))s=v.length;
+      if(!isFinite(e))e=s;
+      s=Math.max(0,Math.min(v.length,s));
+      e=Math.max(s,Math.min(v.length,e));
+      var nv=v.slice(0,s)+text+v.slice(e);
+      globalThis.__zwSkipValueSanitize=true;
+      try{{el.value=nv;}}finally{{try{{globalThis.__zwSkipValueSanitize=false;}}catch(eSkip){{}}}}
+      var c=s+text.length;
+      try{{if(typeof el.setSelectionRange==='function')el.setSelectionRange(c,c);}}catch(eSel){{}}
+      try{{if(typeof __zw_mark_user_edited==='function')__zw_mark_user_edited(el.__zwSelector);}}catch(eMark){{}}
+    }} else if(el.isContentEditable===true){{
+      try{{el.textContent=String(el.textContent||'')+text;}}catch(eCe){{}}
+    }}
+  }}
+  function deleteBackward(){{
+    if(tag!=='INPUT'&&tag!=='TEXTAREA')return;
+    var v=String(el.value==null?'':el.value);
+    var s=Number(el.selectionStart),e=Number(el.selectionEnd);
+    if(!isFinite(s))s=v.length;
+    if(!isFinite(e))e=s;
+    s=Math.max(0,Math.min(v.length,s));e=Math.max(s,Math.min(v.length,e));
+    if(s===e){{if(s===0)return;s--;}}
+    globalThis.__zwSkipValueSanitize=true;
+    try{{el.value=v.slice(0,s)+v.slice(e);}}finally{{try{{globalThis.__zwSkipValueSanitize=false;}}catch(eSkip2){{}}}}
+    try{{if(typeof el.setSelectionRange==='function')el.setSelectionRange(s,s);}}catch(eSel2){{}}
+  }}
+  function fire(type,key,text){{
+    var ev=null;
+    try{{ev=new KeyboardEvent(type,{{key:key,code:key,bubbles:true,cancelable:true}});}}
+    catch(eK){{try{{ev=new Event(type,{{bubbles:true,cancelable:true}});ev.key=key;ev.code=key;}}catch(eE){{}}}}
+    try{{return el.dispatchEvent(ev);}}catch(eD){{return true;}}
+  }}
+  function fireInput(text,inputType){{
+    try{{var ev=new InputEvent('input',{{bubbles:true,cancelable:false,data:text,inputType:inputType}});el.dispatchEvent(ev);}}
+    catch(eI){{try{{var ev2=new Event('input',{{bubbles:true}});el.dispatchEvent(ev2);}}catch(eE2){{}}}}
+  }}
+  var keys={keys_json};
+  for(var ki=0;ki<keys.length;ki++){{
+    var k=keys[ki];
+    if(k&&typeof k==='object'&&typeof k.Text==='string'){{
+      var chars=Array.from(k.Text);
+      for(var ci=0;ci<chars.length;ci++){{
+        var ch=chars[ci];
+        var go=fire('keydown',ch,ch);
+        if(go){{fire('keypress',ch,ch);insertText(ch);fireInput(ch,'insertText');}}
+        fire('keyup',ch,null);
+      }}
+    }} else if(k==='Backspace'){{
+      if(fire('keydown','Backspace',null)){{deleteBackward();fireInput(null,'deleteContentBackward');}}
+      fire('keyup','Backspace',null);
+    }} else if(k==='Enter'){{
+      var goEnter=fire('keydown','Enter',null);
+      if(goEnter)fire('keypress','Enter',null);
+      fire('keyup','Enter',null);
+    }} else if(k==='Tab'||k==='ShiftTab'){{
+      fire('keydown','Tab',null);fire('keyup','Tab',null);
+    }}
+  }}
+  return JSON.stringify({{state:'ok'}});
+}})()"#
+                    );
+                    let value = self.run_page_context_script(&script)?;
+                    let parsed = automation_value_from_script(&value);
+                    if let AutomationValue::Object(entries) = parsed {
+                        for (key, entry) in &entries {
+                            if key == "state"
+                                && let AutomationValue::String(state) = entry
+                            {
+                                if state == "ok" {
+                                    return Ok(AutomationResult::Empty);
+                                }
+                                if state == "missing" {
+                                    return Err(automation_error(
+                                        AutomationErrorCode::NoSuchElement,
+                                        "element not found",
+                                    ));
+                                }
+                                if state == "notinteractable" {
+                                    return Err(automation_error(
+                                        AutomationErrorCode::ElementNotInteractable,
+                                        "element is not interactable",
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                    return Err(automation_error(
+                        AutomationErrorCode::Internal,
+                        "frame send keys failed",
+                    ));
+                }
                 // W3C Element Send Keys：input type=file 空文本 → invalid argument
                 // （WPT element_send_keys/file_upload.py::test_empty_text）。
                 if is_file_input(&self.cached_html, &selector) {
@@ -1032,7 +1158,7 @@ impl RendererRuntime {
                 // body 被移除后的 null；WPT get_active_element 契约）。
                 let source = format!(
                     "(function(){{{SCRIPT_ELEMENT_REPLACER_JS}\nvar __zw_ae=document.activeElement;\
-                     if(!__zw_ae||__zw_ae.nodeType!==1||__zw_ae.isConnected===false||!__zw_ae.parentNode)return 'null';\
+                     if(!__zw_ae||__zw_ae.nodeType!==1||(__zw_ae.isConnected===false&&!document.__zwIsFrameDoc)||!__zw_ae.parentNode)return 'null';\
                      if(String(__zw_ae.tagName||'').toLowerCase()==='body'&&document.getElementsByTagName('body').length===0)return 'null';\
                      return JSON.stringify(__zw_ae,__zwWdReplacer);}})()"
                 );

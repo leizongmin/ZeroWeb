@@ -2153,6 +2153,22 @@ fn wrap_automation_frame_script(script: &str) -> String {
       if (bar >= 0) sel = sel.slice(bar + 1);
     }}
     if (typeof sel === 'string' && sel.indexOf('zwsh') === 0) {{
+      var __zwShColon = sel.indexOf(':'), __zwShBar = sel.indexOf('|');
+      if (__zwShColon > 4 && __zwShBar > __zwShColon) {{
+        var __zwHostLen = parseInt(sel.slice(4, __zwShColon), 10);
+        if (__zwHostLen >= 0 && sel.slice(__zwShColon + 1, __zwShColon + 1 + __zwHostLen).length === __zwHostLen) {{
+          var __zwHostSel = sel.slice(__zwShColon + 1, __zwShColon + 1 + __zwHostLen);
+          var __zwLocalSel = sel.slice(__zwShColon + 1 + __zwHostLen + 1);
+          try {{
+            var __zwHost = __zwDoc.querySelector(__zwHostSel);
+            var __zwShadow = __zwHost ? (typeof globalThis.__zw_shadow_root_of === 'function' ? globalThis.__zw_shadow_root_of(__zwHost) : __zwHost.shadowRoot) : null;
+            if (__zwShadow) {{
+              var __zwShEl = __zwShadow.querySelector(__zwLocalSel);
+              if (__zwShEl) return __zwShEl;
+            }}
+          }} catch (eShLocal) {{}}
+        }}
+      }}
       try {{ return globalThis.__zwSelectorProxy(sel); }} catch (e4) {{ return null; }}
     }}
     try {{ return __zwDoc.querySelector(sel); }} catch (e5) {{ return null; }}

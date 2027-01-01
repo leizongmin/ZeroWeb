@@ -6734,6 +6734,9 @@
         }
       }
       if (reg && reg.handle && typeof _wrapHandle === 'function') return _wrapHandle(reg.handle);
+      // iframe/detached document 的公开 shadowRoot 可读但宿主不一定在全局
+      // _shadowRoots 注册表（或元素无 selector key）；open shadow root 直接返回。
+      if (el && el.shadowRoot) return el.shadowRoot;
     } catch (_e518sro) {}
     return null;
   };

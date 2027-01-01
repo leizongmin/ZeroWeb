@@ -385,14 +385,18 @@ function __resolveOrigin(st, action, p) {
   if (origin && typeof origin === 'object' && origin.__zwSelector) {
     var el = null;
     try {
-      el = (typeof globalThis.__zwSelectorProxy === 'function')
-        ? globalThis.__zwSelectorProxy(origin.__zwSelector)
+      el = (typeof __zwSelectorProxy === 'function')
+        ? __zwSelectorProxy(origin.__zwSelector)
         : document.querySelector(origin.__zwSelector);
     } catch (e) {}
     if (!el) throw {actionError:'stale element reference', message:'origin element no longer exists'};
     var c = __inViewCenter(el);
+    var isFrameOrigin = typeof origin.__zwSelector === 'string' && origin.__zwSelector.indexOf('__zwf') === 0;
+    if ((c.outside || c.empty) && isFrameOrigin) {
+      return {x:0, y:0, targetEl:el};
+    }
     if (c.outside || c.empty) throw {actionError:'move target out of bounds', message:'origin element outside viewport'};
-    return {x:c.x + ox, y:c.y + oy};
+    return {x:c.x + ox, y:c.y + oy, targetEl:isFrameOrigin ? el : null};
   }
   throw {actionError:'invalid argument', message:'invalid origin'};
 }
@@ -406,6 +410,7 @@ async function __pointerMove(st, sid, p, action, mods) {
   var props = __pointerProps(action);
   p.props = props;
   var sx = p.x, sy = p.y;
+  p._frameTarget = dest.targetEl || null;
   var duration = Number(action.duration || 0);
   if (dest.x === sx && dest.y === sy && duration === 0) return 0;
   if (dest.x !== sx || dest.y !== sy) { st.lastClick.count = 0; st.lastClick.target = null; }
@@ -415,7 +420,7 @@ async function __pointerMove(st, sid, p, action, mods) {
     var t = s / steps;
     p.x = sx + (dest.x - sx) * t;
     p.y = sy + (dest.y - sy) * t;
-    var target = __hitTarget(p.x, p.y);
+    var target = p._frameTarget || __hitTarget(p.x, p.y);
     if (target !== p.hover) {
       __dispatchBoundary(p.hover, target, p, mods, props);
       p.hover = target;
@@ -464,7 +469,7 @@ if (arguments[1] === 'release') {
         if (!__rp.pressed[__rb]) continue;
         var __rbtn = Number(__rb);
         var __rbit = __bitForButton(__rbtn);
-        var __rt = __hitTarget(__rp.x, __rp.y);
+        var __rt = __rp._frameTarget || __rp.downTarget || __hitTarget(__rp.x, __rp.y);
         __rp.buttons = __rp.buttons & ~__rbit;
         var __rmods = __modState(__st);
         __dispatchPointerEvent('pointerup', __rp, __rt, __rbtn, __rmods, 'mouseup', __pointerProps(null), false);
@@ -521,7 +526,7 @@ try {
           __p.props = __props;
           var __btn = Number(__action.button || 0);
           var __bit = __bitForButton(__btn);
-          var __tgt = __hitTarget(__p.x, __p.y);
+          var __tgt = __p._frameTarget || __hitTarget(__p.x, __p.y);
           if (__tgt !== __p.hover) { __dispatchBoundary(__p.hover, __tgt, __p, __mods, __props); __p.hover = __tgt; }
           __p.pressed[__btn] = true;
           __p.buttons = __p.buttons | __bit;
@@ -549,7 +554,7 @@ try {
             __p.cancelled = false;
           } else {
             var __bit2 = __bitForButton(__btn2);
-            var __tgt2 = __hitTarget(__p.x, __p.y);
+            var __tgt2 = __p._frameTarget || __hitTarget(__p.x, __p.y);
             var __downTgt = __p.downTarget || __tgt2;
             __p.buttons = __p.buttons & ~__bit2;
             delete __p.pressed[__btn2];
@@ -573,10 +578,20 @@ try {
             } else if (__btn2 === 0) {
               var __ct = __downTgt || __tgt2;
               if (__ct) {
-                try { __ct.dispatchEvent(__mkEvent('click', 'MouseEvent', {bubbles:true, cancelable:true, view:window,
-                  clientX:__p.x, clientY:__p.y, screenX:__p.x, screenY:__p.y, pageX:__p.x, pageY:__p.y,
-                  button:0, buttons:__p.buttons, ctrlKey:__upMods.ctrlKey, metaKey:__upMods.metaKey,
-                  shiftKey:__upMods.shiftKey, altKey:__upMods.altKey})); } catch (e) {}
+                if (__p._frameTarget && typeof __ct.click === 'function') {
+                  try { __ct.click(); } catch (e) {}
+                } else {
+                  try { __ct.dispatchEvent(__mkEvent('click', 'MouseEvent', {bubbles:true, cancelable:true, view:window,
+                    clientX:__p.x, clientY:__p.y, screenX:__p.x, screenY:__p.y, pageX:__p.x, pageY:__p.y,
+                    button:0, buttons:__p.buttons, ctrlKey:__upMods.ctrlKey, metaKey:__upMods.metaKey,
+                    shiftKey:__upMods.shiftKey, altKey:__upMods.altKey})); } catch (e) {}
+                }
+                if (typeof globalThis.__zwWdFramePath !== 'undefined' && globalThis.__zwWdFramePath && globalThis.__zwWdFramePath.length) {
+                  try { window.dispatchEvent(__mkEvent('click', 'MouseEvent', {bubbles:true, cancelable:true,
+                    clientX:__p.x, clientY:__p.y, screenX:__p.x, screenY:__p.y, pageX:__p.x, pageY:__p.y,
+                    button:0, buttons:__p.buttons, ctrlKey:__upMods.ctrlKey, metaKey:__upMods.metaKey,
+                    shiftKey:__upMods.shiftKey, altKey:__upMods.altKey})); } catch (e) {}
+                }
                 var __clickCount = __p.clickCount || 1;
                 if (__clickCount === 2 || __clickCount === 3) {
                   try { __ct.dispatchEvent(__mkEvent('dblclick', 'MouseEvent', {bubbles:true, cancelable:true, view:window,
