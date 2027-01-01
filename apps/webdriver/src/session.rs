@@ -847,7 +847,9 @@ impl Driver {
         let mut window = spawn_session_window(&renderer_bin, "unknown error")?;
         window.navigation_epoch = 1;
         window.url = url.to_string();
-        window.renderer.navigate(url, None, 1).map_err(protocol_error)?;
+        if url != "about:blank" {
+            window.renderer.navigate(url, None, 1).map_err(protocol_error)?;
+        }
         let session = self.session_mut(id)?;
         let handle = format!("zero-{}", session.next_window_id);
         session.next_window_id += 1;

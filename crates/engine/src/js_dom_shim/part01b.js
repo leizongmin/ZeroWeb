@@ -1692,6 +1692,9 @@
         }
         _zwOpenHref = 'about:blank';
       }
+      if (globalThis.__zwWdClickEvalActive === true) {
+        try { globalThis.__zwWdClickNewWindow = _zwOpenHref || 'about:blank'; } catch (_eWdOpen) {}
+      }
       // k188：named target 复用（rules for choosing a navigable existing 分支）
       // ——同名再 open → 在既有窗装载（windowType existing，步 16 noopener 仅
       // 抑制 set opener，既有 opener 关系保持——noopener-target 页断 haveOpener

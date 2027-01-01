@@ -1881,7 +1881,10 @@ impl RendererRuntime {
             } else if zero_engine::anchor_hash_target(&self.cached_html, selector).is_some() {
                 let _ = self.set_hash_on_click_at(selector);
             } else if zero_engine::anchor_javascript_target(&self.cached_html, selector).is_some() {
+                let _ = self.run_page_context_script("(function(){globalThis.__zwWdClickEvalActive=true;return 1;})()");
                 let _ = self.eval_javascript_on_click_at(selector);
+                let _ =
+                    self.run_page_context_script("(function(){globalThis.__zwWdClickEvalActive=false;return 1;})()");
             }
         }
         Ok(())
