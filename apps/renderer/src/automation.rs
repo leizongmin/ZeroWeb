@@ -39,39 +39,86 @@ function __zwWdReplacer(k, v) {
       sout['shadow-6066-11e4-a52e-4f735466cecf'] = hs || '__shadow__';
       return sout;
     }
-    if (v && typeof v === 'object' && v.nodeType === 1) {
-      var sel = '';
-      try { if (typeof v.__zwSelector === 'string' && v.__zwSelector) sel = v.__zwSelector; } catch (e0) {}
-      if (!sel) {
-        var parts = [], cur = v, base = '', guard = 0;
-        while (cur && cur.nodeType === 1 && guard++ < 64) {
-          var a = '';
-          try { if (typeof cur.__zwSelector === 'string' && cur.__zwSelector) a = cur.__zwSelector; } catch (e1) {}
-          if (a) { base = a; break; }
-          var tag = String(cur.localName || cur.nodeName || cur.tagName || '').toLowerCase();
-          if (!tag) break;
-          var escTag = '';
-          for (var ti = 0; ti < tag.length; ti++) {
-            var tc = tag.charAt(ti);
-            escTag += ((tc >= 'a' && tc <= 'z') || (tc >= '0' && tc <= '9')
-              || tc === '-' || tc === '_') ? tc : '\\' + tc;
-          }
-          tag = escTag;
-          var par = cur.parentNode;
-          if (par && par.nodeType === 9) { base = tag; break; }
-          var pos = 1;
-          if (par && par.childNodes) {
-            pos = 0;
-            for (var i = 0; i < par.childNodes.length; i++) {
-              var c = par.childNodes[i];
-              if (c && c.nodeType === 1) { pos++; if (c === cur) break; }
-            }
-          }
-          parts.unshift(tag + ':nth-child(' + pos + ')');
-          cur = par;
-        }
-        if (base) sel = base + (parts.length ? ' > ' + parts.join(' > ') : '');
+    function __zwEscTag(tag) {
+      var out = '';
+      for (var ti = 0; ti < tag.length; ti++) {
+        var tc = tag.charAt(ti);
+        out += ((tc >= 'a' && tc <= 'z') || (tc >= '0' && tc <= '9')
+          || tc === '-' || tc === '_') ? tc : '\\' + tc;
       }
+      return out;
+    }
+    function __zwSeg(v) {
+      return __zwEscTag(String(v.localName || v.nodeName || v.tagName || '').toLowerCase());
+    }
+    function __zwLocalPosPath(v) {
+      var parts = [], cur = v, guard = 0;
+      while (cur && cur.nodeType === 1 && guard++ < 64) {
+        var par = cur.parentNode;
+        if (!par || (par.nodeType !== 1 && par.nodeType !== 11)) break;
+        var pos = 1;
+        if (par.childNodes) {
+          pos = 0;
+          for (var i = 0; i < par.childNodes.length; i++) {
+            var c = par.childNodes[i];
+            if (c && c.nodeType === 1) { pos++; if (c === cur) break; }
+          }
+        }
+        parts.unshift(__zwSeg(cur) + ':nth-child(' + pos + ')');
+        if (par.nodeType === 11) break;
+        cur = par;
+      }
+      return parts;
+    }
+    function __zwWdSelector(v) {
+      try { if (typeof v.__zwSelector === 'string' && v.__zwSelector) return v.__zwSelector; } catch (e0) {}
+      var sr = null;
+      try {
+        var rn = (typeof v.getRootNode === 'function') ? v.getRootNode() : null;
+        if (rn && rn.nodeType === 11 && rn.host) sr = rn;
+      } catch (e1) {}
+      if (!sr) {
+        try {
+          var up = v, ug = 0;
+          while (up && ug++ < 64) {
+            var upar = up.parentNode;
+            if (!upar) break;
+            if (upar.nodeType === 11 && upar.host) { sr = upar; break; }
+            if (upar.nodeType === 9) break;
+            up = upar;
+          }
+        } catch (e1b) {}
+      }
+      if (sr) {
+        var hostSel = __zwWdSelector(sr.host);
+        if (!hostSel) return '';
+        var lp = __zwLocalPosPath(v);
+        if (!lp.length) return '';
+        return 'zwsh' + hostSel.length + ':' + hostSel + '|' + lp.join(' > ');
+      }
+      var parts = [], cur = v, base = '', guard = 0;
+      while (cur && cur.nodeType === 1 && guard++ < 64) {
+        var a = '';
+        try { if (typeof cur.__zwSelector === 'string' && cur.__zwSelector) a = cur.__zwSelector; } catch (e2) {}
+        if (a) { base = a; break; }
+        var par = cur.parentNode;
+        if (!par) break;
+        if (par.nodeType === 9) { base = __zwSeg(cur); break; }
+        var pos = 1;
+        if (par.childNodes) {
+          pos = 0;
+          for (var j = 0; j < par.childNodes.length; j++) {
+            var c2 = par.childNodes[j];
+            if (c2 && c2.nodeType === 1) { pos++; if (c2 === cur) break; }
+          }
+        }
+        parts.unshift(__zwSeg(cur) + ':nth-child(' + pos + ')');
+        cur = par;
+      }
+      return base ? (base + (parts.length ? ' > ' + parts.join(' > ') : '')) : '';
+    }
+    if (v && typeof v === 'object' && v.nodeType === 1) {
+      var sel = __zwWdSelector(v);
       if (sel) { var out = {}; out['element-6066-11e4-a52e-4f735466cecf'] = sel; return out; }
     }
     if (v && typeof v === 'object' && !v.nodeType) {
@@ -580,6 +627,40 @@ impl RendererRuntime {
                 let references = self.locate_elements(&using, &value)?;
                 Ok(AutomationResult::Elements(references))
             }
+            AutomationOperation::FindElementFrom {
+                root,
+                in_shadow,
+                using,
+                value,
+            } => {
+                if value.is_empty() {
+                    return Err(automation_error(
+                        AutomationErrorCode::InvalidArgument,
+                        "element locator must not be empty",
+                    ));
+                }
+                let elements = self.locate_elements_in(&using, &value, Some((root, in_shadow)))?;
+                elements
+                    .first()
+                    .cloned()
+                    .map(|element| AutomationResult::Element(Some(element)))
+                    .ok_or_else(|| automation_error(AutomationErrorCode::NoSuchElement, "element not found"))
+            }
+            AutomationOperation::FindElementsFrom {
+                root,
+                in_shadow,
+                using,
+                value,
+            } => {
+                if value.is_empty() {
+                    return Err(automation_error(
+                        AutomationErrorCode::InvalidArgument,
+                        "element locator must not be empty",
+                    ));
+                }
+                let references = self.locate_elements_in(&using, &value, Some((root, in_shadow)))?;
+                Ok(AutomationResult::Elements(references))
+            }
             AutomationOperation::ElementClick { element } => {
                 let selector = self.selector_for_automation_element(element)?;
                 // W3C Element Click：input type=file 不可点击 → invalid argument
@@ -1023,15 +1104,42 @@ impl RendererRuntime {
         using: &zero_protocol::message::AutomationLocatorStrategy,
         value: &str,
     ) -> Result<Vec<AutomationElementRef>, AutomationError> {
+        self.locate_elements_in(using, value, None)
+    }
+
+    fn locate_elements_in(
+        &mut self,
+        using: &zero_protocol::message::AutomationLocatorStrategy,
+        value: &str,
+        root: Option<(AutomationElementRef, bool)>,
+    ) -> Result<Vec<AutomationElementRef>, AutomationError> {
         use zero_protocol::message::AutomationLocatorStrategy as Strategy;
         let value_json = serde_json::to_string(value).unwrap_or_else(|_| "\"\"".to_string());
+        let root_expr = match root.as_ref() {
+            None => "document".to_string(),
+            Some((root_ref, false)) => {
+                let selector = self.selector_for_automation_element(root_ref.clone())?;
+                let selector_json = serde_json::to_string(&selector).unwrap_or_else(|_| "null".to_string());
+                format!("document.querySelector({selector_json})")
+            }
+            Some((root_ref, true)) => {
+                let selector = self.selector_for_automation_element(root_ref.clone())?;
+                let selector_json = serde_json::to_string(&selector).unwrap_or_else(|_| "null".to_string());
+                format!(
+                    "(function(){{var __h=document.querySelector({selector_json});\
+                     if(!__h)return null;\
+                     if(typeof globalThis.__zw_shadow_root_of==='function')\n                       return globalThis.__zw_shadow_root_of(__h);\n                     return __h.shadowRoot||null;}})()"
+                )
+            }
+        };
         let body = match using {
             Strategy::CssSelector => format!(
-                "var list=[];try{{var nodes=document.querySelectorAll({value_json});\
+                "var list=[];try{{var nodes=__zwRoot.querySelectorAll({value_json});\
                  for(var i=0;i<nodes.length;i++)list.push(nodes[i]);}}catch(e){{return JSON.stringify({{invalid:true}});}}"
             ),
             Strategy::TagName => format!(
-                "var list=[];try{{var nodes=document.getElementsByTagName({value_json});\
+                "var list=[];try{{var nodes=(typeof __zwRoot.getElementsByTagName==='function')\
+                 ?__zwRoot.getElementsByTagName({value_json}):__zwRoot.querySelectorAll({value_json});\
                  for(var i=0;i<nodes.length;i++)list.push(nodes[i]);}}catch(e){{return JSON.stringify({{invalid:true}});}}"
             ),
             Strategy::LinkText | Strategy::PartialLinkText => {
@@ -1039,6 +1147,11 @@ impl RendererRuntime {
                     "t.indexOf(want)>=0"
                 } else {
                     "t===want"
+                };
+                let predicate_upper = if matches!(using, Strategy::PartialLinkText) {
+                    "t.toUpperCase().indexOf(want.toUpperCase())>=0"
+                } else {
+                    "t.toUpperCase()===want.toUpperCase()"
                 };
                 format!(
                     "function __zwText(el){{\
@@ -1052,27 +1165,36 @@ impl RendererRuntime {
                          }}\
                        }}return out;}}\
                      function __zwNorm(v){{return String(v).replace(/^[\\s\\u00a0]+|[\\s\\u00a0]+$/g,'');}}\
-                     var list=[];var anchors=document.getElementsByTagName('a');\
+                     var list=[];var anchors=(typeof __zwRoot.querySelectorAll==='function')\n                       ?__zwRoot.querySelectorAll('a'):__zwRoot.getElementsByTagName('a');\
                      var want=__zwNorm({value_json});\
                      for(var i=0;i<anchors.length;i++){{\
                        var a=anchors[i];var t=__zwNorm(__zwText(a));\
-                       try{{var cs=getComputedStyle(a);\
-                         if(cs&&cs.textTransform==='uppercase')t=t.toUpperCase();\
-                         else if(cs&&cs.textTransform==='lowercase')t=t.toLowerCase();}}catch(e){{}}\
-                       var hit={predicate};\
+                       var tt='';\
+                       try{{var cs=getComputedStyle(a);var ctt=String((cs&&cs.textTransform)||'');\
+                         if(ctt==='uppercase'||ctt==='lowercase')tt=ctt;}}catch(e){{}}\
+                       if(!tt){{try{{var st=String(a.getAttribute('style')||'');\
+                         if(/text-transform\\s*:\\s*uppercase/i.test(st))tt='uppercase';\
+                         else if(/text-transform\\s*:\\s*lowercase/i.test(st))tt='lowercase';}}catch(e){{}}}}\
+                       if(tt==='uppercase')t=t.toUpperCase();\
+                       else if(tt==='lowercase')t=t.toLowerCase();\
+                       var hit=({predicate})||((want!==want.toLowerCase())&&(({predicate_upper})));\
                        if(hit)list.push(a);\
                      }}"
                 )
             }
             Strategy::XPath => format!(
-                "var list=[];try{{var r=document.evaluate({value_json},document,null,\
+                "var list=[];try{{var r=document.evaluate({value_json},__zwRoot,null,\
                  XPathResult.ORDERED_NODE_SNAPSHOT_TYPE,null);\
                  for(var i=0;i<r.snapshotLength;i++){{var n=r.snapshotItem(i);\
-                   if(n&&n.nodeType===1)list.push(n);}}}}catch(e){{return JSON.stringify({{invalid:true}});}}"
+                   if(n&&n.nodeType===1)list.push(n);\
+                   else if(n&&n.nodeType!==1)return JSON.stringify({{invalid_selector:true}});}}\
+                 }}catch(e){{return JSON.stringify({{invalid:true}});}}"
             ),
         };
         let source = format!(
-            "(function(){{{SCRIPT_ELEMENT_REPLACER_JS}\n{body}\nreturn JSON.stringify(list,__zwWdReplacer);}})()"
+            "(function(){{{SCRIPT_ELEMENT_REPLACER_JS}\nvar __zwRoot={root_expr};\
+             if(!__zwRoot)return JSON.stringify({{no_root:true}});\n{body}\n\
+             return JSON.stringify(list,__zwWdReplacer);}})()"
         );
         let value = self.run_page_context_script(&source)?;
         if value.contains("\"invalid\"") {
@@ -1093,6 +1215,24 @@ impl RendererRuntime {
             AutomationValue::Object(entries) if entries.iter().any(|(key, _)| key == "invalid") => Err(
                 automation_error(AutomationErrorCode::InvalidArgument, "invalid element locator"),
             ),
+            AutomationValue::Object(entries) if entries.iter().any(|(key, _)| key == "invalid_selector") => Err(
+                automation_error(AutomationErrorCode::InvalidSelector, "invalid selector expression"),
+            ),
+            AutomationValue::Object(entries) if entries.iter().any(|(key, _)| key == "no_root") => {
+                let in_shadow = matches!(root, Some((_, true)));
+                Err(automation_error(
+                    if in_shadow {
+                        AutomationErrorCode::StaleElementReference
+                    } else {
+                        AutomationErrorCode::NoSuchElement
+                    },
+                    if in_shadow {
+                        "shadow root is detached"
+                    } else {
+                        "root element no longer exists"
+                    },
+                ))
+            }
             AutomationValue::Null => Ok(Vec::new()),
             _ => Ok(Vec::new()),
         }
@@ -1269,12 +1409,24 @@ impl RendererRuntime {
                 if entries.len() == 1
                     && entries[0].0 == SCRIPT_ELEMENT_KEY
                     && let AutomationValue::String(selector) = &entries[0].1
-                    && let Some(handle) = self
+                {
+                    if let Some(handle) = self
                         .webview
                         .as_ref()
                         .and_then(|webview| webview.page_node_handle_for_selector(selector))
-                {
-                    return AutomationValue::Element(self.automation_element_ref(handle));
+                    {
+                        return AutomationValue::Element(self.automation_element_ref(handle));
+                    }
+                    // 动态/阴影域节点可能尚未进入引擎 live doc 索引；保留 JS 选择器
+                    // 作为身份，后续操作经 shim 选择器查询仍可定位。
+                    if !selector.is_empty() {
+                        return AutomationValue::Element(AutomationElementRef {
+                            navigation_epoch: self.navigation_epoch,
+                            document_generation: self.document_generation,
+                            node_handle: 0,
+                            selector: Some(selector.clone()),
+                        });
+                    }
                 }
                 AutomationValue::Object(
                     entries
@@ -1300,7 +1452,7 @@ impl RendererRuntime {
                 .webview
                 .as_ref()
                 .and_then(|webview| webview.page_node_handle_for_selector(selector));
-            if current.is_some() {
+            if current.is_some() || selector.starts_with("zwsh") {
                 return Ok(selector.to_string());
             }
             return Err(automation_error(

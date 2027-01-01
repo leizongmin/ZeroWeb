@@ -2040,8 +2040,7 @@ impl RenderPipeline {
     /// 从当前 live Document 查询 selector 对应的 opaque NodeId handle。
     pub fn page_node_handle_for_selector(&self, selector: &str) -> Option<u64> {
         let doc = self.cached_doc.as_ref()?.borrow();
-        doc.query_selector(doc.root(), selector)
-            .map(crate::hit_test::node_id_to_u64)
+        crate::js_dom_bridge::find_by_selector(&doc, selector).map(crate::hit_test::node_id_to_u64)
     }
 
     /// 从当前 live Document 查询 selector 匹配的全部 opaque NodeId handle（文档序）。
@@ -2062,6 +2061,7 @@ impl RenderPipeline {
         let node = crate::hit_test::node_id_from_u64(handle);
         doc.get(node)?;
         crate::js_dom_bridge::unique_selector_for_node(&doc, node)
+            .or_else(|| crate::js_dom_bridge::shadow_content_entry_selector(&doc, node))
     }
 
     /// 返回文本表单控件的 live value 覆盖表，键为当前文档中的唯一选择器。

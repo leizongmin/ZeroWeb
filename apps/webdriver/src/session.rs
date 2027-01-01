@@ -118,6 +118,13 @@ struct ElementRecord {
     history_epoch: u64,
 }
 
+/// Shadow root 引用：记录宿主元素与历史条目代际；跨导航/窗口后失效。
+#[derive(Clone)]
+struct ShadowRecord {
+    host: AutomationElementRef,
+    history_epoch: u64,
+}
+
 /// 单个顶层 browsing context（窗口）的页面态。
 ///
 /// 2026-12-31 多窗口：`Session.window` 为当前窗口；其他窗口按 handle 暂存于
@@ -134,6 +141,8 @@ struct SessionWindow {
     state: WindowState,
     elements: HashMap<String, ElementRecord>,
     reverse_elements: HashMap<AutomationElementRef, String>,
+    shadows: HashMap<String, ShadowRecord>,
+    next_shadow_id: u64,
     /// 最近一帧绘制快照（Legacy 模式 ViewPainted 维护）——screenshot 数据源。
     last_paint: Option<PaintSnapshotParams>,
     /// 跨帧累积的图片像素缓存：renderer `sent_keys` 去重后每张图只发一次 payload，
@@ -156,6 +165,8 @@ impl SessionWindow {
             state: WindowState::Normal,
             elements: HashMap::new(),
             reverse_elements: HashMap::new(),
+            shadows: HashMap::new(),
+            next_shadow_id: 1,
             last_paint: None,
             image_cache: ImageCache::new(64, 64 << 20),
         }
@@ -652,6 +663,10 @@ impl Driver {
             if std::time::Instant::now() >= deadline {
                 return Err(DriverError::new("no such element", "element not found"));
             }
+            let _ = session.request(AutomationOperation::ExecuteScript {
+                script: "return 1;".into(),
+                arguments: Vec::new(),
+            });
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
     }
@@ -835,8 +850,152 @@ impl Driver {
                     .map(|element| session.register_element(element))
                     .collect();
             }
+            let _ = session.request(AutomationOperation::ExecuteScript {
+                script: "return 1;".into(),
+                arguments: Vec::new(),
+            });
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
+    }
+
+    pub fn shadow_root(&mut self, id: &str, opaque_id: &str) -> Result<String, DriverError> {
+        let session = self.session_window_mut(id)?;
+        let host_element = session.element(opaque_id)?;
+        let result = session.request(AutomationOperation::ExecuteScript {
+            script: "if(!arguments[0])return false;\
+                     if(typeof globalThis.__zw_shadow_root_of==='function')\n                       return !!globalThis.__zw_shadow_root_of(arguments[0]);\n                     return !!arguments[0].shadowRoot;"
+                .into(),
+            arguments: vec![AutomationValue::Element(host_element.clone())],
+        })?;
+        let has_shadow = matches!(result, AutomationResult::Value(AutomationValue::Bool(true)));
+        if !has_shadow {
+            return Err(DriverError::new(
+                "no such shadow root",
+                "element has no open shadow root",
+            ));
+        }
+        session.register_shadow(host_element)
+    }
+
+    fn find_from_backend(
+        &mut self,
+        id: &str,
+        root_id: &str,
+        in_shadow: bool,
+        using: AutomationLocatorStrategy,
+        selector: String,
+        plural: bool,
+    ) -> Result<Vec<String>, DriverError> {
+        let implicit = self
+            .session_window_mut(id)?
+            .timeouts
+            .implicit
+            .unwrap_or(std::time::Duration::from_secs(5));
+        let deadline = std::time::Instant::now() + implicit;
+        loop {
+            let session = self.session_window_mut(id)?;
+            let root = if in_shadow {
+                session.shadow(root_id)?
+            } else {
+                session.element(root_id)?
+            };
+            let result = if plural {
+                session.request(AutomationOperation::FindElementsFrom {
+                    root,
+                    in_shadow,
+                    using,
+                    value: selector.clone(),
+                })
+            } else {
+                session.request(AutomationOperation::FindElementFrom {
+                    root,
+                    in_shadow,
+                    using,
+                    value: selector.clone(),
+                })
+            };
+            match result {
+                Ok(AutomationResult::Element(Some(element))) => {
+                    let id = session.register_element(element)?;
+                    return Ok(vec![id]);
+                }
+                Ok(AutomationResult::Element(None)) => {}
+                Ok(AutomationResult::Elements(references)) => {
+                    if !references.is_empty() || !plural || std::time::Instant::now() >= deadline {
+                        return references
+                            .into_iter()
+                            .map(|element| session.register_element(element))
+                            .collect();
+                    }
+                }
+                Ok(_) => return Err(DriverError::new("unknown error", "invalid find element response")),
+                Err(error)
+                    if error.code == "no such element" || (in_shadow && error.code == "stale element reference") =>
+                {
+                    if in_shadow && error.code == "stale element reference" {
+                        return Err(DriverError::new("detached shadow root", error.message));
+                    }
+                }
+                Err(error) => return Err(error),
+            }
+            if std::time::Instant::now() >= deadline {
+                if plural {
+                    return Ok(Vec::new());
+                }
+                return Err(DriverError::new("no such element", "element not found"));
+            }
+            let _ = session.request(AutomationOperation::ExecuteScript {
+                script: "return 1;".into(),
+                arguments: Vec::new(),
+            });
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
+    pub fn find_element_from_element(
+        &mut self,
+        id: &str,
+        root_id: &str,
+        using: AutomationLocatorStrategy,
+        selector: String,
+    ) -> Result<String, DriverError> {
+        let ids = self.find_from_backend(id, root_id, false, using, selector, false)?;
+        ids.into_iter()
+            .next()
+            .ok_or_else(|| DriverError::new("no such element", "element not found"))
+    }
+
+    pub fn find_elements_from_element(
+        &mut self,
+        id: &str,
+        root_id: &str,
+        using: AutomationLocatorStrategy,
+        selector: String,
+    ) -> Result<Vec<String>, DriverError> {
+        self.find_from_backend(id, root_id, false, using, selector, true)
+    }
+
+    pub fn find_element_from_shadow_root(
+        &mut self,
+        id: &str,
+        root_id: &str,
+        using: AutomationLocatorStrategy,
+        selector: String,
+    ) -> Result<String, DriverError> {
+        let ids = self.find_from_backend(id, root_id, true, using, selector, false)?;
+        ids.into_iter()
+            .next()
+            .ok_or_else(|| DriverError::new("no such element", "element not found"))
+    }
+
+    pub fn find_elements_from_shadow_root(
+        &mut self,
+        id: &str,
+        root_id: &str,
+        using: AutomationLocatorStrategy,
+        selector: String,
+    ) -> Result<Vec<String>, DriverError> {
+        self.find_from_backend(id, root_id, true, using, selector, true)
     }
 
     /// 元素状态读族公共体：按引用 + query 求值，解 AutomationValue。
@@ -1277,6 +1436,34 @@ impl Session {
         self.element(opaque_id).map(|_| ())
     }
 
+    fn register_shadow(&mut self, host: AutomationElementRef) -> Result<String, DriverError> {
+        let id = format!("s{:016x}", self.window.next_shadow_id);
+        self.window.next_shadow_id += 1;
+        self.window.shadows.insert(
+            id.clone(),
+            ShadowRecord {
+                host,
+                history_epoch: self.window.history_epoch,
+            },
+        );
+        Ok(id)
+    }
+
+    fn shadow(&self, opaque_id: &str) -> Result<AutomationElementRef, DriverError> {
+        let record = self
+            .window
+            .shadows
+            .get(opaque_id)
+            .ok_or_else(|| DriverError::new("no such shadow root", "unknown shadow root reference"))?;
+        if record.history_epoch != self.window.history_epoch {
+            return Err(DriverError::new(
+                "detached shadow root",
+                "shadow root belongs to an earlier navigation",
+            ));
+        }
+        Ok(record.host.clone())
+    }
+
     fn element(&self, opaque_id: &str) -> Result<AutomationElementRef, DriverError> {
         let record = self
             .window
@@ -1617,6 +1804,7 @@ fn automation_error(error: AutomationError) -> DriverError {
         AutomationErrorCode::NoSuchElement => "no such element",
         AutomationErrorCode::StaleElementReference => "stale element reference",
         AutomationErrorCode::InvalidArgument => "invalid argument",
+        AutomationErrorCode::InvalidSelector => "invalid selector",
         AutomationErrorCode::InvalidElementState => "invalid element state",
         AutomationErrorCode::ElementNotInteractable => "element not interactable",
         AutomationErrorCode::ElementClickIntercepted => "element click intercepted",

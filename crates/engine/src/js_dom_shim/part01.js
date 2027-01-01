@@ -3606,29 +3606,62 @@
   // OPTIMIZATION: 扫描只付在 zwsh 前缀查询（light sel 一步直通既有通道零变化）；
   // `_makeProxy` 按 `_elKey` 缓存 proxy，同节点重复枚举身份稳定（信任门 === 需要）。
   function _zwShadowContentByCompoundSel(sel) {
-    var found = null;
-    var scan = function (kids) {
-      if (found || !kids || !kids.length) return;
-      for (var i176t = 0; i176t < kids.length; i176t++) {
-        var k176t = kids[i176t];
-        if (!k176t || k176t.nodeType !== 1) continue;
-        try {
-          if (k176t.__zwSelector === sel) { found = k176t; return; }
-          scan(k176t.children);
-        } catch (_e176t) {}
-      }
-    };
     try {
-      var keysT = Object.keys(_shadowRoots);
-      for (var q176 = 0; q176 < keysT.length && !found; q176++) {
-        var infoT = _shadowRoots[keysT[q176]];
-        if (!infoT || !infoT.handle || infoT.mode !== 'open') continue;
-        var metaT = _shadowHandleMeta[infoT.handle];
-        if (!metaT || !metaT.declarative) continue;
-        scan(_handleChildNodes(infoT.handle));
+      if (typeof sel !== 'string' || sel.indexOf('zwsh') !== 0) return null;
+      var rest = sel.slice(4);
+      var colon = rest.indexOf(':');
+      if (colon < 0) return null;
+      var len = parseInt(rest.slice(0, colon), 10);
+      if (!(len >= 0)) return null;
+      var after = rest.slice(colon + 1);
+      if (after.length < len + 1) return null;
+      var hostSel = after.slice(0, len);
+      var local = after.slice(len);
+      if (local.charAt(0) !== '|') return null;
+      local = local.slice(1);
+      var host = (hostSel.indexOf('zwsh') === 0)
+        ? _zwShadowContentByCompoundSel(hostSel)
+        : document.querySelector(hostSel);
+      if (!host) return null;
+      var key = _elKey(host.__zwSelector, host.__zwHandle);
+      var reg = _shadowRoots[key];
+      if (!reg && typeof _zwDeclarativeShadowHydrate === 'function') {
+        _zwDeclarativeShadowHydrate(key, host.__zwSelector, host.__zwHandle);
+        reg = _shadowRoots[key];
       }
-    } catch (_e176t2) {}
-    return found;
+      if (!reg || !reg.handle) return null;
+      var root = _wrapHandle(reg.handle);
+      if (!root || typeof root.querySelector !== 'function') return null;
+      var hit = root.querySelector(local);
+      if (hit) return hit;
+      if (local.indexOf(':nth-child(') >= 0) {
+        var cur = root;
+        var segs = local.split(' > ');
+        for (var si = 0; si < segs.length; si++) {
+          var seg = String(segs[si]).trim();
+          var paren = seg.lastIndexOf(':nth-child(');
+          if (paren <= 0) { cur = null; break; }
+          var tag = seg.slice(0, paren).toLowerCase();
+          var posText = seg.slice(paren + 11);
+          if (posText.charAt(posText.length - 1) === ')') posText = posText.slice(0, -1);
+          var pos = parseInt(posText, 10);
+          if (!(pos > 0) || !cur || !cur.children) { cur = null; break; }
+          var nxt = null, seen = 0;
+          for (var ci = 0; ci < cur.children.length; ci++) {
+            var ch = cur.children[ci];
+            if (!ch || ch.nodeType !== 1) continue;
+            seen++;
+            if (seen === pos) {
+              if (String(ch.localName || ch.tagName || '').toLowerCase() === tag) nxt = ch;
+              break;
+            }
+          }
+          cur = nxt;
+        }
+        return cur;
+      }
+      return null;
+    } catch (e176t) { return null; }
   }
   function _zwLdResolveTarget(targetSel) {
     if (!targetSel) return null;

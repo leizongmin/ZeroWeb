@@ -130,6 +130,7 @@ fn error_response(stream: &mut TcpStream, status: u16, reason: &str, message: &s
 
 /// WebDriver 元素引用键（规范固定值）。
 const ELEMENT_KEY: &str = "element-6066-11e4-a52e-4f735466cecf";
+const SHADOW_KEY: &str = "shadow-6066-11e4-a52e-4f735466cecf";
 
 fn parse_locator_strategy(name: &str) -> Option<zero_protocol::message::AutomationLocatorStrategy> {
     use zero_protocol::message::AutomationLocatorStrategy as Strategy;
@@ -141,6 +142,32 @@ fn parse_locator_strategy(name: &str) -> Option<zero_protocol::message::Automati
         "xpath" => Some(Strategy::XPath),
         _ => None,
     }
+}
+
+fn parse_find_request(
+    stream: &mut TcpStream,
+    body: &[u8],
+) -> Option<(zero_protocol::message::AutomationLocatorStrategy, String)> {
+    let body = parse_json_body(stream, body)?;
+    let using_name = match body.get("using").and_then(|value| value.as_str()) {
+        Some(value) => value,
+        None => {
+            error_response(stream, 400, "invalid argument", "using must be a string");
+            return None;
+        }
+    };
+    let Some(using) = parse_locator_strategy(using_name) else {
+        error_response(stream, 400, "invalid argument", "unknown locator strategy");
+        return None;
+    };
+    let selector = match body.get("value").and_then(|value| value.as_str()) {
+        Some(value) => value.to_string(),
+        None => {
+            error_response(stream, 400, "invalid argument", "value must be a string");
+            return None;
+        }
+    };
+    Some((using, selector))
 }
 
 fn parse_json_body(stream: &mut TcpStream, body: &[u8]) -> Option<serde_json::Value> {
@@ -157,7 +184,11 @@ fn driver_error_response(stream: &mut TcpStream, error: DriverError) {
     // https://w3c.github.io/webdriver/#processing-model — 错误码到 HTTP 状态映射：
     // timeout → 408，invalid argument → 400，会话/元素类 → 404，其余 → 500。
     let status = match error.code {
-        "invalid argument" | "invalid element state" | "element not interactable" | "element click intercepted" => 400,
+        "invalid argument"
+        | "invalid selector"
+        | "invalid element state"
+        | "element not interactable"
+        | "element click intercepted" => 400,
         "timeout" => 408,
         "invalid session id"
         | "no such element"
@@ -539,6 +570,69 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
                 }
             };
             match driver.find_elements(id, using, selector) {
+                Ok(references) => {
+                    let items: Vec<serde_json::Value> = references
+                        .into_iter()
+                        .map(|reference| serde_json::json!({ ELEMENT_KEY: reference }))
+                        .collect();
+                    json_response(stream, serde_json::json!({ "value": items }));
+                }
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        // POST /session/{id}/element/{element}/element — Find Element From Element。
+        ("POST", ["session", id, "element", root, "element"]) => {
+            let Some((using, selector)) = parse_find_request(stream, &req.body) else {
+                return;
+            };
+            match driver.find_element_from_element(id, root, using, selector) {
+                Ok(reference) => {
+                    json_response(stream, serde_json::json!({ "value": { ELEMENT_KEY: reference } }));
+                }
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        // POST /session/{id}/element/{element}/elements — Find Elements From Element。
+        ("POST", ["session", id, "element", root, "elements"]) => {
+            let Some((using, selector)) = parse_find_request(stream, &req.body) else {
+                return;
+            };
+            match driver.find_elements_from_element(id, root, using, selector) {
+                Ok(references) => {
+                    let items: Vec<serde_json::Value> = references
+                        .into_iter()
+                        .map(|reference| serde_json::json!({ ELEMENT_KEY: reference }))
+                        .collect();
+                    json_response(stream, serde_json::json!({ "value": items }));
+                }
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        // GET /session/{id}/element/{element}/shadow — Get Element Shadow Root。
+        ("GET", ["session", id, "element", reference, "shadow"]) => match driver.shadow_root(id, reference) {
+            Ok(shadow_id) => {
+                json_response(stream, serde_json::json!({ "value": { SHADOW_KEY: shadow_id } }));
+            }
+            Err(error) => driver_error_response(stream, error),
+        },
+        // POST /session/{id}/shadow/{shadow}/element — Find Element From Shadow Root。
+        ("POST", ["session", id, "shadow", root, "element"]) => {
+            let Some((using, selector)) = parse_find_request(stream, &req.body) else {
+                return;
+            };
+            match driver.find_element_from_shadow_root(id, root, using, selector) {
+                Ok(reference) => {
+                    json_response(stream, serde_json::json!({ "value": { ELEMENT_KEY: reference } }));
+                }
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        // POST /session/{id}/shadow/{shadow}/elements — Find Elements From Shadow Root。
+        ("POST", ["session", id, "shadow", root, "elements"]) => {
+            let Some((using, selector)) = parse_find_request(stream, &req.body) else {
+                return;
+            };
+            match driver.find_elements_from_shadow_root(id, root, using, selector) {
                 Ok(references) => {
                     let items: Vec<serde_json::Value> = references
                         .into_iter()

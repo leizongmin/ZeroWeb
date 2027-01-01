@@ -481,6 +481,29 @@ pub enum AutomationOperation {
         /// 定位值。
         value: String,
     },
+    /// 从已有元素（`in_shadow=false`）或该元素宿主下的 shadow root
+    /// （`in_shadow=true`）查找单个元素。
+    FindElementFrom {
+        /// 起始元素或 shadow root 宿主元素引用。
+        root: AutomationElementRef,
+        /// 是否在 root 元素的 shadow root 内查找。
+        in_shadow: bool,
+        /// 定位策略。
+        using: AutomationLocatorStrategy,
+        /// 定位值。
+        value: String,
+    },
+    /// 从已有元素 / shadow root 查找全部匹配元素。
+    FindElementsFrom {
+        /// 起始元素或 shadow root 宿主元素引用。
+        root: AutomationElementRef,
+        /// 是否在 root 元素的 shadow root 内查找。
+        in_shadow: bool,
+        /// 定位策略。
+        using: AutomationLocatorStrategy,
+        /// 定位值。
+        value: String,
+    },
     /// 激活一个已定位元素。
     ElementClick {
         /// 带文档作用域的元素引用。
@@ -786,6 +809,8 @@ pub enum AutomationErrorCode {
     StaleElementReference,
     /// 请求参数不合法。
     InvalidArgument,
+    /// 元素定位表达式语法非法（W3C invalid selector）。
+    InvalidSelector,
     /// 元素状态不允许该操作（W3C invalid element state，如清空只读/禁用/非可编辑元素）。
     InvalidElementState,
     /// 元素不可交互（W3C element not interactable，如不可见/视口外/被禁用交互）。
