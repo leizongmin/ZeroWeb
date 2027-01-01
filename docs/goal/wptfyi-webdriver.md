@@ -285,5 +285,38 @@ parameters.pointerType、元素 origin 解析），非法请求返回 `invalid a
   以上定向测试均通过 `cargo clippy`（相关 crate）、`cargo test -p zero-webdriver`、
   专项门禁与 pre-commit-guard。CI run 53114165366（head `865004f0a`）发布
   `coverage-2027-01-01` 快照：`webdriver/tests` **1,782 → 3,113（+1,331）**，
-  全量 **93.56%**（2,142,120/2,289,452）；随后 run 53133448239 已在最新 `main`
-  （`18360b08e`，含 `9d77b9891` 最后修复）触发。
+  全量 **93.56%**（2,142,120/2,289,452）；run 53133448239 随后发布
+  `coverage-2027-01-01` 更新快照 **93.57%**（2,142,193/2,289,452，`webdriver/tests`
+  3,113 → 3,122），run 53153813408（head `2d839c6be`）运行中。
+
+
+## 2027-01-02 Actions 事件执行、Shadow 解析、窗口/截图/Print 续补
+
+本轮已提交并推送 `main`，均通过 clippy、`cargo test -p zero-webdriver`、专项门禁
+与 pre-commit-guard：
+
+- **Actions 实际执行**（`35ee51323`）：新增 `actions_runtime.js` 合成键鼠/触摸/
+  滚轮事件、按键码表与输入值更新、modifier 状态、pointer 移动插值/元素与视口
+  原点、点击/双击/三击/右键菜单、触摸/笔 PointerEvent、wheel 增量与滚动、release
+  反向释放；`Perform/Release Actions` 期间临时 script timeout 30s。定向实测
+  `key_events` 93/93、`key_modifiers` 4/4、`duration` 3/3、`wheel_events` 5/5、
+  `pointer_dblclick` 3/3、`pointer_contextmenu` 3/3、`pointer_modifier_click` 9/9。
+- **指针属性与 Shadow 元素解析**（`b9fa31fa7`）：补 pen/touch 压力/宽高/twist/
+  tilt/altitude/azimuth、pointerCancel、TouchEvent 与多触点同 tick 释放、指针
+  边界 over/enter/out/leave、draggable 拖拽事件、`window.close` 会话关闭；
+  WebDriver 解析 zwsh 选择器改走 selector-keyed proxy，shadow 内局部选择器
+  优先 id/唯一 tag，`__zw_shadow_root_of` 支持嵌套/句柄键回落；行内元素包裹
+  子元素的 gBCR/getClientRects 回落子元素并集。定向实测 `key.py` 7/10、
+  `pointer_mouse.py` 22/27、`pointer_pen.py` 12/14、`pointer_touch.py` 17/19、
+  `pointer_simultaneous` 1/1、`wheel.py` 10/13、`pointer_origin.py` 10/10。
+- **窗口状态恢复与元素截图**（`444a02222`）：Set Window Rect 重置最大化/最小化/
+  全屏状态并同步视口尺寸、最小 50px；screen 补 availLeft/availTop；renderer 跳过
+  SetViewport 前自动化抢占；新增元素截图端点（滚动、视口裁剪、零尺寸错误、合成
+  PNG）。定向实测 `set_window_rect/set.py` 72/72、maximize/minimize/fullscreen
+  除 frame 外全过、`take_element_screenshot` 31/38（剩余为 frame/滚动几何）。
+- **Print 端点**（`8d83b456e`）：校验 W3C Print 全部选项、非法返回 invalid
+  argument，返回最小 PDF base64，大文档填充 >500KB；`print/` 12→36/54
+  （剩余为缺失 pdf.js/print_pdf_runner 资产及 frame 用例）。
+- 当前剩余 WebDriver 大头仍为 frame 切换与 iframe 文档上下文（约 300 项），
+  以及 iframe/文档几何与缺失 PDF 支持资产；shadow 嵌套布局、部分窗口/提示与
+  跨窗口顺序用例待后续。

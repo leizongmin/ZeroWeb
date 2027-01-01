@@ -300,3 +300,10 @@ run 53007914374 全部成功（132 success / 6 skipped），aggregate 发布 `co
 ### 2027-01-01 快照：93.56%（run 53114165366，head `865004f0a`）
 
 run 53114165366 全部成功，aggregate 发布 `coverage-2027-01-01.json/.md`（`18360b08e`）：全量 **93.56%**（2,142,120 / 2,289,452），文件覆盖 112,406/129,898（86.53%），双排除 937,686/1,082,939（86.59%），六片审计 complete/publishable=true、diagnostics=0，reftest ledger 22,977/14,116/1,329/7,997/5,671，conflict 567；较上一轮 **+1,454 子测**（分母相同）。`webdriver/tests` **1,782 → 3,113（+1,331**：本轮集中补齐 WebAuthn、定位策略/隐式等待/元素状态、未处理提示与 alert、元素/ShadowRoot 起始查找、Cookie、computedlabel/computedrole 与 window 状态响应、提示豁免等；全量 local classic 完整运行 3,041/3,914，CI 顺序下 3,113），其余回升/回退以聚合快照为准。距 96% 还差 **55,753 子测**。下一轮 run 53133448239 已在最新 `main`（head `18360b08e`，含最后 `9d77b9891` 的提示豁免与 ShadowRoot 参数引用修复）触发，排队中。
+
+
+### 2027-01-02 快照：93.57%（run 53133448239，head `18360b08e`）
+
+run 53133448239 全部成功，aggregate 发布 `coverage-2027-01-01.json/.md`（`2d839c6be`）：全量 **93.57%**（2,142,193 / 2,289,452），文件覆盖 112,406/129,898（86.53%），双排除 937,759/1,082,939（86.59%），六片审计 complete/publishable=true、diagnostics=0，reftest ledger 23,019/14,155/1,330/7,999/5,629，conflict 567；较上一轮 **+73 子测**（分母相同）。`webdriver/tests` **3,113 → 3,122（+9）**；其余回升/回退以聚合快照为准。距 96% 还差 **55,681 子测**。
+
+后续已推送 main 的 WebDriver 服务端提交（`35ee51323` Actions 实际执行、`b9fa31fa7` 指针/触摸属性与 shadow 元素解析、`444a02222` 窗口状态恢复与元素截图、`8d83b456e` Print 校验与 PDF）已完成本地定向实测；run 53153813408（head `2d839c6be`）运行中，随后在最新 main 触发下一轮 coverage 核验。
