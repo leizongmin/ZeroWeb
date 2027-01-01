@@ -2118,6 +2118,80 @@ impl Drop for WorkerCensusGuard<'_> {
     }
 }
 
+/// WebDriver iframe 上下文：当页面设置 `globalThis.__zwWdFramePath` 时，把自动化
+/// 脚本包在 frame 窗口/文档作用域内执行（局部 document/window/selector 解析），
+/// 帧已移除时抛 `__zwWdNoSuchWindow__` 供 WebDriver 映射 no such window。
+fn wrap_automation_frame_script(script: &str) -> String {
+    if script.contains("__zwWdTopLevelBypass") {
+        return script.to_string();
+    }
+    format!(
+        r#"(function(){{
+  var __zwDoc = document, __zwWin = window;
+  var __zwPath = globalThis.__zwWdFramePath;
+  var __zwInFrame = !!(__zwPath && __zwPath.length);
+  function __zwFrames(doc) {{
+    var out = [];
+    try {{ var a = doc.getElementsByTagName('iframe'); for (var i = 0; i < a.length; i++) out.push(a[i]); }} catch (e) {{}}
+    try {{ var b = doc.getElementsByTagName('frame'); for (var j = 0; j < b.length; j++) out.push(b[j]); }} catch (e2) {{}}
+    return out;
+  }}
+  if (__zwInFrame) {{
+    for (var __zwI = 0; __zwI < __zwPath.length; __zwI++) {{
+      var __zwList = __zwFrames(__zwDoc);
+      var __zwNode = __zwList[__zwPath[__zwI]];
+      if (!__zwNode) throw new Error('__zwWdNoSuchWindow__');
+      var __zwCW = null, __zwCD = null;
+      try {{ __zwCW = __zwNode.contentWindow; __zwCD = __zwNode.contentDocument; }} catch (e3) {{}}
+      if (!__zwCW || !__zwCD) throw new Error('__zwWdFrameLoading__');
+      __zwWin = __zwCW; __zwDoc = __zwCD;
+    }}
+  }}
+  var __zwSelectorProxy = function (sel) {{
+    if (typeof sel === 'string' && sel.indexOf('__zwf') === 0) {{
+      var bar = sel.indexOf('|');
+      if (bar >= 0) sel = sel.slice(bar + 1);
+    }}
+    if (typeof sel === 'string' && sel.indexOf('zwsh') === 0) {{
+      try {{ return globalThis.__zwSelectorProxy(sel); }} catch (e4) {{ return null; }}
+    }}
+    try {{ return __zwDoc.querySelector(sel); }} catch (e5) {{ return null; }}
+  }};
+  var __zwHadActiveW = Object.prototype.hasOwnProperty.call(globalThis, '__zwActiveIframeWin');
+  var __zwHadActiveD = Object.prototype.hasOwnProperty.call(globalThis, '__zwActiveIframeDoc');
+  var __zwPrevActiveW = globalThis.__zwActiveIframeWin;
+  var __zwPrevActiveD = globalThis.__zwActiveIframeDoc;
+  if (__zwInFrame) {{
+    var __zwActiveW = __zwWin;
+    try {{
+      if (typeof globalThis.__zwFrameWinOfShell43 === 'function') {{
+        var __zwRawW = globalThis.__zwFrameWinOfShell43(__zwWin);
+        if (__zwRawW) __zwActiveW = __zwRawW;
+      }}
+    }} catch (eActive) {{}}
+    globalThis.__zwActiveIframeWin = __zwActiveW;
+    globalThis.__zwActiveIframeDoc = __zwDoc;
+  }}
+  try {{
+    return (function(window, document, self, location, frames, parent, top, __zwSelectorProxy) {{
+      try {{ return ({script}
+      ); }} catch (err) {{
+        var __zwMsg = err && (String(err.message || '') + ' ' + String(err.stack || ''));
+        if (__zwMsg.indexOf('__zwWdNoSuchWindow__') >= 0) throw new Error('__zwWdNoSuchWindow__');
+        if (__zwMsg.indexOf('__zwWdFrameLoading__') >= 0) throw new Error('__zwWdFrameLoading__');
+        throw err;
+      }}
+    }}).call(__zwWin, __zwWin, __zwDoc, __zwWin, __zwWin.location, __zwWin.frames, __zwWin.parent, __zwWin.top, __zwSelectorProxy);
+  }} finally {{
+    if (__zwHadActiveW) globalThis.__zwActiveIframeWin = __zwPrevActiveW;
+    else {{ try {{ delete globalThis.__zwActiveIframeWin; }} catch (eRestoreW) {{}} }}
+    if (__zwHadActiveD) globalThis.__zwActiveIframeDoc = __zwPrevActiveD;
+    else {{ try {{ delete globalThis.__zwActiveIframeDoc; }} catch (eRestoreD) {{}} }}
+  }}
+}})()"#
+    )
+}
+
 /// t-g2b R4：Execute 臂体提取（AutomationEval 臂共用同一执行序列）——begin_script
 /// 包装、超时注解、慢执行告警、未捕获错误汇出与 reply 回信；census 由调用方守卫
 /// 入账，w-send 仪拍（ZW_AUTOMATION_TRACE 门控）随臂保留。
@@ -3080,6 +3154,7 @@ fn js_worker_main(
                 }
                 // DF-1 扩臂：AutomationEval 同为 isolate 推进面（快照 apply + 脚本执行），
                 // 与 Execute 臂同 recency 锚。
+                let script = wrap_automation_frame_script(&script);
                 let _script_activity = ScriptActivityGuard::acquire(&script_last_activity_ms);
                 run_script_arm(&mut *sandbox, &script, reply, seq, &page_url, &script_errors_for_worker);
             }

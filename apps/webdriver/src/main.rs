@@ -548,6 +548,25 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
             Ok(title) => json_response(stream, serde_json::json!({ "value": title })),
             Err(error) => driver_error_response(stream, error),
         },
+        // POST /session/{id}/frame — Switch To Frame。
+        ("POST", ["session", id, "frame"]) => {
+            let body = match serde_json::from_slice::<serde_json::Value>(&req.body) {
+                Ok(value) => value,
+                Err(_) => {
+                    error_response(stream, 400, "invalid argument", "invalid JSON body");
+                    return;
+                }
+            };
+            match driver.switch_to_frame(id, &body) {
+                Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        // POST /session/{id}/frame/parent — Switch To Parent Frame。
+        ("POST", ["session", id, "frame", "parent"]) => match driver.switch_to_parent_frame(id) {
+            Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+            Err(error) => driver_error_response(stream, error),
+        },
         // POST /session/{id}/element — Find Element。
         ("POST", ["session", id, "element"]) => {
             let body = match serde_json::from_slice::<serde_json::Value>(&req.body) {

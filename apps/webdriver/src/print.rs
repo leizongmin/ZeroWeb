@@ -144,7 +144,7 @@ pub fn print(session: &mut Session, body: &Value) -> Result<String, DriverError>
     let landscape = validate_options(body)?;
     let large = session
         .request(zero_protocol::message::AutomationOperation::ExecuteScript {
-            script: "return document.getElementsByTagName('canvas').length > 0;".into(),
+            script: "/*__zwWdTopLevelBypass*/return document.getElementsByTagName('canvas').length > 0;".into(),
             arguments: Vec::new(),
         })
         .ok()

@@ -113,6 +113,18 @@ function __zwWdReplacer(k, v) {
         }
         return 'zwsh' + hostSel.length + ':' + hostSel + '|' + localSel;
       }
+      var simpleSel = '';
+      try { if (typeof v.id === 'string' && v.id) simpleSel = '#' + __zwEscTag(v.id); } catch (eId0) {}
+      var tyDoc = null;
+      try { tyDoc = v.ownerDocument || null; } catch (eDoc0) {}
+      if (simpleSel && tyDoc) {
+        try { if (String(tyDoc.querySelectorAll(simpleSel).length) !== '1') simpleSel = ''; } catch (eId1) { simpleSel = ''; }
+      }
+      if (!simpleSel && tyDoc) {
+        var tyTag = __zwSeg(v);
+        try { if (String(tyDoc.querySelectorAll(tyTag).length) === '1') simpleSel = tyTag; } catch (eTag1) {}
+      }
+      if (simpleSel) return simpleSel;
       var parts = [], cur = v, base = '', guard = 0;
       while (cur && cur.nodeType === 1 && guard++ < 64) {
         var a = '';
@@ -136,6 +148,9 @@ function __zwWdReplacer(k, v) {
     }
     if (v && typeof v === 'object' && v.nodeType === 1) {
       var sel = __zwWdSelector(v);
+      if (sel && globalThis.__zwWdFramePath && globalThis.__zwWdFramePath.length) {
+        sel = '__zwf' + globalThis.__zwWdFramePath.join('.') + '|' + sel;
+      }
       if (sel) { var out = {}; out['element-6066-11e4-a52e-4f735466cecf'] = sel; return out; }
     }
     if (v && typeof v === 'object' && !v.nodeType) {
@@ -680,6 +695,35 @@ impl RendererRuntime {
             }
             AutomationOperation::ElementClick { element } => {
                 let selector = self.selector_for_automation_element(element)?;
+                if selector.starts_with("__zwf") {
+                    let selector_json = serde_json::to_string(&selector).unwrap_or_else(|_| "null".to_string());
+                    let script = format!(
+                        "(function(){{var el=__zwSelectorProxy({selector_json});\
+                         if(!el)return JSON.stringify({{state:'missing'}});\
+                         try{{if(typeof el.click==='function')el.click();}}catch(e){{return JSON.stringify({{state:'error'}});}}\
+                         return JSON.stringify({{state:'ok'}});}})()"
+                    );
+                    let value = self.run_page_context_script(&script)?;
+                    let parsed = automation_value_from_script(&value);
+                    if let AutomationValue::Object(entries) = parsed {
+                        for (key, entry) in &entries {
+                            if key == "state"
+                                && let AutomationValue::String(state) = entry
+                            {
+                                if state == "ok" {
+                                    return Ok(AutomationResult::Empty);
+                                }
+                                if state == "missing" {
+                                    return Err(automation_error(
+                                        AutomationErrorCode::StaleElementReference,
+                                        "element no longer exists in the frame document",
+                                    ));
+                                }
+                            }
+                        }
+                    }
+                    return Err(automation_error(AutomationErrorCode::Internal, "frame click failed"));
+                }
                 // W3C Element Click：input type=file 不可点击 → invalid argument
                 // （WPT element_click/file_upload.py::test_file_upload_state）。
                 if is_file_input(&self.cached_html, &selector) {
@@ -1483,7 +1527,7 @@ impl RendererRuntime {
                 .webview
                 .as_ref()
                 .and_then(|webview| webview.page_node_handle_for_selector(selector));
-            if current.is_some() || selector.starts_with("zwsh") {
+            if current.is_some() || selector.starts_with("zwsh") || selector.starts_with("__zwf") {
                 return Ok(selector.to_string());
             }
             return Err(automation_error(

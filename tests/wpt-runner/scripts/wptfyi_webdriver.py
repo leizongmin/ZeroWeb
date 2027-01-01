@@ -161,7 +161,10 @@ def _write_wd_config(path, wd_port, http_port, wpt_data, webdriver_bin):
         "target_platform": "linux",
         "wptserve": {
             "browser_host": "127.0.0.1",
-            "domains": {"": {"": "127.0.0.1"}, "alt": {"": "127.0.0.2"}},
+            "domains": {
+                "": {"": "127.0.0.1", "www": "www.localhost"},
+                "alt": {"": "alt.localhost", "www": "www.alt.localhost"},
+            },
             "ports": {"http": [http_port], "https": [http_port]},
             "doc_root": str(wpt_data),
         },
@@ -219,7 +222,7 @@ def run_webdriver_suite(wpt_data: Path, webdriver_bin: Path, suite: str, filter_
     wd_port = _free_port()
 
     handler = type("Handler", (_WptResourceHandler,), {"doc_root": str(wpt_data)})
-    server = ThreadingHTTPServer(("127.0.0.1", http_port), handler)
+    server = ThreadingHTTPServer(("0.0.0.0", http_port), handler)
     server.daemon_threads = True
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

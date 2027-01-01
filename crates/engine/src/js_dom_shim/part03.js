@@ -33756,6 +33756,7 @@
     }
     var prevW = undefined, prevSelf = undefined, prevD = undefined;
     var prevSlotW = undefined, prevSlotD = undefined;
+    var _zwPrevParentDesc = null;
     if (win != null) {
       prevW = globalThis.window;
       prevSelf = globalThis.self;
@@ -33775,6 +33776,15 @@
       }
       globalThis.__zwActiveIframeWin = win;
       if (doc != null) globalThis.__zwActiveIframeDoc = doc;
+      // 帧内 inline handler 的裸 parent 标识符解析到该帧的父窗口，而非单 realm
+      // 顶页 globalThis.parent；调用窗内临时换槽，finally 还原 accessor。
+      try {
+        _zwPrevParentDesc = Object.getOwnPropertyDescriptor(globalThis, 'parent');
+        var _zwParentVal = win.__zwParentWin || ((win !== globalThis && win.parent) ? win.parent : globalThis);
+        Object.defineProperty(globalThis, 'parent', {
+          value: _zwParentVal, writable: true, enumerable: true, configurable: true,
+        });
+      } catch (_eSwapParent) { _zwPrevParentDesc = null; }
     }
     // 刀k267：form-owner 作用域层——fo-form 编译壳形参序为（__zwK267FoV, event），
     // 调用期以注册期捕获的 form owner 元素占位一参（spec：词法作用域在编译时点确立，
@@ -33801,13 +33811,18 @@
         else globalThis.__zwActiveIframeWin = prevSlotW;
         if (prevSlotD === undefined) delete globalThis.__zwActiveIframeDoc;
         else globalThis.__zwActiveIframeDoc = prevSlotD;
+        if (_zwPrevParentDesc) {
+          try { Object.defineProperty(globalThis, 'parent', _zwPrevParentDesc); } catch (_eRestoreParent) {}
+        }
       }
     }
   }
   function _zwCallHandlerDocBase(fn, thisArg, ev, foV) {
+    var _zwActiveWin = ('__zwActiveIframeWin' in globalThis) ? globalThis.__zwActiveIframeWin : undefined;
+    var _zwActiveDoc = ('__zwActiveIframeDoc' in globalThis) ? globalThis.__zwActiveIframeDoc : undefined;
     return _zwCallHandlerSwapBase(fn, thisArg, ev,
       typeof globalThis._zwDocBaseURL === 'function' ? globalThis._zwDocBaseURL() : null, '',
-      undefined, undefined, undefined, foV);
+      undefined, _zwActiveWin, _zwActiveDoc, foV);
   }
 
   // 编译 fn 的换基包装（参数绑定——var 循环里直闭包捕获会读到末轮绑定）。

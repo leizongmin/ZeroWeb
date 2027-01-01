@@ -116,6 +116,7 @@ pub enum WindowState {
 struct ElementRecord {
     reference: AutomationElementRef,
     history_epoch: u64,
+    frame_path: Vec<usize>,
 }
 
 /// Shadow root 引用：记录宿主元素与历史条目代际；跨导航/窗口后失效。
@@ -123,6 +124,7 @@ struct ElementRecord {
 struct ShadowRecord {
     host: AutomationElementRef,
     history_epoch: u64,
+    frame_path: Vec<usize>,
 }
 
 /// 单个顶层 browsing context（窗口）的页面态。
@@ -135,6 +137,7 @@ struct SessionWindow {
     url: String,
     navigation_epoch: u64,
     history_epoch: u64,
+    frame_path: Vec<usize>,
     viewport: (u32, u32),
     /// 窗口左上角坐标（W3C Set Window Rect 的 x/y；headless 仅记录与回显）。
     window_pos: (i64, i64),
@@ -160,6 +163,7 @@ impl SessionWindow {
             url: "about:blank".to_string(),
             navigation_epoch: 0,
             history_epoch: 1,
+            frame_path: Vec::new(),
             viewport: (800, 600),
             window_pos: (0, 0),
             state: WindowState::Normal,
@@ -433,6 +437,7 @@ impl Driver {
     pub fn refresh(&mut self, id: &str) -> Result<(), DriverError> {
         let session = self.session_window_mut(id)?;
         session.window.history_epoch = session.window.history_epoch.wrapping_add(1).max(1);
+        session.window.frame_path.clear();
         session
             .window
             .renderer
@@ -666,7 +671,7 @@ impl Driver {
     ) -> Result<(), DriverError> {
         let session = self.session_window_mut(id)?;
         let script = format!(
-            "globalThis.fullScreen={fs};globalThis.__ZW_HIDDEN={hidden};\
+            "/*__zwWdTopLevelBypass*/globalThis.fullScreen={fs};globalThis.__ZW_HIDDEN={hidden};\
              try{{document.webkitIsFullScreen={fs};}}catch(e){{}}\
              try{{if(typeof globalThis.__zw_user_resize==='function')globalThis.__zw_user_resize({width},{height});}}catch(e){{}}\
              try{{document.dispatchEvent(new Event('visibilitychange'));}}catch(e){{}}return 1;",
@@ -708,7 +713,7 @@ impl Driver {
         let result = self
             .session_window_mut(id)?
             .request(AutomationOperation::ExecuteScript {
-                script: "return document.title;".into(),
+                script: "/*__zwWdTopLevelBypass*/return document.title;".into(),
                 arguments: Vec::new(),
             })?;
         match result {
@@ -829,6 +834,131 @@ impl Driver {
             session.timeouts.script = previous;
         }
         let _ = result?;
+        Ok(())
+    }
+
+    fn current_frame_alive(&mut self, id: &str) -> Result<bool, DriverError> {
+        let in_frame = { !self.session_window_mut(id)?.window.frame_path.is_empty() };
+        if !in_frame {
+            return Ok(true);
+        }
+        match self.execute_script(id, "return 1;".into(), Vec::new()) {
+            Ok(_) => Ok(true),
+            Err(error) if error.code == "no such window" => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn set_frame_global(&mut self, id: &str, path: &[usize]) -> Result<(), DriverError> {
+        let json = serde_json::to_string(path).unwrap_or_else(|_| "[]".to_string());
+        self.execute_script(
+            id,
+            format!("/*__zwWdTopLevelBypass*/globalThis.__zwWdFramePath={json};return 1;"),
+            Vec::new(),
+        )?;
+        Ok(())
+    }
+
+    fn frame_child_count(&mut self, id: &str) -> Result<usize, DriverError> {
+        let value = self.execute_script(
+            id,
+            "var n=0;try{n+=document.getElementsByTagName('iframe').length;}catch(e){}try{n+=document.getElementsByTagName('frame').length;}catch(e2){}return n;".into(),
+            Vec::new(),
+        )?;
+        Ok(value.as_u64().or_else(|| value.as_f64().map(|v| v as u64)).unwrap_or(0) as usize)
+    }
+
+    /// POST /session/{id}/frame — 切换当前 browsing context（null/索引/元素引用）。
+    pub fn switch_to_frame(&mut self, id: &str, body: &serde_json::Value) -> Result<(), DriverError> {
+        let object = body
+            .as_object()
+            .ok_or_else(|| DriverError::new("invalid argument", "frame parameters must be an object"))?;
+        let frame = object
+            .get("id")
+            .ok_or_else(|| DriverError::new("invalid argument", "missing frame id"))?;
+        if frame.is_null() {
+            let _ = self.session_window_mut(id)?;
+            self.session_window_mut(id)?.window.frame_path.clear();
+            let _ = self.set_frame_global(id, &[]);
+            return Ok(());
+        }
+        if !self.current_frame_alive(id)? {
+            return Err(DriverError::new("no such window", "current browsing context is closed"));
+        }
+        let target = match frame {
+            serde_json::Value::Number(number) => {
+                let Some(index) = number.as_u64() else {
+                    return Err(DriverError::new("invalid argument", "invalid frame index"));
+                };
+                if index > 65535 {
+                    return Err(DriverError::new("invalid argument", "frame index out of range"));
+                }
+                Some(index as usize)
+            }
+            serde_json::Value::Object(map) => {
+                if map.contains_key(WEBDRIVER_REFERENCE_KEYS[1]) {
+                    return Err(DriverError::new("invalid argument", "shadow root is not a frame"));
+                }
+                let Some(reference) = map.get(WEBDRIVER_REFERENCE_KEYS[0]) else {
+                    return Err(DriverError::new("invalid argument", "invalid frame id"));
+                };
+                let Some(opaque_id) = reference.as_str() else {
+                    return Err(DriverError::new(
+                        "invalid argument",
+                        "frame element reference must be a string",
+                    ));
+                };
+                Some(self.resolve_frame_element_index(id, opaque_id)?)
+            }
+            _ => return Err(DriverError::new("invalid argument", "invalid frame id type")),
+        };
+        let Some(index) = target else {
+            return Err(DriverError::new("no such frame", "frame not found"));
+        };
+        let count = self.frame_child_count(id)?;
+        if index >= count {
+            return Err(DriverError::new("no such frame", "frame index out of bounds"));
+        }
+        let path = {
+            let session = self.session_window_mut(id)?;
+            session.window.frame_path.push(index);
+            session.window.frame_path.clone()
+        };
+        self.set_frame_global(id, &path)?;
+        Ok(())
+    }
+
+    fn resolve_frame_element_index(&mut self, id: &str, opaque_id: &str) -> Result<usize, DriverError> {
+        let script = "var el=arguments[0];if(!el)return -99;var list=[];try{var a=document.getElementsByTagName('iframe');for(var i=0;i<a.length;i++)list.push(a[i]);}catch(e){}try{var b=document.getElementsByTagName('frame');for(var j=0;j<b.length;j++)list.push(b[j]);}catch(e2){}for(var k=0;k<list.length;k++){var n=list[k];if(n===el)return k;try{if(n.__zwSelector&&el.__zwSelector&&n.__zwSelector===el.__zwSelector)return k;if(n.__zwHandle&&el.__zwHandle&&n.__zwHandle===el.__zwHandle)return k;}catch(e3){}}return -1;".to_string();
+        let value = self.execute_script(
+            id,
+            script,
+            vec![serde_json::json!({ WEBDRIVER_REFERENCE_KEYS[0]: opaque_id })],
+        )?;
+        let result = value
+            .as_i64()
+            .or_else(|| value.as_f64().map(|v| v as i64))
+            .unwrap_or(-1);
+        if result == -99 {
+            return Err(DriverError::new(
+                "stale element reference",
+                "frame element no longer exists",
+            ));
+        }
+        if result < 0 {
+            return Err(DriverError::new("no such frame", "element is not a frame"));
+        }
+        Ok(result as usize)
+    }
+
+    /// POST /session/{id}/frame/parent — 切回父 browsing context。
+    pub fn switch_to_parent_frame(&mut self, id: &str) -> Result<(), DriverError> {
+        let path = {
+            let session = self.session_window_mut(id)?;
+            session.window.frame_path.pop();
+            session.window.frame_path.clone()
+        };
+        let _ = self.set_frame_global(id, &path);
         Ok(())
     }
 
@@ -1177,6 +1307,15 @@ impl Driver {
         opaque_id: &str,
         query: AutomationStateQuery,
     ) -> Result<serde_json::Value, DriverError> {
+        let in_frame = {
+            let session = self.session_window_mut(id)?;
+            let _ = session.element(opaque_id)?;
+            session
+                .window
+                .elements
+                .get(opaque_id)
+                .is_some_and(|record| !record.frame_path.is_empty())
+        };
         let session = self.session_window_mut(id)?;
         let element = session.element(opaque_id)?;
         let result = session.request(AutomationOperation::ElementState { element, query })?;
@@ -1190,7 +1329,18 @@ impl Driver {
                 let mut entries = entries.into_iter();
                 let ok = entries.any(|(k, v)| k == "ok" && v == AutomationValue::Bool(true));
                 if !ok {
-                    return Err(DriverError::new("no such element", "element not found"));
+                    return Err(DriverError::new(
+                        if in_frame {
+                            "stale element reference"
+                        } else {
+                            "no such element"
+                        },
+                        if in_frame {
+                            "element no longer exists in the frame"
+                        } else {
+                            "element not found"
+                        },
+                    ));
                 }
                 Ok(entries
                     .find(|(k, _)| k == "value")
@@ -1320,7 +1470,7 @@ impl Driver {
         let result = self
             .session_window_mut(id)?
             .request(AutomationOperation::ExecuteScript {
-                script: "return document.documentElement.outerHTML;".into(),
+                script: "/*__zwWdTopLevelBypass*/return document.documentElement.outerHTML;".into(),
                 arguments: Vec::new(),
             })?;
         let AutomationResult::Value(AutomationValue::String(source)) = result else {
@@ -1364,10 +1514,15 @@ impl Driver {
         })?;
         let timeout = session.timeouts.script.unwrap_or(UNRESTRICTED_TIMEOUT);
         let deadline = Instant::now() + timeout;
+        let top_bypass = if script.contains("__zwWdTopLevelBypass") {
+            "/*__zwWdTopLevelBypass*/"
+        } else {
+            ""
+        };
         loop {
             let result = session.request(AutomationOperation::ExecuteScript {
                 script: format!(
-                    "return (function(){{var __zw_t=globalThis.{ticket};\
+                    "{top_bypass}return (function(){{var __zw_t=globalThis.{ticket};\
                      if(!__zw_t)return '__ZW_EXEC_PENDING__';\
                      globalThis.{ticket}=null;\
                      if(__zw_t.ok)return __zw_t.value;\
@@ -1380,7 +1535,7 @@ impl Driver {
             {
                 if Instant::now() >= deadline {
                     let _ = session.request(AutomationOperation::ExecuteScript {
-                        script: format!("globalThis.{ticket}=null;"),
+                        script: format!("{top_bypass}globalThis.{ticket}=null;"),
                         arguments: Vec::new(),
                     });
                     return Err(DriverError::new(
@@ -1446,10 +1601,15 @@ impl Driver {
         })?;
         let timeout = session.timeouts.script.unwrap_or(UNRESTRICTED_TIMEOUT);
         let deadline = Instant::now() + timeout;
+        let top_bypass = if script.contains("__zwWdTopLevelBypass") {
+            "/*__zwWdTopLevelBypass*/"
+        } else {
+            ""
+        };
         loop {
             let result = session.request(AutomationOperation::ExecuteScript {
                 script: format!(
-                    "return (function(){{var __zw_d=globalThis.__zwWdDialog;\
+                    "{top_bypass}return (function(){{var __zw_d=globalThis.__zwWdDialog;\
                      if(__zw_d)return '__ZW_ASYNC_PROMPT__';\
                      var __zw_t=globalThis.{ticket};\
                      if(!__zw_t)return '__ZW_ASYNC_PENDING__';\
@@ -1509,6 +1669,7 @@ impl Session {
     fn navigate(&mut self, url: &str) -> Result<(), DriverError> {
         self.window.navigation_epoch = self.window.navigation_epoch.wrapping_add(1).max(1);
         self.window.history_epoch = self.window.history_epoch.wrapping_add(1).max(1);
+        self.window.frame_path.clear();
         self.window.title.clear();
         let timeout = self.timeouts.page_load.unwrap_or(UNRESTRICTED_TIMEOUT);
         self.window
@@ -1526,6 +1687,7 @@ impl Session {
     /// 与 ChromeDriver 边界行为一致（见 master.md 决策记录）。
     fn await_history_navigation(&mut self) -> Result<(), DriverError> {
         self.window.history_epoch = self.window.history_epoch.wrapping_add(1).max(1);
+        self.window.frame_path.clear();
         self.window.title.clear();
         self.await_load_complete_with(self.timeouts.page_load.unwrap_or(UNRESTRICTED_TIMEOUT))
     }
@@ -1634,10 +1796,34 @@ impl Session {
                 },
             )
             .map_err(protocol_error)?;
-        response.result.map_err(automation_error)
+        response.result.map_err(|error| {
+            let mapped = automation_error(error);
+            if mapped.message.contains("__zwWdNoSuchWindow__") {
+                DriverError::new("no such window", "current browsing context is closed")
+            } else if mapped.message.contains("__zwWdFrameLoading__") {
+                DriverError::new("no such element", "frame document is still loading")
+            } else {
+                mapped
+            }
+        })
     }
 
-    fn register_element(&mut self, element: AutomationElementRef) -> Result<String, DriverError> {
+    fn register_element(&mut self, mut element: AutomationElementRef) -> Result<String, DriverError> {
+        let frame_path = self.window.frame_path.clone();
+        if !frame_path.is_empty()
+            && let Some(selector) = element.selector.as_deref()
+            && !selector.starts_with("__zwf")
+        {
+            let prefix = format!(
+                "__zwf{}|",
+                frame_path
+                    .iter()
+                    .map(|index| index.to_string())
+                    .collect::<Vec<_>>()
+                    .join(".")
+            );
+            element.selector = Some(format!("{prefix}{selector}"));
+        }
         if let Some(existing) = self.window.reverse_elements.get(&element) {
             return Ok(existing.clone());
         }
@@ -1651,6 +1837,7 @@ impl Session {
             ElementRecord {
                 reference: element.clone(),
                 history_epoch: self.window.history_epoch,
+                frame_path,
             },
         );
         self.window.reverse_elements.insert(element, id.clone());
@@ -1710,6 +1897,7 @@ impl Session {
             ShadowRecord {
                 host,
                 history_epoch: self.window.history_epoch,
+                frame_path: self.window.frame_path.clone(),
             },
         );
         Ok(id)
@@ -1727,6 +1915,12 @@ impl Session {
                 "shadow root belongs to an earlier navigation",
             ));
         }
+        if record.frame_path != self.window.frame_path {
+            return Err(DriverError::new(
+                "no such shadow root",
+                "shadow root is in another frame",
+            ));
+        }
         Ok(record.host.clone())
     }
 
@@ -1742,6 +1936,9 @@ impl Session {
                 "stale element reference",
                 "element belongs to an earlier navigation",
             ));
+        }
+        if record.frame_path != self.window.frame_path {
+            return Err(DriverError::new("no such element", "element is in another frame"));
         }
         Ok(record.reference.clone())
     }

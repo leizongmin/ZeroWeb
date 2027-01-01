@@ -1772,7 +1772,7 @@
         // dispatchEvent load 分支调用）。lazy 注册对「load listener 内直接读全局名」来不及。
         globalThis.__zwRegisterNamedIframes = globalThis.__zwRegisterNamedIframes || function () {
           try {
-            var frames = document.querySelectorAll('iframe');
+            var frames = document.querySelectorAll('iframe, frame');
             for (var i = 0; i < frames.length; i++) {
               var f = frames[i];
               var nm = '';
@@ -1791,7 +1791,7 @@
         // _zwFrameElementLoadQueued 门）；R139 同款扫描位。
         globalThis.__zwStartParserIframes = globalThis.__zwStartParserIframes || function () {
           try {
-            var frames = document.querySelectorAll('iframe');
+            var frames = document.querySelectorAll('iframe, frame');
             for (var i = 0; i < frames.length; i++) {
               var f = frames[i];
               // loading=lazy 不补启（spec
@@ -24475,6 +24475,17 @@
                 }
               } catch (_eCeIh) {}
             }
+            // innerHTML 插入已连接的 iframe/frame 时启动嵌套浏览上下文（与
+            // appendChild 插入步骤同语义）。扫描复用 window load 前的幂等启航入口：
+            // 旧帧移除后新帧常复用同一选择器键（如文档根 innerHTML 重建 `iframe`），
+            // 不启动会继续读 _iframeDocCache 中已 destroyed 的旧条目。
+            // https://html.spec.whatwg.org/multipage/iframe-embed-object.html#process-the-iframe-attributes
+            try {
+              if (typeof globalThis.__zwStartParserIframes === 'function'
+                  && _ceParentConnected(sel, handle) === true) {
+                globalThis.__zwStartParserIframes();
+              }
+            } catch (_eIhFrameStart) {}
             // s162/刀rpcsp-ss2：STYLE 元素 innerHTML bulk 臂——子文本入 style 即
             // style block 更新（spec queue a task update a style block；此前
             // textContent 以外子变更未挂臂——nonce-blocked-error-event step3

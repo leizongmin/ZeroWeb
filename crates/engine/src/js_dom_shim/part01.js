@@ -7411,15 +7411,6 @@
       // R160：fragment URL 槽（`:target` 判定——WPT :target 簇的
       // iframe 子文档 src 带 #target，doc 查询传 host 侧 set_url）。
       try { entry.doc._zwFragmentUrl = url; } catch (_e160f) {}
-      // navigation-compat M3-S7：文档解析完成即导航其子 iframe（spec
-      // #process-the-iframe-attributes 递归步；load 派发前——子文档嵌套 iframe
-      // 与同级资源同批就绪）。深度界由 _zwNestedDepth 印传递（主文档 entry 无印
-      // = 0）。
-      try {
-        if ((entry._zwNestedDepth | 0) < 5) {
-          _zwStartNestedIframeLoads(entry, frameKey, effectiveUrl, (entry._zwNestedDepth | 0) + 1);
-        }
-      } catch (_eS7sweep) {}
       var previousWin = entry.win || null;
       entry.win = _zwMakeIframeWin(entry.doc, frameKey, entry.flags || {}, previousWin);
       // 刀rptag2：嵌套 entry 的 parent win 预置（flags 通道——__zw_reload_iframe
@@ -7429,6 +7420,15 @@
         if (_rptag2Pw) entry.win.__zwParentWin = _rptag2Pw;
       } catch (_eRptag2pw2) {}
       try { if (entry.doc.__r115SetWin) entry.doc.__r115SetWin(entry.win); } catch (_eW) {}
+      // navigation-compat M3-S7：文档解析完成即导航其子 iframe（spec
+      // #process-the-iframe-attributes 递归步；load 派发前——子文档嵌套 iframe
+      // 与同级资源同批就绪）。深度界由 _zwNestedDepth 印传递（主文档 entry 无印
+      // = 0）。置于外帧 win 建立之后，使子帧 parent 链绑定当前外帧。
+      try {
+        if ((entry._zwNestedDepth | 0) < 5) {
+          _zwStartNestedIframeLoads(entry, frameKey, effectiveUrl, (entry._zwNestedDepth | 0) + 1);
+        }
+      } catch (_eS7sweep) {}
       // R365（js-dom M1/M4 CE registry 专项）：iframe doc 的 **realm registry 槽**——
       // per-realm 实例（part05 R364 工厂产物）挂 doc，供 owner-doc realm 升级路由查表
       // （工厂 innerHTML setter 的 node-document realm 解析；无 win（no-src）时不挂）。
@@ -8089,7 +8089,20 @@
           // 刀k534：印记收口前卸载派发——pagehide 处理器是活窗上最后一次观察
           // 点（destroyed 印后 k439 失活门会吞掉全部派发）。
           try { _zwDispatchIframePagehideEntry(_iframeDocCache[nodeKey]); } catch (_e534td) {}
+          var _zwDiscardEntry = _iframeDocCache[nodeKey];
           _zwRemoveIframeWindowClient(nodeKey);
+          // 从 DOM 移除 = 丢弃嵌套浏览上下文；清掉指向该条目的缓存别名，
+          // 避免随后插入同选择器键的新 iframe/frame 读到已 destroyed 的旧文档。
+          if (_zwDiscardEntry) {
+            try {
+              var _zwDiscardKeys = Object.keys(_iframeDocCache);
+              for (var _zwDk = 0; _zwDk < _zwDiscardKeys.length; _zwDk++) {
+                if (_iframeDocCache[_zwDiscardKeys[_zwDk]] === _zwDiscardEntry) {
+                  delete _iframeDocCache[_zwDiscardKeys[_zwDk]];
+                }
+              }
+            } catch (_eIframeDiscard) {}
+          }
           // R373（js-dom M4/DC-3）：frame detach 取消该 realm 的 AbortSignal.timeout
           // 定时器（spec `abortsignal-timeout` 定时器归属当前全局——iframe 移除后其
           // window 的定时器不再触发，WPT dom/abort abort-signal-timeout）。帧 win 的
@@ -10743,7 +10756,13 @@
   var _zwPlainFrameSeq = 0;
   function _zwStartNestedIframeLoads(entry, frameKey, baseUrl, depth) {
     if (!entry || !entry.doc || typeof entry.doc.querySelectorAll !== 'function') return;
-    var nestedFlags = entry.flags || {};
+    var nestedFlags = {};
+    var _s7ParentFlags = entry.flags || {};
+    for (var _s7Key in _s7ParentFlags) nestedFlags[_s7Key] = _s7ParentFlags[_s7Key];
+    // 嵌套帧的 parent 是装载它的外帧窗口，而继承自外帧 flags 的 __zwParentWin
+    // 指向外帧的父窗口；不覆写会使子帧 parent 越级（例如孙帧 parent.remove()
+    // 作用到顶层文档）。
+    nestedFlags.__zwParentWin = entry.win || _s7ParentFlags.__zwParentWin || globalThis;
     var scriptEnabled = !(nestedFlags.sandboxed && !nestedFlags.allowScripts);
     var frames;
     try { frames = entry.doc.querySelectorAll('iframe'); } catch (_eS7q) { return; }
