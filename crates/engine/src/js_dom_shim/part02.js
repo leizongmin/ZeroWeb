@@ -11948,6 +11948,27 @@
       for (var key in _iframeDocCache) {
         var e = _iframeDocCache[key];
         if (!e || !e.doc || !e.history || e.history.length < 2) continue;
+        var frame0 = null;
+        try { frame0 = _proxyCache[key] || null; } catch (_eWdHistF0) { frame0 = null; }
+        if (!frame0) continue;
+        // 会话跨多个 WebDriver 测试复用；旧文档遗留的 iframe 缓存不得参与当前
+        // 文档的历史遍历。要求帧元素仍挂在当前顶层文档且 contentDocument 与
+        // 缓存条目一致。
+        try {
+          var ftag = String(frame0.tagName || '').toLowerCase();
+          if (ftag !== 'iframe' && ftag !== 'frame') continue;
+          var fsel = frame0.__zwSelector;
+          if (!fsel) continue;
+          var fcur = globalThis.document.querySelector(fsel);
+          if (!fcur) continue;
+          if (fcur !== frame0) {
+            var fh0 = fcur.__zwHandle, fh1 = frame0.__zwHandle;
+            if (!(fh0 != null && fh1 != null && String(fh0) === String(fh1))) continue;
+          }
+          var fcd = null;
+          try { fcd = fcur.contentDocument; } catch (_eWdHistCd) { fcd = null; }
+          if (!fcd || fcd !== e.doc) continue;
+        } catch (_eWdHistAttach) { continue; }
         var cur = (typeof e._zwHistoryIndex === 'number' && e._zwHistoryIndex >= 0
           && e._zwHistoryIndex < e.history.length) ? e._zwHistoryIndex : e.history.length - 1;
         var t = cur + d;

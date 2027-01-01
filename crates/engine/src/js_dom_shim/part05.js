@@ -29614,6 +29614,12 @@
         if (s && s.indexOf(',') >= 0) {
           var p = s.split(',');
           var x = +p[0], y = +p[1], w = +p[2], h = +p[3];
+          // CSSOM View：getBoundingClientRect 返回视口相对坐标；宿主布局几何是文档
+          // 坐标，需扣除窗口滚动偏移（帧上下文由帧自身几何处理）。
+          if (!globalThis.__zwActiveIframeDoc && typeof _winScroll !== 'undefined' && _winScroll) {
+            x -= Number(_winScroll.left) || 0;
+            y -= Number(_winScroll.top) || 0;
+          }
           // R3319：经 _makeDomRect 返 DOMRect（instanceof DOMRect/DOMRectReadOnly 成立）。
           return _makeDomRect(x, y, w, h);
         }

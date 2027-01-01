@@ -609,6 +609,9 @@ pub(crate) struct RendererRuntime {
     pending_focus_repaint: bool,
     /// 导航历史栈。
     history: Vec<String>,
+    /// 历史条目文档快照（索引 → outerHTML）：导航离开前派发 pagehide 后抓取，
+    /// 回退/前进命中时直接恢复，近似 bfcache 的页面状态保留语义。
+    history_pages: HashMap<usize, String>,
     /// 当前历史索引。
     history_index: usize,
     /// 等待处理的浏览器侧命令统一队列（fetch 阻塞 recv 时暂存）。T27 返修3（RC2-F1）：
@@ -959,6 +962,7 @@ impl RendererRuntime {
             pending_frame_network_fetch: false,
             pending_focus_repaint: false,
             history: Vec::new(),
+            history_pages: HashMap::new(),
             history_index: 0,
             deferred_inbound: VecDeque::new(),
             ipc_fetch_depth: 0,
@@ -3799,10 +3803,36 @@ return JSON.stringify({{action:action,name:name,val:val}});\
     fn push_history(&mut self, url: &str) {
         if self.history_index + 1 < self.history.len() {
             self.history.truncate(self.history_index + 1);
+            let keep_through = self.history_index;
+            self.history_pages.retain(|&index, _| index <= keep_through);
         }
         if self.history.last().map(String::as_str) != Some(url) {
             self.history.push(url.to_string());
             self.history_index = self.history.len().saturating_sub(1);
+            self.history_pages.remove(&self.history_index);
+        }
+    }
+
+    /// 离开当前文档前派发 pagehide 并保存当前历史条目的文档快照。
+    fn snapshot_current_page_state(&mut self) {
+        if self.current_url.is_none() {
+            return;
+        }
+        let script = "(function(){try{var E=globalThis.PageTransitionEvent||globalThis.Event;window.dispatchEvent(new E('pagehide',{persisted:false}));}catch(e){}try{return JSON.stringify({html:document.documentElement.outerHTML});}catch(e2){return '';}})()";
+        let Ok(raw) = zero_page_runtime::JsExecutor::execute_script_priority_bounded(
+            &self.js_worker,
+            script,
+            zero_page_runtime::USER_ACTION_SCRIPT_TIMEOUT,
+        ) else {
+            return;
+        };
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(raw.trim()) else {
+            return;
+        };
+        if let Some(html) = value.get("html").and_then(|v| v.as_str())
+            && !html.is_empty()
+        {
+            self.history_pages.insert(self.history_index, html.to_string());
         }
     }
 
@@ -3954,6 +3984,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         if cfg!(target_os = "android") && params.url.starts_with("file://") {
             return self.show_error_page(&params.url, crate::error_page::local_file_unsupported_message());
         }
+        self.snapshot_current_page_state();
         tracing::info!("导航到: {} ({})", params.url, method);
         // T91 导航相 mark（ZW_JS_WORKER_CENSUS sink 模式）：nav begin = 导航提交处锚
         // （POST 扣压与 zero:// 转交已在其上早退，不落 mark）——载入相（nav→首个
@@ -4186,6 +4217,7 @@ return JSON.stringify({{action:action,name:name,val:val}});\
                 automation_trace_epoch_ms()
             ));
         }
+        self.snapshot_current_page_state();
         self.cached_css = params.css.clone().unwrap_or_default();
         let css = self.cached_css.as_str();
         let mut html = params.html;
@@ -4382,7 +4414,12 @@ return JSON.stringify({{action:action,name:name,val:val}});\
         // run_staged_load/show_error_page 改写 current_url/pending_load，窗内点击
         // 静默丢失。error page 路径同判。
         let arm_epoch = self.navigation_epoch;
+        self.snapshot_current_page_state();
+        let saved_html = self.history_pages.get(&index).cloned();
         self.history_index = index;
+        if let Some(html) = saved_html {
+            return self.run_staged_load(url, html, false, true);
+        }
         match self.fetch_get(&url) {
             Ok(body) => {
                 if self.navigation_epoch != arm_epoch {

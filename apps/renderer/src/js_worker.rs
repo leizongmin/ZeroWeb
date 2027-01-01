@@ -3473,6 +3473,10 @@ fn js_worker_main(
                 // 但清理同时封住内存无界增长）。本臂在 worker 线程，thread_local 清理
                 // 与收件箱清空同点收口。
                 zero_engine::js_dom_bridge::clear_mutation_history();
+                // 导航/new document：清空元素收养身份表，防止旧页冻结选择器在重算
+                // canonical 时覆盖新页的真实选择器（历史快照恢复后 querySelector
+                // 命中旧页 wrapper 的根因）。
+                zero_engine::js_dom_bridge::adopt_reset_for_new_page();
                 if let Ok(mut inbox) = history_inbox.lock() {
                     inbox.clear();
                 }

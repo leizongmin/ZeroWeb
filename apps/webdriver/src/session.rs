@@ -795,11 +795,62 @@ impl Driver {
     }
 
     pub fn click_element(&mut self, id: &str, opaque_id: &str) -> Result<(), DriverError> {
-        let session = self.session_window_mut(id)?;
-        let element = session.element(opaque_id)?;
-        session
-            .request(AutomationOperation::ElementClick { element })
-            .map(|_| ())
+        let before_url = {
+            let session = self.session_window_mut(id)?;
+            let element = session.element(opaque_id)?;
+            let before_url = session.window.url.clone();
+            session.request(AutomationOperation::ElementClick { element })?;
+            before_url
+        };
+        let url_changed = self
+            .sessions
+            .get(id)
+            .is_none_or(|session| session.window.url != before_url);
+        if url_changed {
+            self.session_window_mut(id)?.await_load_complete()?;
+            return Ok(());
+        }
+        let probe = "/*__zwWdTopLevelBypass*/return JSON.stringify({closed:globalThis.__zwMainWinClosed===true,newWindow:(typeof globalThis.__zwWdClickNewWindow==='string'&&globalThis.__zwWdClickNewWindow)?globalThis.__zwWdClickNewWindow:null});";
+        let state = self.execute_script(id, probe.into(), Vec::new()).ok().map(|value| {
+            if let serde_json::Value::String(raw) = &value {
+                serde_json::from_str::<serde_json::Value>(raw).unwrap_or(serde_json::Value::Null)
+            } else {
+                value
+            }
+        });
+        if let Some(state) = state {
+            if state.get("closed").and_then(|value| value.as_bool()) == Some(true) {
+                let _ = self.mark_current_window_closed(id);
+                return Ok(());
+            }
+            if let Some(url) = state
+                .get("newWindow")
+                .and_then(|value| value.as_str())
+                .map(str::to_string)
+            {
+                let _ = self.execute_script(
+                    id,
+                    "/*__zwWdTopLevelBypass*/globalThis.__zwWdClickNewWindow=null;return 1;".into(),
+                    Vec::new(),
+                );
+                self.open_window_with_url(id, &url)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn open_window_with_url(&mut self, id: &str, url: &str) -> Result<(), DriverError> {
+        let renderer_bin = self.renderer_bin.clone();
+        let mut window = spawn_session_window(&renderer_bin, "unknown error")?;
+        window.navigation_epoch = 1;
+        window.url = url.to_string();
+        window.renderer.navigate(url, None, 1).map_err(protocol_error)?;
+        let session = self.session_mut(id)?;
+        let handle = format!("zero-{}", session.next_window_id);
+        session.next_window_id += 1;
+        session.handles.push(handle.clone());
+        session.stashed_windows.insert(handle, window);
+        Ok(())
     }
 
     /// Perform Actions：W3C 校验后把动作序列交给页面脚本执行真实 DOM 事件。

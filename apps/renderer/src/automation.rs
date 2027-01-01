@@ -715,9 +715,47 @@ impl RendererRuntime {
   try{{if(typeof el.focus==='function'&&!el.disabled)el.focus();}}catch(eFocus){{}}
   var cx=0,cy=0;
   try{{var r=el.getBoundingClientRect();cx=(r.left+r.right)/2;cy=(r.top+r.bottom)/2;}}catch(eRect){{}}
-  try{{if(typeof el.click==='function')el.click();}}catch(e){{return JSON.stringify({{state:'error'}});}}
+  var __a=null;
+  try{{
+    var __n=el, __g=0;
+    while(__n && __n.nodeType===1 && __g++<64){{
+      var __t=String(__n.tagName||'').toLowerCase();
+      if((__t==='a'||__t==='area') && __n.getAttribute && __n.getAttribute('href')!==null){{__a=__n;break;}}
+      __n=__n.parentNode;
+    }}
+  }}catch(eAnchor){{}}
+  var __docUrl='';
+  try{{__docUrl=String(document.URL||'');}}catch(eDocUrl){{}}
+  var __ok=true;
+  try{{
+    globalThis.__zwWdSkipClickNav=true;
+    try{{if(typeof el.click==='function')__ok=el.click();}}finally{{try{{globalThis.__zwWdSkipClickNav=false;}}catch(eSkip){{}}}}
+  }}catch(e){{return JSON.stringify({{state:'error'}});}}
   // 帧文档 plain 元素的冒泡链止于 document，window 站由这里补发同坐标点击。
   try{{var wev=new MouseEvent('click',{{bubbles:true,cancelable:true,clientX:cx,clientY:cy}});window.dispatchEvent(wev);}}catch(eWin){{}}
+  if(__ok!==false && __a){{
+    try{{
+      var __href=String(__a.getAttribute('href')||'').trim();
+      if(__href && __href.charAt(0)!=='#' && __href.slice(0,11).toLowerCase()!=='javascript:' && __docUrl){{
+        var __abs=new URL(__href,__docUrl).href;
+        var __tgt=String(__a.getAttribute('target')||'').trim().toLowerCase();
+        if(__tgt==='_blank'){{
+          globalThis.__zwWdClickNewWindow=__abs;
+        }} else if(__tgt==='_parent'){{
+          if(window.parent && window.parent!==window.top){{window.parent.location.href=__abs;}}
+          else if(typeof globalThis.__zw_request_navigate==='function'){{globalThis.__zw_request_navigate(__abs);}}
+          else if(window.top){{window.top.location.href=__abs;}}
+        }} else if(__tgt==='_top'){{
+          if(typeof globalThis.__zw_request_navigate==='function'){{globalThis.__zw_request_navigate(__abs);}}
+          else if(window.top){{window.top.location.href=__abs;}}
+        }} else {{
+          window.location.href=__abs;
+        }}
+      }} else if(__href && __href.charAt(0)==='#'){{
+        try{{window.location.hash=__href.slice(1);}}catch(eHash){{}}
+      }}
+    }}catch(eNav){{}}
+  }}
   return JSON.stringify({{state:'ok'}});
 }})()"#
                     );
@@ -1828,11 +1866,18 @@ impl RendererRuntime {
                 selector,
                 self.current_url.as_deref().unwrap_or("about:blank"),
             ) {
-                let _ = self.handle_navigate(zero_protocol::message::NavigateParams {
-                    url,
-                    referrer: self.current_url.clone(),
-                    navigation_epoch: self.navigation_epoch.wrapping_add(1),
-                });
+                if zero_engine::anchor_target_attribute(&self.cached_html, selector) == "_blank" {
+                    let url_json = serde_json::to_string(&url).unwrap_or_else(|_| "null".to_string());
+                    let _ = self.run_page_context_script(&format!(
+                        "(function(){{globalThis.__zwWdClickNewWindow={url_json};return 1;}})()"
+                    ));
+                } else {
+                    let _ = self.handle_navigate(zero_protocol::message::NavigateParams {
+                        url,
+                        referrer: self.current_url.clone(),
+                        navigation_epoch: self.navigation_epoch.wrapping_add(1),
+                    });
+                }
             } else if zero_engine::anchor_hash_target(&self.cached_html, selector).is_some() {
                 let _ = self.set_hash_on_click_at(selector);
             } else if zero_engine::anchor_javascript_target(&self.cached_html, selector).is_some() {

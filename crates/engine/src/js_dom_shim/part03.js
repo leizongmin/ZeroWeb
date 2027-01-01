@@ -42028,7 +42028,7 @@
     // A/AREA[href^="#"]：同文档片段导航（spec the-a-element activation-behavior——
     // fragment 导航 = location.hash 更新 + hashchange；test 的 window.onhashchange
     // 读 e.newURL 断言导航达成）。
-    if ((tag152 === 'a' || tag152 === 'area')) {
+    if ((tag152 === 'a' || tag152 === 'area') && globalThis.__zwWdSkipClickNav !== true) {
       // 刀wopentgt：命名 target 锚跳过顶层面（named-frame 激活钩已在 dispatch
       // 内单点导航——本尾臂再走即双副作用（navigate 事件＋顶史 push）；命名
       // miss 语义＝新开窗口（引擎无此面），no-op 优于误顶导航）。

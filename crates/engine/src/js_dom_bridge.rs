@@ -6634,6 +6634,21 @@ pub fn anchor_click_target(html: &str, selector: &str, base_url: &str) -> Option
     Some(crate::resolve_document_url(base_url, href))
 }
 
+/// 解析 click 命中锚点（或其最近 `a`/`area` 祖先）的 `target` 属性原文（小写化）。
+/// WebDriver 元素点击需要区分 `_blank` 新窗口与当前上下文导航；普通渲染点击由
+/// [`anchor_click_target`] 统一降级为当前 traversable 导航。
+/// https://html.spec.whatwg.org/multipage/links.html#attr-hyperlink-target
+pub fn anchor_target_attribute(html: &str, selector: &str) -> String {
+    let doc = parse_html(html);
+    let Some(node) = anchor_activation_target(&doc, find_by_selector(&doc, selector)) else {
+        return String::new();
+    };
+    doc.get_attribute(node, "target")
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase()
+}
+
 /// P1a 导航：解析 anchor `<a href="#...">` click 的 hash 目标（R3053，闭合 R3052 限制③）。供 renderer click 路由
 /// 判定「点击 hash 链接是否更新 location.hash」。返回 `Some(hash)`（含前导 `#`，如 `#sec` / `#`）当命中元素或其
 /// 最近 `a`/`area` 祖先（[`anchor_activation_target`] 事件路径行走）href 以 `#` 开头；否则 `None`。renderer 经
