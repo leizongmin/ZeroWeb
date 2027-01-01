@@ -30,6 +30,7 @@ use std::net::{TcpListener, TcpStream};
 mod actions;
 mod capabilities;
 mod session;
+mod webauthn;
 
 use session::{Driver, DriverError, parse_webdriver_keys};
 
@@ -129,6 +130,16 @@ fn error_response(stream: &mut TcpStream, status: u16, reason: &str, message: &s
 
 /// WebDriver 元素引用键（规范固定值）。
 const ELEMENT_KEY: &str = "element-6066-11e4-a52e-4f735466cecf";
+
+fn parse_json_body(stream: &mut TcpStream, body: &[u8]) -> Option<serde_json::Value> {
+    match serde_json::from_slice::<serde_json::Value>(body) {
+        Ok(value) => Some(value),
+        Err(_) => {
+            error_response(stream, 400, "invalid argument", "invalid JSON body");
+            None
+        }
+    }
+}
 
 fn driver_error_response(stream: &mut TcpStream, error: DriverError) {
     // https://w3c.github.io/webdriver/#processing-model — 错误码到 HTTP 状态映射：
@@ -233,6 +244,92 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
             Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
             Err(error) => driver_error_response(stream, error),
         },
+        // WebAuthn virtual authenticator endpoints
+        ("POST", ["session", id, "webauthn", "authenticator"]) => {
+            let body = match parse_json_body(stream, &req.body) {
+                Some(value) => value,
+                None => return,
+            };
+            match driver.add_virtual_authenticator(id, &body) {
+                Ok(auth_id) => json_response(stream, serde_json::json!({ "value": auth_id })),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        ("DELETE", ["session", id, "webauthn", "authenticator", auth_id]) => {
+            match driver.remove_virtual_authenticator(id, auth_id) {
+                Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        ("POST", ["session", id, "webauthn", "authenticator", auth_id, "credential"]) => {
+            let body = match parse_json_body(stream, &req.body) {
+                Some(value) => value,
+                None => return,
+            };
+            match driver.add_credential(id, auth_id, &body) {
+                Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        ("GET", ["session", id, "webauthn", "authenticator", auth_id, "credentials"]) => {
+            match driver.get_credentials(id, auth_id) {
+                Ok(value) => json_response(stream, serde_json::json!({ "value": value })),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        ("DELETE", ["session", id, "webauthn", "authenticator", auth_id, "credentials"]) => {
+            match driver.remove_all_credentials(id, auth_id) {
+                Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        (
+            "DELETE",
+            [
+                "session",
+                id,
+                "webauthn",
+                "authenticator",
+                auth_id,
+                "credentials",
+                cred_id,
+            ],
+        ) => match driver.remove_credential(id, auth_id, cred_id) {
+            Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        (
+            "POST",
+            [
+                "session",
+                id,
+                "webauthn",
+                "authenticator",
+                auth_id,
+                "credentials",
+                cred_id,
+                "props",
+            ],
+        ) => {
+            let body = match parse_json_body(stream, &req.body) {
+                Some(value) => value,
+                None => return,
+            };
+            match driver.set_credential_properties(id, auth_id, cred_id, &body) {
+                Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        ("POST", ["session", id, "webauthn", "authenticator", auth_id, "uv"]) => {
+            let body = match parse_json_body(stream, &req.body) {
+                Some(value) => value,
+                None => return,
+            };
+            match driver.set_user_verified(id, auth_id, &body) {
+                Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
         // POST /session/{id}/actions — Perform Actions（校验输入源/动作结构）
         ("POST", ["session", id, "actions"]) => {
             let body = match serde_json::from_slice::<serde_json::Value>(&req.body) {

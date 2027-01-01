@@ -162,6 +162,13 @@ impl SessionWindow {
     }
 }
 
+/// 虚拟认证器状态（WebAuthn virtual authenticator）。
+#[derive(Debug, Clone)]
+pub(crate) struct VirtualAuthenticator {
+    pub(crate) is_user_verified: bool,
+    pub(crate) credentials: Vec<serde_json::Value>,
+}
+
 pub(crate) struct Session {
     window: SessionWindow,
     /// 非当前窗口状态（handle → 页面态）。
@@ -177,6 +184,8 @@ pub(crate) struct Session {
     timeouts: SessionTimeouts,
     next_request_id: u64,
     next_element_id: u64,
+    pub(crate) virtual_authenticators: HashMap<String, VirtualAuthenticator>,
+    pub(crate) next_authenticator_id: u64,
 }
 
 #[derive(Debug)]
@@ -271,6 +280,8 @@ impl Driver {
                 timeouts,
                 next_request_id: 1,
                 next_element_id: 1,
+                virtual_authenticators: HashMap::new(),
+                next_authenticator_id: 1,
             },
         );
         Ok((id, resolved.capabilities))
@@ -549,6 +560,52 @@ impl Driver {
     pub fn release_actions(&mut self, id: &str) -> Result<(), DriverError> {
         let _session = self.session_window_mut(id)?;
         Ok(())
+    }
+
+    pub fn add_virtual_authenticator(&mut self, id: &str, body: &serde_json::Value) -> Result<String, DriverError> {
+        let session = self.session_window_mut(id)?;
+        crate::webauthn::add_virtual_authenticator(session, body)
+    }
+
+    pub fn remove_virtual_authenticator(&mut self, id: &str, auth_id: &str) -> Result<(), DriverError> {
+        let session = self.session_window_mut(id)?;
+        crate::webauthn::remove_virtual_authenticator(session, auth_id)
+    }
+
+    pub fn add_credential(&mut self, id: &str, auth_id: &str, body: &serde_json::Value) -> Result<(), DriverError> {
+        let session = self.session_window_mut(id)?;
+        crate::webauthn::add_credential(session, auth_id, body)
+    }
+
+    pub fn get_credentials(&mut self, id: &str, auth_id: &str) -> Result<serde_json::Value, DriverError> {
+        let session = self.session_window_mut(id)?;
+        crate::webauthn::get_credentials(session, auth_id)
+    }
+
+    pub fn remove_credential(&mut self, id: &str, auth_id: &str, cred_id: &str) -> Result<(), DriverError> {
+        let session = self.session_window_mut(id)?;
+        crate::webauthn::remove_credential(session, auth_id, cred_id)
+    }
+
+    pub fn remove_all_credentials(&mut self, id: &str, auth_id: &str) -> Result<(), DriverError> {
+        let session = self.session_window_mut(id)?;
+        crate::webauthn::remove_all_credentials(session, auth_id)
+    }
+
+    pub fn set_credential_properties(
+        &mut self,
+        id: &str,
+        auth_id: &str,
+        cred_id: &str,
+        body: &serde_json::Value,
+    ) -> Result<(), DriverError> {
+        let session = self.session_window_mut(id)?;
+        crate::webauthn::set_credential_properties(session, auth_id, cred_id, body)
+    }
+
+    pub fn set_user_verified(&mut self, id: &str, auth_id: &str, body: &serde_json::Value) -> Result<(), DriverError> {
+        let session = self.session_window_mut(id)?;
+        crate::webauthn::set_user_verified(session, auth_id, body)
     }
 
     pub fn send_keys(&mut self, id: &str, opaque_id: &str, keys: Vec<AutomationKey>) -> Result<(), DriverError> {
