@@ -330,7 +330,7 @@ impl Driver {
     fn clear_dialog(&mut self, id: &str) -> Result<(), DriverError> {
         let session = self.session_window_mut(id)?;
         session.request(AutomationOperation::ExecuteScript {
-            script: "globalThis.__zwWdDialog = null; return true;".into(),
+            script: "(function(){var q=globalThis.__zwWdDialogQueue||[];q.shift();globalThis.__zwWdDialogQueue=q;globalThis.__zwWdDialog=q.length?q[0]:null;return true;})()".into(),
             arguments: Vec::new(),
         })?;
         Ok(())
@@ -347,7 +347,7 @@ impl Driver {
         let config_json = serde_json::to_string(&config).unwrap_or_else(|_| "\"dismiss and notify\"".to_string());
         let session = self.session_window_mut(id).ok()?;
         let script = format!(
-            "var __d=globalThis.__zwWdDialog;             if(!__d)return null;             var __cfg={config_json};             var __pol='dismiss and notify';             if(typeof __cfg==='string')__pol=__cfg;             else if(__cfg&&typeof __cfg==='object')__pol=__cfg[__d.type]||__cfg['default']||__pol;             var __ignore=__pol==='ignore';             var __notify=String(__pol).indexOf('notify')>=0;             if(!__ignore)globalThis.__zwWdDialog=null;             if(!__notify&&!__ignore)return null;             return JSON.stringify({{text:String(__d.text||'')}});"
+            "var __d=globalThis.__zwWdDialog;             if(!__d)return null;             var __cfg={config_json};             var __pol='dismiss and notify';             if(typeof __cfg==='string')__pol=__cfg;             else if(__cfg&&typeof __cfg==='object')__pol=__cfg[__d.type]||__cfg['default']||__pol;             var __ignore=__pol==='ignore';             var __notify=String(__pol).indexOf('notify')>=0;             if(!__ignore){{var __q=globalThis.__zwWdDialogQueue||[];__q.shift();globalThis.__zwWdDialogQueue=__q;globalThis.__zwWdDialog=__q.length?__q[0]:null;}}             if(!__notify&&!__ignore)return null;             return JSON.stringify({{text:String(__d.text||'')}});"
         );
         let result = session
             .request(AutomationOperation::ExecuteScript {

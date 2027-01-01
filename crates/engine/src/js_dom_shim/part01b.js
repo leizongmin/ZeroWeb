@@ -1226,7 +1226,7 @@
       : (type === 'prompt' ? (accepted ? String(def === undefined || def === null ? '' : def) : null) : undefined);
     try {
       globalThis.__zwWdDialogSeq = (globalThis.__zwWdDialogSeq || 0) + 1;
-      globalThis.__zwWdDialog = {
+      var __dlg = {
         seq: globalThis.__zwWdDialogSeq,
         type: type,
         text: text === undefined || text === null ? '' : String(text),
@@ -1234,6 +1234,9 @@
         accepted: accepted,
         result: result === undefined ? null : result,
       };
+      globalThis.__zwWdDialogQueue = globalThis.__zwWdDialogQueue || [];
+      globalThis.__zwWdDialogQueue.push(__dlg);
+      if (!globalThis.__zwWdDialog) globalThis.__zwWdDialog = __dlg;
     } catch (e) {}
     return result;
   }
