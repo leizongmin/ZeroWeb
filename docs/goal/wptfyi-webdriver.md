@@ -283,4 +283,7 @@ parameters.pointerType、元素 origin 解析），非法请求返回 `invalid a
   user_prompts 18/18、`get_computed_role/get.py` 8/12 与 user_prompts 18/18、
   maximize/fullscreen/minimize user_prompts 分别 18/18、14/18、14/18。
   以上定向测试均通过 `cargo clippy`（相关 crate）、`cargo test -p zero-webdriver`、
-  专项门禁与 pre-commit-guard；CI 对账待前一轮 run 完成后在最新 main 触发。
+  专项门禁与 pre-commit-guard。CI run 53114165366（head `865004f0a`）发布
+  `coverage-2027-01-01` 快照：`webdriver/tests` **1,782 → 3,113（+1,331）**，
+  全量 **93.56%**（2,142,120/2,289,452）；随后 run 53133448239 已在最新 `main`
+  （`18360b08e`，含 `9d77b9891` 最后修复）触发。
