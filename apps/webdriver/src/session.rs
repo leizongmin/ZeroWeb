@@ -197,6 +197,7 @@ pub(crate) struct Session {
     next_element_id: u64,
     pub(crate) virtual_authenticators: HashMap<String, VirtualAuthenticator>,
     pub(crate) next_authenticator_id: u64,
+    pub(crate) cookies: Vec<crate::cookies::StoredCookie>,
 }
 
 #[derive(Debug)]
@@ -293,6 +294,7 @@ impl Driver {
                 next_element_id: 1,
                 virtual_authenticators: HashMap::new(),
                 next_authenticator_id: 1,
+                cookies: Vec::new(),
             },
         );
         Ok((id, resolved.capabilities))
@@ -858,6 +860,31 @@ impl Driver {
         }
     }
 
+    pub fn add_cookie(&mut self, id: &str, body: &serde_json::Value) -> Result<(), DriverError> {
+        let session = self.session_window_mut(id)?;
+        crate::cookies::add_cookie(session, body)
+    }
+
+    pub fn delete_cookie(&mut self, id: &str, name: &str) -> Result<(), DriverError> {
+        let session = self.session_window_mut(id)?;
+        crate::cookies::delete_cookie(session, name)
+    }
+
+    pub fn delete_all_cookies(&mut self, id: &str) -> Result<(), DriverError> {
+        let session = self.session_window_mut(id)?;
+        crate::cookies::delete_all_cookies(session)
+    }
+
+    pub fn get_all_cookies(&mut self, id: &str) -> Result<serde_json::Value, DriverError> {
+        let session = self.session_window_mut(id)?;
+        crate::cookies::get_all_cookies(session)
+    }
+
+    pub fn get_named_cookie(&mut self, id: &str, name: &str) -> Result<serde_json::Value, DriverError> {
+        let session = self.session_window_mut(id)?;
+        crate::cookies::get_named_cookie(session, name)
+    }
+
     pub fn shadow_root(&mut self, id: &str, opaque_id: &str) -> Result<String, DriverError> {
         let session = self.session_window_mut(id)?;
         let host_element = session.element(opaque_id)?;
@@ -1372,7 +1399,7 @@ impl Session {
         }
     }
 
-    fn request(&mut self, operation: AutomationOperation) -> Result<AutomationResult, DriverError> {
+    pub(crate) fn request(&mut self, operation: AutomationOperation) -> Result<AutomationResult, DriverError> {
         let request_id = self.next_request_id;
         self.next_request_id = self.next_request_id.wrapping_add(1).max(1);
         let http = &self.http;
@@ -1434,6 +1461,10 @@ impl Session {
 
     pub(crate) fn validate_element_reference(&self, opaque_id: &str) -> Result<(), DriverError> {
         self.element(opaque_id).map(|_| ())
+    }
+
+    pub(crate) fn current_url_value(&self) -> String {
+        self.window.url.clone()
     }
 
     fn register_shadow(&mut self, host: AutomationElementRef) -> Result<String, DriverError> {

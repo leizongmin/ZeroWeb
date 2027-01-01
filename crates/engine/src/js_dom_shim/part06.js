@@ -653,7 +653,7 @@
     if (name.length + value.length > 4096) return;
     // 属性解析（bis §5.7：值两侧 WSP 裁剪；Expires/Max-Age/Domain/Path/Secure 语义，
     // 未知属性忽略——attributes-ctl 的 "Sec\ture" 尾随 tab 裁剪后须仍识别为 Secure）。
-    var expires = null, maxAge = null, domainAttr = null, pathAttr = null, secure = false, httpOnlyAttr = false;
+    var expires = null, maxAge = null, domainAttr = null, pathAttr = null, secure = false, httpOnlyAttr = false, sameSiteAttr = 'None';
     var segments = unparsed.split(';');
     for (var si = 0; si < segments.length; si++) {
       var seg = segments[si].trim();
@@ -678,8 +678,13 @@
         secure = true;
       } else if (aname === 'httponly') {
         httpOnlyAttr = true;
+      } else if (aname === 'samesite') {
+        var _ssL = avalue.toLowerCase();
+        if (_ssL === 'lax') sameSiteAttr = 'Lax';
+        else if (_ssL === 'strict') sameSiteAttr = 'Strict';
+        else sameSiteAttr = 'None';
       }
-      // 'samesite' 及其余：传输策略域，存储不消费
+      // 其余：传输策略域，存储不消费
     }
     // 作用域基址（scope：document.location 即时求值 / WS 连接 URL——M5-S3 双源）
     var host = scope.host;
@@ -734,14 +739,14 @@
         return;
       }
       var _oldCk = _zwCookieJar[ji];
-      _zwCookieJar[ji] = { key: key, name: name, value: value, domain: domain, hostOnly: hostOnly, path: cookiePath, secure: secure, httpOnly: httpOnlyAttr, expiry: expiry };
+      _zwCookieJar[ji] = { key: key, name: name, value: value, domain: domain, hostOnly: hostOnly, path: cookiePath, secure: secure, httpOnly: httpOnlyAttr, expiry: expiry, sameSite: sameSiteAttr };
       if (_csNotif && !httpOnlyAttr && (_oldCk.value !== value || _oldCk.expiry !== expiry || _oldCk.secure !== secure)) {
         _csNotif([{ name: name, value: value }], []);
       }
       return;
     }
     if (expiry !== null && expiry <= now) return;
-    _zwCookieJar.push({ key: key, name: name, value: value, domain: domain, hostOnly: hostOnly, path: cookiePath, secure: secure, httpOnly: httpOnlyAttr, expiry: expiry });
+    _zwCookieJar.push({ key: key, name: name, value: value, domain: domain, hostOnly: hostOnly, path: cookiePath, secure: secure, httpOnly: httpOnlyAttr, expiry: expiry, sameSite: sameSiteAttr });
     if (_csNotif && !httpOnlyAttr) {
       _csNotif([{ name: name, value: value }], []);
     }

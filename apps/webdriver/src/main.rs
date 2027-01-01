@@ -29,6 +29,7 @@ use std::net::{TcpListener, TcpStream};
 
 mod actions;
 mod capabilities;
+mod cookies;
 mod session;
 mod webauthn;
 
@@ -186,6 +187,7 @@ fn driver_error_response(stream: &mut TcpStream, error: DriverError) {
     let status = match error.code {
         "invalid argument"
         | "invalid selector"
+        | "invalid cookie domain"
         | "invalid element state"
         | "element not interactable"
         | "element click intercepted" => 400,
@@ -196,6 +198,7 @@ fn driver_error_response(stream: &mut TcpStream, error: DriverError) {
         | "no such frame"
         | "no such shadow root"
         | "no such alert"
+        | "no such cookie"
         | "detached shadow root"
         | "stale element reference" => 404,
         _ => 500,
@@ -228,6 +231,7 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
     // 的 alert/confirm/prompt；alert 端点自身负责读取/接受/关闭，不在此自动处理。
     if let ["session", id, rest @ ..] = segments.as_slice()
         && !matches!(rest.first(), Some(&"alert"))
+        && !matches!(rest, ["window"] | ["window", "handle"] | ["window", "handles"])
         && let Some(text) = driver.handle_unhandled_prompt(id)
     {
         unexpected_alert_response(stream, &text);
@@ -434,6 +438,40 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
                 Err(error) => driver_error_response(stream, error),
             }
         }
+        // GET /session/{id}/cookie — Get All Cookies
+        ("GET", ["session", id, "cookie"]) => match driver.get_all_cookies(id) {
+            Ok(value) => json_response(stream, serde_json::json!({ "value": value })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // GET /session/{id}/cookie/{name} — Get Named Cookie
+        ("GET", ["session", id, "cookie", name]) => match driver.get_named_cookie(id, name) {
+            Ok(value) => json_response(stream, serde_json::json!({ "value": value })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // POST /session/{id}/cookie — Add Cookie
+        ("POST", ["session", id, "cookie"]) => {
+            let body = match serde_json::from_slice::<serde_json::Value>(&req.body) {
+                Ok(value) => value,
+                Err(_) => {
+                    error_response(stream, 400, "invalid argument", "invalid JSON body");
+                    return;
+                }
+            };
+            match driver.add_cookie(id, &body) {
+                Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        // DELETE /session/{id}/cookie — Delete All Cookies
+        ("DELETE", ["session", id, "cookie"]) => match driver.delete_all_cookies(id) {
+            Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // DELETE /session/{id}/cookie/{name} — Delete Cookie
+        ("DELETE", ["session", id, "cookie", name]) => match driver.delete_cookie(id, name) {
+            Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+            Err(error) => driver_error_response(stream, error),
+        },
         // POST /session/{id}/actions — Perform Actions（校验输入源/动作结构）
         ("POST", ["session", id, "actions"]) => {
             let body = match serde_json::from_slice::<serde_json::Value>(&req.body) {
