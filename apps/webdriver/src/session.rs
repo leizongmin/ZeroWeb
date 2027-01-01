@@ -1539,11 +1539,19 @@ impl Driver {
     }
 
     pub fn element_computed_label(&mut self, id: &str, opaque_id: &str) -> Result<String, DriverError> {
+        let _ = self.session_window_mut(id)?;
+        if !self.current_frame_alive(id)? {
+            return Err(DriverError::new("no such window", "current browsing context is closed"));
+        }
         let value = self.element_state(id, opaque_id, AutomationStateQuery::ComputedLabel)?;
         Ok(value.as_str().unwrap_or_default().to_string())
     }
 
     pub fn element_computed_role(&mut self, id: &str, opaque_id: &str) -> Result<String, DriverError> {
+        let _ = self.session_window_mut(id)?;
+        if !self.current_frame_alive(id)? {
+            return Err(DriverError::new("no such window", "current browsing context is closed"));
+        }
         let value = self.element_state(id, opaque_id, AutomationStateQuery::ComputedRole)?;
         Ok(value.as_str().unwrap_or_default().to_string())
     }
