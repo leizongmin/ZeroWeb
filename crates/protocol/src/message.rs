@@ -635,6 +635,10 @@ pub enum AutomationStateQuery {
     Property(String),
     /// GET …/css/{name} — 计算样式值。
     CssValue(String),
+    /// GET …/computedlabel — 计算可访问名称（aria-label/labelledby/label/text）。
+    ComputedLabel,
+    /// GET …/computedrole — 计算可访问角色（role 属性或元素默认角色）。
+    ComputedRole,
 }
 
 /// 带 live document 作用域的自动化元素引用。

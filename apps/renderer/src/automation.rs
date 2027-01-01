@@ -1787,6 +1787,53 @@ fn element_state_script(selector: &str, query: &AutomationStateQuery) -> String 
             "{find}var cs=getComputedStyle(el);var v=cs.getPropertyValue({name:?});\
              return JSON.stringify({{ok:true,value:String(v)}});"
         ),
+        // W3C Get Computed Label / Role（可访问名称/角色近似）。
+        AutomationStateQuery::ComputedLabel => format!(
+            "{find}var out='';\
+             try{{var al=el.getAttribute&&el.getAttribute('aria-label');\
+               if(al)out=String(al);\
+               else{{var lb=el.getAttribute&&el.getAttribute('aria-labelledby');\
+                 if(lb){{var parts=[];var ids=String(lb).split(/\\s+/);\
+                   for(var i=0;i<ids.length;i++){{if(!ids[i])continue;\
+                     var n=document.getElementById(ids[i]);\
+                     if(n){{var tx=String(n.textContent||'').trim();if(tx)parts.push(tx);}}}}\
+                   out=parts.join(' ');\
+                 }}\
+                 if(!out){{var lab=null;\
+                   if(el.labels&&el.labels.length)lab=el.labels[0];\
+                   if(!lab&&el.getAttribute&&el.getAttribute('id')){{\
+                     var labs=document.getElementsByTagName('label');\
+                     for(var j=0;j<labs.length;j++){{if(labs[j].getAttribute&&labs[j].getAttribute('for')===el.getAttribute('id')){{lab=labs[j];break;}}}}\
+                   }}\
+                   if(!lab){{var p=el.parentNode;while(p&&p.nodeType===1){{\
+                     if(String(p.localName||p.tagName||'').toLowerCase()==='label'){{lab=p;break;}}p=p.parentNode;}}}}\
+                   if(lab)out=String(lab.textContent||'').replace(/\\s+/g,' ').trim();\
+                 }}\
+                 if(!out)out=String(el.textContent||'').replace(/\\s+/g,' ').trim();\
+               }}\
+             }}catch(e){{}}\
+             return JSON.stringify({{ok:true,value:out}});"
+        ),
+        AutomationStateQuery::ComputedRole => format!(
+            "{find}var role='';\
+             try{{role=String((el.getAttribute&&el.getAttribute('role'))||'');\
+               if(!role){{var t=String(el.localName||el.tagName||'').toLowerCase();\
+                 var type=String(el.type||'').toLowerCase();\
+                 if(t==='article')role='article';\
+                 else if(t==='button')role='button';\
+                 else if(t==='input')role=(type==='checkbox'||type==='radio')?type:(type==='button'||type==='submit'||type==='reset')?'button':'textbox';\
+                 else if(t==='textarea')role='textbox';\
+                 else if(t==='select')role='combobox';\
+                 else if(t==='a'&&el.hasAttribute&&el.hasAttribute('href'))role='link';\
+                 else if(t==='img')role='img';\
+                 else if(t==='nav')role='navigation';\
+                 else if(t==='main')role='main';\
+                 else if(t==='header')role='banner';\
+                 else if(t==='footer')role='contentinfo';\
+               }}\
+             }}catch(e){{}}\
+             return JSON.stringify({{ok:true,value:role}});"
+        ),
     };
     format!("(function(){{{body}}})()")
 }

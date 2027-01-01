@@ -610,18 +610,72 @@ impl Driver {
         ))
     }
 
-    /// POST /window/maximize：单窗口 headless 场景记状态并回最大视口（无宿主窗口语义）。
-    pub fn maximize_window(&mut self, id: &str) -> Result<(), DriverError> {
+    fn window_viewport(&mut self, id: &str, width: u32, height: u32) -> Result<(), DriverError> {
         let session = self.session_window_mut(id)?;
-        session.window.state = WindowState::Maximized;
+        if session.window.viewport != (width, height) {
+            session
+                .window
+                .renderer
+                .send(IpcMessage {
+                    id: 0,
+                    kind: IpcMessageKind::SetViewport(SetViewportParams {
+                        width,
+                        height,
+                        device_scale_factor: 1.0,
+                    }),
+                })
+                .map_err(protocol_error)?;
+            session.window.viewport = (width, height);
+        }
         Ok(())
     }
 
-    /// POST /window/fullscreen：同 maximize 的状态记录路线。
-    pub fn fullscreen_window(&mut self, id: &str) -> Result<(), DriverError> {
+    fn window_flags(
+        &mut self,
+        id: &str,
+        fullscreen: bool,
+        hidden: bool,
+        width: u32,
+        height: u32,
+    ) -> Result<(), DriverError> {
         let session = self.session_window_mut(id)?;
-        session.window.state = WindowState::Fullscreen;
+        let script = format!(
+            "globalThis.fullScreen={fs};globalThis.__ZW_HIDDEN={hidden};\
+             try{{document.webkitIsFullScreen={fs};}}catch(e){{}}\
+             try{{if(typeof globalThis.__zw_user_resize==='function')globalThis.__zw_user_resize({width},{height});}}catch(e){{}}\
+             try{{document.dispatchEvent(new Event('visibilitychange'));}}catch(e){{}}return 1;",
+            fs = if fullscreen { "true" } else { "false" },
+            hidden = if hidden { "true" } else { "false" },
+        );
+        let _ = session.request(AutomationOperation::ExecuteScript {
+            script,
+            arguments: Vec::new(),
+        });
         Ok(())
+    }
+
+    /// POST /window/maximize：记录最大化状态、切到可用屏幕尺寸并返回窗口矩形。
+    pub fn maximize_window(&mut self, id: &str) -> Result<(i64, i64, u32, u32), DriverError> {
+        self.session_window_mut(id)?.window.state = WindowState::Maximized;
+        self.window_viewport(id, 1280, 760)?;
+        self.window_flags(id, false, false, 1280, 760)?;
+        self.window_rect(id)
+    }
+
+    /// POST /window/fullscreen：切到屏幕尺寸、标记全屏并返回窗口矩形。
+    pub fn fullscreen_window(&mut self, id: &str) -> Result<(i64, i64, u32, u32), DriverError> {
+        self.session_window_mut(id)?.window.state = WindowState::Fullscreen;
+        self.window_viewport(id, 1280, 800)?;
+        self.window_flags(id, true, false, 1280, 800)?;
+        self.window_rect(id)
+    }
+
+    /// POST /window/minimize：恢复普通尺寸、标记隐藏态并返回窗口矩形。
+    pub fn minimize_window(&mut self, id: &str) -> Result<(i64, i64, u32, u32), DriverError> {
+        self.session_window_mut(id)?.window.state = WindowState::Normal;
+        self.window_viewport(id, 800, 600)?;
+        self.window_flags(id, false, true, 800, 600)?;
+        self.window_rect(id)
     }
 
     pub fn title(&mut self, id: &str) -> Result<String, DriverError> {
@@ -1105,6 +1159,16 @@ impl Driver {
 
     pub fn element_css_value(&mut self, id: &str, opaque_id: &str, name: String) -> Result<String, DriverError> {
         let value = self.element_state(id, opaque_id, AutomationStateQuery::CssValue(name))?;
+        Ok(value.as_str().unwrap_or_default().to_string())
+    }
+
+    pub fn element_computed_label(&mut self, id: &str, opaque_id: &str) -> Result<String, DriverError> {
+        let value = self.element_state(id, opaque_id, AutomationStateQuery::ComputedLabel)?;
+        Ok(value.as_str().unwrap_or_default().to_string())
+    }
+
+    pub fn element_computed_role(&mut self, id: &str, opaque_id: &str) -> Result<String, DriverError> {
+        let value = self.element_state(id, opaque_id, AutomationStateQuery::ComputedRole)?;
         Ok(value.as_str().unwrap_or_default().to_string())
     }
 

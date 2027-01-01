@@ -231,7 +231,10 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
     // 的 alert/confirm/prompt；alert 端点自身负责读取/接受/关闭，不在此自动处理。
     if let ["session", id, rest @ ..] = segments.as_slice()
         && !matches!(rest.first(), Some(&"alert"))
-        && !matches!(rest, ["window"] | ["window", "handle"] | ["window", "handles"])
+        && !matches!(
+            rest,
+            ["window"] | ["window", "handle"] | ["window", "handles"] | ["timeouts"]
+        )
         && let Some(text) = driver.handle_unhandled_prompt(id)
     {
         unexpected_alert_response(stream, &text);
@@ -782,6 +785,20 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
             Ok(name) => json_response(stream, serde_json::json!({ "value": name })),
             Err(error) => driver_error_response(stream, error),
         },
+        // GET /session/{id}/element/{ref}/computedlabel — Get Computed Label。
+        ("GET", ["session", id, "element", reference, "computedlabel"]) => {
+            match driver.element_computed_label(id, reference) {
+                Ok(label) => json_response(stream, serde_json::json!({ "value": label })),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        // GET /session/{id}/element/{ref}/computedrole — Get Computed Role。
+        ("GET", ["session", id, "element", reference, "computedrole"]) => {
+            match driver.element_computed_role(id, reference) {
+                Ok(role) => json_response(stream, serde_json::json!({ "value": role })),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
         // GET /session/{id}/element/{ref}/attribute/{name} — Get Element Attribute。
         ("GET", ["session", id, "element", reference, "attribute", name]) => {
             match driver.element_attribute(id, reference, (*name).to_string()) {
@@ -940,12 +957,26 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
         }
         // POST /session/{id}/window/maximize
         ("POST", ["session", id, "window", "maximize"]) => match driver.maximize_window(id) {
-            Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+            Ok((x, y, width, height)) => json_response(
+                stream,
+                serde_json::json!({ "value": { "x": x, "y": y, "width": width, "height": height } }),
+            ),
+            Err(error) => driver_error_response(stream, error),
+        },
+        // POST /session/{id}/window/minimize
+        ("POST", ["session", id, "window", "minimize"]) => match driver.minimize_window(id) {
+            Ok((x, y, width, height)) => json_response(
+                stream,
+                serde_json::json!({ "value": { "x": x, "y": y, "width": width, "height": height } }),
+            ),
             Err(error) => driver_error_response(stream, error),
         },
         // POST /session/{id}/window/fullscreen
         ("POST", ["session", id, "window", "fullscreen"]) => match driver.fullscreen_window(id) {
-            Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+            Ok((x, y, width, height)) => json_response(
+                stream,
+                serde_json::json!({ "value": { "x": x, "y": y, "width": width, "height": height } }),
+            ),
             Err(error) => driver_error_response(stream, error),
         },
         // POST /session/{id}/execute/sync — Execute Script in the live page context。
