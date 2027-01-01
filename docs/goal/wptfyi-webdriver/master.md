@@ -26,3 +26,9 @@
   `ZW_WD_PYTHONPATH=/tmp/zw-wd-py zero-wpt-runner testharness-webdriver get_title/get.py --json`（7/9 Pass）
 - `cargo clippy -p zero-wpt-runner -p zero-webdriver --all-targets -- -D warnings`
 - `bash tests/wpt-runner/scripts/verify-wpt-aligned-reconciliation.sh`
+
+## 2027-01-02 续补（iframe/历史与点击修复，待下一轮 coverage 核验）
+
+已推送 `main`：iframe 上下文切换/嵌套帧/帧内交互与元素操作、Back/Forward 历史遍历与帧历史索引、ExecuteScript 节点与引用失效校验、链接点击 `_blank`/帧 `target` 导航、pagehide 历史页面快照恢复、页面重置时清理元素收养表、关闭帧点击与 computed label/role 返回 `no such window`、连续提示框队列，以及 JavaScript 链接 `window.open()` 打开新窗口。
+
+本地定向实测：`back/back.py` 14/14、`forward/forward.py` 15/15、`element_click/navigate.py` 16/16、`element_click/click.py` 11/11、`execute_script/` 171/172（仅 `collections.py` options 集合身份 1 项失败）、`get_computed_label/get.py` 13/14、`get_computed_role/get.py` 11/12、`get_computed_label/iframe.py` 8/8、`get_computed_role/iframe.py` 6/6、`print/printcmd.py` 19/30。`element_click/` 全量 111/122，剩余集中在帧布局/滚动与 shadow 命中。coverage run `53173730311`（head `ebab783b1`）仍在运行，未包含上述提交；结束后需在最新 `main` 触发下一轮 `weekly.yml`。

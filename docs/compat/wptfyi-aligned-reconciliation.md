@@ -307,3 +307,7 @@ run 53114165366 全部成功，aggregate 发布 `coverage-2027-01-01.json/.md`�
 run 53133448239 全部成功，aggregate 发布 `coverage-2027-01-01.json/.md`（`2d839c6be`）：全量 **93.57%**（2,142,193 / 2,289,452），文件覆盖 112,406/129,898（86.53%），双排除 937,759/1,082,939（86.59%），六片审计 complete/publishable=true、diagnostics=0，reftest ledger 23,019/14,155/1,330/7,999/5,629，conflict 567；较上一轮 **+73 子测**（分母相同）。`webdriver/tests` **3,113 → 3,122（+9）**；其余回升/回退以聚合快照为准。距 96% 还差 **55,681 子测**。
 
 后续已推送 main 的 WebDriver 服务端提交（`35ee51323` Actions 实际执行、`b9fa31fa7` 指针/触摸属性与 shadow 元素解析、`444a02222` 窗口状态恢复与元素截图、`8d83b456e` Print 校验与 PDF）已完成本地定向实测；run 53153813408（head `2d839c6be`）运行中，随后在最新 main 触发下一轮 coverage 核验。
+
+### 2027-01-02 增量修复（待下一轮 coverage 快照）
+
+WebDriver classic 侧已推送一组修复：iframe 上下文切换与嵌套帧交互、Back/Forward 历史与帧历史遍历、ExecuteScript 节点/引用失效校验、链接点击帧目标与 `window.open()`、历史页面 `pagehide` 快照恢复、导航重置元素收养表、关闭帧元素端点错误码、连续用户提示队列。本地定向通过 `back/back.py` 14/14、`forward/forward.py` 15/15、`element_click/navigate.py` 16/16、`element_click/click.py` 11/11、`execute_script/` 171/172、`get_computed_label/iframe.py` 8/8、`get_computed_role/iframe.py` 6/6；`element_click/` 111/122。已发布的 93.57% 快照仍对应旧已核验命令；run `53173730311`（head `ebab783b1`）运行中且未含上述提交，结束后在最新 `main` 触发下一轮 coverage。
