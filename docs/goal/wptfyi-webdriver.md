@@ -240,3 +240,47 @@ parameters.pointerType、元素 origin 解析），非法请求返回 `invalid a
 **477** 项通过；本地 full classic **255 文件 / 3,914 子测 1,647 Pass**
 （此前 1,170，+477，逐项比较零回归）。clippy、webdriver 测试与专项门禁 PASS。
 
+
+## 2027-01-01 服务端续补：WebAuthn、定位策略、用户提示、ShadowRoot 与 Cookie
+
+本轮在本地 classic harness 定向实测并提交（详见 `git log`）：
+
+- **WebAuthn 虚拟认证器**（`0ac372c94`）：8 个 `/webauthn/authenticator` 路由与
+  配置/凭证/属性类型校验、会话内存储；`external/webauthn/` 全片 **133/133**。
+- **定位策略与元素状态**（`c92d076f9`）：Find Element(s) 支持 tag name / link
+  text / partial link text / xpath 与 implicit timeout 轮询（`find_element/find.py`
+  43/45、`find_elements/find.py` 42/44）；Get Element Tag Name；布尔属性存在返回
+  `"true"`（`get_element_attribute/get.py` 27/32）；Is Element Enabled 继承禁用
+  （`enabled.py` 81/87）；Property 集合/引用序列化（`get_element_property/get.py`
+  27/33）；Get Element Text 的 text-transform/slot 合成（`get_element_text/get.py`
+  16/22）；AutomationElementRef 携带唯一选择器，结构性 DOM 变更重解析后按选择器
+  重锚并识别 stale。
+- **未处理用户提示与 alert 端点**（`868ae51aa`）：shim 记录 alert/confirm/prompt，
+  WebDriver 命令开始前按 `unhandledPromptBehavior` 自动处理/通知/ignore，新增
+  `GET/POST /alert/{text,accept,dismiss}`；`get_title/user_prompts.py` 18/18、
+  `back/user_prompts.py` 24/24、`accept_alert/accept.py` 5/9、
+  `get_alert_text/get.py` 6/7、`send_alert_text/send.py` 14/19。
+- **元素/ShadowRoot 起始查找**（`79628a719`）：新增
+  `GET element/{id}/shadow`、`POST element/{id}/element(s)`、
+  `POST shadow/{id}/element(s)` 及 `FindElementFrom/FindElementsFrom` 协议操作；
+  支持 open/closed shadow root、zwsh 复合选择器、detached shadow root 与 invalid
+  selector 错误；`get_element_shadow_root/get.py` 9/13、
+  `find_element_from_element/find.py` 44/48、
+  `find_elements_from_element/find.py` 44/48、
+  `find_element_from_shadow_root/find.py` 50/55、
+  `find_elements_from_shadow_root/find.py` 50/55，shadow 查找 user_prompts 18/18。
+- **Cookie 端点与提示豁免**（`dc2bf3f8e`）：`POST/GET/DELETE /cookie` 与
+  `GET/DELETE /cookie/{name}`，域/路径/过期/同站属性校验、会话存储与页面
+  `document.cookie` jar 同步，shim jar 记录 SameSite；`add_cookie/add.py` 28/29、
+  `get_all_cookies/get.py` 2/4、`get_named_cookie/get.py` 4/8、
+  `delete_cookie/delete.py` 3/4、`delete_all_cookies/delete.py` 2/3；window
+  handle/handles 与 timeouts 命令按 WPT 契约不自动消费提示。
+- **本地 full classic 基线**：2027-01-01 修复提示级联后完整运行 255 文件 /
+  3,914 子测 **3,041 Pass**（较 2026-12-31 基线 1,647 增加 1,394；无
+  `session already exists` 级联），剩余大头为 perform_actions 事件执行、frame
+  切换、print、部分 window 状态端点及少量 XPath/页面数据缺失。随后快速批：
+  `set_timeouts/user_prompts.py` 18/18、`get_computed_label/get.py` 10/14 与
+  user_prompts 18/18、`get_computed_role/get.py` 8/12 与 user_prompts 18/18、
+  maximize/fullscreen/minimize user_prompts 分别 18/18、14/18、14/18。
+  以上定向测试均通过 `cargo clippy`（相关 crate）、`cargo test -p zero-webdriver`、
+  专项门禁与 pre-commit-guard；CI 对账待前一轮 run 完成后在最新 main 触发。
