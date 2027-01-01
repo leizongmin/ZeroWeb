@@ -92,9 +92,26 @@ function __zwWdReplacer(k, v) {
       if (sr) {
         var hostSel = __zwWdSelector(sr.host);
         if (!hostSel) return '';
-        var lp = __zwLocalPosPath(v);
-        if (!lp.length) return '';
-        return 'zwsh' + hostSel.length + ':' + hostSel + '|' + lp.join(' > ');
+        var localSel = '';
+        try {
+          if (typeof v.id === 'string' && v.id) localSel = '#' + __zwEscTag(v.id);
+        } catch (eId) {}
+        if (!localSel) {
+          var tagSel = __zwSeg(v);
+          try {
+            var rootNode = (typeof v.getRootNode === 'function') ? v.getRootNode() : null;
+            if (rootNode && typeof rootNode.querySelectorAll === 'function') {
+              var sameTag = rootNode.querySelectorAll(tagSel);
+              if (sameTag && sameTag.length === 1) localSel = tagSel;
+            }
+          } catch (eTag) {}
+        }
+        if (!localSel) {
+          var lp = __zwLocalPosPath(v);
+          if (!lp.length) return '';
+          localSel = lp.join(' > ');
+        }
+        return 'zwsh' + hostSel.length + ':' + hostSel + '|' + localSel;
       }
       var parts = [], cur = v, base = '', guard = 0;
       while (cur && cur.nodeType === 1 && guard++ < 64) {
@@ -687,7 +704,7 @@ impl RendererRuntime {
                 // https://w3c.github.io/webdriver/#element-send-keys — 元素须可交互
                 // 且可聚焦（隐藏/禁用/普通 div 返回 element not interactable）。
                 let selector_json = serde_json::to_string(&selector).unwrap_or_else(|_| "null".to_string());
-                let probe = r#"(function(){var el=document.querySelector(__SEL__);
+                let probe = r#"(function(){var el=__zwSelectorProxy(__SEL__);
                   if(!el)return JSON.stringify({state:'missing'});
                   var tag=String(el.tagName||'').toLowerCase();
                   try{var cs=window.getComputedStyle(el);
@@ -735,7 +752,7 @@ impl RendererRuntime {
                     // 未聚焦的 contenteditable：聚焦并把插入点放到内容末尾
                     // （WPT element_send_keys/content_editable）。
                     let focus_script = format!(
-                        "(function(){{var el=document.querySelector({selector:?});\
+                        "(function(){{var el=__zwSelectorProxy({selector:?});\
                          if(!el)return 'missing';\
                          try{{if(typeof el.focus==='function')el.focus();}}catch(e){{}}\
                          try{{var doc=el.ownerDocument,sel=doc.getSelection?doc.getSelection():null;\
@@ -750,7 +767,7 @@ impl RendererRuntime {
                 let tag = zero_engine::query_tag_from_html(&self.cached_html, &selector);
                 if tag.eq_ignore_ascii_case("html") || tag.eq_ignore_ascii_case("iframe") {
                     let focus_script = format!(
-                        "(function(){{var el=document.querySelector({selector:?});\
+                        "(function(){{var el=__zwSelectorProxy({selector:?});\
                          if(el&&typeof el.focus==='function')el.focus();return 'ok';}})()"
                     );
                     let _ = self.run_page_context_script(&focus_script)?;
@@ -795,7 +812,7 @@ impl RendererRuntime {
                     .collect();
                 let defs_json = serde_json::Value::Array(defs_json).to_string();
                 let strict_js = if strict_interactability { "true" } else { "false" };
-                let script = r#"(function(){var el=document.querySelector(__SEL__);
+                let script = r#"(function(){var el=__zwSelectorProxy(__SEL__);
                   if(!el)return JSON.stringify({ok:false,state:'missing'});
                   var strict=__STRICT__;
                   if(strict){
@@ -875,7 +892,7 @@ impl RendererRuntime {
                 // 通道聚焦，脚本清值并派发 input/change，最后宿主失焦回 body。
                 let selector = self.selector_for_automation_element(element)?;
                 let probe = format!(
-                    "(function(){{var el=document.querySelector({selector:?});\
+                    "(function(){{var el=__zwSelectorProxy({selector:?});\
                      if(!el)return JSON.stringify({{ok:false}});\
                      var tag=String(el.tagName||'').toLowerCase();\
                      var clearable=false,resettable=false,inputType='';\
@@ -937,7 +954,7 @@ impl RendererRuntime {
                     self.focus_target(&selector).map_err(internal_error)?;
                 }
                 let clear_script = format!(
-                    "(function(){{var el=document.querySelector({selector:?});\
+                    "(function(){{var el=__zwSelectorProxy({selector:?});\
                      if(!el)return JSON.stringify({{ok:false}});\
                      var tag=String(el.tagName||'').toLowerCase();\
                      if(tag==='input'||tag==='textarea'){{\
@@ -998,7 +1015,7 @@ impl RendererRuntime {
                         AutomationValue::Element(element) => {
                             let selector = self.selector_for_automation_element(element.clone())?;
                             let selector_json = serde_json::to_string(&selector).unwrap_or_else(|_| "null".to_string());
-                            argument_exprs.push(format!("document.querySelector({selector_json})"));
+                            argument_exprs.push(format!("__zwSelectorProxy({selector_json})"));
                         }
                         AutomationValue::Object(entries)
                             if entries.len() == 1 && entries[0].0 == "window-fcc6-11e5-b4f8-330a88ab9d7f" =>
@@ -1017,7 +1034,7 @@ impl RendererRuntime {
                         {
                             let selector_json = serde_json::to_string(selector).unwrap_or_else(|_| "null".to_string());
                             argument_exprs.push(format!(
-                                "(function(){{var __h=document.querySelector({selector_json});\
+                                "(function(){{var __h=__zwSelectorProxy({selector_json});\
                                  if(!__h)return null;\
                                  if(typeof globalThis.__zw_shadow_root_of==='function')\
                                    return globalThis.__zw_shadow_root_of(__h);\
@@ -1134,13 +1151,13 @@ impl RendererRuntime {
             Some((root_ref, false)) => {
                 let selector = self.selector_for_automation_element(root_ref.clone())?;
                 let selector_json = serde_json::to_string(&selector).unwrap_or_else(|_| "null".to_string());
-                format!("document.querySelector({selector_json})")
+                format!("__zwSelectorProxy({selector_json})")
             }
             Some((root_ref, true)) => {
                 let selector = self.selector_for_automation_element(root_ref.clone())?;
                 let selector_json = serde_json::to_string(&selector).unwrap_or_else(|_| "null".to_string());
                 format!(
-                    "(function(){{var __h=document.querySelector({selector_json});\
+                    "(function(){{var __h=__zwSelectorProxy({selector_json});\
                      if(!__h)return null;\
                      if(typeof globalThis.__zw_shadow_root_of==='function')\n                       return globalThis.__zw_shadow_root_of(__h);\n                     return __h.shadowRoot||null;}})()"
                 )
@@ -1509,7 +1526,7 @@ impl RendererRuntime {
         // 视口外 → element not interactable；中心点被其他元素遮挡 → element
         // click intercepted。
         let selector_json = serde_json::to_string(selector).unwrap_or_else(|_| "null".to_string());
-        let center_script = r#"(function(){var el=document.querySelector(__SEL__);
+        let center_script = r#"(function(){var el=__zwSelectorProxy(__SEL__);
           if(!el)return JSON.stringify({state:'missing'});
           if(String(el.tagName||'').toUpperCase()==='OPTION')return JSON.stringify({x:0,y:0});
           try{var cs=window.getComputedStyle?window.getComputedStyle(el):null;
@@ -1701,7 +1718,7 @@ impl RendererRuntime {
 /// 选择器以 JS 字符串字面量（`{:?}`）内插，脚本环境与渲染管线同一 live document。
 /// 找不到元素 → `{"ok":false}`（上游层把引用过期/缺失分开报）。
 fn element_state_script(selector: &str, query: &AutomationStateQuery) -> String {
-    let find = format!("var el=document.querySelector({selector:?});if(!el)return JSON.stringify({{ok:false}});");
+    let find = format!("var el=__zwSelectorProxy({selector:?});if(!el)return JSON.stringify({{ok:false}});");
     let body = match query {
         // W3C Get Element Text：渲染文本（skipped hidden/script、shadow root slot
         // 合成树与 text-transform；复杂布局换行/空白折叠仍为近似，FIXME）。

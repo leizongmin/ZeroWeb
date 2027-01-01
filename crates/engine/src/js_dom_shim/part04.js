@@ -21892,7 +21892,14 @@
             // 元素（R34xx 原始受众，_domRectFromId 未命中时）。
             // https://drafts.csswg.org/cssom-view/#dom-element-getboundingclientrect
             var _zwLayoutR = _domRectFromId(_zwRectIdent(sel, handle));
-            if (_zwLayoutR) return _zwLayoutR;
+            if (_zwLayoutR) {
+              if ((_zwLayoutR.width === 0 && _zwLayoutR.height === 0)
+                  && typeof _zwChildUnionRect === 'function') {
+                var _zwCuR = _zwChildUnionRect(sel, handle);
+                if (_zwCuR) return _zwCuR;
+              }
+              return _zwLayoutR;
+            }
             // s395：handle-only 同 turn（flush 前）host miss → 本地 definite 盒兜底
             //（_zwLocalDefiniteRect 注——CSSOM View 强制布局语义的 flush 前近似）。
             var _zwLoc = _zwLocalDefiniteRect(sel, handle);
@@ -21963,6 +21970,11 @@
               }
             } catch (_eK580cv) {}
             var r = _domRectFromId(_zwRectIdent(sel, handle));
+            if ((!r || (r.width === 0 && r.height === 0))
+                && typeof _zwChildUnionRect === 'function') {
+              var _zwCuLists = _zwChildUnionRect(sel, handle);
+              if (_zwCuLists) return _k197dList([_zwCuLists]);
+            }
             if (!r) {
               // s395：同 gBCR 的 handle-only 本地 definite 兜底。
               var _lr = _zwLocalDefiniteRect(sel, handle);

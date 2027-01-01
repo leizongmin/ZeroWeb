@@ -188,6 +188,8 @@ pub(crate) struct Session {
     handles: Vec<String>,
     /// 当前窗口句柄；关闭后仍保留原值，后续窗口命令返回 no such window（WPT 契约）。
     current_handle: String,
+    /// 页面脚本 `window.close()` 关闭了唯一窗口：切换窗口时恢复（WPT cleanup 契约）。
+    current_script_closed: bool,
     next_window_id: u64,
     http: HttpClient,
     /// New Session 处理后的 capability 响应（GET /session/{id} 回读）。
@@ -286,6 +288,7 @@ impl Driver {
                 stashed_windows: HashMap::new(),
                 handles: vec![WINDOW_HANDLE.to_string()],
                 current_handle: WINDOW_HANDLE.to_string(),
+                current_script_closed: false,
                 next_window_id: 2,
                 http: HttpClient::new(),
                 capabilities: resolved.capabilities.clone(),
@@ -528,6 +531,7 @@ impl Driver {
             return Err(DriverError::new("no such window", "no such window handle"));
         }
         if handle == session.current_handle {
+            session.current_script_closed = false;
             return Ok(());
         }
         let current_open = session.handles.iter().any(|open| open == &session.current_handle);
@@ -756,8 +760,34 @@ impl Driver {
         if let Ok(session) = self.session_window_mut(id) {
             session.timeouts.script = previous;
         }
-        let result = result?;
-        crate::actions::check_actions_result(&result)
+        let outcome = match result {
+            Ok(value) => {
+                let closed = crate::actions::actions_closed_window(&value);
+                let checked = crate::actions::check_actions_result(&value);
+                if checked.is_ok() && closed {
+                    let _ = self.mark_current_window_closed(id);
+                }
+                checked
+            }
+            Err(error) => Err(error),
+        };
+        if outcome.as_ref().is_err_and(|error| error.code == "no such window") {
+            let _ = self.mark_current_window_closed(id);
+        }
+        outcome
+    }
+
+    /// 页面脚本 `window.close()` 关闭当前窗口：移出 handles，后续命令按 no such window。
+    fn mark_current_window_closed(&mut self, id: &str) -> Result<(), DriverError> {
+        let session = self.session_mut(id)?;
+        let closed = session.current_handle.clone();
+        session.handles.retain(|open| open != &closed);
+        if session.handles.is_empty() {
+            // 单窗口会话保留原句柄供 WPT cleanup 切回，闭态由标志位判定。
+            session.handles.push(closed);
+            session.current_script_closed = true;
+        }
+        Ok(())
     }
 
     /// Release Actions：释放已按下的键/指针并清空行为状态。
@@ -1390,7 +1420,7 @@ impl Driver {
     /// closed_window / test_close_browsing_context 契约）。
     fn session_window_mut(&mut self, id: &str) -> Result<&mut Session, DriverError> {
         let session = self.session_mut(id)?;
-        if session.handles.iter().any(|handle| handle == &session.current_handle) {
+        if !session.current_script_closed && session.handles.iter().any(|handle| handle == &session.current_handle) {
             Ok(session)
         } else {
             Err(DriverError::new("no such window", "current window is closed"))

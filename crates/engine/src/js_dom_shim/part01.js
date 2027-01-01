@@ -6709,6 +6709,30 @@
   globalThis.__zw_shadow_root_of = function (el) {
     try {
       var reg = _shadowRoots[_elKey(el.__zwSelector, el.__zwHandle)];
+      if (!reg && el && typeof el.__zwSelector === 'string' && el.__zwSelector) {
+        var sel = el.__zwSelector;
+        var hp = null;
+        if (sel.indexOf('zwsh') === 0) {
+          if (typeof _zwShadowContentByCompoundSel === 'function') hp = _zwShadowContentByCompoundSel(sel);
+        } else if (typeof __zw_handle_for_selector === 'function') {
+          var h = __zw_handle_for_selector(sel);
+          if (h && typeof _wrapHandle === 'function') hp = _wrapHandle(String(h));
+        }
+        if (hp) reg = _shadowRoots[_elKey(hp.__zwSelector, hp.__zwHandle)];
+        if (!reg) {
+          // 最后回落：遍历已注册 shadow root 按宿主身份匹配（selector/handle 双域）。
+          var keys = Object.keys(_shadowRoots);
+          for (var i = 0; i < keys.length && !reg; i++) {
+            var cand = _shadowRoots[keys[i]];
+            if (!cand || !cand.handle || typeof _wrapHandle !== 'function') continue;
+            try {
+              var sr = _wrapHandle(cand.handle);
+              var host = sr && sr.host;
+              if (host && (host === el || (host.__zwSelector && host.__zwSelector === sel))) reg = cand;
+            } catch (_eScan) {}
+          }
+        }
+      }
       if (reg && reg.handle && typeof _wrapHandle === 'function') return _wrapHandle(reg.handle);
     } catch (_e518sro) {}
     return null;

@@ -159,6 +159,12 @@ function __bitForButton(button) {
   if (button === 4) return 16;
   return 1;
 }
+function __windowClosed() {
+  try { return globalThis.__zwMainWinClosed === true || window.closed === true; } catch (e) { return false; }
+}
+function __assertWindowOpen() {
+  if (__windowClosed()) throw {actionError:'no such window', message:'window closed during actions'};
+}
 function __hitTarget(x, y) {
   try { var el = document.elementFromPoint(x, y); if (el) return el; } catch (e) {}
   try {
@@ -171,30 +177,165 @@ function __hitTarget(x, y) {
     return document.body || document.documentElement;
   } catch (e3) { return null; }
 }
+function __pointerProps(action) {
+  var props = {
+    width: (action && action.width != null) ? Number(action.width) : 1,
+    height: (action && action.height != null) ? Number(action.height) : 1,
+    pressure: (action && action.pressure != null) ? Number(action.pressure) : 0.5,
+    tangentialPressure: (action && action.tangentialPressure != null) ? Number(action.tangentialPressure) : 0,
+    twist: (action && action.twist != null) ? Number(action.twist) : 0,
+    tiltX: 0, tiltY: 0
+  };
+  if (action && action.altitudeAngle != null || action && action.azimuthAngle != null) {
+    props.altitudeAngle = (action.altitudeAngle != null) ? Number(action.altitudeAngle) : Math.PI / 2;
+    props.azimuthAngle = (action.azimuthAngle != null) ? Number(action.azimuthAngle) : 0;
+  } else {
+    if (action && action.tiltX != null) props.tiltX = Number(action.tiltX);
+    if (action && action.tiltY != null) props.tiltY = Number(action.tiltY);
+  }
+  return props;
+}
 function __pointerInit(st, sid, pointerType) {
   var p = st.pointers[sid];
-  if (!p) p = st.pointers[sid] = {x:0, y:0, buttons:0, pressed:{}, pointerType: pointerType || 'mouse', pointerId: 1 + Object.keys(st.pointers).length};
+  if (!p) p = st.pointers[sid] = {x:0, y:0, buttons:0, pressed:{}, pointerType: pointerType || 'mouse', pointerId: 1 + Object.keys(st.pointers).length, hover:null, props:__pointerProps(null)};
   if (pointerType) p.pointerType = pointerType;
   return p;
 }
-function __dispatchPointerEvent(type, p, target, button, mods, mouseType) {
-  if (!target) return;
-  var base = {bubbles:true, cancelable:true, composed:true, view:window,
+function __pointerBase(p, mods, props, button, noBubble) {
+  var pr = props || p.props || __pointerProps(null);
+  var base = {bubbles:!noBubble, cancelable:!noBubble, composed:!noBubble, view:window,
     clientX:p.x, clientY:p.y, screenX:p.x, screenY:p.y, pageX:p.x, pageY:p.y,
     button:button, buttons:p.buttons, ctrlKey:mods.ctrlKey, metaKey:mods.metaKey,
     shiftKey:mods.shiftKey, altKey:mods.altKey, pointerId:p.pointerId,
-    pointerType:p.pointerType, isPrimary:true, width:1, height:1, pressure:p.buttons?0.5:0};
-  var pe = null;
-  if (p.pointerType === 'mouse') {
-    pe = __mkEvent(type, 'PointerEvent', base);
+    pointerType:p.pointerType, isPrimary:true,
+    width:pr.width, height:pr.height, pressure:pr.pressure,
+    tangentialPressure:pr.tangentialPressure, twist:pr.twist};
+  if (pr.altitudeAngle != null || pr.azimuthAngle != null) {
+    base.altitudeAngle = pr.altitudeAngle;
+    base.azimuthAngle = pr.azimuthAngle;
   } else {
-    pe = __mkEvent(type, 'PointerEvent', base);
+    base.tiltX = pr.tiltX;
+    base.tiltY = pr.tiltY;
   }
+  return base;
+}
+function __dispatchPointerEvent(type, p, target, button, mods, mouseType, props, noBubble) {
+  if (!target) return;
+  var base = __pointerBase(p, mods, props, button, noBubble);
+  var pe = __mkEvent(type, 'PointerEvent', base);
   if (pe) { try { target.dispatchEvent(pe); } catch (e) {} }
   if (p.pointerType === 'mouse' && mouseType && mouseType !== type) {
     var me = __mkEvent(mouseType, 'MouseEvent', base);
     if (me) { try { target.dispatchEvent(me); } catch (e3) {} }
   }
+}
+function __chain(el) {
+  var out = [], cur = el, guard = 0;
+  while (cur && cur.nodeType === 1 && guard++ < 128) { out.push(cur); try { cur = cur.parentNode; } catch (e) { break; } }
+  return out;
+}
+function __dispatchBoundary(from, to, p, mods, props) {
+  if (from === to) return;
+  var oldChain = __chain(from), newChain = __chain(to);
+  var common = null;
+  for (var i = 0; i < oldChain.length && !common; i++) {
+    for (var j = 0; j < newChain.length; j++) { if (oldChain[i] === newChain[j]) { common = oldChain[i]; break; } }
+  }
+  if (from) {
+    __dispatchPointerEvent('pointerout', p, from, -1, mods, null, props, false);
+    for (var k = 0; k < oldChain.length && oldChain[k] !== common; k++) {
+      __dispatchPointerEvent('pointerleave', p, oldChain[k], -1, mods, null, props, true);
+    }
+  }
+  if (to) {
+    __dispatchPointerEvent('pointerover', p, to, -1, mods, null, props, false);
+    var enter = [];
+    for (var m = 0; m < newChain.length && newChain[m] !== common; m++) enter.push(newChain[m]);
+    for (var n = enter.length - 1; n >= 0; n--) {
+      __dispatchPointerEvent('pointerenter', p, enter[n], -1, mods, null, props, true);
+    }
+  }
+}
+function __touchListObj(items) {
+  return items;
+}
+function __queueTouch(st, type, p, target) {
+  if (typeof Touch !== 'function' || typeof TouchEvent !== 'function') return;
+  if (!st.touchQueue) st.touchQueue = [];
+  if (!st.touches) st.touches = {};
+  var id = String(p.pointerId);
+  if (type === 'touchstart') {
+    var t = null;
+    try {
+      t = new Touch({identifier:p.pointerId, target:target, screenX:p.x, screenY:p.y,
+        clientX:p.x, clientY:p.y, pageX:p.x, pageY:p.y,
+        radiusX:(p.props.width || 1) / 2, radiusY:(p.props.height || 1) / 2,
+        force:p.props.pressure || 0, altitudeAngle:p.props.altitudeAngle || 0,
+        azimuthAngle:p.props.azimuthAngle || 0});
+    } catch (e) { return; }
+    st.touches[id] = {touch:t, target:target};
+    st.touchQueue.push({type:type, target:target, id:id, touch:t});
+  } else if (type === 'touchmove') {
+    var prev = st.touches[id];
+    if (!prev) return;
+    var t2 = null;
+    try {
+      t2 = new Touch({identifier:p.pointerId, target:prev.target, screenX:p.x, screenY:p.y,
+        clientX:p.x, clientY:p.y, pageX:p.x, pageY:p.y,
+        radiusX:(p.props.width || 1) / 2, radiusY:(p.props.height || 1) / 2,
+        force:p.props.pressure || 0, altitudeAngle:p.props.altitudeAngle || 0,
+        azimuthAngle:p.props.azimuthAngle || 0});
+    } catch (e2) { return; }
+    st.touches[id] = {touch:t2, target:prev.target};
+    st.touchQueue.push({type:type, target:prev.target, id:id, touch:t2});
+  } else if (type === 'touchend' || type === 'touchcancel') {
+    var rec = st.touches[id];
+    if (!rec) return;
+    delete st.touches[id];
+    st.touchQueue.push({type:type, target:rec.target, id:id, touch:rec.touch});
+  }
+}
+function __flushTouches(st) {
+  if (!st.touchQueue || !st.touchQueue.length) return;
+  var queue = st.touchQueue;
+  st.touchQueue = [];
+  var active = [];
+  var touches = st.touches || {};
+  for (var id in touches) active.push(touches[id].touch);
+  var ended = [];
+  for (var i = 0; i < queue.length; i++) {
+    if (queue[i].type === 'touchend' || queue[i].type === 'touchcancel') ended.push(queue[i].touch);
+  }
+  for (var j = 0; j < queue.length; j++) {
+    var ev = queue[j];
+    var changed = (ev.type === 'touchend' || ev.type === 'touchcancel') ? ended : [ev.touch];
+    var te = null;
+    try {
+      te = new TouchEvent(ev.type, {bubbles:true, cancelable:true, composed:true, view:window,
+        touches:active, targetTouches:active, changedTouches:changed});
+    } catch (e) { continue; }
+    try { ev.target.dispatchEvent(te); } catch (e3) {}
+  }
+}
+function __draggableFrom(el) {
+  var cur = el, guard = 0;
+  while (cur && cur.nodeType === 1 && guard++ < 64) {
+    try {
+      if (String(cur.getAttribute('draggable') || '').toLowerCase() === 'true') return cur;
+    } catch (e) {}
+    try { cur = cur.parentNode; } catch (e2) { break; }
+  }
+  return null;
+}
+function __dispatchDrag(type, target, p, dataTransfer) {
+  if (!target) return;
+  var init = {bubbles:true, cancelable:type === 'dragstart' || type === 'dragenter' || type === 'dragover' || type === 'drop',
+    composed:true, view:window, clientX:p.x, clientY:p.y, screenX:p.x, screenY:p.y,
+    pageX:p.x, pageY:p.y, button:0, buttons:p.buttons, dataTransfer:dataTransfer};
+  var ev = __mkEvent(type, 'DragEvent', init);
+  if (!ev) ev = __mkEvent(type, 'MouseEvent', init);
+  if (!ev) return;
+  try { target.dispatchEvent(ev); } catch (e) {}
 }
 function __wheelScrollTarget(target, dx, dy) {
   var el = target;
@@ -243,7 +384,11 @@ function __resolveOrigin(st, action, p) {
   if (origin === 'pointer') return {x:p.x + ox, y:p.y + oy};
   if (origin && typeof origin === 'object' && origin.__zwSelector) {
     var el = null;
-    try { el = document.querySelector(origin.__zwSelector); } catch (e) {}
+    try {
+      el = (typeof globalThis.__zwSelectorProxy === 'function')
+        ? globalThis.__zwSelectorProxy(origin.__zwSelector)
+        : document.querySelector(origin.__zwSelector);
+    } catch (e) {}
     if (!el) throw {actionError:'stale element reference', message:'origin element no longer exists'};
     var c = __inViewCenter(el);
     if (c.outside || c.empty) throw {actionError:'move target out of bounds', message:'origin element outside viewport'};
@@ -258,6 +403,8 @@ function __checkBounds(x, y) {
 async function __pointerMove(st, sid, p, action, mods) {
   var dest = __resolveOrigin(st, action, p);
   __checkBounds(dest.x, dest.y);
+  var props = __pointerProps(action);
+  p.props = props;
   var sx = p.x, sy = p.y;
   var duration = Number(action.duration || 0);
   if (dest.x === sx && dest.y === sy && duration === 0) return 0;
@@ -269,7 +416,31 @@ async function __pointerMove(st, sid, p, action, mods) {
     p.x = sx + (dest.x - sx) * t;
     p.y = sy + (dest.y - sy) * t;
     var target = __hitTarget(p.x, p.y);
-    __dispatchPointerEvent('pointermove', p, target, 0, mods, 'mousemove');
+    if (target !== p.hover) {
+      __dispatchBoundary(p.hover, target, p, mods, props);
+      p.hover = target;
+    }
+    if (p.pointerType === 'touch') {
+      if (p.buttons) {
+        __dispatchPointerEvent('pointermove', p, target, 0, mods, null, props, false);
+        __queueTouch(st, 'touchmove', p, target);
+      }
+    } else {
+      __dispatchPointerEvent('pointermove', p, target, 0, mods, 'mousemove', props, false);
+    }
+    if (p.buttons && p.dragSrc && !p.dragActive) {
+      p.dragActive = true;
+      try { p.dragDT = new DataTransfer(); } catch (eDT) { p.dragDT = null; }
+      __dispatchDrag('dragstart', p.dragSrc, p, p.dragDT);
+      __dispatchDrag('dragover', target, p, p.dragDT);
+      __dispatchDrag('dragenter', target, p, p.dragDT);
+      p.dragOver = target;
+    } else if (p.dragActive && target !== p.dragOver) {
+      __dispatchDrag('dragleave', p.dragOver, p, p.dragDT);
+      __dispatchDrag('dragenter', target, p, p.dragDT);
+      __dispatchDrag('dragover', target, p, p.dragDT);
+      p.dragOver = target;
+    }
     if (per > 0 && s < steps) await __sleep(per);
   }
   return duration;
@@ -280,6 +451,8 @@ if (!__st || typeof __st !== 'object') __st = window.__zwWdActionsState = {keys:
 if (!__st.keys) __st.keys = {};
 if (!__st.pointers) __st.pointers = {};
 if (!__st.wheel) __st.wheel = {};
+if (!__st.touches) __st.touches = {};
+if (!__st.touchQueue) __st.touchQueue = [];
 if (!__st.lastClick) __st.lastClick = {t:0, count:0, x:-1, y:-1, target:null};
 if (arguments[1] === 'release') {
   try {
@@ -294,7 +467,7 @@ if (arguments[1] === 'release') {
         var __rt = __hitTarget(__rp.x, __rp.y);
         __rp.buttons = __rp.buttons & ~__rbit;
         var __rmods = __modState(__st);
-        __dispatchPointerEvent('pointerup', __rp, __rt, __rbtn, __rmods, 'mouseup');
+        __dispatchPointerEvent('pointerup', __rp, __rt, __rbtn, __rmods, 'mouseup', __pointerProps(null), false);
         delete __rp.pressed[__rb];
       }
       __rp.buttons = 0;
@@ -309,16 +482,18 @@ if (arguments[1] === 'release') {
       }
     }
   } catch (e) {}
-  __st.keys = {}; __st.pointers = {}; __st.wheel = {}; __st.lastClick = {t:0, count:0, x:-1, y:-1, target:null};
+  __st.keys = {}; __st.pointers = {}; __st.wheel = {}; __st.touches = {}; __st.touchQueue = []; __st.lastClick = {t:0, count:0, x:-1, y:-1, target:null};
   return JSON.stringify({ok:true});
 }
 try {
+  __st.touchQueue = [];
   var __maxTicks = 0;
   for (var __si = 0; __si < __actions.length; __si++) {
     var __src = __actions[__si];
     if (__src && Array.isArray(__src.actions) && __src.actions.length > __maxTicks) __maxTicks = __src.actions.length;
   }
   for (var __tick = 0; __tick < __maxTicks; __tick++) {
+    if (__windowClosed()) throw {actionError:'no such window', message:'window closed during actions'};
     var __tickDuration = 0;
     for (var __sj = 0; __sj < __actions.length; __sj++) {
       var __source = __actions[__sj];
@@ -342,12 +517,16 @@ try {
         if (__action.type === 'pointerMove') {
           await __pointerMove(__st, __sid, __p, __action, __mods);
         } else if (__action.type === 'pointerDown') {
+          var __props = __pointerProps(__action);
+          __p.props = __props;
           var __btn = Number(__action.button || 0);
           var __bit = __bitForButton(__btn);
+          var __tgt = __hitTarget(__p.x, __p.y);
+          if (__tgt !== __p.hover) { __dispatchBoundary(__p.hover, __tgt, __p, __mods, __props); __p.hover = __tgt; }
           __p.pressed[__btn] = true;
           __p.buttons = __p.buttons | __bit;
-          var __tgt = __hitTarget(__p.x, __p.y);
           __p.downTarget = __tgt;
+          __p.cancelled = false;
           if (__btn === 0) {
             var __dn = Date.now();
             if (__st.lastClick && __st.lastClick.target === __tgt && __dn - __st.lastClick.t < 500) __st.lastClick.count++;
@@ -355,43 +534,80 @@ try {
             __st.lastClick.t = __dn;
             __p.clickCount = __st.lastClick.count;
           }
-          __dispatchPointerEvent('pointerdown', __p, __tgt, __btn, __mods, 'mousedown');
+          __dispatchPointerEvent('pointerdown', __p, __tgt, __btn, __mods, 'mousedown', __props, false);
+          if (__p.pointerType === 'touch') __queueTouch(__st, 'touchstart', __p, __tgt);
+          __p.dragSrc = __draggableFrom(__tgt);
+          __p.dragActive = false;
+          __p.dragOver = null;
+          if (__p.pointerType === 'pen') __p.hover = null;
         } else if (__action.type === 'pointerUp') {
+          var __props2 = __pointerProps(__action);
+          __p.props = __props2;
           var __btn2 = Number(__action.button || 0);
-          var __bit2 = __bitForButton(__btn2);
-          var __tgt2 = __hitTarget(__p.x, __p.y);
-          var __downTgt = __p.downTarget || __tgt2;
-          __p.buttons = __p.buttons & ~__bit2;
-          delete __p.pressed[__btn2];
-          var __upMods = __modState(__st);
-          __dispatchPointerEvent('pointerup', __p, __tgt2, __btn2, __upMods, 'mouseup');
-          if (__btn2 === 2) {
-            __dispatchPointerEvent('contextmenu', __p, __tgt2, __btn2, __upMods, 'contextmenu');
-          } else if (__btn2 === 0) {
-            var __ct = __downTgt || __tgt2;
-            if (__ct) {
-              try { __ct.dispatchEvent(__mkEvent('click', 'MouseEvent', {bubbles:true, cancelable:true, view:window,
-                clientX:__p.x, clientY:__p.y, screenX:__p.x, screenY:__p.y, pageX:__p.x, pageY:__p.y,
-                button:0, buttons:__p.buttons, ctrlKey:__upMods.ctrlKey, metaKey:__upMods.metaKey,
-                shiftKey:__upMods.shiftKey, altKey:__upMods.altKey})); } catch (e) {}
-              var __clickCount = __p.clickCount || 1;
-              if (__clickCount === 2 || __clickCount === 3) {
-                try { __ct.dispatchEvent(__mkEvent('dblclick', 'MouseEvent', {bubbles:true, cancelable:true, view:window,
+          if (__p.cancelled) {
+            delete __p.pressed[__btn2];
+            __p.cancelled = false;
+          } else {
+            var __bit2 = __bitForButton(__btn2);
+            var __tgt2 = __hitTarget(__p.x, __p.y);
+            var __downTgt = __p.downTarget || __tgt2;
+            __p.buttons = __p.buttons & ~__bit2;
+            delete __p.pressed[__btn2];
+            var __upMods = __modState(__st);
+            __dispatchPointerEvent('pointerup', __p, __tgt2, __btn2, __upMods, 'mouseup', __props2, false);
+            if (__p.pointerType === 'touch') {
+              __queueTouch(__st, 'touchend', __p, __tgt2);
+              if (__p.hover) {
+                __dispatchBoundary(__p.hover, null, __p, __upMods, __props2);
+                __p.hover = null;
+              }
+            }
+            if (__p.dragActive) {
+              __dispatchDrag('dragleave', __p.dragOver, __p, __p.dragDT);
+              __dispatchDrag('drop', __p.dragOver || __tgt2, __p, __p.dragDT);
+              __dispatchDrag('dragend', __p.dragSrc, __p, __p.dragDT);
+              __p.dragActive = false;
+              __p.dragSrc = null;
+            } else if (__btn2 === 2) {
+              __dispatchPointerEvent('contextmenu', __p, __tgt2, __btn2, __upMods, null, __props2, false);
+            } else if (__btn2 === 0) {
+              var __ct = __downTgt || __tgt2;
+              if (__ct) {
+                try { __ct.dispatchEvent(__mkEvent('click', 'MouseEvent', {bubbles:true, cancelable:true, view:window,
                   clientX:__p.x, clientY:__p.y, screenX:__p.x, screenY:__p.y, pageX:__p.x, pageY:__p.y,
                   button:0, buttons:__p.buttons, ctrlKey:__upMods.ctrlKey, metaKey:__upMods.metaKey,
                   shiftKey:__upMods.shiftKey, altKey:__upMods.altKey})); } catch (e) {}
-              }
-              if (__clickCount >= 3) {
-                try {
-                  var __sel = window.getSelection && window.getSelection();
-                  if (__sel && document.createRange) {
-                    var __rng = document.createRange();
-                    __rng.selectNodeContents(__ct);
-                    __sel.removeAllRanges(); __sel.addRange(__rng);
-                  }
-                } catch (e) {}
+                var __clickCount = __p.clickCount || 1;
+                if (__clickCount === 2 || __clickCount === 3) {
+                  try { __ct.dispatchEvent(__mkEvent('dblclick', 'MouseEvent', {bubbles:true, cancelable:true, view:window,
+                    clientX:__p.x, clientY:__p.y, screenX:__p.x, screenY:__p.y, pageX:__p.x, pageY:__p.y,
+                    button:0, buttons:__p.buttons, ctrlKey:__upMods.ctrlKey, metaKey:__upMods.metaKey,
+                    shiftKey:__upMods.shiftKey, altKey:__upMods.altKey})); } catch (e) {}
+                }
+                if (__clickCount >= 3) {
+                  try {
+                    var __sel = window.getSelection && window.getSelection();
+                    if (__sel && document.createRange) {
+                      var __rng = document.createRange();
+                      __rng.selectNodeContents(__ct);
+                      __sel.removeAllRanges(); __sel.addRange(__rng);
+                    }
+                  } catch (e) {}
+                }
               }
             }
+          }
+        } else if (__action.type === 'pointerCancel') {
+          var __props3 = __pointerProps(__action);
+          __p.props = __props3;
+          var __tgt3 = __p.downTarget || __hitTarget(__p.x, __p.y);
+          __p.buttons = 0;
+          __p.pressed = {};
+          __p.cancelled = true;
+          __dispatchPointerEvent('pointercancel', __p, __tgt3, 0, __mods, null, __props3, true);
+          if (__p.pointerType === 'touch') {
+            __queueTouch(__st, 'touchcancel', __p, __tgt3);
+            if (__p.hover) { __dispatchBoundary(__p.hover, null, __p, __mods, __props3); __p.hover = null; }
           }
         }
       } else if (__type === 'wheel') {
@@ -423,9 +639,10 @@ try {
         }
       }
     }
+    __flushTouches(__st);
     if (__tickDuration > 0) await __sleep(__tickDuration);
   }
-  return JSON.stringify({ok:true});
+  return JSON.stringify({ok:true, windowClosed: __windowClosed()});
 } catch (err) {
   var __code = (err && err.actionError) ? String(err.actionError) : 'unknown error';
   var __msg = (err && err.message) ? String(err.message) : String(err);

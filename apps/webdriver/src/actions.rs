@@ -366,6 +366,7 @@ fn validate_pointer_action(
                 return Err(invalid("pointer button must be a non-negative integer"));
             }
         }
+        "pointerCancel" => {}
         "pointerMove" => {
             validate_pointer_common(map)?;
             for key in ["x", "y"] {
@@ -537,4 +538,11 @@ pub fn check_actions_result(value: &Value) -> Result<(), DriverError> {
         .and_then(Value::as_str)
         .unwrap_or("actions failed");
     Err(DriverError::new(code, message.to_string()))
+}
+
+/// Whether an otherwise successful actions response observed `window.close()`.
+pub fn actions_closed_window(value: &Value) -> bool {
+    let text = value.as_str().unwrap_or("");
+    let parsed: Value = serde_json::from_str(text).unwrap_or(Value::Null);
+    parsed.get("windowClosed").and_then(Value::as_bool) == Some(true)
 }

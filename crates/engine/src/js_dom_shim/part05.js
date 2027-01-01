@@ -2472,6 +2472,19 @@
   function _wrapSelector(sel) {
     return _makeProxy(sel, null);
   }
+  // WebDriver automation 元素解析：shadow 内容选择器（zwsh…）返回 selector-keyed
+  // proxy，使 gBCR/几何/属性/焦点经 selector 域读取（与 elementFromPoint 产物同形）。
+  try {
+    globalThis.__zwSelectorProxy = function (sel) {
+      if (typeof sel === 'string' && sel.indexOf('zwsh') === 0) {
+        var cur = null;
+        try { cur = document.querySelector(sel); } catch (_eSpQ) { cur = null; }
+        if (!cur) return null;
+        return _wrapSelector(sel);
+      }
+      return document.querySelector(sel);
+    };
+  } catch (_eSpInit) {}
 
   // s131（html-semantics M2 切片 131）：radio 组排他 sweep 共享出口——现象表逐项
   // 触发点（s125 checked IDL setter / s131 form owner 变更插入钩子与 innerHTML
@@ -29570,6 +29583,31 @@
       } catch (_e) {}
     }
     return null;
+  }
+  // 行内元素包裹块级子元素时自身无布局盒（如 a > div）：gBCR/getClientRects
+  // 回落子元素边界并集（CSSOM View 行内盒片段几何近似）。
+  function _zwChildUnionRect(sel, handle) {
+    try {
+      var el = _makeProxy(sel, handle);
+      if (!el) return null;
+      var kids = el.children || el.childNodes || [];
+      var l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+      var found = false;
+      for (var i = 0; i < kids.length; i++) {
+        var c = kids[i];
+        if (!c || c.nodeType !== 1) continue;
+        var cr = null;
+        try { cr = c.getBoundingClientRect ? c.getBoundingClientRect() : null; } catch (_ec) { cr = null; }
+        if (!cr || (!(cr.width > 0) && !(cr.height > 0))) continue;
+        if (cr.left < l) l = cr.left;
+        if (cr.top < t) t = cr.top;
+        if (cr.right > r) r = cr.right;
+        if (cr.bottom > b) b = cr.bottom;
+        found = true;
+      }
+      if (!found || !isFinite(l) || !isFinite(t)) return null;
+      return _makeDomRect(l, t, Math.max(0, r - l), Math.max(0, b - t));
+    } catch (_eU) { return null; }
   }
 
   // form.elements 表单控件集合（R2829）：优先由 host 按 form owner 收集 listed controls，覆盖外部
