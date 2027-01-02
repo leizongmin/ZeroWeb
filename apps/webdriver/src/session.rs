@@ -9,9 +9,10 @@ use zero_protocol::ProtocolError;
 use zero_protocol::message::{
     AutomationElementRef, AutomationError, AutomationErrorCode, AutomationFile, AutomationKey,
     AutomationLocatorStrategy, AutomationOperation, AutomationRequest, AutomationResult, AutomationStateQuery,
-    AutomationValue, FetchParams, FramePublishMode, IpcMessage, IpcMessageKind, ServiceWorkerClientMessages,
-    ServiceWorkerError, ServiceWorkerErrorCode, ServiceWorkerOperation, ServiceWorkerRequestParams,
-    ServiceWorkerResponseParams, ServiceWorkerResult, ServiceWorkerStateChanges, SetViewportParams,
+    AutomationValue, FetchParams, FramePublishMode, IpcMessage, IpcMessageKind, LoadHtmlParams,
+    ServiceWorkerClientMessages, ServiceWorkerError, ServiceWorkerErrorCode, ServiceWorkerOperation,
+    ServiceWorkerRequestParams, ServiceWorkerResponseParams, ServiceWorkerResult, ServiceWorkerStateChanges,
+    SetViewportParams,
 };
 use zero_protocol::paint_snapshot::{IpcImagePayload, PaintSnapshotParams};
 use zero_protocol::process::RendererHandle;
@@ -424,12 +425,24 @@ impl Driver {
     }
 
     pub fn navigate(&mut self, id: &str, url: &str) -> Result<(), DriverError> {
+        self.session_window_mut(id)?;
+        let lower = url.to_ascii_lowercase();
+        let valid = lower == "about:blank"
+            || lower.starts_with("about:")
+            || lower.starts_with("file://")
+            || url
+                .split_once("://")
+                .is_some_and(|(scheme, rest)| !scheme.is_empty() && !rest.is_empty());
+        if !valid {
+            return Err(DriverError::new("invalid argument", "invalid url"));
+        }
         self.session_window_mut(id)?.navigate(url)
     }
 
     /// Get Current URL。优先读取当前顶层文档 location（含 pushState/fragment），
     /// 读取失败时回落到 renderer UrlChanged 维护的会话态。
     pub fn url(&mut self, id: &str) -> Result<String, DriverError> {
+        self.ensure_current_frame_alive(id)?;
         let live = {
             let session = self.session_window_mut(id)?;
             session
@@ -681,6 +694,19 @@ impl Driver {
                 session.window.viewport
             };
             self.window_flags(id, false, false, w, h)?;
+        }
+        if x.is_some() || y.is_some() {
+            let (pos_x, pos_y) = {
+                let session = self.session_window_mut(id)?;
+                (session.window.window_pos.0, session.window.window_pos.1)
+            };
+            let _ = self.execute_script(
+                id,
+                format!(
+                    "globalThis.screenX={pos_x};globalThis.screenY={pos_y};globalThis.screenLeft={pos_x};globalThis.screenTop={pos_y};return 1;"
+                ),
+                Vec::new(),
+            );
         }
         let session = self.session_window_mut(id)?;
         Ok((
@@ -1859,17 +1885,46 @@ impl Driver {
 
 impl Session {
     fn navigate(&mut self, url: &str) -> Result<(), DriverError> {
+        let same_url = !self.window.url.is_empty() && self.window.url == url;
         self.window.navigation_epoch = self.window.navigation_epoch.wrapping_add(1).max(1);
         self.window.history_epoch = self.window.history_epoch.wrapping_add(1).max(1);
         self.window.frame_path.clear();
         self.window.title.clear();
         let timeout = self.timeouts.page_load.unwrap_or(UNRESTRICTED_TIMEOUT);
+        if zero_net::is_file_url(url) {
+            // renderer 处于 landlock 沙箱中不能读取任意本地文件；WebDriver 宿主代读，
+            // 经 LoadHtml 以原 file:// URL 装载文档（目录由 zero_net 生成索引页）。
+            let response =
+                zero_net::read_file_url(url).map_err(|error| DriverError::new("unknown error", error.to_string()))?;
+            let html = String::from_utf8_lossy(&response.body).into_owned();
+            self.window
+                .renderer
+                .send(IpcMessage {
+                    id: 0,
+                    kind: IpcMessageKind::LoadHtml(LoadHtmlParams {
+                        html,
+                        css: None,
+                        url: Some(url.to_string()),
+                        navigation_epoch: self.window.navigation_epoch,
+                    }),
+                })
+                .map_err(protocol_error)?;
+            let _ = self.await_load_complete_with(timeout, false)?;
+            self.window.url = url.to_string();
+            return Ok(());
+        }
         self.window
             .renderer
             .navigate(url, None, self.window.navigation_epoch)
             .map_err(protocol_error)?;
         let _ = self.await_load_complete_with(timeout, false)?;
         self.window.url = url.to_string();
+        if same_url {
+            let _ = self.request(AutomationOperation::ExecuteScript {
+                script: "globalThis.__zwNavActivationType='replace';return 1;".into(),
+                arguments: Vec::new(),
+            });
+        }
         Ok(())
     }
 

@@ -12265,7 +12265,8 @@
     get activation() {
       if (!_navActivationRec) {
         _navActivationRec = _navCurrent() || _navMakeRecord(_hist_current());
-        _navActivationType = 'push';
+        var _navActHint = String(globalThis.__zwNavActivationType || '');
+        _navActivationType = (_navActHint === 'replace' || _navActHint === 'reload') ? _navActHint : 'push';
       }
       var _act = { entry: _navPub(_navActivationRec), from: null, navigationType: _navActivationType };
       try { Object.setPrototypeOf(_act, globalThis.NavigationActivation.prototype); } catch (_eActP) {}

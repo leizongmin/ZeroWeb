@@ -4096,6 +4096,35 @@ return JSON.stringify({{action:action,name:name,val:val}});\
             });
             return r;
         }
+        if page_url.eq_ignore_ascii_case("about:blank") || page_url.to_ascii_lowercase().starts_with("about:") {
+            let html = "<!doctype html><html><head><title></title></head><body></body></html>";
+            return self.start_pending_load(PendingLoad {
+                load: AsyncPageLoad::from_html(page_url.clone(), html.to_string()),
+                page_url,
+                deadline: Instant::now() + PAGE_LOAD_DEADLINE,
+                run_scripts_after: true,
+                emit_load_complete: true,
+                dcl_sent: false,
+                load_complete_emitted: false,
+            });
+        }
+        if zero_net::is_file_url(&page_url) {
+            match zero_net::read_file_url(&page_url) {
+                Ok(response) => {
+                    let html = String::from_utf8_lossy(&response.body).into_owned();
+                    return self.start_pending_load(PendingLoad {
+                        load: AsyncPageLoad::from_html(page_url.clone(), html),
+                        page_url,
+                        deadline: Instant::now() + PAGE_LOAD_DEADLINE,
+                        run_scripts_after: true,
+                        emit_load_complete: true,
+                        dcl_sent: false,
+                        load_complete_emitted: false,
+                    });
+                }
+                Err(error) => return self.show_error_page(&page_url, &error.to_string()),
+            }
+        }
         self.start_pending_load(PendingLoad {
             load: AsyncPageLoad::start(page_url.clone()),
             page_url,

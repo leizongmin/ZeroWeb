@@ -27731,6 +27731,10 @@
   globalThis.innerHeight = 800;
   globalThis.outerWidth = 1280;
   globalThis.outerHeight = 800;
+  globalThis.screenX = 0;
+  globalThis.screenY = 0;
+  globalThis.screenLeft = 0;
+  globalThis.screenTop = 0;
   globalThis.devicePixelRatio = 1;
   // uievents-compat 尾簇 17：window.visualViewport（CSSOM-View VisualViewport——
   // headless 无 pinch-zoom/独立可视视口：scale=1、offset/page 恒 0，width/height
