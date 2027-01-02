@@ -5075,9 +5075,16 @@ return JSON.stringify({{action:action,name:name,val:val}});\
                 Ok(())
             }
             IpcMessageKind::Reload => {
-                if let Some(ref url) = self.current_url {
+                let live_url = self
+                    .js_worker
+                    .execute_script_direct("JSON.stringify({url:String(location.href)})")
+                    .ok()
+                    .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw.trim()).ok())
+                    .and_then(|value| value.get("url").and_then(|url| url.as_str()).map(str::to_string))
+                    .filter(|url| !url.is_empty() && !url.starts_with("error://"));
+                if let Some(url) = live_url.or_else(|| self.current_url.clone()) {
                     self.handle_navigate(NavigateParams {
-                        url: url.clone(),
+                        url,
                         referrer: None,
                         navigation_epoch: self.navigation_epoch.wrapping_add(1),
                     })

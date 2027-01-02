@@ -1227,7 +1227,7 @@ impl RendererRuntime {
                 let source = format!(
                     "(function(){{{SCRIPT_ELEMENT_REPLACER_JS}\nvar __zw_ae=document.activeElement;\
                      if(!__zw_ae||__zw_ae.nodeType!==1||(__zw_ae.isConnected===false&&!document.__zwIsFrameDoc)||!__zw_ae.parentNode)return 'null';\
-                     if(String(__zw_ae.tagName||'').toLowerCase()==='body'&&document.getElementsByTagName('body').length===0)return 'null';\
+                     if(String(__zw_ae.tagName||'').toLowerCase()==='body'&&(globalThis.__zwBodyRemoved===true||document.getElementsByTagName('body').length===0))return 'null';\
                      return JSON.stringify(__zw_ae,__zwWdReplacer);}})()"
                 );
                 let value = self.run_page_context_script(&source)?;
@@ -1952,6 +1952,11 @@ impl RendererRuntime {
             pointer_detail.client_x = Some(x);
             pointer_detail.client_y = Some(y);
         }
+        let is_checkbox_input = zero_engine::query_tag_from_html(&self.cached_html, selector)
+            .eq_ignore_ascii_case("input")
+            && zero_engine::query_attr_from_html(&self.cached_html, selector, "type").eq_ignore_ascii_case("checkbox");
+        let checkbox_had_checked_attr =
+            is_checkbox_input && zero_engine::has_attribute(&self.cached_html, selector, "checked");
         // W3C element click 的指针事件序列：mousemove → mousedown → mouseup，
         // 属于同一 tick，事件间不得泵事件循环（setTimeout 0 须等 mouseup 之后）。
         // https://w3c.github.io/webdriver/#dfn-dispatch-a-list-of-actions
@@ -2021,6 +2026,13 @@ impl RendererRuntime {
                 let _ =
                     self.run_page_context_script("(function(){globalThis.__zwWdClickEvalActive=false;return 1;})()");
             }
+        }
+        if is_checkbox_input && click.default_allowed && !checkbox_had_checked_attr {
+            let sel_json = serde_json::to_string(selector).unwrap_or_else(|_| "null".to_string());
+            let _ = self.run_page_context_script(&format!(
+                "(function(){{var el=__zwSelectorProxy({sel_json});\
+                 if(el&&el.checked===true&&el.hasAttribute&&el.hasAttribute('checked'))el.removeAttribute('checked');return 1;}})()"
+            ));
         }
         Ok(())
     }
@@ -2092,7 +2104,7 @@ fn element_state_script(selector: &str, query: &AutomationStateQuery) -> String 
                if(cs&&(cs.display==='none'||cs.visibility==='hidden'||cs.visibility==='collapse'))return true;}}catch(x){{}}\
                var tn=String(e.localName||e.tagName||'').toLowerCase();\
                if(tn==='script'||tn==='style'||tn==='noscript'||tn==='template')return true;\
-               try{{if(n.hasAttribute&&(n.hasAttribute('hidden')||/display\\s*:\\s*none/i.test(String(n.getAttribute('style')||''))))return true;}}catch(x){{}}\
+               try{{if(e.hasAttribute&&(e.hasAttribute('hidden')||/display\\s*:\\s*none/i.test(String(e.getAttribute('style')||''))))return true;}}catch(x){{}}\
                return false;}}\
              function walk(n){{if(!n)return;\
                if(n.nodeType===3){{out+=String(n.nodeValue||'');return;}}\

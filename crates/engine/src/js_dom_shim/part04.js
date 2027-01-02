@@ -6719,11 +6719,23 @@
             // replay 空 ≠ 缺省：attr 在（快照或 pending 全删）→ present-empty ""，R3190
             // 语义由共用尾部 present 判定承担。
             // https://drafts.csswg.org/cssom-1/#update-style-attribute
-            var v = (n === 'style' && handle && typeof __zw_get_style_lw_handle === 'function')
-              ? (__zw_get_style_lw_handle(handle) || '')
-              : handle
-              ? __zw_get_attr_handle(handle, n)
-              : (typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, n) : __zw_get_attr(sel, n));
+            var v;
+            if (n === 'style' && handle && typeof __zw_get_style_lw_handle === 'function') {
+              v = __zw_get_style_lw_handle(handle) || '';
+              if (v === '' && typeof __zw_has_style_record_handle === 'function') {
+                try {
+                  if (__zw_has_style_record_handle(handle) === '0'
+                      && typeof __zw_get_attr_handle === 'function') {
+                    var _kRawStyle505 = __zw_get_attr_handle(handle, 'style');
+                    if (_kRawStyle505) v = _kRawStyle505;
+                  }
+                } catch (_eRawStyle505) {}
+              }
+            } else if (handle) {
+              v = __zw_get_attr_handle(handle, n);
+            } else {
+              v = typeof __zw_get_attr_lw === 'function' ? __zw_get_attr_lw(sel, n) : __zw_get_attr(sel, n);
+            }
             // 刀k551：style 投影读面物理家族简写折叠——CSSOM 写臂落库 per-prop
             // longhand（border-width setter 展开四向），attr 读面回折简写形＝cssom-1
             // §update style attribute → serialize a CSS declaration block（Chromium
@@ -17811,6 +17823,9 @@
               } catch (_eK502sq) {}
               _zwK260SnapshotAttrsBeforeRemove(ceSelf, sel);
               _zwK263SnapshotContentBeforeDetach(ceSelf);
+              if (!handle && sel === 'body') {
+                try { globalThis.__zwBodyRemoved = true; } catch (_eBodyRmFl) {}
+              }
               __zw_remove(_k261Wire);
               _zwMarkRemoved(sel, handle, _zwK411SigOf(ceSelf));
               // 刀k502：自摘自身的 removing steps 同触发（remove() 面，R125 直拔同款）。

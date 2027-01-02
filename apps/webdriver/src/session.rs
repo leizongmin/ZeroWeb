@@ -498,6 +498,25 @@ impl Driver {
 
     /// Refresh。导航语义（epoch+1），走既有 navigate 等待路径。
     pub fn refresh(&mut self, id: &str) -> Result<(), DriverError> {
+        let live_url = self
+            .execute_script(
+                id,
+                "/*__zwWdTopLevelBypass*/return String(location.href);".into(),
+                Vec::new(),
+            )
+            .ok()
+            .and_then(|value| value.as_str().map(str::to_string))
+            .filter(|url| !url.is_empty() && !url.starts_with("error://"));
+        let saved_state = self
+            .execute_script(
+                id,
+                "/*__zwWdTopLevelBypass*/return JSON.stringify(history.state);".into(),
+                Vec::new(),
+            )
+            .ok()
+            .and_then(|value| value.as_str().map(str::to_string))
+            .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+            .filter(|state| !state.is_null());
         let session = self.session_window_mut(id)?;
         session.window.history_epoch = session.window.history_epoch.wrapping_add(1).max(1);
         session.window.frame_path.clear();
@@ -509,7 +528,17 @@ impl Driver {
                 kind: zero_protocol::message::IpcMessageKind::Reload,
             })
             .map_err(protocol_error)?;
-        session.await_load_complete()
+        session.await_load_complete()?;
+        if let (Some(state), Some(url)) = (saved_state, live_url) {
+            let state_json = serde_json::to_string(&state).unwrap_or_else(|_| "null".to_string());
+            let url_json = serde_json::to_string(&url).unwrap_or_else(|_| "null".to_string());
+            let _ = self.execute_script(
+                id,
+                format!("/*__zwWdTopLevelBypass*/history.replaceState({state_json}, '', {url_json}); return 1;"),
+                Vec::new(),
+            );
+        }
+        Ok(())
     }
 
     /// 当前是否有活动会话（单会话节点：有会话时 GET /status ready=false）。

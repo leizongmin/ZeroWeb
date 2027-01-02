@@ -508,6 +508,7 @@ if (arguments[1] === 'release') {
 }
 try {
   __st.touchQueue = [];
+  __st.lastClick = {t:0, count:0, x:-1, y:-1, target:null};
   var __maxTicks = 0;
   for (var __si = 0; __si < __actions.length; __si++) {
     var __src = __actions[__si];

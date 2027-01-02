@@ -5758,6 +5758,19 @@ return format!("{x},{y},{w},{h}");
 
     let m = Arc::clone(mutations);
     sandbox.register_callback(
+        "__zw_has_style_record_handle",
+        Box::new(move |args| {
+            let handle = args.first().map(String::from).unwrap_or_default();
+            if with_shared_state_index(&m, |idx| idx.styles.contains_key(&handle)) {
+                "1".into()
+            } else {
+                "0".into()
+            }
+        }),
+    );
+
+    let m = Arc::clone(mutations);
+    sandbox.register_callback(
         "__zw_set_text",
         Box::new(move |args| {
             if args.len() >= 2 {
