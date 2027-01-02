@@ -1014,6 +1014,75 @@ impl RendererRuntime {
                     self.blur_focused().map_err(internal_error)?;
                     self.focus_target(&selector).map_err(internal_error)?;
                 }
+                let input_type = if tag.eq_ignore_ascii_case("input") {
+                    zero_engine::query_attr_from_html(&self.cached_html, &selector, "type").to_ascii_lowercase()
+                } else {
+                    String::new()
+                };
+                if input_type == "date" {
+                    let text: String = keys
+                        .iter()
+                        .filter_map(|key| match key {
+                            AutomationKey::Text(value) => Some(value.as_str()),
+                            _ => None,
+                        })
+                        .collect();
+                    if !text.is_empty() {
+                        let text_json = serde_json::to_string(&text).unwrap_or_else(|_| "\"\"".to_string());
+                        let script = format!(
+                            "(function(){{var el=__zwSelectorProxy({selector:?});\
+                             if(!el)return 'missing';\
+                             try{{globalThis.__zwSkipValueSanitize=true;el.value={text_json};}}\
+                             finally{{try{{globalThis.__zwSkipValueSanitize=false;}}catch(e){{}}}}\
+                             try{{el.dispatchEvent(new Event('input',{{bubbles:true}}));}}catch(e){{}}\
+                             return 'ok';}})()"
+                        );
+                        let _ = self.run_page_context_script(&script)?;
+                        return Ok(AutomationResult::Empty);
+                    }
+                }
+                if tag.eq_ignore_ascii_case("iframe") || tag.eq_ignore_ascii_case("frame") {
+                    let keys_json = serde_json::to_string(&keys).unwrap_or_else(|_| "[]".to_string());
+                    let script = format!(
+                        "(function(){{var fr=__zwSelectorProxy({selector:?});\
+                         if(!fr)return 'missing';\
+                         var doc=null,win=null;try{{doc=fr.contentDocument;win=fr.contentWindow;}}catch(e){{}}\
+                         if(!doc)return 'ok';\
+                         var target=doc.body||doc.documentElement;\
+                         if(!target||typeof target.dispatchEvent!=='function')return 'ok';\
+                         var keys={keys_json};\
+                         function runInline(type,ev){{\
+                           var code='';try{{code=target.getAttribute?target.getAttribute('on'+type):null;}}catch(e){{}}\
+                           if(typeof code!=='string'||!code)return;\
+                           var swD=globalThis.__zwSwapDocumentRef,swW=globalThis.__zwSwapWindowRef;\
+                           var prevD=document;\
+                           var prevSlotW='__zwActiveIframeWin' in globalThis?globalThis.__zwActiveIframeWin:undefined;\
+                           var prevSlotD='__zwActiveIframeDoc' in globalThis?globalThis.__zwActiveIframeDoc:undefined;\
+                           try{{\
+                             if(typeof swD==='function')swD(doc);else globalThis.document=doc;\
+                             if(win&&typeof swW==='function')swW(win);\
+                             if(win)globalThis.__zwActiveIframeWin=win;\
+                             globalThis.__zwActiveIframeDoc=doc;\
+                             var fn=new Function('event','with(document){{with(this){{'+code+'}}}}');\
+                             fn.call(target,ev);\
+                           }}finally{{\
+                             if(typeof swD==='function')swD(prevD);else globalThis.document=prevD;\
+                             if(prevSlotW===undefined){{try{{delete globalThis.__zwActiveIframeWin;}}catch(e){{}}}}else globalThis.__zwActiveIframeWin=prevSlotW;\
+                             if(prevSlotD===undefined){{try{{delete globalThis.__zwActiveIframeDoc;}}catch(e){{}}}}else globalThis.__zwActiveIframeDoc=prevSlotD;\
+                           }}\
+                         }}\
+                         function fire(type,ch){{try{{var ev=new KeyboardEvent(type,{{key:ch,code:ch,bubbles:true,cancelable:true}});\
+                           target.dispatchEvent(ev);runInline(type,ev);}}catch(e){{}}}}\
+                         for(var i=0;i<keys.length;i++){{var k=keys[i];\
+                           if(k&&typeof k==='object'&&typeof k.Text==='string'){{\
+                             var chars=Array.from(k.Text);\
+                             for(var j=0;j<chars.length;j++){{fire('keydown',chars[j]);fire('keypress',chars[j]);fire('keyup',chars[j]);}}\
+                           }}}}\
+                         return 'ok';}})()"
+                    );
+                    let _ = self.run_page_context_script(&script)?;
+                    return Ok(AutomationResult::Empty);
+                }
                 for key in keys {
                     self.automation_send_key(key).map_err(internal_error)?;
                 }

@@ -33834,6 +33834,9 @@
             if (_zwHe && _zwHe.doc === _zwActiveDoc && _zwHe.win) { _zwActiveWin = _zwHe.win; break; }
           }
         }
+        if (!_zwActiveWin) {
+          try { _zwActiveWin = _zwActiveDoc.defaultView || null; } catch (_eAdDv) { _zwActiveWin = null; }
+        }
       } catch (_eDocActFallback) {}
     }
     return _zwCallHandlerSwapBase(fn, thisArg, ev,
