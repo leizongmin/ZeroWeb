@@ -84,6 +84,16 @@ class _WptResourceHandler(BaseHTTPRequestHandler):
     def _serve(self, with_body):
         parsed = urlparse(self.path)
         path = parsed.path
+        # wptserve `pipe=trickle(dN)`：按秒延迟响应，供慢资源/历史遍历等待测试。
+        for pipe in parse_qs(parsed.query).get("pipe", []):
+            if pipe.startswith("trickle(d") and pipe.endswith(")"):
+                try:
+                    delay = float(pipe[len("trickle(d"):-1])
+                except ValueError:
+                    break
+                if delay > 0:
+                    time.sleep(min(delay, 10.0))
+                break
         if path == "/webdriver/tests/support/inline.py":
             qs = parse_qs(parsed.query)
             doc = qs.get("doc", [None])[0]
@@ -160,9 +170,9 @@ def _write_wd_config(path, wd_port, http_port, wpt_data, webdriver_bin):
         "webdriver": {"binary": str(webdriver_bin), "args": []},
         "target_platform": "linux",
         "wptserve": {
-            "browser_host": "127.0.0.1",
+            "browser_host": "web-platform.test",
             "domains": {
-                "": {"": "127.0.0.1", "www": "www.localhost"},
+                "": {"": "web-platform.test", "www": "www.web-platform.test"},
                 "alt": {"": "alt.localhost", "www": "www.alt.localhost"},
             },
             "ports": {"http": [http_port], "https": [http_port]},
@@ -227,10 +237,16 @@ def run_webdriver_suite(wpt_data: Path, webdriver_bin: Path, suite: str, filter_
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
 
+    wd_env = os.environ.copy()
+    wd_env.setdefault(
+        "ZERO_HOST_MAP",
+        "web-platform.test=127.0.0.1,www.web-platform.test=127.0.0.1",
+    )
     wd_proc = subprocess.Popen(
         [str(webdriver_bin), "--port", str(wd_port)],
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
+        env=wd_env,
     )
     try:
         if not _wait_webdriver_ready(wd_port, wd_proc):

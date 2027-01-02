@@ -814,6 +814,12 @@ if (arguments[1] === 'release') {
 }
 try {
   var __tick = (__opts && typeof __opts.tick === 'number') ? __opts.tick : 0;
+  if (__opts && __opts.resetClick) {
+    __st.lastClick = {t:0, count:0, x:-1, y:-1, target:null};
+    for (var __rcId in __st.pointers) {
+      if (__st.pointers[__rcId]) __st.pointers[__rcId].clickCount = 0;
+    }
+  }
   if (__windowClosed()) throw {actionError:'no such window', message:'window closed during actions'};
   __st.touchQueue = [];
   var __tickDuration = 0;

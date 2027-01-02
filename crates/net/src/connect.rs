@@ -1,9 +1,9 @@
 //! 连接层辅助 — reqwest 客户端构建与 IPv4 优先 DNS（Windows 上 IPv6 不可达时常见）。
 
+use std::collections::HashMap;
 use std::error::Error;
-use std::net::ToSocketAddrs;
-use std::sync::Arc;
-use std::sync::mpsc;
+use std::net::{IpAddr, SocketAddr, ToSocketAddrs};
+use std::sync::{Arc, OnceLock, mpsc};
 
 use reqwest::Method;
 use reqwest::blocking::{Client, Response};
@@ -14,12 +14,41 @@ use crate::NetError;
 
 /// 仅返回 IPv4 地址的 DNS 解析器。
 #[derive(Debug, Clone, Copy, Default)]
-struct Ipv4OnlyResolver;
+pub(crate) struct Ipv4OnlyResolver;
+
+/// 测试/本地映射：`ZERO_HOST_MAP=host1=127.0.0.1,host2=127.0.0.2`（逗号分隔）。
+/// 仅覆盖连接解析，不改变 URL 中的主机名（Cookie 域、同源判断仍按原主机）。
+fn host_override(host: &str) -> Option<IpAddr> {
+    static MAP: OnceLock<HashMap<String, IpAddr>> = OnceLock::new();
+    let map = MAP.get_or_init(|| {
+        let mut entries = HashMap::new();
+        let Ok(raw) = std::env::var("ZERO_HOST_MAP") else {
+            return entries;
+        };
+        for pair in raw.split(',') {
+            let Some((name, address)) = pair.split_once('=') else {
+                continue;
+            };
+            let name = name.trim().to_ascii_lowercase();
+            let Ok(address) = address.trim().parse::<IpAddr>() else {
+                continue;
+            };
+            if !name.is_empty() {
+                entries.insert(name, address);
+            }
+        }
+        entries
+    });
+    map.get(&host.to_ascii_lowercase()).copied()
+}
 
 impl Resolve for Ipv4OnlyResolver {
     fn resolve(&self, name: Name) -> Resolving {
         let host = name.as_str().to_owned();
         Box::pin(async move {
+            if let Some(address) = host_override(&host) {
+                return Ok(Box::new(std::iter::once(SocketAddr::new(address, 0))) as Addrs);
+            }
             let (tx, rx) = mpsc::sync_channel(1);
             std::thread::spawn(move || {
                 let result = (host.as_str(), 0)

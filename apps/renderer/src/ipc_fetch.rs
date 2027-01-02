@@ -12,6 +12,9 @@ type IpcOutbound = PipeTransport<std::io::Empty, Box<dyn std::io::Write + Send>>
 
 enum InflightReply {
     Text(Sender<Result<String, String>>),
+    /// 主文档文本响应：HTTP 4xx/5xx 仍携带可解析的错误页正文（浏览器导航语义；
+    /// 只有 status=0 代表传输失败）。
+    DocumentText(Sender<Result<String, String>>),
     Bytes(Sender<Result<Vec<u8>, String>>),
     StreamBytes {
         tx: Sender<Result<Vec<u8>, String>>,
@@ -187,6 +190,14 @@ impl InflightIpcFetches {
 fn deliver_reply(reply: InflightReply, status_code: u16, body: &[u8]) {
     match reply {
         InflightReply::Ignore => {}
+        InflightReply::DocumentText(tx) => {
+            let result = if status_code == 0 {
+                Err(fetch_error(status_code, body))
+            } else {
+                String::from_utf8(body.to_vec()).map_err(|e| e.to_string())
+            };
+            let _ = tx.send(result);
+        }
         InflightReply::Bytes(tx) => {
             let result = if (200..300).contains(&status_code) {
                 Ok(body.to_vec())
@@ -374,7 +385,12 @@ impl AsyncFetchHost for IpcAsyncFetchHost<'_> {
 
     fn fetch_text_meta(&mut self, url: &str, meta: ResourceFetchMeta) -> Receiver<Result<String, String>> {
         let (tx, rx) = channel();
-        if let Err(e) = self.issue_fetch(url, meta, InflightReply::Text(tx)) {
+        let reply = if meta.resource_type == "document" {
+            InflightReply::DocumentText(tx)
+        } else {
+            InflightReply::Text(tx)
+        };
+        if let Err(e) = self.issue_fetch(url, meta, reply) {
             let (fallback_tx, fallback_rx) = channel();
             let _ = fallback_tx.send(Err(e));
             return fallback_rx;

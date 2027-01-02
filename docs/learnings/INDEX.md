@@ -5,8 +5,9 @@
 > 布局契约：`<分类>/<YYYY-MM>/<YYYY-MM-DD>-<topic>.md`，日期以 frontmatter 为准。
 > 方法论蒸馏层见 `.agents/skills/zeroweb-guidelines/SKILL.md`。
 
-## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（460）
+## Bugs — 踩坑记录（根因 + 修复 + 如何避免）（461）
 
+- 2027-01-02 [WebDriver 截图用空 FontLoader 光栅化，顶层文字全部消失而 iframe 文字仍可见](bugs/2027-01/2027-01-02-webdriver-screenshot-empty-font-loader.md) — apps/webdriver, apps/renderer, zero-paint-convert
 - 2026-12-28 [变异后原生面不可靠三联症——插桩即愈与拆桩即死的双向海森陷阱](bugs/2026-12/2026-12-28-post-mutation-dom-view-unreliable-triad.md) — crates/engine, tests/wpt-runner
 - 2026-12-27 [旧 APK 被当新包验证——构建尾部输出与退出码必须显式核验](bugs/2026-12/2026-12-27-stale-apk-verified-as-fresh-build.md) — apps/android-browser, scripts/android
 - 2026-12-27 [门禁解除瞬间会批量暴露积压 integration 红—— blade 证据必须含最贴近 integration 套件](bugs/2026-12/2026-12-27-fmt-gate-unlock-exposes-stale-integration-suite.md) — compositor, build

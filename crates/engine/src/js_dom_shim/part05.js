@@ -10415,6 +10415,7 @@
       // globalThis.focus（part01b R5520）同语义。
       // https://html.spec.whatwg.org/multipage/interaction.html#dom-window-focus
       focus: function () {},
+      get devicePixelRatio() { try { return Number(globalThis.devicePixelRatio) || 1; } catch (_eDpr) { return 1; } },
       get innerWidth() { try { return Number(globalThis.innerWidth || 0) || 0; } catch (_eIw) { return 0; } },
       get innerHeight() { try { return Number(globalThis.innerHeight || 0) || 0; } catch (_eIh) { return 0; } },
       get outerWidth() { try { return Number(globalThis.outerWidth || 0) || 0; } catch (_eOw) { return 0; } },

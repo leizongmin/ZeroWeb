@@ -67,7 +67,8 @@ fn async_client_with_protocol(timeout_secs: u64, http2: bool) -> Result<reqwest:
     let mut builder = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(timeout_secs))
         .redirect(reqwest::redirect::Policy::none())
-        .user_agent(HttpClient::default_user_agent());
+        .user_agent(HttpClient::default_user_agent())
+        .dns_resolver(std::sync::Arc::new(crate::connect::Ipv4OnlyResolver));
     if no_proxy {
         builder = builder.no_proxy();
     }

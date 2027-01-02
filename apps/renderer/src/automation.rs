@@ -720,8 +720,9 @@ impl RendererRuntime {
                     let selector_json = serde_json::to_string(&selector).unwrap_or_else(|_| "null".to_string());
                     let script = format!(
                         r#"(function(){{
+  var __zwStringify=JSON.stringify;
   var el=__zwSelectorProxy({selector_json});
-  if(!el)return JSON.stringify({{state:'missing'}});
+  if(!el)return __zwStringify({{state:'missing'}});
   try{{if(typeof el.focus==='function'&&!el.disabled)el.focus();}}catch(eFocus){{}}
   var cx=0,cy=0;
   try{{var r=el.getBoundingClientRect();cx=(r.left+r.right)/2;cy=(r.top+r.bottom)/2;}}catch(eRect){{}}
@@ -740,7 +741,7 @@ impl RendererRuntime {
   try{{
     globalThis.__zwWdSkipClickNav=true;
     try{{if(typeof el.click==='function')__ok=el.click();}}finally{{try{{globalThis.__zwWdSkipClickNav=false;}}catch(eSkip){{}}}}
-  }}catch(e){{return JSON.stringify({{state:'error'}});}}
+  }}catch(e){{return __zwStringify({{state:'error'}});}}
   // 帧文档 plain 元素的冒泡链止于 document，window 站由这里补发同坐标点击。
   try{{var wev=new MouseEvent('click',{{bubbles:true,cancelable:true,clientX:cx,clientY:cy}});window.dispatchEvent(wev);}}catch(eWin){{}}
   if(__ok!==false && __a){{
@@ -766,7 +767,7 @@ impl RendererRuntime {
       }}
     }}catch(eNav){{}}
   }}
-  return JSON.stringify({{state:'ok'}});
+  return __zwStringify({{state:'ok'}});
 }})()"#
                     );
                     let value = self.run_page_context_script(&script)?;

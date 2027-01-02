@@ -1076,6 +1076,9 @@ impl Driver {
                 }
             };
             let mut opts = serde_json::json!({ "tick": tick as u64 });
+            if tick == 0 {
+                opts["resetClick"] = serde_json::Value::Bool(true);
+            }
             if restore_next && !state.is_null() {
                 opts["restore"] = state.clone();
             }
@@ -1938,10 +1941,18 @@ impl Driver {
              }}catch(e){{globalThis.{ticket}={{ok:false,value:e}};}}"
         );
         let start_url = session.window.url.clone();
-        session.request(AutomationOperation::ExecuteScript {
-            script: install,
-            arguments,
-        })?;
+        let request_timeout = session
+            .timeouts
+            .script
+            .map(|timeout| timeout.max(Duration::from_secs(30)))
+            .unwrap_or(UNRESTRICTED_TIMEOUT);
+        session.request_with_timeout(
+            AutomationOperation::ExecuteScript {
+                script: install,
+                arguments,
+            },
+            Some(request_timeout),
+        )?;
         if session.window.url != start_url {
             return Ok(serde_json::Value::Null);
         }
@@ -1953,16 +1964,19 @@ impl Driver {
             ""
         };
         loop {
-            let result = session.request(AutomationOperation::ExecuteScript {
-                script: format!(
-                    "{top_bypass}return (function(){{var __zw_t=globalThis.{ticket};\
-                     if(!__zw_t)return '__ZW_EXEC_PENDING__';\
-                     globalThis.{ticket}=null;\
-                     if(__zw_t.ok)return __zw_t.value;\
-                     throw __zw_t.value;}})();"
-                ),
-                arguments: Vec::new(),
-            })?;
+            let result = session.request_with_timeout(
+                AutomationOperation::ExecuteScript {
+                    script: format!(
+                        "{top_bypass}return (function(){{var __zw_t=globalThis.{ticket};\
+                         if(!__zw_t)return '__ZW_EXEC_PENDING__';\
+                         globalThis.{ticket}=null;\
+                         if(__zw_t.ok)return __zw_t.value;\
+                         throw __zw_t.value;}})();"
+                    ),
+                    arguments: Vec::new(),
+                },
+                Some(request_timeout),
+            )?;
             if session.window.url != start_url {
                 return Ok(serde_json::Value::Null);
             }
@@ -2232,6 +2246,14 @@ impl Session {
     }
 
     pub(crate) fn request(&mut self, operation: AutomationOperation) -> Result<AutomationResult, DriverError> {
+        self.request_with_timeout(operation, None)
+    }
+
+    fn request_with_timeout(
+        &mut self,
+        operation: AutomationOperation,
+        timeout_override: Option<Duration>,
+    ) -> Result<AutomationResult, DriverError> {
         let request_id = self.next_request_id;
         self.next_request_id = self.next_request_id.wrapping_add(1).max(1);
         let http = &self.http;
@@ -2240,7 +2262,7 @@ impl Session {
         let epoch = self.window.navigation_epoch;
         let last_paint = &mut self.window.last_paint;
         let image_cache = &mut self.window.image_cache;
-        let timeout = self.timeouts.script.unwrap_or(UNRESTRICTED_TIMEOUT);
+        let timeout = timeout_override.unwrap_or_else(|| self.timeouts.script.unwrap_or(UNRESTRICTED_TIMEOUT));
         let response = self
             .window
             .renderer
@@ -2501,8 +2523,13 @@ fn session_screenshot(session: &mut Session) -> Result<String, DriverError> {
             "no painted frame available for screenshot",
         ));
     };
-    let primitives = zero_paint_convert::to_render_primitives(paint.clone());
-    let font_loader = FontLoader::new();
+    let mut paint_frame = paint.clone();
+    let mut paint_fonts = zero_paint_convert::fonts::PaintFonts::new(screenshot_font_loader());
+    if let Err(error) = paint_fonts.update(&paint_frame.font_payloads) {
+        tracing::warn!(%error, "screenshot: rejected page font resources");
+    }
+    paint_fonts.remap_glyphs(&mut paint_frame.glyphs);
+    let primitives = zero_paint_convert::to_render_primitives(paint_frame);
     let mut glyph_cache = GlyphCache::new(1024);
     let fb = zero_render_foundation::cpu::render_full_scene(
         paint.viewport_width.max(1),
@@ -2513,7 +2540,7 @@ fn session_screenshot(session: &mut Session) -> Result<String, DriverError> {
             1.0
         },
         &primitives,
-        &font_loader,
+        paint_fonts.loader.as_ref(),
         &mut glyph_cache,
         Some(&mut session.window.image_cache),
         &[],
@@ -2522,6 +2549,14 @@ fn session_screenshot(session: &mut Session) -> Result<String, DriverError> {
         &[],
     );
     framebuffer_to_png_base64(&fb)
+}
+
+/// 截图光栅化共用的系统字体基表（与 renderer 枚举顺序一致，ID 才能对齐）。
+fn screenshot_font_loader() -> std::sync::Arc<FontLoader> {
+    static LOADER: std::sync::OnceLock<std::sync::Arc<FontLoader>> = std::sync::OnceLock::new();
+    std::sync::Arc::clone(
+        LOADER.get_or_init(|| std::sync::Arc::new(zero_render_foundation::font::system::load_platform_fonts().loader)),
+    )
 }
 
 /// 把 RGBA8 FrameBuffer 编码为 base64 PNG（browser headless R1601 同形态）。
