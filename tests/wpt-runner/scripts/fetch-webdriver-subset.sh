@@ -7,6 +7,8 @@
 # tests/wpt-runner/scripts/wptfyi_webdriver.py，本脚本负责语料落地：
 #   tests/wpt-runner/wpt-data/webdriver/              （tests/、META.yml 等）
 #   tests/wpt-runner/wpt-data/tools/webdriver/webdriver/  （客户端包，import webdriver）
+#   tests/wpt-runner/wpt-data/_pdf_js/                    （PDF.js，print 测试解 PDF 文本/渲染页面）
+#   tests/wpt-runner/wpt-data/print_pdf_runner.html       （print 测试渲染 PDF 为 PNG 的页面）
 # FORCE=1 重拉。
 
 set -euo pipefail
@@ -16,9 +18,11 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../../.." && pwd)"
 WPT_DATA="${REPO_ROOT}/tests/wpt-runner/wpt-data"
 WPT_REV="378208ebc46feee452369329e2c06599f1d27ac8"
 
-SENTINEL="${WPT_DATA}/webdriver/.full-fetched-webdriver-v1-${WPT_REV}"
+SENTINEL="${WPT_DATA}/webdriver/.full-fetched-webdriver-v2-${WPT_REV}"
 if [[ -f "${SENTINEL}" && -s "${WPT_DATA}/webdriver/tests/support/fixtures.py" \
-  && -s "${WPT_DATA}/tools/webdriver/webdriver/client.py" && "${FORCE:-0}" != "1" ]]; then
+  && -s "${WPT_DATA}/tools/webdriver/webdriver/client.py" \
+  && -s "${WPT_DATA}/_pdf_js/pdf.js" && -s "${WPT_DATA}/_pdf_js/pdf.worker.js" \
+  && -s "${WPT_DATA}/print_pdf_runner.html" && "${FORCE:-0}" != "1" ]]; then
   echo "WebDriver corpus already present (WPT ${WPT_REV}); FORCE=1 to refetch"
   exit 0
 fi
@@ -30,7 +34,9 @@ git init -q "${TMP}/wpt"
 git -C "${TMP}/wpt" remote add origin https://github.com/web-platform-tests/wpt.git
 git -C "${TMP}/wpt" sparse-checkout set --no-cone \
   "webdriver/**" \
-  "tools/webdriver/**"
+  "tools/webdriver/**" \
+  "tools/third_party/pdf_js/**" \
+  "tools/wptrunner/wptrunner/print_pdf_runner.html"
 fetch_ok=0
 for attempt in 1 2 3 4 5; do
   if git -C "${TMP}/wpt" fetch --filter=blob:none --depth 1 --no-tags origin "${WPT_REV}" 2>&1 | tail -1; then
@@ -63,5 +69,8 @@ rm -rf "${WPT_DATA}/webdriver"
 cp -R "${TMP}/wpt/webdriver" "${WPT_DATA}/webdriver"
 rm -rf "${WPT_DATA}/tools/webdriver/webdriver"
 cp -R "${TMP}/wpt/tools/webdriver/webdriver" "${WPT_DATA}/tools/webdriver/webdriver"
+rm -rf "${WPT_DATA}/_pdf_js"
+cp -R "${TMP}/wpt/tools/third_party/pdf_js" "${WPT_DATA}/_pdf_js"
+cp "${TMP}/wpt/tools/wptrunner/wptrunner/print_pdf_runner.html" "${WPT_DATA}/print_pdf_runner.html"
 touch "${SENTINEL}"
 echo "WebDriver corpus ready (WPT ${WPT_REV})"

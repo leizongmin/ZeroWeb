@@ -2832,6 +2832,27 @@ fn js_worker_main(
         client.register_callbacks(&mut *sandbox);
     }
     register_module_compile_callback(&mut *sandbox, Arc::clone(&import_map));
+    // Worker 外链脚本 / 动态 import 源：shim `__zw_fetch_script(pageUrl, src)` 同步取源
+    // （data:/blob: 由 shim 自行处理）。直联 ResourceLoader 同 media_http_bytes，JS
+    // worker 线程阻塞等待；未命中或非 JavaScript MIME 返回空串。缺此回调时
+    // Worker 构造器静默不执行脚本（PDF.js 等依赖外链 worker 的页面永久挂起）。
+    {
+        let page_url_for_script = Arc::clone(&page_url);
+        sandbox.register_callback(
+            "__zw_fetch_script",
+            Box::new(move |args: &[String]| -> String {
+                let page = args.first().map(String::as_str).unwrap_or("");
+                let src = args.get(1).map(String::as_str).unwrap_or("");
+                let base = if page.is_empty() {
+                    page_url_for_script.lock().map(|url| url.clone()).unwrap_or_default()
+                } else {
+                    page.to_string()
+                };
+                let resolved = zero_engine::resolve_document_url(&base, src);
+                script_http_source(&resolved).unwrap_or_default()
+            }),
+        );
+    }
     // P1a gBCR（Slice 1）：RectBridge 注 `__zw_getBoundingClientRect(identity)` 同步回调。
     // handler 解析 identity(selector) → NodeId（fresh-parse dom_html，与渲染管线确定性一致）
     // → 查 rect_snapshot。kill-switch `ZW_REAL_RECT=0` 关闭（回落零 rect = 当前行为，零回归）。
@@ -3657,6 +3678,35 @@ fn js_worker_main(
 /// 源已 present，不再调 provider），首次命中后零额外成本。
 pub fn renderer_media_source_provider() -> zero_webview::MediaSourceProvider {
     media_source_provider_with_fetcher(Arc::new(media_http_bytes)).0
+}
+
+/// 外链脚本源取回（Worker / 动态 import）：仅 2xx 且 JavaScript MIME 视为有效。
+fn script_http_source(url: &str) -> Option<String> {
+    let req = HttpRequest {
+        method: HttpMethod::Get,
+        url: url.to_string(),
+        headers: Vec::new(),
+        body: None,
+        cache_mode: CacheMode::Default,
+    };
+    let resp = ResourceLoader::shared()
+        .submit_http(req, FetchPriority::MEDIUM)
+        .recv()
+        .ok()?
+        .ok()?;
+    if !(200..300).contains(&resp.status_code) {
+        return None;
+    }
+    let content_type = resp
+        .headers
+        .iter()
+        .find(|(name, _)| name.eq_ignore_ascii_case("content-type"))
+        .map(|(_, value)| value.as_str())
+        .unwrap_or("");
+    if !zero_net::is_javascript_mime(content_type) {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&resp.body).into_owned())
 }
 
 /// 媒体取字节通路：URL → 字节；None = 失败（进负缓存）。

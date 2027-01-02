@@ -36433,7 +36433,7 @@
       'NavigationPreloadManager',
       'Performance', 'PerformanceEntry', 'PerformanceMark', 'PerformanceMeasure',
       'PerformanceObserverEntryList', 'PerformanceResourceTiming', 'PerformanceServerTiming',
-      'Function', 'Object'];
+      'Function', 'Object', 'Math', 'JSON', 'Promise', 'Reflect', 'Array'];
     for (var wi = 0; wi < _zwWorkerInterfaces.length; wi++) {
       var iname = _zwWorkerInterfaces[wi];
       if (globalThis[iname] !== undefined && wctx[iname] === undefined) wctx[iname] = globalThis[iname];
@@ -37653,7 +37653,11 @@
       // 声明名，脚本体末尾 `self.X = eval('X')` 补挂（仅 self.X 未设时——脚本显式
       // 赋值面不被覆盖；块内/嵌套声明不扫）。行首深度近似：{} 深度 0 的行才算。
       var _zwToplevelFns = _zwCollectTopLevelFunctionNames(scriptSrc);
-      var body = _zwWorkerExposeBareGlobalCode()
+      // Worker 全局无 window/document（HTML §8.1.1 WorkerGlobalScope）：同 realm 仿真中
+      // 必须用局部 var 遮蔽宿主 window，否则 PDF.js 等检测 `typeof window === 'undefined'`
+      // 的 worker 库会走 window 初始化分支并永不接入 port。
+      var body = 'var window=undefined;var document=undefined;var MutationObserver=undefined;var WebKitMutationObserver=undefined;'
+        + _zwWorkerExposeBareGlobalCode()
         + (typeof wctx.postMessage === 'function' ? 'var postMessage=self.postMessage.bind(self);' : '')
         + 'var importScripts=self.importScripts;'
         + 'var __zwImportTracked=self.__zwImportTracked;'

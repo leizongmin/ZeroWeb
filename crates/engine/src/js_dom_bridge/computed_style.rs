@@ -41,7 +41,7 @@ use zero_style_system::{
     JustifyItemsValue, JustifySelfValue, LineBreakValue, LineHeightValue, ListStyleImageComputedValue,
     MaskClipComputedValue, MaskCompositeComputedValue, MaskGeometryBoxComputedValue, MaskModeComputedValue,
     MixBlendModeComputedValue, ObjectFitComputedValue, OffsetPositionValue, OffsetRotateValue, OutlineStyleValue,
-    OverflowWrapValue, PointerEventsValue, QuotesComputedValue, ResizeValue, ScrollPadding,
+    OverflowWrapValue, PageBreakValue, PointerEventsValue, QuotesComputedValue, ResizeValue, ScrollPadding,
     ScrollbarGutterComputedValue, ScrollbarWidthComputedValue, ShapeOutsideComputedValue, StyleSystem, TabSizeValue,
     TableLayoutValue, TextAlignLastValue, TextAlignValue, TextDecorationLineValue, TextDecorationStyleValue,
     TextDecorationThicknessValue, TextEmphasisPositionValue, TextEmphasisStyleValue, TextGroupAlignValue,
@@ -1970,6 +1970,9 @@ fn serialize_computed_property_impl(style: &ComputedStyle, prop: &str, sibling: 
         "break-before" => break_value_to_css(&style.break_before),
         "break-after" => break_value_to_css(&style.break_after),
         "break-inside" => break_inside_to_css(&style.break_inside),
+        "page-break-before" => page_break_value_to_css(&style.page_break_before),
+        "page-break-after" => page_break_value_to_css(&style.page_break_after),
+        "page-break-inside" => page_break_value_to_css(&style.page_break_inside),
         // ── grid-auto-flow / container-type·name / tab-size（R2734）── Grid 簇起 + Containment 簇。
         "grid-auto-flow" => grid_auto_flow_to_css(&style.grid_auto_flow),
         "container-type" => container_type_to_css(&style.container_type),
@@ -3019,6 +3022,18 @@ fn touch_action_to_css(t: &TouchActionValue) -> String {
         TouchActionValue::PanY => "pan-y",
         TouchActionValue::PanXPanY => "pan-x pan-y",
         TouchActionValue::Manipulation => "manipulation",
+    }
+    .to_string()
+}
+
+/// CSS2 page-break-before/after/inside 单值序列化。
+fn page_break_value_to_css(b: &PageBreakValue) -> String {
+    match b {
+        PageBreakValue::Auto => "auto",
+        PageBreakValue::Always => "always",
+        PageBreakValue::Avoid => "avoid",
+        PageBreakValue::Left => "left",
+        PageBreakValue::Right => "right",
     }
     .to_string()
 }
