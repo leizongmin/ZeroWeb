@@ -932,6 +932,25 @@ impl RendererRuntime {
                   if(el.hasAttribute&&el.hasAttribute('hidden'))return JSON.stringify({state:'notinteractable'});
                   if(el.disabled===true)return JSON.stringify({state:'notinteractable'});
                   try{if(el.matches&&el.matches(':disabled'))return JSON.stringify({state:'notinteractable'});}catch(e){}
+                  try{
+                    var anc=el.parentNode,ad=0;
+                    while(anc&&anc.nodeType===1&&ad++<64){
+                      var acs=window.getComputedStyle(anc);
+                      var oy=String((acs&&(acs.overflowY||acs.overflow))||'');
+                      if(oy==='auto'||oy==='scroll'||oy==='overlay'){
+                        var ar=anc.getBoundingClientRect(),er=el.getBoundingClientRect(),delta=0;
+                        if(er.top<ar.top)delta=er.top-ar.top;
+                        else if(er.bottom>ar.bottom)delta=er.bottom-ar.bottom;
+                        if(delta!==0){
+                          var prev=null;
+                          try{if(anc.style){prev=anc.style.scrollBehavior;anc.style.scrollBehavior='auto';}}catch(es){}
+                          try{anc.scrollTop=Number(anc.scrollTop||0)+delta;}catch(et){}
+                          try{if(anc.style&&prev!==null)anc.style.scrollBehavior=prev;}catch(er2){}
+                        }
+                      }
+                      anc=anc.parentNode;
+                    }
+                  }catch(eScroll){}
                   var ok=(tag==='body'||tag==='html'||tag==='iframe'||tag==='input'||tag==='textarea'
                     ||tag==='select'||tag==='button'||tag==='a'||tag==='area'||el.isContentEditable===true);
                   if(!ok){try{var ti=el.getAttribute&&el.getAttribute('tabindex');
@@ -1471,11 +1490,7 @@ impl RendererRuntime {
             AutomationValue::Object(entries) if entries.iter().any(|(key, _)| key == "no_root") => {
                 let in_shadow = matches!(root, Some((_, true)));
                 Err(automation_error(
-                    if in_shadow {
-                        AutomationErrorCode::StaleElementReference
-                    } else {
-                        AutomationErrorCode::NoSuchElement
-                    },
+                    AutomationErrorCode::StaleElementReference,
                     if in_shadow {
                         "shadow root is detached"
                     } else {

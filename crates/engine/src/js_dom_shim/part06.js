@@ -3197,7 +3197,14 @@
         if (nt !== 1) return { t: 's', v: '' };
         if (fn === 'name') {
           var tn;
-          try { tn = String(node.tagName); } catch (_eN1) { tn = ''; }
+          try {
+            // XPath data model：HTML/XHTML 命名空间元素 expanded-name 的 local part
+            // 为小写 localName（tagName 在 HTML 文档中为兼容性大写，直接返回会使
+            // `//*[name()='a']` 在 XHTML/HTML 文档失配）。
+            if (String(node.namespaceURI || '') === 'http://www.w3.org/1999/xhtml'
+                && node.localName) tn = String(node.localName);
+            else tn = String(node.tagName);
+          } catch (_eN1) { tn = ''; }
           return { t: 's', v: tn };
         }
         var ln2;

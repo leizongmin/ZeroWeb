@@ -1121,6 +1121,7 @@ impl Driver {
     }
 
     pub fn send_keys(&mut self, id: &str, opaque_id: &str, keys: Vec<AutomationKey>) -> Result<(), DriverError> {
+        self.ensure_current_frame_alive(id)?;
         // file input 的文本是换行分隔本地路径：在 webdriver 宿主进程读文件（renderer
         // 受 landlock 限制不能任意读宿主文件），经 UploadFiles 传内容给 renderer。
         let text: String = keys
@@ -1142,8 +1143,20 @@ impl Driver {
                 .unwrap_or(false);
             return self.upload_files(id, opaque_id, &text, strict);
         }
+        let element = {
+            let session = self.session_window_mut(id)?;
+            session.element(opaque_id)?
+        };
+        if let Some(selector) = element.selector.as_deref()
+            && selector.starts_with("__zwf")
+            && !selector_is_live(self.session_window_mut(id)?, selector)
+        {
+            return Err(DriverError::new(
+                "stale element reference",
+                "element is no longer in the current document",
+            ));
+        }
         let session = self.session_window_mut(id)?;
-        let element = session.element(opaque_id)?;
         session
             .request(AutomationOperation::SendKeys { element, keys })
             .map(|_| ())
@@ -1213,6 +1226,7 @@ impl Driver {
         using: AutomationLocatorStrategy,
         selector: String,
     ) -> Result<Vec<String>, DriverError> {
+        self.ensure_current_frame_alive(id)?;
         let implicit = self
             .session_window_mut(id)?
             .timeouts
@@ -1315,6 +1329,7 @@ impl Driver {
         selector: String,
         plural: bool,
     ) -> Result<Vec<String>, DriverError> {
+        self.ensure_current_frame_alive(id)?;
         let implicit = self
             .session_window_mut(id)?
             .timeouts
