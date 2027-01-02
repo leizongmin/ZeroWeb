@@ -3473,10 +3473,6 @@ fn js_worker_main(
                 // 但清理同时封住内存无界增长）。本臂在 worker 线程，thread_local 清理
                 // 与收件箱清空同点收口。
                 zero_engine::js_dom_bridge::clear_mutation_history();
-                // 导航/new document：清空元素收养身份表，防止旧页冻结选择器在重算
-                // canonical 时覆盖新页的真实选择器（历史快照恢复后 querySelector
-                // 命中旧页 wrapper 的根因）。
-                zero_engine::js_dom_bridge::adopt_reset_for_new_page();
                 if let Ok(mut inbox) = history_inbox.lock() {
                     inbox.clear();
                 }
@@ -3552,6 +3548,10 @@ fn js_worker_main(
                     // t2-pb1 fix#19：context 重建即重置宿主动态脚本旗标（见 bootstrap 处注释）。
                     let _ = sandbox.execute("globalThis.__zwHostDynamicScripts = true;");
                 }
+                // context 重建后的 shim 初始化可能仍读到上一文档的 dom_html 并登记
+                // 收养选择器；必须在重装完成后清空收养身份表，防止旧页选择器污染新页
+                // querySelector 的 canonical 结果。
+                zero_engine::js_dom_bridge::adopt_reset_for_new_page();
                 document_context_pristine = true;
                 async_callbacks_ready.store(false, Ordering::Release);
                 // T13 S4：worker 线程 thread_local 槽清空——rect gBCR Document 缓存与

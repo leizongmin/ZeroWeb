@@ -1458,6 +1458,14 @@ impl Driver {
             let session = self.session_window_mut(id)?;
             session.element(opaque_id)?
         };
+        if let Some(selector) = element.selector.as_deref()
+            && !selector_is_live(self.session_window_mut(id)?, selector)
+        {
+            return Err(DriverError::new(
+                "stale element reference",
+                "element is no longer in the current document",
+            ));
+        }
         let script = r#"return (function(el){
           if(!el)return JSON.stringify({missing:true});
           try{el.scrollIntoView({block:'center',inline:'center'});}catch(e){try{el.scrollIntoView();}catch(e2){}}
