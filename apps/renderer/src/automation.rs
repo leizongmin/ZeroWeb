@@ -1955,9 +1955,14 @@ impl RendererRuntime {
         if zero_engine::query_tag_from_html(&self.cached_html, selector).eq_ignore_ascii_case("option") {
             pointer_detail.pointer_type = Some("mouse".into());
         }
-        let (click, activation_handled) = self
+        // 点击事件处理期间开放 window.open 新窗口标记（与链接 javascript: 同通道），
+        // 使用户激活触发的 onclick="window.open(...)" 可被 WebDriver 创建新窗口。
+        let _ = self.run_page_context_script("(function(){globalThis.__zwWdClickEvalActive=true;return 1;})()");
+        let click_result = self
             .dispatch_activation_click_with_pointer(selector.to_string(), pointer_detail)
-            .map_err(internal_error)?;
+            .map_err(internal_error);
+        let _ = self.run_page_context_script("(function(){globalThis.__zwWdClickEvalActive=false;return 1;})()");
+        let (click, activation_handled) = click_result?;
         if self.interaction.focus_owner() != Some(selector) {
             self.blur_focused().map_err(internal_error)?;
             self.focus_target(selector).map_err(internal_error)?;

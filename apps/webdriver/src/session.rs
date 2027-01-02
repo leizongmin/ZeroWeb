@@ -311,8 +311,22 @@ impl Driver {
         self.sessions.get(id).map(|session| &session.capabilities)
     }
 
+    /// 当前帧仍存活校验（关闭帧上的命令按 W3C 返回 no such window）。
+    fn ensure_current_frame_alive(&mut self, id: &str) -> Result<(), DriverError> {
+        self.session_window_mut(id)?;
+        if self.current_frame_alive(id)? {
+            Ok(())
+        } else {
+            Err(DriverError::new("no such window", "current browsing context is closed"))
+        }
+    }
+
     /// 读取当前页面待处理用户提示（alert/confirm/prompt）。
     fn dialog_object(&mut self, id: &str) -> Result<Option<serde_json::Value>, DriverError> {
+        self.session_window_mut(id)?;
+        if !self.current_frame_alive(id)? {
+            return Ok(None);
+        }
         let session = self.session_window_mut(id)?;
         let result = session.request(AutomationOperation::ExecuteScript {
             script: "return JSON.stringify(globalThis.__zwWdDialog || null);".into(),
@@ -1183,6 +1197,7 @@ impl Driver {
     }
 
     pub fn active_element(&mut self, id: &str) -> Result<Option<String>, DriverError> {
+        self.ensure_current_frame_alive(id)?;
         let session = self.session_window_mut(id)?;
         let result = session.request(AutomationOperation::GetActiveElement)?;
         let AutomationResult::Element(element) = result else {
@@ -1228,26 +1243,31 @@ impl Driver {
     }
 
     pub fn add_cookie(&mut self, id: &str, body: &serde_json::Value) -> Result<(), DriverError> {
+        self.ensure_current_frame_alive(id)?;
         let session = self.session_window_mut(id)?;
         crate::cookies::add_cookie(session, body)
     }
 
     pub fn delete_cookie(&mut self, id: &str, name: &str) -> Result<(), DriverError> {
+        self.ensure_current_frame_alive(id)?;
         let session = self.session_window_mut(id)?;
         crate::cookies::delete_cookie(session, name)
     }
 
     pub fn delete_all_cookies(&mut self, id: &str) -> Result<(), DriverError> {
+        self.ensure_current_frame_alive(id)?;
         let session = self.session_window_mut(id)?;
         crate::cookies::delete_all_cookies(session)
     }
 
     pub fn get_all_cookies(&mut self, id: &str) -> Result<serde_json::Value, DriverError> {
+        self.ensure_current_frame_alive(id)?;
         let session = self.session_window_mut(id)?;
         crate::cookies::get_all_cookies(session)
     }
 
     pub fn get_named_cookie(&mut self, id: &str, name: &str) -> Result<serde_json::Value, DriverError> {
+        self.ensure_current_frame_alive(id)?;
         let session = self.session_window_mut(id)?;
         crate::cookies::get_named_cookie(session, name)
     }
