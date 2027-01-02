@@ -21898,6 +21898,24 @@
                 var _zwCuR = _zwChildUnionRect(sel, handle);
                 if (_zwCuR) return _zwCuR;
               }
+              // CSSOM View：gBCR 是视口相对坐标，需扣除滚动祖先的滚动偏移。
+              try {
+                var _zwScX = 0, _zwScY = 0, _zwAp = _makeProxy(sel, handle);
+                _zwAp = _zwAp && _zwAp.parentNode;
+                for (var _zwSg = 0; _zwAp && _zwAp.nodeType === 1 && _zwSg < 64; _zwSg++) {
+                  var _zwTag = String(_zwAp.tagName || '').toUpperCase();
+                  if (_zwTag !== 'HTML' && _zwTag !== 'BODY') {
+                    var _zwSt = Number(_zwAp.scrollTop) || 0;
+                    var _zwSl = Number(_zwAp.scrollLeft) || 0;
+                    if (_zwSt) _zwScY += _zwSt;
+                    if (_zwSl) _zwScX += _zwSl;
+                  }
+                  _zwAp = _zwAp.parentNode;
+                }
+                if (_zwScX || _zwScY) {
+                  _zwLayoutR = _makeDomRect(_zwLayoutR.x - _zwScX, _zwLayoutR.y - _zwScY, _zwLayoutR.width, _zwLayoutR.height);
+                }
+              } catch (_zwScE) {}
               return _zwLayoutR;
             }
             // s395：handle-only 同 turn（flush 前）host miss → 本地 definite 盒兜底

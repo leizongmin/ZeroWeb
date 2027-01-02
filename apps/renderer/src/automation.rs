@@ -1781,6 +1781,29 @@ impl RendererRuntime {
             if(cs&&(cs.display==='none'||cs.visibility==='hidden'||cs.visibility==='collapse'||cs.pointerEvents==='none'))
               return JSON.stringify({state:'notinteractable'});}catch(e){}
           if(el.hasAttribute&&el.hasAttribute('hidden'))return JSON.stringify({state:'notinteractable'});
+          var __scrolledAnc=null;
+          try{
+            var __anc=el.parentNode,__ad=0;
+            while(__anc&&__anc.nodeType===1&&__ad++<64){
+              var __acs=window.getComputedStyle(__anc);
+              var __oy=String((__acs&&(__acs.overflowY||__acs.overflow))||'');
+              if(__oy==='auto'||__oy==='scroll'||__oy==='overlay'){
+                var __ar=__anc.getBoundingClientRect();
+                var __er=el.getBoundingClientRect();
+                var __delta=0;
+                if(__er.top<__ar.top)__delta=__er.top-__ar.top;
+                else if(__er.bottom>__ar.bottom)__delta=__er.bottom-__ar.bottom;
+                if(__delta!==0){
+                  var __prevBeh=null;
+                  try{if(__anc.style){__prevBeh=__anc.style.scrollBehavior;__anc.style.scrollBehavior='auto';}}catch(eSb){}
+                  try{__anc.scrollTop=Number(__anc.scrollTop||0)+__delta;}catch(eSt){}
+                  try{if(__anc.style&&__prevBeh!==null)__anc.style.scrollBehavior=__prevBeh;}catch(eSr){}
+                }
+                try{if(Number(__anc.scrollTop||0)>0)__scrolledAnc=__anc;}catch(eScA){}
+              }
+              __anc=__anc.parentNode;
+            }
+          }catch(eScroll){}
           var rects=Array.prototype.slice.call(el.getClientRects?el.getClientRects():[]);
           var rect=null;for(var i=0;i<rects.length;i++){if(rects[i].width!==0&&rects[i].height!==0){rect=rects[i];break;}}
           if(!rect)rect=rects.length?rects[0]:el.getBoundingClientRect();
@@ -1818,8 +1841,10 @@ impl RendererRuntime {
           try{if(typeof document.elementFromPoint==='function'){
             var hit=document.elementFromPoint(x,y);
             if(hit&&hit!==el&&!(el.contains&&el.contains(hit))){
-              if(hit.contains&&hit.contains(el))return JSON.stringify({state:'notinteractable'});
-              return JSON.stringify({state:'intercepted'});
+              if(hit.contains&&hit.contains(el)){
+                var __ancHit=__scrolledAnc&&(__scrolledAnc===hit||(__scrolledAnc.contains&&__scrolledAnc.contains(hit)));
+                if(!__ancHit)return JSON.stringify({state:'notinteractable'});
+              } else return JSON.stringify({state:'intercepted'});
             }
           }}catch(e){}
           return JSON.stringify({x:x,y:y});})()"#.replace("__SEL__", &selector_json);
