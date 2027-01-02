@@ -18963,7 +18963,7 @@
   // 刀k485（whatwg/html#13050）：focusreset 仅 Document 有 on* 处理器（window/
   // HTMLElement 不加＝basic 语料「only defined on Document」负断言面）；setter 经
   // document.addEventListener 落 doc 槽位，UA 通道 doc 站派发触发。
-  ['fullscreenchange', 'fullscreenerror', 'pointerlockchange', 'pointerlockerror', 'DOMContentLoaded', 'readystatechange', 'visibilitychange', 'focusreset'].forEach(_defineDocOnHandler);
+  ['fullscreenchange', 'fullscreenerror', 'pointerlockchange', 'pointerlockerror', 'DOMContentLoaded', 'readystatechange', 'visibilitychange', 'focusreset', 'selectionchange'].forEach(_defineDocOnHandler);
   // 刀115：Document : GlobalEventHandlers mixin 全表补缺（同 window 级对账——19 名缺
   // 定义使 document.onX 读 undefined；blur/focus/load/resize 为 window 级已有、doc 级
   // 缺位的 GEH 成员）。webkit 前缀四名 prop 小写、listener 键 camelCase。
