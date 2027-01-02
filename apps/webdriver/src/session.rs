@@ -956,7 +956,9 @@ impl Driver {
             }
             Err(error) => Err(error),
         };
-        if outcome.as_ref().is_err_and(|error| error.code == "no such window") {
+        if outcome.as_ref().is_err_and(|error| {
+            error.code == "no such window" && error.message.contains("window closed during actions")
+        }) {
             let _ = self.mark_current_window_closed(id);
         }
         outcome

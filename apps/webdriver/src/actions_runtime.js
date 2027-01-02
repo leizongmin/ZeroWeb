@@ -17,7 +17,19 @@ function __mapKey(value) {
   return {key: v, code: code, location: 0, special: false, ctrl: false, meta: false, shift: false};
 }
 function __activeElement() {
-  try { var ae = document.activeElement; if (ae && ae.nodeType === 1) return ae; } catch (e) {}
+  try {
+    var ae = document.activeElement;
+    var guard = 0;
+    while (ae && ae.nodeType === 1 && guard++ < 16) {
+      var sr = null;
+      try { sr = ae.shadowRoot || null; } catch (eSh) { sr = null; }
+      var inner = null;
+      try { inner = sr && sr.activeElement; } catch (eIn) { inner = null; }
+      if (!inner || inner === ae) break;
+      ae = inner;
+    }
+    if (ae && ae.nodeType === 1) return ae;
+  } catch (e) {}
   try { return document.body || document.documentElement; } catch (e2) { return null; }
 }
 function __isEditable(el) {
@@ -392,11 +404,12 @@ function __resolveOrigin(st, action, p) {
     if (!el) throw {actionError:'stale element reference', message:'origin element no longer exists'};
     var c = __inViewCenter(el);
     var isFrameOrigin = typeof origin.__zwSelector === 'string' && origin.__zwSelector.indexOf('__zwf') === 0;
-    if ((c.outside || c.empty) && isFrameOrigin) {
+    var isShadowOrigin = typeof origin.__zwSelector === 'string' && origin.__zwSelector.indexOf('zwsh') === 0;
+    if ((c.outside || c.empty) && (isFrameOrigin || isShadowOrigin)) {
       return {x:0, y:0, targetEl:el};
     }
     if (c.outside || c.empty) throw {actionError:'move target out of bounds', message:'origin element outside viewport'};
-    return {x:c.x + ox, y:c.y + oy, targetEl:isFrameOrigin ? el : null};
+    return {x:c.x + ox, y:c.y + oy, targetEl:(isFrameOrigin || isShadowOrigin) ? el : null};
   }
   throw {actionError:'invalid argument', message:'invalid origin'};
 }
@@ -629,7 +642,7 @@ try {
         if (__action.type === 'scroll') {
           var __wdest = __resolveOrigin(__st, __action, {x:0, y:0});
           __checkBounds(__wdest.x, __wdest.y);
-          var __wt = __hitTarget(__wdest.x, __wdest.y);
+          var __wt = __wdest.targetEl || __hitTarget(__wdest.x, __wdest.y);
           var __dx = Number(__action.deltaX || 0), __dy = Number(__action.deltaY || 0);
           var __wmods = __modState(__st);
           var __wdur = Number(__action.duration || 0);
