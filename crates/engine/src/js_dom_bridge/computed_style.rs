@@ -78,9 +78,21 @@ pub fn computed_style_property(html: &str, selector: &str, prop: &str) -> String
 /// 解析与 live 文档同模式（主路径 `parse_html` 恒 NoQuirks，推导只能由调用方补旗标）。
 /// `markup` 空串（about:blank 形）→ NoQuirks，与旧行为一致。
 pub fn computed_style_property_with_mode(html: &str, selector: &str, prop: &str, markup: &str) -> String {
+    computed_style_property_with_mode_and_css(html, selector, prop, markup, "")
+}
+
+/// 同 [`computed_style_property_with_mode`]，额外注入外部样式表文本（iframe 子文档
+/// 外链 `<link rel=stylesheet>` 的取回结果）；让 iframe 作用域 gCS 读取外链规则。
+pub fn computed_style_property_with_mode_and_css(
+    html: &str,
+    selector: &str,
+    prop: &str,
+    markup: &str,
+    css: &str,
+) -> String {
     let mut doc = parse_html(html);
     doc.set_quirks_mode(zero_dom::quirks_mode_from_markup(markup));
-    let (styles, _) = compute_styles_for_doc(&doc, "");
+    let (styles, _) = compute_styles_for_doc(&doc, css);
     lookup_computed_property(&doc, &styles, selector, prop)
 }
 

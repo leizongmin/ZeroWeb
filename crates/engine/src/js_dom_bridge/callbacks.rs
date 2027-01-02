@@ -4433,7 +4433,15 @@ return format!("{x},{y},{w},{h}");
             // k210：第 5 参 = shim 侧文档源 markup（`_zwMarkup` || `_zwWriteStreamAll`）。
             // 旧 shim（4 参）不传——走无旗标路径（恒 NoQuirks），行为不变。
             if args.len() >= 5 {
-                super::computed_style::computed_style_property_with_mode(&args[0], &args[1], &args[2], &args[4])
+                let base = args.get(5).map(String::as_str).unwrap_or("");
+                let css = if base.is_empty() {
+                    String::new()
+                } else {
+                    super::iframe_document_scroll::iframe_document_linked_css(&args[0], base)
+                };
+                super::computed_style::computed_style_property_with_mode_and_css(
+                    &args[0], &args[1], &args[2], &args[4], &css,
+                )
             } else {
                 super::computed_style::computed_style_property(&args[0], &args[1], &args[2])
             }
@@ -4459,6 +4467,25 @@ return format!("{x},{y},{w},{h}");
             }
             match super::iframe_document_scroll::iframe_document_scroll_size(&args[0], &args[1], width, height) {
                 Some((scroll_width, scroll_height)) => format!("{scroll_width:.3},{scroll_height:.3}"),
+                None => String::new(),
+            }
+        }),
+    );
+
+    // iframe 文档不进主页面布局：按需独立排版取元素几何（WebDriver 帧内元素 rect /
+    // Actions origin 坐标）。返回 "x,y,w,h"；失败返回空串。
+    sandbox.register_callback(
+        "__zw_iframe_element_rect",
+        Box::new(|args| {
+            if args.len() < 5 {
+                return String::new();
+            }
+            let width = args[3].parse::<f32>().unwrap_or(0.0);
+            let height = args[4].parse::<f32>().unwrap_or(0.0);
+            match super::iframe_document_scroll::iframe_document_element_rect(
+                &args[0], &args[1], &args[2], width, height,
+            ) {
+                Some((x, y, w, h)) => format!("{x:.3},{y:.3},{w:.3},{h:.3}"),
                 None => String::new(),
             }
         }),

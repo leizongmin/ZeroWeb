@@ -8108,6 +8108,7 @@ dependencies = [
  "serde_json",
  "tracing",
  "tracing-subscriber",
+ "unicode-segmentation",
  "zero-net",
  "zero-paint-convert",
  "zero-product-version",

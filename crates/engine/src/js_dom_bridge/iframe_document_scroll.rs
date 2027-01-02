@@ -23,6 +23,7 @@ thread_local! {
     static FONT_LOADER: RefCell<Option<FontLoader>> = const { RefCell::new(None) };
     static CSS_CACHE: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new());
     static SIZE_CACHE: RefCell<HashMap<String, (f32, f32)>> = RefCell::new(HashMap::new());
+    static RECT_CACHE: RefCell<HashMap<String, (f32, f32, f32, f32)>> = RefCell::new(HashMap::new());
 }
 
 /// 布局序列化后的 iframe 文档，返回 `(scrollWidth, scrollHeight)`。
@@ -57,6 +58,55 @@ pub(crate) fn iframe_document_scroll_size(
         cache.insert(cache_key, size);
     });
     Some(size)
+}
+
+/// 布局 iframe 序列化文档并返回 selector 命中元素的文档坐标矩形 `(x, y, width, height)`。
+/// 结果按 `(html, base_url, selector, width, height)` 短期缓存；无命中/非法参数返回 `None`。
+pub(crate) fn iframe_document_element_rect(
+    html: &str,
+    base_url: &str,
+    selector: &str,
+    viewport_width: f32,
+    viewport_height: f32,
+) -> Option<(f32, f32, f32, f32)> {
+    if html.is_empty() || selector.trim().is_empty() || html.len() > MAX_HTML_BYTES {
+        return None;
+    }
+    if !viewport_width.is_finite() || !viewport_height.is_finite() {
+        return None;
+    }
+    let width = viewport_width.clamp(1.0, MAX_VIEWPORT);
+    let height = viewport_height.clamp(1.0, MAX_VIEWPORT);
+    let cache_key = format!("{width:.2}\n{height:.2}\n{base_url}\n{selector}\n{html}");
+    if let Some(hit) = RECT_CACHE.with(|cache| cache.borrow().get(&cache_key).copied()) {
+        return Some(hit);
+    }
+    let css = collect_linked_stylesheets(html, base_url);
+    let rect = layout_element_rect(html, &css, selector, width, height)?;
+    RECT_CACHE.with(|cache| {
+        let mut cache = cache.borrow_mut();
+        if cache.len() > 64 {
+            cache.clear();
+        }
+        cache.insert(cache_key, rect);
+    });
+    Some(rect)
+}
+
+fn layout_element_rect(html: &str, css: &str, selector: &str, width: f32, height: f32) -> Option<(f32, f32, f32, f32)> {
+    FONT_LOADER.with(|slot| {
+        let mut slot = slot.borrow_mut();
+        if slot.is_none() {
+            *slot = Some(zero_render_foundation::font::system::load_platform_fonts().loader);
+        }
+        let loader = slot.as_ref()?;
+        let mut pipeline = crate::pipeline::RenderPipeline::new(width, height);
+        pipeline.set_font_resolver(loader.build_font_resolver());
+        pipeline.set_font_metric_map(loader.build_line_metric_map());
+        pipeline.set_font_loader(Some(std::sync::Arc::new(loader.duplicate())));
+        pipeline.render_html(html, css);
+        pipeline.layout_rect_for_selector(selector)
+    })
 }
 
 fn layout_scroll_size(html: &str, css: &str, width: f32, height: f32) -> Option<(f32, f32)> {

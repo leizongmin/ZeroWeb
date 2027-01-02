@@ -205,6 +205,7 @@ pub(crate) struct Session {
     pub(crate) virtual_authenticators: HashMap<String, VirtualAuthenticator>,
     pub(crate) next_authenticator_id: u64,
     pub(crate) cookies: Vec<crate::cookies::StoredCookie>,
+    gpc: bool,
 }
 
 #[derive(Debug)]
@@ -303,6 +304,7 @@ impl Driver {
                 virtual_authenticators: HashMap::new(),
                 next_authenticator_id: 1,
                 cookies: Vec::new(),
+                gpc: false,
             },
         );
         Ok((id, resolved.capabilities))
@@ -310,6 +312,50 @@ impl Driver {
 
     pub fn session_capabilities(&self, id: &str) -> Option<&serde_json::Value> {
         self.sessions.get(id).map(|session| &session.capabilities)
+    }
+
+    pub fn get_privacy(&mut self, id: &str) -> Result<bool, DriverError> {
+        Ok(self.session_mut(id)?.gpc)
+    }
+
+    pub fn set_privacy(&mut self, id: &str, body: &serde_json::Value) -> Result<bool, DriverError> {
+        let gpc = body
+            .as_object()
+            .and_then(|object| object.get("gpc"))
+            .and_then(serde_json::Value::as_bool)
+            .ok_or_else(|| DriverError::new("invalid argument", "gpc must be a boolean"))?;
+        self.session_mut(id)?.gpc = gpc;
+        Ok(gpc)
+    }
+
+    pub fn set_permission(&mut self, id: &str, body: &serde_json::Value) -> Result<(), DriverError> {
+        let object = body
+            .as_object()
+            .ok_or_else(|| DriverError::new("invalid argument", "permissions body must be an object"))?;
+        let descriptor = object
+            .get("descriptor")
+            .and_then(serde_json::Value::as_object)
+            .ok_or_else(|| DriverError::new("invalid argument", "descriptor must be an object"))?;
+        let name = descriptor
+            .get("name")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| DriverError::new("invalid argument", "descriptor.name must be a string"))?;
+        let state = object
+            .get("state")
+            .and_then(serde_json::Value::as_str)
+            .filter(|state| matches!(*state, "granted" | "denied" | "prompt"))
+            .ok_or_else(|| DriverError::new("invalid argument", "state must be granted, denied, or prompt"))?;
+        let name_json = serde_json::to_string(name).unwrap_or_else(|_| "\"\"".to_string());
+        let state_json = serde_json::to_string(state).unwrap_or_else(|_| "\"prompt\"".to_string());
+        self.execute_script(
+            id,
+            format!(
+                "/*__zwWdTopLevelBypass*/try{{void navigator.permissions;}}catch(_ePermInit){{}}\
+                 if(typeof __zwSetPermission==='function'){{__zwSetPermission({name_json},{state_json});}}return 1;"
+            ),
+            Vec::new(),
+        )?;
+        Ok(())
     }
 
     /// 当前帧仍存活校验（关闭帧上的命令按 W3C 返回 no such window）。
@@ -342,10 +388,29 @@ impl Driver {
         }
     }
 
-    fn clear_dialog(&mut self, id: &str) -> Result<(), DriverError> {
+    fn resolve_dialog(&mut self, id: &str, accept: bool, text: Option<&str>) -> Result<(), DriverError> {
         let session = self.session_window_mut(id)?;
+        let accept_json = if accept { "true" } else { "false" };
+        let set_text = match text {
+            Some(value) => {
+                let text_json = serde_json::to_string(value).unwrap_or_else(|_| "\"\"".to_string());
+                format!("d.pendingText={text_json};")
+            }
+            None => String::new(),
+        };
+        let script = format!(
+            "(function(){{var q=globalThis.__zwWdDialogQueue||[];var d=q[0]||globalThis.__zwWdDialog;\
+             if(d){{d.accepted={accept_json};{set_text}\
+             var next=d.result;\
+             if(d.type==='confirm')next={accept_json}?true:false;\
+             else if(d.type==='prompt')next={accept_json}?(d.pendingText!==null&&d.pendingText!==undefined?String(d.pendingText):String(d.defaultValue===null?'':d.defaultValue)):null;\
+             else next=null;\
+             if(d.type!=='alert'&&Object.prototype.hasOwnProperty.call(globalThis,'result')&&globalThis.result===d.result){{globalThis.result=next;}}\
+             d.result=next;d.accepted={accept_json};}}\
+             q.shift();globalThis.__zwWdDialogQueue=q;globalThis.__zwWdDialog=q.length?q[0]:null;return true;}})()"
+        );
         session.request(AutomationOperation::ExecuteScript {
-            script: "(function(){var q=globalThis.__zwWdDialogQueue||[];q.shift();globalThis.__zwWdDialogQueue=q;globalThis.__zwWdDialog=q.length?q[0]:null;return true;})()".into(),
+            script,
             arguments: Vec::new(),
         })?;
         Ok(())
@@ -397,13 +462,13 @@ impl Driver {
     pub fn accept_alert(&mut self, id: &str) -> Result<(), DriverError> {
         self.dialog_object(id)?
             .ok_or_else(|| DriverError::new("no such alert", "no user prompt open"))?;
-        self.clear_dialog(id)
+        self.resolve_dialog(id, true, None)
     }
 
     pub fn dismiss_alert(&mut self, id: &str) -> Result<(), DriverError> {
         self.dialog_object(id)?
             .ok_or_else(|| DriverError::new("no such alert", "no user prompt open"))?;
-        self.clear_dialog(id)
+        self.resolve_dialog(id, false, None)
     }
 
     pub fn send_alert_text(&mut self, id: &str, text: String) -> Result<(), DriverError> {
@@ -416,7 +481,14 @@ impl Driver {
                 "prompt is not a text prompt",
             ));
         }
-        let _ = text;
+        let text_json = serde_json::to_string(&text).unwrap_or_else(|_| "\"\"".to_string());
+        let session = self.session_window_mut(id)?;
+        session.request(AutomationOperation::ExecuteScript {
+            script: format!(
+                "(function(){{var d=globalThis.__zwWdDialog;if(d)d.pendingText={text_json};return true;}})()"
+            ),
+            arguments: Vec::new(),
+        })?;
         Ok(())
     }
 
@@ -629,6 +701,8 @@ impl Driver {
         }
         if handle == session.current_handle {
             session.current_script_closed = false;
+            session.window.frame_path.clear();
+            let _ = self.set_frame_global(id, &[]);
             return Ok(());
         }
         let current_open = session.handles.iter().any(|open| open == &session.current_handle);
@@ -643,6 +717,10 @@ impl Driver {
             session.window = target;
         }
         session.current_handle = handle.to_string();
+        if let Some(session) = self.sessions.get_mut(id) {
+            session.window.frame_path.clear();
+        }
+        let _ = self.set_frame_global(id, &[]);
         Ok(())
     }
 
@@ -964,36 +1042,109 @@ impl Driver {
             .get("actions")
             .cloned()
             .unwrap_or_else(|| serde_json::Value::Array(Vec::new()));
+        let max_ticks = actions
+            .as_array()
+            .map(|sources| {
+                sources
+                    .iter()
+                    .filter_map(|source| {
+                        source
+                            .get("actions")
+                            .and_then(serde_json::Value::as_array)
+                            .map(Vec::len)
+                    })
+                    .max()
+                    .unwrap_or(0)
+            })
+            .unwrap_or(0);
         let previous = {
             let session = self.session_window_mut(id)?;
             let previous = session.timeouts.script;
             session.timeouts.script = Some(std::time::Duration::from_secs(30));
             previous
         };
-        let before_url = self.session_window_mut(id)?.window.url.clone();
-        let result = self.execute_script(id, crate::actions::runtime_script().to_string(), vec![actions]);
-        let navigated = self
-            .sessions
-            .get(id)
-            .is_some_and(|session| session.window.url != before_url);
+        let mut state = serde_json::Value::Null;
+        let mut restore_next = false;
+        let mut window_closed = false;
+        let mut outcome: Result<(), DriverError> = Ok(());
+        for tick in 0..max_ticks {
+            let before_url = match self.session_window_mut(id) {
+                Ok(session) => session.window.url.clone(),
+                Err(error) => {
+                    outcome = Err(error);
+                    break;
+                }
+            };
+            let mut opts = serde_json::json!({ "tick": tick as u64 });
+            if restore_next && !state.is_null() {
+                opts["restore"] = state.clone();
+            }
+            let result = self.execute_script(
+                id,
+                crate::actions::runtime_script().to_string(),
+                vec![actions.clone(), opts],
+            );
+            let navigated = self
+                .sessions
+                .get(id)
+                .is_some_and(|session| session.window.url != before_url);
+            if navigated {
+                if let Err(error) = self
+                    .session_window_mut(id)
+                    .and_then(|session| session.await_load_complete())
+                {
+                    outcome = Err(error);
+                    break;
+                }
+                restore_next = true;
+                continue;
+            }
+            let value = match result {
+                Ok(value) => value,
+                Err(error) => {
+                    outcome = Err(error);
+                    break;
+                }
+            };
+            if value.is_null() {
+                if let Err(error) = self
+                    .session_window_mut(id)
+                    .and_then(|session| session.await_load_complete())
+                {
+                    outcome = Err(error);
+                    break;
+                }
+                restore_next = true;
+                continue;
+            }
+            let parsed: serde_json::Value = value
+                .as_str()
+                .and_then(|text| serde_json::from_str(text).ok())
+                .unwrap_or(serde_json::Value::Null);
+            if parsed.get("ok").and_then(serde_json::Value::as_bool) != Some(true) {
+                outcome = Err(crate::actions::check_actions_result(&value)
+                    .err()
+                    .unwrap_or_else(|| DriverError::new("unknown error", "actions failed")));
+                break;
+            }
+            if let Some(next_state) = parsed.get("state") {
+                state = next_state.clone();
+            }
+            if parsed.get("windowClosed").and_then(serde_json::Value::as_bool) == Some(true) {
+                window_closed = true;
+                if tick + 1 < max_ticks {
+                    outcome = Err(DriverError::new("no such window", "window closed during actions"));
+                    break;
+                }
+            }
+            restore_next = false;
+        }
         if let Ok(session) = self.session_window_mut(id) {
             session.timeouts.script = previous;
         }
-        if navigated {
-            self.session_window_mut(id)?.await_load_complete()?;
-            return Ok(());
+        if outcome.is_ok() && window_closed {
+            let _ = self.mark_current_window_closed(id);
         }
-        let outcome = match result {
-            Ok(value) => {
-                let closed = crate::actions::actions_closed_window(&value);
-                let checked = crate::actions::check_actions_result(&value);
-                if checked.is_ok() && closed {
-                    let _ = self.mark_current_window_closed(id);
-                }
-                checked
-            }
-            Err(error) => Err(error),
-        };
         if outcome.as_ref().is_err_and(|error| {
             error.code == "no such window" && error.message.contains("window closed during actions")
         }) {
@@ -1731,6 +1882,7 @@ impl Driver {
 
     /// Element Clear。可编辑元素置空 value。
     pub fn clear_element(&mut self, id: &str, opaque_id: &str) -> Result<(), DriverError> {
+        self.ensure_current_frame_alive(id)?;
         let session = self.session_window_mut(id)?;
         let element = session.element(opaque_id)?;
         session
@@ -2146,6 +2298,16 @@ impl Session {
         }
         if let Some(existing) = self.window.reverse_elements.get(&element) {
             return Ok(existing.clone());
+        }
+        if let Some(selector) = element.selector.as_deref()
+            && let Some(existing) = self.window.reverse_elements.iter().find_map(|(reference, id)| {
+                (reference.navigation_epoch == element.navigation_epoch
+                    && reference.document_generation == element.document_generation
+                    && reference.selector.as_deref() == Some(selector))
+                .then(|| id.clone())
+            })
+        {
+            return Ok(existing);
         }
         if self.window.elements.len() >= MAX_ELEMENT_REFERENCES {
             return Err(DriverError::new("unknown error", "element reference limit reached"));

@@ -21906,7 +21906,11 @@
             // View spec：gBCR 返回布局盒；注册表本地几何仅兜底 created/detached 无布局
             // 元素（R34xx 原始受众，_domRectFromId 未命中时）。
             // https://drafts.csswg.org/cssom-view/#dom-element-getboundingclientrect
-            var _zwLayoutR = _domRectFromId(_zwRectIdent(sel, handle));
+            var _zwRectIdFor = _zwRectIdent(sel, handle);
+            if (!_zwRectIdFor) {
+              try { if (this && this.id) _zwRectIdFor = '#' + String(this.id); } catch (_eFidSelf0) {}
+            }
+            var _zwLayoutR = _domRectFromId(_zwRectIdFor);
             if (_zwLayoutR) {
               if ((_zwLayoutR.width === 0 && _zwLayoutR.height === 0)
                   && typeof _zwChildUnionRect === 'function') {
@@ -22002,7 +22006,11 @@
                 if (_k580Cv) return _k197dList([]);
               }
             } catch (_eK580cv) {}
-            var r = _domRectFromId(_zwRectIdent(sel, handle));
+            var _zwCrIdFor = _zwRectIdent(sel, handle);
+            if (!_zwCrIdFor) {
+              try { if (this && this.id) _zwCrIdFor = '#' + String(this.id); } catch (_eFidSelf1) {}
+            }
+            var r = _domRectFromId(_zwCrIdFor);
             if ((!r || (r.width === 0 && r.height === 0))
                 && typeof _zwChildUnionRect === 'function') {
               var _zwCuLists = _zwChildUnionRect(sel, handle);

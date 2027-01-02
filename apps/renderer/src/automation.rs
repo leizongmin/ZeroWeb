@@ -92,20 +92,29 @@ function __zwWdReplacer(k, v) {
           }
         } catch (e1b) {}
       }
+      function __zwIdOf(node) {
+        try { if (typeof node.id === 'string' && node.id) return node.id; } catch (e0) {}
+        try {
+          if (typeof node.getAttribute === 'function') {
+            var ga = node.getAttribute('id');
+            if (typeof ga === 'string' && ga) return ga;
+          }
+        } catch (e1) {}
+        return '';
+      }
       if (sr) {
         var hostSel = __zwWdSelector(sr.host);
         if (!hostSel) return '';
         var localSel = '';
-        try {
-          if (typeof v.id === 'string' && v.id) localSel = '#' + __zwEscTag(v.id);
-        } catch (eId) {}
+        var localId = __zwIdOf(v);
+        if (localId) localSel = '#' + __zwEscTag(localId);
         if (!localSel) {
           var tagSel = __zwSeg(v);
           try {
             var rootNode = (typeof v.getRootNode === 'function') ? v.getRootNode() : null;
             if (rootNode && typeof rootNode.querySelectorAll === 'function') {
               var sameTag = rootNode.querySelectorAll(tagSel);
-              if (sameTag && sameTag.length === 1) localSel = tagSel;
+              if (sameTag && sameTag.length === 1 && sameTag[0] === v) localSel = tagSel;
             }
           } catch (eTag) {}
         }
@@ -117,15 +126,16 @@ function __zwWdReplacer(k, v) {
         return 'zwsh' + hostSel.length + ':' + hostSel + '|' + localSel;
       }
       var simpleSel = '';
-      try { if (typeof v.id === 'string' && v.id) simpleSel = '#' + __zwEscTag(v.id); } catch (eId0) {}
+      var docId = __zwIdOf(v);
+      if (docId) simpleSel = '#' + __zwEscTag(docId);
       var tyDoc = null;
       try { tyDoc = v.ownerDocument || null; } catch (eDoc0) {}
       if (simpleSel && tyDoc) {
-        try { if (String(tyDoc.querySelectorAll(simpleSel).length) !== '1') simpleSel = ''; } catch (eId1) { simpleSel = ''; }
+        try { if (tyDoc.querySelector(simpleSel) !== v) simpleSel = ''; } catch (eId1) { simpleSel = ''; }
       }
       if (!simpleSel && tyDoc) {
         var tyTag = __zwSeg(v);
-        try { if (String(tyDoc.querySelectorAll(tyTag).length) === '1') simpleSel = tyTag; } catch (eTag1) {}
+        try { if (tyDoc.querySelector(tyTag) === v) simpleSel = tyTag; } catch (eTag1) {}
       }
       if (simpleSel) return simpleSel;
       var parts = [], cur = v, base = '', guard = 0;
@@ -384,7 +394,7 @@ pub(super) fn dispatch_staged_automation_evals(
                     Some((
                         message.id,
                         format!(
-                            "(function(){{{SCRIPT_ELEMENT_REPLACER_JS}\nvar __zw_value=(function(){{{script}\n}}).apply(null,{arguments});\
+                            "(function(){{{SCRIPT_ELEMENT_REPLACER_JS}\ntry{{if(typeof navigator!=='undefined'&&navigator.webdriver!==true){{Object.defineProperty(navigator,'webdriver',{{value:true,configurable:true}});}}}}catch(_eWdNav){{}}\nvar __zw_value=(function(){{{script}\n}}).apply(null,{arguments});\
                              return JSON.stringify({{defined:typeof __zw_value!=='undefined',value:__zw_value}},__zwWdReplacer);}})()"
                         ),
                         DeferredEvalKind::ScriptValue,
@@ -1214,6 +1224,20 @@ impl RendererRuntime {
                      if(!clearable)return JSON.stringify({{ok:true,state:'invalid'}});\
                      var empty=resettable?((tag==='input'&&inputType==='file')?(el.files?el.files.length===0:true):(String(el.value)==='')):(String(el.innerHTML===undefined?'':el.innerHTML)==='');\
                      if(empty)return JSON.stringify({{ok:true,state:'empty'}});\
+                     try{{if(typeof el.scrollIntoView==='function')el.scrollIntoView({{block:'center',inline:'center'}});}}catch(eSiv){{}}\
+                     try{{var __anc=el.parentNode,__ad=0;\
+                       while(__anc&&__anc.nodeType===1&&__ad++<64){{\
+                         var __acs=window.getComputedStyle(__anc);\
+                         var __oy=String((__acs&&(__acs.overflowY||__acs.overflow))||'');\
+                         if(__oy==='auto'||__oy==='scroll'||__oy==='overlay'){{\
+                           var __ar=__anc.getBoundingClientRect();var __er=el.getBoundingClientRect();var __delta=0;\
+                           if(__er.top<__ar.top)__delta=__er.top-__ar.top;else if(__er.bottom>__ar.bottom)__delta=__er.bottom-__ar.bottom;\
+                           if(__delta!==0){{var __pb=null;try{{if(__anc.style){{__pb=__anc.style.scrollBehavior;__anc.style.scrollBehavior='auto';}}}}catch(eSb){{}}\
+                             try{{__anc.scrollTop=Number(__anc.scrollTop||0)+__delta;}}catch(eSt){{}}\
+                             try{{if(__anc.style&&__pb!==null)__anc.style.scrollBehavior=__pb;}}catch(eSr){{}}}}\
+                         }}\
+                         __anc=__anc.parentNode;\
+                       }}}}catch(eScroll){{}}\
                      try{{var rr=el.getBoundingClientRect();var vw=window.innerWidth||0,vh=window.innerHeight||0;\
                        if(rr&&((rr.width<=0&&rr.height<=0)||(vw>0&&(rr.right<=0||rr.left>=vw))||(vh>0&&(rr.bottom<=0||rr.top>=vh))))\
                          return JSON.stringify({{ok:true,state:'notinteractable'}});}}catch(e){{}}\
@@ -1233,8 +1257,8 @@ impl RendererRuntime {
                 });
                 if !ok {
                     return Err(automation_error(
-                        AutomationErrorCode::InvalidArgument,
-                        "element is not clearable",
+                        AutomationErrorCode::StaleElementReference,
+                        "element no longer exists in the live document",
                     ));
                 }
                 match status.as_deref() {
@@ -1356,7 +1380,7 @@ impl RendererRuntime {
                 }
                 let arguments = format!("[{}]", argument_exprs.join(","));
                 let source = format!(
-                    "(function(){{{SCRIPT_ELEMENT_REPLACER_JS}\nvar __zw_value=(function(){{{script}\n}}).apply(null,{arguments});\
+                    "(function(){{{SCRIPT_ELEMENT_REPLACER_JS}\ntry{{if(typeof navigator!=='undefined'&&navigator.webdriver!==true){{Object.defineProperty(navigator,'webdriver',{{value:true,configurable:true}});}}}}catch(_eWdNav){{}}\nvar __zw_value=(function(){{{script}\n}}).apply(null,{arguments});\
                      return JSON.stringify({{defined:typeof __zw_value!=='undefined',value:__zw_value}},__zwWdReplacer);}})()"
                 );
                 // t2-pb1 fix#15：Evaluate 家族可挂起（worker 长臂时主循环 2s 放行）。
@@ -1749,10 +1773,17 @@ impl RendererRuntime {
                         .as_ref()
                         .and_then(|webview| webview.page_node_handle_for_selector(selector))
                     {
-                        return AutomationValue::Element(self.automation_element_ref(handle));
+                        let resolved = self.automation_element_ref(handle);
+                        if resolved.selector.as_deref() == Some(selector.as_str())
+                            || (resolved.selector.is_some()
+                                && (selector.contains(":nth-child(") || selector.starts_with('#')))
+                        {
+                            return AutomationValue::Element(resolved);
+                        }
                     }
-                    // 动态/阴影域节点可能尚未进入引擎 live doc 索引；保留 JS 选择器
-                    // 作为身份，后续操作经 shim 选择器查询仍可定位。
+                    // 动态/阴影域节点可能尚未进入引擎 live doc 索引，或索引节点因
+                    // 异步 DOM mutation 换代出现映射漂移；保留 JS 选择器作为身份，
+                    // 后续操作经 shim 选择器查询仍可定位。
                     if !selector.is_empty() {
                         return AutomationValue::Element(AutomationElementRef {
                             navigation_epoch: self.navigation_epoch,

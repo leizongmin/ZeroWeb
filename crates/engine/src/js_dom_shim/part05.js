@@ -3584,6 +3584,33 @@
         // https://drafts.csswg.org/cssom-view/#dom-element-getclientrects
         // https://drafts.csswg.org/cssom-view/#dom-element-getboundingclientrect
         try {
+          if (typeof globalThis.__zwAttachFrameNodeScroll === 'function') {
+            globalThis.__zwAttachFrameNodeScroll(el, doc);
+          }
+          Object.defineProperty(el, 'scrollLeft', {
+            configurable: true, enumerable: false,
+            get: function () { var fs = doc.__zwFrameScroll || {}; return Number(fs.left) || 0; },
+            set: function (v) {
+              var n = Number(v); if (!isFinite(n)) n = 0;
+              var fs = doc.__zwFrameScroll || (doc.__zwFrameScroll = { left: 0, top: 0 });
+              if (fs.left === n) return;
+              fs.left = n;
+              try { el.dispatchEvent(_makeEvent('scroll', { bubbles: false, cancelable: false })); } catch (_eFslEv) {}
+            }
+          });
+          Object.defineProperty(el, 'scrollTop', {
+            configurable: true, enumerable: false,
+            get: function () { var fs = doc.__zwFrameScroll || {}; return Number(fs.top) || 0; },
+            set: function (v) {
+              var n = Number(v); if (!isFinite(n)) n = 0;
+              var fs = doc.__zwFrameScroll || (doc.__zwFrameScroll = { left: 0, top: 0 });
+              if (fs.top === n) return;
+              fs.top = n;
+              try { el.dispatchEvent(_makeEvent('scroll', { bubbles: false, cancelable: false })); } catch (_eFstEv) {}
+            }
+          });
+        } catch (_eFsProps) {}
+        try {
           Object.defineProperty(el, 'scrollHeight', { configurable: true, enumerable: false, get: metric('h') });
         } catch (_eScrollH) {}
         try {
@@ -3811,6 +3838,18 @@
     // 树提升路径序列化——docEl innerHTML 双 title 即此根因）。doc.title 读面不
     // 变（headEl 无 title 后全树走查同落空，getter 恒 ''）。
     var doc = _makeDetachedDocument(undefined);
+    try {
+      Object.defineProperty(doc, 'scrollingElement', {
+        configurable: true,
+        enumerable: false,
+        get: function () {
+          try {
+            if (this.compatMode === 'BackCompat') return this.body || null;
+            return this.documentElement || null;
+          } catch (_eScrollEl) { return null; }
+        }
+      });
+    } catch (_eScrollElDef) {}
     // 浏览上下文子文档标记：part03 detached document.activeElement getter 对帧文档
     // 返回帧内当前聚焦元素（doc.__zwActiveElement），而非恒回落 body。
     try { doc.__zwIsFrameDoc = true; } catch (_eFrameDocMark) {}
@@ -10282,6 +10321,7 @@
     // 刀fa（overrides-xfo face1）：Window origin [Replaceable] 子文档面闭包槽。
     var _zwWinOriginSlotFA;
     var _zwFrameScroll = { left: 0, top: 0 };
+    try { doc.__zwFrameScroll = _zwFrameScroll; } catch (_eFrameScrollDoc) {}
     var _zwFrameScrollPos = function (a, b) {
       if (a && typeof a === 'object') {
         return { left: Number(a.left || 0) || 0, top: Number(a.top || 0) || 0 };
@@ -12406,7 +12446,11 @@
             _k210markup = String(_k210doc._zwMarkup || _k210doc._zwWriteStreamAll || '');
           } catch (_eK210mk) { _k210markup = ''; }
           var _k210query = function (kp) {
-            try { return __zw_iframe_computed_style(_k210html, _k210sel, String(kp), _k210tablesJson, _k210markup) || ''; } catch (_eK210q) { return ''; }
+            try {
+              var _k210base = '';
+              try { _k210base = String(_k210doc._zwURL || ''); } catch (_eK210base) {}
+              return __zw_iframe_computed_style(_k210html, _k210sel, String(kp), _k210tablesJson, _k210markup, _k210base) || '';
+            } catch (_eK210q) { return ''; }
           };
           // ④ 最小声明面板（主窗 gCS Proxy 同形态：camelCase → kebab 归一 +
           // getPropertyValue；display UA 兜底链未搬——FIXME 同上挂账）。
@@ -29165,8 +29209,11 @@
   }
   // s395：geometry trap 专用 rect 读取——身份派生 + host 查询 + 本地 definite 兜底。
   // `_layoutRect` 保持裸语义（img IDL rendered 臂等既有消费者零变化）。
-  function _zwLayoutRectTrap(sel, handle) {
+  function _zwLayoutRectTrap(sel, handle, self) {
     var id = _zwRectIdent(sel, handle);
+    if (!id) {
+      try { if (self && self.id) id = '#' + String(self.id); } catch (_eFidSelf2) {}
+    }
     if (id && typeof __zw_getBoundingClientRect === 'function') {
       try {
         var s = __zw_getBoundingClientRect(id);
@@ -29608,7 +29655,62 @@
   // getBoundingClientRect/getClientRects 共用（R2828）：从 `__zw_getBoundingClientRect(id)` 解析
   // "x,y,w,h" → 完整 DOMRect（x/y/top/left/right/bottom/width/height + toJSON）。id = selector 或 handle。
   // 未注册 / 未命中 / 无 layout（handle-only detached）→ null（getBoundingClientRect 落零 rect，getClientRects 落 []）。
+  function _zwIframeElementLocalRect(doc, ident) {
+    if (!doc || !doc.__zwIsFrameDoc || typeof __zw_iframe_element_rect !== 'function') return null;
+    if (typeof ident !== 'string' || !ident) return null;
+    var sel = ident;
+    try {
+      if (sel.indexOf('__zwf') === 0) {
+        var bar = sel.indexOf('|');
+        if (bar >= 0) sel = sel.slice(bar + 1);
+      }
+    } catch (_eFidStrip) {}
+    if (!sel || sel.indexOf('__n') === 0 || sel.charAt(0) === '@') return null;
+    var html = '';
+    try {
+      if (typeof globalThis.__zwSerializeIframePaintDoc === 'function') {
+        html = String(globalThis.__zwSerializeIframePaintDoc(doc) || '');
+      }
+    } catch (_eFidPaint) { html = ''; }
+    if (!html) {
+      try { if (typeof _zwMOuterHtml === 'function') html = String(_zwMOuterHtml(doc) || ''); } catch (_eFidHtml) { html = ''; }
+    }
+    if (!html) return null;
+    var base = '';
+    try { base = String(doc._zwURL || ''); } catch (_eFidBase) { base = ''; }
+    var width = 0, height = 0;
+    try {
+      var view = doc.defaultView;
+      var frameEl = view && view.frameElement;
+      if (frameEl) {
+        width = Number(frameEl.clientWidth || frameEl.offsetWidth || 0) || 0;
+        height = Number(frameEl.clientHeight || frameEl.offsetHeight || 0) || 0;
+      }
+      if (!width && view && view.innerWidth > 0) width = Number(view.innerWidth) || 0;
+      if (!height && view && view.innerHeight > 0) height = Number(view.innerHeight) || 0;
+    } catch (_eFidSize) {}
+    if (!width) width = 800;
+    if (!height) height = 600;
+    var raw = '';
+    try {
+      raw = String(__zw_iframe_element_rect(html, base, sel, String(width), String(height)) || '');
+    } catch (_eFidCall) { raw = ''; }
+    if (!raw || raw.indexOf(',') < 0) return null;
+    var parts = raw.split(',');
+    var x = +parts[0], y = +parts[1], w = +parts[2], h = +parts[3];
+    if (!isFinite(x) || !isFinite(y) || !isFinite(w) || !isFinite(h)) return null;
+    var fs = doc.__zwFrameScroll || {};
+    x -= Number(fs.left) || 0;
+    y -= Number(fs.top) || 0;
+    return { x: x, y: y, w: w, h: h };
+  }
+  globalThis.__zwIframeElementLocalRect = _zwIframeElementLocalRect;
   function _domRectFromId(id) {
+    var _fd = globalThis.__zwActiveIframeDoc;
+    if (_fd && _fd.__zwIsFrameDoc) {
+      var _fr = _zwIframeElementLocalRect(_fd, id);
+      if (_fr) return _makeDomRect(_fr.x, _fr.y, _fr.w, _fr.h);
+    }
     if (id && typeof __zw_getBoundingClientRect === 'function') {
       try {
         var s = __zw_getBoundingClientRect(id);

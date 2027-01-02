@@ -39823,7 +39823,100 @@
   // 值域几何同一行模型（_zwOpaqueRangeControlBox，part06），保证值域 rect ⊆ 元素盒
   //（geometry 页 containment 0.5px fuzz 断言面）。display:none 无盒 → 零 rect；其余
   // 标签保持零 rect（无 layout 模型，probe63 实证 mEl gBCR 此前恒零盒）。
+  function _zwMElFrameRect(node) {
+    try {
+      var doc = node && node.ownerDocument;
+      if (!doc || doc.__zwIsFrameDoc !== true
+          || typeof globalThis.__zwIframeElementLocalRect !== 'function') return null;
+      var sel = '';
+      try { if (node.id) sel = '#' + String(node.id); } catch (_eMfrId) {}
+      if (!sel) {
+        try {
+          if (typeof globalThis.__zwK505DeriveSel === 'function') {
+            sel = globalThis.__zwK505DeriveSel(node) || '';
+          }
+        } catch (_eMfrDerive) {}
+      }
+      if (!sel) return null;
+      var r = globalThis.__zwIframeElementLocalRect(doc, sel);
+      if (!r) return null;
+      return r;
+    } catch (_eMfr) { return null; }
+  }
+  function _zwAttachFrameNodeScroll(node, doc) {
+    if (!node || node.nodeType !== 1 || node.__zwFrameScrollAttached) return;
+    try { node.__zwFrameScrollAttached = true; } catch (_eAfnsFlag) {}
+    var st = { left: 0, top: 0 };
+    try {
+      Object.defineProperty(node, '__zwScrollState', { value: st, enumerable: false, configurable: true });
+      Object.defineProperty(node, 'scrollLeft', {
+        enumerable: false, configurable: true,
+        get: function () { return st.left; },
+        set: function (v) {
+          var n = Number(v);
+          if (!isFinite(n)) n = 0;
+          if (st.left === n) return;
+          st.left = n;
+          try { node.dispatchEvent(_makeEvent('scroll', { bubbles: false, cancelable: false })); } catch (_eAfnsEvL) {}
+        }
+      });
+      Object.defineProperty(node, 'scrollTop', {
+        enumerable: false, configurable: true,
+        get: function () { return st.top; },
+        set: function (v) {
+          var n = Number(v);
+          if (!isFinite(n)) n = 0;
+          if (st.top === n) return;
+          st.top = n;
+          try { node.dispatchEvent(_makeEvent('scroll', { bubbles: false, cancelable: false })); } catch (_eAfnsEvT) {}
+        }
+      });
+      node.scrollBy = function (a, b) {
+        var x = 0, y = 0;
+        if (a && typeof a === 'object') { x = Number(a.left || 0) || 0; y = Number(a.top || 0) || 0; }
+        else { x = Number(a || 0) || 0; y = Number(b || 0) || 0; }
+        node.scrollLeft = st.left + x;
+        node.scrollTop = st.top + y;
+      };
+      node.scrollTo = function (a, b) {
+        var x = 0, y = 0;
+        if (a && typeof a === 'object') { x = Number(a.left || 0) || 0; y = Number(a.top || 0) || 0; }
+        else { x = Number(a || 0) || 0; y = Number(b || 0) || 0; }
+        node.scrollLeft = x;
+        node.scrollTop = y;
+      };
+      node.scroll = node.scrollTo;
+    } catch (_eAfns) {}
+  }
+  globalThis.__zwAttachFrameNodeScroll = _zwAttachFrameNodeScroll;
+  function _zwMElFrameScrollSize(node) {
+    var base = _zwMElFrameRect(node);
+    if (!base) return null;
+    var maxR = base.x + base.w, maxB = base.y + base.h;
+    var seen = 0;
+    function walk(n, depth) {
+      if (!n || depth > 128 || seen++ > 4096) return;
+      var kids = n.children || n.childNodes || [];
+      for (var i = 0; i < kids.length; i++) {
+        var c = kids[i];
+        if (!c || c.nodeType !== 1) continue;
+        var r = (c === node) ? base : _zwMElFrameRect(c);
+        if (r) {
+          var rr = r.x + r.w, bb = r.y + r.h;
+          if (rr > maxR) maxR = rr;
+          if (bb > maxB) maxB = bb;
+        }
+        walk(c, depth + 1);
+      }
+    }
+    walk(node, 0);
+    return { w: Math.max(base.w, maxR - base.x), h: Math.max(base.h, maxB - base.y) };
+  }
   function _zwMElGetBoundingClientRect() {
+    try {
+      var _fdfR = _zwMElFrameRect(this);
+      if (_fdfR) return _makeDomRect(_fdfR.x, _fdfR.y, _fdfR.w, _fdfR.h);
+    } catch (_eFdfR) {}
     // 刀k519（wptfyi-dom shadow-dom caretPositionFromPoint recon）：k505 宿主布局
     // 臂提前——原序 k63 input/textarea opaque box 在前，在树解析产物控件恒返
     // (0,0) 原点盒（W×H 内在对račun、位置域零），页面用 rect.left/top 算 caret
@@ -39860,6 +39953,14 @@
     return _makeDomRect(0, 0, 0, 0);
   }
   function _zwMElGetClientRects() {
+    try {
+      var _fdfcR = _zwMElFrameRect(this);
+      if (_fdfcR) {
+        var _fdfcRect = _makeDomRect(_fdfcR.x, _fdfcR.y, _fdfcR.w, _fdfcR.h);
+        if (typeof globalThis.__zwMakeDOMRectList === 'function') return globalThis.__zwMakeDOMRectList([_fdfcRect]);
+        return [_fdfcRect];
+      }
+    } catch (_eFdfcR) {}
     // 刀k505：in-tree 解析产物宿主布局盒单元素列（gBCR 派生 selector 同源口径；
     // detached/派生失败保持空列旧行为）。headless 单 bounding box 语义同 part04
     // getClientRects（无 per-line-box，documented）。
@@ -39909,11 +40010,22 @@
   // https://drafts.csswg.org/cssom-view/#element-content-box
   function _zwMElClientRectSlot(prop) {
     try {
-      if (typeof globalThis.__zwK505DeriveSel !== 'function'
-          || typeof __zw_getBoundingClientRect !== 'function') return 0;
-      var _k505ds = globalThis.__zwK505DeriveSel(this);
-      if (!_k505ds) return 0;
-      var _k505s = String(__zw_getBoundingClientRect(_k505ds) || '');
+      var _k505s = '';
+      var _k505ds = '';
+      var _mfrs = _zwMElFrameRect(this);
+      if (_mfrs && (prop === 'scrollWidth' || prop === 'scrollHeight')) {
+        var _mfss = _zwMElFrameScrollSize(this);
+        return Math.round(_mfss ? (prop === 'scrollWidth' ? _mfss.w : _mfss.h) : (prop === 'scrollWidth' ? _mfrs.w : _mfrs.h));
+      }
+      if (_mfrs) {
+        _k505s = _mfrs.x + ',' + _mfrs.y + ',' + _mfrs.w + ',' + _mfrs.h;
+      } else {
+        if (typeof globalThis.__zwK505DeriveSel !== 'function'
+            || typeof __zw_getBoundingClientRect !== 'function') return 0;
+        _k505ds = globalThis.__zwK505DeriveSel(this);
+        if (!_k505ds) return 0;
+        _k505s = String(__zw_getBoundingClientRect(_k505ds) || '');
+      }
       if (_k505s.indexOf(',') < 0) return 0;
       var _k505p = _k505s.split(',');
       var _k505w = +_k505p[2], _k505h = +_k505p[3];
@@ -48905,6 +49017,7 @@ return e;
           (function stampTree173(node) {
             if (!node || node.nodeType !== 1) return;
             try { node._zwOwnerTree = doc; } catch (_e173s) {}
+            try { if (doc.__zwIsFrameDoc) _zwAttachFrameNodeScroll(node, doc); } catch (_e173Fs) {}
             var cs173 = node.childNodes || [];
             for (var si173 = 0; si173 < cs173.length; si173++) stampTree173(cs173[si173]);
           })(_tree);
@@ -58443,7 +58556,13 @@ return e;
           var _r154St = _navAnchorNavigate(String(_r154Href), _r154Se, _r154HasDl ? _r154DlVal : null);
           try { globalThis.__zwNavAnchorSt = String(_r154St); } catch (_eSt) {}
           if (_r154St === 'host' && _r154Href && typeof __zw_request_navigate === 'function') {
-            __zw_request_navigate(String(_r154Href));
+            var _r154HostAbs = String(_r154Href);
+            try {
+              var _r154HostBase = (typeof globalThis._zwDocBaseURL === 'function')
+                ? globalThis._zwDocBaseURL() : String(globalThis.location.href || 'about:blank');
+              _r154HostAbs = new URL(String(_r154Href), _r154HostBase).href;
+            } catch (_e154hab) {}
+            __zw_request_navigate(String(_r154HostAbs));
           }
         } else { try { globalThis.__zwNavAnchorSt = 'NO-FN'; } catch (_eSt2) {} }
       } catch (_e154an) { try { globalThis.__zwNavAnchorSt = 'THREW:' + _e154an.message; } catch (_eSt3) {} }

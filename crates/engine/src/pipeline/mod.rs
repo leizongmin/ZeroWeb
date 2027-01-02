@@ -3431,6 +3431,36 @@ impl RenderPipeline {
         self.cached_layout.as_ref()
     }
 
+    /// 当前已渲染文档中 selector 命中元素的布局盒（文档坐标 `(x, y, width, height)`）。
+    /// 供 iframe 子文档（不进主布局树）按需独立排版后读取元素几何。
+    pub fn layout_rect_for_selector(&self, selector: &str) -> Option<(f32, f32, f32, f32)> {
+        let doc_rc = self.cached_doc.as_ref()?;
+        let doc = doc_rc.borrow();
+        let node = doc.query_selector(doc.root(), selector.trim())?;
+        let layout = self.cached_layout.as_ref()?;
+        fn find_rect(
+            layout_box: &zero_layout_engine::LayoutBox,
+            node: NodeId,
+            offset_x: f32,
+            offset_y: f32,
+        ) -> Option<(f32, f32, f32, f32)> {
+            let abs_x = offset_x + layout_box.x;
+            let abs_y = offset_y + layout_box.y;
+            if layout_box.node_id == Some(node) {
+                return Some((abs_x, abs_y, layout_box.width, layout_box.height));
+            }
+            let child_x = abs_x + layout_box.content_x;
+            let child_y = abs_y + layout_box.content_y;
+            for child in &layout_box.children {
+                if let Some(rect) = find_rect(child, node, child_x, child_y) {
+                    return Some(rect);
+                }
+            }
+            None
+        }
+        find_rect(&layout.root, node, 0.0, 0.0)
+    }
+
     /// 文档布局高度（CSS 逻辑像素，含溢出内容）。
     pub fn document_height(&self) -> Option<f32> {
         self.cached_layout

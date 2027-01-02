@@ -1087,6 +1087,10 @@ fn apply_state_script(ctx: &mut PageScriptContext<'_>, script: &str) -> bool {
 ///
 /// https://w3c.github.io/webdriver/#execute-script
 pub fn execute_automation_script(ctx: &mut PageScriptContext<'_>, script: &str) -> Result<(String, bool), String> {
+    // 自动化求值前先提交页面异步任务（timer/fetch/promise 续体）遗留的 DOM
+    // mutation，使提交的原子快照包含最新活文档；否则快照会以旧 cached_html 覆盖
+    // shim 中的异步 DOM 写入（WPT implicit_wait 定时插入元素竞态）。
+    let pre_changed = drain_pending_dom_mutations(ctx);
     // t2-pb1 fix#9 → t-g2b R4：自动化求值走独立通道原子命令（提交时快照单臂内
     // apply→execute，分派环在屏障 drain 之前抢占）——宿主发起的求值（CDP evaluate /
     // Playwright title 等）既不排在页面回调积压之后（bilibili timer 臂级联曾把 title
@@ -1096,7 +1100,7 @@ pub fn execute_automation_script(ctx: &mut PageScriptContext<'_>, script: &str) 
     ctx.js_worker.clear_mutations_fresh();
     let value = ctx.js_worker.execute_automation_eval(script, Some(snapshot))?;
     let html_snapshot = ctx.html.clone();
-    let changed = apply_recorded_mutations(ctx, &html_snapshot).is_some();
+    let changed = apply_recorded_mutations(ctx, &html_snapshot).is_some() || pre_changed;
     Ok((value, changed))
 }
 
@@ -1116,6 +1120,7 @@ pub enum AutomationEvalOutcome {
 /// evaluate 在臂上同步等 21.6s，其后 0.2s 的 Navigate IPC 撞上 15s 看门狗（epoch2
 /// ERR_FAILED）。t-g2b R4：快照随 AutomationEval 原子提交（不再 prio 快照+执行对）。
 pub fn execute_automation_script_deferrable(ctx: &mut PageScriptContext<'_>, script: &str) -> AutomationEvalOutcome {
+    let pre_changed = drain_pending_dom_mutations(ctx);
     let snapshot = ctx.js_worker.automation_eval_snapshot(ctx.html, ctx.url);
     ctx.js_worker.clear_mutations_fresh();
     match ctx.js_worker.execute_automation_eval_deferrable(
@@ -1125,7 +1130,7 @@ pub fn execute_automation_script_deferrable(ctx: &mut PageScriptContext<'_>, scr
     ) {
         Ok(value) => {
             let html_snapshot = ctx.html.clone();
-            let changed = apply_recorded_mutations(ctx, &html_snapshot).is_some();
+            let changed = apply_recorded_mutations(ctx, &html_snapshot).is_some() || pre_changed;
             AutomationEvalOutcome::Done(value.map(|value| (value, changed)))
         }
         Err(rx) => AutomationEvalOutcome::Deferred(rx),

@@ -234,6 +234,7 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
         && !matches!(rest.first(), Some(&"alert"))
         && !matches!(rest, ["timeouts"])
         && !(req.method == "GET" && matches!(rest, ["window"] | ["window", "handle"] | ["window", "handles"]))
+        && !(req.method == "POST" && matches!(rest, ["window"]))
         && let Some(text) = driver.handle_unhandled_prompt(id)
     {
         unexpected_alert_response(stream, &text);
@@ -1052,6 +1053,32 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
                 Err(error) => driver_error_response(stream, error),
             }
         }
+        // POST /session/{id}/permissions — Permissions set
+        ("POST", ["session", id, "permissions"]) => {
+            let body = match parse_json_body(stream, &req.body) {
+                Some(value) => value,
+                None => return,
+            };
+            match driver.set_permission(id, &body) {
+                Ok(()) => json_response(stream, serde_json::json!({ "value": null })),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
+        // GET/POST /session/{id}/privacy — Global Privacy Control
+        ("GET", ["session", id, "privacy"]) => match driver.get_privacy(id) {
+            Ok(gpc) => json_response(stream, serde_json::json!({ "value": { "gpc": gpc } })),
+            Err(error) => driver_error_response(stream, error),
+        },
+        ("POST", ["session", id, "privacy"]) => {
+            let body = match parse_json_body(stream, &req.body) {
+                Some(value) => value,
+                None => return,
+            };
+            match driver.set_privacy(id, &body) {
+                Ok(gpc) => json_response(stream, serde_json::json!({ "value": { "gpc": gpc } })),
+                Err(error) => driver_error_response(stream, error),
+            }
+        }
         // GET /session/{id} — Get Session Capabilities（capabilities 回读）。
         ("GET", ["session", id]) => match driver.session_capabilities(id) {
             Some(capabilities) => json_response(
@@ -1078,6 +1105,12 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
 }
 
 fn main() {
+    // WebDriver 是自动化宿主：渲染子进程沿用测试模式契约（runner/自动化宿主注入
+    // ZW_RENDERER_AUTOMATION=1），保留 WPT 测试端点依赖的 testdriver 钩子。
+    // SAFETY: 单线程启动早期、尚未创建任何线程/会话时设置进程环境。
+    unsafe {
+        std::env::set_var("ZW_RENDERER_AUTOMATION", "1");
+    }
     tracing_subscriber::fmt()
         .with_max_level(tracing::Level::INFO)
         .with_writer(std::io::stderr)

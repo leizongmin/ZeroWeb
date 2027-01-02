@@ -7660,6 +7660,11 @@
         }
       } catch (_eRtIframeEmit) {}
       try {
+        try {
+          if (entry.doc && typeof entry.doc.dispatchEvent === 'function') {
+            entry.doc.dispatchEvent(new Event('DOMContentLoaded', { bubbles: true }));
+          }
+        } catch (_eDcl) {}
         if (entry.win && typeof entry.win.dispatchEvent === 'function') {
           entry.win.dispatchEvent(new Event('load'));
           // 刀xo-pageshow（缺口①）：帧窗 load 后 pageshow 派发——spec 页面装载

@@ -18,6 +18,7 @@ zero-paint-convert = { workspace = true }
 base64 = "0.22"
 png = "0.17"
 serde_json = { workspace = true }
+unicode-segmentation = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 
