@@ -1815,6 +1815,48 @@ impl RendererRuntime {
           if(!rect)return JSON.stringify({state:'notinteractable'});
           var raw=el.getBoundingClientRect?el.getBoundingClientRect():null;
           var bounds=(raw&&raw.width>0&&raw.height>0)?raw:rect;
+          // CSS Transforms：布局 rect 未包含祖先/自身 2D transform，点击命中前把
+          // 四角按祖先到自身的 matrix 链变换并取视口轴对齐包围盒。
+          try{
+            var __tc=[{x:bounds.x,y:bounds.y},{x:bounds.x+bounds.width,y:bounds.y},
+              {x:bounds.x+bounds.width,y:bounds.y+bounds.height},
+              {x:bounds.x,y:bounds.y+bounds.height}];
+            var __tp=el,__tg=0;
+            while(__tp&&__tp.nodeType===1&&__tg++<64){
+              var __tcs=window.getComputedStyle?window.getComputedStyle(__tp):null;
+              var __tr=__tcs&&__tcs.transform;
+              if(__tr&&__tr!=='none'){
+                var __mm=/matrix\(([^)]+)\)/.exec(__tr);
+                if(__mm){
+                  var __mv=__mm[1].split(',').map(Number);
+                  if(__mv.length>=6&&__mv.slice(0,6).every(function(__n){return isFinite(__n);})){
+                    var __tpr=__tp.getBoundingClientRect?__tp.getBoundingClientRect():{x:0,y:0,width:0,height:0};
+                    var __to=String(__tcs.transformOrigin||'').split(/\s+/);
+                    var __tox=parseFloat(__to[0]),__toy=parseFloat(__to[1]);
+                    if(!isFinite(__tox))__tox=(__tpr.width||0)/2;else if(String(__to[0]).indexOf('%')>=0)__tox=(__tpr.width||0)*__tox/100;
+                    if(!isFinite(__toy))__toy=(__tpr.height||0)/2;else if(String(__to[1]).indexOf('%')>=0)__toy=(__tpr.height||0)*__toy/100;
+                    var __txx=__tpr.x+__tox,__tyy=__tpr.y+__toy;
+                    var __ta=__mv[0],__tb=__mv[1],__tc2=__mv[2],__td=__mv[3],__te=__mv[4],__tf=__mv[5];
+                    for(var __ti=0;__ti<__tc.length;__ti++){
+                      var __tdx=__tc[__ti].x-__txx,__tdy=__tc[__ti].y-__tyy;
+                      __tc[__ti]={x:__txx+__ta*__tdx+__tc2*__tdy+__te,y:__tyy+__tb*__tdx+__td*__tdy+__tf};
+                    }
+                  }
+                }
+              }
+              __tp=__tp.parentNode;
+            }
+            var __tmx=Infinity,__tmy=Infinity,__txx2=-Infinity,__tyy2=-Infinity;
+            for(var __tj=0;__tj<__tc.length;__tj++){
+              if(__tc[__tj].x<__tmx)__tmx=__tc[__tj].x;
+              if(__tc[__tj].y<__tmy)__tmy=__tc[__tj].y;
+              if(__tc[__tj].x>__txx2)__txx2=__tc[__tj].x;
+              if(__tc[__tj].y>__tyy2)__tyy2=__tc[__tj].y;
+            }
+            if(isFinite(__tmx)&&isFinite(__tmy)&&isFinite(__txx2)&&isFinite(__tyy2)){
+              bounds={x:__tmx,y:__tmy,width:Math.max(0,__txx2-__tmx),height:Math.max(0,__tyy2-__tmy)};
+            }
+          }catch(__te2){}
           var iw=window.innerWidth||0,ih=window.innerHeight||0;
           if(bounds.width<=0||bounds.height<=0)return JSON.stringify({state:'notinteractable'});
           if(iw>0&&(bounds.x+bounds.width<=0||bounds.x>=iw))return JSON.stringify({state:'notinteractable'});

@@ -2650,7 +2650,10 @@ fn fix_abspos_inline_static_position_walk(
                     }
                 }
                 if y_all_auto
-                    && resolve_abspos_real_length(&style.margin_top, &style.font_size, 0.0, 0.0).unwrap_or(0.0) <= 0.5
+                    && resolve_abspos_real_length(&style.margin_top, &style.font_size, 0.0, 0.0)
+                        .unwrap_or(0.0)
+                        .abs()
+                        <= 0.5
                 {
                     let mut y = ay - dy;
                     // R5379（CSS2 §10.3.7 static position）：混合容器 IFC 锚 y 块流偏移
@@ -2873,7 +2876,11 @@ fn fix_abspos_static_after_inline_content_walk(
             if !matches!(style.top, LengthValue::Auto) || !matches!(style.bottom, LengthValue::Auto) {
                 continue;
             }
-            if resolve_abspos_real_length(&style.margin_top, &style.font_size, 0.0, 0.0).unwrap_or(0.0) > 0.5 {
+            if resolve_abspos_real_length(&style.margin_top, &style.font_size, 0.0, 0.0)
+                .unwrap_or(0.0)
+                .abs()
+                > 0.5
+            {
                 continue;
             }
             // 有前 in-flow block-level 兄弟盒 → R4017 域（前驱盒 margin-box 底）。
