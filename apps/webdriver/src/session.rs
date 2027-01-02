@@ -1253,8 +1253,23 @@ impl Driver {
     }
 
     pub fn shadow_root(&mut self, id: &str, opaque_id: &str) -> Result<String, DriverError> {
+        self.session_window_mut(id)?;
+        if !self.current_frame_alive(id)? {
+            return Err(DriverError::new("no such window", "current browsing context is closed"));
+        }
+        let host_element = {
+            let session = self.session_window_mut(id)?;
+            session.element(opaque_id)?
+        };
+        if let Some(selector) = host_element.selector.as_deref()
+            && !selector_is_live(self.session_window_mut(id)?, selector)
+        {
+            return Err(DriverError::new(
+                "stale element reference",
+                "element is no longer in the current document",
+            ));
+        }
         let session = self.session_window_mut(id)?;
-        let host_element = session.element(opaque_id)?;
         let result = session.request(AutomationOperation::ExecuteScript {
             script: "if(!arguments[0])return false;\
                      if(typeof globalThis.__zw_shadow_root_of==='function')\n                       return !!globalThis.__zw_shadow_root_of(arguments[0]);\n                     return !!arguments[0].shadowRoot;"
@@ -1399,6 +1414,10 @@ impl Driver {
         opaque_id: &str,
         query: AutomationStateQuery,
     ) -> Result<serde_json::Value, DriverError> {
+        self.session_window_mut(id)?;
+        if !self.current_frame_alive(id)? {
+            return Err(DriverError::new("no such window", "current browsing context is closed"));
+        }
         let in_frame = {
             let session = self.session_window_mut(id)?;
             let _ = session.element(opaque_id)?;
@@ -1469,6 +1488,25 @@ impl Driver {
         let script = r#"return (function(el){
           if(!el)return JSON.stringify({missing:true});
           try{el.scrollIntoView({block:'center',inline:'center'});}catch(e){try{el.scrollIntoView();}catch(e2){}}
+          try{
+            var anc=el.parentNode,ad=0;
+            while(anc&&anc.nodeType===1&&ad++<64){
+              var cs=window.getComputedStyle(anc);
+              var oy=String((cs&&(cs.overflowY||cs.overflow))||'');
+              if(oy==='auto'||oy==='scroll'||oy==='overlay'){
+                var ar=anc.getBoundingClientRect(),er=el.getBoundingClientRect(),delta=0;
+                if(er.top<ar.top)delta=er.top-ar.top;
+                else if(er.bottom>ar.bottom)delta=er.bottom-ar.bottom;
+                if(delta!==0){
+                  var prev=null;
+                  try{if(anc.style){prev=anc.style.scrollBehavior;anc.style.scrollBehavior='auto';}}catch(es){}
+                  try{anc.scrollTop=Number(anc.scrollTop||0)+delta;}catch(et){}
+                  try{if(anc.style&&prev!==null)anc.style.scrollBehavior=prev;}catch(er2){}
+                }
+              }
+              anc=anc.parentNode;
+            }
+          }catch(eScroll){}
           var r=el.getBoundingClientRect();
           var dpr=Number(window.devicePixelRatio)||1;
           var w=Math.floor(Number(r.width||0)*dpr);
@@ -1575,6 +1613,10 @@ impl Driver {
 
     /// Get Page Source。以 live document 序列化为准（ExecuteScript outerHTML）。
     pub fn page_source(&mut self, id: &str) -> Result<String, DriverError> {
+        self.session_window_mut(id)?;
+        if !self.current_frame_alive(id)? {
+            return Err(DriverError::new("no such window", "current browsing context is closed"));
+        }
         let result = self
             .session_window_mut(id)?
             .request(AutomationOperation::ExecuteScript {
