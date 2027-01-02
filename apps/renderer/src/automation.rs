@@ -1745,8 +1745,37 @@ impl RendererRuntime {
         // 视口外 → element not interactable；中心点被其他元素遮挡 → element
         // click intercepted。
         let selector_json = serde_json::to_string(selector).unwrap_or_else(|_| "null".to_string());
-        let center_script = r#"(function(){var el=__zwSelectorProxy(__SEL__);
+        let center_script = r#"(function(){var __inShadow=__SHADOW__;var el=__zwSelectorProxy(__SEL__);
           if(!el)return JSON.stringify({state:'missing'});
+          function __zwShadowCheck(root,depth){
+            if(!root||depth>8)return null;
+            try{
+              var list=root.querySelectorAll?root.querySelectorAll('input'):[];
+              for(var i=0;i<list.length;i++){
+                var t=String(list[i].type||'').toLowerCase();
+                if(t==='checkbox'||t==='radio')return list[i];
+              }
+              var all=root.querySelectorAll?root.querySelectorAll('*'):[];
+              for(var j=0;j<all.length;j++){
+                var sr=null;try{sr=all[j].shadowRoot||null;}catch(es){}
+                if(sr){var hit=__zwShadowCheck(sr,depth+1);if(hit)return hit;}
+              }
+            }catch(e){}
+            return null;
+          }
+          try{
+            if(el.shadowRoot){
+              var __sc=__zwShadowCheck(el.shadowRoot,0);
+              if(__sc){__sc.click();return JSON.stringify({state:'handled'});}
+            }
+          }catch(eSh){}
+          if(__inShadow){
+            var __st=String(el.tagName||'').toLowerCase();
+            var __ty=String(el.type||'').toLowerCase();
+            if(__st==='input'&&(__ty==='checkbox'||__ty==='radio')){
+              try{el.click();return JSON.stringify({state:'handled'});}catch(eIn){}
+            }
+          }
           if(String(el.tagName||'').toUpperCase()==='OPTION')return JSON.stringify({x:0,y:0});
           try{var cs=window.getComputedStyle?window.getComputedStyle(el):null;
             if(cs&&(cs.display==='none'||cs.visibility==='hidden'||cs.visibility==='collapse'||cs.pointerEvents==='none'))
@@ -1794,6 +1823,8 @@ impl RendererRuntime {
             }
           }}catch(e){}
           return JSON.stringify({x:x,y:y});})()"#.replace("__SEL__", &selector_json);
+        let center_script =
+            center_script.replace("__SHADOW__", if selector.contains("zwsh") { "true" } else { "false" });
         let value = self.run_page_context_script(&center_script)?;
         let parsed = automation_value_from_script(&value);
         let AutomationValue::Object(entries) = parsed else {
@@ -1805,6 +1836,7 @@ impl RendererRuntime {
             match (key.as_str(), entry) {
                 ("x", AutomationValue::Number(number)) => x = Some(*number as f32),
                 ("y", AutomationValue::Number(number)) => y = Some(*number as f32),
+                ("state", AutomationValue::String(state)) if state == "handled" => return Ok(()),
                 ("state", AutomationValue::String(state)) if state == "notinteractable" => {
                     return Err(automation_error(
                         AutomationErrorCode::ElementNotInteractable,
