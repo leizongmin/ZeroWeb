@@ -1039,7 +1039,15 @@ fn handle_request(driver: &mut Driver, req: &HttpRequest, stream: &mut TcpStream
                 error_response(stream, 400, "invalid argument", "script exceeds 512 KiB");
                 return;
             }
-            match driver.execute_script(id, script, arguments) {
+            let maybe_popup = script.contains("window.open");
+            if maybe_popup {
+                driver.prepare_script_popup(id);
+            }
+            let result = driver.execute_script(id, script, arguments);
+            if maybe_popup {
+                driver.finish_script_popup(id);
+            }
+            match result {
                 Ok(value) => json_response(stream, serde_json::json!({ "value": value })),
                 Err(error) => driver_error_response(stream, error),
             }

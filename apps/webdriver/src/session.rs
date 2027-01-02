@@ -882,6 +882,32 @@ impl Driver {
         Ok(())
     }
 
+    pub fn prepare_script_popup(&mut self, id: &str) {
+        let _ = self.execute_script(
+            id,
+            "globalThis.__zwWdClickEvalActive=true;globalThis.__zwWdClickNewWindow=null;return 1;".into(),
+            Vec::new(),
+        );
+    }
+
+    pub fn finish_script_popup(&mut self, id: &str) {
+        let probe = "return JSON.stringify({url:(typeof globalThis.__zwWdClickNewWindow==='string'&&globalThis.__zwWdClickNewWindow)?globalThis.__zwWdClickNewWindow:null});";
+        let url = match self.execute_script(id, probe.into(), Vec::new()) {
+            Ok(serde_json::Value::String(raw)) => serde_json::from_str::<serde_json::Value>(&raw)
+                .ok()
+                .and_then(|value| value.get("url").and_then(|url| url.as_str()).map(str::to_string)),
+            _ => None,
+        };
+        let _ = self.execute_script(
+            id,
+            "globalThis.__zwWdClickEvalActive=false;globalThis.__zwWdClickNewWindow=null;return 1;".into(),
+            Vec::new(),
+        );
+        if let Some(url) = url {
+            let _ = self.open_window_with_url(id, &url);
+        }
+    }
+
     fn open_window_with_url(&mut self, id: &str, url: &str) -> Result<(), DriverError> {
         let renderer_bin = self.renderer_bin.clone();
         let mut window = spawn_session_window(&renderer_bin, "unknown error")?;
