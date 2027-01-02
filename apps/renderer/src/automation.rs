@@ -1796,6 +1796,13 @@ impl RendererRuntime {
             if(cs&&(cs.display==='none'||cs.visibility==='hidden'||cs.visibility==='collapse'||cs.pointerEvents==='none'))
               return JSON.stringify({state:'notinteractable'});}catch(e){}
           if(el.hasAttribute&&el.hasAttribute('hidden'))return JSON.stringify({state:'notinteractable'});
+          if(__inShadow){
+            var __shRaw=el.getBoundingClientRect?el.getBoundingClientRect():null;
+            var __shRects=el.getClientRects?el.getClientRects():[];
+            var __shSized=!!(__shRaw&&__shRaw.width>0&&__shRaw.height>0);
+            for(var __shI=0;__shI<__shRects.length;__shI++){if(__shRects[__shI].width>0&&__shRects[__shI].height>0){__shSized=true;break;}}
+            if(!__shSized)return JSON.stringify({x:0,y:0});
+          }
           var __scrolledAnc=null;
           try{
             var __anc=el.parentNode,__ad=0;

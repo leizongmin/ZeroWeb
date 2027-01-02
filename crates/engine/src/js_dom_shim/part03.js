@@ -39877,6 +39877,17 @@
         }
       }
     } catch (_eK505cr) {}
+    try {
+      if (this && this.ownerDocument && this.ownerDocument.__zwIsFrameDoc === true
+          && typeof this.getBoundingClientRect === 'function') {
+        var _k505fr = this.getBoundingClientRect();
+        if (_k505fr && (_k505fr.width > 0 || _k505fr.height > 0)) {
+          var _k505fd = _makeDomRect(_k505fr.x, _k505fr.y, _k505fr.width, _k505fr.height);
+          if (typeof globalThis.__zwMakeDOMRectList === 'function') return globalThis.__zwMakeDOMRectList([_k505fd]);
+          return [_k505fd];
+        }
+      }
+    } catch (_eK505fb) {}
     // k197d：返回类型语义化 DOMRectList（跨单元工厂 globalThis 取——part01 供给）。
     if (typeof globalThis.__zwMakeDOMRectList === 'function') return globalThis.__zwMakeDOMRectList([]);
     return [];
@@ -42321,11 +42332,28 @@
             chain167.push(cur167._zwOwnerDetDoc);
             _s8Adj167.push(_s8Adj);
             _s8Rel167.push(_s8RelOrig ? _zwRetargetRel(_s8RelOrig, cur167._zwOwnerDetDoc) : null);
+            var _odcWin = null;
+            try { _odcWin = cur167._zwOwnerDetDoc.defaultView || null; } catch (_eOdWin) { _odcWin = null; }
+            if (_odcWin && chain167.indexOf(_odcWin) < 0) {
+              chain167.push(_odcWin);
+              _s8Adj167.push(_s8Adj);
+              _s8Rel167.push(_s8RelOrig ? _zwRetargetRel(_s8RelOrig, _odcWin) : null);
+            }
           }
           break;
         }
         _s8NextAdjStation = false; // 普通父步进 = walk-back 站
         cur167 = next167;
+      }
+      var _zwLast167 = chain167.length ? chain167[chain167.length - 1] : null;
+      if (_zwLast167 && _zwLast167.nodeType === 9 && _zwLast167.__zwIsFrameDoc === true) {
+        var _zwWin167 = null;
+        try { _zwWin167 = _zwLast167.defaultView || null; } catch (_eWin167) { _zwWin167 = null; }
+        if (_zwWin167 && chain167.indexOf(_zwWin167) < 0) {
+          chain167.push(_zwWin167);
+          _s8Adj167.push(_s8Adj);
+          _s8Rel167.push(_s8RelOrig ? _zwRetargetRel(_s8RelOrig, _zwWin167) : null);
+        }
       }
     } catch (_e167c) {}
     // spec clearTargets：最后一个 adjusted 非空站的 adjusted target 或 retargeted
@@ -42552,6 +42580,24 @@
         var callD = typeof entry.fn === 'function' ? entry.fn : (entry.fn && entry.fn.handleEvent);
         if (typeof callD === 'function') {
           try { callD.call(typeof entry.fn === 'function' ? station : entry.fn, ev); } catch (_e167df) {}
+        }
+      }
+      if (station && station._et_listeners && captureOnly === false) {
+        var wl167 = (station._et_listeners[t] || []).slice();
+        for (var wi167 = 0; wi167 < wl167.length; wi167++) {
+          var we167 = wl167[wi167];
+          _zwEvSetM(ev, 'currentTarget', station);
+          _zwEvSetM(ev, 'eventPhase', _s8EffPhase);
+          try {
+            if (typeof we167 === 'function') we167.call(station, ev);
+            else if (we167 && typeof we167.handleEvent === 'function') we167.handleEvent(ev);
+          } catch (_eWld167) {}
+        }
+        var won167 = station['on' + t];
+        if (typeof won167 === 'function') {
+          _zwEvSetM(ev, 'currentTarget', station);
+          _zwEvSetM(ev, 'eventPhase', _s8EffPhase);
+          try { won167.call(station, ev); } catch (_eWon167) {}
         }
       }
     };

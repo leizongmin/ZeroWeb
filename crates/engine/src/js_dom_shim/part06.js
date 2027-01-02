@@ -31039,6 +31039,13 @@
     try {
       if (typeof __zw_handle_for_selector === 'function') r145Handle = __zw_handle_for_selector(sel) || '';
     } catch (_e145h) {}
+    if (!r145Handle && typeof sel === 'string' && sel.indexOf('zwsh') === 0
+        && typeof _zwShadowContentByCompoundSel === 'function') {
+      try {
+        var _zwShD145 = _zwShadowContentByCompoundSel(sel);
+        if (_zwShD145 && _zwShD145.__zwHandle) r145Handle = String(_zwShD145.__zwHandle);
+      } catch (_e145sh) {}
+    }
     var r145TargetSel = sel;
     // A queried element registers listeners on its selector proxy before the host learns its handle.
     // Keep that proxy for dispatch when the host handle is only the adopted selector's identity.
@@ -34051,6 +34058,13 @@
     var k = null;
     var _hfSel = sel, _hfOpt = hOpt;
     try {
+      if (!_hfOpt && typeof _hfSel === 'string' && _hfSel.indexOf('zwsh') === 0
+          && typeof _zwShadowContentByCompoundSel === 'function') {
+        try {
+          var _hfShC = _zwShadowContentByCompoundSel(_hfSel);
+          if (_hfShC && _hfShC.__zwHandle) _hfOpt = String(_hfShC.__zwHandle);
+        } catch (_eHFshc) {}
+      }
       // 归一只改 k 的取键域；原 sel/hOpt 保持——focus/focusin 派发仍按原 sel 寻站。
       var _hfK501 = _zwHostFocusKey501(sel);
       if (_hfK501 != null) {
@@ -34097,6 +34111,16 @@
       if (_hbK501 != null) {
         _hbK = _hbK501;
         if (_hbK501.charAt(0) === '@') _hbH = _hbK501.slice(1);
+      } else if (typeof sel === 'string' && sel.indexOf('zwsh') === 0
+                 && typeof _zwShadowContentByCompoundSel === 'function') {
+        var _hbShC = null;
+        try { _hbShC = _zwShadowContentByCompoundSel(sel); } catch (_eHBshc) { _hbShC = null; }
+        if (_hbShC && _hbShC.__zwHandle) {
+          _hbH = String(_hbShC.__zwHandle);
+          _hbK = _elKey(null, _hbH);
+        } else {
+          _hbK = _elKey(sel, null);
+        }
       } else {
         _hbK = _elKey(sel, null);
       }
@@ -34455,6 +34479,13 @@
     //（静态 parse 元素不在表——s163 同款判读）→ 反查空、键域零变化。
     var _k317H = '';
     try { _k317H = (typeof __zw_handle_for_selector === 'function') ? (__zw_handle_for_selector(sel) || '') : ''; } catch (_eK317a) {}
+    if (!_k317H && typeof sel === 'string' && sel.indexOf('zwsh') === 0
+        && typeof _zwShadowContentByCompoundSel === 'function') {
+      try {
+        var _zwShK317 = _zwShadowContentByCompoundSel(sel);
+        if (_zwShK317 && _zwShK317.__zwHandle) _k317H = String(_zwShK317.__zwHandle);
+      } catch (_eK317sh) {}
+    }
     var k = null;
     try { k = _k317H ? _elKey(null, _k317H) : _elKey(sel, null); } catch (_eF0) { return; }
     if (_activeElKey === k) return; // 已聚焦 → no-op（spec 不重派）

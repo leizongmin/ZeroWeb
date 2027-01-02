@@ -2195,8 +2195,8 @@ fn wrap_automation_frame_script(script: &str) -> String {
   }}
   try {{
     return (function(window, document, self, location, frames, parent, top, __zwSelectorProxy) {{
-      try {{ return ({script}
-      ); }} catch (err) {{
+      try {{ with (__zwInFrame ? __zwWin : {{}}) {{ return ({script}
+      ); }} }} catch (err) {{
         var __zwMsg = err && (String(err.message || '') + ' ' + String(err.stack || ''));
         if (__zwMsg.indexOf('__zwWdNoSuchWindow__') >= 0) throw new Error('__zwWdNoSuchWindow__');
         if (__zwMsg.indexOf('__zwWdFrameLoading__') >= 0) throw new Error('__zwWdFrameLoading__');

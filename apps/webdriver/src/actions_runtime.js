@@ -22,7 +22,10 @@ function __activeElement() {
     var guard = 0;
     while (ae && ae.nodeType === 1 && guard++ < 16) {
       var sr = null;
-      try { sr = ae.shadowRoot || null; } catch (eSh) { sr = null; }
+      try {
+        if (typeof globalThis.__zw_shadow_root_of === 'function') sr = globalThis.__zw_shadow_root_of(ae) || null;
+        if (!sr) sr = ae.shadowRoot || null;
+      } catch (eSh) { sr = null; }
       var inner = null;
       try { inner = sr && sr.activeElement; } catch (eIn) { inner = null; }
       if (!inner || inner === ae) break;

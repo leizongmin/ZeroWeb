@@ -941,9 +941,18 @@ impl Driver {
             session.timeouts.script = Some(std::time::Duration::from_secs(30));
             previous
         };
+        let before_url = self.session_window_mut(id)?.window.url.clone();
         let result = self.execute_script(id, crate::actions::runtime_script().to_string(), vec![actions]);
+        let navigated = self
+            .sessions
+            .get(id)
+            .is_some_and(|session| session.window.url != before_url);
         if let Ok(session) = self.session_window_mut(id) {
             session.timeouts.script = previous;
+        }
+        if navigated {
+            self.session_window_mut(id)?.await_load_complete()?;
+            return Ok(());
         }
         let outcome = match result {
             Ok(value) => {

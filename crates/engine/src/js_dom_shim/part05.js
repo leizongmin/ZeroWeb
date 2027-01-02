@@ -14518,6 +14518,7 @@
       // 不暴露 pre-attached 根（WPT element-internals-shadowroot 第 7 块）。
       availInternals: !!_ceInternalsAvailKeys[key] };
     _shadowRoots[key] = { handle: rootHandle, mode: mode };
+    try { delete _zwDsRegMiss[key]; } catch (_eDSM145) {}
     // s168（html-semantics M2）：engine 物化通道——AttachShadow wire（宿主按身份分
     // 双回调，镜像 append_child / append_child_handle 对偶；mode 枚举与二次 attach
     // 已在上方 spec 校验序列拦截，不入队即不物化）。engine 侧 doc.attach_shadow 建
